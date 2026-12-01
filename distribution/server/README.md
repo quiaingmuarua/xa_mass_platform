@@ -351,9 +351,12 @@ deployment acceptance. The gateway example does not decide when to deploy.
 For ongoing deployed Release Preview observability without host-side crontabs,
 `distribution/server/staging_canary.py` (invoked hourly by
 `.github/workflows/staging-hourly-canary.yml` using the `release-preview-load`
-environment) checks standing Worker readiness, executes a small public-HTTPS
-UTF-8 MD5 RPC call and a small `app-checks` finite batch task with CSV oracle
-verification, and records safe summaries in GitHub Actions.
+environment) authenticates as a dedicated least-privilege `operator` user
+(enforced via `GET /api/v1/me` and `--require-role operator`, with zero admin
+endpoints or credit self-funding), checks standing Worker readiness via
+Runtime View APIs, executes bounded public-HTTPS UTF-8 MD5 RPC calls on the
+operator's own RPC channel and a bounded `app-checks` finite batch task with
+CSV oracle verification, and records safe summaries in GitHub Actions.
 
 ## Finite Task history
 

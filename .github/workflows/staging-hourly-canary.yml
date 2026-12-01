@@ -46,10 +46,13 @@ jobs:
       - name: Run hourly public-internet staging canary
         env:
           RUNTIME_API_URL: ${{ vars.RUNTIME_API_URL }}
+          STAGING_CANARY_RPC_TASK_ID: ${{ vars.STAGING_CANARY_RPC_TASK_ID }}
           STAGING_CANARY_ACCESS_KEY: ${{ secrets.STAGING_CANARY_ACCESS_KEY }}
         run: >-
           python3 distribution/server/staging_canary.py
           --runtime-url "${RUNTIME_API_URL}"
+          --rpc-task-id "${STAGING_CANARY_RPC_TASK_ID}"
+          --require-role operator
           --app-checks-seeds ${{ inputs.app_checks_seeds || 1000 }}
           --rpc-items ${{ inputs.rpc_items || 100 }}
           --rpc-rounds ${{ inputs.rpc_rounds || 3 }}

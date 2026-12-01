@@ -192,12 +192,10 @@ SDK 凭据只发送给认可的 HTTPS/WSS authority；公网连接不依赖 SSH 
 ### 外网观测入口
 
 按需测量使用现有 [External Performance](../../../integrations/worker-call-performance/README.md#external-actions-execution)，
-手动与限期日程共用同一 consumer；按 Run ID 接回原任务，不因未知状态重新提交 workload。
-已知窗口 `external-10k-20261120` 安排北京时间 2026-11-20 至 11-26 每日 05:30，
-以[窗口配置](../../../.github/external-performance-observation.json)和
-[日期准入规则](../../../integrations/worker-call-performance/README.md#seven-date-external-observation)为准。
-七个日期不保证七次成功；跨日、漏触发和冲突不补跑，配置就绪不代表已运行。
-日常部署不附加这项测量；源码 Nightly、常驻 Host 各自保持独立。
+复用同一 consumer；按 Run ID 接回原任务，不因未知状态重新提交 workload。
+2026-11-20 至 11-26 的一次性七日定时窗口（`external-10k-20261120`）已结束并退役其过期日程文件，
+其历史记录与[日期准入规则](../../../integrations/worker-call-performance/README.md#seven-date-external-observation)保留供追溯；
+七个日期不保证七次成功，缺席不补跑。日常部署不附加这项测量；源码 Nightly、每小时 Staging Canary 与常驻 Host 各自保持独立。
 
 升级 Runtime 时同时检查保留的消费者版本：4.8 起移除了旧 RPC prepare 接口，
 旧 Performance kit 4.4.4 不能继续启动。按

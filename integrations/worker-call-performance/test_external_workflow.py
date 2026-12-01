@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import json
-from datetime import date, datetime, time, timedelta, timezone
 import os
 from pathlib import Path
 import re
@@ -16,7 +15,6 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW = ROOT / ".github/workflows/worker-call-performance.yml"
 CONSUMER = ROOT / ".github/workflows/external-performance-consumer.yml"
-OBSERVATION = ROOT / ".github/workflows/external-performance-observation.yml"
 
 
 def section(text, name, indent):
@@ -71,9 +69,7 @@ class ExternalPerformanceWorkflowTest(unittest.TestCase):
         cls.text = WORKFLOW.read_text(encoding="utf-8")
         cls.jobs = job_blocks(cls.text)
         cls.consumer = CONSUMER.read_text(encoding="utf-8")
-        cls.observation = OBSERVATION.read_text(encoding="utf-8")
         cls.external = job_blocks(cls.consumer)["external-performance"]
-        cls.plan = json.loads((ROOT / ".github/external-performance-observation.json").read_text(encoding="utf-8"))
 
     def routing(self, **values):
         chosen = {name: bool(expression(re.search(r"^    if: (.+)$", block, re.MULTILINE).group(1), **values))
@@ -127,33 +123,7 @@ class ExternalPerformanceWorkflowTest(unittest.TestCase):
                                 ("lane_case", "default: ''"), ("lane_record", "default: false"),
                                 ("observation_plan", "default: ''"), ("artifact_retention_days", "default: 7")):
             self.assertIn(expected, section(inputs, field, 6))
-
-    def test_observation_has_seven_explicit_dates_and_cannot_queue_behind_manual_work(self):
-        # Cross-file contract: derive cron independently from the real window, not a copied roster.
-        plan = self.plan
-        self.assertEqual((1, 7, "05:30", "+08:00", 5000, 1),
-                         tuple(plan[key] for key in ("schemaVersion", "days", "localTime", "utcOffset", "workersPerGroup", "repetitions")))
-        start = date.fromisoformat(plan["startDate"])
-        self.assertEqual("external-10k-" + start.strftime("%Y%m%d"), plan["windowId"])
-        hour, minute = map(int, plan["localTime"].split(":"))
-        offset = timedelta(hours=int(plan["utcOffset"][1:3]), minutes=int(plan["utcOffset"][4:6]))
-        local = timezone(offset if plan["utcOffset"].startswith("+") else -offset)
-        dates = [datetime.combine(start + timedelta(days=day), time(hour, minute), local).astimezone(timezone.utc)
-                 for day in range(plan["days"])]
-        expected = [f"{stamp.minute} {stamp.hour} {stamp.day} {stamp.month} *" for stamp in dates]
-        self.assertEqual(expected, re.findall(r"^    - cron: '([^']+)'$", self.observation, re.MULTILINE))
-        self.assertNotIn("workflow_dispatch:", self.observation)
-        self.assertNotIn("concurrency:", self.observation)
         self.assertNotIn("concurrency:", self.consumer)
-        self.assertEqual({"external-performance"}, set(job_blocks(self.observation)))
-        caller = job_blocks(self.observation)["external-performance"]
-        self.assertIn("github.ref == 'refs/heads/main' && github.event_name == 'schedule'", caller)
-        for binding in ("uses: ./.github/workflows/external-performance-consumer.yml", "secrets: inherit",
-                        f"workers_per_group: {plan['workersPerGroup']}", f"repetitions: '{plan['repetitions']}'",
-                        "observation_plan: .github/external-performance-observation.json", "artifact_retention_days: 30"):
-            self.assertIn(binding, caller)
-        self.assertNotIn("run_external_performance.py", self.observation)
-        self.assertNotIn("workflow_dispatch", self.consumer)
 
     def test_source_workload_defaults_and_matrix_are_unchanged(self):
         dispatch = section(self.text, "workflow_dispatch", 2)
@@ -304,7 +274,7 @@ class ExternalPerformanceWorkflowTest(unittest.TestCase):
             executable.write_text("#!" + sys.executable + "\nimport json,os,sys\nfrom pathlib import Path\n"
                                   "Path(os.environ['ARGV_CAPTURE']).write_text(json.dumps(sys.argv[1:]))\n")
             executable.chmod(0o755)
-            for plan in ("", ".github/external-performance-observation.json", "plan $(touch injected).json"):
+            for plan in ("", "calendar.json", "plan $(touch injected).json"):
                 with self.subTest(plan=plan):
                     env = {**os.environ, "PATH": str(temporary) + os.pathsep + os.environ["PATH"],
                            "ARGV_CAPTURE": str(capture), "GITHUB_REPOSITORY": "owner/repo", "WORKERS_PER_GROUP": "5000",
