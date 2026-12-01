@@ -301,7 +301,10 @@ finite scenario within this lane.
 
 **Evidence:** the linked scenario workloads, thresholds, deadlines and public
 business/Runtime/Lab API oracles. [TESTING](../../TESTING.md) owns source/ZIP
-selection and explicit larger-workload commands. Generic Score/Result transitions
+selection, explicit larger-workload commands and the standalone scheduled
+`.github/workflows/scenario-nightly.yml` lane (1,000-Worker-per-Group App Checks
+window/batch/perturbation, 10k/100k finite retention and 1,000-Worker coexistence
+load outside PR Proof Gate). Generic Score/Result transitions
 remain Redis Owner/Runtime Boundary claims.
 
 **Nonclaims:** reliable receipts across failure, business-state restart recovery,

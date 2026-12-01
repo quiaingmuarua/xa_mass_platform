@@ -1,0 +1,216 @@
+name: Scenario Nightly
+
+on:
+  schedule:
+    - cron: '0 20 * * *' # 04:00 Asia/Shanghai
+  workflow_dispatch:
+    inputs:
+      suite:
+        description: Which 1k-Worker scenario suite to execute
+        type: choice
+        default: all
+        options:
+          - all
+          - app-checks-1k
+          - app-checks-retention
+          - coexistence-load-1k
+      workers_per_group:
+        description: Workers per App/Demo Group for app-checks nightly jobs
+        type: number
+        default: 1000
+
+permissions:
+  contents: read
+
+concurrency:
+  group: scenario-nightly
+  cancel-in-progress: false
+
+env:
+  XA_MASS_REDIS_EPHEMERAL: "true"
+
+jobs:
+  build-preview:
+    name: Stage Preview Artifacts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: ./.github/actions/setup-jvm
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: '22.19.0'
+      - uses: actions/setup-python@v7.0.0
+        with:
+          python-version: '3.13'
+      - name: Install Preview prerequisites
+        run: |
+          corepack enable
+          corepack prepare pnpm@11.9.0 --activate
+          python -m pip install -r distribution/server/requirements-preview.txt
+      - name: Verify nightly runner unit contracts
+        run: |
+          python -m unittest discover -s scenarios/app-checks-jvm -p 'test_*.py'
+          python -m unittest discover -s integrations/scenario-coexistence -p 'test_*.py'
+      - name: Stage Preview Server, Host and Frontend once
+        run: >-
+          ./gradlew --no-daemon
+          :distribution:server:stagePreviewServer
+          :distribution:server:stagePreviewHost
+          :distribution:server:stagePreviewFrontend
+          --console=plain
+      - name: Upload staged Preview bundle
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: scenario-nightly-preview-${{ github.run_attempt }}
+          path: distribution/server/build/preview/**
+          if-no-files-found: error
+          retention-days: 1
+
+  app-checks-1k:
+    name: App Checks 1k-Worker Matching & Perturbation
+    needs: build-preview
+    if: github.event_name == 'schedule' || inputs.suite == 'all' || inputs.suite == 'app-checks-1k'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    services:
+      redis:
+        image: redis:7.4.10
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: ./.github/actions/setup-jvm
+        with:
+          gradle: 'false'
+      - uses: actions/setup-python@v7.0.0
+        with:
+          python-version: '3.13'
+      - name: Install Python proof dependencies
+        run: python -m pip install -r distribution/server/requirements-preview.txt
+      - name: Configure local ephemeral port range
+        run: sudo sysctl -w net.ipv4.ip_local_port_range="10000 65535"
+      - name: Restore staged Preview bundle
+        uses: actions/download-artifact@v8.0.0
+        with:
+          name: scenario-nightly-preview-${{ github.run_attempt }}
+          path: distribution/server/build/preview
+      - name: Run 1k-Worker-per-Group App Checks Nightly proof
+        run: >-
+          python scenarios/app-checks-jvm/run_nightly.py
+          --workers-per-group ${{ inputs.workers_per_group || 1000 }}
+          --port 18660
+          --redis-url redis://127.0.0.1:6379/15
+          --output scenarios/app-checks-jvm/build/ci-nightly
+      - name: Publish Step Summary
+        if: always()
+        run: |
+          if [ -f scenarios/app-checks-jvm/build/ci-nightly/summary.md ]; then
+            cat scenarios/app-checks-jvm/build/ci-nightly/summary.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Upload safe evidence
+        if: always()
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: scenario-nightly-app-checks-1k-${{ github.run_attempt }}
+          path: |
+            scenarios/app-checks-jvm/build/ci-nightly/summary.json
+            scenarios/app-checks-jvm/build/ci-nightly/summary.md
+            scenarios/app-checks-jvm/build/ci-nightly/process-resources.jsonl
+          if-no-files-found: warn
+          retention-days: 7
+
+  app-checks-retention:
+    name: App Checks 10k/100k Finite Retention & Purge
+    needs: build-preview
+    if: github.event_name == 'schedule' || inputs.suite == 'all' || inputs.suite == 'app-checks-retention'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    services:
+      redis:
+        image: redis:7.4.10
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: ./.github/actions/setup-jvm
+        with:
+          gradle: 'false'
+      - uses: actions/setup-python@v7.0.0
+        with:
+          python-version: '3.13'
+      - name: Install Python proof dependencies
+        run: python -m pip install -r distribution/server/requirements-preview.txt
+      - name: Configure local ephemeral port range
+        run: sudo sysctl -w net.ipv4.ip_local_port_range="10000 65535"
+      - name: Restore staged Preview bundle
+        uses: actions/download-artifact@v8.0.0
+        with:
+          name: scenario-nightly-preview-${{ github.run_attempt }}
+          path: distribution/server/build/preview
+      - name: Run 10k/100k App Checks finite storage retention proof
+        run: >-
+          python integrations/scenario-coexistence/run_retention_proof.py
+          --app-count ${{ inputs.workers_per_group || 1000 }}
+          --port 18720
+          --redis-url redis://127.0.0.1:6379/15
+          --output integrations/scenario-coexistence/build/ci-retention
+      - name: Upload safe retention summary
+        if: always()
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: scenario-nightly-app-checks-retention-${{ github.run_attempt }}
+          path: |
+            integrations/scenario-coexistence/build/ci-retention/summary.json
+            integrations/scenario-coexistence/build/ci-retention/heap-samples.txt
+          if-no-files-found: warn
+          retention-days: 7
+
+  coexistence-load-1k:
+    name: Product Coexistence 1k-Worker Load
+    needs: build-preview
+    if: github.event_name == 'schedule' || inputs.suite == 'all' || inputs.suite == 'coexistence-load-1k'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      redis:
+        image: redis:7.4.10
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: ./.github/actions/setup-jvm
+        with:
+          gradle: 'false'
+      - uses: actions/setup-python@v7.0.0
+        with:
+          python-version: '3.13'
+      - name: Install Python proof dependencies
+        run: python -m pip install -r distribution/server/requirements-preview.txt
+      - name: Configure local ephemeral port range
+        run: sudo sysctl -w net.ipv4.ip_local_port_range="10000 65535"
+      - name: Restore staged Preview bundle
+        uses: actions/download-artifact@v8.0.0
+        with:
+          name: scenario-nightly-preview-${{ github.run_attempt }}
+          path: distribution/server/build/preview
+      - name: Run 1k-Worker SMS + Messages coexistence load
+        run: >-
+          python integrations/scenario-coexistence/run_proof.py
+          --scenario load-1k
+          --port 18560
+          --output integrations/scenario-coexistence/build/ci-1k
+      - name: Upload safe coexistence summary
+        if: always()
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: scenario-nightly-coexistence-load-1k-${{ github.run_attempt }}
+          path: integrations/scenario-coexistence/build/ci-1k/summary.json
+          if-no-files-found: warn
+          retention-days: 7
