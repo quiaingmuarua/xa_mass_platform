@@ -303,8 +303,7 @@ finite scenario within this lane.
 business/Runtime/Lab API oracles. [TESTING](../../TESTING.md) owns source/ZIP
 selection, explicit larger-workload commands and the standalone scheduled
 `.github/workflows/scenario-nightly.yml` lane (1,000-Worker-per-Group App Checks
-window/batch/perturbation, 10k/100k finite retention and 1,000-Worker coexistence
-load outside PR Proof Gate). Generic Score/Result transitions
+window/batch/perturbation and 10k/100k finite retention outside PR Proof Gate). Generic Score/Result transitions
 remain Redis Owner/Runtime Boundary claims.
 
 **Nonclaims:** reliable receipts across failure, business-state restart recovery,
