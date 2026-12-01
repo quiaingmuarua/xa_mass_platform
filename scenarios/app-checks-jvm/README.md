@@ -438,7 +438,7 @@ Boot 分组证明用同一份 23 个 text 种子验证配置 10/1 分别产生 3
 python scenarios/app-checks-jvm/run_nightly.py --build --port 18660
 ```
 
-同一 Nightly workflow 亦并行运行 10k/100k 有限归档证明（`integrations/scenario-coexistence/run_retention_proof.py`）与 1,000-Worker 场景共存负载（`integrations/scenario-coexistence/run_proof.py --scenario load-1k`）。该 Nightly 验收建立真实规模下的业务闭环、属性/窗口观测与资源基线，不宣称生产吞吐 SLA、跨 Worker 均匀分配、严格配额或单次物理执行。
+同一 Nightly workflow 亦并行运行 10k/100k 有限归档证明（`integrations/scenario-coexistence/run_retention_proof.py`）；SMS + Messages 共存的 `load-1k` 仍由 `product-coexistence.yml` 显式手动触发维护。该 Nightly 验收建立真实规模下的业务闭环、属性/窗口观测与资源基线，不宣称生产吞吐 SLA、跨 Worker 均匀分配、严格配额或单次物理执行。
 
 ## 可选 Pool 基准
 
