@@ -100,6 +100,17 @@ extracted Preview to exercise its packaged launcher. The dedicated
 proves 105,000 actual sends without waiting for receipts. CI uploads only safe
 summary/manifest evidence and bounded process-resource samples.
 
+Scheduled 1,000-Worker-per-Group scenario coverage runs separately in
+`.github/workflows/scenario-nightly.yml` (`cron: '0 20 * * *'` and manual
+`workflow_dispatch`, outside the pull-request Proof Gate). It stages Preview
+artifacts once and runs three parallel jobs: `app-checks-1k`
+(`python scenarios/app-checks-jvm/run_nightly.py --workers-per-group 1000`,
+exercising real `assignment-window` saturation/rollover, mixed `demo-sim` batch
+capabilities, mid-batch Worker stop/restart perturbation, and continuous
+resource sampling), `app-checks-retention`
+(`python integrations/scenario-coexistence/run_retention_proof.py`), and
+`coexistence-load-1k` (`run_proof.py --scenario load-1k`).
+
 ## Proof Model
 
 Every mechanism claim has one **Primary Proof**. A repeated check elsewhere is

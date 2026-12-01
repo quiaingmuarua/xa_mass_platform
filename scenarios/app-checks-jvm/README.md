@@ -430,6 +430,16 @@ proof 显式 `app_count=0`，负载和断言保持原样。公开产物只包含
 Boot 分组证明用同一份 23 个 text 种子验证配置 10/1 分别产生 3/23 Items，
 配置保存及重启不改变原 Task 与请求关联；归档证明保持逐种子答案、整组异常排除和 CSV 一致。
 
+## 1k-Worker Nightly 场景验收
+
+`.github/workflows/scenario-nightly.yml` 提供每日独立 Nightly 场景验证（错峰运行于 `20:00 UTC`，同时支持 `workflow_dispatch` 手动按子套件或 Worker 规模触发），不进入 PR Proof Gate。其核心 runner 为 `run_nightly.py`，默认以每组 1,000 台虚拟线程 Simulator Worker（`app-a-sim`、`app-b-sim`、`demo-sim` 共 3,000 台）遍历真实 Preview 装配、真实 `assignment-window` 限频窗口（默认 `30000 ms / 4 次`，不放大为 1000）、混合批量能力（`original-carrier`、`md5-prefix`）以及运行中途停/启 100 台 `app-a-sim` Worker 的网络扰动恢复，全程每秒采样 Server/Host 进程资源和 Redis 延迟并仅上传脱敏摘要（`summary.json`、`summary.md`、`process-resources.jsonl`）。
+
+```powershell
+python scenarios/app-checks-jvm/run_nightly.py --build --port 18660
+```
+
+同一 Nightly workflow 亦并行运行 10k/100k 有限归档证明（`integrations/scenario-coexistence/run_retention_proof.py`）与 1,000-Worker 场景共存负载（`integrations/scenario-coexistence/run_proof.py --scenario load-1k`）。该 Nightly 验收建立真实规模下的业务闭环、属性/窗口观测与资源基线，不宣称生产吞吐 SLA、跨 Worker 均匀分配、严格配额或单次物理执行。
+
 ## 可选 Pool 基准
 
 现有 runner 的 `--benchmark` 模式连续运行三次独立 scope：20 个 App A Worker、
