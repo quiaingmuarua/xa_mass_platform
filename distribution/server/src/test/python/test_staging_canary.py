@@ -107,8 +107,9 @@ class StagingCanaryTest(unittest.TestCase):
     def test_validate_args_and_key_loading(self):
         args = self.canary.parse_args([])
         self.canary.validate_args(args)
-        self.assertEqual(200, args.app_checks_seeds)
-        self.assertEqual(20, args.rpc_items)
+        self.assertEqual(1000, args.app_checks_seeds)
+        self.assertEqual(100, args.rpc_items)
+        self.assertEqual(3, args.rpc_rounds)
         self.assertEqual(950, args.min_persistent_hot)
         self.assertEqual(190, args.min_staging_java_hot)
 
@@ -120,6 +121,7 @@ class StagingCanaryTest(unittest.TestCase):
             ["--runtime-url", "ftp://staging.xamass.net"],
             ["--app-checks-seeds", "0"],
             ["--rpc-items", "101"],
+            ["--rpc-rounds", "0"],
             ["--min-persistent-hot", "-1"],
             ["--timeout-seconds", "5"],
         ):
@@ -134,6 +136,7 @@ class StagingCanaryTest(unittest.TestCase):
                 "--runtime-url", "https://staging.xamass.net",
                 "--app-checks-seeds", "40",
                 "--rpc-items", "5",
+                "--rpc-rounds", "2",
                 "--output", str(out),
             ])
             client = FakeStagingClient(initial_balance=10)
@@ -146,13 +149,14 @@ class StagingCanaryTest(unittest.TestCase):
             self.assertTrue(report["passed"])
             self.assertEqual([30], client.adjustments)
             self.assertEqual(0, client.balance)
-            self.assertEqual(5, report["checks"]["rpc"]["verified"])
+            self.assertEqual(10, report["checks"]["rpc"]["verified"])
+            self.assertEqual(2, report["checks"]["rpc"]["rounds"])
             self.assertEqual(40, report["checks"]["appChecks"]["succeeded"])
             md = (out / "summary.md").read_text(encoding="utf-8")
             self.assertIn("**PASS**", md)
             self.assertIn("1000/1000 activeHot", md)
             self.assertIn("200/200 activeHot", md)
-            self.assertIn("5/5", md)
+            self.assertIn("10/10", md)
             self.assertIn("40/40", md)
 
     def test_execute_canary_fails_when_standing_fleet_below_threshold(self):
