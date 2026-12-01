@@ -14,6 +14,11 @@ import urllib.error
 import urllib.request
 import uuid
 
+ALLOWED_REQUIRED_ROLES = ("operator", "admin", "any")
+HOT_SCHEDULING_STATES = frozenset({"held-hot", "hot-score-overdue"})
+WORKER_PREVIEW_LIMIT = 1000
+SCHEDULING_OBSERVE_BATCH_SIZE = 100
+
 
 def require(condition: bool, message: str) -> None:
     if not condition:
@@ -27,8 +32,10 @@ def validate_args(args: argparse.Namespace) -> None:
         raise ValueError("--runtime-url must be an absolute HTTP(S) URL")
     if not args.access_key_env or not args.access_key_env.strip():
         raise ValueError("--access-key-env must be non-blank")
+    if args.require_role not in ALLOWED_REQUIRED_ROLES:
+        raise ValueError(f"--require-role must be one of {ALLOWED_REQUIRED_ROLES}")
     if not args.rpc_task_id or not args.rpc_task_id.strip():
-        raise ValueError("--rpc-task-id must be non-blank")
+        raise ValueError("--rpc-task-id (or STAGING_CANARY_RPC_TASK_ID) must be non-blank")
     if not args.app_check_id or not args.app_check_id.strip():
         raise ValueError("--app-check-id must be non-blank")
     if not 1 <= args.app_checks_seeds <= 10000:
@@ -120,13 +127,57 @@ class StagingClient:
         return declared, header, body
 
 
+def observe_group_fleet(client: StagingClient, worker_group_id: str) -> dict:
+    """Observe standing Worker states using operator-accessible Runtime View APIs (no admin role)."""
+    preview = client.request_json(
+        "POST",
+        f"/api/v1/runtime-view/worker-groups/{worker_group_id}/workers:preview",
+        WORKER_PREVIEW_LIMIT,
+    )
+    workers = preview.get("workers", [])
+    worker_ids = [w["workerId"] for w in workers]
+    counts = {
+        "total": preview.get("sampledCount", len(worker_ids)),
+        "activeHot": 0,
+        "paused": 0,
+        "recovery": 0,
+        "cold": 0,
+        "missing": 0,
+        "unreadable": preview.get("unreadableCount", 0),
+    }
+    for offset in range(0, len(worker_ids), SCHEDULING_OBSERVE_BATCH_SIZE):
+        batch = worker_ids[offset : offset + SCHEDULING_OBSERVE_BATCH_SIZE]
+        observed = client.request_json(
+            "POST",
+            f"/api/v1/runtime-view/worker-groups/{worker_group_id}/workers:scheduling-observe",
+            batch,
+        )
+        states_by_id = observed.get("statesByWorkerId", {})
+        for worker_id in batch:
+            state = states_by_id.get(worker_id, "missing")
+            if state in HOT_SCHEDULING_STATES:
+                counts["activeHot"] += 1
+            elif state in ("paused", "recovery", "cold", "missing"):
+                counts[state] += 1
+            else:
+                counts["missing"] += 1
+    return counts
+
+
 def render_markdown_summary(report: dict) -> str:
     status = "PASS" if report.get("passed") else "FAIL"
+    caller = report.get("caller", {})
+    caller_desc = (
+        f"`{caller.get('userId')}` (`{caller.get('role')}`)"
+        if caller.get("userId")
+        else "`unknown`"
+    )
     lines = [
         "# Staging Hourly Canary Summary",
         "",
         f"- **Result**: **{status}**",
         f"- **Target**: `{report.get('runtimeUrl')}`",
+        f"- **Caller**: {caller_desc}",
         f"- **Run Tag (UTC)**: `{report.get('runTag')}`",
         f"- **Total Elapsed**: `{report.get('elapsedSeconds')} s`",
         "",
@@ -161,7 +212,7 @@ def render_markdown_summary(report: dict) -> str:
             f"| App Checks (`{a.get('checkId')}`) | {'PASS' if a.get('passed') else 'FAIL'} | "
             f"`{a.get('succeeded')}/{a.get('seeds')}` ok in `{a.get('executionSeconds')} s` "
             f"(CSV all={exp.get('all')}, matched={exp.get('matched')}, unmatched={exp.get('unmatched')}, "
-            f"100% hashlib verified, taskId=`{a.get('taskId')}`) |"
+            f"100% hashlib verified, credits remaining=`{a.get('creditsRemaining')}`, taskId=`{a.get('taskId')}`) |"
         )
     if report.get("failure"):
         lines.extend(["", "## Failure", "", f"```text\n{report['failure']}\n```"])
@@ -193,13 +244,26 @@ def execute_canary(
     }
 
     try:
-        # 1. Standing Fleet Health Check
-        groups_resp = client.request_json("GET", "/api/v1/worker-groups?limit=50")
-        groups_by_id = {g["workerGroupId"]: g for g in groups_resp["groups"]}
-        require("persistent-workers" in groups_by_id, "Missing persistent-workers WorkerGroup on staging")
-        require("staging-java-workers" in groups_by_id, "Missing staging-java-workers WorkerGroup on staging")
-        pw_counts = groups_by_id["persistent-workers"]["workerCounts"]
-        sj_counts = groups_by_id["staging-java-workers"]["workerCounts"]
+        # 0. Caller Identity & Least-Privilege Role Verification
+        me = client.request_json("GET", "/api/v1/me")
+        caller_user_id = me["userId"]
+        role_info = me.get("role")
+        caller_role = role_info["id"] if isinstance(role_info, dict) else str(role_info)
+        caller_projects = list(me.get("projectIds", []))
+        report["caller"] = {
+            "userId": caller_user_id,
+            "role": caller_role,
+            "projectIds": caller_projects,
+        }
+        if args.require_role != "any":
+            require(
+                caller_role == args.require_role,
+                f"Expected caller role '{args.require_role}', got '{caller_role}' (userId={caller_user_id})",
+            )
+
+        # 1. Standing Fleet Health Check (operator-accessible Runtime View APIs; zero admin calls)
+        pw_counts = observe_group_fleet(client, "persistent-workers")
+        sj_counts = observe_group_fleet(client, "staging-java-workers")
         fleet_report = {
             "passed": False,
             "persistent-workers": pw_counts,
@@ -218,7 +282,7 @@ def execute_canary(
         )
         fleet_report["passed"] = True
 
-        # 2. Public-Internet RPC MD5 Canary on persistent-workers (multi-round oversubscription)
+        # 2. Public-Internet RPC MD5 Canary on persistent-workers (caller-owned RPC channel)
         total_rpc_items = 0
         verified_rpc = 0
         round_latencies: list[float] = []
@@ -268,7 +332,7 @@ def execute_canary(
             "maxRoundLatencyMillis": max(round_latencies),
         }
 
-        # 3. Public-Internet App Checks Batch Canary (staging-md5-prefix on staging-java-workers)
+        # 3. Public-Internet App Checks Batch Canary (pre-funded operator budget; zero admin self-funding)
         seeds = build_canary_seeds(run_tag, args.app_checks_seeds)
         request_id = f"hourly-canary-{run_tag}-{uuid.uuid4().hex[:8]}"
         created = client.request_json(
@@ -280,6 +344,10 @@ def execute_canary(
         route = f"/api/v1/app-checks/tasks/{task_id}"
         detail = client.request_json("GET", f"/api/v1/projects/app-checks/tasks/{task_id}")
         owner_user_id = detail["task"]["metadata"]["userId"]
+        require(
+            owner_user_id == caller_user_id,
+            f"App Checks task owner '{owner_user_id}' != authenticated caller '{caller_user_id}'",
+        )
 
         import_t0 = clock_fn()
         receipt = client.post_text_json(route + "/seeds:import", "\n".join(seeds))
@@ -292,19 +360,12 @@ def execute_canary(
 
         quote = client.request_json("GET", route + "/credits")
         require(quote["seedCount"] == len(seeds) and quote["itemCount"] == item_count, f"Quote mismatch: {quote}")
-        balance = client.request_json("GET", f"/api/v1/users/{owner_user_id}/credits")["balance"]
-        topped_up = 0
-        if balance < quote["amount"]:
-            topped_up = quote["amount"] - balance
-            client.request_json(
-                "POST",
-                f"/api/v1/users/{owner_user_id}/credits/adjustments",
-                {
-                    "requestId": str(uuid.uuid4()),
-                    "delta": topped_up,
-                    "reason": f"Staging hourly canary funding ({run_tag})",
-                },
-            )
+        balance_before = client.request_json("GET", f"/api/v1/users/{owner_user_id}/credits")["balance"]
+        require(
+            balance_before >= quote["amount"],
+            f"Insufficient credits for operator '{owner_user_id}': balance={balance_before} < required={quote['amount']}; "
+            "admin credit top-up required",
+        )
 
         exec_t0 = clock_fn()
         client.request_json(
@@ -356,6 +417,7 @@ def execute_canary(
             require(row[-1] == digest and (row[1] == "满足") == digest.startswith("0"), f"MD5 CSV oracle mismatch for {seed_val}")
         require(len(seen) == len(seeds), "CSV export missing seeds")
 
+        balance_after = client.request_json("GET", f"/api/v1/users/{owner_user_id}/credits")["balance"]
         report["checks"]["appChecks"] = {
             "passed": True,
             "checkId": args.app_check_id,
@@ -365,7 +427,9 @@ def execute_canary(
             "items": item_count,
             "succeeded": succeeded,
             "failed": failed,
-            "toppedUpCredits": topped_up,
+            "creditsBefore": balance_before,
+            "creditsCharged": quote["amount"],
+            "creditsRemaining": balance_after,
             "importSeconds": import_seconds,
             "executionSeconds": exec_seconds,
             "exports": {"all": all_cnt, "matched": matched_cnt, "unmatched": unmatched_cnt},
@@ -390,7 +454,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--runtime-url", default=os.environ.get("RUNTIME_API_URL", "https://staging.xamass.net"))
     parser.add_argument("--access-key-env", default="STAGING_CANARY_ACCESS_KEY")
-    parser.add_argument("--rpc-task-id", default="preview-accept4-rpc-persistent-workers")
+    parser.add_argument("--require-role", default="operator", choices=ALLOWED_REQUIRED_ROLES)
+    parser.add_argument("--rpc-task-id", default=os.environ.get("STAGING_CANARY_RPC_TASK_ID", ""))
     parser.add_argument("--app-check-id", default="staging-md5-prefix")
     parser.add_argument("--app-checks-seeds", type=int, default=1000)
     parser.add_argument("--rpc-items", type=int, default=100)

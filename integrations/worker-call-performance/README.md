@@ -297,24 +297,24 @@ private boot identity, credential paths and Worker/request identities stay local
 
 ### Seven-Date External Observation
 
-The [observation workflow](../../.github/workflows/external-performance-observation.yml)
-is a schedule-only entrypoint, without `workflow_dispatch`. Its seven explicit
-UTC cron entries correspond to 05:30 Asia/Shanghai on **2026-11-20 through
-2026-11-26**, inclusive (21:30 UTC on November 19 through 25). The source
-Performance Nightly remains independent. The existing workload is unchanged:
-two Groups of 5,000 Workers, one repetition, `open` mode, the three Task Any,
-Task Targeted and Direct paths, and rates `500,1000,2000`.
+The bounded seven-date scheduled campaign (`windowId=external-10k-20261120`,
+05:30 Asia/Shanghai on **2026-11-20 through 2026-11-26** inclusive;
+two Groups of 5,000 Workers, one repetition, `open` mode, Task Any / Task
+Targeted / Direct paths at rates `500,1000,2000`) has completed and its expired
+schedule-only workflow and calendar file have been retired. The reusable
+[consumer workflow](../../.github/workflows/external-performance-consumer.yml)
+and `--observation-plan` admission contract remain available for manual
+`workflow_dispatch` execution (`execution_target=external`) or future bounded
+windows.
 
-The reviewed [window configuration](../../.github/external-performance-observation.json)
-has schema 1, `windowId=external-10k-20261120`, `startDate=2026-11-20`, `days=7`,
-`localTime=05:30`, `utcOffset=+08:00`, `workersPerGroup=5000` and `repetitions=1`.
-The cron identifies the original target date; the actual event or job arrival
-date cannot replace it. A delayed event may start new work only while still on
-that target Beijing calendar date. Admission also requires the remote consumer's
-nonblocking load lock, confirmed prior cleanup and an exclusive daily claim for
-this window/date. The schedule does not wait behind a manual campaign to run later.
-An admitted campaign retains its existing 45-minute budget and 120-second stop
-budget; this does not add a midnight restart or extend a deadline.
+For any bounded observation calendar, the cron identifies the original target
+date; the actual event or job arrival date cannot replace it. A delayed event
+may start new work only while still on that target calendar date. Admission
+also requires the remote consumer's nonblocking load lock, confirmed prior
+cleanup and an exclusive daily claim for this window/date. The schedule does
+not wait behind a manual campaign to run later. An admitted campaign retains
+its existing 45-minute budget and 120-second stop budget; this does not add a
+midnight restart or extend a deadline.
 
 This is a roster of **seven calendar dates, not seven successful results**.
 A cross-date arrival, rerun, missing event, missed date, lock collision or

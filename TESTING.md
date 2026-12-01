@@ -116,10 +116,14 @@ External Release Preview observability runs hourly in
 `.github/workflows/staging-hourly-canary.yml` (`cron: '15 * * * *'` and
 `workflow_dispatch`, using `distribution/server/staging_canary.py` and the
 `release-preview-load` GitHub Environment, outside PR Proof Gate and Release
-promotion). It verifies standing Worker readiness (`persistent-workers` and
-`staging-java-workers`), executes a bounded UTF-8 MD5 RPC call and a bounded
-`app-checks` (`staging-md5-prefix`) finite batch task with CSV/MD5 verification
-over public HTTPS, and publishes safe summaries without any host-side crontab.
+promotion). It authenticates through standard `Authorization: Bearer` as a
+dedicated least-privilege `operator` user (refusing `admin` keys and never
+calling admin management or credit-adjustment endpoints), observes standing
+Worker readiness (`persistent-workers` and `staging-java-workers`) via Runtime
+View APIs, executes bounded UTF-8 MD5 RPC calls on its own RPC channel and a
+bounded `app-checks` (`staging-md5-prefix`) finite batch task with CSV/MD5
+verification over public HTTPS, and publishes safe summaries without any
+host-side crontab.
 
 ## Proof Model
 
@@ -341,12 +345,11 @@ gh workflow run worker-call-performance.yml --ref main \
   -f external_repetitions=1
 ```
 
-Manual and scheduled execution share the
+Manual external execution uses the
 [reusable consumer](.github/workflows/external-performance-consumer.yml).
-The schedule-only [observation workflow](.github/workflows/external-performance-observation.yml)
-has no manual dispatch. Its
-[fixed window](.github/external-performance-observation.json), admission, Run reuse,
-budgets, cleanup and report retention belong to the
+The Nov 20–26, 2026 fixed-date observation schedule workflow and calendar file
+have been retired; its completed window rules, admission, Run reuse, budgets,
+cleanup and report retention belong to the
 [Performance Owner](integrations/worker-call-performance/README.md#seven-date-external-observation).
 Source Nightly remains independent. Use the Owner's
 [bootstrap](integrations/worker-call-performance/README.md#bootstrap-readiness),
