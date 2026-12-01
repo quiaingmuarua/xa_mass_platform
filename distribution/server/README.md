@@ -348,6 +348,12 @@ still checks its original boundaries; it does not pretend to prove Linux ingress
 The [Release Preview guide](../../doc/guide/operations/deploy.md#release-preview)
 owns the distinction between CI evidence, a published Release and actual GCP
 deployment acceptance. The gateway example does not decide when to deploy.
+For ongoing deployed Release Preview observability without host-side crontabs,
+`distribution/server/staging_canary.py` (invoked hourly by
+`.github/workflows/staging-hourly-canary.yml` using the `release-preview-load`
+environment) checks standing Worker readiness, executes a small public-HTTPS
+UTF-8 MD5 RPC call and a small `app-checks` finite batch task with CSV oracle
+verification, and records safe summaries in GitHub Actions.
 
 ## Finite Task history
 

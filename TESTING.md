@@ -112,6 +112,15 @@ resource sampling) and `app-checks-retention`
 SMS + Messages `load-1k` remains an explicit manual `workflow_dispatch` option
 on `.github/workflows/product-coexistence.yml`.
 
+External Release Preview observability runs hourly in
+`.github/workflows/staging-hourly-canary.yml` (`cron: '15 * * * *'` and
+`workflow_dispatch`, using `distribution/server/staging_canary.py` and the
+`release-preview-load` GitHub Environment, outside PR Proof Gate and Release
+promotion). It verifies standing Worker readiness (`persistent-workers` and
+`staging-java-workers`), executes a bounded UTF-8 MD5 RPC call and a bounded
+`app-checks` (`staging-md5-prefix`) finite batch task with CSV/MD5 verification
+over public HTTPS, and publishes safe summaries without any host-side crontab.
+
 ## Proof Model
 
 Every mechanism claim has one **Primary Proof**. A repeated check elsewhere is
