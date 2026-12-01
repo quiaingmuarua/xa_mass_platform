@@ -31,10 +31,12 @@ def validate_args(args: argparse.Namespace) -> None:
         raise ValueError("--rpc-task-id must be non-blank")
     if not args.app_check_id or not args.app_check_id.strip():
         raise ValueError("--app-check-id must be non-blank")
-    if not 1 <= args.app_checks_seeds <= 2000:
-        raise ValueError("--app-checks-seeds must be in 1..2000")
+    if not 1 <= args.app_checks_seeds <= 10000:
+        raise ValueError("--app-checks-seeds must be in 1..10000")
     if not 1 <= args.rpc_items <= 100:
         raise ValueError("--rpc-items must be in 1..100")
+    if not 1 <= args.rpc_rounds <= 20:
+        raise ValueError("--rpc-rounds must be in 1..20")
     if args.min_persistent_hot < 0 or args.min_staging_java_hot < 0:
         raise ValueError("minimum activeHot thresholds must be non-negative")
     if args.timeout_seconds < 15:
@@ -149,7 +151,8 @@ def render_markdown_summary(report: dict) -> str:
         r = checks["rpc"]
         lines.append(
             f"| Public RPC (`persistent-workers`) | {'PASS' if r.get('passed') else 'FAIL'} | "
-            f"`{r.get('verified')}/{r.get('items')}` UTF-8 MD5 ok in `{r.get('latencyMillis')} ms` |"
+            f"`{r.get('verified')}/{r.get('items')}` UTF-8 MD5 across `{r.get('rounds', 1)}` round(s) "
+            f"(total `{r.get('latencyMillis')} ms`, max round `{r.get('maxRoundLatencyMillis', r.get('latencyMillis'))} ms`) |"
         )
     if "appChecks" in checks:
         a = checks["appChecks"]
@@ -215,43 +218,54 @@ def execute_canary(
         )
         fleet_report["passed"] = True
 
-        # 2. Public-Internet RPC MD5 Canary on persistent-workers
-        rpc_seeds = build_rpc_seeds(run_tag, args.rpc_items)
-        rpc_items = [
-            {
-                "messageId": f"canary-{run_tag}-{i:03d}-{uuid.uuid4().hex[:8]}",
-                "eventCode": "extension.worker.string.md5",
-                "payload": {"value": seed},
-                "workerSelector": {"executorName": "worker.any", "input": {}},
-            }
-            for i, seed in enumerate(rpc_seeds)
-        ]
-        rpc_t0 = clock_fn()
-        rpc_resp = client.request_json(
-            "POST",
-            f"/api/v1/tasks/{args.rpc_task_id}/items:call",
-            {"items": rpc_items, "waitTimeoutMillis": 30_000},
-            timeout=45,
-        )
-        rpc_ms = round((clock_fn() - rpc_t0) * 1000, 1)
+        # 2. Public-Internet RPC MD5 Canary on persistent-workers (multi-round oversubscription)
+        total_rpc_items = 0
         verified_rpc = 0
-        for item, seed in zip(rpc_items, rpc_seeds):
-            entry = rpc_resp.get(item["messageId"])
-            require(entry is not None and entry.get("status") == "succeeded", f"RPC item failed: {item['messageId']}")
-            raw_payload = entry.get("opaqueResultPayload") or entry.get("resultPayload") or entry.get("content")
-            parsed = json.loads(raw_payload) if isinstance(raw_payload, str) else raw_payload
-            expected = hashlib.md5(seed.encode("utf-8")).hexdigest()
-            require(
-                isinstance(parsed, dict) and parsed.get("valid") is True and parsed.get("md5") == expected,
-                f"RPC MD5 digest mismatch for {item['messageId']}",
+        round_latencies: list[float] = []
+        rpc_total_t0 = clock_fn()
+        for round_idx in range(args.rpc_rounds):
+            round_tag = f"{run_tag}-r{round_idx + 1}"
+            rpc_seeds = build_rpc_seeds(round_tag, args.rpc_items)
+            rpc_items = [
+                {
+                    "messageId": f"canary-{round_tag}-{i:03d}-{uuid.uuid4().hex[:8]}",
+                    "eventCode": "extension.worker.string.md5",
+                    "payload": {"value": seed},
+                    "workerSelector": {"executorName": "worker.any", "input": {}},
+                }
+                for i, seed in enumerate(rpc_seeds)
+            ]
+            round_t0 = clock_fn()
+            rpc_resp = client.request_json(
+                "POST",
+                f"/api/v1/tasks/{args.rpc_task_id}/items:call",
+                {"items": rpc_items, "waitTimeoutMillis": 30_000},
+                timeout=45,
             )
-            verified_rpc += 1
+            round_latencies.append(round((clock_fn() - round_t0) * 1000, 1))
+            total_rpc_items += len(rpc_items)
+            for item, seed in zip(rpc_items, rpc_seeds):
+                entry = rpc_resp.get(item["messageId"])
+                require(entry is not None and entry.get("status") == "succeeded", f"RPC item failed: {item['messageId']}")
+                raw_payload = entry.get("opaqueResultPayload") or entry.get("resultPayload") or entry.get("content")
+                parsed = json.loads(raw_payload) if isinstance(raw_payload, str) else raw_payload
+                expected = hashlib.md5(seed.encode("utf-8")).hexdigest()
+                require(
+                    isinstance(parsed, dict) and parsed.get("valid") is True and parsed.get("md5") == expected,
+                    f"RPC MD5 digest mismatch for {item['messageId']}",
+                )
+                verified_rpc += 1
+        rpc_ms = round((clock_fn() - rpc_total_t0) * 1000, 1)
         report["checks"]["rpc"] = {
             "passed": True,
             "taskId": args.rpc_task_id,
-            "items": len(rpc_items),
+            "rounds": args.rpc_rounds,
+            "itemsPerRound": args.rpc_items,
+            "items": total_rpc_items,
             "verified": verified_rpc,
             "latencyMillis": rpc_ms,
+            "roundLatenciesMillis": round_latencies,
+            "maxRoundLatencyMillis": max(round_latencies),
         }
 
         # 3. Public-Internet App Checks Batch Canary (staging-md5-prefix on staging-java-workers)
@@ -378,11 +392,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--access-key-env", default="STAGING_CANARY_ACCESS_KEY")
     parser.add_argument("--rpc-task-id", default="preview-accept4-rpc-persistent-workers")
     parser.add_argument("--app-check-id", default="staging-md5-prefix")
-    parser.add_argument("--app-checks-seeds", type=int, default=200)
-    parser.add_argument("--rpc-items", type=int, default=20)
+    parser.add_argument("--app-checks-seeds", type=int, default=1000)
+    parser.add_argument("--rpc-items", type=int, default=100)
+    parser.add_argument("--rpc-rounds", type=int, default=3)
     parser.add_argument("--min-persistent-hot", type=int, default=950)
     parser.add_argument("--min-staging-java-hot", type=int, default=190)
-    parser.add_argument("--timeout-seconds", type=int, default=120)
+    parser.add_argument("--timeout-seconds", type=int, default=180)
     parser.add_argument("--output", type=Path)
     return parser.parse_args(argv)
 

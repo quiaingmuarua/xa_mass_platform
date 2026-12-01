@@ -6,13 +6,17 @@ on:
   workflow_dispatch:
     inputs:
       app_checks_seeds:
-        description: Number of UTF-8 seeds for hourly staging-md5-prefix App Checks task
+        description: Number of UTF-8 seeds for hourly staging-md5-prefix App Checks task (5x 200 standing workers)
         type: number
-        default: 200
+        default: 1000
       rpc_items:
-        description: Number of UTF-8 MD5 items for persistent-workers RPC call
+        description: Number of UTF-8 MD5 items per RPC round on persistent-workers
         type: number
-        default: 20
+        default: 100
+      rpc_rounds:
+        description: Number of sequential RPC rounds on persistent-workers
+        type: number
+        default: 3
       min_persistent_hot:
         description: Minimum activeHot workers required in persistent-workers
         type: number
@@ -46,8 +50,9 @@ jobs:
         run: >-
           python3 distribution/server/staging_canary.py
           --runtime-url "${RUNTIME_API_URL}"
-          --app-checks-seeds ${{ inputs.app_checks_seeds || 200 }}
-          --rpc-items ${{ inputs.rpc_items || 20 }}
+          --app-checks-seeds ${{ inputs.app_checks_seeds || 1000 }}
+          --rpc-items ${{ inputs.rpc_items || 100 }}
+          --rpc-rounds ${{ inputs.rpc_rounds || 3 }}
           --min-persistent-hot ${{ inputs.min_persistent_hot || 950 }}
           --min-staging-java-hot ${{ inputs.min_staging_java_hot || 190 }}
           --output distribution/server/build/staging-canary
