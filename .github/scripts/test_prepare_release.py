@@ -180,6 +180,23 @@ class ReleasePromotionTest(unittest.TestCase):
             with self.subTest(version=version):
                 self.assertEqual(expected, release.release_contract(version))
 
+    def test_current_four_nine_contract_is_read_from_repository(self):
+        contract = release.ROOT / "distribution/server/RELEASE-4.9.md"
+        expected = contract.read_text(encoding="utf-8")
+        self.assertTrue(expected.startswith("# XA Mass 4.9 release"))
+        self.assertEqual(expected, release.release_contract("4.9.0"))
+
+    def test_preflight_checks_workflow_version_and_reports_missing_manual_proof(self):
+        with patch.object(release, "distribution_workflow_version", return_value="4.9.0"), \
+             patch.object(release, "api", return_value={"status": "identical"}), \
+             patch.object(release, "find_run", side_effect=ValueError("No complete manual Proof exists for release SHA")):
+            summary = release.check_preflight(self.repository, "v4.9.0", self.commit)
+            self.assertFalse(summary["readyToTag"])
+            self.assertIsNone(summary["manualProofRunId"])
+        with patch.object(release, "distribution_workflow_version", return_value="4.8.1"):
+            with self.assertRaisesRegex(ValueError, "XA_MASS_DISTRIBUTION_VERSION"):
+                release.check_preflight(self.repository, "v4.9.0", self.commit)
+
     def test_missing_minor_contract_fails_before_github_without_major_fallback(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

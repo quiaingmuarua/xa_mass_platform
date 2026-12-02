@@ -1,0 +1,101 @@
+"""Unit tests for distribution/server/verify_upgrade.py (offline, mocked HTTP)."""
+from __future__ import annotations
+
+import importlib.util
+import json
+from pathlib import Path
+import sqlite3
+import tempfile
+import unittest
+
+DISTRIBUTION_SERVER = Path(__file__).resolve().parents[3]
+
+
+def _load_module():
+    spec = importlib.util.spec_from_file_location("verify_upgrade", DISTRIBUTION_SERVER / "verify_upgrade.py")
+    module = importlib.util.module_from_spec(spec)
+    assert spec and spec.loader
+    spec.loader.exec_module(module)
+    return module
+
+
+mod = _load_module()
+
+
+class VerifyUpgradeTest(unittest.TestCase):
+    def _fake_requester(self, *, pool_status: int = 200, hot_count: int = 1000):
+        def requester(url: str, *, method: str = "GET", headers: dict | None = None, body=None, timeout=10):
+            auth = (headers or {}).get("Authorization", "")
+            if url.endswith("/actuator/health/readiness"):
+                return 200, json.dumps({"status": "UP"})
+            if url.endswith("/actuator/prometheus"):
+                if url.startswith("http://127.0.0.1"):
+                    return 200, "xa_mass_pacer_rounds_total 42\n"
+                return 404, "not found"
+            if any(url.endswith(p) for p in ("/runtime/workers", "/runtime/tasks", "/storage/tasks", "/app-checks")):
+                return 200, "<html>ok</html>"
+            if url.endswith("/api/v1/worker-groups"):
+                return (200, "{}") if auth else (401, "unauthorized")
+            if url.endswith("/api/v1/tasks/probe/rpc:prepare"):
+                return 404, "not found"
+            if url.endswith("/api/v1/runtime-view/worker-pools/summary"):
+                if not auth:
+                    return 401, "unauthorized"
+                if auth == "Bearer op-key":
+                    return 403, "forbidden"
+                return pool_status, json.dumps(
+                    {"processLocal": True, "budget": {"resident": 0}, "pools": [{"poolName": "any"}]}
+                )
+            if "/api/v1/worker-groups?limit=100" in url:
+                return 200, json.dumps(
+                    {
+                        "items": [
+                            {"workerGroupId": "persistent-workers", "counts": {"activeHot": hot_count}},
+                            {"workerGroupId": "staging-java-workers", "counts": {"activeHot": 200}},
+                        ]
+                    }
+                )
+            raise AssertionError(f"Unexpected URL: {url}")
+
+        return requester
+
+    def test_verify_upgrade_passes_when_all_contracts_hold(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp) / "control-plane.sqlite"
+            with sqlite3.connect(db) as conn:
+                conn.execute("CREATE TABLE x (id INT)")
+                conn.commit()
+            report = mod.verify_upgrade(
+                public_base_url="https://staging.xamass.net",
+                loopback_base_url="http://127.0.0.1:18182",
+                admin_key="admin-key",
+                operator_key="op-key",
+                sqlite_paths=[db],
+                expected_groups={"persistent-workers": 1000, "staging-java-workers": 200},
+                check_nginx=False,
+                requester=self._fake_requester(),
+            )
+            self.assertTrue(report["passed"], report)
+            self.assertEqual([], report["failures"])
+            self.assertEqual(200, report["public"]["adminWorkerPoolsSummary"]["status"])
+            self.assertEqual(403, report["public"]["operatorWorkerPoolsSummary"])
+            self.assertEqual("ok", report["sqlite"]["control-plane.sqlite"]["quickCheck"])
+
+    def test_verify_upgrade_fails_when_pool_route_404_or_fleet_degraded(self):
+        report = mod.verify_upgrade(
+            public_base_url="https://staging.xamass.net",
+            loopback_base_url="http://127.0.0.1:18182",
+            admin_key="admin-key",
+            operator_key="op-key",
+            sqlite_paths=[],
+            expected_groups={"persistent-workers": 1000},
+            check_nginx=False,
+            requester=self._fake_requester(pool_status=404, hot_count=950),
+        )
+        self.assertFalse(report["passed"])
+        self.assertTrue(any("worker-pools/summary" in msg for msg in report["failures"]))
+        self.assertTrue(any("persistent-workers" in msg for msg in report["failures"]))
+
+
+if __name__ == "__main__":
+    unittest.main()

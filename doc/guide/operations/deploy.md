@@ -62,7 +62,7 @@ GitHub CI 负责构建与 proof，主机消费已发布制品，不构建源码�
 | 入口 renderer | `deployment.json` 最近一次入口变更的 Release／commit／SHA、生成配置指纹 | 单独更新 renderer 不应把 Runtime 重标为其版本 |
 
 按实际已生效记录选择 renderer；不要从旧安装目录或历史排查段落推定当前版本。
-具体兼容与数据处理采用[目标 Release 契约](../../../distribution/server/RELEASE-4.8.md)。
+具体兼容与数据处理采用[目标 Release 契约](../../../distribution/server/RELEASE-4.9.md)（历史版本契约见 `distribution/server/RELEASE-*.md`）。
 已结束升级和测量的摘要见[带日期的证据](../capabilities.md#external-public-closeout)，不是实时状态表。
 
 ### 访问与凭据
@@ -129,6 +129,7 @@ Runtime 用户目录决定角色与 Project 授权。Worker 使用独立的共�
 不得自动清 Redis、重放未知业务请求或维护本次范围之外的旧 scope。
 
 升级只消费不可变制品并核对指纹；不覆盖正在运行的 JAR／网页，不同时启用两个同 scope Pacer。
+优先使用标准单机脚本 `distribution/server/upgrade_host.py`（`preflight` → `upgrade --dry-run` → `upgrade` → 验收后 `cleanup`）与只读冒烟脚本 `distribution/server/verify_upgrade.py`，以及打 tag 前的 `.github/scripts/prepare_release.py --check`，避免手工拼接易错 SSH 命令、漏刷 Nginx 网关路由或用普通 `cp` 备份 WAL 模式 SQLite。
 验收至少核对身份／配置、服务就绪、入口认证、一次经外部 Worker 的有限任务和结果。
 本次涉及 Console 行为时再做对应网页交互。记录通过、失败、未覆盖与待验收，不用 HTTP 成功代替网页操作。
 完成验收后按既有规则删除旧安装和本次临时恢复点，关闭操作记录；GitHub Release 保留制品归档。
