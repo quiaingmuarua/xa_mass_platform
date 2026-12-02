@@ -4,9 +4,9 @@ This module owns Runtime and Scenario Preview ZIP delivery, frontend and
 documentation-site builds, diagnostic dictionaries, Preview process assembly
 and archive verification.
 
-The current [4.8 release contract](RELEASE-4.8.md) retains version-specific
-requirements, upgrade constraints and fixed links to earlier [4.7](RELEASE-4.7.md),
-[4.6](RELEASE-4.6.md), [4.5](RELEASE-4.5.md), [4.4](RELEASE-4.4.md) and older release records. Current mechanisms remain in their Owners.
+The current [4.9 release contract](RELEASE-4.9.md) retains version-specific
+requirements, upgrade constraints and fixed links to earlier [4.8](RELEASE-4.8.md),
+[4.7](RELEASE-4.7.md), [4.6](RELEASE-4.6.md), [4.5](RELEASE-4.5.md), [4.4](RELEASE-4.4.md) and older release records. Current mechanisms remain in their Owners.
 A Release publishes three components: the Runtime, the Worker SDK and the Worker Simulator kit.
 Use the [Release Preview guide](../../doc/guide/operations/deploy.md#release-preview)
 for GCP's role, deployment cadence and environment handoff rather than inferring
@@ -218,7 +218,7 @@ against source and extracted Runtime, identified explicitly as a test capability
 
 For an already running consumer, building this repository does not replace its
 locked installation. A local candidate ZIP is acceptance output, not a published
-Release. Formal delivery separately follows the [current release contract](RELEASE-4.8.md):
+Release. Formal delivery separately follows the [current release contract](RELEASE-4.9.md):
 publish immutable artifacts, update the consumer's exact version/commit/checksums,
 resolve into a separate installation, and switch deliberately. Apply the target
 release's configuration and data instructions; when it requires a fresh Redis scope,
@@ -357,6 +357,14 @@ endpoints or credit self-funding), checks standing Worker readiness via
 Runtime View APIs, executes bounded public-HTTPS UTF-8 MD5 RPC calls on the
 operator's own RPC channel and a bounded `app-checks` finite batch task with
 CSV oracle verification, and records safe summaries in GitHub Actions.
+For authorized Release Preview host upgrades, `distribution/server/upgrade_host.py`
+standardizes single-operator `operations.log` lock checks, SHA256/manifest verification,
+WAL-safe SQLite online backups, default Nginx staging-ingress re-rendering with diff and
+`nginx -t` validation, atomic symlink/`start-runtime` switching, and structured updates to
+`release.json`/`deployment.json`/`operations.log` (with `--dry-run` and post-acceptance
+`cleanup`). `distribution/server/verify_upgrade.py` runs read-only post-upgrade smoke
+checks (readiness, Prometheus, SQLite `quick_check`, auth/route boundaries, standing fleet
+convergence and `nginx -t`) and outputs a single JSON evidence report without echoing keys.
 
 ## Finite Task history
 

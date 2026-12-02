@@ -218,13 +218,64 @@ def prepare(repository: str, tag: str, commit: str, output: Path) -> None:
     print(f"Draft ready: {tag} commit={commit} proofRun={run['id']} assets={len(assets)}")
 
 
+def distribution_workflow_version() -> str:
+    workflow = ROOT / ".github/workflows/proof-ci.yml"
+    require(workflow.is_file(), "Proof CI workflow is missing")
+    match = re.search(r'^\s*XA_MASS_DISTRIBUTION_VERSION:\s*"([0-9]+\.[0-9]+\.[0-9]+)"\s*$',
+                      workflow.read_text(encoding="utf-8"), re.MULTILINE)
+    require(match is not None, "XA_MASS_DISTRIBUTION_VERSION not found in proof-ci.yml")
+    return match.group(1)
+
+
+def check_preflight(repository: str, tag: str, commit: str) -> dict:
+    """Validate release prerequisites before pushing a tag or promoting a Draft."""
+    require(bool(re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", tag)), "Release tag must be v<major>.<minor>.<patch>")
+    require(bool(re.fullmatch(r"[0-9a-f]{40}", commit)), "Release commit must be a full SHA")
+    version = tag[1:]
+    release_contract(version)
+    workflow_version = distribution_workflow_version()
+    require(
+        workflow_version == version,
+        f"proof-ci.yml XA_MASS_DISTRIBUTION_VERSION={workflow_version} differs from requested {version}",
+    )
+    comparison = api(f"repos/{repository}/compare/{commit}...main")
+    require(comparison["status"] in {"identical", "ahead"}, "Release commit does not belong to main")
+    proof_run_id: int | None = None
+    proof_status = "ready"
+    try:
+        run, _ = find_run(repository, commit)
+        proof_run_id = int(run["id"])
+    except ValueError as missing:
+        proof_status = str(missing)
+    summary = {
+        "tag": tag,
+        "version": version,
+        "commit": commit,
+        "workflowVersion": workflow_version,
+        "contractPresent": True,
+        "commitOnMain": True,
+        "manualProofRunId": proof_run_id,
+        "manualProofStatus": proof_status,
+        "readyToTag": proof_run_id is not None,
+    }
+    print(json.dumps(summary, indent=2))
+    return summary
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repository", required=True)
     parser.add_argument("--tag", required=True)
     parser.add_argument("--commit", required=True)
     parser.add_argument("--output", type=Path, default=ROOT / "build/release-candidate")
+    parser.add_argument("--check", action="store_true",
+                        help="Preflight release contract, proof-ci.yml version, and manual Proof availability without creating a Draft")
     options = parser.parse_args()
+    if options.check:
+        summary = check_preflight(options.repository, options.tag, options.commit)
+        if not summary["readyToTag"]:
+            raise SystemExit(2)
+        return
     prepare(options.repository, options.tag, options.commit, options.output)
 
 
