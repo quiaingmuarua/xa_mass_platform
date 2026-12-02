@@ -8,6 +8,7 @@ emitting one structured JSON evidence report without ever printing access keys.
 from __future__ import annotations
 
 import argparse
+from contextlib import closing
 from datetime import datetime, timezone
 import json
 from pathlib import Path
@@ -47,7 +48,7 @@ def read_key_file(path: Path) -> str:
 
 def check_sqlite(path: Path) -> dict:
     uri = f"file:{path.resolve().as_posix()}?mode=ro"
-    with sqlite3.connect(uri, uri=True) as conn:
+    with closing(sqlite3.connect(uri, uri=True)) as conn:
         quick = conn.execute("PRAGMA quick_check").fetchone()
         mode = conn.execute("PRAGMA journal_mode").fetchone()
     status = str(quick[0]) if quick else "empty"
