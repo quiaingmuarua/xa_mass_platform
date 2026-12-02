@@ -49,9 +49,9 @@ class VerifyUpgradeTest(unittest.TestCase):
             if "/api/v1/worker-groups?limit=100" in url:
                 return 200, json.dumps(
                     {
-                        "items": [
-                            {"workerGroupId": "persistent-workers", "counts": {"activeHot": hot_count}},
-                            {"workerGroupId": "staging-java-workers", "counts": {"activeHot": 200}},
+                        "groups": [
+                            {"workerGroupId": "persistent-workers", "workerCounts": {"activeHot": hot_count}},
+                            {"workerGroupId": "staging-java-workers", "workerCounts": {"activeHot": 200}},
                         ]
                     }
                 )

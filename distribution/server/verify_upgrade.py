@@ -168,14 +168,16 @@ def verify_upgrade(
         if groups_code != 200:
             failures.append(f"admin GET /api/v1/worker-groups failed: HTTP {groups_code}")
         else:
+            parsed_groups = json.loads(groups_body)
+            raw_groups = parsed_groups.get("groups") or parsed_groups.get("items") or []
             items = {
                 item["workerGroupId"]: item
-                for item in json.loads(groups_body).get("items", [])
+                for item in raw_groups
                 if "workerGroupId" in item
             }
             for group_id, min_hot in expected_groups.items():
                 entry = items.get(group_id)
-                counts = (entry or {}).get("counts") or {}
+                counts = (entry or {}).get("workerCounts") or (entry or {}).get("counts") or {}
                 active_hot = int(counts.get("activeHot", 0))
                 fleet_report[group_id] = {
                     "present": entry is not None,
