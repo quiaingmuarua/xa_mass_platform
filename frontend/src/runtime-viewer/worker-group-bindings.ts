@@ -59,42 +59,99 @@ export type WorkerGroupBindingsLoader = (
 ) => Promise<WorkerGroupBindings>;
 
 export function mockWorkerGroupBindings(workerGroupId: string): WorkerGroupBindings {
+  const appCheckSimGroup =
+    workerGroupId === "app-a-sim" || workerGroupId === "app-b-sim"
+      ? {
+          workerGroupId,
+          attributes: { source: "mock-preview" },
+          eventCodes: [
+            "extension.worker.app.registration.check",
+            "extension.worker.message.send"
+          ]
+        }
+      : workerGroupId === "demo-sim"
+        ? {
+            workerGroupId,
+            attributes: { source: "mock-preview" },
+            eventCodes: [
+              "extension.worker.string.md5",
+              "extension.worker.string.md5.batch",
+              "extension.worker.string.sha1",
+              "extension.worker.string.base64.encode",
+              "extension.worker.phonenumber.original-carrier",
+              "extension.worker.phonenumber.original-carrier.batch",
+              "extension.worker.integer.uint32-prime",
+              "extension.worker.sms.number.lease",
+              "extension.worker.message.send"
+            ]
+          }
+        : null;
   const workerGroup =
+    appCheckSimGroup ??
     MOCK_WORKER_GROUPS.find((group) => group.workerGroupId === workerGroupId) ??
     MOCK_AGENT_GROUPS.find((group) => group.workerGroupId === workerGroupId)
       ?.workerGroup ??
     null;
-  const anyEnabled = MOCK_WORKER_GROUPS.some(
-    (group) => group.workerGroupId === workerGroupId
-  );
+  const anyEnabled =
+    appCheckSimGroup !== null ||
+    MOCK_WORKER_GROUPS.some((group) => group.workerGroupId === workerGroupId);
   const window =
-    workerGroupId === "scenario-phone-number-workers"
+    workerGroupId === "app-a-sim" || workerGroupId === "app-b-sim"
       ? {
-          poolName: "phone-window-demo",
-          functionName: "worker.phone-window-demo",
-          timestampProperty: "demoAssignedAt",
-          countProperty: "demoAssignmentCount",
+          poolName: "assignment-window",
+          functionName: "worker.assignment.available",
+          timestampProperty: "lastAssignedAt",
+          countProperty: "windowAssignmentCount",
           windowMillis: 60000,
           maxCount: 10,
           feedback: {
             observationEventName: "worker.assigned" as const,
-            messageEvents: ["extension.worker.phonenumber.original-carrier"]
+            messageEvents: ["extension.worker.app.registration.check"]
           }
         }
-      : workerGroupId === "android-demo-workers"
+      : workerGroupId === "scenario-phone-number-workers"
         ? {
-            poolName: "device-window",
-            functionName: "worker.device.available",
-            timestampProperty: "deviceAssignedAt",
-            countProperty: "deviceAssignmentCount",
+            poolName: "phone-window-demo",
+            functionName: "worker.phone-window-demo",
+            timestampProperty: "demoAssignedAt",
+            countProperty: "demoAssignmentCount",
             windowMillis: 60000,
             maxCount: 10,
             feedback: {
               observationEventName: "worker.assigned" as const,
-              messageEvents: ["extension.worker.android.string.digest"]
+              messageEvents: ["extension.worker.phonenumber.original-carrier"]
             }
           }
-        : null;
+        : workerGroupId === "android-demo-workers"
+          ? {
+              poolName: "device-window",
+              functionName: "worker.device.available",
+              timestampProperty: "deviceAssignedAt",
+              countProperty: "deviceAssignmentCount",
+              windowMillis: 60000,
+              maxCount: 10,
+              feedback: {
+                observationEventName: "worker.assigned" as const,
+                messageEvents: ["extension.worker.android.string.digest"]
+              }
+            }
+          : null;
+  const extraPools =
+    workerGroupId === "demo-sim"
+      ? ["country", "messaging"]
+      : workerGroupId === "app-a-sim" || workerGroupId === "app-b-sim"
+        ? ["messaging"]
+        : [];
+  const extraFunctions =
+    workerGroupId === "demo-sim"
+      ? [
+          { name: "worker.country", poolName: "country" },
+          { name: "worker.messaging.available", poolName: "messaging" },
+          { name: "worker.phone", poolName: null }
+        ]
+      : workerGroupId === "app-a-sim" || workerGroupId === "app-b-sim"
+        ? [{ name: "worker.messaging.available", poolName: "messaging" }]
+        : [];
   return structuredClone({
     workerGroupId,
     workerGroup,
@@ -105,10 +162,15 @@ export function mockWorkerGroupBindings(workerGroupId: string): WorkerGroupBindi
         : p.workerGroupIds.includes(workerGroupId)
     ).map(({ projectId, workerGroupSource }) => ({ projectId, workerGroupSource })),
     matching: {
-      pools: [...(anyEnabled ? ["any"] : []), ...(window ? [window.poolName] : [])],
+      pools: [
+        ...(anyEnabled ? ["any"] : []),
+        ...extraPools,
+        ...(window ? [window.poolName] : [])
+      ],
       functions: [
         { name: "workerId", poolName: null },
         ...(anyEnabled ? [{ name: "worker.any", poolName: "any" }] : []),
+        ...extraFunctions,
         ...(window ? [{ name: window.functionName, poolName: window.poolName }] : [])
       ]
     },
