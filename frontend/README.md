@@ -442,8 +442,11 @@ The desktop workspace provides unified top navigation tabs: **当前任务** (`/
 **历史归档** (`/app-checks?view=history`, when a history source is available) and
 admin-only **检查配置** (`/app-checks?view=configuration`), with an admin secondary link
 to the cross-Project platform history view at `/storage/tasks?project=app-checks`.
-One JSON document covers all checks alongside a read-only overview table;
-there is no separate add-check form.
+One JSON document covers all checks alongside an interactive capability-mapping overview table and
+4-stage mapping detail panel (business entry & billing, contract/parameter mapping with `typeDefaults`
+vs item override provenance, target Group/Event binding, and scheduling Pool/Selector plus read-only
+host fixed-window/Platform Properties/Feedback alignment diagnostics loaded from
+`/api/v1/runtime-view/worker-groups/{groupId}/bindings`); there is no separate add-check form.
 Opening configuration or history directly does not load Runtime Tasks. Switching tabs keeps the Task
 table mounted, preserving filters and scrolling without another list request.
 Task drafts and the JSON editor text survive navigation within the current login.

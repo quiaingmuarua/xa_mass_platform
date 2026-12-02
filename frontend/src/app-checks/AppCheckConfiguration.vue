@@ -1,9 +1,18 @@
 <script setup lang="ts">
-import { computed, markRaw, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, inject, markRaw, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { Refresh } from "@element-plus/icons-vue";
+import { canUseConsole } from "@/access-policy";
 import { TaskApiError } from "@/task-caller";
-import { captureTaskCaller } from "@/console-identity";
-import type { Catalog } from "./model";
+import { captureTaskCaller, consoleIdentity } from "@/console-identity";
+import { runtimeViewerConfigKey } from "@/runtime-context";
+import {
+  createWorkerGroupBindingsLoader,
+  createWorkerGroupBindingsState,
+  type WorkerGroupBindingsLoader
+} from "@/runtime-viewer/worker-group-bindings";
+import AppCheckMappingPanel from "./AppCheckMappingPanel.vue";
+import { buildCheckMappings } from "./mapping";
+import { seedTypeLabel, type Catalog } from "./model";
 import { scenarioConfiguration, type ConfigurationReadState } from "./configuration";
 import {
   parseConfigurationDocument,
@@ -15,7 +24,7 @@ import {
   AppCheckConfigurationUnconfirmed,
   type AppCheckTaskSource
 } from "./task-source";
-import { timestamp } from "./workbench";
+import { quantity, timestamp } from "./workbench";
 import ConfigurationRows from "./ConfigurationRows.vue";
 
 const props = defineProps<{
@@ -24,13 +33,27 @@ const props = defineProps<{
   session: ConfigurationSession;
   read: ConfigurationReadState;
   returnToCreate: boolean;
+  bindingsLoader?: WorkerGroupBindingsLoader;
 }>();
 const emit = defineEmits<{ refresh: []; returnToDraft: [] }>();
+const identity = consoleIdentity.requireCurrent();
 const caller = captureTaskCaller();
+const canReadRuntime = canUseConsole(identity, "runtime.view");
+const runtimeConfig = inject(runtimeViewerConfigKey, undefined);
+const effectiveBindingsLoader = computed<WorkerGroupBindingsLoader | undefined>(() => {
+  if (props.bindingsLoader) return props.bindingsLoader;
+  if (!canReadRuntime || !runtimeConfig) return undefined;
+  return createWorkerGroupBindingsLoader(runtimeConfig);
+});
+const bindingsState = effectiveBindingsLoader.value
+  ? createWorkerGroupBindingsState(effectiveBindingsLoader.value)
+  : undefined;
+
 const state = props.session;
 const busy = ref(false),
   heading = ref<HTMLElement>(),
-  editor = ref<HTMLTextAreaElement>();
+  editor = ref<HTMLTextAreaElement>(),
+  selectedCheckId = ref<string>("");
 const editing = computed(() => state.draft !== undefined);
 const display = computed(
   () =>
@@ -38,27 +61,77 @@ const display = computed(
     formatConfigurationDocument(state.snapshot?.saved.configuration ?? {})
 );
 const common = computed(() => scenarioConfiguration(props.catalog, props.source.mode));
-const savedCheckSummaries = computed(() => {
-  const checks = state.snapshot?.saved.configuration.checks;
-  if (!checks || typeof checks !== "object" || Array.isArray(checks)) return [];
-  return Object.entries(checks as Record<string, Record<string, unknown>>)
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([checkId, item]) => {
-      const exec =
-        item && typeof item.execution === "object" && item.execution !== null
-          ? (item.execution as Record<string, unknown>)
-          : undefined;
-      return {
-        checkId,
-        label: typeof item?.label === "string" ? item.label : checkId,
-        checkType: typeof item?.checkType === "string" ? item.checkType : "—",
-        workerGroupId:
-          typeof item?.workerGroupId === "string" ? item.workerGroupId : "—",
-        unitPrice: typeof item?.unitPrice === "number" ? item.unitPrice : "—",
-        seedsPerItem: typeof exec?.seedsPerItem === "number" ? exec.seedsPerItem : 1
-      };
-    });
-});
+const mappingModel = computed(() =>
+  state.snapshot
+    ? buildCheckMappings(
+        state.snapshot,
+        bindingsState ? (groupId) => bindingsState.entry(groupId) : undefined
+      )
+    : { checks: [], removedChecks: [], totalDiagnostics: 0 }
+);
+const selectedMapping = computed(
+  () =>
+    mappingModel.value.checks.find((item) => item.checkId === selectedCheckId.value) ??
+    mappingModel.value.checks[0]
+);
+const referencedGroups = computed(() => [
+  ...new Set(mappingModel.value.checks.map((item) => item.workerGroupId))
+]);
+const anyBindingsLoading = computed(() =>
+  bindingsState
+    ? referencedGroups.value.some((groupId) => bindingsState.entry(groupId).loading)
+    : false
+);
+const editHostReferences = computed(() =>
+  bindingsState
+    ? referencedGroups.value.map((groupId) => ({
+        groupId,
+        entry: bindingsState.entry(groupId)
+      }))
+    : []
+);
+let generation = 0,
+  disposed = false;
+function refreshGroupBindings(groupId?: string) {
+  if (!bindingsState || disposed) return;
+  const targets = groupId ? [groupId] : referencedGroups.value;
+  for (const id of targets) void bindingsState.refresh(id);
+}
+watch(
+  referencedGroups,
+  (groups) => {
+    if (!bindingsState || disposed) return;
+    for (const groupId of groups) {
+      const entry = bindingsState.entry(groupId);
+      if (!entry.snapshot && !entry.loading && !entry.error) {
+        void bindingsState.refresh(groupId);
+      }
+    }
+  },
+  { immediate: true }
+);
+watch(
+  () => mappingModel.value.checks.map((item) => item.checkId),
+  (ids) => {
+    if (!ids.length) {
+      selectedCheckId.value = "";
+    } else if (!ids.includes(selectedCheckId.value)) {
+      selectedCheckId.value = ids[0];
+    }
+  },
+  { immediate: true }
+);
+watch(
+  consoleIdentity.current,
+  (next) => {
+    if (next !== identity) {
+      disposed = true;
+      generation++;
+      bindingsState?.dispose();
+    }
+  },
+  { flush: "sync" }
+);
 const canSave = computed(
   () =>
     editing.value &&
@@ -68,8 +141,6 @@ const canSave = computed(
     !state.stale &&
     state.baseFingerprint === state.snapshot?.saved.fingerprint
 );
-let generation = 0,
-  disposed = false;
 async function load(refreshCatalog = false) {
   if (busy.value || state.saving) return;
   const token = ++generation;
@@ -82,6 +153,7 @@ async function load(refreshCatalog = false) {
     state.readAt = Date.now();
     state.stale = false;
     state.error = "";
+    if (refreshCatalog) refreshGroupBindings();
     if (!state.uncertain) state.notice = "";
     if (state.uncertain) {
       const submitted = state.submittedText;
@@ -206,6 +278,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   disposed = true;
   generation++;
+  bindingsState?.dispose();
   if (state.saving) {
     state.uncertain = true;
     state.error = "离开页面时配置保存尚未确认，请重新读取核对。";
@@ -277,43 +350,180 @@ defineExpose({ focusHeading: () => heading.value?.focus({ preventScroll: true })
         >已保存指纹 {{ state.snapshot.saved.fingerprint.slice(0, 12) }} · 当前生效指纹
         {{ state.snapshot.effective.fingerprint.slice(0, 12) }}</span
       >
-      <strong v-if="state.snapshot.restartRequired">待重启生效</strong>
-      <span v-else class="checks-hint">已生效</span>
+      <div class="checks-configuration-toolbar__right">
+        <span
+          v-if="mappingModel.totalDiagnostics > 0"
+          class="checks-diag-pill is-warning"
+        >
+          {{ mappingModel.totalDiagnostics }} 项宿主绑定告警
+        </span>
+        <strong v-if="state.snapshot.restartRequired">待重启生效</strong>
+        <span v-else class="checks-hint">已生效</span>
+      </div>
     </div>
     <section
-      v-if="savedCheckSummaries.length && !editing"
+      v-if="mappingModel.checks.length && !editing"
       class="checks-surface checks-config-overview"
       aria-label="已保存检查能力概览"
     >
+      <div class="checks-config-overview__bar">
+        <span class="checks-hint-inline">
+          点击任意能力行查看 4 段映射与宿主窗口/属性约束（共
+          {{ quantity(mappingModel.checks.length) }} 项）
+        </span>
+        <el-button
+          v-if="bindingsState"
+          size="small"
+          :icon="Refresh"
+          :loading="anyBindingsLoading"
+          @click="refreshGroupBindings()"
+        >
+          刷新全部绑定
+        </el-button>
+      </div>
       <table class="checks-table checks-mini-overview">
         <thead>
           <tr>
-            <th>checkId</th>
-            <th>名称</th>
-            <th>契约类型</th>
-            <th>WorkerGroup</th>
-            <th>单价</th>
-            <th>分组大小</th>
+            <th>checkId / 名称</th>
+            <th>契约类型 / 种子</th>
+            <th>目标 Group & Event</th>
+            <th>调度 Pool / 频控摘要</th>
+            <th>单价 / 分组</th>
+            <th>状态 / 体检</th>
           </tr>
         </thead>
         <tbody>
-          <tr v-for="row in savedCheckSummaries" :key="row.checkId">
+          <tr
+            v-for="row in mappingModel.checks"
+            :key="row.checkId"
+            class="checks-overview-row"
+            :class="{ 'is-selected': selectedMapping?.checkId === row.checkId }"
+            @click="selectedCheckId = row.checkId"
+          >
             <td>
-              <code>{{ row.checkId }}</code>
+              <button
+                type="button"
+                class="checks-task-link"
+                :aria-pressed="selectedMapping?.checkId === row.checkId"
+                @click.stop="selectedCheckId = row.checkId"
+              >
+                {{ row.label }}
+              </button>
+              <code class="checks-task-id">{{ row.checkId }}</code>
             </td>
-            <td>{{ row.label }}</td>
             <td>
               <code>{{ row.checkType }}</code>
+              <small class="checks-overview-sub">{{
+                seedTypeLabel(row.seedType)
+              }}</small>
             </td>
             <td>
               <code>{{ row.workerGroupId }}</code>
+              <small class="checks-overview-sub" :title="row.eventCode">{{
+                row.eventCode
+              }}</small>
             </td>
-            <td class="checks-number">{{ row.unitPrice }} 积分</td>
-            <td class="checks-number">{{ row.seedsPerItem }}</td>
+            <td>
+              <code class="checks-pool-brief">{{ row.poolBrief }}</code>
+              <small class="checks-overview-sub">{{ row.selector.executorName }}</small>
+            </td>
+            <td class="checks-number">
+              {{ quantity(row.unitPrice) }} 积分
+              <small class="checks-overview-sub"
+                >每项 {{ row.seedsPerItem }} 种子</small
+              >
+            </td>
+            <td>
+              <div class="checks-overview-badges">
+                <span class="checks-diff-pill" :class="'is-' + row.diffStatus">
+                  {{
+                    row.diffStatus === "effective"
+                      ? "已生效"
+                      : row.diffStatus === "added"
+                        ? "新增"
+                        : "已修改"
+                  }}
+                </span>
+                <span v-if="row.diagnostics.length" class="checks-diag-pill is-warning">
+                  {{ row.diagnostics.length }} 告警
+                </span>
+                <span
+                  v-else-if="row.bindingsStatus === 'ready'"
+                  class="checks-diag-pill is-ok"
+                >
+                  已对齐
+                </span>
+              </div>
+            </td>
           </tr>
         </tbody>
       </table>
+      <p
+        v-if="mappingModel.removedChecks.length"
+        class="checks-hint checks-removed-note"
+        role="status"
+      >
+        待重启移除的生效检查项：
+        <code
+          v-for="item in mappingModel.removedChecks"
+          :key="item.checkId"
+          class="checks-removed-chip"
+          >{{ item.checkId }} ({{ item.label }})</code
+        >
+      </p>
     </section>
+
+    <AppCheckMappingPanel
+      v-if="selectedMapping && !editing"
+      :mapping="selectedMapping"
+      :can-read-runtime="canReadRuntime"
+      :bindings-loading="
+        bindingsState
+          ? bindingsState.entry(selectedMapping.workerGroupId).loading
+          : false
+      "
+      @refresh-bindings="refreshGroupBindings"
+    />
+
+    <details
+      v-if="editing && editHostReferences.length"
+      class="checks-auxiliary checks-edit-bindings-ref"
+    >
+      <summary>当前宿主 Group / Event / Pool 只读参考</summary>
+      <div
+        v-for="{ groupId, entry } in editHostReferences"
+        :key="groupId"
+        class="checks-edit-bindings-ref__group"
+      >
+        <strong>{{ groupId }}</strong>
+        <template v-if="entry.snapshot">
+          <p class="checks-hint">
+            已声明事件：{{
+              entry.snapshot.workerGroup?.eventCodes.join("、") || "未注册"
+            }}
+          </p>
+          <p class="checks-hint">
+            可用 Pool：{{ entry.snapshot.matching.pools.join("、") || "无" }} ·
+            查询函数：{{
+              entry.snapshot.matching.functions.map((fn) => fn.name).join("、") || "无"
+            }}
+          </p>
+          <p
+            v-for="win in entry.snapshot.fixedWindowPools"
+            :key="win.poolName"
+            class="checks-hint"
+          >
+            窗口 {{ win.poolName }}（{{ win.windowMillis }} ms /
+            {{ win.maxCount }} 次）· 属性 {{ win.timestampProperty }}/{{
+              win.countProperty
+            }}
+            · Feedback 事件：{{ win.feedback.messageEvents.join("、") }}
+          </p>
+        </template>
+        <p v-else-if="entry.loading" class="checks-hint">正在读取宿主绑定…</p>
+        <p v-else-if="entry.error" class="checks-error">{{ entry.error }}</p>
+      </div>
+    </details>
     <p v-if="editing" class="checks-hint" role="status">
       编辑基于指纹
       {{ state.baseFingerprint?.slice(0, 12) }}。重新读取和离开返回保留原文本。checks 以
