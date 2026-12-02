@@ -188,7 +188,7 @@ class ServerArchitectureBoundaryTest {
                     );
         }
 
-        assertThat(countJavaSources(CONTROLLERS)).isEqualTo(17L);
+        assertThat(countJavaSources(CONTROLLERS)).isEqualTo(18L);
         assertThat(CONTRACTS.resolve("ApiErrorResponse.java"))
                 .isRegularFile();
         assertThat(CONTRACTS.resolve("ActionOutcome.java"))
@@ -207,6 +207,7 @@ class ServerArchitectureBoundaryTest {
                         "TaskRpcPrepareRequest",
                         "WorkerGroupRegisterRequest",
                         "WorkerConnectionControlRequest",
+                        "WorkerPoolObserveRequest",
                         "WorkerPreparationRequest",
                         "WorkerResultRequest"
                 );
