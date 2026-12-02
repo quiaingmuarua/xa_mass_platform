@@ -1,4 +1,5 @@
 import { checkLabel, countryLabel, type Catalog, type CheckTask } from "./model";
+import { formatRefillListSummary, formatWorkerSelectorSummary } from "./mapping";
 
 export interface TaskPolicySnapshot {
   priority: number;
@@ -72,9 +73,56 @@ export function policySection(
 }
 
 export function savedTaskConfiguration(task: CheckTask, mode: "api" | "mock") {
+  const formattedSelector =
+    task.workerSelector &&
+    typeof task.workerSelector === "object" &&
+    "executorName" in task.workerSelector &&
+    typeof (task.workerSelector as { executorName: unknown }).executorName === "string"
+      ? formatWorkerSelectorSummary(
+          task.workerSelector as { executorName: string; input: unknown }
+        )
+      : task.workerSelector
+        ? JSON.stringify(task.workerSelector)
+        : undefined;
+  const formattedRefill = Array.isArray(task.refill)
+    ? formatRefillListSummary(
+        task.refill as {
+          poolName: string;
+          target: Record<string, string[]>;
+          count: number;
+        }[]
+      )
+    : task.refill
+      ? JSON.stringify(task.refill)
+      : undefined;
+
+  const source: ConfigurationSource = mode === "mock" ? "mock" : "task";
+  let policy: ConfigurationSection;
+  if (mode === "mock") {
+    policy = policySection(task.mockPolicy, source);
+  } else if (task.taskPriority !== undefined || task.taskMaxRetryTimes !== undefined) {
+    const rows: { label: string; value: string }[] = [];
+    const missing: string[] = [];
+    if (task.taskPriority !== undefined)
+      rows.push(row("优先级", number(task.taskPriority)));
+    else missing.push("优先级");
+    if (task.taskMaxRetryTimes !== undefined)
+      rows.push(row("最大重试", `${number(task.taskMaxRetryTimes)} 次`));
+    else missing.push("最大重试");
+    missing.push("有效期");
+    policy = {
+      source,
+      scope: "任务",
+      rows,
+      unavailable: `${absent}：${missing.join("、")}。`
+    };
+  } else {
+    policy = policySection(undefined, source);
+  }
+
   return {
     binding: {
-      source: mode === "mock" ? "mock" : "task",
+      source,
       scope: "任务",
       rows: [
         row(
@@ -99,16 +147,10 @@ export function savedTaskConfiguration(task: CheckTask, mode: "api" | "mock") {
           "每个执行项种子上限",
           task.seedsPerItem === undefined ? undefined : String(task.seedsPerItem)
         ),
-        row(
-          "Worker 查询",
-          task.workerSelector ? JSON.stringify(task.workerSelector) : undefined
-        ),
-        row("供给声明", task.refill ? JSON.stringify(task.refill) : undefined)
+        row("Worker 查询", formattedSelector),
+        row("供给声明", formattedRefill)
       ]
     } satisfies ConfigurationSection,
-    policy: policySection(
-      mode === "mock" ? task.mockPolicy : undefined,
-      mode === "mock" ? "mock" : "task"
-    )
+    policy
   };
 }

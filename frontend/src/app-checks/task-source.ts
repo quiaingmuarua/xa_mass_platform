@@ -364,6 +364,14 @@ export function checkTaskView(entry: ProjectTask): CheckTask {
     ...(entry.task?.name ? { name: entry.task.name } : {}),
     ...(metadata.userId ? { userId: metadata.userId } : {})
   };
+  if (entry.task?.config) {
+    const rawPriority = entry.task.config.priority;
+    if (rawPriority !== undefined && /^\d+$/.test(rawPriority))
+      row.taskPriority = Number(rawPriority);
+    const rawRetries = entry.task.config.maxRetryTimes;
+    if (rawRetries !== undefined && /^\d+$/.test(rawRetries))
+      row.taskMaxRetryTimes = Number(rawRetries);
+  }
   if (metadata["server.inputOwner"] === "app-checks") {
     for (const key of [
       "checkId",

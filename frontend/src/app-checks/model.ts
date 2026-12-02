@@ -94,7 +94,9 @@ export const taskSchema = z.object({
   totalCount: integer.optional(),
   activeCount: integer.optional(),
   succeededCount: integer.optional(),
-  failedCount: integer.optional()
+  failedCount: integer.optional(),
+  taskPriority: integer.optional(),
+  taskMaxRetryTimes: integer.optional()
 });
 export const resultSchema = z
   .strictObject({
@@ -136,6 +138,7 @@ export const checkTypeSchema = z.object({
   inputExample: z.record(z.string(), z.unknown()),
   resultExample: z.record(z.string(), z.unknown())
 });
+export type CheckType = z.infer<typeof checkTypeSchema>;
 export type SeedType = "phonenumber" | "text";
 export const executionSchema = z.strictObject({
   eventCode: z.string().min(1),
