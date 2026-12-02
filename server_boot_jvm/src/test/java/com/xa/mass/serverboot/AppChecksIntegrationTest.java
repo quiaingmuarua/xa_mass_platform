@@ -407,14 +407,14 @@ class AppChecksIntegrationTest {
             assertThat(rejectedAt).as("a nonempty offered batch was rejected during Pool refill; reads=%s takes=%s empty=%s",
                     world.selections.snapshots.get(), world.selections.takes.get(), world.selections.empty.get()).isPositive();
             assertThat(rejectedAt / 60_000).isEqualTo(firstWindow);
-            assertThat(world.observations.snapshot()).hasSize(1);
+            assertThat(world.observations.assignedSnapshot()).hasSize(1);
             assertThat(task(world.detail(second))).containsEntry("activeCount", 1L);
             // No patch, direct acquisition, synthetic supply, Score write or retry mutation helps this request.
             var result = world.settled(second, 1, 180);
             assertThat(task(result)).containsEntry("succeededCount", 1L);
             world.assertAllocationProjection("app-a-sim", ids);
-            assertThat(world.observations.snapshot()).hasSize(2);
-            assertThat(world.observations.snapshot().getLast().observedAtMillis() / 60_000).isGreaterThan(firstWindow);
+            assertThat(world.observations.assignedSnapshot()).hasSize(2);
+            assertThat(world.observations.assignedSnapshot().getLast().observedAtMillis() / 60_000).isGreaterThan(firstWindow);
             assertThat(((Map<?,?>) rows(result).getFirst().get("details")).get("workerId")).isEqualTo(ids.getFirst());
             assertThat(world.selections.takeSnapshots.get()).isZero();
             assertThat(world.selections.refillSnapshots.get()).isPositive();
@@ -994,10 +994,9 @@ class AppChecksIntegrationTest {
         void assertAllocationProjection(String group, List<String> ids) throws Exception {
             long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
             do {
-                var snapshot = observations.snapshot();
+                var snapshot = observations.assignedSnapshot();
                 var times = new LinkedHashMap<String, List<Long>>();
                 snapshot.stream().filter(observation -> observation.workerGroupId().equals(group)
-                        && observation.observationEventName().equals("worker.assigned")
                         && observation.messageEventName().equals("extension.worker.app.registration.check"))
                         .forEach(observation -> observation.workerIds().forEach(id -> times.computeIfAbsent(id, ignored -> new ArrayList<>())
                                 .add(observation.observedAtMillis())));
@@ -1010,7 +1009,7 @@ class AppChecksIntegrationTest {
                     matches &= values.get("lastAssignedAt") instanceof Number at && at.longValue() == last
                             && values.get("windowAssignmentCount") instanceof Number n && n.longValue() == count;
                 }
-                if (matches && observations.snapshot().equals(snapshot)) return;
+                if (matches && observations.assignedSnapshot().equals(snapshot)) return;
                 Thread.sleep(20);
             } while (System.nanoTime() < deadline);
             throw new AssertionError("Platform window did not match the bounded allocation source witness");

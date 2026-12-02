@@ -157,7 +157,7 @@ class GroupWindowBindingsIntegrationTest {
                             .containsEntry("executorName", query).containsEntry("input", Map.of());
                 });
                 if (window) await(() -> {
-                    var selectedObservations = observations.snapshot().stream().filter(row -> row.workerGroupId().equals(group)
+                    var selectedObservations = observations.assignedSnapshot().stream().filter(row -> row.workerGroupId().equals(group)
                             && row.messageEventName().equals(EVENT)).toList();
                     if (selectedObservations.stream().mapToInt(row -> row.workerIds().size()).sum() < 2) return false;
                     String worker = selectedObservations.getFirst().workerIds().getFirst();
@@ -170,13 +170,13 @@ class GroupWindowBindingsIntegrationTest {
                             && Objects.equals(facts.platformProperties().get("projectObservedCount"), count);
                 });
                 if (!window) {
-                    String worker = observations.snapshot().stream().filter(row -> row.workerGroupId().equals(group)).findFirst().orElseThrow().workerIds().getFirst();
+                    String worker = observations.assignedSnapshot().stream().filter(row -> row.workerGroupId().equals(group)).findFirst().orElseThrow().workerIds().getFirst();
                     var facts = context.getBean(WorkerProperties.class).loadWorkerFacts(group, List.of(worker)).get(worker);
                     assertThat(facts.platformProperties()).doesNotContainKeys("projectObservedAt", "projectObservedCount");
                 }
                 if (phase == 2) {
-                    String worker = observations.snapshot().stream().filter(row -> row.workerGroupId().equals(group)).findFirst().orElseThrow().workerIds().getFirst();
-                    int observedBefore = observations.snapshot().stream().filter(row -> row.workerGroupId().equals(group) && row.messageEventName().equals(EVENT))
+                    String worker = observations.assignedSnapshot().stream().filter(row -> row.workerGroupId().equals(group)).findFirst().orElseThrow().workerIds().getFirst();
+                    int observedBefore = observations.assignedSnapshot().stream().filter(row -> row.workerGroupId().equals(group) && row.messageEventName().equals(EVENT))
                             .mapToInt(row -> row.workerIds().size()).sum();
                     String direct = (String) call(http, base, "POST", "/api/v1/tasks", Map.of("requestId", "direct-feedback", "projectId", project,
                             "workerGroupId", group, "refill", List.of())).get("taskId");
@@ -188,7 +188,7 @@ class GroupWindowBindingsIntegrationTest {
                     assertThat(directResult).containsEntry("status", "succeeded");
                     assertThat(Jsons.parseObject((String) directResult.get("opaqueResultPayload"))).containsEntry("md5", "0cc175b9c0f1b6a831c399e269772661");
                     await(() -> {
-                        var selectedObservations = observations.snapshot().stream().filter(row -> row.workerGroupId().equals(group) && row.messageEventName().equals(EVENT)).toList();
+                        var selectedObservations = observations.assignedSnapshot().stream().filter(row -> row.workerGroupId().equals(group) && row.messageEventName().equals(EVENT)).toList();
                         if (selectedObservations.stream().mapToInt(row -> row.workerIds().size()).sum() <= observedBefore) return false;
                         long last = selectedObservations.stream().mapToLong(row -> row.observedAtMillis()).max().orElseThrow();
                         long count = selectedObservations.stream().filter(row -> row.observedAtMillis() / 60000 == last / 60000).mapToLong(row -> row.workerIds().size()).sum();

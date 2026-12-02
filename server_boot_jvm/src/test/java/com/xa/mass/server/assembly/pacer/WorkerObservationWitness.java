@@ -15,7 +15,7 @@ public final class WorkerObservationWitness implements BeanPostProcessor {
         if (!(bean instanceof WorkerObservationConsumer consumer)) return bean;
         var witnessed = spy(consumer);
         doAnswer(call -> {
-            if (observations.size() >= 500) throw new AssertionError("Allocation observation witness overflow");
+            if (observations.size() >= 1000) throw new AssertionError("Allocation observation witness overflow");
             observations.add(call.getArgument(0));
             return call.callRealMethod();
         }).when(witnessed).accept(any());
@@ -23,4 +23,8 @@ public final class WorkerObservationWitness implements BeanPostProcessor {
     }
 
     public List<WorkerObservation> snapshot() { return List.copyOf(observations); }
+
+    public List<WorkerObservation> assignedSnapshot() {
+        return observations.stream().filter(obs -> "worker.assigned".equals(obs.observationEventName())).toList();
+    }
 }

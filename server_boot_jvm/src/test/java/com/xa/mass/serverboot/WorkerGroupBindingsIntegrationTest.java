@@ -147,7 +147,7 @@ class WorkerGroupBindingsIntegrationTest {
                             MessageDigest.getInstance("MD5").digest(((String) answer.get("input")).getBytes(StandardCharsets.UTF_8))));
                 }
                 await(() -> {
-                    var selected = observations.snapshot().stream().filter(row -> row.workerGroupId().equals(GROUP) && row.messageEventName().equals(EVENT)).toList();
+                    var selected = observations.assignedSnapshot().stream().filter(row -> row.workerGroupId().equals(GROUP) && row.messageEventName().equals(EVENT)).toList();
                     if (selected.size() != 3) return false;
                     String worker = selected.getFirst().workerIds().getFirst();
                     long last = selected.stream().mapToLong(row -> row.observedAtMillis()).max().orElseThrow();
