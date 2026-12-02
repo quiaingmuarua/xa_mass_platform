@@ -1,0 +1,380 @@
+{
+  "attempt": "1",
+  "calibration": {
+    "rate-1000": {
+      "availableProcessors": 4,
+      "cpuParallelOpsPerSecond": 17977344.0,
+      "cpuSingleOpsPerSecond": 5729024.0,
+      "parallelThreads": 4,
+      "redisPingMicros": 112.572017399998,
+      "workload": "md5-64-bytes"
+    },
+    "rate-2000": {
+      "availableProcessors": 4,
+      "cpuParallelOpsPerSecond": 17119872.0,
+      "cpuSingleOpsPerSecond": 6044672.0,
+      "parallelThreads": 4,
+      "redisPingMicros": 69.20494260000396,
+      "workload": "md5-64-bytes"
+    },
+    "rate-500": {
+      "availableProcessors": 4,
+      "cpuParallelOpsPerSecond": 16518144.0,
+      "cpuSingleOpsPerSecond": 6096640.0,
+      "parallelThreads": 4,
+      "redisPingMicros": 75.71232460000203,
+      "workload": "md5-64-bytes"
+    },
+    "saturation": {
+      "availableProcessors": 4,
+      "cpuParallelOpsPerSecond": 18128000.0,
+      "cpuSingleOpsPerSecond": 6055808.0,
+      "parallelThreads": 4,
+      "redisPingMicros": 73.28116819999195,
+      "workload": "md5-64-bytes"
+    }
+  },
+  "cases": {
+    "direct-1000": {
+      "job": "rate-1000",
+      "metrics": {
+        "completedPerSecond": {
+          "max": 1000.0,
+          "median": 1000.0,
+          "min": 1000.0,
+          "n": 3
+        },
+        "p50LatencyMillis": {
+          "max": 3.797958,
+          "median": 3.737986,
+          "min": 3.734043,
+          "n": 3
+        },
+        "p99LatencyMillis": {
+          "max": 16.174533,
+          "median": 16.008697,
+          "min": 15.767837,
+          "n": 3
+        },
+        "successWithinWait": {
+          "max": 1.0,
+          "median": 1.0,
+          "min": 1.0,
+          "n": 3
+        }
+      },
+      "mode": "open",
+      "statuses": {
+        "passed": 3
+      }
+    },
+    "direct-2000": {
+      "job": "rate-2000",
+      "metrics": {
+        "completedPerSecond": {
+          "max": 2000.0,
+          "median": 2000.0,
+          "min": 2000.0,
+          "n": 3
+        },
+        "p50LatencyMillis": {
+          "max": 3.953198,
+          "median": 3.860331,
+          "min": 3.638037,
+          "n": 3
+        },
+        "p99LatencyMillis": {
+          "max": 36.843101,
+          "median": 20.876653,
+          "min": 17.428037,
+          "n": 3
+        },
+        "successWithinWait": {
+          "max": 1.0,
+          "median": 1.0,
+          "min": 1.0,
+          "n": 3
+        }
+      },
+      "mode": "open",
+      "statuses": {
+        "passed": 3
+      }
+    },
+    "direct-500": {
+      "job": "rate-500",
+      "metrics": {
+        "completedPerSecond": {
+          "max": 500.0,
+          "median": 500.0,
+          "min": 500.0,
+          "n": 3
+        },
+        "p50LatencyMillis": {
+          "max": 7.657451,
+          "median": 7.622248,
+          "min": 7.598016,
+          "n": 3
+        },
+        "p99LatencyMillis": {
+          "max": 14.278149,
+          "median": 14.030402,
+          "min": 13.98767,
+          "n": 3
+        },
+        "successWithinWait": {
+          "max": 1.0,
+          "median": 1.0,
+          "min": 1.0,
+          "n": 3
+        }
+      },
+      "mode": "open",
+      "statuses": {
+        "passed": 3
+      }
+    },
+    "sat-task-any": {
+      "job": "saturation",
+      "metrics": {
+        "completedPerSecond": {
+          "max": 14006.7,
+          "median": 13883.933333333332,
+          "min": 13833.333333333334,
+          "n": 3
+        }
+      },
+      "mode": "saturation",
+      "statuses": {
+        "passed": 3
+      }
+    },
+    "sat-task-targeted": {
+      "job": "saturation",
+      "metrics": {
+        "completedPerSecond": {
+          "max": 14845.666666666666,
+          "median": 14720.333333333334,
+          "min": 14635.133333333333,
+          "n": 3
+        }
+      },
+      "mode": "saturation",
+      "statuses": {
+        "passed": 3
+      }
+    },
+    "task-any-1000": {
+      "job": "rate-1000",
+      "metrics": {
+        "completedPerSecond": {
+          "max": 1000.0,
+          "median": 1000.0,
+          "min": 1000.0,
+          "n": 3
+        },
+        "p50LatencyMillis": {
+          "max": 115.697783,
+          "median": 115.36882,
+          "min": 114.552571,
+          "n": 3
+        },
+        "p99LatencyMillis": {
+          "max": 200.695988,
+          "median": 200.669517,
+          "min": 195.815239,
+          "n": 3
+        },
+        "successWithinWait": {
+          "max": 1.0,
+          "median": 1.0,
+          "min": 1.0,
+          "n": 3
+        }
+      },
+      "mode": "open",
+      "statuses": {
+        "passed": 3
+      }
+    },
+    "task-any-2000": {
+      "job": "rate-2000",
+      "metrics": {
+        "completedPerSecond": {
+          "max": 2000.0,
+          "median": 2000.0,
+          "min": 2000.0,
+          "n": 3
+        },
+        "p50LatencyMillis": {
+          "max": 127.630312,
+          "median": 126.034247,
+          "min": 124.499747,
+          "n": 3
+        },
+        "p99LatencyMillis": {
+          "max": 229.040275,
+          "median": 225.991646,
+          "min": 216.548476,
+          "n": 3
+        },
+        "successWithinWait": {
+          "max": 1.0,
+          "median": 1.0,
+          "min": 1.0,
+          "n": 3
+        }
+      },
+      "mode": "open",
+      "statuses": {
+        "passed": 3
+      }
+    },
+    "task-any-500": {
+      "job": "rate-500",
+      "metrics": {
+        "completedPerSecond": {
+          "max": 500.0,
+          "median": 500.0,
+          "min": 500.0,
+          "n": 3
+        },
+        "p50LatencyMillis": {
+          "max": 101.09449,
+          "median": 99.989238,
+          "min": 99.122045,
+          "n": 3
+        },
+        "p99LatencyMillis": {
+          "max": 187.255884,
+          "median": 186.717437,
+          "min": 183.377736,
+          "n": 3
+        },
+        "successWithinWait": {
+          "max": 1.0,
+          "median": 1.0,
+          "min": 1.0,
+          "n": 3
+        }
+      },
+      "mode": "open",
+      "statuses": {
+        "passed": 3
+      }
+    },
+    "task-targeted-1000": {
+      "job": "rate-1000",
+      "metrics": {
+        "completedPerSecond": {
+          "max": 1000.0,
+          "median": 1000.0,
+          "min": 1000.0,
+          "n": 3
+        },
+        "p50LatencyMillis": {
+          "max": 115.283325,
+          "median": 114.580464,
+          "min": 114.393282,
+          "n": 3
+        },
+        "p99LatencyMillis": {
+          "max": 199.962236,
+          "median": 198.369265,
+          "min": 197.398304,
+          "n": 3
+        },
+        "successWithinWait": {
+          "max": 1.0,
+          "median": 1.0,
+          "min": 1.0,
+          "n": 3
+        }
+      },
+      "mode": "open",
+      "statuses": {
+        "passed": 3
+      }
+    },
+    "task-targeted-2000": {
+      "job": "rate-2000",
+      "metrics": {
+        "completedPerSecond": {
+          "max": 2000.0,
+          "median": 2000.0,
+          "min": 2000.0,
+          "n": 3
+        },
+        "p50LatencyMillis": {
+          "max": 129.405718,
+          "median": 125.932027,
+          "min": 125.889192,
+          "n": 3
+        },
+        "p99LatencyMillis": {
+          "max": 236.860894,
+          "median": 224.074128,
+          "min": 222.179193,
+          "n": 3
+        },
+        "successWithinWait": {
+          "max": 1.0,
+          "median": 1.0,
+          "min": 1.0,
+          "n": 3
+        }
+      },
+      "mode": "open",
+      "statuses": {
+        "passed": 3
+      }
+    },
+    "task-targeted-500": {
+      "job": "rate-500",
+      "metrics": {
+        "completedPerSecond": {
+          "max": 500.0,
+          "median": 500.0,
+          "min": 500.0,
+          "n": 3
+        },
+        "p50LatencyMillis": {
+          "max": 101.943922,
+          "median": 99.404148,
+          "min": 99.121069,
+          "n": 3
+        },
+        "p99LatencyMillis": {
+          "max": 186.39834,
+          "median": 183.141453,
+          "min": 181.721807,
+          "n": 3
+        },
+        "successWithinWait": {
+          "max": 1.0,
+          "median": 1.0,
+          "min": 1.0,
+          "n": 3
+        }
+      },
+      "mode": "open",
+      "statuses": {
+        "passed": 3
+      }
+    }
+  },
+  "configurations": {
+    "rate-1000": null,
+    "rate-2000": null,
+    "rate-500": null,
+    "saturation": "8e4487590fdcf2e0998093d7f82f09d8ef4ce57b353d857131f0688bd80532fc"
+  },
+  "createdAt": "2026-12-02T21:08:40Z",
+  "event": "schedule",
+  "laneConfigVersion": 3,
+  "ref": "main",
+  "referenceHost": true,
+  "runId": "46968406379",
+  "sha": "3f6c689d64699afabee61f9b07d6c54c10fc034c",
+  "status": "passed"
+}
