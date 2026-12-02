@@ -38,6 +38,27 @@ const display = computed(
     formatConfigurationDocument(state.snapshot?.saved.configuration ?? {})
 );
 const common = computed(() => scenarioConfiguration(props.catalog, props.source.mode));
+const savedCheckSummaries = computed(() => {
+  const checks = state.snapshot?.saved.configuration.checks;
+  if (!checks || typeof checks !== "object" || Array.isArray(checks)) return [];
+  return Object.entries(checks as Record<string, Record<string, unknown>>)
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([checkId, item]) => {
+      const exec =
+        item && typeof item.execution === "object" && item.execution !== null
+          ? (item.execution as Record<string, unknown>)
+          : undefined;
+      return {
+        checkId,
+        label: typeof item?.label === "string" ? item.label : checkId,
+        checkType: typeof item?.checkType === "string" ? item.checkType : "—",
+        workerGroupId:
+          typeof item?.workerGroupId === "string" ? item.workerGroupId : "—",
+        unitPrice: typeof item?.unitPrice === "number" ? item.unitPrice : "—",
+        seedsPerItem: typeof exec?.seedsPerItem === "number" ? exec.seedsPerItem : 1
+      };
+    });
+});
 const canSave = computed(
   () =>
     editing.value &&
@@ -259,6 +280,40 @@ defineExpose({ focusHeading: () => heading.value?.focus({ preventScroll: true })
       <strong v-if="state.snapshot.restartRequired">待重启生效</strong>
       <span v-else class="checks-hint">已生效</span>
     </div>
+    <section
+      v-if="savedCheckSummaries.length && !editing"
+      class="checks-surface checks-config-overview"
+      aria-label="已保存检查能力概览"
+    >
+      <table class="checks-table checks-mini-overview">
+        <thead>
+          <tr>
+            <th>checkId</th>
+            <th>名称</th>
+            <th>契约类型</th>
+            <th>WorkerGroup</th>
+            <th>单价</th>
+            <th>分组大小</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="row in savedCheckSummaries" :key="row.checkId">
+            <td>
+              <code>{{ row.checkId }}</code>
+            </td>
+            <td>{{ row.label }}</td>
+            <td>
+              <code>{{ row.checkType }}</code>
+            </td>
+            <td>
+              <code>{{ row.workerGroupId }}</code>
+            </td>
+            <td class="checks-number">{{ row.unitPrice }} 积分</td>
+            <td class="checks-number">{{ row.seedsPerItem }}</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
     <p v-if="editing" class="checks-hint" role="status">
       编辑基于指纹
       {{ state.baseFingerprint?.slice(0, 12) }}。重新读取和离开返回保留原文本。checks 以

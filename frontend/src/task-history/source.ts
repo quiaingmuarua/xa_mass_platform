@@ -52,7 +52,8 @@ export interface TaskHistorySource {
   list(
     caller: TaskCaller,
     filters: HistoryFilters,
-    cursor?: string
+    cursor?: string,
+    limit?: number
   ): Promise<HistoryPage<HistoryEntry>>;
   get(caller: TaskCaller, id: string): Promise<HistoryEntry>;
   runtimeTask(
@@ -71,7 +72,7 @@ export interface TaskHistorySource {
     id: string,
     kind: HistoryKind,
     filter: string
-  ): Promise<{ blob: Blob; fileName: string }>;
+  ): Promise<{ blob: Blob; fileName: string; count?: number }>;
 }
 
 export class ApiTaskHistorySource implements TaskHistorySource {
@@ -89,14 +90,15 @@ export class ApiTaskHistorySource implements TaskHistorySource {
       );
     return response;
   }
-  async list(caller: TaskCaller, filters: HistoryFilters, cursor?: string) {
-    const query = new URLSearchParams({ limit: "20" });
+  async list(caller: TaskCaller, filters: HistoryFilters, cursor?: string, limit = 20) {
+    const pageLimit = Math.max(1, Math.min(100, Math.trunc(limit)));
+    const query = new URLSearchParams({ limit: String(pageLimit) });
     for (const [name, value] of Object.entries(filters))
       if (value) query.set(name, value);
     if (cursor) query.set("cursor", cursor);
     return z
       .strictObject({
-        entries: z.array(historyEntrySchema).max(20),
+        entries: z.array(historyEntrySchema).max(pageLimit),
         nextCursor: z.string().nullable()
       })
       .parse(await (await this.request(caller, `/tasks?${query}`)).json());
@@ -158,9 +160,15 @@ export class ApiTaskHistorySource implements TaskHistorySource {
       `${business ? "/app-checks" : ""}/tasks/${encodeURIComponent(id)}/results:export${business ? `?filter=${encodeURIComponent(filter)}` : ""}`,
       "POST"
     );
+    const header = response.headers.get("X-Export-Count");
+    const count =
+      header !== null && /^\d+$/.test(header.trim())
+        ? Number(header.trim())
+        : undefined;
     return {
       blob: await response.blob(),
-      fileName: `${id}-${filter}.${business ? "csv" : "jsonl"}`
+      fileName: `${id}-${filter}.${business ? "csv" : "jsonl"}`,
+      ...(count !== undefined ? { count } : {})
     };
   }
 }
@@ -173,13 +181,25 @@ type MockTask = {
   createdAtMillis: number | null;
   retention?: TaskRetention | null;
   totalCount?: number;
+  activeCount?: number;
+  succeededCount?: number;
+  failedCount?: number;
   sendTotal?: number;
+  checkId?: string;
+  checkLabel?: string;
+  checkType?: string;
+  checkTypeLabel?: string;
+  seedType?: string;
+  country?: string;
+  unitPrice?: number;
+  seedsPerItem?: number;
+  eventCode?: string;
 };
 type Snapshot = {
   entry: HistoryEntry;
   items: HistoryItem[];
   rows: Record<string, unknown>[];
-  exports: Map<string, { blob: Blob; fileName: string }>;
+  exports: Map<string, { blob: Blob; fileName: string; count?: number }>;
 };
 
 /** Session-only design evidence. It never calls a service or implements a Worker algorithm. */
@@ -194,7 +214,7 @@ export class MockTaskHistorySource implements TaskHistorySource {
     project: string,
     task: MockTask,
     rows: Record<string, unknown>[],
-    exports = new Map<string, { blob: Blob; fileName: string }>(),
+    exports = new Map<string, { blob: Blob; fileName: string; count?: number }>(),
     inputs: HistoryItem[] = []
   ) {
     const retention = task.retention;
@@ -235,6 +255,28 @@ export class MockTaskHistorySource implements TaskHistorySource {
         item: byId.get(row.messageId)?.item ?? row.item
       });
     const items = [...byId.values()];
+    const metadata: Record<string, string> = {
+      "server.projectId": project,
+      "server.createdAtMillis": String(task.createdAtMillis ?? 0),
+      "server.inputOwner":
+        project === "app-checks" || project === "messages" ? project : "raw",
+      userId: task.userId ?? "1000",
+      mock: "历史展示样例"
+    };
+    if (task.checkId) metadata.checkId = task.checkId;
+    if (task.checkLabel) metadata.checkLabel = task.checkLabel;
+    if (task.checkType) metadata.checkType = task.checkType;
+    if (task.checkTypeLabel) metadata.checkTypeLabel = task.checkTypeLabel;
+    if (task.seedType) metadata.seedType = task.seedType;
+    if (task.country) metadata.country = task.country;
+    if (task.unitPrice !== undefined) metadata.unitPrice = String(task.unitPrice);
+    if (task.seedsPerItem !== undefined)
+      metadata.seedsPerItem = String(task.seedsPerItem);
+    if (task.eventCode) metadata.eventCode = task.eventCode;
+    const countsByTag: Record<string, number> = {};
+    if (task.activeCount) countsByTag["1"] = task.activeCount;
+    if (task.failedCount) countsByTag["5"] = task.failedCount;
+    if (task.succeededCount) countsByTag["6"] = task.succeededCount;
     const entry = historyEntrySchema.parse({
       historyId: id,
       taskId: task.taskId,
@@ -247,14 +289,7 @@ export class MockTaskHistorySource implements TaskHistorySource {
         name: task.name ?? null,
         refill: [],
         config: { priority: "1", maxRetryTimes: "3" },
-        metadata: {
-          "server.projectId": project,
-          "server.createdAtMillis": String(task.createdAtMillis ?? 0),
-          "server.inputOwner":
-            project === "app-checks" || project === "messages" ? project : "raw",
-          userId: task.userId ?? "1000",
-          mock: "历史展示样例"
-        }
+        metadata
       },
       scoreBand: "terminal",
       terminatedAtMillis: retention.terminatedAtMillis,
@@ -263,7 +298,7 @@ export class MockTaskHistorySource implements TaskHistorySource {
       expiresAtMillis: retention.historyExpiresAtMillis,
       counts: {
         total: task.totalCount ?? task.sendTotal ?? items.length,
-        countsByTag: {}
+        countsByTag
       },
       itemRows: items.length,
       resultRows: observed.length
@@ -278,6 +313,47 @@ export class MockTaskHistorySource implements TaskHistorySource {
   seedExamples() {
     for (const project of ["default", "app-checks", "messages", "retired-project"]) {
       const ended = this.now() - 8 * 86400000;
+      const appCheckExports =
+        project === "app-checks"
+          ? new Map([
+              [
+                "all",
+                {
+                  blob: new Blob(
+                    [
+                      "\uFEFF种子,判定,检查类型,执行配置,MD5 摘要\r\na,满足,md5-prefix-demo-batch-v1,md5-prefix,0cc175b9c0f1b6a831c399e269772661\r\n"
+                    ],
+                    { type: "text/csv;charset=utf-8" }
+                  ),
+                  fileName: "mock-history-app-checks-all.csv",
+                  count: 1
+                }
+              ],
+              [
+                "matched",
+                {
+                  blob: new Blob(
+                    [
+                      "\uFEFF种子,判定,检查类型,执行配置,MD5 摘要\r\na,满足,md5-prefix-demo-batch-v1,md5-prefix,0cc175b9c0f1b6a831c399e269772661\r\n"
+                    ],
+                    { type: "text/csv;charset=utf-8" }
+                  ),
+                  fileName: "mock-history-app-checks-matched.csv",
+                  count: 1
+                }
+              ],
+              [
+                "unmatched",
+                {
+                  blob: new Blob(["\uFEFF种子,判定,检查类型,执行配置,MD5 摘要\r\n"], {
+                    type: "text/csv;charset=utf-8"
+                  }),
+                  fileName: "mock-history-app-checks-unmatched.csv",
+                  count: 0
+                }
+              ]
+            ])
+          : new Map<string, { blob: Blob; fileName: string; count?: number }>();
       this.capture(
         project,
         {
@@ -286,6 +362,19 @@ export class MockTaskHistorySource implements TaskHistorySource {
           userId: "1001",
           workerGroupId: "demo-sim",
           createdAtMillis: ended - 60000,
+          ...(project === "app-checks"
+            ? {
+                checkId: "md5-prefix",
+                checkLabel: "MD5 前缀命中（演示）",
+                checkType: "md5-prefix-demo-batch-v1",
+                seedType: "text",
+                unitPrice: 1,
+                totalCount: 1,
+                succeededCount: 1,
+                failedCount: 0,
+                activeCount: 0
+              }
+            : {}),
           retention: {
             phase: "RELEASED",
             terminatedAtMillis: ended,
@@ -296,19 +385,31 @@ export class MockTaskHistorySource implements TaskHistorySource {
           }
         },
         [
-          {
-            messageId: "example-1",
-            seed: "a",
-            matched: true,
-            details: {
-              md5: "0cc175b9c0f1b6a831c399e269772661",
-              source: "Mock 固定样例"
-            },
-            recipientId: "+8613800000000",
-            status: "SENT",
-            resultStatus: "succeeded"
-          }
-        ]
+          project === "app-checks"
+            ? {
+                messageId: "example-1",
+                seed: "a",
+                matched: true,
+                details: {
+                  md5: "0cc175b9c0f1b6a831c399e269772661",
+                  source: "Mock 固定样例"
+                },
+                resultStatus: "succeeded"
+              }
+            : {
+                messageId: "example-1",
+                seed: "a",
+                matched: true,
+                details: {
+                  md5: "0cc175b9c0f1b6a831c399e269772661",
+                  source: "Mock 固定样例"
+                },
+                recipientId: "+8613800000000",
+                status: "SENT",
+                resultStatus: "succeeded"
+              }
+        ],
+        appCheckExports
       );
     }
   }
@@ -324,7 +425,8 @@ export class MockTaskHistorySource implements TaskHistorySource {
     requireTaskCaller(caller, { userId: value.entry.task.metadata.userId });
     return value;
   }
-  async list(caller: TaskCaller, filters: HistoryFilters, cursor?: string) {
+  async list(caller: TaskCaller, filters: HistoryFilters, cursor?: string, limit = 20) {
+    const pageLimit = Math.max(1, Math.min(100, Math.trunc(limit)));
     this.expire();
     caller = this.directory.resolveCaller(caller, filters.projectId);
     if (!filters.projectId && caller.role !== "admin")
@@ -358,12 +460,12 @@ export class MockTaskHistorySource implements TaskHistorySource {
             row.historyId.localeCompare(after[1]) < 0)
       );
     }
-    const entries = remaining.slice(0, 20),
+    const entries = remaining.slice(0, pageLimit),
       last = entries.at(-1);
     return {
       entries: structuredClone(entries),
       nextCursor:
-        remaining.length > 20 && last
+        remaining.length > pageLimit && last
           ? JSON.stringify([last.terminatedAtMillis, last.historyId])
           : null
     };

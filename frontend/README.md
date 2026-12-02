@@ -438,18 +438,23 @@ the existing Console theme/navigation and does not change the Tasks, Messages
 or SMS workspaces. Its Catalog probe independently controls availability:
 an initial 404 means disabled; transient errors allow explicit retry.
 
-The admin desktop workspace has two entrypoints: Tasks at
-`/app-checks` and check configuration at
-`/app-checks?view=configuration`. One JSON document covers all checks;
+The desktop workspace provides unified top navigation tabs: **当前任务** (`/app-checks`),
+**历史归档** (`/app-checks?view=history`, when a history source is available) and
+admin-only **检查配置** (`/app-checks?view=configuration`), with an admin secondary link
+to the cross-Project platform history view at `/storage/tasks?project=app-checks`.
+One JSON document covers all checks alongside a read-only overview table;
 there is no separate add-check form.
-Opening configuration directly does not load Tasks. Switching tabs keeps the Task
+Opening configuration or history directly does not load Runtime Tasks. Switching tabs keeps the Task
 table mounted, preserving filters and scrolling without another list request.
 Task drafts and the JSON editor text survive navigation within the current login.
 
-The Task workspace uses a list, one action menu per row and a 760px
-result-preview drawer. `/app-checks/tasks/:taskId` opens that drawer over the
-list; there is no separate detail workspace. Full-page creation remains
-`/app-checks?view=create`, so existing Boot page forwarding is sufficient.
+The Task workspace combines a compact running-task board (dual-color success/failure progress),
+a dense bounded table with a direct 1-click primary action beside the shared action menu,
+and a 780px result-preview drawer with a summary header and tabs (**结果预览**, **配置与导入**,
+and admin **技术诊断**). `/app-checks/tasks/:taskId` opens that drawer over the
+list or creation draft, and `/app-checks?view=history&historyId=...` opens the same drawer
+in read-only archive mode over the scenario history list; there is no separate detail workspace.
+Full-page creation remains `/app-checks?view=create`, so existing Boot page forwarding is sufficient.
 Known Task links in submission recovery add `?view=create` to the Task path,
 keeping the draft mounted behind the drawer. Opening, closing and navigating
 between previews retain the background, filters, scroll position and draft,
@@ -492,8 +497,10 @@ selection. Text accepts only TXT or paste, removes a leading BOM and surrounding
 inputs and leaving the page cancel old work. Switching the input-method tab does
 not replace the current numbers: the source label always names the actual file or
 pasted content. Reading/revalidating replacements blocks submission; invalid input
-never submits a valid subset. Creation displays only counts and
-a concise error, with no seed-detail table or problem-file export. Changing seed format or capability revalidates unsubmitted input without silently converting it.
+never submits a valid subset. Creation displays counts, an estimated precharge
+hint (final charge still confirmed at startup), and up to five concise
+invalid-line samples on whole-batch rejection, with no seed-detail table or
+problem-file export. Changing seed format or capability revalidates unsubmitted input without silently converting it.
 
 Empty lines and surrounding whitespace are removed, and duplicate numbers are
 automatically collapsed. A leading '+' is optional in App Checks input:
@@ -547,12 +554,15 @@ Business input is admitted by the fixed input owner. Preview has no retired supp
 
 ### Preview drawer, management and results
 
-The drawer shows identity, observed state, last successful read time and the
-shared action menu, with preview itself omitted. Progress stays in the list row.
-Pending-review Tasks initially show the import summary; other Tasks show result
-previews. Import summary, activity and technical information are expandable
-sections, with auxiliary data read only when expanded. Task state, Item Score counts and Result content remain
-independent. Matched and unmatched answers are both successful execution.
+The drawer displays a compact summary card (status, explicit Runtime vs archived-history source badge,
+copyable Task ID, dual-color progress and counts, timestamps, refresh, direct primary action and shared action menu)
+above tabs separating **结果预览**, **配置与导入** and admin **技术诊断**.
+Result filtering uses counted segmented controls (all/matched/unmatched/error) alongside seed search.
+For `RELEASED` Runtime Tasks carrying a `historyId`, `AppCheckTaskSource.loadTask` / `exportTask` stay strictly Runtime-only
+while the drawer and CSV export dialog explicitly read `/api/v1/storage/app-checks/tasks/{historyId}/results` and `results:export`
+with an explicit **已归档历史快照** provenance banner and independent error/retry handling.
+Import summary and activity remain lazy-loaded expandable sections inside **配置与导入**.
+Task state, Item Score counts and Result content remain independent. Matched and unmatched answers are both successful execution.
 The result view exposes `seed`, `matched` and type-specific `details`; registration retains `details.registered` and the explicit 已注册/未注册 answer. Carrier results retain the carrier or normal negative reason. Execution failure
 and invalid content share the check-error filter, with distinct reasons and no verdict. Closing a Task does not force progress to 100%.
 
@@ -971,17 +981,22 @@ so late reads and submission continuations cannot replace another context.
 
 ## Finite Task retention views
 
-Runtime and Storage are separate data sources. Existing Project windows remain bounded
-and unpaginated. After payload release, detail retains counts and a historyId link;
-it does not request Runtime Results or silently read historical payloads.
+Runtime and Storage remain separate data sources. Existing Project windows remain bounded
+and unpaginated. After payload release (`RELEASED`), Runtime `loadTask`/`exportTask` methods
+never request Runtime Results or silently fall back to Storage; detail retains counts and a
+`historyId`. In `/app-checks`, the UI composes the injected `TaskHistorySource` explicitly:
+`RELEASED` rows with a `historyId` stay directly previewable and CSV-exportable inside the
+scenario with explicit **已归档历史快照** source labeling, and `/app-checks?view=history`
+renders a scenario-native **历史归档** tab (50 rows per page, project-locked to `app-checks`)
+reusing the scenario columns, preview drawer and CSV export dialog.
 
-Storage is a first-level administrator surface at `/storage/tasks`, using the existing
+Storage remains a first-level administrator surface at `/storage/tasks`, using the existing
 `runtime.view` permission. It lists all permitted published finite histories in the
 current scope, with optional Project ID, creator ID and exact Task ID filters; it needs
 no live Project directory or Worker capability read. Filters, cursor and selected
 historyId are URL state. RPC and unpublished/expired histories are not a Task backup catalog.
-Runtime and administrator Scenario links target this page; operators retain their
-Project-bound `view=history` Scenario entrypoints and reuse the same workspace.
+Runtime and administrator cross-Project links target `/storage/tasks`; `messages` operators
+retain their Project-bound `view=history` entrypoint reusing the common workspace.
 The common historical workspace reads `/api/v1/storage/tasks` for current-scope lists,
 saved descriptors and paginated inputs/states; Scenario Storage controllers supply
 business preview/CSV using saved contracts. History is read-only, does not consult the

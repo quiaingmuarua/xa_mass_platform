@@ -783,16 +783,21 @@ describe("App Checks product workspace", () => {
       "12,800"
     );
   });
-  it("offers one row menu with actions for the observed task state", async () => {
+  it("offers one direct primary action beside the row menu for the observed task state", async () => {
     const { router } = await mount();
-    for (const [id, labels] of [
-      ["check-review", ["导入种子", "核对并启动", "取消任务"]],
-      ["check-live", ["预览结果", "中止任务"]],
-      ["check-delivered", ["预览结果", "导出结果"]]
+    for (const [id, primary, labels] of [
+      ["check-review", "启动", ["导入种子", "核对并启动", "取消任务"]],
+      ["check-live", "预览", ["预览结果", "中止任务"]],
+      ["check-delivered", "导出", ["预览结果", "导出结果"]]
     ] as const) {
       const trigger = await openMenu(id);
       expect(menuItems().map((item) => item.textContent?.trim())).toEqual(labels);
-      expect(trigger.closest("td")!.querySelectorAll("button")).toHaveLength(1);
+      const cellButtons = [...trigger.closest("td")!.querySelectorAll("button")];
+      expect(cellButtons).toHaveLength(2);
+      expect(cellButtons[0].textContent?.trim()).toBe(primary);
+      expect(
+        trigger.closest("td")!.querySelectorAll(".checks-action-group button")
+      ).toHaveLength(1);
       trigger.click();
       await settle();
     }
@@ -904,11 +909,12 @@ describe("App Checks product workspace", () => {
     expect(document.body.textContent).toContain("当前预览中没有匹配结果");
     expect(document.body.textContent).toContain("当前预览 100 条 · 预览内匹配 0 条");
     input("搜索种子", "");
-    const filter = document.querySelector<HTMLSelectElement>(
-      '[aria-label="筛选查询结果"]'
-    )!;
-    filter.value = "failed";
-    filter.dispatchEvent(new Event("change", { bubbles: true }));
+    const errorFilterBtn = [
+      ...document.querySelectorAll<HTMLButtonElement>(
+        '[aria-label="筛选查询结果"] button'
+      )
+    ].find((node) => node.textContent?.includes("检查错误"))!;
+    errorFilterBtn.click();
     await settle();
     expect(document.querySelectorAll(".checks-results-table tbody tr")).toHaveLength(0);
     expect(drawer().querySelector(".checks-preview-meta")!.textContent).toBe(counts);

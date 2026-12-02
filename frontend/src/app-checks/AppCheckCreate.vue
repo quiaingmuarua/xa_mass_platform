@@ -100,9 +100,15 @@ const fileLimit = computed(() => props.catalog.limits.importFileBytes);
 const blocked = computed(() => draft.value.busy || draft.value.uncertain);
 const report = computed(() => draft.value.report);
 const csvColumns = ref(report.value?.columns ?? ["第 1 列"]);
-const firstInvalid = computed(() =>
-  report.value?.rows.find((row) => row.kind === "invalid")
+const invalidSamples = computed(() =>
+  (report.value?.rows.filter((row) => row.kind === "invalid") ?? []).slice(0, 5)
 );
+const firstInvalid = computed(() => invalidSamples.value[0]);
+const estimatedCredits = computed(() => {
+  const count = report.value?.seeds.length ?? 0;
+  const price = props.targetTask?.unitPrice ?? selectedCheck.value?.unitPrice;
+  return count > 0 && price ? count * price : undefined;
+});
 const valid = computed(
   () =>
     !!report.value?.seeds.length &&
@@ -494,60 +500,6 @@ onBeforeUnmount(() => {
         </li>
       </ul>
     </details>
-    <section
-      v-if="!targetTask"
-      class="checks-surface checks-create-configuration"
-      aria-label="创建配置摘要"
-    >
-      <div class="checks-section-heading">
-        <span
-          >{{ seedTypeLabel(seedType) }} ·
-          {{ checkLabel(draft.checkId, catalog) }}</span
-        >
-        <button
-          v-if="canUseConsole(identity, 'app-checks.configuration')"
-          type="button"
-          class="checks-link"
-          @click="emit('configuration')"
-        >
-          查看检查配置
-        </button>
-      </div>
-      <p class="checks-hint">
-        固定单价：{{ selectedCheck?.unitPrice ?? "—" }}
-        积分／种子；创建和导入不扣分，启动时按实际数量扣分。
-      </p>
-      <p class="checks-hint">
-        单次最多 {{ quantity(catalog.limits.seedsPerImport) }} 个种子 /
-        {{ catalog.limits.importFileBytes / 1024 / 1024 }} MiB · 来源：{{
-          source.mode === "mock" ? "Mock 演示数据" : "Catalog"
-        }}
-      </p>
-      <p v-if="configurationRead?.error" class="checks-error">
-        检查目录读取失败，已保留上次快照。
-      </p>
-      <details v-if="selectedCheck">
-        <summary>执行配置详情</summary>
-        <p>
-          Group：{{ selectedCheck.workerGroupId }} · 契约：{{
-            checkTypeLabel(selectedType, catalog)
-          }}
-          / {{ selectedType }}
-        </p>
-        <pre>{{ JSON.stringify(selectedCheck.execution, null, 2) }}</pre>
-        <router-link
-          v-if="canUseConsole(identity, 'runtime.view')"
-          :to="{
-            path: '/runtime/workers',
-            query: { view: 'bindings', group: selectedCheck.workerGroupId }
-          }"
-          >查看当前 Group 资源绑定</router-link
-        >
-      </details>
-      <p class="checks-hint">
-        执行绑定及契约参数由服务端在首次创建时保存；后续导入和结果解释沿用任务保存值。
-      </p>
-    </section>
     <form
       :id="targetTask ? 'app-check-import' : 'app-check-create'"
       class="checks-surface checks-create-form"
@@ -568,9 +520,9 @@ onBeforeUnmount(() => {
             使用当前能力重新校验
           </button>
         </p>
-        <div class="checks-two-columns">
-          <label class="checks-field"
-            >种子格式
+        <div class="checks-create-fields">
+          <label class="checks-field">
+            种子格式
             <select
               v-model="seedChoice"
               aria-label="种子格式"
@@ -580,8 +532,8 @@ onBeforeUnmount(() => {
               <option value="text">文本</option>
             </select>
           </label>
-          <label class="checks-field"
-            >检查能力
+          <label class="checks-field">
+            检查能力
             <select
               v-if="!targetTask && (availableChecks.length > 1 || selectionError)"
               v-model="draft.checkId"
@@ -604,14 +556,14 @@ onBeforeUnmount(() => {
                 {{ check.label }}
               </option>
             </select>
-            <span v-else>{{
+            <span v-else class="checks-field-static">{{
               targetTask?.checkLabel ??
               selectedCheck?.label ??
               "当前种子格式没有可用检查能力"
             }}</span>
           </label>
-          <label v-if="phoneSeeds" class="checks-field"
-            >号码地区
+          <label v-if="phoneSeeds" class="checks-field">
+            号码地区
             <select
               v-model="draft.country"
               aria-label="号码国家"
@@ -628,6 +580,60 @@ onBeforeUnmount(() => {
             </select>
           </label>
         </div>
+
+        <section
+          v-if="!targetTask"
+          class="checks-create-meta-strip"
+          aria-label="创建配置摘要"
+        >
+          <div class="checks-create-meta-strip__main">
+            <span>
+              单价
+              <strong>{{ selectedCheck?.unitPrice ?? "—" }}</strong>
+              积分／种子（启动时扣分）
+            </span>
+            <span>
+              上限 {{ quantity(catalog.limits.seedsPerImport) }} 种子 /
+              {{ catalog.limits.importFileBytes / 1024 / 1024 }} MiB
+            </span>
+            <span class="checks-hint-inline">
+              {{ source.mode === "mock" ? "Mock 演示数据" : "Catalog" }} ·
+              {{ seedTypeLabel(seedType) }} · {{ checkLabel(draft.checkId, catalog) }}
+            </span>
+            <button
+              v-if="canUseConsole(identity, 'app-checks.configuration')"
+              type="button"
+              class="checks-link"
+              @click="emit('configuration')"
+            >
+              查看检查配置
+            </button>
+          </div>
+          <p v-if="configurationRead?.error" class="checks-error">
+            检查目录读取失败，已保留上次快照。
+          </p>
+          <details v-if="selectedCheck" class="checks-create-exec-details">
+            <summary>
+              执行配置详情（Group: {{ selectedCheck.workerGroupId }} ·
+              {{ checkTypeLabel(selectedType, catalog) }}）
+            </summary>
+            <p class="checks-hint">
+              执行绑定及契约参数由服务端在首次创建时保存；后续导入和结果解释沿用任务保存值。
+            </p>
+            <pre class="checks-json">{{
+              JSON.stringify(selectedCheck.execution, null, 2)
+            }}</pre>
+            <router-link
+              v-if="canUseConsole(identity, 'runtime.view')"
+              :to="{
+                path: '/runtime/workers',
+                query: { view: 'bindings', group: selectedCheck.workerGroupId }
+              }"
+            >
+              查看当前 Group 资源绑定
+            </router-link>
+          </details>
+        </section>
         <div class="checks-section-heading">
           <div>
             <h2>导入种子</h2>
@@ -742,16 +748,27 @@ onBeforeUnmount(() => {
         </div>
         <template v-if="report && !reading">
           <ImportSummary :summary="report" :final-count="report.seeds.length" />
-          <p v-if="report.blocked" role="alert" class="checks-error">
-            整批校验未通过：{{
-              quantity(report.invalidCount)
-            }}
-            个种子格式或国家码不符。<template v-if="firstInvalid"
-              >首个错误在第 {{ firstInvalid.line }} 行：{{
-                firstInvalid.issue
-              }}。</template
-            >请修正后重新导入。
-          </p>
+          <div v-if="report.blocked" role="alert" class="checks-error">
+            <p>
+              整批校验未通过：{{
+                quantity(report.invalidCount)
+              }}
+              个种子格式或国家码不符。<template v-if="firstInvalid"
+                >首个错误在第 {{ firstInvalid.line }} 行：{{
+                  firstInvalid.issue
+                }}。</template
+              >请修正后重新导入。
+            </p>
+            <ul v-if="invalidSamples.length" class="checks-invalid-list">
+              <li v-for="item in invalidSamples" :key="item.line">
+                <code>第 {{ item.line }} 行</code>
+                <span class="checks-invalid-raw">{{
+                  item.raw.length > 48 ? item.raw.slice(0, 48) + "…" : item.raw
+                }}</span>
+                <span>{{ item.issue }}</span>
+              </li>
+            </ul>
+          </div>
           <p v-else-if="report.overLimit" role="alert" class="checks-error">
             去重后超过
             {{ quantity(catalog.limits.seedsPerImport) }} 个种子，请减少后重新导入。
@@ -759,8 +776,11 @@ onBeforeUnmount(() => {
           <p v-else-if="!report.seeds.length" role="alert" class="checks-error">
             没有可提交的种子，请重新导入。
           </p>
-          <p v-else class="checks-hint">
+          <p v-else class="checks-hint checks-estimate-line">
             校验通过。导入后核对实际执行项数量，再启动查询。
+            <strong v-if="estimatedCredits !== undefined">
+              预估扣分：{{ quantity(estimatedCredits) }} 积分（以启动核对为准）
+            </strong>
           </p>
         </template>
       </fieldset>
