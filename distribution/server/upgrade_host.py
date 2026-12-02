@@ -15,6 +15,7 @@ Never logs or copies secret contents to stdout, and never clears Redis or delete
 from __future__ import annotations
 
 import argparse
+from contextlib import closing
 from dataclasses import dataclass
 from datetime import datetime, timezone
 import difflib
@@ -152,14 +153,14 @@ def backup_sqlite_database(source: Path, destination: Path) -> None:
     """Create a WAL-safe consistent snapshot using SQLite online backup API."""
     destination.parent.mkdir(parents=True, exist_ok=True)
     src_uri = f"file:{source.resolve().as_posix()}?mode=ro"
-    with sqlite3.connect(src_uri, uri=True) as src_conn:
-        with sqlite3.connect(str(destination)) as dst_conn:
+    with closing(sqlite3.connect(src_uri, uri=True)) as src_conn:
+        with closing(sqlite3.connect(str(destination))) as dst_conn:
             src_conn.backup(dst_conn)
 
 
 def quick_check_sqlite(path: Path) -> str:
     src_uri = f"file:{path.resolve().as_posix()}?mode=ro"
-    with sqlite3.connect(src_uri, uri=True) as conn:
+    with closing(sqlite3.connect(src_uri, uri=True)) as conn:
         row = conn.execute("PRAGMA quick_check").fetchone()
     return str(row[0]) if row else "empty"
 

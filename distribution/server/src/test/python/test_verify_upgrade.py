@@ -1,6 +1,7 @@
 """Unit tests for distribution/server/verify_upgrade.py (offline, mocked HTTP)."""
 from __future__ import annotations
 
+from contextlib import closing
 import importlib.util
 import json
 from pathlib import Path
@@ -49,9 +50,9 @@ class VerifyUpgradeTest(unittest.TestCase):
             if "/api/v1/worker-groups?limit=100" in url:
                 return 200, json.dumps(
                     {
-                        "items": [
-                            {"workerGroupId": "persistent-workers", "counts": {"activeHot": hot_count}},
-                            {"workerGroupId": "staging-java-workers", "counts": {"activeHot": 200}},
+                        "groups": [
+                            {"workerGroupId": "persistent-workers", "workerCounts": {"activeHot": hot_count}},
+                            {"workerGroupId": "staging-java-workers", "workerCounts": {"activeHot": 200}},
                         ]
                     }
                 )
@@ -62,7 +63,7 @@ class VerifyUpgradeTest(unittest.TestCase):
     def test_verify_upgrade_passes_when_all_contracts_hold(self):
         with tempfile.TemporaryDirectory() as tmp:
             db = Path(tmp) / "control-plane.sqlite"
-            with sqlite3.connect(db) as conn:
+            with closing(sqlite3.connect(db)) as conn:
                 conn.execute("CREATE TABLE x (id INT)")
                 conn.commit()
             report = mod.verify_upgrade(

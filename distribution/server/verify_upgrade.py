@@ -8,6 +8,7 @@ emitting one structured JSON evidence report without ever printing access keys.
 from __future__ import annotations
 
 import argparse
+from contextlib import closing
 from datetime import datetime, timezone
 import json
 from pathlib import Path
@@ -47,7 +48,7 @@ def read_key_file(path: Path) -> str:
 
 def check_sqlite(path: Path) -> dict:
     uri = f"file:{path.resolve().as_posix()}?mode=ro"
-    with sqlite3.connect(uri, uri=True) as conn:
+    with closing(sqlite3.connect(uri, uri=True)) as conn:
         quick = conn.execute("PRAGMA quick_check").fetchone()
         mode = conn.execute("PRAGMA journal_mode").fetchone()
     status = str(quick[0]) if quick else "empty"
@@ -168,14 +169,16 @@ def verify_upgrade(
         if groups_code != 200:
             failures.append(f"admin GET /api/v1/worker-groups failed: HTTP {groups_code}")
         else:
+            parsed_groups = json.loads(groups_body)
+            raw_groups = parsed_groups.get("groups") or parsed_groups.get("items") or []
             items = {
                 item["workerGroupId"]: item
-                for item in json.loads(groups_body).get("items", [])
+                for item in raw_groups
                 if "workerGroupId" in item
             }
             for group_id, min_hot in expected_groups.items():
                 entry = items.get(group_id)
-                counts = (entry or {}).get("counts") or {}
+                counts = (entry or {}).get("workerCounts") or (entry or {}).get("counts") or {}
                 active_hot = int(counts.get("activeHot", 0))
                 fleet_report[group_id] = {
                     "present": entry is not None,
