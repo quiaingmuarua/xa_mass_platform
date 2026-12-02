@@ -506,28 +506,32 @@ class AppChecksIntegrationTest {
                         .isPositive();
             }
 
-            // Reconfigure app-b-registration to succeed -> worker.execution.succeeded clears cooldown properties
+            // Reconfigure app-b-registration to succeed -> worker.execution.succeeded resets failure streak to 0
             world.configure(Map.of("app-b-registration", simulation(1000, 1000, 0)));
             try (var workers = world.workers("app-b-sim")) {
                 workers.start();
                 var ids = world.readyFacts(workers, "app-b-sim");
-                String workerId = ids.getFirst();
+                String recoveredWorkerId = ids.getFirst();
                 String recovered = world.create("cooldown-recover", "app-b-registration", 1);
                 var okDetail = world.settled(recovered, 1, 45);
                 assertThat(task(okDetail)).containsEntry("succeededCount", 1L);
 
                 long waitUntil = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
-                Map<String, Object> clearedProps = Map.of("appCheckCooldownUntil", 1L);
+                Map<String, Object> recoveredProps = Map.of();
                 while (System.nanoTime() < waitUntil) {
-                    var facts = world.context.getBean(WorkerProperties.class).loadWorkerFacts("app-b-sim", ids).get(workerId);
-                    if (facts != null && !facts.platformProperties().containsKey("appCheckCooldownUntil")
-                            && !facts.platformProperties().containsKey("appCheckConsecutiveFailures")) {
-                        clearedProps = facts.platformProperties();
+                    var facts = world.context.getBean(WorkerProperties.class).loadWorkerFacts("app-b-sim", ids).get(recoveredWorkerId);
+                    if (facts != null
+                            && facts.platformProperties().get("appCheckConsecutiveFailures") instanceof Number streak
+                            && streak.longValue() == 0L) {
+                        recoveredProps = facts.platformProperties();
                         break;
                     }
                     Thread.sleep(50);
                 }
-                assertThat(clearedProps).doesNotContainKeys("appCheckConsecutiveFailures", "appCheckCooldownUntil");
+                assertThat(recoveredProps.get("appCheckConsecutiveFailures"))
+                        .isInstanceOf(Number.class)
+                        .extracting(value -> ((Number) value).longValue())
+                        .isEqualTo(0L);
             }
         }
     }
