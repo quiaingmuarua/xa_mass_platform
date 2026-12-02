@@ -578,6 +578,10 @@ class ServerApplicationContextTest {
         if (path.endsWith("/connection-control")) return "put".equals(method)
                 ? Set.of("200", "400", "403", "409", "503") : Set.of("200", "400", "403", "503");
         if (path.equals("/api/v1/runtime-view/worker-groups/bindings")) return Set.of("200");
+        if (path.equals("/api/v1/runtime-view/worker-pools/summary")) return Set.of("200", "403");
+        if (path.equals("/api/v1/runtime-view/worker-groups/{workerGroupId}/pools:observe")) {
+            return Set.of("200", "400", "403");
+        }
         if (path.startsWith("/api/v1/users/{userId}/credits")) return "post".equals(method)
                 ? Set.of("200", "400", "403", "404", "409", "503") : Set.of("200", "400", "403", "404", "503");
         if (ApiTags.USERS.equals(tag)) {

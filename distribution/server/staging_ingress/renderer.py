@@ -43,6 +43,8 @@ ADMIN_OPERATIONS = (
     ("POST", "/api/v1/runtime-view/worker-groups:preview"),
     ("GET", "/api/v1/runtime-view/worker-groups/bindings"),
     ("GET", "/api/v1/runtime-view/worker-groups/{workerGroupId}/bindings"),
+    ("GET", "/api/v1/runtime-view/worker-pools/summary"),
+    ("POST", "/api/v1/runtime-view/worker-groups/{workerGroupId}/pools:observe"),
     ("POST", "/api/v1/runtime-view/worker-groups/{workerGroupId}/workers:preview"),
     ("POST", "/api/v1/runtime-view/worker-groups/{workerGroupId}/workers:scheduling-observe"),
     ("POST", "/api/v1/runtime-view/endpoint-managers/{endpointManagerId}/workers:network-observe"),

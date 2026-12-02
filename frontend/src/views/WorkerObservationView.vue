@@ -43,7 +43,7 @@ import type {
   WorkerStatusEntry
 } from "@/worker-status/types";
 
-const props = defineProps<{ requestedGroup?: string }>();
+const props = defineProps<{ requestedGroup?: string; requestedWorker?: string }>();
 const emit = defineEmits<{ selectGroup: [group: string] }>();
 const requestedError = ref("");
 let selectionVersion = 0;
@@ -115,9 +115,17 @@ const schedulingSummary = computed(() => {
 watch(
   () => store.activeWorkerGroupId,
   () => {
-    searchText.value = "";
+    searchText.value = props.requestedWorker ?? "";
     closeDetails();
   }
+);
+
+watch(
+  () => props.requestedWorker,
+  (workerId) => {
+    if (workerId) searchText.value = workerId;
+  },
+  { immediate: true }
 );
 
 onMounted(() => {

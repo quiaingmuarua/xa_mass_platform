@@ -57,6 +57,55 @@
         },
         "type" : "object"
       },
+      "CandidateBudgetView" : {
+        "properties" : {
+          "activeEligibilities" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "admitted" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "capacityLimited" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "consumed" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "expiredUnused" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "maxEligibilities" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "peakResident" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "perEligibilityCapacity" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "processCapacity" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "replacedDeferred" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "resident" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
       "Capabilities" : {
         "properties" : {
           "functions" : {
@@ -1481,6 +1530,222 @@
         },
         "type" : "object"
       },
+      "WorkerPoolBucketSummaryView" : {
+        "properties" : {
+          "bucketKey" : {
+            "type" : "string"
+          },
+          "deferredEntries" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "expiredPendingEntries" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "readyEntries" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "totalEntries" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "WorkerPoolObserveRequest" : {
+        "properties" : {
+          "bucketKey" : {
+            "maxLength" : 128,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "bucketLimit" : {
+            "format" : "int32",
+            "maximum" : 50,
+            "minimum" : 1,
+            "type" : "integer"
+          },
+          "poolName" : {
+            "maxLength" : 128,
+            "minLength" : 0,
+            "type" : "string"
+          },
+          "sampleLimit" : {
+            "format" : "int32",
+            "maximum" : 50,
+            "minimum" : 1,
+            "type" : "integer"
+          }
+        },
+        "required" : [ "poolName" ],
+        "type" : "object"
+      },
+      "WorkerPoolObserveResponse" : {
+        "properties" : {
+          "buckets" : {
+            "items" : {
+              "$ref" : "#/components/schemas/WorkerPoolBucketSummaryView"
+            },
+            "type" : "array"
+          },
+          "bucketsTruncated" : {
+            "type" : "boolean"
+          },
+          "candidateTtlMillis" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "fixedWindow" : {
+            "$ref" : "#/components/schemas/WindowPool"
+          },
+          "observedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "poolKind" : {
+            "type" : "string"
+          },
+          "poolName" : {
+            "type" : "string"
+          },
+          "processLocal" : {
+            "type" : "boolean"
+          },
+          "queryFunctions" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "samples" : {
+            "items" : {
+              "$ref" : "#/components/schemas/WorkerPoolSampledWorkerView"
+            },
+            "type" : "array"
+          },
+          "samplesTruncated" : {
+            "type" : "boolean"
+          },
+          "summary" : {
+            "$ref" : "#/components/schemas/WorkerPoolStockView"
+          },
+          "workerGroupId" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "WorkerPoolSampledWorkerView" : {
+        "properties" : {
+          "admittedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "availableAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "bucketKey" : {
+            "type" : "string"
+          },
+          "expiredPending" : {
+            "type" : "boolean"
+          },
+          "ready" : {
+            "type" : "boolean"
+          },
+          "ttlRemainingMillis" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "workerId" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "WorkerPoolStockView" : {
+        "properties" : {
+          "bucketCount" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "deferredEntries" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "expiredPendingEntries" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "readyEntries" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "remainingCapacity" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "totalEntries" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "WorkerPoolSummaryEntry" : {
+        "properties" : {
+          "fixedWindow" : {
+            "$ref" : "#/components/schemas/WindowPool"
+          },
+          "poolKind" : {
+            "type" : "string"
+          },
+          "poolName" : {
+            "type" : "string"
+          },
+          "queryFunctions" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "stock" : {
+            "$ref" : "#/components/schemas/WorkerPoolStockView"
+          },
+          "workerGroupId" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "WorkerPoolSummaryResponse" : {
+        "properties" : {
+          "budget" : {
+            "$ref" : "#/components/schemas/CandidateBudgetView"
+          },
+          "candidateTtlMillis" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "observedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "pools" : {
+            "items" : {
+              "$ref" : "#/components/schemas/WorkerPoolSummaryEntry"
+            },
+            "type" : "array"
+          },
+          "processLocal" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
       "WorkerPreparationRequest" : {
         "properties" : {
           "transportType" : {
@@ -2475,6 +2740,76 @@
         "tags" : [ "Runtime View" ]
       }
     },
+    "/api/v1/runtime-view/worker-groups/{workerGroupId}/pools:observe" : {
+      "post" : {
+        "operationId" : "observe",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "workerGroupId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/WorkerPoolObserveRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/WorkerPoolObserveResponse"
+                }
+              }
+            },
+            "description" : "Bounded Pool bucket summary and Worker samples"
+          },
+          "400" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Invalid WorkerGroup, Pool name, or sample bounds"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          }
+        },
+        "security" : [ {
+          "accessKey" : [ ]
+        } ],
+        "summary" : "Observe bounded buckets and sampled Workers for one configured (WorkerGroup, Pool) without Redis I/O",
+        "tags" : [ "Runtime View" ]
+      }
+    },
     "/api/v1/runtime-view/worker-groups/{workerGroupId}/workers:preview" : {
       "post" : {
         "operationId" : "previewWorkers",
@@ -2756,6 +3091,48 @@
           "accessKey" : [ ]
         } ],
         "summary" : "Preview a bounded WorkerGroup sample",
+        "tags" : [ "Runtime View" ]
+      }
+    },
+    "/api/v1/runtime-view/worker-pools/summary" : {
+      "get" : {
+        "operationId" : "summarize",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/WorkerPoolSummaryResponse"
+                }
+              }
+            },
+            "description" : "Process-local CandidateBudget and Pool stock summary"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          }
+        },
+        "security" : [ {
+          "accessKey" : [ ]
+        } ],
+        "summary" : "Read process-local CandidateBudget and per-(WorkerGroup, Pool) inventory summary without Redis I/O",
         "tags" : [ "Runtime View" ]
       }
     },

@@ -173,6 +173,19 @@ public final class MatchingComposition implements AutoCloseable {
             this.pools = Map.copyOf(pools);
             this.policies = Map.copyOf(policies);
             this.functions = Map.copyOf(functions);
+            var kinds = new LinkedHashMap<String, WorkerMatchingCatalog.PoolKind>();
+            for (String name : builtInPools) {
+                if (this.pools.containsKey(name)) kinds.put(name, WorkerMatchingCatalog.PoolKind.BUILTIN);
+            }
+            windows.keySet().forEach(name -> {
+                if (this.pools.containsKey(name)) kinds.put(name, WorkerMatchingCatalog.PoolKind.FIXED_WINDOW);
+            });
+            leased.keySet().forEach(name -> {
+                if (this.pools.containsKey(name)) kinds.put(name, WorkerMatchingCatalog.PoolKind.PARTITIONED_LEASE);
+            });
+            qualified.keySet().forEach(name -> {
+                if (this.pools.containsKey(name)) kinds.put(name, WorkerMatchingCatalog.PoolKind.QUALIFIED_COUNTRY);
+            });
             var order = new ArrayList<>(List.of("proof-facts", "country"));
             order.addAll(windows.keySet());
             order.addAll(leased.keySet());
@@ -183,7 +196,7 @@ public final class MatchingComposition implements AutoCloseable {
             if (!groups.keySet().containsAll(storage.indexedGroups()))
                 throw new IllegalArgumentException("Index Group unavailable");
             this.catalog = new DefaultWorkerMatchingCatalog(budget, this.pools, clock, this.policies,
-                    this.functions, this.groups, poolOrder, globalFunctions, dependencies,
+                    this.functions, this.groups, poolOrder, globalFunctions, dependencies, kinds,
                     group -> {
                         this.pools.values().forEach(pool -> pool.clearGroup(group));
                         storage.deleteGroup(group);

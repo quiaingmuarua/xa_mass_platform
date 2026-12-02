@@ -6,7 +6,51 @@ import java.util.function.LongSupplier;
 
 /** Group-isolated queues of immutable candidate entries. No Worker identity or Score interpretation. */
 public final class WorkerCandidatePool {
-    static final long CANDIDATE_TTL_MILLIS = 60_000;
+    public static final long CANDIDATE_TTL_MILLIS = 60_000;
+    public static final int MAX_OBSERVE_BUCKETS = 50;
+    public static final int MAX_OBSERVE_SAMPLES = 50;
+
+    public record StockSummary(
+            int bucketCount,
+            int totalEntries,
+            int readyEntries,
+            int deferredEntries,
+            int expiredPendingEntries,
+            int remainingCapacity
+    ) {}
+
+    public record BucketSummary(
+            String bucketKey,
+            int totalEntries,
+            int readyEntries,
+            int deferredEntries,
+            int expiredPendingEntries
+    ) {}
+
+    public record SampledWorker(
+            String workerId,
+            String bucketKey,
+            long admittedAtMillis,
+            long ttlRemainingMillis,
+            boolean ready,
+            @org.jspecify.annotations.Nullable Long availableAtMillis,
+            boolean expiredPending
+    ) {}
+
+    public record Observation(
+            long observedAtMillis,
+            long candidateTtlMillis,
+            StockSummary summary,
+            List<BucketSummary> buckets,
+            boolean bucketsTruncated,
+            List<SampledWorker> samples,
+            boolean samplesTruncated
+    ) {
+        public Observation {
+            buckets = List.copyOf(buckets);
+            samples = List.copyOf(samples);
+        }
+    }
 
     private static final class Entry {
         final WorkerCandidate candidate;
@@ -257,6 +301,177 @@ public final class WorkerCandidatePool {
             remove(stock, entry, false);
         }
         if (stock.buckets.isEmpty()) groups.remove(group);
+    }
+
+    /** Pure read-only inventory summary for one Group without mutating stock or reclaiming expired entries. */
+    public synchronized StockSummary summarize(String group) {
+        identity(group);
+        long now = clock.getAsLong();
+        Stock stock = groups.get(group);
+        if (stock == null) {
+            return new StockSummary(0, 0, 0, 0, 0, budget.room(null));
+        }
+        int total = 0;
+        int ready = 0;
+        int deferred = 0;
+        int expiredPending = 0;
+        for (var entryBucket : stock.buckets.entrySet()) {
+            String key = entryBucket.getKey();
+            for (Entry entry : entryBucket.getValue().values()) {
+                total++;
+                if (expired(entry, now)) {
+                    expiredPending++;
+                } else if (entry.availableAt.get(key) <= now) {
+                    ready++;
+                } else {
+                    deferred++;
+                }
+            }
+        }
+        return new StockSummary(
+                stock.buckets.size(),
+                total,
+                ready,
+                deferred,
+                expiredPending,
+                budget.room(stock)
+        );
+    }
+
+    /**
+     * Pure read-only bounded observation of one Group's buckets and sampled Workers.
+     * Never calls {@code discardExpired}, never mutates {@code CandidateBudget}, and never exposes opaque Scores.
+     */
+    public synchronized Observation observe(
+            String group,
+            @org.jspecify.annotations.Nullable String bucketKeyFilter,
+            int maxBuckets,
+            int maxSamples
+    ) {
+        identity(group);
+        if (maxBuckets < 1 || maxBuckets > MAX_OBSERVE_BUCKETS) {
+            throw new IllegalArgumentException("maxBuckets must be between 1 and " + MAX_OBSERVE_BUCKETS);
+        }
+        if (maxSamples < 1 || maxSamples > MAX_OBSERVE_SAMPLES) {
+            throw new IllegalArgumentException("maxSamples must be between 1 and " + MAX_OBSERVE_SAMPLES);
+        }
+        String normalizedFilter = bucketKeyFilter == null || bucketKeyFilter.isEmpty() ? null : bucketKeyFilter;
+        if (normalizedFilter != null) {
+            identity(normalizedFilter);
+        }
+        long now = clock.getAsLong();
+        Stock stock = groups.get(group);
+        if (stock == null) {
+            return new Observation(
+                    now,
+                    CANDIDATE_TTL_MILLIS,
+                    new StockSummary(0, 0, 0, 0, 0, budget.room(null)),
+                    List.of(),
+                    false,
+                    List.of(),
+                    false
+            );
+        }
+        int total = 0;
+        int ready = 0;
+        int deferred = 0;
+        int expiredPending = 0;
+        var buckets = new ArrayList<BucketSummary>(Math.min(stock.buckets.size(), maxBuckets));
+        for (var entryBucket : stock.buckets.entrySet()) {
+            String key = entryBucket.getKey();
+            int bTotal = 0;
+            int bReady = 0;
+            int bDeferred = 0;
+            int bExpired = 0;
+            for (Entry entry : entryBucket.getValue().values()) {
+                bTotal++;
+                if (expired(entry, now)) {
+                    bExpired++;
+                } else if (entry.availableAt.get(key) <= now) {
+                    bReady++;
+                } else {
+                    bDeferred++;
+                }
+            }
+            total += bTotal;
+            ready += bReady;
+            deferred += bDeferred;
+            expiredPending += bExpired;
+            if (buckets.size() < maxBuckets) {
+                buckets.add(new BucketSummary(key, bTotal, bReady, bDeferred, bExpired));
+            }
+        }
+        boolean bucketsTruncated = stock.buckets.size() > buckets.size();
+
+        int matchingTotal = 0;
+        var readySamples = new ArrayList<SampledWorker>(maxSamples);
+        var deferredSamples = new ArrayList<SampledWorker>(maxSamples);
+        var expiredSamples = new ArrayList<SampledWorker>(maxSamples);
+        for (var entryBucket : stock.buckets.entrySet()) {
+            String key = entryBucket.getKey();
+            if (normalizedFilter != null && !normalizedFilter.equals(key)) {
+                continue;
+            }
+            for (Entry entry : entryBucket.getValue().values()) {
+                matchingTotal++;
+                boolean isExpired = expired(entry, now);
+                long availableAt = entry.availableAt.get(key);
+                boolean isReady = !isExpired && availableAt <= now;
+                long ageMillis = Math.max(0L, now - entry.admittedAtMillis);
+                long ttlRemaining = Math.max(0L, CANDIDATE_TTL_MILLIS - ageMillis);
+                if (isReady) {
+                    if (readySamples.size() < maxSamples) {
+                        readySamples.add(new SampledWorker(
+                                entry.candidate.workerId(), key, entry.admittedAtMillis, ttlRemaining,
+                                true, null, false
+                        ));
+                    }
+                } else if (!isExpired) {
+                    if (deferredSamples.size() < maxSamples) {
+                        deferredSamples.add(new SampledWorker(
+                                entry.candidate.workerId(), key, entry.admittedAtMillis, ttlRemaining,
+                                false, availableAt, false
+                        ));
+                    }
+                } else {
+                    if (expiredSamples.size() < maxSamples) {
+                        expiredSamples.add(new SampledWorker(
+                                entry.candidate.workerId(), key, entry.admittedAtMillis, 0L,
+                                false, null, true
+                        ));
+                    }
+                }
+            }
+        }
+        var samples = new ArrayList<SampledWorker>(Math.min(matchingTotal, maxSamples));
+        for (SampledWorker s : readySamples) {
+            if (samples.size() >= maxSamples) break;
+            samples.add(s);
+        }
+        for (SampledWorker s : deferredSamples) {
+            if (samples.size() >= maxSamples) break;
+            samples.add(s);
+        }
+        for (SampledWorker s : expiredSamples) {
+            if (samples.size() >= maxSamples) break;
+            samples.add(s);
+        }
+        boolean samplesTruncated = matchingTotal > samples.size();
+
+        return new Observation(
+                now,
+                CANDIDATE_TTL_MILLIS,
+                new StockSummary(stock.buckets.size(), total, ready, deferred, expiredPending, budget.room(stock)),
+                buckets,
+                bucketsTruncated,
+                samples,
+                samplesTruncated
+        );
+    }
+
+    /** Returns an immutable snapshot of Group IDs currently holding entries in this Pool. */
+    public synchronized Set<String> activeGroups() {
+        return Set.copyOf(groups.keySet());
     }
 
     private void discardExpired(String group) {

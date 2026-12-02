@@ -750,9 +750,18 @@ not fabricate a response.
 
 ### WorkerGroup management and offline Worker cleanup
 
-Runtime Workers exposes a 3-tab administrator workspace under `/runtime/workers`:
-**Worker 观察** (`view=workers`), **Group 管理** (`view=groups`), and **资源绑定**
-(`view=bindings`).
+Runtime Workers exposes a 4-tab administrator workspace under `/runtime/workers`:
+**Worker 观察** (`view=workers`), **Group 管理** (`view=groups`), **Pool 观测**
+(`view=pools`), and **资源绑定** (`view=bindings`).
+
+The **Pool 观测** tab provides a pure read-only, manual-refresh (zero auto-polling),
+process-local snapshot of `CandidateBudget` capacity counters and per-`(WorkerGroup, Pool)`
+definitions/inventory via `GET /api/v1/runtime-view/worker-pools/summary`, plus on-demand
+bounded Bucket and Worker sampling (`POST /api/v1/runtime-view/worker-groups/{workerGroupId}/pools:observe`,
+up to 50 buckets / 50 samples, without exposing opaque `expectedScore` or triggering Redis I/O).
+It explicitly notes that `0` resident candidates is normal when no active `RUNNING` Task declares
+`refill` for that Pool (60s in-pool TTL) and lets administrators click a sampled `workerId` to jump
+straight to **Worker 观察** (`?view=workers&group=...&worker=...`).
 
 The **Group 管理** tab traverses the complete registered Group directory via
 paginated `GET /api/v1/worker-groups`, showing each Group's startup configuration

@@ -1,0 +1,18 @@
+package com.xa.mass.server.api.v1.contract.runtimeview;
+
+import com.xa.mass.server.worker.observation.WorkerGroupBindings;
+import java.util.List;
+import org.jspecify.annotations.Nullable;
+
+public record WorkerPoolSummaryEntry(
+        String workerGroupId,
+        String poolName,
+        String poolKind,
+        List<String> queryFunctions,
+        WorkerGroupBindings.@Nullable WindowPool fixedWindow,
+        WorkerPoolStockView stock
+) {
+    public WorkerPoolSummaryEntry {
+        queryFunctions = List.copyOf(queryFunctions);
+    }
+}

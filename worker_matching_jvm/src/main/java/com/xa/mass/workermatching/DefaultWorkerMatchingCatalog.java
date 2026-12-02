@@ -17,6 +17,11 @@ public final class DefaultWorkerMatchingCatalog implements WorkerMatchingCatalog
     private final Map<String, MatchingGroup> groups;
     private final Set<String> globalFunctions;
     private final Map<String, String> poolByFunction;
+    private final CandidateBudget budget;
+    private final Map<String, WorkerCandidatePool> pools;
+    private final LongSupplier clock;
+    private final List<String> poolOrder;
+    private final Map<String, PoolKind> poolKinds;
     private final PoolRefillCoordinator refillCoordinator;
     private final Consumer<String> groupPurger;
     private final BiConsumer<String, String> workerPurger;
@@ -26,6 +31,7 @@ public final class DefaultWorkerMatchingCatalog implements WorkerMatchingCatalog
             Map<String, QueryFunction> queryFunctions, Map<String, MatchingGroup> groups,
             List<String> poolOrder, Set<String> globalFunctions, Map<String, String> poolByFunction) {
         this(budget, pools, clock, poolPolicies, queryFunctions, groups, poolOrder, globalFunctions, poolByFunction,
+                Map.of(),
                 group -> pools.values().forEach(pool -> pool.clearGroup(group)),
                 (group, workerId) -> pools.values().forEach(pool -> pool.removeWorker(group, workerId)));
     }
@@ -35,10 +41,25 @@ public final class DefaultWorkerMatchingCatalog implements WorkerMatchingCatalog
             Map<String, QueryFunction> queryFunctions, Map<String, MatchingGroup> groups,
             List<String> poolOrder, Set<String> globalFunctions, Map<String, String> poolByFunction,
             Consumer<String> groupPurger, BiConsumer<String, String> workerPurger) {
+        this(budget, pools, clock, poolPolicies, queryFunctions, groups, poolOrder, globalFunctions, poolByFunction,
+                Map.of(), groupPurger, workerPurger);
+    }
+
+    public DefaultWorkerMatchingCatalog(CandidateBudget budget, Map<String, WorkerCandidatePool> pools,
+            LongSupplier clock, Map<String, PoolRefillPolicy> poolPolicies,
+            Map<String, QueryFunction> queryFunctions, Map<String, MatchingGroup> groups,
+            List<String> poolOrder, Set<String> globalFunctions, Map<String, String> poolByFunction,
+            Map<String, PoolKind> poolKinds,
+            Consumer<String> groupPurger, BiConsumer<String, String> workerPurger) {
         this.queryFunctions = Map.copyOf(queryFunctions);
         this.groups = Map.copyOf(groups);
         this.globalFunctions = Set.copyOf(globalFunctions);
         this.poolByFunction = Map.copyOf(poolByFunction);
+        this.budget = Objects.requireNonNull(budget, "budget");
+        this.pools = Map.copyOf(pools);
+        this.clock = Objects.requireNonNull(clock, "clock");
+        this.poolOrder = List.copyOf(poolOrder);
+        this.poolKinds = Map.copyOf(poolKinds);
         this.groupPurger = Objects.requireNonNull(groupPurger, "groupPurger");
         this.workerPurger = Objects.requireNonNull(workerPurger, "workerPurger");
         if (!queryFunctions.keySet().containsAll(this.globalFunctions))
@@ -131,6 +152,90 @@ public final class DefaultWorkerMatchingCatalog implements WorkerMatchingCatalog
         requireNonBlank(workerGroupId, "workerGroupId");
         requireNonBlank(workerId, "workerId");
         workerPurger.accept(workerGroupId, workerId);
+    }
+
+    @Override public PoolInventorySnapshot observePoolInventory() {
+        long now = clock.getAsLong();
+        CandidateBudget.Snapshot budgetSnapshot = budget.snapshot();
+        var orderedPoolNames = new LinkedHashSet<>(poolOrder);
+        new TreeSet<>(pools.keySet()).forEach(orderedPoolNames::add);
+        var definitions = new ArrayList<PoolDefinition>(orderedPoolNames.size());
+        for (String poolName : orderedPoolNames) {
+            if (!pools.containsKey(poolName)) continue;
+            definitions.add(new PoolDefinition(
+                    poolName,
+                    poolKinds.getOrDefault(poolName, PoolKind.BUILTIN),
+                    functionsForPool(poolName, null)
+            ));
+        }
+        var entries = new ArrayList<GroupPoolSummary>();
+        for (String group : new TreeSet<>(groups.keySet())) {
+            MatchingGroup config = groups.get(group);
+            if (config == null || config.pools().isEmpty()) continue;
+            var groupPools = new LinkedHashSet<String>();
+            for (String poolName : orderedPoolNames) {
+                if (config.pools().contains(poolName)) groupPools.add(poolName);
+            }
+            new TreeSet<>(config.pools()).forEach(groupPools::add);
+            for (String poolName : groupPools) {
+                WorkerCandidatePool pool = pools.get(poolName);
+                if (pool == null) continue;
+                entries.add(new GroupPoolSummary(
+                        group,
+                        poolName,
+                        poolKinds.getOrDefault(poolName, PoolKind.BUILTIN),
+                        functionsForPool(poolName, config),
+                        pool.summarize(group)
+                ));
+            }
+        }
+        return new PoolInventorySnapshot(
+                now,
+                WorkerCandidatePool.CANDIDATE_TTL_MILLIS,
+                budgetSnapshot,
+                definitions,
+                entries
+        );
+    }
+
+    @Override public GroupPoolObservation observePool(
+            String workerGroupId,
+            String poolName,
+            @org.jspecify.annotations.Nullable String bucketKey,
+            int maxBuckets,
+            int maxSamples
+    ) {
+        requireNonBlank(workerGroupId, "workerGroupId");
+        requireNonBlank(poolName, "poolName");
+        MatchingGroup config = groups.get(workerGroupId);
+        if (config == null || !config.pools().contains(poolName)) {
+            throw new IllegalArgumentException(
+                    "Pool " + poolName + " is not enabled for WorkerGroup " + workerGroupId
+            );
+        }
+        WorkerCandidatePool pool = pools.get(poolName);
+        if (pool == null) {
+            throw new IllegalArgumentException("Pool " + poolName + " is not configured");
+        }
+        WorkerCandidatePool.Observation observation = pool.observe(workerGroupId, bucketKey, maxBuckets, maxSamples);
+        return new GroupPoolObservation(
+                workerGroupId,
+                poolName,
+                poolKinds.getOrDefault(poolName, PoolKind.BUILTIN),
+                functionsForPool(poolName, config),
+                observation
+        );
+    }
+
+    private List<String> functionsForPool(String poolName, @org.jspecify.annotations.Nullable MatchingGroup config) {
+        var result = new TreeSet<String>();
+        poolByFunction.forEach((fn, targetPool) -> {
+            if (!poolName.equals(targetPool)) return;
+            if (config == null || globalFunctions.contains(fn) || config.functions().contains(fn)) {
+                result.add(fn);
+            }
+        });
+        return List.copyOf(result);
     }
 
     private static void requireNonBlank(String value, String name) {

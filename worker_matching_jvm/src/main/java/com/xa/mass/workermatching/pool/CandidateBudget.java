@@ -31,6 +31,36 @@ public final class CandidateBudget {
     synchronized void replaceDeferred(Object pool) {
         release(pool, 1, false); consumed--; replacedDeferred++;
     }
+    public record Snapshot(
+            int resident,
+            int peakResident,
+            int processCapacity,
+            int perEligibilityCapacity,
+            int activeEligibilities,
+            int maxEligibilities,
+            long admitted,
+            long consumed,
+            long expiredUnused,
+            long capacityLimited,
+            long replacedDeferred
+    ) {}
+
+    public synchronized Snapshot snapshot() {
+        return new Snapshot(
+                size,
+                peakSize,
+                PROCESS,
+                PER_ELIGIBILITY,
+                counts.size(),
+                ELIGIBILITIES,
+                admitted,
+                consumed,
+                expired,
+                capacityLimited,
+                replacedDeferred
+        );
+    }
+
     public synchronized String diagnostics() {
         return "resident=" + size + " peakResident=" + peakSize + " eligibilities=" + counts.size() + " admitted=" + admitted
                 + " consumed=" + consumed + " replacedDeferred=" + replacedDeferred + " expiredUnused=" + expired + " capacityLimited=" + capacityLimited;
