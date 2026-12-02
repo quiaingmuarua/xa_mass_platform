@@ -178,7 +178,8 @@ class TaskAssignmentDispatcherTest {
         assertEquals("event.demo", published.get().messageType());
         assertEquals("{\"a\":1,\"z\":2}", published.get().payload());
         assertEquals(
-                "{\"messageId\":\"message-1\","
+                "{\"messageEventName\":\"event.demo\","
+                        + "\"messageId\":\"message-1\","
                         + "\"taskId\":\"task-1\","
                         + "\"workerGroupId\":\"group-1\","
                         + "\"workerId\":\"worker-1\","
@@ -261,9 +262,9 @@ class TaskAssignmentDispatcherTest {
                 attempt(item("m-strict"), 303L, worker("strict", 401L)),
                 attempt(item("m-occupied"), 304L, worker("occupied", 0))), 5_000L));
         assertEquals(List.of("hint", "strict"), List.copyOf(published.get().keySet()));
-        assertEquals(codec.encode(new ResultContextCodec.ResultContext("task-1", "m-hint", "hint", "group-1", 701L)),
+        assertEquals(codec.encode(new ResultContextCodec.ResultContext("task-1", "m-hint", "hint", "group-1", 701L, "event.demo")),
                 published.get().get("hint").forward());
-        assertEquals(codec.encode(new ResultContextCodec.ResultContext("task-1", "m-strict", "strict", "group-1", 501L)),
+        assertEquals(codec.encode(new ResultContextCodec.ResultContext("task-1", "m-strict", "strict", "group-1", 501L, "event.demo")),
                 published.get().get("strict").forward());
         verify(workerScores).acquireObservedHotScoreLeases("group-1", Map.of("strict", 401L, "stale", 402L), 5_000L);
         verify(workerScores).acquireCurrentHotScoreLeases("group-1", List.of("hint", "occupied"), 5_000L);

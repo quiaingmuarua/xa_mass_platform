@@ -5,9 +5,12 @@ import com.xa.mass.server.assembly.pacer.WorkerObservationMetrics;
 import com.xa.mass.server.delivery.directcall.DirectCallRegistry;
 import com.xa.mass.server.task.call.TaskRpcWaitRegistry;
 import com.xa.mass.server.task.observation.TaskLeaseProjectionService;
+import com.xa.mass.workermatching.MatchingComposition;
+import com.xa.mass.workermatching.pool.PoolQualificationMetrics;
 import io.micrometer.core.instrument.FunctionCounter;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
+import java.util.List;
 
 /**
  * Binds read-only Gauges and FunctionCounters for Server runtime state
@@ -72,6 +75,57 @@ final class RuntimeMetricsBinder {
                 .register(registry);
         Gauge.builder("xa.mass.worker_observation.queue.size", workerObservations, WorkerObservationMetrics::queueSize)
                 .description("Current queued batch count in WorkerObservationConsumer")
+                .register(registry);
+        for (String event : List.of("worker.assigned", "worker.execution.succeeded", "worker.execution.failed")) {
+            FunctionCounter.builder(
+                            "xa.mass.worker_observation.events",
+                            workerObservations,
+                            m -> m.enqueuedBatches(event)
+                    )
+                    .description("Bounded Worker observation batches by tracepoint event and outcome")
+                    .tag("event", event)
+                    .tag("outcome", "enqueued")
+                    .register(registry);
+            FunctionCounter.builder(
+                            "xa.mass.worker_observation.events",
+                            workerObservations,
+                            m -> m.droppedBatches(event)
+                    )
+                    .description("Bounded Worker observation batches by tracepoint event and outcome")
+                    .tag("event", event)
+                    .tag("outcome", "dropped")
+                    .register(registry);
+        }
+    }
+
+    static void bindMatchingQualification(MeterRegistry registry, MatchingComposition matching) {
+        matching.qualificationMetrics().forEach((poolName, metrics) -> {
+            registerQualCounter(registry, poolName, "evaluated", metrics, s -> s.evaluated());
+            registerQualCounter(registry, poolName, "admitted_ready", metrics, s -> s.admittedReady());
+            registerQualCounter(registry, poolName, "admitted_deferred", metrics, s -> s.admittedDeferred());
+            registerQualCounter(registry, poolName, "skipped_missing_dimension", metrics, s -> s.skippedMissingDimension());
+            registerQualCounter(registry, poolName, "skipped_window_limit", metrics, s -> s.skippedWindowLimit());
+            registerQualCounter(registry, poolName, "skipped_long_cooldown", metrics, s -> s.skippedLongCooldown());
+            registerQualCounter(registry, poolName, "skipped_malformed", metrics, s -> s.skippedMalformed());
+            registerQualCounter(registry, poolName, "capacity_refused", metrics, s -> s.capacityRefused());
+        });
+    }
+
+    private static void registerQualCounter(
+            MeterRegistry registry,
+            String poolName,
+            String outcome,
+            PoolQualificationMetrics metrics,
+            java.util.function.ToLongFunction<PoolQualificationMetrics.Snapshot> extractor
+    ) {
+        FunctionCounter.builder(
+                        "xa.mass.matching.pool.qualification",
+                        metrics,
+                        m -> extractor.applyAsLong(m.totalSnapshot())
+                )
+                .description("Matching TargetPool refill qualification counts by outcome")
+                .tag("pool", poolName)
+                .tag("outcome", outcome)
                 .register(registry);
     }
 

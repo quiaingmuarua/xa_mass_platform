@@ -29,6 +29,8 @@ final class WorkerObservationConsumer implements WorkerObservationMetrics, Smart
     private final Map<String, Map<EventKey, List<FunctionHandler>>> handlersByGroup;
     private final AtomicLong enqueued = new AtomicLong();
     private final AtomicLong dropped = new AtomicLong();
+    private final java.util.concurrent.ConcurrentHashMap<String, AtomicLong> enqueuedByEvent = new java.util.concurrent.ConcurrentHashMap<>();
+    private final java.util.concurrent.ConcurrentHashMap<String, AtomicLong> droppedByEvent = new java.util.concurrent.ConcurrentHashMap<>();
     private final AtomicLong failed;
     private final AtomicBoolean running;
     private volatile ArrayBlockingQueue<WorkerObservation> queue;
@@ -63,18 +65,32 @@ final class WorkerObservationConsumer implements WorkerObservationMetrics, Smart
 
     private List<FunctionHandler> handlersFor(WorkerObservation observation) {
         var routes = handlersByGroup.get(observation.workerGroupId());
-        return routes == null ? List.of() : routes.getOrDefault(
+        if (routes == null) return List.of();
+        var exact = routes.getOrDefault(
                 new EventKey(observation.messageEventName(), observation.observationEventName()), List.of());
+        var wildcard = "*".equals(observation.messageEventName())
+                ? List.<FunctionHandler>of()
+                : routes.getOrDefault(new EventKey("*", observation.observationEventName()), List.of());
+        if (wildcard.isEmpty()) return exact;
+        if (exact.isEmpty()) return wildcard;
+        var merged = new ArrayList<FunctionHandler>(exact.size() + wildcard.size());
+        var seen = Collections.newSetFromMap(new IdentityHashMap<FunctionHandler, Boolean>());
+        for (var h : exact) if (seen.add(h)) merged.add(h);
+        for (var h : wildcard) if (seen.add(h)) merged.add(h);
+        return merged;
     }
 
     // No I/O or user callback under this short lifecycle/admission gate.
     synchronized void accept(WorkerObservation observation) {
         if (handlersFor(observation).isEmpty()) return;
+        String eventName = observation.observationEventName();
         if (!running.get() || queue.remainingCapacity() == 0) {
             dropped.incrementAndGet();
+            droppedByEvent.computeIfAbsent(eventName, ignored -> new AtomicLong()).incrementAndGet();
             return;
         }
         enqueued.incrementAndGet();
+        enqueuedByEvent.computeIfAbsent(eventName, ignored -> new AtomicLong()).incrementAndGet();
         queue.offer(observation);
     }
 
@@ -166,6 +182,19 @@ final class WorkerObservationConsumer implements WorkerObservationMetrics, Smart
     @Override public long enqueuedBatches() { return enqueued.get(); }
     @Override public long droppedBatches() { return dropped.get(); }
     @Override public long failedBatches() { return failed.get(); }
+    @Override public long enqueuedBatches(String observationEventName) {
+        var counter = enqueuedByEvent.get(observationEventName);
+        return counter == null ? 0L : counter.get();
+    }
+    @Override public long droppedBatches(String observationEventName) {
+        var counter = droppedByEvent.get(observationEventName);
+        return counter == null ? 0L : counter.get();
+    }
+    @Override public Map<String, Long> enqueuedByObservationEvent() {
+        var snapshot = new LinkedHashMap<String, Long>();
+        enqueuedByEvent.forEach((k, v) -> snapshot.put(k, v.get()));
+        return Collections.unmodifiableMap(snapshot);
+    }
     @Override public int queueSize() {
         var current = queue;
         return current == null ? 0 : current.size();

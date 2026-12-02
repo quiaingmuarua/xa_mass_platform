@@ -23,6 +23,14 @@ const selectedFeedback = computed(
       pool.feedback.messageEvents.includes(props.eventCode ?? "")
     ) ?? []
 );
+const selectedProjections = computed(
+  () =>
+    snapshot.value?.feedbackProjections.filter(
+      (proj) =>
+        proj.messageEvents.includes("*") ||
+        proj.messageEvents.includes(props.eventCode ?? "")
+    ) ?? []
+);
 watch(
   () => [props.workerGroupId, opened.value] as const,
   ([group, open]) => {
@@ -69,13 +77,27 @@ onBeforeUnmount(bindings.dispose);
           完整 Item JSONL 的反馈按每项消息事件匹配；请在 Group 关系中核对事件列表。
         </p>
         <p v-else-if="!eventCode">选择消息事件后可核对匹配反馈。</p>
-        <p v-else-if="selectedFeedback.length === 0">当前事件没有匹配的窗口反馈。</p>
+        <p
+          v-else-if="selectedFeedback.length === 0 && selectedProjections.length === 0"
+        >
+          当前事件没有匹配的窗口或 Tracepoint 反馈。
+        </p>
         <p v-for="pool in selectedFeedback" :key="pool.poolName">
           {{ pool.feedback.observationEventName }} · {{ eventCode }} →
           {{ pool.timestampProperty }}、{{ pool.countProperty }} （{{
             pool.windowMillis
           }}
           ms，配套窗口 {{ pool.poolName }}）
+        </p>
+        <p
+          v-for="(proj, idx) in selectedProjections.filter(
+            (p) => p.kind !== 'assignment_window' || selectedFeedback.length === 0
+          )"
+          :key="`${proj.kind}-${idx}`"
+        >
+          {{ proj.observationEvents.join(" / ") }} ·
+          {{ proj.messageEvents.includes("*") ? "*(全部事件)" : eventCode }} →
+          {{ proj.targetProperties.join("、") }}（{{ proj.kind }}）
         </p>
         <router-link
           :to="{
@@ -133,12 +155,88 @@ onBeforeUnmount(bindings.dispose);
             </dd>
           </dl>
         </div>
-        <p v-if="!snapshot.fixedWindowPools.length">未绑定宿主窗口策略。</p>
+        <div
+          v-for="pool in snapshot.targetPools"
+          :key="`target-${pool.poolName}`"
+          class="group-bindings__rule"
+          data-testid="group-bindings-target-pool"
+        >
+          <strong>{{ pool.poolName }} · 目标维度池（只读策略）</strong>
+          <dl>
+            <dt>消费查询</dt>
+            <dd>
+              <code>{{ pool.functionName }}</code>
+            </dd>
+            <dt>过滤维度</dt>
+            <dd>
+              {{
+                pool.dimensions
+                  .map(
+                    (d) =>
+                      `${d.name} (${d.source}.${d.propertyKey}${d.required ? ", 必填" : ", 可选"})`
+                  )
+                  .join(" × ") || "无维度"
+              }}
+            </dd>
+            <template v-if="pool.fixedWindow">
+              <dt>窗口限流</dt>
+              <dd>
+                {{ pool.fixedWindow.windowMillis }} ms / 阈值
+                {{ pool.fixedWindow.maxCount }}（读取
+                {{ pool.fixedWindow.timestampProperty }}、{{
+                  pool.fixedWindow.countProperty
+                }}）
+              </dd>
+            </template>
+            <template v-if="pool.cooldownUntilProperty">
+              <dt>冷却读取属性</dt>
+              <dd>
+                <code>{{ pool.cooldownUntilProperty }}</code>
+              </dd>
+            </template>
+          </dl>
+        </div>
+        <div
+          v-if="snapshot.feedbackProjections.length"
+          class="group-bindings__rule"
+          data-testid="group-bindings-feedback-projections"
+        >
+          <strong>Tracepoint 反馈写侧投影（platformProperties 写入）</strong>
+          <dl
+            v-for="(proj, idx) in snapshot.feedbackProjections"
+            :key="`${proj.kind}-${idx}`"
+          >
+            <dt>投影类型</dt>
+            <dd>
+              <code>{{ proj.kind }}</code>
+            </dd>
+            <dt>订阅观察点</dt>
+            <dd>{{ proj.observationEvents.join("、") }}</dd>
+            <dt>匹配消息事件</dt>
+            <dd>{{ proj.messageEvents.join("、") }}</dd>
+            <dt>写入属性</dt>
+            <dd>{{ proj.targetProperties.join("、") }}</dd>
+            <template v-if="Object.keys(proj.parameters).length">
+              <dt>策略参数</dt>
+              <dd>
+                {{
+                  Object.entries(proj.parameters)
+                    .map(([k, v]) => `${k}=${v}`)
+                    .join("，")
+                }}
+              </dd>
+            </template>
+          </dl>
+        </div>
+        <p v-if="!snapshot.fixedWindowPools.length && !snapshot.targetPools.length">
+          未绑定宿主窗口或目标维度策略。
+        </p>
         <p
           v-if="
             snapshot.matching.pools.some(
               (name) =>
-                !snapshot!.fixedWindowPools.some((pool) => pool.poolName === name)
+                !snapshot!.fixedWindowPools.some((pool) => pool.poolName === name) &&
+                !snapshot!.targetPools.some((pool) => pool.poolName === name)
             )
           "
         >

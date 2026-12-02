@@ -5,6 +5,8 @@ import com.xa.mass.workermatching.MatchingComposition;
 import com.xa.mass.workermatching.FixedWindowPoolDefinition;
 import com.xa.mass.workermatching.QualifiedCountryDefinition;
 import com.xa.mass.workermatching.PartitionedLeasePoolDefinition;
+import com.xa.mass.workermatching.TargetPoolDefinition;
+import java.util.ArrayList;
 import java.util.List;
 import com.xa.mass.workermatching.WorkerMatchingCatalog;
 import com.xa.mass.workermatching.WorkerProperties;
@@ -20,8 +22,10 @@ import org.springframework.context.annotation.Configuration;
 public class WorkerMatchingConfiguration {
     @Bean
     WorkerGroupBindings workerGroupBindings(MatchingProperties matching, ServerWorkerAssemblyProperties host,
-                                           List<FixedWindowPoolDefinition> definitions) {
-        return new WorkerGroupBindings(matching.groups(), host.fixedWindow(), definitions);
+                                           List<FixedWindowPoolDefinition> definitions,
+                                           List<TargetPoolDefinition> externalTargetPools) {
+        return new WorkerGroupBindings(matching.groups(), host.fixedWindow(), definitions,
+                host.targetPools(), host.feedbackProjections(), externalTargetPools);
     }
 
     @Bean(destroyMethod="close")
@@ -29,10 +33,11 @@ public class WorkerMatchingConfiguration {
             List<QualifiedCountryDefinition> qualifiedDefinitions,
             List<PartitionedLeasePoolDefinition> leaseDefinitions) {
         try {
-            return MatchingComposition.create(client,redis.keyspace(),bindings.matchingGroups(),bindings.definitions(),qualifiedDefinitions, leaseDefinitions);
+            return MatchingComposition.create(client, redis.keyspace(), bindings.matchingGroups(),
+                    bindings.definitions(), qualifiedDefinitions, leaseDefinitions, bindings.targetPoolDefinitions());
         } catch (IllegalArgumentException invalid) {
             throw new IllegalArgumentException("operation=workerBindings.assemble xa.mass.worker-assembly.fixed-window / "
-                    + "xa.mass.worker-matching: " + invalid.getMessage(), invalid);
+                    + "xa.mass.worker-assembly.target-pools / xa.mass.worker-matching: " + invalid.getMessage(), invalid);
         }
     }
 

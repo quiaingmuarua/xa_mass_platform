@@ -29,6 +29,38 @@ export const workerGroupBindingsSchema = z.strictObject({
       })
     })
   ),
+  targetPools: z.array(
+    z.strictObject({
+      poolName: name,
+      functionName: name,
+      dimensions: z.array(
+        z.strictObject({
+          name,
+          source: z.enum(["worker", "platform"]),
+          propertyKey: name,
+          required: z.boolean()
+        })
+      ),
+      fixedWindow: z
+        .strictObject({
+          timestampProperty: name,
+          countProperty: name,
+          windowMillis: z.number().int().positive(),
+          maxCount: z.number().int().positive()
+        })
+        .nullable(),
+      cooldownUntilProperty: name.nullable()
+    })
+  ),
+  feedbackProjections: z.array(
+    z.strictObject({
+      kind: name,
+      observationEvents: z.array(name),
+      messageEvents: z.array(name),
+      targetProperties: z.array(name),
+      parameters: z.record(z.string(), z.number().int())
+    })
+  ),
   projects: z.array(
     z.strictObject({
       projectId: name,
@@ -152,6 +184,63 @@ export function mockWorkerGroupBindings(workerGroupId: string): WorkerGroupBindi
       : workerGroupId === "app-a-sim" || workerGroupId === "app-b-sim"
         ? [{ name: "worker.messaging.available", poolName: "messaging" }]
         : [];
+  const targetPools: WorkerGroupBindings["targetPools"] =
+    workerGroupId === "app-a-sim"
+      ? [
+          {
+            poolName: "app-check-target",
+            functionName: "worker.app-check.target",
+            dimensions: [
+              {
+                name: "country",
+                source: "worker",
+                propertyKey: "country",
+                required: true
+              },
+              {
+                name: "device",
+                source: "worker",
+                propertyKey: "device",
+                required: true
+              }
+            ],
+            fixedWindow: {
+              timestampProperty: "lastAssignedAt",
+              countProperty: "windowAssignmentCount",
+              windowMillis: 60000,
+              maxCount: 10
+            },
+            cooldownUntilProperty: "appCheckCooldownUntil"
+          }
+        ]
+      : [];
+  const feedbackProjections: WorkerGroupBindings["feedbackProjections"] = [
+    ...(window
+      ? [
+          {
+            kind: "assignment_window",
+            observationEvents: [window.feedback.observationEventName],
+            messageEvents: [...window.feedback.messageEvents],
+            targetProperties: [window.timestampProperty, window.countProperty],
+            parameters: { windowMillis: window.windowMillis, maxCount: window.maxCount }
+          }
+        ]
+      : []),
+    ...(workerGroupId === "app-a-sim"
+      ? [
+          {
+            kind: "failure_cooldown",
+            observationEvents: [
+              "worker.execution.failed",
+              "worker.execution.succeeded"
+            ],
+            messageEvents: ["*"],
+            targetProperties: ["appCheckConsecutiveFailures", "appCheckCooldownUntil"],
+            parameters: { failureThreshold: 3, cooldownMillis: 30000 }
+          }
+        ]
+      : [])
+  ];
   return structuredClone({
     workerGroupId,
     workerGroup,
@@ -165,16 +254,20 @@ export function mockWorkerGroupBindings(workerGroupId: string): WorkerGroupBindi
       pools: [
         ...(anyEnabled ? ["any"] : []),
         ...extraPools,
-        ...(window ? [window.poolName] : [])
+        ...(window ? [window.poolName] : []),
+        ...targetPools.map((p) => p.poolName)
       ],
       functions: [
         { name: "workerId", poolName: null },
         ...(anyEnabled ? [{ name: "worker.any", poolName: "any" }] : []),
         ...extraFunctions,
-        ...(window ? [{ name: window.functionName, poolName: window.poolName }] : [])
+        ...(window ? [{ name: window.functionName, poolName: window.poolName }] : []),
+        ...targetPools.map((p) => ({ name: p.functionName, poolName: p.poolName }))
       ]
     },
-    fixedWindowPools: window ? [window] : []
+    fixedWindowPools: window ? [window] : [],
+    targetPools,
+    feedbackProjections
   });
 }
 export function createWorkerGroupBindingsDirectoryLoader(config: RuntimeViewerConfig) {

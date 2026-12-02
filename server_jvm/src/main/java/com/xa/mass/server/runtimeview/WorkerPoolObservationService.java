@@ -1,6 +1,8 @@
 package com.xa.mass.server.runtimeview;
 
 import com.xa.mass.server.api.v1.contract.runtimeview.CandidateBudgetView;
+import com.xa.mass.server.api.v1.contract.runtimeview.PoolQualificationView;
+import com.xa.mass.server.api.v1.contract.runtimeview.TargetPoolMetaView;
 import com.xa.mass.server.api.v1.contract.runtimeview.WorkerPoolBucketSummaryView;
 import com.xa.mass.server.api.v1.contract.runtimeview.WorkerPoolObserveRequest;
 import com.xa.mass.server.api.v1.contract.runtimeview.WorkerPoolObserveResponse;
@@ -13,6 +15,7 @@ import com.xa.mass.server.error.ServerException;
 import com.xa.mass.server.task.access.TaskCaller;
 import com.xa.mass.server.worker.observation.WorkerGroupBindings;
 import com.xa.mass.workermatching.WorkerMatchingCatalog;
+import com.xa.mass.workermatching.buckets.TupleBuckets;
 import com.xa.mass.workermatching.pool.WorkerCandidatePool;
 import java.time.Instant;
 import java.util.HashMap;
@@ -28,7 +31,6 @@ import org.springframework.stereotype.Service;
 public final class WorkerPoolObservationService {
     public static final int DEFAULT_BUCKET_LIMIT = 20;
     public static final int DEFAULT_SAMPLE_LIMIT = 20;
-    private static final String SUMMARY_OPERATION = "runtimeView.summarizeWorkerPools";
     private static final String OBSERVE_OPERATION = "runtimeView.observeWorkerPool";
 
     private final WorkerMatchingCatalog matching;
@@ -43,15 +45,19 @@ public final class WorkerPoolObservationService {
         caller.requirePermission("runtime.view");
         var snapshot = matching.observePoolInventory();
         var windowCache = new HashMap<String, Map<String, WorkerGroupBindings.WindowPool>>();
+        var targetCache = new HashMap<String, Map<String, WorkerGroupBindings.TargetPoolView>>();
         var entries = snapshot.entries().stream().map(entry -> {
             var windowsByPool = windowCache.computeIfAbsent(entry.workerGroupId(), this::indexFixedWindows);
+            var targetsByPool = targetCache.computeIfAbsent(entry.workerGroupId(), this::indexTargetPools);
             return new WorkerPoolSummaryEntry(
                     entry.workerGroupId(),
                     entry.poolName(),
                     formatKind(entry.kind()),
                     entry.queryFunctions(),
                     windowsByPool.get(entry.poolName()),
-                    WorkerPoolStockView.from(entry.stock())
+                    TargetPoolMetaView.from(entry.targetPool(), targetsByPool.get(entry.poolName())),
+                    WorkerPoolStockView.from(entry.stock()),
+                    PoolQualificationView.from(entry.qualification())
             );
         }).toList();
         return new WorkerPoolSummaryResponse(
@@ -119,17 +125,27 @@ public final class WorkerPoolObservationService {
         }
         var obs = result.observation();
         var fixedWindow = indexFixedWindows(result.workerGroupId()).get(result.poolName());
+        var targetBinding = indexTargetPools(result.workerGroupId()).get(result.poolName());
+        var targetMeta = TargetPoolMetaView.from(result.targetPool(), targetBinding);
+        TupleBuckets decoder = result.targetPool() != null && !result.targetPool().dimensions().isEmpty()
+                ? new TupleBuckets(result.targetPool().dimensions())
+                : null;
         return new WorkerPoolObserveResponse(
                 result.workerGroupId(),
                 result.poolName(),
                 formatKind(result.kind()),
                 result.queryFunctions(),
                 fixedWindow,
+                targetMeta,
                 Instant.ofEpochMilli(obs.observedAtMillis()),
                 true,
                 obs.candidateTtlMillis(),
                 WorkerPoolStockView.from(obs.summary()),
-                obs.buckets().stream().map(WorkerPoolBucketSummaryView::from).toList(),
+                PoolQualificationView.from(result.qualification()),
+                obs.buckets().stream()
+                        .map(b -> WorkerPoolBucketSummaryView.from(
+                                b, decoder == null ? Map.of() : decoder.formatDisplay(b.bucketKey())))
+                        .toList(),
                 obs.bucketsTruncated(),
                 obs.samples().stream().map(WorkerPoolSampledWorkerView::from).toList(),
                 obs.samplesTruncated()
@@ -140,6 +156,14 @@ public final class WorkerPoolObservationService {
         var result = new HashMap<String, WorkerGroupBindings.WindowPool>();
         for (var window : bindings.group(workerGroupId).fixedWindowPools()) {
             result.put(window.poolName(), window);
+        }
+        return result;
+    }
+
+    private Map<String, WorkerGroupBindings.TargetPoolView> indexTargetPools(String workerGroupId) {
+        var result = new HashMap<String, WorkerGroupBindings.TargetPoolView>();
+        for (var target : bindings.group(workerGroupId).targetPools()) {
+            result.put(target.poolName(), target);
         }
         return result;
     }

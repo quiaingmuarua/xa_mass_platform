@@ -101,6 +101,95 @@ class WorkerGroupBindingsTest {
             assertThat(empty.definitions()).isEmpty(); assertThat(empty.projections()).isEmpty();
         });
     }
+
+    @Test void decoupledTargetPoolsAndFeedbackProjectionsBindIndependentlyAndRejectWriteConflicts() {
+        String yaml = """
+                xa.mass.worker-assembly:
+                  target-pools:
+                    pools:
+                      app-check-target:
+                        function-name: worker.app-check.target
+                        dimensions:
+                          - name: country
+                            source: worker
+                            property-key: country
+                            required: true
+                          - name: device
+                            source: worker
+                            property-key: device
+                            required: true
+                        fixed-window:
+                          timestamp-property: lastAssignedAt
+                          count-property: windowAssignmentCount
+                          window-millis: 60000
+                          max-count: 10
+                        cooldown-until-property: appCheckCooldownUntil
+                      app-check-secondary:
+                        function-name: worker.app-check.secondary
+                        dimensions:
+                          - name: country
+                            source: worker
+                            property-key: country
+                            required: true
+                        cooldown-until-property: appCheckCooldownUntil
+                    groups:
+                      app-a:
+                        pools:
+                          app-check-target: {}
+                          app-check-secondary: {}
+                  feedback-projections:
+                    groups:
+                      app-a:
+                        assignment-windows:
+                          - timestamp-property: lastAssignedAt
+                            count-property: windowAssignmentCount
+                            window-millis: 60000
+                            max-count: 10
+                            message-events: [extension.worker.app.check]
+                        failure-cooldowns:
+                          - streak-property: appCheckConsecutiveFailures
+                            cooldown-until-property: appCheckCooldownUntil
+                            failure-threshold: 3
+                            cooldown-millis: 30000
+                            message-events: ["*"]
+                """;
+        yamlRunner(yaml).run(context -> {
+            assertThat(context).hasNotFailed();
+            var props = context.getBean(ServerWorkerAssemblyProperties.class);
+            var bindings = new WorkerGroupBindings(
+                    Map.of(),
+                    props.fixedWindow(),
+                    List.of(),
+                    props.targetPools(),
+                    props.feedbackProjections(),
+                    List.of()
+            );
+            assertThat(bindings.targetPoolDefinitions()).hasSize(2);
+            assertThat(bindings.matchingGroups().get("app-a").pools())
+                    .containsExactlyInAnyOrder("app-check-target", "app-check-secondary");
+            assertThat(bindings.matchingGroups().get("app-a").functions())
+                    .containsExactlyInAnyOrder("worker.app-check.target", "worker.app-check.secondary");
+            var group = bindings.group("app-a");
+            assertThat(group.targetPools()).hasSize(2);
+            assertThat(group.feedbackProjections()).hasSize(2);
+            assertThat(bindings.projections()).extracting(WorkerPropertyProjection::observationEventName)
+                    .containsExactlyInAnyOrder("worker.assigned", "worker.execution.failed", "worker.execution.succeeded");
+        });
+
+        yamlRunner(yaml.replace("streak-property: appCheckConsecutiveFailures", "streak-property: lastAssignedAt")).run(context -> {
+            assertThat(context).hasNotFailed();
+            var props = context.getBean(ServerWorkerAssemblyProperties.class);
+            assertThatThrownBy(() -> new WorkerGroupBindings(
+                    Map.of(),
+                    props.fixedWindow(),
+                    List.of(),
+                    props.targetPools(),
+                    props.feedbackProjections(),
+                    List.of()
+            )).isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("overlapping feedback Platform Properties fields");
+        });
+    }
     private static ApplicationContextRunner yamlRunner(String yaml) {
         try {
             var sources = new org.springframework.boot.env.YamlPropertySourceLoader().load("binding-yaml",

@@ -20,14 +20,19 @@ import java.util.Optional;
 import java.util.function.Consumer;
 import java.util.function.LongSupplier;
 import com.xa.mass.kernel.pacer.KernelPacerRuntime.ResultObservation;
+import com.xa.mass.kernel.pacer.KernelPacerRuntime.WorkerObservation;
 
 final class TaskResultBatchPolicy {
+
+    static final String EXECUTION_SUCCEEDED_OBSERVATION = "worker.execution.succeeded";
+    static final String EXECUTION_FAILED_OBSERVATION = "worker.execution.failed";
 
     private final TaskItemResultEvents taskItemEvents;
     private final WorkerExecutionResultEvents workerEvents;
     private final LongSupplier currentTimeMillis;
     private final ResultContextCodec contextCodec;
     private final Consumer<ResultObservation> resultObservations;
+    private final Consumer<WorkerObservation> workerObservations;
 
     TaskResultBatchPolicy(
             TaskItemResultEvents taskItemEvents,
@@ -57,9 +62,31 @@ final class TaskResultBatchPolicy {
             ResultContextCodec contextCodec,
             Consumer<ResultObservation> resultObservations
     ) {
+        this(
+                taskItemEvents,
+                workerEvents,
+                currentTimeMillis,
+                contextCodec,
+                resultObservations,
+                ignored -> { }
+        );
+    }
+
+    TaskResultBatchPolicy(
+            TaskItemResultEvents taskItemEvents,
+            WorkerExecutionResultEvents workerEvents,
+            LongSupplier currentTimeMillis,
+            ResultContextCodec contextCodec,
+            Consumer<ResultObservation> resultObservations,
+            Consumer<WorkerObservation> workerObservations
+    ) {
         this.resultObservations = java.util.Objects.requireNonNull(
                 resultObservations,
                 "resultObservations"
+        );
+        this.workerObservations = java.util.Objects.requireNonNull(
+                workerObservations,
+                "workerObservations"
         );
         this.taskItemEvents = java.util.Objects.requireNonNull(
                 taskItemEvents,
@@ -194,7 +221,8 @@ final class TaskResultBatchPolicy {
                     ignored -> new ArrayList<>()
             ).add(new WorkerResultEvidence(
                     value.workerId(),
-                    value.workerLease()
+                    value.workerLease(),
+                    value.messageEventName()
             ));
         }
         return new DecodedBatch(
@@ -211,8 +239,11 @@ final class TaskResultBatchPolicy {
         resultsByWorkerGroup.forEach((workerGroupId, evidence) -> {
             LinkedHashMap<String, WorkerLeaseReference> leases =
                     new LinkedHashMap<>();
+            LinkedHashMap<String, List<String>> workersByEvent = new LinkedHashMap<>();
             for (WorkerResultEvidence result : evidence) {
                 leases.put(result.workerId(), result.workerLease());
+                String eventName = result.messageEventName() == null ? "" : result.messageEventName();
+                workersByEvent.computeIfAbsent(eventName, ignored -> new ArrayList<>()).add(result.workerId());
             }
             long observedAtMillis = currentTimeMillis.getAsLong();
             if (succeeded) {
@@ -228,6 +259,22 @@ final class TaskResultBatchPolicy {
                         observedAtMillis
                 );
             }
+            String observationEvent = succeeded
+                    ? EXECUTION_SUCCEEDED_OBSERVATION
+                    : EXECUTION_FAILED_OBSERVATION;
+            workersByEvent.forEach((messageEventName, workers) -> {
+                try {
+                    workerObservations.accept(new WorkerObservation(
+                            workerGroupId,
+                            workers,
+                            observedAtMillis,
+                            messageEventName,
+                            observationEvent
+                    ));
+                } catch (RuntimeException ignored) {
+                    // Best-effort execution outcome observation must never affect Result convergence.
+                }
+            });
         });
     }
 

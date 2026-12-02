@@ -11,16 +11,19 @@ import com.xa.mass.kernel.redis.RedisKeyspace;
 import com.xa.mass.workermatching.index.RedisHashPropertyIndex;
 import com.xa.mass.workermatching.index.NetworkEvidenceTimestamps;
 import com.xa.mass.workermatching.pool.CandidateBudget;
+import com.xa.mass.workermatching.pool.PoolQualificationMetrics;
 import com.xa.mass.workermatching.pool.WorkerCandidatePool;
 import com.xa.mass.workermatching.refill.AnyPoolPolicy;
 import com.xa.mass.workermatching.refill.FixedWindowPoolPolicy;
 import com.xa.mass.workermatching.refill.CountryPoolPolicy;
 import com.xa.mass.workermatching.refill.QualifiedCountryPoolPolicy;
 import com.xa.mass.workermatching.refill.ProofFactsPoolPolicy;
+import com.xa.mass.workermatching.refill.TargetPoolPolicy;
 import com.xa.mass.workermatching.storage.FactsIndexStore;
 import com.xa.mass.workermatching.storage.RedisPlatformLeaseState;
 import com.xa.mass.workermatching.refill.PartitionedLeasePoolPolicy;
 import com.xa.mass.workermatching.functions.PartitionedLeaseQueryFunction;
+import com.xa.mass.workermatching.functions.TargetPoolQueryFunction;
 import io.lettuce.core.RedisClient;
 import java.util.*;
 import java.util.function.LongSupplier;
@@ -36,6 +39,7 @@ public final class MatchingComposition implements AutoCloseable {
     private final Map<String, WorkerCandidatePool> pools;
     private final Map<String, PoolRefillPolicy> policies;
     private final Map<String, QueryFunction> functions;
+    private final Map<String, PoolQualificationMetrics> qualificationMetrics;
     private final List<String> poolOrder;
     private final Set<String> globalFunctions = Set.of("workerId");
     private final DefaultWorkerMatchingCatalog catalog;
@@ -45,6 +49,14 @@ public final class MatchingComposition implements AutoCloseable {
             Collection<FixedWindowPoolDefinition> definitions,
             Collection<QualifiedCountryDefinition> qualifiedDefinitions,
             Collection<PartitionedLeasePoolDefinition> leaseDefinitions) {
+        this(storage, groups, clock, definitions, qualifiedDefinitions, leaseDefinitions, List.of());
+    }
+
+    public MatchingComposition(FactsIndexStore storage, Map<String, MatchingGroup> groups, LongSupplier clock,
+            Collection<FixedWindowPoolDefinition> definitions,
+            Collection<QualifiedCountryDefinition> qualifiedDefinitions,
+            Collection<PartitionedLeasePoolDefinition> leaseDefinitions,
+            Collection<TargetPoolDefinition> targetPoolDefinitions) {
         this.storage = Objects.requireNonNull(storage);
         try {
             this.networkEvidenceTimestamps = new NetworkEvidenceTimestamps(storage::commands, storage.keyspace());
@@ -59,6 +71,7 @@ public final class MatchingComposition implements AutoCloseable {
             var windows = new TreeMap<String, FixedWindowPoolDefinition>();
             var qualified = new TreeMap<String, QualifiedCountryDefinition>();
             var leased = new TreeMap<String, PartitionedLeasePoolDefinition>();
+            var targets = new TreeMap<String, TargetPoolDefinition>();
             var dependencies = new HashMap<>(Map.of("worker.any", "any", "worker.country", "country",
                     "proof.worker.facts", "proof-facts"));
             for (var definition : List.copyOf(definitions)) {
@@ -92,6 +105,27 @@ public final class MatchingComposition implements AutoCloseable {
                 if (!poolNames.add(definition.poolName()) || !functionNames.add(definition.functionName()))
                     throw new IllegalArgumentException("duplicate or reserved lease resource name");
                 leased.put(definition.poolName(), definition);
+                dependencies.put(definition.functionName(), definition.poolName());
+            }
+            for (var definition : List.copyOf(targetPoolDefinitions)) {
+                if (!poolNames.add(definition.poolName()))
+                    throw new IllegalArgumentException("duplicate or reserved Pool name: " + definition.poolName());
+                if (!functionNames.add(definition.functionName()))
+                    throw new IllegalArgumentException("duplicate or reserved function name: " + definition.functionName());
+                if (definition.fixedWindow() != null) {
+                    var windowLimits = definition.fixedWindow().limitsByGroup();
+                    if (!this.groups.keySet().containsAll(windowLimits.keySet())) {
+                        var missing = new TreeSet<>(windowLimits.keySet());
+                        missing.removeAll(this.groups.keySet());
+                        throw new IllegalArgumentException("TargetPool " + definition.poolName() + " names unknown Groups: " + missing);
+                    }
+                    this.groups.forEach((group, config) -> {
+                        if (config.pools().contains(definition.poolName()) != windowLimits.containsKey(group))
+                            throw new IllegalArgumentException("TargetPool " + definition.poolName() + " and Group " + group
+                                    + " fixed-window configuration must be enabled together");
+                    });
+                }
+                targets.put(definition.poolName(), definition);
                 dependencies.put(definition.functionName(), definition.poolName());
             }
             var leaseResources = new HashMap<String, Set<String>>();
@@ -160,6 +194,19 @@ public final class MatchingComposition implements AutoCloseable {
                 policies.put(name, new QualifiedCountryPoolPolicy(pool, storage::readWorkerFacts, eligibility));
                 functions.put(definition.poolFunctionName(), new QualifiedCountryQueryFunction(pool));
             });
+            var qualificationMetricsMap = new LinkedHashMap<String, PoolQualificationMetrics>();
+            var targetMetaMap = new LinkedHashMap<String, WorkerMatchingCatalog.TargetPoolMeta>();
+            targets.forEach((name, definition) -> {
+                if (!enabledPools.contains(name)) return;
+                var pool = new WorkerCandidatePool(clock, budget);
+                var qMetrics = new PoolQualificationMetrics();
+                pools.put(name, pool);
+                policies.put(name, new TargetPoolPolicy(pool, storage::readFactsSnapshot, clock, definition, qMetrics));
+                functions.put(definition.functionName(), new TargetPoolQueryFunction(pool, definition));
+                qualificationMetricsMap.put(name, qMetrics);
+                targetMetaMap.put(name, new WorkerMatchingCatalog.TargetPoolMeta(
+                        definition.dimensions(), definition.cooldownUntilProperty()));
+            });
             if (enabledFunctions.contains("worker.phone") || qualified.values().stream()
                     .anyMatch(definition -> enabledFunctions.contains(definition.phoneFunctionName()))) {
                 var phone = new RedisHashPropertyIndex(storage::commands, storage.keyspace(), "phone");
@@ -173,12 +220,16 @@ public final class MatchingComposition implements AutoCloseable {
             this.pools = Map.copyOf(pools);
             this.policies = Map.copyOf(policies);
             this.functions = Map.copyOf(functions);
+            this.qualificationMetrics = Map.copyOf(qualificationMetricsMap);
             var kinds = new LinkedHashMap<String, WorkerMatchingCatalog.PoolKind>();
             for (String name : builtInPools) {
                 if (this.pools.containsKey(name)) kinds.put(name, WorkerMatchingCatalog.PoolKind.BUILTIN);
             }
             windows.keySet().forEach(name -> {
                 if (this.pools.containsKey(name)) kinds.put(name, WorkerMatchingCatalog.PoolKind.FIXED_WINDOW);
+            });
+            targets.keySet().forEach(name -> {
+                if (this.pools.containsKey(name)) kinds.put(name, WorkerMatchingCatalog.PoolKind.TARGET_POOL);
             });
             leased.keySet().forEach(name -> {
                 if (this.pools.containsKey(name)) kinds.put(name, WorkerMatchingCatalog.PoolKind.PARTITIONED_LEASE);
@@ -188,6 +239,7 @@ public final class MatchingComposition implements AutoCloseable {
             });
             var order = new ArrayList<>(List.of("proof-facts", "country"));
             order.addAll(windows.keySet());
+            order.addAll(targets.keySet());
             order.addAll(leased.keySet());
             order.add("any");
             order.addAll(qualified.keySet());
@@ -197,6 +249,7 @@ public final class MatchingComposition implements AutoCloseable {
                 throw new IllegalArgumentException("Index Group unavailable");
             this.catalog = new DefaultWorkerMatchingCatalog(budget, this.pools, clock, this.policies,
                     this.functions, this.groups, poolOrder, globalFunctions, dependencies, kinds,
+                    targetMetaMap, this.qualificationMetrics,
                     group -> {
                         this.pools.values().forEach(pool -> pool.clearGroup(group));
                         storage.deleteGroup(group);
@@ -251,6 +304,8 @@ public final class MatchingComposition implements AutoCloseable {
         return Collections.unmodifiableMap(result);
     }
 
+    public Map<String, PoolQualificationMetrics> qualificationMetrics() { return qualificationMetrics; }
+
     public NetworkEvidenceTimestamps networkEvidenceTimestamps() { return networkEvidenceTimestamps; }
 
     @Override public synchronized void close() {
@@ -264,8 +319,16 @@ public final class MatchingComposition implements AutoCloseable {
             Map<String, MatchingGroup> groups, Collection<FixedWindowPoolDefinition> definitions,
             Collection<QualifiedCountryDefinition> qualifiedDefinitions,
             Collection<PartitionedLeasePoolDefinition> leaseDefinitions) {
+        return create(client, keyspace, groups, definitions, qualifiedDefinitions, leaseDefinitions, List.of());
+    }
+
+    public static MatchingComposition create(RedisClient client, RedisKeyspace keyspace,
+            Map<String, MatchingGroup> groups, Collection<FixedWindowPoolDefinition> definitions,
+            Collection<QualifiedCountryDefinition> qualifiedDefinitions,
+            Collection<PartitionedLeasePoolDefinition> leaseDefinitions,
+            Collection<TargetPoolDefinition> targetPoolDefinitions) {
         var captured = List.copyOf(qualifiedDefinitions);
         var storage = new FactsIndexStore(client, keyspace, indexedProperties(groups, captured));
-        return new MatchingComposition(storage, groups, System::currentTimeMillis, definitions, captured, leaseDefinitions);
+        return new MatchingComposition(storage, groups, System::currentTimeMillis, definitions, captured, leaseDefinitions, targetPoolDefinitions);
     }
 }

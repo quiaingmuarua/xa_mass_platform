@@ -12,6 +12,7 @@ import MetricCard from "@/components/MetricCard.vue";
 import { useRuntimeViewerConfig } from "@/runtime-context";
 import {
   createWorkerPoolObservationSource,
+  type TargetPoolMetaView,
   type WorkerPoolObserveResponse,
   type WorkerPoolSummaryEntry,
   type WorkerPoolSummaryResponse
@@ -63,6 +64,8 @@ const filteredPools = computed<WorkerPoolSummaryEntry[]>(() => {
 
 function formatPoolKind(kind: WorkerPoolSummaryEntry["poolKind"]): string {
   switch (kind) {
+    case "target_pool":
+      return "目标维度池";
     case "fixed_window":
       return "固定窗口";
     case "qualified_country":
@@ -78,6 +81,8 @@ function poolKindTagType(
   kind: WorkerPoolSummaryEntry["poolKind"]
 ): "primary" | "success" | "warning" | "info" {
   switch (kind) {
+    case "target_pool":
+      return "primary";
     case "fixed_window":
       return "warning";
     case "qualified_country":
@@ -87,6 +92,18 @@ function poolKindTagType(
     default:
       return "info";
   }
+}
+
+function formatDimensionsMap(dimensions: Record<string, string>): string {
+  const entries = Object.entries(dimensions);
+  if (entries.length === 0) return "";
+  return entries.map(([k, v]) => `${k}=${v}`).join(" · ");
+}
+
+function formatTargetDimensions(dimensions: TargetPoolMetaView["dimensions"]): string {
+  return dimensions
+    .map((d) => `${d.name}(${d.source}.${d.propertyKey}${d.required ? "" : ",可选"})`)
+    .join(" × ");
 }
 
 function formatDuration(ms: number): string {
@@ -357,7 +374,35 @@ onBeforeUnmount(() => {
         </el-table-column>
         <el-table-column label="约束 / 反馈摘要" min-width="260">
           <template #default="{ row }">
-            <div v-if="row.fixedWindow" class="worker-pool-page__constraint">
+            <div v-if="row.targetPool" class="worker-pool-page__constraint">
+              <span>
+                维度：{{ formatTargetDimensions(row.targetPool.dimensions) }}
+              </span>
+              <span v-if="row.targetPool.fixedWindow" class="worker-pool-page__muted">
+                窗口：{{ row.targetPool.fixedWindow.maxCount }} 次 /
+                {{ formatDuration(row.targetPool.fixedWindow.windowMillis) }} ({{
+                  row.targetPool.fixedWindow.countProperty
+                }})
+              </span>
+              <span
+                v-if="row.targetPool.cooldownUntilProperty"
+                class="worker-pool-page__muted"
+              >
+                冷却属性：{{ row.targetPool.cooldownUntilProperty }}
+              </span>
+              <span
+                v-if="row.qualification.evaluated > 0"
+                class="worker-pool-page__muted"
+              >
+                准入评估 {{ row.qualification.evaluated }}：就绪
+                {{ row.qualification.admittedReady }} · 延迟
+                {{ row.qualification.admittedDeferred }} · 窗口拒
+                {{ row.qualification.skippedWindowLimit }} · 长冷却
+                {{ row.qualification.skippedLongCooldown }} · 缺维
+                {{ row.qualification.skippedMissingDimension }}
+              </span>
+            </div>
+            <div v-else-if="row.fixedWindow" class="worker-pool-page__constraint">
               <span>
                 固定窗口：{{ row.fixedWindow.maxCount }} 次 /
                 {{ formatDuration(row.fixedWindow.windowMillis) }}
@@ -372,7 +417,7 @@ onBeforeUnmount(() => {
                 }}
               </span>
             </div>
-            <span v-else class="worker-pool-page__muted">无固定窗口约束</span>
+            <span v-else class="worker-pool-page__muted">无固定窗口或目标维度约束</span>
           </template>
         </el-table-column>
         <el-table-column label="在池库存（就绪 / 延迟 / 待过期）" min-width="210">
@@ -488,6 +533,48 @@ onBeforeUnmount(() => {
         class="worker-pool-page__sample-body"
       >
         <div
+          v-if="observation.targetPool || observation.qualification.evaluated > 0"
+          class="worker-pool-page__qual-bar"
+          data-testid="worker-pool-qualification"
+        >
+          <span class="worker-pool-page__qual-title">准入分流诊断（进程累计）：</span>
+          <el-tag size="small" type="info" effect="plain">
+            评估 {{ observation.qualification.evaluated }}
+          </el-tag>
+          <el-tag size="small" type="success" effect="plain">
+            就绪入池 {{ observation.qualification.admittedReady }}
+          </el-tag>
+          <el-tag size="small" type="warning" effect="plain">
+            短冷却延迟 {{ observation.qualification.admittedDeferred }}
+          </el-tag>
+          <el-tag size="small" type="danger" effect="plain">
+            窗口拒入 {{ observation.qualification.skippedWindowLimit }}
+          </el-tag>
+          <el-tag size="small" type="danger" effect="plain">
+            长冷却跳过 {{ observation.qualification.skippedLongCooldown }}
+          </el-tag>
+          <el-tag size="small" type="info" effect="plain">
+            缺维度 {{ observation.qualification.skippedMissingDimension }}
+          </el-tag>
+          <el-tag
+            v-if="observation.qualification.skippedMalformed > 0"
+            size="small"
+            type="danger"
+            effect="plain"
+          >
+            异常值 {{ observation.qualification.skippedMalformed }}
+          </el-tag>
+          <el-tag
+            v-if="observation.qualification.capacityRefused > 0"
+            size="small"
+            type="warning"
+            effect="plain"
+          >
+            容量拒入 {{ observation.qualification.capacityRefused }}
+          </el-tag>
+        </div>
+
+        <div
           v-if="observation.summary.totalEntries === 0"
           class="worker-pool-page__empty"
           data-testid="worker-pool-idle-empty"
@@ -527,16 +614,24 @@ onBeforeUnmount(() => {
               border
               data-testid="worker-pool-buckets-table"
             >
-              <el-table-column prop="bucketKey" label="Bucket Key" min-width="180">
+              <el-table-column prop="bucketKey" label="Bucket / 维度" min-width="220">
                 <template #default="{ row }">
-                  <el-button
-                    link
-                    type="primary"
-                    size="small"
-                    @click="applyBucketFilter(row.bucketKey)"
-                  >
-                    {{ row.bucketKey }}
-                  </el-button>
+                  <div class="worker-pool-page__bucket-cell">
+                    <el-button
+                      link
+                      type="primary"
+                      size="small"
+                      @click="applyBucketFilter(row.bucketKey)"
+                    >
+                      {{ formatDimensionsMap(row.dimensions) || row.bucketKey }}
+                    </el-button>
+                    <code
+                      v-if="formatDimensionsMap(row.dimensions)"
+                      class="worker-pool-page__muted"
+                    >
+                      {{ row.bucketKey }}
+                    </code>
+                  </div>
                 </template>
               </el-table-column>
               <el-table-column prop="readyEntries" label="就绪 (ready)" width="120" />
@@ -708,5 +803,28 @@ onBeforeUnmount(() => {
   background: var(--el-fill-color-light);
   color: var(--el-text-color-regular);
   font-size: 13px;
+}
+
+.worker-pool-page__qual-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--el-fill-color-lighter);
+  font-size: 12px;
+}
+
+.worker-pool-page__qual-title {
+  font-weight: 600;
+  color: var(--el-text-color-primary);
+}
+
+.worker-pool-page__bucket-cell {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
 }
 </style>

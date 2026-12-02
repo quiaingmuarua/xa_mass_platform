@@ -118,6 +118,36 @@ class PlatformPropertiesHandlerTest {
         assertThat(running.get()).isFalse();
     }
 
+    @Test void chainsMultipleDistinctProjectionsAndWildcardIntoOnePatchPerWorker() {
+        when(properties.loadWorkerFacts("g", List.of("w")))
+                .thenReturn(Map.of("w", new WorkerFacts("w", "g", Map.of(), Map.of())));
+        when(properties.patchWorkerPlatformProperties(eq("g"), eq("w"), anyMap()))
+                .thenReturn(new WorkerProperties.MutationResult(WorkerProperties.MutationStatus.APPLIED));
+        var exactOne = new WorkerPropertyProjection("worker.execution.failed", Map.of("g", List.of(
+                new WorkerPropertyProjection.Projection("app.check", (current, times) -> Map.of("failCount", times.size()))
+        )));
+        var exactTwo = new WorkerPropertyProjection("worker.execution.failed", Map.of("g", List.of(
+                new WorkerPropertyProjection.Projection("app.check", (current, times) -> Map.of("cooldownUntil", times.getLast() + 5_000L))
+        )));
+        var wildcard = new WorkerPropertyProjection("worker.execution.failed", Map.of("g", List.of(
+                new WorkerPropertyProjection.Projection("*", (current, times) -> Map.of("anyFailSeen", true))
+        )));
+
+        handler(List.of(exactOne, exactTwo, wildcard)).handle(List.of(
+                new WorkerObservation("g", List.of("w"), 10_000L, "app.check", "worker.execution.failed")
+        ));
+
+        verify(properties).loadWorkerFacts("g", List.of("w"));
+        verify(properties).patchWorkerPlatformProperties("g", "w", Map.of(
+                "failCount", 1,
+                "cooldownUntil", 15_000L,
+                "anyFailSeen", true
+        ));
+        verifyNoMoreInteractions(properties);
+        verify(scheduling).invalidateCandidates("g", List.of("w"));
+        assertThat(failures.get()).isZero();
+    }
+
     PlatformPropertiesHandler handler(List<WorkerPropertyProjection> projections) {
         return new PlatformPropertiesHandler(projections, properties, commands, running::get, failures::addAndGet);
     }

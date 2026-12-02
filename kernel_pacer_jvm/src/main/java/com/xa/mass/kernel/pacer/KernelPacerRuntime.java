@@ -192,7 +192,8 @@ public final class KernelPacerRuntime {
                         workerCatalog,
                         networkEvidenceFilter,
                         serviceability,
-                        resultObservations
+                        resultObservations,
+                        workerObservations
                 );
         DispatchConvergenceRuntime dispatchConvergence =
                 DispatchConvergenceRuntime.assemble(

@@ -481,7 +481,7 @@ or executorType, and composition does not create a Pool or policy for Identity/P
 | `functions` | Local input interpretation, resource access and candidate correlation |
 | `pool` | WorkerCandidatePool single-bucket queues, admission age and CandidateBudget |
 | `refill` | Target interpretation, supplied-ID qualification and one bucket key per offer |
-| `buckets` | Pure Proof tuple encoding and partial-query bucket matching |
+| `buckets` | Pure Proof and generic multi-attribute `TupleBuckets` encoding and partial-query bucket matching |
 | `index` | PropertyIndex lookup contract and property-bound Redis HASH reads/key definitions |
 | `storage` | Facts encoding, fixed atomic Facts/HASH writes and shared Redis connection |
 
@@ -518,6 +518,7 @@ Pool/Identity Catalog tests construct their resources without a Redis Store.
 | --- | --- |
 | `any` | Empty target only, unconditional candidate stock; no Facts or property views |
 | Declared fixed-window Pool | One atomic Worker/Platform snapshot and one clock sample per refill; a single qualified bucket |
+| Declared TargetPool (`TargetPoolDefinition`) | One atomic Worker/Platform snapshot and one clock sample per refill; multi-attribute `TupleBuckets` (`worker` or `platform` dimensions with partial `IN` queries), optional fixed-window limit, and optional cooldown (`<= 60s` remaining admitted as `deferred` via `offerSharedBatch(availableAt)`, `> 60s` skipped as `skippedLongCooldown`); lock-free `PoolQualificationMetrics` tracks per-Group evaluation and rejection reasons |
 | `country` | Valid Worker country Facts and local country buckets |
 | Declared qualified-country Pool | Exact Worker property qualification and country buckets; empty or country-only targets |
 | `proof-facts` | complete proof tuple buckets with rule-owned partial matching |
@@ -530,7 +531,7 @@ Group with no Pools can use Identity and an explicitly enabled Phone Index. No
 implicit Pool stock or managed supply is created.
 
 The stable rotation order is `proof-facts`, `country`, name-sorted fixed-window
-Pools, `any`, then name-sorted qualified-country Pools. This retains the current
+Pools, name-sorted TargetPools, `any`, then name-sorted qualified-country Pools. This retains the current
 Messages position. Existing rotation, shared capacity and one-Pool-per-candidate
 generation admission remain unchanged; no fairness or throughput claim is added.
 

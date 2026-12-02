@@ -70,14 +70,44 @@ describe("WorkerPoolView & worker-pool-observation", () => {
     expect(host.textContent).toContain("在池 0 台 ≠ 无在线 Worker");
     expect(
       host.querySelector('[data-testid="metric-budget-resident"]')?.textContent
-    ).toContain("30 / 10000");
+    ).toContain("38 / 10000");
     const tableText =
       host.querySelector('[data-testid="worker-pool-table"]')?.textContent ?? "";
+    expect(tableText).toContain("app-check-target");
+    expect(tableText).toContain("目标维度池");
+    expect(tableText).toContain("appCheckCooldownUntil");
     expect(tableText).toContain("phone-window-demo");
     expect(tableText).toContain("demoAssignedAt");
     expect(tableText).toContain("extension.worker.phonenumber.original-carrier");
     expect(host.querySelector('[data-testid="worker-pool-sample-panel"]')).toBeNull();
     vi.useRealTimers();
+  });
+
+  it("displays target_pool qualification diagnostics and decoded tuple dimensions on observe", async () => {
+    const host = mountPoolView();
+    await flushUi();
+
+    const targetBtn = host.querySelector<HTMLButtonElement>(
+      '[data-testid="observe-pool-app-a-sim-app-check-target"]'
+    );
+    expect(targetBtn).not.toBeNull();
+    targetBtn!.click();
+    await flushUi();
+
+    const qualBar = host.querySelector('[data-testid="worker-pool-qualification"]');
+    expect(qualBar).not.toBeNull();
+    expect(qualBar!.textContent).toContain("评估 42");
+    expect(qualBar!.textContent).toContain("就绪入池 28");
+    expect(qualBar!.textContent).toContain("短冷却延迟 5");
+    expect(qualBar!.textContent).toContain("窗口拒入 4");
+    expect(qualBar!.textContent).toContain("长冷却跳过 3");
+    expect(qualBar!.textContent).toContain("缺维度 2");
+
+    const bucketsText =
+      host.querySelector('[data-testid="worker-pool-buckets-table"]')?.textContent ??
+      "";
+    expect(bucketsText).toContain("country=US · device=android");
+    expect(bucketsText).toContain("country=GB · device=ios");
   });
 
   it("loads bounded bucket and worker samples on demand, displays truncation, and emits worker click-through", async () => {

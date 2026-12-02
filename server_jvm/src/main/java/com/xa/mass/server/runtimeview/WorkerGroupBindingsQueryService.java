@@ -52,7 +52,7 @@ public final class WorkerGroupBindingsQueryService {
             var group = bindings.group(groupId);
             return new WorkerGroupBindingsResponse(groupId, descriptor == null ? null : new WorkerGroupView(groupId,
                     descriptor.attributes(), descriptor.eventCodes().stream().sorted().toList()), matching.capabilities(groupId),
-                    group.fixedWindowPools(), projects.projects().values().stream()
+                    group.fixedWindowPools(), group.targetPools(), group.feedbackProjections(), projects.projects().values().stream()
                             .filter(p -> "declared".equals(p.workerGroupSource()) ? p.workerGroupIds().contains(groupId) : descriptor != null)
                             .sorted(java.util.Comparator.comparing(ProjectDirectory.ProjectView::projectId))
                             .map(p -> new WorkerGroupBindingsResponse.Project(p.projectId(), p.workerGroupSource())).toList(), Instant.now());
