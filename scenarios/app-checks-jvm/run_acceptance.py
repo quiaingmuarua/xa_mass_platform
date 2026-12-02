@@ -26,17 +26,25 @@ def regression_window_configuration(*, baseline=False, window_millis=None, param
     """Keep the content/closure workload finite; the Boot window/cooldown proofs own low-threshold recovery."""
     if not baseline:
         prefix = "xa.mass.worker-assembly.target-pools.pools.app-check-target.fixed-window"
-        host = {
-            f"{prefix}.max-count": 1000,
-            "xa.mass.worker-assembly.feedback-projections.groups.app-a-sim.assignment-windows[0].max-count": 1000,
-            "xa.mass.worker-assembly.feedback-projections.groups.app-b-sim.assignment-windows[0].max-count": 1000,
-            "xa.mass.worker-assembly.feedback-projections.groups.app-a-sim.failure-cooldowns[0].failure-threshold": 1000,
-            "xa.mass.worker-assembly.feedback-projections.groups.app-b-sim.failure-cooldowns[0].failure-threshold": 1000,
-        }
+        effective_window = 60000 if window_millis is None else window_millis
+        host = {f"{prefix}.max-count": 1000}
         if window_millis is not None:
             host[f"{prefix}.window-millis"] = window_millis
-            host["xa.mass.worker-assembly.feedback-projections.groups.app-a-sim.assignment-windows[0].window-millis"] = window_millis
-            host["xa.mass.worker-assembly.feedback-projections.groups.app-b-sim.assignment-windows[0].window-millis"] = window_millis
+        for group in ("app-a-sim", "app-b-sim"):
+            aw = f"xa.mass.worker-assembly.feedback-projections.groups.{group}.assignment-windows[0]"
+            fc = f"xa.mass.worker-assembly.feedback-projections.groups.{group}.failure-cooldowns[0]"
+            host.update({
+                f"{aw}.timestamp-property": "lastAssignedAt",
+                f"{aw}.count-property": "windowAssignmentCount",
+                f"{aw}.window-millis": effective_window,
+                f"{aw}.max-count": 1000,
+                f"{aw}.message-events[0]": "extension.worker.app.registration.check",
+                f"{fc}.streak-property": "appCheckConsecutiveFailures",
+                f"{fc}.cooldown-until-property": "appCheckCooldownUntil",
+                f"{fc}.failure-threshold": 1000,
+                f"{fc}.cooldown-millis": 30000,
+                f"{fc}.message-events[0]": "extension.worker.app.registration.check",
+            })
         with tempfile.TemporaryDirectory(prefix="app-checks-config-") as directory:
             configuration = json.loads((SCENARIO / "src/main/resources/app-checks/preview-configuration.json").read_text(encoding="utf-8"))
             for app_id, app in configuration["checks"].items():

@@ -341,7 +341,8 @@ class AppChecksIntegrationTest {
             String updatedFingerprint = (String) ((Map<?, ?>) Jsons.parseObject(response.body()).get("saved")).get("fingerprint");
             assertThat(updatedFingerprint).matches("[0-9a-f]{64}").isNotEqualTo(saved.get("fingerprint"));
             assertThat(Jsons.parseObject(response.body())).containsEntry("restartRequired", true);
-            assertThat(world.get("/api/v1/app-checks/catalog").get("checks").toString()).doesNotContain("app-c");
+            assertThat(((List<Map<String, Object>>) world.get("/api/v1/app-checks/catalog").get("checks"))
+                    .stream().map(c -> c.get("checkId")).toList()).doesNotContain("app-c");
             assertThat(world.putConfiguration(request).statusCode()).isEqualTo(409);
             assertThat(world.putConfiguration(Map.of("expectedFingerprint", updatedFingerprint, "configuration", config, "unexpected", true)).statusCode()).isEqualTo(400);
             var noChange = world.putConfiguration(Map.of("expectedFingerprint", updatedFingerprint, "configuration", config));
@@ -362,9 +363,8 @@ class AppChecksIntegrationTest {
             assertThat(((Map<?, ?>) active.get("effective")).get("fingerprint")).isEqualTo(updatedFingerprint);
             assertThat(world.get("/api/v1/app-checks/catalog").get("checks").toString()).contains("app-c-sim", "App C");
             var bindings = world.context.getBean(com.xa.mass.server.worker.observation.WorkerGroupBindings.class);
-            var projection = bindings.projections().getFirst();
-            assertThat(projection.projectionsByGroup()).doesNotContainKey("app-c-sim");
-            assertThat(bindings.definitions().getFirst().limitsByGroup()).doesNotContainKey("app-c-sim");
+            assertThat(bindings.projections()).allSatisfy(p -> assertThat(p.projectionsByGroup()).doesNotContainKey("app-c-sim"));
+            assertThat(bindings.targetPoolDefinitions().getFirst().fixedWindow().limitsByGroup()).doesNotContainKey("app-c-sim");
             // A real file failure affects configuration reads, not the already captured execution configuration.
             java.nio.file.Files.delete(Path.of(world.context.getEnvironment()
                     .getRequiredProperty("xa.mass.scenarios.app-checks.configuration.path")));
@@ -466,8 +466,11 @@ class AppChecksIntegrationTest {
                 "app-b-registration", simulation(0, 0, 0)
         ))) {
             world.restart(
+                    "--xa.mass.worker-assembly.feedback-projections.groups.app-b-sim.failure-cooldowns[0].streak-property=appCheckConsecutiveFailures",
+                    "--xa.mass.worker-assembly.feedback-projections.groups.app-b-sim.failure-cooldowns[0].cooldown-until-property=appCheckCooldownUntil",
                     "--xa.mass.worker-assembly.feedback-projections.groups.app-b-sim.failure-cooldowns[0].failure-threshold=2",
-                    "--xa.mass.worker-assembly.feedback-projections.groups.app-b-sim.failure-cooldowns[0].cooldown-millis=5000"
+                    "--xa.mass.worker-assembly.feedback-projections.groups.app-b-sim.failure-cooldowns[0].cooldown-millis=3000",
+                    "--xa.mass.worker-assembly.feedback-projections.groups.app-b-sim.failure-cooldowns[0].message-events[0]=extension.worker.app.registration.check"
             );
             try (var workers = world.workers("app-b-sim")) {
                 workers.start();

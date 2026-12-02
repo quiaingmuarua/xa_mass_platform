@@ -131,15 +131,21 @@ def nightly_server_overrides(
     with tempfile.TemporaryDirectory(prefix="app-checks-nightly-config-") as directory:
         seed_path = Path(directory) / "seed.json"
         seed_path.write_text(json.dumps(configuration, indent=2), encoding="utf-8")
-        yield {
+        overrides = {
             f"{prefix}.window-millis": window_millis,
             f"{prefix}.max-count": window_max_count,
-            "xa.mass.worker-assembly.feedback-projections.groups.app-a-sim.assignment-windows[0].window-millis": window_millis,
-            "xa.mass.worker-assembly.feedback-projections.groups.app-a-sim.assignment-windows[0].max-count": window_max_count,
-            "xa.mass.worker-assembly.feedback-projections.groups.app-b-sim.assignment-windows[0].window-millis": window_millis,
-            "xa.mass.worker-assembly.feedback-projections.groups.app-b-sim.assignment-windows[0].max-count": window_max_count,
             "xa.mass.scenarios.app-checks.configuration.seed": seed_path.resolve().as_uri(),
         }
+        for group in ("app-a-sim", "app-b-sim"):
+            aw = f"xa.mass.worker-assembly.feedback-projections.groups.{group}.assignment-windows[0]"
+            overrides.update({
+                f"{aw}.timestamp-property": "lastAssignedAt",
+                f"{aw}.count-property": "windowAssignmentCount",
+                f"{aw}.window-millis": window_millis,
+                f"{aw}.max-count": window_max_count,
+                f"{aw}.message-events[0]": "extension.worker.app.registration.check",
+            })
+        yield overrides
 
 
 def phone_seeds(prefix_num: int, count: int) -> list[str]:
