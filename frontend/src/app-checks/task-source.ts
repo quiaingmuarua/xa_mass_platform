@@ -352,7 +352,7 @@ export class ApiAppCheckTaskSource implements AppCheckTaskSource {
   }
 }
 
-function checkTaskView(entry: ProjectTask): CheckTask {
+export function checkTaskView(entry: ProjectTask): CheckTask {
   const metadata = entry.task?.metadata ?? {};
   const row: Record<string, unknown> = {
     taskId: entry.taskId,
