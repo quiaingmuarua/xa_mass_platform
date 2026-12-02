@@ -21,6 +21,9 @@ public final class ResultContextCodec {
             payload.put("workerId", context.workerId());
             payload.put("workerGroupId", context.workerGroupId());
             payload.put("workerLeaseScore", context.workerLeaseScore());
+            if (context.messageEventName() != null && !context.messageEventName().isEmpty()) {
+                payload.put("messageEventName", context.messageEventName());
+            }
             return mapper.writeValueAsString(payload);
         } catch (JacksonException error) {
             throw new IllegalStateException(
@@ -55,12 +58,16 @@ public final class ResultContextCodec {
                     || workerLeaseScore == null) {
                 return Optional.empty();
             }
+            String messageEventName = nonEmptyText(
+                    payload.get("messageEventName")
+            );
             return Optional.of(new RoutedResultContext(
                     taskId,
                     messageId,
                     workerId,
                     workerGroupId,
-                    WorkerLeaseReference.fromEncodedScore(workerLeaseScore)
+                    WorkerLeaseReference.fromEncodedScore(workerLeaseScore),
+                    messageEventName
             ));
         } catch (JacksonException | IllegalArgumentException error) {
             return Optional.empty();
@@ -90,8 +97,19 @@ public final class ResultContextCodec {
             String messageId,
             String workerId,
             String workerGroupId,
-            long workerLeaseScore
+            long workerLeaseScore,
+            @org.jspecify.annotations.Nullable String messageEventName
     ) {
+        public ResultContext(
+                String taskId,
+                String messageId,
+                String workerId,
+                String workerGroupId,
+                long workerLeaseScore
+        ) {
+            this(taskId, messageId, workerId, workerGroupId, workerLeaseScore, null);
+        }
+
         public ResultContext {
             requireNonBlank(taskId, "taskId");
             requireNonBlank(messageId, "messageId");
@@ -101,6 +119,9 @@ public final class ResultContextCodec {
                 throw new IllegalArgumentException(
                         "workerLeaseScore must be positive"
                 );
+            }
+            if (messageEventName != null && messageEventName.isBlank()) {
+                messageEventName = null;
             }
         }
 
@@ -118,14 +139,28 @@ public final class ResultContextCodec {
             String messageId,
             String workerId,
             String workerGroupId,
-            WorkerLeaseReference workerLease
+            WorkerLeaseReference workerLease,
+            @org.jspecify.annotations.Nullable String messageEventName
     ) {
+        public RoutedResultContext(
+                String taskId,
+                String messageId,
+                String workerId,
+                String workerGroupId,
+                WorkerLeaseReference workerLease
+        ) {
+            this(taskId, messageId, workerId, workerGroupId, workerLease, null);
+        }
+
         public RoutedResultContext {
             ResultContext.requireNonBlank(taskId, "taskId");
             ResultContext.requireNonBlank(messageId, "messageId");
             ResultContext.requireNonBlank(workerId, "workerId");
             ResultContext.requireNonBlank(workerGroupId, "workerGroupId");
             java.util.Objects.requireNonNull(workerLease, "workerLease");
+            if (messageEventName != null && messageEventName.isBlank()) {
+                messageEventName = null;
+            }
         }
     }
 }

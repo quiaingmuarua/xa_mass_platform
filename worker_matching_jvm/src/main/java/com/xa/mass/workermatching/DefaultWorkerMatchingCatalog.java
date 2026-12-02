@@ -1,6 +1,7 @@
 package com.xa.mass.workermatching;
 
 import com.xa.mass.workermatching.pool.CandidateBudget;
+import com.xa.mass.workermatching.pool.PoolQualificationMetrics;
 import com.xa.mass.workermatching.pool.WorkerCandidatePool;
 import com.xa.mass.kernel.assignment.RefillTarget;
 import com.xa.mass.kernel.assignment.WorkerQuery;
@@ -22,6 +23,8 @@ public final class DefaultWorkerMatchingCatalog implements WorkerMatchingCatalog
     private final LongSupplier clock;
     private final List<String> poolOrder;
     private final Map<String, PoolKind> poolKinds;
+    private final Map<String, TargetPoolMeta> targetPoolMeta;
+    private final Map<String, PoolQualificationMetrics> qualificationMetrics;
     private final PoolRefillCoordinator refillCoordinator;
     private final Consumer<String> groupPurger;
     private final BiConsumer<String, String> workerPurger;
@@ -31,7 +34,7 @@ public final class DefaultWorkerMatchingCatalog implements WorkerMatchingCatalog
             Map<String, QueryFunction> queryFunctions, Map<String, MatchingGroup> groups,
             List<String> poolOrder, Set<String> globalFunctions, Map<String, String> poolByFunction) {
         this(budget, pools, clock, poolPolicies, queryFunctions, groups, poolOrder, globalFunctions, poolByFunction,
-                Map.of(),
+                Map.of(), Map.of(), Map.of(),
                 group -> pools.values().forEach(pool -> pool.clearGroup(group)),
                 (group, workerId) -> pools.values().forEach(pool -> pool.removeWorker(group, workerId)));
     }
@@ -42,7 +45,7 @@ public final class DefaultWorkerMatchingCatalog implements WorkerMatchingCatalog
             List<String> poolOrder, Set<String> globalFunctions, Map<String, String> poolByFunction,
             Consumer<String> groupPurger, BiConsumer<String, String> workerPurger) {
         this(budget, pools, clock, poolPolicies, queryFunctions, groups, poolOrder, globalFunctions, poolByFunction,
-                Map.of(), groupPurger, workerPurger);
+                Map.of(), Map.of(), Map.of(), groupPurger, workerPurger);
     }
 
     public DefaultWorkerMatchingCatalog(CandidateBudget budget, Map<String, WorkerCandidatePool> pools,
@@ -50,6 +53,18 @@ public final class DefaultWorkerMatchingCatalog implements WorkerMatchingCatalog
             Map<String, QueryFunction> queryFunctions, Map<String, MatchingGroup> groups,
             List<String> poolOrder, Set<String> globalFunctions, Map<String, String> poolByFunction,
             Map<String, PoolKind> poolKinds,
+            Consumer<String> groupPurger, BiConsumer<String, String> workerPurger) {
+        this(budget, pools, clock, poolPolicies, queryFunctions, groups, poolOrder, globalFunctions, poolByFunction,
+                poolKinds, Map.of(), Map.of(), groupPurger, workerPurger);
+    }
+
+    public DefaultWorkerMatchingCatalog(CandidateBudget budget, Map<String, WorkerCandidatePool> pools,
+            LongSupplier clock, Map<String, PoolRefillPolicy> poolPolicies,
+            Map<String, QueryFunction> queryFunctions, Map<String, MatchingGroup> groups,
+            List<String> poolOrder, Set<String> globalFunctions, Map<String, String> poolByFunction,
+            Map<String, PoolKind> poolKinds,
+            Map<String, TargetPoolMeta> targetPoolMeta,
+            Map<String, PoolQualificationMetrics> qualificationMetrics,
             Consumer<String> groupPurger, BiConsumer<String, String> workerPurger) {
         this.queryFunctions = Map.copyOf(queryFunctions);
         this.groups = Map.copyOf(groups);
@@ -60,6 +75,8 @@ public final class DefaultWorkerMatchingCatalog implements WorkerMatchingCatalog
         this.clock = Objects.requireNonNull(clock, "clock");
         this.poolOrder = List.copyOf(poolOrder);
         this.poolKinds = Map.copyOf(poolKinds);
+        this.targetPoolMeta = Map.copyOf(targetPoolMeta);
+        this.qualificationMetrics = Map.copyOf(qualificationMetrics);
         this.groupPurger = Objects.requireNonNull(groupPurger, "groupPurger");
         this.workerPurger = Objects.requireNonNull(workerPurger, "workerPurger");
         if (!queryFunctions.keySet().containsAll(this.globalFunctions))
@@ -180,12 +197,15 @@ public final class DefaultWorkerMatchingCatalog implements WorkerMatchingCatalog
             for (String poolName : groupPools) {
                 WorkerCandidatePool pool = pools.get(poolName);
                 if (pool == null) continue;
+                PoolQualificationMetrics qm = qualificationMetrics.get(poolName);
                 entries.add(new GroupPoolSummary(
                         group,
                         poolName,
                         poolKinds.getOrDefault(poolName, PoolKind.BUILTIN),
                         functionsForPool(poolName, config),
-                        pool.summarize(group)
+                        pool.summarize(group),
+                        targetPoolMeta.get(poolName),
+                        qm == null ? PoolQualificationMetrics.Snapshot.EMPTY : qm.snapshot(group)
                 ));
             }
         }
@@ -218,12 +238,15 @@ public final class DefaultWorkerMatchingCatalog implements WorkerMatchingCatalog
             throw new IllegalArgumentException("Pool " + poolName + " is not configured");
         }
         WorkerCandidatePool.Observation observation = pool.observe(workerGroupId, bucketKey, maxBuckets, maxSamples);
+        PoolQualificationMetrics qm = qualificationMetrics.get(poolName);
         return new GroupPoolObservation(
                 workerGroupId,
                 poolName,
                 poolKinds.getOrDefault(poolName, PoolKind.BUILTIN),
                 functionsForPool(poolName, config),
-                observation
+                observation,
+                targetPoolMeta.get(poolName),
+                qm == null ? PoolQualificationMetrics.Snapshot.EMPTY : qm.snapshot(workerGroupId)
         );
     }
 

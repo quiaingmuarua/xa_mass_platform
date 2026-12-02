@@ -10,17 +10,17 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.BiFunction;
 import java.util.function.BooleanSupplier;
 import java.util.function.LongConsumer;
-import java.util.function.BiFunction;
 
-/** Serial read/project/patch consumer; owns no queue, thread or independent lifecycle. */
+/** Serial read/project/patch consumer supporting multiple projections per tracepoint; owns no queue or thread. */
 final class PlatformPropertiesHandler implements FunctionHandler {
     private record Selection(String group, EventKey event) {}
     private record Projection(Selection selection,
             BiFunction<Map<String, Object>, List<Long>, Map<String, Object>> project) {}
 
-    private final Map<Selection, Projection> projections;
+    private final Map<Selection, List<Projection>> projections;
     private final WorkerProperties properties;
     private final WorkerResourceCommandService commands;
     private final BooleanSupplier running;
@@ -29,33 +29,60 @@ final class PlatformPropertiesHandler implements FunctionHandler {
     PlatformPropertiesHandler(List<WorkerPropertyProjection> projections, WorkerProperties properties,
                               WorkerResourceCommandService commands, BooleanSupplier running,
                               LongConsumer failures) {
-        var selected = new LinkedHashMap<Selection, Projection>();
+        var selected = new LinkedHashMap<Selection, List<Projection>>();
         for (var projection : projections) {
             projection.projectionsByGroup().forEach((group, projects) -> projects.forEach(project -> {
                 var key = new Selection(group,
                         new EventKey(project.messageEventName(), projection.observationEventName()));
-                if (selected.putIfAbsent(key, new Projection(key, project.project())) != null) {
-                    throw new IllegalArgumentException("operation=workerObservation.assemble duplicate projection selection group="
-                            + group + " observation=" + projection.observationEventName() + " message=" + project.messageEventName());
+                var list = selected.computeIfAbsent(key, ignored -> new ArrayList<>());
+                var candidate = new Projection(key, project.project());
+                if (list.contains(candidate)) {
+                    throw new IllegalArgumentException(
+                            "Duplicate worker property projection for " + key);
                 }
+                list.add(candidate);
             }));
         }
-        this.projections = Collections.unmodifiableMap(selected);
+        var immutable = new LinkedHashMap<Selection, List<Projection>>(selected.size());
+        selected.forEach((k, v) -> immutable.put(k, List.copyOf(v)));
+        this.projections = Collections.unmodifiableMap(immutable);
         this.properties = properties;
         this.commands = commands;
         this.running = running;
         this.failures = failures;
     }
 
+    private List<Projection> matchProjections(WorkerObservation observation) {
+        var exact = projections.getOrDefault(
+                new Selection(observation.workerGroupId(),
+                        new EventKey(observation.messageEventName(), observation.observationEventName())),
+                List.of());
+        var wildcard = "*".equals(observation.messageEventName())
+                ? List.<Projection>of()
+                : projections.getOrDefault(
+                        new Selection(observation.workerGroupId(),
+                                new EventKey("*", observation.observationEventName())),
+                        List.of());
+        if (wildcard.isEmpty()) return exact;
+        if (exact.isEmpty()) return wildcard;
+        var merged = new ArrayList<Projection>(exact.size() + wildcard.size());
+        merged.addAll(exact);
+        merged.addAll(wildcard);
+        return merged;
+    }
+
     @Override public void handle(List<WorkerObservation> observations) {
         var byGroup = new LinkedHashMap<String, Map<String, Map<Projection, List<Long>>>>();
         for (var observation : observations) {
-            var projection = projections.get(new Selection(observation.workerGroupId(),
-                    new EventKey(observation.messageEventName(), observation.observationEventName())));
+            var matched = matchProjections(observation);
+            if (matched.isEmpty()) continue;
             var workers = byGroup.computeIfAbsent(observation.workerGroupId(), ignored -> new LinkedHashMap<>());
             for (String worker : observation.workerIds()) {
-                workers.computeIfAbsent(worker, ignored -> new LinkedHashMap<>())
-                        .computeIfAbsent(projection, ignored -> new ArrayList<>()).add(observation.observedAtMillis());
+                var perWorker = workers.computeIfAbsent(worker, ignored -> new LinkedHashMap<>());
+                for (Projection projection : matched) {
+                    perWorker.computeIfAbsent(projection, ignored -> new ArrayList<>())
+                            .add(observation.observedAtMillis());
+                }
             }
         }
         for (var group : byGroup.entrySet()) {

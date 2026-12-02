@@ -6,6 +6,7 @@ import com.xa.mass.kernel.delivery.TaskEvidenceRuntime.TaskEvidenceType;
 import com.xa.mass.kernel.pacer.KernelPacerRuntime.MetricsSink;
 import com.xa.mass.kernel.pacer.KernelPacerRuntime.PolicyPreset;
 import com.xa.mass.kernel.pacer.KernelPacerRuntime.ResultObservation;
+import com.xa.mass.kernel.pacer.KernelPacerRuntime.WorkerObservation;
 import com.xa.mass.kernel.serviceability.WorkerServiceabilityRuntime;
 import com.xa.mass.kernel.task.TaskItemResultEvents;
 import com.xa.mass.kernel.worker.WorkerExecutionResultEvents;
@@ -53,6 +54,32 @@ public final class ResultConvergenceRuntime {
             WorkerServiceabilityRuntime serviceability,
             Consumer<ResultObservation> resultObservations
     ) {
+        return assemble(
+                preset,
+                taskEvidence,
+                taskItemEvents,
+                workerExecutionEvents,
+                workerServiceabilityEvents,
+                workerCatalog,
+                networkEvidenceFilter,
+                serviceability,
+                resultObservations,
+                ignored -> { }
+        );
+    }
+
+    public static ResultConvergenceRuntime assemble(
+            PolicyPreset preset,
+            TaskEvidenceRuntime taskEvidence,
+            TaskItemResultEvents taskItemEvents,
+            WorkerExecutionResultEvents workerExecutionEvents,
+            WorkerServiceabilityEvents workerServiceabilityEvents,
+            WorkerResourceCatalog workerCatalog,
+            BiFunction<String, Map<String, Long>, Set<String>> networkEvidenceFilter,
+            WorkerServiceabilityRuntime serviceability,
+            Consumer<ResultObservation> resultObservations,
+            Consumer<WorkerObservation> workerObservations
+    ) {
         Objects.requireNonNull(preset, "preset");
         Objects.requireNonNull(taskEvidence, "taskEvidence");
         Objects.requireNonNull(taskItemEvents, "taskItemEvents");
@@ -72,7 +99,8 @@ public final class ResultConvergenceRuntime {
                 workerExecutionEvents,
                 System::currentTimeMillis,
                 new ResultContextCodec(),
-                resultObservations
+                resultObservations,
+                workerObservations
         );
         List<ResultLane> lanes = new ArrayList<>();
         lanes.add(new ResultLane(

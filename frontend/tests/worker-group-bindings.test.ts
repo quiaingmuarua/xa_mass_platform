@@ -15,6 +15,19 @@ import {
 
 const config = { mode: "mock" as const, apiBaseUrl: "/api" };
 const example = (group: string) => createWorkerGroupBindingsLoader(config)(group);
+function mountBindingsPanel(workerGroupId: string) {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const app = createApp({
+    render: () =>
+      h(WorkerGroupBindingsPanel, {
+        workerGroupId,
+        config
+      })
+  }).use(ElButton);
+  app.mount(host);
+  return { host, app };
+}
 afterEach(() => {
   vi.restoreAllMocks();
   document.body.replaceChildren();
@@ -152,16 +165,7 @@ describe("WorkerGroup effective bindings", () => {
   });
 
   it("the full relation panel shows independent Project scope and paired feedback", async () => {
-    const host = document.createElement("div");
-    document.body.append(host);
-    const app = createApp({
-      render: () =>
-        h(WorkerGroupBindingsPanel, {
-          workerGroupId: "scenario-phone-number-workers",
-          config
-        })
-    }).use(ElButton);
-    app.mount(host);
+    const { host, app } = mountBindingsPanel("scenario-phone-number-workers");
     try {
       await nextTick();
       await nextTick();
@@ -172,6 +176,30 @@ describe("WorkerGroup effective bindings", () => {
       expect(host.textContent).toContain("Project 使用范围");
       expect(host.textContent).toContain("反馈观察点");
       expect(host.textContent).toContain("不证明 Worker 在线");
+    } finally {
+      app.unmount();
+    }
+  });
+
+  it("displays separated read-side targetPools and write-side feedbackProjections", async () => {
+    const { host, app } = mountBindingsPanel("app-a-sim");
+    try {
+      await nextTick();
+      await nextTick();
+      const targetPoolEl = host.querySelector(
+        '[data-testid="group-bindings-target-pool"]'
+      );
+      expect(targetPoolEl).not.toBeNull();
+      expect(targetPoolEl!.textContent).toContain("app-check-target");
+      expect(targetPoolEl!.textContent).toContain("worker.app-check.target");
+      expect(targetPoolEl!.textContent).toContain("appCheckCooldownUntil");
+
+      const feedbackEl = host.querySelector(
+        '[data-testid="group-bindings-feedback-projections"]'
+      );
+      expect(feedbackEl).not.toBeNull();
+      expect(feedbackEl!.textContent).toContain("failure_cooldown");
+      expect(feedbackEl!.textContent).toContain("worker.execution.failed");
     } finally {
       app.unmount();
     }

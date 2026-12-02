@@ -29,6 +29,37 @@ export const workerPoolStockSchema = z.strictObject({
   remainingCapacity: z.number().int().min(0)
 });
 
+export const poolQualificationSchema = z.strictObject({
+  evaluated: z.number().int().min(0),
+  admittedReady: z.number().int().min(0),
+  admittedDeferred: z.number().int().min(0),
+  skippedMissingDimension: z.number().int().min(0),
+  skippedWindowLimit: z.number().int().min(0),
+  skippedLongCooldown: z.number().int().min(0),
+  skippedMalformed: z.number().int().min(0),
+  capacityRefused: z.number().int().min(0)
+});
+
+export const targetPoolDimensionSchema = z.strictObject({
+  name: nonEmpty,
+  source: z.enum(["worker", "platform"]),
+  propertyKey: nonEmpty,
+  required: z.boolean()
+});
+
+export const targetPoolWindowSchema = z.strictObject({
+  timestampProperty: nonEmpty,
+  countProperty: nonEmpty,
+  windowMillis: z.number().int().positive(),
+  maxCount: z.number().int().positive()
+});
+
+export const targetPoolMetaSchema = z.strictObject({
+  dimensions: z.array(targetPoolDimensionSchema),
+  fixedWindow: targetPoolWindowSchema.nullable(),
+  cooldownUntilProperty: nonEmpty.nullable()
+});
+
 export const workerPoolFixedWindowSchema = z.strictObject({
   poolName: nonEmpty,
   functionName: nonEmpty,
@@ -42,18 +73,23 @@ export const workerPoolFixedWindowSchema = z.strictObject({
   })
 });
 
+export const poolKindSchema = z.enum([
+  "builtin",
+  "fixed_window",
+  "target_pool",
+  "qualified_country",
+  "partitioned_lease"
+]);
+
 export const workerPoolSummaryEntrySchema = z.strictObject({
   workerGroupId: nonEmpty,
   poolName: nonEmpty,
-  poolKind: z.enum([
-    "builtin",
-    "fixed_window",
-    "qualified_country",
-    "partitioned_lease"
-  ]),
+  poolKind: poolKindSchema,
   queryFunctions: z.array(nonEmpty),
   fixedWindow: workerPoolFixedWindowSchema.nullable(),
-  stock: workerPoolStockSchema
+  targetPool: targetPoolMetaSchema.nullable(),
+  stock: workerPoolStockSchema,
+  qualification: poolQualificationSchema
 });
 
 export const workerPoolSummaryResponseSchema = z.strictObject({
@@ -66,6 +102,7 @@ export const workerPoolSummaryResponseSchema = z.strictObject({
 
 export const workerPoolBucketSummarySchema = z.strictObject({
   bucketKey: nonEmpty,
+  dimensions: z.record(z.string(), z.string()),
   totalEntries: z.number().int().min(0),
   readyEntries: z.number().int().min(0),
   deferredEntries: z.number().int().min(0),
@@ -85,18 +122,15 @@ export const workerPoolSampledWorkerSchema = z.strictObject({
 export const workerPoolObserveResponseSchema = z.strictObject({
   workerGroupId: nonEmpty,
   poolName: nonEmpty,
-  poolKind: z.enum([
-    "builtin",
-    "fixed_window",
-    "qualified_country",
-    "partitioned_lease"
-  ]),
+  poolKind: poolKindSchema,
   queryFunctions: z.array(nonEmpty),
   fixedWindow: workerPoolFixedWindowSchema.nullable(),
+  targetPool: targetPoolMetaSchema.nullable(),
   observedAt: isoDateTime,
   processLocal: z.boolean(),
   candidateTtlMillis: z.number().int().positive(),
   summary: workerPoolStockSchema,
+  qualification: poolQualificationSchema,
   buckets: z.array(workerPoolBucketSummarySchema),
   bucketsTruncated: z.boolean(),
   samples: z.array(workerPoolSampledWorkerSchema),
@@ -105,6 +139,8 @@ export const workerPoolObserveResponseSchema = z.strictObject({
 
 export type CandidateBudgetView = z.infer<typeof candidateBudgetSchema>;
 export type WorkerPoolStockView = z.infer<typeof workerPoolStockSchema>;
+export type PoolQualificationView = z.infer<typeof poolQualificationSchema>;
+export type TargetPoolMetaView = z.infer<typeof targetPoolMetaSchema>;
 export type WorkerPoolFixedWindow = z.infer<typeof workerPoolFixedWindowSchema>;
 export type WorkerPoolSummaryEntry = z.infer<typeof workerPoolSummaryEntrySchema>;
 export type WorkerPoolSummaryResponse = z.infer<typeof workerPoolSummaryResponseSchema>;
@@ -141,7 +177,108 @@ interface MockPoolFixture {
   }>;
 }
 
+const ZERO_QUALIFICATION: PoolQualificationView = {
+  evaluated: 0,
+  admittedReady: 0,
+  admittedDeferred: 0,
+  skippedMissingDimension: 0,
+  skippedWindowLimit: 0,
+  skippedLongCooldown: 0,
+  skippedMalformed: 0,
+  capacityRefused: 0
+};
+
 const MOCK_FIXTURES: MockPoolFixture[] = [
+  {
+    entry: {
+      workerGroupId: "app-a-sim",
+      poolName: "app-check-target",
+      poolKind: "target_pool",
+      queryFunctions: ["worker.app-check.target"],
+      fixedWindow: null,
+      targetPool: {
+        dimensions: [
+          { name: "country", source: "worker", propertyKey: "country", required: true },
+          { name: "device", source: "worker", propertyKey: "device", required: true }
+        ],
+        fixedWindow: {
+          timestampProperty: "lastAssignedAt",
+          countProperty: "windowAssignmentCount",
+          windowMillis: 60_000,
+          maxCount: 10
+        },
+        cooldownUntilProperty: "appCheckCooldownUntil"
+      },
+      stock: {
+        bucketCount: 2,
+        totalEntries: 8,
+        readyEntries: 6,
+        deferredEntries: 2,
+        expiredPendingEntries: 0,
+        remainingCapacity: 992
+      },
+      qualification: {
+        evaluated: 42,
+        admittedReady: 28,
+        admittedDeferred: 5,
+        skippedMissingDimension: 2,
+        skippedWindowLimit: 4,
+        skippedLongCooldown: 3,
+        skippedMalformed: 0,
+        capacityRefused: 0
+      }
+    },
+    buckets: [
+      {
+        bucketKey: '["US","android"]',
+        dimensions: { country: "US", device: "android" },
+        totalEntries: 5,
+        readyEntries: 4,
+        deferredEntries: 1,
+        expiredPendingEntries: 0
+      },
+      {
+        bucketKey: '["GB","ios"]',
+        dimensions: { country: "GB", device: "ios" },
+        totalEntries: 3,
+        readyEntries: 2,
+        deferredEntries: 1,
+        expiredPendingEntries: 0
+      }
+    ],
+    samples: [
+      ...Array.from({ length: 4 }, (_, idx) => ({
+        workerId: `app-sim-us-${String(idx + 1).padStart(2, "0")}`,
+        bucketKey: '["US","android"]',
+        ageMillis: 3_000 + idx * 1_200,
+        ready: true,
+        expiredPending: false
+      })),
+      ...Array.from({ length: 2 }, (_, idx) => ({
+        workerId: `app-sim-gb-${String(idx + 1).padStart(2, "0")}`,
+        bucketKey: '["GB","ios"]',
+        ageMillis: 5_000 + idx * 1_500,
+        ready: true,
+        expiredPending: false
+      })),
+      {
+        workerId: "app-sim-us-cool-01",
+        bucketKey: '["US","android"]',
+        ageMillis: 8_000,
+        ready: false,
+        deferMillis: 24_000,
+        expiredPending: false
+      },
+      {
+        workerId: "app-sim-gb-cool-01",
+        bucketKey: '["GB","ios"]',
+        ageMillis: 10_000,
+        ready: false,
+        deferMillis: 19_000,
+        expiredPending: false
+      }
+    ]
+  },
   {
     entry: {
       workerGroupId: "scenario-phone-number-workers",
@@ -160,6 +297,7 @@ const MOCK_FIXTURES: MockPoolFixture[] = [
           messageEvents: ["extension.worker.phonenumber.original-carrier"]
         }
       },
+      targetPool: null,
       stock: {
         bucketCount: 2,
         totalEntries: 24,
@@ -167,11 +305,13 @@ const MOCK_FIXTURES: MockPoolFixture[] = [
         deferredEntries: 4,
         expiredPendingEntries: 1,
         remainingCapacity: 976
-      }
+      },
+      qualification: { ...ZERO_QUALIFICATION }
     },
     buckets: [
       {
         bucketKey: "default",
+        dimensions: {},
         totalEntries: 16,
         readyEntries: 14,
         deferredEntries: 1,
@@ -179,6 +319,7 @@ const MOCK_FIXTURES: MockPoolFixture[] = [
       },
       {
         bucketKey: "priority-us",
+        dimensions: {},
         totalEntries: 8,
         readyEntries: 5,
         deferredEntries: 3,
@@ -243,6 +384,7 @@ const MOCK_FIXTURES: MockPoolFixture[] = [
           messageEvents: ["extension.worker.android.string.digest"]
         }
       },
+      targetPool: null,
       stock: {
         bucketCount: 1,
         totalEntries: 6,
@@ -250,11 +392,13 @@ const MOCK_FIXTURES: MockPoolFixture[] = [
         deferredEntries: 0,
         expiredPendingEntries: 0,
         remainingCapacity: 994
-      }
+      },
+      qualification: { ...ZERO_QUALIFICATION }
     },
     buckets: [
       {
         bucketKey: "default",
+        dimensions: {},
         totalEntries: 6,
         readyEntries: 6,
         deferredEntries: 0,
@@ -276,6 +420,7 @@ const MOCK_FIXTURES: MockPoolFixture[] = [
       poolKind: "builtin",
       queryFunctions: ["worker.any"],
       fixedWindow: null,
+      targetPool: null,
       stock: {
         bucketCount: 0,
         totalEntries: 0,
@@ -283,7 +428,8 @@ const MOCK_FIXTURES: MockPoolFixture[] = [
         deferredEntries: 0,
         expiredPendingEntries: 0,
         remainingCapacity: 1000
-      }
+      },
+      qualification: { ...ZERO_QUALIFICATION }
     },
     buckets: [],
     samples: []
@@ -296,15 +442,15 @@ function buildMockSummary(): WorkerPoolSummaryResponse {
     processLocal: true,
     candidateTtlMillis: 60_000,
     budget: {
-      resident: 30,
+      resident: 38,
       peakResident: 64,
       processCapacity: 10_000,
       perEligibilityCapacity: 1_000,
-      activeEligibilities: 2,
+      activeEligibilities: 3,
       maxEligibilities: 100,
-      admitted: 1420,
-      consumed: 1368,
-      expiredUnused: 22,
+      admitted: 1462,
+      consumed: 1401,
+      expiredUnused: 23,
       capacityLimited: 0,
       replacedDeferred: 3
     },
@@ -350,10 +496,14 @@ function buildMockObservation(
     fixedWindow: fixture.entry.fixedWindow
       ? structuredClone(fixture.entry.fixedWindow)
       : null,
+    targetPool: fixture.entry.targetPool
+      ? structuredClone(fixture.entry.targetPool)
+      : null,
     observedAt: new Date(now).toISOString(),
     processLocal: true,
     candidateTtlMillis: 60_000,
     summary: structuredClone(fixture.entry.stock),
+    qualification: structuredClone(fixture.entry.qualification),
     buckets: structuredClone(buckets),
     bucketsTruncated: fixture.buckets.length > buckets.length,
     samples: sliced,

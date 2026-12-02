@@ -265,6 +265,23 @@
         },
         "type" : "object"
       },
+      "DimensionView" : {
+        "properties" : {
+          "name" : {
+            "type" : "string"
+          },
+          "propertyKey" : {
+            "type" : "string"
+          },
+          "required" : {
+            "type" : "boolean"
+          },
+          "source" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "DirectCallRequest" : {
         "properties" : {
           "messageType" : {
@@ -382,6 +399,39 @@
         },
         "type" : "object"
       },
+      "FeedbackProjectionView" : {
+        "properties" : {
+          "kind" : {
+            "type" : "string"
+          },
+          "messageEvents" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "observationEvents" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "parameters" : {
+            "additionalProperties" : {
+              "format" : "int64",
+              "type" : "integer"
+            },
+            "type" : "object"
+          },
+          "targetProperties" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
       "FunctionCapability" : {
         "properties" : {
           "name" : {
@@ -455,6 +505,43 @@
           },
           "nextCursor" : {
             "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "PoolQualificationView" : {
+        "properties" : {
+          "admittedDeferred" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "admittedReady" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "capacityRefused" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "evaluated" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "skippedLongCooldown" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "skippedMalformed" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "skippedMissingDimension" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "skippedWindowLimit" : {
+            "format" : "int64",
+            "type" : "integer"
           }
         },
         "type" : "object"
@@ -626,6 +713,82 @@
         "type" : "object"
       },
       "StreamingResponseBody" : { },
+      "TargetPoolDimension" : {
+        "properties" : {
+          "name" : {
+            "type" : "string"
+          },
+          "propertyKey" : {
+            "type" : "string"
+          },
+          "required" : {
+            "type" : "boolean"
+          },
+          "source" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "TargetPoolMetaView" : {
+        "properties" : {
+          "cooldownUntilProperty" : {
+            "type" : "string"
+          },
+          "dimensions" : {
+            "items" : {
+              "$ref" : "#/components/schemas/DimensionView"
+            },
+            "type" : "array"
+          },
+          "fixedWindow" : {
+            "$ref" : "#/components/schemas/TargetPoolWindow"
+          }
+        },
+        "type" : "object"
+      },
+      "TargetPoolView" : {
+        "properties" : {
+          "cooldownUntilProperty" : {
+            "type" : "string"
+          },
+          "dimensions" : {
+            "items" : {
+              "$ref" : "#/components/schemas/TargetPoolDimension"
+            },
+            "type" : "array"
+          },
+          "fixedWindow" : {
+            "$ref" : "#/components/schemas/TargetPoolWindow"
+          },
+          "functionName" : {
+            "type" : "string"
+          },
+          "poolName" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "TargetPoolWindow" : {
+        "properties" : {
+          "countProperty" : {
+            "type" : "string"
+          },
+          "maxCount" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "timestampProperty" : {
+            "type" : "string"
+          },
+          "windowMillis" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
       "TaskApproveRequest" : {
         "properties" : {
           "credits" : {
@@ -1297,6 +1460,12 @@
       },
       "WorkerGroupBindingsResponse" : {
         "properties" : {
+          "feedbackProjections" : {
+            "items" : {
+              "$ref" : "#/components/schemas/FeedbackProjectionView"
+            },
+            "type" : "array"
+          },
           "fixedWindowPools" : {
             "items" : {
               "$ref" : "#/components/schemas/WindowPool"
@@ -1315,6 +1484,12 @@
           "readAt" : {
             "format" : "date-time",
             "type" : "string"
+          },
+          "targetPools" : {
+            "items" : {
+              "$ref" : "#/components/schemas/TargetPoolView"
+            },
+            "type" : "array"
           },
           "workerGroup" : {
             "$ref" : "#/components/schemas/WorkerGroupView"
@@ -1539,6 +1714,12 @@
             "format" : "int32",
             "type" : "integer"
           },
+          "dimensions" : {
+            "additionalProperties" : {
+              "type" : "string"
+            },
+            "type" : "object"
+          },
           "expiredPendingEntries" : {
             "format" : "int32",
             "type" : "integer"
@@ -1613,6 +1794,9 @@
           "processLocal" : {
             "type" : "boolean"
           },
+          "qualification" : {
+            "$ref" : "#/components/schemas/PoolQualificationView"
+          },
           "queryFunctions" : {
             "items" : {
               "type" : "string"
@@ -1630,6 +1814,9 @@
           },
           "summary" : {
             "$ref" : "#/components/schemas/WorkerPoolStockView"
+          },
+          "targetPool" : {
+            "$ref" : "#/components/schemas/TargetPoolMetaView"
           },
           "workerGroupId" : {
             "type" : "string"
@@ -1706,6 +1893,9 @@
           "poolName" : {
             "type" : "string"
           },
+          "qualification" : {
+            "$ref" : "#/components/schemas/PoolQualificationView"
+          },
           "queryFunctions" : {
             "items" : {
               "type" : "string"
@@ -1714,6 +1904,9 @@
           },
           "stock" : {
             "$ref" : "#/components/schemas/WorkerPoolStockView"
+          },
+          "targetPool" : {
+            "$ref" : "#/components/schemas/TargetPoolMetaView"
           },
           "workerGroupId" : {
             "type" : "string"

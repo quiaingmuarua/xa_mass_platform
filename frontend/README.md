@@ -759,8 +759,10 @@ Runtime Workers exposes a 4-tab administrator workspace under `/runtime/workers`
 
 The **Pool 观测** tab provides a pure read-only, manual-refresh (zero auto-polling),
 process-local snapshot of `CandidateBudget` capacity counters and per-`(WorkerGroup, Pool)`
-definitions/inventory via `GET /api/v1/runtime-view/worker-pools/summary`, plus on-demand
-bounded Bucket and Worker sampling (`POST /api/v1/runtime-view/worker-groups/{workerGroupId}/pools:observe`,
+definitions/inventory (including `target_pool` dimensions, cooldown properties, and
+cumulative `qualification` diagnostics) via `GET /api/v1/runtime-view/worker-pools/summary`,
+plus on-demand bounded Bucket (with decoded tuple `dimensions`) and Worker sampling
+(`POST /api/v1/runtime-view/worker-groups/{workerGroupId}/pools:observe`,
 up to 50 buckets / 50 samples, without exposing opaque `expectedScore` or triggering Redis I/O).
 It explicitly notes that `0` resident candidates is normal when no active `RUNNING` Task declares
 `refill` for that Pool (60s in-pool TTL) and lets administrators click a sampled `workerId` to jump
@@ -788,7 +790,7 @@ Runtime Workers separates Worker observations from Group management and the read
 `/runtime/workers?view=bindings&group=...`. The default remains Worker observation. The binding directory endpoint lists startup
 Matching/window Groups, a read-only **Project 资源拓扑** summary (`projectId`, `Scenario 托管` vs `平台配置`, and clickable Group links), plus declared Project members without Redis access; it is not a complete registration directory. Known-ID
 lookup remains available, including identities outside this list. Binding direct entry never starts random Worker sampling.
-The detail shows independent Project scope, declared events, Pool/query relations and windows with embedded paired feedback.
+The detail shows independent Project scope, declared events, Pool/query relations, paired windows, and separated read-side TargetPools (`targetPools`) and write-side Tracepoint projections (`feedbackProjections`).
 Read and write property fields are explicit; feedback is event-selected allocation observation, not Pool consumption accounting.
 Missing registration, unavailable reads and stale snapshots stay visible. There is no claim of installed Handlers, online Workers or stock.
 An explicit observation link point-checks the selected Group and samples its Workers even outside the random Group sample.

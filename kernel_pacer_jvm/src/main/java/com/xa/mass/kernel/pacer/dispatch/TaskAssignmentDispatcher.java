@@ -200,7 +200,8 @@ final class TaskAssignmentDispatcher {
                             messageId,
                             worker.workerId(),
                             worker.workerGroupId(),
-                            workerLeaseScore
+                            workerLeaseScore,
+                            item.eventCode()
                     ))
             );
             byAdapter.computeIfAbsent(

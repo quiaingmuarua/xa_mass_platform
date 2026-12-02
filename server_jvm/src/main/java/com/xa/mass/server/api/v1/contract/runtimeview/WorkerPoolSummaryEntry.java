@@ -10,7 +10,9 @@ public record WorkerPoolSummaryEntry(
         String poolKind,
         List<String> queryFunctions,
         WorkerGroupBindings.@Nullable WindowPool fixedWindow,
-        WorkerPoolStockView stock
+        @Nullable TargetPoolMetaView targetPool,
+        WorkerPoolStockView stock,
+        PoolQualificationView qualification
 ) {
     public WorkerPoolSummaryEntry {
         queryFunctions = List.copyOf(queryFunctions);
