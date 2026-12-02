@@ -375,6 +375,7 @@ Only `assembly` selects providers and imports `KernelPacerRuntime` ([application
   - `groups.<group>.pools.<name>: {}`: enables the Pool, consumer function and feedback together (only `window-millis`/`max-count` may be overridden). Unreferenced definitions create nothing; collisions/duplicates fail startup.
 - `WorkerGroupBindings` expands one immutable startup view (independent of `ProjectDirectory`). `AssignmentWindowProjection` increments in-window, resets on newer windows, retains max timestamp and ignores older windows (no timer/lifecycle; window-length changes require a new Redis scope; multi-seed Items still emit one allocation observation).
 - `GET /api/v1/runtime-view/worker-groups/bindings` returns startup Group IDs and read-only `projects` topology with zero Redis I/O; `GET /api/v1/runtime-view/worker-groups/{workerGroupId}/bindings` point-reads the Group descriptor and embeds `matching`, `fixedWindowPools` (with `feedback`) and `projects`.
+- `GET /api/v1/runtime-view/worker-pools/summary` and `POST /api/v1/runtime-view/worker-groups/{workerGroupId}/pools:observe` are admin-only (`runtime.view`), pure process-local, zero-Redis-I/O observation endpoints: `summary` returns `CandidateBudget` counters and per-`(Group, Pool)` stock counts enriched with `fixedWindow` bindings; `pools:observe` returns bounded Bucket summaries and sampled Workers (`bucketLimit`/`sampleLimit` default `20`, max `50`) without mutating stock, reclaiming expired entries, or exposing opaque `expectedScore`.
 
 ### Worker Allocation Observations
 

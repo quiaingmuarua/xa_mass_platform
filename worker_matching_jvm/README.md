@@ -20,9 +20,14 @@ four caller paths:
 | Network observation filtering | Pacer validates source, age and Binding, then calls the composition-supplied `NetworkEvidenceTimestamps.filterAndAdvance` function before Kernel serviceability events. |
 
 `WorkerMatchingCatalog` extends the three-operation Pacer port with query/supply
-normalization and explicit Group/Worker Runtime purge (`purgeWorkerGroup`, `purgeWorker`)
+normalization, explicit Group/Worker Runtime purge (`purgeWorkerGroup`, `purgeWorker`)
 for admin-driven resource removal (cleaning Facts, Platform Properties, property indexes,
-evidence timestamps, lease state and in-memory Pool entries while releasing `CandidateBudget`).
+evidence timestamps, lease state and in-memory Pool entries while releasing `CandidateBudget`),
+and pure read-only bounded Pool observation (`observePoolInventory`, `observePool`).
+Read-only observation inspects only process-local `CandidateBudget` counters and
+in-memory `WorkerCandidatePool` buckets without Redis/Facts reads, without calling
+`discardExpired` or mutating `CandidateBudget`, with explicit per-call bounds
+(`maxBuckets <= 50`, `maxSamples <= 50`), and without exposing opaque `expectedScore` fences.
 Properties types and mutation results belong to `WorkerProperties`;
 Catalog has no Facts JSON, Redis connection or resource-close responsibility.
 

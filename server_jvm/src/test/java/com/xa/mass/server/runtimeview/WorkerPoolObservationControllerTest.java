@@ -1,0 +1,187 @@
+package com.xa.mass.server.runtimeview;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.xa.mass.kernel.assignment.WorkerMatching.WorkerCandidate;
+import com.xa.mass.server.api.AccessKeyFilter;
+import com.xa.mass.server.api.ApiExceptionHandler;
+import com.xa.mass.server.api.TaskCallerHttpConfiguration;
+import com.xa.mass.server.api.v1.controller.WorkerPoolObservationController;
+import com.xa.mass.server.assembly.runtime.FixedWindowBindingsProperties;
+import com.xa.mass.server.testing.TaskCallers;
+import com.xa.mass.server.user.UserDirectory;
+import com.xa.mass.server.worker.observation.WorkerGroupBindings;
+import com.xa.mass.workermatching.DefaultWorkerMatchingCatalog;
+import com.xa.mass.workermatching.MatchingGroup;
+import com.xa.mass.workermatching.WorkerMatchingCatalog;
+import com.xa.mass.workermatching.functions.EmptyInputPoolQueryFunction;
+import com.xa.mass.workermatching.pool.CandidateBudget;
+import com.xa.mass.workermatching.pool.WorkerCandidatePool;
+import com.xa.mass.workermatching.refill.AnyPoolPolicy;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicLong;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import tools.jackson.databind.json.JsonMapper;
+
+class WorkerPoolObservationControllerTest {
+
+    private UserDirectory users;
+    private MockMvc http;
+    private CandidateBudget budget;
+    private WorkerCandidatePool quotaPool;
+
+    @BeforeEach
+    void setup() {
+        users = TaskCallers.directory(
+                new UserDirectory.User("admin", "Admin", "admin", List.of()),
+                new UserDirectory.User("operator", "Operator", "operator", List.of())
+        );
+        var now = new AtomicLong(1_700_000_000_000L);
+        budget = new CandidateBudget();
+        var anyPool = new WorkerCandidatePool(now::get, budget);
+        quotaPool = new WorkerCandidatePool(now::get, budget);
+        quotaPool.offerBatch("app-a-sim", "default", List.of(
+                new WorkerCandidate("w-a-1", 9001L),
+                new WorkerCandidate("w-a-2", 9002L)
+        ));
+
+        var fixedConfig = new FixedWindowBindingsProperties(
+                Map.of(
+                        "app-a-quota",
+                        new FixedWindowBindingsProperties.Pool(
+                                "worker.app-a.quota",
+                                "app_a_window_start_ms",
+                                "app_a_window_count",
+                                60_000L,
+                                5L,
+                                new FixedWindowBindingsProperties.Feedback(List.of("app_a.check"))
+                        )
+                ),
+                Map.of(
+                        "app-a-sim",
+                        new FixedWindowBindingsProperties.Group(
+                                Map.of("app-a-quota", new FixedWindowBindingsProperties.Limits(null, null))
+                        )
+                )
+        );
+        var bindings = new WorkerGroupBindings(
+                Map.of("app-a-sim", new MatchingGroup(Set.of("any"), Set.of("worker.any"))),
+                fixedConfig,
+                List.of()
+        );
+        var catalog = new DefaultWorkerMatchingCatalog(
+                budget,
+                Map.of("any", anyPool, "app-a-quota", quotaPool),
+                now::get,
+                Map.of("any", new AnyPoolPolicy(anyPool), "app-a-quota", new AnyPoolPolicy(quotaPool)),
+                Map.of(
+                        "worker.any", new EmptyInputPoolQueryFunction(anyPool),
+                        "worker.app-a.quota", new EmptyInputPoolQueryFunction(quotaPool)
+                ),
+                bindings.matchingGroups(),
+                List.of("app-a-quota", "any"),
+                Set.of(),
+                Map.of("worker.any", "any", "worker.app-a.quota", "app-a-quota"),
+                Map.of(
+                        "any", WorkerMatchingCatalog.PoolKind.BUILTIN,
+                        "app-a-quota", WorkerMatchingCatalog.PoolKind.FIXED_WINDOW
+                ),
+                g -> {},
+                (g, w) -> {}
+        );
+        var service = new WorkerPoolObservationService(catalog, bindings);
+        http = MockMvcBuilders.standaloneSetup(new WorkerPoolObservationController(service))
+                .setControllerAdvice(new ApiExceptionHandler())
+                .setCustomArgumentResolvers(TaskCallerHttpConfiguration.resolver())
+                .addFilters(new AccessKeyFilter(users, JsonMapper.builder().build()))
+                .build();
+    }
+
+    @AfterEach
+    void close() throws Exception {
+        users.close();
+    }
+
+    @Test
+    void enforcesAuthenticationAndAdminRuntimeViewPermission() throws Exception {
+        http.perform(get("/api/v1/runtime-view/worker-pools/summary"))
+                .andExpect(status().isUnauthorized());
+        http.perform(get("/api/v1/runtime-view/worker-pools/summary")
+                        .header("Authorization", "Bearer " + TaskCallers.devKey("operator")))
+                .andExpect(status().isForbidden());
+        http.perform(post("/api/v1/runtime-view/worker-groups/app-a-sim/pools:observe")
+                        .header("Authorization", "Bearer " + TaskCallers.devKey("operator"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"poolName\":\"app-a-quota\"}"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void returnsProcessLocalSummaryWithFixedWindowBindingsAndZeroExpectedScore() throws Exception {
+        var result = http.perform(get("/api/v1/runtime-view/worker-pools/summary")
+                        .header("Authorization", "Bearer " + TaskCallers.devKey("admin")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.processLocal").value(true))
+                .andExpect(jsonPath("$.candidateTtlMillis").value(60000))
+                .andExpect(jsonPath("$.budget.resident").value(2))
+                .andExpect(jsonPath("$.budget.processCapacity").value(10000))
+                .andExpect(jsonPath("$.pools.length()").value(2))
+                .andExpect(jsonPath("$.pools[0].workerGroupId").value("app-a-sim"))
+                .andExpect(jsonPath("$.pools[0].poolName").value("app-a-quota"))
+                .andExpect(jsonPath("$.pools[0].poolKind").value("fixed_window"))
+                .andExpect(jsonPath("$.pools[0].fixedWindow.windowMillis").value(60000))
+                .andExpect(jsonPath("$.pools[0].fixedWindow.maxCount").value(5))
+                .andExpect(jsonPath("$.pools[0].fixedWindow.feedback.messageEvents[0]").value("app_a.check"))
+                .andExpect(jsonPath("$.pools[0].stock.readyEntries").value(2))
+                .andExpect(jsonPath("$.pools[1].poolName").value("any"))
+                .andExpect(jsonPath("$.pools[1].fixedWindow").doesNotExist())
+                .andExpect(jsonPath("$.pools[1].stock.totalEntries").value(0))
+                .andReturn();
+
+        assertThat(result.getResponse().getContentAsString()).doesNotContain("expectedScore");
+    }
+
+    @Test
+    void observesBoundedPoolSamplesAndRejectsInvalidArguments() throws Exception {
+        var beforeBudget = budget.snapshot();
+        var result = http.perform(post("/api/v1/runtime-view/worker-groups/app-a-sim/pools:observe")
+                        .header("Authorization", "Bearer " + TaskCallers.devKey("admin"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"poolName\":\"app-a-quota\",\"bucketLimit\":10,\"sampleLimit\":1}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.workerGroupId").value("app-a-sim"))
+                .andExpect(jsonPath("$.poolName").value("app-a-quota"))
+                .andExpect(jsonPath("$.summary.totalEntries").value(2))
+                .andExpect(jsonPath("$.samples.length()").value(1))
+                .andExpect(jsonPath("$.samples[0].workerId").value("w-a-1"))
+                .andExpect(jsonPath("$.samples[0].ready").value(true))
+                .andExpect(jsonPath("$.samplesTruncated").value(true))
+                .andReturn();
+
+        assertThat(result.getResponse().getContentAsString()).doesNotContain("expectedScore");
+        assertThat(budget.snapshot()).isEqualTo(beforeBudget);
+
+        // Invalid bounds or unknown pool -> 400
+        http.perform(post("/api/v1/runtime-view/worker-groups/app-a-sim/pools:observe")
+                        .header("Authorization", "Bearer " + TaskCallers.devKey("admin"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"poolName\":\"app-a-quota\",\"sampleLimit\":51}"))
+                .andExpect(status().isBadRequest());
+        http.perform(post("/api/v1/runtime-view/worker-groups/app-a-sim/pools:observe")
+                        .header("Authorization", "Bearer " + TaskCallers.devKey("admin"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"poolName\":\"nonexistent\"}"))
+                .andExpect(status().isBadRequest());
+    }
+}
