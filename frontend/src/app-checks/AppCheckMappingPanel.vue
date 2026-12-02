@@ -226,8 +226,15 @@ const parameterSourceLabels: Record<CheckMappingView["parameterSource"], string>
         <header class="checks-mapping-card__head">
           <h3>4. 调度 Pool 与频控约束</h3>
           <span class="checks-tier-tag is-tier-b">B · 调度筛选</span>
-          <span v-if="mapping.fixedWindows.length" class="checks-tier-tag is-tier-c">
-            C · 宿主窗口（只读）
+          <span
+            v-if="mapping.fixedWindows.length || mapping.targetPools.length"
+            class="checks-tier-tag is-tier-c"
+          >
+            {{
+              mapping.targetPools.length
+                ? "C · 目标维度池（只读）"
+                : "C · 宿主窗口（只读）"
+            }}
           </span>
         </header>
         <dl class="checks-mapping-dl">
@@ -277,6 +284,72 @@ const parameterSourceLabels: Record<CheckMappingView["parameterSource"], string>
         </dl>
 
         <div
+          v-for="tp in mapping.targetPools"
+          :key="'tp-' + tp.poolName"
+          class="checks-window-box"
+          data-testid="mapping-target-pool"
+        >
+          <div class="checks-window-box__title">
+            <strong>目标维度池 · {{ tp.poolName }}</strong>
+            <span
+              v-if="tp.fixedWindow"
+              class="checks-check-flag"
+              :class="tp.fixedWindow.feedbackCoversEvent ? 'is-ok' : 'is-warn'"
+            >
+              {{
+                tp.fixedWindow.feedbackCoversEvent
+                  ? "窗口反馈已覆盖当前事件"
+                  : "窗口反馈未覆盖当前事件"
+              }}
+            </span>
+            <span
+              v-if="tp.cooldownUntilProperty"
+              class="checks-check-flag"
+              :class="tp.cooldownFeedbackCoversEvent ? 'is-ok' : 'is-warn'"
+            >
+              {{ tp.cooldownFeedbackCoversEvent ? "失败冷却已覆盖" : "失败冷却未写入" }}
+            </span>
+          </div>
+          <dl class="checks-mapping-dl checks-mapping-dl--nested">
+            <dt>过滤维度</dt>
+            <dd>{{ tp.dimensionsSummary }}</dd>
+            <template v-if="tp.fixedWindow">
+              <dt>窗口限频</dt>
+              <dd>{{ tp.fixedWindow.windowSummary }}</dd>
+              <dt>窗口属性</dt>
+              <dd>
+                <code>{{ tp.fixedWindow.timestampProperty }}</code
+                >、<code>{{ tp.fixedWindow.countProperty }}</code>
+              </dd>
+            </template>
+            <template v-if="tp.cooldownUntilProperty">
+              <dt>冷却属性</dt>
+              <dd>
+                <code>{{ tp.cooldownUntilProperty }}</code>
+              </dd>
+            </template>
+          </dl>
+          <div
+            v-if="mapping.feedbackProjections.length"
+            class="checks-hint"
+            data-testid="mapping-feedback-projections"
+          >
+            写侧反馈投影：
+            <span
+              v-for="(proj, idx) in mapping.feedbackProjections"
+              :key="proj.kind + '-' + idx"
+            >
+              <code>{{ proj.kind }}</code> ({{ proj.observationEvents.join("/") }} ·
+              {{ proj.messageEvents.join(",") }} → {{ proj.targetProperties.join("、")
+              }}{{ proj.parametersSummary ? `；${proj.parametersSummary}` : "" }})
+              <template v-if="idx < mapping.feedbackProjections.length - 1"
+                >；</template
+              >
+            </span>
+          </div>
+        </div>
+
+        <div
           v-for="win in mapping.fixedWindows"
           :key="win.poolName"
           class="checks-window-box"
@@ -314,10 +387,14 @@ const parameterSourceLabels: Record<CheckMappingView["parameterSource"], string>
           </p>
         </div>
         <p
-          v-if="!mapping.fixedWindows.length && mapping.bindingsStatus === 'ready'"
+          v-if="
+            !mapping.fixedWindows.length &&
+            !mapping.targetPools.length &&
+            mapping.bindingsStatus === 'ready'
+          "
           class="checks-hint"
         >
-          未绑定固定窗口频控（无 Platform Properties 窗口限频约束）。
+          未绑定固定窗口或目标维度策略（无 Platform Properties 约束）。
         </p>
       </article>
     </div>

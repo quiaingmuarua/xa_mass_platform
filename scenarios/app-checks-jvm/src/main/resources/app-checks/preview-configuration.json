@@ -37,13 +37,13 @@
         "eventCode": "extension.worker.app.registration.check",
         "refill": [
           {
-            "poolName": "assignment-window",
+            "poolName": "app-check-target",
             "target": {},
             "count": 100
           }
         ],
         "workerSelector": {
-          "executorName": "worker.assignment.available",
+          "executorName": "worker.app-check.target",
           "input": {}
         },
         "seedsPerItem": 1
@@ -58,13 +58,13 @@
         "eventCode": "extension.worker.app.registration.check",
         "refill": [
           {
-            "poolName": "assignment-window",
+            "poolName": "app-check-target",
             "target": {},
             "count": 100
           }
         ],
         "workerSelector": {
-          "executorName": "worker.assignment.available",
+          "executorName": "worker.app-check.target",
           "input": {}
         },
         "seedsPerItem": 1

@@ -421,6 +421,114 @@ class AppChecksIntegrationTest {
         }
     }
 
+    @Test @SuppressWarnings("unchecked")
+    void routesItemsOnlyToWorkersMatchingMultiAttributeTargetDimensions() throws Exception {
+        try (var world = new World(1000, 2);
+             var workers = world.workers("app-a-sim", Map.of(
+                     "replica-0", Map.of("simulated", "true", "country", "US", "device", "android"),
+                     "replica-1", Map.of("simulated", "true", "country", "GB", "device", "ios")
+             ))) {
+            workers.start();
+            var ids = world.readyFacts(workers, "app-a-sim");
+            String usAndroidWorker = workers.snapshot("replica-0").workerId();
+            String gbIosWorker = workers.snapshot("replica-1").workerId();
+            assertThat(ids).containsExactlyInAnyOrder(usAndroidWorker, gbIosWorker);
+
+            var catalog = world.get("/api/v1/app-checks/catalog");
+            var appACheck = ((List<Map<String, Object>>) catalog.get("checks")).stream()
+                    .filter(c -> "app-a-registration".equals(c.get("checkId"))).findFirst().orElseThrow();
+            assertThat((List<Map<String, Object>>) appACheck.get("targetDimensions"))
+                    .extracting(d -> d.get("name")).containsExactly("country", "device");
+
+            String taskId = world.create("target-us-android", "app-a-registration", 6,
+                    Map.of("country", List.of("US"), "device", List.of("android")));
+            var detail = world.settled(taskId, 6, 45);
+            assertThat(task(detail)).containsEntry("succeededCount", 6L);
+            assertThat(rows(detail)).hasSize(6).allSatisfy(row ->
+                    assertThat(((Map<?, ?>) row.get("details")).get("workerId")).isEqualTo(usAndroidWorker));
+            assertThat(rows(detail)).noneSatisfy(row ->
+                    assertThat(((Map<?, ?>) row.get("details")).get("workerId")).isEqualTo(gbIosWorker));
+
+            var summary = world.get("/api/v1/runtime-view/worker-pools/summary");
+            var targetEntry = ((List<Map<String, Object>>) summary.get("pools")).stream()
+                    .filter(p -> "app-a-sim".equals(p.get("workerGroupId")) && "app-check-target".equals(p.get("poolName")))
+                    .findFirst().orElseThrow();
+            assertThat(targetEntry.get("poolKind")).isEqualTo("target_pool");
+            assertThat(((Number) ((Map<?, ?>) targetEntry.get("qualification")).get("admittedReady")).longValue())
+                    .isPositive();
+        }
+    }
+
+    @Test @SuppressWarnings("unchecked")
+    void failureCooldownDefersFailingWorkerAndClearsOnRecovery() throws Exception {
+        try (var world = new World(1000, 1, Map.of(
+                "app-a-registration", simulation(1000, 1000, 0),
+                "app-b-registration", simulation(0, 0, 0)
+        ))) {
+            world.restart(
+                    "--xa.mass.worker-assembly.feedback-projections.groups.app-b-sim.failure-cooldowns[0].failure-threshold=2",
+                    "--xa.mass.worker-assembly.feedback-projections.groups.app-b-sim.failure-cooldowns[0].cooldown-millis=5000"
+            );
+            try (var workers = world.workers("app-b-sim")) {
+                workers.start();
+                var ids = world.readyFacts(workers, "app-b-sim");
+                String workerId = ids.getFirst();
+
+                // Task 1 fails all attempts -> triggers failure-cooldown projection
+                String failing = world.create("cooldown-fail", "app-b-registration", 1);
+                var failDetail = world.settled(failing, 1, 45);
+                assertThat(task(failDetail)).containsEntry("failedCount", 1L);
+
+                long waitUntil = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+                Map<String, Object> cooledProps = Map.of();
+                while (System.nanoTime() < waitUntil) {
+                    var facts = world.context.getBean(WorkerProperties.class).loadWorkerFacts("app-b-sim", ids).get(workerId);
+                    if (facts != null && facts.platformProperties().get("appCheckCooldownUntil") instanceof Number) {
+                        cooledProps = facts.platformProperties();
+                        break;
+                    }
+                    Thread.sleep(50);
+                }
+                assertThat(cooledProps).containsKeys("appCheckConsecutiveFailures", "appCheckCooldownUntil");
+                assertThat(((Number) cooledProps.get("appCheckConsecutiveFailures")).longValue()).isGreaterThanOrEqualTo(2L);
+
+                // Task 2 submitted while worker is in 5s short cooldown -> admitted as deferred
+                String duringCooldown = world.create("cooldown-defer", "app-b-registration", 1);
+                world.settled(duringCooldown, 1, 45);
+                var summary = world.get("/api/v1/runtime-view/worker-pools/summary");
+                var poolEntry = ((List<Map<String, Object>>) summary.get("pools")).stream()
+                        .filter(p -> "app-b-sim".equals(p.get("workerGroupId")) && "app-check-target".equals(p.get("poolName")))
+                        .findFirst().orElseThrow();
+                assertThat(((Number) ((Map<?, ?>) poolEntry.get("qualification")).get("admittedDeferred")).longValue())
+                        .isPositive();
+            }
+
+            // Reconfigure app-b-registration to succeed -> worker.execution.succeeded clears cooldown properties
+            world.configure(Map.of("app-b-registration", simulation(1000, 1000, 0)));
+            try (var workers = world.workers("app-b-sim")) {
+                workers.start();
+                var ids = world.readyFacts(workers, "app-b-sim");
+                String workerId = ids.getFirst();
+                String recovered = world.create("cooldown-recover", "app-b-registration", 1);
+                var okDetail = world.settled(recovered, 1, 45);
+                assertThat(task(okDetail)).containsEntry("succeededCount", 1L);
+
+                long waitUntil = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+                Map<String, Object> clearedProps = Map.of("appCheckCooldownUntil", 1L);
+                while (System.nanoTime() < waitUntil) {
+                    var facts = world.context.getBean(WorkerProperties.class).loadWorkerFacts("app-b-sim", ids).get(workerId);
+                    if (facts != null && !facts.platformProperties().containsKey("appCheckCooldownUntil")
+                            && !facts.platformProperties().containsKey("appCheckConsecutiveFailures")) {
+                        clearedProps = facts.platformProperties();
+                        break;
+                    }
+                    Thread.sleep(50);
+                }
+                assertThat(clearedProps).doesNotContainKeys("appCheckConsecutiveFailures", "appCheckCooldownUntil");
+            }
+        }
+    }
+
     /** Observes the production read and take; does not change its candidates, properties or decisions. */
     static final class WindowSelectionWitness implements BeanPostProcessor {
         final AtomicLong snapshots = new AtomicLong();
@@ -955,9 +1063,16 @@ class AppChecksIntegrationTest {
             var manager = builder.build(); reference.set(manager); return manager;
         }
         JavaWorkerManager workers(String group) {
-            return workers(group, null, null);
+            return workers(group, null, null, Map.of());
+        }
+        JavaWorkerManager workers(String group, Map<String, Map<String, String>> propertiesByReplica) {
+            return workers(group, null, null, propertiesByReplica);
         }
         JavaWorkerManager workers(String group, CountDownLatch entered, CountDownLatch release) {
+            return workers(group, entered, release, Map.of());
+        }
+        JavaWorkerManager workers(String group, CountDownLatch entered, CountDownLatch release,
+                                  Map<String, Map<String, String>> propertiesByReplica) {
             var reference = new AtomicReference<JavaWorkerManager>();
             var builder = JavaWorkerManager.builder(base, group, WorkerTransportType.WEBSOCKET);
             for (String replica : replicas) {
@@ -976,7 +1091,9 @@ class AppChecksIntegrationTest {
                         attempts.add(new Attempt(group, (String) input.get("number"), failed, System.nanoTime() - start));
                     }
                 });
-                builder.replica(replica, () -> Map.of("simulated", "true"), List.of(witnessed));
+                Map<String, String> props = propertiesByReplica.getOrDefault(
+                        replica, Map.of("simulated", "true", "country", "US", "device", "android"));
+                builder.replica(replica, () -> props, List.of(witnessed));
             }
             var manager = builder.build(); reference.set(manager); return manager;
         }
@@ -1015,9 +1132,13 @@ class AppChecksIntegrationTest {
             throw new AssertionError("Platform window did not match the bounded allocation source witness");
         }
         String create(String request, String app, int count) throws Exception {
+            return create(request, app, count, Map.of());
+        }
+        String create(String request, String app, int count, Map<String, List<String>> workerTarget) throws Exception {
             int offset = ++sequence * 1000;
             var numbers = IntStream.range(offset, offset + count).mapToObj(i -> "+8613800" + String.format("%06d", i)).toList();
-            var body = Map.of("requestId", request, "checkId", app, "country", "CN");
+            var body = new LinkedHashMap<String, Object>(Map.of("requestId", request, "checkId", app, "country", "CN"));
+            if (workerTarget != null && !workerTarget.isEmpty()) body.put("workerTarget", workerTarget);
             var response = http.send(request("/api/v1/app-checks/tasks", "proof", "admin")
                     .timeout(Duration.ofSeconds(10)).header("Content-Type", "application/json")
                     .POST(HttpRequest.BodyPublishers.ofString(Jsons.toJson(body))).build(), HttpResponse.BodyHandlers.ofString());

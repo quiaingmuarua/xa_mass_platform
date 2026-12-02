@@ -20,7 +20,7 @@ SDK 和 Worker 协议使用既有机制；Matching 基础规则由宿主启动�
 
 | API | 内容 |
 | --- | --- |
-| `GET /api/v1/app-checks/catalog` | 当前生效的 Project、checkTypes、含执行绑定的 checks、国家及单次种子导入限制 |
+| `GET /api/v1/app-checks/catalog` | 当前生效的 Project、checkTypes、含执行绑定及可选 TargetPool `targetDimensions` 的 checks、国家及单次种子导入限制 |
 | `GET /api/v1/app-checks/tasks/{taskId}/credits` | 实际种子数量、固定单价、总额、所有者余额及原启动请求的扣分核对；可带 requestId |
 | `GET /api/v1/app-checks/configuration` | 已保存与当前进程生效配置及内容指纹、待重启提示及契约说明/示例 |
 | `PUT /api/v1/app-checks/configuration` | `{expectedFingerprint, configuration}` 整份校验与原子文件替换；不热更新 |
@@ -44,13 +44,17 @@ Authorization: Bearer xak_dev_1001
 Content-Type: application/json
 ```
 
-创建 JSON 只包含以下配置，不接受 simulation、号码数组、自定义名称、userId 或 role：
+创建 JSON 只包含以下配置，不接受 simulation、号码数组、自定义名称、userId 或 role；其中 `workerTarget` 为可选多维节点筛选（仅当所选检查项绑定了宿主 TargetPool 时允许，按维度名映射到非空字符串数组，不允许覆盖检查配置中已固定的维度）：
 
 ```json
 {
   "requestId": "check-cn-app-a-001",
   "checkId": "app-a-registration",
-  "country": "CN"
+  "country": "CN",
+  "workerTarget": {
+    "country": ["US"],
+    "device": ["android"]
+  }
 }
 ```
 
@@ -77,7 +81,7 @@ operator 默认自己的范围；显式查询其他 userId 返回 403。admin �
 缺少创建者不归属于任何 operator。Task 状态、部分失败与 OperationGuard 继续采用原有规则。
 
 创建 JSON 不再接收 `userId` 或 `role`，只从调用方保存 `metadata.userId`，列表/详情返回该保存值。
-创建指纹 `app-checks/v5/create` 只覆盖规范化 userId、checkId 和有效种子选项（号码国家，text 为空）；相同 requestId 的不同调用方独立创建。role 不进入指纹或 descriptor。
+创建指纹在 `workerTarget` 为空时沿用 `app-checks/v5/create`（覆盖规范化 userId、checkId 和有效种子选项）；当传入非空 `workerTarget` 时使用 `app-checks/v6/create` 并纳入规范化排序后的 `workerTarget` JSON，同时写入 `metadata.workerTarget` 并将合并后的维度写入任务 `refill` 与 `metadata.workerSelector`（先经 Server `TargetPoolAdmissionService` 调用 Matching `normalizeQuery`/`normalizeRefill` 准入校验）。相同 requestId 的不同调用方或不同 `workerTarget` 独立校验。role 不进入指纹或 descriptor。
 任务快照解析只接收已保存的 Group 和 metadata，不依赖版本化 HTTP TaskView。
 输入版本为 `5`，salt 和号码 Item 身份算法不变。首次创建保存 `checkId`、检查名称、`checkType`、类型名称、`seedType`、有效种子选项及 `contractParameters`、
 `eventCode`、`workerSelector`、`seedsPerItem` 以及 salt/date；Group 和 refill 保存在 descriptor 原字段中。
@@ -109,8 +113,8 @@ seedsPerItem>1 时，使用 `group-` 加长度前缀 UTF-8 元组
 保留原时间、有效期、Score 和结果；不同内容拒绝覆盖。显式重传可用已存 Item 原值调用
 既有 append 补齐缺失的初始 Score；Score 存在而执行数据缺失等其他不一致按数据异常处理。
 
-Task priority=50、maxRetryTimes=3；Item priority=5。Preview 注册检查供给为 `assignment-window / {} / 100`，
-Item 使用 `worker.assignment.available({})`；运营商检查使用 `any / {} / 100` 和 `worker.any({})`。这些数字各自属于原 Owner 的边界。
+Task priority=50、maxRetryTimes=3；Item priority=5。Preview 注册检查供给为 `app-check-target / {} / 100`，
+Item 使用 `worker.app-check.target({})`（按任务可选 `workerTarget` 细化 `country` × `device` 维度）；运营商检查使用 `any / {} / 100` 和 `worker.any({})`。这些数字各自属于原 Owner 的边界。
 Preview 使用新 scope 直接切换，不支持历史输入版本、旧 Any 供给兼容、数据迁移或回填，
 不删除旧环境数据。Task 的执行配置和输入归属在首次创建后固定。
 
@@ -246,9 +250,9 @@ delay = min + value(domain="delay") mod (max - min + 1)
 
 ## 分配窗口投影
 
-分配窗口反馈由宿主按 WorkerGroup 显式绑定，不再根据检查项使用的查询函数反推事件。
-Preview 的 App A/B 引用 `assignment-window` Pool，同时启用其配套反馈，只观察注册查询的 `worker.assigned`；
-运营商、MD5、素数及 Messages 事件不自动进入该计数。场景不声明投影 Bean，也不写窗口属性。
+分配窗口与执行失败冷却反馈由宿主按 WorkerGroup 在 `xa.mass.worker-assembly.feedback-projections` 中显式绑定，不再根据检查项使用的查询函数反推事件。
+Preview 的 App A/B 引用只读侧 `app-check-target` TargetPool（`country` × `device` + `60000 ms / 10 次` 窗口 + `appCheckCooldownUntil` 冷却读取），并在写侧独立启用 `assignment-windows`（监听注册事件 `worker.assigned`）与 `failure-cooldowns`（监听 `worker.execution.failed` / `worker.execution.succeeded`，默认连续失败 3 次冷却 30s）；
+运营商、MD5、素数及 Messages 事件不自动进入该计数。场景不声明投影 Bean，也不写窗口或冷却属性。
 完整的事件选择、纯投影算术、批处理、失败与生命周期见
 [Server 具名绑定](../../server_jvm/README.md#named-window-pool-and-feedback-bindings)。
 
@@ -257,8 +261,8 @@ Preview 的 App A/B 引用 `assignment-window` Pool，同时启用其配套反�
 
 ## 分配窗口筛选
 
-检查项通过保存的 refill 与 workerSelector 引用已启用能力；Preview 注册检查继续使用
-`assignment-window` 和 `worker.assignment.available({})`。窗口参数、属性字段及反馈选择归宿主，
+检查项通过保存的 refill 与 workerSelector 引用已启用能力；Preview 注册检查使用
+`app-check-target` 和 `worker.app-check.target({})`（支持任务创建时可选附加 `workerTarget`）。维度定义、窗口参数、冷却属性及反馈选择归宿主，
 不进入本场景配置文件。新增检查项不会启用或修改 Group 资源。
 
 资格仍以补给时的快照为准；消费不读取 Facts，Any 和窗口库存保持独立。
@@ -302,8 +306,8 @@ App A/B 注册使用原 60000 ms/10 次窗口和模拟参数；其余三项绑�
     "checkType": "simulated-registration-v1", "unitPrice": 1,
     "execution": {
       "eventCode": "extension.worker.app.registration.check",
-      "refill": [{"poolName": "assignment-window", "target": {}, "count": 100}],
-      "workerSelector": {"executorName": "worker.assignment.available", "input": {}}
+      "refill": [{"poolName": "app-check-target", "target": {}, "count": 100}],
+      "workerSelector": {"executorName": "worker.app-check.target", "input": {}}
     }
   }}
 }
@@ -432,7 +436,7 @@ Boot 分组证明用同一份 23 个 text 种子验证配置 10/1 分别产生 3
 
 ## 1k-Worker Nightly 场景验收
 
-`.github/workflows/scenario-nightly.yml` 提供每日独立 Nightly 场景验证（错峰运行于 `20:00 UTC`，同时支持 `workflow_dispatch` 手动按子套件或 Worker 规模触发），不进入 PR Proof Gate。其核心 runner 为 `run_nightly.py`，默认以每组 1,000 台虚拟线程 Simulator Worker（`app-a-sim`、`app-b-sim`、`demo-sim` 共 3,000 台）遍历真实 Preview 装配、真实 `assignment-window` 限频窗口（默认 `30000 ms / 4 次`，不放大为 1000）、混合批量能力（`original-carrier`、`md5-prefix`）以及运行中途停/启 100 台 `app-a-sim` Worker 的网络扰动恢复，全程每秒采样 Server/Host 进程资源和 Redis 延迟并仅上传脱敏摘要（`summary.json`、`summary.md`、`process-resources.jsonl`）。
+`.github/workflows/scenario-nightly.yml` 提供每日独立 Nightly 场景验证（错峰运行于 `20:00 UTC`，同时支持 `workflow_dispatch` 手动按子套件或 Worker 规模触发），不进入 PR Proof Gate。其核心 runner 为 `run_nightly.py`，默认以每组 1,000 台虚拟线程 Simulator Worker（`app-a-sim`、`app-b-sim`、`demo-sim` 共 3,000 台）遍历真实 Preview 装配、真实 `app-check-target` 目标维度池限频窗口（默认 `30000 ms / 4 次`，不放大为 1000）、混合批量能力（`original-carrier`、`md5-prefix`）以及运行中途停/启 100 台 `app-a-sim` Worker 的网络扰动恢复，全程每秒采样 Server/Host 进程资源和 Redis 延迟并仅上传脱敏摘要（`summary.json`、`summary.md`、`process-resources.jsonl`）。
 
 ```powershell
 python scenarios/app-checks-jvm/run_nightly.py --build --port 18660

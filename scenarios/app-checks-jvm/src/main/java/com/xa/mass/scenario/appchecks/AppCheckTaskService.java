@@ -1,5 +1,8 @@
 package com.xa.mass.scenario.appchecks;
 
+import com.xa.mass.kernel.assignment.EligibilityQuery;
+import com.xa.mass.kernel.assignment.RefillTarget;
+import com.xa.mass.kernel.assignment.WorkerQuery;
 import com.xa.mass.server.task.access.TaskCaller;
 
 import com.xa.mass.server.api.v1.contract.task.TaskCreateRequest;
@@ -7,6 +10,7 @@ import com.xa.mass.server.api.v1.contract.task.TaskCreateResponse;
 import com.xa.mass.server.api.v1.contract.task.TaskItemRequest;
 import com.xa.mass.server.project.ProjectDirectory;
 import com.xa.mass.server.project.ProjectTaskQueryService;
+import com.xa.mass.server.project.TargetPoolAdmissionService;
 import com.xa.mass.server.task.TaskCreationService;
 import com.xa.mass.server.task.TaskCreationUnconfirmedException;
 import com.xa.mass.server.task.TaskDataService;
@@ -22,6 +26,7 @@ import java.nio.charset.StandardCharsets;
 import com.xa.mass.server.operation.OperationGuard;
 import com.xa.mass.server.task.result.TaskResultsExportService;
 import com.xa.mass.server.api.v1.contract.ActionOutcome;
+import org.jspecify.annotations.Nullable;
 import org.springframework.context.SmartLifecycle;
 
 /** Request-driven creation, file import and result projection over existing Task application services. */
@@ -40,6 +45,7 @@ public final class AppCheckTaskService implements SmartLifecycle, AutoCloseable 
     private final AppCheckSettings settings;
     private final AppCheckContracts contracts;
     private final AppCheckCredits credits;
+    private final @Nullable TargetPoolAdmissionService targetPools;
     private volatile boolean running;
     private boolean closed;
     private int active;
@@ -47,17 +53,32 @@ public final class AppCheckTaskService implements SmartLifecycle, AutoCloseable 
     public AppCheckTaskService(ProjectDirectory projects, ProjectTaskQueryService queries, TaskCreationService creation,
                                TaskDataService data, OperationGuard operations, TaskResultsExportService exports,
                                AppCheckSettings settings, AppCheckContracts contracts, AppCheckCredits credits) {
-        this(projects, queries, creation, data, operations, exports, settings, contracts, credits, Clock.systemUTC());
+        this(projects, queries, creation, data, operations, exports, settings, contracts, credits, null, Clock.systemUTC());
+    }
+
+    public AppCheckTaskService(ProjectDirectory projects, ProjectTaskQueryService queries, TaskCreationService creation,
+                               TaskDataService data, OperationGuard operations, TaskResultsExportService exports,
+                               AppCheckSettings settings, AppCheckContracts contracts, AppCheckCredits credits,
+                               @Nullable TargetPoolAdmissionService targetPools) {
+        this(projects, queries, creation, data, operations, exports, settings, contracts, credits, targetPools, Clock.systemUTC());
     }
 
     AppCheckTaskService(ProjectDirectory projects, ProjectTaskQueryService queries, TaskCreationService creation,
                         TaskDataService data, OperationGuard operations, TaskResultsExportService exports,
                         AppCheckSettings settings, AppCheckContracts contracts, AppCheckCredits credits, Clock clock) {
+        this(projects, queries, creation, data, operations, exports, settings, contracts, credits, null, clock);
+    }
+
+    AppCheckTaskService(ProjectDirectory projects, ProjectTaskQueryService queries, TaskCreationService creation,
+                        TaskDataService data, OperationGuard operations, TaskResultsExportService exports,
+                        AppCheckSettings settings, AppCheckContracts contracts, AppCheckCredits credits,
+                        @Nullable TargetPoolAdmissionService targetPools, Clock clock) {
         this.projects = projects; this.queries = queries; this.creation = creation;
         this.data = data;  this.clock = clock; this.operations = operations; this.exports = exports;
         this.settings = Objects.requireNonNull(settings);
         this.contracts = Objects.requireNonNull(contracts);
         this.credits = Objects.requireNonNull(credits);
+        this.targetPools = targetPools;
     }
 
     @Override public void start() {
@@ -76,7 +97,18 @@ public final class AppCheckTaskService implements SmartLifecycle, AutoCloseable 
     public Map<String, Object> catalog() {
         requireRunning();
         return Map.of("projectId", PROJECT, "name", "批量检查", "version", "0.3.0-preview",
-                "checks", settings.checks().entrySet().stream().map(entry -> Map.of("checkId", entry.getKey(), "label", entry.getValue().label(), "workerGroupId", entry.getValue().workerGroupId(), "checkType", entry.getValue().checkType(), "unitPrice", entry.getValue().unitPrice(), "execution", entry.getValue().execution().toMap())).toList(),
+                "checks", settings.checks().entrySet().stream().map(entry -> {
+                    var check = entry.getValue();
+                    var item = new LinkedHashMap<String, Object>();
+                    item.put("checkId", entry.getKey());
+                    item.put("label", check.label());
+                    item.put("workerGroupId", check.workerGroupId());
+                    item.put("checkType", check.checkType());
+                    item.put("unitPrice", check.unitPrice());
+                    item.put("execution", check.execution().toMap());
+                    item.put("targetDimensions", targetDimensionsFor(check));
+                    return Collections.unmodifiableMap(item);
+                }).toList(),
                 "checkTypes", contracts.descriptions(), "countries", List.of("CN", "US", "GB"),
                 "limits", Map.of("seedsPerImport", AppCheckSeedFile.MAX_SEEDS, "importFileBytes", AppCheckSeedFile.MAX_BYTES));
     }
@@ -94,6 +126,12 @@ public final class AppCheckTaskService implements SmartLifecycle, AutoCloseable 
         LocalDate date = LocalDate.now(clock.withZone(ZoneOffset.UTC));
         var app = settings.requireCheck(specification.checkId());
         var parameters = contracts.require(app.checkType()).normalizeParameters(settings.parametersFor(app));
+        final ResolvedExecution resolved;
+        try {
+            resolved = resolveExecution(app, specification.workerTarget());
+        } catch (IllegalArgumentException invalid) {
+            throw new RequestFailure(400, invalid.getMessage(), null);
+        }
         var metadata = new LinkedHashMap<>(Map.ofEntries(
                 Map.entry("unitPrice", Long.toString(app.unitPrice())), Map.entry("scenario", PROJECT), Map.entry("inputVersion", "5"),
                 Map.entry("seedsPerItem", Integer.toString(app.execution().seedsPerItem())),
@@ -102,17 +140,90 @@ public final class AppCheckTaskService implements SmartLifecycle, AutoCloseable 
                 Map.entry("seedType", contracts.require(app.checkType()).seedType().id()),
                 Map.entry("checkType", app.checkType()), Map.entry("contractParameters", Jsons.toJson(parameters)),
                 Map.entry("eventCode", app.execution().eventCode()),
-                Map.entry("workerSelector", Jsons.toJson(AppCheckSettings.selectorMap(app.execution().workerSelector()))),
+                Map.entry("workerSelector", Jsons.toJson(AppCheckSettings.selectorMap(resolved.selector()))),
                 Map.entry("salt", specification.salt(date)), Map.entry("saltDate", date.toString())));
         if (specification.country() != null) metadata.put("country", specification.country());
+        if (!specification.workerTarget().isEmpty()) metadata.put("workerTarget", Jsons.toJson(specification.workerTarget()));
         String name = AppCheckSpecification.taskName(app.label(), specification.country(), clock.instant());
         try {
             return creation.createForRequest(caller, PROJECT, new TaskCreateRequest(specification.requestId(), PROJECT, app.workerGroupId(), 50, 3,
-                    app.execution().refill(), name, metadata),
+                    resolved.refill(), name, metadata),
                     specification.fingerprint());
         } catch (TaskCreationUnconfirmedException unknown) {
             throw new RequestFailure(503, "创建结果未确认，请核对已知任务；不会自动重建", unknown.taskId());
         }
+    }
+
+    private record ResolvedExecution(WorkerQuery selector, List<RefillTarget> refill) {}
+
+    private ResolvedExecution resolveExecution(AppCheckSettings.Check app, Map<String, List<String>> workerTarget) {
+        if (workerTarget.isEmpty()) {
+            return new ResolvedExecution(app.execution().workerSelector(), app.execution().refill());
+        }
+        var targetPool = targetPoolFor(app).orElseThrow(() ->
+                new IllegalArgumentException("当前检查能力未绑定支持多维目标筛选的 TargetPool"));
+        String consumedPool = targetPool.poolName();
+        var baseSelector = app.execution().workerSelector();
+        if (!(baseSelector.input() instanceof Map<?, ?> baseInputRaw)) {
+            throw new IllegalArgumentException("当前检查能力的查询输入不支持维度合并");
+        }
+        var mergedSelectorInput = new LinkedHashMap<String, Object>();
+        baseInputRaw.forEach((k, v) -> mergedSelectorInput.put(String.valueOf(k), v));
+        for (var entry : workerTarget.entrySet()) {
+            if (mergedSelectorInput.containsKey(entry.getKey())) {
+                throw new IllegalArgumentException("维度 " + entry.getKey() + " 已由检查能力配置固定，不能被单次任务覆盖");
+            }
+            mergedSelectorInput.put(entry.getKey(), entry.getValue());
+        }
+        WorkerQuery candidateSelector = new WorkerQuery(baseSelector.executorName(), mergedSelectorInput);
+        var candidateRefill = new ArrayList<RefillTarget>(app.execution().refill().size());
+        for (var target : app.execution().refill()) {
+            if (target.poolName().equals(consumedPool)) {
+                var mergedTarget = new LinkedHashMap<String, List<String>>(target.target().query());
+                for (var entry : workerTarget.entrySet()) {
+                    if (mergedTarget.containsKey(entry.getKey())) {
+                        throw new IllegalArgumentException("补给维度 " + entry.getKey() + " 已由检查能力配置固定，不能被单次任务覆盖");
+                    }
+                    mergedTarget.put(entry.getKey(), entry.getValue());
+                }
+                candidateRefill.add(RefillTarget.of(target.poolName(), new EligibilityQuery(mergedTarget), target.count()));
+            } else {
+                candidateRefill.add(target);
+            }
+        }
+        WorkerQuery normalizedSelector = targetPools.normalizeQuery(app.workerGroupId(), candidateSelector);
+        List<RefillTarget> normalizedRefill = targetPools.normalizeRefill(app.workerGroupId(), candidateRefill);
+        if (Jsons.toJson(AppCheckSettings.selectorMap(normalizedSelector)).length() > 4096) {
+            throw new IllegalArgumentException("workerTarget 合并后的查询超出 Task metadata 4096 字符限制");
+        }
+        return new ResolvedExecution(normalizedSelector, normalizedRefill);
+    }
+
+    private Optional<TargetPoolAdmissionService.TargetPool> targetPoolFor(AppCheckSettings.Check app) {
+        if (targetPools == null) {
+            return Optional.empty();
+        }
+        return targetPools.targetPoolForFunction(app.workerGroupId(), app.execution().workerSelector().executorName());
+    }
+
+    private List<Map<String, Object>> targetDimensionsFor(AppCheckSettings.Check app) {
+        var targetPool = targetPoolFor(app);
+        if (targetPool.isEmpty() || targetPool.get().dimensions().isEmpty()) {
+            return List.of();
+        }
+        Map<?, ?> selectorInput = app.execution().workerSelector().input() instanceof Map<?, ?> map ? map : Map.of();
+        return targetPool.get().dimensions().stream().map(dim -> {
+            var row = new LinkedHashMap<String, Object>();
+            row.put("name", dim.name());
+            row.put("source", dim.source());
+            row.put("propertyKey", dim.propertyKey());
+            row.put("required", dim.required());
+            Object pinned = selectorInput.get(dim.name());
+            if (pinned instanceof List<?> list && !list.isEmpty()) {
+                row.put("pinnedValues", list.stream().map(String::valueOf).toList());
+            }
+            return Collections.unmodifiableMap(row);
+        }).toList();
     }
 
     private ProjectTaskQueryService.Entry requireCheck(TaskCaller caller, String taskId) {

@@ -1,5 +1,6 @@
 import { checkLabel, countryLabel, type Catalog, type CheckTask } from "./model";
 import { formatRefillListSummary, formatWorkerSelectorSummary } from "./mapping";
+import { formatWorkerTarget } from "./workbench";
 
 export interface TaskPolicySnapshot {
   priority: number;
@@ -136,6 +137,9 @@ export function savedTaskConfiguration(task: CheckTask, mode: "api" | "mock") {
         row("实际 WorkerGroup", task.workerGroupId),
         ...(task.seedType === "phonenumber"
           ? [row("号码地区", task.country ? countryLabel(task.country) : undefined)]
+          : []),
+        ...(task.workerTarget && Object.keys(task.workerTarget).length
+          ? [row("目标节点筛选", formatWorkerTarget(task.workerTarget))]
           : []),
         row("业务契约", task.checkType),
         row(

@@ -9,7 +9,8 @@ import type {
   CheckResult,
   Country,
   SeedType,
-  CreateCheckTask
+  CreateCheckTask,
+  WorkerTarget
 } from "./model";
 import type { ConfigurationSession } from "./settings";
 import type { ImportReport } from "./import-model";
@@ -31,6 +32,7 @@ export interface CheckDraft {
   selectedCheckType?: string;
   seedType: SeedType;
   country: Country;
+  workerTarget: Record<string, string[]>;
   inputMode: "file" | "paste";
   text: string;
   fileName: string;
@@ -73,6 +75,7 @@ export function freshDraft(catalog?: Catalog): CheckDraft {
     selectedCheckType: check?.checkType,
     seedType: "phonenumber",
     country: catalog?.countries[0] ?? "CN",
+    workerTarget: {},
     inputMode: "file",
     text: "",
     fileName: "",
@@ -197,6 +200,15 @@ export function filterResults(
       (filter === "all" || resultKind(row) === filter)
   );
 }
+export function formatWorkerTarget(target?: WorkerTarget): string {
+  if (!target) return "";
+  const entries = Object.entries(target)
+    .filter(([, values]) => values.length > 0)
+    .sort(([a], [b]) => a.localeCompare(b));
+  if (!entries.length) return "";
+  return entries.map(([k, v]) => `${k} ∈ [${v.join(", ")}]`).join(" · ");
+}
+
 export const quantity = (value?: number) =>
   value === undefined ? "—" : value.toLocaleString("zh-CN");
 export const timestamp = (value: number | null) =>

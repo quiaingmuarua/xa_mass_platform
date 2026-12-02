@@ -9,6 +9,7 @@ import java.util.*;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.LongSupplier;
+import org.jspecify.annotations.Nullable;
 
 /** Pure query admission/correlation with caller-driven Pool supply coordination. */
 public final class DefaultWorkerMatchingCatalog implements WorkerMatchingCatalog {
@@ -96,6 +97,13 @@ public final class DefaultWorkerMatchingCatalog implements WorkerMatchingCatalog
         functions.addAll(enabled.functions());
         return new Capabilities(enabled.pools(), functions.stream()
                 .map(name -> new FunctionCapability(name, poolByFunction.get(name))).toList());
+    }
+
+    @Override public @Nullable TargetPoolMeta targetPoolMeta(String poolName) {
+        if (poolName == null || poolName.isBlank()) {
+            return null;
+        }
+        return targetPoolMeta.get(poolName);
     }
 
     private QueryFunction requireFunction(String group, String name) {

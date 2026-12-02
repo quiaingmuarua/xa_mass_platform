@@ -25,7 +25,7 @@ public final class AppCheckConfigurationFixture {
             Path file = root.resolve("seed.json"); Files.writeString(file, Jsons.toJson(seed));
             return Map.of("xa.mass.scenarios.app-checks.configuration.path", root.resolve("configuration.json").toString(),
                     "xa.mass.scenarios.app-checks.configuration.seed", file.toUri().toString(),
-                    "xa.mass.worker-assembly.fixed-window.pools.assignment-window.max-count", maxCount);
+                    "xa.mass.worker-assembly.target-pools.pools.app-check-target.fixed-window.max-count", maxCount);
         } catch (java.io.IOException failure) { throw new java.io.UncheckedIOException(failure); }
     }
     static String[] arguments(long maxCount, String... arguments) {

@@ -62,6 +62,21 @@ export const taskStateLabels = {
   running_visible: "查询中",
   terminal: "已结束"
 };
+export const workerTargetSchema = z.record(
+  z.string().min(1),
+  z.array(z.string().min(1)).min(1)
+);
+export type WorkerTarget = z.infer<typeof workerTargetSchema>;
+
+export const targetDimensionSchema = z.strictObject({
+  name: z.string().min(1),
+  source: z.enum(["worker", "platform"]),
+  propertyKey: z.string().min(1),
+  required: z.boolean(),
+  pinnedValues: z.array(z.string().min(1)).optional()
+});
+export type TargetDimension = z.infer<typeof targetDimensionSchema>;
+
 export const taskSchema = z.object({
   retention: taskRetentionSchema.nullable().optional(),
   taskId: z.string().min(1),
@@ -76,6 +91,7 @@ export const taskSchema = z.object({
   checkId: z.string().optional(),
   unitPrice: integer.positive().optional(),
   country: z.enum(["CN", "US", "GB"]).optional(),
+  workerTarget: workerTargetSchema.optional(),
   salt: z.string().optional(),
   saltDate: z.string().optional(),
   checkType: z.string().optional(),
@@ -168,7 +184,8 @@ export const catalogSchema = z.object({
         label: z.string().min(1),
         workerGroupId: z.string().min(1),
         checkType: z.string().min(1),
-        execution: executionSchema
+        execution: executionSchema,
+        targetDimensions: z.array(targetDimensionSchema).default([])
       })
     )
     .min(1),
@@ -191,6 +208,7 @@ export interface CreateCheckTask {
   requestId: string;
   checkId: string;
   country?: Country;
+  workerTarget?: WorkerTarget;
 }
 export const checkLabel = (app?: string, catalog?: Catalog) =>
   catalog?.checks.find((candidate) => candidate.checkId === app)?.label ?? app ?? "—";

@@ -127,13 +127,17 @@ def nightly_server_overrides(
         app_a_parameters=app_a_parameters,
         app_b_parameters=app_b_parameters,
     )
-    prefix = "xa.mass.worker-assembly.fixed-window.pools.assignment-window"
+    prefix = "xa.mass.worker-assembly.target-pools.pools.app-check-target.fixed-window"
     with tempfile.TemporaryDirectory(prefix="app-checks-nightly-config-") as directory:
         seed_path = Path(directory) / "seed.json"
         seed_path.write_text(json.dumps(configuration, indent=2), encoding="utf-8")
         yield {
             f"{prefix}.window-millis": window_millis,
             f"{prefix}.max-count": window_max_count,
+            "xa.mass.worker-assembly.feedback-projections.groups.app-a-sim.assignment-windows[0].window-millis": window_millis,
+            "xa.mass.worker-assembly.feedback-projections.groups.app-a-sim.assignment-windows[0].max-count": window_max_count,
+            "xa.mass.worker-assembly.feedback-projections.groups.app-b-sim.assignment-windows[0].window-millis": window_millis,
+            "xa.mass.worker-assembly.feedback-projections.groups.app-b-sim.assignment-windows[0].max-count": window_max_count,
             "xa.mass.scenarios.app-checks.configuration.seed": seed_path.resolve().as_uri(),
         }
 
@@ -573,20 +577,24 @@ def run_nightly(args: argparse.Namespace) -> dict:
                 run.wait_for(properties_baseline_ready, 60, "Worker Properties baseline publication")
 
                 bindings = api(run.url, "/api/v1/runtime-view/worker-groups/app-a-sim/bindings", timeout=30)
-                window_pools = [p for p in bindings["fixedWindowPools"] if p["poolName"] == "assignment-window"]
-                require(len(window_pools) == 1, "app-a-sim missing assignment-window binding")
+                target_pools = [p for p in bindings["targetPools"] if p["poolName"] == "app-check-target"]
+                require(len(target_pools) == 1, "app-a-sim missing app-check-target binding")
+                fw = target_pools[0]["fixedWindow"]
                 require(
-                    window_pools[0]["windowMillis"] == args.window_millis
-                    and window_pools[0]["maxCount"] == args.window_max_count,
-                    f"Effective assignment-window binding mismatch: {window_pools[0]}",
+                    fw is not None
+                    and fw["windowMillis"] == args.window_millis
+                    and fw["maxCount"] == args.window_max_count,
+                    f"Effective app-check-target window binding mismatch: {target_pools[0]}",
                 )
                 report["phases"]["readiness"] = {
                     "passed": True,
                     "readySeconds": round(time.monotonic() - ready_started, 2),
                     "groupCounts": {g: len(rows) for g, rows in group_workers.items()},
-                    "assignmentWindowBinding": {
-                        "windowMillis": window_pools[0]["windowMillis"],
-                        "maxCount": window_pools[0]["maxCount"],
+                    "targetPoolBinding": {
+                        "poolName": target_pools[0]["poolName"],
+                        "windowMillis": fw["windowMillis"],
+                        "maxCount": fw["maxCount"],
+                        "cooldownUntilProperty": target_pools[0]["cooldownUntilProperty"],
                     },
                 }
                 save_outputs()

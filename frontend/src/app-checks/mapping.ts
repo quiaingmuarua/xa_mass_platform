@@ -54,6 +54,32 @@ export interface MappedFixedWindowView {
   feedbackCoversEvent: boolean;
 }
 
+export interface MappedTargetPoolView {
+  poolName: string;
+  functionName: string;
+  dimensionsSummary: string;
+  dimensions: WorkerGroupBindings["targetPools"][number]["dimensions"];
+  fixedWindow: {
+    windowMillis: number;
+    maxCount: number;
+    windowSummary: string;
+    timestampProperty: string;
+    countProperty: string;
+    feedbackCoversEvent: boolean;
+  } | null;
+  cooldownUntilProperty: string | null;
+  cooldownFeedbackCoversEvent: boolean;
+}
+
+export interface MappedFeedbackProjectionView {
+  kind: string;
+  observationEvents: string[];
+  messageEvents: string[];
+  targetProperties: string[];
+  parametersSummary: string;
+  coversEvent: boolean;
+}
+
 export interface CheckMappingView {
   checkId: string;
   label: string;
@@ -90,6 +116,8 @@ export interface CheckMappingView {
   };
   refills: MappedRefillView[];
   fixedWindows: MappedFixedWindowView[];
+  targetPools: MappedTargetPoolView[];
+  feedbackProjections: MappedFeedbackProjectionView[];
   poolBrief: string;
   diagnostics: MappingDiagnostic[];
 }
@@ -191,9 +219,31 @@ function checkIdentity(
 function computePoolBrief(
   refills: MappedRefillView[],
   fixedWindows: MappedFixedWindowView[],
+  targetPools: MappedTargetPoolView[],
   selectorPool: string | null | undefined,
   executorName: string
 ): string {
+  if (targetPools.length) {
+    return targetPools
+      .map((tp) => {
+        const parts: string[] = [];
+        if (tp.dimensions.length) {
+          parts.push(tp.dimensions.map((d) => d.name).join("×"));
+        }
+        if (tp.fixedWindow) {
+          const secs =
+            tp.fixedWindow.windowMillis % 1000 === 0
+              ? `${tp.fixedWindow.windowMillis / 1000}s`
+              : `${tp.fixedWindow.windowMillis}ms`;
+          parts.push(`${secs}/${tp.fixedWindow.maxCount}次`);
+        }
+        if (tp.cooldownUntilProperty) {
+          parts.push("冷却");
+        }
+        return parts.length ? `${tp.poolName} (${parts.join(" · ")})` : tp.poolName;
+      })
+      .join(" · ");
+  }
   if (fixedWindows.length) {
     return fixedWindows
       .map((win) => {
@@ -367,6 +417,95 @@ export function buildCheckMappings(
           };
         });
 
+      const allFeedbackProjections = binding?.feedbackProjections ?? [];
+      const eventCoveredBy = (
+        proj: WorkerGroupBindings["feedbackProjections"][number]
+      ) =>
+        proj.messageEvents.includes("*") ||
+        proj.messageEvents.includes(check.execution.eventCode);
+
+      const targetPools: MappedTargetPoolView[] = (binding?.targetPools ?? [])
+        .filter(
+          (pool) =>
+            referencedPools.has(pool.poolName) ||
+            pool.functionName === check.execution.workerSelector.executorName
+        )
+        .map((pool) => {
+          const fw = pool.fixedWindow;
+          const windowCovered = fw
+            ? allFeedbackProjections.some(
+                (proj) =>
+                  proj.targetProperties.includes(fw.timestampProperty) &&
+                  proj.targetProperties.includes(fw.countProperty) &&
+                  eventCoveredBy(proj)
+              )
+            : true;
+          if (fw && !windowCovered) {
+            diagnostics.push({
+              code: "window_feedback_missing_event",
+              severity: "warning",
+              title: `TargetPool ${pool.poolName} 的窗口反馈未覆盖当前事件`,
+              detail: `TargetPool ${pool.poolName} 读取 ${fw.timestampProperty} / ${fw.countProperty}，但当前 Group 的 feedback-projections 未对 ${check.execution.eventCode} 写入该窗口属性。`
+            });
+          }
+          const cooldownCovered = pool.cooldownUntilProperty
+            ? allFeedbackProjections.some(
+                (proj) =>
+                  proj.targetProperties.includes(pool.cooldownUntilProperty!) &&
+                  eventCoveredBy(proj)
+              )
+            : true;
+          return {
+            poolName: pool.poolName,
+            functionName: pool.functionName,
+            dimensionsSummary:
+              pool.dimensions
+                .map(
+                  (d) =>
+                    `${d.name}(${d.source}.${d.propertyKey}${d.required ? "" : ",可选"})`
+                )
+                .join(" × ") || "无维度",
+            dimensions: pool.dimensions,
+            fixedWindow: fw
+              ? {
+                  windowMillis: fw.windowMillis,
+                  maxCount: fw.maxCount,
+                  windowSummary: `${formatDurationMillis(fw.windowMillis)} · 观察阈值 ${fw.maxCount.toLocaleString("zh-CN")} 次`,
+                  timestampProperty: fw.timestampProperty,
+                  countProperty: fw.countProperty,
+                  feedbackCoversEvent: windowCovered
+                }
+              : null,
+            cooldownUntilProperty: pool.cooldownUntilProperty,
+            cooldownFeedbackCoversEvent: cooldownCovered
+          };
+        });
+
+      const relevantReadProps = new Set<string>();
+      for (const tp of targetPools) {
+        if (tp.fixedWindow) {
+          relevantReadProps.add(tp.fixedWindow.timestampProperty);
+          relevantReadProps.add(tp.fixedWindow.countProperty);
+        }
+        if (tp.cooldownUntilProperty) relevantReadProps.add(tp.cooldownUntilProperty);
+      }
+      const feedbackProjections: MappedFeedbackProjectionView[] = allFeedbackProjections
+        .filter(
+          (proj) =>
+            relevantReadProps.size > 0 &&
+            proj.targetProperties.some((prop) => relevantReadProps.has(prop))
+        )
+        .map((proj) => ({
+          kind: proj.kind,
+          observationEvents: proj.observationEvents,
+          messageEvents: proj.messageEvents,
+          targetProperties: proj.targetProperties,
+          parametersSummary: Object.entries(proj.parameters)
+            .map(([k, v]) => `${k}=${v}`)
+            .join("，"),
+          coversEvent: eventCoveredBy(proj)
+        }));
+
       return {
         checkId,
         label: check.label,
@@ -397,9 +536,12 @@ export function buildCheckMappings(
         },
         refills,
         fixedWindows,
+        targetPools,
+        feedbackProjections,
         poolBrief: computePoolBrief(
           refills,
           fixedWindows,
+          targetPools,
           consumedPool,
           check.execution.workerSelector.executorName
         ),
