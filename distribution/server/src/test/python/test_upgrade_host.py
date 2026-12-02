@@ -1,11 +1,13 @@
 """Unit tests for distribution/server/upgrade_host.py (offline, isolated tmpdir)."""
 from __future__ import annotations
 
+from contextlib import closing
 import hashlib
 import importlib.util
 import json
 from pathlib import Path
 import sqlite3
+import sys
 import tempfile
 import unittest
 import zipfile
@@ -17,6 +19,7 @@ def _load_module():
     spec = importlib.util.spec_from_file_location("upgrade_host", DISTRIBUTION_SERVER / "upgrade_host.py")
     module = importlib.util.module_from_spec(spec)
     assert spec and spec.loader
+    sys.modules["upgrade_host"] = module
     spec.loader.exec_module(module)
     return module
 
@@ -80,14 +83,14 @@ class UpgradeHostTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             src = Path(tmp) / "control-plane.sqlite"
             dst = Path(tmp) / "backup" / "control-plane.sqlite"
-            with sqlite3.connect(src) as conn:
+            with closing(sqlite3.connect(src)) as conn:
                 conn.execute("PRAGMA journal_mode=WAL")
                 conn.execute("CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT)")
                 conn.execute("INSERT INTO t VALUES (1, 'canary')")
                 conn.commit()
             mod.backup_sqlite_database(src, dst)
             self.assertEqual("ok", mod.quick_check_sqlite(dst))
-            with sqlite3.connect(dst) as conn:
+            with closing(sqlite3.connect(dst)) as conn:
                 self.assertEqual([(1, "canary")], conn.execute("SELECT id, name FROM t").fetchall())
 
     def test_rewrite_start_runtime_script(self):
