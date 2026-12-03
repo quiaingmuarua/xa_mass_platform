@@ -326,8 +326,8 @@ class Proof:
         self.run.wait_for(lambda: self.local.http(self.run.url, "/actuator/health/readiness").get("status") == "UP", 90, "restarted Server")
         self.run.launch("host", [shutil.which("java"), "-XX:ActiveProcessorCount=8", "-Xmx1g", "-cp", str(self.run.host_lib / "*"),
                                   "com.xa.mass.workersimulator.WorkerSimulatorMain", "--config", str(self.run.worker_config_path)], self.run.environment)
-        self.wait(self.run.host_ready, "restarted Host", 90)
-        self.wait(self.run.connected, "restarted connections", 90)
+        self.run.wait_for(self.run.host_ready, 90, "restarted Host")
+        self.run.wait_for(self.run.connected, 90, "restarted connections")
         self.wait(lambda: set(self.facts()) == set(self.expected_facts), "retained Worker identities")
         require(self.call("/api/v1/batch-checks/tasks", self.old_request)["taskId"] == self.old_task, "Creation association changed")
         require(self.detail(self.old_task)["task"] == self.old_descriptor, "Saved Task snapshot changed")
@@ -431,6 +431,7 @@ class Proof:
         case = self.checks[record["checkId"]]
         expected = {}
         raw_hashes = {}
+        executors = Counter()
         for offset in range(0, len(ids), 100):
             batch = ids[offset:offset + 100]
             raw = self.call(f"/api/v1/tasks/{record['taskId']}/results:load", batch)
@@ -463,6 +464,7 @@ class Proof:
                 else:
                     seed = seeds[0]
                     worker = content["workerId"]
+                    executors[worker] += 1
                     require(content["number"] == seed and content["workerGroupId"] == self.group, "Registration association differs")
                     require(worker in self.expected_facts, "Unregistered execution identity")
                     country, device = self.expected_facts[worker]
@@ -504,7 +506,9 @@ class Proof:
         record["jsonlHash"] = sha(sorted(self.export(record, raw=True), key=lambda x: json.dumps(x, sort_keys=True)))
         return {"taskId": record["taskId"], "items": len(ids), "seeds": len(record["seeds"]), "validAnswers": len(expected),
                 "importSeconds": record["importSeconds"], "executionSeconds": record["executionSeconds"], "csvHashes": csv_hashes,
-                "rawResultsSha256": sha(raw_hashes), "itemIdentitiesSha256": sha(ids)}
+                "rawResultsSha256": sha(raw_hashes), "itemIdentitiesSha256": sha(ids),
+                "registrationExecutors": {w: {"results": count, "country": self.expected_facts[w][0], "device": self.expected_facts[w][1]}
+                                          for w, count in sorted(executors.items())}}
 
     def routing(self):
         self.phase("routing")
@@ -578,6 +582,10 @@ class Proof:
         self.report["phases"][self.stage]["priorStockAfterNaturalExpiry"] = aged
         # Align the START only. Never rerun a wrong outcome to find a passing window.
         self.wait(lambda: int(time.time() * 1000) % WINDOW < 1500, "full window start", 35)
+        # Refill can observe saturation before the last Item's Task closes. Capture
+        # the baseline BEFORE causing saturation, not after that observation.
+        before = self.pool_metrics()
+        self.report["phases"][self.stage]["qualificationBeforeSaturation"] = before
         self.approve(batch)
         self.settle(batch)
         first = self.wait(lambda: (p if (p := self.platform()).get("assignmentCount") == 1 else None), "one grouped Item assignment")
@@ -588,7 +596,6 @@ class Proof:
         self.report["phases"][self.stage]["fullWindow"] = full
         require(int(full["assignedAt"]) // WINDOW == window_id, "Window setup crossed boundary")
         require(int(time.time() * 1000) < (window_id + 1) * WINDOW - 3000, "Insufficient window left for rejection evidence")
-        before = self.pool_metrics()
         self.approve(blocked)
         def rejected():
             now = int(time.time() * 1000)

@@ -95,6 +95,19 @@ describe("Batch Checks guided editor model", () => {
     expect(listHostPoolOptions(bindings).map((p) => p.poolName)).not.toContain(
       "custom-qualified"
     );
+    bindings.matching.pools = ["sms-reception"];
+    bindings.matching.functions = [
+      { name: "worker.sms.available", poolName: "sms-reception" }
+    ];
+    const draft = createBlankCheckDraft(
+      checkTypes,
+      typeDefaults,
+      [bindings.workerGroupId],
+      bindings
+    );
+    expect(draft.poolMode).toBe("custom");
+    expect(draft.selectedFunctionName).toBe("");
+    expect(JSON.parse(draft.customRefillJson)).toEqual([]);
   });
 
   it("generates the proof document through production editing without mutating its input", async () => {

@@ -199,21 +199,25 @@ export function createBlankCheckDraft(
     seedsPerItem: 1,
     workerGroupId,
     eventCode,
-    poolMode: preferredPool ? preferredPool.mode : "basic_pool",
-    selectedPoolName: preferredPool?.poolName ?? "any",
-    selectedFunctionName: preferredPool?.functionName ?? "worker.any",
+    poolMode: preferredPool ? preferredPool.mode : "custom",
+    selectedPoolName: preferredPool?.poolName ?? "",
+    selectedFunctionName: preferredPool?.functionName ?? "",
     refillCount: 100,
     pinnedTargetDimensions: {},
     basicCountryFilter: [],
-    customRefillJson: formatJson([
-      {
-        poolName: preferredPool?.poolName ?? "any",
-        target: {},
-        count: 100
-      }
-    ]),
+    customRefillJson: formatJson(
+      preferredPool
+        ? [
+            {
+              poolName: preferredPool.poolName,
+              target: {},
+              count: 100
+            }
+          ]
+        : []
+    ),
     customSelectorJson: formatJson({
-      executorName: preferredPool?.functionName ?? "worker.any",
+      executorName: preferredPool?.functionName ?? "",
       input: {}
     }),
     useTypeDefaultParameters: hasTypeDefault,
