@@ -206,7 +206,10 @@ class TargetPoolPolicyTest {
         var narrow = new EligibilityQuery(Map.of("country", List.of("US"), "device", List.of("android")));
 
         // Seed pool with 2 CN+ios workers -> broad target (count=2) is now satisfied, narrow target (count=1) still needs 1
-        var first = policy.refill("g", Map.of(broad, 2), Map.of("w-cn-1", 10L, "w-cn-2", 11L), 10);
+        var offeredSeed = new LinkedHashMap<String, Long>();
+        offeredSeed.put("w-cn-1", 10L);
+        offeredSeed.put("w-cn-2", 11L);
+        var first = policy.refill("g", Map.of(broad, 2), offeredSeed, 10);
         assertEquals(List.of("w-cn-1", "w-cn-2"), first.admittedWorkerIds());
         assertEquals(1L, factsReads.get());
 
