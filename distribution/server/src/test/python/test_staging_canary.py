@@ -54,9 +54,9 @@ class FakeStagingClient:
                     "permissions": ["credits.view"],
                     "taskScope": "own" if self.role == "operator" else "all",
                     "projectScope": "assigned" if self.role == "operator" else "all",
-                    "home": "/app-checks",
+                    "home": "/batch-checks",
                 },
-                "projectIds": ["default", "app-checks"],
+                "projectIds": ["default", "batch-checks"],
             }
         if method == "POST" and path.startswith("/api/v1/runtime-view/worker-groups/") and path.endswith("/workers:preview"):
             assert isinstance(body, int) and 1 <= body <= 1000
@@ -94,14 +94,14 @@ class FakeStagingClient:
                     "opaqueResultPayload": json.dumps({"input": seed, "valid": True, "md5": digest}),
                 }
             return result
-        if method == "POST" and path == "/api/v1/app-checks/tasks":
+        if method == "POST" and path == "/api/v1/batch-checks/tasks":
             return {"taskId": "task-canary-1"}
-        if method == "GET" and path == "/api/v1/projects/app-checks/tasks/task-canary-1":
+        if method == "GET" and path == "/api/v1/projects/batch-checks/tasks/task-canary-1":
             return {
                 "scoreBand": "terminal" if self.approved else "pre_review",
                 "task": {"metadata": {"userId": self.user_id}},
             }
-        if method == "GET" and path == "/api/v1/app-checks/tasks/task-canary-1/credits":
+        if method == "GET" and path == "/api/v1/batch-checks/tasks/task-canary-1/credits":
             return {"seedCount": len(self.seeds), "itemCount": len(self.seeds), "unitPrice": 1, "amount": len(self.seeds)}
         if method == "GET" and path == f"/api/v1/users/{self.user_id}/credits":
             return {"balance": self.balance}
@@ -109,7 +109,7 @@ class FakeStagingClient:
             self.approved = True
             self.balance -= body["credits"]["expectedAmount"]
             return {"status": "applied"}
-        if method == "POST" and path == "/api/v1/projects/app-checks/tasks:stats":
+        if method == "POST" and path == "/api/v1/projects/batch-checks/tasks:stats":
             return {
                 "task-canary-1": {
                     "total": len(self.seeds),
@@ -146,7 +146,7 @@ class StagingCanaryTest(unittest.TestCase):
         self.canary.validate_args(args)
         self.assertEqual("operator", args.require_role)
         self.assertEqual("rpc-canary-1", args.rpc_task_id)
-        self.assertEqual(1000, args.app_checks_seeds)
+        self.assertEqual(1000, args.batch_checks_seeds)
         self.assertEqual(100, args.rpc_items)
         self.assertEqual(3, args.rpc_rounds)
         self.assertEqual(950, args.min_persistent_hot)
@@ -159,7 +159,7 @@ class StagingCanaryTest(unittest.TestCase):
         for bad in (
             ["--runtime-url", "ftp://staging.xamass.net", "--rpc-task-id", "rpc-1"],
             ["--rpc-task-id", ""],
-            ["--rpc-task-id", "rpc-1", "--app-checks-seeds", "0"],
+            ["--rpc-task-id", "rpc-1", "--batch-checks-seeds", "0"],
             ["--rpc-task-id", "rpc-1", "--rpc-items", "101"],
             ["--rpc-task-id", "rpc-1", "--rpc-rounds", "0"],
             ["--rpc-task-id", "rpc-1", "--min-persistent-hot", "-1"],
@@ -175,7 +175,7 @@ class StagingCanaryTest(unittest.TestCase):
             args = self.canary.parse_args([
                 "--runtime-url", "https://staging.xamass.net",
                 "--rpc-task-id", "rpc-canary-1",
-                "--app-checks-seeds", "40",
+                "--batch-checks-seeds", "40",
                 "--rpc-items", "5",
                 "--rpc-rounds", "2",
                 "--output", str(out),
@@ -191,10 +191,10 @@ class StagingCanaryTest(unittest.TestCase):
             self.assertEqual("canary", report["caller"]["userId"])
             self.assertEqual("operator", report["caller"]["role"])
             self.assertEqual(460, client.balance)
-            self.assertEqual(460, report["checks"]["appChecks"]["creditsRemaining"])
+            self.assertEqual(460, report["checks"]["batchChecks"]["creditsRemaining"])
             self.assertEqual(10, report["checks"]["rpc"]["verified"])
             self.assertEqual(2, report["checks"]["rpc"]["rounds"])
-            self.assertEqual(40, report["checks"]["appChecks"]["succeeded"])
+            self.assertEqual(40, report["checks"]["batchChecks"]["succeeded"])
             # 1000 persistent + 200 staging-java observed in 100-worker chunks = 12 batches
             self.assertEqual([100] * 12, client.observe_batch_sizes)
             md = (out / "summary.md").read_text(encoding="utf-8")
@@ -215,7 +215,7 @@ class StagingCanaryTest(unittest.TestCase):
     def test_fails_fast_when_operator_credits_insufficient_without_self_funding(self):
         args = self.canary.parse_args([
             "--rpc-task-id", "rpc-canary-1",
-            "--app-checks-seeds", "50",
+            "--batch-checks-seeds", "50",
             "--rpc-items", "2",
             "--rpc-rounds", "1",
         ])

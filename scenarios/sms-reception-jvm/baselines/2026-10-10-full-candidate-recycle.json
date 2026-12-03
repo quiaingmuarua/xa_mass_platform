@@ -1360,10 +1360,10 @@
       "errors": 0,
       "skipped": 0
     },
-    "batch-checks-source": {
+    "app-checks-source": {
       "passed": true
     },
-    "batch-checks-zip": {
+    "app-checks-zip": {
       "passed": true
     },
     "coexistence-functional": {
@@ -1555,7 +1555,7 @@
       "tests": 261,
       "failures": 0
     },
-    "python/batch-checks-python-tests": {
+    "python/app-checks-python-tests": {
       "tests": 5,
       "passed": true,
       "skipped": 0
@@ -1609,7 +1609,7 @@
     "published": false
   },
   "proofRepairs": [
-    "Boot Batch Checks observer adapted from integer refill result to RefillOutcome; full suite rerun passed.",
+    "Boot App Checks observer adapted from integer refill result to RefillOutcome; full suite rerun passed.",
     "Coexistence duplicate execution uses a generic finite Task rather than retired per-country SMS Tasks.",
     "Mixed-load driver serializes four-receipt admission within a 32-callback window instead of requiring per-thread global drain.",
     "Large sending retries only read-only transient observations within the unchanged sending-phase deadline; mutations are not replayed."

@@ -36,10 +36,10 @@ def validate_args(args: argparse.Namespace) -> None:
         raise ValueError(f"--require-role must be one of {ALLOWED_REQUIRED_ROLES}")
     if not args.rpc_task_id or not args.rpc_task_id.strip():
         raise ValueError("--rpc-task-id (or STAGING_CANARY_RPC_TASK_ID) must be non-blank")
-    if not args.app_check_id or not args.app_check_id.strip():
-        raise ValueError("--app-check-id must be non-blank")
-    if not 1 <= args.app_checks_seeds <= 10000:
-        raise ValueError("--app-checks-seeds must be in 1..10000")
+    if not args.batch_check_id or not args.batch_check_id.strip():
+        raise ValueError("--batch-check-id must be non-blank")
+    if not 1 <= args.batch_checks_seeds <= 10000:
+        raise ValueError("--batch-checks-seeds must be in 1..10000")
     if not 1 <= args.rpc_items <= 100:
         raise ValueError("--rpc-items must be in 1..100")
     if not 1 <= args.rpc_rounds <= 20:
@@ -205,11 +205,11 @@ def render_markdown_summary(report: dict) -> str:
             f"`{r.get('verified')}/{r.get('items')}` UTF-8 MD5 across `{r.get('rounds', 1)}` round(s) "
             f"(total `{r.get('latencyMillis')} ms`, max round `{r.get('maxRoundLatencyMillis', r.get('latencyMillis'))} ms`) |"
         )
-    if "appChecks" in checks:
-        a = checks["appChecks"]
+    if "batchChecks" in checks:
+        a = checks["batchChecks"]
         exp = a.get("exports", {})
         lines.append(
-            f"| App Checks (`{a.get('checkId')}`) | {'PASS' if a.get('passed') else 'FAIL'} | "
+            f"| Batch Checks (`{a.get('checkId')}`) | {'PASS' if a.get('passed') else 'FAIL'} | "
             f"`{a.get('succeeded')}/{a.get('seeds')}` ok in `{a.get('executionSeconds')} s` "
             f"(CSV all={exp.get('all')}, matched={exp.get('matched')}, unmatched={exp.get('unmatched')}, "
             f"100% hashlib verified, credits remaining=`{a.get('creditsRemaining')}`, taskId=`{a.get('taskId')}`) |"
@@ -332,21 +332,21 @@ def execute_canary(
             "maxRoundLatencyMillis": max(round_latencies),
         }
 
-        # 3. Public-Internet App Checks Batch Canary (pre-funded operator budget; zero admin self-funding)
-        seeds = build_canary_seeds(run_tag, args.app_checks_seeds)
+        # 3. Public-Internet Batch Checks Canary (pre-funded operator budget; zero admin self-funding)
+        seeds = build_canary_seeds(run_tag, args.batch_checks_seeds)
         request_id = f"hourly-canary-{run_tag}-{uuid.uuid4().hex[:8]}"
         created = client.request_json(
             "POST",
-            "/api/v1/app-checks/tasks",
-            {"requestId": request_id, "checkId": args.app_check_id},
+            "/api/v1/batch-checks/tasks",
+            {"requestId": request_id, "checkId": args.batch_check_id},
         )
         task_id = created["taskId"]
-        route = f"/api/v1/app-checks/tasks/{task_id}"
-        detail = client.request_json("GET", f"/api/v1/projects/app-checks/tasks/{task_id}")
+        route = f"/api/v1/batch-checks/tasks/{task_id}"
+        detail = client.request_json("GET", f"/api/v1/projects/batch-checks/tasks/{task_id}")
         owner_user_id = detail["task"]["metadata"]["userId"]
         require(
             owner_user_id == caller_user_id,
-            f"App Checks task owner '{owner_user_id}' != authenticated caller '{caller_user_id}'",
+            f"Batch Checks task owner '{owner_user_id}' != authenticated caller '{caller_user_id}'",
         )
 
         import_t0 = clock_fn()
@@ -354,7 +354,7 @@ def execute_canary(
         import_seconds = round(clock_fn() - import_t0, 3)
         require(
             receipt["uniqueCount"] == len(seeds) and receipt["addedCount"] == receipt["itemCount"],
-            f"App Checks import receipt mismatch: {receipt}",
+            f"Batch Checks import receipt mismatch: {receipt}",
         )
         item_count = receipt["itemCount"]
 
@@ -384,27 +384,27 @@ def execute_canary(
         deadline = clock_fn() + args.timeout_seconds
         succeeded = failed = active = 0
         while clock_fn() < deadline:
-            stats = client.request_json("POST", "/api/v1/projects/app-checks/tasks:stats", [task_id])[task_id]
+            stats = client.request_json("POST", "/api/v1/projects/batch-checks/tasks:stats", [task_id])[task_id]
             by_tag = stats["countsByTag"]
             active = by_tag["1"]
             failed = by_tag["5"]
             succeeded = sum(by_tag[str(t)] for t in range(6, 10))
             if active == 0 and succeeded + failed == item_count:
-                state_view = client.request_json("GET", f"/api/v1/projects/app-checks/tasks/{task_id}")
+                state_view = client.request_json("GET", f"/api/v1/projects/batch-checks/tasks/{task_id}")
                 if state_view["scoreBand"] == "terminal":
                     break
             sleep_fn(1.0)
         else:
             raise AssertionError(
-                f"Timed out waiting for app-checks task {task_id}: active={active}, succeeded={succeeded}, failed={failed}"
+                f"Timed out waiting for batch-checks task {task_id}: active={active}, succeeded={succeeded}, failed={failed}"
             )
         exec_seconds = round(clock_fn() - exec_t0, 2)
-        require(failed == 0 and succeeded == item_count, f"App Checks task failed: succeeded={succeeded}, failed={failed}")
+        require(failed == 0 and succeeded == item_count, f"Batch Checks task failed: succeeded={succeeded}, failed={failed}")
 
         all_cnt, header, all_rows = client.export_csv(route + "/results:export?filter=all")
         matched_cnt, _, _ = client.export_csv(route + "/results:export?filter=matched")
         unmatched_cnt, _, _ = client.export_csv(route + "/results:export?filter=unmatched")
-        require(all_cnt == len(seeds) and matched_cnt + unmatched_cnt == all_cnt, "App Checks CSV export count mismatch")
+        require(all_cnt == len(seeds) and matched_cnt + unmatched_cnt == all_cnt, "Batch Checks CSV export count mismatch")
         require(header[-1] == "MD5 摘要", f"Unexpected MD5 CSV header: {header}")
 
         expected_digests = {s: hashlib.md5(s.encode("utf-8")).hexdigest() for s in seeds}
@@ -418,9 +418,9 @@ def execute_canary(
         require(len(seen) == len(seeds), "CSV export missing seeds")
 
         balance_after = client.request_json("GET", f"/api/v1/users/{owner_user_id}/credits")["balance"]
-        report["checks"]["appChecks"] = {
+        report["checks"]["batchChecks"] = {
             "passed": True,
-            "checkId": args.app_check_id,
+            "checkId": args.batch_check_id,
             "taskId": task_id,
             "ownerUserId": owner_user_id,
             "seeds": len(seeds),
@@ -456,8 +456,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--access-key-env", default="STAGING_CANARY_ACCESS_KEY")
     parser.add_argument("--require-role", default="operator", choices=ALLOWED_REQUIRED_ROLES)
     parser.add_argument("--rpc-task-id", default=os.environ.get("STAGING_CANARY_RPC_TASK_ID", ""))
-    parser.add_argument("--app-check-id", default="staging-md5-prefix")
-    parser.add_argument("--app-checks-seeds", type=int, default=1000)
+    parser.add_argument("--batch-check-id", default="staging-md5-prefix")
+    parser.add_argument("--batch-checks-seeds", type=int, default=1000)
     parser.add_argument("--rpc-items", type=int, default=100)
     parser.add_argument("--rpc-rounds", type=int, default=3)
     parser.add_argument("--min-persistent-hot", type=int, default=950)
