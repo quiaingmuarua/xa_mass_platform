@@ -1310,4 +1310,38 @@ describe("App Checks product workspace", () => {
     expect(create).toHaveBeenCalledTimes(1);
     expect(create.mock.calls[0][1].requestId).toMatch(/^app-check-/);
   });
+  it("live-previews merged refill and workerSelector when toggling target dimensions", async () => {
+    await mount("/app-checks?view=create");
+    const execJson = () =>
+      JSON.parse(
+        document.querySelector<HTMLElement>(
+          ".checks-create-exec-details pre.checks-json"
+        )!.textContent ?? "{}"
+      );
+    expect(execJson().refill[0].target).toEqual({});
+    expect(execJson().workerSelector.input).toEqual({});
+
+    button("GB").click();
+    button("android").click();
+    await settle();
+
+    expect(
+      document.querySelector(".checks-create-exec-details summary")?.textContent
+    ).toContain("已应用节点筛选");
+    expect(execJson().refill[0].target).toEqual({
+      country: ["GB"],
+      device: ["android"]
+    });
+    expect(execJson().workerSelector.input).toEqual({
+      country: ["GB"],
+      device: ["android"]
+    });
+
+    // Toggling off reverts to empty target
+    button("GB").click();
+    button("android").click();
+    await settle();
+    expect(execJson().refill[0].target).toEqual({});
+    expect(execJson().workerSelector.input).toEqual({});
+  });
 });
