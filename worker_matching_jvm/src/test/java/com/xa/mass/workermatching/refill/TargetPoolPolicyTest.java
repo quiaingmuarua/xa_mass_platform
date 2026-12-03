@@ -173,4 +173,89 @@ class TargetPoolPolicyTest {
         assertThrows(IllegalArgumentException.class,
                 () -> queryFn.normalizeInput("g", Map.of("device", List.of("ios"))));
     }
+
+    @Test
+    void satisfiedBroadTargetDoesNotAdmitUnneededBucketsOrStarveNarrowDeficitAndShortCircuitsWhenAllFull() {
+        var now = new AtomicLong(120_000L);
+        var pool = new WorkerCandidatePool(now::get, new CandidateBudget());
+        var metrics = new PoolQualificationMetrics();
+        var def = new TargetPoolDefinition(
+                "app-target",
+                "worker.app.target",
+                List.of(
+                        new Dimension("country", Source.WORKER, "country", true),
+                        new Dimension("device", Source.WORKER, "device", true)
+                ),
+                null,
+                "cooldownUntil"
+        );
+        var factsReads = new AtomicLong();
+        Map<String, WorkerFacts> facts = new LinkedHashMap<>();
+        facts.put("w-cn-1", new WorkerFacts("w-cn-1", "g", Map.of("country", "CN", "device", "ios"), Map.of()));
+        facts.put("w-cn-2", new WorkerFacts("w-cn-2", "g", Map.of("country", "CN", "device", "ios"), Map.of()));
+        facts.put("w-us-1", new WorkerFacts("w-us-1", "g", Map.of("country", "US", "device", "android"), Map.of()));
+        facts.put("w-cn-3", new WorkerFacts("w-cn-3", "g", Map.of("country", "CN", "device", "ios"), Map.of()));
+        facts.put("w-us-2", new WorkerFacts("w-us-2", "g", Map.of("country", "US", "device", "android"), Map.of()));
+
+        var policy = new TargetPoolPolicy(pool, (g, ids) -> {
+            factsReads.incrementAndGet();
+            return facts;
+        }, now::get, def, metrics);
+
+        var broad = new EligibilityQuery(Map.of());
+        var narrow = new EligibilityQuery(Map.of("country", List.of("US"), "device", List.of("android")));
+
+        // Seed pool with 2 CN+ios workers -> broad target (count=2) is now satisfied, narrow target (count=1) still needs 1
+        var offeredSeed = new LinkedHashMap<String, Long>();
+        offeredSeed.put("w-cn-1", 10L);
+        offeredSeed.put("w-cn-2", 11L);
+        var first = policy.refill("g", Map.of(broad, 2), offeredSeed, 10);
+        assertEquals(List.of("w-cn-1", "w-cn-2"), first.admittedWorkerIds());
+        assertEquals(1L, factsReads.get());
+
+        // Refill with both broad (satisfied) and narrow (deficit=1): CN+ios must NOT be admitted (goes to fullDeferred),
+        // only US+android is admitted!
+        var offeredMixed = new LinkedHashMap<String, Long>();
+        offeredMixed.put("w-cn-3", 12L);
+        offeredMixed.put("w-us-1", 13L);
+        var second = policy.refill("g", Map.of(broad, 2, narrow, 1), offeredMixed, 10);
+        assertEquals(List.of("w-us-1"), second.admittedWorkerIds());
+        assertEquals(List.of("w-cn-3"), second.fullDeferredWorkerIds());
+        assertEquals(2L, factsReads.get());
+
+        // Now BOTH broad and narrow are satisfied -> short-circuits with ZERO Facts reads and returns fullDeferred
+        var third = policy.refill("g", Map.of(broad, 2, narrow, 1), Map.of("w-us-2", 14L), 10);
+        assertEquals(List.of(), third.admittedWorkerIds());
+        assertEquals(List.of("w-us-2"), third.fullDeferredWorkerIds());
+        assertEquals(2L, factsReads.get());
+    }
+
+    @Test
+    void maxAcceptedCapsAdmissionsAfterFilteringRatherThanTruncatingOfferedInputs() {
+        var now = new AtomicLong(120_000L);
+        var pool = new WorkerCandidatePool(now::get, new CandidateBudget());
+        var def = new TargetPoolDefinition(
+                "app-target",
+                "worker.app.target",
+                List.of(new Dimension("country", Source.WORKER, "country", true)),
+                null,
+                "cooldownUntil"
+        );
+        Map<String, WorkerFacts> facts = new LinkedHashMap<>();
+        facts.put("w-missing", new WorkerFacts("w-missing", "g", Map.of(), Map.of()));
+        facts.put("w-long-cool", new WorkerFacts("w-long-cool", "g", Map.of("country", "US"), Map.of("cooldownUntil", 300_000L)));
+        facts.put("w-ok-1", new WorkerFacts("w-ok-1", "g", Map.of("country", "US"), Map.of()));
+        facts.put("w-ok-2", new WorkerFacts("w-ok-2", "g", Map.of("country", "US"), Map.of()));
+
+        var policy = new TargetPoolPolicy(pool, (g, ids) -> facts, now::get, def, new PoolQualificationMetrics());
+        var offered = new LinkedHashMap<String, Long>();
+        offered.put("w-missing", 10L);
+        offered.put("w-long-cool", 11L);
+        offered.put("w-ok-1", 12L);
+        offered.put("w-ok-2", 13L);
+
+        // Even with maxAccepted=1 and 2 ineligible leading candidates, policy inspects past them and admits w-ok-1
+        var outcome = policy.refill("g", Map.of(new EligibilityQuery(Map.of("country", List.of("US"))), 5), offered, 1);
+        assertEquals(List.of("w-ok-1"), outcome.admittedWorkerIds());
+    }
 }

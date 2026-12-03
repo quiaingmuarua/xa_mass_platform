@@ -103,7 +103,7 @@ class RunNightlyContractTest(unittest.TestCase):
             self.assertEqual(15000, overrides["xa.mass.worker-assembly.target-pools.pools.app-check-target.fixed-window.window-millis"])
             self.assertEqual(4, overrides["xa.mass.worker-assembly.target-pools.pools.app-check-target.fixed-window.max-count"])
             self.assertEqual(15000, overrides["xa.mass.worker-assembly.feedback-projections.groups.app-a-sim.assignment-windows[0].window-millis"])
-            self.assertEqual(4, overrides["xa.mass.worker-assembly.feedback-projections.groups.app-a-sim.assignment-windows[0].max-count"])
+            self.assertNotIn("xa.mass.worker-assembly.feedback-projections.groups.app-a-sim.assignment-windows[0].max-count", overrides)
             seed_uri = overrides["xa.mass.scenarios.app-checks.configuration.seed"]
             self.assertTrue(seed_uri.startswith("file:///"))
             # Resolve file URI back to local path and confirm overrides landed.

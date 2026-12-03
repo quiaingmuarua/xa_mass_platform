@@ -12,14 +12,19 @@ import com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.DeliveryEndpoi
 import com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.DeliveryReport;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 
 class TaskResultExecutionObservationTest {
 
     @Test
-    void emitsExecutionSucceededAndFailedTracepointsWithMessageEventNameAndBackwardCompatFallback() {
+    void emitsExecutionSucceededAndFailedTracepointsOnlyForTransitionedWorkersWithBackwardCompatFallback() {
         var taskEvents = mock(TaskItemResultEvents.class);
         var workerEvents = mock(WorkerExecutionResultEvents.class);
+        when(workerEvents.onTaskSucceeded(eq("g-1"), anyMap(), eq(500_000L)))
+                .thenReturn(Set.of("w-1"));
+        when(workerEvents.onTaskFailed(eq("g-1"), anyMap(), eq(500_000L)))
+                .thenReturn(Set.of("w-2", "w-3"));
         var codec = new ResultContextCodec();
         var observed = new ArrayList<WorkerObservation>();
 
@@ -41,7 +46,25 @@ class TaskResultExecutionObservationTest {
                 "{}",
                 codec.encode(new ResultContext("t-1", "m-1", "w-1", "g-1", 1001L, "app.check"))
         );
-        policy.handleSuccess(List.of(okReport));
+        var staleDuplicateOk = DeliveryReport.create(
+                DeliveryEndpoint.WORKER,
+                "w-stale",
+                DeliveryEndpoint.TASK,
+                "task.result",
+                "200",
+                "{}",
+                codec.encode(new ResultContext("t-1", "m-stale", "w-stale", "g-1", 1099L, "app.check"))
+        );
+        var spoofedWorkerReport = DeliveryReport.create(
+                DeliveryEndpoint.WORKER,
+                "other-worker",
+                DeliveryEndpoint.TASK,
+                "task.result",
+                "200",
+                "{}",
+                codec.encode(new ResultContext("t-1", "m-spoof", "w-spoof", "g-1", 1098L, "app.check"))
+        );
+        policy.handleSuccess(List.of(okReport, staleDuplicateOk, spoofedWorkerReport));
 
         var failReportWithEvent = DeliveryReport.create(
                 DeliveryEndpoint.WORKER,
@@ -52,16 +75,25 @@ class TaskResultExecutionObservationTest {
                 "{}",
                 codec.encode(new ResultContext("t-1", "m-2", "w-2", "g-1", 1002L, "app.check"))
         );
-        var failReportLegacy = DeliveryReport.create(
+        var failReportLegacyAdapterRejection = DeliveryReport.create(
+                DeliveryEndpoint.ADAPTER,
+                "adapter-1",
+                DeliveryEndpoint.TASK,
+                "adapter.command.failed",
+                "23002",
+                "{}",
+                codec.encode(new ResultContext("t-1", "m-3", "w-3", "g-1", 1003L))
+        );
+        var staleFailDuplicate = DeliveryReport.create(
                 DeliveryEndpoint.WORKER,
-                "w-3",
+                "w-4",
                 DeliveryEndpoint.TASK,
                 "task.failure",
                 "500",
                 "{}",
-                codec.encode(new ResultContext("t-1", "m-3", "w-3", "g-1", 1003L))
+                codec.encode(new ResultContext("t-1", "m-4", "w-4", "g-1", 1004L, "app.check"))
         );
-        policy.handleFailure(List.of(failReportWithEvent, failReportLegacy));
+        policy.handleFailure(List.of(failReportWithEvent, failReportLegacyAdapterRejection, staleFailDuplicate));
 
         assertEquals(3, observed.size());
         assertEquals(
@@ -82,6 +114,8 @@ class TaskResultExecutionObservationTest {
     void observationSinkExceptionNeverFailsResultConvergence() {
         var taskEvents = mock(TaskItemResultEvents.class);
         var workerEvents = mock(WorkerExecutionResultEvents.class);
+        when(workerEvents.onTaskFailed(eq("g-1"), anyMap(), eq(500_000L)))
+                .thenReturn(Set.of("w-1"));
         var codec = new ResultContextCodec();
         var policy = new TaskResultBatchPolicy(
                 taskEvents,

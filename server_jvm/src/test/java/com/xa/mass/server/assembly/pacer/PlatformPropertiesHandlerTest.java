@@ -65,7 +65,7 @@ class PlatformPropertiesHandlerTest {
             calls.add("b:" + times); return Map.of("count", 3);
         }))));
         handler(List.of(new WorkerPropertyProjection("worker.assigned", Map.of("g", List.of(
-                b.projectionsByGroup().get("g").getFirst(), a.projectionsByGroup().get("g").getFirst()))))).handle(List.of(notice("a", 10), notice("b", 20), notice("a", 30)));
+                b.projectionsByGroup().get("g").getFirst(), a.projectionsByGroup().get("g").getFirst()))))).handle(List.of(notice("a", 10), notice("a", 30), notice("b", 20)));
         var patch = new LinkedHashMap<String, Object>(); patch.put("remove", null); patch.put("count", 3);
         assertThat(calls).containsExactly("a:[10, 30]", "b:[20]");
         verify(properties).loadWorkerFacts("g", List.of("w"));
@@ -145,6 +145,33 @@ class PlatformPropertiesHandlerTest {
         ));
         verifyNoMoreInteractions(properties);
         verify(scheduling).invalidateCandidates("g", List.of("w"));
+        assertThat(failures.get()).isZero();
+    }
+
+    @Test void preservesChronologicalOrderForInterleavedFailureAndSuccessProjections() {
+        when(properties.loadWorkerFacts("g", List.of("w")))
+                .thenReturn(Map.of("w", new WorkerFacts("w", "g", Map.of(), Map.of())));
+        when(properties.patchWorkerPlatformProperties(eq("g"), eq("w"), anyMap()))
+                .thenReturn(new WorkerProperties.MutationResult(WorkerProperties.MutationStatus.APPLIED));
+        var cooldown = new com.xa.mass.server.worker.observation.FailureCooldownProjection(
+                2, 30_000L, "failStreak", "cooldownUntil");
+        var onFailed = new WorkerPropertyProjection("worker.execution.failed", Map.of("g", List.of(
+                new WorkerPropertyProjection.Projection("app.check", cooldown::projectFailure)
+        )));
+        var onSucceeded = new WorkerPropertyProjection("worker.execution.succeeded", Map.of("g", List.of(
+                new WorkerPropertyProjection.Projection("app.check", cooldown::projectSuccess)
+        )));
+
+        // Interleaved fail(1000) -> succeed(2000) -> fail(3000) must end with streak=1 and NO cooldownUntil!
+        handler(List.of(onFailed, onSucceeded)).handle(List.of(
+                new WorkerObservation("g", List.of("w"), 1_000L, "app.check", "worker.execution.failed"),
+                new WorkerObservation("g", List.of("w"), 2_000L, "app.check", "worker.execution.succeeded"),
+                new WorkerObservation("g", List.of("w"), 3_000L, "app.check", "worker.execution.failed")
+        ));
+
+        verify(properties).loadWorkerFacts("g", List.of("w"));
+        verify(properties).patchWorkerPlatformProperties("g", "w", Map.of("failStreak", 1L));
+        verifyNoMoreInteractions(properties);
         assertThat(failures.get()).isZero();
     }
 

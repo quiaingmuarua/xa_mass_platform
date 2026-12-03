@@ -69,7 +69,7 @@ class FailureCooldownProjectionTest {
                         "app-a-sim",
                         new FeedbackProjectionsProperties.Group(
                                 List.of(new FeedbackProjectionsProperties.AssignmentWindow(
-                                        "lastAt", "winCount", 60_000L, 8L, List.of("app.check"))),
+                                        "lastAt", "winCount", 60_000L, List.of("app.check"))),
                                 List.of(new FeedbackProjectionsProperties.FailureCooldown(
                                         "failStreak", "cooldownUntil", 2, 30_000L, List.of("app.check")))
                         )
@@ -102,7 +102,7 @@ class FailureCooldownProjectionTest {
                         "app-a-sim",
                         new FeedbackProjectionsProperties.Group(
                                 List.of(new FeedbackProjectionsProperties.AssignmentWindow(
-                                        "sharedField", "winCount", 60_000L, 8L, List.of("app.check"))),
+                                        "sharedField", "winCount", 60_000L, List.of("app.check"))),
                                 List.of(new FeedbackProjectionsProperties.FailureCooldown(
                                         "sharedField", "cooldownUntil", 2, 30_000L, List.of("app.check")))
                         )

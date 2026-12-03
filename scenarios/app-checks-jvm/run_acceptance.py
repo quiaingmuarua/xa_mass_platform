@@ -37,7 +37,6 @@ def regression_window_configuration(*, baseline=False, window_millis=None, param
                 f"{aw}.timestamp-property": "lastAssignedAt",
                 f"{aw}.count-property": "windowAssignmentCount",
                 f"{aw}.window-millis": effective_window,
-                f"{aw}.max-count": 1000,
                 f"{aw}.message-events[0]": "extension.worker.app.registration.check",
                 f"{fc}.streak-property": "appCheckConsecutiveFailures",
                 f"{fc}.cooldown-until-property": "appCheckCooldownUntil",

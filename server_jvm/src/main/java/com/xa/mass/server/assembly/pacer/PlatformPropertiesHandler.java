@@ -19,6 +19,7 @@ final class PlatformPropertiesHandler implements FunctionHandler {
     private record Selection(String group, EventKey event) {}
     private record Projection(Selection selection,
             BiFunction<Map<String, Object>, List<Long>, Map<String, Object>> project) {}
+    private record ProjectionRun(Projection projection, List<Long> observedAtMillis) {}
 
     private final Map<Selection, List<Projection>> projections;
     private final WorkerProperties properties;
@@ -72,16 +73,21 @@ final class PlatformPropertiesHandler implements FunctionHandler {
     }
 
     @Override public void handle(List<WorkerObservation> observations) {
-        var byGroup = new LinkedHashMap<String, Map<String, Map<Projection, List<Long>>>>();
+        var byGroup = new LinkedHashMap<String, Map<String, List<ProjectionRun>>>();
         for (var observation : observations) {
             var matched = matchProjections(observation);
             if (matched.isEmpty()) continue;
             var workers = byGroup.computeIfAbsent(observation.workerGroupId(), ignored -> new LinkedHashMap<>());
             for (String worker : observation.workerIds()) {
-                var perWorker = workers.computeIfAbsent(worker, ignored -> new LinkedHashMap<>());
+                var runs = workers.computeIfAbsent(worker, ignored -> new ArrayList<>());
                 for (Projection projection : matched) {
-                    perWorker.computeIfAbsent(projection, ignored -> new ArrayList<>())
-                            .add(observation.observedAtMillis());
+                    if (!runs.isEmpty() && runs.getLast().projection().equals(projection)) {
+                        runs.getLast().observedAtMillis().add(observation.observedAtMillis());
+                    } else {
+                        var times = new ArrayList<Long>();
+                        times.add(observation.observedAtMillis());
+                        runs.add(new ProjectionRun(projection, times));
+                    }
                 }
             }
         }
@@ -99,10 +105,10 @@ final class PlatformPropertiesHandler implements FunctionHandler {
                     try {
                         var current = new LinkedHashMap<>(fact.platformProperties());
                         var patch = new LinkedHashMap<String, Object>();
-                        for (var projection : group.getValue().get(worker).entrySet()) {
-                            var update = projection.getKey().project().apply(
+                        for (var run : group.getValue().get(worker)) {
+                            var update = run.projection().project().apply(
                                     Collections.unmodifiableMap(new LinkedHashMap<>(current)),
-                                    List.copyOf(projection.getValue()));
+                                    List.copyOf(run.observedAtMillis()));
                             update.forEach((key, value) -> {
                                 patch.put(key, value);
                                 if (value == null) current.remove(key); else current.put(key, value);

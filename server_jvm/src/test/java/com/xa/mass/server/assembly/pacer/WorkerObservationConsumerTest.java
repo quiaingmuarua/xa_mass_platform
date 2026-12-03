@@ -136,15 +136,17 @@ class WorkerObservationConsumerTest {
         when(properties.patchWorkerPlatformProperties(anyString(), anyString(), anyMap())).thenAnswer(call -> {
             patched.countDown(); return new WorkerProperties.MutationResult(WorkerProperties.MutationStatus.APPLIED);
         });
-        // Register B before A to distinguish declaration order from first notification appearance.
+        // Register B before A to distinguish declaration order from arrival order within the drain.
         var consumer = consumer(projection("g", "another", (current, times) -> {
-            assertThat(current).containsEntry("counted", 2).containsEntry("overlap", 30L);
+            assertThat(current).containsEntry("counted", 1).containsEntry("overlap", 10L);
             calls.add("B:" + times); return Map.of("anotherField", times.getFirst(), "overlap", times.getFirst());
         }), projection("g", "event", (current, times) -> {
             assertThat(current).containsEntry("unrelated", 7);
             assertThatThrownBy(() -> current.put("bad", true)).isInstanceOf(UnsupportedOperationException.class);
             assertThatThrownBy(() -> times.add(0L)).isInstanceOf(UnsupportedOperationException.class);
-            calls.add("A:" + times); return Map.of("counted", times.size(), "overlap", times.getLast());
+            calls.add("A:" + times);
+            int prev = current.get("counted") instanceof Integer c ? c : 0;
+            return Map.of("counted", prev + times.size(), "overlap", times.getLast());
         }), projection("other", "event", (current, times) -> Map.of("groupField", true)));
         consumer.start();
         try {
@@ -156,8 +158,8 @@ class WorkerObservationConsumerTest {
             consumer.accept(new WorkerObservation("other", List.of("w"), 14, "event", "worker.assigned"));
             release.countDown(); await(patched);
         } finally { release.countDown(); consumer.stop(); }
-        assertThat(calls).containsExactly("A:[10, 30]", "B:[20]", "A:[10, 5, 10]");
-        verify(properties).patchWorkerPlatformProperties("g", "w", Map.of("counted", 2, "anotherField", 20L, "overlap", 20L));
+        assertThat(calls).containsExactly("A:[10]", "B:[20]", "A:[30]", "A:[10, 5, 10]");
+        verify(properties).patchWorkerPlatformProperties("g", "w", Map.of("counted", 2, "anotherField", 20L, "overlap", 30L));
         verify(properties).patchWorkerPlatformProperties("g", "v", Map.of("counted", 3, "overlap", 10L));
         verify(properties).patchWorkerPlatformProperties("other", "w", Map.of("groupField", true));
         verify(properties, times(3)).patchWorkerPlatformProperties(anyString(), anyString(), anyMap());

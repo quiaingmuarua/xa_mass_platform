@@ -1,9 +1,14 @@
 package com.xa.mass.kernel.worker;
 
 import com.xa.mass.kernel.score.WorkerScoreCore;
+import com.xa.mass.kernel.score.WorkerScoreCore.WorkerScoreTransitionResult;
+import com.xa.mass.kernel.score.WorkerScoreCore.WorkerScoreTransitionStatus;
+import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 /** Fixed Worker execution result mechanism used by production Kernel Pacers. */
 public final class DefaultWorkerExecutionResultEvents
@@ -19,7 +24,7 @@ public final class DefaultWorkerExecutionResultEvents
     }
 
     @Override
-    public void onTaskSucceeded(
+    public Set<String> onTaskSucceeded(
             String workerGroupId,
             Map<String, WorkerLeaseReference> leasesByWorkerId,
             long observedAtMillis
@@ -29,17 +34,18 @@ public final class DefaultWorkerExecutionResultEvents
                 leasesByWorkerId,
                 observedAtMillis
         );
-        if (!scores.isEmpty()) {
-            workerScores.releaseObservedHotScoreHolds(
-                    workerGroupId,
-                    scores,
-                    observedAtMillis
-            );
+        if (scores.isEmpty()) {
+            return Set.of();
         }
+        return transitionedWorkers(workerScores.releaseObservedHotScoreHolds(
+                workerGroupId,
+                scores,
+                observedAtMillis
+        ));
     }
 
     @Override
-    public void onTaskFailed(
+    public Set<String> onTaskFailed(
             String workerGroupId,
             Map<String, WorkerLeaseReference> leasesByWorkerId,
             long observedAtMillis
@@ -49,13 +55,30 @@ public final class DefaultWorkerExecutionResultEvents
                 leasesByWorkerId,
                 observedAtMillis
         );
-        if (!scores.isEmpty()) {
-            workerScores.releaseScoreHolds(
-                    workerGroupId,
-                    scores,
-                    observedAtMillis
-            );
+        if (scores.isEmpty()) {
+            return Set.of();
         }
+        return transitionedWorkers(workerScores.releaseScoreHolds(
+                workerGroupId,
+                scores,
+                observedAtMillis
+        ));
+    }
+
+    private static Set<String> transitionedWorkers(
+            Map<String, WorkerScoreTransitionResult> results
+    ) {
+        if (results == null || results.isEmpty()) {
+            return Set.of();
+        }
+        var transitioned = new LinkedHashSet<String>();
+        results.forEach((workerId, result) -> {
+            if (result != null
+                    && result.status() == WorkerScoreTransitionStatus.TRANSITIONED) {
+                transitioned.add(workerId);
+            }
+        });
+        return Collections.unmodifiableSet(transitioned);
     }
 
     private static Map<String, Long> encodedScores(

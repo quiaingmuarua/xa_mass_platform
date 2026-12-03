@@ -148,7 +148,32 @@ public final class TargetPoolPolicy implements PoolRefillPolicy {
         if (offered.isEmpty() || maxAccepted == 0 || normalized.isEmpty()) {
             return new RefillOutcome(List.of(), List.of());
         }
-        List<String> ids = offered.keySet().stream().limit(maxAccepted).toList();
+        var currentCounts = definition.cooldownUntilProperty() != null
+                ? pool.liveCountByKey(group)
+                : pool.countByKey(group);
+        int room = definition.cooldownUntilProperty() != null
+                ? pool.leaseSupplyCapacity(group)
+                : pool.remainingCapacity(group);
+        var currentDirectory = buckets.decodeKeys(currentCounts.keySet());
+        var missingTargets = new LinkedHashMap<EligibilityQuery, Integer>();
+        var satisfiedTargets = new LinkedHashMap<EligibilityQuery, Integer>();
+        normalized.forEach((query, targetCount) -> {
+            int present = 0;
+            for (String key : buckets.matchingKeys(query.query(), currentDirectory)) {
+                present += currentCounts.getOrDefault(key, 0);
+            }
+            if (present < targetCount) {
+                missingTargets.put(query, targetCount);
+            } else {
+                satisfiedTargets.put(query, targetCount);
+            }
+        });
+        // Capacity/target-full short-circuit: avoid Facts reads and return offered IDs for fast recycle.
+        if (missingTargets.isEmpty() || room == 0) {
+            return new RefillOutcome(List.of(), offered.keySet().stream().limit(maxAccepted).toList());
+        }
+
+        List<String> ids = List.copyOf(offered.keySet());
         var factsById = readFacts.apply(group, ids);
         long now = clock.getAsLong();
 
@@ -224,20 +249,31 @@ public final class TargetPoolPolicy implements PoolRefillPolicy {
             return new RefillOutcome(List.of(), List.of());
         }
 
-        // Determine which candidate bucketKeys satisfy at least one requested target and track max target watermark
+        // Only queries that still have a deficit may admit stock; satisfied broad queries never starve narrow deficits.
         var directory = buckets.decodeKeys(candidateKeys);
         var maxTargetByBucket = new LinkedHashMap<String, Integer>();
-        normalized.forEach((query, targetCount) -> {
+        missingTargets.forEach((query, targetCount) -> {
             for (String key : buckets.matchingKeys(query.query(), directory)) {
                 maxTargetByBucket.merge(key, targetCount, Math::max);
             }
         });
-        if (maxTargetByBucket.isEmpty()) {
-            return new RefillOutcome(List.of(), List.of());
-        }
+        var satisfiedBuckets = new LinkedHashSet<String>();
+        satisfiedTargets.forEach((query, ignored) ->
+                satisfiedBuckets.addAll(buckets.matchingKeys(query.query(), directory)));
 
         var admittedIds = new LinkedHashSet<String>();
         var fullDeferred = new LinkedHashSet<String>();
+        for (QualifiedOffer offer : qualifiedOffers) {
+            if (!maxTargetByBucket.containsKey(offer.bucketKey())
+                    && satisfiedBuckets.contains(offer.bucketKey())
+                    && offer.availableAt() <= now) {
+                fullDeferred.add(offer.candidate().workerId());
+            }
+        }
+        if (maxTargetByBucket.isEmpty()) {
+            return new RefillOutcome(List.of(), List.copyOf(fullDeferred));
+        }
+
         int admittedReady = 0;
         int admittedDeferred = 0;
         int capacityRefused = 0;
@@ -246,13 +282,18 @@ public final class TargetPoolPolicy implements PoolRefillPolicy {
             var shared = new LinkedHashMap<WorkerCandidate, Map<String, Long>>();
             var readySelected = new LinkedHashSet<String>();
             var deferredSelected = new LinkedHashSet<String>();
-            for (QualifiedOffer offer : qualifiedOffers) {
-                if (!maxTargetByBucket.containsKey(offer.bucketKey())) continue;
-                shared.put(offer.candidate(), Map.of(offer.bucketKey(), offer.availableAt()));
-                if (offer.availableAt() <= now) {
-                    readySelected.add(offer.candidate().workerId());
-                } else {
-                    deferredSelected.add(offer.candidate().workerId());
+            for (boolean readyPass : new boolean[]{true, false}) {
+                for (QualifiedOffer offer : qualifiedOffers) {
+                    if (shared.size() == maxAccepted) break;
+                    if (!maxTargetByBucket.containsKey(offer.bucketKey())) continue;
+                    boolean ready = offer.availableAt() <= now;
+                    if (ready != readyPass) continue;
+                    shared.put(offer.candidate(), Map.of(offer.bucketKey(), offer.availableAt()));
+                    if (ready) {
+                        readySelected.add(offer.candidate().workerId());
+                    } else {
+                        deferredSelected.add(offer.candidate().workerId());
+                    }
                 }
             }
             if (!shared.isEmpty()) {
@@ -279,9 +320,12 @@ public final class TargetPoolPolicy implements PoolRefillPolicy {
             }
         } else {
             var byBucket = new LinkedHashMap<String, List<WorkerCandidate>>();
+            int selected = 0;
             for (QualifiedOffer offer : qualifiedOffers) {
+                if (selected == maxAccepted) break;
                 if (!maxTargetByBucket.containsKey(offer.bucketKey())) continue;
                 byBucket.computeIfAbsent(offer.bucketKey(), ignored -> new ArrayList<>()).add(offer.candidate());
+                selected++;
             }
             for (var entry : byBucket.entrySet()) {
                 var accepted = pool.offerBatch(group, entry.getKey(), entry.getValue());
@@ -303,6 +347,7 @@ public final class TargetPoolPolicy implements PoolRefillPolicy {
         metrics.recordAdmittedReady(group, admittedReady);
         metrics.recordAdmittedDeferred(group, admittedDeferred);
         metrics.recordCapacityRefused(group, capacityRefused);
+        fullDeferred.removeAll(admittedIds);
         return new RefillOutcome(List.copyOf(admittedIds), List.copyOf(fullDeferred));
     }
 
