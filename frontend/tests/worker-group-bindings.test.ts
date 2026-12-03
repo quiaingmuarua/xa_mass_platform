@@ -190,9 +190,9 @@ describe("WorkerGroup effective bindings", () => {
         '[data-testid="group-bindings-target-pool"]'
       );
       expect(targetPoolEl).not.toBeNull();
-      expect(targetPoolEl!.textContent).toContain("app-check-target");
-      expect(targetPoolEl!.textContent).toContain("worker.app-check.target");
-      expect(targetPoolEl!.textContent).toContain("appCheckCooldownUntil");
+      expect(targetPoolEl!.textContent).toContain("batch-check-target");
+      expect(targetPoolEl!.textContent).toContain("worker.batch-check.target");
+      expect(targetPoolEl!.textContent).toContain("batchCheckCooldownUntil");
 
       const feedbackEl = host.querySelector(
         '[data-testid="group-bindings-feedback-projections"]'

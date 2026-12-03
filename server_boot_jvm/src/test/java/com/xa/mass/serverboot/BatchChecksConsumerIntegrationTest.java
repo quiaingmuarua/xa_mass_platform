@@ -1,6 +1,6 @@
 package com.xa.mass.serverboot;
 
-import com.xa.mass.scenario.appchecks.AppCheckTaskService;
+import com.xa.mass.scenario.batchchecks.BatchCheckTaskService;
 import com.xa.mass.scenario.messages.MessageTaskService;
 import com.xa.mass.scenario.sms.SmsReceptionService;
 import com.xa.mass.server.project.ProjectDirectory;
@@ -26,7 +26,7 @@ class BatchChecksConsumerIntegrationTest {
 
     @Test void explicitlyDisabledConsumerDoesNotOpenItsStore() throws Exception {
         try (var context = start(false, "valid")) {
-            assertThat(context.getBeansOfType(AppCheckTaskService.class)).isEmpty();
+            assertThat(context.getBeansOfType(BatchCheckTaskService.class)).isEmpty();
             assertThat(context.getBeansOfType(SmsReceptionService.class)).isEmpty();
             assertThat(context.getBeansOfType(MessageTaskService.class)).isEmpty();
             assertThat(context.getBean(ProjectDirectory.class).projects()).containsOnlyKeys("default");
@@ -36,12 +36,12 @@ class BatchChecksConsumerIntegrationTest {
     }
     @Test void consumerEnablesOneScenarioWithArbitraryConfiguredGroupAndCheckNames() throws Exception {
         try (var context = start(true, "valid")) {
-            assertThat(context.getBeansOfType(AppCheckTaskService.class)).hasSize(1);
+            assertThat(context.getBeansOfType(BatchCheckTaskService.class)).hasSize(1);
             assertThat(context.getBeansOfType(SmsReceptionService.class)).isEmpty();
             assertThat(context.getBeansOfType(MessageTaskService.class)).isEmpty();
-            assertThat(context.getBean(ProjectDirectory.class).projects()).containsOnlyKeys("default", "app-checks");
-            assertThat(context.getBean(ProjectDirectory.class).require("app-checks").workerGroupIds()).containsExactly(GROUP);
-            assertThat((List<?>) context.getBean(AppCheckTaskService.class).catalog().get("checks")).hasSize(1);
+            assertThat(context.getBean(ProjectDirectory.class).projects()).containsOnlyKeys("default", "batch-checks");
+            assertThat(context.getBean(ProjectDirectory.class).require("batch-checks").workerGroupIds()).containsExactly(GROUP);
+            assertThat((List<?>) context.getBean(BatchCheckTaskService.class).catalog().get("checks")).hasSize(1);
         }
         assertThat(directory.resolve("data/configuration.json")).exists();
         // A restart opens the saved document without copying the seed again.
@@ -61,7 +61,7 @@ class BatchChecksConsumerIntegrationTest {
                     assertThat(pool.poolName()).isEqualTo("module-window"));
             assertThat(bindings.group(GROUP).fixedWindowPools().stream().map(pool -> pool.feedback()).toList()).singleElement().satisfies(feedback ->
                     assertThat(feedback.messageEvents()).containsExactly(EVENT));
-            assertThat(context.getBean(ProjectDirectory.class).require("app-checks").workerGroupIds()).containsExactly(GROUP);
+            assertThat(context.getBean(ProjectDirectory.class).require("batch-checks").workerGroupIds()).containsExactly(GROUP);
         }
     }
     @SuppressWarnings("unchecked")
@@ -84,12 +84,12 @@ class BatchChecksConsumerIntegrationTest {
                 "--xa.mass.worker-endpoints.endpoints.runtime-websocket.public-uri=ws://127.0.0.1:" + port + "/api/v1/worker-delivery/websocket",
                 "--xa.mass.project-assembly.projects[0].project-id=default",
                 "--xa.mass.scenarios.messages.enabled=false",
-                "--xa.mass.scenarios.app-checks.configuration.path=" + directory.resolve("data/configuration.json"),
-                "--xa.mass.scenarios.app-checks.configuration.seed=" + seedFile.toUri(),
+                "--xa.mass.scenarios.batch-checks.configuration.path=" + directory.resolve("data/configuration.json"),
+                "--xa.mass.scenarios.batch-checks.configuration.seed=" + seedFile.toUri(),
                 "--xa.mass.worker-assembly.group-config-json=" + Jsons.toJson(Map.of(
                     missing.equals("group") ? "another-group" : GROUP,
                     Map.of("attributes", Map.of(), "eventCodes", List.of(missing.equals("event") ? "extension.worker.other" : EVENT))))));
-        if (!enabled) args.add("--xa.mass.scenarios.app-checks.enabled=false");
+        if (!enabled) args.add("--xa.mass.scenarios.batch-checks.enabled=false");
         if (!missing.equals("pool")) args.add("--xa.mass.worker-matching.groups." + GROUP + ".pools[0]=any");
         if (!missing.equals("function")) args.add("--xa.mass.worker-matching.groups." + GROUP + ".functions[0]=worker.any");
         if (missing.equals("window-pool")) {

@@ -14,11 +14,11 @@ xa:
         - project-id: sms
           worker-group-ids: [demo-sim]
     scenarios:
-      app-checks:
+      batch-checks:
         enabled: true
         configuration:
-          path: ${XA_MASS_APP_CHECKS_CONFIG_PATH:}
-          seed: ${XA_MASS_APP_CHECKS_SEED:classpath:app-checks/preview-configuration.json}
+          path: ${XA_MASS_BATCH_CHECKS_CONFIG_PATH:}
+          seed: ${XA_MASS_BATCH_CHECKS_SEED:classpath:batch-checks/preview-configuration.json}
       messages:
         enabled: true
         applications:
@@ -63,8 +63,8 @@ xa:
     worker-assembly:
       target-pools:
         pools:
-          app-check-target:
-            function-name: worker.app-check.target
+          batch-check-target:
+            function-name: worker.batch-check.target
             dimensions:
               - name: country
                 source: worker
@@ -79,14 +79,14 @@ xa:
               count-property: windowAssignmentCount
               window-millis: 60000
               max-count: 10
-            cooldown-until-property: appCheckCooldownUntil
+            cooldown-until-property: batchCheckCooldownUntil
         groups:
           app-a-sim:
             pools:
-              app-check-target: {}
+              batch-check-target: {}
           app-b-sim:
             pools:
-              app-check-target: {}
+              batch-check-target: {}
       feedback-projections:
         groups:
           app-a-sim:
@@ -96,8 +96,8 @@ xa:
                 window-millis: 60000
                 message-events: [extension.worker.app.registration.check]
             failure-cooldowns:
-              - streak-property: appCheckConsecutiveFailures
-                cooldown-until-property: appCheckCooldownUntil
+              - streak-property: batchCheckConsecutiveFailures
+                cooldown-until-property: batchCheckCooldownUntil
                 failure-threshold: 3
                 cooldown-millis: 30000
                 message-events: [extension.worker.app.registration.check]
@@ -108,8 +108,8 @@ xa:
                 window-millis: 60000
                 message-events: [extension.worker.app.registration.check]
             failure-cooldowns:
-              - streak-property: appCheckConsecutiveFailures
-                cooldown-until-property: appCheckCooldownUntil
+              - streak-property: batchCheckConsecutiveFailures
+                cooldown-until-property: batchCheckCooldownUntil
                 failure-threshold: 3
                 cooldown-millis: 30000
                 message-events: [extension.worker.app.registration.check]

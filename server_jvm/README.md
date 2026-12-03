@@ -148,10 +148,10 @@ Rejections use `400/18001` (`403/12013` for denied permission). Self-edit is for
 - **Errors** (`18002..18007`): `400` invalid input, `403` denied, `404` missing target, `409` insufficient balance / safe-int limit / idempotency conflict, `503` unavailable/corrupt (reconcile by original `requestId` or retry the same content).
 - **Task billing hook (`TaskCreditService` & `FiniteTaskApprovalAdmission`)**:
   - Persists immutable active and prior start snapshots in `xa_mass:<scope>:server:task-credit-start:<Task-ID digest>` before attempting the debit; the account receipt remains authoritative for financial outcome.
-  - Modules declaring an `exclusiveInputOwner` (e.g. [App Checks](../scenarios/app-checks-jvm/README.md)) supply `FiniteTaskApprovalAdmission` at startup to validate and confirm payment under `OperationGuard.taskMutation` before Kernel approval. Reads never replay unknown debit/approval outcomes—explicit continuation with the original `requestId` reconciles the debit then attempts approval. Paid/unconfirmed starts block further imports; closure requires a known debit outcome and never refunds; final Task purge removes the start HASH while preserving account history.
+  - Modules declaring an `exclusiveInputOwner` (e.g. [Batch Checks](../scenarios/batch-checks-jvm/README.md)) supply `FiniteTaskApprovalAdmission` at startup to validate and confirm payment under `OperationGuard.taskMutation` before Kernel approval. Reads never replay unknown debit/approval outcomes—explicit continuation with the original `requestId` reconciles the debit then attempts approval. Paid/unconfirmed starts block further imports; closure requires a known debit outcome and never refunds; final Task purge removes the start HASH while preserving account history.
 - **Task access & stats**:
   - Role `projectScope` and `taskScope` govern Task access (`admin` sees all; `operator` sees assigned Projects and own `userId`; unattributed pure-Kernel observations are admin-only); `runtime.view` gates global Runtime Task preview. Catalogs stay discovery for any authenticated caller. Internal assembly paths may use a Project-scoped service caller (e.g. [SMS](../scenarios/sms-reception-jvm/README.md)).
-  - Server stamps immutable creator and `server.inputOwner` (`raw`, `messages`, `app-checks`, `sms`); public `metadata.userId` and `server.*` fields are rejected. Raw append and Item Call write only `raw`-owned Tasks even for admin.
+  - Server stamps immutable creator and `server.inputOwner` (`raw`, `messages`, `batch-checks`, `sms`); public `metadata.userId` and `server.*` fields are rejected. Raw append and Item Call write only `raw`-owned Tasks even for admin.
   - `POST /api/v1/projects/{projectId}/tasks:stats` validates Project membership and access for 1..100 Task IDs before reading bounded Item Score `{total, countsByTag}` maps (independent read-time observations).
 
 ### Projects and explicit RPC Tasks
@@ -206,7 +206,7 @@ Rejections use `400/18001` (`403/12013` for denied permission). Self-edit is for
 ### Finite Task history API
 
 - `/api/v1/storage/tasks` is a read-only current-scope SQLite history API (`limit` default 20, max 100; filters: `projectId`, `creatorId`, `taskId`; ordered by `terminated_at DESC, history_id DESC`). `projectId` and ownership predicates apply before `LIMIT`; `TaskCaller` checks apply to saved descriptors (unfiltered listing and unattributed Tasks are admin-only).
-- Sub-routes: `/{historyId}` (snapshot + counts), `/items` (cursor uses DB-owned per-history ordinal to avoid URL-length limits on opaque `messageId`s), `/results` (preview ≤100), `POST /results:export` (all successful raw Results as NDJSON). Errors: `400` missing/invalid, `403` denied, `503` storage failure. Scenario Storage endpoints ([App Checks](../scenarios/app-checks-jvm/README.md), [Messages](../scenarios/message-campaigns-jvm/README.md)) reuse pure interpretation over saved raw rows.
+- Sub-routes: `/{historyId}` (snapshot + counts), `/items` (cursor uses DB-owned per-history ordinal to avoid URL-length limits on opaque `messageId`s), `/results` (preview ≤100), `POST /results:export` (all successful raw Results as NDJSON). Errors: `400` missing/invalid, `403` denied, `503` storage failure. Scenario Storage endpoints ([Batch Checks](../scenarios/batch-checks-jvm/README.md), [Messages](../scenarios/message-campaigns-jvm/README.md)) reuse pure interpretation over saved raw rows.
 - `TaskHistoryStore` enforces WAL, foreign keys, `synchronous=FULL`, `busy_timeout=5000` and `PRAGMA user_version=1`. Reads authorize inside one SQLite snapshot so concurrent expiry cannot produce partial views; downloads prepare temp files outside HTTP transactions; no per-Task `VACUUM` runs (freed pages are reused). Operator backups must stop Runtime and copy the `.sqlite` file together with any `-wal`/`-shm` files (never delete live WAL).
 
 ### Managed Task Call
@@ -236,7 +236,7 @@ Rejections use `400/18001` (`403/12013` for denied permission). Self-edit is for
 ### Task-backed Messages reads
 
 - Scenarios call Server application services directly (`TaskCreationService`, `TaskLifecycleService`, `ProjectTaskQueryService`, `TaskDataService`, `TaskRpcCallService`) using standard DTOs—never Controllers, Redis providers, Pacer policy or mirrored contracts.
-- Scenarios own no HTTP waiters, Direct Call registries or Redis clients; business tag interpretation, pricing, local caches and CSV projections stay in their respective Owners ([Messages](../scenarios/message-campaigns-jvm/README.md), [App Checks](../scenarios/app-checks-jvm/README.md), [SMS](../scenarios/sms-reception-jvm/README.md)).
+- Scenarios own no HTTP waiters, Direct Call registries or Redis clients; business tag interpretation, pricing, local caches and CSV projections stay in their respective Owners ([Messages](../scenarios/message-campaigns-jvm/README.md), [Batch Checks](../scenarios/batch-checks-jvm/README.md), [SMS](../scenarios/sms-reception-jvm/README.md)).
 
 ## Worker Preparation and Properties
 

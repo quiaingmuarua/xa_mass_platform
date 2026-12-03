@@ -13,15 +13,15 @@ const mode = computed(() => props.mode ?? "finite");
 const label = computed(() => retentionLabel(props.retention, mode.value));
 const route = useRoute();
 const history = computed(() => {
-  const path = route.path.startsWith("/app-checks")
-    ? "/app-checks"
+  const path = route.path.startsWith("/batch-checks")
+    ? "/batch-checks"
     : route.path.startsWith("/messages")
       ? "/messages"
       : "/runtime/tasks";
   const project =
     props.projectId ??
-    (path === "/app-checks"
-      ? "app-checks"
+    (path === "/batch-checks"
+      ? "batch-checks"
       : path === "/messages"
         ? "messages"
         : typeof route.query.project === "string"

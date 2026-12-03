@@ -12,9 +12,9 @@
         "runtime.view",
         "messages.use",
         "sms.use",
-        "app-checks.tasks",
-        "app-checks.configuration",
-        "app-checks.diagnostics",
+        "batch-checks.tasks",
+        "batch-checks.configuration",
+        "batch-checks.diagnostics",
         "reference.view",
         "demo.control"
       ],
@@ -28,12 +28,12 @@
       "permissions": [
         "console.view",
         "credits.view",
-        "app-checks.tasks",
+        "batch-checks.tasks",
         "messages.use"
       ],
       "taskScope": "own",
       "projectScope": "assigned",
-      "home": "/app-checks"
+      "home": "/batch-checks"
     }
   ],
   "users": [
@@ -50,7 +50,7 @@
       "displayName": "用户 A",
       "role": "operator",
       "projectIds": [
-        "app-checks",
+        "batch-checks",
         "messages"
       ]
     },
@@ -60,7 +60,7 @@
       "displayName": "用户 B",
       "role": "operator",
       "projectIds": [
-        "app-checks",
+        "batch-checks",
         "messages"
       ]
     },
@@ -85,7 +85,7 @@
       "role": "operator",
       "projectIds": [
         "boundary",
-        "app-checks",
+        "batch-checks",
         "messages"
       ]
     },
@@ -96,7 +96,7 @@
       "role": "operator",
       "projectIds": [
         "boundary",
-        "app-checks",
+        "batch-checks",
         "messages"
       ]
     },
@@ -107,7 +107,7 @@
       "role": "operator",
       "projectIds": [
         "boundary",
-        "app-checks",
+        "batch-checks",
         "messages"
       ]
     },
@@ -118,7 +118,7 @@
       "role": "operator",
       "projectIds": [
         "boundary",
-        "app-checks",
+        "batch-checks",
         "messages"
       ]
     }

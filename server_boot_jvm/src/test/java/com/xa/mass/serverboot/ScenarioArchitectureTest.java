@@ -9,10 +9,10 @@ import org.junit.jupiter.api.Test;
 import static org.assertj.core.api.Assertions.assertThat;
 
 class ScenarioArchitectureTest {
-    @Test void configurationFileOwnerStaysInsideAppChecksWithoutADatabaseDependency() throws Exception {
-        Path appChecks = Path.of("../scenarios/app-checks-jvm");
-        assertThat(Files.readString(appChecks.resolve("build.gradle"))).doesNotContain("com.h2database", "spring-boot-starter-jdbc");
-        try (var paths = Files.walk(appChecks.resolve("src/main/java"))) {
+    @Test void configurationFileOwnerStaysInsideBatchChecksWithoutADatabaseDependency() throws Exception {
+        Path batchChecks = Path.of("../scenarios/batch-checks-jvm");
+        assertThat(Files.readString(batchChecks.resolve("build.gradle"))).doesNotContain("com.h2database", "spring-boot-starter-jdbc");
+        try (var paths = Files.walk(batchChecks.resolve("src/main/java"))) {
             for (Path path : paths.filter(p -> p.toString().endsWith(".java")).toList())
                 assertThat(Files.readString(path)).as(path.toString()).doesNotContain("java.sql.", "org.h2.");
         }
@@ -22,7 +22,7 @@ class ScenarioArchitectureTest {
             try (var paths = Files.walk(directory.resolve("src/main/java"))) {
                 for (Path path : paths.filter(p -> p.toString().endsWith(".java")).toList()) {
                     String source = Files.readString(path);
-                    assertThat(source).as(path.toString()).doesNotContain("org.h2.", "AppCheckConfigurationStore");
+                    assertThat(source).as(path.toString()).doesNotContain("org.h2.", "BatchCheckConfigurationStore");
                     String normalizedPath = path.toString().replace('\\', '/');
                     boolean allowedSqliteOwner = module.equals("server_jvm")
                             && (normalizedPath.contains("/task/history/")
@@ -46,7 +46,7 @@ class ScenarioArchitectureTest {
 
     @Test void scenariosUseOnlyTheirExistingServerApplicationCapabilities() throws Exception {
         var allowed = Map.of(
-                "app-checks-jvm", Set.of("task.access.TaskCaller", "project.ProjectDirectory", "project.ProjectTaskQueryService", "project.ProjectDefinition", "project.ProjectWorkerRequirements",
+                "batch-checks-jvm", Set.of("task.access.TaskCaller", "project.ProjectDirectory", "project.ProjectTaskQueryService", "project.ProjectDefinition", "project.ProjectWorkerRequirements",
                         "project.TargetPoolAdmissionService",
                         "task.TaskCreationService", "task.TaskCreationUnconfirmedException", "task.TaskDataService", "task.directory.TaskUserId",
                         "task.history.TaskHistoryService", "task.result.TaskResultRecord",
@@ -78,14 +78,14 @@ class ScenarioArchitectureTest {
             if (Set.of("message-campaigns-jvm", "sms-reception-jvm").contains(module.getKey()))
                 assertThat(Files.readString(directory.resolve("build.gradle")))
                         .contains("implementation project(':worker_matching_jvm')");
-            if (module.getKey().equals("app-checks-jvm"))
+            if (module.getKey().equals("batch-checks-jvm"))
                 assertThat(Files.readString(directory.resolve("build.gradle")))
                         .doesNotContain("project(':worker_matching_jvm')");
             try (var paths = Files.walk(directory.resolve("src/main/java"))) {
                 for (Path path : paths.filter(p -> p.toString().endsWith(".java")).toList()) {
                     String source = Files.readString(path);
                     String checked = switch (module.getKey()) {
-                        case "app-checks-jvm" -> source.replace("com.xa.mass.kernel.task.TaskRuntime.TaskDescriptor", "public-readonly-task-descriptor");
+                        case "batch-checks-jvm" -> source.replace("com.xa.mass.kernel.task.TaskRuntime.TaskDescriptor", "public-readonly-task-descriptor");
                         case "message-campaigns-jvm" -> source.replaceAll("com\\.xa\\.mass\\.workermatching\\.QualifiedCountryDefinition\\b", "public-qualified-country-contract");
                         case "sms-reception-jvm" -> source
                                 .replace("com.xa.mass.workermatching.PartitionedLeasePoolDefinition", "public-lease-definition-contract")

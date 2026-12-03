@@ -45,9 +45,9 @@ const permission = z.enum([
   "runtime.view",
   "messages.use",
   "sms.use",
-  "app-checks.tasks",
-  "app-checks.configuration",
-  "app-checks.diagnostics",
+  "batch-checks.tasks",
+  "batch-checks.configuration",
+  "batch-checks.diagnostics",
   "reference.view",
   "demo.control"
 ]);

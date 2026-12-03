@@ -6,15 +6,15 @@ on:
   workflow_dispatch:
     inputs:
       suite:
-        description: Which 1k-Worker app-checks nightly suite to execute
+        description: Which 1k-Worker batch-checks nightly suite to execute
         type: choice
         default: all
         options:
           - all
-          - app-checks-1k
-          - app-checks-retention
+          - batch-checks-1k
+          - batch-checks-retention
       workers_per_group:
-        description: Workers per App/Demo Group for app-checks nightly jobs
+        description: Workers per App/Demo Group for batch-checks nightly jobs
         type: number
         default: 1000
 
@@ -49,7 +49,7 @@ jobs:
           python -m pip install -r distribution/server/requirements-preview.txt
       - name: Verify nightly runner unit contracts
         run: |
-          python -m unittest discover -s scenarios/app-checks-jvm -p 'test_*.py'
+          python -m unittest discover -s scenarios/batch-checks-jvm -p 'test_*.py'
           python -m unittest discover -s integrations/scenario-coexistence -p 'test_*.py'
       - name: Stage Preview Server, Host and Frontend once
         run: >-
@@ -66,10 +66,10 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  app-checks-1k:
-    name: App Checks 1k-Worker Matching & Perturbation
+  batch-checks-1k:
+    name: Batch Checks 1k-Worker Matching & Perturbation
     needs: build-preview
-    if: github.event_name == 'schedule' || inputs.suite == 'all' || inputs.suite == 'app-checks-1k'
+    if: github.event_name == 'schedule' || inputs.suite == 'all' || inputs.suite == 'batch-checks-1k'
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     services:
@@ -96,35 +96,35 @@ jobs:
         with:
           name: scenario-nightly-preview-${{ github.run_attempt }}
           path: distribution/server/build/preview
-      - name: Run 1k-Worker-per-Group App Checks Nightly proof
+      - name: Run 1k-Worker-per-Group Batch Checks Nightly proof
         run: >-
-          python scenarios/app-checks-jvm/run_nightly.py
+          python scenarios/batch-checks-jvm/run_nightly.py
           --workers-per-group ${{ inputs.workers_per_group || 1000 }}
           --port 18660
           --redis-url redis://127.0.0.1:6379/15
-          --output scenarios/app-checks-jvm/build/ci-nightly
+          --output scenarios/batch-checks-jvm/build/ci-nightly
       - name: Publish Step Summary
         if: always()
         run: |
-          if [ -f scenarios/app-checks-jvm/build/ci-nightly/summary.md ]; then
-            cat scenarios/app-checks-jvm/build/ci-nightly/summary.md >> "$GITHUB_STEP_SUMMARY"
+          if [ -f scenarios/batch-checks-jvm/build/ci-nightly/summary.md ]; then
+            cat scenarios/batch-checks-jvm/build/ci-nightly/summary.md >> "$GITHUB_STEP_SUMMARY"
           fi
       - name: Upload safe evidence
         if: always()
         uses: actions/upload-artifact@v7.0.1
         with:
-          name: scenario-nightly-app-checks-1k-${{ github.run_attempt }}
+          name: scenario-nightly-batch-checks-1k-${{ github.run_attempt }}
           path: |
-            scenarios/app-checks-jvm/build/ci-nightly/summary.json
-            scenarios/app-checks-jvm/build/ci-nightly/summary.md
-            scenarios/app-checks-jvm/build/ci-nightly/process-resources.jsonl
+            scenarios/batch-checks-jvm/build/ci-nightly/summary.json
+            scenarios/batch-checks-jvm/build/ci-nightly/summary.md
+            scenarios/batch-checks-jvm/build/ci-nightly/process-resources.jsonl
           if-no-files-found: warn
           retention-days: 7
 
-  app-checks-retention:
-    name: App Checks 10k/100k Finite Retention & Purge
+  batch-checks-retention:
+    name: Batch Checks 10k/100k Finite Retention & Purge
     needs: build-preview
-    if: github.event_name == 'schedule' || inputs.suite == 'all' || inputs.suite == 'app-checks-retention'
+    if: github.event_name == 'schedule' || inputs.suite == 'all' || inputs.suite == 'batch-checks-retention'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     services:
@@ -151,7 +151,7 @@ jobs:
         with:
           name: scenario-nightly-preview-${{ github.run_attempt }}
           path: distribution/server/build/preview
-      - name: Run 10k/100k App Checks finite storage retention proof
+      - name: Run 10k/100k Batch Checks finite storage retention proof
         run: >-
           python integrations/scenario-coexistence/run_retention_proof.py
           --app-count ${{ inputs.workers_per_group || 1000 }}
@@ -162,7 +162,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7.0.1
         with:
-          name: scenario-nightly-app-checks-retention-${{ github.run_attempt }}
+          name: scenario-nightly-batch-checks-retention-${{ github.run_attempt }}
           path: |
             integrations/scenario-coexistence/build/ci-retention/summary.json
             integrations/scenario-coexistence/build/ci-retention/heap-samples.txt

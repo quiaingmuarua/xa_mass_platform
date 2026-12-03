@@ -24,9 +24,9 @@ export const developmentRoles: readonly RoleDefinition[] = [
       "runtime.view",
       "messages.use",
       "sms.use",
-      "app-checks.tasks",
-      "app-checks.configuration",
-      "app-checks.diagnostics",
+      "batch-checks.tasks",
+      "batch-checks.configuration",
+      "batch-checks.diagnostics",
       "reference.view",
       "demo.control"
     ],
@@ -37,10 +37,10 @@ export const developmentRoles: readonly RoleDefinition[] = [
   {
     id: "operator",
     label: "普通用户",
-    permissions: ["console.view", "credits.view", "app-checks.tasks", "messages.use"],
+    permissions: ["console.view", "credits.view", "batch-checks.tasks", "messages.use"],
     taskScope: "own",
     projectScope: "assigned",
-    home: "/app-checks"
+    home: "/batch-checks"
   }
 ];
 
@@ -56,12 +56,12 @@ export const developmentUsers: readonly ConsoleUser[] = Object.freeze([
     userId: "1001",
     displayName: "用户 A",
     role: "operator",
-    projectIds: Object.freeze(["app-checks", "messages"])
+    projectIds: Object.freeze(["batch-checks", "messages"])
   }),
   Object.freeze({
     userId: "1002",
     displayName: "用户 B",
     role: "operator",
-    projectIds: Object.freeze(["app-checks", "messages"])
+    projectIds: Object.freeze(["batch-checks", "messages"])
   })
 ]);

@@ -15,7 +15,7 @@ public class ConsoleFrontendConfiguration implements WebMvcConfigurer {
         for (String path : new String[]{"/sms", "/sms/",
                 "/sms/metrics", "/sms/metrics/", "/messages", "/messages/",
                 "/messages/tasks/{taskId}", "/messages/tasks/{taskId}/",
-                "/app-checks", "/app-checks/", "/app-checks/tasks/{taskId}", "/app-checks/tasks/{taskId}/"}) {
+                "/batch-checks", "/batch-checks/", "/batch-checks/tasks/{taskId}", "/batch-checks/tasks/{taskId}/"}) {
             registry.addViewController(path).setViewName("forward:/index.html");
         }
     }

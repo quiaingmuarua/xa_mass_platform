@@ -256,7 +256,7 @@ async function changeTask(action: "approve" | "close", id = taskId.value) {
     current.taskId !== id ||
     !canManageRawTask(current, projectId, fresh.value) ||
     (action === "approve" &&
-      current.task?.metadata["server.inputOwner"] === "app-checks")
+      current.task?.metadata["server.inputOwner"] === "batch-checks")
   )
     return;
   try {
@@ -667,10 +667,10 @@ function returnSubmission() {
                   <router-link
                     v-if="
                       detail.scoreBand === 'pre_review' &&
-                      detail.task?.metadata['server.inputOwner'] === 'app-checks'
+                      detail.task?.metadata['server.inputOwner'] === 'batch-checks'
                     "
                     class="tw-link"
-                    :to="`/app-checks/tasks/${encodeURIComponent(detail.taskId)}`"
+                    :to="`/batch-checks/tasks/${encodeURIComponent(detail.taskId)}`"
                   >
                     前往批量检查页确认费用并启动
                   </router-link>

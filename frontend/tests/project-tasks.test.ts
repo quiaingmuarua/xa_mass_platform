@@ -142,7 +142,7 @@ it("Mock has a consistent directory and no service requests", async () => {
   );
   const projects = await source.list();
   expect(projects.map((project) => project.projectId)).toEqual(
-    expect.arrayContaining(["messages", "app-checks"])
+    expect.arrayContaining(["messages", "batch-checks"])
   );
   for (const project of projects) {
     const result = await source.tasks(project.projectId);

@@ -2,7 +2,7 @@ package com.xa.mass.serverboot;
 
 import com.xa.mass.kernel.score.TaskScoreBandCore;
 import com.xa.mass.kernel.worker.WorkerResourceCatalog;
-import com.xa.mass.scenario.appchecks.AppCheckTaskService;
+import com.xa.mass.scenario.batchchecks.BatchCheckTaskService;
 import com.xa.mass.scenario.messages.MessageTaskService;
 import com.xa.mass.scenario.sms.SmsReceptionService;
 import com.xa.mass.server.project.ProjectDirectory;
@@ -58,31 +58,31 @@ class ConsumerBusinessIntegrationTest {
         String chargeRequestId = UUID.randomUUID().toString();
         var approval = Map.of("expectedItemCount", 3, "credits", Map.of("requestId", chargeRequestId, "expectedSeedCount", 3, "expectedAmount", 3));
         try (var server = start()) {
-            assertThat(server.getBean(AppCheckTaskService.class).isRunning()).isTrue();
+            assertThat(server.getBean(BatchCheckTaskService.class).isRunning()).isTrue();
             assertThat(server.getBean(MessageTaskService.class).isRunning()).isTrue();
             assertNoSms(server);
-            assertThat(server.getBean(ProjectDirectory.class).projects()).containsOnlyKeys("default", "app-checks", "messages");
+            assertThat(server.getBean(ProjectDirectory.class).projects()).containsOnlyKeys("default", "batch-checks", "messages");
             var workers = server.getBean(WorkerResourceCatalog.class);
             assertThat(workers.sampleWorkerGroupDescriptors(10)).containsOnlyKeys(GROUP);
             assertThat(workers.sampleWorkerDescriptors(GROUP, 1)).isEmpty();
             assertThat(server.getBean(TaskScoreBandCore.class).previewScoreStates(1)).isEmpty();
-            assertThat((List<?>) call("GET", "/api/v1/app-checks/catalog", null).get("checks")).hasSize(1);
+            assertThat((List<?>) call("GET", "/api/v1/batch-checks/catalog", null).get("checks")).hasSize(1);
             assertThat((List<?>) call("GET", "/api/v1/messages/catalog", null).get("applications")).hasSize(1);
 
-            checks = (String) call("POST", "/api/v1/app-checks/tasks", checkRequest).get("taskId");
+            checks = (String) call("POST", "/api/v1/batch-checks/tasks", checkRequest).get("taskId");
             messages = (String) call("POST", "/api/v1/messages/tasks", messageRequest).get("taskId");
-            var imported = text("/api/v1/app-checks/tasks/" + checks + "/seeds:import", "a\nabc\n中文");
+            var imported = text("/api/v1/batch-checks/tasks/" + checks + "/seeds:import", "a\nabc\n中文");
             assertThat(Jsons.parseObject(imported.body())).containsEntry("itemCount", 3L).containsEntry("addedCount", 3L);
-            assertThat(Jsons.parseObject(text("/api/v1/app-checks/tasks/" + checks + "/seeds:import", "a\nabc\n中文").body()))
+            assertThat(Jsons.parseObject(text("/api/v1/batch-checks/tasks/" + checks + "/seeds:import", "a\nabc\n中文").body()))
                     .containsEntry("addedCount", 0L).containsEntry("existingCount", 3L);
             assertThat(Jsons.parseObject(text("/api/v1/messages/tasks/" + messages + "/recipients:import", "+8613800000000").body()))
                     .containsEntry("confirmedAddedCount", 1L);
-            for (var pair : Map.of("app-checks", checks, "messages", messages).entrySet()) {
+            for (var pair : Map.of("batch-checks", checks, "messages", messages).entrySet()) {
                 var detail = call("GET", "/api/v1/projects/" + pair.getKey() + "/tasks/" + pair.getValue(), null);
                 assertThat(detail).containsEntry("scoreBand", "pre_review");
                 assertThat((Map<String,Object>) detail.get("task")).containsEntry("workerGroupId", GROUP);
             }
-            assertThat(call("GET", "/api/v1/app-checks/tasks/" + checks + "/credits", null))
+            assertThat(call("GET", "/api/v1/batch-checks/tasks/" + checks + "/credits", null))
                     .containsEntry("unitPrice", 1L).containsEntry("seedCount", 3L).containsEntry("amount", 3L);
             call("POST", "/api/v1/users/1000/credits/adjustments", Map.of("requestId", UUID.randomUUID().toString(), "delta", 20, "reason", "Local consumer proof"));
 
@@ -106,7 +106,7 @@ class ConsumerBusinessIntegrationTest {
                 call("POST", "/api/v1/tasks/" + checks + "/approve", approval);
                 worker.start();
                 call("POST", "/api/v1/tasks/" + messages + "/approve", Map.of("expectedItemCount", 1));
-                await(() -> terminal("app-checks", checks) && terminal("messages", messages));
+                await(() -> terminal("batch-checks", checks) && terminal("messages", messages));
                 assertThat(call("GET", "/api/v1/users/1000/credits", null)).containsEntry("balance", 17L);
                 assertCheckResults(checks, worker.snapshot("one").workerId());
                 assertThat(messageResult(messages)).containsEntry("status", "SENT").containsEntry("body", messageRequest.get("body"))
@@ -121,7 +121,7 @@ class ConsumerBusinessIntegrationTest {
                     assertThat(terminal("messages", messages)).isTrue();
                 }
                 assertThat(messageResult(messages)).containsEntry("reply", "local reply");
-                csv = export("/api/v1/app-checks/tasks/" + checks + "/results:export").body();
+                csv = export("/api/v1/batch-checks/tasks/" + checks + "/results:export").body();
                 assertThat(csv.lines()).hasSize(4);
                 for (String expected : GOLDENS.values()) assertThat(csv).contains(expected);
                 messageJsonl = export("/api/v1/tasks/" + messages + "/results:export").body();
@@ -135,15 +135,15 @@ class ConsumerBusinessIntegrationTest {
         try (var server = start()) {
             assertNoSms(server);
             assertThat(Files.readString(root.resolve("data/configuration.json"))).isEqualTo(configuration);
-            assertThat(call("POST", "/api/v1/app-checks/tasks", checkRequest)).containsEntry("taskId", checks);
+            assertThat(call("POST", "/api/v1/batch-checks/tasks", checkRequest)).containsEntry("taskId", checks);
             assertThat(call("POST", "/api/v1/messages/tasks", messageRequest)).containsEntry("taskId", messages);
-            assertThat(call("GET", "/api/v1/app-checks/tasks/" + checks + "/credits?requestId=" + chargeRequestId, null))
+            assertThat(call("GET", "/api/v1/batch-checks/tasks/" + checks + "/credits?requestId=" + chargeRequestId, null))
                     .containsEntry("status", "closed").containsEntry("requestStatus", "applied").containsEntry("amount", 3L);
             assertThat(call("GET", "/api/v1/users/1000/credits", null)).containsEntry("balance", 17L);
-            assertThat(terminal("app-checks", checks)).isTrue();
+            assertThat(terminal("batch-checks", checks)).isTrue();
             assertThat(terminal("messages", messages)).isTrue();
             assertThat(messageResult(messages)).containsEntry("status", "REPLIED").containsEntry("reply", "local reply");
-            assertThat(export("/api/v1/app-checks/tasks/" + checks + "/results:export").body().lines())
+            assertThat(export("/api/v1/batch-checks/tasks/" + checks + "/results:export").body().lines())
                     .containsExactlyInAnyOrderElementsOf(csv.lines().toList());
             assertThat(export("/api/v1/tasks/" + messages + "/results:export").body()).isEqualTo(messageJsonl);
         }
@@ -154,12 +154,12 @@ class ConsumerBusinessIntegrationTest {
         var configuration = writeConfiguration();
         if (missing.equals("applications")) configuration.keySet().removeIf(name -> name.startsWith("xa.mass.scenarios.messages.applications"));
         else {
-            if (missing.equals("checks") || missing.equals("path")) configuration.remove("xa.mass.scenarios.app-checks.configuration.path");
-            if (missing.equals("checks") || missing.equals("seed")) configuration.remove("xa.mass.scenarios.app-checks.configuration.seed");
+            if (missing.equals("checks") || missing.equals("path")) configuration.remove("xa.mass.scenarios.batch-checks.configuration.path");
+            if (missing.equals("checks") || missing.equals("seed")) configuration.remove("xa.mass.scenarios.batch-checks.configuration.seed");
         }
         Files.writeString(root.resolve("Runtime 配置.yaml"), Jsons.toJson(configuration));
         assertThatThrownBy(() -> { try (var ignored = start()) { } })
-                .hasStackTraceContaining(missing.equals("applications") ? "Messages applications must be explicitly configured" : "App Checks configuration");
+                .hasStackTraceContaining(missing.equals("applications") ? "Messages applications must be explicitly configured" : "Batch Checks configuration");
         assertThatThrownBy(() -> {
             try (var socket = new Socket()) { socket.connect(new InetSocketAddress("127.0.0.1", adapter), 200); }
         }).isInstanceOf(java.io.IOException.class);
@@ -193,8 +193,8 @@ class ConsumerBusinessIntegrationTest {
         host.put("xa.mass.redis.url", redis); host.put("xa.mass.redis.scope", scope);
         host.put("xa.mass.task-retention.database-path", java.nio.file.Path.of("build", "task-history-fixtures", scope + ".sqlite").toAbsolutePath().toString());
         host.put("xa.mass.task-retention.enabled", false);
-        host.put("xa.mass.scenarios.app-checks.configuration.path", root.resolve("data/configuration.json").toString());
-        host.put("xa.mass.scenarios.app-checks.configuration.seed", root.resolve("checks.json").toUri().toString());
+        host.put("xa.mass.scenarios.batch-checks.configuration.path", root.resolve("data/configuration.json").toString());
+        host.put("xa.mass.scenarios.batch-checks.configuration.seed", root.resolve("checks.json").toUri().toString());
         host.put("xa.mass.worker-delivery.adapter.instances.runtime-websocket.listen-port", adapter);
         host.put("xa.mass.worker-endpoints.endpoints.runtime-websocket.public-uri", "ws://127.0.0.1:" + adapter + "/api/v1/worker-delivery/websocket");
         // No Scenario enabled flags: this proves the actual consumer profile defaults.
@@ -230,7 +230,7 @@ class ConsumerBusinessIntegrationTest {
             observed.add(seed);
         }
         assertThat(observed).containsExactlyInAnyOrderElementsOf(GOLDENS.keySet());
-        var answers = (List<Map<String,Object>>) call("GET", "/api/v1/app-checks/tasks/" + task + "/results", null).get("results");
+        var answers = (List<Map<String,Object>>) call("GET", "/api/v1/batch-checks/tasks/" + task + "/results", null).get("results");
         assertThat(answers).hasSize(3).allSatisfy(row -> {
             String seed = (String) row.get("seed");
             assertThat(row).doesNotContainKey("contentError").containsEntry("matched", GOLDENS.get(seed).startsWith("0"));

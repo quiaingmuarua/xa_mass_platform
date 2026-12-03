@@ -8,7 +8,7 @@ import com.xa.mass.server.task.call.TaskCallSubmissionService;
 import com.xa.mass.server.project.ProjectDirectory;
 import com.xa.mass.scenario.sms.SmsReceptionService;
 import com.xa.mass.scenario.messages.MessageTaskService;
-import com.xa.mass.scenario.appchecks.AppCheckTaskService;
+import com.xa.mass.scenario.batchchecks.BatchCheckTaskService;
 import com.xa.mass.serverboot.PreviewConfiguration;
 import com.xa.mass.workerdelivery.adapter.application.WorkerDeliveryAdapterManager;
 import java.util.List;
@@ -52,10 +52,10 @@ class ScenarioLifecycleTest {
                     "xa.mass.scenarios.messages.applications[0].label", "Demo",
                     "xa.mass.scenarios.messages.applications[0].worker-group-id", "demo-sim")));
             context.getEnvironment().getPropertySources().addFirst(new org.springframework.core.env.MapPropertySource(
-                    "app-checks-storage", com.xa.mass.serverboot.AppCheckConfigurationFixture.properties(10)));
+                    "batch-checks-storage", com.xa.mass.serverboot.BatchCheckConfigurationFixture.properties(10)));
             context.getBeanFactory().addBeanPostProcessor(new BeanPostProcessor() {
                 @Override public Object postProcessAfterInitialization(Object bean, String name) {
-                    if (bean instanceof SmsReceptionService || bean instanceof MessageTaskService || bean instanceof AppCheckTaskService)
+                    if (bean instanceof SmsReceptionService || bean instanceof MessageTaskService || bean instanceof BatchCheckTaskService)
                         scenarios.add((SmartLifecycle) bean);
                     return bean;
                 }
@@ -84,7 +84,7 @@ class ScenarioLifecycleTest {
             context.registerBean(ServerConfiguredRuntimeLifecycleHost.class, () -> platform,
                     definition -> definition.setDestroyMethodName("stop"));
             context.getEnvironment().getPropertySources().addFirst(new org.springframework.core.env.MapPropertySource(
-                    "batch-checks-enabled", java.util.Map.of("xa.mass.scenarios.app-checks.enabled", true)));
+                    "batch-checks-enabled", java.util.Map.of("xa.mass.scenarios.batch-checks.enabled", true)));
             context.register(PreviewConfiguration.class, com.xa.mass.serverboot.BatchChecksConfiguration.class,
                     com.xa.mass.serverboot.MessagesConfiguration.class);
             doAnswer(call -> { events.add("platform-start"); return null; }).when(adapters).start();
@@ -94,7 +94,7 @@ class ScenarioLifecycleTest {
                 events.add("register");
                 if (registrationCount.incrementAndGet() == failedRegistration)
                     throw new IllegalStateException("registration unavailable");
-                if (project.equals("app-checks")) assertThat(id).isIn("app-a-sim", "app-b-sim", "demo-sim");
+                if (project.equals("batch-checks")) assertThat(id).isIn("app-a-sim", "app-b-sim", "demo-sim");
                 else assertThat(id).isEqualTo("demo-sim");
             };
             doAnswer(call -> { observe.accept(call.getArgument(0), call.getArgument(1)); return null; })

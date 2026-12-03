@@ -31,7 +31,7 @@ REQUIRED_DOCS = {
     "server_boot_jvm/README.md": "Status: current",
     "scenarios/sms-reception-jvm/README.md": "Status: current",
     "scenarios/message-campaigns-jvm/README.md": "Status: current",
-    "scenarios/app-checks-jvm/README.md": "Status: current",
+    "scenarios/batch-checks-jvm/README.md": "Status: current",
     "transport/README.md": "Status: repository-local",
     "doc/guide/index.md": "Status: current",
     "doc/guide/first-task.md": "Status: current",

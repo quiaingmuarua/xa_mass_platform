@@ -92,7 +92,7 @@ class MessagesAssemblyIntegrationTest {
             fixture.start(true, Map.of("xa.mass.kernel-pacer.enabled", "true"));
             assertThat(fixture.get("/api/v1/messages/catalog").statusCode()).isEqualTo(200);
             assertThat(fixture.get("/api/v1/sms/catalog").statusCode()).isEqualTo(404);
-            assertThat(fixture.get("/api/v1/app-checks/catalog").statusCode()).isEqualTo(404);
+            assertThat(fixture.get("/api/v1/batch-checks/catalog").statusCode()).isEqualTo(404);
             assertThat(fixture.context.getBean(ProjectDirectory.class).projects()).containsOnlyKeys("messages");
             channel.lab().hold(true);
             var manager = new AtomicReference<JavaWorkerManager>();

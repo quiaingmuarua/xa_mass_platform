@@ -7,9 +7,9 @@ xa:
     users:
       seed: file:/replace/with/absolute/users.json
     scenarios:
-      app-checks:
+      batch-checks:
         configuration:
-          path: /replace/with/absolute/data/app-checks/configuration.json
+          path: /replace/with/absolute/data/batch-checks/configuration.json
           seed: file:/replace/with/absolute/inputs/batch-checks-configuration.json
       messages:
         applications:

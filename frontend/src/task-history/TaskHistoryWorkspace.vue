@@ -4,8 +4,8 @@ import { useRoute, useRouter } from "vue-router";
 import { canUseConsole } from "@/access-policy";
 import { captureTaskCaller, consoleIdentity } from "@/console-identity";
 import { ProjectRequestError } from "@/task-management/projects";
-import { resultDescription } from "@/app-checks/workbench";
-import type { CheckResult } from "@/app-checks/model";
+import { resultDescription } from "@/batch-checks/workbench";
+import type { CheckResult } from "@/batch-checks/model";
 import { historySourceKey, historySessionsKey, type HistorySession } from "./context";
 import { historyKind, historySourceLabel, matchesRuntime } from "./navigation";
 import type { HistoryFilters, TaskHistorySource } from "./source";
@@ -273,7 +273,7 @@ function pretty(value: unknown) {
   return JSON.stringify(value, null, 2);
 }
 function answer(row: Record<string, unknown>) {
-  if (kind.value === "app-checks") return resultDescription(row as CheckResult);
+  if (kind.value === "batch-checks") return resultDescription(row as CheckResult);
   const stages: Record<string, string> = {
     SENT: "已发送",
     DELIVERED: "已送达",
@@ -491,7 +491,7 @@ onBeforeUnmount(() => {
             </el-tab-pane>
             <el-tab-pane label="结果" name="results">
               <div class="history-controls">
-                <template v-if="kind === 'app-checks'">
+                <template v-if="kind === 'batch-checks'">
                   <el-button
                     :disabled="!canExport || !!detail.previewError"
                     @click="download()"
@@ -539,7 +539,7 @@ onBeforeUnmount(() => {
               >
                 <el-table-column prop="messageId" label="messageId" min-width="140" />
                 <el-table-column
-                  v-if="kind === 'app-checks'"
+                  v-if="kind === 'batch-checks'"
                   prop="seed"
                   label="种子"
                   min-width="130"

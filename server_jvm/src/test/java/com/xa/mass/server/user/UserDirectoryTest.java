@@ -34,7 +34,7 @@ class UserDirectoryTest {
 
     private static ProjectDirectory projects() {
         return new ProjectDirectory(new ProjectAssemblyProperties(List.of(
-                new ProjectDefinition("messages", List.of("g"), null), new ProjectDefinition("app-checks", List.of("g"), null))), List.of());
+                new ProjectDefinition("messages", List.of("g"), null), new ProjectDefinition("batch-checks", List.of("g"), null))), List.of());
     }
     private UserDirectory writable() { return TaskCallers.writableDevelopmentDirectory(temp, projects()); }
     private static UserDirectory builtIn() throws IOException {
@@ -80,9 +80,9 @@ class UserDirectoryTest {
                     .andExpect(jsonPath("$.hasAccessKey").value(false));
             client.perform(put("/api/v1/users/userc").header("Authorization", bearer("1000"))
                             .contentType(MediaType.APPLICATION_JSON).content("""
-                            {"displayName":"User C updated","role":"operator","projectIds":["app-checks"]}
+                            {"displayName":"User C updated","role":"operator","projectIds":["batch-checks"]}
                             """))
-                    .andExpect(status().isOk()).andExpect(jsonPath("$.projectIds[0]").value("app-checks"));
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.projectIds[0]").value("batch-checks"));
             client.perform(get("/api/v1/users").header("Authorization", bearer("1001")))
                     .andExpect(status().isOk()).andExpect(jsonPath("$[3].displayName").value("User C updated"))
                     .andExpect(jsonPath("$[0].hasAccessKey").value(true))
@@ -100,8 +100,8 @@ class UserDirectoryTest {
         client.perform(get("/api/v1/me").header("Authorization", bearer("1001")))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.userId").value("1001"))
                 .andExpect(jsonPath("$.role.id").value("operator"))
-                .andExpect(jsonPath("$.role.permissions").value(org.hamcrest.Matchers.hasItem("app-checks.tasks")))
-                .andExpect(jsonPath("$.projectIds[0]").value("app-checks"));
+                .andExpect(jsonPath("$.role.permissions").value(org.hamcrest.Matchers.hasItem("batch-checks.tasks")))
+                .andExpect(jsonPath("$.projectIds[0]").value("batch-checks"));
         for (var header : List.of("", "Bearer ", "Bearer xak_dev_missing", "Basic eGFrX2Rldl8xMDAw", "Bearer not-a-key"))
             client.perform(header.isEmpty() ? get("/api/v1/me") : get("/api/v1/me").header("Authorization", header))
                     .andExpect(status().isUnauthorized()).andExpect(header().string("WWW-Authenticate", "Bearer"))
@@ -130,7 +130,7 @@ class UserDirectoryTest {
             var admin = state.authenticate(devKey("1000"));
             var granted = new java.util.ArrayList<>(List.of("messages"));
             var user = state.create(admin, new UserDirectory.User("userc", "C", "operator", granted));
-            granted.add("app-checks");
+            granted.add("batch-checks");
             assertThat(user.projectIds()).containsExactly("messages");
             assertThatThrownBy(() -> user.projectIds().add("sms")).isInstanceOf(UnsupportedOperationException.class);
         }
@@ -172,7 +172,7 @@ class UserDirectoryTest {
             actor.requireProject("messages");
             assertThatThrownBy(() -> actor.requireProject("other")).isInstanceOf(ServerException.class);
             assertThatThrownBy(() -> actor.selectUser("1002")).isInstanceOf(ServerException.class);
-            state.update(admin, "1001", new UserDirectory.UpdateUser("A", "operator", List.of("app-checks")));
+            state.update(admin, "1001", new UserDirectory.UpdateUser("A", "operator", List.of("batch-checks")));
             actor.requireProject("messages");
             assertThatThrownBy(() -> state.authenticate(devKey("1001")).requireProject("messages")).isInstanceOf(ServerException.class);
             state.update(admin, "1001", new UserDirectory.UpdateUser("A", "admin", List.of()));

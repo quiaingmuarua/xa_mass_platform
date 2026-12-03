@@ -26,7 +26,7 @@ public final class AndroidWorkerWindowPoolMain {
     }
     private void run() {
         require(options.phase().equals("initial"), "phase");
-        for (String path : List.of("/api/v1/app-checks/catalog", "/api/v1/messages/catalog", "/api/v1/sms/catalog"))
+        for (String path : List.of("/api/v1/batch-checks/catalog", "/api/v1/messages/catalog", "/api/v1/sms/catalog"))
             require(http.sendText("GET", path, null, "application/json", "scenario-absent").statusCode() == 404, "scenario-absent");
         var bindings = request("GET", "/api/v1/runtime-view/worker-groups/" + GROUP + "/bindings", null);
         var pools = rows(bindings.get("fixedWindowPools"));

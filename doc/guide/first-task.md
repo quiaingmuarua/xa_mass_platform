@@ -77,9 +77,9 @@ CSV 应包含三个有效答案，其中满足 2 条、不满足 1 条。预览�
 
 ## 这条教程依赖什么
 
-生效配置来自 [Preview 检查 seed](../../scenarios/app-checks-jvm/src/main/resources/app-checks/preview-configuration.json)；
+生效配置来自 [Preview 检查 seed](../../scenarios/batch-checks-jvm/src/main/resources/batch-checks/preview-configuration.json)；
 Host 通过 [products.json](../../worker_simulator_jvm/config/products.json) 安装
 `extension.worker.string.md5.batch`。
 种子分组、费用、结果和保存配置的完整规则属于
-[Batch Checks Owner](../../scenarios/app-checks-jvm/README.md)。
+[Batch Checks Owner](../../scenarios/batch-checks-jvm/README.md)。
 更大的数据集或其他检查能力从[批量检查使用说明](usage/batch-checks.md)继续。

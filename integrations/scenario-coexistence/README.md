@@ -19,7 +19,7 @@ The proof neither searches for a suitable seed nor repairs sampled quotas.
 ## Finite storage acceptance
 
 `run_retention_proof.py` is an opt-in storage workload, separate from the small
-business traversal above. It runs 10,000 and 100,000 App Checks Items both to
+business traversal above. It runs 10,000 and 100,000 Batch Checks Items both to
 natural completion and with an early close, in one fresh Preview scope with
 2,000 Workers per App. Product mutations use HTTP; read-only Redis key sizes and
 existence checks are allowed here specifically to verify resource reclamation.
@@ -60,10 +60,10 @@ The `functional` and `lifecycle` worlds retain 12 Demo Workers (four per country
 and no App Workers. The `pool-selection` world has the same deterministic 12-Worker
 population in each of Demo, App A and App B, with nonoverlapping phone ranges.
 These receipt fixtures explicitly select lab-json; Preview itself defaults to text.
-Every scenario starts an independent scope, inventory and App Checks configuration
+Every scenario starts an independent scope, inventory and Batch Checks configuration
 JSON file (a sibling of that private inventory). The packaged seed is used only on
 first initialization; no shared Preview configuration file is reused. Window overrides belong to
-the isolated host startup configuration, not the Batch Checks document. App Checks retains its
+the isolated host startup configuration, not the Batch Checks document. Batch Checks retains its
 independent one-shot witness in the same CI lane.
 Its Project binds Demo plus App A/B: Demo hosts carrier and local text checks,
 while App A/B retain registration checks. The Pool fixture asserts those exact
@@ -131,7 +131,7 @@ counts and no Lab message. It is not a throughput or large-input proof.
 
 No SMS request or RPC Item is created in this world. SMS explicitly prepares one
 shared RPC Task, which must remain running-initial before and after the workload.
-Messages and App Checks must contain no long-lived RPC Task. These checks preserve
+Messages and Batch Checks must contain no long-lived RPC Task. These checks preserve
 the premise that no hidden task supplies competing Country/window refill demand.
 
 This separation makes the resource premise explicit: the ordinary query witness
@@ -243,7 +243,7 @@ python integrations/scenario-coexistence/run_proof.py --scenario pool-selection 
 
 Ordinary `product_coexistence` Proof CI runs source functional, Pool selection and
 lifecycle, plus fresh ZIP functional and Pool selection. Each proof has its own
-step, output directory, port and scope. App Checks also runs in independent source
+step, output directory, port and scope. Batch Checks also runs in independent source
 and ZIP steps, with the public development access key and saved-creator checks.
 The existing Coexistence runner additionally performs a GET-only documentation
 delivery check against that run's supplied frontend: `/docs`, `/docs/`, the
@@ -253,9 +253,9 @@ must return 404. Source and fresh-ZIP runs use the same check and record its
 page/asset counts and commit in `summary.documentation`. This is static HTTP
 delivery evidence; it does not replace the business oracles below or assert
 browser interaction, search results or rendered diagrams.
-App Checks uses two startup seed fixtures for success/failure and negative/mixed
+Batch Checks uses two startup seed fixtures for success/failure and negative/mixed
 answers; the lightweight create request carries no execution parameters;
-its [Owner](../../scenarios/app-checks-jvm/README.md#装配与证明) defines the separate
+its [Owner](../../scenarios/batch-checks-jvm/README.md#装配与证明) defines the separate
 caller/ownership proof and its limits. After common preparation succeeds, one proof failure does not skip
 the others; ZIP execution additionally requires successful archive validation.
 Cancellation stops further execution and any required failure still fails the job,

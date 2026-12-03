@@ -22,7 +22,7 @@ definition. The strict properties object also validates the enable switch.
 See [Messages deployment](../distribution/server/src/main/dist/examples/messages/README.md).
 
 Batch Checks is independently selected by the strict Boolean
-`xa.mass.scenarios.app-checks.enabled` (enabled by consumer and Preview; off in the base/default profile). Boot binds its properties
+`xa.mass.scenarios.batch-checks.enabled` (enabled by consumer and Preview; off in the base/default profile). Boot binds its properties
 but imports the Scenario only when enabled. It requires explicit
 `configuration.path` and `configuration.seed`. Consumer supplies these through
 external YAML and may explicitly disable Messages for a checks-only composition.
@@ -42,7 +42,7 @@ loads Messages and Batch Checks using required external configuration; either ca
 be disabled explicitly. It never imports SMS. Missing enabled-business configuration
 fails startup instead of borrowing Preview bindings. `preview` imports [SMS Reception](../scenarios/sms-reception-jvm/README.md),
 [Message Campaigns](../scenarios/message-campaigns-jvm/README.md) and
-[App Checks](../scenarios/app-checks-jvm/README.md). There is one
+[Batch Checks](../scenarios/batch-checks-jvm/README.md). There is one
 fixed preview assembly. Messages and Batch Checks also have explicit independent
 enable switches, without adding per-business deployment profiles. SMS retains its
 existing Preview-only Group binding and startup behavior.
@@ -60,7 +60,7 @@ Preview's host configuration and enabled module declarations form this topology:
 | `default` | All currently registered Groups, read on demand | Explicit raw Task workspace; existing Group capabilities are reused |
 | `sms` | `demo-sim` | String/SMS/Messages events; Partitioned SMS, Country and Messaging Pools; independent `worker.phone` query |
 | `messages` | `demo-sim`, `app-a-sim`, `app-b-sim` | `extension.worker.message.send`; Group-isolated Messaging Pool and `worker.messaging.available` |
-| `app-checks` | `app-a-sim`, `app-b-sim`, `demo-sim`, derived from checks | App A/B registration uses assignment-window; Demo carrier batch, uint32-prime and MD5 batch use Any. Queries are `worker.assignment.available` and `worker.any` |
+| `batch-checks` | `app-a-sim`, `app-b-sim`, `demo-sim`, derived from checks | App A/B registration uses assignment-window; Demo carrier batch, uint32-prime and MD5 batch use Any. Queries are `worker.assignment.available` and `worker.any` |
 
 Explicit RPC preparation for `demo-sim` retains the host-configured Partitioned SMS supply;
 that Group also enables Any for Batch Checks. Raw finite Tasks may explicitly supply Country or Any.
@@ -73,14 +73,14 @@ labels and Groups. One module-owned Project and its batched resource requirement
 use those same Groups. There is no default application or old single Group alias.
 The shared String Bean remains for SMS. New API creation requires an application;
 only Messaging Pool selection is used. Simulator App Workers install both Messages
-and App Checks, with explicit nonoverlapping phone ranges and country Properties.
+and Batch Checks, with explicit nonoverlapping phone ranges and country Properties.
 
-The Preview seed binds each App Group to `assignment-window`. App Checks owns its JSON configuration file
+The Preview seed binds each App Group to `assignment-window`. Batch Checks owns its JSON configuration file
 and reads one immutable startup snapshot. That snapshot contributes the Project,
 resource requirements and Catalog. Host bindings separately own window definitions and projections.
-Boot passes `xa.mass.scenarios.app-checks.configuration.path` through
-`XA_MASS_APP_CHECKS_CONFIG_PATH`, and `configuration.seed` through `XA_MASS_APP_CHECKS_SEED`
-(default `classpath:app-checks/preview-configuration.json`). The seed contains App
+Boot passes `xa.mass.scenarios.batch-checks.configuration.path` through
+`XA_MASS_BATCH_CHECKS_CONFIG_PATH`, and `configuration.seed` through `XA_MASS_BATCH_CHECKS_SEED`
+(default `classpath:batch-checks/preview-configuration.json`). The seed contains App
 A/B plus Demo checks and is used only for a missing configuration file. Host window bindings own the 60000 ms/10 limits.
 Generic Matching Group binding still holds only enablement. Boot does not read or write the scenario file;
 ordinary platform composition does not instantiate the scenario store.
@@ -95,7 +95,7 @@ Messages API creation no longer exposes directed sending. Matching owns the
 [query and index contracts](../worker_matching_jvm/README.md#identity-and-phone-query-functions).
 Server initializes host Groups and validates module dependencies before Adapter
 startup. Project bindings create no Tasks. SMS prepares one shared RPC Task during
-its own initialization; Messages/App Checks create only finite business Tasks, and
+its own initialization; Messages/Batch Checks create only finite business Tasks, and
 the default workbench explicitly prepares caller-named RPC Tasks. Scenarios consume
 the immutable Project directory; they do not register or amend Groups. A declaration is not evidence
 that the real Worker installed those handlers.
@@ -113,7 +113,7 @@ on this executable or the scenarios.
 ## Pages and configuration
 
 Boot forwards `/sms`, `/sms/metrics`, `/messages`,
-`/messages/tasks/{taskId}`, `/app-checks` and `/app-checks/tasks/{taskId}`
+`/messages/tasks/{taskId}`, `/batch-checks` and `/batch-checks/tasks/{taskId}`
 to the shared Console, including trailing slashes, in platform and preview
 instances. Server's generic page controller also forwards `/runtime/tasks` and `/storage/tasks`,
 including their trailing slashes, to the same Console. These routes enable no Project or API capabilities.
@@ -273,8 +273,8 @@ xa:
 List overlays replace configuration-owned Projects only. Module `ProjectDefinition`
 Beans contribute additional Projects through the same immutable directory; duplicate
 IDs across either source fail even when their Group lists match. Preview therefore
-keeps default and SMS in the list and declares Messages and App Checks through their modules. Existing
-external configurations must remove the `messages` and `app-checks` list entries and explicitly set
+keeps default and SMS in the list and declares Messages and Batch Checks through their modules. Existing
+external configurations must remove the `messages` and `batch-checks` list entries and explicitly set
 `xa.mass.scenarios.messages.applications`; neither the old single Group path nor
 the shared String Bean is a fallback.
 Changing the list does not disable an imported module. Module selection remains

@@ -559,7 +559,7 @@ def verify_preview(archive, frontend):
         if not required <= files.keys():
             raise ValueError("Incomplete Preview entrypoints")
         manifest = json.loads(files["preview-manifest.json"])
-        if manifest["scenarios"] != ["sms", "messages", "app-checks"] or manifest["processModel"] != ["server", "host"]:
+        if manifest["scenarios"] != ["sms", "messages", "batch-checks"] or manifest["processModel"] != ["server", "host"]:
             raise ValueError("Wrong default composition")
         if len(manifest["gitCommit"]) != 40:
             raise ValueError("Missing build identity")
@@ -586,7 +586,7 @@ def verify_preview(archive, frontend):
         if not any(name.startswith("worker-simulator/lib/xa-mass-worker-simulator-") for name in files):
             raise ValueError("Missing actual Worker Simulator")
         if any("node_modules" in PurePosixPath(name).parts or "private" in PurePosixPath(name).parts
-                or "data/app-checks/" in name
+                or "data/batch-checks/" in name
                 or name.endswith((".jsonl", "package.json", "gradlew", "build.gradle", ".log", ".mv.db", ".trace.db", ".lock", ".tmp")) for name in files):
             raise ValueError("Source toolchain or private run material in Preview")
         with zipfile.ZipFile(io.BytesIO(files[jars[0]])) as jar:
@@ -598,14 +598,14 @@ def verify_preview(archive, frontend):
                 raise ValueError("Server embeds a separate frontend or Worker Simulator")
             if not any("xa-mass-message-campaigns-" in name for name in entries):
                 raise ValueError("Messages backend absent")
-            if not any("xa-mass-app-checks-" in name for name in entries):
-                raise ValueError("App checks backend absent")
+            if not any("xa-mass-batch-checks-" in name for name in entries):
+                raise ValueError("Batch checks backend absent")
             if any(name.startswith("BOOT-INF/lib/h2-") and name.endswith(".jar") for name in entries):
                 raise ValueError("Retired H2 runtime dependency in Preview")
-            scenario = next(name for name in entries if "xa-mass-app-checks-" in name)
+            scenario = next(name for name in entries if "xa-mass-batch-checks-" in name)
             with zipfile.ZipFile(io.BytesIO(jar.read(scenario))) as module:
-                if "app-checks/preview-configuration.json" not in module.namelist():
-                    raise ValueError("App Checks configuration seed absent")
+                if "batch-checks/preview-configuration.json" not in module.namelist():
+                    raise ValueError("Batch Checks configuration seed absent")
     return {"passed": True, "archiveSha256": hashlib.sha256(archive.read_bytes()).hexdigest(),
             "fingerprintedFiles": len(manifest["sha256"]), "unifiedFrontendFiles": len(actual),
             "gitCommit": manifest["gitCommit"], "scenarios": manifest["scenarios"]}

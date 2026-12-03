@@ -4,7 +4,7 @@ server:
 xa:
   mass:
     scenarios:
-      app-checks:
+      batch-checks:
         enabled: true
       messages:
         enabled: true

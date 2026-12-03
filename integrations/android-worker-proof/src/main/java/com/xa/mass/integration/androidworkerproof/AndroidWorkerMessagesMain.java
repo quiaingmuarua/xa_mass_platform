@@ -40,7 +40,7 @@ public final class AndroidWorkerMessagesMain {
     }
 
     private void run() throws IOException {
-        for (String path : List.of("/api/v1/app-checks/catalog", "/api/v1/sms/catalog"))
+        for (String path : List.of("/api/v1/batch-checks/catalog", "/api/v1/sms/catalog"))
             require(http.sendText("GET", path, null, "application/json", "scenario-absent").statusCode() == 404, "scenario-absent");
         var applications = rows(request("GET", "/api/v1/messages/catalog", null).get("applications"));
         require(applications.size() == 1 && "android-local".equals(applications.getFirst().get("id"))

@@ -186,7 +186,7 @@ three canonical Android configuration inputs under `examples/batch-checks`.
 They are opt-in examples, never automatically loaded profiles or writable state.
 Copy them to a deployment directory; retain actual Scenario configuration and Task
 archives outside the immutable installation. The Scenario's check configuration
-derives its `app-checks` Project membership; host Pool bindings remain independent.
+derives its `batch-checks` Project membership; host Pool bindings remain independent.
 The unchanged Preview entry is the built-in multi-Scenario demonstration.
 
 
@@ -276,7 +276,7 @@ consumer, make the business disablement explicit in its Runtime YAML:
 xa:
   mass:
     scenarios:
-      app-checks:
+      batch-checks:
         enabled: false
       messages:
         enabled: false
@@ -355,7 +355,7 @@ environment) authenticates as a dedicated least-privilege `operator` user
 (enforced via `GET /api/v1/me` and `--require-role operator`, with zero admin
 endpoints or credit self-funding), checks standing Worker readiness via
 Runtime View APIs, executes bounded public-HTTPS UTF-8 MD5 RPC calls on the
-operator's own RPC channel and a bounded `app-checks` finite batch task with
+operator's own RPC channel and a bounded `batch-checks` finite batch task with
 CSV oracle verification, and records safe summaries in GitHub Actions.
 For authorized Release Preview host upgrades, `distribution/server/upgrade_host.py`
 standardizes single-operator `operations.log` lock checks, SHA256/manifest verification,

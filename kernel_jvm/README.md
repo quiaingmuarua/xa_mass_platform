@@ -126,7 +126,7 @@ does not establish the later separate TaskItem Score promotion.
 `TaskRuntime.scanTaskItems(taskId, cursor, countHint)` reads one Item HASH page with
 an opaque Redis cursor and count hint in 1..1000. Redis may return more than the hint
 or repeat identities; the caller owns deduplication and traversal memory. Empty data
-is not an execution count. App Checks consumes this through Server admission under
+is not an execution count. Batch Checks consumes this through Server admission under
 its existing Task mutation guard, checks every Item against Item Scores and the
 complete total, then interprets grouped seeds. Kernel knows no price or account and
 gains no scheduling transition. Archived input is not reconstructed for this query.

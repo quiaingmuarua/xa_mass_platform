@@ -200,7 +200,7 @@ reception, expiry/reuse, persisted leases and unclaimed Results across actual Se
 refill recovery, and Worker property/address changes. Lifecycle witnesses actual
 Worker stop/start and old Reporter isolation. Boot composition blocks public Task
 HTTP while the Scenario calls the shared application services. Coexistence retains
-its separate Messages/App Checks witnesses.
+its separate Messages/Batch Checks witnesses.
 
 The load fixture uses 1,000 Workers (700/200/100), three applications, 60-second
 leases and 30 acquisitions/sec for 180 seconds (5,400 requests). SMS input is
@@ -224,7 +224,7 @@ to the [Pacer Owner](../../kernel_pacer_jvm/doc/dispatch/assignment-dispatch-sch
 
 The runner uses exact pre-materialized SMS-only inventory with `app_count=0`, a
 unique `test_*` scope and the packaged launcher's lifecycle/cleanup. Server restart
-reuses that invocation's App Checks configuration JSON path, along with the
+reuses that invocation's Batch Checks configuration JSON path, along with the
 same Redis scope and ports; it never inherits another environment's configuration file.
 It also preserves the private Task archive root. This restart fixture explicitly
 allows 180 unstable reconnect attempts at 500 ms intervals, covering its 60-second

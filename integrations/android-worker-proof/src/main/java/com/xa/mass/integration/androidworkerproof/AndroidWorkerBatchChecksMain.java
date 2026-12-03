@@ -37,12 +37,12 @@ public final class AndroidWorkerBatchChecksMain {
         finally { proof.evidence.write(); }
     }
     private void run() {
-        var catalog = request(user, "GET", "/api/v1/app-checks/catalog", null, 200);
+        var catalog = request(user, "GET", "/api/v1/batch-checks/catalog", null, 200);
         var checks = rows(catalog.get("checks"));
         require(checks.size() == 1 && CHECK.equals(checks.getFirst().get("checkId")), "isolated-catalog");
         for (String path : List.of("/api/v1/messages/catalog", "/api/v1/sms/catalog"))
             require(admin.sendText("GET", path, null, "application/json", "scenario-absent").statusCode() == 404, "scenario-absent");
-        var effective = object(request(admin, "GET", "/api/v1/app-checks/configuration", null, 200).get("effective"));
+        var effective = object(request(admin, "GET", "/api/v1/batch-checks/configuration", null, 200).get("effective"));
         evidence.check("configurationFingerprint", effective.get("fingerprint"));
         String taskId;
         if (options.phase().equals("initial") || window) {
@@ -60,8 +60,8 @@ public final class AndroidWorkerBatchChecksMain {
             request(admin, "POST", "/api/v1/users/1001/credits/adjustments",
                     Map.of("requestId", UUID.randomUUID().toString(), "delta", 1000, "reason", "Android finite proof"), 200);
             var create = Map.of("requestId", options.proofId(), "checkId", CHECK);
-            taskId = (String) request(user, "POST", "/api/v1/app-checks/tasks", create, 201).get("taskId");
-            require(taskId.equals(request(user, "POST", "/api/v1/app-checks/tasks", create, 201).get("taskId")), "creation-replay");
+            taskId = (String) request(user, "POST", "/api/v1/batch-checks/tasks", create, 201).get("taskId");
+            require(taskId.equals(request(user, "POST", "/api/v1/batch-checks/tasks", create, 201).get("taskId")), "creation-replay");
             var imported = importSeeds(taskId);
             require(number(imported.get("addedCount")) == seeds.size() && number(imported.get("itemCount")) == seeds.size(), "import-count");
             var repeated = importSeeds(taskId);
@@ -199,7 +199,7 @@ public final class AndroidWorkerBatchChecksMain {
     static String messageId(String seed) {
         try {
             var digest = MessageDigest.getInstance("SHA-256");
-            for (String part : List.of("app-checks/v1/text", seed)) {
+            for (String part : List.of("batch-checks/v1/text", seed)) {
                 var bytes = part.getBytes(StandardCharsets.UTF_8);
                 digest.update(ByteBuffer.allocate(4).putInt(bytes.length).array()); digest.update(bytes);
             }
@@ -234,8 +234,8 @@ public final class AndroidWorkerBatchChecksMain {
     @SuppressWarnings("unchecked") private static List<Map<String,Object>> rows(Object value) { return (List<Map<String,Object>>) value; }
     private static long number(Object value) { return ((Number) value).longValue(); }
     private static String task(String id) { return "/api/v1/tasks/" + id; }
-    private static String business(String id) { return "/api/v1/app-checks/tasks/" + id; }
-    private static String project(String id) { return "/api/v1/projects/app-checks/tasks/" + id; }
+    private static String business(String id) { return "/api/v1/batch-checks/tasks/" + id; }
+    private static String project(String id) { return "/api/v1/projects/batch-checks/tasks/" + id; }
     private static void require(boolean condition, String name) {
         if (!condition) throw new ProofFailure("batch-checks." + name, "Batch Checks assertion failed: " + name);
     }

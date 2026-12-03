@@ -18,7 +18,7 @@ export const MOCK_PROJECTS = [
     )
   },
   {
-    projectId: "app-checks",
+    projectId: "batch-checks",
     workerGroupSource: "declared" as const,
     workerGroupIds: ["app-a-sim", "app-b-sim"]
   },

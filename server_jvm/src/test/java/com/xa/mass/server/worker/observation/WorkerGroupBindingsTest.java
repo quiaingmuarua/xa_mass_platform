@@ -107,8 +107,8 @@ class WorkerGroupBindingsTest {
                 xa.mass.worker-assembly:
                   target-pools:
                     pools:
-                      app-check-target:
-                        function-name: worker.app-check.target
+                      batch-check-target:
+                        function-name: worker.batch-check.target
                         dimensions:
                           - name: country
                             source: worker
@@ -123,20 +123,20 @@ class WorkerGroupBindingsTest {
                           count-property: windowAssignmentCount
                           window-millis: 60000
                           max-count: 10
-                        cooldown-until-property: appCheckCooldownUntil
-                      app-check-secondary:
-                        function-name: worker.app-check.secondary
+                        cooldown-until-property: batchCheckCooldownUntil
+                      batch-check-secondary:
+                        function-name: worker.batch-check.secondary
                         dimensions:
                           - name: country
                             source: worker
                             property-key: country
                             required: true
-                        cooldown-until-property: appCheckCooldownUntil
+                        cooldown-until-property: batchCheckCooldownUntil
                     groups:
                       app-a:
                         pools:
-                          app-check-target: {}
-                          app-check-secondary: {}
+                          batch-check-target: {}
+                          batch-check-secondary: {}
                   feedback-projections:
                     groups:
                       app-a:
@@ -146,8 +146,8 @@ class WorkerGroupBindingsTest {
                             window-millis: 60000
                             message-events: [extension.worker.app.check]
                         failure-cooldowns:
-                          - streak-property: appCheckConsecutiveFailures
-                            cooldown-until-property: appCheckCooldownUntil
+                          - streak-property: batchCheckConsecutiveFailures
+                            cooldown-until-property: batchCheckCooldownUntil
                             failure-threshold: 3
                             cooldown-millis: 30000
                             message-events: ["*"]
@@ -165,9 +165,9 @@ class WorkerGroupBindingsTest {
             );
             assertThat(bindings.targetPoolDefinitions()).hasSize(2);
             assertThat(bindings.matchingGroups().get("app-a").pools())
-                    .containsExactlyInAnyOrder("app-check-target", "app-check-secondary");
+                    .containsExactlyInAnyOrder("batch-check-target", "batch-check-secondary");
             assertThat(bindings.matchingGroups().get("app-a").functions())
-                    .containsExactlyInAnyOrder("worker.app-check.target", "worker.app-check.secondary");
+                    .containsExactlyInAnyOrder("worker.batch-check.target", "worker.batch-check.secondary");
             var group = bindings.group("app-a");
             assertThat(group.targetPools()).hasSize(2);
             assertThat(group.feedbackProjections()).hasSize(2);
@@ -175,7 +175,7 @@ class WorkerGroupBindingsTest {
                     .containsExactlyInAnyOrder("worker.assigned", "worker.execution.failed", "worker.execution.succeeded");
         });
 
-        yamlRunner(yaml.replace("streak-property: appCheckConsecutiveFailures", "streak-property: lastAssignedAt")).run(context -> {
+        yamlRunner(yaml.replace("streak-property: batchCheckConsecutiveFailures", "streak-property: lastAssignedAt")).run(context -> {
             assertThat(context).hasNotFailed();
             var props = context.getBean(ServerWorkerAssemblyProperties.class);
             assertThatThrownBy(() -> new WorkerGroupBindings(

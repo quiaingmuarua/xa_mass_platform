@@ -105,7 +105,7 @@ class CreditAccountRedisIntegrationTest {
     }
     @Test void businessDebitHasOneTaskAssociationAndExactAttribution() throws Exception {
         adjust(100);
-        var business = new BusinessCharge("app-checks", "task-a", "batch", 3, 7);
+        var business = new BusinessCharge("batch-checks", "task-a", "batch", 3, 7);
         var debit = new Debit(UUID.randomUUID().toString(), business);
         try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
             var requests = executor.invokeAll(IntStream.range(0, 12).mapToObj(i ->
@@ -124,7 +124,7 @@ class CreditAccountRedisIntegrationTest {
         assertThat(store.transactions("1001", null, 50).response().entries()).hasSize(2);
     }
     @Test void rejectedBusinessAttemptNeedsANewIdentityAndAmountsStayExact() {
-        var business = new BusinessCharge("app-checks", "task-a", "check", MAX_POINTS, 1);
+        var business = new BusinessCharge("batch-checks", "task-a", "check", MAX_POINTS, 1);
         var debit = new Debit(UUID.randomUUID().toString(), business);
         assertThat(store.debit("1001", "1000", debit).status()).isEqualTo("rejected");
         adjust(MAX_POINTS);
@@ -133,9 +133,9 @@ class CreditAccountRedisIntegrationTest {
         assertThat(applied.transaction().business().unitPrice()).isEqualTo(MAX_POINTS);
         assertThat(applied.transaction().delta()).isEqualTo(-MAX_POINTS);
         assertThat(store.account("1001").balance()).isZero();
-        assertThatThrownBy(() -> new BusinessCharge("app-checks", "task", "check", MAX_POINTS, 2)).isInstanceOf(ServerException.class);
+        assertThatThrownBy(() -> new BusinessCharge("batch-checks", "task", "check", MAX_POINTS, 2)).isInstanceOf(ServerException.class);
         var before = connection.sync().hgetall(store.key("1001"));
-        connection.sync().hset(store.key("1001"), "business:app-checks:task-a", "broken");
+        connection.sync().hset(store.key("1001"), "business:batch-checks:task-a", "broken");
         var broken = connection.sync().hgetall(store.key("1001"));
         assertCode(() -> adjust(1), ServerErrorCode.CREDIT_UNAVAILABLE);
         assertThat(connection.sync().hgetall(store.key("1001"))).isEqualTo(broken);
@@ -203,7 +203,7 @@ class CreditAccountRedisIntegrationTest {
             store.adjust("1001", "1000", first);
             adjust(20);
             store.debit("1001", "1000", new Debit(UUID.randomUUID().toString(),
-                    new BusinessCharge("app-checks", "task-read", "check", 5, 2)));
+                    new BusinessCharge("batch-checks", "task-read", "check", 5, 2)));
 
             calls.clear();
             assertThat(store.account("1001").balance()).isEqualTo(20);
@@ -230,12 +230,12 @@ class CreditAccountRedisIntegrationTest {
         connection.sync().hset(key, "transaction:2", tx2);
 
         // Corrupt business back-pointer fails closed both on page read and on competing business debit.
-        String bizField = "business:app-checks:task-read";
+        String bizField = "business:batch-checks:task-read";
         String originalLink = connection.sync().hget(key, bizField);
         connection.sync().hset(key, bizField, "not-a-uuid");
         assertCode(() -> store.transactions("1001", null, 50), ServerErrorCode.CREDIT_UNAVAILABLE);
         assertCode(() -> store.debit("1001", "1000", new Debit(UUID.randomUUID().toString(),
-                new BusinessCharge("app-checks", "task-read", "check", 5, 2))), ServerErrorCode.CREDIT_UNAVAILABLE);
+                new BusinessCharge("batch-checks", "task-read", "check", 5, 2))), ServerErrorCode.CREDIT_UNAVAILABLE);
         connection.sync().hset(key, bizField, originalLink);
     }
     static void assertCode(org.assertj.core.api.ThrowableAssert.ThrowingCallable call, ServerErrorCode code) {

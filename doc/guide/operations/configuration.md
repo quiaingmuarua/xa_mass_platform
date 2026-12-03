@@ -14,7 +14,7 @@ Status: current configuration ownership guide.
 | Group catalog 中的事件声明 | [Server Group 准备](../../../server_jvm/README.md#workergroup-and-worker-preparation) | catalog 是声明；不能替代已安装 Handler |
 | Java Worker 的数量、事件、属性、inventory | [Simulator JSON](../../../worker_simulator_jvm/README.md#one-configuration-one-entry) | Host 启动装配；数量调整保留已有身份坐标 |
 | Android Worker 能力与应用生命周期 | [Android Host](../../../xa-android/README.md) | 由独立应用及 SDK 装配 |
-| Batch Checks 的检查项、参数、单价、执行绑定 | [场景配置文件/页面](../../../scenarios/app-checks-jvm/README.md#模块内配置存储) | 文件保存；重启生效；旧 Task 保留首次执行快照 |
+| Batch Checks 的检查项、参数、单价、执行绑定 | [场景配置文件/页面](../../../scenarios/batch-checks-jvm/README.md#模块内配置存储) | 文件保存；重启生效；旧 Task 保留首次执行快照 |
 | Messages 应用到 Group 的选择 | [Messages applications](../../../scenarios/message-campaigns-jvm/README.md#worker-供给与装配) | 新建 Task 解析；旧 Task 不随映射改写 |
 | 用户、角色、Project 授权与访问密钥 | [Server 用户目录](../../../server_jvm/README.md#user-directory-and-access-keys) | 配置 `xa.mass.control-plane.database-path` 时持久化于独立控制面 SQLite（空库首次从 `xa.mass.users.seed` 导入，请求鉴权全内存快照读）；未配置时由 `xa.mass.users.seed` 文件锁持久化；consumer 首次启动必须显式配置 seed |
 | 用户积分 | [Server 账户](../../../server_jvm/README.md#user-credit-accounts) | Server 自有 Redis 账本；与用户目录分开 |

@@ -63,8 +63,8 @@ class LocalRuntimeLauncherTest(unittest.TestCase):
         self.assertFalse(any("project-id" in x for x in command))
 
     def test_consumer_business_defaults_and_explicit_switches_belong_to_boot(self):
-        for scenarios in (None, {"app-checks": {"enabled": False}, "messages": {"enabled": False}},
-                          {"app-checks": {"enabled": False}, "messages": {"enabled": True}}):
+        for scenarios in (None, {"batch-checks": {"enabled": False}, "messages": {"enabled": False}},
+                          {"batch-checks": {"enabled": False}, "messages": {"enabled": True}}):
             with self.subTest(scenarios=scenarios):
                 arguments = ["--profile", "consumer"]
                 if scenarios is not None:

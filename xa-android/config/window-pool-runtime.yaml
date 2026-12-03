@@ -1,7 +1,7 @@
 xa:
   mass:
     scenarios:
-      app-checks:
+      batch-checks:
         enabled: false
       messages:
         enabled: false

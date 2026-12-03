@@ -50,7 +50,7 @@ class EmulatorChoreographyTest(unittest.TestCase):
             selected = command.call_args.kwargs["runtime_config"]
             self.assertEqual(proof.ROOT / "xa-android/config/platform-runtime.yaml", selected)
             scenarios = yaml.safe_load(selected.read_text(encoding="utf-8"))["xa"]["mass"]["scenarios"]
-            self.assertEqual({"app-checks": {"enabled": False}, "messages": {"enabled": False}}, scenarios)
+            self.assertEqual({"batch-checks": {"enabled": False}, "messages": {"enabled": False}}, scenarios)
             self.assertEqual(proof.consumer.digest(selected), runner.consumption["runtimeInputs"]["rpc"]["runtimeSha256"])
             for stream in runner.streams:
                 stream.close()
@@ -74,8 +74,8 @@ class EmulatorChoreographyTest(unittest.TestCase):
             self.assertEqual(example / "worker-groups.json", command.call_args.kwargs["groups"])
             scenarios = yaml.safe_load((example / "messages-runtime.yaml").read_text(encoding="utf-8"))["xa"]["mass"]["scenarios"]
             self.assertTrue(scenarios["messages"]["enabled"])
-            self.assertFalse(scenarios["app-checks"]["enabled"])
-            self.assertNotIn("XA_MASS_APP_CHECKS_CONFIG_PATH", spawn.call_args.kwargs["env"])
+            self.assertFalse(scenarios["batch-checks"]["enabled"])
+            self.assertNotIn("XA_MASS_BATCH_CHECKS_CONFIG_PATH", spawn.call_args.kwargs["env"])
             self.assertIsNone(runner.consumption["runtimeInputs"]["messages"]["seedSha256"])
             for stream in runner.streams:
                 stream.close()
@@ -112,12 +112,12 @@ class EmulatorChoreographyTest(unittest.TestCase):
                 self.assertEqual(example / "worker-groups.json", command.call_args.kwargs["groups"])
                 runtime = command.call_args.kwargs["runtime_config"]
                 scenarios = yaml.safe_load(runtime.read_text(encoding="utf-8"))["xa"]["mass"]["scenarios"]
-                self.assertTrue(scenarios["app-checks"]["enabled"])
+                self.assertTrue(scenarios["batch-checks"]["enabled"])
                 self.assertFalse(scenarios["messages"]["enabled"])
                 environment = spawn.call_args.kwargs["env"]
                 if configuration == "batch-checks-runtime.yaml":
                     self.assertEqual(example / configuration, runtime)
-                    self.assertEqual((example / "batch-checks-configuration.json").as_uri(), environment["XA_MASS_APP_CHECKS_SEED"])
+                    self.assertEqual((example / "batch-checks-configuration.json").as_uri(), environment["XA_MASS_BATCH_CHECKS_SEED"])
                 else:
                     self.assertIn("window-inputs", runtime.parts)
                     execution = json.loads((root / "window-inputs/checks.json").read_text(encoding="utf-8"))["checks"]["android-md5-prefix"]["execution"]

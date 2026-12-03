@@ -7,7 +7,7 @@ Batch Checks 将号码或文本种子转换成有限任务，按任务保存的�
 
 ## 普通操作
 
-1. 登录有 `app-checks` Project 授权的身份，打开 `/app-checks`。
+1. 登录有 `batch-checks` Project 授权的身份，打开 `/batch-checks`。
 2. 点击“创建任务”，先选择“电话号码”或“文本”，再选当前 Catalog 提供的检查能力。
 3. 电话号码选择国家并导入 TXT、CSV 或粘贴内容；文本使用 TXT 或粘贴，每行一个种子。
 4. 校验通过后创建待审核任务并导入。读取真实数量，必要时继续补充导入。
@@ -34,7 +34,7 @@ Batch Checks 将号码或文本种子转换成有限任务，按任务保存的�
 ## 数量、错误和导出
 
 一次导入当前限制为 100,000 个去重种子、10 MiB；以 Catalog 和
-[导入契约](../../../scenarios/app-checks-jvm/README.md#api-和-task-数据)为准。
+[导入契约](../../../scenarios/batch-checks-jvm/README.md#api-和-task-数据)为准。
 `seedsPerItem` 由配置决定并保存在 Task 中，多个种子可以组成一个执行 Item。
 计费使用实际持久输入的种子数，不用预览行数推算。
 
@@ -49,8 +49,8 @@ Batch Checks 将号码或文本种子转换成有限任务，按任务保存的�
 ## 查看历史任务
 
 Task 终止后，Server 按保留策略冻结并发布历史，再释放 Runtime 输入与结果。
-详情提示已释放时，管理员通过历史链接进入 `/storage/tasks?project=app-checks`；
-operator 继续使用 `/app-checks?view=history` 查看自己任务的历史。按原 Task ID 查找并分页读取。
+详情提示已释放时，管理员通过历史链接进入 `/storage/tasks?project=batch-checks`；
+operator 继续使用 `/batch-checks?view=history` 查看自己任务的历史。按原 Task ID 查找并分页读取。
 不要通过重复 Runtime 导出来等待数据重新出现。
 
 历史页使用 Task 保存的检查契约、参数和输入预览答案并导出 CSV；当前检查配置或 Group
@@ -60,14 +60,14 @@ operator 继续使用 `/app-checks?view=history` 查看自己任务的历史。�
 已发布且未到期的历史可在 Runtime Task 清理后继续读取；历史到期后不再可用，读取不会续期。
 历史只读，不提供启动或再次导入。共同步骤与数据边界见
 [Runtime 与 Storage](workbench.md#有限任务的-runtime-与-storage)，具体 API 见
-[Batch Checks Owner](../../../scenarios/app-checks-jvm/README.md#api-和-task-数据)。
+[Batch Checks Owner](../../../scenarios/batch-checks-jvm/README.md#api-和-task-数据)。
 
 ## 管理检查配置
 
-管理员在 `/app-checks?view=configuration` 编辑整份 JSON。保存校验配置结构，
+管理员在 `/batch-checks?view=configuration` 编辑整份 JSON。保存校验配置结构，
 生效需要手动重启；新增检查依赖的 Group、事件、Pool/query 和真实 Worker 需要由
 宿主另外准备。保存成功不表示这些依赖已经具备。
 
 现有任务沿用首次创建时保存的执行配置、参数与单价；新配置只作用于后续新任务。
 查看[配置归属](../operations/configuration.md)和
-[Batch Checks Owner](../../../scenarios/app-checks-jvm/README.md#模块内配置存储)。
+[Batch Checks Owner](../../../scenarios/batch-checks-jvm/README.md#模块内配置存储)。

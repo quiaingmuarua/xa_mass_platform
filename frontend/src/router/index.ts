@@ -4,7 +4,7 @@ import { installConsoleAccess } from "./access";
 
 const smsPage = () => import("@/sms/SmsPage.vue");
 const messagesPage = () => import("@/message-campaigns/MessagePage.vue");
-const appChecksPage = () => import("@/app-checks/AppCheckPage.vue");
+const batchChecksPage = () => import("@/batch-checks/BatchCheckPage.vue");
 export const consoleRoutes: RouteRecordRaw[] = [
   {
     path: "/",
@@ -72,14 +72,14 @@ export const consoleRoutes: RouteRecordRaw[] = [
           permission: "messages.use" as const
         }
       })),
-      ...["app-checks", "app-checks/tasks/:taskId"].map((path) => ({
+      ...["batch-checks", "batch-checks/tasks/:taskId"].map((path) => ({
         path,
-        component: appChecksPage,
+        component: batchChecksPage,
         meta: {
           section: "Scenarios",
           title: "批量检查",
-          permission: "app-checks.tasks" as const,
-          viewPermissions: { configuration: "app-checks.configuration" as const }
+          permission: "batch-checks.tasks" as const,
+          viewPermissions: { configuration: "batch-checks.configuration" as const }
         }
       }))
     ]
@@ -111,8 +111,8 @@ export const router = createRouter({
       return false;
     // Task previews are overlays; their routes do not scroll the background.
     if (
-      (to.path === "/app-checks" || to.path.startsWith("/app-checks/tasks/")) &&
-      (from.path === "/app-checks" || from.path.startsWith("/app-checks/tasks/"))
+      (to.path === "/batch-checks" || to.path.startsWith("/batch-checks/tasks/")) &&
+      (from.path === "/batch-checks" || from.path.startsWith("/batch-checks/tasks/"))
     )
       return false;
     return { left: 0, top: 0 };

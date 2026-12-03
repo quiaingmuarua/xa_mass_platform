@@ -729,7 +729,7 @@
       "reason": "The executable owns finite Console page forwards in enabled and ordinary instances."
     },
     {
-      "path": "scenarios/app-checks-jvm/src/main/java/com/xa/mass/scenario/appchecks/AppCheckTaskService.java",
+      "path": "scenarios/batch-checks-jvm/src/main/java/com/xa/mass/scenario/batchchecks/BatchCheckTaskService.java",
       "lanes": [
         "android_emulator",
         "jvm_contracts",
@@ -739,12 +739,12 @@
       "reason": "One-shot Task composition needs finite real Worker execution and packaged scenario assembly. The external Android finite consumer exercises the same scenario contract."
     },
     {
-      "path": "scenarios/app-checks-jvm/run_acceptance.py",
+      "path": "scenarios/batch-checks-jvm/run_acceptance.py",
       "lanes": [
         "jvm_contracts",
         "product_coexistence"
       ],
-      "reason": "Source and ZIP app-checks oracles run in the existing finite scenario lane."
+      "reason": "Source and ZIP batch-checks oracles run in the existing finite scenario lane."
     },
     {
       "path": "scenarios/message-campaigns-jvm/src/main/java/com/xa/mass/scenario/messages/MessageTaskService.java",

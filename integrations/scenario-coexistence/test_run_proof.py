@@ -192,11 +192,11 @@ class PoolSelectionTest(unittest.TestCase):
             requests.append((path, body))
             if path == "/api/v1/messages/catalog":
                 return {"applications": applications}
-            if path in ("/api/v1/projects/sms", "/api/v1/projects/messages", "/api/v1/projects/app-checks"):
+            if path in ("/api/v1/projects/sms", "/api/v1/projects/messages", "/api/v1/projects/batch-checks"):
                 project = path.rsplit("/", 1)[-1]
                 apps = applications[:1] if project == "sms" else applications
                 return {"workerGroupIds": [app["workerGroupId"] for app in apps]}
-            if path in tuple(f"/api/v1/projects/{project}/tasks?limit=100" for project in ("sms", "messages", "app-checks")):
+            if path in tuple(f"/api/v1/projects/{project}/tasks?limit=100" for project in ("sms", "messages", "batch-checks")):
                 project = path.split("/")[4]
                 rows = [{"taskId": "sms-shared", "scoreBand": sms_rpc_state,
                          "task": {"idleDisposition": "PARK_WHEN_IDLE", "workerGroupId": "demo-sim"}}] if project == "sms" else []

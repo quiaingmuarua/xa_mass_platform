@@ -33,7 +33,7 @@ class VerifyUpgradeTest(unittest.TestCase):
                 if url.startswith("http://127.0.0.1"):
                     return 200, "xa_mass_pacer_rounds_total 42\n"
                 return 404, "not found"
-            if any(url.endswith(p) for p in ("/runtime/workers", "/runtime/tasks", "/storage/tasks", "/app-checks")):
+            if any(url.endswith(p) for p in ("/runtime/workers", "/runtime/tasks", "/storage/tasks", "/batch-checks")):
                 return 200, "<html>ok</html>"
             if url.endswith("/api/v1/worker-groups"):
                 return (200, "{}") if auth else (401, "unauthorized")

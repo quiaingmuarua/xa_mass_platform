@@ -18,7 +18,7 @@ Runtime extraction:
 
 Replace every `/replace/with/absolute` path in the copied Runtime YAML. Prepare a
 private users file using the Server user-directory contract; this example ships
-no users or credentials. Configure the operator's Project grants for `app-checks`
+no users or credentials. Configure the operator's Project grants for `batch-checks`
 and `messages`. Use an absolute filesystem path for the writable check document,
 and absolute `file:` URIs for its seed and the users file. Windows paths and URIs
 can be obtained with `Resolve-Path`, `[IO.Path]::GetFullPath` and `[uri]`.
@@ -91,7 +91,7 @@ as the string `true`, a supported `country` and the sender information required
 by that Handler. Android's digest protocol differs from this example's string
 MD5 protocol; its dedicated Batch Checks example retains its matching contract.
 
-Use `/app-checks` for the MD5 prefix check and `/messages` for message tasks.
+Use `/batch-checks` for the MD5 prefix check and `/messages` for message tasks.
 Fund the intended user explicitly before approving priced checks. Results,
 Messages later receipts, per-seed CSV and raw terminal JSONL use the existing
 business and Task APIs. Startup does not fund accounts or create business Tasks.
@@ -105,13 +105,13 @@ make its intended composition explicit before using this version:
 xa:
   mass:
     scenarios:
-      app-checks:
+      batch-checks:
         enabled: false
       messages:
         enabled: false
 ```
 
-For Messages-only, disable only `app-checks`; for Batch Checks-only, disable only
+For Messages-only, disable only `batch-checks`; for Batch Checks-only, disable only
 `messages`. Disabled businesses need no missing configuration filled in. Enabled
 businesses reject missing configuration or resource dependencies instead of
 falling back to Preview data. This change adds no empty-business setup state,

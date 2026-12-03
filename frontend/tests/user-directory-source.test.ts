@@ -121,12 +121,12 @@ it("independent API clients authenticate by key and read the shared Server direc
   const refreshed = createConsoleIdentity(tabStorage, [], new ApiUserDirectorySource());
   await refreshed.load();
   expect(refreshed.requireCurrent()).toEqual(user);
-  await first.saveUser({ ...user, projectIds: ["app-checks"] }, "userc");
+  await first.saveUser({ ...user, projectIds: ["batch-checks"] }, "userc");
   await second.load(true);
   expect(second.requireCurrent().projectIds).toEqual(["messages"]);
   second.logout();
   await second.login(key);
-  expect(second.requireCurrent().projectIds).toEqual(["app-checks"]);
+  expect(second.requireCurrent().projectIds).toEqual(["batch-checks"]);
   const writes = fetcher.mock.calls.filter(([, init]) => init?.method);
   expect(writes.map(([url, init]) => [url, init!.method])).toEqual([
     ["/api/v1/users", "POST"],

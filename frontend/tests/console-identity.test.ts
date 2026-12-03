@@ -90,12 +90,12 @@ describe("console access-key login and role policy", () => {
         userId: "1003",
         displayName: "用户 C",
         role: "operator",
-        projectIds: ["app-checks"]
+        projectIds: ["batch-checks"]
       },
       { userId: "1004", displayName: "管理员 D", role: "admin", projectIds: [] }
     ]);
     await identity.login(devKey("1003"));
-    expect(canUseConsole(identity.requireCurrent(), "app-checks.tasks")).toBe(true);
+    expect(canUseConsole(identity.requireCurrent(), "batch-checks.tasks")).toBe(true);
     expect(canUseConsole(identity.requireCurrent(), "messages.use")).toBe(false);
     expect(canAccessTask(identity.requireCurrent(), { userId: "1003" })).toBe(true);
     expect(canAccessTask(identity.requireCurrent(), { userId: "1001" })).toBe(false);
@@ -144,14 +144,14 @@ describe("console access-key login and role policy", () => {
     expect(JSON.stringify(identity.users)).not.toContain(first);
     const second = await identity.issueAccessKey("userc");
     await expect(createConsoleIdentity().login(first)).rejects.toThrow("无效");
-    user.projectIds.push("app-checks");
+    user.projectIds.push("batch-checks");
     identity.logout();
     await expect(identity.login(first)).rejects.toThrow("无效");
     await identity.login(second);
     expect(identity.requireCurrent().projectIds).toEqual(["messages"]);
     expect(consoleHome(identity.requireCurrent())).toBe("/messages");
     expect(canUseConsole(identity.requireCurrent(), "messages.use")).toBe(true);
-    expect(canUseConsole(identity.requireCurrent(), "app-checks.tasks")).toBe(false);
+    expect(canUseConsole(identity.requireCurrent(), "batch-checks.tasks")).toBe(false);
     expect(canUseConsole(identity.requireCurrent(), "users.manage")).toBe(false);
     await expect(identity.saveUser(user)).rejects.toThrow("用户管理权限");
     expect([...storage.values.keys()]).toEqual([accessKeyStorageKey]);

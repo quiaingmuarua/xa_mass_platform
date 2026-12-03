@@ -15,7 +15,7 @@ import {
 } from "@/task-caller";
 import type { MockUserDirectorySource } from "@/user-directory-source";
 import type { TaskRetention } from "@/task-management/retention";
-import { resultSchema as checkResultSchema } from "@/app-checks/model";
+import { resultSchema as checkResultSchema } from "@/batch-checks/model";
 
 const count = z.number().int().nonnegative();
 export const historyEntrySchema = z
@@ -35,7 +35,7 @@ export const historyEntrySchema = z
   })
   .refine((row) => row.taskId === row.task.taskId, "历史任务身份不符");
 export type HistoryEntry = z.infer<typeof historyEntrySchema>;
-export type HistoryKind = "raw" | "app-checks" | "messages";
+export type HistoryKind = "raw" | "batch-checks" | "messages";
 export type HistoryPage<T> = { entries: T[]; nextCursor: string | null };
 const record = z.record(z.string(), jsonValueSchema);
 const itemSchema = z.strictObject({
@@ -137,7 +137,7 @@ export class ApiTaskHistorySource implements TaskHistorySource {
       await this.request(caller, `${prefix}/tasks/${encodeURIComponent(id)}/results`)
     ).json();
     if (kind === "raw") return rawResultPreviewSchema.parse(json);
-    if (kind === "app-checks")
+    if (kind === "batch-checks")
       return z
         .object({
           taskId: z.string(),
@@ -154,10 +154,10 @@ export class ApiTaskHistorySource implements TaskHistorySource {
       .parse(json);
   }
   async export(caller: TaskCaller, id: string, kind: HistoryKind, filter: string) {
-    const business = kind === "app-checks";
+    const business = kind === "batch-checks";
     const response = await this.request(
       caller,
-      `${business ? "/app-checks" : ""}/tasks/${encodeURIComponent(id)}/results:export${business ? `?filter=${encodeURIComponent(filter)}` : ""}`,
+      `${business ? "/batch-checks" : ""}/tasks/${encodeURIComponent(id)}/results:export${business ? `?filter=${encodeURIComponent(filter)}` : ""}`,
       "POST"
     );
     const header = response.headers.get("X-Export-Count");
@@ -259,7 +259,7 @@ export class MockTaskHistorySource implements TaskHistorySource {
       "server.projectId": project,
       "server.createdAtMillis": String(task.createdAtMillis ?? 0),
       "server.inputOwner":
-        project === "app-checks" || project === "messages" ? project : "raw",
+        project === "batch-checks" || project === "messages" ? project : "raw",
       userId: task.userId ?? "1000",
       mock: "历史展示样例"
     };
@@ -311,10 +311,10 @@ export class MockTaskHistorySource implements TaskHistorySource {
     });
   }
   seedExamples() {
-    for (const project of ["default", "app-checks", "messages", "retired-project"]) {
+    for (const project of ["default", "batch-checks", "messages", "retired-project"]) {
       const ended = this.now() - 8 * 86400000;
-      const appCheckExports =
-        project === "app-checks"
+      const batchCheckExports =
+        project === "batch-checks"
           ? new Map([
               [
                 "all",
@@ -325,7 +325,7 @@ export class MockTaskHistorySource implements TaskHistorySource {
                     ],
                     { type: "text/csv;charset=utf-8" }
                   ),
-                  fileName: "mock-history-app-checks-all.csv",
+                  fileName: "mock-history-batch-checks-all.csv",
                   count: 1
                 }
               ],
@@ -338,7 +338,7 @@ export class MockTaskHistorySource implements TaskHistorySource {
                     ],
                     { type: "text/csv;charset=utf-8" }
                   ),
-                  fileName: "mock-history-app-checks-matched.csv",
+                  fileName: "mock-history-batch-checks-matched.csv",
                   count: 1
                 }
               ],
@@ -348,7 +348,7 @@ export class MockTaskHistorySource implements TaskHistorySource {
                   blob: new Blob(["\uFEFF种子,判定,检查类型,执行配置,MD5 摘要\r\n"], {
                     type: "text/csv;charset=utf-8"
                   }),
-                  fileName: "mock-history-app-checks-unmatched.csv",
+                  fileName: "mock-history-batch-checks-unmatched.csv",
                   count: 0
                 }
               ]
@@ -362,7 +362,7 @@ export class MockTaskHistorySource implements TaskHistorySource {
           userId: "1001",
           workerGroupId: "demo-sim",
           createdAtMillis: ended - 60000,
-          ...(project === "app-checks"
+          ...(project === "batch-checks"
             ? {
                 checkId: "md5-prefix",
                 checkLabel: "MD5 前缀命中（演示）",
@@ -385,7 +385,7 @@ export class MockTaskHistorySource implements TaskHistorySource {
           }
         },
         [
-          project === "app-checks"
+          project === "batch-checks"
             ? {
                 messageId: "example-1",
                 seed: "a",
@@ -409,7 +409,7 @@ export class MockTaskHistorySource implements TaskHistorySource {
                 resultStatus: "succeeded"
               }
         ],
-        appCheckExports
+        batchCheckExports
       );
     }
   }
@@ -509,7 +509,7 @@ export class MockTaskHistorySource implements TaskHistorySource {
   }
   async export(caller: TaskCaller, id: string, kind: HistoryKind, filter: string) {
     const value = this.require(caller, id);
-    if (kind !== "app-checks")
+    if (kind !== "batch-checks")
       throw new TaskApiError(400, "Mock 不执行原始 JSONL 导出");
     const file = value.exports.get(filter);
     if (!file) throw new TaskApiError(400, "此 Mock 样例未保存 CSV");

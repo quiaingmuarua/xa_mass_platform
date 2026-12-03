@@ -797,8 +797,8 @@ public final class WorkerSimulator implements AutoCloseable {
         AtomicReference<JavaWorkerManager> managerReference = new AtomicReference<>();
         for (PreparedReplica replica : preparedGroup.replicas()) {
             List<WorkerEventDefinition<?>> extensions = new ArrayList<>();
-            if (config.events().contains(com.xa.mass.workersimulator.appchecks.AppRegistrationCheck.EVENT)) {
-                extensions.add(com.xa.mass.workersimulator.appchecks.AppRegistrationCheck.definition(
+            if (config.events().contains(com.xa.mass.workersimulator.batchchecks.AppRegistrationCheck.EVENT)) {
+                extensions.add(com.xa.mass.workersimulator.batchchecks.AppRegistrationCheck.definition(
                         config.workerGroupId(), () -> managerReference.get().snapshot(replica.replicaKey()).workerId()));
             }
             if (usesSms(config)) {
@@ -956,7 +956,7 @@ public final class WorkerSimulator implements AutoCloseable {
             List<WorkerEventDefinition<?>> definitionExtensions =
                     new ArrayList<>();
             for (String eventCode : config.events()) {
-                if (Set.of(com.xa.mass.workersimulator.appchecks.AppRegistrationCheck.EVENT,
+                if (Set.of(com.xa.mass.workersimulator.batchchecks.AppRegistrationCheck.EVENT,
                         WorkerSimulatorExecutionWitnesses.EVENT, SmsScenario.LEASE_EVENT,
                         MessageProtocol.SEND_EVENT).contains(eventCode)) {
                     continue; // This finite capability is bound to each actual replica at construction.

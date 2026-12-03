@@ -1,0 +1,139 @@
+{
+  "common": {
+    "typeDefaults": {
+      "simulated-registration-v1": {
+        "ranges": {
+          "registered": [
+            0,
+            500
+          ],
+          "unregistered": [
+            500,
+            900
+          ],
+          "failed": [
+            900,
+            1000
+          ]
+        },
+        "delayMs": [
+          2000,
+          5000
+        ]
+      },
+      "registration-v1": {},
+      "original-carrier-v1": {},
+      "uint32-prime-v1": {},
+      "md5-prefix-demo-v1": {},
+      "original-carrier-batch-v1": {},
+      "md5-prefix-demo-batch-v1": {}
+    }
+  },
+  "checks": {
+    "app-a-registration": {
+      "label": "App A 模拟注册",
+      "workerGroupId": "app-a-sim",
+      "execution": {
+        "eventCode": "extension.worker.app.registration.check",
+        "refill": [
+          {
+            "poolName": "batch-check-target",
+            "target": {},
+            "count": 100
+          }
+        ],
+        "workerSelector": {
+          "executorName": "worker.batch-check.target",
+          "input": {}
+        },
+        "seedsPerItem": 1
+      },
+      "checkType": "simulated-registration-v1",
+      "unitPrice": 1
+    },
+    "app-b-registration": {
+      "label": "App B 模拟注册",
+      "workerGroupId": "app-b-sim",
+      "execution": {
+        "eventCode": "extension.worker.app.registration.check",
+        "refill": [
+          {
+            "poolName": "batch-check-target",
+            "target": {},
+            "count": 100
+          }
+        ],
+        "workerSelector": {
+          "executorName": "worker.batch-check.target",
+          "input": {}
+        },
+        "seedsPerItem": 1
+      },
+      "checkType": "simulated-registration-v1",
+      "unitPrice": 1
+    },
+    "original-carrier": {
+      "label": "原始运营商识别",
+      "checkType": "original-carrier-batch-v1",
+      "workerGroupId": "demo-sim",
+      "execution": {
+        "eventCode": "extension.worker.phonenumber.original-carrier.batch",
+        "refill": [
+          {
+            "poolName": "any",
+            "target": {},
+            "count": 100
+          }
+        ],
+        "workerSelector": {
+          "executorName": "worker.any",
+          "input": {}
+        },
+        "seedsPerItem": 10
+      },
+      "unitPrice": 1
+    },
+    "uint32-prime": {
+      "label": "32 位整数素数判断（演示）",
+      "checkType": "uint32-prime-v1",
+      "workerGroupId": "demo-sim",
+      "execution": {
+        "eventCode": "extension.worker.integer.uint32-prime",
+        "refill": [
+          {
+            "poolName": "any",
+            "target": {},
+            "count": 100
+          }
+        ],
+        "workerSelector": {
+          "executorName": "worker.any",
+          "input": {}
+        },
+        "seedsPerItem": 1
+      },
+      "unitPrice": 1
+    },
+    "md5-prefix": {
+      "label": "MD5 前缀命中（演示）",
+      "checkType": "md5-prefix-demo-batch-v1",
+      "workerGroupId": "demo-sim",
+      "execution": {
+        "eventCode": "extension.worker.string.md5.batch",
+        "refill": [
+          {
+            "poolName": "any",
+            "target": {},
+            "count": 100
+          }
+        ],
+        "workerSelector": {
+          "executorName": "worker.any",
+          "input": {}
+        },
+        "seedsPerItem": 10
+      },
+      "unitPrice": 1
+    }
+  }
+}
