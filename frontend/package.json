@@ -13,6 +13,7 @@
     "dev:mock": "vite --mode mock",
     "build": "vue-tsc --noEmit && vite build",
     "build:demo": "vue-tsc --noEmit && vite build --mode mock",
+    "proof:batch-checks-config": "vite build --config proof/vite.config.ts",
     "preview": "vite preview",
     "docs:dev": "vitepress dev docs",
     "docs:build": "node docs/build.mjs",

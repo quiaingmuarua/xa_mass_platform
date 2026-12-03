@@ -140,6 +140,13 @@ export function listHostPoolOptions(bindings?: WorkerGroupBindings): HostPoolOpt
     if (coveredPools.has(poolName)) continue;
     const fn = bindings.matching.functions.find((item) => item.poolName === poolName);
     if (!fn) continue;
+    // A Pool/function association does not describe its input protocol. Only
+    // offer forms for protocols this editor actually knows; others use JSON.
+    const supported =
+      (poolName === "any" && fn.name === "worker.any") ||
+      (poolName === "country" && fn.name === "worker.country") ||
+      (poolName === "messaging" && fn.name === "worker.messaging.available");
+    if (!supported) continue;
     coveredPools.add(poolName);
     options.push({
       mode: "basic_pool",
@@ -261,6 +268,7 @@ export function checkToEditorDraft(
     const onlyRefill = check.execution.refill[0];
     const refillTarget = normalizeTargetMap(onlyRefill.target);
     const selectorInput = normalizeTargetMap(check.execution.workerSelector.input);
+    const countryInput = normalizeStringList(check.execution.workerSelector.input);
     const poolOptions = listHostPoolOptions(bindings);
     const matchedOption = poolOptions.find(
       (opt) =>
@@ -309,15 +317,18 @@ export function checkToEditorDraft(
       onlyRefill.poolName === "country" &&
       check.execution.workerSelector.executorName === "worker.country" &&
       refillTarget !== null &&
-      selectorInput !== null &&
-      mapsEqual(refillTarget, selectorInput) &&
-      Object.keys(refillTarget).every((k) => k === "country")
+      ((countryInput !== null &&
+        countryInput.length > 0 &&
+        mapsEqual(refillTarget, { "worker.country": countryInput })) ||
+        (selectorInput !== null &&
+          Object.keys(selectorInput).length === 0 &&
+          Object.keys(refillTarget).length === 0))
     ) {
       poolMode = "basic_pool";
       selectedPoolName = "country";
       selectedFunctionName = "worker.country";
       refillCount = onlyRefill.count;
-      basicCountryFilter = [...(refillTarget.country ?? [])];
+      basicCountryFilter = [...(refillTarget["worker.country"] ?? [])];
     } else if (
       matchedOption?.mode === "basic_pool" &&
       refillTarget !== null &&
@@ -513,7 +524,7 @@ export function buildCheckEntryFromDraft(draft: CheckEditorDraft): CheckEntry {
     const countries = [
       ...new Set(draft.basicCountryFilter.map((v) => v.trim()).filter(Boolean))
     ].sort();
-    const target = countries.length > 0 ? { country: countries } : {};
+    const target = countries.length > 0 ? { "worker.country": countries } : {};
     refill = [
       {
         poolName: "country",
@@ -523,7 +534,7 @@ export function buildCheckEntryFromDraft(draft: CheckEditorDraft): CheckEntry {
     ];
     workerSelector = {
       executorName: draft.selectedFunctionName.trim() || "worker.country",
-      input: clonePlain(target)
+      input: countries.length > 0 ? [...countries] : {}
     };
   } else {
     refill = [

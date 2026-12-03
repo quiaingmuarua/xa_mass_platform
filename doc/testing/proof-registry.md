@@ -284,6 +284,15 @@ physical effects. State and permission edge cases remain Android Host tests.
 [Batch Checks](../../scenarios/batch-checks-jvm/README.md#装配与证明) owns its additional
 finite scenario within this lane.
 
+The nightly [template Scenario proof](../../scenarios/batch-checks-jvm/README.md#配置驱动的模板-scenario-证明)
+adds a configuration-to-execution claim: the production editor generates four checks, real HTTP saves them,
+the same staged consumer restarts, and 1,000 real Simulator Workers execute two 1,000-seed workloads through
+an explicitly bound multi-dimension TargetPool. A controlled Worker then witnesses assignment-window rejection,
+normal next-window recovery, execution-failure cooldown and successful negative business answers resetting the streak.
+Independent raw Item/Result and digest/registration oracles, credit identities and Storage export hashes close the loop.
+This is not a strict quota, exactly-once, physical-attempt count or throughput claim. Missing or unconfirmed evidence fails;
+the original 1k perturbation and large retention workloads remain unchanged.
+
 | Proven boundary | Conditions that distinguish the claim |
 | --- | --- |
 | Documentation delivery | Existing source/fresh-ZIP runners GET the documentation entry, first-task page and referenced assets from the supplied frontend, compare bytes and build identity, and require 404 for missing documentation resources. This static delivery witness does not validate business execution or browser interaction. |

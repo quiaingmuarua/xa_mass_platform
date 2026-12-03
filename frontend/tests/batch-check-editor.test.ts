@@ -20,6 +20,7 @@ import { MockUserDirectorySource } from "@/user-directory-source";
 import { FundedBatchCheckSource } from "./batch-check-credit-fixture";
 import { CALLER } from "./batch-check-fixture";
 import { devKey } from "./identity-fixture";
+import { generateConfiguration } from "../proof/batch-checks-config";
 
 describe("Batch Checks guided editor model", () => {
   let checkTypes: CheckType[];
@@ -79,6 +80,70 @@ describe("Batch Checks guided editor model", () => {
     expect(draft.selectedFunctionName).toBe("worker.batch-check.target");
     expect(draft.useTypeDefaultParameters).toBe(true);
     expect(draft.refillCount).toBe(100);
+  });
+
+  it("leaves unknown Pool protocols to custom JSON instead of fabricating empty inputs", () => {
+    const bindings = structuredClone(demoBindings);
+    bindings.matching.pools.push("sms-reception", "custom-qualified");
+    bindings.matching.functions.push(
+      { name: "worker.sms.available", poolName: "sms-reception" },
+      { name: "worker.custom.available", poolName: "custom-qualified" }
+    );
+    expect(listHostPoolOptions(bindings).map((p) => p.poolName)).not.toContain(
+      "sms-reception"
+    );
+    expect(listHostPoolOptions(bindings).map((p) => p.poolName)).not.toContain(
+      "custom-qualified"
+    );
+  });
+
+  it("generates the proof document through production editing without mutating its input", async () => {
+    const source = new FundedBatchCheckSource(new MockUserDirectorySource());
+    const configuration = await source.loadConfiguration(CALLER);
+    const input = {
+      configuration,
+      catalog: await source.catalog(),
+      bindings: appABindings,
+      checks: [
+        {
+          checkId: "generated-check",
+          label: "Generated",
+          checkType: SIMULATED_CONTRACT,
+          eventCode: "extension.worker.app.registration.check",
+          poolName: "batch-check-target",
+          seedsPerItem: 1,
+          parameters: {
+            ranges: {
+              registered: [0, 500],
+              unregistered: [500, 1000],
+              failed: [1000, 1000]
+            },
+            delayMs: [10, 50]
+          },
+          pinned: { country: ["US"] }
+        }
+      ]
+    };
+    const original = JSON.stringify(input);
+    const generated = generateConfiguration(input);
+    expect(JSON.stringify(input)).toBe(original);
+    expect(generated.checks["generated-check"].execution).toEqual({
+      eventCode: "extension.worker.app.registration.check",
+      seedsPerItem: 1,
+      refill: [
+        { poolName: "batch-check-target", target: { country: ["US"] }, count: 100 }
+      ],
+      workerSelector: {
+        executorName: "worker.batch-check.target",
+        input: { country: ["US"] }
+      }
+    });
+    expect(() =>
+      generateConfiguration({
+        ...input,
+        checks: [{ ...input.checks[0], poolName: "any" }]
+      })
+    ).toThrow("TargetPool");
   });
 
   it("round-trips TargetPool check with pinned dimensions synced to refill.target and workerSelector.input", () => {
@@ -222,19 +287,30 @@ describe("Batch Checks guided editor model", () => {
     expect(draft.selectedFunctionName).toBe("worker.any");
     expect(draft.pinnedTargetDimensions).toEqual({});
 
-    // Selecting country basic pool builds synchronized country filter
+    // Supply and consumption deliberately have different Country protocols.
     draft = applyPoolSelectionToDraft(draft, "basic_pool", "country", demoBindings);
     draft.basicCountryFilter = ["GB", "CN"];
     const countryEntry = buildCheckEntryFromDraft(draft);
     expect(countryEntry.execution.refill[0]).toEqual({
       poolName: "country",
-      target: { country: ["CN", "GB"] },
+      target: { "worker.country": ["CN", "GB"] },
       count: 100
     });
     expect(countryEntry.execution.workerSelector).toEqual({
       executorName: "worker.country",
-      input: { country: ["CN", "GB"] }
+      input: ["CN", "GB"]
     });
+    const reopened = checkToEditorDraft(
+      "country-check",
+      countryEntry,
+      checkTypes,
+      typeDefaults,
+      [],
+      demoBindings
+    );
+    expect(reopened.poolMode).toBe("basic_pool");
+    expect(reopened.basicCountryFilter).toEqual(["CN", "GB"]);
+    expect(buildCheckEntryFromDraft(reopened)).toEqual(countryEntry);
 
     // Switching checkType clamps seedsPerItem and refreshes parameter template
     draft.seedsPerItem = 50;

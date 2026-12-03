@@ -103,7 +103,9 @@ summary/manifest evidence and bounded process-resource samples.
 Scheduled 1,000-Worker-per-Group Batch Checks coverage runs separately in
 `.github/workflows/scenario-nightly.yml` (`cron: '0 20 * * *'` and manual
 `workflow_dispatch`, outside the pull-request Proof Gate). It stages Preview
-artifacts once and runs two parallel jobs: `batch-checks-1k`
+artifacts once and runs three parallel jobs: `batch-checks-template` (production configuration generator,
+API save/restart, 1,000 Workers, multi-dimension TargetPool, window/cooldown recovery and Storage handoff),
+`batch-checks-1k`
 (`python scenarios/batch-checks-jvm/run_nightly.py --workers-per-group 1000`,
 exercising real `assignment-window` saturation/rollover, mixed `demo-sim` batch
 capabilities, mid-batch Worker stop/restart perturbation, and continuous

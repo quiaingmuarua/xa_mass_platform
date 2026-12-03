@@ -13,6 +13,7 @@ on:
           - all
           - batch-checks-1k
           - batch-checks-retention
+          - batch-checks-template
       workers_per_group:
         description: Workers per App/Demo Group for batch-checks nightly jobs
         type: number
@@ -65,6 +66,75 @@ jobs:
           path: distribution/server/build/preview/**
           if-no-files-found: error
           retention-days: 1
+
+      - name: Build production configuration generator
+        run: pnpm --dir frontend proof:batch-checks-config
+      - name: Upload configuration generator
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: scenario-template-generator-${{ github.run_attempt }}
+          path: distribution/server/build/preview/proof-tools/batch-checks-config.mjs
+          if-no-files-found: error
+          retention-days: 1
+
+  batch-checks-template:
+    name: Batch Checks Configuration & TargetPool Lifecycle
+    needs: build-preview
+    if: github.event_name == 'schedule' || inputs.suite == 'all' || inputs.suite == 'batch-checks-template'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      redis:
+        image: redis:7.4.10
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: ./.github/actions/setup-jvm
+        with:
+          gradle: 'false'
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: '22.19.0'
+      - uses: actions/setup-python@v7.0.0
+        with:
+          python-version: '3.13'
+      - name: Install proof dependencies
+        run: python -m pip install -r distribution/server/requirements-preview.txt
+      - name: Restore shared staged artifacts
+        uses: actions/download-artifact@v8.0.0
+        with:
+          name: scenario-nightly-preview-${{ github.run_attempt }}
+          path: distribution/server/build/preview
+      - name: Restore configuration generator
+        uses: actions/download-artifact@v8.0.0
+        with:
+          name: scenario-template-generator-${{ github.run_attempt }}
+          path: distribution/server/build/preview/proof-tools
+      - name: Run configuration-driven 1k-Worker proof
+        run: >-
+          python scenarios/batch-checks-jvm/run_template_proof.py
+          --port 18690 --redis-url redis://127.0.0.1:6379/15
+          --output scenarios/batch-checks-jvm/build/ci-template
+      - name: Publish summary
+        if: always()
+        run: |
+          if [ -f scenarios/batch-checks-jvm/build/ci-template/summary.md ]; then
+            cat scenarios/batch-checks-jvm/build/ci-template/summary.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Upload safe evidence
+        if: always()
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: scenario-nightly-batch-checks-template-${{ github.run_attempt }}
+          path: |
+            scenarios/batch-checks-jvm/build/ci-template/summary.json
+            scenarios/batch-checks-jvm/build/ci-template/summary.md
+            scenarios/batch-checks-jvm/build/ci-template/process-resources.jsonl
+          if-no-files-found: warn
+          retention-days: 7
 
   batch-checks-1k:
     name: Batch Checks 1k-Worker Matching & Perturbation

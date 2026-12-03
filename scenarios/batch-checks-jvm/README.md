@@ -444,6 +444,38 @@ python scenarios/batch-checks-jvm/run_nightly.py --build --port 18660
 
 同一 Nightly workflow 亦并行运行 10k/100k 有限归档证明（`integrations/scenario-coexistence/run_retention_proof.py`）；SMS + Messages 共存的 `load-1k` 仍由 `product-coexistence.yml` 显式手动触发维护。该 Nightly 验收建立真实规模下的业务闭环、属性/窗口观测与资源基线，不宣称生产吞吐 SLA、跨 Worker 均匀分配、严格配额或单次物理执行。
 
+## 配置驱动的模板 Scenario 证明
+
+`run_template_proof.py` 通过生产前端配置转换函数生成文档，再走真实 HTTP 配置保存、同制品重启和
+有限任务流程。它使用 consumer，仅启用 Batch Checks；独立 Simulator Host 安装已有注册和批量 MD5
+事件，不使用 Any Pool、Direct Call 或 Worker ID 定向执行替代 Pool 证明。
+
+固定 1,000 Worker：US/android 400、US/ios 300、CN/android 299、GB/android 1。通过已有 Lab
+属性输入建立分布，并核对平台接受的 Facts。宿主 TargetPool 使用 country/device、30 秒/4 次窗口和
+连续失败 2 次/30 秒冷却。四项新检查通过配置 API 添加，保存前后 Catalog 不变，重启后生效；保留
+原待审核 Task 和创建关联。两个主任务各 1,000 个种子，分别为批量 MD5（100 Items）和注册（1,000 Items），
+覆盖固定维度与请求筛选、重复导入、重复批准、普通操作者归属及实际种子扣费。
+
+GB/android 的唯一 Worker 承接独立因果阶段：十种子 MD5 只增加一次分配观察，窗口拒绝后原任务跨窗口恢复；
+真实 Handler 失败触发冷却，后续成功的未注册答案恢复执行并清零失败连续计数。不会手工修改冷却字段、
+Score 或任务查询帮助恢复。精确窗口边界、执行 fence 和消费零 Facts 读取仍由对应 Owner 测试负责。
+
+证明端独立计算 UTF-8 MD5、注册哈希与种子组身份；按已知 ID 只读 Redis Item HASH，并核对公共 Result、
+Item 状态、完整三类 CSV。最后经 `retention:run` 发布历史，确认释放 Runtime payload 后 Storage 导出不变。
+不为 MD5 协议补造 Worker 身份，不承诺严格配额、exactly-once 或吞吐 SLA。
+
+```powershell
+python scenarios/batch-checks-jvm/run_template_proof.py --build --port 18690
+```
+
+`--build` 同时构建已有 staging 和前端生成器；已经准备制品时省略。该工具消费 staging 中的
+`proof-tools/batch-checks-config.mjs`，不是 Release 新增资产。运行输出必须为新目录，失败证据不覆盖。
+每阶段 180 秒；正式运行不提供降规模参数。公开 `summary.json`、`summary.md` 和资源采样不含输入正文、
+凭据、inventory 或数据库；`private` 仅供本地诊断。未知写入停止依赖操作，不自动重放，结束清理本次进程和精确 scope。
+
+Scenario Nightly 的 `batch-checks-template` job 与既有 1k/retention job 共享一次构建，schedule 和手动
+`all` 均执行；可单独手动选择。旧 job 的规模、时限和断言不因本证明改变。
+
 ## 可选 Pool 基准
 
 现有 runner 的 `--benchmark` 模式连续运行三次独立 scope：20 个 App A Worker、

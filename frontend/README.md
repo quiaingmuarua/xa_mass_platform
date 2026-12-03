@@ -452,6 +452,11 @@ and a 4-stage mapping detail panel (business entry & billing, contract/parameter
 Pool/Selector plus read-only host TargetPool/fixed-window/Platform Properties/Feedback alignment
 diagnostics loaded from `/api/v1/runtime-view/worker-groups/{groupId}/bindings`); the raw JSON
 editor remains available for advanced multi-field edits.
+The editor generates Country supply as `{"worker.country":[...]}` and its query input as a country array;
+they are independent Matching contracts. Guided basic forms cover known Any/Country/Messaging protocols;
+unknown Pool protocols remain custom JSON. `pnpm proof:batch-checks-config` bundles a Node-only proof entry
+which consumes actual configuration/Catalog/binding snapshots and uses the production editor functions.
+Scenario Nightly sends that generated document to real HTTP admission and execution, without browser automation.
 Task creation (`/batch-checks?view=create`) also reads `catalog.checks[].targetDimensions` and displays
 an optional multi-dimension Worker routing selector (`workerTarget`, independent from phone seed `country`),
 preserving saved `workerTarget` in task detail configuration views.
