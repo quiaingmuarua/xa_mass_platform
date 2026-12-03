@@ -445,8 +445,11 @@ to the cross-Project platform history view at `/storage/tasks?project=app-checks
 One JSON document covers all checks alongside an interactive capability-mapping overview table and
 4-stage mapping detail panel (business entry & billing, contract/parameter mapping with `typeDefaults`
 vs item override provenance, target Group/Event binding, and scheduling Pool/Selector plus read-only
-host fixed-window/Platform Properties/Feedback alignment diagnostics loaded from
+host TargetPool/fixed-window/Platform Properties/Feedback alignment diagnostics loaded from
 `/api/v1/runtime-view/worker-groups/{groupId}/bindings`); there is no separate add-check form.
+Task creation (`/app-checks?view=create`) also reads `catalog.checks[].targetDimensions` and displays
+an optional multi-dimension Worker routing selector (`workerTarget`, independent from phone seed `country`),
+preserving saved `workerTarget` in task detail configuration views.
 Opening configuration or history directly does not load Runtime Tasks. Switching tabs keeps the Task
 table mounted, preserving filters and scrolling without another list request.
 Task drafts and the JSON editor text survive navigation within the current login.

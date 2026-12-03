@@ -1,6 +1,7 @@
 package com.xa.mass.scenario.appchecks;
 
 import com.xa.mass.server.task.access.TaskCaller;
+import com.xa.mass.workerdelivery.json.Jsons;
 
 import java.math.BigDecimal;
 import java.nio.ByteBuffer;
@@ -11,16 +12,59 @@ import java.time.LocalDate;
 import java.util.*;
 
 /** API admission and immutable submission identity; the Worker validates its separate input boundary. */
-record AppCheckSpecification(String requestId, String userId, String checkId, String country) {
+record AppCheckSpecification(String requestId, String userId, String checkId, String country,
+                             Map<String, List<String>> workerTarget) {
     static final Map<String, String> PREFIXES = Map.of("CN", "+86", "US", "+1", "GB", "+44");
+    private static final int MAX_TARGET_DIMENSIONS = 16;
+    private static final int MAX_TARGET_VALUES = 64;
+
+    AppCheckSpecification {
+        workerTarget = workerTarget == null ? Map.of() : Collections.unmodifiableMap(new TreeMap<>(workerTarget));
+    }
+
+    AppCheckSpecification(String requestId, String userId, String checkId, String country) {
+        this(requestId, userId, checkId, country, Map.of());
+    }
 
     static AppCheckSpecification parse(TaskCaller caller, Map<String, Object> input) {
         if (input == null || !input.keySet().containsAll(Set.of("requestId", "checkId"))
-                || !Set.of("requestId", "checkId", "country").containsAll(input.keySet()))
+                || !Set.of("requestId", "checkId", "country", "workerTarget").containsAll(input.keySet()))
             throw new IllegalArgumentException("Unknown application check fields");
         String app = text(input.get("checkId"), 128);
         String country = input.containsKey("country") ? text(input.get("country"), 2) : null;
-        return new AppCheckSpecification(text(input.get("requestId"), 128), caller.userId(), app, country);
+        Map<String, List<String>> workerTarget = parseWorkerTarget(input.get("workerTarget"));
+        return new AppCheckSpecification(text(input.get("requestId"), 128), caller.userId(), app, country, workerTarget);
+    }
+
+    private static Map<String, List<String>> parseWorkerTarget(Object raw) {
+        if (raw == null) {
+            return Map.of();
+        }
+        if (!(raw instanceof Map<?, ?> map)) {
+            throw new IllegalArgumentException("workerTarget must be a JSON object");
+        }
+        if (map.isEmpty()) {
+            return Map.of();
+        }
+        if (map.size() > MAX_TARGET_DIMENSIONS) {
+            throw new IllegalArgumentException("workerTarget has too many dimensions (max " + MAX_TARGET_DIMENSIONS + ")");
+        }
+        var normalized = new TreeMap<String, List<String>>();
+        for (var entry : map.entrySet()) {
+            String key = text(entry.getKey(), 64);
+            if (!(entry.getValue() instanceof List<?> rawValues) || rawValues.isEmpty()) {
+                throw new IllegalArgumentException("workerTarget." + key + " must be a non-empty string array");
+            }
+            if (rawValues.size() > MAX_TARGET_VALUES) {
+                throw new IllegalArgumentException("workerTarget." + key + " has too many values (max " + MAX_TARGET_VALUES + ")");
+            }
+            var sortedValues = new TreeSet<String>();
+            for (Object item : rawValues) {
+                sortedValues.add(text(item, 128));
+            }
+            normalized.put(key, List.copyOf(sortedValues));
+        }
+        return Collections.unmodifiableMap(normalized);
     }
 
     static long integer(Object value) {
@@ -43,7 +87,10 @@ record AppCheckSpecification(String requestId, String userId, String checkId, St
     }
 
     String fingerprint() {
-        return digest("app-checks/v5/create", userId, checkId, country == null ? "" : country);
+        if (workerTarget.isEmpty()) {
+            return digest("app-checks/v5/create", userId, checkId, country == null ? "" : country);
+        }
+        return digest("app-checks/v6/create", userId, checkId, country == null ? "" : country, Jsons.toJson(workerTarget));
     }
 
     static String taskName(String checkLabel, String country, java.time.Instant now) {

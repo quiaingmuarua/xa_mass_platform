@@ -78,7 +78,7 @@ class ScenarioCompositionIntegrationTest {
             assertThat(context.getBeansOfType(MessageTaskService.class)).hasSize(messages ? 1 : 0);
             assertThat(context.getBeansOfType(AppCheckTaskService.class)).hasSize(preview ? 1 : 0);
             assertThat(context.getBeansOfType(WorkerPropertyProjection.class)).isEmpty();
-            assertThat(context.getBean(com.xa.mass.server.worker.observation.WorkerGroupBindings.class).projections()).hasSize(preview ? 1 : 0);
+            assertThat(context.getBean(com.xa.mass.server.worker.observation.WorkerGroupBindings.class).projections()).hasSize(preview ? 3 : 0);
             assertThat(context.getBeansOfType(javax.sql.DataSource.class)).isEmpty();
             assertThat(java.nio.file.Files.exists(Path.of(storage.get("xa.mass.scenarios.app-checks.configuration.path").toString()))).isEqualTo(preview);
             assertThat(java.nio.file.Files.exists(Path.of(storage.get("xa.mass.scenarios.app-checks.configuration.path") + ".lock"))).isEqualTo(preview);
@@ -95,12 +95,13 @@ class ScenarioCompositionIntegrationTest {
                         "messaging", "worker.messaging.available", "worker.messaging.phone", "messaging.enabled", "true", "country"));
                 var matching = context.getBean(com.xa.mass.server.worker.observation.WorkerGroupBindings.class);
                 for (String group : List.of("app-a-sim", "app-b-sim")) {
-                    var definition = matching.definitions().getFirst();
-                    assertThat(definition.poolName()).isEqualTo("assignment-window");
-                    assertThat(definition.limitsByGroup().get(group).windowMillis()).isEqualTo(60_000);
-                    assertThat(definition.limitsByGroup().get(group).maxCount()).isEqualTo(10);
-                    assertThat(matching.matchingGroups().get(group).functions()).contains("worker.assignment.available", "worker.any");
-                    assertThat(matching.matchingGroups().get(group).pools()).contains("assignment-window", "any");
+                    var definition = matching.targetPoolDefinitions().getFirst();
+                    assertThat(definition.poolName()).isEqualTo("app-check-target");
+                    assertThat(definition.fixedWindow().limitsByGroup().get(group).windowMillis()).isEqualTo(60_000);
+                    assertThat(definition.fixedWindow().limitsByGroup().get(group).maxCount()).isEqualTo(10);
+                    assertThat(definition.cooldownUntilProperty()).isEqualTo("appCheckCooldownUntil");
+                    assertThat(matching.matchingGroups().get(group).functions()).contains("worker.app-check.target", "worker.any");
+                    assertThat(matching.matchingGroups().get(group).pools()).contains("app-check-target", "any");
                 }
                 assertThat(context.getBean(AppCheckTaskService.class).isRunning()).isTrue();
                 var groups = context.getBean(WorkerResourceCatalog.class).getWorkerGroupDescriptors(List.of("app-a-sim", "app-b-sim"));

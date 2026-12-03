@@ -592,7 +592,7 @@ defineExpose({ focusHeading: () => heading.value?.focus({ preventScroll: true })
         }}</pre>
       </section>
       <p class="checks-hint">
-        assignment-window 是 Group 内单个 Worker
+        TargetPool 窗口与冷却属于 Group 内单个 Worker
         的观察筛选，不是严格配额。修改既有窗口长度须使用新 scope。
       </p>
     </details>

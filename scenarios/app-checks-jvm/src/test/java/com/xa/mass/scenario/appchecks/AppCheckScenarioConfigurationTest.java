@@ -20,7 +20,7 @@ class AppCheckScenarioConfigurationTest {
         var resources = configuration.appCheckRequirements(snapshot).requirementsByGroup().get("app-a-sim");
         assertThat(resources.eventCodes()).containsExactlyInAnyOrder("extension.worker.app.registration.check",
                 "extension.worker.phonenumber.original-carrier.batch", "extension.worker.other.registration");
-        assertThat(resources.pools()).containsExactlyInAnyOrder("any", "assignment-window");
-        assertThat(resources.functions()).containsExactlyInAnyOrder("worker.any", "worker.assignment.available");
+        assertThat(resources.pools()).containsExactlyInAnyOrder("any", "app-check-target");
+        assertThat(resources.functions()).containsExactlyInAnyOrder("worker.any", "worker.app-check.target");
     }
 }

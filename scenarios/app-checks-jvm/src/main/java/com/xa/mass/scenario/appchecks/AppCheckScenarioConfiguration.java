@@ -4,10 +4,12 @@ import com.xa.mass.server.project.ProjectDirectory;
 import com.xa.mass.server.project.ProjectDefinition;
 import com.xa.mass.server.project.ProjectWorkerRequirements;
 import com.xa.mass.server.project.ProjectTaskQueryService;
+import com.xa.mass.server.project.TargetPoolAdmissionService;
 import com.xa.mass.server.task.TaskCreationService;
 import com.xa.mass.server.task.TaskDataService;
 import com.xa.mass.server.operation.OperationGuard;
 import com.xa.mass.server.task.result.TaskResultsExportService;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.*;
 import org.springframework.core.io.ResourceLoader;
@@ -77,7 +79,9 @@ public class AppCheckScenarioConfiguration {
     AppCheckTaskService appChecks(ProjectDirectory projects, ProjectTaskQueryService queries,
                                   TaskCreationService creation, TaskDataService data,
                                   OperationGuard operations, TaskResultsExportService exports,
-                                  AppCheckConfigurationStore.Snapshot config, AppCheckContracts contracts, AppCheckCredits credits) {
-        return new AppCheckTaskService(projects, queries, creation, data, operations, exports, config.configuration(), contracts, credits);
+                                  AppCheckConfigurationStore.Snapshot config, AppCheckContracts contracts,
+                                  AppCheckCredits credits, ObjectProvider<TargetPoolAdmissionService> targetPools) {
+        return new AppCheckTaskService(projects, queries, creation, data, operations, exports,
+                config.configuration(), contracts, credits, targetPools.getIfAvailable());
     }
 }

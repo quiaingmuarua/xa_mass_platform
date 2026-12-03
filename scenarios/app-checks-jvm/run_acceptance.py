@@ -23,12 +23,28 @@ PREVIEW = SCENARIO.parents[1] / "distribution/server"
 
 @contextmanager
 def regression_window_configuration(*, baseline=False, window_millis=None, parameters_by_check=None):
-    """Keep the content/closure workload finite; the Boot window proof owns low-threshold recovery."""
+    """Keep the content/closure workload finite; the Boot window/cooldown proofs own low-threshold recovery."""
     if not baseline:
-        prefix = "xa.mass.worker-assembly.fixed-window.pools.assignment-window"
+        prefix = "xa.mass.worker-assembly.target-pools.pools.app-check-target.fixed-window"
+        effective_window = 60000 if window_millis is None else window_millis
         host = {f"{prefix}.max-count": 1000}
         if window_millis is not None:
             host[f"{prefix}.window-millis"] = window_millis
+        for group in ("app-a-sim", "app-b-sim"):
+            aw = f"xa.mass.worker-assembly.feedback-projections.groups.{group}.assignment-windows[0]"
+            fc = f"xa.mass.worker-assembly.feedback-projections.groups.{group}.failure-cooldowns[0]"
+            host.update({
+                f"{aw}.timestamp-property": "lastAssignedAt",
+                f"{aw}.count-property": "windowAssignmentCount",
+                f"{aw}.window-millis": effective_window,
+                f"{aw}.max-count": 1000,
+                f"{aw}.message-events[0]": "extension.worker.app.registration.check",
+                f"{fc}.streak-property": "appCheckConsecutiveFailures",
+                f"{fc}.cooldown-until-property": "appCheckCooldownUntil",
+                f"{fc}.failure-threshold": 1000,
+                f"{fc}.cooldown-millis": 30000,
+                f"{fc}.message-events[0]": "extension.worker.app.registration.check",
+            })
         with tempfile.TemporaryDirectory(prefix="app-checks-config-") as directory:
             configuration = json.loads((SCENARIO / "src/main/resources/app-checks/preview-configuration.json").read_text(encoding="utf-8"))
             for app_id, app in configuration["checks"].items():
@@ -83,7 +99,7 @@ def caller_headers(user, role=None):
 
 
 def creation_input(case):
-    return {key: case[key] for key in ("requestId", "checkId", "country") if key in case}
+    return {key: case[key] for key in ("requestId", "checkId", "country", "workerTarget") if key in case}
 
 
 def fund_fixture_user(run, http, user):
@@ -210,8 +226,36 @@ def functional(run, http, cases):
     require({task for _, task in tasks} <= {row["taskId"] for row in listing["tasks"]}, "Project list lost a Task")
     require(all(row["task"]["metadata"].get("userId") == "1000" for row in listing["tasks"]
                 if row["taskId"] in {task for _, task in tasks}), "Project list lost Task creators")
+    # Prove multi-attribute TargetPool routing on real Simulator workers
+    app_a_meta = next(row for row in catalog["checks"] if row["checkId"] == "app-a-registration")
+    require([d["name"] for d in app_a_meta.get("targetDimensions", [])] == ["country", "device"],
+            f"app-a-registration missing expected targetDimensions: {app_a_meta}")
+    app_a_preview = api(run.url, "/api/v1/runtime-view/worker-groups/app-a-sim/workers:preview", 100)
+    app_a_props = {row["workerId"]: row["workerProperties"] for row in app_a_preview["workers"]}
+    chosen_props = next(iter(app_a_props.values()))
+    target_country, target_device = chosen_props["country"], chosen_props["device"]
+    targeted_case = {
+        **request("app-a-targeted", "app-a", 400, 4, ((0, 500), (500, 900), (900, 1000)), (2000, 5000)),
+        "workerTarget": {"country": [target_country], "device": [target_device]},
+    }
+    targeted_task_id = create_import_approve(run, http, targeted_case)
+    targeted_detail = {}
+
+    def targeted_observed():
+        nonlocal targeted_detail
+        targeted_detail = task_observations(run, api, targeted_task_id)
+        t = targeted_detail["task"]
+        return t["totalCount"] == 4 and t["activeCount"] == 0 and t["state"] == "terminal" \
+            and t["succeededCount"] + t["failedCount"] == 4 and len(targeted_detail["results"]) == 4
+
+    run.wait_for(targeted_observed, 45, "targeted app-checks execution closure")
+    for row in targeted_detail["results"]:
+        if row["resultStatus"] == "succeeded":
+            exec_props = app_a_props[row["details"]["workerId"]]
+            require(exec_props["country"] == target_country and exec_props["device"] == target_device,
+                    f"Targeted task executed on mismatched worker: {exec_props}")
     return {"passed": True, "appWorkers": 4, "carrier": [carrier_functional(run, http)], "textDemos": [text_functional(run, http, check) for check in ("uint32-prime", "md5-prefix")], "tasks": summaries, "idempotentSubmission": True,
-            "groupIsolation": True, "hashAndDelayRecomputed": True, "creatorRetained": True,
+            "groupIsolation": True, "targetPoolRoutingVerified": True, "hashAndDelayRecomputed": True, "creatorRetained": True,
             "nonclaims": ["exact distribution", "fixed executor", "single execution", "failure attempt count"]}
 
 

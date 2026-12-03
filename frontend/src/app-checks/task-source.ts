@@ -393,7 +393,7 @@ export function checkTaskView(entry: ProjectTask): CheckTask {
       if (Number.isInteger(size) && size >= 1 && size <= 100) row.seedsPerItem = size;
       else row.configurationError = "任务分组配置无法解析";
     }
-    for (const key of ["contractParameters", "workerSelector"]) {
+    for (const key of ["contractParameters", "workerSelector", "workerTarget"]) {
       if (metadata[key]) {
         try {
           row[key] = JSON.parse(metadata[key]);

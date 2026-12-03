@@ -128,46 +128,33 @@ export function mockWorkerGroupBindings(workerGroupId: string): WorkerGroupBindi
     appCheckSimGroup !== null ||
     MOCK_WORKER_GROUPS.some((group) => group.workerGroupId === workerGroupId);
   const window =
-    workerGroupId === "app-a-sim" || workerGroupId === "app-b-sim"
+    workerGroupId === "scenario-phone-number-workers"
       ? {
-          poolName: "assignment-window",
-          functionName: "worker.assignment.available",
-          timestampProperty: "lastAssignedAt",
-          countProperty: "windowAssignmentCount",
+          poolName: "phone-window-demo",
+          functionName: "worker.phone-window-demo",
+          timestampProperty: "demoAssignedAt",
+          countProperty: "demoAssignmentCount",
           windowMillis: 60000,
           maxCount: 10,
           feedback: {
             observationEventName: "worker.assigned" as const,
-            messageEvents: ["extension.worker.app.registration.check"]
+            messageEvents: ["extension.worker.phonenumber.original-carrier"]
           }
         }
-      : workerGroupId === "scenario-phone-number-workers"
+      : workerGroupId === "android-demo-workers"
         ? {
-            poolName: "phone-window-demo",
-            functionName: "worker.phone-window-demo",
-            timestampProperty: "demoAssignedAt",
-            countProperty: "demoAssignmentCount",
+            poolName: "device-window",
+            functionName: "worker.device.available",
+            timestampProperty: "deviceAssignedAt",
+            countProperty: "deviceAssignmentCount",
             windowMillis: 60000,
             maxCount: 10,
             feedback: {
               observationEventName: "worker.assigned" as const,
-              messageEvents: ["extension.worker.phonenumber.original-carrier"]
+              messageEvents: ["extension.worker.android.string.digest"]
             }
           }
-        : workerGroupId === "android-demo-workers"
-          ? {
-              poolName: "device-window",
-              functionName: "worker.device.available",
-              timestampProperty: "deviceAssignedAt",
-              countProperty: "deviceAssignmentCount",
-              windowMillis: 60000,
-              maxCount: 10,
-              feedback: {
-                observationEventName: "worker.assigned" as const,
-                messageEvents: ["extension.worker.android.string.digest"]
-              }
-            }
-          : null;
+        : null;
   const extraPools =
     workerGroupId === "demo-sim"
       ? ["country", "messaging"]
@@ -185,7 +172,7 @@ export function mockWorkerGroupBindings(workerGroupId: string): WorkerGroupBindi
         ? [{ name: "worker.messaging.available", poolName: "messaging" }]
         : [];
   const targetPools: WorkerGroupBindings["targetPools"] =
-    workerGroupId === "app-a-sim"
+    workerGroupId === "app-a-sim" || workerGroupId === "app-b-sim"
       ? [
           {
             poolName: "app-check-target",
@@ -226,15 +213,22 @@ export function mockWorkerGroupBindings(workerGroupId: string): WorkerGroupBindi
           }
         ]
       : []),
-    ...(workerGroupId === "app-a-sim"
+    ...(workerGroupId === "app-a-sim" || workerGroupId === "app-b-sim"
       ? [
+          {
+            kind: "assignment_window",
+            observationEvents: ["worker.assigned"],
+            messageEvents: ["extension.worker.app.registration.check"],
+            targetProperties: ["lastAssignedAt", "windowAssignmentCount"],
+            parameters: { windowMillis: 60000, maxCount: 10 }
+          },
           {
             kind: "failure_cooldown",
             observationEvents: [
               "worker.execution.failed",
               "worker.execution.succeeded"
             ],
-            messageEvents: ["*"],
+            messageEvents: ["extension.worker.app.registration.check"],
             targetProperties: ["appCheckConsecutiveFailures", "appCheckCooldownUntil"],
             parameters: { failureThreshold: 3, cooldownMillis: 30000 }
           }

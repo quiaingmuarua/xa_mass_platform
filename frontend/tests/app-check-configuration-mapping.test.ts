@@ -59,20 +59,26 @@ describe("App Checks 4-stage capability mapping model", () => {
     expect(appA.parameterSource).toBe("typeDefault");
     expect(appA.groupRegistered).toBe(true);
     expect(appA.eventDeclared).toBe(true);
-    expect(appA.selector.consumedPool).toBe("assignment-window");
-    expect(appA.poolBrief).toBe("assignment-window (60s/10次)");
-    expect(appA.fixedWindows).toHaveLength(1);
-    expect(appA.fixedWindows[0]).toMatchObject({
-      poolName: "assignment-window",
+    expect(appA.selector.consumedPool).toBe("app-check-target");
+    expect(appA.poolBrief).toBe("app-check-target (country×device · 60s/10次 · 冷却)");
+    expect(appA.targetPools).toHaveLength(1);
+    expect(appA.targetPools[0]).toMatchObject({
+      poolName: "app-check-target",
+      cooldownUntilProperty: "appCheckCooldownUntil",
+      cooldownFeedbackCoversEvent: true
+    });
+    expect(appA.targetPools[0]?.fixedWindow).toMatchObject({
       timestampProperty: "lastAssignedAt",
       countProperty: "windowAssignmentCount",
       feedbackCoversEvent: true
     });
+    expect(appA.feedbackProjections).toHaveLength(2);
 
     const carrier = model.checks.find((c) => c.checkId === "original-carrier")!;
     expect(carrier.seedsPerItem).toBe(10);
     expect(carrier.maxSeedsPerItem).toBe(100);
     expect(carrier.fixedWindows).toEqual([]);
+    expect(carrier.targetPools).toEqual([]);
     expect(carrier.poolBrief).toBe("any");
   });
 
@@ -120,7 +126,7 @@ describe("App Checks 4-stage capability mapping model", () => {
       refill: [
         { poolName: "missing-pool", target: { "worker.country": ["GB"] }, count: 50 }
       ],
-      workerSelector: { executorName: "worker.assignment.available", input: {} },
+      workerSelector: { executorName: "worker.app-check.target", input: {} },
       seedsPerItem: 1
     };
     broken.saved.configuration.checks["md5-prefix"].execution.workerSelector = {
@@ -222,9 +228,12 @@ describe("AppCheckConfiguration mapping UI & task drawer policy projection", () 
     const panel = () => host.querySelector('[data-testid="app-check-mapping-panel"]')!;
     expect(panel()).not.toBeNull();
     expect(panel().textContent).toContain("App A 模拟注册");
+    expect(panel().textContent).toContain("app-check-target");
     expect(panel().textContent).toContain("lastAssignedAt");
     expect(panel().textContent).toContain("windowAssignmentCount");
-    expect(panel().textContent).toContain("Feedback 已覆盖当前事件");
+    expect(panel().textContent).toContain("appCheckCooldownUntil");
+    expect(panel().textContent).toContain("窗口反馈已覆盖当前事件");
+    expect(panel().textContent).toContain("失败冷却已覆盖");
     expect(panel().textContent).toContain("宿主绑定已对齐");
 
     // Click another row in the overview table to inspect its mapping
@@ -234,7 +243,7 @@ describe("AppCheckConfiguration mapping UI & task drawer policy projection", () 
     md5Button.click();
     await settle();
     expect(panel().textContent).toContain("md5-prefix");
-    expect(panel().textContent).toContain("未绑定固定窗口频控");
+    expect(panel().textContent).toContain("未绑定固定窗口或目标维度策略");
 
     const callsBeforeRefresh = loader.mock.calls.length;
     const refreshBtn = [...panel().querySelectorAll<HTMLButtonElement>("button")].find(
@@ -262,7 +271,13 @@ describe("AppCheckConfiguration mapping UI & task drawer policy projection", () 
         workerGroupId: "app-a-sim",
         idleDisposition: "CLOSE_WHEN_IDLE",
         name: "App A 模拟注册",
-        refill: [{ poolName: "assignment-window", target: {}, count: 100 }],
+        refill: [
+          {
+            poolName: "app-check-target",
+            target: { country: ["US"], device: ["android"] },
+            count: 100
+          }
+        ],
         config: { priority: "50", maxRetryTimes: "3" },
         metadata: {
           "server.inputOwner": "app-checks",
@@ -275,9 +290,10 @@ describe("AppCheckConfiguration mapping UI & task drawer policy projection", () 
           eventCode: "extension.worker.app.registration.check",
           unitPrice: "1",
           seedsPerItem: "1",
+          workerTarget: JSON.stringify({ country: ["US"], device: ["android"] }),
           workerSelector: JSON.stringify({
-            executorName: "worker.assignment.available",
-            input: {}
+            executorName: "worker.app-check.target",
+            input: { country: ["US"], device: ["android"] }
           })
         }
       },
@@ -291,12 +307,44 @@ describe("AppCheckConfiguration mapping UI & task drawer policy projection", () 
     ]);
     expect(view.policy.unavailable).toBe("当前接口未提供：有效期。");
     expect(view.binding.rows).toContainEqual({
+      label: "目标节点筛选",
+      value: "country ∈ [US] · device ∈ [android]"
+    });
+    expect(view.binding.rows).toContainEqual({
       label: "Worker 查询",
-      value: "worker.assignment.available({})"
+      value: 'worker.app-check.target({"country":["US"],"device":["android"]})'
     });
     expect(view.binding.rows).toContainEqual({
       label: "供给声明",
-      value: "assignment-window · 水位 100"
+      value: "app-check-target · 水位 100（country ∈ [US] 且 device ∈ [android]）"
+    });
+
+    // Verify catalog exposes targetDimensions and mock source persists workerTarget
+    const catalog = await source.catalog();
+    const appACatalog = catalog.checks.find((c) => c.checkId === "app-a-registration")!;
+    expect(appACatalog.targetDimensions.map((d) => d.name)).toEqual([
+      "country",
+      "device"
+    ]);
+    const carrierCatalog = catalog.checks.find(
+      (c) => c.checkId === "original-carrier"
+    )!;
+    expect(carrierCatalog.targetDimensions).toEqual([]);
+
+    const created = await source.createTask(CALLER, {
+      requestId: "mock-target-req-1",
+      checkId: "app-a-registration",
+      country: "CN",
+      workerTarget: { country: ["US", "GB"], device: ["android"] }
+    });
+    const detail = await source.loadTask(CALLER, created.taskId);
+    expect(detail.task.workerTarget).toEqual({
+      country: ["GB", "US"],
+      device: ["android"]
+    });
+    expect(savedTaskConfiguration(detail.task, "mock").binding.rows).toContainEqual({
+      label: "目标节点筛选",
+      value: "country ∈ [GB, US] · device ∈ [android]"
     });
   });
 });

@@ -11,7 +11,8 @@ import {
   countryLabel,
   type Catalog,
   type CheckTask,
-  type SeedType
+  type SeedType,
+  type WorkerTarget
 } from "./model";
 import type { ConfigurationReadState } from "./configuration";
 import {
@@ -51,6 +52,48 @@ const draft = computed(() => props.session.draft);
 const selectedCheck = computed(() =>
   props.catalog.checks.find((check) => check.checkId === draft.value.checkId)
 );
+const targetDimensions = computed(() => selectedCheck.value?.targetDimensions ?? []);
+const DIMENSION_PRESETS: Record<string, string[]> = {
+  country: ["CN", "US", "GB"],
+  device: ["android", "ios"]
+};
+function dimensionPresets(name: string): string[] {
+  return DIMENSION_PRESETS[name] ?? [];
+}
+function selectedValuesFor(name: string): string[] {
+  return draft.value.workerTarget?.[name] ?? [];
+}
+function toggleDimensionValue(name: string, val: string) {
+  const current = new Set(selectedValuesFor(name));
+  if (current.has(val)) current.delete(val);
+  else current.add(val);
+  const next = { ...(draft.value.workerTarget ?? {}) };
+  if (current.size === 0) delete next[name];
+  else next[name] = [...current];
+  draft.value.workerTarget = next;
+}
+function updateCustomDimensionInput(name: string, raw: string) {
+  const tokens = raw
+    .split(/[,，\s]+/)
+    .map((item) => item.trim())
+    .filter(Boolean);
+  const next = { ...(draft.value.workerTarget ?? {}) };
+  if (tokens.length === 0) delete next[name];
+  else next[name] = [...new Set(tokens)];
+  draft.value.workerTarget = next;
+}
+const normalizedWorkerTarget = computed<WorkerTarget | undefined>(() => {
+  const allowed = new Set(
+    targetDimensions.value
+      .filter((dim) => !dim.pinnedValues?.length)
+      .map((dim) => dim.name)
+  );
+  const entries = Object.entries(draft.value.workerTarget ?? {})
+    .filter(([key, vals]) => allowed.has(key) && vals.length > 0)
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([key, vals]) => [key, [...new Set(vals)].sort()] as const);
+  return entries.length ? Object.fromEntries(entries) : undefined;
+});
 const selectedType = computed(
   () => props.targetTask?.checkType ?? selectedCheck.value?.checkType
 );
@@ -192,6 +235,7 @@ function configurationChanged() {
 }
 function selectCheck() {
   draft.value.selectedCheckType = selectedCheck.value?.checkType;
+  draft.value.workerTarget = {};
   configurationChanged();
 }
 async function readFile(file: File) {
@@ -254,7 +298,10 @@ async function submit() {
       current.frozenCreate ??= markRaw({
         requestId: current.requestId,
         checkId: current.checkId,
-        ...(phoneSeeds.value ? { country: current.country } : {})
+        ...(phoneSeeds.value ? { country: current.country } : {}),
+        ...(normalizedWorkerTarget.value
+          ? { workerTarget: normalizedWorkerTarget.value }
+          : {})
       });
       const response = await props.source.createTask(
         current.frozenCaller,
@@ -580,6 +627,74 @@ onBeforeUnmount(() => {
             </select>
           </label>
         </div>
+
+        <section
+          v-if="!targetTask && targetDimensions.length"
+          class="checks-target-dimensions"
+          data-testid="app-check-worker-target"
+          aria-label="目标执行节点筛选"
+        >
+          <div class="checks-target-dimensions__head">
+            <strong>目标执行节点筛选（可选）</strong>
+            <span class="checks-hint-inline">
+              按 Worker 属性路由，独立于号码前缀校验；留空表示匹配该 Group
+              下全部合格节点。
+            </span>
+          </div>
+          <div class="checks-target-dimensions__grid">
+            <div
+              v-for="dim in targetDimensions"
+              :key="dim.name"
+              class="checks-target-dim"
+              :data-testid="`target-dim-${dim.name}`"
+            >
+              <span class="checks-target-dim__label">
+                <code>{{ dim.name }}</code>
+                <span class="checks-hint-inline">
+                  ({{ dim.source }}.{{ dim.propertyKey }})
+                </span>
+              </span>
+              <span v-if="dim.pinnedValues?.length" class="checks-hint-inline">
+                能力已固定：{{ dim.pinnedValues.join("、") }}
+              </span>
+              <div v-else class="checks-target-dim__controls">
+                <div
+                  v-if="dimensionPresets(dim.name).length"
+                  class="checks-target-dim__chips"
+                >
+                  <button
+                    v-for="preset in dimensionPresets(dim.name)"
+                    :key="preset"
+                    type="button"
+                    class="checks-target-chip"
+                    :class="{
+                      'is-selected': selectedValuesFor(dim.name).includes(preset)
+                    }"
+                    :disabled="!!draft.knownTaskId"
+                    :data-testid="`target-chip-${dim.name}-${preset}`"
+                    @click="toggleDimensionValue(dim.name, preset)"
+                  >
+                    {{ preset }}
+                  </button>
+                </div>
+                <input
+                  type="text"
+                  class="checks-target-dim__input"
+                  :aria-label="`目标维度 ${dim.name}`"
+                  :disabled="!!draft.knownTaskId"
+                  :value="selectedValuesFor(dim.name).join(', ')"
+                  placeholder="留空不限，多值用逗号分隔"
+                  @change="
+                    updateCustomDimensionInput(
+                      dim.name,
+                      ($event.target as HTMLInputElement).value
+                    )
+                  "
+                />
+              </div>
+            </div>
+          </div>
+        </section>
 
         <section
           v-if="!targetTask"

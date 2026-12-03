@@ -102,6 +102,11 @@ public interface WorkerMatchingCatalog extends WorkerMatching {
     /** Startup enablement only; does not read Facts, inspect stock or promise executable Workers. */
     Capabilities capabilities(String workerGroupId);
 
+    /** Startup-immutable TargetPool metadata for a named Pool, or {@code null} if not a TargetPool. */
+    default @Nullable TargetPoolMeta targetPoolMeta(String poolName) {
+        return null;
+    }
+
     record FunctionCapability(String name, @org.jspecify.annotations.Nullable String poolName) {}
 
     record Capabilities(Set<String> pools, List<FunctionCapability> functions) {

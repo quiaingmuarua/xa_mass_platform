@@ -51,7 +51,7 @@ class AppCheckTaskServiceTest {
     ProjectTaskQueryService.Entry entry(String id, String state) {
         var metadata = metadata();
         return new ProjectTaskQueryService.Entry(id, 1L, new TaskView(id, "app-checks", "app-a-sim", "CLOSE_WHEN_IDLE",
-                List.of(RefillTarget.of("assignment-window", new EligibilityQuery(Map.of()), 100)), Map.of(), "test", metadata), state, null);
+                List.of(RefillTarget.of("app-check-target", new EligibilityQuery(Map.of()), 100)), Map.of(), "test", metadata), state, null);
     }
     static Map<String, String> metadata() {
         var result = new HashMap<>(Map.of("server.inputOwner", "app-checks", "scenario", "app-checks",
@@ -59,7 +59,7 @@ class AppCheckTaskServiceTest {
         result.put("inputVersion", "5"); result.put("seedsPerItem", "1"); result.put("seedType", "phonenumber");
         result.put("checkLabel", "App A"); result.put("checkTypeLabel", "模拟注册"); result.put("checkType", AppCheckContracts.SIMULATED);
         result.put("contractParameters", Jsons.toJson(simulation())); result.put("eventCode", "extension.worker.app.registration.check");
-        result.put("workerSelector", Jsons.toJson(Map.of("executorName", "worker.assignment.available", "input", Map.of())));
+        result.put("workerSelector", Jsons.toJson(Map.of("executorName", "worker.app-check.target", "input", Map.of())));
         return result;
     }
     static String numberId(String number) { return "number-" + AppCheckSpecification.digest("app-checks/v2/number", number); }
@@ -77,7 +77,7 @@ class AppCheckTaskServiceTest {
             assertThatThrownBy(() -> service.create(CALLER, unknown)).hasMessageContaining("Unsupported checkId");
             for (int i = 0; i < 51; i++) { var input = request(); input.put("requestId", "r" + i); service.create(CALLER, input); }
             verify(creation, times(51)).createForRequest(org.mockito.ArgumentMatchers.eq(CALLER), org.mockito.ArgumentMatchers.eq("app-checks"), argThat(req -> req.metadata().get("inputVersion").equals("5")
-                    && !req.metadata().containsKey("numbers") && req.refill().getFirst().poolName().equals("assignment-window")), anyString());
+                    && !req.metadata().containsKey("numbers") && req.refill().getFirst().poolName().equals("app-check-target")), anyString());
             verifyNoInteractions(data);
             var invalid = request(); invalid.put("numbers", List.of("+86123"));
             assertThatThrownBy(() -> service.create(CALLER, invalid)).hasMessageContaining("Unknown");
@@ -296,6 +296,128 @@ class AppCheckTaskServiceTest {
             }
             assertThatThrownBy(() -> service.export(CALLER, "carrier", "registered")).isInstanceOfSatisfying(AppCheckTaskService.RequestFailure.class,
                     failure -> assertThat(failure.status).isEqualTo(400));
+        }
+    }
+
+    @Test @SuppressWarnings("unchecked")
+    void exposesTargetDimensionsAndRoutesWorkerTargetThroughMatchingAdmission() {
+        var matching = mock(com.xa.mass.workermatching.WorkerMatchingCatalog.class);
+        var meta = new com.xa.mass.workermatching.WorkerMatchingCatalog.TargetPoolMeta(
+                List.of(
+                        new com.xa.mass.workermatching.buckets.TupleBuckets.Dimension(
+                                "country", com.xa.mass.workermatching.buckets.TupleBuckets.Source.WORKER, "country", true),
+                        new com.xa.mass.workermatching.buckets.TupleBuckets.Dimension(
+                                "device", com.xa.mass.workermatching.buckets.TupleBuckets.Source.WORKER, "device", true)
+                ),
+                "appCheckCooldownUntil"
+        );
+        when(matching.capabilities("app-a-sim")).thenReturn(new com.xa.mass.workermatching.WorkerMatchingCatalog.Capabilities(
+                Set.of("any", "app-check-target"),
+                List.of(
+                        new com.xa.mass.workermatching.WorkerMatchingCatalog.FunctionCapability("worker.any", "any"),
+                        new com.xa.mass.workermatching.WorkerMatchingCatalog.FunctionCapability("worker.app-check.target", "app-check-target")
+                )
+        ));
+        when(matching.capabilities("demo-sim")).thenReturn(new com.xa.mass.workermatching.WorkerMatchingCatalog.Capabilities(
+                Set.of("any"),
+                List.of(new com.xa.mass.workermatching.WorkerMatchingCatalog.FunctionCapability("worker.any", "any"))
+        ));
+        when(matching.targetPoolMeta("app-check-target")).thenReturn(meta);
+        when(matching.normalizeQuery(eq("app-a-sim"), any())).thenAnswer(inv -> {
+            WorkerQuery q = inv.getArgument(1);
+            var map = (Map<String, ?>) q.input();
+            if (map.containsKey("unknown")) throw new IllegalArgumentException("unknown dimension: unknown");
+            return q;
+        });
+        when(matching.normalizeRefill(eq("app-a-sim"), anyList())).thenAnswer(inv -> inv.getArgument(1));
+        when(creation.createForRequest(eq(CALLER), eq("app-checks"), any(), anyString())).thenReturn(new TaskCreateResponse("task-target"));
+
+        var baseSettings = AppCheckTestSettings.settings();
+        var pinnedChecks = new LinkedHashMap<>(baseSettings.checks());
+        var appA = baseSettings.requireCheck("app-a-registration");
+        pinnedChecks.put("app-a-pinned-device", new AppCheckSettings.Check(
+                "App A Android Only",
+                "app-a-sim",
+                new AppCheckSettings.Execution(
+                        appA.execution().eventCode(),
+                        List.of(RefillTarget.of("app-check-target", new EligibilityQuery(Map.of("device", List.of("android"))), 100)),
+                        new WorkerQuery("worker.app-check.target", Map.of("device", List.of("android"))),
+                        1
+                ),
+                appA.checkType(),
+                appA.parameters(),
+                1L
+        ));
+        var settings = new AppCheckSettings(baseSettings.typeDefaults(), pinnedChecks);
+
+        var targetPools = new TargetPoolAdmissionService(matching);
+
+        try (var service = new AppCheckTaskService(projects, queries, creation, data, operations, exports,
+                settings, AppCheckTestSettings.contracts(), mock(AppCheckCredits.class), targetPools,
+                Clock.fixed(Instant.parse("2026-09-18T01:00:00Z"), ZoneOffset.UTC))) {
+            service.start();
+
+            // Catalog exposes targetDimensions for TargetPool checks and empty list for any-pool checks
+            var catalogChecks = (List<Map<String, Object>>) service.catalog().get("checks");
+            var appACatalog = catalogChecks.stream().filter(c -> "app-a-registration".equals(c.get("checkId"))).findFirst().orElseThrow();
+            var carrierCatalog = catalogChecks.stream().filter(c -> "original-carrier".equals(c.get("checkId"))).findFirst().orElseThrow();
+            var pinnedCatalog = catalogChecks.stream().filter(c -> "app-a-pinned-device".equals(c.get("checkId"))).findFirst().orElseThrow();
+            assertThat((List<Map<String, Object>>) appACatalog.get("targetDimensions")).hasSize(2)
+                    .extracting(d -> d.get("name")).containsExactly("country", "device");
+            assertThat((List<?>) carrierCatalog.get("targetDimensions")).isEmpty();
+            assertThat((List<Map<String, Object>>) pinnedCatalog.get("targetDimensions")).filteredOn(d -> "device".equals(d.get("name")))
+                    .singleElement().satisfies(d -> assertThat(d.get("pinnedValues")).isEqualTo(List.of("android")));
+
+            // Valid multi-attribute workerTarget merges into refill & workerSelector and writes metadata.workerTarget
+            var targeted = request();
+            targeted.put("requestId", "req-target-1");
+            targeted.put("workerTarget", Map.of("country", List.of("US", "GB"), "device", List.of("android")));
+            service.create(CALLER, targeted);
+
+            var captor = org.mockito.ArgumentCaptor.forClass(TaskCreateRequest.class);
+            var fpCaptor = org.mockito.ArgumentCaptor.forClass(String.class);
+            verify(creation).createForRequest(eq(CALLER), eq("app-checks"), captor.capture(), fpCaptor.capture());
+            var created = captor.getValue();
+            assertThat(created.refill().getFirst().target().query())
+                    .containsEntry("country", List.of("GB", "US"))
+                    .containsEntry("device", List.of("android"));
+            assertThat(created.metadata().get("workerTarget"))
+                    .isEqualTo("{\"country\":[\"GB\",\"US\"],\"device\":[\"android\"]}");
+            assertThat(Jsons.parseObject(created.metadata().get("workerSelector")).get("input"))
+                    .isEqualTo(Map.of("country", List.of("GB", "US"), "device", List.of("android")));
+
+            // Different workerTarget produces different creation fingerprint
+            var otherTarget = request();
+            otherTarget.put("workerTarget", Map.of("country", List.of("CN")));
+            assertThat(AppCheckSpecification.parse(CALLER, targeted).fingerprint())
+                    .isNotEqualTo(AppCheckSpecification.parse(CALLER, otherTarget).fingerprint())
+                    .isNotEqualTo(AppCheckSpecification.parse(CALLER, request()).fingerprint());
+
+            // Non-TargetPool check rejects workerTarget with 400
+            var carrierTargeted = new LinkedHashMap<String, Object>(Map.of(
+                    "requestId", "req-carrier-bad", "checkId", "original-carrier", "country", "CN",
+                    "workerTarget", Map.of("country", List.of("US"))));
+            assertThatThrownBy(() -> service.create(CALLER, carrierTargeted))
+                    .isInstanceOfSatisfying(AppCheckTaskService.RequestFailure.class, f -> assertThat(f.status).isEqualTo(400));
+
+            // Unknown dimension rejected via Matching normalizeQuery with 400
+            var unknownDim = request();
+            unknownDim.put("workerTarget", Map.of("unknown", List.of("x")));
+            assertThatThrownBy(() -> service.create(CALLER, unknownDim))
+                    .isInstanceOfSatisfying(AppCheckTaskService.RequestFailure.class, f -> assertThat(f.status).isEqualTo(400));
+
+            // Overriding admin-pinned dimension is rejected with 400
+            var overridePinned = new LinkedHashMap<String, Object>(Map.of(
+                    "requestId", "req-pin-bad", "checkId", "app-a-pinned-device", "country", "CN",
+                    "workerTarget", Map.of("device", List.of("ios"))));
+            assertThatThrownBy(() -> service.create(CALLER, overridePinned))
+                    .isInstanceOfSatisfying(AppCheckTaskService.RequestFailure.class, f -> assertThat(f.status).isEqualTo(400));
+
+            // Narrowing unpinned dimension alongside pinned dimension succeeds
+            var narrowUnpinned = new LinkedHashMap<String, Object>(Map.of(
+                    "requestId", "req-pin-ok", "checkId", "app-a-pinned-device", "country", "CN",
+                    "workerTarget", Map.of("country", List.of("US"))));
+            service.create(CALLER, narrowUnpinned);
         }
     }
 }

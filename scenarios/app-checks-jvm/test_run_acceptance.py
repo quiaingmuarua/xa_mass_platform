@@ -92,7 +92,7 @@ class AppCheckProofTest(unittest.TestCase):
                     self.assertNotIn("some.setting", actual)
                     path, configuration = self.read_seed(overrides)
                     self.assertNotIn("poolGroups", configuration)
-                    self.assertEqual(1000, actual["xa.mass.worker-assembly.fixed-window.pools.assignment-window.max-count"])
+                    self.assertEqual(1000, actual["xa.mass.worker-assembly.target-pools.pools.app-check-target.fixed-window.max-count"])
                     raise RuntimeError("scenario failed")
             self.assertEqual(original, os.environ["SPRING_APPLICATION_JSON"])
             self.assertFalse(path.exists())
@@ -121,7 +121,7 @@ class AppCheckProofTest(unittest.TestCase):
             with regression_window_configuration(window_millis=60000) as overrides:
                 _, configuration = self.read_seed(overrides)
                 self.assertNotIn("poolGroups", configuration)
-                self.assertEqual(60000, overrides["xa.mass.worker-assembly.fixed-window.pools.assignment-window.window-millis"])
+                self.assertEqual(60000, overrides["xa.mass.worker-assembly.target-pools.pools.app-check-target.fixed-window.window-millis"])
             self.assertEqual("file:///original.json", os.environ["XA_MASS_APP_CHECKS_SEED"])
 
     def test_task_fixture_uses_distinct_valid_numbers_and_no_worker_hint(self):

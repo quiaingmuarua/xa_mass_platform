@@ -17,6 +17,7 @@ import {
 } from "@/task-caller";
 import type { AppCheckTaskSource } from "./task-source";
 import { developmentUsers } from "@/development-users";
+import { mockWorkerGroupBindings } from "@/runtime-viewer/worker-group-bindings";
 import { taskUserScore, compareTaskIds } from "@/task-user-id";
 import type { TaskPolicySnapshot } from "./configuration";
 
@@ -146,9 +147,23 @@ export const mockCatalog: Catalog = {
       execution: {
         eventCode: "extension.worker.app.registration.check",
         seedsPerItem: 1,
-        refill: [{ poolName: "assignment-window", target: {}, count: 100 }],
-        workerSelector: { executorName: "worker.assignment.available", input: {} }
-      }
+        refill: [{ poolName: "app-check-target", target: {}, count: 100 }],
+        workerSelector: { executorName: "worker.app-check.target", input: {} }
+      },
+      targetDimensions: [
+        {
+          name: "country",
+          source: "worker" as const,
+          propertyKey: "country",
+          required: true
+        },
+        {
+          name: "device",
+          source: "worker" as const,
+          propertyKey: "device",
+          required: true
+        }
+      ]
     })),
     ...[
       [
@@ -175,7 +190,8 @@ export const mockCatalog: Catalog = {
         seedsPerItem: checkType === PRIME_CONTRACT ? 1 : 10,
         refill: [{ poolName: "any", target: {}, count: 100 }],
         workerSelector: { executorName: "worker.any", input: {} }
-      }
+      },
+      targetDimensions: []
     }))
   ],
   countries: ["CN", "US", "GB"],
@@ -194,7 +210,10 @@ export const mockSettings: AppCheckSettings = {
     }
   },
   checks: Object.fromEntries(
-    mockCatalog.checks.map(({ checkId, ...app }) => [checkId, app])
+    mockCatalog.checks.map(({ checkId, targetDimensions: _dims, ...app }) => [
+      checkId,
+      app
+    ])
   )
 };
 const mockTaskPolicy: TaskPolicySnapshot = {
@@ -704,16 +723,38 @@ export class MockAppCheckTaskSource implements AppCheckTaskSource {
       ...mockCatalog,
       checks: Object.entries(this.effectiveConfiguration.configuration.checks)
         .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-        .map(
-          ([checkId, { label, workerGroupId, checkType, execution, unitPrice }]) => ({
+        .map(([checkId, { label, workerGroupId, checkType, execution, unitPrice }]) => {
+          const bindings = mockWorkerGroupBindings(workerGroupId);
+          const targetPool = bindings.targetPools.find(
+            (tp) => tp.functionName === execution.workerSelector.executorName
+          );
+          const selectorInput =
+            execution.workerSelector.input &&
+            typeof execution.workerSelector.input === "object" &&
+            !Array.isArray(execution.workerSelector.input)
+              ? (execution.workerSelector.input as Record<string, unknown>)
+              : {};
+          const targetDimensions = targetPool
+            ? targetPool.dimensions.map((dim) => {
+                const pinned = selectorInput[dim.name];
+                return {
+                  ...dim,
+                  ...(Array.isArray(pinned) && pinned.length
+                    ? { pinnedValues: pinned.map(String) }
+                    : {})
+                };
+              })
+            : [];
+          return {
             checkId,
             unitPrice,
             label,
             workerGroupId,
             checkType,
-            execution
-          })
-        )
+            execution,
+            targetDimensions
+          };
+        })
     });
   }
   async loadConfiguration(caller: TaskCaller): Promise<AppCheckConfigurationView> {
@@ -832,17 +873,55 @@ export class MockAppCheckTaskSource implements AppCheckTaskSource {
         : input.country !== undefined
     )
       throw new TaskApiError(400, "检查类型与国家选项不符");
-    const identity = JSON.stringify([
-      "app-checks/v5/create",
-      caller.userId,
-      input.checkId,
-      input.country
-    ]);
+    const normalizedTarget =
+      input.workerTarget && Object.keys(input.workerTarget).length
+        ? Object.fromEntries(
+            Object.entries(input.workerTarget)
+              .sort(([a], [b]) => a.localeCompare(b))
+              .map(([k, vals]) => [k, [...new Set(vals)].sort()])
+          )
+        : undefined;
+    const identity = JSON.stringify(
+      normalizedTarget
+        ? [
+            "app-checks/v6/create",
+            caller.userId,
+            input.checkId,
+            input.country,
+            normalizedTarget
+          ]
+        : ["app-checks/v5/create", caller.userId, input.checkId, input.country]
+    );
     const prior = this.requests.get(caller.userId + "/" + input.requestId);
     if (prior) {
       if (prior.input !== identity) throw new Error("requestId 已用于其他内容");
       return { taskId: prior.taskId };
     }
+    const baseSelector = structuredClone(app.execution.workerSelector);
+    const resolvedSelector =
+      normalizedTarget &&
+      baseSelector.input &&
+      typeof baseSelector.input === "object" &&
+      !Array.isArray(baseSelector.input)
+        ? {
+            executorName: baseSelector.executorName,
+            input: {
+              ...(baseSelector.input as Record<string, unknown>),
+              ...normalizedTarget
+            }
+          }
+        : baseSelector;
+    const resolvedRefill = structuredClone(app.execution.refill).map((item) =>
+      normalizedTarget && item.poolName === "app-check-target"
+        ? {
+            ...item,
+            target: {
+              ...((item.target as Record<string, unknown>) ?? {}),
+              ...normalizedTarget
+            }
+          }
+        : item
+    );
     const taskId = "mock-check-" + ++this.sequence;
     this.records.set(taskId, {
       task: task(taskId, {
@@ -854,6 +933,7 @@ export class MockAppCheckTaskSource implements AppCheckTaskSource {
         checkId: input.checkId,
         workerGroupId: app.workerGroupId,
         country: input.country,
+        ...(normalizedTarget ? { workerTarget: normalizedTarget } : {}),
         createdAtMillis: Date.now(),
         checkType: app.checkType,
         unitPrice: app.unitPrice,
@@ -863,8 +943,8 @@ export class MockAppCheckTaskSource implements AppCheckTaskSource {
         ),
         eventCode: app.execution.eventCode,
         seedsPerItem: app.execution.seedsPerItem,
-        workerSelector: structuredClone(app.execution.workerSelector),
-        refill: structuredClone(app.execution.refill),
+        workerSelector: resolvedSelector,
+        refill: resolvedRefill,
         mockPolicy: structuredClone(mockTaskPolicy),
         salt: undefined,
         saltDate: undefined,

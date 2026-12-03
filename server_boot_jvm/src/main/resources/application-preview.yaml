@@ -61,23 +61,60 @@ xa:
       url: ${XA_MASS_REDIS_URL:redis://127.0.0.1:6379/15}
       scope: ${XA_MASS_REDIS_SCOPE}
     worker-assembly:
-      fixed-window:
+      target-pools:
         pools:
-          assignment-window:
-            function-name: worker.assignment.available
-            timestamp-property: lastAssignedAt
-            count-property: windowAssignmentCount
-            window-millis: 60000
-            max-count: 10
-            feedback:
-              message-events: [extension.worker.app.registration.check]
+          app-check-target:
+            function-name: worker.app-check.target
+            dimensions:
+              - name: country
+                source: worker
+                property-key: country
+                required: true
+              - name: device
+                source: worker
+                property-key: device
+                required: true
+            fixed-window:
+              timestamp-property: lastAssignedAt
+              count-property: windowAssignmentCount
+              window-millis: 60000
+              max-count: 10
+            cooldown-until-property: appCheckCooldownUntil
         groups:
           app-a-sim:
             pools:
-              assignment-window: {}
+              app-check-target: {}
           app-b-sim:
             pools:
-              assignment-window: {}
+              app-check-target: {}
+      feedback-projections:
+        groups:
+          app-a-sim:
+            assignment-windows:
+              - timestamp-property: lastAssignedAt
+                count-property: windowAssignmentCount
+                window-millis: 60000
+                max-count: 10
+                message-events: [extension.worker.app.registration.check]
+            failure-cooldowns:
+              - streak-property: appCheckConsecutiveFailures
+                cooldown-until-property: appCheckCooldownUntil
+                failure-threshold: 3
+                cooldown-millis: 30000
+                message-events: [extension.worker.app.registration.check]
+          app-b-sim:
+            assignment-windows:
+              - timestamp-property: lastAssignedAt
+                count-property: windowAssignmentCount
+                window-millis: 60000
+                max-count: 10
+                message-events: [extension.worker.app.registration.check]
+            failure-cooldowns:
+              - streak-property: appCheckConsecutiveFailures
+                cooldown-until-property: appCheckCooldownUntil
+                failure-threshold: 3
+                cooldown-millis: 30000
+                message-events: [extension.worker.app.registration.check]
       group-config-json: |
         {
           "app-a-sim": {
