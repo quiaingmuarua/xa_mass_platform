@@ -23,9 +23,21 @@ public final class AppCheckConfigurationFixture {
                 if (parametersByCheck.containsKey(checkId)) app.put("parameters", parametersByCheck.get(checkId));
             });
             Path file = root.resolve("seed.json"); Files.writeString(file, Jsons.toJson(seed));
-            return Map.of("xa.mass.scenarios.app-checks.configuration.path", root.resolve("configuration.json").toString(),
-                    "xa.mass.scenarios.app-checks.configuration.seed", file.toUri().toString(),
-                    "xa.mass.worker-assembly.target-pools.pools.app-check-target.fixed-window.max-count", maxCount);
+            var props = new LinkedHashMap<String, Object>();
+            props.put("xa.mass.scenarios.app-checks.configuration.path", root.resolve("configuration.json").toString());
+            props.put("xa.mass.scenarios.app-checks.configuration.seed", file.toUri().toString());
+            props.put("xa.mass.worker-assembly.target-pools.pools.app-check-target.fixed-window.max-count", maxCount);
+            if (maxCount >= 100) {
+                for (String group : List.of("app-a-sim", "app-b-sim")) {
+                    String fc = "xa.mass.worker-assembly.feedback-projections.groups." + group + ".failure-cooldowns[0]";
+                    props.put(fc + ".streak-property", "appCheckConsecutiveFailures");
+                    props.put(fc + ".cooldown-until-property", "appCheckCooldownUntil");
+                    props.put(fc + ".failure-threshold", maxCount);
+                    props.put(fc + ".cooldown-millis", 30000L);
+                    props.put(fc + ".message-events[0]", "extension.worker.app.registration.check");
+                }
+            }
+            return Collections.unmodifiableMap(props);
         } catch (java.io.IOException failure) { throw new java.io.UncheckedIOException(failure); }
     }
     static String[] arguments(long maxCount, String... arguments) {
