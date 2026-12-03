@@ -6,11 +6,22 @@ import { TaskApiError } from "@/task-caller";
 import { captureTaskCaller, consoleIdentity } from "@/console-identity";
 import { runtimeViewerConfigKey } from "@/runtime-context";
 import {
+  createWorkerGroupBindingsDirectoryLoader,
   createWorkerGroupBindingsLoader,
   createWorkerGroupBindingsState,
+  type WorkerGroupBindingsDirectory,
   type WorkerGroupBindingsLoader
 } from "@/runtime-viewer/worker-group-bindings";
+import BatchCheckEditorDrawer from "./BatchCheckEditorDrawer.vue";
 import BatchCheckMappingPanel from "./BatchCheckMappingPanel.vue";
+import {
+  checkToEditorDraft,
+  createBlankCheckDraft,
+  removeCheckFromConfiguration,
+  upsertCheckInConfiguration,
+  type CheckEditorDraft,
+  type CheckEntry
+} from "./editor";
 import { buildCheckMappings } from "./mapping";
 import { seedTypeLabel, type Catalog } from "./model";
 import { scenarioConfiguration, type ConfigurationReadState } from "./configuration";
@@ -18,6 +29,7 @@ import {
   parseConfigurationDocument,
   formatConfigurationDocument,
   settingsIdentity,
+  type BatchCheckSettings,
   type ConfigurationSession
 } from "./settings";
 import {
@@ -34,6 +46,7 @@ const props = defineProps<{
   read: ConfigurationReadState;
   returnToCreate: boolean;
   bindingsLoader?: WorkerGroupBindingsLoader;
+  directoryLoader?: (signal?: AbortSignal) => Promise<WorkerGroupBindingsDirectory>;
 }>();
 const emit = defineEmits<{ refresh: []; returnToDraft: [] }>();
 const identity = consoleIdentity.requireCurrent();
@@ -45,6 +58,11 @@ const effectiveBindingsLoader = computed<WorkerGroupBindingsLoader | undefined>(
   if (!canReadRuntime || !runtimeConfig) return undefined;
   return createWorkerGroupBindingsLoader(runtimeConfig);
 });
+const effectiveDirectoryLoader = computed(() => {
+  if (props.directoryLoader) return props.directoryLoader;
+  if (!canReadRuntime || !runtimeConfig) return undefined;
+  return createWorkerGroupBindingsDirectoryLoader(runtimeConfig);
+});
 const bindingsState = effectiveBindingsLoader.value
   ? createWorkerGroupBindingsState(effectiveBindingsLoader.value)
   : undefined;
@@ -53,7 +71,12 @@ const state = props.session;
 const busy = ref(false),
   heading = ref<HTMLElement>(),
   editor = ref<HTMLTextAreaElement>(),
-  selectedCheckId = ref<string>("");
+  selectedCheckId = ref<string>(""),
+  hostDirectoryGroupIds = ref<string[]>([]),
+  drawerOpen = ref(false),
+  drawerDraft = ref<CheckEditorDraft | undefined>(),
+  drawerError = ref(""),
+  pendingDeleteCheckId = ref<string | null>(null);
 const editing = computed(() => state.draft !== undefined);
 const display = computed(
   () =>
@@ -77,6 +100,9 @@ const selectedMapping = computed(
 const referencedGroups = computed(() => [
   ...new Set(mappingModel.value.checks.map((item) => item.workerGroupId))
 ]);
+const availableGroupIds = computed(() =>
+  [...new Set([...hostDirectoryGroupIds.value, ...referencedGroups.value])].sort()
+);
 const anyBindingsLoading = computed(() =>
   bindingsState
     ? referencedGroups.value.some((groupId) => bindingsState.entry(groupId).loading)
@@ -91,11 +117,174 @@ const editHostReferences = computed(() =>
     : []
 );
 let generation = 0,
-  disposed = false;
+  disposed = false,
+  directoryAbort: AbortController | undefined;
+function lookupBindingsEntry(groupId: string) {
+  return bindingsState ? bindingsState.entry(groupId) : undefined;
+}
+function ensureGroupBindingsLoaded(groupId: string) {
+  if (!bindingsState || disposed || !groupId) return;
+  const entry = bindingsState.entry(groupId);
+  if (!entry.snapshot && !entry.loading && !entry.error) {
+    void bindingsState.refresh(groupId);
+  }
+}
+async function loadHostDirectory() {
+  const loader = effectiveDirectoryLoader.value;
+  if (!loader || disposed) return;
+  directoryAbort?.abort();
+  const controller = new AbortController();
+  directoryAbort = controller;
+  try {
+    const dir = await loader(controller.signal);
+    if (!disposed && directoryAbort === controller) {
+      hostDirectoryGroupIds.value = [...dir.workerGroupIds];
+    }
+  } catch {
+    // Graceful degradation: form falls back to referencedGroups + custom group input
+  }
+}
 function refreshGroupBindings(groupId?: string) {
   if (!bindingsState || disposed) return;
   const targets = groupId ? [groupId] : referencedGroups.value;
   for (const id of targets) void bindingsState.refresh(id);
+}
+function openCreateDrawer() {
+  if (!state.snapshot || busy.value || state.saving || state.stale) return;
+  const firstGroup = availableGroupIds.value[0];
+  const firstBindings = firstGroup
+    ? bindingsState?.entry(firstGroup).snapshot
+    : undefined;
+  drawerDraft.value = createBlankCheckDraft(
+    state.snapshot.checkTypes,
+    state.snapshot.saved.configuration.common.typeDefaults,
+    availableGroupIds.value,
+    firstBindings
+  );
+  drawerError.value = "";
+  pendingDeleteCheckId.value = null;
+  drawerOpen.value = true;
+}
+function openRowEditor(checkId: string, mode: "edit" | "duplicate") {
+  if (!state.snapshot || busy.value || state.saving || state.stale) return;
+  const check = state.snapshot.saved.configuration.checks[checkId];
+  if (!check) return;
+  const bindings = bindingsState?.entry(check.workerGroupId).snapshot;
+  drawerDraft.value = checkToEditorDraft(
+    checkId,
+    check,
+    state.snapshot.checkTypes,
+    state.snapshot.saved.configuration.common.typeDefaults,
+    Object.keys(state.snapshot.saved.configuration.checks),
+    bindings,
+    mode
+  );
+  drawerError.value = "";
+  pendingDeleteCheckId.value = null;
+  drawerOpen.value = true;
+}
+function closeDrawer() {
+  if (state.saving) return;
+  drawerOpen.value = false;
+  drawerDraft.value = undefined;
+  drawerError.value = "";
+}
+async function commitConfigurationUpdate(
+  updatedConfig: BatchCheckSettings,
+  focusCheckId?: string,
+  fromDrawer = false
+) {
+  if (!state.snapshot || busy.value || state.saving || state.stale) return;
+  const baseFingerprint = state.snapshot.saved.fingerprint;
+  const token = ++generation;
+  state.submittedText = formatConfigurationDocument(updatedConfig);
+  busy.value = true;
+  state.saving = true;
+  state.error = "";
+  state.notice = "";
+  drawerError.value = "";
+  try {
+    const value = await props.source.saveConfiguration(
+      caller,
+      baseFingerprint,
+      updatedConfig
+    );
+    if (disposed || token !== generation) return;
+    state.snapshot = markRaw(value);
+    state.readAt = Date.now();
+    state.stale = false;
+    state.uncertain = false;
+    state.draft = undefined;
+    state.baseFingerprint = undefined;
+    state.submittedText = undefined;
+    pendingDeleteCheckId.value = null;
+    if (fromDrawer) {
+      drawerOpen.value = false;
+      drawerDraft.value = undefined;
+    }
+    if (focusCheckId && value.saved.configuration.checks[focusCheckId]) {
+      selectedCheckId.value = focusCheckId;
+      ensureGroupBindingsLoaded(
+        value.saved.configuration.checks[focusCheckId].workerGroupId
+      );
+    }
+    state.notice = value.restartRequired
+      ? "配置已保存，待手动重启生效。"
+      : "配置已保存，与当前生效值一致。";
+  } catch (failure) {
+    if (!disposed && token === generation) {
+      const msg =
+        failure instanceof Error ? failure.message : "保存失败，编辑内容已保留";
+      if (fromDrawer) {
+        drawerError.value = msg;
+      } else {
+        state.error = msg;
+      }
+      state.uncertain = failure instanceof BatchCheckConfigurationUnconfirmed;
+      if (failure instanceof TaskApiError && failure.status === 409) state.stale = true;
+    }
+  } finally {
+    state.saving = false;
+    if (token === generation) busy.value = false;
+  }
+}
+function handleDrawerSave(checkId: string, entry: CheckEntry) {
+  if (!state.snapshot) return;
+  const updated = upsertCheckInConfiguration(
+    state.snapshot.saved.configuration,
+    checkId,
+    entry
+  );
+  void commitConfigurationUpdate(updated, checkId, true);
+}
+function handleDrawerApplyToJson(checkId: string, entry: CheckEntry) {
+  if (!state.snapshot || state.saving) return;
+  const updated = upsertCheckInConfiguration(
+    state.snapshot.saved.configuration,
+    checkId,
+    entry
+  );
+  state.draft = formatConfigurationDocument(updated);
+  state.baseFingerprint = state.snapshot.saved.fingerprint;
+  state.submittedText = undefined;
+  state.error = "";
+  state.notice = `已将「${checkId}」写入 JSON 草稿，核对后请点击「保存配置」。`;
+  drawerOpen.value = false;
+  drawerDraft.value = undefined;
+  drawerError.value = "";
+}
+function confirmDeleteCheck(checkId: string) {
+  if (!state.snapshot || busy.value || state.saving || state.stale) return;
+  try {
+    const updated = removeCheckFromConfiguration(
+      state.snapshot.saved.configuration,
+      checkId
+    );
+    void commitConfigurationUpdate(updated, undefined, false);
+  } catch (failure) {
+    state.error = failure instanceof Error ? failure.message : "删除检查项失败";
+    pendingDeleteCheckId.value = null;
+  }
 }
 watch(
   referencedGroups,
@@ -274,10 +463,12 @@ async function simulateRestart() {
 }
 onMounted(() => {
   if (!state.snapshot) void load();
+  void loadHostDirectory();
 });
 onBeforeUnmount(() => {
   disposed = true;
   generation++;
+  directoryAbort?.abort();
   bindingsState?.dispose();
   if (state.saving) {
     state.uncertain = true;
@@ -310,13 +501,19 @@ defineExpose({ focusHeading: () => heading.value?.focus({ preventScroll: true })
             @click="load(true)"
             >重新读取</el-button
           >
-          <el-button
-            v-if="!editing"
-            type="primary"
-            :disabled="!state.snapshot || busy || state.saving || state.stale"
-            @click="edit"
-            >编辑配置</el-button
-          >
+          <template v-if="!editing">
+            <el-button
+              type="primary"
+              :disabled="!state.snapshot || busy || state.saving || state.stale"
+              @click="openCreateDrawer"
+              >新增检查能力</el-button
+            >
+            <el-button
+              :disabled="!state.snapshot || busy || state.saving || state.stale"
+              @click="edit"
+              >编辑配置</el-button
+            >
+          </template>
           <template v-else>
             <el-button
               :disabled="busy || state.saving || state.uncertain"
@@ -390,6 +587,7 @@ defineExpose({ focusHeading: () => heading.value?.focus({ preventScroll: true })
             <th>调度 Pool / 频控摘要</th>
             <th>单价 / 分组</th>
             <th>状态 / 体检</th>
+            <th>操作</th>
           </tr>
         </thead>
         <tbody>
@@ -455,6 +653,65 @@ defineExpose({ focusHeading: () => heading.value?.focus({ preventScroll: true })
                 </span>
               </div>
             </td>
+            <td class="checks-overview-actions" @click.stop>
+              <template v-if="pendingDeleteCheckId === row.checkId">
+                <button
+                  type="button"
+                  class="checks-row-action is-danger"
+                  :disabled="busy || state.saving"
+                  @click="confirmDeleteCheck(row.checkId)"
+                >
+                  确认删除
+                </button>
+                <button
+                  type="button"
+                  class="checks-row-action"
+                  :disabled="busy || state.saving"
+                  @click="pendingDeleteCheckId = null"
+                >
+                  取消
+                </button>
+              </template>
+              <template v-else>
+                <button
+                  type="button"
+                  class="checks-row-action"
+                  :aria-label="`编辑 ${row.checkId}`"
+                  :disabled="busy || state.saving || state.stale"
+                  @click="openRowEditor(row.checkId, 'edit')"
+                >
+                  编辑
+                </button>
+                <button
+                  type="button"
+                  class="checks-row-action"
+                  :aria-label="`复制 ${row.checkId}`"
+                  :disabled="busy || state.saving || state.stale"
+                  @click="openRowEditor(row.checkId, 'duplicate')"
+                >
+                  复制
+                </button>
+                <button
+                  type="button"
+                  class="checks-row-action is-danger"
+                  :aria-label="`删除 ${row.checkId}`"
+                  :disabled="
+                    busy ||
+                    state.saving ||
+                    state.stale ||
+                    mappingModel.checks.length <= 1
+                  "
+                  :title="
+                    mappingModel.checks.length <= 1
+                      ? '至少保留一项检查能力'
+                      : '删除此检查项'
+                  "
+                  @click="pendingDeleteCheckId = row.checkId"
+                >
+                  删除
+                </button>
+              </template>
+            </td>
           </tr>
         </tbody>
       </table>
@@ -507,6 +764,20 @@ defineExpose({ focusHeading: () => heading.value?.focus({ preventScroll: true })
             查询函数：{{
               entry.snapshot.matching.functions.map((fn) => fn.name).join("、") || "无"
             }}
+          </p>
+          <p
+            v-for="tp in entry.snapshot.targetPools"
+            :key="tp.poolName"
+            class="checks-hint"
+          >
+            TargetPool {{ tp.poolName }}（函数 {{ tp.functionName }} · 维度
+            {{ tp.dimensions.map((d) => d.name).join(" × ") || "无"
+            }}<template v-if="tp.fixedWindow">
+              · 窗口 {{ tp.fixedWindow.windowMillis }} ms /
+              {{ tp.fixedWindow.maxCount }} 次</template
+            ><template v-if="tp.cooldownUntilProperty">
+              · 冷却属性 {{ tp.cooldownUntilProperty }}</template
+            >）
           </p>
           <p
             v-for="win in entry.snapshot.fixedWindowPools"
@@ -607,6 +878,22 @@ defineExpose({ focusHeading: () => heading.value?.focus({ preventScroll: true })
         >模拟重启生效</el-button
       >
     </details>
+
+    <BatchCheckEditorDrawer
+      v-if="state.snapshot"
+      :open="drawerOpen"
+      :initial-draft="drawerDraft"
+      :snapshot="state.snapshot"
+      :available-group-ids="availableGroupIds"
+      :group-bindings-entry="lookupBindingsEntry"
+      :saving="state.saving"
+      :submit-error="drawerError"
+      @close="closeDrawer"
+      @save="handleDrawerSave"
+      @apply-to-json="handleDrawerApplyToJson"
+      @select-group="ensureGroupBindingsLoaded"
+      @refresh-group="refreshGroupBindings"
+    />
   </section>
 </template>
 <style scoped>
