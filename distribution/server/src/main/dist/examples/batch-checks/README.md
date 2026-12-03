@@ -101,8 +101,8 @@ enable its Pool/query in host YAML, and add a check in the actual Scenario docum
 Restart and validate dependencies. No profile edit or rebuilt artifact is needed.
 Different input/result protocols require an existing or new pure Scenario contract.
 
-The product name is Batch Checks / 批量检查. Current technical names (`batch-checks`,
-its Project and HTTP/page prefixes) intentionally remain unchanged.
+The product name (Batch Checks / 批量检查) and technical identifiers (`batch-checks`,
+its Project ID, HTTP routes, and console page prefixes) are unified.
 
 For the unified source launcher, copy the Runtime YAML and replace the two
 Scenario configuration environment placeholders with an explicit absolute path

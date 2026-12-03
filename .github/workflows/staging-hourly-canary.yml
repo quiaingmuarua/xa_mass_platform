@@ -5,8 +5,8 @@ on:
     - cron: '15 * * * *' # Every hour at :15 UTC
   workflow_dispatch:
     inputs:
-      app_checks_seeds:
-        description: Number of UTF-8 seeds for hourly staging-md5-prefix App Checks task (5x 200 standing workers)
+      batch_checks_seeds:
+        description: Number of UTF-8 seeds for hourly staging-md5-prefix Batch Checks task (5x 200 standing workers)
         type: number
         default: 1000
       rpc_items:
@@ -53,7 +53,7 @@ jobs:
           --runtime-url "${RUNTIME_API_URL}"
           --rpc-task-id "${STAGING_CANARY_RPC_TASK_ID}"
           --require-role operator
-          --app-checks-seeds ${{ inputs.app_checks_seeds || 1000 }}
+          --batch-checks-seeds ${{ inputs.batch_checks_seeds || 1000 }}
           --rpc-items ${{ inputs.rpc_items || 100 }}
           --rpc-rounds ${{ inputs.rpc_rounds || 3 }}
           --min-persistent-hot ${{ inputs.min_persistent_hot || 950 }}
