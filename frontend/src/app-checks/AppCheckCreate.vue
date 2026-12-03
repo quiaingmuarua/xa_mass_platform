@@ -94,6 +94,27 @@ const normalizedWorkerTarget = computed<WorkerTarget | undefined>(() => {
     .map(([key, vals]) => [key, [...new Set(vals)].sort()] as const);
   return entries.length ? Object.fromEntries(entries) : undefined;
 });
+const effectiveExecutionPreview = computed(() => {
+  const base = selectedCheck.value?.execution;
+  if (!base) return undefined;
+  const target = normalizedWorkerTarget.value;
+  if (!target) return base;
+  const mergeRecord = (raw: unknown): unknown => {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return raw;
+    return { ...(raw as Record<string, unknown>), ...target };
+  };
+  return {
+    ...base,
+    refill: base.refill.map((entry) => ({
+      ...entry,
+      target: entry.poolName !== "any" ? mergeRecord(entry.target) : entry.target
+    })),
+    workerSelector: {
+      ...base.workerSelector,
+      input: mergeRecord(base.workerSelector.input)
+    }
+  };
+});
 const selectedType = computed(
   () => props.targetTask?.checkType ?? selectedCheck.value?.checkType
 );
@@ -730,13 +751,15 @@ onBeforeUnmount(() => {
           <details v-if="selectedCheck" class="checks-create-exec-details">
             <summary>
               执行配置详情（Group: {{ selectedCheck.workerGroupId }} ·
-              {{ checkTypeLabel(selectedType, catalog) }}）
+              {{ checkTypeLabel(selectedType, catalog)
+              }}{{ normalizedWorkerTarget ? " · 已应用节点筛选" : "" }}）
             </summary>
             <p class="checks-hint">
-              执行绑定及契约参数由服务端在首次创建时保存；后续导入和结果解释沿用任务保存值。
+              执行绑定及契约参数由服务端在首次创建时保存；勾选目标节点筛选后，下方预览同步反映将写入本次任务的
+              <code>refill</code> 与 <code>workerSelector</code>。
             </p>
             <pre class="checks-json">{{
-              JSON.stringify(selectedCheck.execution, null, 2)
+              JSON.stringify(effectiveExecutionPreview, null, 2)
             }}</pre>
             <router-link
               v-if="canUseConsole(identity, 'runtime.view')"
