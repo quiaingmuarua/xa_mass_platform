@@ -142,7 +142,6 @@ def nightly_server_overrides(
                 f"{aw}.timestamp-property": "lastAssignedAt",
                 f"{aw}.count-property": "windowAssignmentCount",
                 f"{aw}.window-millis": window_millis,
-                f"{aw}.max-count": window_max_count,
                 f"{aw}.message-events[0]": "extension.worker.app.registration.check",
             })
         yield overrides

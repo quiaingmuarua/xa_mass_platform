@@ -39,6 +39,23 @@ class ResultContextCodecTest {
                 "WorkerLeaseReference[opaque]",
                 decoded.workerLease().toString()
         );
+        assertEquals(null, decoded.messageEventName());
+    }
+
+    @Test
+    void roundTripsOptionalMessageEventNameAndNormalizesBlankToNull() {
+        var encoded = codec.encode(new ResultContextCodec.ResultContext(
+                "task-1", "message-1", "worker-1", "group-1", 456L, "extension.worker.app.check"
+        ));
+        var decoded = codec.decodeForRouting(encoded).orElseThrow();
+        assertEquals("extension.worker.app.check", decoded.messageEventName());
+        assertEquals(WorkerLeaseReference.fromEncodedScore(456L), decoded.workerLease());
+
+        var blankEncoded = codec.encode(new ResultContextCodec.ResultContext(
+                "task-1", "message-1", "worker-1", "group-1", 456L, "   "
+        ));
+        assertFalse(blankEncoded.contains("messageEventName"));
+        assertEquals(null, codec.decodeForRouting(blankEncoded).orElseThrow().messageEventName());
     }
 
     @Test

@@ -25,7 +25,6 @@ public record FeedbackProjectionsProperties(Map<String, Group> groups) {
             String timestampProperty,
             String countProperty,
             long windowMillis,
-            long maxCount,
             List<String> messageEvents
     ) {
         public AssignmentWindow {
@@ -35,7 +34,6 @@ public record FeedbackProjectionsProperties(Map<String, Group> groups) {
                 throw invalid("assignment-window property fields must differ");
             }
             positive(windowMillis, "assignment-window.window-millis");
-            positive(maxCount, "assignment-window.max-count");
             messageEvents = normalizeEvents(messageEvents, "assignment-window.message-events");
         }
     }

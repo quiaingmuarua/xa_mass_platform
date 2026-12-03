@@ -213,7 +213,7 @@ public final class WorkerGroupBindings {
                         List.of("worker.assigned"),
                         aw.messageEvents(),
                         List.of(aw.timestampProperty(), aw.countProperty()),
-                        Map.of("windowMillis", aw.windowMillis(), "maxCount", aw.maxCount())
+                        Map.of("windowMillis", aw.windowMillis())
                 ));
             }
 
@@ -235,6 +235,34 @@ public final class WorkerGroupBindings {
                         List.of(fc.streakProperty(), fc.cooldownUntilProperty()),
                         Map.of("failureThreshold", (long) fc.failureThreshold(), "cooldownMillis", fc.cooldownMillis())
                 ));
+            }
+        });
+
+        // 4. Cross-check read-side TargetPool fixed-window consistency against write-side assignment-window projections
+        targetViewsByGroup.forEach((group, pools) -> {
+            var groupFeedback = feedbackViewsByGroup.getOrDefault(group, List.of());
+            for (var poolView : pools) {
+                var fw = poolView.fixedWindow();
+                if (fw == null) continue;
+                for (var proj : groupFeedback) {
+                    if (!"assignment_window".equals(proj.kind())) continue;
+                    var props = proj.targetProperties();
+                    boolean sameTimestamp = props.contains(fw.timestampProperty());
+                    boolean sameCount = props.contains(fw.countProperty());
+                    if (sameTimestamp != sameCount) {
+                        throw invalid("target-pools.groups." + group + ".pools." + poolView.poolName(),
+                                "partially overlaps assignment-window feedback properties " + props);
+                    }
+                    if (sameTimestamp) {
+                        long writeWindowMillis = proj.parameters().getOrDefault("windowMillis", -1L);
+                        if (writeWindowMillis != fw.windowMillis()) {
+                            throw invalid("target-pools.groups." + group + ".pools." + poolView.poolName(),
+                                    "fixed-window windowMillis (" + fw.windowMillis()
+                                            + ") disagrees with feedback assignment-window windowMillis ("
+                                            + writeWindowMillis + ")");
+                        }
+                    }
+                }
             }
         });
 

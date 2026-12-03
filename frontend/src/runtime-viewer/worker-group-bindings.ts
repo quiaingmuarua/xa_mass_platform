@@ -220,7 +220,7 @@ export function mockWorkerGroupBindings(workerGroupId: string): WorkerGroupBindi
             observationEvents: ["worker.assigned"],
             messageEvents: ["extension.worker.app.registration.check"],
             targetProperties: ["lastAssignedAt", "windowAssignmentCount"],
-            parameters: { windowMillis: 60000, maxCount: 10 }
+            parameters: { windowMillis: 60000 }
           },
           {
             kind: "failure_cooldown",

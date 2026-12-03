@@ -88,11 +88,13 @@ Assignment emits `worker.assigned` after confirmed execution acquisition and
 exact Item claim, before Command encoding/publication. Batches share Group and
 message event; Pacer forwards exact `TaskItem.eventCode` strings without business
 interpretation. `TaskResultBatchPolicy` also emits `worker.execution.succeeded`
-and `worker.execution.failed` after releasing Workers in Result Convergence,
-forwarding the optional `messageEventName` recorded in `ResultContextCodec`
-(or `""` for legacy in-flight messages lacking the field). Ordinary sink
-exceptions cannot prevent publication or Result Convergence. This adds
-no Pacer thread, queue, deduplication, replay or new Kernel operation.
+and `worker.execution.failed` only for Workers whose active lease actually
+transitioned when released in Result Convergence (preventing duplicate or stale
+redeliveries from double-counting), forwarding the optional `messageEventName`
+recorded in `ResultContextCodec` (or `""` for legacy in-flight messages lacking
+the field). Ordinary sink exceptions cannot prevent publication or Result
+Convergence. This adds no Pacer thread, queue, deduplication, replay or new
+Kernel operation.
 The [Server consumer](../../server_jvm/README.md#worker-allocation-observations)
 owns asynchronous delivery and any downstream projection.
 

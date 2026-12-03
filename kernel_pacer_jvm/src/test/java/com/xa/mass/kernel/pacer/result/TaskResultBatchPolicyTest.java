@@ -43,7 +43,7 @@ class TaskResultBatchPolicyTest {
         WorkerExecutionResultEvents workerEvents =
                 new WorkerExecutionResultEvents() {
                     @Override
-                    public void onTaskSucceeded(
+                    public java.util.Set<String> onTaskSucceeded(
                             String workerGroupId,
                             Map<String, WorkerLeaseReference> leases,
                             long observedAtMillis
@@ -51,10 +51,11 @@ class TaskResultBatchPolicyTest {
                         calls.add("workers-succeeded:" + workerGroupId
                                 + ":" + observedAtMillis);
                         workerBatches.add(new LinkedHashMap<>(leases));
+                        return leases.keySet();
                     }
 
                     @Override
-                    public void onTaskFailed(
+                    public java.util.Set<String> onTaskFailed(
                             String workerGroupId,
                             Map<String, WorkerLeaseReference> leases,
                             long observedAtMillis
@@ -62,6 +63,7 @@ class TaskResultBatchPolicyTest {
                         calls.add("workers-failed:" + workerGroupId
                                 + ":" + observedAtMillis);
                         workerBatches.add(new LinkedHashMap<>(leases));
+                        return leases.keySet();
                     }
                 };
         AtomicLong clock = new AtomicLong(1_000);
@@ -217,21 +219,23 @@ class TaskResultBatchPolicyTest {
     ) {
         return new WorkerExecutionResultEvents() {
             @Override
-            public void onTaskSucceeded(
+            public java.util.Set<String> onTaskSucceeded(
                     String workerGroupId,
                     Map<String, WorkerLeaseReference> leasesByWorkerId,
                     long observedAtMillis
             ) {
                 calls.add("unexpected");
+                return java.util.Set.of();
             }
 
             @Override
-            public void onTaskFailed(
+            public java.util.Set<String> onTaskFailed(
                     String workerGroupId,
                     Map<String, WorkerLeaseReference> leasesByWorkerId,
                     long observedAtMillis
             ) {
                 calls.add("unexpected");
+                return java.util.Set.of();
             }
         };
     }

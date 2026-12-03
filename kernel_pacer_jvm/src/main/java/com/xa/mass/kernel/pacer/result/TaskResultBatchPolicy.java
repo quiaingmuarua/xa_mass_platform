@@ -207,6 +207,10 @@ final class TaskResultBatchPolicy {
                 continue;
             }
             RoutedResultContext value = context.get();
+            if (result.src() == DeliveryEndpoint.WORKER
+                    && !value.workerId().equals(result.sourceId())) {
+                continue;
+            }
             decodedCount++;
             resultsByTask.computeIfAbsent(
                     value.taskId(),
@@ -239,25 +243,33 @@ final class TaskResultBatchPolicy {
         resultsByWorkerGroup.forEach((workerGroupId, evidence) -> {
             LinkedHashMap<String, WorkerLeaseReference> leases =
                     new LinkedHashMap<>();
-            LinkedHashMap<String, List<String>> workersByEvent = new LinkedHashMap<>();
+            LinkedHashMap<String, String> eventByWorker = new LinkedHashMap<>();
             for (WorkerResultEvidence result : evidence) {
                 leases.put(result.workerId(), result.workerLease());
                 String eventName = result.messageEventName() == null ? "" : result.messageEventName();
-                workersByEvent.computeIfAbsent(eventName, ignored -> new ArrayList<>()).add(result.workerId());
+                eventByWorker.put(result.workerId(), eventName);
             }
             long observedAtMillis = currentTimeMillis.getAsLong();
-            if (succeeded) {
-                workerEvents.onTaskSucceeded(
-                        workerGroupId,
-                        leases,
-                        observedAtMillis
-                );
-            } else {
-                workerEvents.onTaskFailed(
-                        workerGroupId,
-                        leases,
-                        observedAtMillis
-                );
+            java.util.Set<String> transitioned = succeeded
+                    ? workerEvents.onTaskSucceeded(
+                            workerGroupId,
+                            leases,
+                            observedAtMillis
+                    )
+                    : workerEvents.onTaskFailed(
+                            workerGroupId,
+                            leases,
+                            observedAtMillis
+                    );
+            if (transitioned == null || transitioned.isEmpty()) {
+                return;
+            }
+            LinkedHashMap<String, List<String>> workersByEvent = new LinkedHashMap<>();
+            for (var entry : eventByWorker.entrySet()) {
+                if (transitioned.contains(entry.getKey())) {
+                    workersByEvent.computeIfAbsent(entry.getValue(), ignored -> new ArrayList<>())
+                            .add(entry.getKey());
+                }
             }
             String observationEvent = succeeded
                     ? EXECUTION_SUCCEEDED_OBSERVATION

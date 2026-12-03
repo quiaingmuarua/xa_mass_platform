@@ -94,7 +94,6 @@ xa:
               - timestamp-property: lastAssignedAt
                 count-property: windowAssignmentCount
                 window-millis: 60000
-                max-count: 10
                 message-events: [extension.worker.app.registration.check]
             failure-cooldowns:
               - streak-property: appCheckConsecutiveFailures
@@ -107,7 +106,6 @@ xa:
               - timestamp-property: lastAssignedAt
                 count-property: windowAssignmentCount
                 window-millis: 60000
-                max-count: 10
                 message-events: [extension.worker.app.registration.check]
             failure-cooldowns:
               - streak-property: appCheckConsecutiveFailures

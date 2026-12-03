@@ -144,7 +144,6 @@ class WorkerGroupBindingsTest {
                           - timestamp-property: lastAssignedAt
                             count-property: windowAssignmentCount
                             window-millis: 60000
-                            max-count: 10
                             message-events: [extension.worker.app.check]
                         failure-cooldowns:
                           - streak-property: appCheckConsecutiveFailures
@@ -188,6 +187,21 @@ class WorkerGroupBindingsTest {
                     List.of()
             )).isInstanceOf(IllegalArgumentException.class)
                     .hasMessageContaining("overlapping feedback Platform Properties fields");
+        });
+
+        yamlRunner(yaml.replace("window-millis: 60000\n            message-events:",
+                "window-millis: 30000\n            message-events:")).run(context -> {
+            assertThat(context).hasNotFailed();
+            var props = context.getBean(ServerWorkerAssemblyProperties.class);
+            assertThatThrownBy(() -> new WorkerGroupBindings(
+                    Map.of(),
+                    props.fixedWindow(),
+                    List.of(),
+                    props.targetPools(),
+                    props.feedbackProjections(),
+                    List.of()
+            )).isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("disagrees with feedback assignment-window windowMillis");
         });
     }
     private static ApplicationContextRunner yamlRunner(String yaml) {
