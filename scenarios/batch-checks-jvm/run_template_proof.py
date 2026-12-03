@@ -61,7 +61,8 @@ def write_json(path, value):
 
 def simulation(mode):
     a, b = {"mixed": (500, 1000), "failed": (0, 0), "negative": (0, 1000)}[mode]
-    return {"ranges": {"registered": [0, a], "unregistered": [a, b], "failed": [b, 1000]}, "delayMs": [10, 50]}
+    return {"ranges": {"registered": [0, a], "unregistered": [a, b], "failed": [b, 1000]},
+            "delayMs": [10, 50] if mode == "mixed" else [1000, 1000]}
 
 
 def cohort(index):
@@ -123,6 +124,7 @@ class Proof:
 
     def phase(self, name):
         self.stage = name
+        self.phase_deadline = time.monotonic() + TIMEOUT
         self.report["phases"][name] = {"status": "running", "startedSeconds": round(time.monotonic() - self.started, 3)}
         self.save()
         print(name, flush=True)
@@ -170,7 +172,7 @@ class Proof:
         return result
 
     def wait(self, predicate, label, seconds=TIMEOUT):
-        deadline = time.monotonic() + seconds
+        deadline = min(time.monotonic() + seconds, self.phase_deadline)
         while time.monotonic() < deadline:
             self.run.check()
             result = predicate()
@@ -565,6 +567,15 @@ class Proof:
         batch = self.create("template-md5", [f"window-{i}" for i in range(10)], {"country": ["GB"]})
         singles = self.probe_task(3)
         blocked = self.probe_task()
+        # Main Tasks have ended, but their process-local stock survives them.
+        # Establish a quiescent starting point by NATURAL expiry, never a clear/patch.
+        def aged_stock():
+            view = self.call(f"/api/v1/runtime-view/worker-groups/{self.group}/pools:observe",
+                             {"poolName": self.pool, "bucketLimit": 50, "sampleLimit": 1}, admin=True)
+            stock = view["summary"]
+            return stock if stock["readyEntries"] == stock["deferredEntries"] == 0 else None
+        aged = self.wait(aged_stock, "prior workload stock ages naturally", 70)
+        self.report["phases"][self.stage]["priorStockAfterNaturalExpiry"] = aged
         # Align the START only. Never rerun a wrong outcome to find a passing window.
         self.wait(lambda: int(time.time() * 1000) % WINDOW < 1500, "full window start", 35)
         self.approve(batch)
@@ -574,6 +585,7 @@ class Proof:
         self.approve(singles)
         self.settle(singles)
         full = self.wait(lambda: (p if (p := self.platform()).get("assignmentCount") == LIMIT else None), "four observed Item assignments")
+        self.report["phases"][self.stage]["fullWindow"] = full
         require(int(full["assignedAt"]) // WINDOW == window_id, "Window setup crossed boundary")
         require(int(time.time() * 1000) < (window_id + 1) * WINDOW - 3000, "Insufficient window left for rejection evidence")
         before = self.pool_metrics()

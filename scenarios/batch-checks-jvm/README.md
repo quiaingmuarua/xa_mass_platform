@@ -459,6 +459,9 @@ python scenarios/batch-checks-jvm/run_nightly.py --build --port 18660
 GB/android 的唯一 Worker 承接独立因果阶段：十种子 MD5 只增加一次分配观察，窗口拒绝后原任务跨窗口恢复；
 真实 Handler 失败触发冷却，后续成功的未注册答案恢复执行并清零失败连续计数。不会手工修改冷却字段、
 Score 或任务查询帮助恢复。精确窗口边界、执行 fence 和消费零 Facts 读取仍由对应 Owner 测试负责。
+因果阶段先等待主工作量库存自然过期，再对齐窗口起点；单节点注册 Handler 使用固定 1 秒延迟，使分配反馈
+有机会在该次实际执行期间落入属性。冷却证据点查该 Worker 的未过期延后库存及其 `availableAt`，
+不要求全局计数在新任务之后再次增加。整个执行/恢复阶段仍受 180 秒上限约束。
 
 证明端独立计算 UTF-8 MD5、注册哈希与种子组身份；按已知 ID 只读 Redis Item HASH，并核对公共 Result、
 Item 状态、完整三类 CSV。最后经 `retention:run` 发布历史，确认释放 Runtime payload 后 Storage 导出不变。
