@@ -14,6 +14,7 @@ import { createWorkbenchSession } from "@/batch-checks/workbench";
 import { consoleIdentity } from "@/console-identity";
 import {
   mockWorkerGroupBindings,
+  type WorkerGroupBindingsDirectory,
   type WorkerGroupBindingsLoader
 } from "@/runtime-viewer/worker-group-bindings";
 import { MockUserDirectorySource } from "@/user-directory-source";
@@ -188,7 +189,10 @@ describe("BatchCheckConfiguration mapping UI & task drawer policy projection", (
     vi.restoreAllMocks();
   });
 
-  async function mountConfig(bindingsLoader?: WorkerGroupBindingsLoader) {
+  async function mountConfig(
+    bindingsLoader?: WorkerGroupBindingsLoader,
+    directoryLoader?: (signal?: AbortSignal) => Promise<WorkerGroupBindingsDirectory>
+  ) {
     const catalog = await source.catalog();
     const session = createWorkbenchSession("1000");
     const router = createRouter({
@@ -203,7 +207,8 @@ describe("BatchCheckConfiguration mapping UI & task drawer policy projection", (
             session: session.configuration,
             read: { readAt: Date.now(), busy: false, error: "" },
             returnToCreate: false,
-            ...(bindingsLoader ? { bindingsLoader } : {})
+            ...(bindingsLoader ? { bindingsLoader } : {}),
+            ...(directoryLoader ? { directoryLoader } : {})
           }
         },
         { path: "/runtime/workers", component: { template: "<p>Workers</p>" } }
@@ -349,5 +354,136 @@ describe("BatchCheckConfiguration mapping UI & task drawer policy projection", (
       label: "目标节点筛选",
       value: "country ∈ [GB, US] · device ∈ [android]"
     });
+  });
+
+  it("creates, edits, duplicates, deletes checks and writes to JSON draft via the guided editor drawer", async () => {
+    const loader = vi.fn<WorkerGroupBindingsLoader>(async (groupId) =>
+      mockWorkerGroupBindings(groupId)
+    );
+    const directoryLoader = vi.fn(
+      async (): Promise<WorkerGroupBindingsDirectory> => ({
+        workerGroupIds: ["app-a-sim", "app-b-sim", "demo-sim"],
+        projects: [],
+        readAt: new Date().toISOString()
+      })
+    );
+    const { host } = await mountConfig(loader, directoryLoader);
+
+    const findButton = (root: ParentNode, text: string) =>
+      [...root.querySelectorAll<HTMLButtonElement>("button")].find(
+        (btn) => btn.textContent?.trim() === text
+      );
+
+    // 1. Open create drawer via "新增检查能力"
+    const addBtn = findButton(host, "新增检查能力");
+    expect(addBtn).toBeDefined();
+    addBtn!.click();
+    await settle();
+
+    const drawer = () =>
+      host.querySelector<HTMLElement>('[data-testid="batch-check-editor-drawer"]');
+    expect(drawer()).not.toBeNull();
+
+    // Fill checkId & label, pin US + ios on app-a-sim batch-check-target
+    const idInput = drawer()!.querySelector<HTMLInputElement>(
+      'input[aria-label="检查能力 ID"]'
+    )!;
+    idInput.value = "app-a-us-ios";
+    idInput.dispatchEvent(new Event("input"));
+
+    const labelInput = drawer()!.querySelector<HTMLInputElement>(
+      'input[aria-label="检查显示名称"]'
+    )!;
+    labelInput.value = "App A 美国 iOS 检测";
+    labelInput.dispatchEvent(new Event("input"));
+
+    findButton(drawer()!, "US")!.click();
+    findButton(drawer()!, "ios")!.click();
+    await settle();
+
+    expect(drawer()!.textContent).toContain("宿主绑定已对齐（0 告警）");
+
+    // Save directly from drawer
+    findButton(drawer()!, "保存检查项")!.click();
+    await settle();
+
+    expect(drawer()).toBeNull();
+    expect(host.textContent).toContain("App A 美国 iOS 检测");
+    expect(host.textContent).toContain("待重启生效");
+
+    const savedAfterCreate = await source.loadConfiguration(CALLER);
+    expect(savedAfterCreate.saved.configuration.checks["app-a-us-ios"]).toMatchObject({
+      label: "App A 美国 iOS 检测",
+      workerGroupId: "app-a-sim",
+      execution: {
+        eventCode: "extension.worker.app.registration.check",
+        refill: [
+          {
+            poolName: "batch-check-target",
+            target: { country: ["US"], device: ["ios"] },
+            count: 100
+          }
+        ],
+        workerSelector: {
+          executorName: "worker.batch-check.target",
+          input: { country: ["US"], device: ["ios"] }
+        }
+      }
+    });
+
+    // 2. Edit the newly created row (checkId locked, label updated)
+    const editBtn = host.querySelector<HTMLButtonElement>(
+      'button[aria-label="编辑 app-a-us-ios"]'
+    )!;
+    editBtn.click();
+    await settle();
+    expect(
+      drawer()!.querySelector<HTMLInputElement>('input[aria-label="检查能力 ID"]')!
+        .disabled
+    ).toBe(true);
+    const editLabel = drawer()!.querySelector<HTMLInputElement>(
+      'input[aria-label="检查显示名称"]'
+    )!;
+    editLabel.value = "App A 美国 iOS 检测 v2";
+    editLabel.dispatchEvent(new Event("input"));
+    await settle();
+    findButton(drawer()!, "保存检查项")!.click();
+    await settle();
+    expect(host.textContent).toContain("App A 美国 iOS 检测 v2");
+
+    // 3. Duplicate row -> "写入 JSON 草稿" opens raw JSON editor with merged draft
+    const dupBtn = host.querySelector<HTMLButtonElement>(
+      'button[aria-label="复制 app-a-us-ios"]'
+    )!;
+    dupBtn.click();
+    await settle();
+    expect(
+      drawer()!.querySelector<HTMLInputElement>('input[aria-label="检查能力 ID"]')!
+        .value
+    ).toBe("app-a-us-ios-copy");
+    findButton(drawer()!, "写入 JSON 草稿")!.click();
+    await settle();
+    expect(drawer()).toBeNull();
+    const jsonTextarea = host.querySelector<HTMLTextAreaElement>(
+      'textarea[aria-label="配置 JSON"]'
+    );
+    expect(jsonTextarea).not.toBeNull();
+    expect(jsonTextarea!.value).toContain('"app-a-us-ios-copy"');
+
+    // Cancel raw JSON edit so we can test inline delete confirmation
+    findButton(host, "取消编辑")!.click();
+    await settle();
+
+    // 4. Delete created row via inline two-step confirmation
+    const delBtn = host.querySelector<HTMLButtonElement>(
+      'button[aria-label="删除 app-a-us-ios"]'
+    )!;
+    delBtn.click();
+    await settle();
+    findButton(host, "确认删除")!.click();
+    await settle();
+
+    const savedAfterDelete = await source.loadConfiguration(CALLER);
+    expect(savedAfterDelete.saved.configuration.checks["app-a-us-ios"]).toBeUndefined();
   });
 });

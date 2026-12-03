@@ -442,11 +442,16 @@ The desktop workspace provides unified top navigation tabs: **当前任务** (`/
 **历史归档** (`/batch-checks?view=history`, when a history source is available) and
 admin-only **检查配置** (`/batch-checks?view=configuration`), with an admin secondary link
 to the cross-Project platform history view at `/storage/tasks?project=batch-checks`.
-One JSON document covers all checks alongside an interactive capability-mapping overview table and
-4-stage mapping detail panel (business entry & billing, contract/parameter mapping with `typeDefaults`
-vs item override provenance, target Group/Event binding, and scheduling Pool/Selector plus read-only
-host TargetPool/fixed-window/Platform Properties/Feedback alignment diagnostics loaded from
-`/api/v1/runtime-view/worker-groups/{groupId}/bindings`); there is no separate add-check form.
+One JSON document covers all checks alongside an interactive capability-mapping overview table,
+a guided check-composition editor drawer (create, edit, duplicate, and delete checks by reusing
+existing host WorkerGroups from `/api/v1/runtime-view/worker-groups/bindings`, registered events,
+and enabled TargetPool/fixed-window/basic Pools including optional capability-pinned TargetPool
+dimensions, with live 4-stage alignment preflight and either direct save or write-to-JSON-draft),
+and a 4-stage mapping detail panel (business entry & billing, contract/parameter mapping with
+`typeDefaults` vs item override provenance, target Group/Event binding, and scheduling
+Pool/Selector plus read-only host TargetPool/fixed-window/Platform Properties/Feedback alignment
+diagnostics loaded from `/api/v1/runtime-view/worker-groups/{groupId}/bindings`); the raw JSON
+editor remains available for advanced multi-field edits.
 Task creation (`/batch-checks?view=create`) also reads `catalog.checks[].targetDimensions` and displays
 an optional multi-dimension Worker routing selector (`workerTarget`, independent from phone seed `country`),
 preserving saved `workerTarget` in task detail configuration views.
