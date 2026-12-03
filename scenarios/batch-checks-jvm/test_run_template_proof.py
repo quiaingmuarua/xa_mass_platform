@@ -1,13 +1,10 @@
-"""Bounded fixture and failure contracts; real scheduling belongs to the 1k proof."""
+"""Environment handshakes and cleanup; Java owns HTTP outcomes and business assertions."""
 import importlib.util
-import io
 import json
 from pathlib import Path
 import tempfile
-import types
 import unittest
 from unittest.mock import Mock, patch
-import urllib.error
 
 HERE = Path(__file__).resolve().parent
 spec = importlib.util.spec_from_file_location("template_proof_tested", HERE / "run_template_proof.py")
@@ -16,82 +13,88 @@ spec.loader.exec_module(proof)
 
 
 class TemplateProofTest(unittest.TestCase):
-    def test_cooldown_witness_requires_the_actual_unexpired_worker_and_deadline(self):
-        sample = {"workerId": "probe", "ready": False, "expiredPending": False, "availableAt": "2026-12-03T00:00:30Z"}
-        until = round(proof.datetime.fromisoformat(sample["availableAt"]).timestamp() * 1000)
-        self.assertTrue(proof.deferred_probe([sample], "probe", until))
-        for changed in ({"workerId": "another"}, {"ready": True}, {"expiredPending": True}, {"availableAt": None},
-                        {"availableAt": "2026-12-03T00:00:29Z"}):
-            self.assertFalse(proof.deferred_probe([{**sample, **changed}], "probe", until))
-
-    def test_exact_cohorts_and_no_scale_override(self):
-        self.assertEqual({("US", "android"): 400, ("US", "ios"): 300, ("CN", "android"): 299, ("GB", "android"): 1},
-                         dict(proof.Counter(proof.cohort(i) for i in range(proof.WORKERS))))
-        with self.assertRaises(AssertionError):
-            proof.cohort(1000)
+    def test_formal_size_has_no_scale_override(self):
+        self.assertEqual(1000, proof.WORKERS)
         with self.assertRaises(SystemExit):
             proof.parse_args(["--workers-per-group", "100"])
 
-    def test_fixture_is_name_independent_and_uses_target_pool(self):
-        seed = proof.bootstrap("other-group", "other-pool", "worker.other")
-        entry = seed["checks"]["bootstrap"]
+    def test_bootstrap_is_name_independent(self):
+        entry = proof.bootstrap("other-group", "other-pool", "worker.other")["checks"]["bootstrap"]
         self.assertEqual("other-group", entry["workerGroupId"])
         self.assertEqual("worker.other", entry["execution"]["workerSelector"]["executorName"])
-        cases = proof.intents("other-pool")
-        self.assertEqual(4, len(cases))
-        self.assertTrue(all(c["poolName"] == "other-pool" for c in cases))
-        self.assertEqual([10, 1, 1, 1], [c["seedsPerItem"] for c in cases])
+        self.assertEqual("other-pool", entry["execution"]["refill"][0]["poolName"])
 
-    def test_write_timeout_is_unconfirmed_without_replay(self):
-        instance = object.__new__(proof.Proof)
-        instance.run = types.SimpleNamespace(url="http://127.0.0.1:1")
-        instance.local = types.SimpleNamespace(http=Mock(side_effect=TimeoutError("lost response")))
-        instance.report = {"operations": []}
-        instance.stage = "configuration"
-        with self.assertRaises(proof.Unconfirmed):
-            instance.call("/api/v1/batch-checks/tasks", {"requestId": "original"})
-        self.assertEqual(1, instance.local.http.call_count)
-        self.assertEqual("unconfirmed", instance.report["operations"][0]["status"])
-        self.assertNotIn("Authorization", json.dumps(instance.report))
-        self.assertEqual("original", instance.report["operations"][0]["requestId"])
+    def fixture(self, directory):
+        instance = proof.Proof(proof.parse_args(["--output", directory]))
+        instance.run, instance.harness = Mock(), Mock()
+        instance.harness.close_processes.return_value = []
+        instance.prepare = Mock()
+        return instance
 
-    def test_explicit_rejection_is_not_mistaken_for_unconfirmed(self):
-        instance = object.__new__(proof.Proof)
-        instance.run = types.SimpleNamespace(url="http://127.0.0.1:1")
-        error = urllib.error.HTTPError(instance.run.url, 400, "invalid", {}, io.BytesIO())
-        instance.local = types.SimpleNamespace(http=Mock(side_effect=error))
-        instance.report = {"operations": []}
-        instance.stage = "routing"
-        with self.assertRaises(urllib.error.HTTPError):
-            instance.call("/api/v1/batch-checks/tasks", {})
-        self.assertEqual(400, instance.report["operations"][0]["status"])
-
-    def test_failed_stage_stops_following_work_and_cleans_owned_run(self):
+    def test_environment_failure_stops_owned_resources_without_harness_replay(self):
         with tempfile.TemporaryDirectory() as directory:
-            args = proof.parse_args(["--output", str(Path(directory) / "evidence")])
-            instance = proof.Proof(args)
-            instance.private.mkdir(parents=True)
-            instance.run = Mock()
-            def fail():
-                instance.phase("configuration")
-                raise proof.Unconfirmed("response lost")
-            instance.configure = fail
-            instance.routing = Mock()
-            with self.assertRaises(proof.Unconfirmed):
+            instance = self.fixture(directory)
+            instance.prepare.side_effect = RuntimeError("startup failed")
+            instance.execute_harness = Mock()
+            with self.assertRaises(RuntimeError):
                 instance.execute()
-            instance.routing.assert_not_called()
+            instance.execute_harness.assert_not_called()
+            instance.harness.close_processes.assert_called_once()
             instance.run.close.assert_called_once()
-            summary = json.loads((instance.output / "summary.json").read_text())
-            self.assertFalse(summary["passed"])
-            self.assertEqual("unconfirmed", summary["status"])
-            self.assertEqual("completed", summary["cleanup"])
+            report = json.loads((Path(directory) / "summary.json").read_text())
+            self.assertEqual("failed", report["status"])
+            self.assertEqual("completed", report["cleanup"])
+
+    def test_java_unknown_outcome_preserves_original_identity(self):
+        with tempfile.TemporaryDirectory() as directory:
+            instance = self.fixture(directory)
+            def fail():
+                proof.write_json(instance.private / "java-evidence.json", {"passed": False, "status": "unconfirmed",
+                                 "operations": [{"requestId": "original", "taskId": "known-task", "status": "unconfirmed"}]})
+                raise AssertionError("Java Harness stopped")
+            instance.execute_harness = Mock(side_effect=fail)
+            with self.assertRaises(AssertionError):
+                instance.execute()
+            self.assertEqual(1, instance.execute_harness.call_count)
+            report = json.loads((Path(directory) / "summary.json").read_text())
+            self.assertEqual("unconfirmed", report["status"])
+            self.assertEqual("original", report["operations"][0]["requestId"])
+
+    def test_cleanup_failure_cannot_be_overwritten_by_java_success(self):
+        with tempfile.TemporaryDirectory() as directory:
+            instance = self.fixture(directory)
+            instance.harness.close_processes.return_value = ["harness PID 123 still alive"]
+            instance.execute_harness = lambda: proof.write_json(instance.private / "java-evidence.json", {"passed": True, "status": "passed"})
+            with self.assertRaises(AssertionError):
+                instance.execute()
+            instance.run.close.assert_called_once()
+            report = json.loads((Path(directory) / "summary.json").read_text())
+            self.assertFalse(report["passed"])
+            self.assertEqual("unconfirmed", report["cleanup"]["status"])
+
+    def test_node_failure_cannot_restart_or_acknowledge_generation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            instance = self.fixture(directory)
+            instance.run.url, instance.run.host = "http://127.0.0.1:1", "http://127.0.0.1:2"
+            instance.harness_lib = Path(directory) / "lib"
+            instance.generator = Path(directory) / "generator.mjs"
+            instance.harness.processes = {"harness": Mock()}
+            instance.harness.processes["harness"].poll.return_value = None
+            instance.restart = Mock()
+            def launched(*args):
+                proof.write_json(instance.control / "generator-input.json", {})
+            instance.harness.launch.side_effect = launched
+            with patch.object(proof.subprocess, "run", side_effect=RuntimeError("node failed")):
+                with self.assertRaises(RuntimeError):
+                    instance.execute_harness()
+            instance.restart.assert_not_called()
+            self.assertFalse((instance.control / "generator-done.json").exists())
 
     def test_no_reuse_of_prior_output(self):
         with tempfile.TemporaryDirectory() as directory:
-            args = proof.parse_args(["--output", directory])
             (Path(directory) / "summary.json").write_text('{"failed":true}')
             with self.assertRaisesRegex(AssertionError, "fresh output"):
-                proof.Proof(args).execute()
+                proof.Proof(proof.parse_args(["--output", directory])).execute()
             self.assertEqual('{"failed":true}', (Path(directory) / "summary.json").read_text())
 
 

@@ -58,6 +58,8 @@ jobs:
           :distribution:server:stagePreviewServer
           :distribution:server:stagePreviewHost
           :distribution:server:stagePreviewFrontend
+          :scenarios:batch-checks-jvm:templateProofTest
+          :scenarios:batch-checks-jvm:stageTemplateProof
           --console=plain
       - name: Upload staged Preview bundle
         uses: actions/upload-artifact@v7.0.1

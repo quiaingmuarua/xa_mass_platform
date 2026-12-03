@@ -421,6 +421,59 @@ class BatchChecksIntegrationTest {
         }
     }
 
+    @Test @Timeout(180) @SuppressWarnings("unchecked")
+    void addedPinnedCheckRetainsOldSnapshotAndCombinesRequestTargetOnlyAfterRestart() throws Exception {
+        try (var world = new World(1000, 2)) {
+            var oldRequest = Map.of("requestId", "before-template-edit", "checkId", "app-a-registration", "country", "CN");
+            var oldResponse = world.post("/api/v1/batch-checks/tasks", Jsons.toJson(oldRequest), "application/json");
+            assertThat(oldResponse.statusCode()).isEqualTo(201);
+            String oldId = (String) Jsons.parseObject(oldResponse.body()).get("taskId");
+            var oldSnapshot = world.get("/api/v1/projects/batch-checks/tasks/" + oldId).get("task");
+            var catalog = world.get("/api/v1/batch-checks/catalog");
+            var saved = (Map<String,Object>) world.get("/api/v1/batch-checks/configuration").get("saved");
+            var document = (Map<String,Object>) saved.get("configuration");
+            var checks = (Map<String,Object>) document.get("checks");
+            var added = new LinkedHashMap<>((Map<String,Object>) checks.get("app-a-registration"));
+            added.put("label", "Configuration-added pinned check");
+            added.put("execution", Map.of("eventCode", "extension.worker.app.registration.check", "seedsPerItem", 1,
+                    "refill", List.of(Map.of("poolName", "batch-check-target", "target", Map.of("country", List.of("US")), "count", 100)),
+                    "workerSelector", Map.of("executorName", "worker.batch-check.target", "input", Map.of("country", List.of("US")))));
+            checks.put("added-pinned", added);
+            var response = world.putConfiguration(Map.of("expectedFingerprint", saved.get("fingerprint"), "configuration", document));
+            assertThat(response.statusCode()).isEqualTo(200);
+            assertThat(Jsons.parseObject(response.body())).containsEntry("restartRequired", true);
+            assertThat(world.get("/api/v1/batch-checks/catalog")).isEqualTo(catalog);
+            var newRequest = Map.of("requestId", "new-pinned", "checkId", "added-pinned", "country", "CN", "workerTarget", Map.of("device", List.of("ios")));
+            assertThat(world.post("/api/v1/batch-checks/tasks", Jsons.toJson(newRequest), "application/json").statusCode()).isEqualTo(400);
+
+            world.restart();
+            assertThat(Jsons.parseObject(world.post("/api/v1/batch-checks/tasks", Jsons.toJson(oldRequest), "application/json").body()))
+                    .containsEntry("taskId", oldId);
+            assertThat(world.get("/api/v1/projects/batch-checks/tasks/" + oldId).get("task")).isEqualTo(oldSnapshot);
+            assertThat(world.post("/api/v1/batch-checks/tasks", Jsons.toJson(Map.of("requestId", "invalid-pin", "checkId", "added-pinned", "country", "CN",
+                    "workerTarget", Map.of("country", List.of("GB")))), "application/json").statusCode()).isEqualTo(400);
+            try (var workers = world.workers("app-a-sim", Map.of(
+                    "replica-0", Map.of("simulated", "true", "country", "US", "device", "ios"),
+                    "replica-1", Map.of("simulated", "true", "country", "GB", "device", "ios")))) {
+                workers.start(); world.readyFacts(workers, "app-a-sim");
+                var created = world.post("/api/v1/batch-checks/tasks", Jsons.toJson(newRequest), "application/json");
+                assertThat(created.statusCode()).isEqualTo(201);
+                String id = (String) Jsons.parseObject(created.body()).get("taskId");
+                String seed = "+8613800000000";
+                assertThat(world.post("/api/v1/batch-checks/tasks/" + id + "/seeds:import", seed, "text/plain").statusCode()).isEqualTo(200);
+                var input = world.context.getBean(com.xa.mass.server.task.TaskDataService.class)
+                        .loadTaskItems(CALLER, id, List.of("number-" + numberIdentity(seed)));
+                assertThat(input).hasSize(1);
+                assertThat(input.values().iterator().next().workerSelector()).isEqualTo(new WorkerQuery("worker.batch-check.target",
+                        Map.of("country", List.of("US"), "device", List.of("ios"))));
+                assertThat(world.approve(id, 1).statusCode()).isEqualTo(200);
+                var detail = world.settled(id, 1, 45);
+                assertThat(rows(detail)).hasSize(1).allSatisfy(row -> assertThat(((Map<?,?>) row.get("details")).get("workerId"))
+                        .isEqualTo(workers.snapshot("replica-0").workerId()));
+            }
+        }
+    }
+
     @Test @SuppressWarnings("unchecked")
     void routesItemsOnlyToWorkersMatchingMultiAttributeTargetDimensions() throws Exception {
         try (var world = new World(1000, 2);

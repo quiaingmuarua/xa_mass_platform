@@ -290,6 +290,11 @@ the same staged consumer restarts, and 1,000 real Simulator Workers execute two 
 an explicitly bound multi-dimension TargetPool. A controlled Worker then witnesses assignment-window rejection,
 normal next-window recovery, execution-failure cooldown and successful negative business answers resetting the streak.
 Independent raw Item/Result and digest/registration oracles, credit identities and Storage export hashes close the loop.
+The Scenario's dedicated Java Harness owns this entire chain; Python only stages artifacts, runs Node,
+restarts processes through two fixed handshakes, samples resources and cleans its scope. The explicit read-only
+`RuntimeAudit` uses Owner keys/Facts decoding for <=100 known IDs, without Score access or scheduling mutations.
+HTTP JSON and text writes share rejection/unconfirmed semantics; deterministic Harness tests and the extended
+Boot E2E aid fault localization without replacing the thousand-Worker combined proof.
 This is not a strict quota, exactly-once, physical-attempt count or throughput claim. Missing or unconfirmed evidence fails;
 the original 1k perturbation and large retention workloads remain unchanged.
 

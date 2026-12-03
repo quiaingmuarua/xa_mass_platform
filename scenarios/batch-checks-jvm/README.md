@@ -446,9 +446,11 @@ python scenarios/batch-checks-jvm/run_nightly.py --build --port 18660
 
 ## 配置驱动的模板 Scenario 证明
 
-`run_template_proof.py` 通过生产前端配置转换函数生成文档，再走真实 HTTP 配置保存、同制品重启和
-有限任务流程。它使用 consumer，仅启用 Batch Checks；独立 Simulator Host 安装已有注册和批量 MD5
-事件，不使用 Any Pool、Direct Call 或 Worker ID 定向执行替代 Pool 证明。
+`src/templateProof` 中的独立 Java `TemplateProofMain` 负责配置 API、任务、费用、因果阶段、结果和历史断言。
+`run_template_proof.py` 仅准备环境、启动和重启独立 Server/Simulator Host、调用 Node、采样及清理。
+Java 写出真实配置/Catalog/绑定及编辑意图，Python 调用生产前端配置转换函数；Java 再独立核对输出并通过
+HTTP 保存。两个固定文件握手只用于生成器和同制品重启，不形成通用编排框架。使用 consumer，仅启用
+Batch Checks；不使用 Any Pool、Direct Call 或 Worker ID 定向执行替代 Pool 证明。
 
 固定 1,000 Worker：US/android 400、US/ios 300、CN/android 299、GB/android 1。通过已有 Lab
 属性输入建立分布，并核对平台接受的 Facts。宿主 TargetPool 使用 country/device、30 秒/4 次窗口和
@@ -465,21 +467,32 @@ Score 或任务查询帮助恢复。精确窗口边界、执行 fence 和消费�
 窗口拒绝基线在制造饱和前取得；最后一个 Item 的 Task 关闭前已发生的拒绝也属于本阶段，
 不会要求同一候选必须在下一任务创建后重新被拒绝。
 
-证明端独立计算 UTF-8 MD5、注册哈希与种子组身份；按已知 ID 只读 Redis Item HASH，并核对公共 Result、
-Item 状态、完整三类 CSV。最后经 `retention:run` 发布历史，确认释放 Runtime payload 后 Storage 导出不变。
+Java `TemplateOracle` 独立计算 UTF-8 MD5、注册答案/延迟及种子组身份，使用固定向量测试；不调用生产契约
+或 Simulator 算法自证。`TemplateTasks` 统一核对公共 Result、Item 状态和三类完整 CSV。
+JSON 写入、文本导入及导出共用 `ProofHttp`：明确 4xx 拒绝与写入响应未确认分开，未确认不重放或继续批准。
+本证明有一处明确的白盒只读审计 `RuntimeAudit`：完整原始 Item 尚无公共点查 API，因此复用 Kernel 键构造
+读取已知 Item；复用 Matching Facts Owner 按已知 Worker ID 读取属性。每批最多 100，不写 Redis、不读取
+Score、不扫描目录或修改库存。单 Worker 因果观察只读该 ID，不反复采样整个千级集合。
+批准前全量核对 Item，重复导入后校验原输入及时间未改动；最后经 `retention:run` 发布历史，确认释放
+Runtime payload 后 Storage 导出不变。审计不代替真实 HTTP 创建/导入、Pool 调度或反馈执行。
 不为 MD5 协议补造 Worker 身份，不承诺严格配额、exactly-once 或吞吐 SLA。
 
 ```powershell
 python scenarios/batch-checks-jvm/run_template_proof.py --build --port 18690
 ```
 
-`--build` 同时构建已有 staging 和前端生成器；已经准备制品时省略。该工具消费 staging 中的
-`proof-tools/batch-checks-config.mjs`，不是 Release 新增资产。运行输出必须为新目录，失败证据不覆盖。
+`--build` 同时构建已有 staging、前端生成器及 `:scenarios:batch-checks-jvm:stageTemplateProof`。
+Java proof 源集不进入生产 JAR；依赖和 Harness 独立放在 `proof-tools/template/lib`，生成器位于
+`proof-tools/batch-checks-config.mjs`，两者都不是 Release 新增资产。Python 复制并记录实际使用的 JAR/生成器
+指纹，已准备制品时省略 `--build`。运行输出必须为新目录，失败证据不覆盖。
 每阶段 180 秒；正式运行不提供降规模参数。公开 `summary.json`、`summary.md` 和资源采样不含输入正文、
 凭据、inventory 或数据库；`private` 仅供本地诊断。未知写入停止依赖操作，不自动重放，结束清理本次进程和精确 scope。
 
 Scenario Nightly 的 `batch-checks-template` job 与既有 1k/retention job 共享一次构建，schedule 和手动
 `all` 均执行；可单独手动选择。旧 job 的规模、时限和断言不因本证明改变。
+`templateProofTest` 覆盖独立 oracle、冷却候选关联及 HTTP 拒绝/未确认；Python 单测只验证编排失败、握手和清理。
+已有 `BatchChecksIntegrationTest` 同时覆盖新增检查的固定维度与请求维度组合、重启快照及实际执行。
+该 focused E2E 便于定位装配问题，不能替代这里的千级完整组合证明。
 
 ## 可选 Pool 基准
 

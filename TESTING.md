@@ -463,6 +463,14 @@ without production implementation imports or Report injection. Device/Host state
 establishes a local mutation only; Network and Scheduling remain independent
 observations. Bounded Runtime Preview samples must not become fleet enumeration.
 
+The Scenario-owned [Batch Checks template proof](scenarios/batch-checks-jvm/README.md#配置驱动的模板-scenario-证明)
+keeps business assertions in its dedicated Java source set and environment lifecycle in Python.
+Its explicit `RuntimeAudit` exception performs only <=100 known-ID input/Facts reads using Owner keys/decoding,
+because full runtime Item point reads have no public API. It never writes, scans, reads Scores or controls scheduling.
+Run `:scenarios:batch-checks-jvm:templateProofTest` for oracle/HTTP failure contracts and
+`stageTemplateProof` for the independently launched Harness. The existing Boot E2E remains a focused assembly
+regression; neither it nor another lane substitutes for the complete 1k template run.
+
 Real Redis proofs use unique `test_*` scopes; the scope is the isolation
 contract. Cleanup is best-effort resource hygiene for persistent local Redis,
 uses bounded `SCAN` and `UNLINK` for only that exact scope, and never changes a

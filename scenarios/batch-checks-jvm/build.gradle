@@ -22,3 +22,41 @@ tasks.named('test') {
     useJUnitPlatform()
     systemProperty 'xa.mass.batchchecks.test.classpath', sourceSets.test.runtimeClasspath.asPath
 }
+
+// Scenario-owned, independently launched proof. None of this enters the production JAR.
+sourceSets {
+    templateProof
+    templateProofTest {
+        compileClasspath += sourceSets.templateProof.output
+        runtimeClasspath += sourceSets.templateProof.output
+    }
+}
+configurations {
+    templateProofTestImplementation.extendsFrom templateProofImplementation
+    templateProofTestRuntimeOnly.extendsFrom templateProofRuntimeOnly
+}
+dependencies {
+    templateProofImplementation project(':transport:worker-delivery-contract')
+    // Only RuntimeAudit uses the existing read-only Owner paths/keys; never scheduling operations.
+    templateProofImplementation project(':worker_matching_jvm')
+    templateProofImplementation 'org.apache.commons:commons-csv:1.14.1'
+    templateProofTestImplementation platform('org.junit:junit-bom:6.0.3')
+    templateProofTestImplementation 'org.junit.jupiter:junit-jupiter'
+    templateProofTestRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+tasks.register('templateProofTest', Test) {
+    testClassesDirs = sourceSets.templateProofTest.output.classesDirs
+    classpath = sourceSets.templateProofTest.runtimeClasspath
+    useJUnitPlatform()
+}
+tasks.named('test') { dependsOn tasks.named('templateProofTest') }
+tasks.register('templateProofJar', Jar) {
+    archiveClassifier = 'template-proof'
+    from sourceSets.templateProof.output
+}
+tasks.register('stageTemplateProof', Sync) {
+    dependsOn tasks.named('templateProofJar')
+    into rootProject.layout.projectDirectory.dir('distribution/server/build/preview/proof-tools/template/lib')
+    from tasks.named('templateProofJar')
+    from configurations.templateProofRuntimeClasspath
+}
