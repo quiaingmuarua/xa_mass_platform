@@ -4,7 +4,7 @@ import com.xa.mass.scenario.sms.SmsScenarioConfiguration;
 import com.xa.mass.scenario.sms.SmsReceptionService;
 import com.xa.mass.scenario.messages.MessageCampaignsScenarioConfiguration;
 import com.xa.mass.scenario.messages.MessageTaskService;
-import com.xa.mass.scenario.appchecks.AppCheckTaskService;
+import com.xa.mass.scenario.batchchecks.BatchCheckTaskService;
 import com.xa.mass.server.worker.observation.WorkerPropertyProjection;
 import com.xa.mass.kernel.task.TaskRuntime;
 import com.xa.mass.kernel.task.TaskResourceCatalog;
@@ -46,9 +46,9 @@ class ScenarioCompositionIntegrationTest {
                     "--xa.mass.task-retention.database-path=" + java.nio.file.Path.of("build", "task-history-fixtures", scope + ".sqlite").toAbsolutePath(),
                 "--spring.web.resources.static-locations=" + Path.of(System.getProperty("xa.mass.test.frontend")).toUri(),
                 "--logging.level.root=ERROR"));
-        var storage = AppCheckConfigurationFixture.properties(10);
+        var storage = BatchCheckConfigurationFixture.properties(10);
         storage.forEach((key, value) -> {
-            if (preview || key.startsWith("xa.mass.scenarios.app-checks.")) arguments.add("--" + key + "=" + value);
+            if (preview || key.startsWith("xa.mass.scenarios.batch-checks.")) arguments.add("--" + key + "=" + value);
         });
         if (preview) arguments.addAll(List.of(
                 "--xa.mass.worker-delivery.adapter.remote-base-url=" + base,
@@ -63,7 +63,7 @@ class ScenarioCompositionIntegrationTest {
             assertThat(directoryHttp.statusCode()).isEqualTo(200);
             if (preview) {
                 assertThat(directoryHttp.body()).contains("\"projectId\":\"default\"", "\"projectId\":\"sms\"",
-                        "\"projectId\":\"messages\"", "\"projectId\":\"app-checks\"");
+                        "\"projectId\":\"messages\"", "\"projectId\":\"batch-checks\"");
                 var capabilityHttp = get(client, base, "/api/v1/projects/default/worker-groups");
                 assertThat(capabilityHttp.statusCode()).isEqualTo(200);
                 assertThat(capabilityHttp.body()).contains("demo-sim", "app-a-sim", "app-b-sim", "workerId", "worker.country", "worker.any");
@@ -76,12 +76,12 @@ class ScenarioCompositionIntegrationTest {
             } else assertThat(directoryHttp.body()).isEqualTo("[]");
             assertThat(context.getBeansOfType(SmsReceptionService.class)).hasSize(sms ? 1 : 0);
             assertThat(context.getBeansOfType(MessageTaskService.class)).hasSize(messages ? 1 : 0);
-            assertThat(context.getBeansOfType(AppCheckTaskService.class)).hasSize(preview ? 1 : 0);
+            assertThat(context.getBeansOfType(BatchCheckTaskService.class)).hasSize(preview ? 1 : 0);
             assertThat(context.getBeansOfType(WorkerPropertyProjection.class)).isEmpty();
             assertThat(context.getBean(com.xa.mass.server.worker.observation.WorkerGroupBindings.class).projections()).hasSize(preview ? 3 : 0);
             assertThat(context.getBeansOfType(javax.sql.DataSource.class)).isEmpty();
-            assertThat(java.nio.file.Files.exists(Path.of(storage.get("xa.mass.scenarios.app-checks.configuration.path").toString()))).isEqualTo(preview);
-            assertThat(java.nio.file.Files.exists(Path.of(storage.get("xa.mass.scenarios.app-checks.configuration.path") + ".lock"))).isEqualTo(preview);
+            assertThat(java.nio.file.Files.exists(Path.of(storage.get("xa.mass.scenarios.batch-checks.configuration.path").toString()))).isEqualTo(preview);
+            assertThat(java.nio.file.Files.exists(Path.of(storage.get("xa.mass.scenarios.batch-checks.configuration.path") + ".lock"))).isEqualTo(preview);
             assertThat(context.getBeansOfType(com.xa.mass.workermatching.QualifiedCountryDefinition.class)).hasSize(preview ? 1 : 0);
             assertThat(context.getBeansOfType(com.xa.mass.server.project.ProjectDefinition.class)).hasSize(preview ? 2 : 0);
             assertThat(context.getBeansOfType(com.xa.mass.server.project.ProjectWorkerRequirements.class)).hasSize(preview ? 2 : 0);
@@ -89,26 +89,26 @@ class ScenarioCompositionIntegrationTest {
                 assertThat(context.getBean(com.xa.mass.server.project.ProjectAssemblyProperties.class).projects())
                         .extracting(com.xa.mass.server.project.ProjectDefinition::projectId).containsExactly("default", "sms");
                 assertThat(context.getBeansOfType(com.xa.mass.server.project.ProjectDefinition.class).values())
-                        .extracting(com.xa.mass.server.project.ProjectDefinition::projectId).containsExactlyInAnyOrder("messages", "app-checks");
+                        .extracting(com.xa.mass.server.project.ProjectDefinition::projectId).containsExactlyInAnyOrder("messages", "batch-checks");
                 var messageSupply = context.getBean(com.xa.mass.workermatching.QualifiedCountryDefinition.class);
                 assertThat(messageSupply).isEqualTo(new com.xa.mass.workermatching.QualifiedCountryDefinition(
                         "messaging", "worker.messaging.available", "worker.messaging.phone", "messaging.enabled", "true", "country"));
                 var matching = context.getBean(com.xa.mass.server.worker.observation.WorkerGroupBindings.class);
                 for (String group : List.of("app-a-sim", "app-b-sim")) {
                     var definition = matching.targetPoolDefinitions().getFirst();
-                    assertThat(definition.poolName()).isEqualTo("app-check-target");
+                    assertThat(definition.poolName()).isEqualTo("batch-check-target");
                     assertThat(definition.fixedWindow().limitsByGroup().get(group).windowMillis()).isEqualTo(60_000);
                     assertThat(definition.fixedWindow().limitsByGroup().get(group).maxCount()).isEqualTo(10);
-                    assertThat(definition.cooldownUntilProperty()).isEqualTo("appCheckCooldownUntil");
-                    assertThat(matching.matchingGroups().get(group).functions()).contains("worker.app-check.target", "worker.any");
-                    assertThat(matching.matchingGroups().get(group).pools()).contains("app-check-target", "any");
+                    assertThat(definition.cooldownUntilProperty()).isEqualTo("batchCheckCooldownUntil");
+                    assertThat(matching.matchingGroups().get(group).functions()).contains("worker.batch-check.target", "worker.any");
+                    assertThat(matching.matchingGroups().get(group).pools()).contains("batch-check-target", "any");
                 }
-                assertThat(context.getBean(AppCheckTaskService.class).isRunning()).isTrue();
+                assertThat(context.getBean(BatchCheckTaskService.class).isRunning()).isTrue();
                 var groups = context.getBean(WorkerResourceCatalog.class).getWorkerGroupDescriptors(List.of("app-a-sim", "app-b-sim"));
                 assertThat(groups.values()).doesNotContainNull();
-                assertThat(context.getBean(com.xa.mass.server.project.ProjectDirectory.class).require("app-checks").workerGroupIds())
+                assertThat(context.getBean(com.xa.mass.server.project.ProjectDirectory.class).require("batch-checks").workerGroupIds())
                         .containsExactly("app-a-sim", "app-b-sim", "demo-sim");
-                assertThat(context.getBean(com.xa.mass.server.project.ProjectTaskQueryService.class).list(CALLER, "app-checks", 100, null).tasks()).isEmpty();
+                assertThat(context.getBean(com.xa.mass.server.project.ProjectTaskQueryService.class).list(CALLER, "batch-checks", 100, null).tasks()).isEmpty();
             }
             assertThat(context.getBean(com.xa.mass.server.delivery.adapter.ServerWorkerDeliveryAdapterProperties.class)
                     .instances()).hasSize(preview ? 1 : 0);
@@ -138,24 +138,24 @@ class ScenarioCompositionIntegrationTest {
             } else assertThat(group).isNull();
             assertThat(get(client, base, "/api/v1/sms/catalog").statusCode()).isEqualTo(sms ? 200 : 404);
             assertThat(get(client, base, "/api/v1/messages/catalog").statusCode()).isEqualTo(messages ? 200 : 404);
-            assertThat(get(client, base, "/api/v1/app-checks/catalog").statusCode()).isEqualTo(preview ? 200 : 404);
+            assertThat(get(client, base, "/api/v1/batch-checks/catalog").statusCode()).isEqualTo(preview ? 200 : 404);
             String openapi = get(client, base, "/v3/api-docs").body();
             assertThat(openapi.contains("/api/v1/sms/catalog")).isEqualTo(preview);
             assertThat(openapi.contains("/api/v1/messages/catalog")).isEqualTo(preview);
-            assertThat(openapi.contains("/api/v1/app-checks/catalog")).isEqualTo(preview);
+            assertThat(openapi.contains("/api/v1/batch-checks/catalog")).isEqualTo(preview);
             String index = get(client, base, "/").body();
             assertThat(index).contains("/static/js/");
             DocumentationDelivery.verify(client, base);
             for (String page : List.of("/sms", "/sms/", "/sms/metrics", "/messages", "/messages/",
-                    "/messages/tasks/example", "/messages/tasks/example/", "/app-checks", "/app-checks/",
-                    "/app-checks/tasks/example", "/app-checks/tasks/example/")) {
+                    "/messages/tasks/example", "/messages/tasks/example/", "/batch-checks", "/batch-checks/",
+                    "/batch-checks/tasks/example", "/batch-checks/tasks/example/")) {
                 var response = get(client, base, page);
                 assertThat(response.statusCode()).as(page).isEqualTo(200);
                 assertThat(response.body()).isEqualTo(index);
             }
             for (String unknown : List.of("/messages/unknown", "/messages/assets/missing.js", "/messages/campaigns/id/extra",
                     "/api/v1/messages/unknown", "/api/v1/sms/unknown", "/static/missing.js",
-                    "/app-checks/unknown", "/app-checks/tasks/example/extra", "/app-checks/assets/missing.js", "/api/v1/app-checks/unknown"))
+                    "/batch-checks/unknown", "/batch-checks/tasks/example/extra", "/batch-checks/assets/missing.js", "/api/v1/batch-checks/unknown"))
                 assertThat(get(client, base, unknown).statusCode()).as(unknown).isEqualTo(404);
         } finally {
             if (!scope.matches("test_products_[0-9a-f]{32}")) throw new IllegalArgumentException("Unsafe scope");

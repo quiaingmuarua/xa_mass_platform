@@ -59,7 +59,7 @@ function installApi() {
   let current = { ...reception };
   const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
-    if (url.startsWith("/api/v1/messages/") || url.startsWith("/api/v1/app-checks/"))
+    if (url.startsWith("/api/v1/messages/") || url.startsWith("/api/v1/batch-checks/"))
       return new Response("{}", { status: 404 });
     let body: unknown;
     if (url.endsWith("/catalog")) body = { ...catalog, runId };

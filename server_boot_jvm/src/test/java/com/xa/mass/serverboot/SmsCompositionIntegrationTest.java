@@ -54,7 +54,7 @@ class SmsCompositionIntegrationTest {
         URI base = URI.create("http://127.0.0.1:" + serverPort);
         var app = new SpringApplication(ServerBootConfiguration.class, BlockTaskHttp.class);
         app.setRegisterShutdownHook(false);
-        try (var context = app.run(AppCheckConfigurationFixture.arguments(10,
+        try (var context = app.run(BatchCheckConfigurationFixture.arguments(10,
                 "--spring.profiles.active=preview", "--server.port=" + serverPort,
                 "--xa.mass.users.seed=classpath:users/proof-directory.json", "--xa.mass.redis.url=" + redisUrl, "--xa.mass.redis.scope=" + scope,
                     "--xa.mass.task-retention.database-path=" + java.nio.file.Path.of("build", "task-history-fixtures", scope + ".sqlite").toAbsolutePath(),

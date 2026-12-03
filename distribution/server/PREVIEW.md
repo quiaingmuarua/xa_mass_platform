@@ -48,7 +48,7 @@ and [Boot page mappings](../../server_boot_jvm/README.md#pages-and-configuration
 for serving configuration. Business contracts remain in
 [SMS](../../scenarios/sms-reception-jvm/README.md),
 [Messages](../../scenarios/message-campaigns-jvm/README.md) and
-[App Checks](../../scenarios/app-checks-jvm/README.md).
+[Batch Checks](../../scenarios/batch-checks-jvm/README.md).
 
 ## Inventory and process lifecycle
 
@@ -62,19 +62,19 @@ quotas. Quantity inventory growth and subset selection belong to the
 
 Default inventory is `<preview-root>/data/scenario-workers`. An explicit
 `--work-dir` selects `<work-dir>/data/scenario-workers`; without it, an explicit
-Java configuration may retain its file-relative inventory. App Checks defaults to
-`<work-dir>/data/app-checks/configuration.json`, with the Preview directory as
+Java configuration may retain its file-relative inventory. Batch Checks defaults to
+`<work-dir>/data/batch-checks/configuration.json`, with the Preview directory as
 the default work directory. An external Runtime YAML's absolute configuration
 path takes precedence. Choosing a separate Java inventory does not move this
 Scenario file. The launcher preserves configuration and inventory on shutdown;
-the Scenario owns [configuration storage and restart activation](../../scenarios/app-checks-jvm/README.md#模块内配置存储).
+the Scenario owns [configuration storage and restart activation](../../scenarios/batch-checks-jvm/README.md#模块内配置存储).
 
 `<run-output>/run.json` records `profile`, `scope`, `temporaryScope`, Server `url`,
 Host `host`, `adapter`, `adapterPort`, `javaCounts`, `androidCount`, `seed`, process
 `pids`, `workDir`, `sandboxRoot`, `runtimeConfig`, `groupsFile` and artifact
 fingerprints. `javaCounts` is the resolved quantity map, `{}` when no Java Host
 is selected, and `null` for a proof's non-quantity startup plan.
-`appChecksConfiguration` records the launcher's default Scenario path; an explicit
+`batchChecksConfiguration` records the launcher's default Scenario path; an explicit
 Runtime YAML path takes precedence. This record does not certify country
 distribution, installed business capabilities or Matching eligibility.
 
@@ -150,7 +150,7 @@ HTTP method, path and status for independent Prepare counts.
 
 [SMS acceptance](../../scenarios/sms-reception-jvm/README.md#检查与验收),
 [Scenario Coexistence](../../integrations/scenario-coexistence/README.md) and
-[App Checks](../../scenarios/app-checks-jvm/README.md#装配与证明) own their workloads,
+[Batch Checks](../../scenarios/batch-checks-jvm/README.md#装配与证明) own their workloads,
 fixtures and assertions. [TESTING](../../TESTING.md) owns proof selection/commands.
 Run launcher tests with `:distribution:server:previewLauncherTest`, including the
 root entry tests; the archive verifier is `python -m distribution.archive_tools preview`.

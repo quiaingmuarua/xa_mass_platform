@@ -96,7 +96,7 @@ class ConsumerArchiveTest(unittest.TestCase):
     def test_external_configuration_is_explicit_absolute_and_does_not_change_the_default(self):
         receipt = self.prepare()
         config = self.root / "external configuration.yaml"
-        config.write_text("xa.mass.scenarios.app-checks.enabled: true", encoding="utf-8")
+        config.write_text("xa.mass.scenarios.batch-checks.enabled: true", encoding="utf-8")
         default = consumer.server_command(receipt, "test_consumer")
         selected = consumer.server_command(receipt, "test_consumer", runtime_config=config)
         extra = "--spring.config.additional-location=" + config.resolve().as_uri()

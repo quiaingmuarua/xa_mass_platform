@@ -204,8 +204,8 @@ class PreviewLifecycleTest(unittest.TestCase):
                     self.assertEqual(["server", "host"], [item.args[0] for item in launch.call_args_list])
                     server, host = launch.call_args_list
                     self.assertIn("--spring.profiles.active=preview", server.args[1])
-                    self.assertEqual(str(run.sandbox_root.parent / "app-checks" / "configuration.json"),
-                                     next(x.split("=", 1)[1] for x in server.args[1] if x.startswith("--xa.mass.scenarios.app-checks.configuration.path=")))
+                    self.assertEqual(str(run.sandbox_root.parent / "batch-checks" / "configuration.json"),
+                                     next(x.split("=", 1)[1] for x in server.args[1] if x.startswith("--xa.mass.scenarios.batch-checks.configuration.path=")))
                     self.assertEqual(str(run.output / "task-history.sqlite"), next(x.split("=", 1)[1] for x in server.args[1] if x.startswith("--xa.mass.task-retention.database-path=")))
                     self.assertIn("--spring.config.additional-location=" + (root / ("config" if packaged else "build/preview/config") / "application-preview.yaml").as_uri(), server.args[1])
                     self.assertIn(str(run.output / "artifacts/xa-mass-server-jvm-test.jar"), server.args[1])

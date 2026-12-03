@@ -91,7 +91,7 @@ export type WorkerGroupBindingsLoader = (
 ) => Promise<WorkerGroupBindings>;
 
 export function mockWorkerGroupBindings(workerGroupId: string): WorkerGroupBindings {
-  const appCheckSimGroup =
+  const batchCheckSimGroup =
     workerGroupId === "app-a-sim" || workerGroupId === "app-b-sim"
       ? {
           workerGroupId,
@@ -119,13 +119,13 @@ export function mockWorkerGroupBindings(workerGroupId: string): WorkerGroupBindi
           }
         : null;
   const workerGroup =
-    appCheckSimGroup ??
+    batchCheckSimGroup ??
     MOCK_WORKER_GROUPS.find((group) => group.workerGroupId === workerGroupId) ??
     MOCK_AGENT_GROUPS.find((group) => group.workerGroupId === workerGroupId)
       ?.workerGroup ??
     null;
   const anyEnabled =
-    appCheckSimGroup !== null ||
+    batchCheckSimGroup !== null ||
     MOCK_WORKER_GROUPS.some((group) => group.workerGroupId === workerGroupId);
   const window =
     workerGroupId === "scenario-phone-number-workers"
@@ -175,8 +175,8 @@ export function mockWorkerGroupBindings(workerGroupId: string): WorkerGroupBindi
     workerGroupId === "app-a-sim" || workerGroupId === "app-b-sim"
       ? [
           {
-            poolName: "app-check-target",
-            functionName: "worker.app-check.target",
+            poolName: "batch-check-target",
+            functionName: "worker.batch-check.target",
             dimensions: [
               {
                 name: "country",
@@ -197,7 +197,7 @@ export function mockWorkerGroupBindings(workerGroupId: string): WorkerGroupBindi
               windowMillis: 60000,
               maxCount: 10
             },
-            cooldownUntilProperty: "appCheckCooldownUntil"
+            cooldownUntilProperty: "batchCheckCooldownUntil"
           }
         ]
       : [];
@@ -229,7 +229,10 @@ export function mockWorkerGroupBindings(workerGroupId: string): WorkerGroupBindi
               "worker.execution.succeeded"
             ],
             messageEvents: ["extension.worker.app.registration.check"],
-            targetProperties: ["appCheckConsecutiveFailures", "appCheckCooldownUntil"],
+            targetProperties: [
+              "batchCheckConsecutiveFailures",
+              "batchCheckCooldownUntil"
+            ],
             parameters: { failureThreshold: 3, cooldownMillis: 30000 }
           }
         ]
@@ -280,8 +283,8 @@ export function createWorkerGroupBindingsDirectoryLoader(config: RuntimeViewerCo
         exclusiveInputOwner:
           p.projectId === "messages"
             ? "message-campaigns"
-            : p.projectId === "app-checks"
-              ? "app-checks"
+            : p.projectId === "batch-checks"
+              ? "batch-checks"
               : null
       })),
       readAt: new Date().toISOString()

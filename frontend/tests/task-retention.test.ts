@@ -1,4 +1,4 @@
-import { FundedAppCheckSource, approveCheck } from "./app-check-credit-fixture";
+import { FundedBatchCheckSource, approveCheck } from "./batch-check-credit-fixture";
 import { expect, it } from "vitest";
 import { MockUserDirectorySource } from "@/user-directory-source";
 
@@ -61,9 +61,9 @@ it("freezes Messages receipts and changes execution identity only after purge", 
   await expect(source.history.get(A, historyId)).rejects.toThrow("到期");
 });
 
-it("keeps App Checks statistics and CSV after archive and removes the creation association at expiry", async () => {
+it("keeps Batch Checks statistics and CSV after archive and removes the creation association at expiry", async () => {
   let now = 2000000000000;
-  const source = new FundedAppCheckSource(new MockUserDirectorySource(), () => now);
+  const source = new FundedBatchCheckSource(new MockUserDirectorySource(), () => now);
   const input = {
     requestId: "retention",
     checkId: "app-a-registration",
@@ -79,14 +79,14 @@ it("keeps App Checks statistics and CSV after archive and removes the creation a
   const after = await source.loadTask(A, first.taskId);
   expect(after.results).toEqual([]);
   const historyId = after.task.retention!.historyId!;
-  expect((await source.history.preview(A, historyId, "app-checks")).results).toEqual(
+  expect((await source.history.preview(A, historyId, "batch-checks")).results).toEqual(
     before.results
   );
   expect(after.task.totalCount).toBe(before.task.totalCount);
   expect(after.task.succeededCount).toBe(before.task.succeededCount);
   await expect(source.exportTask(A, first.taskId, "all")).rejects.toThrow("历史");
   expect(
-    (await source.history.export(A, historyId, "app-checks", "all")).fileName
+    (await source.history.export(A, historyId, "batch-checks", "all")).fileName
   ).toContain("all");
   expect(await source.createTask(A, input)).toEqual(first);
   now += 7 * 86400000;

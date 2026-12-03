@@ -7,11 +7,11 @@ xa:
     scenarios:
       messages:
         enabled: false
-      app-checks:
+      batch-checks:
         enabled: true
         configuration:
-          path: ${XA_MASS_APP_CHECKS_CONFIG_PATH}
-          seed: ${XA_MASS_APP_CHECKS_SEED}
+          path: ${XA_MASS_BATCH_CHECKS_CONFIG_PATH}
+          seed: ${XA_MASS_BATCH_CHECKS_SEED}
     worker-matching:
       groups:
         android-demo-workers:

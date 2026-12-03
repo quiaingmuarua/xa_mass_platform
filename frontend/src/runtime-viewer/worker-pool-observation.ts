@@ -192,9 +192,9 @@ const MOCK_FIXTURES: MockPoolFixture[] = [
   {
     entry: {
       workerGroupId: "app-a-sim",
-      poolName: "app-check-target",
+      poolName: "batch-check-target",
       poolKind: "target_pool",
-      queryFunctions: ["worker.app-check.target"],
+      queryFunctions: ["worker.batch-check.target"],
       fixedWindow: null,
       targetPool: {
         dimensions: [
@@ -207,7 +207,7 @@ const MOCK_FIXTURES: MockPoolFixture[] = [
           windowMillis: 60_000,
           maxCount: 10
         },
-        cooldownUntilProperty: "appCheckCooldownUntil"
+        cooldownUntilProperty: "batchCheckCooldownUntil"
       },
       stock: {
         bucketCount: 2,

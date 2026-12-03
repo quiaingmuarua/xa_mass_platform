@@ -882,17 +882,17 @@ it("shows RPC debug batch summary and correlates request event/selector with res
   );
 });
 
-it("links finite drawer to tab=global and disables generic approval for credit-confirmed app-checks tasks", async () => {
+it("links finite drawer to tab=global and disables generic approval for credit-confirmed batch-checks tasks", async () => {
   const f = await mount("/runtime/tasks?project=default&tab=finite&taskId=ac-1");
-  const appCheckRow: ProjectTask = {
+  const batchCheckRow: ProjectTask = {
     ...row("ac-1", "g1", false, "default"),
     scoreBand: "pre_review",
     task: {
       ...row("ac-1", "g1", false, "default").task!,
-      metadata: { "server.inputOwner": "app-checks" }
+      metadata: { "server.inputOwner": "batch-checks" }
     }
   };
-  vi.mocked(f.source.task).mockResolvedValueOnce(appCheckRow);
+  vi.mocked(f.source.task).mockResolvedValueOnce(batchCheckRow);
   await f.session.finite.loadDetail("default", "ac-1");
   await nextTick();
   const links = [...document.querySelectorAll<HTMLAnchorElement>("a")].map((a) => ({
@@ -912,7 +912,7 @@ it("links finite drawer to tab=global and disables generic approval for credit-c
     links.some(
       (link) =>
         link.text.includes("前往批量检查页确认费用并启动") &&
-        link.href.includes("/app-checks/tasks/ac-1")
+        link.href.includes("/batch-checks/tasks/ac-1")
     )
   ).toBe(true);
   const drawerMenu = [

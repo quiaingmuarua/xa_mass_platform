@@ -73,9 +73,9 @@ describe("WorkerPoolView & worker-pool-observation", () => {
     ).toContain("38 / 10000");
     const tableText =
       host.querySelector('[data-testid="worker-pool-table"]')?.textContent ?? "";
-    expect(tableText).toContain("app-check-target");
+    expect(tableText).toContain("batch-check-target");
     expect(tableText).toContain("目标维度池");
-    expect(tableText).toContain("appCheckCooldownUntil");
+    expect(tableText).toContain("batchCheckCooldownUntil");
     expect(tableText).toContain("phone-window-demo");
     expect(tableText).toContain("demoAssignedAt");
     expect(tableText).toContain("extension.worker.phonenumber.original-carrier");
@@ -88,7 +88,7 @@ describe("WorkerPoolView & worker-pool-observation", () => {
     await flushUi();
 
     const targetBtn = host.querySelector<HTMLButtonElement>(
-      '[data-testid="observe-pool-app-a-sim-app-check-target"]'
+      '[data-testid="observe-pool-app-a-sim-batch-check-target"]'
     );
     expect(targetBtn).not.toBeNull();
     targetBtn!.click();

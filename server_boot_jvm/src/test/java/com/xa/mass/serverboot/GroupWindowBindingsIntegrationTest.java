@@ -91,11 +91,11 @@ class GroupWindowBindingsIntegrationTest {
                 "--xa.mass.redis.scope=" + scope,
                     "--xa.mass.task-retention.database-path=" + java.nio.file.Path.of("build", "task-history-fixtures", scope + ".sqlite").toAbsolutePath(), "--xa.mass.users.seed=classpath:users/proof-directory.json",
                 "--xa.mass.task-retention.enabled=false",
-                "--xa.mass.scenarios.app-checks.enabled=false", "--xa.mass.scenarios.messages.enabled=false",
+                "--xa.mass.scenarios.batch-checks.enabled=false", "--xa.mass.scenarios.messages.enabled=false",
                 "--xa.mass.worker-delivery.adapter.instances.runtime-websocket.listen-port=" + adapterPort,
                 "--xa.mass.worker-endpoints.endpoints.runtime-websocket.public-uri=ws://127.0.0.1:" + adapterPort + "/api/v1/worker-delivery/websocket");
         try (var context = application.run(args.toArray(String[]::new)); var http = HttpClient.newHttpClient()) {
-            assertThat(context.getBeansOfType(com.xa.mass.scenario.appchecks.AppCheckTaskService.class)).isEmpty();
+            assertThat(context.getBeansOfType(com.xa.mass.scenario.batchchecks.BatchCheckTaskService.class)).isEmpty();
             var directory = call(http, base, "GET", "/api/v1/runtime-view/worker-groups/bindings", null);
             assertThat((List<String>) directory.get("workerGroupIds")).containsExactlyElementsOf(new TreeSet<>(List.of(A, B, C)));
             var b = call(http, base, "GET", "/api/v1/runtime-view/worker-groups/" + B + "/bindings", null);

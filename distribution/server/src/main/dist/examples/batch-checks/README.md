@@ -15,7 +15,7 @@ digest Handler; Group registration alone does not prove that it can execute.
 | `worker-groups.json` | Host: Group attributes and event declarations, registered through the existing initializer. |
 | `batch-checks-configuration.json` | Scenario seed: the check, saved execution settings, grouping and price. |
 
-Batch Checks derives its own `app-checks` Project Groups from its effective checks.
+Batch Checks derives its own `batch-checks` Project Groups from its effective checks.
 Do not declare that Project again in host YAML. A check references resources; it
 does not enable them. Pool Group membership remains independent of Project scope.
 
@@ -40,8 +40,8 @@ $runtimeRoot = (Resolve-Path '<extracted-runtime-directory>').Path
 $inputs = (Resolve-Path 'D:\deploy\checks-inputs').Path
 $dataRoot = [IO.Path]::GetFullPath('D:\deploy\checks-data')
 $manifest = Get-Content -LiteralPath (Join-Path $runtimeRoot 'manifest.json') -Raw | ConvertFrom-Json
-$env:XA_MASS_APP_CHECKS_CONFIG_PATH = Join-Path $dataRoot 'app-checks/configuration.json'
-$env:XA_MASS_APP_CHECKS_SEED = ([uri](Join-Path $inputs 'batch-checks-configuration.json')).AbsoluteUri
+$env:XA_MASS_BATCH_CHECKS_CONFIG_PATH = Join-Path $dataRoot 'batch-checks/configuration.json'
+$env:XA_MASS_BATCH_CHECKS_SEED = ([uri](Join-Path $inputs 'batch-checks-configuration.json')).AbsoluteUri
 $env:XA_MASS_GROUPS_JSON = Get-Content -LiteralPath (Join-Path $inputs 'worker-groups.json') -Raw -Encoding utf8
 $env:XA_MASS_ADAPTER_PORT = '19183'
 $env:XA_MASS_REDIS_SCOPE = 'checks_deployment'
@@ -101,7 +101,7 @@ enable its Pool/query in host YAML, and add a check in the actual Scenario docum
 Restart and validate dependencies. No profile edit or rebuilt artifact is needed.
 Different input/result protocols require an existing or new pure Scenario contract.
 
-The product name is Batch Checks / 批量检查. Current technical names (`app-checks`,
+The product name is Batch Checks / 批量检查. Current technical names (`batch-checks`,
 its Project and HTTP/page prefixes) intentionally remain unchanged.
 
 For the unified source launcher, copy the Runtime YAML and replace the two

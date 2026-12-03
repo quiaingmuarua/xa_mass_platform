@@ -23,10 +23,10 @@ defineEmits<{ action: [action: string] }>();
           v-if="row.scoreBand === 'pre_review'"
           command="approve"
           :disabled="
-            !writable || row.task?.metadata['server.inputOwner'] === 'app-checks'
+            !writable || row.task?.metadata['server.inputOwner'] === 'batch-checks'
           "
           >{{
-            row.task?.metadata["server.inputOwner"] === "app-checks"
+            row.task?.metadata["server.inputOwner"] === "batch-checks"
               ? "需在批量检查页确认费用并批准"
               : "核对并批准"
           }}</el-dropdown-item

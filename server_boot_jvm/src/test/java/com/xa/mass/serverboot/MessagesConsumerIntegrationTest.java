@@ -1,6 +1,6 @@
 package com.xa.mass.serverboot;
 
-import com.xa.mass.scenario.appchecks.AppCheckTaskService;
+import com.xa.mass.scenario.batchchecks.BatchCheckTaskService;
 import com.xa.mass.scenario.messages.MessageTaskService;
 import com.xa.mass.scenario.sms.SmsReceptionService;
 import com.xa.mass.server.project.ProjectDirectory;
@@ -36,7 +36,7 @@ class MessagesConsumerIntegrationTest {
     @Test void externalFilesEnableOnlyMessagesWithAnArbitraryApplicationAndGroup() throws Exception {
         try (var context = start(true, "valid")) {
             assertThat(context.getBeansOfType(MessageTaskService.class)).hasSize(1);
-            assertThat(context.getBeansOfType(AppCheckTaskService.class)).isEmpty();
+            assertThat(context.getBeansOfType(BatchCheckTaskService.class)).isEmpty();
             assertThat(context.getBeansOfType(SmsReceptionService.class)).isEmpty();
             assertThat(context.getBeansOfType(QualifiedCountryDefinition.class)).hasSize(1);
             assertThat(context.getBean(ProjectDirectory.class).projects()).containsOnlyKeys("messages");
@@ -62,7 +62,7 @@ class MessagesConsumerIntegrationTest {
         host.put("xa.mass.task-retention.database-path", java.nio.file.Path.of("build", "task-history-fixtures", scope + ".sqlite").toAbsolutePath().toString());
         host.put("xa.mass.kernel-pacer.enabled", false);
         host.put("xa.mass.task-retention.enabled", false);
-        host.put("xa.mass.scenarios.app-checks.enabled", false);
+        host.put("xa.mass.scenarios.batch-checks.enabled", false);
         host.put("xa.mass.worker-delivery.adapter.instances.runtime-websocket.listen-port", port);
         host.put("xa.mass.worker-endpoints.endpoints.runtime-websocket.public-uri",
                 "ws://127.0.0.1:" + port + "/api/v1/worker-delivery/websocket");

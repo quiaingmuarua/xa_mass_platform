@@ -47,9 +47,9 @@ async function mountLayout(projectIds: string[], initialPath = "/runtime/tasks")
         component: { render: () => h("div", "messages") }
       },
       {
-        path: "/app-checks",
-        meta: { section: "Scenarios", title: "App Checks" },
-        component: { render: () => h("div", "app-checks") }
+        path: "/batch-checks",
+        meta: { section: "Scenarios", title: "Batch Checks" },
+        component: { render: () => h("div", "batch-checks") }
       }
     ]
   });
@@ -111,7 +111,7 @@ describe("ConsoleLayout scenario discovery", () => {
         return new Response("not found", { status: 404 });
       })
     );
-    await mountLayout(["app-checks", "default", "messages", "performance-consumer"]);
+    await mountLayout(["batch-checks", "default", "messages", "performance-consumer"]);
     await vi.waitFor(() =>
       expect(requested.some((u) => u.includes("/messages/catalog"))).toBe(true)
     );

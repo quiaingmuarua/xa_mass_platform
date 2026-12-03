@@ -35,8 +35,8 @@ ADMIN_OPERATIONS = (
     ("GET", "/api/v1/storage/tasks/{historyId}/items"),
     ("GET", "/api/v1/storage/tasks/{historyId}/results"),
     ("POST", "/api/v1/storage/tasks/{historyId}/results:export"),
-    ("GET", "/api/v1/storage/app-checks/tasks/{historyId}/results"),
-    ("POST", "/api/v1/storage/app-checks/tasks/{historyId}/results:export"),
+    ("GET", "/api/v1/storage/batch-checks/tasks/{historyId}/results"),
+    ("POST", "/api/v1/storage/batch-checks/tasks/{historyId}/results:export"),
     ("GET", "/api/v1/storage/messages/tasks/{historyId}/results"),
     ("POST", "/api/v1/runtime-view/tasks:preview"),
     ("POST", "/api/v1/runtime-view/worker-groups:batch-get"),
@@ -64,19 +64,19 @@ ADMIN_OPERATIONS = (
     ("GET", "/api/v1/messages/catalog"), ("POST", "/api/v1/messages/tasks"),
     ("POST", "/api/v1/messages/tasks/{taskId}/recipients:import"),
     ("GET", "/api/v1/messages/tasks/{taskId}/results"),
-    ("GET", "/api/v1/app-checks/catalog"), ("GET", "/api/v1/app-checks/configuration"),
-    ("PUT", "/api/v1/app-checks/configuration"), ("POST", "/api/v1/app-checks/tasks"),
-    ("GET", "/api/v1/app-checks/tasks/{taskId}/credits"),
-    ("GET", "/api/v1/app-checks/tasks/{taskId}/results"),
-    ("POST", "/api/v1/app-checks/tasks/{taskId}/seeds:import"),
-    ("POST", "/api/v1/app-checks/tasks/{taskId}/results:export"),
+    ("GET", "/api/v1/batch-checks/catalog"), ("GET", "/api/v1/batch-checks/configuration"),
+    ("PUT", "/api/v1/batch-checks/configuration"), ("POST", "/api/v1/batch-checks/tasks"),
+    ("GET", "/api/v1/batch-checks/tasks/{taskId}/credits"),
+    ("GET", "/api/v1/batch-checks/tasks/{taskId}/results"),
+    ("POST", "/api/v1/batch-checks/tasks/{taskId}/seeds:import"),
+    ("POST", "/api/v1/batch-checks/tasks/{taskId}/results:export"),
 )
 
 _SEGMENT = "[A-Za-z0-9_.:-]+"
 ADMIN_PAGE_PATTERNS = (
     r"^(GET|HEAD):/(?:index\.html)?$",
     r"^(GET|HEAD):/(?:runtime/(?:workers|tasks)|storage/tasks|api-reference|reference/error-codes)/?$",
-    rf"^(GET|HEAD):/(?:sms(?:/metrics)?|messages(?:/tasks/{_SEGMENT})?|app-checks(?:/tasks/{_SEGMENT})?)/?$",
+    rf"^(GET|HEAD):/(?:sms(?:/metrics)?|messages(?:/tasks/{_SEGMENT})?|batch-checks(?:/tasks/{_SEGMENT})?)/?$",
     # Vite emits static/js, static/css and static/<extension>; VitePress owns docs/assets.
     r"^(GET|HEAD):/(?:static|assets|docs|reference)/[A-Za-z0-9_./-]*$",
     r"^(GET|HEAD):/(?:favicon\.ico|favicon\.svg|logo\.svg|robots\.txt)$",

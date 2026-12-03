@@ -50,7 +50,7 @@ Worker message.send → 发送通道确认受理 → SENT 执行结果 → Item 
 Boot 用 `xa.mass.scenarios.messages.enabled` 选择本模块；consumer 和 Preview 默认开启，
 default profile 保持关闭。consumer 必须提供外部 Runtime YAML 的 applications／
 Matching 启用及独立 Group JSON；不依赖 Preview、SMS、Batch Checks 或 Simulator。
-consumer 默认还启用 Batch Checks；只装配 Messages 时显式设置 `app-checks.enabled: false`。
+consumer 默认还启用 Batch Checks；只装配 Messages 时显式设置 `batch-checks.enabled: false`。
 关闭 Messages 时没有业务服务、Project、资源需求或资格声明。SMS 不参与 consumer 装配。
 源码和 ZIP 入口见 [Android 本地消息部署](../../distribution/server/src/main/dist/examples/messages/README.md)。
 
@@ -73,9 +73,9 @@ Server 将批量资源需求展开为 Project/Group 检查，在 Group 初始化
 普通发送在补给时读 Worker Facts 并按国家入池，消费不再读 Facts；规则与失败边界见
 [Matching Owner](../../worker_matching_jvm/README.md#qualified-country-declarations)。
 
-Preview 提供 Demo、App A、App B；App A/B 同时保留 App Checks 能力。
+Preview 提供 Demo、App A、App B；App A/B 同时保留 Batch Checks 能力。
 Task 创建时固定一个 Group，ANY 只省略该 Group 内的国家条件，不跨应用调度。
-新增 Messaging 能力不改变 App Checks 的事件过滤、窗口投影、Pool 或参数。
+新增 Messaging 能力不改变 Batch Checks 的事件过滤、窗口投影、Pool 或参数。
 实际 Worker 必须安装发送 Handler 并发布合格 Properties；资源声明不证明执行能力。
 
 ## API 与业务输入
@@ -214,7 +214,7 @@ python integrations/scenario-coexistence/run_proof.py --scenario lifecycle
 results:load 核对，不恢复 UI 分页。固定 1000 Worker 负载保持显式选择，不作本片性能宣称。
 Redis Owner 证明展示字段 create-only、创建时间不刷新和数量命令预算；Boot 证明真实部分
 追加未确认、迟到执行结果及 Server 重启后直接读取配置和最新回复。
-额外的 Messages-only Boot 装配证明不加载 SMS/App Checks API，真实发送完成后仍可送达、
+额外的 Messages-only Boot 装配证明不加载 SMS/Batch Checks API，真实发送完成后仍可送达、
 已读及连续回复；外部 Group 绑定不生成 RPC Task，重启保留已创建有限任务的身份与创建时间。缺失 Group、
 事件或 Matching 依赖使启动失败，Project Task 不会被创建，已完成的 Group 注册不回滚。
 

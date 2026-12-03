@@ -23,7 +23,7 @@ import { consoleRoutes } from "@/router";
 import { ProjectRequestError } from "@/task-management/projects";
 import { ADMIN, OPERATOR_A } from "./identity-fixture";
 import Workspace from "@/task-history/TaskHistoryWorkspace.vue";
-import { ApiAppCheckTaskSource } from "@/app-checks/task-source";
+import { ApiBatchCheckTaskSource } from "@/batch-checks/task-source";
 import { ApiMessageTaskSource } from "@/message-campaigns/api-task-source";
 import { devKey } from "./identity-fixture";
 
@@ -35,13 +35,13 @@ const entry = (id = "one"): HistoryEntry => ({
   createdAtMillis: 1,
   task: {
     taskId: `task-${id}`,
-    projectId: "app-checks",
+    projectId: "batch-checks",
     workerGroupId: "retired-group",
     idleDisposition: "CLOSE_WHEN_IDLE",
     name: `历史 ${id}`,
     config: {},
     refill: [],
-    metadata: { userId: "1000", "server.inputOwner": "app-checks" }
+    metadata: { userId: "1000", "server.inputOwner": "batch-checks" }
   },
   scoreBand: "terminal",
   terminatedAtMillis: 1000,
@@ -108,18 +108,18 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 async function mount(
-  path = "/app-checks?view=history&historyId=one",
+  path = "/batch-checks?view=history&historyId=one",
   source: TaskHistorySource = new ApiTaskHistorySource()
 ) {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
       {
-        path: "/app-checks",
+        path: "/batch-checks",
         component: Workspace,
         props: {
-          projectId: "app-checks",
-          runtimePath: "/app-checks",
+          projectId: "batch-checks",
+          runtimePath: "/batch-checks",
           source
         }
       },
@@ -235,10 +235,10 @@ it("opening a drawer preserves an unsubmitted filter draft", async () => {
 
 it("keeps Scenario scope locked even if an operator edits URL filters", async () => {
   await consoleIdentity.login(devKey("1001"));
-  await mount("/app-checks?view=history&project=default&userId=1000");
+  await mount("/batch-checks?view=history&project=default&userId=1000");
   const query = new URL(String(fetcher.mock.calls[0][0]), "https://test.invalid")
     .searchParams;
-  expect(query.get("projectId")).toBe("app-checks");
+  expect(query.get("projectId")).toBe("batch-checks");
   expect(query.has("userId")).toBe(false);
   expect(document.querySelector('[aria-label="历史 Project ID"]')).toBeNull();
   expect(document.querySelector('[aria-label="历史创建者 ID"]')).toBeNull();
@@ -253,15 +253,15 @@ it("routes administrators to Storage and keeps operators in Scenario history", a
   const admin = consoleIdentity.requireCurrent();
   expect(route.meta.section).toBe("Storage");
   expect(routeAllowed(admin, route)).toBe(true);
-  expect(historyLocation(admin, "app-checks", "saved")).toEqual({
+  expect(historyLocation(admin, "batch-checks", "saved")).toEqual({
     path: "/storage/tasks",
-    query: { project: "app-checks", historyId: "saved" }
+    query: { project: "batch-checks", historyId: "saved" }
   });
   await consoleIdentity.login(devKey("1001"));
   const operator = consoleIdentity.requireCurrent();
   expect(routeAllowed(operator, route)).toBe(false);
-  expect(historyLocation(operator, "app-checks", "saved")).toEqual({
-    path: "/app-checks",
+  expect(historyLocation(operator, "batch-checks", "saved")).toEqual({
+    path: "/batch-checks",
     query: { view: "history", historyId: "saved" }
   });
 });
@@ -283,12 +283,12 @@ it("does not read Runtime until asked and only navigates to matching creation id
   await settle();
   expect(runtime).toHaveBeenCalledWith(
     expect.objectContaining({ userId: "1000" }),
-    "app-checks",
+    "batch-checks",
     "task-one"
   );
   await vi.waitFor(() =>
     expect(router.currentRoute.value.fullPath).toBe(
-      "/runtime/tasks?project=app-checks&tab=finite&taskId=task-one"
+      "/runtime/tasks?project=batch-checks&tab=finite&taskId=task-one"
     )
   );
   expect(matchesRuntime({ ...saved, createdAtMillis: null }, current)).toBe(false);
@@ -379,7 +379,7 @@ it("exports through the saved business Owner without using the current page or R
   button("导出全部有效结果 CSV").click();
   await settle();
   expect(fetcher.mock.calls.at(-1)![0]).toBe(
-    "/api/v1/storage/app-checks/tasks/one/results:export?filter=all"
+    "/api/v1/storage/batch-checks/tasks/one/results:export?filter=all"
   );
   expect(fetcher.mock.calls.at(-1)![1]?.method).toBe("POST");
   expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:test-history");
@@ -395,9 +395,9 @@ it("Mock supports a global paged directory including retired Projects and preser
   expect((await source.list(ADMIN, { userId: "1000" })).entries).toHaveLength(0);
   await expect(source.list(OPERATOR_A, {})).rejects.toMatchObject({ status: 403 });
   await expect(
-    source.list(OPERATOR_A, { projectId: "app-checks", userId: "1000" })
+    source.list(OPERATOR_A, { projectId: "batch-checks", userId: "1000" })
   ).rejects.toMatchObject({ status: 403 });
-  const own = await source.list(OPERATOR_A, { projectId: "app-checks" });
+  const own = await source.list(OPERATOR_A, { projectId: "batch-checks" });
   expect(own.entries).toHaveLength(1);
   expect(own.entries[0].task.metadata.userId).toBe("1001");
   expect(fetcher).not.toHaveBeenCalled();
@@ -503,7 +503,7 @@ it("does not let an old detail response replace the newly selected history", asy
       : original(url, init)
   );
   const router = await mount();
-  await router.push("/app-checks?view=history&historyId=two");
+  await router.push("/batch-checks?view=history&historyId=two");
   await settle();
   expect(document.querySelector(".history-detail")?.textContent).toContain("历史 two");
   resolve(json(entry()));
@@ -518,7 +518,7 @@ it("does not let an old detail response replace the newly selected history", asy
 it("preserves raw history when the saved Scenario contract cannot be interpreted", async () => {
   const original = fetcher.getMockImplementation()!;
   fetcher.mockImplementation((url, init) =>
-    String(url).includes("/storage/app-checks/")
+    String(url).includes("/storage/batch-checks/")
       ? Promise.resolve(json({}, 400))
       : original(url, init)
   );
@@ -544,7 +544,7 @@ it("leaves released business details readable but never falls back to a hidden h
     }
   };
   fetcher.mockImplementation(async (url) => {
-    if (String(url) === "/api/v1/projects/app-checks/tasks/task-one")
+    if (String(url) === "/api/v1/projects/batch-checks/tasks/task-one")
       return json(runtime);
     if (String(url) === "/api/v1/projects/messages/tasks/task-one")
       return json({
@@ -561,7 +561,7 @@ it("leaves released business details readable but never falls back to a hidden h
   });
   const caller = captureTaskCaller();
   expect(
-    (await new ApiAppCheckTaskSource().loadTask(caller, "task-one")).results
+    (await new ApiBatchCheckTaskSource().loadTask(caller, "task-one")).results
   ).toEqual([]);
   expect(
     (await new ApiMessageTaskSource(() => undefined).loadTask(caller, "task-one"))

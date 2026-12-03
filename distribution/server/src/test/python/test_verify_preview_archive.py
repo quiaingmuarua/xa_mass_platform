@@ -59,10 +59,10 @@ class PreviewArchiveTest(unittest.TestCase):
             if scenario_configuration:
                 scenario_entries[scenario_configuration] = b"stale"
             bundle.writestr("BOOT-INF/lib/xa-mass-message-campaigns-test.jar", library(scenario_entries))
-            app_check_entries = dict(scenario_entries)
+            batch_check_entries = dict(scenario_entries)
             if not missing_seed:
-                app_check_entries["app-checks/preview-configuration.json"] = b"{}"
-            bundle.writestr("BOOT-INF/lib/xa-mass-app-checks-test.jar", library(app_check_entries))
+                batch_check_entries["batch-checks/preview-configuration.json"] = b"{}"
+            bundle.writestr("BOOT-INF/lib/xa-mass-batch-checks-test.jar", library(batch_check_entries))
             if includes_h2:
                 bundle.writestr("BOOT-INF/lib/h2-test.jar", library({"org/h2/Driver.class": b"driver"}))
             server_entries = {"Server.class": b"platform"}
@@ -90,7 +90,7 @@ class PreviewArchiveTest(unittest.TestCase):
             if asset.is_file():
                 files["frontend/dist/" + asset.relative_to(self.frontend).as_posix()] = asset.read_bytes()
         files["preview-manifest.json"] = json.dumps({
-            "scenarios": ["sms", "messages", "app-checks"], "processModel": ["server", "host"], "gitCommit": "a" * 40,
+            "scenarios": ["sms", "messages", "batch-checks"], "processModel": ["server", "host"], "gitCommit": "a" * 40,
             "sha256": {name: hashlib.sha256(data).hexdigest() for name, data in files.items()}
         }).encode()
         with zipfile.ZipFile(path, "w") as bundle:
@@ -146,7 +146,7 @@ class PreviewArchiveTest(unittest.TestCase):
     def test_configuration_delivery_contains_seed_without_private_files_or_database(self):
         for suffix in (".json", ".json.lock", ".json.pending.tmp", ".mv.db", ".trace.db"):
             with self.subTest(suffix=suffix), self.assertRaisesRegex(ValueError, "private run material"):
-                verify(self.archive(extra="xa-mass-scenario-preview-0.1.0-preview/data/app-checks/configuration" + suffix), self.frontend)
+                verify(self.archive(extra="xa-mass-scenario-preview-0.1.0-preview/data/batch-checks/configuration" + suffix), self.frontend)
         with self.assertRaisesRegex(ValueError, "H2 runtime"):
             verify(self.archive(includes_h2=True), self.frontend)
         with self.assertRaisesRegex(ValueError, "configuration seed"):

@@ -20,7 +20,7 @@ Server／Adapter、设备及测试网关或现有 CI fixture。GCP 地址、凭�
 | GCP／Release Preview 维护 | [环境定位与交接](../operations/deploy.md#release-preview) → 只读核对环境记录 | 确认实际版本、配置坐标及已完成／待补验收；需要升级才读目标版本说明，需要修代码才进入对应 Owner |
 | 局部修复 | 对应 Owner 的受影响章节与修改点 | 直接调用者、消费者、最近的断言和相应验证 |
 | 新 Worker 能力 | [接入走读](walkthrough.md) → [Worker Core](../../../transport/worker-core/README.md#message-path)；Android 从[能力集合](../../../xa-android/capabilities/README.md)与 [Host 装配](../../../xa-android/worker-demo/README.md#runtime-behavior)进入 | Host 安装、Group 声明、场景适配及实际执行证明 |
-| 新 Batch Checks 协议或配置 | [场景 Owner](../../../scenarios/app-checks-jvm/README.md#具名执行契约) | 纯契约、配置解析、Task 保存快照、Host 绑定和前端结果 |
+| 新 Batch Checks 协议或配置 | [场景 Owner](../../../scenarios/batch-checks-jvm/README.md#具名执行契约) | 纯契约、配置解析、Task 保存快照、Host 绑定和前端结果 |
 | 修改 Pool/query/Properties | [Matching Owner](../../../worker_matching_jvm/README.md) | qualification/refill、消费、失败规则及实际调用者 |
 | 修改调度、租约、重试或恢复 | [Kernel 索引](../../kernel/README.md)与 [Pacer](../../../kernel_pacer_jvm/README.md) | 受影响主线、机械 Owner、Policy、装配与 Redis proof |
 | 修改 API、认证或用户权限 | [Server 响应合同](../../../server_jvm/README.md#api-reference-and-response-contract)与[认证/用户目录路径](#认证与用户目录) | DTO、请求 caller、目录发布、前端与 OpenAPI snapshot |

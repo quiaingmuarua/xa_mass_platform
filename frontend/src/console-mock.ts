@@ -1,7 +1,7 @@
 import type { InjectionKey } from "vue";
 import { MockTaskHistorySource } from "@/task-history/source";
 import { MockCreditSource } from "@/credits/mock-source";
-import { MockAppCheckTaskSource } from "@/app-checks/mock-task-source";
+import { MockBatchCheckTaskSource } from "@/batch-checks/mock-task-source";
 import { MockMessageTaskSource } from "@/message-campaigns/mock-task-source";
 import type { MockUserDirectorySource } from "@/user-directory-source";
 import { MockWorkerConnectionControlSource } from "@/runtime-viewer/connection-control";
@@ -18,7 +18,7 @@ export function createConsoleMock(directory: MockUserDirectorySource) {
     history,
     workerConnectionControl: new MockWorkerConnectionControlSource(directory),
     workerGroupManagement: new MockWorkerGroupManagementSource(),
-    appChecks: new MockAppCheckTaskSource(directory, credits, Date.now, history),
+    batchChecks: new MockBatchCheckTaskSource(directory, credits, Date.now, history),
     messages: new MockMessageTaskSource(directory, undefined, Date.now, history)
   };
 }

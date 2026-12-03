@@ -298,7 +298,7 @@ class ProofRunner:
             runtime_config = example / "batch-checks-runtime.yaml"
             groups = example / "worker-groups.json"
             seed = example / "batch-checks-configuration.json"
-            state_name = "app-checks"
+            state_name = "batch-checks"
             if configuration == "batch-checks-window.yaml":
                 inputs = self.proof_root / "window-inputs"
                 inputs.mkdir(exist_ok=True)
@@ -310,15 +310,15 @@ class ProofRunner:
                 seed.write_text(json.dumps(seed_document, ensure_ascii=False), encoding="utf-8")
                 runtime_config = inputs / "runtime.yaml"
                 runtime = yaml.safe_load((ROOT / "xa-android/config/window-pool-runtime.yaml").read_text(encoding="utf-8"))
-                runtime["xa"]["mass"]["scenarios"]["app-checks"] = {
+                runtime["xa"]["mass"]["scenarios"]["batch-checks"] = {
                     "enabled": True,
-                    "configuration": {"path": "${XA_MASS_APP_CHECKS_CONFIG_PATH}", "seed": "${XA_MASS_APP_CHECKS_SEED}"},
+                    "configuration": {"path": "${XA_MASS_BATCH_CHECKS_CONFIG_PATH}", "seed": "${XA_MASS_BATCH_CHECKS_SEED}"},
                 }
                 runtime_config.write_text(yaml.safe_dump(runtime, allow_unicode=True, sort_keys=False), encoding="utf-8")
-                state_name = "app-checks-window"
+                state_name = "batch-checks-window"
             environment.update(
-                XA_MASS_APP_CHECKS_CONFIG_PATH=str(self.proof_root / "data" / state_name / "configuration.json"),
-                XA_MASS_APP_CHECKS_SEED=seed.as_uri())
+                XA_MASS_BATCH_CHECKS_CONFIG_PATH=str(self.proof_root / "data" / state_name / "configuration.json"),
+                XA_MASS_BATCH_CHECKS_SEED=seed.as_uri())
         self.consumption.setdefault("runtimeInputs", {})[label] = {
             "groupsSha256": consumer.digest(groups),
             "runtimeSha256": consumer.digest(runtime_config) if runtime_config else None,

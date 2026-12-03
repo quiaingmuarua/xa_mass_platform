@@ -102,7 +102,7 @@ def verify_upgrade(
 
     # 2. Public pages, auth, and retired route boundaries
     page_checks: dict[str, int] = {}
-    for route in ("/runtime/workers", "/runtime/tasks", "/storage/tasks", "/app-checks"):
+    for route in ("/runtime/workers", "/runtime/tasks", "/storage/tasks", "/batch-checks"):
         code, _ = requester(f"{public_base}{route}")
         page_checks[route] = code
         if code != 200:

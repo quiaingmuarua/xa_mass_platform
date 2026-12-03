@@ -18,18 +18,18 @@ import { useThemeStore } from "@/stores/theme";
 import { messageTaskSourceKey } from "@/message-campaigns/task-source";
 import { ApiMessageTaskSource } from "@/message-campaigns/api-task-source";
 import { createMessageSession, messageSessionKey } from "@/message-campaigns/workbench";
-import { appCheckContextKey, createAppCheckContext } from "@/app-checks/context";
-import { ApiAppCheckTaskSource } from "@/app-checks/task-source";
+import { batchCheckContextKey, createBatchCheckContext } from "@/batch-checks/context";
+import { ApiBatchCheckTaskSource } from "@/batch-checks/task-source";
 import { taskSessionKey } from "@/task-workbench/session";
 
 defineProps<{ runtimeError?: RuntimeViewerConfigError }>();
 const demo = import.meta.env.VITE_RUNTIME_DATA_SOURCE === "mock";
 const identity = consoleIdentity.requireCurrent();
 const mock = inject(consoleMockKey, undefined);
-const appChecks = createAppCheckContext(
-  demo ? mock!.appChecks : new ApiAppCheckTaskSource()
+const batchChecks = createBatchCheckContext(
+  demo ? mock!.batchChecks : new ApiBatchCheckTaskSource()
 );
-provide(appCheckContextKey, appChecks);
+provide(batchCheckContextKey, batchChecks);
 const sms = createSmsAvailability(demo);
 provide(smsAvailabilityKey, sms);
 const messages = createMessageAvailability(demo);
@@ -51,7 +51,7 @@ onMounted(() => {
   const probeAll = () => {
     if (canUseConsole(identity, "sms.use")) void sms.load();
     if (canUseConsole(identity, "messages.use")) void messages.load();
-    if (canUseConsole(identity, "app-checks.tasks")) void appChecks.load();
+    if (canUseConsole(identity, "batch-checks.tasks")) void batchChecks.load();
   };
   if (demo || !taskSession) {
     probeAll();
@@ -73,17 +73,17 @@ onMounted(() => {
         void messages.load();
       else messages.markDisabled();
     }
-    if (canUseConsole(identity, "app-checks.tasks")) {
-      if (declared.has("app-checks") || route.path.startsWith("/app-checks"))
-        void appChecks.load();
-      else appChecks.markDisabled();
+    if (canUseConsole(identity, "batch-checks.tasks")) {
+      if (declared.has("batch-checks") || route.path.startsWith("/batch-checks"))
+        void batchChecks.load();
+      else batchChecks.markDisabled();
     }
   });
 });
 onBeforeUnmount(() => {
   sms.dispose();
   messages.dispose();
-  appChecks.dispose();
+  batchChecks.dispose();
 });
 const theme = useThemeStore();
 const route = useRoute();

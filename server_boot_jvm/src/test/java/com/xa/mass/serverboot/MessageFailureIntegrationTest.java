@@ -164,7 +164,7 @@ class MessageFailureIntegrationTest {
             if (failure) classes.add(UncertainAppend.class);
             var app = new SpringApplication(classes.toArray(Class<?>[]::new)); app.setRegisterShutdownHook(false);
             application = app;
-            arguments = AppCheckConfigurationFixture.arguments(10, "--spring.profiles.active=preview", "--server.port=" + port,
+            arguments = BatchCheckConfigurationFixture.arguments(10, "--spring.profiles.active=preview", "--server.port=" + port,
                     "--xa.mass.users.seed=classpath:users/proof-directory.json", "--xa.mass.redis.url=" + redisUrl, "--xa.mass.redis.scope=" + scope,
                     "--xa.mass.task-retention.database-path=" + java.nio.file.Path.of("build", "task-history-fixtures", scope + ".sqlite").toAbsolutePath(),
                     "--xa.mass.worker-delivery.adapter.remote-base-url=" + base,

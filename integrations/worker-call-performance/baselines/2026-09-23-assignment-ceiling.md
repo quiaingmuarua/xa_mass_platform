@@ -157,9 +157,9 @@ succeeded、22,118 个 failed、0 个 not_observed。仅给发压器和 Redis �
 | Worker Correctness，100 Workers | initial、live-properties、restart 均通过 |
 | Dynamic Matching，1,000 Workers / 150,400 Items | 全部阶段及 runner 审计通过 |
 | Convergence Health：Task fault | 通过 |
-| 源码双产品 functional / pool-selection / lifecycle、App Checks | 通过 |
+| 源码双产品 functional / pool-selection / lifecycle、Batch Checks | 通过 |
 | 新 Runtime ZIP 与 Preview 归档检查 | 通过 |
-| 新 Preview ZIP functional / pool-selection、App Checks | 通过 |
+| 新 Preview ZIP functional / pool-selection、Batch Checks | 通过 |
 | 统一前端 lint、类型检查、204 个测试和正式构建 | 通过 |
 | Docs Contract 与 106 个选路代表路径 | 通过 |
 

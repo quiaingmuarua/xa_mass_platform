@@ -12,7 +12,7 @@ import {
 } from "@element-plus/icons-vue";
 import { useSmsAvailability } from "@/sms/availability";
 import { useMessageAvailability } from "@/message-campaigns/availability";
-import { useAppChecks } from "@/app-checks/context";
+import { useBatchChecks } from "@/batch-checks/context";
 import { consoleIdentity } from "@/console-identity";
 import { canUseConsole, type Permission } from "@/access-policy";
 const allowed = (permission: Permission) =>
@@ -22,8 +22,8 @@ const route = useRoute();
 const sms = useSmsAvailability();
 const smsEnabled = computed(() => sms.state.value.status === "enabled");
 const messages = useMessageAvailability();
-const appChecks = useAppChecks();
-const appChecksEnabled = computed(() => appChecks.state.value.status === "enabled");
+const batchChecks = useBatchChecks();
+const batchChecksEnabled = computed(() => batchChecks.state.value.status === "enabled");
 const messagesEnabled = computed(() =>
   ["enabled", "demo"].includes(messages.state.value.status)
 );
@@ -56,7 +56,7 @@ const messagesEnabled = computed(() =>
       v-if="
         (allowed('sms.use') && smsEnabled) ||
         (allowed('messages.use') && messagesEnabled) ||
-        (allowed('app-checks.tasks') && appChecksEnabled)
+        (allowed('batch-checks.tasks') && batchChecksEnabled)
       "
     >
       <span class="runtime-navigation__eyebrow runtime-navigation__eyebrow--section"
@@ -81,11 +81,11 @@ const messagesEnabled = computed(() =>
         <el-icon><ChatDotRound /></el-icon><span>Messages</span>
       </router-link>
       <router-link
-        v-if="allowed('app-checks.tasks') && appChecksEnabled"
+        v-if="allowed('batch-checks.tasks') && batchChecksEnabled"
         class="runtime-navigation__link"
-        to="/app-checks"
-        :class="{ 'router-link-active': route.path.startsWith('/app-checks') }"
-        :aria-current="route.path.startsWith('/app-checks') ? 'page' : undefined"
+        to="/batch-checks"
+        :class="{ 'router-link-active': route.path.startsWith('/batch-checks') }"
+        :aria-current="route.path.startsWith('/batch-checks') ? 'page' : undefined"
       >
         <el-icon><Tickets /></el-icon><span>批量检查</span>
       </router-link>
@@ -156,11 +156,15 @@ const messagesEnabled = computed(() =>
     >
   </div>
   <div
-    v-if="allowed('app-checks.tasks') && appChecks.state.value.status === 'unavailable'"
+    v-if="
+      allowed('batch-checks.tasks') && batchChecks.state.value.status === 'unavailable'
+    "
     class="runtime-sidebar__note"
     role="status"
   >
     <p>批量检查可用性未确认</p>
-    <el-button size="small" @click="appChecks.load(true)">重试批量检查可用性</el-button>
+    <el-button size="small" @click="batchChecks.load(true)"
+      >重试批量检查可用性</el-button
+    >
   </div>
 </template>

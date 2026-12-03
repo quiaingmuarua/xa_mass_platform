@@ -148,16 +148,16 @@ def main():
             for count, mode in ((10000, "natural"), (100000, "natural"), (10000, "closed"), (100000, "closed")):
                 stage = f"{mode}-{count}"
                 body = {"requestId": f"retention-{mode}-{count}", "checkId": "app-a-registration", "country": "CN"}
-                task = request(run.url, "/app-checks/tasks", body)["taskId"]
+                task = request(run.url, "/batch-checks/tasks", body)["taskId"]
                 case = {"count": count, "mode": mode, "taskId": task, "creation": body}
                 report["cases"].append(case)
                 started = time.monotonic()
-                receipt = request(run.url, f"/app-checks/tasks/{task}/seeds:import",
+                receipt = request(run.url, f"/batch-checks/tasks/{task}/seeds:import",
                     "\n".join("+" + str(8618100000000 + i) for i in range(count)), text=True)
                 require(receipt["addedCount"] == count, "Import did not confirm every Item")
                 case["importSeconds"] = time.monotonic() - started
                 case["imported"] = snapshot(client, prefix, task)
-                quote = request(run.url, f"/app-checks/tasks/{task}/credits")
+                quote = request(run.url, f"/batch-checks/tasks/{task}/credits")
                 request(run.url, "/users/1000/credits/adjustments", {"requestId": str(uuid.uuid4()), "delta": quote["amount"], "reason": "Finite retention workload"})
                 request(run.url, f"/tasks/{task}/approve", {"expectedItemCount": count, "credits": {
                     "requestId": str(uuid.uuid4()), "expectedSeedCount": quote["seedCount"], "expectedAmount": quote["amount"]}})
@@ -165,18 +165,18 @@ def main():
                 if mode == "closed":
                     run.wait_for(lambda: client.hlen(prefix + f":task:{task}:results") > 0, 60, "first actual result")
                     request(run.url, f"/tasks/{task}/close", method="POST")
-                run.wait_for(lambda: request(run.url, f"/projects/app-checks/tasks/{task}")["scoreBand"] == "terminal",
+                run.wait_for(lambda: request(run.url, f"/projects/batch-checks/tasks/{task}")["scoreBand"] == "terminal",
                              900, "natural or explicit terminal state")
                 case["executionSeconds"] = time.monotonic() - began
-                ended = request(run.url, f"/projects/app-checks/tasks/{task}")["retention"]["terminatedAtMillis"]
+                ended = request(run.url, f"/projects/batch-checks/tasks/{task}")["retention"]["terminatedAtMillis"]
                 # Let real in-flight completions use the configured grace window.
                 while time.time() * 1000 < ended + 4000:
                     run.check()
                     time.sleep(.2)
                 case["before"] = snapshot(client, prefix, task)
-                case["countsBeforeFreeze"] = request(run.url, "/projects/app-checks/tasks:stats", [task])[task]
+                case["countsBeforeFreeze"] = request(run.url, "/projects/batch-checks/tasks:stats", [task])[task]
                 case["liveJsonl"] = export(run.url, f"/tasks/{task}/results:export")
-                case["liveCsv"] = export(run.url, f"/app-checks/tasks/{task}/results:export?filter=all")
+                case["liveCsv"] = export(run.url, f"/batch-checks/tasks/{task}/results:export?filter=all")
                 stage = f"archive-{mode}-{count}"
                 case["archiveStartedAt"] = time.time()
                 started = time.monotonic()
@@ -187,28 +187,28 @@ def main():
                 case["after"] = snapshot(client, prefix, task)
                 require(not case["after"]["resources"]["items"]["exists"] and not case["after"]["resources"]["results"]["exists"],
                         "Payload hashes survived archive release")
-                case["counts"] = request(run.url, "/projects/app-checks/tasks:stats", [task])[task]
+                case["counts"] = request(run.url, "/projects/batch-checks/tasks:stats", [task])[task]
                 require(case["counts"]["total"] == case["countsBeforeFreeze"]["total"] == count, "Archive lost Item counts")
                 history_id = outcome["retention"]["historyId"]
                 case["historyId"] = history_id
                 case["archivedJsonl"] = export(run.url, f"/storage/tasks/{history_id}/results:export")
-                case["archivedCsv"] = export(run.url, f"/storage/app-checks/tasks/{history_id}/results:export?filter=all")
+                case["archivedCsv"] = export(run.url, f"/storage/batch-checks/tasks/{history_id}/results:export?filter=all")
                 if mode == "natural":
                     require(case["counts"] == case["countsBeforeFreeze"], "Completed Task counts changed")
                     for kind in ("Jsonl", "Csv"):
                         require(case["live" + kind]["canonicalSha256"] == case["archived" + kind]["canonicalSha256"], "Archive changed completed export content")
-                view = request(run.url, f"/storage/app-checks/tasks/{history_id}/results")
+                view = request(run.url, f"/storage/batch-checks/tasks/{history_id}/results")
                 require(len(view["results"]) <= 100, "Preview exceeded its bound")
                 stored = request(run.url, f"/storage/tasks/{history_id}")
                 require(stored["itemRows"] == count, "History lost input Items without Results")
                 successes, raw_digest = archived_successes(run.task_history, history_id)
                 require(case["archivedJsonl"]["sha256"] == raw_digest, "Raw export differs from frozen archive content")
                 require(case["archivedCsv"]["lines"] == successes + 1, "CSV lost valid App results")
-                require(request(run.url, "/projects/app-checks/tasks:stats", [task])[task] == case["counts"], "Frozen counts continued changing")
+                require(request(run.url, "/projects/batch-checks/tasks:stats", [task])[task] == case["counts"], "Frozen counts continued changing")
                 case["archive"] = {key: stored[key] for key in ("itemRows", "resultRows", "publishedAtMillis", "expiresAtMillis")}
                 case["databaseBytes"] = sum(path.stat().st_size for path in run.task_history.parent.glob(run.task_history.name + "*"))
                 case["previewCount"], case["truncated"] = len(view["results"]), view["truncated"]
-                require(request(run.url, "/app-checks/tasks", body)["taskId"] == task, "Retained creation changed execution identity")
+                require(request(run.url, "/batch-checks/tasks", body)["taskId"] == task, "Retained creation changed execution identity")
                 try:
                     request(run.url, f"/tasks/{task}/results:load", ["not-observed"])
                     raise AssertionError("Archived point lookup did not reject")
@@ -237,7 +237,7 @@ def main():
                 stored = request(run.url, f"/storage/tasks/{case['historyId']}")
                 require(stored["taskId"] == task and stored["itemRows"] == case["count"], "Runtime purge lost retained history")
                 require(export(run.url, f"/storage/tasks/{case['historyId']}/results:export")["canonicalSha256"] == case["archivedJsonl"]["canonicalSha256"], "History export changed after Runtime purge")
-                new_task = request(run.url, "/app-checks/tasks", case["creation"])["taskId"]
+                new_task = request(run.url, "/batch-checks/tasks", case["creation"])["taskId"]
                 require(new_task != task, "Purged request reused an old execution identity")
                 case["newTaskId"] = new_task
             report["passed"] = True

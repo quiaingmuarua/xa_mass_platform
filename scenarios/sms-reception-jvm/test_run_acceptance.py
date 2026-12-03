@@ -20,19 +20,19 @@ class AcceptanceOracleTest(unittest.TestCase):
             run.processes = {"server": process}
             run.launch, run.wait_for, run.connected = Mock(), Mock(), Mock()
             (root / "server.log").write_text("first startup", encoding="utf-8")
-            with patch.dict("os.environ", {"XA_MASS_APP_CHECKS_CONFIG_PATH": "unrelated-host-configuration"}):
+            with patch.dict("os.environ", {"XA_MASS_BATCH_CHECKS_CONFIG_PATH": "unrelated-host-configuration"}):
                 run_acceptance.restart_server(run)
             process.terminate.assert_called_once()
             process.wait.assert_called_once_with(timeout=10)
             name, arguments, environment = run.launch.call_args.args
             self.assertEqual("server", name)
             self.assertEqual(process.args, arguments)
-            self.assertIn("--xa.mass.scenarios.app-checks.configuration.path=" + str(run.app_checks_config), arguments)
+            self.assertIn("--xa.mass.scenarios.batch-checks.configuration.path=" + str(run.batch_checks_config), arguments)
             self.assertIn("--xa.mass.task-retention.database-path=" + str(run.task_history), arguments)
             self.assertIn("--xa.mass.redis.scope=" + run.scope, arguments)
             self.assertIn("--server.port=18400", arguments)
             self.assertEqual(run.redis_url, environment["XA_MASS_LOCAL_REDIS_URL"])
-            self.assertNotIn("XA_MASS_APP_CHECKS_CONFIG_PATH", environment)
+            self.assertNotIn("XA_MASS_BATCH_CHECKS_CONFIG_PATH", environment)
             self.assertEqual("first startup", (root / "server-before-restart.log").read_text(encoding="utf-8"))
 
     def test_complete_initial_responses_include_tail_and_all_countries(self):
@@ -66,7 +66,7 @@ class Preview:
     def __init__(self, count, port, root, output, sandbox_root, app_count):
         self.artifacts, self.peaks = {}, {}
         self.url, self.host = "backend", "host"
-        Path(root, "launch.json").write_text(json.dumps({"count": count, "appCount": app_count, "scenarios": ["sms", "messages", "app-checks"], "sandboxRoot": str(sandbox_root)}))
+        Path(root, "launch.json").write_text(json.dumps({"count": count, "appCount": app_count, "scenarios": ["sms", "messages", "batch-checks"], "sandboxRoot": str(sandbox_root)}))
     def __enter__(self):
         return self
     def __exit__(self, *_):
@@ -85,7 +85,7 @@ class Preview:
             self.assertEqual(0, stopped.exception.code)
             launch = json.loads((root / "launch.json").read_text())
             self.assertEqual(3, launch["count"])
-            self.assertEqual(["sms", "messages", "app-checks"], launch["scenarios"])
+            self.assertEqual(["sms", "messages", "batch-checks"], launch["scenarios"])
             self.assertEqual(0, launch["appCount"])
             inventory = Path(launch["sandboxRoot"])
             self.assertEqual(root / "proof/private", inventory.parents[2])

@@ -6,7 +6,7 @@ the real Java Worker SDK. Lab, [SMS](../scenarios/sms-reception-jvm/README.md) a
 same file inventory, Properties, Managers and controls; scenario is a use case,
 not a separate kind of Worker.
 It has one process entry, one loopback control server and one HTML console.
-The [App Checks](../scenarios/app-checks-jvm/README.md) capability adds stateless
+The [Batch Checks](../scenarios/batch-checks-jvm/README.md) capability adds stateless
 one-shot lookup Handlers on `app-a-sim` and `app-b-sim` in Preview. Each per-replica
 definition captures the actual identity at execution entry; request input cannot
 choose its executor. It uses the existing Handler thread for deterministic delay,
@@ -298,7 +298,7 @@ old aggregate forwarding API. SMS/common Host input validation does not depend o
 Messages helpers.
 
 `config/messages.json` selects message senders; `config/products.json` installs
-SMS and Messages on Demo and Messages/App Checks on App A/B. All senders expose
+SMS and Messages on Demo and Messages/Batch Checks on App A/B. All senders expose
 explicit phone, country and messaging.enabled Properties. Group/Pool selection
 stays with Matching and Kernel. The Host never chooses replacement Workers.
 Use the [shared launcher](../distribution/server/PREVIEW.md).

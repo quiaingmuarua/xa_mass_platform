@@ -45,30 +45,30 @@ class BatchChecksExternalDeploymentIntegrationTest {
         String first;
         Map<String,Object> original;
         try (var server = start(); var worker = worker(A)) {
-            assertThat(server.getBean(ProjectDirectory.class).require("app-checks").workerGroupIds()).containsExactly(A);
+            assertThat(server.getBean(ProjectDirectory.class).require("batch-checks").workerGroupIds()).containsExactly(A);
             assertThat(send("GET", "/api/v1/messages/catalog", null, "application/json").statusCode()).isEqualTo(404);
             assertThat(send("GET", "/api/v1/sms/catalog", null, "application/json").statusCode()).isEqualTo(404);
             worker.start();
             call("POST", "/api/v1/users/1000/credits/adjustments", Map.of("requestId", UUID.randomUUID().toString(), "delta", 20, "reason", "External file proof"));
             first = execute(server, worker, A, "first-check", "first-request", EVENT);
-            original = call("GET", "/api/v1/projects/app-checks/tasks/" + first, null);
-            var saved = (Map<String,Object>) call("GET", "/api/v1/app-checks/configuration", null).get("saved");
+            original = call("GET", "/api/v1/projects/batch-checks/tasks/" + first, null);
+            var saved = (Map<String,Object>) call("GET", "/api/v1/batch-checks/configuration", null).get("saved");
             var document = (Map<String,Object>) saved.get("configuration");
             ((Map<String,Object>) document.get("checks")).put("second-check", check(B));
-            assertThat(call("PUT", "/api/v1/app-checks/configuration", Map.of(
+            assertThat(call("PUT", "/api/v1/batch-checks/configuration", Map.of(
                     "expectedFingerprint", saved.get("fingerprint"), "configuration", document))).containsEntry("restartRequired", true);
-            assertThat((List<?>) call("GET", "/api/v1/app-checks/catalog", null).get("checks")).hasSize(1);
-            assertThat(server.getBean(ProjectDirectory.class).require("app-checks").workerGroupIds()).containsExactly(A);
+            assertThat((List<?>) call("GET", "/api/v1/batch-checks/catalog", null).get("checks")).hasSize(1);
+            assertThat(server.getBean(ProjectDirectory.class).require("batch-checks").workerGroupIds()).containsExactly(A);
         }
         writeHost(List.of(A, B));
         Files.writeString(root.resolve("seed.json"), "deliberately invalid: an existing saved document must win");
         try (var server = start(); var worker = worker(B)) {
-            assertThat(server.getBean(ProjectDirectory.class).require("app-checks").workerGroupIds()).containsExactly(A, B);
-            assertThat((List<?>) call("GET", "/api/v1/app-checks/catalog", null).get("checks")).hasSize(2);
-            assertThat(call("POST", "/api/v1/app-checks/tasks", Map.of("requestId", "first-request", "checkId", "first-check")))
+            assertThat(server.getBean(ProjectDirectory.class).require("batch-checks").workerGroupIds()).containsExactly(A, B);
+            assertThat((List<?>) call("GET", "/api/v1/batch-checks/catalog", null).get("checks")).hasSize(2);
+            assertThat(call("POST", "/api/v1/batch-checks/tasks", Map.of("requestId", "first-request", "checkId", "first-check")))
                     .containsEntry("taskId", first);
-            assertThat(call("GET", "/api/v1/projects/app-checks/tasks/" + first, null).get("task")).isEqualTo(original.get("task"));
-            assertThat((List<?>) call("GET", "/api/v1/app-checks/tasks/" + first + "/results", null).get("results")).hasSize(3);
+            assertThat(call("GET", "/api/v1/projects/batch-checks/tasks/" + first, null).get("task")).isEqualTo(original.get("task"));
+            assertThat((List<?>) call("GET", "/api/v1/batch-checks/tasks/" + first + "/results", null).get("results")).hasSize(3);
             worker.start();
             execute(server, worker, B, "second-check", "second-request", EVENT);
             assertThat(call("GET", "/api/v1/users/1000/credits", null)).containsEntry("balance", 14L);
@@ -83,11 +83,11 @@ class BatchChecksExternalDeploymentIntegrationTest {
         try (var server = start(); var worker = worker(A)) {
             worker.start(); fund();
             String originalId = execute(server, worker, A, "first-check", "before-change", EVENT);
-            var original = call("GET", "/api/v1/projects/app-checks/tasks/" + originalId, null);
+            var original = call("GET", "/api/v1/projects/batch-checks/tasks/" + originalId, null);
             replaceChecks(Map.of("first-check", check(B)));
-            assertThat((List<?>) call("GET", "/api/v1/app-checks/catalog", null).get("checks")).hasSize(2);
-            assertThat(server.getBean(ProjectDirectory.class).require("app-checks").workerGroupIds()).containsExactly(A);
-            assertThat(call("GET", "/api/v1/projects/app-checks/tasks/" + originalId, null).get("task")).isEqualTo(original.get("task"));
+            assertThat((List<?>) call("GET", "/api/v1/batch-checks/catalog", null).get("checks")).hasSize(2);
+            assertThat(server.getBean(ProjectDirectory.class).require("batch-checks").workerGroupIds()).containsExactly(A);
+            assertThat(call("GET", "/api/v1/projects/batch-checks/tasks/" + originalId, null).get("task")).isEqualTo(original.get("task"));
             assertThat(call("GET", "/api/v1/users/1000/credits", null)).containsEntry("balance", 17L);
         }
         newScope(); writeHost(List.of(A, B));
@@ -96,21 +96,21 @@ class BatchChecksExternalDeploymentIntegrationTest {
         var execution = new LinkedHashMap<>((Map<String,Object>) changedProtocol.get("execution"));
         execution.put("eventCode", MD5_EVENT); changedProtocol.put("execution", execution);
         try (var server = start(); var worker = worker(B)) {
-            assertThat(server.getBean(ProjectDirectory.class).require("app-checks").workerGroupIds()).containsExactly(B);
-            var catalog = (List<Map<String,Object>>) call("GET", "/api/v1/app-checks/catalog", null).get("checks");
+            assertThat(server.getBean(ProjectDirectory.class).require("batch-checks").workerGroupIds()).containsExactly(B);
+            var catalog = (List<Map<String,Object>>) call("GET", "/api/v1/batch-checks/catalog", null).get("checks");
             assertThat(catalog).hasSize(1); assertThat(catalog.getFirst()).containsEntry("checkId", "first-check").containsEntry("workerGroupId", B);
-            assertThat(send("POST", "/api/v1/app-checks/tasks", Jsons.toJson(Map.of("requestId", "removed", "checkId", "removed-check")), "application/json").statusCode()).isEqualTo(400);
+            assertThat(send("POST", "/api/v1/batch-checks/tasks", Jsons.toJson(Map.of("requestId", "removed", "checkId", "removed-check")), "application/json").statusCode()).isEqualTo(400);
             worker.start(); fund();
             execute(server, worker, B, "first-check", "after-group-change", EVENT);
             replaceChecks(Map.of("first-check", changedProtocol));
-            assertThat(((List<Map<String,Object>>) call("GET", "/api/v1/app-checks/catalog", null).get("checks")).getFirst())
+            assertThat(((List<Map<String,Object>>) call("GET", "/api/v1/batch-checks/catalog", null).get("checks")).getFirst())
                     .containsEntry("checkType", "string-digest-md5-prefix-v1");
         }
         newScope(); writeHost(List.of(A, B));
         try (var server = start(); var worker = worker(B)) {
-            assertThat(((List<Map<String,Object>>) call("GET", "/api/v1/app-checks/catalog", null).get("checks")).getFirst())
+            assertThat(((List<Map<String,Object>>) call("GET", "/api/v1/batch-checks/catalog", null).get("checks")).getFirst())
                     .containsEntry("checkType", "md5-prefix-demo-v1");
-            assertThat(call("GET", "/api/v1/app-checks/configuration", null)).containsEntry("restartRequired", false);
+            assertThat(call("GET", "/api/v1/batch-checks/configuration", null)).containsEntry("restartRequired", false);
             worker.start(); fund();
             execute(server, worker, B, "first-check", "after-protocol-change", MD5_EVENT);
         }
@@ -118,10 +118,10 @@ class BatchChecksExternalDeploymentIntegrationTest {
 
     @SuppressWarnings("unchecked")
     private void replaceChecks(Map<String,Object> checks) throws Exception {
-        var saved = (Map<String,Object>) call("GET", "/api/v1/app-checks/configuration", null).get("saved");
+        var saved = (Map<String,Object>) call("GET", "/api/v1/batch-checks/configuration", null).get("saved");
         var document = (Map<String,Object>) saved.get("configuration");
         document.put("checks", checks);
-        assertThat(call("PUT", "/api/v1/app-checks/configuration", Map.of("expectedFingerprint", saved.get("fingerprint"),
+        assertThat(call("PUT", "/api/v1/batch-checks/configuration", Map.of("expectedFingerprint", saved.get("fingerprint"),
                 "configuration", document))).containsEntry("restartRequired", true);
     }
     private void fund() throws Exception {
@@ -159,8 +159,8 @@ class BatchChecksExternalDeploymentIntegrationTest {
         host.put("xa.mass.task-retention.database-path", java.nio.file.Path.of("build", "task-history-fixtures", scope + ".sqlite").toAbsolutePath().toString());
         host.put("xa.mass.task-retention.enabled", false); host.put("xa.mass.kernel-pacer.enabled", true);
         host.put("xa.mass.scenarios.messages.enabled", false);
-        host.put("xa.mass.scenarios.app-checks.configuration.path", root.resolve("data/configuration.json").toString());
-        host.put("xa.mass.scenarios.app-checks.configuration.seed", root.resolve("seed.json").toUri().toString());
+        host.put("xa.mass.scenarios.batch-checks.configuration.path", root.resolve("data/configuration.json").toString());
+        host.put("xa.mass.scenarios.batch-checks.configuration.seed", root.resolve("seed.json").toUri().toString());
         host.put("xa.mass.worker-delivery.adapter.instances.runtime-websocket.listen-port", adapter);
         host.put("xa.mass.worker-endpoints.endpoints.runtime-websocket.public-uri", "ws://127.0.0.1:" + adapter + "/api/v1/worker-delivery/websocket");
         host.put("xa.mass.worker-assembly.fixed-window", Map.of("groups", bindings, "pools", Map.of(POOL,
@@ -194,17 +194,17 @@ class BatchChecksExternalDeploymentIntegrationTest {
 
     @SuppressWarnings("unchecked")
     private String execute(ConfigurableApplicationContext context, JavaWorkerManager worker, String group, String check, String requestId, String event) throws Exception {
-        String id = (String) call("POST", "/api/v1/app-checks/tasks", Map.of("requestId", requestId, "checkId", check)).get("taskId");
-        var descriptor = (Map<String,Object>) call("GET", "/api/v1/projects/app-checks/tasks/" + id, null).get("task");
+        String id = (String) call("POST", "/api/v1/batch-checks/tasks", Map.of("requestId", requestId, "checkId", check)).get("taskId");
+        var descriptor = (Map<String,Object>) call("GET", "/api/v1/projects/batch-checks/tasks/" + id, null).get("task");
         assertThat(descriptor).containsEntry("workerGroupId", group);
-        var imported = send("POST", "/api/v1/app-checks/tasks/" + id + "/seeds:import", "a\nabc\n中文", "text/plain; charset=utf-8");
+        var imported = send("POST", "/api/v1/batch-checks/tasks/" + id + "/seeds:import", "a\nabc\n中文", "text/plain; charset=utf-8");
         assertThat(imported.statusCode()).isEqualTo(200);
         assertThat(Jsons.parseObject(imported.body())).containsEntry("itemCount", 3L).containsEntry("addedCount", 3L);
-        assertThat(call("GET", "/api/v1/app-checks/tasks/" + id + "/credits", null)).containsEntry("amount", 3L);
+        assertThat(call("GET", "/api/v1/batch-checks/tasks/" + id + "/credits", null)).containsEntry("amount", 3L);
         var approval = Map.of("expectedItemCount", 3, "credits", Map.of("requestId", UUID.randomUUID().toString(), "expectedSeedCount", 3, "expectedAmount", 3));
         call("POST", "/api/v1/tasks/" + id + "/approve", approval);
         call("POST", "/api/v1/tasks/" + id + "/approve", approval);
-        await(() -> "terminal".equals(call("GET", "/api/v1/projects/app-checks/tasks/" + id, null).get("scoreBand")));
+        await(() -> "terminal".equals(call("GET", "/api/v1/projects/batch-checks/tasks/" + id, null).get("scoreBand")));
         var raw = (List<Map<String,Object>>) call("GET", "/api/v1/tasks/" + id + "/results:preview", null).get("results");
         assertThat(raw).hasSize(3);
         var ids = raw.stream().map(row -> (String) row.get("messageId")).toList();
@@ -231,13 +231,13 @@ class BatchChecksExternalDeploymentIntegrationTest {
             assertThat((Map<String,Object>) states.get(row.get("messageId"))).containsEntry("band", "terminal").containsEntry("outcomeName", "succeeded");
         }
         assertThat(observed).containsExactlyInAnyOrderElementsOf(GOLDENS.keySet());
-        var rows = (List<Map<String,Object>>) call("GET", "/api/v1/app-checks/tasks/" + id + "/results", null).get("results");
+        var rows = (List<Map<String,Object>>) call("GET", "/api/v1/batch-checks/tasks/" + id + "/results", null).get("results");
         assertThat(rows).hasSize(3).allSatisfy(row -> {
             String seed = (String) row.get("seed");
             assertThat(row).doesNotContainKey("contentError").containsEntry("matched", GOLDENS.get(seed).startsWith("0"));
             assertThat((Map<String,Object>) row.get("details")).containsEntry("md5", GOLDENS.get(seed));
         });
-        var csv = send("POST", "/api/v1/app-checks/tasks/" + id + "/results:export?filter=all", null, "application/json");
+        var csv = send("POST", "/api/v1/batch-checks/tasks/" + id + "/results:export?filter=all", null, "application/json");
         assertThat(csv.statusCode()).isEqualTo(200); assertThat(csv.body().lines().count()).isEqualTo(4);
         assertThat(csv.headers().firstValue("X-Export-Count")).contains("3");
         for (String digest : GOLDENS.values()) assertThat(csv.body()).contains(digest);

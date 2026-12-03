@@ -162,11 +162,11 @@ def resolve(args, *, product=PRODUCT):
     mass = at(runtime, "xa", "mass", default={})
     for name, value in (
         ("Task history database", at(mass, "task-retention", "database-path")),
-        ("Batch Checks configuration path", at(mass, "scenarios", "app-checks", "configuration", "path")),
+        ("Batch Checks configuration path", at(mass, "scenarios", "batch-checks", "configuration", "path")),
     ):
         if value is not None and not Path(literal(value, name)).is_absolute():
             raise ValueError(f"{name} must be absolute")
-    seed = at(mass, "scenarios", "app-checks", "configuration", "seed")
+    seed = at(mass, "scenarios", "batch-checks", "configuration", "seed")
     if seed is not None:
         seed = literal(seed, "Batch Checks seed")
         if not seed.startswith("classpath:"):
@@ -410,7 +410,7 @@ class LocalRun(Processes):
         self.url = f"http://127.0.0.1:{self.port}"
         self.host = f"http://127.0.0.1:{settings['java_config']['controlPort']}" if settings["java_config"] else None
         self.sandbox_root = Path(settings["java_config"]["sandboxRoot"]) if settings["java_config"] else None
-        self.app_checks_config = settings["work"] / "data/app-checks/configuration.json"
+        self.batch_checks_config = settings["work"] / "data/batch-checks/configuration.json"
         super().__init__(output or settings["work"] / "build/runs" / uuid.uuid4().hex, settings["work"])
         self.task_history = (self.output / "task-history.sqlite" if settings["temporary_scope"]
                               else settings["work"] / "data/task-history.sqlite")
@@ -511,8 +511,8 @@ class LocalRun(Processes):
             command.append("--xa.mass.task-retention.database-path=" + str(self.task_history))
         elif not Path(literal(database, "Task history database")).is_absolute():
             raise ValueError("External Task history database must be absolute")
-        if s["profile"] == "preview" and at(mass, "scenarios", "app-checks", "configuration", "path") is None:
-            command.append("--xa.mass.scenarios.app-checks.configuration.path=" + str(self.app_checks_config))
+        if s["profile"] == "preview" and at(mass, "scenarios", "batch-checks", "configuration", "path") is None:
+            command.append("--xa.mass.scenarios.batch-checks.configuration.path=" + str(self.batch_checks_config))
         return command
 
     def start(self):
@@ -577,7 +577,7 @@ class LocalRun(Processes):
                       seed=s["java_config"].get("seed", 0) if s["java_config"] else None,
                       androidCount=s["android_count"], pids={name: p.pid for name, p in self.processes.items()},
                       workDir=str(s["work"]), sandboxRoot=str(self.sandbox_root) if self.sandbox_root else None,
-                      appChecksConfiguration=str(self.app_checks_config), temporaryScope=s["temporary_scope"],
+                      batchChecksConfiguration=str(self.batch_checks_config), temporaryScope=s["temporary_scope"],
                       runtimeConfig=str(s["runtime_config"]) if s["runtime_config"] else None,
                       groupsFile=str(s["groups_file"]) if s["groups_file"] else None)
         (self.output / "run.json").write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")

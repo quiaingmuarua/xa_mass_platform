@@ -76,11 +76,11 @@ class WorkerGroupBindingsIntegrationTest {
                 prefix + "pools." + POOL + ".feedback.message-events[0]=" + EVENT,
                 prefix + "groups." + GROUP + ".pools." + POOL + ".window-millis=120000"));
         Path configurationFile = root.resolve("configuration.json");
-        args.add("--xa.mass.scenarios.app-checks.configuration.path=" + configurationFile);
-        args.add("--xa.mass.scenarios.app-checks.configuration.seed=classpath:app-checks/preview-configuration.json");
+        args.add("--xa.mass.scenarios.batch-checks.configuration.path=" + configurationFile);
+        args.add("--xa.mass.scenarios.batch-checks.configuration.seed=classpath:batch-checks/preview-configuration.json");
         if (scenario) {
             Map<String,Object> document;
-            try (var input = getClass().getResourceAsStream("/app-checks/preview-configuration.json")) {
+            try (var input = getClass().getResourceAsStream("/batch-checks/preview-configuration.json")) {
                 document = Jsons.parseObject(new String(input.readAllBytes(), StandardCharsets.UTF_8));
             }
             var checks = (Map<String,Object>) document.get("checks");
@@ -94,7 +94,7 @@ class WorkerGroupBindingsIntegrationTest {
         application.setRegisterShutdownHook(false);
         application.addInitializers(context -> context.getBeanFactory().addBeanPostProcessor(observations));
         try (var context = application.run(args.toArray(String[]::new)); var http = HttpClient.newHttpClient()) {
-            assertThat(context.getBeansOfType(com.xa.mass.scenario.appchecks.AppCheckTaskService.class)).hasSize(scenario ? 1 : 0);
+            assertThat(context.getBeansOfType(com.xa.mass.scenario.batchchecks.BatchCheckTaskService.class)).hasSize(scenario ? 1 : 0);
             assertThat(Files.exists(configurationFile)).isEqualTo(scenario);
             assertThat(Files.exists(root.resolve("configuration.json.lock"))).isEqualTo(scenario);
             var binding = call(http, base, "GET", "/api/v1/runtime-view/worker-groups/" + GROUP + "/bindings", null);
@@ -157,21 +157,21 @@ class WorkerGroupBindingsIntegrationTest {
                             && properties.get("proofObservedCount") instanceof Number value && value.longValue() == count;
                 });
                 if (scenario) {
-                    assertThat(call(http, base, "GET", "/api/v1/app-checks/configuration", null).toString()).doesNotContain("poolGroups", "newScopeRequired");
+                    assertThat(call(http, base, "GET", "/api/v1/batch-checks/configuration", null).toString()).doesNotContain("poolGroups", "newScopeRequired");
                     call(http, base, "POST", "/api/v1/users/proof/credits/adjustments", Map.of(
                             "requestId", UUID.randomUUID().toString(), "delta", 100, "reason", "Group binding proof fixture"));
-                    String business = (String) call(http, base, "POST", "/api/v1/app-checks/tasks", Map.of("requestId", "business-group-c", "checkId", "group-c-md5")).get("taskId");
-                    var imported = send(http, base, "POST", "/api/v1/app-checks/tasks/" + business + "/seeds:import", String.join("\n", seeds), "text/plain");
+                    String business = (String) call(http, base, "POST", "/api/v1/batch-checks/tasks", Map.of("requestId", "business-group-c", "checkId", "group-c-md5")).get("taskId");
+                    var imported = send(http, base, "POST", "/api/v1/batch-checks/tasks/" + business + "/seeds:import", String.join("\n", seeds), "text/plain");
                     assertThat(Jsons.parseObject(imported.body())).containsEntry("itemCount", 3L).containsEntry("uniqueCount", 23L);
-                    var quote = call(http, base, "GET", "/api/v1/app-checks/tasks/" + business + "/credits", null);
+                    var quote = call(http, base, "GET", "/api/v1/batch-checks/tasks/" + business + "/credits", null);
                     assertThat(quote).containsEntry("seedCount", 23L).containsEntry("amount", 23L);
                     call(http, base, "POST", "/api/v1/tasks/" + business + "/approve", Map.of("expectedItemCount", 3,
                             "credits", Map.of("requestId", UUID.randomUUID().toString(),
                                     "expectedSeedCount", quote.get("seedCount"), "expectedAmount", quote.get("amount"))));
-                    await(() -> "terminal".equals(call(http, base, "GET", "/api/v1/projects/app-checks/tasks/" + business, null).get("scoreBand")));
-                    var rows = (List<Map<String,Object>>) call(http, base, "GET", "/api/v1/app-checks/tasks/" + business + "/results", null).get("results");
+                    await(() -> "terminal".equals(call(http, base, "GET", "/api/v1/projects/batch-checks/tasks/" + business, null).get("scoreBand")));
+                    var rows = (List<Map<String,Object>>) call(http, base, "GET", "/api/v1/batch-checks/tasks/" + business + "/results", null).get("results");
                     assertThat(rows).hasSize(23).allSatisfy(row -> assertThat(row).containsKey("matched").doesNotContainKey("contentError"));
-                    var csv = send(http, base, "POST", "/api/v1/app-checks/tasks/" + business + "/results:export?filter=all", null, "application/json");
+                    var csv = send(http, base, "POST", "/api/v1/batch-checks/tasks/" + business + "/results:export?filter=all", null, "application/json");
                     assertThat(csv.headers().firstValue("X-Export-Count")).contains("23");
                 }
                 assertThat(hostFailure.get()).isNull();

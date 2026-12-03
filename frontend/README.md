@@ -1,6 +1,6 @@
 # XA Mass Console
 
-The Scenario product name is Batch Checks／批量检查. Its `app-checks` routes,
+The Scenario product name is Batch Checks／批量检查. Its `batch-checks` routes,
 API identifiers and source directory remain technical names; current Group bindings
 are deployment-owned configuration and do not replace saved Task execution values.
 
@@ -26,15 +26,15 @@ Task scope, Project scope and home route for `admin` and `operator`. Pages do no
 special-case user IDs.
 
 Admin can use all enabled console features and reads Tasks across users. Operator
-can create and manage its own Messages and App Checks Tasks in assigned Projects,
+can create and manage its own Messages and Batch Checks Tasks in assigned Projects,
 including their existing import, approval, closure and result operations. Both
-built-in operators have `messages` and `app-checks`. Admin has all Projects; user
+built-in operators have `messages` and `batch-checks`. Admin has all Projects; user
 management choices come from the common Project directory. Project assignment
 does not grant a role's missing operations: SMS, Runtime (Workers and Tasks), Reference,
 configuration, user management and Mock demonstration controls remain admin-only.
 Route metadata, navigation and
 operation controls consume the same permission policy; Catalog availability is a
-separate prerequisite. The App Checks configuration view declares its permission
+separate prerequisite. The Batch Checks configuration view declares its permission
 alongside the route, without a path-regex allowlist.
 
 [Login state](src/console-identity.ts) starts anonymous. Login takes one access key
@@ -46,7 +46,7 @@ returns to login and removes the stored key; other failures show an explicit ret
 never substitute Mock users. The old `xa-mass.console-user` value grants nothing.
 Storage failure still permits an in-memory login.
 Anonymous deep links lead to login and return to the permitted internal target;
-otherwise admin lands on `/runtime/workers`. Operator prefers `/app-checks`, then
+otherwise admin lands on `/runtime/workers`. Operator prefers `/batch-checks`, then
 `/messages` according to its Projects; without an admitted business entry it sees
 the empty console at `/?view=home` with logout available.
 The existing Server root mapping serves login on direct visits and reloads; no
@@ -125,19 +125,19 @@ Admin Mock controls can drop one post-commit response to exercise query/retry. A
 no Mock fallback. `credits.test.ts` covers integer limits, parallel debits, idempotency,
 pagination, current directory admission, lost responses and login/disposal races.
 
-App Checks alone adds startup precharge: configuration exposes per-seed `unitPrice`,
-creation fixes it, and the approval dialog reads authorized `/app-checks/tasks/{id}/credits`
+Batch Checks alone adds startup precharge: configuration exposes per-seed `unitPrice`,
+creation fixes it, and the approval dialog reads authorized `/batch-checks/tasks/{id}/credits`
 for actual persisted quantities, owner, amount and balance. The common approve request
 carries an explicit UUID and quantity/amount confirmation. Unknown responses retain that
 request for read-only reconciliation and explicit continuation; a rejected attempt requires
 an explicit new confirmation. Closing the dialog preserves its pending local identity;
 logout clears local state and never replays a write. Reopening can recover Server intent.
 The current phase does not automatically return points on closure or execution failure.
-Account rows retain App Checks attribution and Task ID after Task deletion.
+Account rows retain Batch Checks attribution and Task ID after Task deletion.
 
-App Checks Mock receives the same `MockCreditSource` used by account pages, with no
+Batch Checks Mock receives the same `MockCreditSource` used by account pages, with no
 implicit funding. Its guarded input/start flow preserves grouped quantities, fixed prices,
-current directory admission and lost-response semantics. `app-check-credits.test.ts` proves
+current directory admission and lost-response semantics. `batch-check-credits.test.ts` proves
 owner charging, duplicate imports/starts, competing balance use, rejected receipts and
 explicit continuation. Existing business test fixtures explicitly top up their users.
 
@@ -210,8 +210,8 @@ Routes:
 /sms/metrics
 /messages
 /messages/tasks/:taskId
-/app-checks
-/app-checks/tasks/:taskId
+/batch-checks
+/batch-checks/tasks/:taskId
 ```
 
 The same navigation is available in a drawer on narrow screens.
@@ -416,7 +416,7 @@ Mock behavior is not proof of real assembly, environment migration or Worker del
 
 ### Shared Task observations and operations
 
-Messages and App Checks compose `/projects/{projectId}/tasks` or its point-read
+Messages and Batch Checks compose `/projects/{projectId}/tasks` or its point-read
 with `/projects/{projectId}/tasks:stats`; the latter sends at most 100 Task IDs.
 Their `/{scenario}/tasks/{taskId}/results` response is only `{taskId, results,
 truncated}`. Shared client code captures one caller for the composed request, maps
@@ -431,23 +431,23 @@ reconciliation; ending a raw attempt allocates a new requestId. New reads use th
 current identity, old list/detail snapshots are invalidated on identity change, and
 late preparation/call responses stay attached to their original operation.
 
-## App Checks Task workspace
+## Batch Checks Task workspace
 
-The Batch Checks workbench (technical module and route: app-checks) is the first business Task workflow sample. It keeps
+The Batch Checks workbench (technical module and route: batch-checks) is the first business Task workflow sample. It keeps
 the existing Console theme/navigation and does not change the Tasks, Messages
 or SMS workspaces. Its Catalog probe independently controls availability:
 an initial 404 means disabled; transient errors allow explicit retry.
 
-The desktop workspace provides unified top navigation tabs: **当前任务** (`/app-checks`),
-**历史归档** (`/app-checks?view=history`, when a history source is available) and
-admin-only **检查配置** (`/app-checks?view=configuration`), with an admin secondary link
-to the cross-Project platform history view at `/storage/tasks?project=app-checks`.
+The desktop workspace provides unified top navigation tabs: **当前任务** (`/batch-checks`),
+**历史归档** (`/batch-checks?view=history`, when a history source is available) and
+admin-only **检查配置** (`/batch-checks?view=configuration`), with an admin secondary link
+to the cross-Project platform history view at `/storage/tasks?project=batch-checks`.
 One JSON document covers all checks alongside an interactive capability-mapping overview table and
 4-stage mapping detail panel (business entry & billing, contract/parameter mapping with `typeDefaults`
 vs item override provenance, target Group/Event binding, and scheduling Pool/Selector plus read-only
 host TargetPool/fixed-window/Platform Properties/Feedback alignment diagnostics loaded from
 `/api/v1/runtime-view/worker-groups/{groupId}/bindings`); there is no separate add-check form.
-Task creation (`/app-checks?view=create`) also reads `catalog.checks[].targetDimensions` and displays
+Task creation (`/batch-checks?view=create`) also reads `catalog.checks[].targetDimensions` and displays
 an optional multi-dimension Worker routing selector (`workerTarget`, independent from phone seed `country`),
 preserving saved `workerTarget` in task detail configuration views.
 Opening configuration or history directly does not load Runtime Tasks. Switching tabs keeps the Task
@@ -457,10 +457,10 @@ Task drafts and the JSON editor text survive navigation within the current login
 The Task workspace combines a compact running-task board (dual-color success/failure progress),
 a dense bounded table with a direct 1-click primary action beside the shared action menu,
 and a 780px result-preview drawer with a summary header and tabs (**结果预览**, **配置与导入**,
-and admin **技术诊断**). `/app-checks/tasks/:taskId` opens that drawer over the
-list or creation draft, and `/app-checks?view=history&historyId=...` opens the same drawer
+and admin **技术诊断**). `/batch-checks/tasks/:taskId` opens that drawer over the
+list or creation draft, and `/batch-checks?view=history&historyId=...` opens the same drawer
 in read-only archive mode over the scenario history list; there is no separate detail workspace.
-Full-page creation remains `/app-checks?view=create`, so existing Boot page forwarding is sufficient.
+Full-page creation remains `/batch-checks?view=create`, so existing Boot page forwarding is sufficient.
 Known Task links in submission recovery add `?view=create` to the Task path,
 keeping the draft mounted behind the drawer. Opening, closing and navigating
 between previews retain the background, filters, scroll position and draft,
@@ -509,7 +509,7 @@ invalid-line samples on whole-batch rejection, with no seed-detail table or
 problem-file export. Changing seed format or capability revalidates unsubmitted input without silently converting it.
 
 Empty lines and surrounding whitespace are removed, and duplicate numbers are
-automatically collapsed. A leading '+' is optional in App Checks input:
+automatically collapsed. A leading '+' is optional in Batch Checks input:
 plain country-code digits and their '+'-prefixed form deduplicate to one number.
 Validation and submission retain the canonical '+'-prefixed string used by the
 existing JSON API and Worker protocol; no country code is guessed or added.
@@ -564,8 +564,8 @@ The drawer displays a compact summary card (status, explicit Runtime vs archived
 copyable Task ID, dual-color progress and counts, timestamps, refresh, direct primary action and shared action menu)
 above tabs separating **结果预览**, **配置与导入** and admin **技术诊断**.
 Result filtering uses counted segmented controls (all/matched/unmatched/error) alongside seed search.
-For `RELEASED` Runtime Tasks carrying a `historyId`, `AppCheckTaskSource.loadTask` / `exportTask` stay strictly Runtime-only
-while the drawer and CSV export dialog explicitly read `/api/v1/storage/app-checks/tasks/{historyId}/results` and `results:export`
+For `RELEASED` Runtime Tasks carrying a `historyId`, `BatchCheckTaskSource.loadTask` / `exportTask` stay strictly Runtime-only
+while the drawer and CSV export dialog explicitly read `/api/v1/storage/batch-checks/tasks/{historyId}/results` and `results:export`
 with an explicit **已归档历史快照** provenance banner and independent error/retry handling.
 Import summary and activity remain lazy-loaded expandable sections inside **配置与导入**.
 Task state, Item Score counts and Result content remain independent. Matched and unmatched answers are both successful execution.
@@ -611,7 +611,7 @@ presented as a fourth business category.
 One monospaced textarea edits the saved JSON document. Its structure is
 `common.typeDefaults`, `checks` (a checkId-keyed object containing label, checkType, Group,
 event, Task refill and Item selector), as defined by the
-[App Checks configuration contract](../scenarios/app-checks-jvm/README.md#模块内配置存储).
+[Batch Checks configuration contract](../scenarios/batch-checks-jvm/README.md#模块内配置存储).
 Check parameters replace the named default object as a whole; there is no recursive
 merge. A collapsed reference shows
 registered contracts and examples, read-only countries/import limits, and the current
@@ -619,7 +619,7 @@ effective document. There is no second form or editor framework.
 
 Edit, format, save, cancel and reread operate on raw session text. The UI validates
 only JSON syntax and an object root; the server validates semantic fields and returns
-paths/reasons. `PUT /api/v1/app-checks/configuration` uses `expectedFingerprint` and
+paths/reasons. `PUT /api/v1/batch-checks/configuration` uses `expectedFingerprint` and
 whole-document replacement. Invalid JSON/fields, content-fingerprint conflict and uncertain saves
 preserve the exact text; rereading never silently replaces a dirty draft. Uncertain
 saves retain the submitted text/base fingerprint for explicit comparison, without automatic
@@ -684,7 +684,7 @@ file and exposes its download link. Export excludes failures, invalid content
 and missing answers, uses the complete fixture independently of preview size,
 search or filters, and protects spreadsheet text cells.
 
-The API source connects approval, closure and CSV export to the App Checks
+The API source connects approval, closure and CSV export to the Batch Checks
 application endpoints. Export has no separate full-count request: its dialog
 shows that the count will be known after generation, then reads X-Export-Count
 from the completed download response. It does not derive counts from preview or
@@ -849,7 +849,7 @@ Explicit host Group bindings appear through the existing Group capability respon
 
 `tab=global` keeps its independent cross-Project Score window (`POST /api/v1/runtime-view/tasks:preview`, 1..1000 coordinates in Owner order, not creation time). Search, Group and finite/managed filters operate only on the loaded collection; scrolling never fetches more data. Missing descriptors and Score bands remain unavailable, and refresh failures retain the last snapshot and successful read time. Its read-only drawer exposes original configuration, retention notice, whole-task JSONL export for terminal finite Tasks, and an in-route link to open the Task in its Project's `tab=rpc` or `tab=finite` view.
 
-Raw Item append is enabled only for `server.inputOwner=raw`; business Tasks keep their Scenario import conversion. Generic approval is disabled for credit-confirmed Batch Checks Tasks (`server.inputOwner=app-checks`), which link to `/app-checks/tasks/:taskId` for credit confirmation; approval for other finite Tasks and closure for all finite Tasks use the shared Task client. Terminal finite Tasks in every Project retain raw successful-Result JSONL export, reading the whole-task source independently of preview/filter state and requiring a fresh terminal snapshot (Mock never exports).
+Raw Item append is enabled only for `server.inputOwner=raw`; business Tasks keep their Scenario import conversion. Generic approval is disabled for credit-confirmed Batch Checks Tasks (`server.inputOwner=batch-checks`), which link to `/batch-checks/tasks/:taskId` for credit confirmation; approval for other finite Tasks and closure for all finite Tasks use the shared Task client. Terminal finite Tasks in every Project retain raw successful-Result JSONL export, reading the whole-task source independently of preview/filter state and requiring a fresh terminal snapshot (Mock never exports).
 
 For finite Tasks (`tab=finite`), active running Tasks (`running-initial`
 and `running_visible`) appear in a top progress board showing completion ratio and
@@ -986,7 +986,7 @@ The business requestId identifies creation for the captured caller; HTTP
 local submission clears its input without closing the Server Task. A structured
 503 may include the known Task ID; the recovery button explicitly calls
 `directory:ensure`, without replaying creation, importing Items or approving.
-App Checks also offers an ID-based open action for Tasks outside the current batch.
+Batch Checks also offers an ID-based open action for Tasks outside the current batch.
 Mock selects score/Task ID batches before display sorting, matching this boundary.
 
 Viewer/workbench navigation retains filters, table scroll, RPC drafts/history
@@ -1001,10 +1001,10 @@ so late reads and submission continuations cannot replace another context.
 Runtime and Storage remain separate data sources. Existing Project windows remain bounded
 and unpaginated. After payload release (`RELEASED`), Runtime `loadTask`/`exportTask` methods
 never request Runtime Results or silently fall back to Storage; detail retains counts and a
-`historyId`. In `/app-checks`, the UI composes the injected `TaskHistorySource` explicitly:
+`historyId`. In `/batch-checks`, the UI composes the injected `TaskHistorySource` explicitly:
 `RELEASED` rows with a `historyId` stay directly previewable and CSV-exportable inside the
-scenario with explicit **已归档历史快照** source labeling, and `/app-checks?view=history`
-renders a scenario-native **历史归档** tab (50 rows per page, project-locked to `app-checks`)
+scenario with explicit **已归档历史快照** source labeling, and `/batch-checks?view=history`
+renders a scenario-native **历史归档** tab (50 rows per page, project-locked to `batch-checks`)
 reusing the scenario columns, preview drawer and CSV export dialog.
 
 Storage remains a first-level administrator surface at `/storage/tasks`, using the existing

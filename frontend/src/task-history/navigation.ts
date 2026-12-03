@@ -13,14 +13,14 @@ export function historyLocation(
       query: { project: projectId || undefined, historyId: historyId || undefined }
     };
   return {
-    path: projectId === "messages" ? "/messages" : "/app-checks",
+    path: projectId === "messages" ? "/messages" : "/batch-checks",
     query: { view: "history", historyId: historyId || undefined }
   };
 }
 
 export function historyKind(entry: HistoryEntry): HistoryKind {
   const owner = entry.task.metadata["server.inputOwner"];
-  return (owner === "app-checks" || owner === "messages") &&
+  return (owner === "batch-checks" || owner === "messages") &&
     entry.task.projectId === owner
     ? owner
     : "raw";
@@ -30,7 +30,7 @@ export function historySourceLabel(entry: HistoryEntry) {
   const owner = entry.task.metadata["server.inputOwner"];
   return (
     (
-      { raw: "原始任务", "app-checks": "批量检查", messages: "Messages" } as Record<
+      { raw: "原始任务", "batch-checks": "批量检查", messages: "Messages" } as Record<
         string,
         string
       >

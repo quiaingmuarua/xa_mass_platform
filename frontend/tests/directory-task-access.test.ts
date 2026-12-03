@@ -1,4 +1,4 @@
-import { FundedAppCheckSource } from "./app-check-credit-fixture";
+import { FundedBatchCheckSource } from "./batch-check-credit-fixture";
 import { describe, expect, it, vi } from "vitest";
 import { MockUserDirectorySource } from "@/user-directory-source";
 
@@ -7,7 +7,7 @@ import { MockRuntimeViewerDataSource } from "@/runtime-viewer/mock-data-source";
 import { createConsoleIdentity } from "@/console-identity";
 import { ADMIN, OPERATOR_A as A, OPERATOR_B as B, devKey } from "./identity-fixture";
 
-function world(project: "messages" | "app-checks") {
+function world(project: "messages" | "batch-checks") {
   const directory = new MockUserDirectorySource();
   if (project === "messages") {
     const source = new MockMessageTaskSource(directory);
@@ -25,7 +25,7 @@ function world(project: "messages" | "app-checks") {
         })
     };
   }
-  const source = new FundedAppCheckSource(directory);
+  const source = new FundedBatchCheckSource(directory);
   return {
     directory,
     source,
@@ -38,7 +38,7 @@ function world(project: "messages" | "app-checks") {
   };
 }
 
-describe.each(["messages", "app-checks"] as const)(
+describe.each(["messages", "batch-checks"] as const)(
   "%s directory admission",
   (project) => {
     it("updates the next operation's Project grants while retaining owners and creation correlation", async () => {
@@ -102,7 +102,7 @@ describe.each(["messages", "app-checks"] as const)(
 
 it("keeps an admitted import's snapshot and denies the next operation before reading its file", async () => {
   const directory = new MockUserDirectorySource();
-  const source = new FundedAppCheckSource(directory);
+  const source = new FundedBatchCheckSource(directory);
   const { taskId } = await source.createTask(A, {
     requestId: "import-snapshot",
     checkId: "app-a-registration",

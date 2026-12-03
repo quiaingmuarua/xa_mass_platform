@@ -167,8 +167,8 @@ Never modify an extracted JAR to add it.
 From this directory, after preparing the absolute `$installation` path above:
 
 ```powershell
-$env:XA_MASS_APP_CHECKS_CONFIG_PATH = Join-Path $installation 'data/app-checks/configuration.json'
-$env:XA_MASS_APP_CHECKS_SEED = ([System.Uri](Resolve-Path './config/batch-checks-configuration.json').Path).AbsoluteUri
+$env:XA_MASS_BATCH_CHECKS_CONFIG_PATH = Join-Path $installation 'data/batch-checks/configuration.json'
+$env:XA_MASS_BATCH_CHECKS_SEED = ([System.Uri](Resolve-Path './config/batch-checks-configuration.json').Path).AbsoluteUri
 python .\run_consumer.py --runtime-archive $runtime --sdk-archive $sdk --version $candidate.version --commit $candidate.gitCommit --runtime-sha256 $candidate.archives.runtime.sha256 --sdk-sha256 $candidate.archives.sdk.sha256 --work-dir $installation --redis-url redis://127.0.0.1:6379/15 --redis-scope profile_android_checks --runtime-config ./config/batch-checks-runtime.yaml --groups ./config/worker-groups.json
 ```
 
@@ -186,7 +186,7 @@ binds the existing Android digest protocol. Registration does not install a Hand
 or prove stock availability. The App and Handler still consume only the verified SDK.
 The supply target of 100 is not a concurrency or exclusive Worker allocation.
 
-Open `/app-checks`, select text and Android MD5 prefix matching, import seeds and
+Open `/batch-checks`, select text and Android MD5 prefix matching, import seeds and
 confirm the quantity/fee. An administrator explicitly credits the Task owner first.
 The sample charges 1 point per persisted seed. Existing locks, fingerprints,
 manual restart activation and Task snapshots apply. Existing files are not reseeded.

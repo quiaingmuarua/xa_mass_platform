@@ -67,7 +67,7 @@ python scenarios/sms-reception-jvm/run_acceptance.py --scenario lifecycle
 python scenarios/sms-reception-jvm/run_acceptance.py --scenario concurrency
 ```
 
-[App Checks](scenarios/app-checks-jvm/README.md#装配与证明) uses the existing finite
+[Batch Checks](scenarios/batch-checks-jvm/README.md#装配与证明) uses the existing finite
 scenario lane for composition, allocation projection, assignment-window and
 source/fresh-ZIP execution changes. Its Owner defines fixtures and observation
 bounds; [Product Coexistence](doc/testing/proof-registry.md#product_coexistence)
@@ -100,14 +100,14 @@ extracted Preview to exercise its packaged launcher. The dedicated
 proves 105,000 actual sends without waiting for receipts. CI uploads only safe
 summary/manifest evidence and bounded process-resource samples.
 
-Scheduled 1,000-Worker-per-Group App Checks coverage runs separately in
+Scheduled 1,000-Worker-per-Group Batch Checks coverage runs separately in
 `.github/workflows/scenario-nightly.yml` (`cron: '0 20 * * *'` and manual
 `workflow_dispatch`, outside the pull-request Proof Gate). It stages Preview
-artifacts once and runs two parallel jobs: `app-checks-1k`
-(`python scenarios/app-checks-jvm/run_nightly.py --workers-per-group 1000`,
+artifacts once and runs two parallel jobs: `batch-checks-1k`
+(`python scenarios/batch-checks-jvm/run_nightly.py --workers-per-group 1000`,
 exercising real `assignment-window` saturation/rollover, mixed `demo-sim` batch
 capabilities, mid-batch Worker stop/restart perturbation, and continuous
-resource sampling) and `app-checks-retention`
+resource sampling) and `batch-checks-retention`
 (`python integrations/scenario-coexistence/run_retention_proof.py`).
 SMS + Messages `load-1k` remains an explicit manual `workflow_dispatch` option
 on `.github/workflows/product-coexistence.yml`.
@@ -121,7 +121,7 @@ dedicated least-privilege `operator` user (refusing `admin` keys and never
 calling admin management or credit-adjustment endpoints), observes standing
 Worker readiness (`persistent-workers` and `staging-java-workers`) via Runtime
 View APIs, executes bounded UTF-8 MD5 RPC calls on its own RPC channel and a
-bounded `app-checks` (`staging-md5-prefix`) finite batch task with CSV/MD5
+bounded `batch-checks` (`staging-md5-prefix`) finite batch task with CSV/MD5
 verification over public HTTPS, and publishes safe summaries without any
 host-side crontab.
 

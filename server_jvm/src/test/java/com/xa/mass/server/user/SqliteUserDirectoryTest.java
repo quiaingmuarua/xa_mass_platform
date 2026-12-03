@@ -45,7 +45,7 @@ class SqliteUserDirectoryTest {
     private static ProjectDirectory projects() {
         return new ProjectDirectory(new ProjectAssemblyProperties(List.of(
                 new ProjectDefinition("messages", List.of("g"), null),
-                new ProjectDefinition("app-checks", List.of("g"), null))), List.of());
+                new ProjectDefinition("batch-checks", List.of("g"), null))), List.of());
     }
 
     private static MockMvc client(UserDirectory directory) {
@@ -130,11 +130,11 @@ class SqliteUserDirectoryTest {
 
             mvc.perform(put("/api/v1/users/userc").header("Authorization", bearer("1000"))
                             .contentType(MediaType.APPLICATION_JSON).content("""
-                            {"displayName":"User C updated","role":"operator","projectIds":["app-checks","messages"]}
+                            {"displayName":"User C updated","role":"operator","projectIds":["batch-checks","messages"]}
                             """))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.displayName").value("User C updated"))
-                    .andExpect(jsonPath("$.projectIds[0]").value("app-checks"))
+                    .andExpect(jsonPath("$.projectIds[0]").value("batch-checks"))
                     .andExpect(jsonPath("$.projectIds[1]").value("messages"));
 
             String body = mvc.perform(post("/api/v1/users/userc/access-key").header("Authorization", bearer("1000")))
@@ -175,7 +175,7 @@ class SqliteUserDirectoryTest {
             assertThat(restarted.users()).filteredOn(u -> u.userId().equals("userc")).singleElement()
                     .satisfies(user -> {
                         assertThat(user.displayName()).isEqualTo("User C updated");
-                        assertThat(user.projectIds()).containsExactly("app-checks", "messages");
+                        assertThat(user.projectIds()).containsExactly("batch-checks", "messages");
                         assertThat(user.hasAccessKey()).isTrue();
                     });
             var cleared = restarted.clearAccessKey(restarted.authenticate(devKey("1000")), "userc");

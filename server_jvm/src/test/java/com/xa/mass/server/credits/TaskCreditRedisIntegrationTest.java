@@ -31,7 +31,7 @@ class TaskCreditRedisIntegrationTest {
         service = new TaskCreditService(starts, accounts, users);
         task = new TaskDescriptor("task", "g", TaskIdleDisposition.CLOSE_WHEN_IDLE,
                 Map.of("priority", "50", "maxRetryTimes", "3"), List.of(), "test",
-                Map.of("server.projectId", "app-checks", "server.createdAtMillis", "1", "userId", "1001", "server.inputOwner", "app-checks"));
+                Map.of("server.projectId", "batch-checks", "server.createdAtMillis", "1", "userId", "1001", "server.inputOwner", "batch-checks"));
     }
     @AfterEach void cleanup() throws Exception {
         starts.close(); accounts.close(); users.close();
@@ -39,7 +39,7 @@ class TaskCreditRedisIntegrationTest {
         redis.shutdown();
     }
     TaskCreditConfirmation confirmation(long seeds, long amount) { return new TaskCreditConfirmation(UUID.randomUUID().toString(), seeds, amount); }
-    BusinessCharge business(long seeds) { return new BusinessCharge("app-checks", task.taskId(), "check", 2, seeds); }
+    BusinessCharge business(long seeds) { return new BusinessCharge("batch-checks", task.taskId(), "check", 2, seeds); }
     void fund(long amount) { new CreditService(users, accounts).adjust(users.authenticate("xak_dev_1000"), "1001", new Adjustment(UUID.randomUUID().toString(), amount, "proof")); }
 
     @Test void lostDebitResponseReconcilesAcrossRestartWithoutAnotherCharge() {

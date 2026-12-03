@@ -33,8 +33,8 @@ class CreditAccountValidatorTest {
         assertThat(tx.business()).isNull();
 
         String validBiz = "{\"sequence\":2,\"balanceBefore\":20,\"balanceAfter\":5,\"requestId\":\"" + REQ
-                + "\",\"userId\":\"1001\",\"actorUserId\":\"1000\",\"delta\":-15,\"reason\":\"app-checks task start\","
-                + "\"createdAtMillis\":200,\"business\":{\"source\":\"app-checks\",\"taskId\":\"t1\",\"checkId\":\"c1\",\"unitPrice\":3,\"quantity\":5}}";
+                + "\",\"userId\":\"1001\",\"actorUserId\":\"1000\",\"delta\":-15,\"reason\":\"batch-checks task start\","
+                + "\"createdAtMillis\":200,\"business\":{\"source\":\"batch-checks\",\"taskId\":\"t1\",\"checkId\":\"c1\",\"unitPrice\":3,\"quantity\":5}}";
         var bizTx = CreditAccountValidator.decodeTransaction(validBiz, "1001", 2);
         assertThat(bizTx.business().amount()).isEqualTo(15);
 
@@ -47,7 +47,7 @@ class CreditAccountValidatorTest {
                 valid.replace("\"reason\":\"top-up\"", "\"reason\":\"\""),
                 valid.substring(0, valid.length() - 1) + ",\"extra\":1}",
                 validBiz.replace("\"quantity\":5", "\"quantity\":4"),
-                validBiz.replace("\"source\":\"app-checks\"", "\"source\":\"BAD\""))) {
+                validBiz.replace("\"source\":\"batch-checks\"", "\"source\":\"BAD\""))) {
             assertThatThrownBy(() -> CreditAccountValidator.decodeTransaction(broken, "1001", broken.contains("sequence\":2") ? 2 : 1))
                     .isInstanceOf(IllegalStateException.class);
         }
