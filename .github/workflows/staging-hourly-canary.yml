@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       batch_checks_seeds:
-        description: Number of UTF-8 seeds for hourly staging-md5-prefix Batch Checks task (5x 200 standing workers)
+        description: Number of CN phone seeds for the targeted registration task on staging-java-workers
         type: number
         default: 1000
       rpc_items:
@@ -53,6 +53,8 @@ jobs:
           --runtime-url "${RUNTIME_API_URL}"
           --rpc-task-id "${STAGING_CANARY_RPC_TASK_ID}"
           --require-role operator
+          --batch-check-id staging-target-registration
+          --registration-hash-domain app-checks/v1
           --batch-checks-seeds ${{ inputs.batch_checks_seeds || 1000 }}
           --rpc-items ${{ inputs.rpc_items || 100 }}
           --rpc-rounds ${{ inputs.rpc_rounds || 3 }}

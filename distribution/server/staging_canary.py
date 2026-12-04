@@ -18,6 +18,15 @@ ALLOWED_REQUIRED_ROLES = ("operator", "admin", "any")
 HOT_SCHEDULING_STATES = frozenset({"held-hot", "hot-score-overdue"})
 WORKER_PREVIEW_LIMIT = 1000
 SCHEDULING_OBSERVE_BATCH_SIZE = 100
+CHECK_ID = "staging-target-registration"
+GROUP = "staging-java-workers"
+POOL = "staging-batch-target"
+SELECTOR = "worker.staging.batch-target"
+EVENT = "extension.worker.app.registration.check"
+CHECK_TYPE = "simulated-registration-v1"
+PARAMETERS = {"ranges": {"registered": [0, 500], "unregistered": [500, 1000], "failed": [1000, 1000]},
+              "delayMs": [0, 0]}
+CSV_HEADER = ["种子", "判定", "检查类型", "执行配置", "地区", "注册状态"]
 
 
 def require(condition: bool, message: str) -> None:
@@ -36,8 +45,8 @@ def validate_args(args: argparse.Namespace) -> None:
         raise ValueError(f"--require-role must be one of {ALLOWED_REQUIRED_ROLES}")
     if not args.rpc_task_id or not args.rpc_task_id.strip():
         raise ValueError("--rpc-task-id (or STAGING_CANARY_RPC_TASK_ID) must be non-blank")
-    if not args.batch_check_id or not args.batch_check_id.strip():
-        raise ValueError("--batch-check-id must be non-blank")
+    if args.batch_check_id != CHECK_ID:
+        raise ValueError(f"--batch-check-id must be {CHECK_ID}")
     if not 1 <= args.batch_checks_seeds <= 10000:
         raise ValueError("--batch-checks-seeds must be in 1..10000")
     if not 1 <= args.rpc_items <= 100:
@@ -59,14 +68,28 @@ def load_access_key(env_name: str, environ: dict[str, str] | None = None) -> str
 
 
 def build_canary_seeds(run_tag: str, count: int) -> list[str]:
-    fixed = [
-        f"canary-{run_tag}-ascii",
-        f"canary-{run_tag}-中文UTF8",
-        f"canary-{run_tag}-xa-mass",
-    ]
-    if count <= len(fixed):
-        return fixed[:count]
-    return fixed + [f"canary-{run_tag}-seed-{i:04d}" for i in range(count - len(fixed))]
+    offset = int.from_bytes(hashlib.sha256(run_tag.encode()).digest()[:4], "big")
+    return [f"+86138{(offset + i) % 100_000_000:08d}" for i in range(count)]
+
+
+def hourly_target(now: datetime) -> tuple[str, str]:
+    pair, slot = divmod(int(now.timestamp()) // 3600, 2)
+    first = hashlib.sha256(f"staging-target-registration/{pair}".encode()).digest()[0] & 1
+    return (("CN", "wifi"), ("US", "5g"))[first ^ slot]
+
+
+def framed_hash(*fields: str) -> bytes:
+    digest = hashlib.sha256()
+    for field in fields:
+        encoded = field.encode("utf-8")
+        digest.update(len(encoded).to_bytes(4, "big"))
+        digest.update(encoded)
+    return digest.digest()
+
+
+def registration_bucket(hash_domain, worker, salt, seed):
+    digest = framed_hash(hash_domain + "/outcome", worker, salt, seed)
+    return int.from_bytes(digest[:8], "big") % 1000
 
 
 def build_rpc_seeds(run_tag: str, count: int) -> list[str]:
@@ -127,7 +150,7 @@ class StagingClient:
         return declared, header, body
 
 
-def observe_group_fleet(client: StagingClient, worker_group_id: str) -> dict:
+def observe_group_fleet(client: StagingClient, worker_group_id: str) -> tuple[dict, list[dict], set[str]]:
     """Observe standing Worker states using operator-accessible Runtime View APIs (no admin role)."""
     preview = client.request_json(
         "POST",
@@ -136,6 +159,7 @@ def observe_group_fleet(client: StagingClient, worker_group_id: str) -> dict:
     )
     workers = preview.get("workers", [])
     worker_ids = [w["workerId"] for w in workers]
+    hot = set()
     counts = {
         "total": preview.get("sampledCount", len(worker_ids)),
         "activeHot": 0,
@@ -157,11 +181,90 @@ def observe_group_fleet(client: StagingClient, worker_group_id: str) -> dict:
             state = states_by_id.get(worker_id, "missing")
             if state in HOT_SCHEDULING_STATES:
                 counts["activeHot"] += 1
+                hot.add(worker_id)
             elif state in ("paused", "recovery", "cold", "missing"):
                 counts[state] += 1
             else:
                 counts["missing"] += 1
-    return counts
+    return counts, workers, hot
+
+
+def executor_cohort(workers, hot, country, network):
+    allowed, decoys = set(), set()
+    known = set()
+    for row in workers:
+        worker_id = row["workerId"]
+        require(isinstance(worker_id, str) and worker_id and worker_id not in known
+                and row.get("workerGroupId") == GROUP, "Invalid target-group Worker identity")
+        known.add(worker_id)
+        facts = row.get("workerProperties", {})
+        if all(isinstance(facts.get(key), str) and facts[key] for key in ("country", "networkType")):
+            if (facts["country"], facts["networkType"]) == (country, network):
+                allowed.add(worker_id)
+            else:
+                decoys.add(worker_id)
+    require(allowed & hot, "No observed hot Worker satisfies both target dimensions")
+    require(decoys & hot, "No observed hot Worker with a different target tuple")
+    return allowed, decoys
+
+
+def registered_check(client):
+    catalog = client.request_json("GET", "/api/v1/batch-checks/catalog")
+    rows = [c for c in catalog["checks"] if c["checkId"] == CHECK_ID]
+    require(catalog["projectId"] == "batch-checks" and len(rows) == 1, "Missing fixed registration check")
+    check = rows[0]
+    execution = check["execution"]
+    require(check["checkType"] == CHECK_TYPE and check["workerGroupId"] == GROUP and check["unitPrice"] == 1
+            and execution["eventCode"] == EVENT and execution["seedsPerItem"] == 1
+            and execution["workerSelector"] == {"executorName": SELECTOR, "input": {}}, "Invalid registration check binding")
+    refill = execution["refill"]
+    require(len(refill) == 1 and refill[0]["poolName"] == POOL and refill[0]["target"] == {}
+            and type(refill[0]["count"]) is int and refill[0]["count"] > 0, "Invalid registration Pool supply")
+    dimensions = check["targetDimensions"]
+    require(len(dimensions) == 2 and {row["name"] for row in dimensions} == {"country", "networkType"}
+            and all(row["propertyKey"] == row["name"] and row["source"] == "worker" and not row.get("pinnedValues")
+                    for row in dimensions), "Invalid Worker target dimensions")
+    return check["label"], refill[0]["count"]
+
+
+def verify_registration_results(client, task_id, seeds, salt, allowed, label, hash_domain):
+    # Item identity belongs to the Runtime; only the simulated outcome follows the installed Worker kit.
+    ids = {"number-" + framed_hash("batch-checks/v1/number", seed).hex(): seed for seed in seeds}
+    answers, executors = {}, set()
+    message_ids = list(ids)
+    for start in range(0, len(message_ids), 100):
+        batch = message_ids[start:start + 100]
+        results = client.request_json("POST", f"/api/v1/tasks/{task_id}/results:load", batch)
+        require(set(results) == set(batch), "Missing or unexpected registration result IDs")
+        for message_id in batch:
+            row = results[message_id]
+            require(row["status"] == "succeeded", "Registration Item did not succeed")
+            content = json.loads(row["opaqueResultPayload"])
+            seed, worker = ids[message_id], content["workerId"]
+            require(content["number"] == seed and content["workerGroupId"] == GROUP, "Registration input or Group mismatch")
+            require(worker in allowed, "Executor did not belong to the independently observed target cohort")
+            matched = registration_bucket(hash_domain, worker, salt, seed) < 500
+            require(content["registered"] is matched and type(content["simulatedDelayMillis"]) is int
+                    and content["simulatedDelayMillis"] == 0, "Registration result differs from its independent oracle")
+            answers[seed] = matched
+            executors.add(worker)
+
+    counts = {}
+    for selection in ("all", "matched", "unmatched"):
+        expected = {seed for seed, matched in answers.items()
+                    if selection == "all" or (selection == "matched") == matched}
+        count, header, rows = client.export_csv(f"/api/v1/batch-checks/tasks/{task_id}/results:export?filter={selection}")
+        require(header == CSV_HEADER and count == len(rows) == len(expected), "Registration CSV header or count mismatch")
+        for row in rows:
+            require(len(row) == len(header) and row[0].startswith("'+"), "Invalid protected registration CSV seed")
+            seed = row[0][1:]
+            require(seed in expected, "Unexpected or duplicate registration CSV seed")
+            expected.remove(seed)
+            matched = answers[seed]
+            require(row[1:] == ["满足" if matched else "不满足", "模拟注册", label, "CN", "已注册" if matched else "未注册"],
+                    "Registration CSV row differs from its raw Result")
+        counts[selection] = count
+    return counts, len(executors)
 
 
 def render_markdown_summary(report: dict) -> str:
@@ -208,12 +311,12 @@ def render_markdown_summary(report: dict) -> str:
     if "batchChecks" in checks:
         a = checks["batchChecks"]
         exp = a.get("exports", {})
-        lines.append(
-            f"| Batch Checks (`{a.get('checkId')}`) | {'PASS' if a.get('passed') else 'FAIL'} | "
-            f"`{a.get('succeeded')}/{a.get('seeds')}` ok in `{a.get('executionSeconds')} s` "
-            f"(CSV all={exp.get('all')}, matched={exp.get('matched')}, unmatched={exp.get('unmatched')}, "
-            f"100% hashlib verified, credits remaining=`{a.get('creditsRemaining')}`, taskId=`{a.get('taskId')}`) |"
-        )
+        detail = f"target={a['target']['country']}/{a['target']['networkType']}, taskId=`{a.get('taskId', 'pending')}`"
+        if a.get("passed"):
+            detail += (f", `{a['succeeded']}/{a['seeds']}` verified in `{a['executionSeconds']} s`, "
+                       f"CSV all={exp['all']}, matched={exp['matched']}, unmatched={exp['unmatched']}, "
+                       f"executors={a['actualExecutors']}, credits remaining=`{a['creditsRemaining']}`")
+        lines.append(f"| Batch Checks (`{a['checkId']}`) | {'PASS' if a.get('passed') else 'FAIL'} | {detail} |")
     if report.get("failure"):
         lines.extend(["", "## Failure", "", f"```text\n{report['failure']}\n```"])
     lines.append("")
@@ -262,8 +365,8 @@ def execute_canary(
             )
 
         # 1. Standing Fleet Health Check (operator-accessible Runtime View APIs; zero admin calls)
-        pw_counts = observe_group_fleet(client, "persistent-workers")
-        sj_counts = observe_group_fleet(client, "staging-java-workers")
+        pw_counts, _, _ = observe_group_fleet(client, "persistent-workers")
+        sj_counts, staging_workers, staging_hot = observe_group_fleet(client, GROUP)
         fleet_report = {
             "passed": False,
             "persistent-workers": pw_counts,
@@ -333,33 +436,59 @@ def execute_canary(
         }
 
         # 3. Public-Internet Batch Checks Canary (pre-funded operator budget; zero admin self-funding)
+        country, network = hourly_target(now_utc)
+        target = {"country": [country], "networkType": [network]}
+        batch_report = {"passed": False, "checkId": args.batch_check_id, "seeds": args.batch_checks_seeds,
+                        "target": {"country": country, "networkType": network},
+                        "registrationHashDomain": args.registration_hash_domain}
+        report["checks"]["batchChecks"] = batch_report
+        allowed, decoys = executor_cohort(staging_workers, staging_hot, country, network)
+        batch_report.update(eligibleWorkers=len(allowed), ineligibleWorkers=len(decoys))
+        label, refill_count = registered_check(client)
         seeds = build_canary_seeds(run_tag, args.batch_checks_seeds)
         request_id = f"hourly-canary-{run_tag}-{uuid.uuid4().hex[:8]}"
         created = client.request_json(
             "POST",
             "/api/v1/batch-checks/tasks",
-            {"requestId": request_id, "checkId": args.batch_check_id},
+            {"requestId": request_id, "checkId": args.batch_check_id, "country": "CN", "workerTarget": target},
         )
         task_id = created["taskId"]
+        batch_report["taskId"] = task_id
         route = f"/api/v1/batch-checks/tasks/{task_id}"
         detail = client.request_json("GET", f"/api/v1/projects/batch-checks/tasks/{task_id}")
-        owner_user_id = detail["task"]["metadata"]["userId"]
+        task = detail["task"]
+        meta = task["metadata"]
+        owner_user_id = meta["userId"]
         require(
             owner_user_id == caller_user_id,
             f"Batch Checks task owner '{owner_user_id}' != authenticated caller '{caller_user_id}'",
         )
+        require(task["workerGroupId"] == GROUP and task["idleDisposition"] == "CLOSE_WHEN_IDLE"
+                and task["refill"] == [{"poolName": POOL, "target": target, "count": refill_count}]
+                and meta["checkId"] == CHECK_ID and meta["checkType"] == CHECK_TYPE and meta["eventCode"] == EVENT
+                and meta["checkLabel"] == label and meta["country"] == "CN" and meta["seedType"] == "phonenumber"
+                and meta["seedsPerItem"] == "1" and meta["unitPrice"] == "1"
+                and json.loads(meta["workerTarget"]) == target and json.loads(meta["contractParameters"]) == PARAMETERS
+                and json.loads(meta["workerSelector"]) == {"executorName": SELECTOR, "input": target},
+                "Registration Task did not freeze the expected execution and billing contract")
+        salt = meta["salt"]
+        require(salt == framed_hash("batch-checks/v1/salt", CHECK_ID, "CN", request_id, meta["saltDate"]).hex(),
+                "Registration Task salt does not match its identity")
 
         import_t0 = clock_fn()
         receipt = client.post_text_json(route + "/seeds:import", "\n".join(seeds))
         import_seconds = round(clock_fn() - import_t0, 3)
         require(
-            receipt["uniqueCount"] == len(seeds) and receipt["addedCount"] == receipt["itemCount"],
-            f"Batch Checks import receipt mismatch: {receipt}",
+            receipt["uniqueCount"] == receipt["addedCount"] == receipt["itemCount"] == len(seeds),
+            "Registration import did not add exactly one Item per number",
         )
         item_count = receipt["itemCount"]
 
         quote = client.request_json("GET", route + "/credits")
-        require(quote["seedCount"] == len(seeds) and quote["itemCount"] == item_count, f"Quote mismatch: {quote}")
+        require(quote["taskId"] == task_id and quote["userId"] == owner_user_id
+                and type(quote["amount"]) is int and quote["unitPrice"] == 1
+                and quote["amount"] == quote["seedCount"] == quote["itemCount"] == len(seeds),
+                "Registration quote differs from the expected price, count or owner")
         balance_before = client.request_json("GET", f"/api/v1/users/{owner_user_id}/credits")["balance"]
         require(
             balance_before >= quote["amount"],
@@ -368,18 +497,20 @@ def execute_canary(
         )
 
         exec_t0 = clock_fn()
-        client.request_json(
+        debit_request_id = str(uuid.uuid4())
+        approval = client.request_json(
             "POST",
             f"/api/v1/tasks/{task_id}/approve",
             {
                 "expectedItemCount": item_count,
                 "credits": {
-                    "requestId": str(uuid.uuid4()),
-                    "expectedSeedCount": quote["seedCount"],
-                    "expectedAmount": quote["amount"],
+                    "requestId": debit_request_id,
+                    "expectedSeedCount": len(seeds),
+                    "expectedAmount": len(seeds),
                 },
             },
         )
+        require(approval.get("status") == "applied", "Registration approval was not applied")
 
         deadline = clock_fn() + args.timeout_seconds
         succeeded = failed = active = 0
@@ -401,29 +532,24 @@ def execute_canary(
         exec_seconds = round(clock_fn() - exec_t0, 2)
         require(failed == 0 and succeeded == item_count, f"Batch Checks task failed: succeeded={succeeded}, failed={failed}")
 
-        all_cnt, header, all_rows = client.export_csv(route + "/results:export?filter=all")
-        matched_cnt, _, _ = client.export_csv(route + "/results:export?filter=matched")
-        unmatched_cnt, _, _ = client.export_csv(route + "/results:export?filter=unmatched")
-        require(all_cnt == len(seeds) and matched_cnt + unmatched_cnt == all_cnt, "Batch Checks CSV export count mismatch")
-        require(header[-1] == "MD5 摘要", f"Unexpected MD5 CSV header: {header}")
-
-        expected_digests = {s: hashlib.md5(s.encode("utf-8")).hexdigest() for s in seeds}
-        seen = set()
-        for row in all_rows:
-            seed_val = row[0]
-            require(seed_val in expected_digests and seed_val not in seen, f"Unexpected or duplicate seed in CSV: {seed_val}")
-            seen.add(seed_val)
-            digest = expected_digests[seed_val]
-            require(row[-1] == digest and (row[1] == "满足") == digest.startswith("0"), f"MD5 CSV oracle mismatch for {seed_val}")
-        require(len(seen) == len(seeds), "CSV export missing seeds")
-
+        exports, actual_executors = verify_registration_results(client, task_id, seeds, salt, allowed, label,
+                                                                args.registration_hash_domain)
+        settled = client.request_json("GET", route + "/credits?requestId=" + debit_request_id)
+        require(settled["taskId"] == task_id and settled["userId"] == owner_user_id
+                and settled["requestId"] == debit_request_id and settled["requestStatus"] == "applied"
+                and settled["amount"] == len(seeds), "Missing confirmed registration debit")
+        transaction = settled["transaction"]
+        business = transaction["business"]
+        require(transaction["userId"] == owner_user_id == transaction["actorUserId"] and transaction["sequence"] > 0
+                and transaction["delta"] == -len(seeds)
+                and transaction["balanceBefore"] - len(seeds) == transaction["balanceAfter"]
+                and business["taskId"] == task_id and business["checkId"] == CHECK_ID
+                and business["unitPrice"] == 1 and business["quantity"] == len(seeds),
+                "Ledger debit differs from the approved registration Task")
         balance_after = client.request_json("GET", f"/api/v1/users/{owner_user_id}/credits")["balance"]
-        report["checks"]["batchChecks"] = {
+        batch_report.update({
             "passed": True,
-            "checkId": args.batch_check_id,
-            "taskId": task_id,
             "ownerUserId": owner_user_id,
-            "seeds": len(seeds),
             "items": item_count,
             "succeeded": succeeded,
             "failed": failed,
@@ -432,9 +558,10 @@ def execute_canary(
             "creditsRemaining": balance_after,
             "importSeconds": import_seconds,
             "executionSeconds": exec_seconds,
-            "exports": {"all": all_cnt, "matched": matched_cnt, "unmatched": unmatched_cnt},
-            "fullHashlibVerified": True,
-        }
+            "actualExecutors": actual_executors,
+            "rawResultsVerified": item_count,
+            "exports": exports,
+        })
         report["passed"] = True
     except Exception as error:
         report["passed"] = False
@@ -456,7 +583,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--access-key-env", default="STAGING_CANARY_ACCESS_KEY")
     parser.add_argument("--require-role", default="operator", choices=ALLOWED_REQUIRED_ROLES)
     parser.add_argument("--rpc-task-id", default=os.environ.get("STAGING_CANARY_RPC_TASK_ID", ""))
-    parser.add_argument("--batch-check-id", default="staging-md5-prefix")
+    parser.add_argument("--batch-check-id", default=CHECK_ID)
+    parser.add_argument("--registration-hash-domain", choices=("app-checks/v1", "batch-checks/v1"),
+                        default="batch-checks/v1", help="Outcome hash domain of the installed Worker Handler")
     parser.add_argument("--batch-checks-seeds", type=int, default=1000)
     parser.add_argument("--rpc-items", type=int, default=100)
     parser.add_argument("--rpc-rounds", type=int, default=3)

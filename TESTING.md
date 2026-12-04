@@ -122,14 +122,15 @@ External Release Preview observability runs hourly in
 `.github/workflows/staging-hourly-canary.yml` (`cron: '15 * * * *'` and
 `workflow_dispatch`, using `distribution/server/staging_canary.py` and the
 `release-preview-load` GitHub Environment, outside PR Proof Gate and Release
-promotion). It authenticates through standard `Authorization: Bearer` as a
-dedicated least-privilege `operator` user (refusing `admin` keys and never
-calling admin management or credit-adjustment endpoints), observes standing
-Worker readiness (`persistent-workers` and `staging-java-workers`) via Runtime
-View APIs, executes bounded UTF-8 MD5 RPC calls on its own RPC channel and a
-bounded `batch-checks` (`staging-md5-prefix`) finite batch task with CSV/MD5
-verification over public HTTPS, and publishes safe summaries without any
-host-side crontab.
+promotion). A dedicated, pre-funded `operator` checks standing Worker readiness over
+public HTTPS. It runs three rounds of 100 UTF-8 MD5 Items on its own
+`persistent-workers` RPC channel by default. Each run also creates one finite
+`staging-target-registration` Task, imports 1,000 CN phone seeds by default and
+selects either `CN/wifi` or `US/5g` Workers in `staging-java-workers`.
+The canary checks the Task's saved routing, every raw Result's executor and registration
+answer, all three CSV filters and the recorded debit. It uses the observed Worker
+Properties as its routing reference. A missing or mismatched executor fails the run.
+GitHub Actions publishes counts and verdicts. [Staging canary setup](distribution/server/README.md#hourly-staging-canary)
 
 ## Proof Model
 

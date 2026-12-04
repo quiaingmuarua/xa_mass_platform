@@ -349,15 +349,6 @@ still checks its original boundaries; it does not pretend to prove Linux ingress
 The [Release Preview guide](../../doc/guide/operations/deploy.md#release-preview)
 owns the distinction between CI evidence, a published Release and actual GCP
 deployment acceptance. The gateway example does not decide when to deploy.
-For ongoing deployed Release Preview observability without host-side crontabs,
-`distribution/server/staging_canary.py` (invoked hourly by
-`.github/workflows/staging-hourly-canary.yml` using the `release-preview-load`
-environment) authenticates as a dedicated least-privilege `operator` user
-(enforced via `GET /api/v1/me` and `--require-role operator`, with zero admin
-endpoints or credit self-funding), checks standing Worker readiness via
-Runtime View APIs, executes bounded public-HTTPS UTF-8 MD5 RPC calls on the
-operator's own RPC channel and a bounded `batch-checks` finite batch task with
-CSV oracle verification, and records safe summaries in GitHub Actions.
 For authorized Release Preview host upgrades, `distribution/server/upgrade_host.py`
 standardizes single-operator `operations.log` lock checks, SHA256/manifest verification,
 WAL-safe SQLite online backups, default Nginx staging-ingress re-rendering with diff and
@@ -366,6 +357,26 @@ WAL-safe SQLite online backups, default Nginx staging-ingress re-rendering with 
 `cleanup`). `distribution/server/verify_upgrade.py` runs read-only post-upgrade smoke
 checks (readiness, Prometheus, SQLite `quick_check`, auth/route boundaries, standing fleet
 convergence and `nginx -t`) and outputs a single JSON evidence report without echoing keys.
+
+### Hourly staging canary
+
+During initial setup, bind the TargetPool `staging-batch-target` and its query
+`worker.staging.batch-target` to `staging-java-workers`. The two Worker Properties
+dimensions are `country` and `networkType`. Register the `staging-target-registration`
+check with the installed `extension.worker.app.registration.check` event and
+`simulated-registration-v1` contract, then restart the Runtime to activate the saved
+configuration. The canary reads the effective Catalog before using the check.
+
+The [hourly workflow](../../.github/workflows/staging-hourly-canary.yml) runs
+[staging_canary.py](staging_canary.py) as the pre-funded `operator` in
+`release-preview-load`. Each run creates a fresh finite Task. Within each pair of UTC
+hours, a hash of the pair chooses the order of `CN/wifi` and `US/5g`, so consecutive
+slots in that pair cover both targets. For every raw Result, the reported executing
+Worker must belong to the target Group and match both values in the pre-task Runtime
+View sample. That sample records the observed properties at read time. The workflow sets
+`--registration-hash-domain app-checks/v1` to reproduce the installed 4.4.2 Worker
+kit's registration outcome; the 4.10 Runtime derives phone Item IDs and Task salts in
+`batch-checks/v1`. The separate RPC check verifies UTF-8 MD5 on `persistent-workers`.
 
 ## Finite Task history
 
