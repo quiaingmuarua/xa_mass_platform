@@ -1,13 +1,29 @@
 """Unit tests for distribution/server/staging_canary.py (no live network)."""
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import hashlib
 import importlib.util
 import json
 from pathlib import Path
 import tempfile
 import unittest
+
+
+GROUP = "staging-java-workers"
+CHECK = "staging-target-registration"
+EVENT = "extension.worker.app.registration.check"
+FUNCTION = "worker.staging.batch-target"
+POOL = "staging-batch-target"
+TYPE = "simulated-registration-v1"
+LABEL = "Staging registration"
+PARAMETERS = {"ranges": {"registered": [0, 500], "unregistered": [500, 1000], "failed": [1000, 1000]},
+              "delayMs": [0, 0]}
+
+
+def protocol_digest(*fields):
+    parts = [value.encode("utf-8") for value in fields]
+    return hashlib.sha256(b"".join(len(p).to_bytes(4, "big") + p for p in parts)).digest()
 
 DISTRIBUTION_SERVER = Path(__file__).resolve().parents[3]
 REPO_ROOT = DISTRIBUTION_SERVER.parents[1]
@@ -42,6 +58,13 @@ class FakeStagingClient:
         self.seeds: list[str] = []
         self.approved = False
         self.observe_batch_sizes: list[int] = []
+        self.result_batch_sizes = []
+        self.target = {}
+        self.salt = None
+        self.debit = None
+        self.raw_by_id = {}
+        self.fault = ""
+        self.worker_hash_domain = "batch-checks/v1"
 
     def request_json(self, method, path, body=None, *, timeout=30):
         if method == "GET" and path == "/api/v1/me":
@@ -62,7 +85,12 @@ class FakeStagingClient:
             assert isinstance(body, int) and 1 <= body <= 1000
             group_id = path.split("/")[5]
             total = 1000 if group_id == "persistent-workers" else 200
-            workers = [{"workerId": f"{group_id}-w-{i:04d}"} for i in range(min(total, body))]
+            tuples = [("CN", "wifi"), ("CN", "5g"), ("US", "wifi"), ("US", "5g")]
+            workers = []
+            for i in range(min(total, body)):
+                country, network = tuples[i % 4] if self.fault != "single-cohort" else tuples[0]
+                workers.append({"workerId": f"{group_id}-w-{i:04d}", "workerGroupId": group_id,
+                                "workerProperties": {"country": country, "networkType": network}})
             return {
                 "workerGroupId": group_id,
                 "sampleLimit": body,
@@ -94,19 +122,46 @@ class FakeStagingClient:
                     "opaqueResultPayload": json.dumps({"input": seed, "valid": True, "md5": digest}),
                 }
             return result
+        if method == "GET" and path == "/api/v1/batch-checks/catalog":
+            return {"projectId": "batch-checks", "checks": [{"checkId": CHECK, "checkType": TYPE, "label": LABEL,
+                    "workerGroupId": GROUP, "unitPrice": 1,
+                    "execution": {"eventCode": EVENT, "seedsPerItem": 1,
+                                  "workerSelector": {"executorName": FUNCTION, "input": {}},
+                                  "refill": [{"poolName": POOL, "target": {}, "count": 50}]},
+                    "targetDimensions": [{"name": k, "propertyKey": k, "source": "worker", "required": True}
+                                         for k in ("country", "networkType")]}]}
         if method == "POST" and path == "/api/v1/batch-checks/tasks":
+            assert body["checkId"] == CHECK and body["country"] == "CN"
+            self.target = body["workerTarget"]
+            self.salt = protocol_digest("batch-checks/v1/salt", CHECK, "CN", body["requestId"], "2026-12-01").hex()
             return {"taskId": "task-canary-1"}
         if method == "GET" and path == "/api/v1/projects/batch-checks/tasks/task-canary-1":
             return {
                 "scoreBand": "terminal" if self.approved else "pre_review",
-                "task": {"metadata": {"userId": self.user_id}},
+                "task": {"workerGroupId": GROUP, "idleDisposition": "CLOSE_WHEN_IDLE",
+                         "refill": [{"poolName": POOL, "target": self.target, "count": 50}],
+                         "metadata": {"userId": self.user_id, "checkId": CHECK, "checkType": TYPE, "eventCode": EVENT,
+                                      "checkLabel": LABEL, "country": "CN", "seedType": "phonenumber",
+                                      "seedsPerItem": "1", "unitPrice": "1", "salt": self.salt, "saltDate": "2026-12-01",
+                                      "contractParameters": json.dumps(PARAMETERS), "workerTarget": json.dumps(self.target),
+                                      "workerSelector": json.dumps({"executorName": "worker.any" if self.fault == "any" else FUNCTION,
+                                                                    "input": self.target})}},
             }
         if method == "GET" and path == "/api/v1/batch-checks/tasks/task-canary-1/credits":
-            return {"seedCount": len(self.seeds), "itemCount": len(self.seeds), "unitPrice": 1, "amount": len(self.seeds)}
+            return {"taskId": "task-canary-1", "userId": self.user_id, "seedCount": len(self.seeds),
+                    "itemCount": len(self.seeds), "unitPrice": 1, "amount": len(self.seeds) + (self.fault == "price")}
+        if method == "GET" and self.debit and path == "/api/v1/batch-checks/tasks/task-canary-1/credits?requestId=" + self.debit:
+            amount = len(self.seeds)
+            return {"taskId": "task-canary-1", "userId": self.user_id, "requestId": self.debit, "requestStatus": "applied",
+                    "amount": amount, "transaction": {"sequence": 2, "requestId": "ledger-id", "userId": self.user_id,
+                        "actorUserId": self.user_id, "balanceBefore": self.balance + amount, "balanceAfter": self.balance,
+                        "delta": -amount, "business": {"taskId": "other" if self.fault == "ledger" else "task-canary-1",
+                            "checkId": CHECK, "quantity": amount, "unitPrice": 1}}}
         if method == "GET" and path == f"/api/v1/users/{self.user_id}/credits":
             return {"balance": self.balance}
         if method == "POST" and path == "/api/v1/tasks/task-canary-1/approve":
             self.approved = True
+            self.debit = body["credits"]["requestId"]
             self.balance -= body["credits"]["expectedAmount"]
             return {"status": "applied"}
         if method == "POST" and path == "/api/v1/projects/batch-checks/tasks:stats":
@@ -116,23 +171,45 @@ class FakeStagingClient:
                     "countsByTag": {"1": 0, "5": 0, "6": len(self.seeds), "7": 0, "8": 0, "9": 0},
                 }
             }
+        if method == "POST" and path == "/api/v1/tasks/task-canary-1/results:load":
+            self.result_batch_sizes.append(len(body))
+            result = {key: {"status": "succeeded", "opaqueResultPayload": json.dumps(self.raw_by_id[key])} for key in body}
+            if self.fault == "missing":
+                result.pop(next(iter(result)))
+            return result
         raise AssertionError(f"Unexpected or forbidden (non-operator) request: {method} {path}")
 
     def post_text_json(self, path, text, *, timeout=60):
         self.seeds = text.splitlines()
+        assert len(set(self.seeds)) == len(self.seeds)
+        for seed in self.seeds:
+            assert seed.startswith("+86138") and len(seed) == 14
+            index = 0 if self.target == {"country": ["CN"], "networkType": ["wifi"]} else 3
+            assert index == 0 or self.target == {"country": ["US"], "networkType": ["5g"]}
+            if self.fault == "wrong-country":
+                index ^= 2
+            if self.fault == "wrong-network":
+                index ^= 1
+            worker = f"{GROUP}-w-{index:04d}" if self.fault != "unknown" else "unknown-worker"
+            digest = protocol_digest(self.worker_hash_domain + "/outcome", worker, self.salt, seed)
+            registered = int.from_bytes(digest[:8], "big") % 1000 < 500
+            item_id = "number-" + protocol_digest("batch-checks/v1/number", seed).hex()
+            self.raw_by_id[item_id] = {"number": seed, "workerId": worker, "registered": registered != (self.fault == "verdict"),
+                                       "workerGroupId": GROUP, "simulatedDelayMillis": 0}
         return {"uniqueCount": len(self.seeds), "addedCount": len(self.seeds), "itemCount": len(self.seeds)}
 
     def export_csv(self, path, *, timeout=60):
-        header = ["种子", "判定", "检查类型", "执行配置", "MD5 摘要"]
+        header = ["种子", "判定", "检查类型", "执行配置", "地区", "注册状态"]
         rows = []
-        for s in self.seeds:
-            digest = hashlib.md5(s.encode("utf-8")).hexdigest()
-            matched = digest.startswith("0")
+        for result in self.raw_by_id.values():
+            matched = result["registered"]
             if "filter=matched" in path and not matched:
                 continue
             if "filter=unmatched" in path and matched:
                 continue
-            rows.append([s, "满足" if matched else "不满足", "MD5 前缀命中（演示）", "Java MD5 prefix (demo)", digest])
+            rows.append(["'" + result["number"], "满足" if matched else "不满足", "模拟注册", LABEL, "CN", "已注册" if matched else "未注册"])
+        if self.fault == "csv" and "filter=matched" in path and rows:
+            rows[0][0] = "'+8600000"
         return len(rows), header, rows
 
 
@@ -160,6 +237,7 @@ class StagingCanaryTest(unittest.TestCase):
             ["--runtime-url", "ftp://staging.xamass.net", "--rpc-task-id", "rpc-1"],
             ["--rpc-task-id", ""],
             ["--rpc-task-id", "rpc-1", "--batch-checks-seeds", "0"],
+            ["--rpc-task-id", "rpc-1", "--batch-check-id", "another-check"],
             ["--rpc-task-id", "rpc-1", "--rpc-items", "101"],
             ["--rpc-task-id", "rpc-1", "--rpc-rounds", "0"],
             ["--rpc-task-id", "rpc-1", "--min-persistent-hot", "-1"],
@@ -195,6 +273,8 @@ class StagingCanaryTest(unittest.TestCase):
             self.assertEqual(10, report["checks"]["rpc"]["verified"])
             self.assertEqual(2, report["checks"]["rpc"]["rounds"])
             self.assertEqual(40, report["checks"]["batchChecks"]["succeeded"])
+            self.assertEqual(1, report["checks"]["batchChecks"]["actualExecutors"])
+            self.assertEqual(40, report["checks"]["batchChecks"]["rawResultsVerified"])
             # 1000 persistent + 200 staging-java observed in 100-worker chunks = 12 batches
             self.assertEqual([100] * 12, client.observe_batch_sizes)
             md = (out / "summary.md").read_text(encoding="utf-8")
@@ -205,6 +285,60 @@ class StagingCanaryTest(unittest.TestCase):
             self.assertIn("10/10", md)
             self.assertIn("40/40", md)
             self.assertIn("credits remaining=`460`", md)
+
+    def test_hourly_pair_order_is_seeded_balanced_and_repeatable_without_live_inputs(self):
+        base = datetime(2026, 12, 1, 0, tzinfo=timezone.utc)
+        orders = set()
+        for start in range(0, 48, 2):
+            first = base + timedelta(hours=start)
+            a = self.canary.hourly_target(first)
+            b = self.canary.hourly_target(first + timedelta(hours=1))
+            self.assertEqual({("CN", "wifi"), ("US", "5g")}, {a, b})
+            self.assertEqual(a, self.canary.hourly_target(first + timedelta(minutes=59)))
+            orders.add(a)
+        self.assertEqual(2, len(orders))
+
+    def test_pinned_worker_hash_domains_distinguish_the_same_result(self):
+        # v4.4.2 and v4.10.0 use different first fields, with the same unsigned long reduction.
+        for domain, expected in (("app-checks/v1", 917), ("batch-checks/v1", 324)):
+            self.assertEqual(expected, self.canary.registration_bucket(domain, "worker-b", "fixed-salt", "+8613800000001"))
+        args = self.canary.parse_args(["--rpc-task-id", "rpc-1", "--rpc-items", "1", "--rpc-rounds", "1",
+                                       "--batch-checks-seeds", "20", "--registration-hash-domain", "app-checks/v1"])
+        client = FakeStagingClient()
+        client.worker_hash_domain = "app-checks/v1"
+        report = self.canary.execute_canary(args, client=client)
+        self.assertEqual("app-checks/v1", report["checks"]["batchChecks"]["registrationHashDomain"])
+
+    def test_raw_membership_verdict_csv_and_debit_each_fail_independently(self):
+        args = self.canary.parse_args(["--rpc-task-id", "rpc-1", "--rpc-items", "1",
+                                       "--rpc-rounds", "1", "--batch-checks-seeds", "120"])
+        for fault, reason, approved in [
+            ("single-cohort", "observed hot Worker", False), ("any", "freeze", False), ("price", "quote", False),
+            ("wrong-country", "cohort", True), ("wrong-network", "cohort", True), ("unknown", "cohort", True),
+            ("missing", "result IDs", True), ("verdict", "independent oracle", True),
+            ("csv", "CSV seed", True), ("ledger", "Ledger debit", True),
+        ]:
+            with self.subTest(fault=fault):
+                client = FakeStagingClient()
+                client.fault = fault
+                with self.assertRaisesRegex(AssertionError, reason):
+                    self.canary.execute_canary(args, client=client, sleep_fn=lambda _: None)
+                self.assertEqual(approved, client.approved)
+
+    def test_all_batches_and_alternate_target_use_cn_business_numbers(self):
+        args = self.canary.parse_args(["--rpc-task-id", "rpc-1", "--rpc-items", "1", "--rpc-rounds", "1",
+                                       "--batch-checks-seeds", "205"])
+        first = datetime(2026, 12, 1, 0, tzinfo=timezone.utc)
+        results = []
+        for now in (first, first + timedelta(hours=1)):
+            client = FakeStagingClient()
+            report = self.canary.execute_canary(args, client=client, now_utc_fn=lambda: now)
+            self.assertEqual([100, 100, 5], client.result_batch_sizes)
+            batch = report["checks"]["batchChecks"]
+            self.assertEqual(205, batch["exports"]["all"])
+            self.assertEqual(205, batch["creditsCharged"])
+            results.append(batch["target"]["country"])
+        self.assertEqual({"US", "CN"}, set(results))
 
     def test_rejects_admin_key_under_default_operator_guard(self):
         args = self.canary.parse_args(["--rpc-task-id", "rpc-canary-1"])
@@ -239,6 +373,8 @@ class StagingCanaryTest(unittest.TestCase):
         workflow = (REPO_ROOT / ".github/workflows/staging-hourly-canary.yml").read_text(encoding="utf-8")
         self.assertIn("STAGING_CANARY_RPC_TASK_ID: ${{ vars.STAGING_CANARY_RPC_TASK_ID }}", workflow)
         self.assertIn("--require-role operator", workflow)
+        self.assertIn("--batch-check-id staging-target-registration", workflow)
+        self.assertIn("--registration-hash-domain app-checks/v1", workflow)
         self.assertNotIn("preview-accept4-rpc-persistent-workers", workflow)
 
 
