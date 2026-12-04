@@ -15,6 +15,7 @@ class WorkerCorrectnessArchitectureTest {
         assertTrue(build.contains(
                 "project(':transport:worker-delivery-contract')"
         ));
+        assertTrue(build.contains("project(':runtime_client_jvm')"));
         for (String forbidden : new String[]{
                 "project(':server_jvm')",
                 "project(':worker_simulator_jvm')",
@@ -59,17 +60,12 @@ class WorkerCorrectnessArchitectureTest {
                 "appendItems(",
                 "approveTask(",
                 "TaskExport",
-                "PRECOMPUTED"
+                "PRECOMPUTED",
+                "/api/v1/",
+                "\"Authorization\""
         }) {
             assertFalse(production.contains(forbidden), forbidden);
         }
-        assertTrue(production.contains(
-                "/api/v1/runtime-view/endpoint-managers/"
-        ));
-        assertTrue(production.contains(
-                "/api/v1/worker-delivery/endpoint-managers/"
-        ));
-
         String evidence = Files.readString(root.resolve(
                 "CorrectnessEvidence.java"
         ));

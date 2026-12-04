@@ -1,14 +1,12 @@
 # Worker Correctness
 
-RPC Tasks are explicitly prepared with stable fixture IDs via
-`POST /api/v1/tasks/rpc` during setup, before readiness/load
-measurement. Project directory reads only expose bound Groups. Preparation does
-not alter the lane's supply configuration, workload, deadlines or assertions.
-
-This Java 21 Integration is the Primary Proof for XA Mass Worker vertical
-correctness. It calls public Runtime and loopback Lab APIs and reads initial
-inventory/evidence files; it
-does not import Worker, Adapter, Server or Kernel implementations.
+This Java 21 Integration is the primary proof for Worker vertical correctness.
+It uses the [Java Runtime client](../../runtime_client_jvm/README.md) for protected
+Runtime requests. The fixture administrator prepares and owns the two RPC channels
+in `scenario-workers`; Server returns the channel ID for each Group. Direct Calls,
+Worker previews and network observations use the same client. Lab requests go
+directly to the Simulator's loopback listener. The proof independently checks its
+inventory, expected Worker and message identities, observations and evidence files.
 
 ## Claim
 

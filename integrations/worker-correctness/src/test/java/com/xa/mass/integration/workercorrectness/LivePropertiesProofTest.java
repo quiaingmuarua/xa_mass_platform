@@ -89,11 +89,17 @@ class LivePropertiesProofTest {
         Files.writeString(baseline, Jsons.toJson(Map.of("status", "succeeded", "phase", "initial",
                 "proofId", "proof", "endpointManagerId", spec.endpointManagerId(), "groups", groups)));
         AtomicInteger mutations = new AtomicInteger();
+        AtomicInteger previewAttempts = new AtomicInteger();
+        List<String> incorrectCredentials = new java.util.concurrent.CopyOnWriteArrayList<>();
         List<String> paths = new java.util.concurrent.CopyOnWriteArrayList<>();
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/", exchange -> {
             String path = exchange.getRequestURI().getPath();
             paths.add(path);
+            String authorization = exchange.getRequestHeaders().getFirst("Authorization");
+            if (path.startsWith("/api/") ? !"Bearer xak_dev_1000".equals(authorization) : authorization != null) {
+                incorrectCredentials.add(path);
+            }
             String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
             Map<String, ?> response;
             if (path.endsWith(":inputs")) {
@@ -122,6 +128,11 @@ class LivePropertiesProofTest {
                         Map.of("status", "observed", "messageType", "platform.adapter.command.succeeded", "diagnosticCode", "", "opaqueResultPayload",
                                 Jsons.toJson(Map.of("propertiesByWorkerId", snapshot)))));
             } else if (path.endsWith("/workers:preview")) {
+                if (previewAttempts.getAndIncrement() == 0) {
+                    exchange.sendResponseHeaders(503, -1);
+                    exchange.close();
+                    return;
+                }
                 String group = path.split("/")[5];
                 List<Map<String, Object>> views = new ArrayList<>();
                 for (int i = 1; i <= 50; i++) {
@@ -153,6 +164,8 @@ class LivePropertiesProofTest {
             assertEquals("mutation-not-accepted", result.get("failure"));
             assertEquals("replacement-1", result.get("stage"));
             assertEquals(1, mutations.get());
+            assertTrue(previewAttempts.get() > 1);
+            assertTrue(incorrectCredentials.isEmpty(), () -> "Incorrect credentials on " + incorrectCredentials);
             assertEquals(1L, result.get("persistedCount"));
             assertEquals(0L, result.get("sendAcceptedCount"));
             assertTrue(paths.stream().noneMatch(path -> path.contains("prepare")

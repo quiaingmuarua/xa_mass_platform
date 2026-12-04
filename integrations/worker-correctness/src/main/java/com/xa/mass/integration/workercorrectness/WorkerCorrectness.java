@@ -1,9 +1,8 @@
 package com.xa.mass.integration.workercorrectness;
 
 import com.xa.mass.integration.workercorrectness.CorrectnessOptions.Phase;
-import com.xa.mass.integration.workercorrectness.RuntimeApiClient.CallStatus;
+import com.xa.mass.client.Rpc;
 import com.xa.mass.integration.workercorrectness.RuntimeApiClient.DirectCallOutcome;
-import com.xa.mass.integration.workercorrectness.RuntimeApiClient.TaskItem;
 import com.xa.mass.integration.workercorrectness.RuntimeApiClient.TargetOutcome;
 import com.xa.mass.workerdelivery.json.Jsons;
 import java.io.IOException;
@@ -125,45 +124,43 @@ final class WorkerCorrectness {
         Duration maximumWait = Duration.ofMillis(
                 options.maximumWaitMillis()
         );
-        RuntimeApiClient api = new RuntimeApiClient(
-                options.serverBaseUrl(),
-                Duration.ofMillis(options.requestTimeoutMillis())
-        , java.util.Map.of("Authorization", "Bearer xak_dev_1000"));
-        CAPABILITY_GROUPS.forEach(group -> api.prepareRpcTask(group.workerGroupId()));
-        Map<String, Map<String, String>> inventory;
-        try {
-            inventory = WorkerSimulatorInventory.await(
-                        options.workerSimulatorLabRoot(),
-                        spec,
-                        api,
-                        maximumWait
+        try (var api = new RuntimeApiClient(options.serverBaseUrl(), Duration.ofMillis(options.requestTimeoutMillis()))) {
+            CAPABILITY_GROUPS.forEach(group -> api.prepareRpcTask(group.workerGroupId()));
+            Map<String, Map<String, String>> inventory;
+            try {
+                inventory = WorkerSimulatorInventory.await(
+                            options.workerSimulatorLabRoot(),
+                            spec,
+                            api,
+                            maximumWait
+                    );
+            } catch (WorkerSimulatorInventory.InventoryMismatch error) {
+                throw new ProofFailure(
+                        error.invariant(),
+                        error.groupId(),
+                        error.getMessage(),
+                        error.missingIds(),
+                        error.unexpectedIds(),
+                        error.inconsistentIds()
                 );
-        } catch (WorkerSimulatorInventory.InventoryMismatch error) {
-            throw new ProofFailure(
-                    error.invariant(),
-                    error.groupId(),
-                    error.getMessage(),
-                    error.missingIds(),
-                    error.unexpectedIds(),
-                    error.inconsistentIds()
-            );
-        }
-        evidence.inventory(inventory);
+            }
+            evidence.inventory(inventory);
 
-        if (phase == Phase.RESTART) {
-            Map<String, Map<String, String>> baseline = loadBaseline(
-                    options.baselineFile(phase),
-                    spec,
-                    options.proofId()
-            );
-            verifyBaseline(inventory, baseline, evidence);
-        }
+            if (phase == Phase.RESTART) {
+                Map<String, Map<String, String>> baseline = loadBaseline(
+                        options.baselineFile(phase),
+                        spec,
+                        options.proofId()
+                );
+                verifyBaseline(inventory, baseline, evidence);
+            }
 
-        awaitConnected(api, spec, inventory, evidence, maximumWait);
-        verifyProbe(api, spec, inventory, evidence);
-        verifyProperties(api, spec, inventory, evidence);
-        if (phase == Phase.INITIAL) {
-            verifyCapabilities(api, options, evidence);
+            awaitConnected(api, spec, inventory, evidence, maximumWait);
+            verifyProbe(api, spec, inventory, evidence);
+            verifyProperties(api, spec, inventory, evidence);
+            if (phase == Phase.INITIAL) {
+                verifyCapabilities(api, options, evidence);
+            }
         }
     }
 
@@ -182,7 +179,7 @@ final class WorkerCorrectness {
         int submittedCount = 0;
         int succeededCount = 0;
         for (CapabilityGroup group : CAPABILITY_GROUPS) {
-            List<TaskItem> items = new ArrayList<>();
+            List<Rpc.Item> items = new ArrayList<>();
             List<String> inputs = seeds.get(group.workerGroupId());
             int inputIndex = 0;
             for (int eventIndex = 0;
@@ -200,13 +197,13 @@ final class WorkerCorrectness {
                             + normalizeEvent(eventCode)
                             + "-"
                             + String.format("%03d", itemIndex + 1);
-                    items.add(new TaskItem(
+                    items.add(new Rpc.Item(
                             messageId,
                             eventCode,
                             Map.of(
                                     group.payloadName(),
                                     inputs.get(inputIndex++ % inputs.size())
-                            )
+                            ), Map.of("executorName", "worker.any", "input", Map.of())
                     ));
                 }
             }
@@ -215,16 +212,16 @@ final class WorkerCorrectness {
                         "Worker correctness Group must contain 50 Items"
                 );
             }
-            Map<String, CallStatus> results = api.callItems(
+            Map<String, Rpc.Result> results = api.callItems(
                     group.workerGroupId(),
                     items,
                     Math.min(options.maximumWaitMillis(), 60_000L)
             );
             Set<String> expected = items.stream()
-                    .map(TaskItem::messageId)
+                    .map(Rpc.Item::messageId)
                     .collect(java.util.stream.Collectors.toUnmodifiableSet());
             Set<String> succeeded = results.entrySet().stream()
-                    .filter(entry -> entry.getValue() == CallStatus.SUCCEEDED)
+                    .filter(entry -> "succeeded".equals(entry.getValue().status()))
                     .map(Map.Entry::getKey)
                     .collect(java.util.stream.Collectors.toUnmodifiableSet());
             if (!results.keySet().equals(expected)

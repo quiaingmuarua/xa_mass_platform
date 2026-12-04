@@ -1,8 +1,9 @@
 package com.xa.mass.integration.workercorrectness;
 
+import com.xa.mass.client.RuntimeApiException;
+import com.xa.mass.client.RuntimeClient;
 import com.xa.mass.workerdelivery.json.Jsons;
 import java.io.IOException;
-import java.net.URI;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -26,7 +27,7 @@ final class LivePropertiesProof {
     static final long PHASE_MILLIS = 120_000;
     private static final String STRING_GROUP = "scenario-string-utils-workers";
     private static final String PHONE_GROUP = "scenario-phone-number-workers";
-    private static final String DEVELOPMENT_ADMIN_AUTHORIZATION = "Bearer xak_dev_1000";
+    private final RuntimeClient runtime;
     private final CorrectnessOptions options;
     private final CorrectnessSpec spec;
     private final LivePropertiesEvidence evidence = new LivePropertiesEvidence();
@@ -37,6 +38,7 @@ final class LivePropertiesProof {
     private final long phaseDeadline = started + TimeUnit.MILLISECONDS.toNanos(PHASE_MILLIS);
 
     private LivePropertiesProof(CorrectnessOptions options, CorrectnessSpec spec) {
+        this.runtime = RuntimeApiClient.openFixtureClient(options.serverBaseUrl(), Duration.ofSeconds(2));
         this.options = options;
         this.spec = spec;
     }
@@ -51,6 +53,7 @@ final class LivePropertiesProof {
             proof.evidence.failure = error instanceof InvariantFailure ? error.getMessage()
                     : "unexpected-" + error.getClass().getSimpleName();
         } finally {
+            proof.runtime.close();
             proof.http.close();
             proof.evidence.elapsedMillis = elapsedMillis(proof.started);
             proof.evidence.write(options.evidenceFile(), options.proofId(), proof.spec.endpointManagerId());
@@ -119,7 +122,7 @@ final class LivePropertiesProof {
         Map<String, Object> groupEvidence = object(object(initial.get("groups")).get(group));
         String id = text(object(groupEvidence.get("workerIdsByLabWorkerKey")).get(key));
         String path = "/lab/v1/workers/" + encode(group) + "/" + encode(key);
-        Map<String, Object> lab = observe(() -> request(options.labBaseUrl(), "GET", path, null,
+        Map<String, Object> lab = observe(() -> labRequest("GET", path, null,
                 phaseDeadline, true), phaseDeadline);
         requireLabRun(lab, group, key, id);
         Map<String, String> properties = stringMap(lab.get("workerProperties"));
@@ -134,7 +137,7 @@ final class LivePropertiesProof {
     private long mutate(String method, Map<String, String> properties) throws Exception {
         long sent = System.nanoTime();
         evidence.mutationRequests++;
-        Map<String, Object> response = request(options.labBaseUrl(), "POST",
+        Map<String, Object> response = labRequest("POST",
                 workers.getFirst().path() + ":inputs", Map.of("eventName",
                         method.equals("PUT") ? "properties.replace" : "properties.update", "payload", properties), phaseDeadline, false);
         require(response.keySet().equals(java.util.Set.of("persisted", "sendAccepted")), "mutation-response-shape");
@@ -190,15 +193,15 @@ final class LivePropertiesProof {
         }
         require(adapterMillis >= 0 && runtimeMillis >= 0, "checkpoint-observation-deadline");
         for (Worker worker : workers) {
-            Map<String, Object> lab = observe(() -> request(options.labBaseUrl(), "GET", worker.path(),
+            Map<String, Object> lab = observe(() -> labRequest("GET", worker.path(),
                     null, phaseDeadline, true), phaseDeadline);
             requireLabRun(lab, worker.group(), worker.key(), worker.id());
             require((worker == workers.getFirst() ? expected : worker.baseline())
                     .equals(stringMap(lab.get("workerProperties"))), "lab-file-properties-mismatch");
         }
-        Map<String, Object> states = object(observe(() -> request(options.serverBaseUrl(), "POST",
-                "/api/v1/runtime-view/endpoint-managers/" + spec.endpointManagerId() + "/workers:network-observe",
-                workers.stream().map(Worker::id).toList(), phaseDeadline, true), phaseDeadline).get("statesByWorkerId"));
+        Map<String, Object> states = object(observe(() -> readRuntime(() -> runtime.operations().observeNetwork(
+                spec.endpointManagerId(), workers.stream().map(Worker::id).toList(), requestTimeout(phaseDeadline))),
+                phaseDeadline).get("statesByWorkerId"));
         for (Worker worker : workers) {
             require("connected".equals(states.get(worker.id())), "worker-connection-changed");
         }
@@ -206,11 +209,9 @@ final class LivePropertiesProof {
     }
 
     private Map<String, String> adapterSnapshot(long deadline) throws Exception {
-        Map<String, Object> response = request(options.serverBaseUrl(), "POST",
-                "/api/v1/worker-delivery/endpoint-managers/" + spec.endpointManagerId() + "/direct-calls",
-                Map.of("messageType", "platform.adapter.worker-properties.snapshot",
-                        "opaquePayload", Jsons.toJson(Map.of("workerIds", workers.stream().map(Worker::id).toList())),
-                        "waitTimeoutMillis", 1_000), deadline, true);
+        Map<String, Object> response = readRuntime(() -> runtime.operations().callAdapter(spec.endpointManagerId(),
+                "platform.adapter.worker-properties.snapshot", Jsons.toJson(Map.of("workerIds", workers.stream().map(Worker::id).toList())),
+                Duration.ofSeconds(1), requestTimeout(deadline)));
         Map<String, Object> results = object(response.get("results"));
         require(results.size() == 1, "adapter-result-identities");
         Map<String, Object> result = object(results.get(spec.endpointManagerId()));
@@ -240,8 +241,8 @@ final class LivePropertiesProof {
     private Map<String, String> runtimeSnapshot(long deadline, List<Map<String, String>> committed) throws Exception {
         Map<String, String> target = null;
         for (String group : List.of(STRING_GROUP, PHONE_GROUP)) {
-            Map<String, Object> response = request(options.serverBaseUrl(), "POST",
-                    "/api/v1/runtime-view/worker-groups/" + group + "/workers:preview", 100, deadline, true);
+            Map<String, Object> response = readRuntime(() -> runtime.operations().runtimeWorkerPreview(
+                    group, 100, requestTimeout(deadline)));
             require(response.get("unreadableCount") instanceof Number count && count.intValue() == 0,
                     "runtime-unreadable-workers");
             require(response.get("workers") instanceof List<?>, "runtime-workers-shape");
@@ -271,16 +272,31 @@ final class LivePropertiesProof {
         return target;
     }
 
-    private Map<String, Object> request(URI base, String method, String path, Object body,
-                                        long deadline, boolean observation) throws Exception {
+    private Duration requestTimeout(long deadline) {
         long remaining = Math.min(deadline, phaseDeadline) - System.nanoTime();
         require(remaining > 0, "request-deadline");
-        HttpRequest.Builder builder = HttpRequest.newBuilder(base.resolve(path))
-                .timeout(Duration.ofNanos(Math.min(TimeUnit.SECONDS.toNanos(2), remaining)))
-                .header("Content-Type", "application/json");
-        // Runtime observation routes need the public development key; Lab and exempt routes ignore it.
-        if (path.startsWith("/api/")) builder.header("Authorization", DEVELOPMENT_ADMIN_AUTHORIZATION);
-        HttpRequest request = builder
+        return Duration.ofNanos(Math.min(TimeUnit.SECONDS.toNanos(2), remaining));
+    }
+
+    private Map<String, Object> readRuntime(Read read) throws Exception {
+        try {
+            return read.get();
+        } catch (RuntimeApiException failure) {
+            if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
+            if (failure.status() == 0 || temporaryStatus(failure.status())) throw new TemporaryReadFailure();
+            throw new InvariantFailure("observation-http-rejected");
+        }
+    }
+
+    private static boolean temporaryStatus(int status) {
+        return status == 429 || status == 502 || status == 503 || status == 504;
+    }
+
+    private Map<String, Object> labRequest(String method, String path, Object body,
+                                          long deadline, boolean observation) throws Exception {
+        HttpRequest request = HttpRequest.newBuilder(options.labBaseUrl().resolve(path))
+                .timeout(requestTimeout(deadline))
+                .header("Content-Type", "application/json")
                 .method(method, body == null ? HttpRequest.BodyPublishers.noBody()
                         : HttpRequest.BodyPublishers.ofString(Jsons.toJson(body), StandardCharsets.UTF_8)).build();
         HttpResponse<String> response;
@@ -292,8 +308,7 @@ final class LivePropertiesProof {
             }
             throw new InvariantFailure("mutation-result-unknown");
         }
-        if (observation && (response.statusCode() == 429 || response.statusCode() == 502
-                || response.statusCode() == 503 || response.statusCode() == 504)) {
+        if (observation && temporaryStatus(response.statusCode())) {
             throw new TemporaryReadFailure();
         }
         require(response.statusCode() == 200, observation ? "observation-http-rejected" : "mutation-http-rejected");

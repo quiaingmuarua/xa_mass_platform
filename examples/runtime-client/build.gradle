@@ -1,0 +1,17 @@
+plugins { id 'application' }
+
+java { toolchain { languageVersion = JavaLanguageVersion.of(21) } }
+
+// This example consumes the developer's latest locally published SNAPSHOT on every build.
+configurations.configureEach {
+    resolutionStrategy.cacheChangingModulesFor 0, 'seconds'
+}
+
+dependencies {
+    def version = providers.gradleProperty('xaMassVersion').getOrElse('4.3.2-SNAPSHOT')
+    implementation "com.xa.mass:xa-mass-runtime-client:${version}"
+    // Interpret the example Handler's opaque JSON result in the caller.
+    implementation 'com.google.code.gson:gson:2.14.0'
+}
+
+application { mainClass = 'example.RuntimeExample' }

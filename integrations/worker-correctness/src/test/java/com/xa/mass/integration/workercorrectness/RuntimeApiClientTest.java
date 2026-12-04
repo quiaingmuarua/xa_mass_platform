@@ -7,8 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
-import com.xa.mass.integration.workercorrectness.RuntimeApiClient.CallStatus;
-import com.xa.mass.integration.workercorrectness.RuntimeApiClient.TaskItem;
+import com.xa.mass.client.Rpc;
 import com.xa.mass.workerdelivery.json.Jsons;
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -30,8 +29,7 @@ class RuntimeApiClientTest {
                 "unreadableCount", 0, "workers", List.of(Map.of(
                         "workerGroupId", "group-1", "workerId", "worker-1", "workerProperties", properties.get())))));
         server.start();
-        try {
-            RuntimeApiClient client = new RuntimeApiClient(baseUri(server), Duration.ofSeconds(2), java.util.Map.of("Authorization", "Bearer xak_dev_1000"));
+        try (var client = new RuntimeApiClient(baseUri(server), Duration.ofSeconds(2))) {
             assertEquals(Map.of(), client.previewWorkerIdentities("group-1"));
             properties.set(Map.of("labInventoryKey", "workers.jsonl", "labInventoryLine", "1"));
             assertEquals(Map.of("workers.jsonl:1", "worker-1"), client.previewWorkerIdentities("group-1"));
@@ -43,7 +41,7 @@ class RuntimeApiClientTest {
     }
 
     @Test
-    void callsManagedTaskBatchAndReturnsOnlyStatuses() throws Exception {
+    void callsManagedTaskBatchWithCorrelatedResults() throws Exception {
         AtomicReference<String> path = new AtomicReference<>();
         AtomicReference<Map<String, Object>> requestBody = new AtomicReference<>();
         HttpServer server = HttpServer.create(
@@ -59,27 +57,23 @@ class RuntimeApiClientTest {
             path.set(exchange.getRequestURI().getPath());
             requestBody.set(readBody(exchange));
             respond(exchange, Map.of(
-                    "message-1", Map.of("status", "succeeded"),
+                    "message-1", Map.of("status", "succeeded", "opaqueResultPayload", "{}"),
                     "message-2", Map.of("status", "failed"),
                     "message-3", Map.of("status", "not_observed")
             ));
         });
         server.start();
-        try {
-            RuntimeApiClient client = new RuntimeApiClient(
-                    baseUri(server),
-                    Duration.ofSeconds(2)
-            , java.util.Map.of("Authorization", "Bearer xak_dev_1000"));
-
+        try (var client = new RuntimeApiClient(baseUri(server), Duration.ofSeconds(2))) {
             client.prepareRpcTask("group-1");
+            var any = Map.<String, Object>of("executorName", "worker.any", "input", Map.of());
             assertEquals(Map.of(
-                    "message-1", CallStatus.SUCCEEDED,
-                    "message-2", CallStatus.FAILED,
-                    "message-3", CallStatus.NOT_OBSERVED
+                    "message-1", new Rpc.Result("succeeded", "{}"),
+                    "message-2", new Rpc.Result("failed", null),
+                    "message-3", new Rpc.Result("not_observed", null)
             ), client.callItems("group-1", List.of(
-                    new TaskItem("message-1", "event.one", Map.of()),
-                    new TaskItem("message-2", "event.two", Map.of()),
-                    new TaskItem("message-3", "event.three", Map.of())
+                    new Rpc.Item("message-1", "event.one", Map.of(), any),
+                    new Rpc.Item("message-2", "event.two", Map.of(), any),
+                    new Rpc.Item("message-3", "event.three", Map.of(), any)
             ), 500L));
             assertEquals(
                     "/api/v1/tasks/correctness-rpc-group-1/items:call"
