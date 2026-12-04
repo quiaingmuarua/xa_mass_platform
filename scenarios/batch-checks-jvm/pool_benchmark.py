@@ -1,8 +1,7 @@
 """Opt-in, isolated A/B workload; observation fixture never enters a production artifact."""
 from __future__ import annotations
-from run_acceptance import approval_input, caller_headers, task_observations
+from contextlib import contextmanager
 import functools
-
 import hashlib
 import json
 import os
@@ -10,9 +9,107 @@ import platform
 from pathlib import Path
 import statistics
 import subprocess
+import tempfile
 import time
+import urllib.request
 import uuid
 import zipfile
+
+
+def require(condition, message):
+    if not condition:
+        raise AssertionError(message)
+
+
+@contextmanager
+def benchmark_configuration(baseline):
+    """Pin window and Handler behavior for the A/B measurements."""
+    if baseline:
+        previous = os.environ.get("SPRING_APPLICATION_JSON")
+        configuration = json.loads(previous) if previous else {}
+        for group in ("app-a-sim", "app-b-sim"):
+            prefix = f"xa.mass.worker-matching.groups.{group}.assignment-window"
+            configuration[f"{prefix}.max-assignments"] = 1000
+            configuration[f"{prefix}.window-millis"] = 60000
+        os.environ["SPRING_APPLICATION_JSON"] = json.dumps(configuration)
+        try:
+            yield {}
+        finally:
+            if previous is None:
+                os.environ.pop("SPRING_APPLICATION_JSON", None)
+            else:
+                os.environ["SPRING_APPLICATION_JSON"] = previous
+        return
+
+    window = "xa.mass.worker-assembly.target-pools.pools.batch-check-target.fixed-window"
+    overrides = {f"{window}.max-count": 1000, f"{window}.window-millis": 60000}
+    for group in ("app-a-sim", "app-b-sim"):
+        projections = f"xa.mass.worker-assembly.feedback-projections.groups.{group}"
+        aw = f"{projections}.assignment-windows[0]"
+        fc = f"{projections}.failure-cooldowns[0]"
+        overrides.update({
+            f"{aw}.timestamp-property": "lastAssignedAt",
+            f"{aw}.count-property": "windowAssignmentCount",
+            f"{aw}.window-millis": 60000,
+            f"{aw}.message-events[0]": "extension.worker.app.registration.check",
+            f"{fc}.streak-property": "batchCheckConsecutiveFailures",
+            f"{fc}.cooldown-until-property": "batchCheckCooldownUntil",
+            f"{fc}.failure-threshold": 1000,
+            f"{fc}.cooldown-millis": 30000,
+            f"{fc}.message-events[0]": "extension.worker.app.registration.check",
+        })
+    source = Path(__file__).resolve().parent / "src/main/resources/batch-checks/preview-configuration.json"
+    configuration = json.loads(source.read_text(encoding="utf-8"))
+    configuration["checks"]["app-a-registration"]["parameters"] = {
+        "ranges": {"registered": [0, 1000], "unregistered": [1000, 1000], "failed": [1000, 1000]}, "delayMs": [0, 0],
+    }
+    with tempfile.TemporaryDirectory(prefix="batch-checks-benchmark-") as directory:
+        seed = Path(directory) / "seed.json"
+        seed.write_text(json.dumps(configuration), encoding="utf-8")
+        overrides["xa.mass.scenarios.batch-checks.configuration.seed"] = seed.as_uri()
+        yield overrides
+
+
+def approval_input(run, api, task_id, item_count):
+    quote = api(run.url, f"/api/v1/batch-checks/tasks/{task_id}/credits")
+    require(quote["itemCount"] == item_count and quote["amount"] == quote["seedCount"] * quote["unitPrice"],
+            "Charge quote differs from persisted input")
+    return {"expectedItemCount": item_count, "credits": {"requestId": str(uuid.uuid4()),
+            "expectedSeedCount": quote["seedCount"], "expectedAmount": quote["amount"]}}
+
+
+def prepare_input(run, api, headers):
+    api(run.url, "/api/v1/users/1000/credits/adjustments", {
+        "requestId": str(uuid.uuid4()), "delta": 1_000_000, "reason": "Batch Checks acceptance fixture"})
+    task_id = api(run.url, "/api/v1/batch-checks/tasks", {
+        "requestId": "benchmark", "checkId": "app-a-registration", "country": "CN"})["taskId"]
+    require(api(run.url, "/api/v1/projects/batch-checks/tasks:stats", [task_id])[task_id]["total"] == 0,
+            "Creation imported work implicitly")
+    numbers = [f"+8613800{index:06d}" for index in range(1360)]
+    upload = urllib.request.Request(run.url + f"/api/v1/batch-checks/tasks/{task_id}/seeds:import",
+        data="\n".join(numbers).encode("utf-8"),
+        headers={"Content-Type": "text/plain;charset=UTF-8", **headers}, method="POST")
+    with urllib.request.urlopen(upload, timeout=15) as response:
+        receipt = json.load(response)
+    item_count = len(numbers)  # This benchmark fixes registration at one seed per Item.
+    require(receipt["uniqueCount"] == receipt["itemCount"] == receipt["addedCount"] == item_count,
+            "Benchmark input counts")
+    return task_id
+
+
+def task_observations(run, api, task_id):
+    """The workload composes independent descriptor/count/business-content observations."""
+    entry = api(run.url, "/api/v1/projects/batch-checks/tasks/" + task_id)
+    counts = api(run.url, "/api/v1/projects/batch-checks/tasks:stats", [task_id])[task_id]
+    results = api(run.url, "/api/v1/batch-checks/tasks/" + task_id + "/results")
+    require(set(results) == {"taskId", "results", "truncated"} and results["taskId"] == task_id, "Business view shape changed")
+    metadata = entry["task"]["metadata"]
+    task = {**metadata, "taskId": task_id, "workerGroupId": entry["task"]["workerGroupId"],
+            "state": entry["scoreBand"], "totalCount": counts["total"], "activeCount": counts["countsByTag"]["1"],
+            "failedCount": counts["countsByTag"]["5"],
+            "succeededCount": sum(counts["countsByTag"][str(tag)] for tag in range(6, 10)),
+            "simulation": json.loads(metadata["contractParameters"])}
+    return {"task": task, "results": results["results"], "resultsTruncated": results["truncated"]}
 
 
 def compile_observer(root, output):
@@ -40,7 +137,7 @@ def compile_observer(root, output):
     return os.pathsep.join(map(str, [observer, *dependencies])), hashlib.sha256(source.read_bytes()).hexdigest()
 
 
-def benchmark(preview, root, output, port, baseline, configure, create_import_approve, request, require, *, redis_url="redis://127.0.0.1:6379/15"):
+def benchmark(preview, root, output, port, baseline, *, redis_url="redis://127.0.0.1:6379/15"):
     classpath, observer_hash = compile_observer(root, output)
 
     class ObservedPreview(preview.Preview):
@@ -65,8 +162,7 @@ def benchmark(preview, root, output, port, baseline, configure, create_import_ap
             folder = output / ("run-" + str(repetition))
             inventory = folder / "private" / ("inventory-" + uuid.uuid4().hex) / "data/scenario-workers"
             run = ObservedPreview(1, port, root=root, output=folder / "private", sandbox_root=inventory, app_count=20, redis_url=redis_url)
-            with configure(baseline=baseline, window_millis=60000,
-                           parameters_by_check={"app-a-registration": {"ranges": {"registered": [0,1000], "unregistered": [1000,1000], "failed": [1000,1000]}, "delayMs": [0,0]}}) as overrides:
+            with benchmark_configuration(baseline) as overrides:
                 if not baseline:
                     run.server_overrides = overrides
                 with run:
@@ -78,16 +174,17 @@ def benchmark(preview, root, output, port, baseline, configure, create_import_ap
                         sample = preview.http(run.url, "/api/v1/runtime-view/worker-groups/app-a-sim/workers:preview", 100)
                         return ids <= {row["workerId"] for row in sample["workers"] if row["workerProperties"].get("application") == "app-a"}
                     run.wait_for(ready, 15, "benchmark Facts publication")
-                    case = request("benchmark", "app-a", 0, 1360, ([0, 1000], [1000, 1000], [1000, 1000]), [0, 0])
-                    task_id = create_import_approve(run, preview.http, case, approve=False)
+                    headers = {"Authorization": "Bearer " + preview.local_runtime.DEVELOPMENT_ADMIN_KEY}
+                    api = functools.partial(preview.http, headers=headers)
+                    task_id = prepare_input(run, api, headers)
                     preview.http(run.url, "/__benchmark/batch-checks/start", {})
                     started = time.perf_counter()
-                    preview.http(run.url, f"/api/v1/tasks/{task_id}/approve", approval_input(run, preview.http, task_id, 1360, case["userId"]), headers=caller_headers(case["userId"], "admin"))
+                    api(run.url, f"/api/v1/tasks/{task_id}/approve", approval_input(run, api, task_id, 1360))
                     detail = {}
 
                     def completed():
                         nonlocal detail
-                        detail = task_observations(run, functools.partial(preview.http, headers=caller_headers("1000", "admin")), task_id)
+                        detail = task_observations(run, api, task_id)
                         task = detail["task"]
                         return task["state"] == "terminal" and task["activeCount"] == 0
                     run.wait_for(completed, 180, "benchmark completion")

@@ -2,6 +2,16 @@
   "schemaVersion": 1,
   "cases": [
     {
+      "path": "runtime_client_jvm/src/main/java/com/xa/mass/client/RuntimeClient.java",
+      "lanes": ["jvm_contracts", "worker_correctness", "product_coexistence"],
+      "reason": "The Java Runtime client supplies HTTP identity and operations to both external proof callers."
+    },
+    {
+      "path": "examples/runtime-client/build.gradle",
+      "lanes": ["jvm_contracts"],
+      "reason": "The standalone Java example compiles against the local Maven publication."
+    },
+    {
       "path": ".github/actions/setup-jvm/action.yml",
       "lanes": [
         "jvm_contracts",
@@ -381,9 +391,12 @@
         "jvm_contracts",
         "worker_correctness",
         "worker_convergence_health",
-        "worker_dynamic_matching"
+        "worker_dynamic_matching",
+        "runtime_distribution",
+        "product_coexistence",
+        "sms_reception_preview"
       ],
-      "reason": "The shared strict materializer defines the separate Correctness and Convergence worlds; Worker Loaded Capacity and Recovery Stability consumes it through its own nightly workflow."
+      "reason": "Worker Correctness, Dynamic Matching, Convergence Health, Product Coexistence and SMS Preview materialize their inventories with this helper. Runtime Distribution packages it in the Simulator kit."
     },
     {
       "path": "integrations/worker-convergence-health/src/main/java/com/xa/mass/integration/workerlab/WorkerStateConvergenceMain.java",
@@ -744,7 +757,7 @@
         "jvm_contracts",
         "product_coexistence"
       ],
-      "reason": "Source and ZIP batch-checks oracles run in the existing finite scenario lane."
+      "reason": "One Batch Checks runner exercises the shipped checks, new configuration activation and existing TargetPool recovery."
     },
     {
       "path": "scenarios/message-campaigns-jvm/src/main/java/com/xa/mass/scenario/messages/MessageTaskService.java",
@@ -818,6 +831,26 @@
         "product_coexistence"
       ],
       "reason": "Small CI and explicit 1k acceptance use product, Runtime and Lab inputs only."
+    },
+    {
+      "path": "integrations/scenario-coexistence/test_run_proof.py",
+      "lanes": ["product_coexistence"],
+      "reason": "Product Coexistence runs the business harness contract tests."
+    },
+    {
+      "path": "integrations/scenario-coexistence/run_retention_proof.py",
+      "lanes": ["jvm_contracts"],
+      "reason": "Ordinary Proof runs the focused SQLite archive evidence test. Scenario Nightly executes the full finite retention workload."
+    },
+    {
+      "path": "integrations/scenario-coexistence/test_run_retention_proof.py",
+      "lanes": ["jvm_contracts"],
+      "reason": "The JVM Contracts job runs this deterministic archive evidence test."
+    },
+    {
+      "path": "integrations/scenario-coexistence/run_rpc_result_proof.py",
+      "lanes": [],
+      "reason": "RPC Result consumption and idle expiry run on explicit request."
     },
     {
       "path": "worker_simulator_jvm/config/lab.json",
@@ -1534,8 +1567,8 @@
     },
     {
       "path": "integrations/worker_proof_support/process_sampling.py",
-      "lanes": ["jvm_contracts", "runtime_distribution", "worker_correctness", "worker_dynamic_matching", "worker_convergence_health"],
-      "reason": "The nightly and shipped external consumer share resource-sampling behavior; public load is not automatically selected."
+      "lanes": ["jvm_contracts", "runtime_distribution"],
+      "reason": "Loaded Recovery tests resource sampling in JVM Contracts and the Simulator kit ships the helper to external consumers."
     },
     {
       "path": ".github/scripts/prepare_external_release_load.py",
@@ -1544,12 +1577,13 @@
     },
     {
       "path": "integrations/worker_proof_support/test_processes.py",
-      "lanes": [
-        "jvm_contracts",
-        "worker_convergence_health",
-        "worker_correctness"
-      ],
-      "reason": "Process lifecycle contracts run with their actual consumers."
+      "lanes": ["jvm_contracts"],
+      "reason": "JVM Contracts executes the shared process-helper unit tests."
+    },
+    {
+      "path": "integrations/worker_proof_support/test_scenario_inventory.py",
+      "lanes": ["jvm_contracts"],
+      "reason": "JVM Contracts executes the shared inventory unit tests."
     },
     {
       "path": "distribution/server/local_runtime.py",

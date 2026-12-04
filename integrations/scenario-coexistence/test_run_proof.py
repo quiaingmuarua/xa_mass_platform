@@ -299,14 +299,19 @@ class ScenarioSummaryTest(unittest.TestCase):
         def __exit__(self, *_):
             return False
 
-    def execute(self, scenario, action):
-        run = self.Run(host="host", url="runtime", frontend=Path("frontend"), artifacts={}, peaks={})
+    def execute(self, scenario, action, *, frontend=Path("frontend"), docs_error=None):
+        run = self.Run(host="host", url="runtime", frontend=frontend, artifacts={}, peaks={})
         with TemporaryDirectory() as directory:
             output = Path(directory)
             (output / "private").mkdir()
-            with patch.object(proof, "all_pages", return_value=[]), patch.object(proof, scenario, side_effect=action), \
-                    patch.object(proof, "verify_docs_delivery", return_value={"pages": 4}):
+            with patch.object(proof, "all_pages", return_value=[]), \
+                    patch.object(proof, scenario.replace("-", "_"), side_effect=action), \
+                    patch.object(proof, "verify_docs_delivery", return_value={"pages": 4}, side_effect=docs_error) as docs:
                 result = proof.execute_scenario(run, scenario, output)
+                if scenario == "functional":
+                    docs.assert_called_once_with(run.url, frontend)
+                else:
+                    docs.assert_not_called()
             private_failure = output / "private" / "failure.txt"
             return result, private_failure.read_text(encoding="utf-8") if private_failure.exists() else None
 
@@ -323,7 +328,8 @@ class ScenarioSummaryTest(unittest.TestCase):
         result, _ = self.execute("functional", fail)
         self.assertFalse(result["passed"])
         self.assertEqual("latest-result-export", result["failedStage"])
-        self.assertEqual(["startup", "inventory", "shared-worker-control-send", "completed-task-receipts"], result["completedStages"])
+        self.assertEqual(["startup", "documentation", "inventory", "shared-worker-control-send", "completed-task-receipts"], result["completedStages"])
+        self.assertEqual({"pages": 4}, result["documentation"])
         self.assertEqual([checkpoint], result["checkpoints"])
         self.assertEqual("AssertionError", result["failureType"])
 
@@ -347,11 +353,34 @@ class ScenarioSummaryTest(unittest.TestCase):
             proof.begin_stage(run, "latest-result-export")
             return {"passed": True}
 
-        result, failure = self.execute("functional", succeed)
-        self.assertTrue(result["passed"])
-        self.assertEqual(["startup", "inventory", "latest-result-export", "shutdown"], result["completedStages"])
-        self.assertNotIn("failedStage", result)
-        self.assertIsNone(failure)
+        for frontend in (Path("source/frontend"), Path("extracted/frontend")):
+            with self.subTest(frontend=frontend):
+                result, failure = self.execute("functional", succeed, frontend=frontend)
+                self.assertTrue(result["passed"])
+                self.assertEqual(["startup", "documentation", "inventory", "latest-result-export", "shutdown"], result["completedStages"])
+                self.assertEqual({"pages": 4}, result["documentation"])
+                self.assertNotIn("failedStage", result)
+                self.assertIsNone(failure)
+
+    def test_documentation_failure_stops_functional_before_business_checks(self):
+        calls = []
+        result, failure = self.execute("functional", lambda run: calls.append(run), docs_error=AssertionError("Docs mismatch"))
+        self.assertEqual([], calls)
+        self.assertFalse(result["passed"])
+        self.assertEqual("documentation", result["failedStage"])
+        self.assertEqual(["startup"], result["completedStages"])
+        self.assertNotIn("documentation", result)
+        self.assertEqual("Docs mismatch", failure)
+
+    def test_other_scenarios_run_their_workload_independently(self):
+        for scenario in ("pool-selection", "lifecycle", "load-1k", "messages-send-100k"):
+            with self.subTest(scenario=scenario):
+                result, failure = self.execute(scenario, lambda run: {"passed": True, "business": scenario})
+                self.assertTrue(result["passed"])
+                self.assertEqual(scenario, result["business"])
+                self.assertNotIn("documentation", result)
+                self.assertNotIn("documentation", result.get("completedStages", []))
+                self.assertIsNone(failure)
 
 
 if __name__ == "__main__":

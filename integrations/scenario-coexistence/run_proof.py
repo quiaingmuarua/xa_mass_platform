@@ -928,14 +928,16 @@ def execute_scenario(run, scenario, output):
     try:
         with run:
             print("Shared Server and Host ready; beginning " + scenario, flush=True)
-            documentation = verify_docs_delivery(run.url, run.frontend)
+            if scenario == "functional":
+                begin_stage(run, "documentation")
+                result["documentation"] = verify_docs_delivery(run.url, run.frontend)
             if small:
                 begin_stage(run, "inventory")
             run.input_workers_by_id = {worker["workerId"]: worker
                                        for worker in all_pages(run.host, "/lab/v1/messages/inventory")}
-            result = {"functional": functional, "pool-selection": pool_selection,
-                      "lifecycle": lifecycle, "load-1k": load_1k, "messages-send-100k": messages_send_100k}[scenario](run)
-            result["documentation"] = documentation
+            action = {"functional": functional, "pool-selection": pool_selection,
+                      "lifecycle": lifecycle, "load-1k": load_1k, "messages-send-100k": messages_send_100k}[scenario]
+            result.update(action(run))
             if small:
                 begin_stage(run, "shutdown")
         if small:

@@ -100,6 +100,8 @@ jobs:
       - name: Verify JVM contracts and owner boundaries
         run: >-
           ./gradlew --no-daemon --continue
+          :runtime_client_jvm:build
+          :runtime_client_jvm:publish
           :transport:worker-delivery-contract:build
           :kernel_jvm:build
           :worker_matching_jvm:build
@@ -120,9 +122,11 @@ jobs:
           :integrations:worker-loaded-recovery:build
           :integrations:worker-call-performance:build
           :distribution:server:verifyPlatformDiagnosticCodes
+      - name: Compile standalone Runtime SDK consumer
+        run: ./gradlew -p examples/runtime-client build --console=plain
       - name: Verify installed Simulator single-file entry
         run: python3 -m unittest discover -s worker_simulator_jvm/src/test/python -p 'test_*.py'
-      - name: Verify Worker inventory and loaded recovery runner contracts
+      - name: Verify Worker and retention runner contracts
         run: |
           python3 -m unittest \
             integrations.worker_proof_support.test_scenario_inventory \
@@ -139,6 +143,9 @@ jobs:
           python3 -m unittest discover \
             -s integrations/worker-call-performance \
             -p 'test_*.py'
+          python3 -m unittest discover \
+            -s integrations/scenario-coexistence \
+            -p 'test_run_retention_proof.py'
       - name: Summarize JVM proof
         if: always()
         run: >-

@@ -39,7 +39,7 @@ def explain(base: str) -> int:
             for lane, rules in filters.items()
             if lane_matches(path, rules)
         )
-        print(f"file {path}: {', '.join(lanes) if lanes else 'docs-only'}")
+        print(f"file {path}: {', '.join(lanes) if lanes else 'no path-selected lane'}")
         for lane in lanes:
             selected.setdefault(lane, []).append(path)
 

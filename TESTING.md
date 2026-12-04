@@ -68,9 +68,11 @@ python scenarios/sms-reception-jvm/run_acceptance.py --scenario concurrency
 ```
 
 [Batch Checks](scenarios/batch-checks-jvm/README.md#装配与证明) uses the existing finite
-scenario lane for composition, allocation projection, assignment-window and
-source/fresh-ZIP execution changes. Its Owner defines fixtures and observation
-bounds; [Product Coexistence](doc/testing/proof-registry.md#product_coexistence)
+scenario lane for composition, allocation projection and assignment-window changes.
+Ordinary PRs run the complete Batch Checks workload once against the freshly
+extracted Preview ZIP. Local source staging and extracted archives use the same
+`run_acceptance.py` entry point. Its Owner defines fixtures and observation
+bounds. [Product Coexistence](doc/testing/proof-registry.md#product_coexistence)
 registers the claims without promoting projections to reliable counters or quotas.
 Scenario-local real-file tests cover persistence, process-exclusive ownership, content-fingerprint
 conflicts, atomic publication failures and unknown-save readback; the same composition lane covers App C configuration activation and real
@@ -81,7 +83,8 @@ changes use new scopes; raw execution and CSV are checked without claiming old-d
 
 [Scenario Coexistence](integrations/scenario-coexistence/README.md) runs functional,
 Pool-selection and lifecycle scenarios against source artifacts; fresh ZIP repeats
-functional and Pool selection. Its independent CI steps retain later outcomes
+functional and Pool selection. The functional run checks documentation delivery
+once per artifact. Its independent CI steps retain later outcomes
 after a failure while every required failure still fails the job. The larger dual
 workload is explicit/manual:
 
@@ -109,6 +112,9 @@ exercising real `assignment-window` saturation/rollover, mixed `demo-sim` batch
 capabilities, mid-batch Worker stop/restart perturbation, and continuous
 resource sampling) and `batch-checks-retention`
 (`python integrations/scenario-coexistence/run_retention_proof.py`).
+Changes to the retention runner select its local SQLite evidence test in JVM Contracts.
+The [RPC Result memory workload](integrations/scenario-coexistence/README.md#rpc-result-memory-proof)
+in the same directory runs manually.
 SMS + Messages `load-1k` remains an explicit manual `workflow_dispatch` option
 on `.github/workflows/product-coexistence.yml`.
 

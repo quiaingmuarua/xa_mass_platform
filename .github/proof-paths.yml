@@ -1,4 +1,8 @@
 jvm_contracts:
+  - 'runtime_client_jvm/**'
+  - 'examples/runtime-client/**'
+  - 'integrations/scenario-coexistence/run_retention_proof.py'
+  - 'integrations/scenario-coexistence/test_run_retention_proof.py'
   - '.github/scripts/check_credentials.py'
   - '.github/scripts/test_check_credentials.py'
   - 'server_boot_jvm/src/main/resources/application-consumer.yaml'
@@ -96,6 +100,9 @@ runtime_boundary:
   - '.github/scripts/summarize_junit.py'
   - '!**/*.md'
 worker_correctness:
+  - '!integrations/worker_proof_support/process_sampling.py'
+  - '!integrations/worker_proof_support/test_*.py'
+  - 'runtime_client_jvm/**'
   - 'kernel_jvm/src/main/java/com/xa/mass/kernel/assignment/RefillTarget.java'
   - 'kernel_jvm/src/main/java/com/xa/mass/kernel/assignment/WorkerQuery.java'
   - 'kernel_jvm/src/main/java/com/xa/mass/kernel/task/TaskRuntime.java'
@@ -158,8 +165,9 @@ worker_correctness:
   - '.github/actions/setup-jvm/**'
   - '!**/*.md'
 worker_dynamic_matching:
+  - '!integrations/worker_proof_support/process_sampling.py'
   - '!integrations/worker_proof_support/processes.py'
-  - '!integrations/worker_proof_support/test_processes.py'
+  - '!integrations/worker_proof_support/test_*.py'
   - 'server_boot_jvm/src/main/resources/application-consumer.yaml'
   - 'integrations/worker_proof_support/platform-runtime.yaml'
   - 'server_boot_jvm/src/main/resources/application.yaml'
@@ -202,6 +210,8 @@ worker_dynamic_matching:
   - '.github/actions/setup-jvm/**'
   - '!**/*.md'
 worker_convergence_health:
+  - '!integrations/worker_proof_support/process_sampling.py'
+  - '!integrations/worker_proof_support/test_*.py'
   - 'server_boot_jvm/src/main/resources/application-consumer.yaml'
   - 'integrations/worker_proof_support/platform-runtime.yaml'
   - 'server_boot_jvm/src/main/resources/application.yaml'
@@ -376,6 +386,7 @@ runtime_distribution:
   - 'integrations/worker-loaded-recovery/run_external_loaded.py'
   - 'integrations/worker_proof_support/process_sampling.py'
   - 'integrations/worker_proof_support/processes.py'
+  - 'integrations/worker_proof_support/scenario_inventory.py'
   - '.github/scripts/test_staging_runtime_proof.py'
   - 'distribution/docs_http_proof.py'
   - 'frontend/docs/**'
@@ -447,6 +458,8 @@ runtime_distribution:
   - '.github/scripts/test_prepare_release.py'
   - '!**/*.md'
 product_coexistence:
+  - 'runtime_client_jvm/**'
+  - 'integrations/worker_proof_support/scenario_inventory.py'
   - 'distribution/docs_http_proof.py'
   - 'distribution/archive_tools.py'
   - 'integrations/worker_proof_support/platform-runtime.yaml'
@@ -467,7 +480,8 @@ product_coexistence:
   - 'transport/java-worker/**'
   - 'transport/netty-adapter/**'
   - 'frontend/**'
-  - 'integrations/scenario-coexistence/**'
+  - 'integrations/scenario-coexistence/run_proof.py'
+  - 'integrations/scenario-coexistence/test_run_proof.py'
   - 'settings.gradle'
   - 'build.gradle'
   - 'gradle.properties'
@@ -480,6 +494,7 @@ product_coexistence:
   - '.github/proof-paths.yml'
   - '!**/*.md'
 sms_reception_preview:
+  - 'integrations/worker_proof_support/scenario_inventory.py'
   - 'scenarios/sms-reception-jvm/**'
   - 'worker_simulator_jvm/**'
   - 'frontend/**'
