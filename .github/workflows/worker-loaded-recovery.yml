@@ -4,6 +4,17 @@ on:
   schedule:
     - cron: "0 18 * * *"
   workflow_dispatch:
+    inputs:
+      suite:
+        description: Which nightly Worker stability suite to run
+        type: choice
+        default: all
+        options:
+          - all
+          - loaded-recovery
+          - convergence-state
+          - convergence-task-fault
+          - dynamic-matching-1k
 
 permissions:
   contents: read
@@ -18,6 +29,7 @@ env:
 jobs:
   worker-loaded-recovery:
     name: Worker Loaded Capacity + Recovery Stability
+    if: github.event_name == 'schedule' || inputs.suite == 'all' || inputs.suite == 'loaded-recovery'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     services:
@@ -74,5 +86,97 @@ jobs:
             build/worker-loaded-recovery-proof/*.log
             integrations/worker-loaded-recovery/build/test-results/test/**
             integrations/worker-loaded-recovery/build/reports/tests/test/**
+          if-no-files-found: ignore
+          retention-days: 7
+
+  worker-convergence-health:
+    name: Worker Convergence Health (${{ matrix.scenario }})
+    if: >-
+      github.event_name == 'schedule' ||
+      inputs.suite == 'all' ||
+      (inputs.suite == 'convergence-state' && matrix.scenario == 'state') ||
+      (inputs.suite == 'convergence-task-fault' && matrix.scenario == 'task-fault')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario:
+          - state
+          - task-fault
+    services:
+      redis:
+        image: redis:7.4.10
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: ./.github/actions/setup-jvm
+      - name: Prove Worker convergence health
+        run: >-
+          python3 integrations/worker-convergence-health/run_worker_convergence_health.py
+          --scenario "${{ matrix.scenario }}"
+          --redis-url redis://127.0.0.1:6379/15
+          --output-root "$GITHUB_WORKSPACE/build/worker-convergence-health-proof"
+      - name: Summarize Worker convergence health proof
+        if: always()
+        run: |
+          if [ "${{ job.status }}" = "success" ]; then
+            echo "- **Worker Convergence Health (${{ matrix.scenario }}):** succeeded" \
+              >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "- **Worker Convergence Health (${{ matrix.scenario }}):** failed; inspect scenario evidence" \
+              >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Upload Worker convergence evidence
+        if: always()
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: worker-convergence-health-${{ matrix.scenario }}-${{ github.run_attempt }}
+          path: |
+            build/worker-convergence-health-proof/**
+          if-no-files-found: ignore
+          retention-days: 7
+
+  worker-dynamic-matching-1k:
+    name: Worker Dynamic Matching (1k Workers)
+    if: github.event_name == 'schedule' || inputs.suite == 'all' || inputs.suite == 'dynamic-matching-1k'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    services:
+      redis:
+        image: redis:7.4.10
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: ./.github/actions/setup-jvm
+      - name: Prove 1,000-Worker dynamic matching and Host restart identity retention
+        run: >-
+          python3 integrations/worker-dynamic-matching/run_worker_dynamic_matching.py
+          --redis-url redis://127.0.0.1:6379/15
+          --workers-per-group 500
+          --background-items 50000
+          --output-root "$GITHUB_WORKSPACE/build/worker-dynamic-matching-1k-proof"
+      - name: Upload 1k dynamic matching evidence
+        if: always()
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: worker-dynamic-matching-1k-${{ github.run_attempt }}
+          path: |
+            build/worker-dynamic-matching-1k-proof/evidence/worker-dynamic-matching.json
+            build/worker-dynamic-matching-1k-proof/runtime-server.log
+            build/worker-dynamic-matching-1k-proof/scenario-host.log
+            build/worker-dynamic-matching-1k-proof/scenario-host-restart.log
           if-no-files-found: ignore
           retention-days: 7

@@ -18,9 +18,8 @@ Android 设备和测试网关。认证或公网连接能力的改动也不默认
 | 算法、参数校验、合法状态、受控并发次序 | focused Owner JVM tests |
 | Redis 原子性、精确 fence、实际命令成本 | real Redis Owner |
 | HTTP、DTO、Adapter/Worker 协议跨界 | Runtime Boundary |
-| Worker 身份、路由、Properties 与能力闭环 | Worker Correctness |
-| 活属性变化下真正选中并执行的 Worker | Worker Dynamic Matching |
-| 已建立故障后的命名工作与状态恢复 | Worker Convergence Health |
+| 活属性变化下真正选中执行的 Worker 与 Host 重启身份保持 | Worker Dynamic Matching（PR 跑 200-Worker 高密度规模，Nightly 跑 1,000-Worker） |
+| 已建立故障后的 1k-Worker 命名工作与状态恢复 | Worker Convergence Health（Nightly / 手动） |
 | 负载、Worker 收缩、多次重启和资源稳定 | Worker Loaded Recovery |
 | Android 进程、原 run Reporter 与设备交互 | Android Host / APK / Emulator 对应阶段 |
 | 业务转换、后续回执、多个场景共存 | Scenario composition 与 source/ZIP acceptance |

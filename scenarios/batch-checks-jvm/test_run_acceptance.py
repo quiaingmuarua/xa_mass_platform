@@ -1,140 +1,293 @@
-import unittest
+import hashlib
 import io
-import tempfile
-from contextlib import redirect_stdout, redirect_stderr
-from types import SimpleNamespace
-import run_acceptance as acceptance
 import json
 import os
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+import unittest
+from unittest.mock import Mock, patch
 from urllib.parse import urlparse
 from urllib.request import url2pathname
-from unittest.mock import patch
-from run_acceptance import caller_headers, hash_value, request, creation_input, regression_window_configuration
+
+import pool_benchmark
+import run_acceptance as proof
 
 
-class BatchCheckProofTest(unittest.TestCase):
-    def test_text_creation_does_not_invent_phone_options(self):
-        self.assertEqual({"requestId": "demo", "checkId": "uint32-prime"},
-                         creation_input({"userId": "1000", "requestId": "demo", "checkId": "uint32-prime", "numbers": ["17"]}))
+def digest(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
 
-    def read_seed(self, overrides):
-        path = Path(url2pathname(urlparse(overrides["xa.mass.scenarios.batch-checks.configuration.seed"]).path))
-        return path, json.loads(path.read_text(encoding="utf-8"))
 
-    def test_sequential_configuration_fixtures_do_not_rebind_ports_from_a_closed_run(self):
-        retained_ports = set()
-        runs = []
+class ConfiguredCheckLauncherTest(unittest.TestCase):
+    def test_benchmark_routes_without_staging_or_starting_the_java_functional_proof(self):
+        with TemporaryDirectory() as directory, redirect_stdout(io.StringIO()):
+            root = Path(directory).resolve()
+            out = root / "proof"
+            redis_url = "redis://127.0.0.1:6381/15"
+            with patch.object(proof, "load_preview") as load, patch.object(pool_benchmark, "benchmark", return_value={}) as bench:
+                proof.main(["--root", str(root), "--benchmark", "--baseline", "--redis-url", redis_url,
+                            "--output", str(out), "--port", "18730"])
+                load.assert_called_once_with(root, False)
+                bench.assert_called_once_with(load.return_value, root, out, 18730, True, redis_url=redis_url)
+                proof.main(["--build", "--benchmark", "--output", str(out)])
+                load.assert_called_with(proof.SOURCE_PREVIEW.resolve(), True)
+                bench.assert_called_with(load.return_value, proof.SOURCE_PREVIEW.resolve(), out, 18620, False,
+                                         redis_url="redis://127.0.0.1:6379/15")
+                self.assertFalse((out / "private").exists())
 
-        class Preview:
-            def __init__(self, count, port, **settings):
-                self.port = port
-                self.artifacts = {}
-                self.settings = settings
-                runs.append(self)
+    def test_invalid_cli_is_rejected_before_using_a_preview(self):
+        for args in (["--baseline"], ["--port", "65532"], ["--build", "--root", str(proof.SCENARIO)]):
+            with self.subTest(args=args), patch.object(proof, "load_preview") as load, redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit):
+                    proof.main(args)
+                load.assert_not_called()
 
-            def __enter__(self):
-                ports = {self.port, self.port + 3, self.port + 4}
-                if retained_ports & ports:
-                    raise OSError("previous TCP connection still occupies this port")
-                retained_ports.update(ports)
-                return self
+    def test_private_host_config_changes_only_reconnect_budget_for_every_shipped_group(self):
+        original = (proof.REPOSITORY / "worker_simulator_jvm/config/products.json").read_text(encoding="utf8")
 
-            def __exit__(self, *_):
-                # JVM exit need not immediately release every TCP bind constraint.
-                pass
+        class ArchivePreview:
+            def __init__(self, *args, **kwargs):
+                self.settings = {"java_config": json.loads(original)}
 
-        with tempfile.TemporaryDirectory() as folder:
-            root = Path(folder)
-            (root / "run_preview.py").write_text("# fixture launcher\n", encoding="utf-8")
-            preview = SimpleNamespace(Preview=Preview, http=object())
-            spec = SimpleNamespace(loader=SimpleNamespace(exec_module=lambda _: None))
-            with patch("sys.argv", ["run_acceptance.py", "--root", str(root), "--output", str(root / "proof"), "--port", "18620"]), \
-                    patch.object(acceptance.importlib.util, "spec_from_file_location", return_value=spec), \
-                    patch.object(acceptance.importlib.util, "module_from_spec", return_value=preview), \
-                    patch.object(acceptance, "functional", side_effect=lambda *_: {"passed": True}) as workload, \
-                    redirect_stdout(io.StringIO()):
-                acceptance.main()
-            evidence = json.loads((root / "proof/summary.json").read_text(encoding="utf-8"))
-            self.assertTrue(evidence["passed"])
-            self.assertEqual([18620, 18630], [run.port for run in runs])
-            self.assertEqual(6, len(retained_ports))
-            self.assertEqual([18620, 18630], [fixture["basePort"] for fixture in evidence["fixtures"]])
-            self.assertNotEqual(runs[0].settings["sandbox_root"], runs[1].settings["sandbox_root"])
-            self.assertEqual([4, 4], [len(call.args[2]) for call in workload.call_args_list])
+            def stage(self):
+                self.staged = json.loads(json.dumps(self.settings["java_config"]))
 
-    def test_functional_port_range_is_rejected_before_loading_or_starting_a_fixture(self):
-        for port in (0, 65522):
-            with patch("sys.argv", ["run_acceptance.py", "--port", str(port)]), \
-                    patch.object(acceptance.importlib.util, "spec_from_file_location") as load, \
-                    redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
-                acceptance.main()
-            load.assert_not_called()
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            run = proof.create_preview(SimpleNamespace(Preview=ArchivePreview), root, root, 18720, None)
+            run.stage()
+            for group in run.staged["workerGroups"].values():
+                self.assertEqual({"maxUnstableAttempts": 600, "reconnectIntervalMillis": 500,
+                                  "stableConnectionDurationMillis": 10000}, group.pop("reconnectPolicy"))
+            self.assertEqual(json.loads(original), run.staged)
 
-    def test_execution_variants_are_seed_parameters_not_create_overrides(self):
-        parameters = {"ranges": {"registered": [0,1000], "unregistered": [1000,1000], "failed": [1000,1000]}, "delayMs": [0,0]}
-        with regression_window_configuration(parameters_by_check={"app-a-registration": parameters}) as overrides:
-            _, document = self.read_seed(overrides)
-            self.assertEqual(document["checks"]["app-a-registration"]["parameters"], parameters)
-            self.assertNotIn("parameters", document["checks"]["app-b-registration"])
-            for check in ("original-carrier", "md5-prefix"):
-                self.assertEqual(10, document["checks"][check]["execution"]["seedsPerItem"])
-                self.assertTrue(document["checks"][check]["execution"]["eventCode"].endswith(".batch"))
-            for check in ("app-a-registration", "app-b-registration", "uint32-prime"):
-                self.assertEqual(1, document["checks"][check]["execution"]["seedsPerItem"])
+    def test_restart_reuses_server_arguments_artifact_and_worker_identities(self):
+        with TemporaryDirectory() as directory:
+            config = Path(directory) / "saved.json"
+            jar = Path(directory) / "runtime.jar"
+            jar.write_bytes(b"same-binary")
+            args = ["java", "-jar", str(jar), "--xa.mass.redis.scope=test_mock",
+                    f"--xa.mass.scenarios.batch-checks.configuration.path={config}"]
+            server, host = Mock(args=args), Mock()
+            host.poll.return_value = None
+            run = Mock(processes={"server": server, "host": host}, scope="test_mock",
+                       batch_checks_config=config, server_jar=jar, artifacts={"server": {"sha256": digest(jar)}})
+            run.launch.side_effect = lambda name, cmd, env: run.processes.update({name: Mock(args=cmd)})
+            local = Mock(digest=digest)
+            preview = Mock(local_runtime=local)
+            row = {"workerGroupId": "app-a-sim", "labWorkerKey": "line-1", "runtimeState": "RUNNING", "workerId": "a"}
+            preview.http.return_value = {"workers": [row]}
+            self.assertEqual(1, proof.restart_server(preview, run))
+            local.stop_process.assert_called_once_with(server)
+            run.launch.assert_called_once_with("server-restarted", args, run.server_process_environment())
+            self.assertIs(host, run.processes["host"])
+            self.assertEqual(2, run.wait_for.call_count)
+            run.processes = {"server": server, "host": host}
+            preview.http.side_effect = [{"workers": [row]}, {"workers": [dict(row, workerId="replacement")]}]
+            with self.assertRaisesRegex(RuntimeError, "identities"):
+                proof.restart_server(preview, run)
 
-    def test_window_fixture_keeps_other_settings_and_restores_environment_on_failure(self):
-        original = json.dumps({"some.setting": "retained"})
+    def test_phase_uses_separate_environment_keys_and_requires_its_own_evidence(self):
+        with TemporaryDirectory() as directory:
+            attempt = Path(directory)
+            handoff = attempt / "handoff.json"
+            preview = Mock(local_runtime=Mock(DEVELOPMENT_ADMIN_KEY="test-admin-key"))
+            preview.child_environment.return_value = {}
+            run = Mock(url="http://localhost:1", host="http://localhost:5")
+            (attempt / "configure.json").write_text('{"passed":true,"phase":"configure"}', encoding="utf8")
+            child = Mock(returncode=0)
+            child.poll.return_value = 0
+            with patch.object(proof.subprocess, "Popen", return_value=child) as spawn:
+                with self.assertRaises(FileNotFoundError):
+                    proof.phase(preview, run, "execute", attempt, handoff, 30)
+            argv = spawn.call_args.args[0]
+            env = spawn.call_args.kwargs["env"]
+            self.assertEqual(["execute", run.url, run.host, str(handoff), str(attempt / "execute.json")], argv[-5:])
+            self.assertEqual("test-admin-key", env["XA_BATCH_PROOF_ADMIN_KEY"])
+            self.assertNotEqual(env["XA_BATCH_PROOF_ADMIN_KEY"], env["XA_BATCH_PROOF_OPERATOR_KEY"])
+            self.assertNotIn(env["XA_BATCH_PROOF_ADMIN_KEY"], argv)
+            self.assertNotIn(env["XA_BATCH_PROOF_OPERATOR_KEY"], argv)
+            preview.local_runtime.stop_process.assert_called_once_with(child)
+
+    def test_timed_out_phase_stops_its_java_process_and_never_accepts_a_verdict(self):
+        with TemporaryDirectory() as directory:
+            preview = Mock(local_runtime=Mock(DEVELOPMENT_ADMIN_KEY="test-key"))
+            preview.child_environment.return_value = {}
+            run = Mock(url="http://localhost:1", host="http://localhost:5")
+            child = Mock()
+            child.poll.return_value = None
+            with patch.object(proof.subprocess, "Popen", return_value=child), \
+                    patch.object(proof.time, "monotonic", side_effect=[0, 2]):
+                with self.assertRaises(TimeoutError):
+                    proof.phase(preview, run, "configure", Path(directory), Path(directory) / "state", 1)
+            preview.local_runtime.stop_process.assert_called_once_with(child)
+
+    def test_successful_java_phase_still_checks_server_and_host_before_publishing(self):
+        with TemporaryDirectory() as directory:
+            attempt = Path(directory)
+            preview = Mock(local_runtime=Mock(DEVELOPMENT_ADMIN_KEY="test-key"))
+            preview.child_environment.return_value = {}
+            run = Mock(url="http://localhost:1", host="http://localhost:5")
+            run.check.side_effect = RuntimeError("Host exited")
+            def completed(command, **kwargs):
+                Path(command[-1]).write_text('{"passed":true,"phase":"execute"}', encoding="utf8")
+                child = Mock(returncode=0)
+                child.poll.return_value = 0
+                return child
+            with patch.object(proof.subprocess, "Popen", side_effect=completed):
+                with self.assertRaisesRegex(RuntimeError, "Host exited"):
+                    proof.phase(preview, run, "execute", attempt, attempt / "handoff.json", 1)
+            run.check.assert_called_once_with()
+
+    def test_nonzero_vector_process_retains_its_named_negative_verdict(self):
+        with TemporaryDirectory() as directory:
+            attempt = Path(directory)
+            report = {"phase": "vectors", "passed": False, "checks": {"uint32-prime": {"passed": False}}}
+            def completed(command, **kwargs):
+                Path(command[-1]).write_text(json.dumps(report), encoding="utf8")
+                child = Mock(returncode=1)
+                child.poll.return_value = 1
+                return child
+            preview = Mock(local_runtime=Mock(DEVELOPMENT_ADMIN_KEY="test-key"))
+            preview.child_environment.return_value = {}
+            run = Mock(url="http://localhost:1", host="http://localhost:5")
+            with patch.object(proof.subprocess, "Popen", side_effect=completed):
+                with self.assertRaises(proof.PhaseFailed) as failure:
+                    proof.phase(preview, run, "vectors", attempt, attempt / "handoff.json", 1)
+            self.assertEqual(report, failure.exception.report)
+            run.check.assert_called_once_with()
+
+    def test_extracted_preview_uses_one_saved_configuration_and_refreshes_reused_output(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            staged = root / "build/functional-proof/lib"
+            staged.mkdir(parents=True)
+            (staged / "fixture-functional-proof.jar").touch()
+            zip_root, output = root / "extracted", root / "checks"
+            zip_root.mkdir()
+            (zip_root / "run_preview.py").write_bytes(b"extracted preview launcher")
+            attempts = []
+
+            class Preview:
+                def __init__(self, count, port, **kwargs):
+                    self.arguments = kwargs
+                    self.url = "http://127.0.0.1:1"
+                    self.batch_checks_config = kwargs["sandbox_root"].parent / "saved.json"
+                    self.scope = "test_mock"
+                    self.artifacts = {"server": {"sha256": "example-artifact"}}
+                    self.closed = False
+                    attempts.append(self)
+
+                def __enter__(self):
+                    self.batch_checks_config.parent.mkdir(parents=True)
+                    self.batch_checks_config.write_bytes(b"original")
+                    return self
+
+                def __exit__(self, *_):
+                    self.closed = True
+
+                def check(self):
+                    if self.closed:
+                        raise RuntimeError("Closed Preview")
+
+            def configured(preview, run, name, attempt, state, timeout):
+                if name == "configure":
+                    self.assertFalse(state.exists())
+                    state.write_text('{"checkId":"new"}', encoding="utf8")
+                    run.batch_checks_config.write_bytes(b"saved")
+                else:
+                    self.assertTrue(state.exists())
+                    self.assertEqual(b"saved", run.batch_checks_config.read_bytes())
+                return {"passed": True, "phase": name, "checkId": "new"}
+
+            model = SimpleNamespace(Preview=Preview, local_runtime=SimpleNamespace(digest=digest), http=Mock(return_value={"status": "UP"}))
+            with patch.object(proof, "SCENARIO", root), patch.object(proof, "load_preview", return_value=model), \
+                    patch.object(proof, "restart_server", return_value=7), \
+                    patch.object(proof, "phase", side_effect=configured) as phase:
+                options = ["--root", str(zip_root), "--output", str(output)]
+                with redirect_stdout(io.StringIO()):
+                    proof.main(options)
+                success = json.loads((output / "summary.json").read_text(encoding="utf8"))
+                self.assertTrue(success["passed"])
+                self.assertEqual(digest(zip_root / "run_preview.py"), success["launcherSha256"])
+                self.assertEqual(["configure", "execute", "vectors"], list(success["phases"]))
+                self.assertEqual(7, success["retainedWorkerIdentities"])
+                self.assertEqual(zip_root, attempts[0].arguments["root"])
+                self.assertEqual((3, 24), (attempts[0].arguments["app_count"], attempts[0].arguments["seed"]))
+                def failed_config(preview, run, name, attempt, state, timeout):
+                    if name == "configure":
+                        raise TimeoutError("configure expired")
+                    self.assertEqual("vectors", name)
+                    self.assertFalse(state.exists())
+                    return {"passed": True, "phase": name}
+                phase.side_effect = failed_config
+                with self.assertRaises(TimeoutError):
+                    proof.main(options)
+                failure = json.loads((output / "summary.json").read_text(encoding="utf8"))
+                self.assertEqual((False, "configure"), (failure["passed"], failure["stage"]))
+                self.assertFalse(failure["phases"]["configure"]["passed"])
+                self.assertTrue(failure["phases"]["vectors"]["passed"])
+                self.assertNotEqual(attempts[0].arguments["sandbox_root"], attempts[1].arguments["sandbox_root"])
+
+                def wrong_check(preview, run, name, attempt, state, timeout):
+                    verdict = configured(preview, run, name, attempt, state, timeout)
+                    if name == "execute":
+                        verdict["checkId"] = "unrelated"
+                    return verdict
+
+                phase.side_effect = wrong_check
+                with self.assertRaisesRegex(RuntimeError, "saved check"):
+                    proof.main(options)
+                failure = json.loads((output / "summary.json").read_text(encoding="utf8"))
+                self.assertEqual((False, "execute"), (failure["passed"], failure["stage"]))
+                self.assertTrue(failure["phases"]["vectors"]["passed"])
+
+                def failed_vectors(preview, run, name, attempt, state, timeout):
+                    if name != "vectors":
+                        return configured(preview, run, name, attempt, state, timeout)
+                    saved = json.loads((output / "summary.json").read_text(encoding="utf8"))
+                    self.assertTrue(saved["phases"]["execute"]["passed"])
+                    self.assertEqual("vectors", saved["stage"])
+                    raise proof.PhaseFailed("vectors failed", {"phase": name, "passed": False,
+                                            "checks": {"md5-prefix": {"passed": False}}})
+                phase.side_effect = failed_vectors
+                with self.assertRaisesRegex(proof.PhaseFailed, "vectors failed"):
+                    proof.main(options)
+                failure = json.loads((output / "summary.json").read_text(encoding="utf8"))
+                self.assertEqual((False, "vectors"), (failure["passed"], failure["stage"]))
+                self.assertTrue(failure["phases"]["execute"]["passed"])
+                self.assertFalse(failure["phases"]["vectors"]["checks"]["md5-prefix"]["passed"])
+
+                model.http.return_value = {"status": "DOWN"}
+                phase.reset_mock()
+                phase.side_effect = failed_config
+                with self.assertRaisesRegex(TimeoutError, "configure expired"):
+                    proof.main(options)
+                self.assertEqual(["configure"], [entry.args[2] for entry in phase.call_args_list])
+                self.assertTrue(all(run.closed for run in attempts))
+
+
+class PoolBenchmarkConfigurationTest(unittest.TestCase):
+    def test_current_fixture_pins_success_without_changing_other_check_parameters(self):
+        with pool_benchmark.benchmark_configuration(False) as overrides:
+            uri = urlparse(overrides["xa.mass.scenarios.batch-checks.configuration.seed"])
+            path = Path(url2pathname(uri.path))
+            checks = json.loads(path.read_text(encoding="utf8"))["checks"]
+            self.assertEqual({"ranges": {"registered": [0, 1000], "unregistered": [1000, 1000], "failed": [1000, 1000]},
+                              "delayMs": [0, 0]}, checks["app-a-registration"]["parameters"])
+            self.assertNotIn("parameters", checks["app-b-registration"])
+            self.assertEqual(1000, overrides["xa.mass.worker-assembly.target-pools.pools.batch-check-target.fixed-window.max-count"])
+        self.assertFalse(path.exists())
+
+    def test_historical_fixture_restores_the_previous_environment_on_failure(self):
+        original = json.dumps({"retained": True})
         with patch.dict(os.environ, {"SPRING_APPLICATION_JSON": original}):
-            with self.assertRaises(RuntimeError):
-                with regression_window_configuration() as overrides:
-                    actual = overrides
-                    self.assertNotIn("some.setting", actual)
-                    path, configuration = self.read_seed(overrides)
-                    self.assertNotIn("poolGroups", configuration)
-                    self.assertEqual(1000, actual["xa.mass.worker-assembly.target-pools.pools.batch-check-target.fixed-window.max-count"])
+            with self.assertRaisesRegex(RuntimeError, "scenario failed"):
+                with pool_benchmark.benchmark_configuration(True):
+                    actual = json.loads(os.environ["SPRING_APPLICATION_JSON"])
+                    self.assertTrue(actual["retained"])
+                    for group in ("app-a-sim", "app-b-sim"):
+                        self.assertEqual(1000, actual[f"xa.mass.worker-matching.groups.{group}.assignment-window.max-assignments"])
                     raise RuntimeError("scenario failed")
             self.assertEqual(original, os.environ["SPRING_APPLICATION_JSON"])
-            self.assertFalse(path.exists())
-        with patch.dict(os.environ):
-            os.environ.pop("SPRING_APPLICATION_JSON", None)
-            with regression_window_configuration() as overrides:
-                self.assertIn("xa.mass.scenarios.batch-checks.configuration.seed", overrides)
-            self.assertNotIn("SPRING_APPLICATION_JSON", os.environ)
-
-    def test_wire_hash_vectors_match_owner_examples(self):
-        self.assertEqual(258, hash_value("outcome", "worker-a", "fixed-salt", "+8613800000001") % 1000)
-        self.assertEqual(3920, 2000 + hash_value("delay", "worker-a", "fixed-salt", "+8613800000001") % 3001)
-        self.assertEqual(996, hash_value("outcome", "worker-j", "fixed-salt", "+8613800000001") % 1000)
-
-    def test_baseline_configuration_is_explicit_and_does_not_add_the_new_pool_field(self):
-        with patch.dict(os.environ):
-            os.environ.pop("SPRING_APPLICATION_JSON", None)
-            with regression_window_configuration(baseline=True):
-                actual = json.loads(os.environ["SPRING_APPLICATION_JSON"])
-                self.assertEqual(1000, actual["xa.mass.worker-matching.groups.app-a-sim.assignment-window.max-assignments"])
-                self.assertFalse(any("worker-pools" in key for key in actual))
-            self.assertNotIn("SPRING_APPLICATION_JSON", os.environ)
-
-    def test_benchmark_pins_its_window_without_changing_functional_fixture_defaults(self):
-        with patch.dict(os.environ, {"XA_MASS_BATCH_CHECKS_SEED": "file:///original.json"}):
-            with regression_window_configuration(window_millis=60000) as overrides:
-                _, configuration = self.read_seed(overrides)
-                self.assertNotIn("poolGroups", configuration)
-                self.assertEqual(60000, overrides["xa.mass.worker-assembly.target-pools.pools.batch-check-target.fixed-window.window-millis"])
-            self.assertEqual("file:///original.json", os.environ["XA_MASS_BATCH_CHECKS_SEED"])
-
-    def test_task_fixture_uses_distinct_valid_numbers_and_no_worker_hint(self):
-        case = request("mixed", "app-b", 30, 16, ([0, 500], [500, 900], [900, 1000]), [10, 50])
-        self.assertEqual(16, len(set(case["numbers"])))
-        self.assertTrue(all(number.startswith("+86") for number in case["numbers"]))
-        self.assertNotIn("workerId", case)
-        self.assertEqual({"Authorization": "Bearer xak_dev_1000"}, caller_headers(case["userId"], "admin"))
-        self.assertNotIn("userId", creation_input(case))
-        self.assertNotIn("numbers", creation_input(case))
-        self.assertEqual(set(creation_input(case)), {"requestId", "checkId", "country"})
-        self.assertEqual("app-b-registration", creation_input(case)["checkId"])
-
-
-if __name__ == "__main__":
-    unittest.main()

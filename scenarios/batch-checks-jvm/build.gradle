@@ -22,3 +22,39 @@ tasks.named('test') {
     useJUnitPlatform()
     systemProperty 'xa.mass.batchchecks.test.classpath', sourceSets.test.runtimeClasspath.asPath
 }
+
+// An external API consumer. The proof launcher and its libraries stay outside the scenario and Preview archives.
+sourceSets {
+    functionalProof
+    functionalProofTest {
+        compileClasspath += sourceSets.functionalProof.output
+        runtimeClasspath += sourceSets.functionalProof.output
+    }
+}
+configurations {
+    functionalProofTestImplementation.extendsFrom functionalProofImplementation
+    functionalProofTestRuntimeOnly.extendsFrom functionalProofRuntimeOnly
+}
+dependencies {
+    functionalProofImplementation project(':runtime_client_jvm')
+    functionalProofImplementation platform(SpringBootPlugin.BOM_COORDINATES)
+    functionalProofImplementation 'tools.jackson.core:jackson-databind'
+    functionalProofImplementation 'org.apache.commons:commons-csv:1.14.1'
+    functionalProofTestImplementation 'org.junit.jupiter:junit-jupiter'
+    functionalProofTestRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+tasks.register('functionalProofTest', Test) {
+    testClassesDirs = sourceSets.functionalProofTest.output.classesDirs
+    classpath = sourceSets.functionalProofTest.runtimeClasspath
+    useJUnitPlatform()
+}
+tasks.named('test') { dependsOn tasks.named('functionalProofTest') }
+tasks.register('functionalProofJar', Jar) {
+    archiveClassifier = 'functional-proof'
+    from sourceSets.functionalProof.output
+}
+tasks.register('stageFunctionalProof', Sync) {
+    from tasks.named('functionalProofJar')
+    from configurations.functionalProofRuntimeClasspath
+    into layout.buildDirectory.dir('functional-proof/lib')
+}

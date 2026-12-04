@@ -16,12 +16,18 @@ support before launching Preview: country quotas, phone order and file coordinat
 remain fixed. Interactive Preview instead uses count/seed random initialization.
 The proof neither searches for a suitable seed nor repairs sampled quotas.
 
+Product Coexistence CI invokes [run_proof.py](run_proof.py) for the business scenarios.
+The Scenario Nightly retention job invokes [run_retention_proof.py](run_retention_proof.py)
+for finite Task archives. The [RPC Result memory proof](#rpc-result-memory-proof)
+has its own manually invoked runner.
+
 ## Finite storage acceptance
 
-`run_retention_proof.py` is an opt-in storage workload, separate from the small
-business traversal above. It runs 10,000 and 100,000 Batch Checks Items both to
-natural completion and with an early close, in one fresh Preview scope with
-2,000 Workers per App. Product mutations use HTTP; read-only Redis key sizes and
+`run_retention_proof.py` runs 10,000 and 100,000 Batch Checks Items both to
+natural completion and with an early close in one fresh Preview scope.
+[Scenario Nightly](../../.github/workflows/scenario-nightly.yml) defaults to
+1,000 Workers per App. A direct local invocation defaults to 2,000.
+Product mutations use HTTP; read-only Redis key sizes and
 existence checks are allowed here specifically to verify resource reclamation.
 It does not write scores or synthesize Worker results.
 
@@ -51,8 +57,6 @@ this changes no workload or assertion.
 ```sh
 python integrations/scenario-coexistence/run_retention_proof.py --port 18720
 ```
-
-This opt-in workload is not added to the small Product Coexistence CI gate.
 
 ## Small functional, Pool selection and lifecycle worlds
 
@@ -243,20 +247,21 @@ python integrations/scenario-coexistence/run_proof.py --scenario pool-selection 
 
 Ordinary `product_coexistence` Proof CI runs source functional, Pool selection and
 lifecycle, plus fresh ZIP functional and Pool selection. Each proof has its own
-step, output directory, port and scope. Batch Checks also runs in independent source
-and ZIP steps, with the public development access key and saved-creator checks.
-The existing Coexistence runner additionally performs a GET-only documentation
-delivery check against that run's supplied frontend: `/docs`, `/docs/`, the
-documentation index and first-task page must match the artifact bytes and commit;
-their local scripts/styles must be delivered, and missing documentation pages/assets
-must return 404. Source and fresh-ZIP runs use the same check and record its
-page/asset counts and commit in `summary.documentation`. This is static HTTP
-delivery evidence; it does not replace the business oracles below or assert
-browser interaction, search results or rendered diagrams.
-Batch Checks uses two startup seed fixtures for success/failure and negative/mixed
-answers; the lightweight create request carries no execution parameters;
-its [Owner](../../scenarios/batch-checks-jvm/README.md#装配与证明) defines the separate
-caller/ownership proof and its limits. After common preparation succeeds, one proof failure does not skip
+step, output directory, port and scope. The freshly extracted ZIP also runs
+one [Batch Checks workload](../../scenarios/batch-checks-jvm/README.md#配置新增检查项的端到端验收).
+An administrator saves a new check. The operator exercises the shipped App A/B checks
+before restart and completes the new task after a temporary loss of eligibility.
+Each `functional` invocation checks documentation delivery against its supplied
+frontend before running the business workload. CI therefore checks the source
+Preview once and the freshly extracted ZIP once. The runner compares GET responses
+for `/docs`, `/docs/`, the documentation index, the first-task page and their
+local scripts and styles with the supplied artifact. It checks the pages' build
+identity and requires 404 for missing documentation resources. A successful check
+records page and asset counts and the commit in `summary.documentation`, even if
+a later business stage fails. A delivery failure sets `failedStage` to
+`documentation`. Pool selection, lifecycle and load runs each report their own
+business checks and can be invoked independently.
+After common preparation succeeds, one proof failure does not skip
 the others; ZIP execution additionally requires successful archive validation.
 Cancellation stops further execution and any required failure still fails the job,
 whose ordinary 20-minute limit is unchanged. The existing workflow accepts explicit

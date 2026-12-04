@@ -1,0 +1,19 @@
+pluginManagement { repositories { gradlePluginPortal() } }
+
+dependencyResolutionManagement {
+    repositories {
+        exclusiveContent {
+            forRepository {
+                maven {
+                    name = 'workspaceRuntimeClient'
+                    url = uri(providers.gradleProperty('runtimeClientRepository')
+                            .getOrElse('../../build/runtime-client-repository'))
+                }
+            }
+            filter { includeModule('com.xa.mass', 'xa-mass-runtime-client') }
+        }
+        mavenCentral()
+    }
+}
+
+rootProject.name = 'runtime-client-example'

@@ -19,9 +19,6 @@ import urllib.error
 import urllib.request
 import uuid
 
-import psutil
-import redis
-
 REPO = Path(__file__).resolve().parents[2]
 HEADERS = {"Authorization": "Bearer xak_dev_1000"}
 
@@ -87,6 +84,9 @@ def main():
     parser.add_argument("--app-count", type=int, default=2000)
     parser.add_argument("--redis-url", default="redis://127.0.0.1:6379/15")
     args = parser.parse_args()
+    import psutil
+    import redis
+
     output = (args.output or REPO / "build" / ("finite-retention-" + uuid.uuid4().hex)).resolve()
     output.mkdir(parents=True, exist_ok=False)
     spec = importlib.util.spec_from_file_location("retention_preview", args.root.resolve() / "run_preview.py")

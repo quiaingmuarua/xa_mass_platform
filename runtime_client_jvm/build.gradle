@@ -1,0 +1,39 @@
+plugins {
+    id 'java-library'
+    id 'maven-publish'
+}
+
+base {
+    archivesName = 'xa-mass-runtime-client'
+}
+
+java {
+    toolchain.languageVersion = JavaLanguageVersion.of(21)
+    withSourcesJar()
+}
+
+dependencies {
+    implementation 'com.google.code.gson:gson:2.14.0'
+    testImplementation platform('org.junit:junit-bom:5.12.2')
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+test {
+    useJUnitPlatform()
+}
+
+publishing {
+    publications {
+        runtimeClient(MavenPublication) {
+            from components.java
+            artifactId = 'xa-mass-runtime-client'
+        }
+    }
+    repositories {
+        maven {
+            name = 'runtimeClient'
+            url = rootProject.layout.buildDirectory.dir('runtime-client-repository')
+        }
+    }
+}

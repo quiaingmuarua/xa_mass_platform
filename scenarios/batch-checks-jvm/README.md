@@ -181,7 +181,7 @@ checkType 直接采用实现 ID，不增加另一套类型到协议的注册体�
 预览和 CSV 共用结果解释：公共层核对保存的事件、号码派生身份和输入关联；协议自带的
 Worker/Group 字段由相应契约校验。执行失败不生成 matched；异常内容标记 `contentError`，排除成功 CSV，
 不改变 Kernel 执行状态、不重试、不当作不满足。Worker 自报身份仍是业务内容，
-不是独立真实性证明；模拟正确性由独立 Worker/Python 复算证明。
+模拟正确性由验收端对实际 Worker、任务盐和种子的独立复算验证。
 
 `original-carrier-v1` 参数为 `{}`，把号码映射为 `{rawNumber}`，复用已有
 `extension.worker.phonenumber.original-carrier`。契约核对 input/possible/valid：valid=true 且
@@ -383,24 +383,29 @@ Server 测试保留多 Group/多事件投影隔离、重复选择拒绝、既有
 分别核对完整原始 Result、Item 状态、有限预览及三种 CSV；预期不从场景输出生成。
 
 text 的 `uint32-prime-v1` 和 `md5-prefix-demo-batch-v1` 是 Preview 的明确演示能力（原单条 MD5 契约保留）。前者输入 `{value}`，只接受 1～10 位 ASCII 十进制数字且不超过 4294967295；允许前导零但保持原文本身份。Worker 返回 input/valid/isPrime，Scenario 只核对关联与布尔结构，不重算答案。后者复用 UTF-8 MD5 Handler，核对 input/valid/md5，固定以摘要是否以 0 开头判定，不提供表达式或前缀配置。两个契约参数均为 `{}`，details 分别保留 isPrime/md5，CSV 追加“是否素数”/“MD5 摘要”。
-真实 HTTP/Redis/JavaWorker 用例使用独立筛法、边界向量及 Python hashlib，分别检查原始 Result、Item、业务答案、预览截断和完整 CSV。Boot 证明两个 text 契约归档前后答案和 CSV 保持一致。Mock 仅提供固定输入样例，不承担计算正确性证明；未接入城市、DNS 或行情服务。
+源码与新解压 ZIP 的功能验收使用独立筛法、固定边界向量及 JDK MD5，分别检查原始 Result、Item、业务答案、预览截断和完整 CSV。Boot 证明两个 text 契约归档前后答案和 CSV 保持一致。Mock 仅提供固定输入样例，不承担计算正确性证明；未接入城市、DNS 或行情服务。
 
 生产装配见 [Boot](../../server_boot_jvm/README.md#platform-and-preview)；
 Host 数量参数和库存复用见 [Preview](../../distribution/server/PREVIEW.md#inventory-and-process-lifecycle)。
 以下 `--build` 验证源码 staging，`--root` 验证新解压 ZIP；后者不回退源码启动器或在包内构建。
 
+两个入口共用[同一个 Python 启动器](run_acceptance.py)。每次启动一个 Preview，
+保留同一 Host，通过[同一个 Java 验收程序](src/functionalProof/java/com/xa/mass/batchchecks/proof/ConfiguredCheckProof.java)执行配置、恢复和 Demo 向量验证。
+Java 以管理员和 operator 两个身份使用 [Runtime Client](../../runtime_client_jvm/README.md)，通过 Simulator Lab 核对实际 Worker。
+源码入口的 `--build` 会准备 Preview 和验收程序。使用已解包 ZIP 或已 staging 的源码时，先执行 `stageFunctionalProof` 准备本模块的
+`build/functional-proof/lib`。阶段结果和制品指纹见输出目录的 `summary.json`，失败细节见 `private` 下对应阶段的日志。
+
 ```powershell
 .\gradlew.bat :scenarios:batch-checks-jvm:test :worker_simulator_jvm:test :server_boot_jvm:test
 .\gradlew.bat :server_boot_jvm:scenarioCompositionIntegrationTest
+.\gradlew.bat :scenarios:batch-checks-jvm:stageFunctionalProof
 python -m unittest discover -s scenarios/batch-checks-jvm -p 'test_*.py'
 python scenarios/batch-checks-jvm/run_acceptance.py --build --port 18620
 python scenarios/batch-checks-jvm/run_acceptance.py --root <freshly-extracted-preview> --port 18640
 ```
 
 单元测试证明轻量创建、稳定身份、十万号码有界导入、全文件校验、部分失败、互斥及重复输入处理。
-调用方单测覆盖请求头校验、拒绝发生在任务内容读取/导入/导出及配置存储之前，以及按用户目录范围读取。Boot 真实 HTTP/Redis 证明 Base36 调用方、缺失或非法调用方
-返回 400、跨用户及配置访问返回 403、admin 管理和重启后创建者保留。源码/ZIP runner
-显式携带验证调用方并核对创建者；这些证明不代表身份认证或客户数据隔离。
+调用方单测覆盖拒绝发生在任务内容读取、导入、导出及配置存储之前，以及按用户目录范围读取。Boot 真实 HTTP/Redis 用例验证 Base36 用户标识、缺少或未知访问密钥返回 401、跨用户操作及受限配置访问返回 403、admin 管理和重启后创建者保留。源码/ZIP 的 Java 验收使用已配置的验证身份，并核对真实任务的创建者。
 真实 Redis/HTTP 另外验证十万号码写入、跨文件去重、原时间保持、默认有效期、重启幂等、审核数量检查和关闭。Boot 的
 真实 Redis/HTTP/Worker 测试用两个 Group 各两个 Worker，证明 101 条预览有界、真实
 异常调用、未注册成功、Group 隔离、6 秒迟到成功及 Server 重启读取。调用见证仅在测试
@@ -417,22 +422,21 @@ Worker 关联复算窗口，不用 Item 数量或 Result 数量推算。该见�
 受控时钟单元测试证明。投影延迟允许继续选择，测试不把阈值当成严格配额。
 
 原 101 Item 等非窗口 Boot 回归显式把阈值设为 1000，仍走新函数。
-进程 runner 使用宿主启动配置将窗口阈值设为 1000，独立种子文件只覆盖检查参数，
-保留并恢复调用环境，在摘要记录覆盖值。它验证原业务闭环，不声称验证默认窗口限额。
-Preview 的默认 60 秒／10 次保持。进程 runner 复用现有 Preview 启动/清理，四个 App Worker 加一个执行通用检查的 demo Worker，
-先只读确认已知 App Worker 的 Properties 已上报，再在两份独立启动配置中创建八个 Task 共 60 Items，
-分别覆盖全注册/全失败与全未注册/混合；参数来自检查配置而非创建请求。每份配置另在 Demo 完成 104 个运营商种子（11 Items）、105 个 MD5 种子（11 Items）及 107 个素数种子（107 Items），独立核对原始 Result、Item 终态、固定答案和预览外 CSV。两份配置分别使用
-`--port` 和 `--port + 10` 为基准的独立端口组（各加 3 为 Adapter、加 4 为 Host），避免关闭 JVM
-后立即复用尚未释放的 TCP 端口；启动器仍严格拒绝已占用端口。功能验收基准端口范围为 1..65521。
-每份配置内每组两个 Task，保留同 Group 与跨 Group 并存覆盖，
-最多每 Task 45 秒观察；独立 Python 复算成功结果和延迟。
-不要求混合比例、均匀分配或固定执行者；进程 runner 不以终态失败证明执行次数。
-CI 使用现有 `product_coexistence` lane 执行源码及新解压 ZIP；原 SMS/Messages
-proof 显式 `app_count=0`，负载和断言保持原样。公开产物只包含阶段、数量和校验摘要，
-原始日志与业务内容留在 private；每次使用唯一 test scope 并仅 SCAN/UNLINK 该 scope。
+普通 PR 的 `product_coexistence` 在新解包 ZIP 上跑一次下面的完整流程。源码入口可在本地运行同一验收。
+每轮使用独立的 test scope 和端口组（Server 为 `--port`，Adapter 加 3，Host 加 4）。原始日志留在私有目录。
 
 Boot 分组证明用同一份 23 个 text 种子验证配置 10/1 分别产生 3/23 Items，
 配置保存及重启不改变原 Task 与请求关联；归档证明保持逐种子答案、整组异常排除和 CSV 一致。
+
+## 配置新增检查项的端到端验收
+
+每轮由管理员创建一个新的 `checkId`，绑定已安装的 `simulated-registration-v1`、注册检查事件和 `batch-check-target`，保存时提交当前配置指纹。旧指纹再次保存须返回 409，operator 在重启前使用新检查项须被拒绝。此时 operator 仍能使用原配置：App A 和 B 各提交两个独立任务后再核对请求重放、列表归属和各自的实际结果。
+
+用相同 Server 制品、配置文件及 Redis scope 重启，须在 90 秒内观察到原 Host 与全部七个 Worker 身份重新连通。新检查固定 country，operator 的任务选择 device。三个 App A Worker 分别匹配两维、仅匹配国家、仅匹配设备。通过 Lab 改变唯一合格 Worker 的 device 并从 Runtime 读回后，两个旧检查对照任务须分别在其余两台上完成。与此同时，新检查的三个 Item 保持待执行，原 messageId 不变，原始结果为空。
+
+恢复唯一合格 Worker 的属性后，沿原 taskId 和三个 messageId 核对一项命中、一项成功但未命中、一项执行失败。有两个种子可区分新旧配置：在同一 salt 和同一 Worker 上使用旧参数，将分别得到命中和正常未命中。最终核对实际执行结果、该任务的扣费流水和三种完整 CSV。这个场景覆盖已安装 Handler 与 checkType 下的配置泛化；Boot 的 App C 场景覆盖宿主新增事件绑定。
+
+启动器先将配置与恢复验证的结果写入 `summary.json`，再对同一 Preview 启动一次 `vectors` 验收。Demo Worker 分别处理 104 个运营商种子（11 Items）、107 个素数种子（107 Items）和 105 个 MD5 种子（11 Items）。三项验证各执行一次，使用固定运营商向量、独立筛法和 JDK MD5 核对结果及预览上限之外的完整 CSV。`phases.execute` 保留原任务恢复结果，`phases.vectors.checks` 按检查项保留向量结果。业务验证失败且 Preview 仍健康时继续独立验证，重启或运行环境失败时进入清理。任一必需验证失败都会使整轮验收失败。
 
 ## 1k-Worker Nightly 场景验收
 

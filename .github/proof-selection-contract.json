@@ -2,14 +2,27 @@
   "schemaVersion": 1,
   "cases": [
     {
+      "path": "runtime_client_jvm/src/main/java/com/xa/mass/client/RuntimeClient.java",
+      "lanes": [
+        "jvm_contracts",
+        "product_coexistence"
+      ],
+      "reason": "The Java Runtime client supplies HTTP identity and operations to the external Batch Checks proof caller."
+    },
+    {
+      "path": "examples/runtime-client/build.gradle",
+      "lanes": [
+        "jvm_contracts"
+      ],
+      "reason": "The standalone Java example compiles against the local Maven publication."
+    },
+    {
       "path": ".github/actions/setup-jvm/action.yml",
       "lanes": [
         "jvm_contracts",
         "redis_owner",
         "runtime_boundary",
-        "worker_correctness",
         "worker_dynamic_matching",
-        "worker_convergence_health",
         "android_host",
         "android_consumer",
         "android_emulator",
@@ -31,7 +44,9 @@
     },
     {
       "path": ".github/scripts/check_credentials.py",
-      "lanes": ["jvm_contracts"],
+      "lanes": [
+        "jvm_contracts"
+      ],
       "reason": "The lightweight current-tree credential guard is tested before lane selection; its changes retain the existing JVM contract lane."
     },
     {
@@ -46,27 +61,41 @@
     },
     {
       "path": "frontend/docs/site.mjs",
-      "lanes": ["frontend", "runtime_distribution", "product_coexistence", "sms_reception_preview"],
+      "lanes": [
+        "frontend",
+        "runtime_distribution",
+        "product_coexistence",
+        "sms_reception_preview"
+      ],
       "reason": "The published page mapping feeds frontend, Runtime and Preview documentation delivery."
     },
     {
       "path": "distribution/docs_http_proof.py",
-      "lanes": ["runtime_distribution", "product_coexistence"],
+      "lanes": [
+        "runtime_distribution",
+        "product_coexistence"
+      ],
       "reason": "A finite HTTP witness checks the supplied docs pages and assets in Runtime and Preview delivery."
     },
     {
       "path": "distribution/acceptance/finite_round.py",
-      "lanes": ["runtime_distribution"],
+      "lanes": [
+        "runtime_distribution"
+      ],
       "reason": "The shipped finite-round command is proven from the extracted kit through the packaged gateway."
     },
     {
       "path": "distribution/worker-simulator/build.gradle",
-      "lanes": ["runtime_distribution"],
+      "lanes": [
+        "runtime_distribution"
+      ],
       "reason": "Kit packaging is built once as a candidate archive and consumed as the external Java Host."
     },
     {
       "path": ".github/scripts/test_run_runtime_distribution_proof.py",
-      "lanes": ["runtime_distribution"],
+      "lanes": [
+        "runtime_distribution"
+      ],
       "reason": "Runtime and documentation HTTP proof regression tests belong to Distribution."
     },
     {
@@ -97,7 +126,6 @@
         "redis_owner",
         "runtime_boundary",
         "worker_dynamic_matching",
-        "worker_convergence_health",
         "android_emulator",
         "runtime_distribution",
         "product_coexistence",
@@ -149,7 +177,9 @@
     },
     {
       "path": ".github/workflows/external-performance-consumer.yml",
-      "lanes": ["jvm_contracts"],
+      "lanes": [
+        "jvm_contracts"
+      ],
       "reason": "Manual external consumers reuse this orchestration; deterministic workflow contracts run in the existing JVM lane."
     },
     {
@@ -173,8 +203,6 @@
         "jvm_contracts",
         "redis_owner",
         "runtime_boundary",
-        "worker_correctness",
-        "worker_convergence_health",
         "android_emulator",
         "runtime_distribution",
         "worker_dynamic_matching",
@@ -189,8 +217,6 @@
         "jvm_contracts",
         "redis_owner",
         "runtime_boundary",
-        "worker_correctness",
-        "worker_convergence_health",
         "android_emulator",
         "runtime_distribution",
         "worker_dynamic_matching",
@@ -205,8 +231,6 @@
         "jvm_contracts",
         "redis_owner",
         "runtime_boundary",
-        "worker_correctness",
-        "worker_convergence_health",
         "android_emulator",
         "runtime_distribution",
         "worker_dynamic_matching",
@@ -221,7 +245,6 @@
         "jvm_contracts",
         "redis_owner",
         "runtime_boundary",
-        "worker_convergence_health",
         "android_emulator",
         "runtime_distribution",
         "worker_dynamic_matching",
@@ -246,8 +269,6 @@
         "jvm_contracts",
         "redis_owner",
         "runtime_boundary",
-        "worker_correctness",
-        "worker_convergence_health",
         "android_emulator",
         "runtime_distribution",
         "worker_dynamic_matching",
@@ -262,8 +283,6 @@
         "jvm_contracts",
         "redis_owner",
         "runtime_boundary",
-        "worker_correctness",
-        "worker_convergence_health",
         "android_emulator",
         "runtime_distribution",
         "worker_dynamic_matching",
@@ -278,8 +297,6 @@
         "jvm_contracts",
         "redis_owner",
         "runtime_boundary",
-        "worker_correctness",
-        "worker_convergence_health",
         "android_emulator",
         "runtime_distribution",
         "worker_dynamic_matching",
@@ -303,8 +320,6 @@
       "lanes": [
         "jvm_contracts",
         "runtime_boundary",
-        "worker_correctness",
-        "worker_convergence_health",
         "android_host",
         "android_emulator",
         "runtime_distribution",
@@ -330,8 +345,6 @@
       "lanes": [
         "jvm_contracts",
         "runtime_boundary",
-        "worker_correctness",
-        "worker_convergence_health",
         "android_emulator",
         "runtime_distribution",
         "worker_dynamic_matching",
@@ -368,46 +381,44 @@
       "reason": "Android Lab topology resources require deterministic assembly and the fixed three-App emulator proof."
     },
     {
-      "path": "integrations/worker-correctness/src/main/java/com/xa/mass/integration/workercorrectness/WorkerCorrectnessMain.java",
-      "lanes": [
-        "jvm_contracts",
-        "worker_correctness"
-      ],
-      "reason": "Worker correctness owns the canonical 100-Worker identity, extension reachability and 100-Item exact closure claim."
-    },
-    {
       "path": "integrations/worker_proof_support/scenario_inventory.py",
       "lanes": [
         "jvm_contracts",
-        "worker_correctness",
-        "worker_convergence_health",
-        "worker_dynamic_matching"
+        "worker_dynamic_matching",
+        "runtime_distribution",
+        "product_coexistence",
+        "sms_reception_preview"
       ],
-      "reason": "The shared strict materializer defines the separate Correctness and Convergence worlds; Worker Loaded Capacity and Recovery Stability consumes it through its own nightly workflow."
+      "reason": "Dynamic Matching, Product Coexistence and SMS Preview materialize their inventories with this helper. Runtime Distribution packages it in the Simulator kit."
     },
     {
       "path": "integrations/worker-convergence-health/src/main/java/com/xa/mass/integration/workerlab/WorkerStateConvergenceMain.java",
       "lanes": [
-        "jvm_contracts",
-        "worker_convergence_health"
+        "jvm_contracts"
       ],
       "reason": "Convergence code owns state/server and in-flight-loss claims through public observations."
     },
     {
       "path": "integrations/worker-loaded-recovery/src/main/java/com/xa/mass/integration/workerloadedrecovery/WorkerLoadedRecoveryMain.java",
       "lanes": [
-        "jvm_contracts", "runtime_distribution"
+        "jvm_contracts",
+        "runtime_distribution"
       ],
       "reason": "The shared workload compiles in JVM Contracts and ships in the kit; small packaged consumption belongs to Runtime Distribution, while full capacity remains explicit."
     },
     {
       "path": "integrations/worker-loaded-recovery/run_external_loaded.py",
-      "lanes": ["jvm_contracts", "runtime_distribution"],
+      "lanes": [
+        "jvm_contracts",
+        "runtime_distribution"
+      ],
       "reason": "The external consumer runs shipped binaries; focused runner contracts and a small real packaged fixture protect it without triggering public load."
     },
     {
       "path": ".github/workflows/worker-loaded-recovery.yml",
-      "lanes": ["jvm_contracts"],
+      "lanes": [
+        "jvm_contracts"
+      ],
       "reason": "The local Loaded Recovery nightly/manual workflow keeps its existing recovery workload; focused runner contracts verify routing, and external Actions execution belongs only to Performance."
     },
     {
@@ -416,7 +427,6 @@
         "jvm_contracts",
         "redis_owner",
         "runtime_boundary",
-        "worker_convergence_health",
         "runtime_distribution",
         "worker_dynamic_matching",
         "product_coexistence",
@@ -430,7 +440,6 @@
         "jvm_contracts",
         "redis_owner",
         "runtime_boundary",
-        "worker_convergence_health",
         "android_emulator",
         "runtime_distribution",
         "worker_dynamic_matching",
@@ -445,8 +454,6 @@
         "jvm_contracts",
         "redis_owner",
         "runtime_boundary",
-        "worker_correctness",
-        "worker_convergence_health",
         "android_emulator",
         "runtime_distribution",
         "worker_dynamic_matching",
@@ -461,8 +468,6 @@
         "jvm_contracts",
         "redis_owner",
         "runtime_boundary",
-        "worker_correctness",
-        "worker_convergence_health",
         "android_emulator",
         "runtime_distribution",
         "worker_dynamic_matching",
@@ -517,8 +522,6 @@
         "jvm_contracts",
         "redis_owner",
         "runtime_boundary",
-        "worker_correctness",
-        "worker_convergence_health",
         "android_host",
         "android_emulator",
         "frontend",
@@ -536,8 +539,6 @@
         "jvm_contracts",
         "redis_owner",
         "runtime_boundary",
-        "worker_correctness",
-        "worker_convergence_health",
         "android_host",
         "android_emulator",
         "frontend",
@@ -555,9 +556,7 @@
         "jvm_contracts",
         "redis_owner",
         "runtime_boundary",
-        "worker_correctness",
         "worker_dynamic_matching",
-        "worker_convergence_health",
         "android_emulator",
         "runtime_distribution",
         "product_coexistence",
@@ -569,8 +568,6 @@
       "path": "worker_simulator_jvm/src/main/java/com/xa/mass/workersimulator/WorkerSimulatorControlServer.java",
       "lanes": [
         "jvm_contracts",
-        "worker_convergence_health",
-        "worker_correctness",
         "worker_dynamic_matching",
         "product_coexistence",
         "sms_reception_preview"
@@ -581,8 +578,6 @@
       "path": "worker_simulator_jvm/src/main/java/com/xa/mass/workersimulator/WorkerSimulator.java",
       "lanes": [
         "jvm_contracts",
-        "worker_convergence_health",
-        "worker_correctness",
         "worker_dynamic_matching",
         "product_coexistence",
         "sms_reception_preview"
@@ -596,8 +591,6 @@
         "jvm_contracts",
         "runtime_boundary",
         "runtime_distribution",
-        "worker_convergence_health",
-        "worker_correctness",
         "worker_dynamic_matching",
         "product_coexistence",
         "sms_reception_preview"
@@ -611,13 +604,11 @@
         "redis_owner",
         "runtime_boundary",
         "runtime_distribution",
-        "worker_convergence_health",
-        "worker_correctness",
         "worker_dynamic_matching",
         "product_coexistence",
         "sms_reception_preview"
       ],
-      "reason": "Server admission of dynamic Properties must select Worker Correctness through worker/resource."
+      "reason": "Server admission of dynamic Properties must select Worker Dynamic Matching through worker/resource."
     },
     {
       "path": "integrations/worker-dynamic-matching/src/main/java/com/xa/mass/integration/workerdynamicmatching/DynamicMatchingMain.java",
@@ -631,9 +622,7 @@
       "path": "worker_simulator_jvm/src/main/java/com/xa/mass/workersimulator/WorkerSimulatorExecutionWitnesses.java",
       "lanes": [
         "jvm_contracts",
-        "worker_correctness",
         "worker_dynamic_matching",
-        "worker_convergence_health",
         "product_coexistence",
         "sms_reception_preview"
       ],
@@ -644,9 +633,7 @@
       "lanes": [
         "jvm_contracts",
         "runtime_boundary",
-        "worker_correctness",
         "worker_dynamic_matching",
-        "worker_convergence_health",
         "product_coexistence",
         "sms_reception_preview"
       ],
@@ -659,7 +646,6 @@
         "redis_owner",
         "runtime_boundary",
         "worker_dynamic_matching",
-        "worker_convergence_health",
         "runtime_distribution",
         "product_coexistence",
         "sms_reception_preview"
@@ -672,9 +658,7 @@
         "jvm_contracts",
         "redis_owner",
         "runtime_boundary",
-        "worker_correctness",
         "worker_dynamic_matching",
-        "worker_convergence_health",
         "android_emulator",
         "runtime_distribution",
         "product_coexistence",
@@ -718,9 +702,7 @@
         "jvm_contracts",
         "redis_owner",
         "runtime_boundary",
-        "worker_correctness",
         "worker_dynamic_matching",
-        "worker_convergence_health",
         "android_emulator",
         "runtime_distribution",
         "product_coexistence",
@@ -744,7 +726,7 @@
         "jvm_contracts",
         "product_coexistence"
       ],
-      "reason": "Source and ZIP batch-checks oracles run in the existing finite scenario lane."
+      "reason": "One Batch Checks runner exercises the shipped checks, new configuration activation and existing TargetPool recovery."
     },
     {
       "path": "scenarios/message-campaigns-jvm/src/main/java/com/xa/mass/scenario/messages/MessageTaskService.java",
@@ -766,8 +748,6 @@
         "redis_owner",
         "runtime_boundary",
         "runtime_distribution",
-        "worker_convergence_health",
-        "worker_correctness",
         "worker_dynamic_matching",
         "sms_reception_preview"
       ],
@@ -778,8 +758,6 @@
       "lanes": [
         "jvm_contracts",
         "product_coexistence",
-        "worker_convergence_health",
-        "worker_correctness",
         "worker_dynamic_matching",
         "sms_reception_preview"
       ],
@@ -820,12 +798,36 @@
       "reason": "Small CI and explicit 1k acceptance use product, Runtime and Lab inputs only."
     },
     {
+      "path": "integrations/scenario-coexistence/test_run_proof.py",
+      "lanes": [
+        "product_coexistence"
+      ],
+      "reason": "Product Coexistence runs the business harness contract tests."
+    },
+    {
+      "path": "integrations/scenario-coexistence/run_retention_proof.py",
+      "lanes": [
+        "jvm_contracts"
+      ],
+      "reason": "Ordinary Proof runs the focused SQLite archive evidence test. Scenario Nightly executes the full finite retention workload."
+    },
+    {
+      "path": "integrations/scenario-coexistence/test_run_retention_proof.py",
+      "lanes": [
+        "jvm_contracts"
+      ],
+      "reason": "The JVM Contracts job runs this deterministic archive evidence test."
+    },
+    {
+      "path": "integrations/scenario-coexistence/run_rpc_result_proof.py",
+      "lanes": [],
+      "reason": "RPC Result consumption and idle expiry run on explicit request."
+    },
+    {
       "path": "worker_simulator_jvm/config/lab.json",
       "lanes": [
         "jvm_contracts",
-        "worker_correctness",
         "worker_dynamic_matching",
-        "worker_convergence_health",
         "product_coexistence",
         "sms_reception_preview"
       ],
@@ -837,9 +839,7 @@
         "jvm_contracts",
         "redis_owner",
         "runtime_boundary",
-        "worker_correctness",
         "worker_dynamic_matching",
-        "worker_convergence_health",
         "android_emulator",
         "runtime_distribution",
         "product_coexistence",
@@ -856,8 +856,6 @@
         "redis_owner",
         "runtime_boundary",
         "runtime_distribution",
-        "worker_convergence_health",
-        "worker_correctness",
         "worker_dynamic_matching",
         "sms_reception_preview"
       ],
@@ -871,8 +869,6 @@
         "redis_owner",
         "runtime_boundary",
         "runtime_distribution",
-        "worker_convergence_health",
-        "worker_correctness",
         "worker_dynamic_matching"
       ],
       "reason": "The shared JVM fixture retains its existing JVM claims; Android consumes the packaged consumer profile and its own Group declarations."
@@ -885,8 +881,6 @@
         "redis_owner",
         "runtime_boundary",
         "runtime_distribution",
-        "worker_convergence_health",
-        "worker_correctness",
         "worker_dynamic_matching",
         "android_emulator",
         "sms_reception_preview"
@@ -924,8 +918,6 @@
         "jvm_contracts",
         "redis_owner",
         "runtime_boundary",
-        "worker_correctness",
-        "worker_convergence_health",
         "android_emulator",
         "runtime_distribution",
         "worker_dynamic_matching",
@@ -941,7 +933,6 @@
         "redis_owner",
         "runtime_boundary",
         "worker_dynamic_matching",
-        "worker_convergence_health",
         "android_emulator",
         "runtime_distribution",
         "product_coexistence",
@@ -955,9 +946,7 @@
         "jvm_contracts",
         "redis_owner",
         "runtime_boundary",
-        "worker_correctness",
         "worker_dynamic_matching",
-        "worker_convergence_health",
         "android_emulator",
         "runtime_distribution",
         "product_coexistence",
@@ -971,9 +960,7 @@
         "jvm_contracts",
         "redis_owner",
         "runtime_boundary",
-        "worker_correctness",
         "worker_dynamic_matching",
-        "worker_convergence_health",
         "android_emulator",
         "runtime_distribution",
         "product_coexistence",
@@ -987,9 +974,7 @@
         "jvm_contracts",
         "redis_owner",
         "runtime_boundary",
-        "worker_correctness",
         "worker_dynamic_matching",
-        "worker_convergence_health",
         "android_emulator",
         "runtime_distribution",
         "product_coexistence",
@@ -1005,7 +990,6 @@
         "redis_owner",
         "runtime_boundary",
         "runtime_distribution",
-        "worker_convergence_health",
         "worker_dynamic_matching",
         "sms_reception_preview"
       ],
@@ -1020,7 +1004,6 @@
         "redis_owner",
         "runtime_boundary",
         "runtime_distribution",
-        "worker_convergence_health",
         "worker_dynamic_matching",
         "sms_reception_preview"
       ],
@@ -1042,8 +1025,6 @@
         "jvm_contracts",
         "redis_owner",
         "runtime_boundary",
-        "worker_correctness",
-        "worker_convergence_health",
         "android_emulator",
         "runtime_distribution",
         "worker_dynamic_matching",
@@ -1058,8 +1039,6 @@
         "jvm_contracts",
         "redis_owner",
         "runtime_boundary",
-        "worker_correctness",
-        "worker_convergence_health",
         "android_emulator",
         "runtime_distribution",
         "worker_dynamic_matching",
@@ -1074,8 +1053,6 @@
         "jvm_contracts",
         "redis_owner",
         "runtime_boundary",
-        "worker_correctness",
-        "worker_convergence_health",
         "android_emulator",
         "runtime_distribution",
         "worker_dynamic_matching",
@@ -1090,8 +1067,6 @@
         "jvm_contracts",
         "redis_owner",
         "runtime_boundary",
-        "worker_correctness",
-        "worker_convergence_health",
         "android_emulator",
         "runtime_distribution",
         "worker_dynamic_matching",
@@ -1106,8 +1081,6 @@
         "jvm_contracts",
         "redis_owner",
         "runtime_boundary",
-        "worker_correctness",
-        "worker_convergence_health",
         "android_emulator",
         "runtime_distribution",
         "worker_dynamic_matching",
@@ -1122,8 +1095,6 @@
         "jvm_contracts",
         "redis_owner",
         "runtime_boundary",
-        "worker_correctness",
-        "worker_convergence_health",
         "android_emulator",
         "runtime_distribution",
         "worker_dynamic_matching",
@@ -1138,8 +1109,6 @@
         "jvm_contracts",
         "redis_owner",
         "runtime_boundary",
-        "worker_correctness",
-        "worker_convergence_health",
         "android_emulator",
         "runtime_distribution",
         "worker_dynamic_matching",
@@ -1154,8 +1123,6 @@
         "jvm_contracts",
         "redis_owner",
         "runtime_boundary",
-        "worker_correctness",
-        "worker_convergence_health",
         "android_emulator",
         "runtime_distribution",
         "worker_dynamic_matching",
@@ -1170,8 +1137,6 @@
         "jvm_contracts",
         "redis_owner",
         "runtime_boundary",
-        "worker_correctness",
-        "worker_convergence_health",
         "android_emulator",
         "runtime_distribution",
         "worker_dynamic_matching",
@@ -1186,8 +1151,6 @@
         "jvm_contracts",
         "redis_owner",
         "runtime_boundary",
-        "worker_correctness",
-        "worker_convergence_health",
         "android_emulator",
         "runtime_distribution",
         "worker_dynamic_matching",
@@ -1202,8 +1165,6 @@
         "jvm_contracts",
         "redis_owner",
         "runtime_boundary",
-        "worker_correctness",
-        "worker_convergence_health",
         "android_emulator",
         "runtime_distribution",
         "worker_dynamic_matching",
@@ -1218,8 +1179,6 @@
         "jvm_contracts",
         "redis_owner",
         "runtime_boundary",
-        "worker_correctness",
-        "worker_convergence_health",
         "android_emulator",
         "runtime_distribution",
         "worker_dynamic_matching",
@@ -1234,8 +1193,6 @@
         "jvm_contracts",
         "redis_owner",
         "runtime_boundary",
-        "worker_correctness",
-        "worker_convergence_health",
         "android_emulator",
         "runtime_distribution",
         "worker_dynamic_matching",
@@ -1250,8 +1207,6 @@
         "jvm_contracts",
         "redis_owner",
         "runtime_boundary",
-        "worker_correctness",
-        "worker_convergence_health",
         "android_emulator",
         "runtime_distribution",
         "worker_dynamic_matching",
@@ -1266,8 +1221,6 @@
         "jvm_contracts",
         "redis_owner",
         "runtime_boundary",
-        "worker_correctness",
-        "worker_convergence_health",
         "android_emulator",
         "runtime_distribution",
         "worker_dynamic_matching",
@@ -1302,8 +1255,6 @@
         "jvm_contracts",
         "redis_owner",
         "runtime_boundary",
-        "worker_correctness",
-        "worker_convergence_health",
         "android_emulator",
         "runtime_distribution",
         "worker_dynamic_matching",
@@ -1318,8 +1269,6 @@
         "jvm_contracts",
         "redis_owner",
         "runtime_boundary",
-        "worker_correctness",
-        "worker_convergence_health",
         "android_emulator",
         "runtime_distribution",
         "worker_dynamic_matching",
@@ -1334,8 +1283,6 @@
         "jvm_contracts",
         "redis_owner",
         "runtime_boundary",
-        "worker_correctness",
-        "worker_convergence_health",
         "android_emulator",
         "runtime_distribution",
         "worker_dynamic_matching",
@@ -1350,8 +1297,6 @@
         "jvm_contracts",
         "redis_owner",
         "runtime_boundary",
-        "worker_correctness",
-        "worker_convergence_health",
         "android_emulator",
         "runtime_distribution",
         "worker_dynamic_matching",
@@ -1367,7 +1312,6 @@
         "redis_owner",
         "runtime_boundary",
         "worker_dynamic_matching",
-        "worker_convergence_health",
         "android_emulator",
         "runtime_distribution",
         "product_coexistence",
@@ -1382,7 +1326,6 @@
         "redis_owner",
         "runtime_boundary",
         "worker_dynamic_matching",
-        "worker_convergence_health",
         "android_emulator",
         "runtime_distribution",
         "product_coexistence",
@@ -1397,7 +1340,6 @@
         "redis_owner",
         "runtime_boundary",
         "worker_dynamic_matching",
-        "worker_convergence_health",
         "android_emulator",
         "runtime_distribution",
         "product_coexistence",
@@ -1412,7 +1354,6 @@
         "redis_owner",
         "runtime_boundary",
         "worker_dynamic_matching",
-        "worker_convergence_health",
         "runtime_distribution",
         "product_coexistence",
         "sms_reception_preview"
@@ -1426,7 +1367,6 @@
         "redis_owner",
         "runtime_boundary",
         "worker_dynamic_matching",
-        "worker_convergence_health",
         "runtime_distribution",
         "product_coexistence",
         "sms_reception_preview"
@@ -1439,8 +1379,6 @@
         "jvm_contracts",
         "redis_owner",
         "runtime_boundary",
-        "worker_correctness",
-        "worker_convergence_health",
         "android_emulator",
         "runtime_distribution",
         "worker_dynamic_matching",
@@ -1456,7 +1394,6 @@
         "redis_owner",
         "runtime_boundary",
         "worker_dynamic_matching",
-        "worker_convergence_health",
         "android_emulator",
         "runtime_distribution",
         "product_coexistence",
@@ -1526,30 +1463,38 @@
       "path": "integrations/worker_proof_support/processes.py",
       "lanes": [
         "jvm_contracts",
-        "runtime_distribution",
-        "worker_convergence_health",
-        "worker_correctness"
+        "runtime_distribution"
       ],
       "reason": "Correctness, Convergence and the shipped external-capacity runner consume these owned-process primitives."
     },
     {
       "path": "integrations/worker_proof_support/process_sampling.py",
-      "lanes": ["jvm_contracts", "runtime_distribution", "worker_correctness", "worker_dynamic_matching", "worker_convergence_health"],
-      "reason": "The nightly and shipped external consumer share resource-sampling behavior; public load is not automatically selected."
+      "lanes": [
+        "jvm_contracts",
+        "runtime_distribution"
+      ],
+      "reason": "Loaded Recovery tests resource sampling in JVM Contracts and the Simulator kit ships the helper to external consumers."
     },
     {
       "path": ".github/scripts/prepare_external_release_load.py",
-      "lanes": ["jvm_contracts"],
+      "lanes": [
+        "jvm_contracts"
+      ],
       "reason": "External Performance consumes shared immutable Release input verification; focused downloader contracts remain in the existing test location without an external Loaded Actions entry."
     },
     {
       "path": "integrations/worker_proof_support/test_processes.py",
       "lanes": [
-        "jvm_contracts",
-        "worker_convergence_health",
-        "worker_correctness"
+        "jvm_contracts"
       ],
-      "reason": "Process lifecycle contracts run with their actual consumers."
+      "reason": "JVM Contracts executes the shared process-helper unit tests."
+    },
+    {
+      "path": "integrations/worker_proof_support/test_scenario_inventory.py",
+      "lanes": [
+        "jvm_contracts"
+      ],
+      "reason": "JVM Contracts executes the shared inventory unit tests."
     },
     {
       "path": "distribution/server/local_runtime.py",

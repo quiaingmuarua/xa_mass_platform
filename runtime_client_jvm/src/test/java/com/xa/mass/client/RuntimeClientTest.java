@@ -1,0 +1,223 @@
+package com.xa.mass.client;
+
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpServer;
+import java.io.File;
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class RuntimeClientTest {
+    private static final String KEY = "test-operator-credential";
+    private HttpServer server;
+    private URI base;
+    private RuntimeClient client;
+
+    @BeforeEach void start() throws IOException {
+        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.start();
+        base = URI.create("http://127.0.0.1:" + server.getAddress().getPort());
+        client = new RuntimeClient(base, KEY);
+    }
+
+    @AfterEach void close() {
+        server.stop(0);
+        client.close();
+    }
+
+    @Test void meUsesOnlyTheSuppliedCredentialAndReturnsTheCurrentDirectoryRole() {
+        var authorization = new AtomicReference<List<String>>();
+        var claimedRole = new AtomicReference<String>();
+        var role = new AtomicReference<>("operator");
+        server.createContext("/api/v1/me", exchange -> {
+            authorization.set(exchange.getRequestHeaders().get("Authorization"));
+            claimedRole.set(exchange.getRequestHeaders().getFirst("X-Role"));
+            respond(exchange, 200, """
+                    {"userId":"1001","displayName":"Example","projectIds":["test-project"],"role":{
+                    "id":"%s","permissions":["tasks.view"],"taskScope":"self","projectScope":"assigned"}}
+                    """.formatted(role.get()));
+        });
+        assertEquals(new Identity("1001", "Example", "operator", List.of("tasks.view"), "self", "assigned",
+                List.of("test-project")), client.me());
+        role.set("admin");
+        assertEquals("admin", client.me().roleId());
+        assertEquals(List.of("Bearer " + KEY), authorization.get());
+        assertNull(claimedRole.get());
+    }
+
+    @Test void unauthorizedForbiddenAndUnknownCodesKeepProtocolFields() {
+        for (int status : List.of(401, 403, 418)) {
+            String path = "/api/v1/case" + status;
+            server.createContext(path, exchange -> respond(exchange, status,
+                    "{\"code\":77777,\"requestId\":\"request\",\"taskId\":\"task\",\"message\":\"" + KEY + "\"}"));
+            RuntimeApiException failure = assertThrows(RuntimeApiException.class,
+                    () -> client.post(path, Map.of()));
+            assertEquals(status, failure.status());
+            assertEquals(77777, failure.code());
+            assertEquals("request", failure.requestId());
+            assertEquals("task", failure.taskId());
+            assertFalse(failure.outcomeUnconfirmed());
+            assertFalse(failure.toString().contains(KEY));
+            assertFalse(failure.details().toString().contains(KEY));
+        }
+    }
+
+    @Test void fetchesTheBoundedRawTaskPreviewWithTheSuppliedCaller() {
+        var method = new AtomicReference<String>();
+        var rawPath = new AtomicReference<String>();
+        var authorization = new AtomicReference<List<String>>();
+        server.createContext("/api/v1/tasks/", exchange -> {
+            method.set(exchange.getRequestMethod());
+            rawPath.set(exchange.getRequestURI().getRawPath());
+            authorization.set(exchange.getRequestHeaders().get("Authorization"));
+            respond(exchange, 200, """
+                    {"taskId":"task 1","results":[{"messageId":"item","item":{"eventCode":"extension.worker.test"}}],"truncated":true}
+                    """);
+        });
+        Map<String, Object> preview = client.operations().previewResults("task 1");
+        assertEquals("GET", method.get());
+        assertEquals("/api/v1/tasks/task%201/results:preview", rawPath.get());
+        assertEquals(List.of("Bearer " + KEY), authorization.get());
+        assertEquals(true, preview.get("truncated"));
+        assertEquals(List.of(Map.of("messageId", "item", "item", Map.of("eventCode", "extension.worker.test"))), preview.get("results"));
+    }
+
+    @Test void errorDetailsPreservePartialImportAndScopeTheUncertainOutcomeToMutations() {
+        String path = "/api/v1/import";
+        server.createContext(path, exchange -> {
+            exchange.getResponseHeaders().set("X-Request-Id", "trace");
+            respond(exchange, 503, """
+                    {"taskId":"abc","confirmedAddedCount":8,"existingCount":2,"future":{"values":[1,null]}}
+                    """);
+        });
+        var mutation = assertThrows(RuntimeApiException.class, () -> client.postText(path, "first\nsecond"));
+        assertTrue(mutation.outcomeUnconfirmed());
+        assertEquals("abc", mutation.taskId());
+        assertEquals("trace", mutation.requestId());
+        assertNull(mutation.code());
+        assertEquals(8L, mutation.details().get("confirmedAddedCount"));
+        assertEquals(2L, mutation.details().get("existingCount"));
+        assertTrue(mutation.details().get("future") instanceof Map);
+        var read = assertThrows(RuntimeApiException.class, () -> client.postRead(path, Map.of()));
+        assertFalse(read.outcomeUnconfirmed());
+    }
+
+    @Test void lostMutationIsReportedOnceWithoutReplayingItsBody() {
+        var attempts = new AtomicInteger();
+        server.createContext("/api/v1/mutate", exchange -> {
+            exchange.getRequestBody().readAllBytes();
+            attempts.incrementAndGet();
+            exchange.close();
+        });
+        var failure = assertThrows(RuntimeApiException.class, () -> client.post("/api/v1/mutate", Map.of("id", "1")));
+        assertEquals(0, failure.status());
+        assertTrue(failure.outcomeUnconfirmed());
+        assertEquals(1, attempts.get());
+    }
+
+    @Test void transportRetryCannotSendMutationBodiesTwice() throws Exception {
+        String classpath = Stream.of(MutationReplayWitness.class, RuntimeClient.class, com.google.gson.Gson.class)
+                .map(type -> type.getProtectionDomain().getCodeSource().getLocation())
+                .map(url -> Path.of(URI.create(url.toString())).toString())
+                .collect(Collectors.joining(File.pathSeparator));
+        String java = ProcessHandle.current().info().command().orElseThrow();
+        var child = new ProcessBuilder(java, "-Djdk.httpclient.enableAllMethodRetry=true", "-cp", classpath,
+                MutationReplayWitness.class.getName()).redirectErrorStream(true).start();
+        try {
+            assertTrue(child.waitFor(25, TimeUnit.SECONDS), "Replay witness timed out");
+            assertEquals(0, child.exitValue(), () -> {
+                try { return new String(child.getInputStream().readAllBytes(), StandardCharsets.UTF_8); }
+                catch (IOException error) { throw new AssertionError(error); }
+            });
+        } finally {
+            child.destroyForcibly();
+        }
+    }
+
+    @Test void timedOutReadDoesNotImplyAnUnconfirmedMutation() {
+        var release = new CountDownLatch(1);
+        server.createContext("/api/v1/observe", exchange -> {
+            // A peer can send its status line on time and stall while streaming the body.
+            exchange.sendResponseHeaders(200, 2);
+            exchange.getResponseBody().write('{');
+            exchange.getResponseBody().flush();
+            try {
+                release.await(5, TimeUnit.SECONDS);
+            } catch (InterruptedException ignored) {
+                Thread.currentThread().interrupt();
+            } finally {
+                exchange.close();
+            }
+        });
+        try {
+            var timeout = assertTimeout(Duration.ofSeconds(4), () -> assertThrows(RuntimeApiException.class,
+                    () -> client.postRead("/api/v1/observe", Map.of(), Duration.ofMillis(200))));
+            assertEquals(0, timeout.status());
+            assertFalse(timeout.outcomeUnconfirmed());
+        } finally {
+            release.countDown();
+        }
+    }
+
+    @Test void redirectsDoNotReceiveASecondRequestOrAnAccessKey() {
+        var forwarded = new AtomicInteger();
+        server.createContext("/api/v1/redirect", exchange -> {
+            exchange.getResponseHeaders().set("Location", base + "/receive");
+            respond(exchange, 307, "redirect");
+        });
+        server.createContext("/receive", exchange -> {
+            forwarded.incrementAndGet();
+            respond(exchange, 200, "{}");
+        });
+        var failure = assertThrows(RuntimeApiException.class, () -> client.post("/api/v1/redirect", Map.of()));
+        assertEquals(307, failure.status());
+        assertEquals(0, forwarded.get());
+    }
+
+    @Test void prefixAndEncodedIdentifiersStayUnderTheConfiguredRuntime() {
+        var observed = new AtomicReference<URI>();
+        server.createContext("/gateway/api/v1/items/", exchange -> {
+            observed.set(exchange.getRequestURI());
+            respond(exchange, 200, "{}");
+        });
+        try (var prefixed = new RuntimeClient(base.resolve("/gateway/"), KEY)) {
+            prefixed.get("/api/v1/items/" + RuntimeClient.segment("中 文/+?"));
+        }
+        assertEquals("/gateway/api/v1/items/%E4%B8%AD%20%E6%96%87%2F%2B%3F", observed.get().getRawPath());
+        assertNull(observed.get().getRawQuery());
+        assertThrows(IllegalArgumentException.class, () -> RuntimeClient.segment(".."));
+        assertThrows(IllegalArgumentException.class, () -> new RuntimeClient(base.resolve("/?token=hidden"), KEY));
+        assertThrows(IllegalArgumentException.class, () -> new RuntimeClient(base, "\r\n"));
+    }
+
+    @Test void malformedSuccessAfterSubmissionCannotBeTreatedAsAConfirmedMutation() {
+        server.createContext("/api/v1/broken", exchange -> respond(exchange, 200, "<html>gateway</html>"));
+        var failure = assertThrows(RuntimeApiException.class, () -> client.post("/api/v1/broken", Map.of()));
+        assertTrue(failure.outcomeUnconfirmed());
+        assertFalse(failure.toString().contains("gateway"));
+    }
+
+    private static void respond(HttpExchange exchange, int status, String body) throws IOException {
+        byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+        exchange.sendResponseHeaders(status, bytes.length);
+        try (var output = exchange.getResponseBody()) {
+            output.write(bytes);
+        }
+    }
+}

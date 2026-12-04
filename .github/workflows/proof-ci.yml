@@ -29,9 +29,7 @@ jobs:
       jvm_contracts: ${{ steps.filter.outputs.jvm_contracts }}
       redis_owner: ${{ steps.filter.outputs.redis_owner }}
       runtime_boundary: ${{ steps.filter.outputs.runtime_boundary }}
-      worker_correctness: ${{ steps.filter.outputs.worker_correctness }}
       worker_dynamic_matching: ${{ steps.filter.outputs.worker_dynamic_matching }}
-      worker_convergence_health: ${{ steps.filter.outputs.worker_convergence_health }}
       android_host: ${{ steps.filter.outputs.android_host }}
       android_consumer: ${{ steps.filter.outputs.android_consumer }}
       android_emulator: ${{ steps.filter.outputs.android_emulator }}
@@ -100,6 +98,8 @@ jobs:
       - name: Verify JVM contracts and owner boundaries
         run: >-
           ./gradlew --no-daemon --continue
+          :runtime_client_jvm:build
+          :runtime_client_jvm:publish
           :transport:worker-delivery-contract:build
           :kernel_jvm:build
           :worker_matching_jvm:build
@@ -114,15 +114,16 @@ jobs:
           :scenarios:sms-reception-jvm:build
           :scenarios:message-campaigns-jvm:build
           :scenarios:batch-checks-jvm:build
-          :integrations:worker-correctness:build
           :integrations:worker-dynamic-matching:build
           :integrations:worker-convergence-health:build
           :integrations:worker-loaded-recovery:build
           :integrations:worker-call-performance:build
           :distribution:server:verifyPlatformDiagnosticCodes
+      - name: Compile standalone Runtime SDK consumer
+        run: ./gradlew -p examples/runtime-client build --console=plain
       - name: Verify installed Simulator single-file entry
         run: python3 -m unittest discover -s worker_simulator_jvm/src/test/python -p 'test_*.py'
-      - name: Verify Worker inventory and loaded recovery runner contracts
+      - name: Verify Worker and retention runner contracts
         run: |
           python3 -m unittest \
             integrations.worker_proof_support.test_scenario_inventory \
@@ -131,14 +132,17 @@ jobs:
             -s integrations/worker-loaded-recovery \
             -p 'test_*.py'
           python3 -m unittest discover \
-            -s integrations/worker-correctness \
+            -s integrations/worker-dynamic-matching \
             -p 'test_*.py'
           python3 -m unittest discover \
-            -s integrations/worker-dynamic-matching \
+            -s integrations/worker-convergence-health \
             -p 'test_*.py'
           python3 -m unittest discover \
             -s integrations/worker-call-performance \
             -p 'test_*.py'
+          python3 -m unittest discover \
+            -s integrations/scenario-coexistence \
+            -p 'test_run_retention_proof.py'
       - name: Summarize JVM proof
         if: always()
         run: >-
@@ -246,57 +250,6 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  worker-correctness:
-    name: Worker Correctness
-    needs: changes
-    if: >-
-      needs.changes.outputs.worker_correctness == 'true' ||
-      github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 25
-    services:
-      redis:
-        image: redis:7.4.10
-        ports:
-          - 6379:6379
-        options: >-
-          --health-cmd "redis-cli ping"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-    steps:
-      - uses: actions/checkout@v7.0.1
-      - uses: ./.github/actions/setup-jvm
-      - name: Prove Worker correctness
-        run: >-
-          python3 integrations/worker-correctness/run_worker_correctness.py
-          --redis-url redis://127.0.0.1:6379/15
-          --output-root "$GITHUB_WORKSPACE/build/worker-correctness-proof"
-      - name: Summarize Worker correctness proof
-        if: always()
-        run: |
-          if [ "${{ job.status }}" = "success" ]; then
-            echo "- **Worker Correctness:** workers=100, taskItems=100, liveProperties=8x32+9 replacements, prepareDelta=0, restartIdentity=matched" \
-              >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo "- **Worker Correctness:** failed; inspect evidence and process logs" \
-              >> "$GITHUB_STEP_SUMMARY"
-          fi
-      - name: Upload Worker correctness evidence
-        if: always()
-        uses: actions/upload-artifact@v7.0.1
-        with:
-          name: worker-correctness-${{ github.run_attempt }}
-          path: |
-            build/worker-correctness-proof/evidence/worker-correctness-initial.json
-            build/worker-correctness-proof/evidence/worker-correctness-live-properties.json
-            build/worker-correctness-proof/evidence/worker-correctness-restart.json
-            build/worker-correctness-proof/runtime-server.log
-            build/worker-correctness-proof/scenario-host-initial.log
-            build/worker-correctness-proof/scenario-host-restart.log
-          if-no-files-found: ignore
-          retention-days: 7
-
   worker-dynamic-matching:
     name: Worker Dynamic Matching
     needs: changes
@@ -304,7 +257,7 @@ jobs:
       needs.changes.outputs.worker_dynamic_matching == 'true' ||
       github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 15
     services:
       redis:
         image: redis:7.4.10
@@ -318,10 +271,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: ./.github/actions/setup-jvm
-      - name: Prove Worker dynamic matching
+      - name: Prove Worker dynamic matching and Host restart identity retention
         run: >-
           python3 integrations/worker-dynamic-matching/run_worker_dynamic_matching.py
           --redis-url redis://127.0.0.1:6379/15
+          --workers-per-group 100
+          --background-items 5000
           --output-root "$GITHUB_WORKSPACE/build/worker-dynamic-matching-proof"
       - name: Upload Worker dynamic matching evidence
         if: always()
@@ -332,59 +287,7 @@ jobs:
             build/worker-dynamic-matching-proof/evidence/worker-dynamic-matching.json
             build/worker-dynamic-matching-proof/runtime-server.log
             build/worker-dynamic-matching-proof/scenario-host.log
-          if-no-files-found: ignore
-          retention-days: 7
-
-  worker-convergence-health:
-    name: Worker Convergence Health (${{ matrix.scenario }})
-    needs: changes
-    if: >-
-      needs.changes.outputs.worker_convergence_health == 'true' ||
-      github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    strategy:
-      fail-fast: false
-      matrix:
-        scenario:
-          - state
-          - task-fault
-    services:
-      redis:
-        image: redis:7.4.10
-        ports:
-          - 6379:6379
-        options: >-
-          --health-cmd "redis-cli ping"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-    steps:
-      - uses: actions/checkout@v7.0.1
-      - uses: ./.github/actions/setup-jvm
-      - name: Prove Worker convergence health
-        run: >-
-          python3 integrations/worker-convergence-health/run_worker_convergence_health.py
-          --scenario "${{ matrix.scenario }}"
-          --redis-url redis://127.0.0.1:6379/15
-          --output-root "$GITHUB_WORKSPACE/build/worker-convergence-health-proof"
-      - name: Summarize Worker convergence health proof
-        if: always()
-        run: |
-          if [ "${{ job.status }}" = "success" ]; then
-            echo "- **Worker Convergence Health (${{ matrix.scenario }}):** succeeded" \
-              >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo "- **Worker Convergence Health (${{ matrix.scenario }}):** failed; inspect scenario evidence" \
-              >> "$GITHUB_STEP_SUMMARY"
-          fi
-      - name: Upload Worker convergence evidence
-        if: always()
-        uses: actions/upload-artifact@v7.0.1
-        with:
-          name: worker-convergence-health-${{ matrix.scenario }}-${{ github.run_attempt }}
-          path: |
-            build/worker-convergence-health-proof/**
+            build/worker-dynamic-matching-proof/scenario-host-restart.log
           if-no-files-found: ignore
           retention-days: 7
 
@@ -792,9 +695,7 @@ jobs:
       - jvm-contracts
       - redis-owner
       - runtime-boundary
-      - worker-correctness
       - worker-dynamic-matching
-      - worker-convergence-health
       - android-host
       - candidate-distributions
       - android-apk
@@ -815,12 +716,8 @@ jobs:
       REDIS_OWNER_RESULT: ${{ needs.redis-owner.result }}
       RUNTIME_BOUNDARY_SELECTED: ${{ needs.changes.outputs.runtime_boundary }}
       RUNTIME_BOUNDARY_RESULT: ${{ needs.runtime-boundary.result }}
-      WORKER_CORRECTNESS_SELECTED: ${{ needs.changes.outputs.worker_correctness }}
-      WORKER_CORRECTNESS_RESULT: ${{ needs.worker-correctness.result }}
       WORKER_DYNAMIC_MATCHING_SELECTED: ${{ needs.changes.outputs.worker_dynamic_matching }}
       WORKER_DYNAMIC_MATCHING_RESULT: ${{ needs.worker-dynamic-matching.result }}
-      WORKER_CONVERGENCE_HEALTH_SELECTED: ${{ needs.changes.outputs.worker_convergence_health }}
-      WORKER_CONVERGENCE_HEALTH_RESULT: ${{ needs.worker-convergence-health.result }}
       ANDROID_HOST_SELECTED: ${{ needs.changes.outputs.android_host }}
       ANDROID_HOST_RESULT: ${{ needs.android-host.result }}
       CANDIDATE_DISTRIBUTIONS_SELECTED: ${{ needs.changes.outputs.android_consumer == 'true' || needs.changes.outputs.android_emulator == 'true' || needs.changes.outputs.runtime_distribution == 'true' }}
@@ -875,11 +772,7 @@ jobs:
           check_lane \
             "Runtime Boundary" "$RUNTIME_BOUNDARY_SELECTED" "$RUNTIME_BOUNDARY_RESULT"
           check_lane \
-            "Worker Correctness" "$WORKER_CORRECTNESS_SELECTED" "$WORKER_CORRECTNESS_RESULT"
-          check_lane \
             "Worker Dynamic Matching" "$WORKER_DYNAMIC_MATCHING_SELECTED" "$WORKER_DYNAMIC_MATCHING_RESULT"
-          check_lane \
-            "Worker Convergence Health" "$WORKER_CONVERGENCE_HEALTH_SELECTED" "$WORKER_CONVERGENCE_HEALTH_RESULT"
           check_lane \
             "Android Host" "$ANDROID_HOST_SELECTED" "$ANDROID_HOST_RESULT"
           check_lane \
