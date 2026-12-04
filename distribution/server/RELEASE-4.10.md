@@ -1,8 +1,10 @@
 # XA Mass 4.10 release and upgrade contract
 
-Status: current 4.10 release input. Preparation and publication follow the
-complete manual Proof and promotion sequence below; actual host installation
-state belongs to the host records reached through the
+Status: current 4.10 release input. 4.10.0 is published and its retained-scope
+GCP upgrade (with the breaking `app-checks` → `batch-checks` cutover) completed
+on 2026-12-04; temporary upgrade-material cleanup was confirmed at 08:37 UTC.
+Published artifacts remain immutable. Actual host installation state belongs to
+the host records reached through the
 [Release Preview guide](../../doc/guide/operations/deploy.md#release-preview).
 
 ## Release preparation
@@ -62,6 +64,21 @@ separate recorded facts.
     source/ZIP duplication in `product-coexistence.yml` and
     `sms-reception-preview.yml`).
 
+4.10.0 was published from merged commit
+`91d13d48c5cafe0bf0c06263d66e5837dfcea511` through
+[complete manual Proof 47295399652](https://github.com/quiaingmuarua/xa_mass_platform/actions/runs/47295399652),
+attempt 1, with all 15 jobs successful, including SMS Reception Preview.
+[Promotion 47298232749](https://github.com/quiaingmuarua/xa_mass_platform/actions/runs/47298232749)
+promoted those exact Proof ZIPs to
+[Release 4.10.0](https://github.com/quiaingmuarua/xa_mass_platform/releases/tag/v4.10.0)
+(Release ID `468876775`, Runtime Asset ID `831219868`).
+
+| ZIP | SHA256 |
+| --- | --- |
+| `xa-mass-server-runtime-4.10.0.zip` | `67d6260349d762b4fdd92e62b5147f7823d2997b15c483ebea1471d2d2221ae1` |
+| `xa-mass-worker-sdk-4.10.0.zip` | `d6103afb5c9c01cf8339b6fb7993083ed7e53cfba12c0bb23c16aceb02a3db3a` |
+| `xa-mass-worker-simulator-4.10.0.zip` | `2885c3322c17b1b8dcf075b0adae8581bd7bca1f50565bea87f40268401cb659` |
+
 ### Breaking upgrade constraints from 4.9.0 (Release Preview cutover)
 
 Upgrading an existing 4.9.0 Release Preview Runtime to 4.10.0 retains the
@@ -100,6 +117,43 @@ window:
      (`batch-checks` `staging-md5-prefix` + RPC UTF-8 MD5 as `canary` operator)
      before running `upgrade_host.py cleanup` to remove retired `v4.9.0` and
      temporary upgrade backup files.
+
+### Accepted deployment and closeout (2026-12-04)
+
+The 2026-12-04 GCP Release Preview upgrade (`upgrade-4.10.0-20261204T083402Z`)
+completed the breaking `app-checks` → `batch-checks` cutover during the
+stopped-Runtime window (`/var/lib/xa-mass/batch-checks/configuration.json`,
+`/etc/xa-mass/runtime.yaml`, and `control-plane.sqlite` `cp_roles` permissions /
+`operator.home` + `cp_user_projects` grants), then activated immutable Runtime
+4.10.0 (`PID 1570085`) via `/opt/xa-mass/bin/upgrade_host.py` while retaining
+`profile_long_preview_4_4`, `/var/lib/xa-mass/task-history-4.4.sqlite`
+(`PRAGMA quick_check=ok`, WAL), `/var/lib/xa-mass/control-plane.sqlite`
+(`PRAGMA quick_check=ok`, WAL), and standing Ali Cloud Worker Host fleets
+(`persistent-workers`: `1000/1000 activeHot`, `staging-java-workers`:
+`200/200 activeHot`, automatic reconnect with 0 `xa-mass` warnings/errors).
+Nginx staging ingress was re-rendered from the 4.10.0 Runtime archive
+(`nginx.conf` SHA256
+`ce02824de8862183445fb94c7ad171e0f4196ecb82fc4b3fea1a34d24df10148`, 0 `nginx -t`
+warnings), switching public routes from `app-checks` to `batch-checks`.
+
+Post-upgrade verification:
+- `verify_upgrade.py`: `passed=true` (`readiness=200`, loopback Prometheus `588`
+  `xa_mass_*` lines, public `/actuator/prometheus=404`, SPA pages `/batch-checks`
+  and `/runtime/*` `200`, unauth `worker-groups=401`, retired `rpc:prepare=404`,
+  unauth `worker-pools/summary=401`, admin `worker-pools/summary=200` with
+  `processLocal=true`, `poolCount=8`, `resident=1000`,
+  `containsExpectedScore=false`).
+- Live Batch Checks cutover checks: `GET /api/v1/batch-checks/catalog` (`200`,
+  `projectId="batch-checks"`, checks `android-md5-prefix` & `staging-md5-prefix`),
+  `GET /api/v1/batch-checks/configuration` (`200`, `restartRequired=false`),
+  retired `GET /api/v1/app-checks/catalog` (`404`).
+- [Staging Hourly Canary Run 47298854901](https://github.com/quiaingmuarua/xa_mass_platform/actions/runs/47298854901):
+  passed in 35s against live 4.10.0 (1,000-item `batch-checks` CSV oracle +
+  3x100 RPC UTF-8 MD5 as least-privilege `operator` `canary`).
+- Post-acceptance cleanup (`upgrade_host.py cleanup` at `2026-12-04T08:37:17Z`):
+  removed retired `/opt/xa-mass/releases/v4.9.0`, temporary backup
+  `/var/tmp/xa-mass-backup-v4.10.0-20261204T083402Z`, and temporary stage /
+  pre-cutover directories.
 
 ## Published Worker consumers
 
