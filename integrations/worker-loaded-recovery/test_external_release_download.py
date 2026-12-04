@@ -175,9 +175,12 @@ class LocalRecoveryWorkflowTest(unittest.TestCase):
         self.assertIn("  workflow_dispatch:\n", header)
         self.assertIn("  group: worker-loaded-recovery\n", header)
         self.assertIn("  cancel-in-progress: false", header)
-        self.assertEqual(["worker-loaded-recovery"], re.findall(r"^  ([a-z][a-z0-9-]+):\s*$", jobs, re.MULTILINE))
+        self.assertEqual(
+            ["worker-loaded-recovery", "worker-convergence-health", "worker-dynamic-matching-1k"],
+            re.findall(r"^  ([a-z][a-z0-9-]+):\s*$", jobs, re.MULTILINE),
+        )
         admission = jobs.split("    steps:\n", 1)[0]
-        self.assertNotIn("    if:", admission)
+        self.assertIn("github.event_name == 'schedule'", admission)
         self.assertIn("runs-on: ubuntu-24.04", admission)
         self.assertIn("services:", admission)
         self.assertIn("image: redis:7.4.10", admission)
@@ -187,8 +190,9 @@ class LocalRecoveryWorkflowTest(unittest.TestCase):
             self.assertIn(argument, jobs)
         # This workflow proves the disposable source world. Public deployment
         # coordinates and credentials belong exclusively to Performance's entry.
-        for boundary in ("environment:", "secrets.", "vars.", "inputs."):
+        for boundary in ("environment:", "secrets.", "vars."):
             self.assertNotIn(boundary, text)
+        self.assertEqual(["suite"], re.findall(r"^      ([a-z][a-z0-9_-]*):\s*$", header, re.MULTILINE))
 
 
 if __name__ == "__main__":
