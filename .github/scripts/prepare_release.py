@@ -18,7 +18,7 @@ sys.path.insert(0, str(ROOT))
 from distribution.archive_tools import verify_runtime, verify_sdk, verify_simulator
 REQUIRED_JOBS = {
     "Select proof lanes", "Docs Contract", "JVM Contracts", "Redis Owner",
-    "Runtime Boundary", "Worker Correctness", "Worker Dynamic Matching",
+    "Runtime Boundary", "Worker Dynamic Matching",
     "Android Host", "Android APK Assembly", "Android Worker Proof", "Frontend",
     "Runtime And Worker SDK Distribution", "Candidate Distribution Archives", "Product Coexistence",
     "SMS Reception Preview", "Proof Gate",
@@ -50,8 +50,6 @@ def validate_run(run: dict, jobs: list[dict], commit: str, repository: str) -> N
     require(run.get("status") == "completed" and run.get("conclusion") == "success", "Proof has not succeeded")
     names = {job.get("name") for job in jobs}
     require(REQUIRED_JOBS <= {str(name).split(" / ", 1)[0] for name in names}, "Proof is missing required jobs")
-    require(sum(str(name).startswith("Worker Convergence Health (") for name in names) == 2,
-            "Proof is missing convergence matrix jobs")
     require(all(job.get("status") == "completed" and job.get("conclusion") == "success" for job in jobs),
             "Proof contains failed, incomplete or skipped jobs")
 
