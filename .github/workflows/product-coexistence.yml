@@ -49,15 +49,6 @@ jobs:
           corepack pnpm@11.9.0 --dir frontend lint
           corepack pnpm@11.9.0 --dir frontend typecheck
           corepack pnpm@11.9.0 --dir frontend test
-      - name: Shared Worker product behavior
-        if: ${{ !cancelled() && steps.prepare.outcome == 'success' && (inputs.scenario != 'load-1k' && inputs.scenario != 'messages-send-100k') }}
-        run: python integrations/scenario-coexistence/run_proof.py --scenario functional --output integrations/scenario-coexistence/build/ci-functional
-      - name: Independent Messaging Pool selection
-        if: ${{ !cancelled() && steps.prepare.outcome == 'success' && (inputs.scenario != 'load-1k' && inputs.scenario != 'messages-send-100k') }}
-        run: python integrations/scenario-coexistence/run_proof.py --scenario pool-selection --port 18560 --output integrations/scenario-coexistence/build/ci-pool-selection
-      - name: Worker lifecycle isolation
-        if: ${{ !cancelled() && steps.prepare.outcome == 'success' && (inputs.scenario != 'load-1k' && inputs.scenario != 'messages-send-100k') }}
-        run: python integrations/scenario-coexistence/run_proof.py --scenario lifecycle --port 18540 --output integrations/scenario-coexistence/build/ci-lifecycle
       - name: Explicit 1000 Worker combined acceptance
         if: inputs.scenario == 'load-1k'
         run: python integrations/scenario-coexistence/run_proof.py --scenario load-1k --port 18560 --output integrations/scenario-coexistence/build/ci-1k
@@ -77,6 +68,9 @@ jobs:
       - name: Independent Messaging Pool selection from ZIP
         if: ${{ !cancelled() && steps.prepare.outcome == 'success' && steps.archive.outcome == 'success' && (inputs.scenario != 'load-1k' && inputs.scenario != 'messages-send-100k') }}
         run: python integrations/scenario-coexistence/run_proof.py --scenario pool-selection --port 18600 --root distribution/server/build/preview/ci-unpacked/xa-mass-scenario-preview-0.1.0-preview --output integrations/scenario-coexistence/build/ci-zip-pool-selection
+      - name: Worker lifecycle isolation from ZIP
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' && steps.archive.outcome == 'success' && (inputs.scenario != 'load-1k' && inputs.scenario != 'messages-send-100k') }}
+        run: python integrations/scenario-coexistence/run_proof.py --scenario lifecycle --port 18540 --root distribution/server/build/preview/ci-unpacked/xa-mass-scenario-preview-0.1.0-preview --output integrations/scenario-coexistence/build/ci-zip-lifecycle
       - name: Batch Checks configuration and task recovery from ZIP
         if: ${{ !cancelled() && steps.prepare.outcome == 'success' && steps.archive.outcome == 'success' && (inputs.scenario != 'load-1k' && inputs.scenario != 'messages-send-100k') }}
         run: python scenarios/batch-checks-jvm/run_acceptance.py --port 18640 --root distribution/server/build/preview/ci-unpacked/xa-mass-scenario-preview-0.1.0-preview --output scenarios/batch-checks-jvm/build/ci-zip
@@ -86,14 +80,12 @@ jobs:
         with:
           name: product-coexistence-proof-${{ github.run_attempt }}
           path: |
-            integrations/scenario-coexistence/build/ci-functional/summary.json
-            integrations/scenario-coexistence/build/ci-pool-selection/summary.json
-            integrations/scenario-coexistence/build/ci-lifecycle/summary.json
             integrations/scenario-coexistence/build/ci-1k/summary.json
             integrations/scenario-coexistence/build/ci-send-100k/summary.json
             integrations/scenario-coexistence/build/ci-send-100k/process-resources.jsonl
             integrations/scenario-coexistence/build/ci-zip-functional/summary.json
             integrations/scenario-coexistence/build/ci-zip-pool-selection/summary.json
+            integrations/scenario-coexistence/build/ci-zip-lifecycle/summary.json
             integrations/scenario-coexistence/build/archive.json
             scenarios/batch-checks-jvm/build/ci-zip/summary.json
           if-no-files-found: warn

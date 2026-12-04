@@ -154,25 +154,18 @@ no scheduling pause, Pool exclusion or business cancellation is inferred.
 guaranteed after evidence loss, atomic registration or Score/Result commits,
 or observation replay.
 
-## worker_correctness
-
-- **Primary Owner:** [Worker Correctness](../../integrations/worker-correctness/README.md).
-- **Boundary:** exact Lab/Worker identity, route, Properties, extension and successful Result closure.
-- **Required witness:** running-Host file mutations reach Adapter and Server/Matching snapshots independently without another Prepare; graceful Host restart retains identity.
-- **Evidence:** the Owner's workload and independent runner assertions, including process, control-record and Prepare-traffic preconditions before phase success.
-- **Nonclaims:** capability payload values, executing Worker, fault convergence, reliable SYSTEM delivery under faults, production latency SLA, throughput or topology combinations.
-
 ## worker_dynamic_matching
 
 - **Primary Owner:** [Worker Dynamic Matching](../../integrations/worker-dynamic-matching/README.md).
-- **Boundary:** continuous query execution overlaps live Worker/Platform Properties changes without Prepare or process/Worker restart.
-- **Required witness:** Adapter/Runtime snapshots converge independently; blocked witnesses remain unexecuted, eligible witnesses execute on actual target replicas, and every submitted Result closes with an execution witness.
-- **Evidence:** the Owner's live-mutation workload and Result/Host-journal oracle. Handler construction fixes actual executor identity; tokens only correlate. Journal overflow or sequence gaps fail the proof, and raw records/correlation mappings stay outside uploaded artifacts.
+- **Boundary:** continuous query execution overlaps live Worker/Platform Properties changes without Prepare or process/Worker restart, followed by graceful Worker Simulator Host restart identity retention.
+- **Required witness:** Adapter/Runtime snapshots converge independently; blocked witnesses remain unexecuted, eligible witnesses execute on actual target replicas, every submitted Result closes with an execution witness, and a post-workload graceful Host restart against the same Server/config retains every original `workerId` and `connected` observation.
+- **Scale routing:** PR Proof CI runs the 200-Worker / 15,080-Item high-density fixture (`--workers-per-group 100 --background-items 5000`); the nightly `worker-loaded-recovery.yml` workflow runs the full 1,000-Worker / 150,400-Item fixture.
+- **Evidence:** the Owner's live-mutation workload, graceful Host restart identity audit and Result/Host-journal oracle. Handler construction fixes actual executor identity; tokens only correlate. Journal overflow or sequence gaps fail the proof, and raw records/correlation mappings stay outside uploaded artifacts.
 - **Nonclaims:** atomic Facts/Score cutover, exact invalidation/acquisition order, cancellation of confirmed work, exactly-once execution, reliable SYSTEM replay, recovery, fairness, throughput, latency SLA or soak.
 
 ## worker_convergence_health
 
-- **Primary Owner:** [Worker Convergence Health](../../integrations/worker-convergence-health/README.md).
+- **Primary Owner:** [Worker Convergence Health](../../integrations/worker-convergence-health/README.md), scheduled in the nightly/manual `worker-loaded-recovery.yml` workflow (with JVM build and unit contracts kept in `jvm_contracts`).
 - **Boundary:** Adapter/Kernel convergence after established state mutations and Server restart.
 - **Required witness:** establish physical Host loss during execution before judging recovery; reconnect must recover named checkpoints/work, with named successful Results retained across later loss. Fleet Score samples after Host loss/Server restart are diagnostic; reconnect identities, the directed Worker's HOT check and named executions are mandatory.
 - **Evidence:** the Owner's fault-establishment order and independent runner observations.
@@ -286,7 +279,7 @@ finite scenario within this lane.
 
 | Proven boundary | Conditions that distinguish the claim |
 | --- | --- |
-| Documentation delivery | The shared-products `functional` scenario checks the documentation entry, first-task page and local assets once from source and once from the freshly extracted ZIP. It compares the served bytes and build identity and requires 404 for missing resources. |
+| Documentation delivery | The shared-products `functional` scenario checks the documentation entry, first-task page and local assets against the freshly extracted Preview ZIP (and local source runs). It compares the served bytes and build identity and requires 404 for missing resources. |
 | Consumer business defaults | Consumer loads Batch Checks and Messages from valid external configuration without explicit enable overrides. Zero-Worker startup permits Catalog and finite input operations without creating Worker processes or implicit business Tasks; later Java Workers exercise both business paths and retained configuration/data. SMS is not assembled. Single-business and raw consumer fixtures explicitly disable unused businesses and retain their original isolation assertions. |
 | Shared business execution | SMS and Messages capability share actual Workers through explicit generic Task/workerId controls with empty supply. Product Messages creates application-bound Tasks using Messaging Pool only; three-Group US/ANY execution proves actual application/Group/country relationships while only the explicitly prepared shared SMS RPC Task remains INITIAL and Messages/Batch Checks have no preprovisioned RPC Tasks. Text Workers confirm sends without automatic receipts; explicitly configured lab-json fixtures retain strict JSON rejection. No competing-supply fairness claim is made. |
 | Later observations and uncertainty | Receipts remain correlated after Task completion/closure; duplicate/reordered receipts and Worker restart preserve latest content and run isolation. Partial real append leaves submission uncertain without approval/recreation. A delayed execution Result cannot erase a newer recipient reply. |

@@ -91,9 +91,9 @@ class ProofSelectionContractTest(unittest.TestCase):
         gate = workflow.split("  proof-gate:", 1)[1]
         self.assertIn("      - sms-reception-preview\n", gate)
         for command in (":server_boot_jvm:smsCompositionIntegrationTest",
-                        "run_acceptance.py --build --scenario functional",
-                        "run_acceptance.py --scenario lifecycle",
-                        "run_acceptance.py --scenario functional --port 18440 --root"):
+                        ":distribution:server:previewZip",
+                        "run_acceptance.py --scenario functional --port 18440 --root",
+                        "run_acceptance.py --scenario lifecycle --port 18420 --root"):
             self.assertIn(command, sms)
 
     def test_repository_files_follow_uncommitted_moves(self) -> None:

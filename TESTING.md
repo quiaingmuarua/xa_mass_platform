@@ -81,10 +81,10 @@ The external deployment fixture also verifies complete check replacement: remova
 Group rebinding and protocol changes take effect only after restart. Destructive
 changes use new scopes; raw execution and CSV are checked without claiming old-data migration.
 
-[Scenario Coexistence](integrations/scenario-coexistence/README.md) runs functional,
-Pool-selection and lifecycle scenarios against source artifacts; fresh ZIP repeats
-functional and Pool selection. The functional run checks documentation delivery
-once per artifact. Its independent CI steps retain later outcomes
+[Scenario Coexistence](integrations/scenario-coexistence/README.md) runs `functional`,
+`pool-selection` and `lifecycle` once against the freshly extracted Preview ZIP in PR CI
+(with `functional` checking documentation delivery once against the packaged frontend);
+local source staging uses the same `run_proof.py` entry point. Its independent CI steps retain later outcomes
 after a failure while every required failure still fails the job. The larger dual
 workload is explicit/manual:
 
@@ -140,9 +140,8 @@ a prerequisite or Boundary Witness, not a second owner of that invariant.
 | --- | --- |
 | Owner Test | Local algorithm, legal transition, strict contract or concurrency fence |
 | Boundary Proof | Encoding and behavior across adjacent owners or processes |
-| [Worker Correctness](integrations/worker-correctness/README.md) | Exact identity, route, live Properties without Prepare, extension, Result and restart closure |
-| [Worker Dynamic Matching](integrations/worker-dynamic-matching/README.md) | Loaded Matching query execution follows live facts, with actual executor and Result witnesses |
-| [Worker Convergence Health](integrations/worker-convergence-health/README.md) | Named witness convergence after established state and process faults |
+| [Worker Dynamic Matching](integrations/worker-dynamic-matching/README.md) | Live Worker/Platform facts overlap loaded Matching execution, actual replica witnesses, Result closure and graceful Host restart identity retention (PR runs 200-Worker high-density scale; nightly runs 1,000-Worker scale) |
+| [Worker Convergence Health](integrations/worker-convergence-health/README.md) | Nightly/manual 1,000-Worker named witness convergence after established state and process faults |
 | [Worker Loaded Capacity + Recovery Stability](integrations/worker-loaded-recovery/README.md) | Sustained work, repeated Server recovery and resource bounds |
 | [Android Worker](integrations/android-worker-proof/README.md) | Real Android lifecycle and fixed multi-process isolation |
 
@@ -188,17 +187,19 @@ Use the lowest-cost proof that owns the changed claim:
    the focused Owner test.
 2. A DTO, codec, HTTP, Redis or adjacent-owner contract changes: run the
    corresponding Boundary Proof in addition to focused Owner tests.
-3. Worker identity, Prepare, long-lived delivery, extensions, shared Lab/SMS Worker Simulator or
-   Worker-facing Server behavior changes: run Worker Correctness.
-4. Kernel/Pacer scheduling, serviceability, Runtime projections or Worker fault
-   convergence changes: run Worker Convergence Health. TaskItem finality remains
-   an Owner and Runtime Boundary claim; Convergence may be selected only as a
-   downstream witness.
-5. Worker/Platform Properties, Matching, Candidate invalidation, assignment or
-   per-replica Handler assembly changes: run Worker Dynamic Matching. It owns
-   loaded execution witnesses; Redis Owner still owns exact seal/transfer
-   ordering and the separate facts/Score commit boundary.
-6. Java Worker connection resource ownership changes: run focused Java Worker
+3. Worker identity, Prepare, Properties, Matching, Candidate invalidation,
+   assignment, per-replica Handler assembly or graceful Host restart identity
+   retention changes: run Worker Dynamic Matching (PR uses the 200-Worker
+   high-density fixture; nightly runs the 1,000-Worker fixture). Redis Owner
+   still owns exact seal/transfer ordering and the separate facts/Score commit
+   boundary; Runtime Boundary owns protocol traversal and lost-disconnect
+   recovery.
+4. Multi-process 1,000-Worker fault convergence (`state` and `task-fault`) or
+   15k-to-10k loaded capacity/recovery stability: run via the nightly/manual
+   `worker-loaded-recovery.yml` workflow (`workflow_dispatch` suite selector).
+   TaskItem finality remains an Owner and Runtime Boundary claim; Convergence
+   serves as a nightly downstream witness.
+5. Java Worker connection resource ownership changes: run focused Java Worker
    tests; Worker Loaded Capacity + Recovery Stability remains nightly/manual
    unless its loaded recovery or resource-stability claim must be re-established.
 7. Documentation-only changes run Docs Contract. They do not select runtime
@@ -243,7 +244,7 @@ python .github/scripts/check_proof_selection.py
 The checker uses existing tracked and non-ignored untracked files, excluding
 uncommitted deletions so package moves fail locally before CI. Kernel Worker
 registration, Server Endpoint configuration and Prepare select both Java Worker
-Correctness and Android Worker Proof after the Binding ownership move.
+Dynamic Matching and Android Worker Proof after the Binding ownership move.
 
 ## Assignment ceiling proof
 
@@ -262,9 +263,8 @@ these correctness claims and add no heavy ordinary CI lane.
 | JVM Contracts | Explicit non-Android Gradle module `build` tasks | None |
 | Redis Owner | `.\gradlew.bat :server_jvm:redisOwnerIntegrationTest` | Redis 7 |
 | Runtime Boundary | `.\gradlew.bat :server_jvm:runtimeBoundaryIntegrationTest` | Redis 7 |
-| Worker Correctness | `python integrations/worker-correctness/run_worker_correctness.py --redis-url redis://127.0.0.1:6379/15` | Redis, Server, Worker Simulator |
-| Worker Dynamic Matching | `python integrations/worker-dynamic-matching/run_worker_dynamic_matching.py --redis-url redis://127.0.0.1:6379/15` | Redis, Server, Worker Simulator |
-| Worker Convergence Health | `python integrations/worker-convergence-health/run_worker_convergence_health.py --scenario all --redis-url redis://127.0.0.1:6379/15` | Redis, Server, Worker Simulator |
+| Worker Dynamic Matching | `python integrations/worker-dynamic-matching/run_worker_dynamic_matching.py --redis-url redis://127.0.0.1:6379/15 --workers-per-group 100 --background-items 5000` (PR) or default `500 / 50000` (nightly) | Redis, Server, Worker Simulator |
+| Worker Convergence Health (nightly/manual) | `python integrations/worker-convergence-health/run_worker_convergence_health.py --scenario all --redis-url redis://127.0.0.1:6379/15` | Redis, Server, Worker Simulator |
 | Worker Loaded Capacity + Recovery Stability | `python integrations/worker-loaded-recovery/run_worker_loaded_recovery.py --prepared-workers 15000 --retained-workers 10000 --minimum-initial-connected 14800 --minimum-retained-connected 9900 --workload-items-per-task 5000 --redis-url redis://127.0.0.1:6379/15` | Linux, Redis, Java 21 |
 | [Worker Call Performance](integrations/worker-call-performance/README.md) | Source nightly/manual [execution and A/B](integrations/worker-call-performance/README.md#trend-and-ab); public-network [deployed entry](#deployed-call-performance) | Source: Ubuntu 24.04, 4 logical CPUs, Docker Redis 7.4.10, Java 21. External: dedicated Linux consumer, Java 21, Python 3.11+, published Simulator kit |
 | Android Host | Platform Android library/proof-tool contracts; no consumer artifact prerequisite | Robolectric, MockWebServer, JDK HttpServer |
@@ -273,7 +273,7 @@ these correctness claims and add no heavy ordinary CI lane.
 | Android Worker Proof | `Android Worker Proof` in Proof CI | Redis, KVM API 33 Emulator |
 | Frontend | `pnpm lint`, `typecheck`, `test`, `build`, `build:demo` | Node, pnpm |
 | Runtime Distribution | Real-Redis tests of the supplied candidate Runtime ZIP; SDK consumption belongs to APK Assembly | Redis, Java |
-| Scenario Coexistence | `python integrations/scenario-coexistence/run_proof.py --build --scenario functional`, then `--scenario pool-selection`, `--scenario lifecycle`; fresh ZIP functional and pool-selection; explicit `--scenario messages-send-100k` verifies 105000 sends across 51 Tasks without receipts | Redis 7, Java 21, Python, Node for build |
+| Scenario Coexistence | PR CI runs `functional`, `pool-selection`, `lifecycle` and `Batch Checks` once against the freshly extracted Preview ZIP; local source runs `python integrations/scenario-coexistence/run_proof.py --build --scenario functional`; explicit `--scenario messages-send-100k` verifies 105000 sends across 51 Tasks without receipts | Redis 7, Java 21, Python, Node for build |
 | Docs Contract | `python .github/scripts/check_docs.py`, then `pnpm --dir frontend docs:build` and `pnpm --dir frontend docs:check` | Python, Node, pnpm |
 
 The exact JVM module build list and Android assembly commands are maintained in
@@ -282,7 +282,7 @@ The JVM lane also installs Worker Simulator and runs
 `python -m unittest discover -s worker_simulator_jvm/src/test/python -p 'test_*.py'`.
 This invokes its actual installed entry with one configuration from a different
 working directory and verifies generation and inventory reuse without a Server.
-It does not replace the independently observed Worker Correctness or product proofs.
+It does not replace the independently observed Worker Dynamic Matching or product proofs.
 
 For documentation checks, run the checker tests, repository scan and static-site
 verification. The site uses the existing frontend dependency lock:
@@ -477,12 +477,14 @@ GitHub jobs explicitly skip cleanup for their disposable Redis
 Service container. A proof that needs a Server or Worker Simulator owns those
 process lifecycles and stops all writers before a local cleanup attempt.
 
-Runtime Boundary starts its Server context; Worker Correctness, Dynamic Matching
-and Convergence Health own independent Server/Host processes. Use their linked
+Runtime Boundary starts its Server context; Dynamic Matching and Convergence Health
+own independent Server/Host processes. Use their linked
 [Integration contracts](doc/testing/proof-registry.md) for process preconditions,
 mutation order, workload, private evidence and observation deadlines. A successful
-Harness does not replace a lane's independent runner audit. Loaded Recovery keeps
-its separate nightly/manual workflow outside the pull-request Proof Gate.
+Harness does not replace a lane's independent runner audit. Loaded Recovery,
+Convergence Health (`state` / `task-fault`) and the 1,000-Worker Dynamic Matching
+scale run share the nightly/manual `worker-loaded-recovery.yml` workflow outside
+the pull-request Proof Gate.
 The default local mode's idle checkpoints gate connections and retained scheduling identities, with
 HOT/RECOVERY counts retained as diagnostics. Actual recovery is proved by the
 unchanged four finite workloads and exact terminal exports, without idle RPC roots.
@@ -530,7 +532,7 @@ Score-coordinate age and bounded replay. Tests use controlled clocks and unique
 
 ### Worker Project Fixture
 
-The local JVM Worker lanes (Correctness, Dynamic Matching, Convergence Health,
+The local JVM Worker lanes (Dynamic Matching, Convergence Health,
 Loaded Recovery and Call Performance) load
 `integrations/worker_proof_support/platform-runtime.yaml` through
 `spring.config.additional-location` before lane overlays/CLI flags. It supplies
@@ -544,7 +546,7 @@ replace Group manifests must also replace the complete Project list under
 the lane's intended Project/Group bindings. Each lane owns its workload, fault,
 deadline and outcome assertions.
 
-Finite Task creation includes `projectId` and a fixture-owned `requestId`; Runtime API clients send the built-in public development access key of their user (`Authorization: Bearer xak_dev_<userId>`) on every `/api/` request and never to Lab or device Host paths; exempt Worker routes ignore it. Approval supplies `{expectedItemCount}` from the fixture input set. Correctness, Convergence Health and
+Finite Task creation includes `projectId` and a fixture-owned `requestId`; Runtime API clients send the built-in public development access key of their user (`Authorization: Bearer xak_dev_<userId>`) on every `/api/` request and never to Lab or device Host paths; exempt Worker routes ignore it. Approval supplies `{expectedItemCount}` from the fixture input set. Convergence Health and
 Android clients explicitly provision their Server-minted RPC Task IDs through
 `POST /api/v1/tasks/rpc` during setup. Project reads expose Group
 bindings only; Group registration never creates Tasks. Dynamic Matching and
@@ -637,8 +639,7 @@ assertions, time limits or the release gate below.
 manual dispatch. `.github/proof-paths.yml` selects claim-driven lanes. Manual
 dispatch selects every required lane. The final Proof Gate requires each
 selected lane to succeed and each unselected lane to be skipped. It checks
-Candidate Distribution Archives, Android Host, Android APK Assembly and Android Worker Proof independently, and
-uses the aggregate result of both Worker Convergence matrix jobs. The selected
+Candidate Distribution Archives, Android Host, Android APK Assembly and Android Worker Proof independently. The selected
 SMS Reception Preview reusable workflow is also required; complete manual Proof
 requires it, and Release promotion checks its successful result at the exact SHA.
 
@@ -710,7 +711,7 @@ cross-queue ordering, reliable replay or an atomic Facts/Score transaction.
 | --- | --- |
 | Retained | Source Runtime launch, portable dual-ZIP consumer and packaged Preview launcher |
 | Consolidated | Runtime/SDK/Preview archive verification uses `python -m distribution.archive_tools` |
-| Consolidated | Correctness and Convergence share process primitives; each owns its workload and fault sequence |
+| Consolidated | Convergence and Loaded Recovery share process primitives; each owns its workload and fault sequence |
 | Retained | Candidate production, external APK assembly, Runtime Distribution and Android Emulator are separate stages |
 
 The retired SMS refill experiment's scripts and dedicated tests are available at
@@ -730,7 +731,7 @@ The root local entry and packaged Preview share process coordinates and cleanup.
 Run `python -m unittest discover -s .github/scripts -p test_run_local_runtime.py`,
 Preview launcher/archive tests, and `python -m unittest discover -s xa-android/tests`.
 Quantity startup additionally selects Simulator inventory/manager tests and existing
-Worker Correctness/Dynamic Matching. Use one retained inventory for 2/5/1 starts;
+Worker Dynamic Matching. Use one retained inventory for 2/5/1 starts;
 check selected connected identities independently of registered inventory size.
 The existing Android lane retains its native, Triad, recovery and Scenario phases.
 Local launcher acceptance additionally uses 1/3 Lab APKs and a mixed Java/Android

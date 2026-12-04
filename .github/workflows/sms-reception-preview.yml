@@ -48,16 +48,15 @@ jobs:
           corepack pnpm@11.9.0 --dir frontend test
           python -m unittest discover -s scenarios/sms-reception-jvm -p 'test_*.py'
           ./gradlew :distribution:server:previewLauncherTest --console=plain
-      - name: Real product path
-        run: python scenarios/sms-reception-jvm/run_acceptance.py --build --scenario functional --port 18400 --output scenarios/sms-reception-jvm/build/ci-proof
-      - name: Worker stop and new-run isolation
-        run: python scenarios/sms-reception-jvm/run_acceptance.py --scenario lifecycle --port 18420 --output scenarios/sms-reception-jvm/build/ci-lifecycle
-      - name: Verify and run the extracted unified Preview
+      - name: Verify and extract the unified Preview archive
         run: |
           ./gradlew :distribution:server:previewZip --console=plain
           python -m distribution.archive_tools preview --archive distribution/server/build/distributions/xa-mass-scenario-preview-0.1.0-preview.zip --frontend distribution/server/build/frontend-api --output scenarios/sms-reception-jvm/build/ci-archive.json
           python -m zipfile -e distribution/server/build/distributions/xa-mass-scenario-preview-0.1.0-preview.zip distribution/server/build/preview/ci-unpacked
-          python scenarios/sms-reception-jvm/run_acceptance.py --scenario functional --port 18440 --root distribution/server/build/preview/ci-unpacked/xa-mass-scenario-preview-0.1.0-preview --output scenarios/sms-reception-jvm/build/ci-zip-proof
+      - name: Real product path from ZIP
+        run: python scenarios/sms-reception-jvm/run_acceptance.py --scenario functional --port 18440 --root distribution/server/build/preview/ci-unpacked/xa-mass-scenario-preview-0.1.0-preview --output scenarios/sms-reception-jvm/build/ci-zip-proof
+      - name: Worker stop and new-run isolation from ZIP
+        run: python scenarios/sms-reception-jvm/run_acceptance.py --scenario lifecycle --port 18420 --root distribution/server/build/preview/ci-unpacked/xa-mass-scenario-preview-0.1.0-preview --output scenarios/sms-reception-jvm/build/ci-zip-lifecycle
       - name: Documentation and proof selection
         run: |
           python .github/scripts/check_docs.py
@@ -69,11 +68,9 @@ jobs:
         with:
           name: sms-reception-preview-proof-${{ github.run_attempt }}
           path: |
-            scenarios/sms-reception-jvm/build/ci-proof/summary.json
-            scenarios/sms-reception-jvm/build/ci-proof/summary.md
-            scenarios/sms-reception-jvm/build/ci-lifecycle/summary.json
-            scenarios/sms-reception-jvm/build/ci-lifecycle/summary.md
             scenarios/sms-reception-jvm/build/ci-zip-proof/summary.json
             scenarios/sms-reception-jvm/build/ci-zip-proof/summary.md
+            scenarios/sms-reception-jvm/build/ci-zip-lifecycle/summary.json
+            scenarios/sms-reception-jvm/build/ci-zip-lifecycle/summary.md
             scenarios/sms-reception-jvm/build/ci-archive.json
           if-no-files-found: warn
