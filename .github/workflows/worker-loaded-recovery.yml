@@ -12,8 +12,7 @@ on:
         options:
           - all
           - loaded-recovery
-          - convergence-state
-          - convergence-task-fault
+          - convergence
           - dynamic-matching-1k
 
 permissions:
@@ -91,11 +90,7 @@ jobs:
 
   worker-convergence-health:
     name: Worker Convergence Health (${{ matrix.scenario }})
-    if: >-
-      github.event_name == 'schedule' ||
-      inputs.suite == 'all' ||
-      (inputs.suite == 'convergence-state' && matrix.scenario == 'state') ||
-      (inputs.suite == 'convergence-task-fault' && matrix.scenario == 'task-fault')
+    if: github.event_name == 'schedule' || inputs.suite == 'all' || inputs.suite == 'convergence'
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     strategy:
