@@ -193,6 +193,12 @@ class LocalRecoveryWorkflowTest(unittest.TestCase):
         for boundary in ("environment:", "secrets.", "vars."):
             self.assertNotIn(boundary, text)
         self.assertEqual(["suite"], re.findall(r"^      ([a-z][a-z0-9_-]*):\s*$", header, re.MULTILINE))
+        # Job-level if: expressions are evaluated before matrix expansion and must never reference matrix.*
+        for block in re.split(r"(?m)^  [a-z][a-z0-9-]+:\s*$", jobs)[1:]:
+            job_header = block.split("    steps:\n", 1)[0]
+            if_match = re.search(r"(?m)^    if:\s*(.*?)(?=^    [a-z]|\Z)", job_header, re.DOTALL)
+            if if_match:
+                self.assertNotIn("matrix.", if_match.group(1))
 
 
 if __name__ == "__main__":
