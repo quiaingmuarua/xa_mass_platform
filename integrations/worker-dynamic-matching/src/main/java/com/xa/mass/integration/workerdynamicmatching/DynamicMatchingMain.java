@@ -16,7 +16,8 @@ public final class DynamicMatchingMain {
     static final String PHONE = "scenario-phone-number-workers";
     static final String ADAPTER = "scenario-websocket";
     static final String EVENT = "extension.worker.lab.execution-witness";
-    static final int GROUP_SIZE = 500, TARGET_COUNT = 100, PAGE_SIZE = 100;
+    static final int DEFAULT_BACKGROUND_ITEMS = 50_000, PAGE_SIZE = 100;
+    private final int groupSize, targetCount, backgroundItems;
     private final ProofApi runtime;
     private final ProofApi lab;
     private final Path output;
@@ -50,9 +51,16 @@ public final class DynamicMatchingMain {
             require(coordinates.put(w.coordinate(), w) == null, "duplicate-lab-coordinate");
             workers.add(w);
         }
-        require(workers.size() == 2 * GROUP_SIZE && targets().size() == TARGET_COUNT, "fixed-world-size");
+        groupSize = workers.size() / 2;
+        targetCount = targets().size();
+        require(groupSize >= 100 && groupSize <= 500 && groupSize % 100 == 0, "fixed-world-size");
+        require(workers.size() == 2 * groupSize && targetCount == groupSize / 5, "fixed-world-size");
         for (String group : List.of(STRING, PHONE))
-            require(workers.stream().filter(w -> w.group.equals(group)).count() == GROUP_SIZE, "fixed-group-size");
+            require(workers.stream().filter(w -> w.group.equals(group)).count() == groupSize, "fixed-group-size");
+        backgroundItems = args.containsKey("background-items")
+                ? Integer.parseInt(args.get("background-items"))
+                : DEFAULT_BACKGROUND_ITEMS;
+        require(backgroundItems >= 100 && backgroundItems <= DEFAULT_BACKGROUND_ITEMS, "background-items-bound");
     }
 
     public static void main(String[] arguments) throws Exception {
@@ -61,7 +69,9 @@ public final class DynamicMatchingMain {
             String[] pair = arg.substring(2).split("=", 2);
             require(pair.length == 2 && args.put(pair[0], pair[1]) == null, "arguments");
         }
-        require(args.keySet().equals(Set.of("server", "lab", "spec", "output", "ready", "continue")), "arguments");
+        Set<String> required = Set.of("server", "lab", "spec", "output", "ready", "continue");
+        Set<String> allowed = Set.of("server", "lab", "spec", "output", "ready", "continue", "background-items");
+        require(args.keySet().containsAll(required) && allowed.containsAll(args.keySet()), "arguments");
         DynamicMatchingMain proof = new DynamicMatchingMain(args);
         boolean success = false;
         try {
@@ -115,9 +125,9 @@ public final class DynamicMatchingMain {
 
     private void run() throws Exception {
         phase("seed-workload");
-        createTask("background-a", STRING, rule("A", false, true), 50_000, 1_000, false, "A", true);
-        createTask("background-b", STRING, rule("B", false, true), 50_000, 1_000, false, "B", true);
-        createTask("background-phone", PHONE, Map.of(), 50_000, 1_000, false, null, true);
+        createTask("background-a", STRING, rule("A", false, true), backgroundItems, 1_000, false, "A", true);
+        createTask("background-b", STRING, rule("B", false, true), backgroundItems, 1_000, false, "B", true);
+        createTask("background-phone", PHONE, Map.of(), backgroundItems, 1_000, false, null, true);
         workloadStarted = System.nanoTime();
         workloadDeadline = workloadStarted + TimeUnit.SECONDS.toNanos(600);
         for (Task t : tasks) approve(t);
@@ -203,7 +213,7 @@ public final class DynamicMatchingMain {
     }
 
     private Task witness(String label, String pool, boolean admitted) throws Exception {
-        Task t = createTask(label, STRING, rule(pool, true, true), TARGET_COUNT, 100, true, pool, admitted);
+        Task t = createTask(label, STRING, rule(pool, true, true), targetCount, 100, true, pool, admitted);
         approve(t);
         return t;
     }
@@ -330,10 +340,10 @@ public final class DynamicMatchingMain {
     private boolean observeRuntime(boolean initial) throws Exception {
         boolean current = true;
         for (String group : List.of(STRING, PHONE)) {
-            var result = runtime.call("POST", "/api/v1/runtime-view/worker-groups/" + group + "/workers:preview", GROUP_SIZE, true);
+            var result = runtime.call("POST", "/api/v1/runtime-view/worker-groups/" + group + "/workers:preview", groupSize, true);
             require(number(result.get("unreadableCount")) == 0, "unreadable-worker");
             var rows = array(result.get("workers"));
-            require(rows.size() == GROUP_SIZE, "runtime-sample-count");
+            require(rows.size() == groupSize, "runtime-sample-count");
             Set<String> seen = new HashSet<>();
             for (Object raw : rows) {
                 var row = object(raw);

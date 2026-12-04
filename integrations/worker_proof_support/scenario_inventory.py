@@ -16,6 +16,15 @@ MAX_RECORDS_PER_GROUP = 15_000
 _RESERVED_PROPERTIES = frozenset({"labInventoryKey", "labInventoryLine"})
 
 
+def canonical_two_group_world(
+    workers_per_group: int,
+) -> dict[str, tuple[dict[str, str], ...]]:
+    """Return a deterministic two-group world with the requested per-group Worker count."""
+    if type(workers_per_group) is not int or not 1 <= workers_per_group <= MAX_RECORDS_PER_GROUP:
+        raise ValueError(f"workers_per_group must be an int in 1..{MAX_RECORDS_PER_GROUP}")
+    return _canonical_two_group_world(workers_per_group=workers_per_group)
+
+
 def canonical_100_worker_world() -> dict[str, tuple[dict[str, str], ...]]:
     """Return the two-group, 100-Worker correctness baseline."""
     return _canonical_two_group_world(workers_per_group=50)

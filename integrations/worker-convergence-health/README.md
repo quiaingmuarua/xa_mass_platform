@@ -22,9 +22,9 @@ explicit Any Pool through managed batch items:call
 independent Lab, Network, Scheduling and Task observations
 ```
 
-The runner materializes its canonical 2x500 Properties Inventory with the same
-strict materializer used by Worker Correctness, but into a separate Lab root
-and Redis scope. Capability assembly and all mutations remain owned by this
+The runner materializes its canonical 2x500 Properties Inventory with the shared
+strict materializer (`integrations/worker_proof_support/scenario_inventory.py`)
+into an isolated Lab root and Redis scope. Capability assembly and all mutations remain owned by this
 convergence lane. Each Endpoint receives a bounded 600-attempt, 500-millisecond
 reconnect fixture so the deliberate Server restart stays within the same Worker
 run. This is a scenario boundary, not a reconnect SLA.
@@ -210,8 +210,9 @@ python integrations/worker-convergence-health/run_worker_convergence_health.py `
 ```
 
 Use `--scenario state` or `--scenario task-fault` for one isolated scenario.
-Proof CI runs those two values as independent matrix jobs; `--scenario all`
-remains the local complete entrypoint. One runner invocation reuses a Gradle
+The nightly/manual `worker-loaded-recovery.yml` workflow runs those two values
+as independent matrix jobs (outside PR Proof Gate); `--scenario all` remains the
+local complete entrypoint. One runner invocation reuses a Gradle
 daemon with a five-minute idle timeout across artifact build and Java phases;
 Server, Host, Redis-scope and mutation ownership are unchanged.
 The default five-minute observation bound covers the fixed serviceability

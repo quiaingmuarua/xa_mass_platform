@@ -1,9 +1,10 @@
 # Worker Dynamic Matching
 
 Primary proof: continuous Matching query execution overlaps real Worker Properties
-changes, independently observed facts and actual execution on eligible replicas.
-This lane has its own claim and evidence; Correctness, Convergence Health and
-Loaded Recovery retain their existing claims.
+changes, independently observed facts, actual execution on eligible replicas and
+graceful Worker Host restart identity retention. This lane is the single cross-process
+PR Worker integration guardrail; Convergence Health and Loaded Recovery run in the
+nightly stability workflow.
 
 ## Process And Evidence Boundaries
 
@@ -32,20 +33,23 @@ cancelled reader requests. Client shutdown does not replace the runner audit.
 
 ## Fixed World And Workload
 
-- Two Groups of 500 Workers, one WebSocket Adapter and one Manager per Group.
-- String: 200 stable A, 200 stable B and 100 mutable targets initially A.
-- Phone: 500 cross-Group controls. Every Worker starts with an empty-string sentinel.
-- Matching uses `worker.proofPool`, `worker.proofTarget=yes` for witnesses, and
-  `platform.proofEnabled=yes`. Initial Platform Properties are written through
-  their public API only after the first independent Worker facts observation.
-- Three background Tasks: String A, String B and unrestricted Phone. Each has
-  50,000 Items, 1,000 ms Handler delay, priority 50.
-- Four witness Tasks each have 100 Items, 100 ms delay, priority 10. All Tasks bind to `proof.worker.facts`; their Items carry pool/target/platform
-  selectors. At Task creation the Harness declares matching refill targets
-  (count 100); live Items never generate refill demand. These targets share one
-  Group/Pool inventory, including the A/B background pools and target witnesses.
-  They use the public finite lifecycle with
-  maxRetryTimes=3. Total: seven Tasks and 150,400 submitted Items.
+The runner supports a parameterized two-group world (`--workers-per-group`, multiples
+of 100 in `100..500`, default `500`; `--background-items`, `100..50000`, default `50000`)
+preserving identical file proportions (each 100-record file holds 40 stable A, 40 stable B
+and 20 mutable targets) and all seven mutation/witness phases:
+
+- **PR high-density fixture** (`--workers-per-group 100 --background-items 5000`):
+  200 Workers (40 stable A, 40 stable B, 20 mutable targets, 100 Phone controls),
+  180 control records, 3 background Tasks × 5,000 Items + 4 witness Tasks × 20 Items
+  (15,080 Items total).
+- **Nightly / default full fixture** (`--workers-per-group 500 --background-items 50000`):
+  1,000 Workers (200 stable A, 200 stable B, 100 mutable targets, 500 Phone controls),
+  900 control records, 3 background Tasks × 50,000 Items + 4 witness Tasks × 100 Items
+  (150,400 Items total).
+
+All runs use one WebSocket Adapter, one Manager per Group, `worker.proofPool`,
+`worker.proofTarget=yes`, `platform.proofEnabled=yes`, `proof.worker.facts`, explicit
+refill targets (`count=100`), `maxRetryTimes=3` and the bounded Host execution journal.
 
 Each Group has five 100-record files. Each String file contains 40 stable A,
 40 stable B and 20 mutable targets, retaining same-file isolation controls
@@ -115,9 +119,14 @@ observations. Each HTTP request is bounded by two seconds and Adapter Direct
 Call waits one second. Only temporary observation transport failures,
 429/502/503/504 and Direct Call timeouts permit polling. Eligible witnesses have
 60 seconds, dynamic operations 180 seconds, and workload approval through drain
-600 seconds. These are fixed CI budgets, not production SLAs. Final acceptance
-checks both Task terminal projections and the exact submitted successful Result
+600 seconds. These are fixed CI budgets, not production SLAs. Final acceptance checks both Task terminal projections and the exact submitted successful Result
 sets, independently of the execution journal.
+
+After the runner confirms unchanged processes, zero dynamic Prepare traffic and
+unchanged control JSONL digests, it performs a **graceful Worker Simulator Host restart**
+against the same running Server, Redis scope and `--config` file. All Lab coordinates
+must come back `RUNNING` with their exact original `workerId`s and report `connected`
+in Runtime network observations while the original Server PID stays alive.
 
 The lane does not claim network-fault recovery, reliable SYSTEM replay, atomic
 facts/Score writes, Task fairness, every Worker executing, throughput or soak.
@@ -132,13 +141,18 @@ configuration selecting those Group events with inventory reuse, and starts Main
 with only `--config`. It does not evaluate initialization templates.
 
 ```powershell
+# PR high-density scale (200 Workers, 15,080 Items + graceful Host restart)
+python integrations/worker-dynamic-matching/run_worker_dynamic_matching.py --redis-url redis://127.0.0.1:6379/15 --workers-per-group 100 --background-items 5000
+
+# Full 1,000-Worker nightly scale (default)
 python integrations/worker-dynamic-matching/run_worker_dynamic_matching.py --redis-url redis://127.0.0.1:6379/15
 ```
 
 CI selects `worker_dynamic_matching` through the production owner paths and
 requires it in Proof Gate. Upload only `evidence/worker-dynamic-matching.json`,
-`runtime-server.log` and `scenario-host.log`. Evidence contains safe identities,
-phase counts, digests, observation timings, execution checks and runner audits.
+`runtime-server.log`, `scenario-host.log` and `scenario-host-restart.log`. Evidence
+contains safe identities, phase counts, digests, observation timings, execution checks,
+Host restart retention and runner audits.
 Inventory, full Properties, access records, raw execution records, Harness logs
 and private correlation mappings are excluded from uploaded artifacts.
 

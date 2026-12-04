@@ -25,7 +25,7 @@ turnover efficiency under scarce resources.
 | --- | --- |
 | Worker reuse, candidate recycling or Pool exhaustion under scarcity | Dynamic Matching, Convergence Health |
 | Group isolation or fairness under contention | Convergence Health or a dedicated scheduling proof |
-| Disconnect, restart, failure retry and recovery | Loaded Recovery, Worker Correctness |
+| Disconnect, restart, failure retry and recovery | Loaded Recovery, Dynamic Matching, Convergence Health |
 | Production SLA, device capacity or soak | Outside repository CI |
 | Configuration trade-offs such as assignment ceiling 100 against 1000 | A separate configuration experiment |
 

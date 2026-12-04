@@ -247,8 +247,8 @@ Server tests and OpenAPI export use their explicit test fixtures, with disabled
 Pacers and unreachable Redis unless the real boundary proof supplies its own
 connection, unique scope and endpoints. Distribution owns
 [archive configuration checks](../distribution/server/PREVIEW.md#archive-delivery);
-[Worker Correctness](../integrations/worker-correctness/README.md) owns the
-finite vertical Worker proof.
+[Worker Dynamic Matching](../integrations/worker-dynamic-matching/README.md) owns the
+cross-process dynamic Matching and Host restart identity proof.
 
 ## Project topology
 

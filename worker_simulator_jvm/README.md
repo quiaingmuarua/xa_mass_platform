@@ -822,16 +822,13 @@ Repository-level proofs start Redis, one Java Server and one independent
 Worker Simulator. Server owns the Java Kernel Pacer applications and its
 configured Adapter; each proof runner owns the Worker Host process:
 
-- [`worker-correctness`](../integrations/worker-correctness/) proves the exact
-  two-by-fifty topology, Lab-coordinate identity mapping, Adapter routes,
-  extension reachability, 100 final Results and identity reuse across a real
-  Host restart;
 - [Worker Dynamic Matching](../integrations/worker-dynamic-matching/README.md)
   proves loaded Matching query execution follows live Worker and Platform facts,
-  with actual replica witnesses and independent Result closure;
+  with actual replica witnesses, independent Result closure and identity reuse
+  across a graceful Host restart;
 - [`worker-convergence-health`](../integrations/worker-convergence-health/)
-  owns two isolated 2x500 scenarios: deterministic Worker/Server state
-  convergence and execution-time Host loss with Task recovery/finality. The
+  owns two isolated 2x500 nightly/manual scenarios: deterministic Worker/Server
+  state convergence and execution-time Host loss with Task recovery/finality. The
   Lab remains only the mutation source and local witness; the Harness compares
   established local facts with independent Adapter, Kernel and Task
   observations.
@@ -842,6 +839,3 @@ configured Adapter; each proof runner owns the Worker Host process:
   workloads across one graceful and two hard Server restarts while resources
   remain stable. It is a nightly/manual proof, not part of the fixed default
   Lab inventory.
-
-Worker Correctness deliberately does not claim which Worker executed an Item
-or freeze capability-specific Result values.

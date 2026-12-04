@@ -70,6 +70,32 @@ class DynamicMatchingWitnessTest {
         }
     }
 
+    @Test void acceptsLightweightGroupScaleAndBackgroundItemsBound() throws Exception {
+        var workers = new ArrayList<Map<String, Object>>();
+        for (String group : List.of(DynamicMatchingMain.STRING, DynamicMatchingMain.PHONE)) {
+            for (int i = 0; i < 100; i++) {
+                workers.add(Map.of("group", group, "key", "worker-" + i,
+                        "properties", Map.of("proofTarget", group.equals(DynamicMatchingMain.STRING) && i < 20 ? "yes" : "no")));
+            }
+        }
+        Path spec = temporary.resolve("light-spec.json");
+        Files.writeString(spec, Jsons.toJson(Map.of("workers", workers)));
+        var constructor = DynamicMatchingMain.class.getDeclaredConstructor(Map.class);
+        constructor.setAccessible(true);
+        Object light = constructor.newInstance(Map.of("server", "http://127.0.0.1:1", "lab", "http://127.0.0.1:1",
+                "spec", spec.toString(), "output", temporary.resolve("light-evidence.json").toString(),
+                "background-items", "5000"));
+        try {
+            assertEquals(100, get(light, "groupSize"));
+            assertEquals(20, get(light, "targetCount"));
+            assertEquals(5000, get(light, "backgroundItems"));
+        } finally {
+            ((ExecutorService) get(light, "readers")).shutdownNow();
+            ((ProofApi) get(light, "runtime")).close();
+            ((ProofApi) get(light, "lab")).close();
+        }
+    }
+
     /** Exercise the actual private wait without opening a production test API or launching background readers. */
     private static final class Fixture implements AutoCloseable {
         final HttpServer server;
