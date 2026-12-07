@@ -1256,3 +1256,42 @@ it("scopes RPC create slot matching by single poolKey and rejects mixed-pool sup
   expect(button("创建并启用").disabled).toBe(true);
   expect(f.preparationClient.prepareTask).not.toHaveBeenCalled();
 });
+
+it("renders RPC create two-column slot summary and request preview while keeping Pool selection unlocked on occupied slots", async () => {
+  const f = await mount("/runtime/tasks?project=scenario-workers&tab=rpc&view=create", {
+    missing: true
+  });
+  const occupiedEmpty: ProjectTask = {
+    ...row("rpc-empty-live", "g1", true, "scenario-workers"),
+    scoreBand: "running_visible",
+    task: {
+      ...row("rpc-empty-live", "g1", true, "scenario-workers").task!,
+      name: "empty-live",
+      metadata: { "server.inputOwner": "raw", userId: "1000" },
+      refill: []
+    }
+  };
+  vi.mocked(f.source.tasks).mockResolvedValue({
+    projectId: "scenario-workers",
+    truncated: false,
+    tasks: [occupiedEmpty]
+  });
+  vi.mocked(f.source.task).mockResolvedValue(occupiedEmpty);
+  await f.session.rpc.loadTasks("scenario-workers");
+  await selectCreateGroup(f);
+
+  // Occupied "none" slot displays status in right rail and disables creation, while keeping single-Pool selector interactive.
+  expect(f.host.textContent).toContain("已有活跃通道");
+  expect(f.host.textContent).toContain("rpc-empty-live");
+  expect(button("创建并启用").disabled).toBe(true);
+  expect(f.host.querySelector('[aria-label="RPC 绑定 Pool"]')).not.toBeNull();
+  expect(f.host.textContent).toContain("请求预览 · POST /api/v1/tasks/rpc");
+
+  // Switching supply to "country" moves to a free slot immediately.
+  f.session.project("scenario-workers").rpcCreate.supply.supplyRows = [
+    { poolName: "country", targetText: "{}", count: 50 }
+  ];
+  await nextTick();
+  expect(f.host.textContent).toContain("新槽位 · 可创建");
+  expect(button("创建并启用").disabled).toBe(false);
+});

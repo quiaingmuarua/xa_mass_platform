@@ -242,3 +242,65 @@ it("validates all payload lines before creation and freezes admitted input acros
     host.remove();
   }
 });
+
+it("inserts a valid current-Group JSONL sample line and shows inline target JSON errors in supply rows", async () => {
+  const pinia = createPinia();
+  setActivePinia(pinia);
+  const store = createTaskManagementStore("api", {
+    createTask: vi.fn(),
+    appendItems: vi.fn(),
+    approveTask: vi.fn(),
+    closeTask: vi.fn(),
+    ensureDirectory: vi.fn(async () => {}),
+    exportResults: vi.fn()
+  });
+  const host = document.createElement("div");
+  document.body.append(host);
+  const app = createInput({
+    projectId: "scenario-workers",
+    disabled: false,
+    groups: [
+      {
+        workerGroupId: "explore-group",
+        workerGroup: {
+          workerGroupId: "explore-group",
+          attributes: {},
+          eventCodes: ["extension.worker.string.md5", "extension.worker.echo"]
+        },
+        matching: {
+          pools: ["country"],
+          functions: [
+            { name: "worker.country", poolName: "country" },
+            { name: "workerId", poolName: null }
+          ]
+        }
+      }
+    ]
+  });
+  app.use(pinia);
+  [ElAlert, ElButton, ElInput, ElOption, ElSelect].forEach((c) => app.use(c));
+  app.provide(taskManagementStoreKey, store);
+  try {
+    app.mount(host);
+    await nextTick();
+    const draft = store.draft("scenario-workers", "create");
+    draft.supplyRows = [{ poolName: "country", targetText: "not-json", count: 100 }];
+    await nextTick();
+    expect(host.textContent).toContain("target 不是有效 JSON");
+
+    draft.format = "jsonl";
+    await nextTick();
+    const insertBtn = [...host.querySelectorAll("button")].find((b) =>
+      b.textContent?.includes("插入当前 Group 示例行")
+    );
+    expect(insertBtn).toBeDefined();
+    insertBtn!.click();
+    await nextTick();
+    expect(draft.pasteText).toContain("extension.worker.string.md5");
+    expect(draft.pasteText).toContain("worker.country");
+    expect(host.textContent).toContain("就绪 · 1 条");
+  } finally {
+    app.unmount();
+    host.remove();
+  }
+});

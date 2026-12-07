@@ -5,12 +5,16 @@ import {
   ElDropdown,
   ElDropdownMenu,
   ElDropdownItem,
+  ElForm,
+  ElFormItem,
   ElMessage,
   ElMessageBox
 } from "element-plus";
 import "element-plus/es/components/dropdown/style/css";
 import "element-plus/es/components/dropdown-menu/style/css";
 import "element-plus/es/components/dropdown-item/style/css";
+import "element-plus/es/components/form/style/css";
+import "element-plus/es/components/form-item/style/css";
 import { useRuntimeViewerConfig, useTaskManagementStore } from "@/runtime-context";
 import { consoleIdentity } from "@/console-identity";
 import JsonBlock from "@/components/JsonBlock.vue";
@@ -64,6 +68,17 @@ const routeTask = computed(() =>
 );
 const user = computed(() => consoleIdentity.requireCurrent());
 const isAdmin = computed(() => user.value.role === "admin");
+const ownerOptions = computed(() =>
+  consoleIdentity.users
+    .filter((entry) => entry.role === "admin" || entry.projectIds.includes(projectId))
+    .map((entry) => ({
+      userId: entry.userId,
+      label: `${entry.displayName} (${entry.userId}${entry.role === "admin" ? " · 管理员" : ""})`
+    }))
+);
+function setOwnerUserId(value: unknown) {
+  draft.ownerUserId = typeof value === "string" ? value : "";
+}
 const slotOwner = computed(() => draft.ownerUserId.trim() || user.value.userId);
 const draftPoolState = computed<{ poolKey: string; mixedError: string }>(() => {
   if (!draft.groupId) return { poolKey: "", mixedError: "" };
@@ -176,11 +191,41 @@ const group = computed(() =>
 );
 const createName = computed({
   get: () =>
-    detail.value?.task?.name ??
-    (attempt.value ? (attempt.value.request.name ?? "") : draft.name),
+    attempt.value
+      ? (attempt.value.request.name ?? "")
+      : detail.value?.scoreBand === "pre_review"
+        ? (detail.value.task?.name ?? "")
+        : draft.name,
   set: (value: string) => {
-    if (!attempt.value && !detail.value?.task) draft.name = value;
+    if (!attempt.value && detail.value?.scoreBand !== "pre_review") draft.name = value;
   }
+});
+const slotPoolLabel = computed(() => {
+  if (!draft.groupId) return "未选 Group";
+  if (draftPoolState.value.mixedError) return "混用多个 Pool（非法）";
+  if (!draftPoolState.value.poolKey || draftPoolState.value.poolKey === NO_POOL_KEY)
+    return "空供给 []（仅 workerId）";
+  return draftPoolState.value.poolKey.replace(/^pool:/, "");
+});
+const requestPreview = computed<RpcTaskPrepareRequest | null>(() => {
+  if (!draft.groupId || draftPoolState.value.mixedError) return null;
+  if (attempt.value) return attempt.value.request;
+  let refill: RpcTaskPrepareRequest["refill"] = [];
+  try {
+    refill = readSupply(draft.supply, group.value?.matching.pools ?? []);
+  } catch {
+    return null;
+  }
+  const owner = draft.ownerUserId.trim();
+  const name = draft.name.trim();
+  return {
+    projectId,
+    workerGroupId: draft.groupId,
+    ...(owner ? { ownerUserId: owner } : {}),
+    ...(name ? { name } : {}),
+    metadata: {},
+    refill
+  };
 });
 const fresh = computed(
   () =>
@@ -308,7 +353,7 @@ watch(routeTask, (id) => {
 });
 
 const createFrozen = computed(
-  () => !!attempt.value || !!detail.value || state.value.loading
+  () => !!attempt.value || detail.value?.scoreBand === "pre_review"
 );
 
 function go(value: "list" | "create" | "debug", id = "") {
@@ -790,125 +835,241 @@ function scroll(event: { scrollTop: number }) {
           type="info"
           :closable="false"
         />
-        <div class="rpc-create-fields">
-          <label>
-            WorkerGroup
-            <el-select
-              v-model="draft.groupId"
-              filterable
-              :disabled="attempt?.busy || !isAdmin"
-              aria-label="RPC WorkerGroup"
-              placeholder="选择已注册 Group"
-            >
-              <el-option
-                v-for="g in groups?.value ?? []"
-                :key="g.workerGroupId"
-                :value="g.workerGroupId"
-                :label="g.workerGroupId + (g.workerGroup ? '' : '（未注册）')"
-                :disabled="!g.workerGroup"
+        <div class="tw-create-layout">
+          <div class="tw-create-main">
+            <section class="tw-card">
+              <header class="tw-card__header">
+                <div class="tw-step-title">
+                  <span class="tw-step-badge">1</span>
+                  <h3>通道归属与目标</h3>
+                </div>
+                <span class="raw-muted">默认优先级 0 · 最大重试 3 · 创建即启用</span>
+              </header>
+              <el-form label-position="top" class="tw-create-form">
+                <div class="tw-form-grid">
+                  <el-form-item label="WorkerGroup">
+                    <el-select
+                      v-model="draft.groupId"
+                      filterable
+                      :disabled="attempt?.busy || !isAdmin"
+                      aria-label="RPC WorkerGroup"
+                      placeholder="选择已注册 Group"
+                    >
+                      <el-option
+                        v-for="g in groups?.value ?? []"
+                        :key="g.workerGroupId"
+                        :value="g.workerGroupId"
+                        :label="
+                          g.workerGroup
+                            ? `${g.workerGroupId}（${g.matching.pools.length} Pool · ${g.workerGroup.eventCodes.length} 事件）`
+                            : `${g.workerGroupId}（未注册）`
+                        "
+                        :disabled="!g.workerGroup"
+                      />
+                    </el-select>
+                  </el-form-item>
+                  <el-form-item label="归属用户 ID（可选）">
+                    <el-select
+                      :model-value="draft.ownerUserId"
+                      filterable
+                      allow-create
+                      clearable
+                      default-first-option
+                      :disabled="createFrozen || !isAdmin"
+                      :placeholder="`默认当前管理员（${user.userId}）`"
+                      aria-label="RPC 归属用户 ID"
+                      @update:model-value="setOwnerUserId"
+                    >
+                      <el-option
+                        v-for="item in ownerOptions"
+                        :key="item.userId"
+                        :value="item.userId"
+                        :label="item.label"
+                      />
+                    </el-select>
+                  </el-form-item>
+                </div>
+                <el-form-item label="任务名称（可选）">
+                  <el-input
+                    v-model="createName"
+                    :disabled="createFrozen || !isAdmin"
+                    :maxlength="128"
+                    placeholder="例如 staging-smoke-rpc，便于列表辨识"
+                    aria-label="RPC 任务名称"
+                  />
+                </el-form-item>
+              </el-form>
+            </section>
+
+            <section class="tw-card">
+              <header class="tw-card__header">
+                <div class="tw-step-title">
+                  <span class="tw-step-badge">2</span>
+                  <h3>资源池绑定与补给</h3>
+                </div>
+                <span class="raw-muted"
+                  >单通道绑定 0 或 1 个 Pool · 不限单一 eventCode</span
+                >
+              </header>
+              <el-alert
+                v-if="draftPoolState.mixedError"
+                :title="draftPoolState.mixedError"
+                type="error"
+                :closable="false"
               />
-            </el-select>
-          </label>
-          <label>
-            归属用户 ID（可选，默认当前管理员）
-            <el-input
-              v-model="draft.ownerUserId"
-              :disabled="createFrozen || !isAdmin"
-              :maxlength="32"
-              :placeholder="user.userId"
-              aria-label="RPC 归属用户 ID"
-            />
-          </label>
-          <label>
-            任务名称（可选）
-            <el-input
-              v-model="createName"
-              :disabled="createFrozen || !isAdmin"
-              :maxlength="128"
-              aria-label="RPC 任务名称"
-            />
-          </label>
-        </div>
+              <JsonBlock
+                v-if="attempt"
+                :value="(attempt.request.refill ?? []).map((row) => ({ ...row }))"
+              />
+              <TaskSupplyEditor
+                v-else
+                v-model:mode="draft.supply.refillMode"
+                v-model:text="draft.supply.refillText"
+                v-model:rows="draft.supply.supplyRows"
+                :pools="group?.matching.pools ?? []"
+                :disabled="createFrozen || !resourceFresh || !isAdmin"
+                single-pool
+                hint="同一通道只能绑定单一 Pool（或空供给 [] 用于 workerId 定向）。绑定受限 TargetPool 时，Item 查询须被此处供给覆盖且不可用 workerId 绕过；同一通道可自由调用目标 Group 支持的任意 eventCode。"
+              />
+            </section>
 
-        <p v-if="taskId" class="rpc-page__identity">
-          Task ID：<code class="tw-code-inline">{{ taskId }}</code>
-        </p>
-        <p class="raw-muted">
-          Task ID 由服务端内部生成，同一 Project、归属用户、Group 与绑定 Pool
-          复用唯一活跃通道（单通道仅支持单一 Pool，空供给 [] 仅用于定向查询）。优先级
-          0，最大重试 3；创建时一并批准。
-        </p>
-        <el-alert
-          v-if="draftPoolState.mixedError"
-          :title="draftPoolState.mixedError"
-          type="error"
-          :closable="false"
-        />
-
-        <GroupCapabilitiesCard
-          v-if="draft.groupId"
-          :group="group"
-          :group-id="draft.groupId"
-          compact
-        />
-
-        <template v-if="detail?.task && fresh">
-          <el-alert
-            title="此身份已有任务，配置保持不变"
-            type="info"
-            :closable="false"
-          />
-          <TaskDescriptorPanel :task="detail" mode="rpc" />
-          <div class="tw-button-row">
-            <el-button @click="go('list', detail.taskId)">打开已有任务</el-button>
-            <el-button v-if="rawRpc" type="primary" @click="debug(detail.taskId)">
-              前往网页调试
-            </el-button>
+            <section v-if="detail?.task && fresh" class="tw-card">
+              <header class="tw-card__header">
+                <h3>当前槽位已有通道详情</h3>
+                <div class="tw-button-row">
+                  <el-button size="small" @click="go('list', detail.taskId)">
+                    打开已有任务
+                  </el-button>
+                  <el-button
+                    v-if="rawRpc"
+                    size="small"
+                    type="primary"
+                    @click="debug(detail.taskId)"
+                  >
+                    前往网页调试
+                  </el-button>
+                </div>
+              </header>
+              <TaskDescriptorPanel :task="detail" mode="rpc" />
+            </section>
           </div>
-        </template>
-        <template v-else>
-          <section class="tw-card">
-            <header class="tw-card__header">
-              <h3>Task Pool 供给</h3>
-            </header>
-            <JsonBlock
-              v-if="attempt"
-              :value="(attempt.request.refill ?? []).map((row) => ({ ...row }))"
-            />
-            <TaskSupplyEditor
-              v-else
-              v-model:mode="draft.supply.refillMode"
-              v-model:text="draft.supply.refillText"
-              v-model:rows="draft.supply.supplyRows"
-              :pools="group?.matching.pools ?? []"
-              :disabled="createFrozen || !resourceFresh"
-            />
-          </section>
-        </template>
 
-        <div class="raw-tasks__actions">
-          <el-button
-            type="primary"
-            :disabled="!canPrepare"
-            :loading="attempt?.busy"
-            @click="prepare"
-          >
-            {{
-              attempt?.outcome === "unconfirmed" || detail?.scoreBand === "pre_review"
-                ? "继续准备原 Task"
-                : "创建并启用"
-            }}
-          </el-button>
-          <el-button :loading="state.loading || groups?.loading" @click="refresh">
-            刷新核对
-          </el-button>
+          <aside class="tw-create-rail">
+            <section class="tw-card tw-rail-summary">
+              <header class="tw-card__header">
+                <h3>通道槽位与操作</h3>
+                <el-tag v-if="activeSlotRow" type="warning" effect="light" size="small">
+                  已有活跃通道
+                </el-tag>
+                <el-tag
+                  v-else-if="draftPoolState.mixedError"
+                  type="danger"
+                  effect="light"
+                  size="small"
+                >
+                  配置无效
+                </el-tag>
+                <el-tag
+                  v-else-if="draft.groupId"
+                  type="success"
+                  effect="light"
+                  size="small"
+                >
+                  新槽位 · 可创建
+                </el-tag>
+                <el-tag v-else type="info" effect="light" size="small">待选择</el-tag>
+              </header>
+
+              <dl class="tw-slot-grid">
+                <div>
+                  <dt>Project</dt>
+                  <dd>
+                    <code>{{ projectId }}</code>
+                  </dd>
+                </div>
+                <div>
+                  <dt>归属用户</dt>
+                  <dd>
+                    <code>{{ slotOwner }}</code>
+                  </dd>
+                </div>
+                <div>
+                  <dt>WorkerGroup</dt>
+                  <dd>
+                    <code>{{ draft.groupId || "未选择" }}</code>
+                  </dd>
+                </div>
+                <div>
+                  <dt>绑定 Pool</dt>
+                  <dd>
+                    <code>{{ slotPoolLabel }}</code>
+                  </dd>
+                </div>
+              </dl>
+
+              <p v-if="taskId" class="rpc-page__identity">
+                Task ID：<code class="tw-code-inline">{{ taskId }}</code>
+              </p>
+
+              <el-alert
+                v-if="activeSlotRow"
+                :title="`此 4 元组槽位已有活跃通道 ${activeSlotRow.taskId}，切换 Pool/用户/Group 可创建其他独立通道。`"
+                type="info"
+                :closable="false"
+              />
+
+              <div class="tw-rail-actions">
+                <el-button
+                  type="primary"
+                  :disabled="!canPrepare"
+                  :loading="attempt?.busy"
+                  @click="prepare"
+                >
+                  {{
+                    attempt?.outcome === "unconfirmed" ||
+                    detail?.scoreBand === "pre_review"
+                      ? "继续准备原 Task"
+                      : "创建并启用"
+                  }}
+                </el-button>
+                <el-button :loading="state.loading || groups?.loading" @click="refresh">
+                  刷新核对
+                </el-button>
+                <el-button v-if="activeSlotRow" @click="debug(activeSlotRow.taskId)">
+                  前往网页调试
+                </el-button>
+              </div>
+
+              <el-alert
+                v-if="!api"
+                title="Mock 仅展示创建配置，不执行准备。"
+                type="info"
+                :closable="false"
+              />
+
+              <details v-if="requestPreview" class="tw-fold tw-fold--boxed">
+                <summary>请求预览 · POST /api/v1/tasks/rpc</summary>
+                <div class="tw-preview-actions">
+                  <el-button
+                    size="small"
+                    link
+                    @click="copy(JSON.stringify(requestPreview, null, 2))"
+                  >
+                    复制请求 JSON
+                  </el-button>
+                </div>
+                <JsonBlock
+                  :value="{
+                    ...requestPreview,
+                    refill: (requestPreview.refill ?? []).map((row) => ({ ...row }))
+                  }"
+                />
+              </details>
+            </section>
+
+            <GroupCapabilitiesCard :group="group" :group-id="draft.groupId" compact />
+          </aside>
         </div>
-        <el-alert
-          v-if="!api"
-          title="Mock 仅展示创建配置，不执行准备。"
-          type="info"
-          :closable="false"
-        />
       </template>
 
       <template v-if="view === 'debug'">
