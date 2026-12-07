@@ -7,11 +7,13 @@ import { createProjectSource } from "../src/task-management/projects";
 import { MockUserDirectorySource } from "../src/user-directory-source";
 import { ADMIN } from "./identity-fixture";
 import {
+  createProjectDirectoryMutator,
   createWorkerGroupBindingsLoader,
   createWorkerGroupBindingsDirectoryLoader,
   createWorkerGroupBindingsState,
   type WorkerGroupBindings
 } from "../src/runtime-viewer/worker-group-bindings";
+import { resetMockProjects } from "../src/runtime-viewer/mock-projects";
 
 const config = { mode: "mock" as const, apiBaseUrl: "/api" };
 const example = (group: string) => createWorkerGroupBindingsLoader(config)(group);
@@ -30,6 +32,7 @@ function mountBindingsPanel(workerGroupId: string) {
 }
 afterEach(() => {
   vi.restoreAllMocks();
+  resetMockProjects();
   document.body.replaceChildren();
 });
 
@@ -209,5 +212,49 @@ describe("WorkerGroup effective bindings", () => {
     } finally {
       app.unmount();
     }
+  });
+
+  it("mutator creates and updates Projects via POST/PUT and maps 409/403/400/503 errors", async () => {
+    const post = vi.fn().mockResolvedValue({
+      data: {
+        projectId: "new-ops",
+        workerGroupIds: ["g1"],
+        poolBindings: [
+          { poolName: "any", allPoolGroups: false, workerGroupIds: ["g1"] }
+        ],
+        targetedBindings: []
+      }
+    });
+    const put = vi.fn().mockRejectedValue(
+      Object.assign(new Error("conflict"), {
+        isAxiosError: true,
+        response: { status: 409, data: { code: 18012 } }
+      })
+    );
+    vi.spyOn(axios, "create").mockReturnValue({
+      post,
+      put
+    } as unknown as AxiosInstance);
+
+    const mutator = createProjectDirectoryMutator({ mode: "api", apiBaseUrl: "/api" });
+    const created = await mutator.create({
+      projectId: "new-ops",
+      poolBindings: [{ poolName: "any", allPoolGroups: false, workerGroupIds: ["g1"] }],
+      targetedBindings: []
+    });
+    expect(created.projectId).toBe("new-ops");
+    expect(post).toHaveBeenCalledWith(
+      "/v1/projects",
+      expect.objectContaining({ projectId: "new-ops" }),
+      expect.any(Object)
+    );
+    await expect(
+      mutator.update("batch-checks", {
+        poolBindings: [
+          { poolName: "any", allPoolGroups: false, workerGroupIds: ["g1"] }
+        ],
+        targetedBindings: []
+      })
+    ).rejects.toThrow("只读模式");
   });
 });

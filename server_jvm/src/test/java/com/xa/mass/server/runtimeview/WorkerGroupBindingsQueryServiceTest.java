@@ -23,11 +23,36 @@ class WorkerGroupBindingsQueryServiceTest {
             List.of(ProjectDefinition.pooled("module", List.of(ProjectDefinition.PoolBinding.forGroups("window", List.of("a"))), "scenario")));
     private final WorkerGroupBindingsQueryService service = new WorkerGroupBindingsQueryService(workers, matching, bindings, projects);
 
-    @Test void directoryIsOnlyTheSortedStartupUnionWithoutOwnerReads() {
-        assertThat(service.directory().workerGroupIds()).containsExactly("a", "b", "c");
-        assertThat(service.directory().readAt()).isNotNull();
-        verifyNoInteractions(workers, matching);
+    @Test void directoryExposesSortedUnionProjectSourcesAndMatchingCatalogWithoutOwnerReads() {
+        when(matching.capabilities("a")).thenReturn(new WorkerMatchingCatalog.Capabilities(Set.of("window"),
+                List.of(new WorkerMatchingCatalog.FunctionCapability("workerId", null),
+                        new WorkerMatchingCatalog.FunctionCapability("window.take", "window"))));
+        when(matching.capabilities("b")).thenReturn(new WorkerMatchingCatalog.Capabilities(Set.of(),
+                List.of(new WorkerMatchingCatalog.FunctionCapability("workerId", null))));
+        when(matching.capabilities("c")).thenReturn(new WorkerMatchingCatalog.Capabilities(Set.of("any"),
+                List.of(new WorkerMatchingCatalog.FunctionCapability("workerId", null),
+                        new WorkerMatchingCatalog.FunctionCapability("worker.phone", null),
+                        new WorkerMatchingCatalog.FunctionCapability("worker.any", "any"))));
+        var directory = service.directory();
+        assertThat(directory.workerGroupIds()).containsExactly("a", "b", "c");
+        assertThat(directory.projectDirectoryWritable()).isFalse();
+        assertThat(directory.projects()).extracting(p -> p.projectId(), p -> p.source(), p -> p.editable())
+                .containsExactly(
+                        tuple("module", "module", false),
+                        tuple("p", "config", false));
+        assertThat(directory.availablePools()).extracting(p -> p.poolName(), p -> p.workerGroupIds())
+                .containsExactly(
+                        tuple("any", List.of("c")),
+                        tuple("window", List.of("a")));
+        assertThat(directory.groupTargetedCapabilities()).extracting(g -> g.workerGroupId(), g -> g.functions())
+                .containsExactly(
+                        tuple("a", List.of("workerId")),
+                        tuple("b", List.of("workerId")),
+                        tuple("c", List.of("worker.phone", "workerId")));
+        assertThat(directory.readAt()).isNotNull();
+        verifyNoInteractions(workers);
     }
+
     @Test void pointReadSeparatesProjectScopeFromEnabledResources() {
         when(workers.getWorkerGroupDescriptors(List.of("a"))).thenReturn(Map.of("a",
                 new WorkerResourceCatalog.WorkerGroupDescriptor("a", Map.of(), Set.of("check", "extra"))));
@@ -41,6 +66,7 @@ class WorkerGroupBindingsQueryServiceTest {
         verify(workers).getWorkerGroupDescriptors(List.of("a")); verify(matching).capabilities("a");
         verifyNoMoreInteractions(workers, matching);
     }
+
     @Test void missingDescriptorKeepsDeclaredScopeAndFailureIsNotEmptySuccess() {
         when(workers.getWorkerGroupDescriptors(List.of("b"))).thenReturn(Map.of());
         when(matching.capabilities("b")).thenReturn(new WorkerMatchingCatalog.Capabilities(Set.of(), List.of()));
@@ -52,6 +78,7 @@ class WorkerGroupBindingsQueryServiceTest {
         assertThatThrownBy(() -> service.load("b", "failed")).isInstanceOf(ServerException.class).hasCause(failure);
         assertThatThrownBy(() -> service.load(" ", "invalid")).isInstanceOf(ServerException.class);
     }
+
     @Test void aKnownRuntimeRegisteredGroupOutsideTheStartupDirectoryCanBeRead() {
         when(workers.getWorkerGroupDescriptors(List.of("external"))).thenReturn(Map.of("external",
                 new WorkerResourceCatalog.WorkerGroupDescriptor("external", Map.of(), Set.of("event"))));

@@ -5,12 +5,17 @@ import "element-plus/es/components/alert/style/css";
 import "element-plus/es/components/button/style/css";
 import "element-plus/es/components/input/style/css";
 import "element-plus/es/components/tag/style/css";
-import { RefreshRight, Search } from "@element-plus/icons-vue";
-import { consoleIdentity } from "@/console-identity";
+import { Edit, Plus, RefreshRight, Search } from "@element-plus/icons-vue";
+import { captureTaskCaller, consoleIdentity } from "@/console-identity";
 import { useRuntimeViewerConfig } from "@/runtime-context";
+import ProjectEditorDrawer from "@/components/ProjectEditorDrawer.vue";
+import { createWorkerGroupManagementSource } from "@/runtime-viewer/worker-group-management";
 import {
+  createProjectDirectoryMutator,
   createWorkerGroupBindingsDirectoryLoader,
+  type PoolBindingInput,
   type ProjectTopology,
+  type TargetedBindingInput,
   type WorkerGroupBindingsDirectory
 } from "@/runtime-viewer/worker-group-bindings";
 
@@ -18,15 +23,41 @@ type OwnershipFilter = "all" | "platform" | "scenario";
 
 const config = useRuntimeViewerConfig();
 const loadDirectory = createWorkerGroupBindingsDirectoryLoader(config);
+const mutator = createProjectDirectoryMutator(config);
+const groupManagement = createWorkerGroupManagementSource(config);
 
 const directory = ref<WorkerGroupBindingsDirectory>();
+const registeredGroupIds = ref<string[]>([]);
 const loading = ref(false);
 const error = ref("");
+const notice = ref("");
 const searchText = ref("");
 const filter = ref<OwnershipFilter>("all");
 
+const editorOpen = ref(false);
+const editorMode = ref<"create" | "edit">("create");
+const editingProject = ref<ProjectTopology>();
+const editorSaving = ref(false);
+const editorError = ref("");
+
 const isAdmin = computed(() => consoleIdentity.current.value?.role === "admin");
 const allProjects = computed<ProjectTopology[]>(() => directory.value?.projects ?? []);
+const directoryWritable = computed(
+  () => directory.value?.projectDirectoryWritable ?? false
+);
+const availablePools = computed(() => directory.value?.availablePools ?? []);
+const groupTargetedCapabilities = computed(
+  () => directory.value?.groupTargetedCapabilities ?? []
+);
+const knownGroupIds = computed(() =>
+  [
+    ...new Set([
+      ...(directory.value?.workerGroupIds ?? []),
+      ...registeredGroupIds.value
+    ])
+  ].sort()
+);
+const existingProjectIds = computed(() => allProjects.value.map((p) => p.projectId));
 
 const counts = computed(() => {
   const list = allProjects.value;
@@ -35,7 +66,7 @@ const counts = computed(() => {
   let scenario = 0;
   let platform = 0;
   for (const item of list) {
-    if (item.exclusiveInputOwner) scenario++;
+    if (item.exclusiveInputOwner || item.source === "module") scenario++;
     else platform++;
     for (const g of item.workerGroupIds) groups.add(g);
     for (const binding of item.poolBindings) pools.add(binding.poolName);
@@ -52,8 +83,10 @@ const counts = computed(() => {
 const filteredProjects = computed(() => {
   const query = searchText.value.trim().toLowerCase();
   return allProjects.value.filter((item) => {
-    if (filter.value === "platform" && item.exclusiveInputOwner) return false;
-    if (filter.value === "scenario" && !item.exclusiveInputOwner) return false;
+    const isScenarioOwned =
+      Boolean(item.exclusiveInputOwner) || item.source === "module";
+    if (filter.value === "platform" && isScenarioOwned) return false;
+    if (filter.value === "scenario" && !isScenarioOwned) return false;
     if (!query) return true;
     return (
       item.projectId.toLowerCase().includes(query) ||
@@ -66,6 +99,22 @@ const filteredProjects = computed(() => {
     );
   });
 });
+
+function sourceTag(project: ProjectTopology): {
+  label: string;
+  type: "warning" | "success" | "info";
+} {
+  if (project.exclusiveInputOwner) {
+    return { label: `Scenario 托管 (${project.exclusiveInputOwner})`, type: "warning" };
+  }
+  if (project.source === "module") {
+    return { label: "模块声明（只读）", type: "info" };
+  }
+  if (project.editable) {
+    return { label: "控制面管理", type: "success" };
+  }
+  return { label: "启动配置（只读）", type: "info" };
+}
 
 function grantedOperators(projectId: string) {
   if (!isAdmin.value) return [];
@@ -80,6 +129,75 @@ function scenarioRoute(owner: string | null): { path: string; label: string } | 
     return { path: "/messages", label: "前往 Messages" };
   if (owner === "sms") return { path: "/sms", label: "前往 SMS" };
   return null;
+}
+
+let activeGroupsRequest: AbortController | undefined;
+
+async function refreshRegisteredGroups() {
+  if (!isAdmin.value || !directoryWritable.value) return;
+  const caller = captureTaskCaller();
+  if (!caller) return;
+  activeGroupsRequest?.abort();
+  const current = new AbortController();
+  activeGroupsRequest = current;
+  try {
+    const page = await groupManagement.list(caller, "0", 100, current.signal);
+    if (activeGroupsRequest === current) {
+      registeredGroupIds.value = page.groups.map((g) => g.workerGroupId);
+    }
+  } catch {
+    // Best-effort: fallback cleanly to startup directory + manual entry.
+  } finally {
+    if (activeGroupsRequest === current) {
+      activeGroupsRequest = undefined;
+    }
+  }
+}
+
+function openCreate() {
+  editorMode.value = "create";
+  editingProject.value = undefined;
+  editorError.value = "";
+  notice.value = "";
+  editorOpen.value = true;
+  void refreshRegisteredGroups();
+}
+
+function openEdit(project: ProjectTopology) {
+  editorMode.value = "edit";
+  editingProject.value = project;
+  editorError.value = "";
+  notice.value = "";
+  editorOpen.value = true;
+  void refreshRegisteredGroups();
+}
+
+async function handleEditorSubmit(payload: {
+  projectId: string;
+  poolBindings: PoolBindingInput[];
+  targetedBindings: TargetedBindingInput[];
+}) {
+  if (editorSaving.value) return;
+  editorSaving.value = true;
+  editorError.value = "";
+  try {
+    if (editorMode.value === "create") {
+      await mutator.create(payload);
+      notice.value = `Project "${payload.projectId}" 已创建并持久化；新绑定已对后续请求生效。`;
+    } else {
+      await mutator.update(payload.projectId, {
+        poolBindings: payload.poolBindings,
+        targetedBindings: payload.targetedBindings
+      });
+      notice.value = `Project "${payload.projectId}" 绑定已更新；新绑定已对后续请求生效。`;
+    }
+    editorOpen.value = false;
+    await refresh();
+  } catch (cause) {
+    editorError.value = cause instanceof Error ? cause.message : "保存 Project 失败";
+  } finally {
+    editorSaving.value = false;
+  }
 }
 
 let activeRequest: AbortController | undefined;
@@ -111,6 +229,8 @@ onMounted(refresh);
 onBeforeUnmount(() => {
   activeRequest?.abort();
   activeRequest = undefined;
+  activeGroupsRequest?.abort();
+  activeGroupsRequest = undefined;
 });
 </script>
 
@@ -120,20 +240,59 @@ onBeforeUnmount(() => {
       <div>
         <h1>Project 配置与资源拓扑</h1>
         <p class="pt-muted">
-          展示当前进程已声明的 Project 归属、Pool 策略绑定与无 Pool
-          定向调度授权（只读快照）；绑定仅控制任务准入范围，不代表 Worker 在线或已入池。
+          管理并查看当前进程的 Project 归属、Pool 策略绑定与无 Pool
+          定向调度授权；绑定仅控制任务准入范围，不代表 Worker 在线或已入池。
         </p>
       </div>
       <div class="pt-header__actions">
         <span v-if="directory" class="pt-read-at">
           最近读取 {{ new Date(directory.readAt).toLocaleString() }} ·
-          {{ config.mode === "mock" ? "Mock 演示" : "当前进程快照" }}
+          {{
+            config.mode === "mock"
+              ? "Mock 演示"
+              : directoryWritable
+                ? "控制面可写"
+                : "只读快照"
+          }}
         </span>
+        <el-button
+          v-if="isAdmin"
+          type="primary"
+          :icon="Plus"
+          :disabled="!directoryWritable"
+          data-testid="create-project-btn"
+          @click="openCreate"
+        >
+          新增 Project
+        </el-button>
         <el-button :icon="RefreshRight" :loading="loading" @click="refresh">
           刷新拓扑
         </el-button>
       </div>
     </header>
+
+    <el-alert
+      v-if="isAdmin && directory && !directoryWritable && config.mode !== 'mock'"
+      type="info"
+      :closable="false"
+      show-icon
+      title="当前 Server 未启用 control-plane.sqlite（xa.mass.control-plane.database-path），Project 目录处于只读模式；启用后可在线新增与编辑非 Scenario 托管 Project。"
+    />
+
+    <el-alert
+      v-if="notice"
+      type="success"
+      show-icon
+      :title="notice"
+      data-testid="project-mutation-notice"
+      @close="notice = ''"
+    >
+      <template #default>
+        <router-link v-if="isAdmin" class="pt-link" to="/?view=users">
+          前往用户管理为普通操作员分配该 Project 权限
+        </router-link>
+      </template>
+    </el-alert>
 
     <div class="pt-kpis">
       <div class="pt-kpi">
@@ -141,7 +300,7 @@ onBeforeUnmount(() => {
         <strong>{{ counts.total }}</strong>
       </div>
       <div class="pt-kpi">
-        <span>平台通用 / Scenario</span>
+        <span>平台配置 / Scenario</span>
         <strong>{{ counts.platform }} / {{ counts.scenario }}</strong>
       </div>
       <div class="pt-kpi">
@@ -207,16 +366,8 @@ onBeforeUnmount(() => {
         <header class="pt-card__head">
           <div class="pt-card__identity">
             <code class="pt-card__id">{{ project.projectId }}</code>
-            <el-tag
-              size="small"
-              effect="light"
-              :type="project.exclusiveInputOwner ? 'warning' : 'info'"
-            >
-              {{
-                project.exclusiveInputOwner
-                  ? `Scenario 托管 (${project.exclusiveInputOwner})`
-                  : "平台配置"
-              }}
+            <el-tag size="small" effect="light" :type="sourceTag(project).type">
+              {{ sourceTag(project).label }}
             </el-tag>
           </div>
           <span class="pt-muted">
@@ -327,19 +478,30 @@ onBeforeUnmount(() => {
         </div>
 
         <footer class="pt-card__foot">
-          <router-link
-            class="pt-link"
-            :to="{ path: '/runtime/tasks', query: { project: project.projectId } }"
+          <div class="pt-card__foot-links">
+            <router-link
+              class="pt-link"
+              :to="{ path: '/runtime/tasks', query: { project: project.projectId } }"
+            >
+              打开 Tasks 工作台
+            </router-link>
+            <router-link
+              v-if="scenarioRoute(project.exclusiveInputOwner)"
+              class="pt-link"
+              :to="scenarioRoute(project.exclusiveInputOwner)!.path"
+            >
+              {{ scenarioRoute(project.exclusiveInputOwner)!.label }}
+            </router-link>
+          </div>
+          <el-button
+            v-if="isAdmin && project.editable"
+            size="small"
+            :icon="Edit"
+            :data-testid="`edit-project-${project.projectId}`"
+            @click="openEdit(project)"
           >
-            打开 Tasks 工作台
-          </router-link>
-          <router-link
-            v-if="scenarioRoute(project.exclusiveInputOwner)"
-            class="pt-link"
-            :to="scenarioRoute(project.exclusiveInputOwner)!.path"
-          >
-            {{ scenarioRoute(project.exclusiveInputOwner)!.label }}
-          </router-link>
+            编辑绑定
+          </el-button>
         </footer>
       </article>
     </div>
@@ -351,6 +513,19 @@ onBeforeUnmount(() => {
           : "没有匹配当前筛选条件的 Project。"
       }}
     </div>
+
+    <ProjectEditorDrawer
+      v-model="editorOpen"
+      :mode="editorMode"
+      :project="editingProject"
+      :existing-project-ids="existingProjectIds"
+      :available-pools="availablePools"
+      :group-targeted-capabilities="groupTargetedCapabilities"
+      :known-group-ids="knownGroupIds"
+      :saving="editorSaving"
+      :server-error="editorError"
+      @submit="handleEditorSubmit"
+    />
   </section>
 </template>
 
@@ -368,140 +543,126 @@ onBeforeUnmount(() => {
 .pt-card__identity,
 .pt-card__label-row,
 .pt-card__foot,
+.pt-card__foot-links,
 .pt-binding-row__head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 10px 14px;
-}
-.pt-header__actions,
-.pt-card__identity {
-  justify-content: flex-start;
-  gap: 8px;
+  gap: 10px;
 }
 .pt-header h1 {
   margin: 0;
-  font-size: 22px;
+  font-size: 20px;
   font-weight: 700;
-  letter-spacing: -0.02em;
-}
-.pt-header p {
-  margin: 4px 0 0;
 }
 .pt-muted {
-  color: var(--rv-text-secondary, var(--el-text-color-secondary));
-  font-size: 12px;
-  line-height: 1.5;
+  margin: 4px 0 0;
+  color: var(--el-text-color-secondary);
+  font-size: 13px;
 }
 .pt-read-at {
   font-size: 12px;
-  color: var(--rv-text-muted, var(--el-text-color-secondary));
-  font-variant-numeric: tabular-nums;
+  color: var(--el-text-color-secondary);
 }
 .pt-kpis {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
   gap: 12px;
 }
 .pt-kpi {
+  background: var(--el-bg-color);
+  border: 1px solid var(--el-border-color-light);
+  border-radius: 10px;
+  padding: 12px 14px;
   display: grid;
   gap: 4px;
-  padding: 12px 14px;
-  background: var(--rv-surface, var(--el-bg-color));
-  border: 1px solid var(--rv-border, var(--el-border-color-light));
-  border-radius: 10px;
 }
 .pt-kpi span {
   font-size: 12px;
-  color: var(--rv-text-muted, var(--el-text-color-secondary));
+  color: var(--el-text-color-secondary);
 }
 .pt-kpi strong {
   font-size: 20px;
   font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  color: var(--rv-text, var(--el-text-color-primary));
 }
 .pt-search {
-  width: 340px;
-  max-width: 100%;
+  max-width: 360px;
 }
 .pt-segment {
   display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  padding: 3px;
-  background: var(--rv-bg, var(--el-fill-color-light));
-  border: 1px solid var(--rv-border, var(--el-border-color-light));
+  border: 1px solid var(--el-border-color);
   border-radius: 8px;
+  overflow: hidden;
+  background: var(--el-bg-color);
 }
 .pt-segment button {
+  border: 0;
+  background: transparent;
+  padding: 6px 12px;
+  font-size: 13px;
+  color: var(--el-text-color-regular);
+  cursor: pointer;
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 4px 10px;
-  font-size: 12px;
-  color: var(--rv-text-secondary, var(--el-text-color-secondary));
-  background: transparent;
-  border: 0;
-  border-radius: 6px;
-  cursor: pointer;
 }
-.pt-segment button span {
-  font-size: 11px;
-  color: var(--rv-text-muted, var(--el-text-color-placeholder));
+.pt-segment button + button {
+  border-left: 1px solid var(--el-border-color-light);
 }
 .pt-segment button.is-active {
-  color: var(--rv-text, var(--el-text-color-primary));
+  background: var(--el-color-primary-light-9);
+  color: var(--el-color-primary);
   font-weight: 600;
-  background: var(--rv-surface, var(--el-bg-color));
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+}
+.pt-segment button span {
+  font-size: 12px;
+  opacity: 0.75;
 }
 .pt-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
   gap: 14px;
 }
 .pt-card {
+  background: var(--el-bg-color);
+  border: 1px solid var(--el-border-color-light);
+  border-radius: 12px;
+  padding: 16px;
   display: grid;
   gap: 12px;
-  padding: 16px;
-  background: var(--rv-surface, var(--el-bg-color));
-  border: 1px solid var(--rv-border, var(--el-border-color-light));
-  border-radius: 10px;
-  box-shadow: var(--rv-shadow, none);
   align-content: start;
 }
 .pt-card__id {
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 700;
-  color: var(--rv-text, var(--el-text-color-primary));
+  color: var(--el-text-color-primary);
 }
 .pt-card__section {
   display: grid;
   gap: 6px;
 }
 .pt-card__label {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
-  color: var(--rv-text-muted, var(--el-text-color-secondary));
+  color: var(--el-text-color-secondary);
 }
 .pt-binding-list {
   display: grid;
   gap: 8px;
 }
 .pt-binding-row {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--el-fill-color-lighter);
+  border: 1px solid var(--el-border-color-extra-light);
   display: grid;
   gap: 6px;
-  padding: 8px 10px;
-  background: var(--rv-bg, var(--el-fill-color-lighter));
-  border: 1px solid var(--rv-border, var(--el-border-color-lighter));
-  border-radius: 8px;
 }
 .pt-pool-name {
   font-size: 12px;
   font-weight: 700;
-  color: var(--rv-text, var(--el-text-color-primary));
+  color: var(--el-text-color-primary);
 }
 .pt-chips {
   display: flex;
@@ -512,46 +673,34 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   padding: 3px 9px;
-  font-family: var(--el-font-family-monospace, ui-monospace, Consolas, monospace);
+  border-radius: 999px;
   font-size: 12px;
-  color: var(--rv-text, var(--el-text-color-primary));
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  background: var(--el-fill-color-light);
+  border: 1px solid var(--el-border-color-light);
+  color: var(--el-text-color-primary);
   text-decoration: none;
-  background: var(--rv-surface, var(--el-bg-color));
-  border: 1px solid var(--rv-border, var(--el-border-color));
-  border-radius: 6px;
-  transition:
-    border-color 0.15s ease,
-    color 0.15s ease;
 }
 .pt-group-chip:hover {
-  color: var(--rv-primary, var(--el-color-primary));
-  border-color: var(--rv-primary, var(--el-color-primary));
+  border-color: var(--el-color-primary);
+  color: var(--el-color-primary);
 }
 .pt-card__foot {
-  padding-top: 10px;
-  border-top: 1px solid var(--rv-border, var(--el-border-color-lighter));
-  justify-content: flex-start;
-  gap: 14px;
+  padding-top: 8px;
+  border-top: 1px solid var(--el-border-color-extra-light);
 }
 .pt-link {
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--rv-primary, var(--el-color-primary));
+  font-size: 13px;
+  color: var(--el-color-primary);
   text-decoration: none;
 }
 .pt-link:hover {
   text-decoration: underline;
 }
 .pt-empty {
-  padding: 20px;
+  padding: 32px;
   text-align: center;
-  background: var(--rv-surface, var(--el-bg-color));
-  border: 1px dashed var(--rv-border-strong, var(--el-border-color));
-  border-radius: 10px;
-}
-@media (max-width: 900px) {
-  .pt-kpis {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
+  border: 1px dashed var(--el-border-color);
+  border-radius: 12px;
 }
 </style>

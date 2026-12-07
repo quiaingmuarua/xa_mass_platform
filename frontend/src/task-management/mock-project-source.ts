@@ -107,7 +107,20 @@ export function createMockProjectSource(
     ...group,
     matching: mockWorkerGroupBindings(group.workerGroupId).matching
   }));
-  const projects: Project[] = structuredClone(MOCK_PROJECTS);
+  const liveProjects = (): Project[] =>
+    MOCK_PROJECTS.map((p) => ({
+      projectId: p.projectId,
+      workerGroupIds: [...p.workerGroupIds],
+      poolBindings: p.poolBindings.map((b) => ({
+        poolName: b.poolName,
+        allPoolGroups: b.allPoolGroups,
+        workerGroupIds: [...b.workerGroupIds]
+      })),
+      targetedBindings: p.targetedBindings.map((b) => ({
+        workerGroupIds: [...b.workerGroupIds],
+        functions: [...b.functions]
+      }))
+    }));
   const baseTime = Date.parse(MOCK_TASK_PREVIEW.generatedAt);
 
   const finitePreviewOverrides: Record<
@@ -284,14 +297,14 @@ export function createMockProjectSource(
   }
 
   const requireProject = (project: string) => {
-    if (!projects.some((p) => p.projectId === project))
+    if (!MOCK_PROJECTS.some((p) => p.projectId === project))
       throw new Error("Project 不可用");
   };
 
   return {
     async list() {
       directory.resolveCaller(caller);
-      return structuredClone(projects);
+      return liveProjects();
     },
     async tasks(project, _signal, userId) {
       const actor = directory.resolveCaller(caller, project);
@@ -376,7 +389,7 @@ export function createMockProjectSource(
       directory.resolveCaller(caller);
       requireProject(project);
       const known = [...groups, ...agentGroups];
-      const declaration = projects.find((entry) => entry.projectId === project)!;
+      const declaration = liveProjects().find((entry) => entry.projectId === project)!;
       const ids = declaration.workerGroupIds;
       const allowsPool = (groupId: string, poolName: string) =>
         (declaration.poolBindings ?? []).some(

@@ -766,12 +766,14 @@ not fabricate a response.
 
 ### WorkerGroup management, Project topology, and offline Worker cleanup
 
-Runtime exposes **Projects** at `/runtime/projects` (dedicated read-only
-**Project 配置与资源拓扑** page listing declared Projects, `Scenario 托管` vs
-`平台配置` ownership, Pool-first `poolBindings` with `allPoolGroups` vs scoped
-`WorkerGroup` chips, separate unpooled `targetedBindings` scheduling permissions
-distinct from Direct Debug, admin operator-grant summaries, and direct links to
-`/runtime/tasks` or Scenario workspaces) and a streamlined
+Runtime exposes **Projects** at `/runtime/projects` (**Project 配置与资源拓扑**
+page listing declared Projects, `control-plane` / `config` / `module` / `Scenario 托管`
+ownership, Pool-first `poolBindings` with `allPoolGroups` vs scoped `WorkerGroup`
+chips, separate unpooled `targetedBindings` scheduling permissions distinct from
+Direct Debug, admin operator-grant summaries, direct links to `/runtime/tasks` or
+Scenario workspaces, and—when the Server enables `control-plane.sqlite`—an
+administrator-only `ProjectEditorDrawer` to create or edit non-module/non-exclusive
+Projects via `POST`/`PUT /api/v1/projects`, without deletion) and a streamlined
 3-tab workspace under `/runtime/workers`: **Worker 观察** (`view=workers`),
 **Group 管理** (`view=groups`), and **Pool 观测** (`view=pools`), plus a shared
 **Group 策略与资源绑定** drawer opened via `?bindings=<workerGroupId>` (legacy
