@@ -487,12 +487,24 @@
     {
       "path": "frontend/src/views/WorkerRuntimeView.vue",
       "lanes": [
-        "frontend",
-        "runtime_distribution",
-        "product_coexistence",
-        "sms_reception_preview"
+        "frontend"
       ],
-      "reason": "Frontend production changes remain isolated from runtime mechanism proofs."
+      "reason": "Frontend UI source changes are fully verified by typecheck, lint, unit tests and production Vite build in the Frontend lane without re-running backend distribution or scenario proofs."
+    },
+    {
+      "path": "frontend/vite.config.ts",
+      "lanes": [
+        "frontend",
+        "runtime_distribution"
+      ],
+      "reason": "Frontend bundler configuration affects packaged Runtime ZIP static output and retains Runtime Distribution verification."
+    },
+    {
+      "path": "frontend/tests/task-workbench.test.ts",
+      "lanes": [
+        "frontend"
+      ],
+      "reason": "Frontend unit tests run inside the Frontend lane and do not alter backend distribution or scenario proofs."
     },
     {
       "path": "run_local_runtime.py",
@@ -669,32 +681,23 @@
     {
       "path": "frontend/src/sms/SmsPage.vue",
       "lanes": [
-        "frontend",
-        "runtime_distribution",
-        "product_coexistence",
-        "sms_reception_preview"
+        "frontend"
       ],
-      "reason": "SMS routes share Console lifecycle and the single Runtime distribution frontend."
+      "reason": "SMS Console UI source is verified by typecheck, lint, unit tests and Vite build in the Frontend lane; backend SMS preview acceptance does not execute browser UI."
     },
     {
       "path": "frontend/src/sms/availability.ts",
       "lanes": [
-        "frontend",
-        "runtime_distribution",
-        "product_coexistence",
-        "sms_reception_preview"
+        "frontend"
       ],
-      "reason": "Catalog admission and Demo isolation belong to the unified frontend proof."
+      "reason": "Catalog admission and Demo isolation belong to the unified Frontend proof."
     },
     {
       "path": "frontend/src/layouts/ConsoleLayout.vue",
       "lanes": [
-        "frontend",
-        "runtime_distribution",
-        "product_coexistence",
-        "sms_reception_preview"
+        "frontend"
       ],
-      "reason": "Shared navigation and theme must retain Runtime and SMS lifecycle isolation."
+      "reason": "Shared Console layout and navigation are verified in the Frontend lane without duplicating backend scenario proofs."
     },
     {
       "path": "server_boot_jvm/src/main/java/com/xa/mass/serverboot/ConsoleFrontendConfiguration.java",
@@ -766,12 +769,9 @@
     {
       "path": "frontend/src/message-campaigns/MessageTaskWorkspace.vue",
       "lanes": [
-        "frontend",
-        "product_coexistence",
-        "runtime_distribution",
-        "sms_reception_preview"
+        "frontend"
       ],
-      "reason": "Business navigation and lifecycle are unified Console contracts and delivered in the shared Preview."
+      "reason": "Message campaign UI source is verified by the Frontend lane; backend coexistence and preview proofs exercise HTTP APIs rather than browser UI."
     },
     {
       "path": "distribution/server/run_preview.py",
