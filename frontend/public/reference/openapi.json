@@ -1144,7 +1144,7 @@
             "type" : "string"
           },
           "refill" : {
-            "description" : "Optional explicit Pool supply. Omission uses the host Group RPC default; [] means no supply. Explicit null is invalid. Saved supply is immutable.",
+            "description" : "Optional explicit single-Pool supply. All entries must share one poolName (mixed Pools are rejected); omission uses the host Group RPC default; [] creates a no-supply channel for non-pool selectors such as workerId. Explicit null is invalid. Saved supply is immutable.",
             "items" : {
               "$ref" : "#/components/schemas/RefillTarget"
             },
@@ -3826,7 +3826,7 @@
     },
     "/api/v1/tasks/rpc" : {
       "post" : {
-        "description" : "Administrator-only. Server mints and owns the taskId per active (projectId, ownerUserId, workerGroupId) slot. Identical configuration returns the existing taskId without resetting work; conflicting configuration is rejected.",
+        "description" : "Administrator-only. Server mints and owns the taskId per active (projectId, ownerUserId, workerGroupId, poolKey) slot, where poolKey is derived from the normalized single-Pool refill (or none when refill is empty). Identical configuration returns the existing taskId without resetting work; conflicting configuration or mixed-pool refill is rejected.",
         "operationId" : "ensureRpcChannel",
         "requestBody" : {
           "content" : {

@@ -32,6 +32,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -80,8 +81,8 @@ public final class TaskRpcPreparationService {
 
     /**
      * Administrator-only external RPC channel provisioning. Server mints and owns the {@code taskId} per
-     * active {@code (projectId, ownerUserId, workerGroupId)} slot: creates if absent, returns the existing
-     * {@code taskId} if identical, and rejects conflicting configuration.
+     * active {@code (projectId, ownerUserId, workerGroupId, poolKey)} slot: creates if absent, returns the
+     * existing {@code taskId} if identical, and rejects conflicting configuration or mixed-pool refill.
      */
     public TaskCreateResponse ensureRawChannel(TaskCaller caller, TaskRpcPrepareRequest request) {
         Objects.requireNonNull(caller, "caller");
@@ -104,10 +105,11 @@ public final class TaskRpcPreparationService {
             throw failure(ServerErrorCode.INVALID_TASK_DATA_REQUEST, REGISTER_OPERATION, invalid.getMessage(), invalid);
         }
         List<RefillTarget> normalizedRefill = normalizeRefill(request);
+        String poolKey = resolveSinglePoolKey(normalizedRefill);
         var admitted = new TaskRpcPrepareRequest(request.projectId(), request.workerGroupId(), owner.userId(),
                 request.name(), inputMetadata, normalizedRefill);
         TaskRpcChannelRegistry.Claim candidate = channels.candidate(
-                request.projectId(), owner.userId(), request.workerGroupId());
+                request.projectId(), owner.userId(), request.workerGroupId(), poolKey);
         // Validate the complete stored shape, including Server attribution, before reserving durable intent.
         descriptor(owner, TaskCaller.RAW_INPUT, candidate.taskId(), candidate.key(), admitted, normalizedRefill, null);
         String fingerprint = channelFingerprint(request.workerGroupId(), request.name(), inputMetadata, normalizedRefill);
@@ -157,6 +159,7 @@ public final class TaskRpcPreparationService {
             projects.requireWorkerGroup(admitted.projectId(), admitted.workerGroupId());
             requireWorkerGroup(admitted.workerGroupId(), REGISTER_OPERATION);
             List<RefillTarget> normalizedRefill = normalizeRefill(admitted);
+            resolveSinglePoolKey(normalizedRefill);
             return prepareObserved(caller, inputOwner, taskId, null, admitted, normalizedRefill);
         });
     }
@@ -236,6 +239,21 @@ public final class TaskRpcPreparationService {
             case CONFLICT -> throw failure(ServerErrorCode.TASK_CALL_REGISTRATION_CONFLICT, REGISTER_OPERATION, approval.reason(), null);
             case NOT_FOUND, RETRYABLE, INVALID -> throw unavailable(REGISTER_OPERATION, approval.reason(), null);
         };
+    }
+
+    private String resolveSinglePoolKey(List<RefillTarget> normalizedRefill) {
+        if (normalizedRefill.isEmpty()) {
+            return TaskRpcChannelRegistry.NO_POOL_KEY;
+        }
+        var pools = new LinkedHashSet<String>();
+        for (RefillTarget target : normalizedRefill) {
+            pools.add(target.poolName());
+        }
+        if (pools.size() > 1) {
+            throw failure(ServerErrorCode.INVALID_TASK_DATA_REQUEST, REGISTER_OPERATION,
+                    "RPC channel refill must bind to a single Pool; found " + pools, null);
+        }
+        return TaskRpcChannelRegistry.poolKey(pools.iterator().next());
     }
 
     private List<RefillTarget> normalizeRefill(TaskRpcPrepareRequest request) {

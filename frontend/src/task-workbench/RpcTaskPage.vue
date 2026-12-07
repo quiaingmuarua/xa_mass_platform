@@ -33,7 +33,12 @@ import {
 } from "./presentation";
 import { readSupply } from "@/task-management/supply";
 import type { Project, TaskRow } from "@/task-management/projects";
-import { rpcChannelSlotKey, type RpcTaskPrepareRequest } from "./rpc-task";
+import {
+  NO_POOL_KEY,
+  rpcChannelPoolKey,
+  rpcChannelSlotKey,
+  type RpcTaskPrepareRequest
+} from "./rpc-task";
 import { useTaskSession } from "./session";
 
 const props = defineProps<{ project: Project }>();
@@ -60,10 +65,43 @@ const routeTask = computed(() =>
 const user = computed(() => consoleIdentity.requireCurrent());
 const isAdmin = computed(() => user.value.role === "admin");
 const slotOwner = computed(() => draft.ownerUserId.trim() || user.value.userId);
-const slotKey = computed(() => {
-  if (!draft.groupId) return "";
+const draftPoolState = computed<{ poolKey: string; mixedError: string }>(() => {
+  if (!draft.groupId) return { poolKey: "", mixedError: "" };
   try {
-    return rpcChannelSlotKey(projectId, slotOwner.value, draft.groupId);
+    const supply = readSupply(draft.supply, group.value?.matching.pools ?? []);
+    return { poolKey: rpcChannelPoolKey(supply), mixedError: "" };
+  } catch (cause) {
+    if (draft.supply.refillMode === "rows") {
+      const names = new Set(
+        draft.supply.supplyRows.map((row) => row.poolName.trim()).filter(Boolean)
+      );
+      if (names.size > 1) {
+        return {
+          poolKey: "",
+          mixedError: `同一 RPC 通道只能绑定单一 Pool，不能混用多个 Pool：${[...names].join("、")}`
+        };
+      }
+      if (names.size === 1) {
+        return { poolKey: `pool:${[...names][0]}`, mixedError: "" };
+      }
+      return { poolKey: NO_POOL_KEY, mixedError: "" };
+    }
+    const msg = cause instanceof Error ? cause.message : "";
+    if (msg.includes("只能绑定单一 Pool")) {
+      return { poolKey: "", mixedError: msg };
+    }
+    return { poolKey: NO_POOL_KEY, mixedError: "" };
+  }
+});
+const slotKey = computed(() => {
+  if (!draft.groupId || !draftPoolState.value.poolKey) return "";
+  try {
+    return rpcChannelSlotKey(
+      projectId,
+      slotOwner.value,
+      draft.groupId,
+      draftPoolState.value.poolKey
+    );
   } catch {
     return "";
   }
@@ -81,8 +119,21 @@ const rows = computed(() =>
         a.taskId.localeCompare(b.taskId)
     )
 );
+function rowPoolKey(row: TaskRow): string {
+  try {
+    return rpcChannelPoolKey(row.task?.refill);
+  } catch {
+    return "";
+  }
+}
 const activeSlotRow = computed(() => {
-  if (view.value !== "create" || !draft.groupId || !slotKey.value) return undefined;
+  if (
+    view.value !== "create" ||
+    !draft.groupId ||
+    !slotKey.value ||
+    !draftPoolState.value.poolKey
+  )
+    return undefined;
   const owner = slotOwner.value.toLowerCase();
   return rows.value.find(
     (row) =>
@@ -90,6 +141,7 @@ const activeSlotRow = computed(() => {
       row.task.metadata["server.inputOwner"] === "raw" &&
       row.task.workerGroupId === draft.groupId &&
       (row.task.metadata.userId ?? "").toLowerCase() === owner &&
+      rowPoolKey(row) === draftPoolState.value.poolKey &&
       row.scoreBand !== "terminal"
   );
 });
@@ -385,6 +437,9 @@ async function prepare() {
         )
       : {};
     const owner = existing?.metadata.userId ?? draft.ownerUserId.trim();
+    const refill =
+      existing?.refill ?? readSupply(draft.supply, group.value?.matching.pools ?? []);
+    if (!existing) rpcChannelPoolKey(refill);
     const request: RpcTaskPrepareRequest = attempt.value?.request ?? {
       projectId,
       workerGroupId: groupId.value,
@@ -395,8 +450,7 @@ async function prepare() {
           ? { name: draft.name.trim() }
           : {}),
       metadata,
-      refill:
-        existing?.refill ?? readSupply(draft.supply, group.value?.matching.pools ?? [])
+      refill
     };
     const result = await session.prepareRpc(key, request);
     if (result?.outcome === "ready" && result.taskId) {
@@ -780,9 +834,16 @@ function scroll(event: { scrollTop: number }) {
           Task ID：<code class="tw-code-inline">{{ taskId }}</code>
         </p>
         <p class="raw-muted">
-          Task ID 由服务端内部生成，同一 Project、归属用户和 Group
-          复用唯一活跃通道。优先级 0，最大重试 3；创建时一并批准。
+          Task ID 由服务端内部生成，同一 Project、归属用户、Group 与绑定 Pool
+          复用唯一活跃通道（单通道仅支持单一 Pool，空供给 [] 仅用于定向查询）。优先级
+          0，最大重试 3；创建时一并批准。
         </p>
+        <el-alert
+          v-if="draftPoolState.mixedError"
+          :title="draftPoolState.mixedError"
+          type="error"
+          :closable="false"
+        />
 
         <GroupCapabilitiesCard
           v-if="draft.groupId"

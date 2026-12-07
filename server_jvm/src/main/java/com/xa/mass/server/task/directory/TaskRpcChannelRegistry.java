@@ -12,11 +12,12 @@ import java.security.MessageDigest;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 
 /**
- * Active Server-owned RPC channel slot mapping {@code (projectId, ownerUserId, workerGroupId)} to one
- * Server-minted {@code rpc-<32-hex>} Task ID.
+ * Active Server-owned RPC channel slot mapping {@code (projectId, ownerUserId, workerGroupId, poolKey)}
+ * to one Server-minted {@code rpc-<32-hex>} Task ID.
  *
  * <p>Deduplicates active raw channel provisioning when configuration matches and rejects conflicting
  * configuration explicitly.
@@ -24,6 +25,14 @@ import org.springframework.stereotype.Service;
 @Service
 public class TaskRpcChannelRegistry implements AutoCloseable {
     public static final String METADATA_KEY = "server.rpcChannelKey";
+    public static final String NO_POOL_KEY = "none";
+
+    public static String poolKey(@Nullable String poolName) {
+        if (poolName == null || poolName.isBlank()) {
+            return NO_POOL_KEY;
+        }
+        return "pool:" + poolName;
+    }
 
     private static final String RESERVE = """
             if redis.call('EXISTS', KEYS[1]) == 1 then
@@ -53,8 +62,8 @@ public class TaskRpcChannelRegistry implements AutoCloseable {
     public record Claim(String key, String taskId) {}
 
     /** Creates the real candidate identity without reserving any durable channel state. */
-    public Claim candidate(String projectId, String ownerUserId, String workerGroupId) {
-        return new Claim(identity(projectId, ownerUserId, workerGroupId),
+    public Claim candidate(String projectId, String ownerUserId, String workerGroupId, String poolKey) {
+        return new Claim(identity(projectId, ownerUserId, workerGroupId, poolKey),
                 "rpc-" + UUID.randomUUID().toString().replace("-", ""));
     }
 
