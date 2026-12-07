@@ -1946,11 +1946,23 @@ class RuntimeBoundaryIntegrationTest {
             assertThat(repeated.statusCode()).isEqualTo(200);
             assertThat(JSON.readTree(repeated.body()).path("taskId").asText()).isEqualTo(taskId);
             assertThat(taskCatalog.loadTaskAllocationDescriptors(List.of(taskId)).get(taskId)).isEqualTo(original);
-            assertThat(send("POST", "/api/v1/tasks/rpc", Jsons.toJson(Map.of("projectId", "boundary", "workerGroupId", group, "refill", List.of()))).statusCode()).isEqualTo(400);
+            var conflictingSamePool = List.of(Map.of("poolName", "any", "target", Map.of(), "count", 50));
+            assertThat(send("POST", "/api/v1/tasks/rpc", Jsons.toJson(Map.of("projectId", "boundary", "workerGroupId", group, "refill", conflictingSamePool))).statusCode()).isEqualTo(400);
+            var emptySameOwnerRes = send("POST", "/api/v1/tasks/rpc", Jsons.toJson(Map.of("projectId", "boundary", "workerGroupId", group, "refill", List.of())));
+            assertThat(emptySameOwnerRes.statusCode()).isEqualTo(200);
+            String emptySameOwner = JSON.readTree(emptySameOwnerRes.body()).path("taskId").asText();
+            assertThat(emptySameOwner).isNotEqualTo(taskId);
+            assertThat(taskCatalog.loadTaskAllocationDescriptors(List.of(emptySameOwner)).get(emptySameOwner).refill()).isEmpty();
+            var poolQueryOnEmptyChannel = Map.of("items", List.of(Map.of(
+                    "messageId", "bad-pool-on-empty", "eventCode", TEST_EVENT_CODE, "payload", Map.of("value", "nope"),
+                    "workerSelector", Map.of("executorName", "worker.any", "input", Map.of()))), "waitTimeoutMillis", 1);
+            assertThat(send("POST", "/api/v1/tasks/" + emptySameOwner + "/items:call", Jsons.toJson(poolQueryOnEmptyChannel)).statusCode()).isEqualTo(400);
+            assertTaskCallSucceeded(emptySameOwner, prepared.workerId(), "direct-item-same-owner");
             var directedRes = send("POST", "/api/v1/tasks/rpc", Jsons.toJson(Map.of("projectId", "boundary", "workerGroupId", group, "ownerUserId", "alice", "refill", List.of())));
             assertThat(directedRes.statusCode()).isEqualTo(200);
             String directed = JSON.readTree(directedRes.body()).path("taskId").asText();
             assertThat(directed).isNotEqualTo(taskId);
+            assertThat(directed).isNotEqualTo(emptySameOwner);
             assertThat(taskCatalog.loadTaskAllocationDescriptors(List.of(directed)).get(directed).refill()).isEmpty();
             assertTaskCallSucceeded(directed, prepared.workerId(), "direct-item");
         } finally { for (var worker : running) worker.close(); }
