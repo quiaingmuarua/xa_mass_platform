@@ -348,6 +348,10 @@ function returnSubmission() {
       <header class="tw-section-header">
         <div>
           <h2 ref="createHeading" tabindex="-1">创建有限任务</h2>
+          <p class="raw-muted">
+            Project · {{ projectId }} · 创建并导入待审核批次，支持单事件模板或完整 Item
+            JSONL 多事件混合
+          </p>
         </div>
         <div class="tw-button-row">
           <el-button
