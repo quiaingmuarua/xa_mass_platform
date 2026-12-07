@@ -2,7 +2,7 @@ import { consoleIdentity } from "@/console-identity";
 import { beforeEach, expect, it, vi } from "vitest";
 import type { AxiosInstance } from "axios";
 import { ADMIN as CALLER, devKey } from "./identity-fixture";
-import { rpcChannelSlotKey } from "@/task-workbench/rpc-task";
+import { rpcChannelPoolKey, rpcChannelSlotKey } from "@/task-workbench/rpc-task";
 import { HttpTaskCallDebugClient } from "@/task-call-debug/http-client";
 import { createTaskSession } from "@/task-workbench/session";
 import type { ProjectSource } from "@/task-management/projects";
@@ -10,8 +10,21 @@ import type { ProjectSource } from "@/task-management/projects";
 beforeEach(() => consoleIdentity.login(devKey("1000")));
 
 it("builds canonical UI slot keys without minting external Task IDs", () => {
+  expect(rpcChannelPoolKey([])).toBe("none");
+  expect(rpcChannelPoolKey([{ poolName: "staging-batch-target" }])).toBe(
+    "pool:staging-batch-target"
+  );
+  expect(() =>
+    rpcChannelPoolKey([{ poolName: "any" }, { poolName: "staging-batch-target" }])
+  ).toThrow("只能绑定单一 Pool");
   expect(rpcChannelSlotKey("scenario-workers", " alice ", "g")).toBe(
-    "scenario-workers/alice/g"
+    "scenario-workers/alice/g/none"
+  );
+  expect(rpcChannelSlotKey("scenario-workers", " alice ", "g", "pool:any")).toBe(
+    "scenario-workers/alice/g/pool:any"
+  );
+  expect(rpcChannelSlotKey("scenario-workers", "alice", "g", "pool:any")).not.toBe(
+    rpcChannelSlotKey("scenario-workers", "alice", "g", "pool:staging-batch-target")
   );
   expect(rpcChannelSlotKey("a.b", "abcd", "d")).not.toBe(
     rpcChannelSlotKey("a", "abcd", "b.d")

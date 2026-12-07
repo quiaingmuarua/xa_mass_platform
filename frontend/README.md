@@ -895,7 +895,9 @@ can be point-read outside that batch. Runtime links open configuration first.
 Creation is administrator-only; an explicit `ownerUserId` selects a Project-granted
 owner, otherwise the authenticated administrator owns the channel. A `user` query
 parameter does not grant authority to select an owner. Server generates
-`rpc-<32-hex>` and ensures one active raw channel per Project/owner/Group; the
+`rpc-<32-hex>` and ensures one active raw channel per Project/owner/Group/Pool
+(single-Pool homogeneous `refill`, or empty `[]` for direct non-pool selectors;
+mixed-Pool `refill` is rejected); the
 browser's session key only retains the creation request, never defines Task IDs.
 The form selects a registered Group, optional name and explicit Pool supply,
 initially `[]`. The finite-task supply editor is shared. Target `{}` and count

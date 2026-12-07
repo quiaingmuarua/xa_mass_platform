@@ -66,8 +66,9 @@ public class TaskControlController {
     }
 
     @Operation(summary = "Create or reuse an active Server-minted RPC channel",
-            description = "Administrator-only. Server mints and owns the taskId per active (projectId, ownerUserId, workerGroupId) slot. "
-                    + "Identical configuration returns the existing taskId without resetting work; conflicting configuration is rejected.")
+            description = "Administrator-only. Server mints and owns the taskId per active (projectId, ownerUserId, workerGroupId, poolKey) slot, "
+                    + "where poolKey is derived from the normalized single-Pool refill (or none when refill is empty). "
+                    + "Identical configuration returns the existing taskId without resetting work; conflicting configuration or mixed-pool refill is rejected.")
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "RPC channel approval confirmed",
                     content = @Content(schema = @Schema(implementation = TaskCreateResponse.class))),

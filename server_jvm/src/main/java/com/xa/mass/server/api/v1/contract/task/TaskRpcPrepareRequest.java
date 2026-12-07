@@ -14,8 +14,8 @@ import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.JsonNode;
 
 /**
- * Administrator request to create or reuse a Server-minted RPC channel for
- * {@code (projectId, ownerUserId, workerGroupId)}.
+ * Administrator request to create or reuse a Server-minted homogeneous single-Pool RPC channel for
+ * {@code (projectId, ownerUserId, workerGroupId, poolKey)}.
  */
 public record TaskRpcPrepareRequest(
         @NotBlank String projectId,
@@ -25,7 +25,7 @@ public record TaskRpcPrepareRequest(
         @Size(max = 128) @Nullable String name,
         @io.swagger.v3.oas.annotations.media.Schema(description = "String metadata; userId and server.* keys are reserved. Server stamps the admitted owner.")
         Map<String, String> metadata,
-        @io.swagger.v3.oas.annotations.media.Schema(description = "Optional explicit Pool supply. Omission uses the host Group RPC default; [] means no supply. Explicit null is invalid. Saved supply is immutable.")
+        @io.swagger.v3.oas.annotations.media.Schema(description = "Optional explicit single-Pool supply. All entries must share one poolName (mixed Pools are rejected); omission uses the host Group RPC default; [] creates a no-supply channel for non-pool selectors such as workerId. Explicit null is invalid. Saved supply is immutable.")
         @Size(max = 100) @Nullable List<RefillTarget> refill
 ) {
     public TaskRpcPrepareRequest {

@@ -52,7 +52,7 @@ public final class TaskRetentionFixtures {
         var registry = mock(TaskRpcChannelRegistry.class);
         var claims = new HashMap<String, TaskRpcChannelRegistry.Claim>();
         var fingerprints = new HashMap<String, String>();
-        when(registry.candidate(anyString(), anyString(), anyString())).thenCallRealMethod();
+        when(registry.candidate(anyString(), anyString(), anyString(), anyString())).thenCallRealMethod();
         when(registry.reserve(any(), anyString(), anyString())).thenAnswer(call -> {
             TaskRpcChannelRegistry.Claim candidate = call.getArgument(0);
             String key = candidate.key();

@@ -1,5 +1,6 @@
 package com.xa.mass.server.task.call;
 
+import com.xa.mass.kernel.assignment.EligibilityQuery;
 import com.xa.mass.kernel.assignment.RefillTarget;
 import com.xa.mass.kernel.assignment.WorkerQuery;
 
@@ -8,38 +9,132 @@ import com.xa.mass.kernel.task.TaskResourceCatalog;
 import com.xa.mass.kernel.task.TaskRuntime;
 import com.xa.mass.kernel.score.TaskItemScoreBandCore;
 import com.xa.mass.server.api.v1.contract.task.TaskItemRequest;
+import com.xa.mass.server.error.ServerErrorCode;
 import com.xa.mass.server.error.ServerException;
 import com.xa.mass.server.task.TaskDataService;
 import com.xa.mass.server.task.TaskItemMapper;
 import com.xa.mass.server.task.TaskItemOutcomeProperties;
+import com.xa.mass.workermatching.WorkerMatchingCatalog;
+import com.xa.mass.workermatching.buckets.TupleBuckets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.*;
 
 class TaskCallSubmissionServiceTest {
     private static final com.xa.mass.server.task.access.TaskCaller CALLER = com.xa.mass.server.testing.TaskCallers.caller("proof", "admin");
-    @Test void itemFunctionCanDifferFromTheTasksSupplyRule() {
+
+    @Test void enforcesSinglePoolHomogeneityAndRestrictedTargetPoolCoverage() {
         var submission = mock(TaskCallItemSubmission.class);
         var catalog = mock(TaskResourceCatalog.class);
-        var matching = mock(com.xa.mass.workermatching.WorkerMatchingCatalog.class);
-        var descriptor = new TaskRuntime.TaskDescriptor("task", "group", TaskRuntime.TaskIdleDisposition.PARK_WHEN_IDLE, Map.of("priority", "0", "maxRetryTimes", "3"), List.of(new RefillTarget("country", new com.xa.mass.kernel.assignment.EligibilityQuery(Map.of()), 100)), null, java.util.Map.of("server.inputOwner", "raw"));
-        when(catalog.loadTaskAllocationDescriptors(List.of("task"))).thenReturn(Map.of("task", descriptor));
-        var raw = new WorkerQuery("worker.messaging.phone", Map.of("phone", "+8613800000000"));
-        when(matching.normalizeQuery("group", raw)).thenReturn(raw);
-        when(submission.submit(eq("task"), anyList())).thenReturn(new TaskCallItemSubmission.TaskCallSubmissionResult(
-                TaskCallItemSubmission.TaskCallSubmissionStatus.SUBMITTED,
-                Map.of("id", new TaskRuntime.TaskItemAppendResult(TaskRuntime.TaskItemAppendStatus.APPENDED)), null));
+        var matching = mock(WorkerMatchingCatalog.class);
+        var capabilities = new WorkerMatchingCatalog.Capabilities(
+                Set.of("any", "staging-batch-target"),
+                List.of(
+                        new WorkerMatchingCatalog.FunctionCapability("workerId", null),
+                        new WorkerMatchingCatalog.FunctionCapability("worker.any", "any"),
+                        new WorkerMatchingCatalog.FunctionCapability("worker.staging.batch-target", "staging-batch-target")));
+        var targetMeta = new WorkerMatchingCatalog.TargetPoolMeta(
+                List.of(
+                        new TupleBuckets.Dimension("country", TupleBuckets.Source.WORKER, "country", true),
+                        new TupleBuckets.Dimension("networkType", TupleBuckets.Source.WORKER, "networkType", true)),
+                "batchCheckCooldownUntil");
+        when(matching.capabilities("group")).thenReturn(capabilities);
+        when(matching.targetPoolMeta("staging-batch-target")).thenReturn(targetMeta);
+        when(matching.targetPoolMeta("any")).thenReturn(null);
+        when(matching.normalizeQuery(eq("group"), any())).thenAnswer(call -> call.getArgument(1));
+        when(submission.submit(anyString(), anyList())).thenAnswer(call -> {
+            List<TaskRuntime.TaskItem> items = call.getArgument(1);
+            var results = new HashMap<String, TaskRuntime.TaskItemAppendResult>();
+            items.forEach(item -> results.put(item.messageId(),
+                    new TaskRuntime.TaskItemAppendResult(TaskRuntime.TaskItemAppendStatus.APPENDED)));
+            return new TaskCallItemSubmission.TaskCallSubmissionResult(
+                    TaskCallItemSubmission.TaskCallSubmissionStatus.SUBMITTED, results, null);
+        });
+
+        var targetDescriptor = new TaskRuntime.TaskDescriptor("target-rpc", "group",
+                TaskRuntime.TaskIdleDisposition.PARK_WHEN_IDLE, Map.of("priority", "0", "maxRetryTimes", "3"),
+                List.of(
+                        RefillTarget.of("staging-batch-target", new EligibilityQuery(Map.of("country", List.of("CN"), "networkType", List.of("wifi"))), 20),
+                        RefillTarget.of("staging-batch-target", new EligibilityQuery(Map.of("country", List.of("US"), "networkType", List.of("5g"))), 20)),
+                null, Map.of("server.inputOwner", "raw"));
+        var anyDescriptor = new TaskRuntime.TaskDescriptor("any-rpc", "group",
+                TaskRuntime.TaskIdleDisposition.PARK_WHEN_IDLE, Map.of("priority", "0", "maxRetryTimes", "3"),
+                List.of(RefillTarget.of("any", new EligibilityQuery(Map.of()), 100)),
+                null, Map.of("server.inputOwner", "raw"));
+        var directDescriptor = new TaskRuntime.TaskDescriptor("direct-rpc", "group",
+                TaskRuntime.TaskIdleDisposition.PARK_WHEN_IDLE, Map.of("priority", "0", "maxRetryTimes", "3"),
+                List.of(), null, Map.of("server.inputOwner", "raw"));
+        var wildcardTargetDescriptor = new TaskRuntime.TaskDescriptor("wild-target-rpc", "group",
+                TaskRuntime.TaskIdleDisposition.PARK_WHEN_IDLE, Map.of("priority", "0", "maxRetryTimes", "3"),
+                List.of(RefillTarget.of("staging-batch-target", new EligibilityQuery(Map.of()), 20)),
+                null, Map.of("server.inputOwner", "raw"));
+
+        when(catalog.loadTaskAllocationDescriptors(List.of("target-rpc"))).thenReturn(Map.of("target-rpc", targetDescriptor));
+        when(catalog.loadTaskAllocationDescriptors(List.of("any-rpc"))).thenReturn(Map.of("any-rpc", anyDescriptor));
+        when(catalog.loadTaskAllocationDescriptors(List.of("direct-rpc"))).thenReturn(Map.of("direct-rpc", directDescriptor));
+        when(catalog.loadTaskAllocationDescriptors(List.of("wild-target-rpc"))).thenReturn(Map.of("wild-target-rpc", wildcardTargetDescriptor));
+
         var service = new TaskCallSubmissionService(submission, catalog, new TaskItemMapper(), matching, mock(TaskRuntime.class));
-        org.assertj.core.api.Assertions.assertThat(service.submit(CALLER, "raw", "task", List.of(
-                new TaskItemRequest("id", "event", Map.of(), 5, 1000L, raw)))).containsExactly("id");
-        verify(submission).submit(eq("task"), argThat(items -> raw.equals(items.getFirst().workerSelector())));
-        verify(matching).normalizeQuery("group", raw);
-        verifyNoMoreInteractions(matching);
+
+        // 1. Restricted TargetPool channel accepts covered cohorts (CN/wifi, US/5g)
+        var cnWifi = new WorkerQuery("worker.staging.batch-target", Map.of("country", List.of("CN"), "networkType", List.of("wifi")));
+        var us5g = new WorkerQuery("worker.staging.batch-target", Map.of("country", List.of("US"), "networkType", List.of("5g")));
+        assertThat(service.submit(CALLER, "raw", "target-rpc", List.of(
+                new TaskItemRequest("m1", "ev", Map.of(), 5, 1000L, cnWifi),
+                new TaskItemRequest("m2", "ev", Map.of(), 5, 1000L, us5g)))).containsExactly("m1", "m2");
+
+        // Rejects uncovered cohort (GB/wifi, CN/5g, wildcard {})
+        for (WorkerQuery uncovered : List.of(
+                new WorkerQuery("worker.staging.batch-target", Map.of("country", List.of("GB"), "networkType", List.of("wifi"))),
+                new WorkerQuery("worker.staging.batch-target", Map.of("country", List.of("CN"), "networkType", List.of("5g"))),
+                new WorkerQuery("worker.staging.batch-target", Map.of()))) {
+            assertThatThrownBy(() -> service.submit(CALLER, "raw", "target-rpc",
+                    List.of(new TaskItemRequest("bad", "ev", Map.of(), 5, 1000L, uncovered))))
+                    .isInstanceOfSatisfying(ServerException.class,
+                            ex -> assertThat(ex.errorCode()).isEqualTo(ServerErrorCode.INVALID_TASK_DATA_REQUEST));
+        }
+
+        // Rejects cross-pool query (worker.any) and direct workerId bypass on restricted TargetPool
+        for (WorkerQuery forbidden : List.of(
+                new WorkerQuery("worker.any", Map.of()),
+                new WorkerQuery("workerId", "worker-1"))) {
+            assertThatThrownBy(() -> service.submit(CALLER, "raw", "target-rpc",
+                    List.of(new TaskItemRequest("bad", "ev", Map.of(), 5, 1000L, forbidden))))
+                    .isInstanceOfSatisfying(ServerException.class,
+                            ex -> assertThat(ex.errorCode()).isEqualTo(ServerErrorCode.INVALID_TASK_DATA_REQUEST));
+        }
+
+        // Wildcard TargetPool refill {} allows any valid TargetPool query
+        assertThat(service.submit(CALLER, "raw", "wild-target-rpc", List.of(
+                new TaskItemRequest("w1", "ev", Map.of(), 5, 1000L,
+                        new WorkerQuery("worker.staging.batch-target", Map.of("country", List.of("GB")))))))
+                .containsExactly("w1");
+
+        // 2. Plain any channel allows worker.any and workerId (for task-targeted), rejects staging-batch-target
+        assertThat(service.submit(CALLER, "raw", "any-rpc", List.of(
+                new TaskItemRequest("a1", "ev", Map.of(), 5, 1000L, new WorkerQuery("worker.any", Map.of())),
+                new TaskItemRequest("a2", "ev", Map.of(), 5, 1000L, new WorkerQuery("workerId", "worker-1")))))
+                .containsExactly("a1", "a2");
+        assertThatThrownBy(() -> service.submit(CALLER, "raw", "any-rpc",
+                List.of(new TaskItemRequest("a3", "ev", Map.of(), 5, 1000L, cnWifi))))
+                .isInstanceOfSatisfying(ServerException.class,
+                        ex -> assertThat(ex.errorCode()).isEqualTo(ServerErrorCode.INVALID_TASK_DATA_REQUEST));
+
+        // 3. Empty-refill direct channel accepts workerId and rejects pooled worker.any
+        assertThat(service.submit(CALLER, "raw", "direct-rpc", List.of(
+                new TaskItemRequest("d1", "ev", Map.of(), 5, 1000L, new WorkerQuery("workerId", "worker-1")))))
+                .containsExactly("d1");
+        assertThatThrownBy(() -> service.submit(CALLER, "raw", "direct-rpc",
+                List.of(new TaskItemRequest("d2", "ev", Map.of(), 5, 1000L, new WorkerQuery("worker.any", Map.of())))))
+                .isInstanceOfSatisfying(ServerException.class,
+                        ex -> assertThat(ex.errorCode()).isEqualTo(ServerErrorCode.INVALID_TASK_DATA_REQUEST));
     }
 
     @Test void immutableDescriptorsAreReadOnceAndMissingTasksAreNotCached() {

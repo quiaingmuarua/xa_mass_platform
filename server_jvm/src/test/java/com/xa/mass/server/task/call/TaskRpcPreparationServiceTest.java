@@ -166,9 +166,10 @@ class TaskRpcPreparationServiceTest {
     }
 
     @Test
-    void explicitEmptyAndHostSupplyWorkAndConflictingConfigIsRejected() {
+    void explicitEmptyAndHostSupplyWorkAndConflictingConfigOnSamePoolSlotIsRejected() {
         var host = List.of(new RefillTarget("host", new EligibilityQuery(Map.of()), 40));
         var explicit = List.of(new RefillTarget("chosen", new EligibilityQuery(Map.of()), 100));
+        var conflictingSamePool = List.of(new RefillTarget("chosen", new EligibilityQuery(Map.of()), 50));
         service = newService(defaultProperties(Map.of("phone-tools", host)), projects());
 
         var first = service.ensureRawChannel(ADMIN,
@@ -180,11 +181,20 @@ class TaskRpcPreparationServiceTest {
                 new TaskRpcPrepareRequest("test-project", "phone-tools", null, null, Map.of(), explicit)).taskId())
                 .isEqualTo(first.taskId());
 
-        // Conflicting refill on the same (project, owner, group) slot is rejected without creating a second task.
+        // Conflicting refill on the same (project, owner, group, poolKey) slot is rejected without creating a second task.
         assertError(() -> service.ensureRawChannel(ADMIN,
-                        new TaskRpcPrepareRequest("test-project", "phone-tools", null, null, Map.of(), List.of())),
+                        new TaskRpcPrepareRequest("test-project", "phone-tools", null, null, Map.of(), conflictingSamePool)),
                 ServerErrorCode.TASK_CALL_REGISTRATION_CONFLICT, "taskRpc.prepare");
         verify(taskRuntime, org.mockito.Mockito.times(1)).createTask(any());
+
+        // Explicit empty refill ("none" slot) and host default ("pool:host" slot) each occupy independent slots.
+        var emptyChannel = service.ensureRawChannel(ADMIN,
+                new TaskRpcPrepareRequest("test-project", "phone-tools", null, null, Map.of(), List.of()));
+        var hostChannel = service.ensureRawChannel(ADMIN,
+                new TaskRpcPrepareRequest("test-project", "phone-tools", null, null, Map.of(), null));
+        assertThat(stored.get(emptyChannel.taskId()).refill()).isEmpty();
+        assertThat(stored.get(hostChannel.taskId()).refill()).isEqualTo(host);
+        assertThat(Set.of(first.taskId(), emptyChannel.taskId(), hostChannel.taskId())).hasSize(3);
     }
 
     @Test
@@ -364,6 +374,41 @@ class TaskRpcPreparationServiceTest {
             }
             assertThatThrownBy(first::get).hasCauseInstanceOf(ServerException.class);
         }
+    }
+
+    @Test
+    void distinctPoolsShareSameProjectOwnerAndGroupWithoutConflictWhileMixedPoolRefillIsRejected() {
+        var anyRefill = List.of(RefillTarget.of("any", new EligibilityQuery(Map.of()), 50));
+        var targetRefill = List.of(
+                RefillTarget.of("staging-batch-target", new EligibilityQuery(Map.of("country", List.of("CN"), "networkType", List.of("wifi"))), 20),
+                RefillTarget.of("staging-batch-target", new EligibilityQuery(Map.of("country", List.of("US"), "networkType", List.of("5g"))), 20));
+        var mixedRefill = List.of(
+                RefillTarget.of("any", new EligibilityQuery(Map.of()), 20),
+                RefillTarget.of("staging-batch-target", new EligibilityQuery(Map.of("country", List.of("CN"))), 20));
+
+        // Mixed-pool refill rejected before reserving any slot
+        assertError(() -> service.ensureRawChannel(ADMIN,
+                        new TaskRpcPrepareRequest("test-project", "phone-tools", "alice", "mixed", Map.of(), mixedRefill)),
+                ServerErrorCode.INVALID_TASK_DATA_REQUEST, "taskRpc.prepare");
+
+        String anyId = service.ensureRawChannel(ADMIN,
+                new TaskRpcPrepareRequest("test-project", "phone-tools", "alice", "any-ch", Map.of(), anyRefill)).taskId();
+        String targetId = service.ensureRawChannel(ADMIN,
+                new TaskRpcPrepareRequest("test-project", "phone-tools", "alice", "target-ch", Map.of(), targetRefill)).taskId();
+        String directId = service.ensureRawChannel(ADMIN,
+                new TaskRpcPrepareRequest("test-project", "phone-tools", "alice", "direct-ch", Map.of(), List.of())).taskId();
+
+        assertThat(Set.of(anyId, targetId, directId)).hasSize(3);
+        // Identical request on each 4-tuple slot is idempotent
+        assertThat(service.ensureRawChannel(ADMIN,
+                new TaskRpcPrepareRequest("test-project", "phone-tools", "alice", "target-ch", Map.of(), targetRefill)).taskId())
+                .isEqualTo(targetId);
+        // Conflicting config on the same (project, owner, group, poolKey) slot is rejected with conflict
+        var conflictingTarget = List.of(
+                RefillTarget.of("staging-batch-target", new EligibilityQuery(Map.of("country", List.of("GB"))), 20));
+        assertError(() -> service.ensureRawChannel(ADMIN,
+                        new TaskRpcPrepareRequest("test-project", "phone-tools", "alice", "target-ch", Map.of(), conflictingTarget)),
+                ServerErrorCode.TASK_CALL_REGISTRATION_CONFLICT, "taskRpc.prepare");
     }
 
     private static TaskRpcPrepareRequest request() {

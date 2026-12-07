@@ -781,7 +781,7 @@ it("an uncertain preparation keeps its exact supply across group switches", asyn
     { poolName: "country", targetText: "{}", count: 100 }
   ];
   button("创建并启用").click();
-  const slot = rpcChannelSlotKey("scenario-workers", "1000", "g1");
+  const slot = rpcChannelSlotKey("scenario-workers", "1000", "g1", "pool:country");
   await vi.waitFor(() =>
     expect(f.session.rpcPreparations[slot]?.outcome).toBe("unconfirmed")
   );
@@ -1185,4 +1185,74 @@ it("shows RPC terminal retention timeline and lets admin immediately purge a clo
   );
   await nextTick();
   expect(button("立即清理 Redis")).toBeUndefined();
+});
+
+it("scopes RPC create slot matching by single poolKey and rejects mixed-pool supply drafts", async () => {
+  const f = await mount("/runtime/tasks?project=scenario-workers&tab=rpc&view=create", {
+    missing: true
+  });
+  vi.mocked(f.source.groups).mockResolvedValueOnce([
+    {
+      workerGroupId: "g1",
+      workerGroup: {
+        workerGroupId: "g1",
+        attributes: {},
+        eventCodes: ["extension.worker.string.md5"]
+      },
+      matching: {
+        pools: ["country", "any"],
+        functions: [
+          { name: "worker.country", poolName: "country" },
+          { name: "worker.any", poolName: "any" },
+          { name: "workerId", poolName: null }
+        ]
+      }
+    }
+  ]);
+  const countryChannel: ProjectTask = {
+    ...row("rpc-country", "g1", true, "scenario-workers"),
+    scoreBand: "running_visible",
+    task: {
+      ...row("rpc-country", "g1", true, "scenario-workers").task!,
+      name: "country-channel",
+      metadata: { "server.inputOwner": "raw", userId: "1000" },
+      refill: [{ poolName: "country", target: {}, count: 100 }]
+    }
+  };
+  vi.mocked(f.source.tasks).mockResolvedValue({
+    projectId: "scenario-workers",
+    truncated: false,
+    tasks: [countryChannel]
+  });
+  await f.session.rpc.loadGroups("scenario-workers");
+  await f.session.rpc.loadTasks("scenario-workers");
+  await selectCreateGroup(f);
+
+  // Empty refill ("none") is an independent slot from "pool:country", so creation is enabled.
+  expect(button("创建并启用").disabled).toBe(false);
+
+  // Selecting the same Pool ("country") detects the existing active slot and disables creation.
+  f.session.project("scenario-workers").rpcCreate.supply.supplyRows = [
+    { poolName: "country", targetText: "{}", count: 100 }
+  ];
+  await nextTick();
+  expect(button("创建并启用").disabled).toBe(true);
+  expect(f.host.textContent).toContain("rpc-country");
+
+  // Switching to a distinct Pool ("any") opens a fresh independent slot.
+  f.session.project("scenario-workers").rpcCreate.supply.supplyRows = [
+    { poolName: "any", targetText: "{}", count: 50 }
+  ];
+  await nextTick();
+  expect(button("创建并启用").disabled).toBe(false);
+
+  // Mixing two Pools in the same draft shows inline error and disables creation.
+  f.session.project("scenario-workers").rpcCreate.supply.supplyRows = [
+    { poolName: "country", targetText: "{}", count: 100 },
+    { poolName: "any", targetText: "{}", count: 50 }
+  ];
+  await nextTick();
+  expect(f.host.textContent).toContain("同一 RPC 通道只能绑定单一 Pool");
+  expect(button("创建并启用").disabled).toBe(true);
+  expect(f.preparationClient.prepareTask).not.toHaveBeenCalled();
 });

@@ -1,5 +1,6 @@
 package com.xa.mass.server.task.call;
 
+import com.xa.mass.kernel.assignment.RefillTarget;
 import com.xa.mass.kernel.assignment.WorkerQuery;
 import com.xa.mass.kernel.task.TaskCallItemSubmission;
 import com.xa.mass.kernel.task.TaskCallItemSubmission.TaskCallSubmissionResult;
@@ -21,6 +22,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
@@ -89,9 +91,12 @@ public final class TaskCallSubmissionService {
         try {
             for (int i = 0; i < items.size(); i++) {
                 WorkerQuery selector = matching.normalizeQuery(descriptor.workerGroupId(), selectors.get(i));
+                requireChannelSelectorCompatibility(descriptor, selector);
                 TaskItemRequest item = items.get(i);
                 latest.put(item.messageId(), taskItems.callItem(item, createdAtMillis, selector));
             }
+        } catch (ServerException known) {
+            throw known;
         } catch (IllegalArgumentException error) {
             throw invalid(error.getMessage());
         } catch (RuntimeException error) {
@@ -177,6 +182,82 @@ public final class TaskCallSubmissionService {
         }
         descriptors.put(taskId, descriptor);
         return descriptor;
+    }
+
+    private void requireChannelSelectorCompatibility(TaskDescriptor descriptor, WorkerQuery selector) {
+        var capabilities = matching.capabilities(descriptor.workerGroupId());
+        if (capabilities == null) {
+            return;
+        }
+        var fn = capabilities.functions().stream()
+                .filter(item -> item.name().equals(selector.executorName()))
+                .findFirst()
+                .orElse(null);
+        if (fn == null) {
+            return;
+        }
+        String selectorPool = fn.poolName();
+        List<RefillTarget> refill = descriptor.refill();
+        if (refill.isEmpty()) {
+            if (selectorPool != null) {
+                throw invalid("RPC channel with empty refill only accepts non-pool selectors (e.g. workerId)");
+            }
+            return;
+        }
+        var channelPools = refill.stream().map(RefillTarget::poolName).distinct().toList();
+        if (channelPools.size() != 1) {
+            return;
+        }
+        String channelPool = channelPools.getFirst();
+        boolean isTargetPool = matching.targetPoolMeta(channelPool) != null;
+        if (selectorPool == null) {
+            if (isTargetPool) {
+                throw invalid("Restricted TargetPool RPC channel (" + channelPool
+                        + ") does not allow direct non-pool selector: " + selector.executorName());
+            }
+            return;
+        }
+        if (!channelPool.equals(selectorPool)) {
+            throw invalid("Item selector " + selector.executorName() + " consumes Pool " + selectorPool
+                    + ", but RPC channel is bound to Pool " + channelPool);
+        }
+        if (isTargetPool && !isCoveredByTargetPoolRefill(selector.input(), refill)) {
+            throw invalid("Item TargetPool selector is not covered by this RPC channel's refill targets");
+        }
+    }
+
+    private static boolean isCoveredByTargetPoolRefill(Object selectorInput, List<RefillTarget> refill) {
+        if (!(selectorInput instanceof Map<?, ?> queryRaw)) {
+            return false;
+        }
+        for (RefillTarget target : refill) {
+            Map<String, List<String>> supply = target.target().query();
+            if (supply.isEmpty()) {
+                return true;
+            }
+            boolean matched = true;
+            for (var entry : supply.entrySet()) {
+                Object rawValues = queryRaw.get(entry.getKey());
+                if (!(rawValues instanceof List<?> requested) || requested.isEmpty()) {
+                    matched = false;
+                    break;
+                }
+                Set<String> allowed = Set.copyOf(entry.getValue());
+                for (Object val : requested) {
+                    if (!(val instanceof String text) || !allowed.contains(text)) {
+                        matched = false;
+                        break;
+                    }
+                }
+                if (!matched) {
+                    break;
+                }
+            }
+            if (matched) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static List<WorkerQuery> captureSelectors(List<TaskItemRequest> items) {

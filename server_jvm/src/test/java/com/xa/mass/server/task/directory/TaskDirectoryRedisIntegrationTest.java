@@ -236,7 +236,7 @@ class TaskDirectoryRedisIntegrationTest {
         var metadata = new LinkedHashMap<String, String>();
         for (int i = 0; i < 28; i++) metadata.put("label-" + i, "value");
         String slotKey = scope.keyspace().base() + ":server:rpc-channel:"
-                + TaskRpcChannelRegistry.identity("p", "1001", "g");
+                + TaskRpcChannelRegistry.identity("p", "1001", "g", TaskRpcChannelRegistry.NO_POOL_KEY);
         try (var users = com.xa.mass.server.testing.TaskCallers.directory(
                 new UserDirectory.User("1001", "Admin", "admin", List.of()));
              var rpcChannels = new TaskRpcChannelRegistry(client, scope.keyspace())) {
@@ -293,7 +293,8 @@ class TaskDirectoryRedisIntegrationTest {
                 TaskDescriptor saved = catalog.loadTaskAllocationDescriptors(List.of(taskId)).get(taskId);
                 assertThat(saved.idleDisposition()).isEqualTo(TaskIdleDisposition.PARK_WHEN_IDLE);
                 assertThat(saved.metadata()).containsEntry("label", "retained").containsEntry("userId", "1001")
-                        .containsEntry(TaskRpcChannelRegistry.METADATA_KEY, TaskRpcChannelRegistry.identity("p", "1001", "g"));
+                        .containsEntry(TaskRpcChannelRegistry.METADATA_KEY,
+                                TaskRpcChannelRegistry.identity("p", "1001", "g", TaskRpcChannelRegistry.NO_POOL_KEY));
                 assertThat(connection.sync().zscore(key("p"), taskId)).isNotNull();
                 assertThat(scores.getScoreStates(List.of(taskId)).get(taskId).isInitial()).isTrue();
                 assertThat(restarted.ensureRawChannel(CALLER, request).taskId()).isEqualTo(taskId);
