@@ -183,7 +183,8 @@ public final class ProjectDirectory {
                         if (capabilities == null || !capabilities.pools().contains(binding.poolName())) {
                             throw new IllegalArgumentException("Project " + definition.projectId()
                                     + " binds Pool " + binding.poolName() + " on WorkerGroup " + groupId
-                                    + ", but Matching does not enable that Pool on this Group");
+                                    + ", but Matching does not enable that Pool on this Group"
+                                    + " (project=" + definition.projectId() + " group=" + groupId + ")");
                         }
                     }
                 }
@@ -204,12 +205,14 @@ public final class ProjectDirectory {
                                 .orElse(null);
                         if (capability == null) {
                             throw new IllegalArgumentException("Project " + definition.projectId()
-                                    + " binds unknown targeted function " + fnName + " on WorkerGroup " + groupId);
+                                    + " binds unknown targeted function " + fnName + " on WorkerGroup " + groupId
+                                    + " (project=" + definition.projectId() + " group=" + groupId + ")");
                         }
                         if (capability.poolName() != null) {
                             throw new IllegalArgumentException("Project " + definition.projectId()
                                     + " cannot bind Pool function " + fnName + " (Pool " + capability.poolName()
-                                    + ") inside targetedBindings on WorkerGroup " + groupId);
+                                    + ") inside targetedBindings on WorkerGroup " + groupId
+                                    + " (project=" + definition.projectId() + " group=" + groupId + ")");
                         }
                     }
                 }

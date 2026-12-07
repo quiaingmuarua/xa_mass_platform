@@ -8,7 +8,11 @@ xa:
     project-assembly:
       projects:
         - project-id: pool-validation
-          worker-group-ids: [android-demo-workers]
+          pool-bindings:
+            - pool-name: device-window
+              worker-group-ids: [android-demo-workers]
+          targeted-bindings:
+            - worker-group-ids: [android-demo-workers]
     worker-assembly:
       fixed-window:
         pools:

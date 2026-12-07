@@ -208,7 +208,7 @@ def server_command(receipt: dict, redis_scope: str, server_port: int = 18182,
     additional = []
     projects = ["--xa.mass.project-assembly.projects[0].project-id=android-demo"]
     for index, group_id in enumerate(sorted(group_document.keys())):
-        projects.append(f"--xa.mass.project-assembly.projects[0].worker-group-ids[{index}]={group_id}")
+        projects.append(f"--xa.mass.project-assembly.projects[0].targeted-bindings[0].worker-group-ids[{index}]={group_id}")
     if runtime_config is not None:
         runtime_config = runtime_config.resolve()
         require(runtime_config.is_file(), "Runtime configuration file does not exist")

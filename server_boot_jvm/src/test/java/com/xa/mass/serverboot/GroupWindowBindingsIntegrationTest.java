@@ -71,7 +71,8 @@ class GroupWindowBindingsIntegrationTest {
                 "xa.mass.project-assembly.projects", List.of(
                     Map.of("project-id", "host-ops", "pool-bindings", List.of(
                             Map.of("pool-name", POOL, "all-pool-groups", true),
-                            Map.of("pool-name", "any", "worker-group-ids", List.of(B)))),
+                            Map.of("pool-name", "any", "worker-group-ids", List.of(B))),
+                        "targeted-bindings", List.of(Map.of("worker-group-ids", List.of(B)))),
                     Map.of("project-id", "validation", "pool-bindings", validationPools)),
                 "xa.mass.worker-assembly.group-config-json", Jsons.toJson(Map.of(
                     A, Map.of("attributes", Map.of(), "eventCodes", List.of(EVENT, OTHER)),

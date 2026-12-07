@@ -67,7 +67,9 @@ class ScenarioCompositionIntegrationTest {
                         .doesNotContain("\"projectId\":\"default\"");
                 var capabilityHttp = get(client, base, "/api/v1/projects/batch-checks/worker-groups");
                 assertThat(capabilityHttp.statusCode()).isEqualTo(200);
-                assertThat(capabilityHttp.body()).contains("demo-sim", "app-a-sim", "app-b-sim", "workerId", "worker.country", "worker.any");
+                assertThat(capabilityHttp.body())
+                        .contains("demo-sim", "app-a-sim", "app-b-sim", "worker.batch-check.target", "worker.any")
+                        .doesNotContain("worker.country", "workerId");
             } else assertThat(directoryHttp.body()).isEqualTo("[]");
             assertThat(context.getBeansOfType(SmsReceptionService.class)).hasSize(sms ? 1 : 0);
             assertThat(context.getBeansOfType(MessageTaskService.class)).hasSize(messages ? 1 : 0);

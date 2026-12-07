@@ -251,8 +251,9 @@ cross-process dynamic Matching and Host restart identity proof.
 
 ## Project topology
 
-Every Project explicitly declares its non-empty `worker-group-ids` list; the special
-`default` Project ID is retired and rejected at startup. Plain platform and Consumer
+Every Project explicitly declares non-empty `pool-bindings` and/or
+`targeted-bindings`; the special `default` Project ID and flat `worker-group-ids`
+key are retired and rejected at startup. Plain platform and Consumer
 have empty host Project lists by default; no implicit `default` Project, Group, Pool
 or Worker is created.
 

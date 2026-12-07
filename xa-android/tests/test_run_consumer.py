@@ -77,7 +77,7 @@ class ConsumerArchiveTest(unittest.TestCase):
         command = consumer.server_command(receipt, "profile_example")
         self.assertIn("--spring.profiles.active=consumer", command)
         self.assertIn("--xa.mass.project-assembly.projects[0].project-id=android-demo", command)
-        self.assertIn("--xa.mass.project-assembly.projects[0].worker-group-ids[0]=android-demo-workers", command)
+        self.assertIn("--xa.mass.project-assembly.projects[0].targeted-bindings[0].worker-group-ids[0]=android-demo-workers", command)
         self.assertIn("--xa.mass.kernel-pacer.preset=DEFAULT", command)
         self.assertFalse(any("xa.mass.scenarios." in argument for argument in command),
                          "The consumer launcher must not override the profile's business defaults")
@@ -105,7 +105,7 @@ class ConsumerArchiveTest(unittest.TestCase):
         self.assertIn(extra, selected)
         projects = [
             "--xa.mass.project-assembly.projects[0].project-id=android-demo",
-            "--xa.mass.project-assembly.projects[0].worker-group-ids[0]=android-demo-workers",
+            "--xa.mass.project-assembly.projects[0].targeted-bindings[0].worker-group-ids[0]=android-demo-workers",
         ]
         for project in projects:
             self.assertNotIn(project, selected)

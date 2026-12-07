@@ -27,8 +27,10 @@ class PackagedIngressOracleTest(unittest.TestCase):
                                                  "test_performance_rpc_supply")
             flags = dict(argument[2:].split("=", 1) for argument in command if argument.startswith("--"))
             self.assertEqual(flags["xa.mass.project-assembly.projects[0].project-id"], proof.PROOF_PROJECT)
+            self.assertEqual(flags["xa.mass.project-assembly.projects[0].pool-bindings[0].pool-name"], "any")
+            self.assertEqual(flags["xa.mass.project-assembly.projects[0].pool-bindings[0].all-pool-groups"], "true")
             declared_groups = [
-                flags[f"xa.mass.project-assembly.projects[0].worker-group-ids[{index}]"]
+                flags[f"xa.mass.project-assembly.projects[0].targeted-bindings[0].worker-group-ids[{index}]"]
                 for index in range(5)
             ]
             self.assertEqual(declared_groups, [proof.GROUP_A, proof.GROUP_B, proof.GROUP_LOADED, *proof.PERFORMANCE_GROUPS])
