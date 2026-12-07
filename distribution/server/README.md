@@ -369,17 +369,29 @@ configuration. The canary reads the effective Catalog before using the check.
 The [hourly workflow](../../.github/workflows/staging-hourly-canary.yml) runs
 one Java 21 caller through the Runtime SDK with the pre-funded `canary`
 operator in `release-preview-load`. Its [configuration](staging-canary.properties)
-identifies the existing `default` Project and `persistent-workers` Group. Each run
-reads the Task designated by `STAGING_CANARY_RPC_TASK_ID` and verifies its Project,
-owner, Group, raw input ownership and parked disposition before submitting RPC Items.
-Each run also creates a fresh finite Batch Checks Task. Within each pair of UTC
-hours, a hash of the pair chooses the order of `CN/wifi` and `US/5g`, so consecutive
-slots in that pair cover both targets. For every raw Result, the reported executing
-Worker must belong to the target Group and match both values in the pre-task Runtime
-View sample. That sample records the observed properties at read time. The
-Canary configuration selects `app-checks/v1` for the installed 4.4.2 Worker's
-registration outcome. The 4.10 Runtime derives phone Item IDs and Task salts in
-`batch-checks/v1`.
+locks the RPC channel to the explicit non-exclusive `staging-rpc` Project,
+`staging-java-workers` Group, restricted `staging-batch-target` TargetPool,
+`extension.worker.app.registration.check` event and `worker.staging.batch-target`
+selector. `staging-rpc` shares `staging-java-workers` alongside `batch-checks`
+(which keeps `exclusiveInputOwner = batch-checks`), and its pre-provisioned raw
+RPC channel (`POST /api/v1/tasks/rpc`) declares explicit `staging-batch-target`
+`refill` targets for both `CN/wifi` and `US/5g`.
+
+Each run reads the Task designated by `STAGING_CANARY_RPC_TASK_ID` and verifies
+its Project, owner, Group, raw input ownership, parked disposition and explicit
+dual-target `staging-batch-target` `refill` (rejecting missing, wildcard or
+`any` downgrade) before submitting RPC Items. RPC Items target the complementary
+cohort of the current UTC hour's Batch Checks target (`CN/wifi` vs `US/5g`), so
+every single run exercises both cohorts without competing for the same bucket,
+and consecutive slots in each 2-hour UTC pair swap them so both paths cover
+both targets. Passing `--min-persistent-hot 0` skips observing
+`persistent-workers`. Each run also creates a fresh finite Batch Checks Task.
+For every raw Result on both RPC and Batch Checks, the reported executing Worker
+must belong to `staging-java-workers` and match both target dimensions in the
+pre-task Runtime View sample. That sample records the observed properties at
+read time. The Canary configuration selects `app-checks/v1` for the installed
+4.4.2 Worker's registration outcome. The 4.10 Runtime derives phone Item IDs and
+Task salts in `batch-checks/v1`.
 
 Run `./gradlew :runtime_client_jvm:test :distribution:server:stagingCanaryTest`
 to check the SDK and Canary contracts locally. To exercise the workflow entry

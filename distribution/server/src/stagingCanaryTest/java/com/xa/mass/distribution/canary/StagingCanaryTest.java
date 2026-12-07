@@ -28,25 +28,42 @@ import static com.xa.mass.distribution.canary.CanaryData.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 class StagingCanaryTest {
-    private static final String PROJECT = "default";
-    private static final String GROUP = "persistent-workers";
+    private static final String PROJECT = "staging-rpc";
     private static final String OWNER = "canary";
     private static final String TASK = "rpc-known";
     private static final String NUMBER = "+8613800000001";
     private static final String KEY = "secret-fixture-key";
     private static final Instant NOW = Instant.parse("2026-12-01T00:00:00Z");
-    private static final StagingCanary.Config CONFIG = new StagingCanary.Config(PROJECT, OWNER, GROUP,
-            "extension.worker.string.md5", "worker.any", "app-checks/v1");
+    private static final StagingCanary.Config CONFIG = new StagingCanary.Config(PROJECT, OWNER,
+            StagingCanary.GROUP, RegistrationCanary.POOL, RegistrationCanary.EVENT, RegistrationCanary.SELECTOR, "app-checks/v1");
 
     @Test void deploymentSuppliesTheProjectAndTheCallerCannotOverrideIt(@TempDir Path directory) throws Exception {
         var deployed = Files.readString(Path.of("staging-canary.properties"));
         var missingProject = directory.resolve("missing-project.properties");
         Files.writeString(missingProject, deployed.replaceAll("(?m)^rpcProject=.*$", ""));
         assertThrows(VerdictFailure.class, () -> StagingCanary.Config.read(missingProject));
-        assertFalse(StagingCanary.Config.read(Path.of("staging-canary.properties")).rpcProject().isBlank());
+        var missingPool = directory.resolve("missing-pool.properties");
+        Files.writeString(missingPool, deployed.replaceAll("(?m)^rpcPool=.*$", ""));
+        assertThrows(VerdictFailure.class, () -> StagingCanary.Config.read(missingPool));
+        assertThrows(VerdictFailure.class, () -> new StagingCanary.Config("default", OWNER,
+                StagingCanary.GROUP, RegistrationCanary.POOL, RegistrationCanary.EVENT, RegistrationCanary.SELECTOR, "batch-checks/v1"));
+        assertThrows(VerdictFailure.class, () -> new StagingCanary.Config(PROJECT, OWNER,
+                StagingCanary.GROUP, "any", "extension.worker.string.md5", "worker.any", "batch-checks/v1"));
+        assertThrows(VerdictFailure.class, () -> new StagingCanary.Config(PROJECT, OWNER,
+                StagingCanary.GROUP, RegistrationCanary.POOL, "extension.worker.string.md5", RegistrationCanary.SELECTOR, "batch-checks/v1"));
+        assertThrows(VerdictFailure.class, () -> new StagingCanary.Config(PROJECT, OWNER,
+                StagingCanary.GROUP, RegistrationCanary.POOL, RegistrationCanary.EVENT, "worker.any", "batch-checks/v1"));
+        assertThrows(VerdictFailure.class, () -> new StagingCanary.Config(PROJECT, OWNER,
+                StagingCanary.PERSISTENT_GROUP, RegistrationCanary.POOL, RegistrationCanary.EVENT, RegistrationCanary.SELECTOR, "batch-checks/v1"));
+        var loaded = StagingCanary.Config.read(Path.of("staging-canary.properties"));
+        assertEquals(PROJECT, loaded.rpcProject());
+        assertEquals(StagingCanary.GROUP, loaded.rpcGroup());
+        assertEquals(RegistrationCanary.POOL, loaded.rpcPool());
+        assertEquals(RegistrationCanary.EVENT, loaded.rpcEvent());
+        assertEquals(RegistrationCanary.SELECTOR, loaded.rpcSelector());
         assertEquals(new StagingCanary.Options(1000,100,3,950,190), StagingCanary.Options.from(Map.of()));
         assertThrows(VerdictFailure.class, () -> StagingCanary.Options.from(Map.of("rpc-items","101")));
-        assertThrows(VerdictFailure.class, () -> StagingCanary.Options.arguments(new String[]{"--rpc-project","default"}));
+        assertThrows(VerdictFailure.class, () -> StagingCanary.Options.arguments(new String[]{"--rpc-project","staging-rpc"}));
     }
 
     @Test void hourlyPairBalancesBothTargetsIndependentlyOfAvailableWorkers() {
@@ -171,21 +188,102 @@ class StagingCanaryTest {
         assertThrows(VerdictFailure.class, () -> RegistrationCanary.verifyQuote(unfunded, OWNER, 3, 3));
     }
 
-    @Test void rpcVerifiesUtf8InputAndHash() {
-        String seed = "中文";
-        var result = new Rpc.Result("succeeded", "{\"valid\":true,\"input\":\"中文\",\"md5\":\"a7bac2239fcdcb3a067903d8077c4a07\"}");
-        StagingCanary.verifyRpc(result,seed);
-        assertThrows(VerdictFailure.class, () -> StagingCanary.verifyRpc(result,"another"));
-        var changed = new Rpc.Result(result.status(), result.opaqueResultPayload().replace("a7bac223", "11111111"));
-        assertThrows(VerdictFailure.class, () -> StagingCanary.verifyRpc(changed,seed));
+    @Test void targetPoolRpcChannelRejectsMissingAnyWildcardOrPartialRefill() {
+        var cn = Map.of("poolName", RegistrationCanary.POOL, "target", RegistrationCanary.CN_WIFI.filter(), "count", 20L);
+        var us = Map.of("poolName", RegistrationCanary.POOL, "target", RegistrationCanary.US_5G.filter(), "count", 20L);
+        StagingCanary.verifyChannel(targetPoolChannel(List.of(cn, us)), TASK, CONFIG);
+        assertThrows(VerdictFailure.class, () -> StagingCanary.verifyChannel(targetPoolChannel(null), TASK, CONFIG));
+        assertThrows(VerdictFailure.class, () -> StagingCanary.verifyChannel(targetPoolChannel(List.of()), TASK, CONFIG));
+        assertThrows(VerdictFailure.class, () -> StagingCanary.verifyChannel(targetPoolChannel(List.of(cn)), TASK, CONFIG));
+        var wildcard = Map.of("poolName", RegistrationCanary.POOL, "target", Map.of(), "count", 20L);
+        assertThrows(VerdictFailure.class, () -> StagingCanary.verifyChannel(targetPoolChannel(List.of(wildcard)), TASK, CONFIG));
+        var downgraded = Map.of("poolName", "any", "target", RegistrationCanary.CN_WIFI.filter(), "count", 20L);
+        assertThrows(VerdictFailure.class, () -> StagingCanary.verifyChannel(targetPoolChannel(List.of(downgraded, us)), TASK, CONFIG));
+        var zeroCount = Map.of("poolName", RegistrationCanary.POOL, "target", RegistrationCanary.CN_WIFI.filter(), "count", 0L);
+        assertThrows(VerdictFailure.class, () -> StagingCanary.verifyChannel(targetPoolChannel(List.of(zeroCount, us)), TASK, CONFIG));
+    }
+
+    @Test void targetPoolRpcRoutesToComplementaryCohortAndRejectsDecoyExecution() throws Exception {
+        var batchTarget = RegistrationCanary.hourlyTarget(NOW);
+        var rpcTarget = batchTarget.opposite();
+        assertNotEquals(batchTarget, rpcTarget);
+        assertEquals(Set.of(RegistrationCanary.CN_WIFI, RegistrationCanary.US_5G), Set.of(batchTarget, rpcTarget));
+
+        var validPayload = new LinkedHashMap<String,Object>(Map.of("workerId", "worker-b",
+                "workerGroupId", StagingCanary.GROUP, "number", NUMBER, "registered", true, "simulatedDelayMillis", 0L));
+        var validResult = new Rpc.Result("succeeded", JSON.toJson(validPayload));
+        assertEquals("worker-b", StagingCanary.verifyRpc(validResult, NUMBER, Set.of("worker-b"), "fixed-salt", "batch-checks/v1"));
+        assertThrows(VerdictFailure.class, () -> StagingCanary.verifyRpc(validResult, NUMBER, Set.of("allowed-only"), "fixed-salt", "batch-checks/v1"));
+        assertThrows(VerdictFailure.class, () -> StagingCanary.verifyRpc(new Rpc.Result("not_observed", null), NUMBER, Set.of("worker-b"), "fixed-salt", "batch-checks/v1"));
+
+        var batchDomainConfig = new StagingCanary.Config(PROJECT, OWNER, StagingCanary.GROUP,
+                RegistrationCanary.POOL, RegistrationCanary.EVENT, RegistrationCanary.SELECTOR, "batch-checks/v1");
+        var sentSelectors = new ArrayList<Map<?,?>>();
+        var sentEvents = new ArrayList<String>();
+        var previewGroups = new ArrayList<String>();
+        try (var server = new Endpoint("none"); var client = new RuntimeClient(server.uri(), KEY)) {
+            server.server.createContext("/api/v1/runtime-view/worker-groups/" + StagingCanary.GROUP + "/workers:preview", exchange -> {
+                previewGroups.add(StagingCanary.GROUP);
+                Endpoint.reply(exchange, 200, Map.of("sampledCount", 2, "unreadableCount", 0, "workers", List.of(
+                        worker("allowed-w", rpcTarget.country(), rpcTarget.network()),
+                        worker("decoy-w", batchTarget.country(), batchTarget.network()))));
+            });
+            server.server.createContext("/api/v1/runtime-view/worker-groups/" + StagingCanary.GROUP + "/workers:scheduling-observe", exchange ->
+                    Endpoint.reply(exchange, 200, Map.of("statesByWorkerId", Map.of("allowed-w", "held-hot", "decoy-w", "held-hot"))));
+            server.server.createContext("/api/v1/tasks/" + TASK + "/items:call", exchange -> {
+                server.submissions++;
+                var body = object(JSON.fromJson(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8), Object.class));
+                var reply = new LinkedHashMap<String,Object>();
+                for (Object rawItem : rows(body.get("items"))) {
+                    var item = object(rawItem);
+                    sentEvents.add(string(item, "eventCode"));
+                    sentSelectors.add(object(item.get("workerSelector")));
+                    var payload = object(item.get("payload"));
+                    assertEquals(Set.of("number", "salt", "ranges", "delayMs"), payload.keySet());
+                    String number = string(payload, "number");
+                    String salt = string(payload, "salt");
+                    String executor = server.submissions == 1 ? "allowed-w" : "decoy-w";
+                    long prefix = java.nio.ByteBuffer.wrap(framedHash("batch-checks/v1/outcome", executor, salt, number)).getLong();
+                    boolean registered = Long.remainderUnsigned(prefix, 1000) < 500;
+                    reply.put(string(item, "messageId"), Map.of("status", "succeeded", "opaqueResultPayload", JSON.toJson(Map.of(
+                            "workerId", executor, "workerGroupId", StagingCanary.GROUP,
+                            "number", number, "registered", registered, "simulatedDelayMillis", 0L))));
+                }
+                Endpoint.reply(exchange, 200, reply);
+            });
+            var canary = new StagingCanary();
+            var failure = assertThrows(VerdictFailure.class, () -> canary.run(client, TASK, batchDomainConfig,
+                    new StagingCanary.Options(1, 2, 2, 0, 2), NOW));
+            assertEquals("Executor outside independently observed target cohort", failure.getMessage());
+            assertEquals("rpc-round-2", canary.report.get("phase"));
+            assertEquals("rpc-round-1", canary.report.get("lastCompletedPhase"));
+            assertEquals(List.of(StagingCanary.GROUP), previewGroups);
+            assertEquals(4, sentEvents.size());
+            assertTrue(sentEvents.stream().allMatch(RegistrationCanary.EVENT::equals));
+            assertTrue(sentSelectors.stream().allMatch(Map.of("executorName", RegistrationCanary.SELECTOR, "input", rpcTarget.filter())::equals));
+            var rpc = object(canary.checks.get("rpc"));
+            assertEquals(RegistrationCanary.POOL, rpc.get("pool"));
+            assertEquals(Map.of("country", rpcTarget.country(), "networkType", rpcTarget.network()), rpc.get("target"));
+            assertEquals(1, rpc.get("actualExecutors"));
+            assertEquals(2, rpc.get("verified"));
+            assertTrue(server.unexpected.isEmpty(), server.unexpected.toString());
+        }
+    }
+
+    private static Map<String,Object> targetPoolChannel(Object refill) {
+        var meta = new LinkedHashMap<String,Object>(Map.of("userId", OWNER, "server.inputOwner", "raw"));
+        var descriptor = new LinkedHashMap<String,Object>(Map.of("taskId", TASK, "workerGroupId", StagingCanary.GROUP,
+                "idleDisposition", "PARK_WHEN_IDLE", "projectId", PROJECT, "metadata", meta));
+        if (refill != null) descriptor.put("refill", refill);
+        return Map.of("taskId", TASK, "task", descriptor);
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"operator-role", "operator-id", "task-scope", "project-scope", "grant", "fleet", "taskId", "projectId", "userId", "workerGroupId", "server.inputOwner", "idleDisposition", "forbidden"})
+    @ValueSource(strings = {"operator-role", "operator-id", "task-scope", "project-scope", "grant", "fleet", "taskId", "projectId", "userId", "workerGroupId", "server.inputOwner", "idleDisposition", "refill", "forbidden"})
     void refusesToSubmitOnAnyFleetOrOwnershipMismatch(String fault) throws Exception {
         try (var server = new Endpoint(fault); var client = new RuntimeClient(server.uri(), KEY)) {
             var canary = new StagingCanary();
-            var failure = assertThrows(RuntimeException.class, () -> canary.run(client,TASK,CONFIG,new StagingCanary.Options(1,1,1,1,1),NOW));
+            var failure = assertThrows(RuntimeException.class, () -> canary.run(client,TASK,CONFIG,new StagingCanary.Options(1,1,1,1,2),NOW));
             canary.fail(failure);
             assertEquals(false,canary.report.get("passed"));
             assertEquals(0,server.submissions);
@@ -200,7 +298,7 @@ class StagingCanaryTest {
     void uncertainRpcPreservesOriginalIdsWithoutReplayOrBatchCreation(String fault) throws Exception {
         try (var server = new Endpoint(fault); var client = new RuntimeClient(server.uri(), KEY)) {
             var canary = new StagingCanary();
-            var failure = assertThrows(RuntimeException.class, () -> canary.run(client,TASK,CONFIG,new StagingCanary.Options(1,2,3,1,1),NOW));
+            var failure = assertThrows(RuntimeException.class, () -> canary.run(client,TASK,CONFIG,new StagingCanary.Options(1,2,3,1,2),NOW));
             canary.fail(failure);
             assertEquals(1,server.submissions);
             assertEquals(true,canary.report.get("outcomeUnconfirmed"));
@@ -242,16 +340,30 @@ class StagingCanaryTest {
                                 "taskScope",fault.equals("task-scope")?"all":"own","projectScope",fault.equals("project-scope")?"all":"assigned"),
                         "projectIds",fault.equals("grant")?List.of("batch-checks"):List.of(PROJECT,"batch-checks"));
             } else if (path.endsWith("/workers:preview")) {
-                String id = path.contains(GROUP) ? "rpc-worker" : "batch-worker";
-                response = Map.of("sampledCount",1,"unreadableCount",0,"workers",List.of(Map.of("workerId",id)));
+                if (path.contains(StagingCanary.PERSISTENT_GROUP)) {
+                    response = Map.of("sampledCount",1,"unreadableCount",0,"workers",List.of(Map.of("workerId","persistent-worker")));
+                } else {
+                    response = Map.of("sampledCount",2,"unreadableCount",0,"workers",List.of(
+                            worker("cn-worker","CN","wifi"), worker("us-worker","US","5g")));
+                }
             } else if (path.endsWith("/workers:scheduling-observe")) {
-                String id = path.contains(GROUP) ? "rpc-worker" : "batch-worker";
-                response = Map.of("statesByWorkerId",Map.of(id,fault.equals("fleet")?"recovery":"held-hot"));
+                String state = fault.equals("fleet") ? "recovery" : "held-hot";
+                if (path.contains(StagingCanary.PERSISTENT_GROUP)) {
+                    response = Map.of("statesByWorkerId",Map.of("persistent-worker",state));
+                } else {
+                    response = Map.of("statesByWorkerId",Map.of("cn-worker",state,"us-worker",state));
+                }
             } else if (path.equals("/api/v1/projects/" + PROJECT + "/tasks/" + TASK)) {
                 var meta = new LinkedHashMap<>(Map.of("userId",OWNER,"server.inputOwner","raw"));
-                var descriptor = new LinkedHashMap<String,Object>(Map.of("taskId",TASK,"workerGroupId",GROUP,"idleDisposition","PARK_WHEN_IDLE","projectId",PROJECT,"metadata",meta));
+                var refill = fault.equals("refill")
+                        ? List.of(Map.of("poolName","any","target",Map.of(),"count",1L))
+                        : List.of(
+                                Map.of("poolName",RegistrationCanary.POOL,"target",RegistrationCanary.CN_WIFI.filter(),"count",20L),
+                                Map.of("poolName",RegistrationCanary.POOL,"target",RegistrationCanary.US_5G.filter(),"count",20L));
+                var descriptor = new LinkedHashMap<String,Object>(Map.of("taskId",TASK,"workerGroupId",StagingCanary.GROUP,
+                        "idleDisposition","PARK_WHEN_IDLE","projectId",PROJECT,"metadata",meta,"refill",refill));
                 if (meta.containsKey(fault)) meta.put(fault,"wrong");
-                if (descriptor.containsKey(fault)) descriptor.put(fault,"wrong");
+                if (descriptor.containsKey(fault) && !fault.equals("refill")) descriptor.put(fault,"wrong");
                 response = Map.of("taskId",TASK,"task",descriptor);
                 if (fault.equals("forbidden")) status = 403;
             } else if (path.equals("/api/v1/tasks/" + TASK + "/items:call")) {

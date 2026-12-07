@@ -10,15 +10,15 @@ on:
         type: number
         default: 1000
       rpc_items:
-        description: Number of UTF-8 MD5 items per RPC round on persistent-workers
+        description: Number of targeted registration items per RPC round on staging-java-workers
         type: number
         default: 100
       rpc_rounds:
-        description: Number of sequential RPC rounds on persistent-workers
+        description: Number of sequential targeted RPC rounds on staging-java-workers
         type: number
         default: 3
       min_persistent_hot:
-        description: Minimum activeHot workers required in persistent-workers
+        description: Minimum activeHot workers required in persistent-workers (0 skips persistent-workers observation)
         type: number
         default: 950
       min_staging_java_hot:
