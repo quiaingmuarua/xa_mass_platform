@@ -151,8 +151,19 @@ class RuntimeBoundaryIntegrationTest {
                     return messaging.apply(g,local);
                 }
             });
+            var poolByFunction = new LinkedHashMap<String, String>();
+            rules.groups().keySet().forEach(group ->
+                    composition.catalog().capabilities(group).functions().forEach(fn -> {
+                        if (fn.poolName() != null) {
+                            poolByFunction.put(fn.name(), fn.poolName());
+                        }
+                    }));
+            poolByFunction.put(BucketPoolFixture.ID, BucketPoolFixture.ID);
+            poolByFunction.put(IdentityHintPoolFixture.ID, IdentityHintPoolFixture.ID);
+            poolByFunction.put("proof.messaging.country", "messaging");
+            poolByFunction.put("proof.messaging.countries", "messaging");
             var catalog=new DefaultWorkerMatchingCatalog(composition.budget(),pools,
-                    System::currentTimeMillis,handlers,functions,rules.groups(), java.util.stream.Stream.concat(composition.poolOrder().stream(), java.util.stream.Stream.of(BucketPoolFixture.ID, IdentityHintPoolFixture.ID)).toList(), composition.globalFunctions(), Map.of());
+                    System::currentTimeMillis,handlers,functions,rules.groups(), java.util.stream.Stream.concat(composition.poolOrder().stream(), java.util.stream.Stream.of(BucketPoolFixture.ID, IdentityHintPoolFixture.ID)).toList(), composition.globalFunctions(), poolByFunction);
             return catalog;
         }
 
