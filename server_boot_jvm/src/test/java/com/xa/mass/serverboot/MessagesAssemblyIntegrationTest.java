@@ -175,7 +175,7 @@ class MessagesAssemblyIntegrationTest {
             assertThat(fixture.context.getBean(ProjectDirectory.class).projects()).doesNotContainKey("messages");
             assertThat(fixture.context.getBean(com.xa.mass.kernel.score.TaskScoreBandCore.class).previewScoreStates(1)).isEmpty();
             var group = fixture.context.getBean(WorkerResourceCatalog.class).getWorkerGroupDescriptors(List.of("demo-sim")).get("demo-sim");
-            if (missing.equals("group")) assertThat(group).isNull();
+            if (missing.equals("group") || missing.equals("pool")) assertThat(group).isNull();
             else assertThat(group).isNotNull(); // Host registration is create-only and not rolled back.
         }
     }
