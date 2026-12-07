@@ -7,7 +7,6 @@ import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
-import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 
@@ -53,10 +52,6 @@ final class CanaryData {
     static MessageDigest digest(String algorithm) {
         try { return MessageDigest.getInstance(algorithm); }
         catch (NoSuchAlgorithmException impossible) { throw new AssertionError(impossible); }
-    }
-
-    static String digestHex(String algorithm, String text) {
-        return HexFormat.of().formatHex(digest(algorithm).digest(text.getBytes(StandardCharsets.UTF_8)));
     }
 
     static byte[] framedHash(String... fields) {

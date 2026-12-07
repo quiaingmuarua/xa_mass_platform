@@ -13,18 +13,21 @@ import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 import static com.xa.mass.distribution.canary.CanaryData.*;
 
 /** Calls an already provisioned staging deployment with a single operator credential. */
 public final class StagingCanary {
     static final String GROUP = "staging-java-workers";
+    static final String PERSISTENT_GROUP = "persistent-workers";
     private static final DateTimeFormatter TAG = DateTimeFormatter.ofPattern("uuuuMMdd'T'HHmm'Z'").withZone(ZoneOffset.UTC);
     private final long started = System.nanoTime();
     final Map<String,Object> report = new LinkedHashMap<>();
@@ -63,17 +66,26 @@ public final class StagingCanary {
         if (!Boolean.TRUE.equals(canary.report.get("passed"))) System.exit(1);
     }
 
-    record Config(String rpcProject, String rpcOwner, String rpcGroup, String rpcEvent, String rpcSelector,
-                  String registrationHashDomain) {
+    record Config(String rpcProject, String rpcOwner, String rpcGroup, String rpcPool, String rpcEvent,
+                  String rpcSelector, String registrationHashDomain) {
+        Config {
+            require(rpcProject != null && !rpcProject.isBlank() && !"default".equals(rpcProject),
+                    "RPC channel requires an explicit non-default Project");
+            require(Set.of("app-checks/v1", "batch-checks/v1").contains(registrationHashDomain),
+                    "Unknown Worker registration domain");
+            require(GROUP.equals(rpcGroup) && RegistrationCanary.POOL.equals(rpcPool)
+                    && RegistrationCanary.EVENT.equals(rpcEvent) && RegistrationCanary.SELECTOR.equals(rpcSelector),
+                    "TargetPool RPC requires staging-java-workers, staging-batch-target, registration event and target selector");
+        }
         static Config read(Path path) throws Exception {
             var values = new Properties();
             try (var input = Files.newBufferedReader(path)) { values.load(input); }
-            for (String key : List.of("rpcProject","rpcOwner","rpcGroup","rpcEvent","rpcSelector","registrationHashDomain"))
+            for (String key : List.of("rpcProject","rpcOwner","rpcGroup","rpcPool","rpcEvent","rpcSelector","registrationHashDomain"))
                 require(!values.getProperty(key, "").isBlank(), "Missing deployment expectation " + key);
-            String domain = values.getProperty("registrationHashDomain");
-            require(Set.of("app-checks/v1", "batch-checks/v1").contains(domain), "Unknown Worker registration domain");
-            return new Config(values.getProperty("rpcProject"), values.getProperty("rpcOwner"), values.getProperty("rpcGroup"),
-                    values.getProperty("rpcEvent"), values.getProperty("rpcSelector"), domain);
+            return new Config(values.getProperty("rpcProject"), values.getProperty("rpcOwner"),
+                    values.getProperty("rpcGroup"), values.getProperty("rpcPool"),
+                    values.getProperty("rpcEvent"), values.getProperty("rpcSelector"),
+                    values.getProperty("registrationHashDomain"));
         }
     }
 
@@ -119,11 +131,13 @@ public final class StagingCanary {
         fleet.put("passed", false);
         fleet.put("minPersistentHot", opts.minPersistent());
         fleet.put("minStagingJavaHot", opts.minStaging());
-        Fleet persistent = observe(client, config.rpcGroup());
-        fleet.put(config.rpcGroup(), persistent.counts());
+        if (opts.minPersistent() > 0) {
+            Fleet persistent = observe(client, PERSISTENT_GROUP);
+            fleet.put(PERSISTENT_GROUP, persistent.counts());
+            require(persistent.hot().size() >= opts.minPersistent(), "persistent-workers activeHot below configured minimum");
+        }
         Fleet staging = observe(client, GROUP);
         fleet.put(GROUP, staging.counts());
-        require(persistent.hot().size() >= opts.minPersistent(), "persistent-workers activeHot below configured minimum");
         require(staging.hot().size() >= opts.minStaging(), "staging-java-workers activeHot below configured minimum");
         fleet.put("passed", true);
         complete();
@@ -133,24 +147,35 @@ public final class StagingCanary {
         rpc.put("passed", false);
         rpc.put("taskId", rpcId);
         rpc.put("projectId", config.rpcProject());
+        rpc.put("pool", config.rpcPool());
         checks.put("rpc", rpc);
         verifyChannel(client.operations().projectTask(config.rpcProject(), rpcId), rpcId, config);
         rpc.put("ownerUserId", config.rpcOwner());
         rpc.put("workerGroupId", config.rpcGroup());
+        RegistrationCanary.Target rpcTarget = RegistrationCanary.hourlyTarget(now).opposite();
+        RegistrationCanary.Cohort rpcCohort = RegistrationCanary.cohort(staging, rpcTarget);
+        rpc.put("target", Map.of("country", rpcTarget.country(), "networkType", rpcTarget.network()));
+        rpc.put("eligibleWorkers", rpcCohort.allowed().size());
+        rpc.put("ineligibleWorkers", rpcCohort.decoys().size());
+        rpc.put("registrationHashDomain", config.registrationHashDomain());
         complete();
         var latencies = new ArrayList<Double>();
+        var rpcExecutors = new HashSet<String>();
         rpc.put("roundLatenciesMillis", latencies);
         long rpcStart = System.nanoTime();
         for (int round = 1; round <= opts.rpcRounds(); round++) {
             phase("rpc-round-" + round);
             var items = new ArrayList<Rpc.Item>();
             var seeds = new LinkedHashMap<String,String>();
+            String roundSalt = HexFormat.of().formatHex(framedHash("staging-canary/rpc/v1/salt", tag, Integer.toString(round)));
+            List<String> numbers = RegistrationCanary.seeds("rpc-" + tag + "-" + round, opts.rpcItems());
             for (int i = 0; i < opts.rpcItems(); i++) {
                 String id = "canary-" + tag + "-" + round + "-" + i + "-" + UUID.randomUUID();
-                String input = "rpc-" + tag + "-" + round + "-" + (i == 1 ? "中文校验" : i);
-                seeds.put(id, input);
-                items.add(new Rpc.Item(id, config.rpcEvent(), Map.of("value", input),
-                        Map.of("executorName", config.rpcSelector(), "input", Map.of())));
+                String number = numbers.get(i);
+                seeds.put(id, number);
+                items.add(new Rpc.Item(id, config.rpcEvent(),
+                        RegistrationCanary.registrationPayload(number, roundSalt),
+                        Map.of("executorName", config.rpcSelector(), "input", rpcTarget.filter())));
             }
             rpc.put("messageIds", List.copyOf(seeds.keySet()));
             long roundStart = System.nanoTime();
@@ -159,9 +184,13 @@ public final class StagingCanary {
             if (results.values().stream().anyMatch(result -> "not_observed".equals(result.status()))) {
                 report.put("outcomeUnconfirmed", true);
             }
-            for (var seed : seeds.entrySet()) verifyRpc(results.get(seed.getKey()), seed.getValue());
+            for (var seed : seeds.entrySet()) {
+                rpcExecutors.add(verifyRpc(results.get(seed.getKey()), seed.getValue(),
+                        rpcCohort.allowed(), roundSalt, config.registrationHashDomain()));
+            }
             rpc.remove("messageIds");
             rpc.put("verified", round * opts.rpcItems());
+            rpc.put("actualExecutors", rpcExecutors.size());
             complete();
         }
         rpc.put("rounds", opts.rpcRounds());
@@ -181,13 +210,30 @@ public final class StagingCanary {
                 && config.rpcProject().equals(task.get("projectId")) && config.rpcOwner().equals(meta.get("userId"))
                 && config.rpcGroup().equals(task.get("workerGroupId")) && "raw".equals(meta.get("server.inputOwner"))
                 && "PARK_WHEN_IDLE".equals(task.get("idleDisposition")), "RPC channel ownership or disposition mismatch");
+        verifyTargetPoolRefill(task.get("refill"), config.rpcPool());
     }
 
-    static void verifyRpc(Rpc.Result result, String seed) {
+    static void verifyTargetPoolRefill(Object refillValue, String expectedPool) {
+        require(refillValue instanceof List<?>, "RPC channel missing TargetPool refill");
+        var targets = new HashSet<Map<?,?>>();
+        for (Object row : rows(refillValue)) {
+            var entry = object(row);
+            require(expectedPool.equals(entry.get("poolName")), "RPC channel refill does not match expected TargetPool");
+            require(number(entry, "count") > 0, "RPC channel refill count must be positive");
+            var target = object(entry.get("target"));
+            require(!target.isEmpty(), "RPC channel refill must pin explicit target dimensions");
+            targets.add(target);
+        }
+        var expectedTargets = RegistrationCanary.ALL_TARGETS.stream()
+                .<Map<?,?>>map(RegistrationCanary.Target::filter).collect(Collectors.toSet());
+        require(targets.equals(expectedTargets), "RPC channel refill must cover both restricted staging targets");
+    }
+
+    static String verifyRpc(Rpc.Result result, String seed, Set<String> allowed, String salt, String domain) {
         require(result != null && "succeeded".equals(result.status()), "RPC item was not confirmed successful");
         var payload = object(JSON.fromJson(result.opaqueResultPayload(), Object.class));
-        require(Boolean.TRUE.equals(payload.get("valid")) && seed.equals(payload.get("input"))
-                && digestHex("MD5", seed).equals(payload.get("md5")), "RPC input or digest mismatch");
+        RegistrationCanary.verifyResult(payload, seed, allowed, salt, domain);
+        return string(payload, "workerId");
     }
 
     record Fleet(List<?> workers, Set<String> hot, Map<String,Long> counts) {}
@@ -235,9 +281,17 @@ public final class StagingCanary {
                             .append("/").append(counts.get("total")).append(" activeHot");
             }
         }
-        if (checks.get("rpc") instanceof Map<?,?> rpc)
-            summary.append("\n- RPC `").append(rpc.get("taskId")).append("`: ").append(rpc.containsKey("verified") ? rpc.get("verified") : 0)
-                    .append(" UTF-8 digests verified");
+        if (checks.get("rpc") instanceof Map<?,?> rpc) {
+            summary.append("\n- RPC `").append(rpc.get("taskId")).append("`");
+            if (rpc.get("target") instanceof Map<?,?> target) {
+                summary.append(" (").append(rpc.get("pool")).append(" ")
+                        .append(target.get("country")).append("/").append(target.get("networkType")).append(")");
+            }
+            summary.append(": ").append(rpc.containsKey("verified") ? rpc.get("verified") : 0)
+                    .append(" targeted results verified from ")
+                    .append(rpc.containsKey("actualExecutors") ? rpc.get("actualExecutors") : 0)
+                    .append(" executors");
+        }
         if (checks.get("batchChecks") instanceof Map<?,?> batch) {
             summary.append("\n- Batch Checks");
             if (batch.get("target") instanceof Map<?,?> target)

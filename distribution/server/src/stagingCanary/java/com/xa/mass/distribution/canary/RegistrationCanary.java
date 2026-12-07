@@ -28,12 +28,15 @@ final class RegistrationCanary {
     static final String CHECK = "staging-target-registration";
     private static final String PROJECT = "batch-checks";
     private static final String TYPE = "simulated-registration-v1";
-    private static final String EVENT = "extension.worker.app.registration.check";
-    private static final String POOL = "staging-batch-target";
-    private static final String SELECTOR = "worker.staging.batch-target";
-    private static final Map<?,?> PARAMETERS = Map.of("ranges",
+    static final String EVENT = "extension.worker.app.registration.check";
+    static final String POOL = "staging-batch-target";
+    static final String SELECTOR = "worker.staging.batch-target";
+    static final Map<String,Object> PARAMETERS = Map.of("ranges",
             Map.of("registered", List.of(0L,500L), "unregistered", List.of(500L,1000L), "failed", List.of(1000L,1000L)),
             "delayMs", List.of(0L,0L));
+    static final Target CN_WIFI = new Target("CN", "wifi");
+    static final Target US_5G = new Target("US", "5g");
+    static final List<Target> ALL_TARGETS = List.of(CN_WIFI, US_5G);
     private static final List<String> CSV_HEADER = List.of("种子", "判定", "检查类型", "执行配置", "地区", "注册状态");
     private final RuntimeClient client;
     private final StagingCanary canary;
@@ -46,12 +49,18 @@ final class RegistrationCanary {
 
     record Target(String country, String network) {
         Map<String,List<String>> filter() { return Map.of("country", List.of(country), "networkType", List.of(network)); }
+        Target opposite() { return equals(CN_WIFI) ? US_5G : CN_WIFI; }
     }
     static Target hourlyTarget(Instant now) {
         long hour = Math.floorDiv(now.getEpochSecond(), 3600);
         String pair = CHECK + "/" + Math.floorDiv(hour, 2);
         int first = digest("SHA-256").digest(pair.getBytes(StandardCharsets.UTF_8))[0] & 1;
-        return (first ^ Math.floorMod(hour, 2)) == 0 ? new Target("CN", "wifi") : new Target("US", "5g");
+        return (first ^ Math.floorMod(hour, 2)) == 0 ? CN_WIFI : US_5G;
+    }
+
+    static Map<String,Object> registrationPayload(String number, String salt) {
+        return Map.of("number", number, "salt", salt,
+                "ranges", PARAMETERS.get("ranges"), "delayMs", PARAMETERS.get("delayMs"));
     }
 
     record Cohort(Set<String> allowed, Set<String> decoys) {}
@@ -196,7 +205,7 @@ final class RegistrationCanary {
         return salt;
     }
 
-    private static List<String> seeds(String runId, int count) {
+    static List<String> seeds(String runId, int count) {
         long offset = Integer.toUnsignedLong(ByteBuffer.wrap(framedHash(runId)).getInt());
         var result = new ArrayList<String>(count);
         for (int i = 0; i < count; i++) result.add("+86138" + String.format(Locale.ROOT, "%08d", (offset + i) % 100_000_000));
