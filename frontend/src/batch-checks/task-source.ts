@@ -41,6 +41,10 @@ export interface BatchCheckTaskSource {
     expectedFingerprint: string,
     configuration: Record<string, unknown>
   ): Promise<BatchCheckConfigurationView>;
+  activateConfiguration(
+    caller: TaskCaller,
+    expectedFingerprint: string
+  ): Promise<BatchCheckConfigurationView>;
   simulateConfigurationRestart?(caller: TaskCaller): Promise<void>;
   listTasks(
     caller: TaskCaller,
@@ -97,8 +101,10 @@ export class BatchCheckImportUnconfirmed extends Error {
   }
 }
 export class BatchCheckConfigurationUnconfirmed extends Error {
-  constructor() {
-    super("配置保存未确认，编辑内容已保留。请重新读取核对，不会自动重试保存。");
+  constructor(
+    message = "配置保存未确认，编辑内容已保留。请重新读取核对，不会自动重试保存。"
+  ) {
+    super(message);
   }
 }
 async function requireResponse(response: Response): Promise<Response> {
@@ -181,6 +187,32 @@ export class ApiBatchCheckTaskSource implements BatchCheckTaskSource {
       )
         throw error;
       throw new BatchCheckConfigurationUnconfirmed();
+    }
+  }
+  async activateConfiguration(caller: TaskCaller, expectedFingerprint: string) {
+    try {
+      const response = await requireResponse(
+        await fetch("/api/v1/batch-checks/configuration:activate", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            ...(caller ? callerHeaders(caller) : sessionAuthHeaders())
+          },
+          body: JSON.stringify({ expectedFingerprint })
+        })
+      );
+      return configurationViewSchema.parse(await response.json());
+    } catch (error) {
+      if (
+        error instanceof TaskApiError &&
+        error.status >= 400 &&
+        error.status < 500 &&
+        error.status !== 408
+      )
+        throw error;
+      throw new BatchCheckConfigurationUnconfirmed(
+        "配置热生效结果未确认，请重新读取核对，不会自动重试。"
+      );
     }
   }
   async listTasks(caller: TaskCaller, userId?: string) {

@@ -47,7 +47,7 @@ class ScenarioArchitectureTest {
     @Test void scenariosUseOnlyTheirExistingServerApplicationCapabilities() throws Exception {
         var allowed = Map.of(
                 "batch-checks-jvm", Set.of("task.access.TaskCaller", "project.ProjectDirectory", "project.ProjectTaskQueryService", "project.ProjectDefinition", "project.ProjectWorkerRequirements",
-                        "project.TargetPoolAdmissionService",
+                        "project.ProjectWorkerRequirementsVerifier", "project.TargetPoolAdmissionService",
                         "task.TaskCreationService", "task.TaskCreationUnconfirmedException", "task.TaskDataService", "task.directory.TaskUserId",
                         "task.history.TaskHistoryService", "task.result.TaskResultRecord",
                         "credits.CreditModels", "credits.CreditModels.BusinessCharge", "credits.CreditModels.CreditTransaction",

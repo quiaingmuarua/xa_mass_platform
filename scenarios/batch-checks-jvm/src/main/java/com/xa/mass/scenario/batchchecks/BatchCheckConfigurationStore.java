@@ -16,6 +16,7 @@ import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -32,7 +33,7 @@ final class BatchCheckConfigurationStore implements AutoCloseable {
     private final FileChannel lockChannel;
     private final FileLock lock;
     private final FilePublication files;
-    private final Snapshot effective;
+    private volatile Snapshot effective;
     private final BatchCheckContracts contracts;
     private boolean closed;
 
@@ -104,6 +105,46 @@ final class BatchCheckConfigurationStore implements AutoCloseable {
         } catch (IOException | RuntimeException failure) {
             throw BatchCheckConfigurationException.unavailable("save", failure);
         }
+    }
+
+    synchronized Map<String, Object> activate(
+            String expectedFingerprint,
+            Consumer<BatchCheckSettings> hostValidator,
+            Consumer<List<String>> projectGroupUpdater) {
+        if (expectedFingerprint == null || !expectedFingerprint.matches("[0-9a-f]{64}")) {
+            throw new BatchCheckConfigurationException(400, BatchCheckConfigurationException.Code.INVALID_CONFIGURATION,
+                    "activate", "expectedFingerprint 必须是读取到的 SHA-256 指纹", null);
+        }
+        final Snapshot saved;
+        try {
+            saved = read();
+        } catch (IOException | RuntimeException failure) {
+            throw BatchCheckConfigurationException.unavailable("activate", failure);
+        }
+        if (!saved.fingerprint().equals(expectedFingerprint)) {
+            throw conflict();
+        }
+        if (saved.fingerprint().equals(effective.fingerprint())) {
+            return view(saved);
+        }
+        try {
+            hostValidator.accept(saved.configuration());
+        } catch (BatchCheckConfigurationException known) {
+            throw known;
+        } catch (IllegalArgumentException unsatisfied) {
+            throw new BatchCheckConfigurationException(400,
+                    BatchCheckConfigurationException.Code.ACTIVATION_DEPENDENCY_UNSATISFIED,
+                    "activate", unsatisfied.getMessage(), unsatisfied);
+        } catch (RuntimeException unavailable) {
+            throw BatchCheckConfigurationException.unavailable("activate", unavailable);
+        }
+        try {
+            projectGroupUpdater.accept(saved.configuration().workerGroupIds());
+        } catch (RuntimeException failure) {
+            throw BatchCheckConfigurationException.unavailable("activate", failure);
+        }
+        effective = saved;
+        return view(saved);
     }
 
     private Snapshot read() throws IOException {

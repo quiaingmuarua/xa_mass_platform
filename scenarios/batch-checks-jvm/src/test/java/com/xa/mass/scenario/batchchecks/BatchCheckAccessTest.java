@@ -12,14 +12,22 @@ class BatchCheckAccessTest {
     @Test void refusesConfigurationBeforeStorageWhileCatalogRemainsDiscovery() {
         var tasks = mock(BatchCheckTaskService.class);
         var store = mock(BatchCheckConfigurationStore.class);
-        var controller = new BatchCheckController(tasks, store, org.mockito.Mockito.mock(BatchCheckCredits.class));
+        var activator = mock(BatchCheckScenarioConfiguration.BatchCheckConfigurationActivator.class);
+        var controller = new BatchCheckController(tasks, store, org.mockito.Mockito.mock(BatchCheckCredits.class), activator);
         var operator = com.xa.mass.server.testing.TaskCallers.caller("outside1", "operator", "batch-checks");
         assertThatThrownBy(() -> controller.configuration(operator)).isInstanceOfSatisfying(ServerException.class,
                 error -> assertThat(error.errorCode()).isEqualTo(ServerErrorCode.TASK_ACCESS_DENIED));
         assertThatThrownBy(() -> controller.saveConfiguration(operator, Map.of())).isInstanceOf(ServerException.class);
-        verifyNoInteractions(store, tasks);
-        controller.configuration(com.xa.mass.server.testing.TaskCallers.caller("admin123", "admin"));
+        assertThatThrownBy(() -> controller.activateConfiguration(operator, Map.of())).isInstanceOf(ServerException.class);
+        verifyNoInteractions(store, tasks, activator);
+        var admin = com.xa.mass.server.testing.TaskCallers.caller("admin123", "admin");
+        controller.configuration(admin);
         verify(store).view();
+        String fp = "a".repeat(64);
+        controller.activateConfiguration(admin, Map.of("expectedFingerprint", fp));
+        verify(activator).activate(fp);
+        assertThatThrownBy(() -> controller.activateConfiguration(admin, Map.of("expectedFingerprint", fp, "extra", true)))
+                .isInstanceOfSatisfying(BatchCheckConfigurationException.class, error -> assertThat(error.status).isEqualTo(400));
         controller.catalog();
         verify(tasks).catalog();
     }

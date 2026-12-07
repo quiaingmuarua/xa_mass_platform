@@ -1,7 +1,7 @@
 package com.xa.mass.scenario.batchchecks;
 
 final class BatchCheckConfigurationException extends RuntimeException {
-    enum Code { INVALID_CONFIGURATION, CONFIGURATION_CONFLICT, STORAGE_UNAVAILABLE }
+    enum Code { INVALID_CONFIGURATION, CONFIGURATION_CONFLICT, ACTIVATION_DEPENDENCY_UNSATISFIED, STORAGE_UNAVAILABLE }
     final int status;
     final Code code;
     BatchCheckConfigurationException(int status, Code code, String operation, String message, Throwable cause) {

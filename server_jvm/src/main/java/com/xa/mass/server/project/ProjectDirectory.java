@@ -10,10 +10,10 @@ import java.util.List;
 import java.util.Map;
 import org.springframework.stereotype.Service;
 
-/** Immutable configuration and module declarations. Reads never prepare Runtime resources. */
+/** Startup Project declarations with controlled snapshot refresh for exclusive-owner Scenarios. Reads never prepare Runtime resources. */
 @Service
 public final class ProjectDirectory {
-    private final Map<String, ProjectView> projects;
+    private volatile Map<String, ProjectView> projects;
     private final Map<String, String> inputOwners;
 
     public ProjectDirectory(ProjectAssemblyProperties properties, List<ProjectDefinition> declarations) {
@@ -54,6 +54,24 @@ public final class ProjectDirectory {
         if (workerGroupId == null || workerGroupId.isBlank() || !require(projectId).allowsWorkerGroup(workerGroupId))
             throw new ServerException(ServerErrorCode.INVALID_TASK_DATA_REQUEST,
                     "project.requireWorkerGroup", "WorkerGroup is not declared by Project", null);
+    }
+
+    /** Atomically replaces declared WorkerGroups for a Scenario-owned Project after live dependency verification. */
+    public synchronized void replaceProjectWorkerGroups(
+            String projectId, String expectedInputOwner, List<String> workerGroupIds) {
+        var existing = require(projectId);
+        if (!"declared".equals(existing.workerGroupSource())) {
+            throw new ServerException(ServerErrorCode.INVALID_TASK_DATA_REQUEST,
+                    "project.replaceWorkerGroups", "Only declared Projects can update WorkerGroups", null);
+        }
+        if (expectedInputOwner == null || !expectedInputOwner.equals(inputOwners.get(projectId))) {
+            throw new ServerException(ServerErrorCode.TASK_ACCESS_DENIED,
+                    "project.replaceWorkerGroups", "Caller does not own Project declarations", null);
+        }
+        var validated = new ProjectDefinition(projectId, workerGroupIds, expectedInputOwner);
+        var updated = new LinkedHashMap<>(projects);
+        updated.put(projectId, new ProjectView(projectId, validated.workerGroupIds(), existing.workerGroupSource()));
+        projects = Collections.unmodifiableMap(updated);
     }
 
     public record ProjectView(String projectId, List<String> workerGroupIds, String workerGroupSource) {

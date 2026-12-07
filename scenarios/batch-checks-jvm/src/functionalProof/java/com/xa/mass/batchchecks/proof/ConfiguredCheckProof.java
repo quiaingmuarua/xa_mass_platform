@@ -78,19 +78,79 @@ public final class ConfiguredCheckProof {
             require(rejected.status() == 409 && persisted.equals(admin.batchChecks().configuration().get("saved")), "Stale PUT preserves new check");
         }
         try {
+            admin.batchChecks().activateConfiguration(oldFingerprint);
+            throw new IllegalStateException("Stale fingerprint activated configuration");
+        } catch (RuntimeApiException rejected) {
+            require(rejected.status() == 409 && saved.equals(admin.batchChecks().configuration().get("effective")),
+                    "Stale activation preserves running effective configuration");
+        }
+        try {
             operator.batchChecks().create("before-" + id, id, "CN", Map.of());
-            throw new IllegalStateException("Pending check accepted before restart");
+            throw new IllegalStateException("Pending check accepted before activation");
         } catch (RuntimeApiException rejected) {
             require(rejected.status() == 400, "Unactivated check rejection");
         }
+        // Fail-safe hot activation: an undeclared event must be rejected with 400 and leave effective/catalog intact
+        var broken = withEvent(next, id, "extension.worker.undeclared.proof");
+        var brokenSaved = admin.batchChecks().saveConfiguration(newFingerprint, broken);
+        String brokenFingerprint = text(object(brokenSaved.get("saved")).get("fingerprint"));
+        try {
+            admin.batchChecks().activateConfiguration(brokenFingerprint);
+            throw new IllegalStateException("Unsatisfied host dependency was hot-activated");
+        } catch (RuntimeApiException rejected) {
+            require(rejected.status() == 400
+                            && "ACTIVATION_DEPENDENCY_UNSATISFIED".equals(rejected.details().get("errorCode"))
+                            && saved.equals(admin.batchChecks().configuration().get("effective"))
+                            && oldIds.equals(catalog(operator).keySet()),
+                    "Unsatisfied dependency rejected with 400 without mutating effective or Catalog");
+        }
+        // Restore valid check and hot-activate WITHOUT restarting Server
+        var restored = admin.batchChecks().saveConfiguration(brokenFingerprint, next);
+        require(newFingerprint.equals(text(object(restored.get("saved")).get("fingerprint"))),
+                "Restoring valid configuration produces the exact target fingerprint");
+        var activated = admin.batchChecks().activateConfiguration(newFingerprint);
+        require(Boolean.FALSE.equals(activated.get("restartRequired"))
+                        && object(activated.get("saved")).equals(activated.get("effective"))
+                        && newFingerprint.equals(text(object(activated.get("effective")).get("fingerprint"))),
+                "Hot activation updated effective configuration without Server restart");
+        var expectedIds = new HashSet<>(oldIds);
+        expectedIds.add(id);
+        var hotCatalog = catalog(operator);
+        require(expectedIds.equals(hotCatalog.keySet())
+                        && binding(hotCatalog.get(id), Map.of("country", List.of(selected.country))),
+                "Hot-activated check immediately visible in Catalog");
+        var alternateCountry = fleet.stream().map(Worker::country)
+                .filter(c -> !c.equals(selected.country)).findFirst().orElseThrow();
+        try {
+            operator.batchChecks().create("hot-forbidden-" + id, id, "CN", Map.of("country", List.of(alternateCountry)));
+            throw new IllegalStateException("Hot-activated task overrode a capability-pinned dimension");
+        } catch (RuntimeApiException rejected) {
+            require(rejected.status() == 400, "Hot-activated pinned dimension override rejected");
+        }
+        var hotExecution = new ConfiguredCheckExecution(operator, owner);
+        var hotCheck = ConfiguredCheckExecution.Check.read(id, next);
+        var hotPending = hotExecution.prepare(hotCheck, Map.of("device", List.of(selected.device)),
+                List.of(MATCHED), Set.of(selected.id));
+        var hotVerified = hotExecution.verify(hotPending, Set.of(selected.id));
         var baseline = FunctionalProof.baseline(admin, operator, lab);
         var state = Map.of("checkId", id, "oldFingerprint", oldFingerprint, "newFingerprint", newFingerprint,
                 "oldCheckIds", oldIds.stream().sorted().toList(), "operatorId", owner,
                 "selected", selected.id, "fleet", fleet.stream().map(Worker::id).sorted().toList(), "country", selected.country, "device", selected.device);
         Files.writeString(handoff, JSON.writeValueAsString(state));
-        return Map.of("phase", "configure", "passed", true, "checkId", id, "oldFingerprint", oldFingerprint,
-                "newFingerprint", newFingerprint, "existingChecks", oldIds.size(), "pendingCheckRejected", true,
-                "staleSaveStatus", 409, "baseline", baseline);
+        return Map.ofEntries(
+                Map.entry("phase", "configure"), Map.entry("passed", true), Map.entry("checkId", id),
+                Map.entry("oldFingerprint", oldFingerprint), Map.entry("newFingerprint", newFingerprint),
+                Map.entry("existingChecks", oldIds.size()), Map.entry("pendingCheckRejected", true),
+                Map.entry("staleSaveStatus", 409), Map.entry("staleActivateStatus", 409),
+                Map.entry("unsatisfiedDependencyStatus", 400), Map.entry("hotActivated", true),
+                Map.entry("hotExecutedCheck", hotVerified), Map.entry("baseline", baseline));
+    }
+
+    static Map<String,Object> withEvent(Map<String,Object> original, String id, String eventCode) {
+        var copy = object(JSON.readValue(JSON.writeValueAsBytes(original), Map.class));
+        var check = object(object(copy.get("checks")).get(id));
+        object(check.get("execution")).put("eventCode", eventCode);
+        return copy;
     }
 
     static Map<String,Object> addCheck(Map<String,Object> original, String id, String country) {

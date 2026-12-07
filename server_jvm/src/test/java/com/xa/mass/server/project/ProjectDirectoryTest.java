@@ -91,4 +91,29 @@ class ProjectDirectoryTest {
         assertThatThrownBy(() -> new ProjectAssemblyProperties(List.of(project, project)))
                 .isInstanceOf(IllegalArgumentException.class);
     }
+
+    @Test void exclusiveScenarioOwnerCanAtomicallyReplaceItsDeclaredWorkerGroups() {
+        var directory = new ProjectDirectory(new ProjectAssemblyProperties(List.of(
+                new ProjectDefinition("default", List.of(), null),
+                new ProjectDefinition("plain", List.of("g1"), null))),
+                List.of(new ProjectDefinition("batch-checks", List.of("app-a-sim"), "batch-checks")));
+
+        directory.replaceProjectWorkerGroups("batch-checks", "batch-checks", List.of("app-a-sim", "app-b-sim"));
+        assertThat(directory.require("batch-checks").workerGroupIds()).containsExactly("app-a-sim", "app-b-sim");
+        directory.requireWorkerGroup("batch-checks", "app-b-sim");
+
+        directory.replaceProjectWorkerGroups("batch-checks", "batch-checks", List.of("app-b-sim"));
+        assertThatThrownBy(() -> directory.requireWorkerGroup("batch-checks", "app-a-sim"))
+                .isInstanceOf(com.xa.mass.server.error.ServerException.class);
+
+        // Reject wrong owner, non-exclusive project, registered default project, or empty group list
+        assertThatThrownBy(() -> directory.replaceProjectWorkerGroups("batch-checks", "other-owner", List.of("app-a-sim")))
+                .isInstanceOf(com.xa.mass.server.error.ServerException.class);
+        assertThatThrownBy(() -> directory.replaceProjectWorkerGroups("plain", "plain", List.of("g2")))
+                .isInstanceOf(com.xa.mass.server.error.ServerException.class);
+        assertThatThrownBy(() -> directory.replaceProjectWorkerGroups("default", "default", List.of("g1")))
+                .isInstanceOf(com.xa.mass.server.error.ServerException.class);
+        assertThatThrownBy(() -> directory.replaceProjectWorkerGroups("batch-checks", "batch-checks", List.of()))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
 }

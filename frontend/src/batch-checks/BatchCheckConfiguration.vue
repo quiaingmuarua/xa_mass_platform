@@ -69,6 +69,7 @@ const bindingsState = effectiveBindingsLoader.value
 
 const state = props.session;
 const busy = ref(false),
+  activating = ref(false),
   heading = ref<HTMLElement>(),
   editor = ref<HTMLTextAreaElement>(),
   selectedCheckId = ref<string>(""),
@@ -192,7 +193,8 @@ function closeDrawer() {
 async function commitConfigurationUpdate(
   updatedConfig: BatchCheckSettings,
   focusCheckId?: string,
-  fromDrawer = false
+  fromDrawer = false,
+  activateNow = false
 ) {
   if (!state.snapshot || busy.value || state.saving || state.stale) return;
   const baseFingerprint = state.snapshot.saved.fingerprint;
@@ -204,7 +206,7 @@ async function commitConfigurationUpdate(
   state.notice = "";
   drawerError.value = "";
   try {
-    const value = await props.source.saveConfiguration(
+    let value = await props.source.saveConfiguration(
       caller,
       baseFingerprint,
       updatedConfig
@@ -218,18 +220,59 @@ async function commitConfigurationUpdate(
     state.baseFingerprint = undefined;
     state.submittedText = undefined;
     pendingDeleteCheckId.value = null;
-    if (fromDrawer) {
-      drawerOpen.value = false;
-      drawerDraft.value = undefined;
-    }
     if (focusCheckId && value.saved.configuration.checks[focusCheckId]) {
       selectedCheckId.value = focusCheckId;
       ensureGroupBindingsLoaded(
         value.saved.configuration.checks[focusCheckId].workerGroupId
       );
     }
+    if (activateNow && value.restartRequired) {
+      activating.value = true;
+      try {
+        value = await props.source.activateConfiguration(
+          caller,
+          value.saved.fingerprint
+        );
+        if (disposed || token !== generation) return;
+        state.snapshot = markRaw(value);
+        state.readAt = Date.now();
+        if (fromDrawer) {
+          drawerOpen.value = false;
+          drawerDraft.value = undefined;
+        }
+        emit("refresh");
+        state.notice =
+          "配置已保存并热生效，新建任务目录已同步刷新；已有任务保持原冻结配置。";
+      } catch (activationFailure) {
+        if (disposed || token !== generation) return;
+        if (fromDrawer) {
+          drawerOpen.value = false;
+          drawerDraft.value = undefined;
+        }
+        state.error =
+          activationFailure instanceof Error
+            ? activationFailure.message
+            : "热生效失败，配置已保存到磁盘";
+        state.uncertain =
+          activationFailure instanceof BatchCheckConfigurationUnconfirmed;
+        if (
+          activationFailure instanceof TaskApiError &&
+          activationFailure.status === 409
+        )
+          state.stale = true;
+        state.notice =
+          "配置已保存到磁盘，但热生效未通过校验；修复后可点击「立即热生效」，或在补齐宿主配置后重启生效。";
+      } finally {
+        activating.value = false;
+      }
+      return;
+    }
+    if (fromDrawer) {
+      drawerOpen.value = false;
+      drawerDraft.value = undefined;
+    }
     state.notice = value.restartRequired
-      ? "配置已保存，待手动重启生效。"
+      ? "配置已保存，可点击「立即热生效」或等待手动重启生效。"
       : "配置已保存，与当前生效值一致。";
   } catch (failure) {
     if (!disposed && token === generation) {
@@ -248,14 +291,50 @@ async function commitConfigurationUpdate(
     if (token === generation) busy.value = false;
   }
 }
-function handleDrawerSave(checkId: string, entry: CheckEntry) {
+async function activateSaved() {
+  if (
+    !state.snapshot ||
+    !state.snapshot.restartRequired ||
+    busy.value ||
+    editing.value ||
+    state.saving ||
+    state.stale
+  )
+    return;
+  const expectedFingerprint = state.snapshot.saved.fingerprint;
+  const token = ++generation;
+  busy.value = true;
+  activating.value = true;
+  state.error = "";
+  state.notice = "";
+  try {
+    const value = await props.source.activateConfiguration(caller, expectedFingerprint);
+    if (disposed || token !== generation) return;
+    state.snapshot = markRaw(value);
+    state.readAt = Date.now();
+    state.stale = false;
+    state.uncertain = false;
+    emit("refresh");
+    state.notice = "配置已热生效，新建任务目录已同步刷新；已有任务保持原冻结配置。";
+  } catch (failure) {
+    if (!disposed && token === generation) {
+      state.error = failure instanceof Error ? failure.message : "配置热生效失败";
+      state.uncertain = failure instanceof BatchCheckConfigurationUnconfirmed;
+      if (failure instanceof TaskApiError && failure.status === 409) state.stale = true;
+    }
+  } finally {
+    activating.value = false;
+    if (token === generation) busy.value = false;
+  }
+}
+function handleDrawerSave(checkId: string, entry: CheckEntry, activateNow: boolean) {
   if (!state.snapshot) return;
   const updated = upsertCheckInConfiguration(
     state.snapshot.saved.configuration,
     checkId,
     entry
   );
-  void commitConfigurationUpdate(updated, checkId, true);
+  void commitConfigurationUpdate(updated, checkId, true, activateNow);
 }
 function handleDrawerApplyToJson(checkId: string, entry: CheckEntry) {
   if (!state.snapshot || state.saving) return;
@@ -425,7 +504,7 @@ async function save() {
     state.baseFingerprint = undefined;
     state.submittedText = undefined;
     state.notice = value.restartRequired
-      ? "配置已保存，待手动重启生效。"
+      ? "配置已保存，可点击「立即热生效」或等待手动重启生效。"
       : "配置已保存，与当前生效值一致。";
   } catch (failure) {
     if (!disposed && token === generation) {
@@ -486,7 +565,7 @@ defineExpose({ focusHeading: () => heading.value?.focus({ preventScroll: true })
           >{{
             source.mode === "mock" ? "Mock 演示数据 · 仅当前会话" : "批量检查配置"
           }}
-          · 保存后手动重启生效</small
+          · 支持宿主依赖校验后热生效</small
         >
       </div>
       <div class="checks-list-controls">
@@ -554,7 +633,17 @@ defineExpose({ focusHeading: () => heading.value?.focus({ preventScroll: true })
         >
           {{ mappingModel.totalDiagnostics }} 项宿主绑定告警
         </span>
-        <strong v-if="state.snapshot.restartRequired">待重启生效</strong>
+        <template v-if="state.snapshot.restartRequired">
+          <strong>待生效</strong>
+          <el-button
+            type="primary"
+            size="small"
+            :loading="activating"
+            :disabled="busy || editing || state.saving || state.stale"
+            @click="activateSaved"
+            >立即热生效</el-button
+          >
+        </template>
         <span v-else class="checks-hint">已生效</span>
       </div>
     </div>
@@ -801,7 +890,8 @@ defineExpose({ focusHeading: () => heading.value?.focus({ preventScroll: true })
       checkId 为键，可增删检查项或修改类型、Group 及执行绑定，至少保留一项。
     </p>
     <p class="checks-hint">
-      保存后手动重启生效，不自动注册或启用资源。删除、重命名、换类型或换 Group
+      保存后可通过「立即热生效」校验宿主资源并切换生效态（涉及新增宿主 YAML
+      资源时仍需重启），不自动注册或启用资源。删除、重命名、换类型或换 Group
       属于破坏性调整，建议使用新的 Redis scope；不提供旧环境迁移。
     </p>
     <p
@@ -826,7 +916,7 @@ defineExpose({ focusHeading: () => heading.value?.focus({ preventScroll: true })
     />
     <p class="checks-hint">
       参数按检查项整份覆盖或采用类型默认值；不递归合并。unitPrice
-      是每个种子的积分单价，必须为正整数；新任务保存当时单价，已有任务不随配置改价。保存校验配置，重启校验宿主资源。
+      是每个种子的积分单价，必须为正整数；新任务保存当时单价，已有任务不随配置改价。保存校验配置结构，热生效或启动时校验宿主资源。
     </p>
 
     <details v-if="state.snapshot" class="checks-auxiliary">

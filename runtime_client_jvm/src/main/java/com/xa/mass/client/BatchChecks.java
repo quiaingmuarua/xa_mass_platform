@@ -28,6 +28,11 @@ public final class BatchChecks {
                 Map.of("expectedFingerprint", expectedFingerprint, "configuration", completeConfiguration));
     }
 
+    /** Validates host dependencies and hot-activates the saved configuration matching expectedFingerprint. */
+    public Map<String, Object> activateConfiguration(String expectedFingerprint) {
+        return client.post(BASE + "/configuration:activate", Map.of("expectedFingerprint", expectedFingerprint));
+    }
+
     public String create(String requestId, String checkId, String country,
                          Map<String, List<String>> workerTarget) {
         var request = new LinkedHashMap<String, Object>();

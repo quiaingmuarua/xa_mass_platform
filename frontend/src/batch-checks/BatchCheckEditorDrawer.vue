@@ -38,7 +38,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   close: [];
-  save: [checkId: string, entry: CheckEntry];
+  save: [checkId: string, entry: CheckEntry, activateNow: boolean];
   applyToJson: [checkId: string, entry: CheckEntry];
   selectGroup: [groupId: string];
   refreshGroup: [groupId: string];
@@ -278,7 +278,7 @@ function fillContractExampleParameters() {
   );
 }
 
-function submitSave() {
+function submitSave(activateNow: boolean) {
   if (
     !draft.value ||
     validationErrors.value.length > 0 ||
@@ -286,7 +286,7 @@ function submitSave() {
   ) {
     return;
   }
-  emit("save", draft.value.checkId.trim(), liveEntryResult.value.entry);
+  emit("save", draft.value.checkId.trim(), liveEntryResult.value.entry, activateNow);
 }
 
 function submitToJson() {
@@ -324,7 +324,7 @@ function onKeydown(event: KeyboardEvent) {
           <h2 id="checks-editor-title">{{ drawerTitle }}</h2>
           <p class="checks-hint">
             复用当前宿主已装配的 Group、Event 与 Pool
-            组合业务检查项；保存后需手动重启生效。
+            组合业务检查项；校验通过后可直接热生效。
           </p>
         </div>
         <button
@@ -789,12 +789,18 @@ function onKeydown(event: KeyboardEvent) {
           写入 JSON 草稿
         </el-button>
         <el-button
+          :disabled="saving || validationErrors.length > 0"
+          @click="submitSave(false)"
+        >
+          仅保存（暂不生效）
+        </el-button>
+        <el-button
           type="primary"
           :loading="saving"
           :disabled="saving || validationErrors.length > 0"
-          @click="submitSave"
+          @click="submitSave(true)"
         >
-          保存检查项
+          保存并立即生效
         </el-button>
       </footer>
     </aside>
