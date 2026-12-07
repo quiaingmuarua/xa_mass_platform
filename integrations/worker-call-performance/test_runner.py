@@ -314,7 +314,10 @@ class LaneWorldConfigTest(unittest.TestCase):
     def test_lane_world_replaces_the_scenario_project_with_two_groups(self):
         flags = runner.lane_server_flags()
         self.assertEqual("perf-lane", flags["xa.mass.project-assembly.projects[0].project-id"])
-        self.assertEqual(list(runner.LANE_GROUPS), [flags[f"xa.mass.project-assembly.projects[0].worker-group-ids[{i}]"]
+        self.assertEqual("any", flags["xa.mass.project-assembly.projects[0].pool-bindings[0].pool-name"])
+        self.assertEqual(list(runner.LANE_GROUPS), [flags[f"xa.mass.project-assembly.projects[0].pool-bindings[0].worker-group-ids[{i}]"]
+                                                    for i in range(len(runner.LANE_GROUPS))])
+        self.assertEqual(list(runner.LANE_GROUPS), [flags[f"xa.mass.project-assembly.projects[0].targeted-bindings[0].worker-group-ids[{i}]"]
                                                     for i in range(len(runner.LANE_GROUPS))])
         self.assertNotIn("scenario-string-utils-workers", json.dumps({k: v for k, v in flags.items() if "assembly" in k}))
         self.assertEqual(set(runner.LANE_GROUPS), set(json.loads(flags["xa.mass.worker-assembly.group-config-json"])))

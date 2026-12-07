@@ -10,7 +10,12 @@ xa:
     project-assembly:
       projects:
         - project-id: sms
-          worker-group-ids: [demo-sim]
+          pool-bindings:
+            - pool-name: sms-reception
+              worker-group-ids: [demo-sim]
+          targeted-bindings:
+            - worker-group-ids: [demo-sim]
+              functions: [workerId, worker.phone]
     scenarios:
       batch-checks:
         enabled: true

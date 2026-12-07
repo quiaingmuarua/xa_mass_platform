@@ -378,15 +378,37 @@ export function createMockProjectSource(
       const known = [...groups, ...agentGroups];
       const declaration = projects.find((entry) => entry.projectId === project)!;
       const ids = declaration.workerGroupIds;
+      const allowsPool = (groupId: string, poolName: string) =>
+        (declaration.poolBindings ?? []).some(
+          (b) => b.poolName === poolName && b.workerGroupIds.includes(groupId)
+        );
+      const allowsTargetedFn = (groupId: string, fnName: string) =>
+        (declaration.targetedBindings ?? []).some(
+          (b) =>
+            b.workerGroupIds.includes(groupId) &&
+            (b.functions.length === 0 || b.functions.includes(fnName))
+        );
       return structuredClone(
-        ids.map(
-          (workerGroupId) =>
-            known.find((entry) => entry.workerGroupId === workerGroupId) ?? {
-              workerGroupId,
-              workerGroup: null,
-              matching: { pools: [], functions: [] }
+        ids.map((workerGroupId) => {
+          const base = known.find((entry) => entry.workerGroupId === workerGroupId) ?? {
+            workerGroupId,
+            workerGroup: null,
+            matching: { pools: [], functions: [] }
+          };
+          return {
+            ...base,
+            matching: {
+              pools: base.matching.pools.filter((pool) =>
+                allowsPool(workerGroupId, pool)
+              ),
+              functions: base.matching.functions.filter((fn) =>
+                fn.poolName !== null
+                  ? allowsPool(workerGroupId, fn.poolName)
+                  : allowsTargetedFn(workerGroupId, fn.name)
+              )
             }
-        )
+          };
+        })
       );
     }
   };

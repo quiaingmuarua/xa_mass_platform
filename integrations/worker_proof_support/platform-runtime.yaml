@@ -3,7 +3,11 @@ xa:
     project-assembly:
       projects:
         - project-id: scenario-workers
-          worker-group-ids: [scenario-phone-number-workers, scenario-string-utils-workers, android-demo-workers]
+          pool-bindings:
+            - pool-name: any
+              worker-group-ids: [scenario-phone-number-workers, scenario-string-utils-workers]
+          targeted-bindings:
+            - worker-group-ids: [scenario-phone-number-workers, scenario-string-utils-workers, android-demo-workers]
     worker-matching:
       groups:
         scenario-string-utils-workers:

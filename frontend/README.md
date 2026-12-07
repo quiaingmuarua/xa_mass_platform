@@ -768,8 +768,10 @@ not fabricate a response.
 
 Runtime exposes **Projects** at `/runtime/projects` (dedicated read-only
 **Project 配置与资源拓扑** page listing declared Projects, `Scenario 托管` vs
-`平台配置` ownership, bound `WorkerGroup` chips, admin operator-grant summaries,
-and direct links to `/runtime/tasks` or Scenario workspaces) and a streamlined
+`平台配置` ownership, Pool-first `poolBindings` with `allPoolGroups` vs scoped
+`WorkerGroup` chips, separate unpooled `targetedBindings` scheduling permissions
+distinct from Direct Debug, admin operator-grant summaries, and direct links to
+`/runtime/tasks` or Scenario workspaces) and a streamlined
 3-tab workspace under `/runtime/workers`: **Worker 观察** (`view=workers`),
 **Group 管理** (`view=groups`), and **Pool 观测** (`view=pools`), plus a shared
 **Group 策略与资源绑定** drawer opened via `?bindings=<workerGroupId>` (legacy

@@ -509,6 +509,23 @@
         },
         "type" : "object"
       },
+      "PoolBindingView" : {
+        "properties" : {
+          "allPoolGroups" : {
+            "type" : "boolean"
+          },
+          "poolName" : {
+            "type" : "string"
+          },
+          "workerGroupIds" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
       "PoolQualificationView" : {
         "properties" : {
           "admittedDeferred" : {
@@ -559,8 +576,20 @@
           "exclusiveInputOwner" : {
             "type" : [ "string", "null" ]
           },
+          "poolBindings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/PoolBindingView"
+            },
+            "type" : "array"
+          },
           "projectId" : {
             "type" : "string"
+          },
+          "targetedBindings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/TargetedBindingView"
+            },
+            "type" : "array"
           },
           "workerGroupIds" : {
             "items" : {
@@ -590,8 +619,20 @@
       },
       "ProjectView" : {
         "properties" : {
+          "poolBindings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/PoolBindingView"
+            },
+            "type" : "array"
+          },
           "projectId" : {
             "type" : "string"
+          },
+          "targetedBindings" : {
+            "items" : {
+              "$ref" : "#/components/schemas/TargetedBindingView"
+            },
+            "type" : "array"
           },
           "workerGroupIds" : {
             "items" : {
@@ -776,6 +817,23 @@
           "windowMillis" : {
             "format" : "int64",
             "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "TargetedBindingView" : {
+        "properties" : {
+          "functions" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "workerGroupIds" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"

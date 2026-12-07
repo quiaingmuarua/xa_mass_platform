@@ -110,7 +110,7 @@ final class BatchCheckConfigurationStore implements AutoCloseable {
     synchronized Map<String, Object> activate(
             String expectedFingerprint,
             Consumer<BatchCheckSettings> hostValidator,
-            Consumer<List<String>> projectGroupUpdater) {
+            Consumer<BatchCheckSettings> projectBindingsUpdater) {
         if (expectedFingerprint == null || !expectedFingerprint.matches("[0-9a-f]{64}")) {
             throw new BatchCheckConfigurationException(400, BatchCheckConfigurationException.Code.INVALID_CONFIGURATION,
                     "activate", "expectedFingerprint 必须是读取到的 SHA-256 指纹", null);
@@ -139,7 +139,7 @@ final class BatchCheckConfigurationStore implements AutoCloseable {
             throw BatchCheckConfigurationException.unavailable("activate", unavailable);
         }
         try {
-            projectGroupUpdater.accept(saved.configuration().workerGroupIds());
+            projectBindingsUpdater.accept(saved.configuration());
         } catch (RuntimeException failure) {
             throw BatchCheckConfigurationException.unavailable("activate", failure);
         }

@@ -64,7 +64,7 @@ class TaskDirectoryRedisIntegrationTest {
         runtime = new RedisTaskRuntime(client, scores, items, scope.keyspace(), java.time.Duration.ofDays(7).toMillis());
         catalog = new RedisTaskResourceCatalog(client, scope.keyspace());
         projects = new ProjectDirectory(new ProjectAssemblyProperties(List.of(
-                new ProjectDefinition("p", List.of("g"), null), new ProjectDefinition("q", List.of("g"), null))), List.of());
+                ProjectDefinition.targeted("p", List.of("g"), null), ProjectDefinition.targeted("q", List.of("g"), null))), List.of());
         groups = mock(WorkerResourceCatalog.class);
         when(groups.getWorkerGroupDescriptors(anyList())).thenReturn(Map.of("g",
                 new WorkerResourceCatalog.WorkerGroupDescriptor("g", Map.of(), Set.of("event"))));
@@ -219,10 +219,10 @@ class TaskDirectoryRedisIntegrationTest {
             create("partial", "p", "1001", 123);
             connection.sync().unlink(scope.keyspace().base() + ":task:partial:descriptor", key("p"));
             var serviceCaller = com.xa.mass.server.task.access.TaskCaller.forProjectService(
-                    new com.xa.mass.server.project.ProjectDefinition("p", List.of("g"), "p"));
+                    com.xa.mass.server.project.ProjectDefinition.targeted("p", List.of("g"), "p"));
             var serviceProjects = new com.xa.mass.server.project.ProjectDirectory(
                     new com.xa.mass.server.project.ProjectAssemblyProperties(List.of()),
-                    List.of(new com.xa.mass.server.project.ProjectDefinition("p", List.of("g"), "p")));
+                    List.of(com.xa.mass.server.project.ProjectDefinition.targeted("p", List.of("g"), "p")));
             var servicePreparation = new com.xa.mass.server.task.call.TaskRpcPreparationService(groups, catalog, runtime,
                     lifecycle, matching, rpc, serviceProjects, guard, directory, scores, rpcChannels, users);
             assertThatThrownBy(() -> servicePreparation.prepareServiceChannel(serviceCaller, "p", "partial", request))

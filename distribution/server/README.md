@@ -197,8 +197,8 @@ The unchanged Preview entry is the built-in multi-Scenario demonstration.
 The `consumer` profile supplies Server/Adapter coordinates but no host Project or
 Group bindings. Enabled business modules contribute their Projects from external
 configuration. For raw-only use, explicitly disable both businesses and supply
-an explicit Project with non-empty `worker-group-ids` (the special `default` Project
-ID is retired). The name need not equal the profile. The Console accepts any declared
+an explicit Project declaring `pool-bindings` and/or `targeted-bindings` (the special `default` Project
+ID and flat `worker-group-ids` key are retired). The name need not equal the profile. The Console accepts any declared
 Project, including an environment whose only Project is `agentforge`.
 
 Deployment proceeds in order: declare the Project at startup, register its Group

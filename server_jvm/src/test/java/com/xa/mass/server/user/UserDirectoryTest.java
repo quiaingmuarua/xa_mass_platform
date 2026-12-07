@@ -34,7 +34,8 @@ class UserDirectoryTest {
 
     private static ProjectDirectory projects() {
         return new ProjectDirectory(new ProjectAssemblyProperties(List.of(
-                new ProjectDefinition("messages", List.of("g"), null), new ProjectDefinition("batch-checks", List.of("g"), null))), List.of());
+                ProjectDefinition.targeted("messages", List.of("g"), null),
+                ProjectDefinition.targeted("batch-checks", List.of("g"), null))), List.of());
     }
     private UserDirectory writable() { return TaskCallers.writableDevelopmentDirectory(temp, projects()); }
     private static UserDirectory builtIn() throws IOException {

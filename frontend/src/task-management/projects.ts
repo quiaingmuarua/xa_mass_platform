@@ -27,10 +27,29 @@ export class ProjectRequestError extends TaskApiError {
   }
 }
 
+export const projectPoolBindingSchema = z
+  .object({
+    poolName: z.string().min(1),
+    allPoolGroups: z.boolean(),
+    workerGroupIds: z.array(z.string().min(1))
+  })
+  .strict();
+export type ProjectPoolBinding = z.infer<typeof projectPoolBindingSchema>;
+
+export const projectTargetedBindingSchema = z
+  .object({
+    workerGroupIds: z.array(z.string().min(1)),
+    functions: z.array(z.string().min(1))
+  })
+  .strict();
+export type ProjectTargetedBinding = z.infer<typeof projectTargetedBindingSchema>;
+
 export const projectSchema = z
   .object({
     projectId: z.string().min(1),
-    workerGroupIds: z.array(z.string().min(1))
+    workerGroupIds: z.array(z.string().min(1)),
+    poolBindings: z.array(projectPoolBindingSchema).optional(),
+    targetedBindings: z.array(projectTargetedBindingSchema).optional()
   })
   .strict();
 export type Project = z.infer<typeof projectSchema>;

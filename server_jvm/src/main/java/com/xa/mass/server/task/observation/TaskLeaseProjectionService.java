@@ -105,8 +105,11 @@ public final class TaskLeaseProjectionService implements TaskLeaseProjectionAcce
         for (int offset = 0; offset < ids.size() && running; offset += 1000) {
             try {
                 var definition = routes.get(task).getFirst();
-                var caller = TaskCaller.forProjectService(new com.xa.mass.server.project.ProjectDefinition(
-                        definition.projectId(), List.of(definition.workerGroupId()), null));
+                var caller = TaskCaller.forProjectService(com.xa.mass.server.project.ProjectDefinition.pooled(
+                        definition.projectId(),
+                        List.of(com.xa.mass.server.project.ProjectDefinition.PoolBinding.forGroups(
+                                definition.poolName(), List.of(definition.workerGroupId()))),
+                        null));
                 var snapshots = results.loadTaskItemResults(caller, task, ids.subList(offset, Math.min(ids.size(), offset + 1000)));
                 for (var route : routes.get(task)) {
                     if (!running) return;

@@ -35,6 +35,10 @@ class FixedWindowPoolTest {
             assertEquals(List.of(new WorkerMatchingCatalog.FunctionCapability("workerId", null)),
                     composition.catalog().capabilities("late-group").functions());
             assertTrue(composition.catalog().capabilities("late-group").pools().isEmpty());
+            assertEquals(Set.of("g"), composition.catalog().groupsForPool("custom-window"));
+            assertEquals(Set.of("g"), composition.catalog().groupsForPool("any"));
+            assertTrue(composition.catalog().groupsForPool("unknown-pool").isEmpty());
+            assertTrue(composition.catalog().groupsForPool(" ").isEmpty());
             verifyNoInteractions(store);
         }
     }

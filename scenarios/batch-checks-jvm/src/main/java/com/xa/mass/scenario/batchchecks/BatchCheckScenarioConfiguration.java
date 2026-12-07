@@ -51,7 +51,33 @@ public class BatchCheckScenarioConfiguration {
 
     @Bean
     ProjectDefinition batchCheckProject(BatchCheckConfigurationStore.Snapshot config) {
-        return new ProjectDefinition("batch-checks", config.configuration().workerGroupIds(), "batch-checks");
+        return projectDefinitionFor(config.configuration());
+    }
+
+    static ProjectDefinition projectDefinitionFor(BatchCheckSettings settings) {
+        var groupsByPool = new LinkedHashMap<String, LinkedHashSet<String>>();
+        var targetedFunctionsByGroup = new LinkedHashMap<String, LinkedHashSet<String>>();
+        for (var app : settings.checks().values()) {
+            var refill = app.execution().refill();
+            if (refill.isEmpty()) {
+                targetedFunctionsByGroup
+                        .computeIfAbsent(app.workerGroupId(), ignored -> new LinkedHashSet<>())
+                        .add(app.execution().workerSelector().executorName());
+            } else {
+                for (var target : refill) {
+                    groupsByPool
+                            .computeIfAbsent(target.poolName(), ignored -> new LinkedHashSet<>())
+                            .add(app.workerGroupId());
+                }
+            }
+        }
+        var poolBindings = groupsByPool.entrySet().stream()
+                .map(entry -> ProjectDefinition.PoolBinding.forGroups(entry.getKey(), List.copyOf(entry.getValue())))
+                .toList();
+        var targetedBindings = targetedFunctionsByGroup.entrySet().stream()
+                .map(entry -> ProjectDefinition.TargetedBinding.of(List.of(entry.getKey()), List.copyOf(entry.getValue())))
+                .toList();
+        return new ProjectDefinition(BatchCheckTaskService.PROJECT, poolBindings, targetedBindings, BatchCheckTaskService.PROJECT);
     }
 
     @Bean
@@ -105,8 +131,14 @@ public class BatchCheckScenarioConfiguration {
                     }
                 }
             }
-        }, groupIds -> projects.replaceProjectWorkerGroups(
-                BatchCheckTaskService.PROJECT, BatchCheckTaskService.PROJECT, groupIds));
+        }, settings -> {
+            var definition = projectDefinitionFor(settings);
+            projects.replaceProjectBindings(
+                    BatchCheckTaskService.PROJECT,
+                    BatchCheckTaskService.PROJECT,
+                    definition.poolBindings(),
+                    definition.targetedBindings());
+        });
     }
 
     @Bean

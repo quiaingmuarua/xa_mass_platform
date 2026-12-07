@@ -19,8 +19,8 @@ class WorkerGroupBindingsQueryServiceTest {
             new FixedWindowBindingsProperties(Map.of("window", new Pool("window.take", "at", "count", 100, 2, new Feedback(List.of("check")))),
                     Map.of("a", new Group(Map.of("window", new Limits(null, null))))), List.of());
     private final ProjectDirectory projects = new ProjectDirectory(new ProjectAssemblyProperties(List.of(
-            new ProjectDefinition("p", List.of("a", "b"), null))),
-            List.of(new ProjectDefinition("module", List.of("a"), "scenario")));
+            ProjectDefinition.targeted("p", List.of("a", "b"), null))),
+            List.of(ProjectDefinition.pooled("module", List.of(ProjectDefinition.PoolBinding.forGroups("window", List.of("a"))), "scenario")));
     private final WorkerGroupBindingsQueryService service = new WorkerGroupBindingsQueryService(workers, matching, bindings, projects);
 
     @Test void directoryIsOnlyTheSortedStartupUnionWithoutOwnerReads() {

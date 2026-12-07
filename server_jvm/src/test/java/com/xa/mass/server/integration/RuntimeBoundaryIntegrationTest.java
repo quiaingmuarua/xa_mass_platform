@@ -291,6 +291,12 @@ class RuntimeBoundaryIntegrationTest {
         }
         registry.add("xa.mass.worker-assembly.group-config-json", () -> Jsons.toJson(groups));
         registry.add("xa.mass.project-assembly.projects[0].project-id", () -> "boundary");
+        var boundaryPools = List.of("any", "country", "messaging", "proof-facts", BucketPoolFixture.ID, IdentityHintPoolFixture.ID);
+        for (int poolIndex = 0; poolIndex < boundaryPools.size(); poolIndex++) {
+            String pool = boundaryPools.get(poolIndex);
+            registry.add("xa.mass.project-assembly.projects[0].pool-bindings[" + poolIndex + "].pool-name", () -> pool);
+            registry.add("xa.mass.project-assembly.projects[0].pool-bindings[" + poolIndex + "].all-pool-groups", () -> "true");
+        }
         registry.add("xa.mass.worker-matching.groups[raw-pool-boundary].pools[0]", () -> "any");
         registry.add("xa.mass.worker-matching.groups[raw-pool-boundary].functions[0]", () -> "worker.any");
         registry.add("xa.mass.worker-matching.groups[rpc-explicit-pool].pools[0]", () -> "any");
@@ -299,10 +305,10 @@ class RuntimeBoundaryIntegrationTest {
         registry.add("xa.mass.worker-matching.groups[connection-cooldown-boundary].functions[0]", () -> "worker.any");
         int groupIndex = 0;
         for (String group : groups.keySet()) {
-            registry.add("xa.mass.project-assembly.projects[0].worker-group-ids[" + groupIndex++ + "]", () -> group);
+            registry.add("xa.mass.project-assembly.projects[0].targeted-bindings[0].worker-group-ids[" + groupIndex++ + "]", () -> group);
         }
-        registry.add("xa.mass.project-assembly.projects[0].worker-group-ids[" + groupIndex++ + "]", () -> "raw-direct-boundary");
-        registry.add("xa.mass.project-assembly.projects[0].worker-group-ids[" + groupIndex++ + "]", () -> "raw-pool-boundary");
+        registry.add("xa.mass.project-assembly.projects[0].targeted-bindings[0].worker-group-ids[" + groupIndex++ + "]", () -> "raw-direct-boundary");
+        registry.add("xa.mass.project-assembly.projects[0].targeted-bindings[0].worker-group-ids[" + groupIndex++ + "]", () -> "raw-pool-boundary");
         registry.add("xa.mass.redis.url", () -> REDIS_URL);
         for(String group:List.of("group-refill-b",SERVICEABILITY_WORKER_GROUP_ID)) {
             registry.add("xa.mass.worker-matching.groups["+group+"].pools[0]",()->"any");

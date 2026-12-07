@@ -18,7 +18,11 @@ import org.springframework.context.annotation.*;
 public class MessageCampaignsScenarioConfiguration {
     @Bean
     ProjectDefinition messageProject(MessageScenarioProperties config) {
-        return new ProjectDefinition(PROJECT, config.workerGroupIds(), null);
+        return new ProjectDefinition(
+                PROJECT,
+                java.util.List.of(ProjectDefinition.PoolBinding.forGroups(POOL, config.workerGroupIds())),
+                java.util.List.of(ProjectDefinition.TargetedBinding.of(config.workerGroupIds(), java.util.List.of("workerId"))),
+                null);
     }
 
     @Bean

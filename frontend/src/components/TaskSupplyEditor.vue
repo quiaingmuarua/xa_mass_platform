@@ -6,12 +6,16 @@ import "element-plus/es/components/radio-group/style/css";
 import "element-plus/es/components/radio-button/style/css";
 import { readSupply, type SupplyRow } from "@/task-management/supply";
 
-const props = defineProps<{
-  pools: string[];
-  disabled: boolean;
-  singlePool?: boolean;
-  hint?: string;
-}>();
+const props = withDefaults(
+  defineProps<{
+    pools: string[];
+    disabled: boolean;
+    singlePool?: boolean;
+    allowEmpty?: boolean;
+    hint?: string;
+  }>(),
+  { allowEmpty: true }
+);
 const mode = defineModel<"rows" | "json">("mode", { required: true });
 const text = defineModel<string>("text", { required: true });
 const rows = defineModel<SupplyRow[]>("rows", { required: true });
@@ -134,13 +138,25 @@ function change(value: string | number | boolean | undefined) {
             placeholder="选择单一 Pool 或保持空供给"
             @update:model-value="selectSinglePool"
           >
-            <el-option value="" label="不绑定 Pool（空供给 []，仅 workerId 定向）" />
+            <el-option
+              v-if="allowEmpty || !boundPool"
+              value=""
+              :disabled="!allowEmpty"
+              :label="
+                allowEmpty
+                  ? '不绑定 Pool（空供给 []，仅定向调度）'
+                  : '不绑定 Pool（当前 Project 未授权无 Pool 定向调度）'
+              "
+            />
             <el-option v-for="pool in pools" :key="pool" :value="pool" :label="pool" />
           </el-select>
         </div>
-        <p v-if="!pools.length" class="raw-muted">
-          当前 Group 未启用 Pool，通道仅支持空供给 [] 与独立身份查询（如
+        <p v-if="!pools.length && allowEmpty" class="raw-muted">
+          当前 Group 在此 Project 下仅授权无 Pool 定向调度，通道使用空供给 []（如
           <code>workerId</code>）。
+        </p>
+        <p v-else-if="!allowEmpty && !boundPool" class="raw-muted">
+          当前 Project 在该 Group 上未授权无 Pool 定向调度，请选择已授权的 Pool。
         </p>
       </div>
 

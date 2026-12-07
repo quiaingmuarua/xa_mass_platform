@@ -60,7 +60,9 @@ class WorkerGroupBindingsIntegrationTest {
                 "--xa.mass.worker-endpoints.endpoints.products-websocket.public-uri=ws://127.0.0.1:" + adapterPort + "/api/v1/worker-delivery/websocket"));
         if (!scenario) {
             args.add("--xa.mass.project-assembly.projects[0].project-id=pool-validation");
-            args.add("--xa.mass.project-assembly.projects[0].worker-group-ids[0]=" + GROUP);
+            args.add("--xa.mass.project-assembly.projects[0].pool-bindings[0].pool-name=" + POOL);
+            args.add("--xa.mass.project-assembly.projects[0].pool-bindings[0].worker-group-ids[0]=" + GROUP);
+            args.add("--xa.mass.project-assembly.projects[0].targeted-bindings[0].worker-group-ids[0]=" + GROUP);
             // Reuse Preview's transport parameters without importing its scenarios or resource bindings.
             ((Map<?, ?>) preview.getSource()).forEach((key, value) -> {
                 String property = key.toString();

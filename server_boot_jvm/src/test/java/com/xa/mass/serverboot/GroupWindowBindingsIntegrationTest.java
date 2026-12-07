@@ -44,13 +44,13 @@ class GroupWindowBindingsIntegrationTest {
         evidence.put("beforeSha256", hash(Files.readAllBytes(first)));
         evidence.put("afterSha256", hash(Files.readAllBytes(second)));
         evidence.put("groupBindingSha256", hash(Files.readAllBytes(third)));
-        evidence.put("projectOnlyChange", "xa.mass.project-assembly.projects[1].worker-group-ids");
+        evidence.put("projectOnlyChange", "xa.mass.project-assembly.projects[1].pool-bindings");
         evidence.put("resourceOnlyChange", "xa.mass.worker-assembly.fixed-window.groups");
         try {
             run(first, root, scope, A, "validation", 0);
             run(first, root, scope, C, "host-ops", 0);
             run(second, root, scope, B, "validation", 1);
-            run(third, root, scope, B, "validation", 2);
+            run(third, root, scope, B, "host-ops", 2);
             evidence.put("passed", true);
             evidence.put("groups", List.of(A, B, C));
             evidence.put("rawItemsPerTask", 3);
@@ -62,10 +62,18 @@ class GroupWindowBindingsIntegrationTest {
     private static Map<String,Object> configuration(List<String> members, boolean enableB) {
         var groups = new LinkedHashMap<String,Object>();
         for (String group : enableB ? List.of(A, B, C) : List.of(A, C)) groups.put(group, Map.of("pools", Map.of(POOL, Map.of())));
+        var validationPools = new ArrayList<Map<String, Object>>();
+        validationPools.add(Map.of("pool-name", POOL, "worker-group-ids", List.of(A)));
+        if (members.contains(B)) {
+            validationPools.add(Map.of("pool-name", "any", "worker-group-ids", List.of(B)));
+        }
         return Map.of(
                 "xa.mass.project-assembly.projects", List.of(
-                    Map.of("project-id", "host-ops", "worker-group-ids", List.of(A, B, C)),
-                    Map.of("project-id", "validation", "worker-group-ids", members)),
+                    Map.of("project-id", "host-ops", "pool-bindings", List.of(
+                            Map.of("pool-name", POOL, "all-pool-groups", true),
+                            Map.of("pool-name", "any", "worker-group-ids", List.of(B))),
+                        "targeted-bindings", List.of(Map.of("worker-group-ids", List.of(B)))),
+                    Map.of("project-id", "validation", "pool-bindings", validationPools)),
                 "xa.mass.worker-assembly.group-config-json", Jsons.toJson(Map.of(
                     A, Map.of("attributes", Map.of(), "eventCodes", List.of(EVENT, OTHER)),
                     B, Map.of("attributes", Map.of(), "eventCodes", List.of(EVENT, OTHER)),
@@ -103,6 +111,10 @@ class GroupWindowBindingsIntegrationTest {
             assertThat(((List<Map<String,Object>>) b.get("projects")).stream().map(row -> row.get("projectId")))
                     .containsExactlyElementsOf(phase == 0 ? List.of("host-ops") : List.of("host-ops", "validation"));
             assertThat((List<?>) b.get("fixedWindowPools")).hasSize(phase == 2 ? 1 : 0);
+            if (phase == 2) {
+                // validation only binds pool "any" on B, so enabling fixed-window on B must NOT implicitly leak it to validation.
+                assertThat(send(http, base, "POST", "/api/v1/tasks", create(B, "validation", phase, true)).statusCode()).isEqualTo(400);
+            }
             if (phase < 2) {
                 var rejected = send(http, base, "POST", "/api/v1/tasks", create(B, "host-ops", phase, true));
                 assertThat(rejected.statusCode()).isEqualTo(400);

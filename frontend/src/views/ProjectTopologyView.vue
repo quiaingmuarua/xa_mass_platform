@@ -31,17 +31,20 @@ const allProjects = computed<ProjectTopology[]>(() => directory.value?.projects 
 const counts = computed(() => {
   const list = allProjects.value;
   const groups = new Set<string>();
+  const pools = new Set<string>();
   let scenario = 0;
   let platform = 0;
   for (const item of list) {
     if (item.exclusiveInputOwner) scenario++;
     else platform++;
     for (const g of item.workerGroupIds) groups.add(g);
+    for (const binding of item.poolBindings) pools.add(binding.poolName);
   }
   return {
     total: list.length,
     platform,
     scenario,
+    pools: pools.size,
     groups: groups.size
   };
 });
@@ -55,7 +58,11 @@ const filteredProjects = computed(() => {
     return (
       item.projectId.toLowerCase().includes(query) ||
       (item.exclusiveInputOwner ?? "").toLowerCase().includes(query) ||
-      item.workerGroupIds.some((g) => g.toLowerCase().includes(query))
+      item.workerGroupIds.some((g) => g.toLowerCase().includes(query)) ||
+      item.poolBindings.some((b) => b.poolName.toLowerCase().includes(query)) ||
+      item.targetedBindings.some((b) =>
+        b.functions.some((fn) => fn.toLowerCase().includes(query))
+      )
     );
   });
 });
@@ -113,8 +120,8 @@ onBeforeUnmount(() => {
       <div>
         <h1>Project 配置与资源拓扑</h1>
         <p class="pt-muted">
-          展示当前进程已声明的 Project、托管归属与 WorkerGroup 绑定关系（只读快照）；
-          Project 绑定控制任务准入范围，不代表 Worker 在线或已入池。
+          展示当前进程已声明的 Project 归属、Pool 策略绑定与无 Pool
+          定向调度授权（只读快照）；绑定仅控制任务准入范围，不代表 Worker 在线或已入池。
         </p>
       </div>
       <div class="pt-header__actions">
@@ -134,12 +141,12 @@ onBeforeUnmount(() => {
         <strong>{{ counts.total }}</strong>
       </div>
       <div class="pt-kpi">
-        <span>平台通用配置</span>
-        <strong>{{ counts.platform }}</strong>
+        <span>平台通用 / Scenario</span>
+        <strong>{{ counts.platform }} / {{ counts.scenario }}</strong>
       </div>
       <div class="pt-kpi">
-        <span>Scenario 托管</span>
-        <strong>{{ counts.scenario }}</strong>
+        <span>关联 Pool 策略</span>
+        <strong>{{ counts.pools }}</strong>
       </div>
       <div class="pt-kpi">
         <span>关联 WorkerGroup</span>
@@ -154,7 +161,7 @@ onBeforeUnmount(() => {
         clearable
         :prefix-icon="Search"
         aria-label="筛选 Project"
-        placeholder="按 Project ID、Scenario 或 WorkerGroup 筛选"
+        placeholder="按 Project ID、Pool 策略、Scenario 或 WorkerGroup 筛选"
       />
       <div class="pt-segment" role="group" aria-label="Project 归属筛选">
         <button
@@ -212,25 +219,93 @@ onBeforeUnmount(() => {
               }}
             </el-tag>
           </div>
-          <span class="pt-muted">{{ project.workerGroupIds.length }} 个 Group</span>
+          <span class="pt-muted">
+            {{ project.poolBindings.length }} 个 Pool ·
+            {{ project.workerGroupIds.length }} 个 Group
+          </span>
         </header>
 
         <div class="pt-card__section">
-          <span class="pt-card__label">绑定 WorkerGroup（点击查看策略与绑定）</span>
-          <div v-if="project.workerGroupIds.length > 0" class="pt-chips">
-            <router-link
-              v-for="groupId in project.workerGroupIds"
-              :key="groupId"
-              class="pt-group-chip"
-              :to="{
-                path: '/runtime/workers',
-                query: { view: 'groups', bindings: groupId }
-              }"
+          <span class="pt-card__label">Pool 策略绑定（Pool → 承载 WorkerGroup）</span>
+          <div v-if="project.poolBindings.length > 0" class="pt-binding-list">
+            <div
+              v-for="binding in project.poolBindings"
+              :key="binding.poolName"
+              class="pt-binding-row"
             >
-              {{ groupId }}
-            </router-link>
+              <div class="pt-binding-row__head">
+                <code class="pt-pool-name">{{ binding.poolName }}</code>
+                <el-tag
+                  size="small"
+                  effect="light"
+                  :type="binding.allPoolGroups ? 'success' : 'info'"
+                >
+                  {{
+                    binding.allPoolGroups
+                      ? "全池 Group (allPoolGroups)"
+                      : `限定 ${binding.workerGroupIds.length} 个 Group`
+                  }}
+                </el-tag>
+              </div>
+              <div class="pt-chips">
+                <router-link
+                  v-for="groupId in binding.workerGroupIds"
+                  :key="`${binding.poolName}:${groupId}`"
+                  class="pt-group-chip"
+                  :to="{
+                    path: '/runtime/workers',
+                    query: { view: 'groups', bindings: groupId }
+                  }"
+                >
+                  {{ groupId }}
+                </router-link>
+              </div>
+            </div>
           </div>
-          <span v-else class="pt-muted">未声明 WorkerGroup</span>
+          <span v-else class="pt-muted">未绑定 Pool 策略</span>
+        </div>
+
+        <div class="pt-card__section">
+          <span class="pt-card__label">
+            无 Pool 定向调度（Targeted · 走调度与租约，区别于 Direct Debug）
+          </span>
+          <div v-if="project.targetedBindings.length > 0" class="pt-binding-list">
+            <div
+              v-for="(binding, index) in project.targetedBindings"
+              :key="index"
+              class="pt-binding-row"
+            >
+              <div class="pt-chips">
+                <router-link
+                  v-for="groupId in binding.workerGroupIds"
+                  :key="`targeted:${groupId}`"
+                  class="pt-group-chip"
+                  :to="{
+                    path: '/runtime/workers',
+                    query: { view: 'groups', bindings: groupId }
+                  }"
+                >
+                  {{ groupId }}
+                </router-link>
+              </div>
+              <div class="pt-chips">
+                <template v-if="binding.functions.length > 0">
+                  <el-tag
+                    v-for="fn in binding.functions"
+                    :key="fn"
+                    size="small"
+                    effect="plain"
+                  >
+                    {{ fn }}
+                  </el-tag>
+                </template>
+                <el-tag v-else size="small" effect="plain" type="info">
+                  全部非 Pool 定向函数（如 workerId）
+                </el-tag>
+              </div>
+            </div>
+          </div>
+          <span v-else class="pt-muted">未开启无 Pool 定向调度（仅限已绑定 Pool）</span>
         </div>
 
         <div v-if="isAdmin" class="pt-card__section">
@@ -292,7 +367,8 @@ onBeforeUnmount(() => {
 .pt-card__head,
 .pt-card__identity,
 .pt-card__label-row,
-.pt-card__foot {
+.pt-card__foot,
+.pt-binding-row__head {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -347,7 +423,7 @@ onBeforeUnmount(() => {
   color: var(--rv-text, var(--el-text-color-primary));
 }
 .pt-search {
-  width: 300px;
+  width: 340px;
   max-width: 100%;
 }
 .pt-segment {
@@ -383,7 +459,7 @@ onBeforeUnmount(() => {
 }
 .pt-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
   gap: 14px;
 }
 .pt-card {
@@ -410,6 +486,23 @@ onBeforeUnmount(() => {
   font-weight: 600;
   color: var(--rv-text-muted, var(--el-text-color-secondary));
 }
+.pt-binding-list {
+  display: grid;
+  gap: 8px;
+}
+.pt-binding-row {
+  display: grid;
+  gap: 6px;
+  padding: 8px 10px;
+  background: var(--rv-bg, var(--el-fill-color-lighter));
+  border: 1px solid var(--rv-border, var(--el-border-color-lighter));
+  border-radius: 8px;
+}
+.pt-pool-name {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--rv-text, var(--el-text-color-primary));
+}
 .pt-chips {
   display: flex;
   flex-wrap: wrap;
@@ -423,7 +516,7 @@ onBeforeUnmount(() => {
   font-size: 12px;
   color: var(--rv-text, var(--el-text-color-primary));
   text-decoration: none;
-  background: var(--rv-bg, var(--el-fill-color-lighter));
+  background: var(--rv-surface, var(--el-bg-color));
   border: 1px solid var(--rv-border, var(--el-border-color));
   border-radius: 6px;
   transition:

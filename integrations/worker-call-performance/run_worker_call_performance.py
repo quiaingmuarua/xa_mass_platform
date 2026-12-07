@@ -477,10 +477,12 @@ def lane_server_flags(root=None):
     else:
         flags["spring.profiles.active"] = "scenario-workers"  # Explicit historical benchmark only.
     flags["xa.mass.project-assembly.projects[0].project-id"] = LANE_PROJECT
+    flags["xa.mass.project-assembly.projects[0].pool-bindings[0].pool-name"] = "any"
     flags["xa.mass.worker-assembly.group-config-json"] = json.dumps({group: {
         "attributes": {"capability": "string-utils"}, "eventCodes": list(LANE_EVENTS)} for group in LANE_GROUPS})
     for index, group in enumerate(LANE_GROUPS):
-        flags[f"xa.mass.project-assembly.projects[0].worker-group-ids[{index}]"] = group
+        flags[f"xa.mass.project-assembly.projects[0].pool-bindings[0].worker-group-ids[{index}]"] = group
+        flags[f"xa.mass.project-assembly.projects[0].targeted-bindings[0].worker-group-ids[{index}]"] = group
         flags[f"xa.mass.worker-matching.groups[{group}].pools[0]"] = "any"
         flags[f"xa.mass.worker-matching.groups[{group}].functions[0]"] = "worker.any"
         flags[f"xa.mass.task-rpc.refill-by-worker-group[{group}][0]"] = json.dumps(

@@ -420,7 +420,14 @@ _AGENTFORGE_GROUPS = tuple(f"agentforge-{name}-workers" for name in (
 def _prove_agentforge_bindings(base_url: str) -> None:
     status, payload, _ = _request("GET", f"{base_url}/api/v1/projects", headers=TASK_CALLER_HEADERS)
     if status != 200 or json.loads(payload) != [
-        {"projectId": "agentforge", "workerGroupIds": list(_AGENTFORGE_GROUPS)}
+        {
+            "projectId": "agentforge",
+            "workerGroupIds": list(_AGENTFORGE_GROUPS),
+            "poolBindings": [],
+            "targetedBindings": [
+                {"workerGroupIds": list(_AGENTFORGE_GROUPS), "functions": []}
+            ],
+        }
     ]:
         raise RuntimeError("AgentForge directory must contain only its declared Project")
     path = f"{base_url}/api/v1/projects/agentforge/worker-groups"
@@ -540,7 +547,7 @@ def _prove_consumer_profile(
                 "--xa.mass.scenarios.batch-checks.enabled=false",
                 "--xa.mass.scenarios.messages.enabled=false",
                 "--xa.mass.project-assembly.projects[0].project-id=agentforge",
-                *(f"--xa.mass.project-assembly.projects[0].worker-group-ids[{i}]={group}"
+                *(f"--xa.mass.project-assembly.projects[0].targeted-bindings[0].worker-group-ids[{i}]={group}"
                   for i, group in enumerate(_AGENTFORGE_GROUPS))
             ]),
             cwd=runtime_root,

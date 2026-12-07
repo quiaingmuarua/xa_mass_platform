@@ -44,10 +44,12 @@ describe("WorkerGroup effective bindings", () => {
       new MockUserDirectorySource()
     );
     const projects = await source.list();
-    expect(projects).toContainEqual({
-      projectId: "pool-validation",
-      workerGroupIds: ["android-demo-workers", "scenario-string-utils-workers"]
-    });
+    expect(projects).toContainEqual(
+      expect.objectContaining({
+        projectId: "pool-validation",
+        workerGroupIds: ["android-demo-workers", "scenario-string-utils-workers"]
+      })
+    );
     const inherited = await source.groups("pool-validation");
     const scenarioGroups = await source.groups("scenario-workers");
     const view = await example("android-demo-workers");
@@ -58,10 +60,15 @@ describe("WorkerGroup effective bindings", () => {
         (p) => p.projectId === "pool-validation"
       )
     ).toBe(false);
+    // pool-validation binds device-window on android-demo-workers and sees full matching capabilities;
+    // scenario-workers does NOT bind device-window on android-demo-workers so its view is scoped to targeted workerId only.
     expect(inherited[0]!.matching).toEqual(view.matching);
     expect(
       scenarioGroups.find((g) => g.workerGroupId === "android-demo-workers")?.matching
-    ).toEqual(view.matching);
+    ).toEqual({
+      pools: [],
+      functions: [{ name: "workerId", poolName: null }]
+    });
     expect(view.fixedWindowPools[0]?.poolName).toBe("device-window");
     expect(view.fixedWindowPools[0]?.feedback.messageEvents).toEqual([
       "extension.worker.android.string.digest"

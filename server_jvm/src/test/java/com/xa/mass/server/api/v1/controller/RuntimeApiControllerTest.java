@@ -334,23 +334,29 @@ class RuntimeApiControllerTest {
         LocalValidatorFactoryBean validator = new LocalValidatorFactoryBean();
         validator.afterPropertiesSet();
         TaskItemMapper taskItems = new TaskItemMapper();
+        var projects = new com.xa.mass.server.project.ProjectDirectory(
+                new com.xa.mass.server.project.ProjectAssemblyProperties(List.of(
+                        new com.xa.mass.server.project.ProjectDefinition(
+                                "test-project",
+                                List.of(com.xa.mass.server.project.ProjectDefinition.PoolBinding.forGroups("any", List.of("phone-tools", "missing-group", "missing")),
+                                        com.xa.mass.server.project.ProjectDefinition.PoolBinding.forGroups("country", List.of("phone-tools"))),
+                                List.of(com.xa.mass.server.project.ProjectDefinition.TargetedBinding.allFunctions(List.of("phone-tools", "missing-group", "missing"))),
+                                null))), java.util.List.of());
         TaskDataService taskData = new TaskDataService(
                 taskRuntime,
                 taskCatalog,
                 taskItems,
                 itemScores,
                 new TaskItemOutcomeProperties(Map.of(7, "delivered", 8, "read", 9, "replied")),
-                matchingCatalog, taskScores, new com.xa.mass.server.operation.OperationGuard()
-        , com.xa.mass.server.testsupport.TaskRetentionFixtures.results(taskRuntime, taskCatalog, mock(com.xa.mass.kernel.score.TaskScoreBandCore.class), new com.xa.mass.server.operation.OperationGuard()));
+                matchingCatalog, taskScores, new com.xa.mass.server.operation.OperationGuard(),
+                com.xa.mass.server.testsupport.TaskRetentionFixtures.results(taskRuntime, taskCatalog, mock(com.xa.mass.kernel.score.TaskScoreBandCore.class), new com.xa.mass.server.operation.OperationGuard()),
+                projects);
         TaskRpcProperties rpcProperties = rpcProperties();
         taskRpcRegistry = new TaskRpcWaitRegistry(rpcProperties);
         TaskRpcCallService taskRpc = new TaskRpcCallService(
-                new TaskCallSubmissionService(taskCallSubmission, taskCatalog, taskItems, matchingCatalog, taskRuntime),
+                new TaskCallSubmissionService(taskCallSubmission, taskCatalog, taskItems, matchingCatalog, taskRuntime, projects),
                 taskRpcRegistry, rpcProperties
         );
-        var projects = new com.xa.mass.server.project.ProjectDirectory(
-                new com.xa.mass.server.project.ProjectAssemblyProperties(List.of(
-                        new com.xa.mass.server.project.ProjectDefinition("test-project", List.of("phone-tools", "missing-group", "missing"), null))), java.util.List.of());
         TaskCreationService taskCreation = new TaskCreationService(
                 workerCatalog,
                 matchingCatalog,

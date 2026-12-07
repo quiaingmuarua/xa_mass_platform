@@ -139,7 +139,11 @@ class RedisTaskOwnerRuntimeIntegrationTest {
         var matching = mock(com.xa.mass.workermatching.WorkerMatchingCatalog.class);
         when(matching.normalizeRefill(eq("phone-tools"), anyList())).thenAnswer(call -> call.getArgument(1));
         var projects = new com.xa.mass.server.project.ProjectDirectory(new com.xa.mass.server.project.ProjectAssemblyProperties(
-                List.of(new com.xa.mass.server.project.ProjectDefinition("test-project", List.of("phone-tools"), null))), List.of());
+                List.of(new com.xa.mass.server.project.ProjectDefinition(
+                        "test-project",
+                        List.of(com.xa.mass.server.project.ProjectDefinition.PoolBinding.forGroups("any", List.of("phone-tools"))),
+                        List.of(com.xa.mass.server.project.ProjectDefinition.TargetedBinding.allFunctions(List.of("phone-tools"))),
+                        null))), List.of());
         if (applicationDirectory != null) applicationDirectory.close();
         if (rpcChannelRegistry != null) rpcChannelRegistry.close();
         applicationDirectory = new com.xa.mass.server.task.directory.TaskDirectory(redisClient, keyspace, projects, catalog, scoreCore, workers,
@@ -1664,7 +1668,8 @@ class RedisTaskOwnerRuntimeIntegrationTest {
             var service = new com.xa.mass.server.task.TaskDataService(runtime, catalog,
                     new com.xa.mass.server.task.TaskItemMapper(), itemScoreCore,
                     new com.xa.mass.server.task.TaskItemOutcomeProperties(Map.of()),
-                    org.mockito.Mockito.mock(com.xa.mass.workermatching.WorkerMatchingCatalog.class), org.mockito.Mockito.mock(com.xa.mass.kernel.score.TaskScoreBandCore.class), new com.xa.mass.server.operation.OperationGuard(), com.xa.mass.server.testsupport.TaskRetentionFixtures.results(runtime, catalog, org.mockito.Mockito.mock(com.xa.mass.kernel.score.TaskScoreBandCore.class), new com.xa.mass.server.operation.OperationGuard()));
+                    org.mockito.Mockito.mock(com.xa.mass.workermatching.WorkerMatchingCatalog.class), org.mockito.Mockito.mock(com.xa.mass.kernel.score.TaskScoreBandCore.class), new com.xa.mass.server.operation.OperationGuard(), com.xa.mass.server.testsupport.TaskRetentionFixtures.results(runtime, catalog, org.mockito.Mockito.mock(com.xa.mass.kernel.score.TaskScoreBandCore.class), new com.xa.mass.server.operation.OperationGuard()),
+                    org.mockito.Mockito.mock(com.xa.mass.server.project.ProjectDirectory.class));
             assertThat(service.loadTaskItemStates(CALLER, "outcomes", ids).values())
                     .allMatch(state -> state.tag() == 6 && state.outcomeName().equals("succeeded"));
             assertThat(calls).containsExactly("HGETALL", "HMGET", "ZMSCORE", "HMGET");

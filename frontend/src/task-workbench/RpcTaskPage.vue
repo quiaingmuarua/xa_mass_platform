@@ -189,15 +189,22 @@ const groupId = computed(() =>
 const group = computed(() =>
   groups.value?.value?.find((item) => item.workerGroupId === groupId.value)
 );
+const activeAttempt = computed(() =>
+  attempt.value && attempt.value.outcome !== "ready" ? attempt.value : undefined
+);
+const allowsTargeted = computed(() =>
+  (group.value?.matching.functions ?? []).some((fn) => fn.poolName === null)
+);
 const createName = computed({
   get: () =>
-    attempt.value
-      ? (attempt.value.request.name ?? "")
+    activeAttempt.value
+      ? (activeAttempt.value.request.name ?? "")
       : detail.value?.scoreBand === "pre_review"
         ? (detail.value.task?.name ?? "")
         : draft.name,
   set: (value: string) => {
-    if (!attempt.value && detail.value?.scoreBand !== "pre_review") draft.name = value;
+    if (!activeAttempt.value && detail.value?.scoreBand !== "pre_review")
+      draft.name = value;
   }
 });
 const slotPoolLabel = computed(() => {
@@ -288,6 +295,7 @@ const canPrepare = computed(
     ((view.value === "create" &&
       !!slotKey.value &&
       !activeSlotRow.value &&
+      !(draftPoolState.value.poolKey === NO_POOL_KEY && !allowsTargeted.value) &&
       (!detail.value || detail.value.scoreBand !== "terminal")) ||
       (rawRpc.value && detail.value?.scoreBand === "pre_review"))
 );
@@ -353,7 +361,7 @@ watch(routeTask, (id) => {
 });
 
 const createFrozen = computed(
-  () => !!attempt.value || detail.value?.scoreBand === "pre_review"
+  () => !!activeAttempt.value || detail.value?.scoreBand === "pre_review"
 );
 
 function go(value: "list" | "create" | "debug", id = "") {
@@ -442,12 +450,28 @@ watch(
 onMounted(sync);
 
 watch(
-  () => draft.groupId,
+  () =>
+    [
+      draft.groupId,
+      group.value?.workerGroupId,
+      group.value?.matching.pools.length,
+      allowsTargeted.value
+    ] as const,
   () => {
-    if (attempt.value) return;
+    if (activeAttempt.value || !draft.groupId || !group.value) return;
     draft.supply.supplyRows = draft.supply.supplyRows.filter((row) =>
       group.value?.matching.pools.includes(row.poolName)
     );
+    if (
+      !allowsTargeted.value &&
+      draft.supply.refillMode === "rows" &&
+      draft.supply.supplyRows.length === 0 &&
+      group.value.matching.pools.length > 0
+    ) {
+      draft.supply.supplyRows = [
+        { poolName: group.value.matching.pools[0]!, targetText: "{}", count: 100 }
+      ];
+    }
     // Keep manually edited JSON unchanged and validate it against the new Group.
   }
 );
@@ -918,8 +942,8 @@ function scroll(event: { scrollTop: number }) {
                 :closable="false"
               />
               <JsonBlock
-                v-if="attempt"
-                :value="(attempt.request.refill ?? []).map((row) => ({ ...row }))"
+                v-if="activeAttempt"
+                :value="(activeAttempt.request.refill ?? []).map((row) => ({ ...row }))"
               />
               <TaskSupplyEditor
                 v-else
@@ -927,6 +951,7 @@ function scroll(event: { scrollTop: number }) {
                 v-model:text="draft.supply.refillText"
                 v-model:rows="draft.supply.supplyRows"
                 :pools="group?.matching.pools ?? []"
+                :allow-empty="allowsTargeted"
                 :disabled="createFrozen || !resourceFresh || !isAdmin"
                 single-pool
                 hint="同一通道只能绑定单一 Pool（或空供给 [] 用于 workerId 定向）。绑定受限 TargetPool 时，Item 查询须被此处供给覆盖且不可用 workerId 绕过；同一通道可自由调用目标 Group 支持的任意 eventCode。"

@@ -8,7 +8,11 @@ xa:
     project-assembly:
       projects:
         - project-id: android-demo
-          worker-group-ids: [android-demo-workers]
+          pool-bindings:
+            - pool-name: any
+              worker-group-ids: [android-demo-workers]
+          targeted-bindings:
+            - worker-group-ids: [android-demo-workers]
     worker-matching:
       groups:
         android-demo-workers:

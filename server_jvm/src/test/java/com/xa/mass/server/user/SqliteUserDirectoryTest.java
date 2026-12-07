@@ -44,8 +44,8 @@ class SqliteUserDirectoryTest {
 
     private static ProjectDirectory projects() {
         return new ProjectDirectory(new ProjectAssemblyProperties(List.of(
-                new ProjectDefinition("messages", List.of("g"), null),
-                new ProjectDefinition("batch-checks", List.of("g"), null))), List.of());
+                ProjectDefinition.targeted("messages", List.of("g"), null),
+                ProjectDefinition.targeted("batch-checks", List.of("g"), null))), List.of());
     }
 
     private static MockMvc client(UserDirectory directory) {

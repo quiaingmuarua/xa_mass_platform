@@ -198,6 +198,9 @@ public final class TaskCreationService {
         projects.requireWorkerGroup(request.projectId(), request.workerGroupId());
         requireWorkerGroup(request.workerGroupId());
         var targets = resolveTargets(request);
+        for (RefillTarget target : targets) {
+            projects.requirePool(request.projectId(), request.workerGroupId(), target.poolName());
+        }
         var metadata = creationMetadata(request.metadata(), request.requestId(), fingerprint, inputOwner, "0".repeat(64));
         // Validate the complete stored shape before reserving any durable intent.
         buildDescriptor("validation", caller, request, targets, metadata, true);
@@ -216,6 +219,9 @@ public final class TaskCreationService {
             projects.requireWorkerGroup(request.projectId(), request.workerGroupId());
             requireWorkerGroup(request.workerGroupId());
             targets = resolveTargets(request);
+            for (RefillTarget target : targets) {
+                projects.requirePool(request.projectId(), request.workerGroupId(), target.poolName());
+            }
         }
         TaskDescriptor descriptor = buildDescriptor(taskId, caller, request, targets, request.metadata(), false);
         TaskCreationResult result;

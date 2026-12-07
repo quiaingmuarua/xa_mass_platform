@@ -216,12 +216,14 @@ class DeploymentConfigurationTest {
     @Test void deploymentProjectListReplacesInheritedTopology() {
         configuration("platform-proof", Map.of()).withPropertyValues(
                 "xa.mass.project-assembly.projects[0].project-id=proof",
-                "xa.mass.project-assembly.projects[0].worker-group-ids[0]=one-group").run(context -> {
+                "xa.mass.project-assembly.projects[0].pool-bindings[0].pool-name=any",
+                "xa.mass.project-assembly.projects[0].pool-bindings[0].worker-group-ids[0]=one-group").run(context -> {
             assertThat(context).hasNotFailed();
             var projects = context.getBean(com.xa.mass.server.project.ProjectAssemblyProperties.class).projects();
             assertThat(projects).hasSize(1);
             assertThat(projects.getFirst().projectId()).isEqualTo("proof");
-            assertThat(projects.getFirst().workerGroupIds()).containsExactly("one-group");
+            assertThat(projects.getFirst().poolBindings()).containsExactly(
+                    com.xa.mass.server.project.ProjectDefinition.PoolBinding.forGroups("any", java.util.List.of("one-group")));
         });
     }
 

@@ -490,8 +490,15 @@ class TaskRpcCallServiceTest {
         var matching=mock(com.xa.mass.workermatching.WorkerMatchingCatalog.class);
         when(matching.normalizeQuery(anyString(),any())).thenAnswer(call -> call.getArgument(1));
 
+        var projects = new com.xa.mass.server.project.ProjectDirectory(
+                new com.xa.mass.server.project.ProjectAssemblyProperties(List.of(
+                        new com.xa.mass.server.project.ProjectDefinition(
+                                "p",
+                                List.of(com.xa.mass.server.project.ProjectDefinition.PoolBinding.forGroups("any", List.of("group-1"))),
+                                List.of(com.xa.mass.server.project.ProjectDefinition.TargetedBinding.allFunctions(List.of("group-1"))),
+                                null))), List.of());
         return new TaskRpcCallService(
-                new TaskCallSubmissionService(submission, taskCatalog, taskItems, matching, taskRuntime),
+                new TaskCallSubmissionService(submission, taskCatalog, taskItems, matching, taskRuntime, projects),
                 registry, properties
         );
     }

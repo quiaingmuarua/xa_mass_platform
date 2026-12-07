@@ -251,13 +251,18 @@ cross-process dynamic Matching and Host restart identity proof.
 
 ## Project topology
 
-Every Project explicitly declares its non-empty `worker-group-ids` list; the special
-`default` Project ID is retired and rejected at startup. Plain platform and Consumer
+Every Project explicitly declares non-empty `pool-bindings` and/or
+`targeted-bindings`; the special `default` Project ID and flat `worker-group-ids`
+key are retired and rejected at startup. Plain platform and Consumer
 have empty host Project lists by default; no implicit `default` Project, Group, Pool
 or Worker is created.
 
 
-Production profiles can declare `xa.mass.project-assembly.projects` as a list:
+Production profiles can declare `xa.mass.project-assembly.projects` as a list
+using Pool-first `pool-bindings` (explicit `worker-group-ids` or opt-in
+`all-pool-groups: true`) and/or unpooled `targeted-bindings` (scheduled
+non-pool selectors such as `workerId` or `worker.phone`, distinct from
+bypass-scheduling `/direct-calls`):
 
 ```yaml
 xa:
@@ -265,7 +270,12 @@ xa:
     project-assembly:
       projects:
         - project-id: sms
-          worker-group-ids: [demo-sim]
+          pool-bindings:
+            - pool-name: sms-reception
+              worker-group-ids: [demo-sim]
+          targeted-bindings:
+            - worker-group-ids: [demo-sim]
+              functions: [workerId, worker.phone]
 ```
 
 List overlays replace configuration-owned Projects only. Module `ProjectDefinition`

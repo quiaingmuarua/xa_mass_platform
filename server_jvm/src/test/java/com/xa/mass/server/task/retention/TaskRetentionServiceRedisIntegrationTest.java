@@ -71,7 +71,7 @@ class TaskRetentionServiceRedisIntegrationTest {
         creations = new TaskCreationRegistry(client, scope.keyspace());
         rpcChannels = new TaskRpcChannelRegistry(client, scope.keyspace());
         creditStarts = new com.xa.mass.server.task.credit.TaskCreditStartStore(client, scope.keyspace());
-        projects = new ProjectDirectory(new ProjectAssemblyProperties(List.of(new ProjectDefinition("p", List.of("g"), null))), List.of());
+        projects = new ProjectDirectory(new ProjectAssemblyProperties(List.of(ProjectDefinition.targeted("p", List.of("g"), null))), List.of());
         groups = mock(WorkerResourceCatalog.class);
         when(groups.getWorkerGroupDescriptors(anyList())).thenReturn(Map.of("g", new WorkerResourceCatalog.WorkerGroupDescriptor("g", Map.of(), Set.of("event"))));
         matching = mock(WorkerMatchingCatalog.class);

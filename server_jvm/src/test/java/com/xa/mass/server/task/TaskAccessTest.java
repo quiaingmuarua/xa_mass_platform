@@ -24,7 +24,9 @@ class TaskAccessTest {
     final WorkerMatchingCatalog matching = mock(WorkerMatchingCatalog.class);
     final OperationGuard guard = new OperationGuard();
     final TaskDataService data = new TaskDataService(runtime, catalog, new TaskItemMapper(), items,
-            new TaskItemOutcomeProperties(Map.of()), matching, scores, guard, com.xa.mass.server.testsupport.TaskRetentionFixtures.results(runtime, catalog, scores, guard));
+            new TaskItemOutcomeProperties(Map.of()), matching, scores, guard,
+            com.xa.mass.server.testsupport.TaskRetentionFixtures.results(runtime, catalog, scores, guard),
+            new ProjectDirectory(new ProjectAssemblyProperties(List.of(ProjectDefinition.targeted("p", List.of("g"), null))), List.of()));
 
     TaskAccessTest() { com.xa.mass.server.testsupport.TaskRetentionFixtures.openData(runtime); }
 
@@ -77,7 +79,7 @@ class TaskAccessTest {
         verify(runtime).takeTaskItemResults("t", List.of("m"));
     }
     @Test void statisticsPreflightTheCompleteProjectAndOwnershipBatch() {
-        var projects = new ProjectDirectory(new ProjectAssemblyProperties(List.of(new ProjectDefinition("p", List.of("g"), null))), List.of());
+        var projects = new ProjectDirectory(new ProjectAssemblyProperties(List.of(ProjectDefinition.targeted("p", List.of("g"), null))), List.of());
         var queries = new ProjectTaskQueryService(projects, catalog, scores, mock(TaskDirectory.class), items, runtime, com.xa.mass.server.testsupport.TaskRetentionFixtures.properties(), new com.xa.mass.kernel.redis.RedisKeyspace("test_queries"));
         when(catalog.loadTaskAllocationDescriptors(anyList())).thenReturn(Map.of("mine", task("mine", "1001", "raw"), "other", task("other", "1002", "raw")));
         assertThatThrownBy(() -> queries.stats(caller, "p", List.of("mine", "other")))

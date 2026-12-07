@@ -20,7 +20,8 @@ class ProjectWorkerRequirementsValidatorTest {
         var groups = new TreeMap<String, FixedWindowBindingsProperties.Group>();
         IntStream.range(0, 205).forEach(i -> groups.put("g" + i,
                 new FixedWindowBindingsProperties.Group(Map.of("window", new FixedWindowBindingsProperties.Limits(null, null)))));
-        var project = directory(new ProjectDefinition("host-binding", List.copyOf(groups.keySet()), null));
+        var project = directory(ProjectDefinition.pooled("host-binding",
+                List.of(ProjectDefinition.PoolBinding.forGroups("window", List.copyOf(groups.keySet()))), null));
         var host = new com.xa.mass.server.worker.observation.WorkerGroupBindings(Map.of(), new FixedWindowBindingsProperties(
                 Map.of("window", new FixedWindowBindingsProperties.Pool("window.take", "at", "count", 100, 2, new FixedWindowBindingsProperties.Feedback(List.of("check")))), groups), List.of());
         var reads = new ArrayList<Integer>();
@@ -52,7 +53,9 @@ class ProjectWorkerRequirementsValidatorTest {
         var matching = new MatchingProperties(Map.of(
                 "window", new MatchingGroup(Set.of("window"), Set.of("window.take")),
                 "plain", new MatchingGroup(Set.of("any"), Set.of("worker.any"))));
-        var validator = validator(directory(new ProjectDefinition("checks", List.of("window","plain"), null)), matching, List.of(requirements));
+        var validator = validator(directory(ProjectDefinition.pooled("checks", List.of(
+                ProjectDefinition.PoolBinding.forGroups("window", List.of("window")),
+                ProjectDefinition.PoolBinding.forGroups("any", List.of("plain"))), null)), matching, List.of(requirements));
         validator.validate();
         when(workers.getWorkerGroupDescriptors(anyList())).thenReturn(Map.of(
                 "window", new WorkerGroupDescriptor("window", Map.of(), Set.of("simulate")),
@@ -69,8 +72,9 @@ class ProjectWorkerRequirementsValidatorTest {
         var other = new ProjectWorkerRequirements("sms", Map.of("shared", new ProjectWorkerRequirements.Resources(Set.of("listen"), Set.of(), Set.of())));
         when(workers.getWorkerGroupDescriptors(List.of("shared"))).thenReturn(Map.of("shared",
                 new WorkerGroupDescriptor("shared", Map.of("host", "retained"), Set.of("send", "listen", "extra"))));
-        var validator = new ProjectWorkerRequirementsValidator(directory(new ProjectDefinition("messages", List.of("shared"), null),
-                new ProjectDefinition("sms", List.of("shared"), null)), workers, bindings(available()), List.of(REQUIRED, other));
+        var validator = new ProjectWorkerRequirementsValidator(directory(
+                ProjectDefinition.pooled("messages", List.of(ProjectDefinition.PoolBinding.forGroups("delivery", List.of("shared"))), null),
+                ProjectDefinition.targeted("sms", List.of("shared"), null)), workers, bindings(available()), List.of(REQUIRED, other));
         verifyNoInteractions(workers);
         validator.validate();
         verify(workers).getWorkerGroupDescriptors(List.of("shared"));
@@ -87,7 +91,7 @@ class ProjectWorkerRequirementsValidatorTest {
             ids.forEach(id -> result.put(id, new WorkerGroupDescriptor(id, Map.of(), Set.of("send"))));
             return result;
         });
-        new ProjectWorkerRequirementsValidator(directory(new ProjectDefinition("p", groups, null)), workers,
+        new ProjectWorkerRequirementsValidator(directory(ProjectDefinition.targeted("p", groups, null)), workers,
                 bindings(new MatchingProperties(Map.of())), requirements).validate();
         assertThat(pages).extracting(List::size).containsExactly(100, 100, 5);
         assertThat(pages.stream().flatMap(List::stream).toList()).containsExactlyInAnyOrderElementsOf(groups);
@@ -98,12 +102,16 @@ class ProjectWorkerRequirementsValidatorTest {
     @Test void unknownProjectBindingAndDuplicatePairFailAtConstructionWithoutReading() {
         assertThatThrownBy(() -> validator(directory(), available(), List.of(REQUIRED)))
                 .hasMessageContaining("Project is not declared").hasMessageContaining("project=messages");
-        assertThatThrownBy(() -> validator(directory(new ProjectDefinition("messages", List.of("other"), null)), available(), List.of(REQUIRED)))
+        assertThatThrownBy(() -> validator(directory(ProjectDefinition.pooled("messages",
+                List.of(ProjectDefinition.PoolBinding.forGroups("delivery", List.of("other"))), null)), available(), List.of(REQUIRED)))
                 .hasMessageContaining("Group is not declared").hasMessageContaining("group=shared");
+        assertThatThrownBy(() -> validator(directory(ProjectDefinition.targeted("messages", List.of("shared"), null)), available(), List.of(REQUIRED)))
+                .hasMessageContaining("Pool is not authorized by Project: delivery");
         assertThatThrownBy(() -> validator(knownProject(), available(), List.of(REQUIRED, REQUIRED)))
                 .hasMessageContaining("duplicate Project/Group");
         var overlap = new ProjectWorkerRequirements("messages", List.of("other", "shared").stream().collect(java.util.stream.Collectors.toMap(group -> group, group -> new ProjectWorkerRequirements.Resources(Set.of(), Set.of(), Set.of()), (left, right) -> { throw new IllegalArgumentException("Duplicate Group"); }, java.util.LinkedHashMap::new)));
-        assertThatThrownBy(() -> validator(directory(new ProjectDefinition("messages", List.of("shared", "other"), null)),
+        assertThatThrownBy(() -> validator(directory(ProjectDefinition.pooled("messages",
+                List.of(ProjectDefinition.PoolBinding.forGroups("delivery", List.of("shared", "other"))), null)),
                 available(), List.of(REQUIRED, overlap))).hasMessageContaining("duplicate Project/Group").hasMessageContaining("group=shared");
         verifyNoInteractions(workers);
     }
@@ -160,7 +168,10 @@ class ProjectWorkerRequirementsValidatorTest {
     private static com.xa.mass.server.worker.observation.WorkerGroupBindings bindings(MatchingProperties matching) {
         return new com.xa.mass.server.worker.observation.WorkerGroupBindings(matching.groups(), new FixedWindowBindingsProperties(null, null), List.of());
     }
-    private static ProjectDirectory knownProject() { return directory(new ProjectDefinition("messages", List.of("shared"), null)); }
+    private static ProjectDirectory knownProject() {
+        return directory(ProjectDefinition.pooled("messages",
+                List.of(ProjectDefinition.PoolBinding.forGroups("delivery", List.of("shared"))), null));
+    }
     private static ProjectDirectory directory(ProjectDefinition... projects) {
         return new ProjectDirectory(new ProjectAssemblyProperties(List.of()), List.of(projects));
     }
