@@ -425,7 +425,7 @@ final class AndroidRuntimeApiClient {
 
     void prepareRpcTask() {
         var response = http.send("POST", "/api/v1/tasks/rpc",
-                Map.of("projectId", "default", "workerGroupId", AndroidWorkerProofConstants.WORKER_GROUP_ID), "rpc.prepare");
+                Map.of("projectId", "android-demo", "workerGroupId", AndroidWorkerProofConstants.WORKER_GROUP_ID), "rpc.prepare");
         requireStatus(response, 200, "prepare RPC Task");
         preparedRpcTaskId = JsonValues.requiredString(response.body(), "taskId");
     }

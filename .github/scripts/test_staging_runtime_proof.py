@@ -26,6 +26,12 @@ class PackagedIngressOracleTest(unittest.TestCase):
                                                  18082, 18083, "wss://localhost/worker", "redis://localhost/15",
                                                  "test_performance_rpc_supply")
             flags = dict(argument[2:].split("=", 1) for argument in command if argument.startswith("--"))
+            self.assertEqual(flags["xa.mass.project-assembly.projects[0].project-id"], proof.PROOF_PROJECT)
+            declared_groups = [
+                flags[f"xa.mass.project-assembly.projects[0].worker-group-ids[{index}]"]
+                for index in range(5)
+            ]
+            self.assertEqual(declared_groups, [proof.GROUP_A, proof.GROUP_B, proof.GROUP_LOADED, *proof.PERFORMANCE_GROUPS])
             prefix = "xa.mass.task-rpc.refill-by-worker-group["
             defaults = {key: json.loads(value) for key, value in flags.items() if key.startswith(prefix)}
             self.assertEqual(defaults, {
@@ -177,13 +183,13 @@ class PackagedIngressOracleTest(unittest.TestCase):
             with self.subTest(code=code, user=user, alive=alive), self.assertRaises(RuntimeError):
                 self.finite(stdout, code, user=user, alive=alive)
 
-    def test_external_user_is_a_default_project_operator_with_a_private_key(self):
+    def test_external_user_is_a_proof_project_operator_with_a_private_key(self):
         with tempfile.TemporaryDirectory() as directory:
             users = json.loads(proof._users_file(Path(directory)).read_text(encoding="utf-8"))["users"]
         external = next(user for user in users if user["userId"] == proof.EXTERNAL_USER)
         # The Server's TaskUserId format; an invalid ID makes the packaged Runtime refuse the users file.
         self.assertRegex(external["userId"], r"^[1-9a-z][0-9a-z]{3,8}$")
-        self.assertEqual((external["role"], external["projectIds"]), ("operator", ["default"]))
+        self.assertEqual((external["role"], external["projectIds"]), ("operator", [proof.PROOF_PROJECT]))
         self.assertEqual(external["accessKeySha256"], hashlib.sha256(proof.EXTERNAL_KEY.encode()).hexdigest())
         self.assertNotEqual(proof.EXTERNAL_KEY, proof.ADMIN_KEY)
 

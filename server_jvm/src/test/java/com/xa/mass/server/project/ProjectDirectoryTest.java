@@ -10,15 +10,18 @@ import org.springframework.core.env.MapPropertySource;
 import static org.assertj.core.api.Assertions.*;
 
 class ProjectDirectoryTest {
-    @Test void defaultDeclaresRegisteredScopeWithoutDiscoveringOrProvisioningResources() {
+    @Test void defaultProjectIdIsRetiredAndEveryProjectRequiresDeclaredWorkerGroups() {
         var directory = new ProjectDirectory(new ProjectAssemblyProperties(List.of(
-                new ProjectDefinition("default", List.of(), null), new ProjectDefinition("business", List.of("bound"), null))), List.of());
-        assertThat(directory.require("default").workerGroupSource()).isEqualTo("registered");
-        assertThat(directory.require("default").workerGroupIds()).isEmpty();
-        directory.requireWorkerGroup("default", "registered-after-startup");
-        assertThat(directory.require("business").workerGroupSource()).isEqualTo("declared");
-        assertThatThrownBy(() -> directory.requireWorkerGroup("business", "registered-after-startup")).isInstanceOf(com.xa.mass.server.error.ServerException.class);
-        assertThatThrownBy(() -> new ProjectDefinition("default", List.of("bound"), null)).hasMessageContaining("do not declare bindings");
+                new ProjectDefinition("business", List.of("bound"), null))), List.of());
+        directory.requireWorkerGroup("business", "bound");
+        assertThatThrownBy(() -> directory.requireWorkerGroup("business", "registered-after-startup"))
+                .isInstanceOf(com.xa.mass.server.error.ServerException.class);
+        assertThatThrownBy(() -> new ProjectDefinition("default", List.of(), null))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("retired");
+        assertThatThrownBy(() -> new ProjectDefinition("default", List.of("bound"), null))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("retired");
     }
     @Configuration(proxyBeanMethods = false)
     @EnableConfigurationProperties(ProjectAssemblyProperties.class)
@@ -94,7 +97,6 @@ class ProjectDirectoryTest {
 
     @Test void exclusiveScenarioOwnerCanAtomicallyReplaceItsDeclaredWorkerGroups() {
         var directory = new ProjectDirectory(new ProjectAssemblyProperties(List.of(
-                new ProjectDefinition("default", List.of(), null),
                 new ProjectDefinition("plain", List.of("g1"), null))),
                 List.of(new ProjectDefinition("batch-checks", List.of("app-a-sim"), "batch-checks")));
 
@@ -106,12 +108,10 @@ class ProjectDirectoryTest {
         assertThatThrownBy(() -> directory.requireWorkerGroup("batch-checks", "app-a-sim"))
                 .isInstanceOf(com.xa.mass.server.error.ServerException.class);
 
-        // Reject wrong owner, non-exclusive project, registered default project, or empty group list
+        // Reject wrong owner, non-exclusive project, or empty group list
         assertThatThrownBy(() -> directory.replaceProjectWorkerGroups("batch-checks", "other-owner", List.of("app-a-sim")))
                 .isInstanceOf(com.xa.mass.server.error.ServerException.class);
         assertThatThrownBy(() -> directory.replaceProjectWorkerGroups("plain", "plain", List.of("g2")))
-                .isInstanceOf(com.xa.mass.server.error.ServerException.class);
-        assertThatThrownBy(() -> directory.replaceProjectWorkerGroups("default", "default", List.of("g1")))
                 .isInstanceOf(com.xa.mass.server.error.ServerException.class);
         assertThatThrownBy(() -> directory.replaceProjectWorkerGroups("batch-checks", "batch-checks", List.of()))
                 .isInstanceOf(IllegalArgumentException.class);

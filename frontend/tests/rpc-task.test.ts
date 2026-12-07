@@ -10,7 +10,9 @@ import type { ProjectSource } from "@/task-management/projects";
 beforeEach(() => consoleIdentity.login(devKey("1000")));
 
 it("builds canonical UI slot keys without minting external Task IDs", () => {
-  expect(rpcChannelSlotKey("default", " alice ", "g")).toBe("default/alice/g");
+  expect(rpcChannelSlotKey("scenario-workers", " alice ", "g")).toBe(
+    "scenario-workers/alice/g"
+  );
   expect(rpcChannelSlotKey("a.b", "abcd", "d")).not.toBe(
     rpcChannelSlotKey("a", "abcd", "b.d")
   );
@@ -30,7 +32,7 @@ it("provisions RPC channels via POST /v1/tasks/rpc and returns the Server-minted
     post
   } as unknown as AxiosInstance);
   const request = {
-    projectId: "default",
+    projectId: "scenario-workers",
     workerGroupId: "g",
     ownerUserId: "alice",
     metadata: { label: "alice" },
@@ -64,18 +66,20 @@ it("retains the frozen request through uncertainty without automatic retries or 
   };
   const session = createTaskSession({} as ProjectSource, client, "api");
   const request = {
-    projectId: "default",
+    projectId: "scenario-workers",
     workerGroupId: "g",
     metadata: { label: "alice" },
     refill: [{ poolName: "country", target: { country: ["CN"] }, count: 100 }]
   };
-  await session.prepareRpc("default/1000/g", request);
+  await session.prepareRpc("scenario-workers/1000/g", request);
   request.metadata.label = "changed";
   request.refill[0]!.target.country[0] = "US";
   expect(client.prepareTask).toHaveBeenCalledTimes(1);
-  expect(session.rpcPreparations["default/1000/g"]?.outcome).toBe("unconfirmed");
-  const retry = session.prepareRpc("default/1000/g", request);
-  await session.prepareRpc("default/1000/g", request);
+  expect(session.rpcPreparations["scenario-workers/1000/g"]?.outcome).toBe(
+    "unconfirmed"
+  );
+  const retry = session.prepareRpc("scenario-workers/1000/g", request);
+  await session.prepareRpc("scenario-workers/1000/g", request);
   expect(client.prepareTask).toHaveBeenCalledTimes(2);
   expect(client.prepareTask.mock.calls[1]).toEqual([
     CALLER,
@@ -87,9 +91,11 @@ it("retains the frozen request through uncertainty without automatic retries or 
   ]);
   finish("rpc-minted-1");
   await retry;
-  expect(session.rpcPreparations["default/1000/g"]?.outcome).toBe("ready");
-  expect(session.rpcPreparations["default/1000/g"]?.taskId).toBe("rpc-minted-1");
+  expect(session.rpcPreparations["scenario-workers/1000/g"]?.outcome).toBe("ready");
+  expect(session.rpcPreparations["scenario-workers/1000/g"]?.taskId).toBe(
+    "rpc-minted-1"
+  );
   const mock = createTaskSession({} as ProjectSource, client, "mock");
-  await mock.prepareRpc("default/1000/mock", request);
+  await mock.prepareRpc("scenario-workers/1000/mock", request);
   expect(client.prepareTask).toHaveBeenCalledTimes(2);
 });

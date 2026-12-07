@@ -41,20 +41,18 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7.0.1
-      - name: Verify canary unit contracts
-        run: python3 -m unittest distribution/server/src/test/python/test_staging_canary.py
+      - uses: ./.github/actions/setup-jvm
+      - name: Build the external SDK caller
+        run: ./gradlew :distribution:server:stagingCanaryTest :distribution:server:stageStagingCanary --console=plain
       - name: Run hourly public-internet staging canary
         env:
           RUNTIME_API_URL: ${{ vars.RUNTIME_API_URL }}
           STAGING_CANARY_RPC_TASK_ID: ${{ vars.STAGING_CANARY_RPC_TASK_ID }}
           STAGING_CANARY_ACCESS_KEY: ${{ secrets.STAGING_CANARY_ACCESS_KEY }}
         run: >-
-          python3 distribution/server/staging_canary.py
-          --runtime-url "${RUNTIME_API_URL}"
-          --rpc-task-id "${STAGING_CANARY_RPC_TASK_ID}"
-          --require-role operator
-          --batch-check-id staging-target-registration
-          --registration-hash-domain app-checks/v1
+          java -cp 'distribution/server/build/staging-canary-client/lib/*'
+          com.xa.mass.distribution.canary.StagingCanary
+          --config distribution/server/staging-canary.properties
           --batch-checks-seeds ${{ inputs.batch_checks_seeds || 1000 }}
           --rpc-items ${{ inputs.rpc_items || 100 }}
           --rpc-rounds ${{ inputs.rpc_rounds || 3 }}

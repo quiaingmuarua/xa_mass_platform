@@ -24,7 +24,6 @@ const projectId = computed(
     requestedProject.value ||
     session.directory.value?.find((p) => p.projectId === session.navigation.projectId)
       ?.projectId ||
-    session.directory.value?.find((p) => p.projectId === "default")?.projectId ||
     session.directory.value?.[0]?.projectId ||
     ""
 );

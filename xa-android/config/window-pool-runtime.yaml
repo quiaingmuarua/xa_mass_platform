@@ -7,8 +7,6 @@ xa:
         enabled: false
     project-assembly:
       projects:
-        - project-id: default
-          worker-group-ids: []
         - project-id: pool-validation
           worker-group-ids: [android-demo-workers]
     worker-assembly:

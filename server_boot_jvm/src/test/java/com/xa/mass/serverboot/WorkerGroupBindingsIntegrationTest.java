@@ -59,7 +59,8 @@ class WorkerGroupBindingsIntegrationTest {
                 "--xa.mass.worker-endpoints.endpoints.products-websocket.transport-type=WEBSOCKET",
                 "--xa.mass.worker-endpoints.endpoints.products-websocket.public-uri=ws://127.0.0.1:" + adapterPort + "/api/v1/worker-delivery/websocket"));
         if (!scenario) {
-            args.add("--xa.mass.project-assembly.projects[0].project-id=default");
+            args.add("--xa.mass.project-assembly.projects[0].project-id=pool-validation");
+            args.add("--xa.mass.project-assembly.projects[0].worker-group-ids[0]=" + GROUP);
             // Reuse Preview's transport parameters without importing its scenarios or resource bindings.
             ((Map<?, ?>) preview.getSource()).forEach((key, value) -> {
                 String property = key.toString();
@@ -115,48 +116,49 @@ class WorkerGroupBindingsIntegrationTest {
             host.start();
             try {
                 var seeds = IntStream.range(0, 23).mapToObj(i -> "group-c-seed-" + i).toList();
-                String task = (String) call(http, base, "POST", "/api/v1/tasks", Map.of("requestId", "raw-group-c",
-                        "projectId", "default", "workerGroupId", GROUP, "refill", supply())).get("taskId");
-                var items = new ArrayList<Map<String,Object>>();
-                var expected = new LinkedHashMap<String,List<String>>();
-                for (int start = 0; start < seeds.size(); start += 10) {
-                    String id = "batch-" + start; var values = seeds.subList(start, Math.min(start + 10, seeds.size())); expected.put(id, values);
-                    items.add(Map.of("messageId", id, "eventCode", EVENT, "payload", Map.of("values", values),
+                if (!scenario) {
+                    String task = (String) call(http, base, "POST", "/api/v1/tasks", Map.of("requestId", "raw-group-c",
+                            "projectId", "pool-validation", "workerGroupId", GROUP, "refill", supply())).get("taskId");
+                    var items = new ArrayList<Map<String,Object>>();
+                    var expected = new LinkedHashMap<String,List<String>>();
+                    for (int start = 0; start < seeds.size(); start += 10) {
+                        String id = "batch-" + start; var values = seeds.subList(start, Math.min(start + 10, seeds.size())); expected.put(id, values);
+                        items.add(Map.of("messageId", id, "eventCode", EVENT, "payload", Map.of("values", values),
+                                "workerSelector", Map.of("executorName", FUNCTION, "input", Map.of())));
+                    }
+                    items.add(Map.of("messageId", "unobserved-event", "eventCode", OTHER_EVENT, "payload", Map.of("value", "abc"),
                             "workerSelector", Map.of("executorName", FUNCTION, "input", Map.of())));
-                }
-                items.add(Map.of("messageId", "unobserved-event", "eventCode", OTHER_EVENT, "payload", Map.of("value", "abc"),
-                        "workerSelector", Map.of("executorName", FUNCTION, "input", Map.of())));
-                call(http, base, "POST", "/api/v1/tasks/" + task + "/items", items);
-                call(http, base, "POST", "/api/v1/tasks/" + task + "/approve", Map.of("expectedItemCount", 4));
-                await(() -> {
-                    if (hostFailure.get() != null) throw new AssertionError("Proof Host failed", hostFailure.get());
-                    return "terminal".equals(call(http, base, "GET", "/api/v1/projects/default/tasks/" + task, null).get("scoreBand"));
-                });
-                var ids = items.stream().map(item -> (String) item.get("messageId")).toList();
-                var results = call(http, base, "POST", "/api/v1/tasks/" + task + "/results:load", ids);
-                var states = call(http, base, "POST", "/api/v1/tasks/" + task + "/items:states", ids);
-                for (String id : ids) {
-                    assertThat((Map<String,Object>) states.get(id)).containsEntry("band", "terminal");
-                    var result = (Map<String,Object>) results.get(id);
-                    assertThat(result).containsEntry("status", "succeeded");
-                    var payload = Jsons.parseObject((String) result.get("opaqueResultPayload"));
-                    var answers = id.equals("unobserved-event") ? List.of(payload) : (List<Map<String,Object>>) payload.get("results");
-                    assertThat(answers).extracting(answer -> answer.get("input"))
-                            .containsExactlyElementsOf(id.equals("unobserved-event") ? List.of("abc") : expected.get(id));
-                    for (var answer : answers) assertThat(answer).containsEntry("md5", HexFormat.of().formatHex(
-                            MessageDigest.getInstance("MD5").digest(((String) answer.get("input")).getBytes(StandardCharsets.UTF_8))));
-                }
-                await(() -> {
-                    var selected = observations.assignedSnapshot().stream().filter(row -> row.workerGroupId().equals(GROUP) && row.messageEventName().equals(EVENT)).toList();
-                    if (selected.size() != 3) return false;
-                    String worker = selected.getFirst().workerIds().getFirst();
-                    long last = selected.stream().mapToLong(row -> row.observedAtMillis()).max().orElseThrow();
-                    long count = selected.stream().filter(row -> row.observedAtMillis() / 120000 == last / 120000).count();
-                    var properties = context.getBean(WorkerProperties.class).loadWorkerFacts(GROUP, List.of(worker)).get(worker).platformProperties();
-                    return properties.get("proofObservedAt") instanceof Number at && at.longValue() == last
-                            && properties.get("proofObservedCount") instanceof Number value && value.longValue() == count;
-                });
-                if (scenario) {
+                    call(http, base, "POST", "/api/v1/tasks/" + task + "/items", items);
+                    call(http, base, "POST", "/api/v1/tasks/" + task + "/approve", Map.of("expectedItemCount", 4));
+                    await(() -> {
+                        if (hostFailure.get() != null) throw new AssertionError("Proof Host failed", hostFailure.get());
+                        return "terminal".equals(call(http, base, "GET", "/api/v1/projects/pool-validation/tasks/" + task, null).get("scoreBand"));
+                    });
+                    var ids = items.stream().map(item -> (String) item.get("messageId")).toList();
+                    var results = call(http, base, "POST", "/api/v1/tasks/" + task + "/results:load", ids);
+                    var states = call(http, base, "POST", "/api/v1/tasks/" + task + "/items:states", ids);
+                    for (String id : ids) {
+                        assertThat((Map<String,Object>) states.get(id)).containsEntry("band", "terminal");
+                        var result = (Map<String,Object>) results.get(id);
+                        assertThat(result).containsEntry("status", "succeeded");
+                        var payload = Jsons.parseObject((String) result.get("opaqueResultPayload"));
+                        var answers = id.equals("unobserved-event") ? List.of(payload) : (List<Map<String,Object>>) payload.get("results");
+                        assertThat(answers).extracting(answer -> answer.get("input"))
+                                .containsExactlyElementsOf(id.equals("unobserved-event") ? List.of("abc") : expected.get(id));
+                        for (var answer : answers) assertThat(answer).containsEntry("md5", HexFormat.of().formatHex(
+                                MessageDigest.getInstance("MD5").digest(((String) answer.get("input")).getBytes(StandardCharsets.UTF_8))));
+                    }
+                    await(() -> {
+                        var selected = observations.assignedSnapshot().stream().filter(row -> row.workerGroupId().equals(GROUP) && row.messageEventName().equals(EVENT)).toList();
+                        if (selected.size() != 3) return false;
+                        String worker = selected.getFirst().workerIds().getFirst();
+                        long last = selected.stream().mapToLong(row -> row.observedAtMillis()).max().orElseThrow();
+                        long count = selected.stream().filter(row -> row.observedAtMillis() / 120000 == last / 120000).count();
+                        var properties = context.getBean(WorkerProperties.class).loadWorkerFacts(GROUP, List.of(worker)).get(worker).platformProperties();
+                        return properties.get("proofObservedAt") instanceof Number at && at.longValue() == last
+                                && properties.get("proofObservedCount") instanceof Number value && value.longValue() == count;
+                    });
+                } else {
                     assertThat(call(http, base, "GET", "/api/v1/batch-checks/configuration", null).toString()).doesNotContain("poolGroups", "newScopeRequired");
                     call(http, base, "POST", "/api/v1/users/proof/credits/adjustments", Map.of(
                             "requestId", UUID.randomUUID().toString(), "delta", 100, "reason", "Group binding proof fixture"));
@@ -168,11 +170,24 @@ class WorkerGroupBindingsIntegrationTest {
                     call(http, base, "POST", "/api/v1/tasks/" + business + "/approve", Map.of("expectedItemCount", 3,
                             "credits", Map.of("requestId", UUID.randomUUID().toString(),
                                     "expectedSeedCount", quote.get("seedCount"), "expectedAmount", quote.get("amount"))));
-                    await(() -> "terminal".equals(call(http, base, "GET", "/api/v1/projects/batch-checks/tasks/" + business, null).get("scoreBand")));
+                    await(() -> {
+                        if (hostFailure.get() != null) throw new AssertionError("Proof Host failed", hostFailure.get());
+                        return "terminal".equals(call(http, base, "GET", "/api/v1/projects/batch-checks/tasks/" + business, null).get("scoreBand"));
+                    });
                     var rows = (List<Map<String,Object>>) call(http, base, "GET", "/api/v1/batch-checks/tasks/" + business + "/results", null).get("results");
                     assertThat(rows).hasSize(23).allSatisfy(row -> assertThat(row).containsKey("matched").doesNotContainKey("contentError"));
                     var csv = send(http, base, "POST", "/api/v1/batch-checks/tasks/" + business + "/results:export?filter=all", null, "application/json");
                     assertThat(csv.headers().firstValue("X-Export-Count")).contains("23");
+                    await(() -> {
+                        var selected = observations.assignedSnapshot().stream().filter(row -> row.workerGroupId().equals(GROUP) && row.messageEventName().equals(EVENT)).toList();
+                        if (selected.size() != 3) return false;
+                        String worker = selected.getFirst().workerIds().getFirst();
+                        long last = selected.stream().mapToLong(row -> row.observedAtMillis()).max().orElseThrow();
+                        long count = selected.stream().filter(row -> row.observedAtMillis() / 120000 == last / 120000).count();
+                        var properties = context.getBean(WorkerProperties.class).loadWorkerFacts(GROUP, List.of(worker)).get(worker).platformProperties();
+                        return properties.get("proofObservedAt") instanceof Number at && at.longValue() == last
+                                && properties.get("proofObservedCount") instanceof Number value && value.longValue() == count;
+                    });
                 }
                 assertThat(hostFailure.get()).isNull();
             } finally { host.interrupt(); host.join(10000); assertThat(host.isAlive()).isFalse(); }

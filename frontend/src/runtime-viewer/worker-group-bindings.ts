@@ -63,15 +63,13 @@ export const workerGroupBindingsSchema = z.strictObject({
   ),
   projects: z.array(
     z.strictObject({
-      projectId: name,
-      workerGroupSource: z.enum(["registered", "declared"])
+      projectId: name
     })
   ),
   readAt: z.string().datetime({ offset: true })
 });
 export const projectTopologySchema = z.strictObject({
   projectId: name,
-  workerGroupSource: z.enum(["registered", "declared"]),
   workerGroupIds: z.array(name),
   exclusiveInputOwner: name.nullable()
 });
@@ -242,11 +240,9 @@ export function mockWorkerGroupBindings(workerGroupId: string): WorkerGroupBindi
     workerGroupId,
     workerGroup,
     readAt: new Date().toISOString(),
-    projects: MOCK_PROJECTS.filter((p) =>
-      p.workerGroupSource === "registered"
-        ? workerGroup !== null
-        : p.workerGroupIds.includes(workerGroupId)
-    ).map(({ projectId, workerGroupSource }) => ({ projectId, workerGroupSource })),
+    projects: MOCK_PROJECTS.filter((p) => p.workerGroupIds.includes(workerGroupId)).map(
+      ({ projectId }) => ({ projectId })
+    ),
     matching: {
       pools: [
         ...(anyEnabled ? ["any"] : []),
@@ -278,7 +274,6 @@ export function createWorkerGroupBindingsDirectoryLoader(config: RuntimeViewerCo
       ].sort(),
       projects: MOCK_PROJECTS.map((p) => ({
         projectId: p.projectId,
-        workerGroupSource: p.workerGroupSource,
         workerGroupIds: [...p.workerGroupIds],
         exclusiveInputOwner:
           p.projectId === "messages"

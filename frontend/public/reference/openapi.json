@@ -550,9 +550,6 @@
         "properties" : {
           "projectId" : {
             "type" : "string"
-          },
-          "workerGroupSource" : {
-            "type" : "string"
           }
         },
         "type" : "object"
@@ -570,9 +567,6 @@
               "type" : "string"
             },
             "type" : "array"
-          },
-          "workerGroupSource" : {
-            "type" : "string"
           }
         },
         "type" : "object"
@@ -604,9 +598,6 @@
               "type" : "string"
             },
             "type" : "array"
-          },
-          "workerGroupSource" : {
-            "type" : "string"
           }
         },
         "type" : "object"

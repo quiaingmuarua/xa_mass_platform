@@ -280,9 +280,8 @@ class RuntimeBoundaryIntegrationTest {
         }
         registry.add("xa.mass.worker-assembly.group-config-json", () -> Jsons.toJson(groups));
         registry.add("xa.mass.project-assembly.projects[0].project-id", () -> "boundary");
-        registry.add("xa.mass.project-assembly.projects[1].project-id", () -> "default");
-        registry.add("xa.mass.worker-matching.groups[default-pool-boundary].pools[0]", () -> "any");
-        registry.add("xa.mass.worker-matching.groups[default-pool-boundary].functions[0]", () -> "worker.any");
+        registry.add("xa.mass.worker-matching.groups[raw-pool-boundary].pools[0]", () -> "any");
+        registry.add("xa.mass.worker-matching.groups[raw-pool-boundary].functions[0]", () -> "worker.any");
         registry.add("xa.mass.worker-matching.groups[rpc-explicit-pool].pools[0]", () -> "any");
         registry.add("xa.mass.worker-matching.groups[rpc-explicit-pool].functions[0]", () -> "worker.any");
         registry.add("xa.mass.worker-matching.groups[connection-cooldown-boundary].pools[0]", () -> "any");
@@ -291,6 +290,8 @@ class RuntimeBoundaryIntegrationTest {
         for (String group : groups.keySet()) {
             registry.add("xa.mass.project-assembly.projects[0].worker-group-ids[" + groupIndex++ + "]", () -> group);
         }
+        registry.add("xa.mass.project-assembly.projects[0].worker-group-ids[" + groupIndex++ + "]", () -> "raw-direct-boundary");
+        registry.add("xa.mass.project-assembly.projects[0].worker-group-ids[" + groupIndex++ + "]", () -> "raw-pool-boundary");
         registry.add("xa.mass.redis.url", () -> REDIS_URL);
         for(String group:List.of("group-refill-b",SERVICEABILITY_WORKER_GROUP_ID)) {
             registry.add("xa.mass.worker-matching.groups["+group+"].pools[0]",()->"any");
@@ -774,31 +775,29 @@ class RuntimeBoundaryIntegrationTest {
     }
 
     @Test
-    void defaultDiscoversLateGroupsAndExecutesRawFiniteInputsThroughIdentityAndPool() throws Exception {
-        String event = "extension.worker.default.raw";
-        for (String group : List.of("default-late-" + UUID.randomUUID(), "default-pool-boundary")) {
-            assertThat(send("POST", "/api/v1/tasks", Jsons.toJson(Map.of("requestId", UUID.randomUUID().toString(),
-                    "projectId", "default", "workerGroupId", group, "refill", List.of()))).statusCode()).isEqualTo(400);
-            assertThat(send("POST", "/api/v1/worker-groups/" + group + ":register",
-                    Jsons.toJson(Map.of("eventCodes", List.of(event)))).statusCode()).isEqualTo(200);
-            var available = send("GET", "/api/v1/projects/default/worker-groups", null);
-            assertThat(available.statusCode()).isEqualTo(200);
-            assertThat(available.body()).contains(group);
+    void declaredProjectExecutesRawFiniteInputsThroughIdentityAndPool() throws Exception {
+        String event = "extension.worker.raw.boundary";
+        for (String group : List.of("raw-direct-boundary", "raw-pool-boundary")) {
             assertThat(send("POST", "/api/v1/tasks", Jsons.toJson(Map.of("requestId", UUID.randomUUID().toString(),
                     "projectId", "boundary", "workerGroupId", group, "refill", List.of()))).statusCode()).isEqualTo(400);
-            var handler = WorkerEventDefinition.extension("default.raw", WorkerEventParameterResolvers.jsonMap(),
+            assertThat(send("POST", "/api/v1/worker-groups/" + group + ":register",
+                    Jsons.toJson(Map.of("eventCodes", List.of(event)))).statusCode()).isEqualTo(200);
+            var available = send("GET", "/api/v1/projects/boundary/worker-groups", null);
+            assertThat(available.statusCode()).isEqualTo(200);
+            assertThat(available.body()).contains(group);
+            var handler = WorkerEventDefinition.extension("raw.boundary", WorkerEventParameterResolvers.jsonMap(),
                     input -> "原始文本\n" + Jsons.toJson(new java.util.TreeMap<>(input)));
-            var facts = Map.of("fixture", "default");
-            try (var worker = JavaWorker.create(URI.create("http://127.0.0.1:" + port), group, "default-host",
+            var facts = Map.of("fixture", "raw-boundary");
+            try (var worker = JavaWorker.create(URI.create("http://127.0.0.1:" + port), group, "raw-boundary-host",
                     WorkerTransportType.WEBSOCKET, () -> facts, List.of(handler),
                     WorkerConnectionOptions.of(Duration.ofSeconds(2), connectionPolicy()))) {
                 worker.start(); awaitCondition(() -> worker.snapshot().workerId() != null);
                 String workerId = worker.snapshot().workerId();
                 awaitRuntimeProperties(group, workerId, WEBSOCKET_ENDPOINT_MANAGER_ID, facts);
-                boolean pool = group.equals("default-pool-boundary");
+                boolean pool = group.equals("raw-pool-boundary");
                 var refill = pool ? List.of(Map.of("poolName", "any", "target", Map.of(), "count", 100)) : List.of();
                 var created = send("POST", "/api/v1/tasks", Jsons.toJson(Map.of("requestId", UUID.randomUUID().toString(),
-                        "projectId", "default", "workerGroupId", group, "refill", refill)));
+                        "projectId", "boundary", "workerGroupId", group, "refill", refill)));
                 assertThat(created.statusCode()).isEqualTo(200);
                 String task = JSON.readTree(created.body()).get("taskId").asText();
                 var input = Map.of("registered", "opaque-not-a-scenario-answer", "nested", List.of("你好", true, 7));
@@ -816,7 +815,7 @@ class RuntimeBoundaryIntegrationTest {
                 assertThat(body.get("results").size()).isEqualTo(1);
                 assertThat(body.get("results").get(0).get("result").get("opaqueResultPayload").asText()).isEqualTo(expected);
                 var saved = taskCatalog.loadTaskAllocationDescriptors(List.of(task)).get(task);
-                assertThat(saved.metadata()).containsEntry("server.projectId", "default").containsEntry("server.inputOwner", "raw");
+                assertThat(saved.metadata()).containsEntry("server.projectId", "boundary").containsEntry("server.inputOwner", "raw");
                 assertThat(saved.metadata()).doesNotContainKey("scenario");
             }
         }

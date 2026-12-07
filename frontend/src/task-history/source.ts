@@ -311,7 +311,12 @@ export class MockTaskHistorySource implements TaskHistorySource {
     });
   }
   seedExamples() {
-    for (const project of ["default", "batch-checks", "messages", "retired-project"]) {
+    for (const project of [
+      "scenario-workers",
+      "batch-checks",
+      "messages",
+      "retired-project"
+    ]) {
       const ended = this.now() - 8 * 86400000;
       const batchCheckExports =
         project === "batch-checks"

@@ -42,7 +42,7 @@ class FakeRuntime:
         if path == "/api/v1/tasks/task-1/items":
             self.items = {row["messageId"]: row for row in payload}
             return 200, json.dumps({key: {"status": "applied"} for key in self.items}).encode()
-        if path == "/api/v1/projects/default/tasks/task-1":
+        if path == "/api/v1/projects/staging-runtime-proof/tasks/task-1":
             band = "terminal" if self.reads >= self.terminal_after else "running_visible"
             return 200, json.dumps({"task": self.descriptor, "scoreBand": band}).encode()
         if path.endswith("/approve"):
@@ -82,7 +82,7 @@ class Clock:
 
 def run(runtime, **overrides):
     clock = Clock()
-    options = {"project": "default", "group": "g1", "items": 4, "timeout_seconds": 10,
+    options = {"project": "staging-runtime-proof", "group": "g1", "items": 4, "timeout_seconds": 10,
                "clock": clock, "sleep": clock.sleep, **overrides}
     return kit.run_round(runtime, **options)
 
@@ -214,7 +214,7 @@ class CommandTest(unittest.TestCase):
                     contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
                 try:
                     code = kit.main(["--runtime-url", "https://runtime.example", "--access-key-file", str(key_file),
-                                     "--group", "g1", "--timeout-seconds", "5", *arguments])
+                                     "--project", "staging-runtime-proof", "--group", "g1", "--timeout-seconds", "5", *arguments])
                 except SystemExit as exit_:
                     code = exit_.code
             return code, stdout.getvalue(), stderr.getvalue(), made

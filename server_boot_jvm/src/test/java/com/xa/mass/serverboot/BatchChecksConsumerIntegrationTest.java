@@ -29,7 +29,7 @@ class BatchChecksConsumerIntegrationTest {
             assertThat(context.getBeansOfType(BatchCheckTaskService.class)).isEmpty();
             assertThat(context.getBeansOfType(SmsReceptionService.class)).isEmpty();
             assertThat(context.getBeansOfType(MessageTaskService.class)).isEmpty();
-            assertThat(context.getBean(ProjectDirectory.class).projects()).containsOnlyKeys("default");
+            assertThat(context.getBean(ProjectDirectory.class).projects()).isEmpty();
             assertThat(directory.resolve("data/configuration.json")).doesNotExist();
             assertThat(directory.resolve("data/configuration.json.lock")).doesNotExist();
         }
@@ -39,7 +39,7 @@ class BatchChecksConsumerIntegrationTest {
             assertThat(context.getBeansOfType(BatchCheckTaskService.class)).hasSize(1);
             assertThat(context.getBeansOfType(SmsReceptionService.class)).isEmpty();
             assertThat(context.getBeansOfType(MessageTaskService.class)).isEmpty();
-            assertThat(context.getBean(ProjectDirectory.class).projects()).containsOnlyKeys("default", "batch-checks");
+            assertThat(context.getBean(ProjectDirectory.class).projects()).containsOnlyKeys("batch-checks");
             assertThat(context.getBean(ProjectDirectory.class).require("batch-checks").workerGroupIds()).containsExactly(GROUP);
             assertThat((List<?>) context.getBean(BatchCheckTaskService.class).catalog().get("checks")).hasSize(1);
         }
@@ -82,7 +82,6 @@ class BatchChecksConsumerIntegrationTest {
                 "--xa.mass.kernel-pacer.enabled=false", "--xa.mass.task-retention.enabled=false",
                 "--xa.mass.worker-delivery.adapter.instances.runtime-websocket.listen-port=" + port,
                 "--xa.mass.worker-endpoints.endpoints.runtime-websocket.public-uri=ws://127.0.0.1:" + port + "/api/v1/worker-delivery/websocket",
-                "--xa.mass.project-assembly.projects[0].project-id=default",
                 "--xa.mass.scenarios.messages.enabled=false",
                 "--xa.mass.scenarios.batch-checks.configuration.path=" + directory.resolve("data/configuration.json"),
                 "--xa.mass.scenarios.batch-checks.configuration.seed=" + seedFile.toUri(),

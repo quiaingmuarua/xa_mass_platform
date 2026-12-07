@@ -67,7 +67,7 @@ def main():
             workers = preview.all_pages(run.host, "/lab/v1/messages/inventory")
             require(len(workers) == args.workers, "Unexpected proof Worker inventory")
             group = workers[0]["workerGroupId"]
-            task = http("/api/v1/tasks/rpc", {"projectId": "default", "workerGroupId": group, "refill": []})["taskId"]
+            task = http("/api/v1/tasks/rpc", {"projectId": "sms", "workerGroupId": group, "refill": []})["taskId"]
             result_key = "xa_mass:" + run.scope + ":task:" + task + ":results"
 
             def monitor_results():

@@ -64,7 +64,7 @@ function buildTask(spec: {
   maxRetryTimes?: string;
   extraMetadata?: Record<string, string>;
 }): ProjectTask {
-  const projectId = spec.projectId ?? "default";
+  const projectId = spec.projectId ?? "scenario-workers";
   const managed = spec.managed ?? false;
   return {
     taskId: spec.taskId,
@@ -225,7 +225,7 @@ export function createMockProjectSource(
     }
   };
   for (const group of groups) {
-    const taskId = mockRpcTaskId("default", "demo", group.workerGroupId);
+    const taskId = mockRpcTaskId("scenario-workers", "demo", group.workerGroupId);
     const preset = rpcPresets[group.workerGroupId];
     if (!tasks.some((row) => row.taskId === taskId))
       tasks.push(
@@ -377,13 +377,7 @@ export function createMockProjectSource(
       requireProject(project);
       const known = [...groups, ...agentGroups];
       const declaration = projects.find((entry) => entry.projectId === project)!;
-      const ids =
-        declaration.workerGroupSource === "registered"
-          ? known
-              .filter((entry) => entry.workerGroup)
-              .map((entry) => entry.workerGroupId)
-              .sort()
-          : declaration.workerGroupIds;
+      const ids = declaration.workerGroupIds;
       return structuredClone(
         ids.map(
           (workerGroupId) =>

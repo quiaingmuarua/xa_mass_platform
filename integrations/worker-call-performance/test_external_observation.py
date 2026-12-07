@@ -46,7 +46,7 @@ def observation(slot=START):
 
 def envelope():
     commit = "a" * 40
-    return {"deployment": {"consumerId": "public43-performance", "project": "default", "groups": ["a", "b"],
+    return {"deployment": {"consumerId": "public43-performance", "project": "staging-runtime-proof", "groups": ["a", "b"],
                            "serverDeployment": {"version": "4.4.5", "gitCommit": commit}},
             "serverTag": "v4.4.5", "serverCommit": commit, "tag": "v4.4.5", "commit": commit,
             "workers": 5000, "repetitions": 1, "attempt": 1, "budget": {},

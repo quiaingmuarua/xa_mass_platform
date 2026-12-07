@@ -118,6 +118,26 @@ class RuntimeClientTest {
         assertFalse(read.outcomeUnconfirmed());
     }
 
+    @Test void schedulingObservationUsesTheBoundedCallerListAndReportsReadFailuresAsReads() {
+        var method = new AtomicReference<String>();
+        var path = new AtomicReference<String>();
+        var payload = new AtomicReference<String>();
+        var authorization = new AtomicReference<String>();
+        server.createContext("/api/v1/runtime-view/", exchange -> {
+            method.set(exchange.getRequestMethod());
+            path.set(exchange.getRequestURI().getRawPath());
+            authorization.set(exchange.getRequestHeaders().getFirst("Authorization"));
+            payload.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+            respond(exchange, 503, "{}");
+        });
+        var error = assertThrows(RuntimeApiException.class, () -> client.operations().observeScheduling("g 1", List.of("a","b")));
+        assertFalse(error.outcomeUnconfirmed());
+        assertEquals("POST", method.get());
+        assertEquals("/api/v1/runtime-view/worker-groups/g%201/workers:scheduling-observe", path.get());
+        assertEquals("[\"a\",\"b\"]", payload.get());
+        assertEquals("Bearer " + KEY, authorization.get());
+    }
+
     @Test void lostMutationIsReportedOnceWithoutReplayingItsBody() {
         var attempts = new AtomicInteger();
         server.createContext("/api/v1/mutate", exchange -> {

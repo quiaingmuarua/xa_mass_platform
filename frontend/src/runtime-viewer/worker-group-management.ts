@@ -228,10 +228,8 @@ export class MockWorkerGroupManagementSource implements WorkerGroupManagementSou
 
   constructor() {
     for (const seed of MOCK_WORKER_GROUPS) {
-      const declaredProjects = MOCK_PROJECTS.filter(
-        (p) =>
-          p.workerGroupSource === "declared" &&
-          p.workerGroupIds.includes(seed.workerGroupId)
+      const declaredProjects = MOCK_PROJECTS.filter((p) =>
+        p.workerGroupIds.includes(seed.workerGroupId)
       ).map((p) => p.projectId);
       const isSeeded = seed.workerGroupId === "android-demo-workers";
       const reasons = [

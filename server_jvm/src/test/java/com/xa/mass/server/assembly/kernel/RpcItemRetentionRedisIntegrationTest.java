@@ -289,7 +289,7 @@ class RpcItemRetentionRedisIntegrationTest {
     private void create(String task, TaskIdleDisposition mode) {
         assertThat(runtime.createTask(new TaskDescriptor(task, "group", mode,
                 Map.of("priority", "1", "maxRetryTimes", "2"), List.of(), null,
-                Map.of("server.inputOwner", "raw", "server.projectId", "default", "server.createdAtMillis", Long.toString(clock.get())))).status())
+                Map.of("server.inputOwner", "raw", "server.projectId", "boundary", "server.createdAtMillis", Long.toString(clock.get())))).status())
                 .isEqualTo(TaskCreationStatus.CREATED);
     }
 

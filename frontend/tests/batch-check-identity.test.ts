@@ -297,7 +297,7 @@ describe("console login and shared task access", () => {
       userId: "noproject",
       displayName: "待分配用户",
       role: "operator",
-      projectIds: ["default"]
+      projectIds: ["scenario-workers"]
     });
     const noProjectKey = await consoleIdentity.issueAccessKey("noproject");
     consoleIdentity.logout();

@@ -25,8 +25,7 @@ public final class WorkerGroupBindingsQueryService {
                                           WorkerGroupBindings bindings, ProjectDirectory projects) {
         this.workers = workers; this.matching = matching; this.bindings = bindings; this.projects = projects;
         var ids = new java.util.TreeSet<>(bindings.matchingGroups().keySet());
-        projects.projects().values().stream().filter(p -> "declared".equals(p.workerGroupSource()))
-                .forEach(p -> ids.addAll(p.workerGroupIds()));
+        projects.projects().values().forEach(p -> ids.addAll(p.workerGroupIds()));
         startupGroups = List.copyOf(ids);
     }
 
@@ -35,7 +34,6 @@ public final class WorkerGroupBindingsQueryService {
                 .sorted(java.util.Comparator.comparing(ProjectDirectory.ProjectView::projectId))
                 .map(p -> new WorkerGroupBindingsDirectoryResponse.ProjectTopology(
                         p.projectId(),
-                        p.workerGroupSource(),
                         p.workerGroupIds(),
                         projects.exclusiveInputOwner(p.projectId())))
                 .toList();
@@ -53,9 +51,9 @@ public final class WorkerGroupBindingsQueryService {
             return new WorkerGroupBindingsResponse(groupId, descriptor == null ? null : new WorkerGroupView(groupId,
                     descriptor.attributes(), descriptor.eventCodes().stream().sorted().toList()), matching.capabilities(groupId),
                     group.fixedWindowPools(), group.targetPools(), group.feedbackProjections(), projects.projects().values().stream()
-                            .filter(p -> "declared".equals(p.workerGroupSource()) ? p.workerGroupIds().contains(groupId) : descriptor != null)
+                            .filter(p -> p.workerGroupIds().contains(groupId))
                             .sorted(java.util.Comparator.comparing(ProjectDirectory.ProjectView::projectId))
-                            .map(p -> new WorkerGroupBindingsResponse.Project(p.projectId(), p.workerGroupSource())).toList(), Instant.now());
+                            .map(p -> new WorkerGroupBindingsResponse.Project(p.projectId())).toList(), Instant.now());
         } catch (RuntimeException failure) {
             throw RuntimeViewService.unavailable("workerBindings.load", groupId, requestId, failure);
         }

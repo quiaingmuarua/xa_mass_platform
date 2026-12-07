@@ -200,7 +200,7 @@ function observed(band: "pre_review" | "terminal" = "pre_review") {
     stats: { total: 101, countsByTag: { "1": 101 } },
     task: {
       taskId: "task-1",
-      projectId: "default",
+      projectId: "scenario-workers",
       workerGroupId: "g",
       idleDisposition: "CLOSE_WHEN_IDLE" as const,
       config: {},
@@ -213,10 +213,10 @@ function observed(band: "pre_review" | "terminal" = "pre_review") {
 function request(count = 101) {
   return {
     caller: CALLER,
-    projectId: "default",
+    projectId: "scenario-workers",
     create: {
       requestId: "request",
-      projectId: "default",
+      projectId: "scenario-workers",
       workerGroupId: "g",
       priority: 50,
       maxRetryTimes: 3,
@@ -286,7 +286,7 @@ describe("server-observed finite Task management", () => {
     const store = createTaskManagementStore("api", client);
     await store.submit(request());
     expect(client.appendItems).toHaveBeenCalledTimes(2);
-    expect(store.project("default").submission).toMatchObject({
+    expect(store.project("scenario-workers").submission).toMatchObject({
       taskId: "task-1",
       total: 101,
       applied: 101,
@@ -294,19 +294,19 @@ describe("server-observed finite Task management", () => {
     });
     expect(client.approveTask).not.toHaveBeenCalled();
     await expect(store.submit(request())).rejects.toThrow("上一次");
-    store.finishSubmission("default");
-    await expect(store.mutate("default", observed(), "approve", true)).resolves.toBe(
-      true
-    );
-    await expect(store.mutate("default", observed(), "close", true)).resolves.toBe(
-      true
-    );
-    await expect(store.mutate("default", observed(), "approve", false)).rejects.toThrow(
-      "快照"
-    );
+    store.finishSubmission("scenario-workers");
+    await expect(
+      store.mutate("scenario-workers", observed(), "approve", true)
+    ).resolves.toBe(true);
+    await expect(
+      store.mutate("scenario-workers", observed(), "close", true)
+    ).resolves.toBe(true);
+    await expect(
+      store.mutate("scenario-workers", observed(), "approve", false)
+    ).rejects.toThrow("快照");
     await expect(
       store.mutate(
-        "default",
+        "scenario-workers",
         { ...observed(), task: { ...observed().task, projectId: "messages" } },
         "close",
         true
@@ -322,7 +322,7 @@ describe("server-observed finite Task management", () => {
     });
     const store = createTaskManagementStore("api", client);
     await store.submit(request(201));
-    expect(store.project("default").submission).toMatchObject({
+    expect(store.project("scenario-workers").submission).toMatchObject({
       applied: 1,
       rejected: 1,
       unconfirmed: 98,
@@ -341,7 +341,7 @@ describe("server-observed finite Task management", () => {
     });
     const store = createTaskManagementStore("api", client);
     await store.submit(request());
-    expect(store.project("default").submission).toMatchObject({
+    expect(store.project("scenario-workers").submission).toMatchObject({
       complete: false,
       notSubmitted: 101,
       error: "response lost"
@@ -353,9 +353,9 @@ describe("server-observed finite Task management", () => {
     const client = fakeClient();
     const store = createTaskManagementStore("mock", client);
     await expect(store.submit(request())).rejects.toThrow("Mock");
-    await expect(store.mutate("default", observed(), "approve", true)).rejects.toThrow(
-      "Mock"
-    );
+    await expect(
+      store.mutate("scenario-workers", observed(), "approve", true)
+    ).rejects.toThrow("Mock");
     expect(client.createTask).not.toHaveBeenCalled();
   });
   it("retains a known creation identity and only ensures the directory on explicit recovery", async () => {
@@ -371,13 +371,13 @@ describe("server-observed finite Task management", () => {
     });
     const store = createTaskManagementStore("api", client);
     await store.submit(request());
-    expect(store.project("default").submission).toMatchObject({
+    expect(store.project("scenario-workers").submission).toMatchObject({
       taskId: "known",
       complete: false,
       notSubmitted: 101
     });
     expect(client.ensureDirectory).not.toHaveBeenCalled();
-    expect(await store.ensureDirectory("default")).toBe(true);
+    expect(await store.ensureDirectory("scenario-workers")).toBe(true);
     expect(client.ensureDirectory).toHaveBeenCalledExactlyOnceWith(CALLER, "known");
     expect(client.createTask).toHaveBeenCalledTimes(1);
     expect(client.appendItems).not.toHaveBeenCalled();
@@ -503,7 +503,7 @@ it("stops remaining append batches after logout without changing the admitted ca
   await pending;
   expect(client.appendItems).toHaveBeenCalledTimes(1);
   expect(vi.mocked(client.appendItems).mock.calls[0]![0]).toEqual(CALLER);
-  expect(store.project("default").submission?.notSubmitted).toBe(1);
+  expect(store.project("scenario-workers").submission?.notSubmitted).toBe(1);
 });
 
 describe("payload JSONL input", () => {

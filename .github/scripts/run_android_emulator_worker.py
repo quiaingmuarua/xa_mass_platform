@@ -224,7 +224,7 @@ class ProofRunner:
         for key in ("version", "gitCommit", "archives", "serverJarSha256", "sdkArtifacts"):
             if provenance.get(key) != self.consumption[key]:
                 raise RuntimeError(f"APK provenance differs from the pinned ZIP pair: {key}")
-        required = {"runtimeApiBaseUrl": "http://127.0.0.1:18082", "projectId": "default",
+        required = {"runtimeApiBaseUrl": "http://127.0.0.1:18082", "projectId": "android-demo",
                     "caller": {"userId": "1000", "role": "admin"}, "profile": "consumer",
                     "pacerPreset": "DEFAULT", "endpointManagerId": consumer.ADAPTER_ID,
                     "independentBuild": True}
@@ -483,13 +483,17 @@ class ProofRunner:
         self.phase("WindowPool", "android-window-pool", "initial", "window-pool")
         self.stop_app(APPLICATIONS[0])
         self.stop_server()
-        self.start_server("batch-checks", scope + "_batch_checks", configuration="batch-checks-runtime.yaml")
+        self.start_server("cooldown", scope + "_cooldown")
         self.reset_apps(APPLICATIONS[:1])
-        self.phase("BatchChecks", "android-batch-checks", "initial", "batch-checks-initial")
         self.phase("Cooldown", "android-worker-cooldown", "initial", "cooldown-initial")
         self.stop_app(APPLICATIONS[0])
         self.start_app(APPLICATIONS[0])
         self.phase("Cooldown", "android-worker-cooldown", "process-restart", "cooldown-process-restart", "cooldown-initial")
+        self.stop_app(APPLICATIONS[0])
+        self.stop_server()
+        self.start_server("batch-checks", scope + "_batch_checks", configuration="batch-checks-runtime.yaml")
+        self.reset_apps(APPLICATIONS[:1])
+        self.phase("BatchChecks", "android-batch-checks", "initial", "batch-checks-initial")
         self.stop_app(APPLICATIONS[0])
         self.stop_server()
         self.start_server("batch-checks-restart", scope + "_batch_checks", configuration="batch-checks-runtime.yaml")

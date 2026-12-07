@@ -1,6 +1,38 @@
 import groovy.json.JsonOutput
 
-plugins { id 'base' }
+plugins { id 'java-base' }
+
+java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+sourceSets {
+    stagingCanary
+    stagingCanaryTest {
+        compileClasspath += sourceSets.stagingCanary.output
+        runtimeClasspath += sourceSets.stagingCanary.output
+    }
+}
+configurations.stagingCanaryTestImplementation.extendsFrom(configurations.stagingCanaryImplementation)
+dependencies {
+    stagingCanaryImplementation project(':runtime_client_jvm')
+    stagingCanaryImplementation 'com.google.code.gson:gson:2.14.0'
+    stagingCanaryImplementation 'org.apache.commons:commons-csv:1.14.1'
+    stagingCanaryTestImplementation platform('org.junit:junit-bom:5.12.2')
+    stagingCanaryTestImplementation 'org.junit.jupiter:junit-jupiter'
+    stagingCanaryTestRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+tasks.register('stagingCanaryTest', Test) {
+    testClassesDirs = sourceSets.stagingCanaryTest.output.classesDirs
+    classpath = sourceSets.stagingCanaryTest.runtimeClasspath
+    useJUnitPlatform()
+}
+tasks.register('stagingCanaryJar', Jar) {
+    archiveClassifier = 'staging-canary'
+    from sourceSets.stagingCanary.output
+}
+tasks.register('stageStagingCanary', Sync) {
+    from tasks.named('stagingCanaryJar')
+    from configurations.stagingCanaryRuntimeClasspath
+    into layout.buildDirectory.dir('staging-canary-client/lib')
+}
 
 evaluationDependsOn(':server_boot_jvm')
 

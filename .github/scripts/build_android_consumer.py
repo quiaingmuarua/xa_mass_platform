@@ -66,7 +66,7 @@ def main(arguments=None) -> int:
             apk_hashes[apk.name] = consumer.digest(destination)
         provenance = dict(receipt, runtimeApiBaseUrl=options.runtime_api_base_url,
                           gatewayCredentialRequired=options.gateway_credential_required,
-                          projectId="default", caller={"userId": "1000", "role": "admin"},
+                          projectId="android-demo", caller={"userId": "1000", "role": "admin"},
                           profile="consumer", pacerPreset="DEFAULT", endpointManagerId=consumer.ADAPTER_ID,
                           independentBuild=True, sdkConsumption=consumption, apkSha256=apk_hashes)
         provenance["consumerSourceCommit"] = subprocess.check_output(

@@ -16,7 +16,7 @@ public record WorkerGroupBindingsResponse(
         List<Project> projects,
         Instant readAt
 ) {
-    public record Project(String projectId, String workerGroupSource) {}
+    public record Project(String projectId) {}
 
     public WorkerGroupBindingsResponse {
         fixedWindowPools = List.copyOf(fixedWindowPools);

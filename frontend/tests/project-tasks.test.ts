@@ -88,11 +88,7 @@ it("reads startup Projects and complete backend-shaped TaskViews with null proje
   const fetcher = vi
     .fn()
     .mockResolvedValueOnce(
-      new Response(
-        JSON.stringify([
-          { projectId: "p", workerGroupSource: "declared", workerGroupIds: ["g"] }
-        ])
-      )
+      new Response(JSON.stringify([{ projectId: "p", workerGroupIds: ["g"] }]))
     )
     .mockResolvedValueOnce(
       new Response(
@@ -150,17 +146,7 @@ it("Mock has a consistent directory and no service requests", async () => {
       true
     );
     const groups = await source.groups(project.projectId);
-    if (project.workerGroupSource === "declared")
-      expect(groups.map((group) => group.workerGroupId)).toEqual(
-        project.workerGroupIds
-      );
-    else {
-      expect(project.workerGroupIds).toEqual([]);
-      expect(groups.map((group) => group.workerGroupId)).toContain(
-        "agentforge-detect-env-workers"
-      );
-      expect(groups.every((group) => group.workerGroup !== null)).toBe(true);
-    }
+    expect(groups.map((group) => group.workerGroupId)).toEqual(project.workerGroupIds);
     for (const row of result.tasks)
       expect(await source.task(project.projectId, row.taskId)).toEqual(row);
   }
@@ -205,11 +191,7 @@ it("late detail responses cannot overwrite another task; refresh failure retains
 });
 it("failed task reads do not erase the directory or Group capabilities", async () => {
   const source = {
-    list: vi
-      .fn()
-      .mockResolvedValue([
-        { projectId: "p", workerGroupSource: "declared", workerGroupIds: ["g"] }
-      ]),
+    list: vi.fn().mockResolvedValue([{ projectId: "p", workerGroupIds: ["g"] }]),
     tasks: vi.fn().mockRejectedValue(new Error("bad Task response")),
     groups: vi.fn().mockResolvedValue([])
   } as unknown as ProjectSource;

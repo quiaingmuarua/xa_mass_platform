@@ -52,7 +52,7 @@ function row(
   id: string,
   group = "g1",
   managed = false,
-  projectId = "default"
+  projectId = "scenario-workers"
 ): ProjectTask {
   return {
     taskId: id,
@@ -89,7 +89,7 @@ async function mount(
       .fn()
       .mockResolvedValue(
         options.projects ?? [
-          { projectId: "default", workerGroupSource: "registered", workerGroupIds: [] }
+          { projectId: "scenario-workers", workerGroupIds: ["g1", "g2"] }
         ]
       ),
     groups: vi.fn().mockResolvedValue(
@@ -264,7 +264,7 @@ function requestText(value = "first") {
 }
 async function selectCreateGroup(
   f: Awaited<ReturnType<typeof mount>>,
-  project = "default"
+  project = "scenario-workers"
 ) {
   await vi.waitFor(() => {
     expect(f.session.rpc.groups[project]?.value).toBeDefined();
@@ -280,20 +280,20 @@ it("lists RPC tasks without creating and prepares only from explicit creation wi
   expect(f.host.textContent).toContain("broken");
   expect(f.preparationClient.prepareTask).not.toHaveBeenCalled();
   expect(button("提交调用")).toBeUndefined();
-  await f.router.push("/runtime/tasks?project=default&tab=rpc&view=create");
+  await f.router.push("/runtime/tasks?project=scenario-workers&tab=rpc&view=create");
   await selectCreateGroup(f);
   expect(f.host.querySelector('[aria-label="RPC 调用方标识"]')).toBeNull();
   const supply = [
     { poolName: "country", targetText: '{"worker.country":["CN"]}', count: 100 }
   ];
-  f.session.project("default").rpcCreate.supply.supplyRows = supply;
+  f.session.project("scenario-workers").rpcCreate.supply.supplyRows = supply;
   await nextTick();
   button("创建并启用").click();
   await vi.waitFor(() =>
     expect(f.preparationClient.prepareTask).toHaveBeenCalledTimes(1)
   );
   expect(f.preparationClient.prepareTask).toHaveBeenCalledWith(CALLER, {
-    projectId: "default",
+    projectId: "scenario-workers",
     workerGroupId: "g1",
     metadata: {},
     refill: [{ poolName: "country", target: { "worker.country": ["CN"] }, count: 100 }]
@@ -301,13 +301,13 @@ it("lists RPC tasks without creating and prepares only from explicit creation wi
   await vi.waitFor(() =>
     expect(f.router.currentRoute.value.query.view).toBeUndefined()
   );
-  expect(f.session.project("default").rpcCreatedId).toBe(
+  expect(f.session.project("scenario-workers").rpcCreatedId).toBe(
     "rpc-minted-00000000000000000000000000000001"
   );
   expect(f.rpcClient.callTask).not.toHaveBeenCalled();
 });
 it("late preparation stays with the disposed login and PRE_REVIEW does not enable calls", async () => {
-  const original = rpcChannelSlotKey("default", "1000", "g1");
+  const original = rpcChannelSlotKey("scenario-workers", "1000", "g1");
   const f = await mount("/runtime/tasks?tab=rpc&view=create", { missing: true });
   await selectCreateGroup(f);
   let finish!: (taskId: string) => void;
@@ -327,7 +327,7 @@ it("late preparation stays with the disposed login and PRE_REVIEW does not enabl
     ...row("rpc-pending", "g1", true),
     scoreBand: "pre_review"
   });
-  await next.session.rpc.loadDetail("default", "rpc-pending");
+  await next.session.rpc.loadDetail("scenario-workers", "rpc-pending");
   finish("rpc-late-id");
   await vi.waitFor(() =>
     expect(f.session.rpcPreparations[original]?.outcome).toBe("ready")
@@ -343,7 +343,7 @@ it("a route user parameter cannot choose another RPC creator", async () => {
   button("创建并启用").click();
   await vi.waitFor(() =>
     expect(f.preparationClient.prepareTask).toHaveBeenCalledExactlyOnceWith(CALLER, {
-      projectId: "default",
+      projectId: "scenario-workers",
       workerGroupId: "g1",
       metadata: {},
       refill: []
@@ -352,7 +352,9 @@ it("a route user parameter cannot choose another RPC creator", async () => {
 });
 
 it("Global tab remains a readonly observation view including export, while finite tab excludes PARK descriptors", async () => {
-  const f = await mount("/runtime/tasks?tab=global&project=default&taskId=closed");
+  const f = await mount(
+    "/runtime/tasks?tab=global&project=scenario-workers&taskId=closed"
+  );
   await vi.waitFor(() => expect(button("导出原始成功结果 JSONL")).toBeDefined());
   expect(button("创建原始任务")).toBeUndefined();
   expect(button("创建任务")).toBeUndefined();
@@ -418,7 +420,7 @@ it("finite create drafts survive tabs and global view without resetting file or 
       document.querySelector('textarea[aria-label="Item 查询参数"]')
     ).not.toBeNull()
   );
-  const draft = f.ops.draft("default", "create");
+  const draft = f.ops.draft("scenario-workers", "create");
   draft.inputMode = "file";
   draft.format = "txt";
   draft.content = new TextEncoder().encode("kept").buffer;
@@ -428,19 +430,17 @@ it("finite create drafts survive tabs and global view without resetting file or 
   await f.router.push("/runtime/tasks?tab=global");
   await f.router.push("/runtime/tasks?tab=finite&view=create");
   await vi.waitFor(() => expect(document.body.textContent).toContain("kept.txt"));
-  expect(f.ops.draft("default", "create").payloadKey).toBe("custom");
+  expect(f.ops.draft("scenario-workers", "create").payloadKey).toBe("custom");
   await f.router.push("/runtime/tasks?tab=finite&taskId=finite&view=append");
   await vi.waitFor(() =>
     expect(f.session.finite.detail.value.value?.taskId).toBe("finite")
   );
-  expect(f.ops.draft("default", "finite").content).toBeUndefined();
+  expect(f.ops.draft("scenario-workers", "finite").content).toBeUndefined();
 });
 
 it("uses the sole declared non-default Project and keeps global observation available when directory is empty", async () => {
   const f = await mount("/runtime/tasks?tab=rpc", {
-    projects: [
-      { projectId: "agentforge", workerGroupSource: "declared", workerGroupIds: ["g1"] }
-    ],
+    projects: [{ projectId: "agentforge", workerGroupIds: ["g1"] }],
     identityOnly: true
   });
   await vi.waitFor(() =>
@@ -473,7 +473,7 @@ it("initial table scroll events cannot erase the saved finite-list position when
   wrap.scrollTop = 640;
   wrap.dispatchEvent(new Event("scroll"));
   await vi.waitFor(() =>
-    expect(f.session.project("default").finiteFilter.scroll).toBe(640)
+    expect(f.session.project("scenario-workers").finiteFilter.scroll).toBe(640)
   );
   await f.router.push("/runtime/tasks?tab=rpc&taskId=rpc-1");
   await f.router.push("/runtime/tasks?tab=finite");
@@ -482,7 +482,7 @@ it("initial table scroll events cannot erase the saved finite-list position when
   restored.scrollTop = 0;
   restored.dispatchEvent(new Event("scroll"));
   await vi.waitFor(() => expect(restored.scrollTop).toBe(640));
-  expect(f.session.project("default").finiteFilter.scroll).toBe(640);
+  expect(f.session.project("scenario-workers").finiteFilter.scroll).toBe(640);
 });
 
 it("Mock keeps RPC writes and batch reads disabled", async () => {
@@ -503,12 +503,12 @@ it("failed RPC refresh keeps its old snapshot and time but blocks submission unt
   const old = f.session.rpc.detail.value.value,
     readAt = f.session.rpc.detail.value.readAt;
   vi.mocked(f.source.task).mockRejectedValueOnce(new Error("down"));
-  await f.session.rpc.loadDetail("default", "rpc-1");
+  await f.session.rpc.loadDetail("scenario-workers", "rpc-1");
   await nextTick();
   expect(f.session.rpc.detail.value.value).toEqual(old);
   expect(f.session.rpc.detail.value.readAt).toBe(readAt);
   expect(button("提交调用").disabled).toBe(true);
-  await f.session.rpc.loadDetail("default", "rpc-1");
+  await f.session.rpc.loadDetail("scenario-workers", "rpc-1");
   await vi.waitFor(() =>
     expect(button("提交调用").disabled, f.host.textContent ?? "").toBe(false)
   );
@@ -517,7 +517,7 @@ it("failed RPC refresh keeps its old snapshot and time but blocks submission unt
 
 it("completed import receipts do not claim the task is still awaiting approval", async () => {
   const f = await mount("/runtime/tasks?tab=finite");
-  f.ops.project("default").submission = {
+  f.ops.project("scenario-workers").submission = {
     caller: CALLER,
     taskId: "closed",
     fileName: "old.txt",
@@ -571,10 +571,9 @@ it("export uses the whole-task API independently, rejecting stale, running and M
 const twoProjects: Project[] = [
   {
     projectId: "agentforge",
-    workerGroupSource: "declared",
     workerGroupIds: ["g1", "g2"]
   },
-  { projectId: "messages", workerGroupSource: "declared", workerGroupIds: ["g1", "g2"] }
+  { projectId: "messages", workerGroupIds: ["g1", "g2"] }
 ];
 it("never silently replaces an explicit unknown Project, normalizes legacy view=global, and restores a valid session selection", async () => {
   const f = await mount("/runtime/tasks?project=unknown&tab=finite", {
@@ -696,7 +695,7 @@ it("approving from a list row opens that Task and confirms its fresh snapshot", 
     .spyOn(ElMessageBox, "confirm")
     .mockRejectedValueOnce("cancel")
     .mockResolvedValueOnce("confirm" as never);
-  const f = await mount("/runtime/tasks?project=default&tab=finite");
+  const f = await mount("/runtime/tasks?project=scenario-workers&tab=finite");
   async function approveFromList() {
     await vi.waitFor(() => expect(f.host.textContent).toContain("broken"));
     const menu = [...f.host.querySelectorAll("tr")]
@@ -717,7 +716,7 @@ it("approving from a list row opens that Task and confirms its fresh snapshot", 
   await vi.waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
   expect(f.router.currentRoute.value.query.taskId).toBe("finite");
   expect(f.client.approveTask).not.toHaveBeenCalled();
-  await f.router.push("/runtime/tasks?project=default&tab=finite");
+  await f.router.push("/runtime/tasks?project=scenario-workers&tab=finite");
   await approveFromList();
   await vi.waitFor(() =>
     expect(f.client.approveTask).toHaveBeenCalledExactlyOnceWith(CALLER, "finite", 1)
@@ -763,7 +762,7 @@ it("known Task debug rejects finite, foreign-Project and scenario-owned Tasks wi
     }
   ]) {
     vi.mocked(f.source.task).mockResolvedValueOnce(bad);
-    await f.session.rpc.loadDetail("default", "rpc-1");
+    await f.session.rpc.loadDetail("scenario-workers", "rpc-1");
     await nextTick();
     expect(button("提交调用")).toBeUndefined();
   }
@@ -772,27 +771,27 @@ it("known Task debug rejects finite, foreign-Project and scenario-owned Tasks wi
 });
 
 it("an uncertain preparation keeps its exact supply across group switches", async () => {
-  const f = await mount("/runtime/tasks?project=default&tab=rpc&view=create", {
+  const f = await mount("/runtime/tasks?project=scenario-workers&tab=rpc&view=create", {
     missing: true
   });
   await selectCreateGroup(f);
   f.preparationClient.prepareTask.mockRejectedValueOnce(new Error("lost"));
-  f.session.project("default").rpcCreate.name = "original frozen name";
-  f.session.project("default").rpcCreate.supply.supplyRows = [
+  f.session.project("scenario-workers").rpcCreate.name = "original frozen name";
+  f.session.project("scenario-workers").rpcCreate.supply.supplyRows = [
     { poolName: "country", targetText: "{}", count: 100 }
   ];
   button("创建并启用").click();
-  const slot = rpcChannelSlotKey("default", "1000", "g1");
+  const slot = rpcChannelSlotKey("scenario-workers", "1000", "g1");
   await vi.waitFor(() =>
     expect(f.session.rpcPreparations[slot]?.outcome).toBe("unconfirmed")
   );
   expect(f.session.rpcPreparations[slot]?.request.refill).toEqual([
     { poolName: "country", target: {}, count: 100 }
   ]);
-  f.session.project("default").rpcCreate.groupId = "g2";
+  f.session.project("scenario-workers").rpcCreate.groupId = "g2";
   await nextTick();
-  f.session.project("default").rpcCreate.name = "other draft";
-  f.session.project("default").rpcCreate.groupId = "g1";
+  f.session.project("scenario-workers").rpcCreate.name = "other draft";
+  f.session.project("scenario-workers").rpcCreate.groupId = "g1";
   await nextTick();
   expect(
     f.host.querySelector<HTMLInputElement>('[aria-label="RPC 任务名称"]')?.value
@@ -802,20 +801,20 @@ it("an uncertain preparation keeps its exact supply across group switches", asyn
 });
 
 it("separates running finite tasks into a progress board and shows atomic columns in the list", async () => {
-  const f = await mount("/runtime/tasks?project=default&tab=finite");
+  const f = await mount("/runtime/tasks?project=scenario-workers&tab=finite");
   vi.mocked(f.source.tasks).mockResolvedValueOnce({
-    projectId: "default",
+    projectId: "scenario-workers",
     truncated: false,
     tasks: [
       {
-        ...row("running-now", "g1", false, "default"),
+        ...row("running-now", "g1", false, "scenario-workers"),
         createdAtMillis: 1_700_000_080_000,
         scoreBand: "running_visible",
         stats: { total: 100, countsByTag: { "1": 40, "6": 60 } },
         retention: null
       },
       {
-        ...row("done-partial", "g1", false, "default"),
+        ...row("done-partial", "g1", false, "scenario-workers"),
         createdAtMillis: 1_700_000_000_000,
         scoreBand: "terminal",
         stats: { total: 20, countsByTag: { "5": 3, "6": 17 } },
@@ -829,7 +828,7 @@ it("separates running finite tasks into a progress board and shows atomic column
         }
       },
       {
-        ...row("awaiting", "g1", false, "default"),
+        ...row("awaiting", "g1", false, "scenario-workers"),
         createdAtMillis: 1_700_000_050_000,
         scoreBand: "pre_review",
         stats: { total: 12, countsByTag: { "1": 12 } },
@@ -837,7 +836,7 @@ it("separates running finite tasks into a progress board and shows atomic column
       }
     ]
   });
-  await f.session.finite.loadTasks("default");
+  await f.session.finite.loadTasks("scenario-workers");
   await nextTick();
   const board = f.host.querySelector('[data-testid="finite-running-board"]');
   expect(board?.textContent).toContain("running-now");
@@ -851,7 +850,7 @@ it("separates running finite tasks into a progress board and shows atomic column
   expect(f.host.textContent).toContain("12 待执行");
 
   await f.router.push(
-    "/runtime/tasks?project=default&tab=finite&taskId=awaiting&view=append"
+    "/runtime/tasks?project=scenario-workers&tab=finite&taskId=awaiting&view=append"
   );
   await vi.waitFor(() =>
     expect(f.session.finite.detail.value.value?.taskId).toBe("awaiting")
@@ -883,17 +882,19 @@ it("shows RPC debug batch summary and correlates request event/selector with res
 });
 
 it("links finite drawer to tab=global and disables generic approval for credit-confirmed batch-checks tasks", async () => {
-  const f = await mount("/runtime/tasks?project=default&tab=finite&taskId=ac-1");
+  const f = await mount(
+    "/runtime/tasks?project=scenario-workers&tab=finite&taskId=ac-1"
+  );
   const batchCheckRow: ProjectTask = {
-    ...row("ac-1", "g1", false, "default"),
+    ...row("ac-1", "g1", false, "scenario-workers"),
     scoreBand: "pre_review",
     task: {
-      ...row("ac-1", "g1", false, "default").task!,
+      ...row("ac-1", "g1", false, "scenario-workers").task!,
       metadata: { "server.inputOwner": "batch-checks" }
     }
   };
   vi.mocked(f.source.task).mockResolvedValueOnce(batchCheckRow);
-  await f.session.finite.loadDetail("default", "ac-1");
+  await f.session.finite.loadDetail("scenario-workers", "ac-1");
   await nextTick();
   const links = [...document.querySelectorAll<HTMLAnchorElement>("a")].map((a) => ({
     href: a.getAttribute("href") ?? "",
@@ -932,29 +933,29 @@ it("links finite drawer to tab=global and disables generic approval for credit-c
 });
 
 it("displays active RPC channels in a top board with window stats and separates pending/deprecated RPC tasks", async () => {
-  const f = await mount("/runtime/tasks?project=default&tab=rpc");
+  const f = await mount("/runtime/tasks?project=scenario-workers&tab=rpc");
   vi.mocked(f.source.tasks).mockResolvedValueOnce({
-    projectId: "default",
+    projectId: "scenario-workers",
     truncated: false,
     tasks: [
       {
-        ...row("rpc-live", "g1", true, "default"),
+        ...row("rpc-live", "g1", true, "scenario-workers"),
         scoreBand: "running_visible",
         stats: { total: 425, countsByTag: { "1": 5, "5": 2, "6": 418 } }
       },
       {
-        ...row("rpc-pending", "g1", true, "default"),
+        ...row("rpc-pending", "g1", true, "scenario-workers"),
         scoreBand: "pre_review",
         stats: { total: 0, countsByTag: {} }
       },
       {
-        ...row("rpc-old", "g2", true, "default"),
+        ...row("rpc-old", "g2", true, "scenario-workers"),
         scoreBand: "terminal",
         stats: { total: 100, countsByTag: { "5": 4, "6": 96 } }
       }
     ]
   });
-  await f.session.rpc.loadTasks("default");
+  await f.session.rpc.loadTasks("scenario-workers");
   await nextTick();
 
   const board = f.host.querySelector('[data-testid="rpc-active-board"]');
@@ -975,11 +976,13 @@ it("displays active RPC channels in a top board with window stats and separates 
   expect(tableText).toContain("4 失败");
 
   vi.mocked(f.source.task).mockResolvedValueOnce({
-    ...row("rpc-live", "g1", true, "default"),
+    ...row("rpc-live", "g1", true, "scenario-workers"),
     scoreBand: "running_visible",
     stats: { total: 425, countsByTag: { "1": 5, "5": 2, "6": 418 } }
   });
-  await f.router.push("/runtime/tasks?project=default&tab=rpc&taskId=rpc-live");
+  await f.router.push(
+    "/runtime/tasks?project=scenario-workers&tab=rpc&taskId=rpc-live"
+  );
   await vi.waitFor(() =>
     expect(f.session.rpc.detail.value.value?.taskId).toBe("rpc-live")
   );
@@ -993,7 +996,7 @@ it("allows admin to confirm and close an active raw RPC channel from the detail 
     .spyOn(ElMessageBox, "confirm")
     .mockRejectedValueOnce("cancel")
     .mockResolvedValueOnce("confirm" as never);
-  const f = await mount("/runtime/tasks?project=default&tab=rpc&taskId=rpc-1");
+  const f = await mount("/runtime/tasks?project=scenario-workers&tab=rpc&taskId=rpc-1");
   await vi.waitFor(() => expect(button("关闭通道")).toBeDefined());
   expect(button("关闭通道").disabled).toBe(false);
   button("关闭通道").click();
@@ -1015,16 +1018,16 @@ it("redirects to list after creating an active RPC channel, refreshes tasks on c
     name: string,
     scoreBand: ProjectTask["scoreBand"]
   ): ProjectTask => ({
-    ...row(taskId, "g1", true, "default"),
+    ...row(taskId, "g1", true, "scenario-workers"),
     scoreBand,
     task: {
-      ...row(taskId, "g1", true, "default").task!,
+      ...row(taskId, "g1", true, "scenario-workers").task!,
       name,
       metadata: { "server.inputOwner": "raw", userId: "1000" }
     }
   });
   let currentTasks: ProjectTask[] = [];
-  const f = await mount("/runtime/tasks?project=default&tab=rpc&view=create", {
+  const f = await mount("/runtime/tasks?project=scenario-workers&tab=rpc&view=create", {
     missing: true
   });
   vi.mocked(f.source.tasks).mockImplementation(async (projectId) => ({
@@ -1037,10 +1040,10 @@ it("redirects to list after creating an active RPC channel, refreshes tasks on c
     if (!found) throw new Error("Task not found");
     return found;
   });
-  await f.session.rpc.loadTasks("default");
+  await f.session.rpc.loadTasks("scenario-workers");
   await selectCreateGroup(f);
 
-  f.session.project("default").rpcCreate.name = "first-channel";
+  f.session.project("scenario-workers").rpcCreate.name = "first-channel";
   f.preparationClient.prepareTask.mockImplementationOnce(async () => {
     currentTasks = [makeRawRpc("rpc-minted-first", "first-channel", "running-initial")];
     return "rpc-minted-first";
@@ -1049,9 +1052,9 @@ it("redirects to list after creating an active RPC channel, refreshes tasks on c
   await vi.waitFor(() =>
     expect(f.router.currentRoute.value.query.view).toBeUndefined()
   );
-  expect(f.session.project("default").rpcCreatedId).toBe("rpc-minted-first");
+  expect(f.session.project("scenario-workers").rpcCreatedId).toBe("rpc-minted-first");
 
-  await f.router.push("/runtime/tasks?project=default&tab=rpc&view=create");
+  await f.router.push("/runtime/tasks?project=scenario-workers&tab=rpc&view=create");
   await vi.waitFor(() => expect(button("创建并启用").disabled).toBe(true));
   const taskLoadsBeforeRefresh = vi.mocked(f.source.tasks).mock.calls.length;
   button("刷新核对").click();
@@ -1061,7 +1064,9 @@ it("redirects to list after creating an active RPC channel, refreshes tasks on c
     )
   );
 
-  await f.router.push("/runtime/tasks?project=default&tab=rpc&taskId=rpc-minted-first");
+  await f.router.push(
+    "/runtime/tasks?project=scenario-workers&tab=rpc&taskId=rpc-minted-first"
+  );
   await vi.waitFor(() => expect(button("关闭通道")?.disabled).toBe(false));
   f.client.closeTask.mockImplementationOnce(async () => {
     currentTasks = [makeRawRpc("rpc-minted-first", "first-channel", "terminal")];
@@ -1075,11 +1080,11 @@ it("redirects to list after creating an active RPC channel, refreshes tasks on c
     )
   );
   expect(confirm).toHaveBeenCalledTimes(1);
-  expect(f.session.project("default").rpcCreatedId).toBe("");
+  expect(f.session.project("scenario-workers").rpcCreatedId).toBe("");
 
-  await f.router.push("/runtime/tasks?project=default&tab=rpc&view=create");
+  await f.router.push("/runtime/tasks?project=scenario-workers&tab=rpc&view=create");
   await vi.waitFor(() => expect(button("创建并启用").disabled).toBe(false));
-  f.session.project("default").rpcCreate.name = "second-channel";
+  f.session.project("scenario-workers").rpcCreate.name = "second-channel";
   f.preparationClient.prepareTask.mockImplementationOnce(async () => {
     currentTasks = [
       makeRawRpc("rpc-minted-first", "first-channel", "terminal"),
@@ -1092,13 +1097,13 @@ it("redirects to list after creating an active RPC channel, refreshes tasks on c
     expect(f.router.currentRoute.value.query.view).toBeUndefined()
   );
   expect(f.preparationClient.prepareTask).toHaveBeenNthCalledWith(2, CALLER, {
-    projectId: "default",
+    projectId: "scenario-workers",
     workerGroupId: "g1",
     name: "second-channel",
     metadata: {},
     refill: []
   });
-  expect(f.session.project("default").rpcCreatedId).toBe("rpc-minted-second");
+  expect(f.session.project("scenario-workers").rpcCreatedId).toBe("rpc-minted-second");
 });
 
 it("shows RPC terminal retention timeline and lets admin immediately purge a closed raw RPC channel", async () => {
@@ -1107,7 +1112,7 @@ it("shows RPC terminal retention timeline and lets admin immediately purge a clo
     .mockRejectedValueOnce("cancel")
     .mockResolvedValueOnce("confirm" as never);
   const closedRpc: ProjectTask = {
-    ...row("rpc-closed-1", "g1", true, "default"),
+    ...row("rpc-closed-1", "g1", true, "scenario-workers"),
     scoreBand: "terminal",
     retention: {
       phase: "OPEN",
@@ -1119,14 +1124,16 @@ it("shows RPC terminal retention timeline and lets admin immediately purge a clo
     }
   };
   let tasks: ProjectTask[] = [closedRpc];
-  const f = await mount("/runtime/tasks?project=default&tab=rpc&taskId=rpc-closed-1");
+  const f = await mount(
+    "/runtime/tasks?project=scenario-workers&tab=rpc&taskId=rpc-closed-1"
+  );
   vi.mocked(f.source.tasks).mockImplementation(async (projectId) => ({
     projectId,
     truncated: false,
     tasks
   }));
   vi.mocked(f.source.task).mockResolvedValue(closedRpc);
-  await f.session.rpc.loadDetail("default", "rpc-closed-1");
+  await f.session.rpc.loadDetail("scenario-workers", "rpc-closed-1");
   await nextTick();
 
   await vi.waitFor(() => {
@@ -1171,7 +1178,7 @@ it("shows RPC terminal retention timeline and lets admin immediately purge a clo
   };
   vi.mocked(f.source.task).mockResolvedValue(smsTerminal);
   await f.router.push(
-    "/runtime/tasks?project=default&tab=rpc&taskId=project-rpc-sms-1"
+    "/runtime/tasks?project=scenario-workers&tab=rpc&taskId=project-rpc-sms-1"
   );
   await vi.waitFor(() =>
     expect(f.session.rpc.detail.value.value?.taskId).toBe("project-rpc-sms-1")

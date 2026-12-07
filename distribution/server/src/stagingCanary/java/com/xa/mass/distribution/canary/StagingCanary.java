@@ -1,0 +1,267 @@
+package com.xa.mass.distribution.canary;
+
+import com.xa.mass.client.Identity;
+import com.xa.mass.client.Rpc;
+import com.xa.mass.client.RuntimeApiException;
+import com.xa.mass.client.RuntimeClient;
+import java.net.URI;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Properties;
+import java.util.Set;
+import java.util.UUID;
+
+import static com.xa.mass.distribution.canary.CanaryData.*;
+
+/** Calls an already provisioned staging deployment with a single operator credential. */
+public final class StagingCanary {
+    static final String GROUP = "staging-java-workers";
+    private static final DateTimeFormatter TAG = DateTimeFormatter.ofPattern("uuuuMMdd'T'HHmm'Z'").withZone(ZoneOffset.UTC);
+    private final long started = System.nanoTime();
+    final Map<String,Object> report = new LinkedHashMap<>();
+    final Map<String,Object> checks = new LinkedHashMap<>();
+
+    StagingCanary() {
+        report.put("passed", false);
+        report.put("checks", checks);
+        report.put("lastCompletedPhase", "none");
+        phase("configuration");
+    }
+
+    public static void main(String[] args) throws Exception {
+        var canary = new StagingCanary();
+        Path output = Path.of("distribution/server/build/staging-canary");
+        try {
+            var options = Options.arguments(args);
+            output = Path.of(options.getOrDefault("output", output.toString()));
+            var config = Config.read(Path.of(options.getOrDefault("config", "distribution/server/staging-canary.properties")));
+            String url = System.getenv("RUNTIME_API_URL");
+            String taskId = System.getenv("STAGING_CANARY_RPC_TASK_ID");
+            require(url != null && taskId != null && !taskId.isBlank(), "Runtime URL and pre-provisioned RPC task ID are required");
+            try (var client = new RuntimeClient(URI.create(url), System.getenv("STAGING_CANARY_ACCESS_KEY"))) {
+                canary.report.put("runtimeUrl", url);
+                canary.run(client, taskId, config, Options.from(options), Instant.now());
+            }
+        } catch (Exception failure) {
+            canary.fail(failure);
+        }
+        canary.report.put("elapsedSeconds", seconds(canary.started));
+        Files.createDirectories(output);
+        String json = JSON.toJson(canary.report);
+        Files.writeString(output.resolve("summary.json"), json + "\n");
+        Files.writeString(output.resolve("summary.md"), canary.markdown(json));
+        System.out.println(json);
+        if (!Boolean.TRUE.equals(canary.report.get("passed"))) System.exit(1);
+    }
+
+    record Config(String rpcProject, String rpcOwner, String rpcGroup, String rpcEvent, String rpcSelector,
+                  String registrationHashDomain) {
+        static Config read(Path path) throws Exception {
+            var values = new Properties();
+            try (var input = Files.newBufferedReader(path)) { values.load(input); }
+            for (String key : List.of("rpcProject","rpcOwner","rpcGroup","rpcEvent","rpcSelector","registrationHashDomain"))
+                require(!values.getProperty(key, "").isBlank(), "Missing deployment expectation " + key);
+            String domain = values.getProperty("registrationHashDomain");
+            require(Set.of("app-checks/v1", "batch-checks/v1").contains(domain), "Unknown Worker registration domain");
+            return new Config(values.getProperty("rpcProject"), values.getProperty("rpcOwner"), values.getProperty("rpcGroup"),
+                    values.getProperty("rpcEvent"), values.getProperty("rpcSelector"), domain);
+        }
+    }
+
+    record Options(int seeds, int rpcItems, int rpcRounds, int minPersistent, int minStaging) {
+        static Map<String,String> arguments(String[] args) {
+            var result = new LinkedHashMap<String,String>();
+            var keys = Set.of("config","output","batch-checks-seeds","rpc-items","rpc-rounds","min-persistent-hot","min-staging-java-hot");
+            for (int i = 0; i < args.length; i += 2) {
+                require(i + 1 < args.length && args[i].startsWith("--") && keys.contains(args[i].substring(2)),
+                        "Invalid Canary option");
+                require(result.putIfAbsent(args[i].substring(2), args[i + 1]) == null, "Duplicate Canary option");
+            }
+            return result;
+        }
+        static Options from(Map<String,String> options) {
+            return new Options(bounded(options,"batch-checks-seeds",1000,1,10000),
+                    bounded(options,"rpc-items",100,1,100), bounded(options,"rpc-rounds",3,1,20),
+                    bounded(options,"min-persistent-hot",950,0,1000), bounded(options,"min-staging-java-hot",190,0,1000));
+        }
+        private static int bounded(Map<String,String> opts,String key,int fallback,int min,int max) {
+            int value = Integer.parseInt(opts.getOrDefault(key, Integer.toString(fallback)));
+            require(value >= min && value <= max, "Invalid range for " + key);
+            return value;
+        }
+    }
+
+    void run(RuntimeClient client, String rpcId, Config config, Options opts, Instant now) throws Exception {
+        String tag = TAG.format(now);
+        report.put("runTag", tag);
+        phase("identity");
+        Identity me = client.me();
+        report.put("caller", Map.of("userId", me.userId(), "role", me.roleId(), "projectIds", me.projectIds(),
+                "taskScope", me.taskScope(), "projectScope", me.projectScope()));
+        require(me.roleId().equals("operator") && me.userId().equals(config.rpcOwner())
+                        && me.taskScope().equals("own") && me.projectScope().equals("assigned")
+                        && me.projectIds().containsAll(List.of(config.rpcProject(), "batch-checks")),
+                "Expected the configured operator, own/assigned scopes and both project grants");
+        complete();
+
+        phase("fleet");
+        var fleet = new LinkedHashMap<String,Object>();
+        checks.put("fleet", fleet);
+        fleet.put("passed", false);
+        fleet.put("minPersistentHot", opts.minPersistent());
+        fleet.put("minStagingJavaHot", opts.minStaging());
+        Fleet persistent = observe(client, config.rpcGroup());
+        fleet.put(config.rpcGroup(), persistent.counts());
+        Fleet staging = observe(client, GROUP);
+        fleet.put(GROUP, staging.counts());
+        require(persistent.hot().size() >= opts.minPersistent(), "persistent-workers activeHot below configured minimum");
+        require(staging.hot().size() >= opts.minStaging(), "staging-java-workers activeHot below configured minimum");
+        fleet.put("passed", true);
+        complete();
+
+        phase("rpc-channel");
+        var rpc = new LinkedHashMap<String,Object>();
+        rpc.put("passed", false);
+        rpc.put("taskId", rpcId);
+        rpc.put("projectId", config.rpcProject());
+        checks.put("rpc", rpc);
+        verifyChannel(client.operations().projectTask(config.rpcProject(), rpcId), rpcId, config);
+        rpc.put("ownerUserId", config.rpcOwner());
+        rpc.put("workerGroupId", config.rpcGroup());
+        complete();
+        var latencies = new ArrayList<Double>();
+        rpc.put("roundLatenciesMillis", latencies);
+        long rpcStart = System.nanoTime();
+        for (int round = 1; round <= opts.rpcRounds(); round++) {
+            phase("rpc-round-" + round);
+            var items = new ArrayList<Rpc.Item>();
+            var seeds = new LinkedHashMap<String,String>();
+            for (int i = 0; i < opts.rpcItems(); i++) {
+                String id = "canary-" + tag + "-" + round + "-" + i + "-" + UUID.randomUUID();
+                String input = "rpc-" + tag + "-" + round + "-" + (i == 1 ? "中文校验" : i);
+                seeds.put(id, input);
+                items.add(new Rpc.Item(id, config.rpcEvent(), Map.of("value", input),
+                        Map.of("executorName", config.rpcSelector(), "input", Map.of())));
+            }
+            rpc.put("messageIds", List.copyOf(seeds.keySet()));
+            long roundStart = System.nanoTime();
+            var results = client.rpc().call(rpcId, items, Duration.ofSeconds(30), Duration.ofSeconds(45));
+            latencies.add((System.nanoTime() - roundStart) / 1_000_000.0);
+            if (results.values().stream().anyMatch(result -> "not_observed".equals(result.status()))) {
+                report.put("outcomeUnconfirmed", true);
+            }
+            for (var seed : seeds.entrySet()) verifyRpc(results.get(seed.getKey()), seed.getValue());
+            rpc.remove("messageIds");
+            rpc.put("verified", round * opts.rpcItems());
+            complete();
+        }
+        rpc.put("rounds", opts.rpcRounds());
+        rpc.put("itemsPerRound", opts.rpcItems());
+        rpc.put("items", opts.rpcItems() * opts.rpcRounds());
+        rpc.put("latencyMillis", (System.nanoTime() - rpcStart) / 1_000_000.0);
+        rpc.put("maxRoundLatencyMillis", latencies.stream().mapToDouble(Double::doubleValue).max().orElseThrow());
+        rpc.put("passed", true);
+        new RegistrationCanary(client, this).run(config, opts.seeds(), now, staging);
+        report.put("passed", true);
+    }
+
+    static void verifyChannel(Map<String,Object> detail, String id, Config config) {
+        var task = object(detail.get("task"));
+        var meta = object(task.get("metadata"));
+        require(id.equals(detail.get("taskId")) && id.equals(task.get("taskId"))
+                && config.rpcProject().equals(task.get("projectId")) && config.rpcOwner().equals(meta.get("userId"))
+                && config.rpcGroup().equals(task.get("workerGroupId")) && "raw".equals(meta.get("server.inputOwner"))
+                && "PARK_WHEN_IDLE".equals(task.get("idleDisposition")), "RPC channel ownership or disposition mismatch");
+    }
+
+    static void verifyRpc(Rpc.Result result, String seed) {
+        require(result != null && "succeeded".equals(result.status()), "RPC item was not confirmed successful");
+        var payload = object(JSON.fromJson(result.opaqueResultPayload(), Object.class));
+        require(Boolean.TRUE.equals(payload.get("valid")) && seed.equals(payload.get("input"))
+                && digestHex("MD5", seed).equals(payload.get("md5")), "RPC input or digest mismatch");
+    }
+
+    record Fleet(List<?> workers, Set<String> hot, Map<String,Long> counts) {}
+
+    private static Fleet observe(RuntimeClient client, String group) {
+        var preview = client.operations().runtimeWorkerPreview(group, 1000);
+        var workers = rows(preview.get("workers"));
+        var ids = new ArrayList<String>();
+        var hot = new HashSet<String>();
+        for (var worker : workers) ids.add(string(object(worker), "workerId"));
+        require(new HashSet<>(ids).size() == ids.size(), "Duplicate Worker in fleet sample");
+        var counts = new LinkedHashMap<String,Long>();
+        counts.put("total", number(preview, "sampledCount"));
+        counts.put("unreadable", number(preview, "unreadableCount"));
+        for (String label : List.of("activeHot", "paused", "recovery", "cold", "missing")) counts.put(label, 0L);
+        for (int start = 0; start < ids.size(); start += 100) {
+            var batch = ids.subList(start, Math.min(start + 100, ids.size()));
+            var states = object(client.operations().observeScheduling(group, batch).get("statesByWorkerId"));
+            for (String id : batch) {
+                String state = String.valueOf(states.get(id));
+                if (Set.of("held-hot", "hot-score-overdue").contains(state)) {
+                    hot.add(id);
+                    state = "activeHot";
+                } else if (!Set.of("paused", "recovery", "cold").contains(state)) state = "missing";
+                counts.merge(state, 1L, Long::sum);
+            }
+        }
+        return new Fleet(workers, hot, counts);
+    }
+
+    void phase(String phase) { report.put("phase", phase); }
+    void complete() { report.put("lastCompletedPhase", report.get("phase")); }
+    static double seconds(long start) { return Math.round((System.nanoTime() - start) / 10_000_000.0) / 100.0; }
+
+    private String markdown(String json) {
+        var summary = new StringBuilder("## Staging Hourly Canary — ")
+                .append(Boolean.TRUE.equals(report.get("passed")) ? "PASS" : "FAIL")
+                .append("\n\nLast completed phase: `").append(report.get("lastCompletedPhase")).append("`\n");
+        if (report.containsKey("failure"))
+            summary.append("\nStopped during `").append(report.get("phase")).append("`: ").append(report.get("failure")).append("\n");
+        if (checks.get("fleet") instanceof Map<?,?> fleet) {
+            for (var entry : fleet.entrySet()) {
+                if (entry.getValue() instanceof Map<?,?> counts)
+                    summary.append("\n- ").append(entry.getKey()).append(": ").append(counts.get("activeHot"))
+                            .append("/").append(counts.get("total")).append(" activeHot");
+            }
+        }
+        if (checks.get("rpc") instanceof Map<?,?> rpc)
+            summary.append("\n- RPC `").append(rpc.get("taskId")).append("`: ").append(rpc.containsKey("verified") ? rpc.get("verified") : 0)
+                    .append(" UTF-8 digests verified");
+        if (checks.get("batchChecks") instanceof Map<?,?> batch) {
+            summary.append("\n- Batch Checks");
+            if (batch.get("target") instanceof Map<?,?> target)
+                summary.append(" ").append(target.get("country")).append("/").append(target.get("networkType"));
+            if (batch.containsKey("taskId")) summary.append(", task `").append(batch.get("taskId")).append("`");
+            if (batch.containsKey("rawResultsVerified"))
+                summary.append(", ").append(batch.get("rawResultsVerified")).append(" raw results verified")
+                        .append(" from ").append(batch.get("actualExecutors")).append(" executors");
+            if (batch.containsKey("creditsCharged")) summary.append(", ").append(batch.get("creditsCharged")).append(" credits charged");
+        }
+        return summary.append("\n\n<details><summary>Timings, counts and reconciliation IDs</summary>\n\n```json\n")
+                .append(json).append("\n```\n</details>\n").toString();
+    }
+
+    void fail(Exception failure) {
+        report.put("failureType", failure.getClass().getSimpleName());
+        if (failure instanceof RuntimeApiException api) {
+            report.put("httpStatus", api.status());
+            report.put("errorCode", api.code());
+            report.put("responseRequestId", api.requestId());
+            report.put("responseTaskId", api.taskId());
+            report.put("outcomeUnconfirmed", api.outcomeUnconfirmed());
+        }
+        report.put("failure", failure instanceof VerdictFailure ? failure.getMessage()
+                : "Failed during " + report.get("phase"));
+    }
+}

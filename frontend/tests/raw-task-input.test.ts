@@ -38,7 +38,7 @@ it("uses an arbitrary enabled window Pool in both supply and the submitted Item 
   const host = document.createElement("div");
   document.body.append(host);
   const app = createInput({
-    projectId: "default",
+    projectId: "scenario-workers",
     disabled: false,
     groups: [
       {
@@ -71,7 +71,7 @@ it("uses an arbitrary enabled window Pool in both supply and the submitted Item 
     relation.open = true;
     relation.dispatchEvent(new Event("toggle"));
     await vi.waitFor(() => expect(host.textContent).toContain("资源绑定读取失败"));
-    const draft = store.draft("default", "create");
+    const draft = store.draft("scenario-workers", "create");
     Object.assign(draft, {
       eventCode: "digest",
       executorName: "worker.device.available",
@@ -88,7 +88,7 @@ it("uses an arbitrary enabled window Pool in both supply and the submitted Item 
       .querySelector("form")!
       .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
     await vi.waitFor(() =>
-      expect(store.project("default").submission?.complete).toBe(true)
+      expect(store.project("scenario-workers").submission?.complete).toBe(true)
     );
     expect(client.createTask.mock.calls[0]![1]).toMatchObject({
       workerGroupId: "configured-group",
@@ -117,7 +117,7 @@ it("registers lazy form, numeric and radio controls using only the console globa
   const host = document.createElement("div");
   document.body.append(host);
   const app = createInput({
-    projectId: "default",
+    projectId: "scenario-workers",
     groups: [
       {
         workerGroupId: "demo-sim",
@@ -147,8 +147,8 @@ it("registers lazy form, numeric and radio controls using only the console globa
     expect(host.querySelectorAll('input[type="number"]')).toHaveLength(2);
     expect(host.querySelectorAll('input[type="radio"]')).toHaveLength(7);
     expect(host.querySelector('textarea[aria-label="Item 查询参数"]')).not.toBeNull();
-    expect(store.draft("default", "create").executorName).toBe("");
-    store.draft("default", "create").format = "jsonl";
+    expect(store.draft("scenario-workers", "create").executorName).toBe("");
+    store.draft("scenario-workers", "create").format = "jsonl";
     await nextTick();
     expect(host.textContent).toContain("每行填写完整 Item");
   } finally {
@@ -186,7 +186,7 @@ it("validates all payload lines before creation and freezes admitted input acros
   const host = document.createElement("div");
   document.body.append(host);
   const app = createInput({
-    projectId: "default",
+    projectId: "scenario-workers",
     disabled: false,
     groups: [
       {
@@ -202,7 +202,7 @@ it("validates all payload lines before creation and freezes admitted input acros
   try {
     app.mount(host);
     await nextTick();
-    const draft = store.draft("default", "create");
+    const draft = store.draft("scenario-workers", "create");
     Object.assign(draft, {
       eventCode: "event",
       executorName: "workerId",
@@ -228,7 +228,7 @@ it("validates all payload lines before creation and freezes admitted input acros
     draft.eventCode = "later-event";
     release({ taskId: "original" });
     await vi.waitFor(() =>
-      expect(store.project("default").submission?.complete).toBe(true)
+      expect(store.project("scenario-workers").submission?.complete).toBe(true)
     );
     expect(client.appendItems).toHaveBeenCalledTimes(2);
     expect(client.appendItems.mock.calls[0]![2][0]).toMatchObject({

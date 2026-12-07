@@ -44,7 +44,7 @@ public final class AndroidWorkerWindowPoolMain {
         AndroidWorkerProofAssertions.awaitHot(runtime, worker, options.maximumWait());
         runtime.requirePropertiesRelation(options.endpointManagerId(), worker);
         String task = (String) request("POST", "/api/v1/tasks", Map.of("requestId", options.proofId(),
-                "projectId", "default", "workerGroupId", GROUP,
+                "projectId", "pool-validation", "workerGroupId", GROUP,
                 "refill", List.of(Map.of("poolName", POOL, "target", Map.of(), "count", 100)))).get("taskId");
         var seeds = List.of("a", "abc", "中文");
         var expected = List.of("0cc175b9c0f1b6a831c399e269772661", "900150983cd24fb0d6963f7d28e17f72", "a7bac2239fcdcb3a067903d8077c4a07");
@@ -55,7 +55,7 @@ public final class AndroidWorkerWindowPoolMain {
                 "workerSelector", Map.of("executorName", FUNCTION, "input", Map.of())));
         request("POST", task(task) + "/items", items);
         request("POST", task(task) + "/approve", Map.of("expectedItemCount", 3));
-        ProofWait.until(options.maximumWait(), () -> request("GET", "/api/v1/projects/default/tasks/" + task, null).get("scoreBand"),
+        ProofWait.until(options.maximumWait(), () -> request("GET", "/api/v1/projects/pool-validation/tasks/" + task, null).get("scoreBand"),
                 "terminal"::equals, "window-pool.terminal", "Finite Task did not finish", task);
         var results = ProofWait.until(options.maximumWait(), () -> request("POST", task(task) + "/results:load", ids),
                 value -> value.keySet().equals(Set.copyOf(ids)) && value.values().stream().allMatch(row -> "succeeded".equals(object(row).get("status"))),

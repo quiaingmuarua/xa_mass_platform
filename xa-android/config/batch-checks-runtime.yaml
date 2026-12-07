@@ -1,9 +1,5 @@
 xa:
   mass:
-    project-assembly:
-      projects:
-        - project-id: default
-          worker-group-ids: []
     scenarios:
       messages:
         enabled: false

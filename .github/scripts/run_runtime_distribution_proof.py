@@ -420,9 +420,9 @@ _AGENTFORGE_GROUPS = tuple(f"agentforge-{name}-workers" for name in (
 def _prove_agentforge_bindings(base_url: str) -> None:
     status, payload, _ = _request("GET", f"{base_url}/api/v1/projects", headers=TASK_CALLER_HEADERS)
     if status != 200 or json.loads(payload) != [
-        {"projectId": "agentforge", "workerGroupIds": list(_AGENTFORGE_GROUPS), "workerGroupSource": "declared"}
+        {"projectId": "agentforge", "workerGroupIds": list(_AGENTFORGE_GROUPS)}
     ]:
-        raise RuntimeError("AgentForge directory must contain its declared Project, without default")
+        raise RuntimeError("AgentForge directory must contain only its declared Project")
     path = f"{base_url}/api/v1/projects/agentforge/worker-groups"
     status, payload, _ = _request("GET", path, headers=TASK_CALLER_HEADERS)
     groups = json.loads(payload)

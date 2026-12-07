@@ -62,17 +62,12 @@ class ScenarioCompositionIntegrationTest {
             var directoryHttp = get(client, base, "/api/v1/projects");
             assertThat(directoryHttp.statusCode()).isEqualTo(200);
             if (preview) {
-                assertThat(directoryHttp.body()).contains("\"projectId\":\"default\"", "\"projectId\":\"sms\"",
-                        "\"projectId\":\"messages\"", "\"projectId\":\"batch-checks\"");
-                var capabilityHttp = get(client, base, "/api/v1/projects/default/worker-groups");
+                assertThat(directoryHttp.body())
+                        .contains("\"projectId\":\"sms\"", "\"projectId\":\"messages\"", "\"projectId\":\"batch-checks\"")
+                        .doesNotContain("\"projectId\":\"default\"");
+                var capabilityHttp = get(client, base, "/api/v1/projects/batch-checks/worker-groups");
                 assertThat(capabilityHttp.statusCode()).isEqualTo(200);
                 assertThat(capabilityHttp.body()).contains("demo-sim", "app-a-sim", "app-b-sim", "workerId", "worker.country", "worker.any");
-                var rpc = context.getBean(com.xa.mass.server.task.call.TaskRpcPreparationService.class);
-                assertThat(context.getBean(com.xa.mass.server.project.ProjectTaskQueryService.class).list(CALLER, "default", 100, null).tasks()).isEmpty();
-                String id = rpc.ensureRawChannel(CALLER, new com.xa.mass.server.api.v1.contract.task.TaskRpcPrepareRequest(
-                        "default", "demo-sim", null, Map.of(), null)).taskId();
-                assertThat(get(client, base, "/api/v1/projects/default/tasks/" + id).statusCode()).isEqualTo(200);
-                assertThat(get(client, base, "/api/v1/projects/messages/tasks/" + id).statusCode()).isEqualTo(400);
             } else assertThat(directoryHttp.body()).isEqualTo("[]");
             assertThat(context.getBeansOfType(SmsReceptionService.class)).hasSize(sms ? 1 : 0);
             assertThat(context.getBeansOfType(MessageTaskService.class)).hasSize(messages ? 1 : 0);
@@ -87,7 +82,7 @@ class ScenarioCompositionIntegrationTest {
             assertThat(context.getBeansOfType(com.xa.mass.server.project.ProjectWorkerRequirements.class)).hasSize(preview ? 2 : 0);
             if (preview) {
                 assertThat(context.getBean(com.xa.mass.server.project.ProjectAssemblyProperties.class).projects())
-                        .extracting(com.xa.mass.server.project.ProjectDefinition::projectId).containsExactly("default", "sms");
+                        .extracting(com.xa.mass.server.project.ProjectDefinition::projectId).containsExactly("sms");
                 assertThat(context.getBeansOfType(com.xa.mass.server.project.ProjectDefinition.class).values())
                         .extracting(com.xa.mass.server.project.ProjectDefinition::projectId).containsExactlyInAnyOrder("messages", "batch-checks");
                 var messageSupply = context.getBean(com.xa.mass.workermatching.QualifiedCountryDefinition.class);
@@ -134,6 +129,13 @@ class ScenarioCompositionIntegrationTest {
                     assertThat(listResponse.body()).contains("\"projectId\":\"" + project + "\"", "\"truncated\":false");
                     if (project.equals("sms")) assertThat(listResponse.body()).contains("PARK_WHEN_IDLE");
                     else assertThat(listResponse.body()).contains("\"tasks\":[]");
+                }
+                if (sms) {
+                    var rpc = context.getBean(com.xa.mass.server.task.call.TaskRpcPreparationService.class);
+                    String id = rpc.ensureRawChannel(CALLER, new com.xa.mass.server.api.v1.contract.task.TaskRpcPrepareRequest(
+                            "sms", "demo-sim", null, Map.of(), null)).taskId();
+                    assertThat(get(client, base, "/api/v1/projects/sms/tasks/" + id).statusCode()).isEqualTo(200);
+                    assertThat(get(client, base, "/api/v1/projects/messages/tasks/" + id).statusCode()).isEqualTo(400);
                 }
             } else assertThat(group).isNull();
             assertThat(get(client, base, "/api/v1/sms/catalog").statusCode()).isEqualTo(sms ? 200 : 404);

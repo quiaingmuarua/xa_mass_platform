@@ -7,5 +7,10 @@ xa:
         enabled: false
     project-assembly:
       projects:
-        - project-id: default
-          worker-group-ids: []
+        - project-id: android-demo
+          worker-group-ids: [android-demo-workers]
+    worker-matching:
+      groups:
+        android-demo-workers:
+          pools: [any]
+          functions: [worker.any]
