@@ -222,6 +222,9 @@ describe("BatchCheckConfiguration mapping UI & task drawer policy projection", (
       .use(router)
       .use(ElButton);
     app.mount(host);
+    await vi.waitUntil(
+      () => !!session.configuration.snapshot || !!session.configuration.error
+    );
     await settle();
     return { host, router, session };
   }
@@ -367,7 +370,7 @@ describe("BatchCheckConfiguration mapping UI & task drawer policy projection", (
         readAt: new Date().toISOString()
       })
     );
-    const { host } = await mountConfig(loader, directoryLoader);
+    const { host, session } = await mountConfig(loader, directoryLoader);
 
     const findButton = (root: ParentNode, text: string) =>
       [...root.querySelectorAll<HTMLButtonElement>("button")].find(
@@ -403,16 +406,20 @@ describe("BatchCheckConfiguration mapping UI & task drawer policy projection", (
 
     expect(drawer()!.textContent).toContain("宿主绑定已对齐（0 告警）");
 
-    // Save directly from drawer
-    findButton(drawer()!, "保存检查项")!.click();
-    await settle();
+    // Save & hot-activate directly from drawer in one click
+    findButton(drawer()!, "保存并立即生效")!.click();
+    await vi.waitUntil(() => drawer() === null && !session.configuration.saving);
+    await nextTick();
 
     expect(drawer()).toBeNull();
     expect(host.textContent).toContain("App A 美国 iOS 检测");
-    expect(host.textContent).toContain("待重启生效");
+    expect(host.textContent).toContain("配置已保存并热生效");
 
     const savedAfterCreate = await source.loadConfiguration(CALLER);
-    expect(savedAfterCreate.saved.configuration.checks["app-a-us-ios"]).toMatchObject({
+    expect(savedAfterCreate.restartRequired).toBe(false);
+    expect(
+      savedAfterCreate.effective.configuration.checks["app-a-us-ios"]
+    ).toMatchObject({
       label: "App A 美国 iOS 检测",
       workerGroupId: "app-a-sim",
       execution: {
@@ -430,8 +437,11 @@ describe("BatchCheckConfiguration mapping UI & task drawer policy projection", (
         }
       }
     });
+    expect((await source.catalog()).checks.map((c) => c.checkId)).toContain(
+      "app-a-us-ios"
+    );
 
-    // 2. Edit the newly created row (checkId locked, label updated)
+    // 2. Edit the newly created row using "仅保存（暂不生效）", then activate via toolbar "立即热生效"
     const editBtn = host.querySelector<HTMLButtonElement>(
       'button[aria-label="编辑 app-a-us-ios"]'
     )!;
@@ -447,9 +457,19 @@ describe("BatchCheckConfiguration mapping UI & task drawer policy projection", (
     editLabel.value = "App A 美国 iOS 检测 v2";
     editLabel.dispatchEvent(new Event("input"));
     await settle();
-    findButton(drawer()!, "保存检查项")!.click();
-    await settle();
+    findButton(drawer()!, "仅保存（暂不生效）")!.click();
+    await vi.waitUntil(() => drawer() === null && !session.configuration.saving);
+    await nextTick();
     expect(host.textContent).toContain("App A 美国 iOS 检测 v2");
+    expect(host.textContent).toContain("立即热生效");
+    expect((await source.loadConfiguration(CALLER)).restartRequired).toBe(true);
+    findButton(host, "立即热生效")!.click();
+    await vi.waitUntil(() => !session.configuration.snapshot?.restartRequired);
+    await nextTick();
+    expect((await source.loadConfiguration(CALLER)).restartRequired).toBe(false);
+    expect(
+      (await source.catalog()).checks.find((c) => c.checkId === "app-a-us-ios")?.label
+    ).toBe("App A 美国 iOS 检测 v2");
 
     // 3. Duplicate row -> "写入 JSON 草稿" opens raw JSON editor with merged draft
     const dupBtn = host.querySelector<HTMLButtonElement>(
@@ -481,7 +501,12 @@ describe("BatchCheckConfiguration mapping UI & task drawer policy projection", (
     delBtn.click();
     await settle();
     findButton(host, "确认删除")!.click();
-    await settle();
+    await vi.waitUntil(
+      () =>
+        !session.configuration.saving &&
+        !session.configuration.snapshot?.saved.configuration.checks["app-a-us-ios"]
+    );
+    await nextTick();
 
     const savedAfterDelete = await source.loadConfiguration(CALLER);
     expect(savedAfterDelete.saved.configuration.checks["app-a-us-ios"]).toBeUndefined();

@@ -794,6 +794,50 @@ export class MockBatchCheckTaskSource implements BatchCheckTaskSource {
     this.savedConfiguration = { configuration: validated };
     return this.loadConfiguration(caller);
   }
+  async activateConfiguration(caller: TaskCaller, expectedFingerprint: string) {
+    caller = this.directory.resolveCaller(caller, "batch-checks");
+    requireCallerPermission(caller, "batch-checks.configuration");
+    if (!/^[0-9a-f]{64}$/.test(expectedFingerprint))
+      throw new TaskApiError(400, "expectedFingerprint 必须是读取到的 SHA-256 指纹");
+    const saved = this.savedConfiguration;
+    const savedFingerprint = await mockConfigurationFingerprint(saved.configuration);
+    if (expectedFingerprint !== savedFingerprint)
+      throw new TaskApiError(409, "配置内容已变化，请重新读取后核对");
+    const effectiveFingerprint = await mockConfigurationFingerprint(
+      this.effectiveConfiguration.configuration
+    );
+    if (savedFingerprint === effectiveFingerprint)
+      return this.loadConfiguration(caller);
+    for (const check of Object.values(saved.configuration.checks)) {
+      const bindings = mockWorkerGroupBindings(check.workerGroupId);
+      if (!bindings.workerGroup) {
+        throw new TaskApiError(400, `宿主 WorkerGroup 未注册：${check.workerGroupId}`);
+      }
+      if (!bindings.workerGroup.eventCodes.includes(check.execution.eventCode)) {
+        throw new TaskApiError(
+          400,
+          `WorkerGroup ${check.workerGroupId} 缺少已声明的 events：[${check.execution.eventCode}]`
+        );
+      }
+      for (const refill of check.execution.refill) {
+        if (!bindings.matching.pools.includes(refill.poolName)) {
+          throw new TaskApiError(
+            400,
+            `WorkerGroup ${check.workerGroupId} 缺少已启用的 Pools：[${refill.poolName}]`
+          );
+        }
+      }
+      const fnName = check.execution.workerSelector.executorName;
+      if (!bindings.matching.functions.some((fn) => fn.name === fnName)) {
+        throw new TaskApiError(
+          400,
+          `WorkerGroup ${check.workerGroupId} 缺少已启用的 functions：[${fnName}]`
+        );
+      }
+    }
+    this.effectiveConfiguration = structuredClone(saved);
+    return this.loadConfiguration(caller);
+  }
   async simulateConfigurationRestart(caller: TaskCaller) {
     caller = this.directory.resolveCaller(caller, "batch-checks");
     requireCallerPermission(caller, "batch-checks.configuration");

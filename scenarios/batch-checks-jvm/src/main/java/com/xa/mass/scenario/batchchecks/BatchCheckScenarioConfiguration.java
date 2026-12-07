@@ -3,12 +3,14 @@ package com.xa.mass.scenario.batchchecks;
 import com.xa.mass.server.project.ProjectDirectory;
 import com.xa.mass.server.project.ProjectDefinition;
 import com.xa.mass.server.project.ProjectWorkerRequirements;
+import com.xa.mass.server.project.ProjectWorkerRequirementsVerifier;
 import com.xa.mass.server.project.ProjectTaskQueryService;
 import com.xa.mass.server.project.TargetPoolAdmissionService;
 import com.xa.mass.server.task.TaskCreationService;
 import com.xa.mass.server.task.TaskDataService;
 import com.xa.mass.server.operation.OperationGuard;
 import com.xa.mass.server.task.result.TaskResultsExportService;
+import com.xa.mass.workerdelivery.json.Jsons;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.*;
@@ -16,6 +18,7 @@ import org.springframework.core.io.ResourceLoader;
 import java.nio.file.Path;
 import java.nio.charset.StandardCharsets;
 import java.io.UncheckedIOException;
+import java.time.Clock;
 import java.util.*;
 
 @Configuration(proxyBeanMethods = false)
@@ -53,8 +56,12 @@ public class BatchCheckScenarioConfiguration {
 
     @Bean
     ProjectWorkerRequirements batchCheckRequirements(BatchCheckConfigurationStore.Snapshot config) {
+        return requirementsFor(config.configuration());
+    }
+
+    static ProjectWorkerRequirements requirementsFor(BatchCheckSettings settings) {
         var groups = new LinkedHashMap<String, ProjectWorkerRequirements.Resources>();
-        for (var app : config.configuration().checks().values()) {
+        for (var app : settings.checks().values()) {
             var pools = new LinkedHashSet<String>();
             app.execution().refill().forEach(target -> pools.add(target.poolName()));
             var events = new LinkedHashSet<>(Set.of(app.execution().eventCode()));
@@ -69,6 +76,40 @@ public class BatchCheckScenarioConfiguration {
     }
 
     @Bean
+    BatchCheckConfigurationActivator batchCheckConfigurationActivator(
+            BatchCheckConfigurationStore store,
+            ProjectDirectory projects,
+            ObjectProvider<ProjectWorkerRequirementsVerifier> verifierProvider,
+            ObjectProvider<TargetPoolAdmissionService> targetPoolsProvider) {
+        return expectedFingerprint -> store.activate(expectedFingerprint, settings -> {
+            var verifier = verifierProvider.getIfAvailable();
+            if (verifier == null) {
+                throw BatchCheckConfigurationException.unavailable("activate",
+                        new IllegalStateException("ProjectWorkerRequirementsVerifier unavailable"));
+            }
+            verifier.verify(requirementsFor(settings));
+            var targetPools = targetPoolsProvider.getIfAvailable();
+            if (targetPools != null) {
+                for (var entry : settings.checks().entrySet()) {
+                    String checkId = entry.getKey();
+                    var check = entry.getValue();
+                    try {
+                        targetPools.normalizeRefill(check.workerGroupId(), check.execution().refill());
+                        var normalizedSelector = targetPools.normalizeQuery(
+                                check.workerGroupId(), check.execution().workerSelector());
+                        if (Jsons.toJson(BatchCheckSettings.selectorMap(normalizedSelector)).length() > 4096) {
+                            throw new IllegalArgumentException("workerSelector 超出 Task metadata 4096 字符限制");
+                        }
+                    } catch (IllegalArgumentException invalid) {
+                        throw new IllegalArgumentException("检查项 " + checkId + " 宿主准入校验失败：" + invalid.getMessage(), invalid);
+                    }
+                }
+            }
+        }, groupIds -> projects.replaceProjectWorkerGroups(
+                BatchCheckTaskService.PROJECT, BatchCheckTaskService.PROJECT, groupIds));
+    }
+
+    @Bean
     BatchCheckCredits batchCheckCredits(TaskDataService data, com.xa.mass.server.task.credit.TaskCreditService starts,
             com.xa.mass.server.credits.CreditService accounts, ProjectTaskQueryService queries,
             OperationGuard operations, BatchCheckContracts contracts) {
@@ -79,9 +120,14 @@ public class BatchCheckScenarioConfiguration {
     BatchCheckTaskService batchChecks(ProjectDirectory projects, ProjectTaskQueryService queries,
                                   TaskCreationService creation, TaskDataService data,
                                   OperationGuard operations, TaskResultsExportService exports,
-                                  BatchCheckConfigurationStore.Snapshot config, BatchCheckContracts contracts,
+                                  BatchCheckConfigurationStore store, BatchCheckContracts contracts,
                                   BatchCheckCredits credits, ObjectProvider<TargetPoolAdmissionService> targetPools) {
         return new BatchCheckTaskService(projects, queries, creation, data, operations, exports,
-                config.configuration(), contracts, credits, targetPools.getIfAvailable());
+                () -> store.effective().configuration(), contracts, credits, targetPools.getIfAvailable(), Clock.systemUTC());
+    }
+
+    @FunctionalInterface
+    interface BatchCheckConfigurationActivator {
+        Map<String, Object> activate(String expectedFingerprint);
     }
 }

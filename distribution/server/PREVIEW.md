@@ -67,7 +67,7 @@ Java configuration may retain its file-relative inventory. Batch Checks defaults
 the default work directory. An external Runtime YAML's absolute configuration
 path takes precedence. Choosing a separate Java inventory does not move this
 Scenario file. The launcher preserves configuration and inventory on shutdown;
-the Scenario owns [configuration storage and restart activation](../../scenarios/batch-checks-jvm/README.md#模块内配置存储).
+the Scenario owns [configuration storage and hot/restart activation](../../scenarios/batch-checks-jvm/README.md#模块内配置存储).
 
 `<run-output>/run.json` records `profile`, `scope`, `temporaryScope`, Server `url`,
 Host `host`, `adapter`, `adapterPort`, `javaCounts`, `androidCount`, `seed`, process

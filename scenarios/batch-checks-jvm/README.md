@@ -22,8 +22,9 @@ SDK 和 Worker 协议使用既有机制；Matching 基础规则由宿主启动�
 | --- | --- |
 | `GET /api/v1/batch-checks/catalog` | 当前生效的 Project、checkTypes、含执行绑定及可选 TargetPool `targetDimensions` 的 checks、国家及单次种子导入限制 |
 | `GET /api/v1/batch-checks/tasks/{taskId}/credits` | 实际种子数量、固定单价、总额、所有者余额及原启动请求的扣分核对；可带 requestId |
-| `GET /api/v1/batch-checks/configuration` | 已保存与当前进程生效配置及内容指纹、待重启提示及契约说明/示例 |
-| `PUT /api/v1/batch-checks/configuration` | `{expectedFingerprint, configuration}` 整份校验与原子文件替换；不热更新 |
+| `GET /api/v1/batch-checks/configuration` | 已保存与当前进程生效配置及内容指纹、待生效提示及契约说明/示例 |
+| `PUT /api/v1/batch-checks/configuration` | `{expectedFingerprint, configuration}` 整份校验与原子文件替换；不直接改变进程生效态 |
+| `POST /api/v1/batch-checks/configuration:activate` | `{expectedFingerprint}` 执行实时宿主依赖与 Matching 准入校验，通过后原子热切换生效快照与 Project 声明 Group 集合 |
 | `POST /api/v1/batch-checks/tasks` | 创建空待审核任务，201 返回 `{"taskId":"..."}` |
 | `POST /api/v1/batch-checks/tasks/{taskId}/seeds:import` | `text/plain` UTF-8 种子文件；全文件校验后每批最多 100 个 Item |
 | `POST /api/v1/batch-checks/tasks/{taskId}/results:export?filter=all` | 终态 CSV；filter 为 all、matched 或 unmatched |
@@ -334,7 +335,9 @@ GET 的 `saved` 与 `effective` 各包含 `fingerprint`、`configuration`。指�
 或多实例协作写入，也不宣称抵御磁盘损坏。
 `checkTypes` 给出静态注册类型、种子类型、说明、参数/输入/结果示例。`restartRequired` 比较配置内容。旧 `poolGroups` 字段拒绝，响应不再返回 `newScopeRequired`；窗口变更说明归 Group 生效绑定视图。
 
-模块启动只加载一次生效快照，以它生成 Catalog、ProjectDefinition、ProjectWorkerRequirements 和创建映射。配置保存不会改变这些运行对象。
+模块启动加载一次生效快照以生成初始 Catalog、ProjectDefinition、ProjectWorkerRequirements 和创建映射。
+`PUT /api/v1/batch-checks/configuration` 仅做配置结构校验与原子落盘，不改变进程生效态，以便暂存草稿或为下次重启预置依赖新宿主 YAML 资源的配置。
+调用 `POST /api/v1/batch-checks/configuration:activate`（携带 `expectedFingerprint`）时，在进程锁内重读磁盘并核对指纹（并发漂移返回 409），通过 `ProjectWorkerRequirementsVerifier`（点查宿主已注册 Group、已声明事件及已启用 Pool/查询函数）与 `TargetPoolAdmissionService`（`normalizeRefill`、`normalizeQuery` 及 4096 字符 metadata 上限）校验后，原子更新 `ProjectDirectory` 中 `batch-checks` 的声明 Group 集合并切换进程生效快照，使 `/catalog` 与新建任务立即生效；宿主依赖不满足时返回 400（`ACTIVATION_DEPENDENCY_UNSATISFIED`），生效快照与 `ProjectDirectory` 保持不变。热生效不会新增或修改宿主 YAML 的 Group、TargetPool、窗口或反馈投影。
 任务保存的 Group、事件、查询和契约参数也不随配置变化；运行时存储故障仅影响配置读写。
 删除检查项不会删除注册资源、Task、Item、Result 或扣费记录。破坏性配置切换在新 scope 验证，
 不提供旧环境兼容、资源退役或历史任务迁移；系统不自动切换 scope 或清理旧数据。

@@ -446,12 +446,13 @@ One JSON document covers all checks alongside an interactive capability-mapping 
 a guided check-composition editor drawer (create, edit, duplicate, and delete checks by reusing
 existing host WorkerGroups from `/api/v1/runtime-view/worker-groups/bindings`, registered events,
 and enabled TargetPool/fixed-window/basic Pools including optional capability-pinned TargetPool
-dimensions, with live 4-stage alignment preflight and either direct save or write-to-JSON-draft),
+dimensions, with live 4-stage alignment preflight, one-click save-and-hot-activate, save-only,
+or write-to-JSON-draft),
 and a 4-stage mapping detail panel (business entry & billing, contract/parameter mapping with
 `typeDefaults` vs item override provenance, target Group/Event binding, and scheduling
 Pool/Selector plus read-only host TargetPool/fixed-window/Platform Properties/Feedback alignment
 diagnostics loaded from `/api/v1/runtime-view/worker-groups/{groupId}/bindings`); the raw JSON
-editor remains available for advanced multi-field edits.
+editor and toolbar **立即热生效** action remain available for staged or advanced multi-field edits.
 Task creation (`/batch-checks?view=create`) also reads `catalog.checks[].targetDimensions` and displays
 an optional multi-dimension Worker routing selector (`workerTarget`, independent from phone seed `country`),
 preserving saved `workerTarget` in task detail configuration views.
@@ -635,8 +636,12 @@ The Server is its single writer while running; manual file edits require stoppin
 The editor retains its text after a write failure or uncertain save and supports readback without automatic retry.
 API fingerprints are opaque SHA-256 content tokens carried unchanged by the client.
 Object key order and formatting do not change the token; array order and string content do.
-Catalog checks use stable checkId order, independent of JSON key order. Saving requires manual restart;
-new pending checks do not enter the effective Catalog. The complete JSON may add, delete or rename checks,
+Catalog checks use stable checkId order, independent of JSON key order. Saving persists the document
+atomically without mutating the running snapshot; admins can then invoke **立即热生效**
+(`POST /api/v1/batch-checks/configuration:activate`, or one-click **保存并立即生效** from the
+guided editor drawer) to verify host dependencies and hot-swap the effective Catalog immediately
+without restarting, or wait for manual restart when new host YAML Pools/Groups are required.
+The complete JSON may add, delete or rename checks,
 and change an existing checkId's type or Group. At least one valid check must remain; parameters and execution
 must fit the selected contract. No enabled flag, replacement mapping or automatic conversion is added.
 Deleting, renaming or rebinding uses a new Redis scope and request identities; no cross-change old-data migration is provided.

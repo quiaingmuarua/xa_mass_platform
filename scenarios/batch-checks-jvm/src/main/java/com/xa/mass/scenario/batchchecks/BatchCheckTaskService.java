@@ -20,6 +20,7 @@ import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.*;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 import java.io.*;
 import java.nio.file.*;
 import java.nio.charset.StandardCharsets;
@@ -42,7 +43,7 @@ public final class BatchCheckTaskService implements SmartLifecycle, AutoCloseabl
     private final Object gate = new Object();
     private final OperationGuard operations;
     private final TaskResultsExportService exports;
-    private final BatchCheckSettings settings;
+    private final Supplier<BatchCheckSettings> settingsSupplier;
     private final BatchCheckContracts contracts;
     private final BatchCheckCredits credits;
     private final @Nullable TargetPoolAdmissionService targetPools;
@@ -53,36 +54,47 @@ public final class BatchCheckTaskService implements SmartLifecycle, AutoCloseabl
     public BatchCheckTaskService(ProjectDirectory projects, ProjectTaskQueryService queries, TaskCreationService creation,
                                TaskDataService data, OperationGuard operations, TaskResultsExportService exports,
                                BatchCheckSettings settings, BatchCheckContracts contracts, BatchCheckCredits credits) {
-        this(projects, queries, creation, data, operations, exports, settings, contracts, credits, null, Clock.systemUTC());
+        this(projects, queries, creation, data, operations, exports, () -> Objects.requireNonNull(settings), contracts, credits, null, Clock.systemUTC());
     }
 
     public BatchCheckTaskService(ProjectDirectory projects, ProjectTaskQueryService queries, TaskCreationService creation,
                                TaskDataService data, OperationGuard operations, TaskResultsExportService exports,
                                BatchCheckSettings settings, BatchCheckContracts contracts, BatchCheckCredits credits,
                                @Nullable TargetPoolAdmissionService targetPools) {
-        this(projects, queries, creation, data, operations, exports, settings, contracts, credits, targetPools, Clock.systemUTC());
+        this(projects, queries, creation, data, operations, exports, () -> Objects.requireNonNull(settings), contracts, credits, targetPools, Clock.systemUTC());
     }
 
     BatchCheckTaskService(ProjectDirectory projects, ProjectTaskQueryService queries, TaskCreationService creation,
                         TaskDataService data, OperationGuard operations, TaskResultsExportService exports,
                         BatchCheckSettings settings, BatchCheckContracts contracts, BatchCheckCredits credits, Clock clock) {
-        this(projects, queries, creation, data, operations, exports, settings, contracts, credits, null, clock);
+        this(projects, queries, creation, data, operations, exports, () -> Objects.requireNonNull(settings), contracts, credits, null, clock);
     }
 
     BatchCheckTaskService(ProjectDirectory projects, ProjectTaskQueryService queries, TaskCreationService creation,
                         TaskDataService data, OperationGuard operations, TaskResultsExportService exports,
                         BatchCheckSettings settings, BatchCheckContracts contracts, BatchCheckCredits credits,
                         @Nullable TargetPoolAdmissionService targetPools, Clock clock) {
+        this(projects, queries, creation, data, operations, exports, () -> Objects.requireNonNull(settings), contracts, credits, targetPools, clock);
+    }
+
+    BatchCheckTaskService(ProjectDirectory projects, ProjectTaskQueryService queries, TaskCreationService creation,
+                        TaskDataService data, OperationGuard operations, TaskResultsExportService exports,
+                        Supplier<BatchCheckSettings> settingsSupplier, BatchCheckContracts contracts, BatchCheckCredits credits,
+                        @Nullable TargetPoolAdmissionService targetPools, Clock clock) {
         this.projects = projects; this.queries = queries; this.creation = creation;
         this.data = data;  this.clock = clock; this.operations = operations; this.exports = exports;
-        this.settings = Objects.requireNonNull(settings);
+        this.settingsSupplier = Objects.requireNonNull(settingsSupplier);
         this.contracts = Objects.requireNonNull(contracts);
         this.credits = Objects.requireNonNull(credits);
         this.targetPools = targetPools;
     }
 
+    private BatchCheckSettings effectiveSettings() {
+        return Objects.requireNonNull(settingsSupplier.get(), "effective settings");
+    }
+
     @Override public void start() {
-        for (String group : settings.workerGroupIds()) projects.requireWorkerGroup(PROJECT, group);
+        for (String group : effectiveSettings().workerGroupIds()) projects.requireWorkerGroup(PROJECT, group);
         synchronized (gate) {
             if (closed) throw new IllegalStateException("Batch checks is closed");
             running = true;
@@ -96,8 +108,9 @@ public final class BatchCheckTaskService implements SmartLifecycle, AutoCloseabl
 
     public Map<String, Object> catalog() {
         requireRunning();
+        var current = effectiveSettings();
         return Map.of("projectId", PROJECT, "name", "批量检查", "version", "0.3.0-preview",
-                "checks", settings.checks().entrySet().stream().map(entry -> {
+                "checks", current.checks().entrySet().stream().map(entry -> {
                     var check = entry.getValue();
                     var item = new LinkedHashMap<String, Object>();
                     item.put("checkId", entry.getKey());
@@ -116,16 +129,17 @@ public final class BatchCheckTaskService implements SmartLifecycle, AutoCloseabl
     public TaskCreateResponse create(TaskCaller caller, Map<String, Object> input) {
         caller.requireProject(PROJECT);
         requireRunning();
+        var current = effectiveSettings();
         final BatchCheckSpecification specification;
+        final BatchCheckSettings.Check app;
         try {
             specification = BatchCheckSpecification.parse(caller, input);
-            var selected = settings.requireCheck(specification.checkId());
-            contracts.require(selected.checkType()).seedType().requireCountry(specification.country());
+            app = current.requireCheck(specification.checkId());
+            contracts.require(app.checkType()).seedType().requireCountry(specification.country());
         }
         catch (IllegalArgumentException invalid) { throw new RequestFailure(400, invalid.getMessage(), null); }
         LocalDate date = LocalDate.now(clock.withZone(ZoneOffset.UTC));
-        var app = settings.requireCheck(specification.checkId());
-        var parameters = contracts.require(app.checkType()).normalizeParameters(settings.parametersFor(app));
+        var parameters = contracts.require(app.checkType()).normalizeParameters(current.parametersFor(app));
         final ResolvedExecution resolved;
         try {
             resolved = resolveExecution(app, specification.workerTarget());

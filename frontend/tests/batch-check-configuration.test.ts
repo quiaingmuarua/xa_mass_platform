@@ -239,7 +239,7 @@ describe("Batch Checks JSON configuration workspace", () => {
     expect(session.configuration.snapshot?.saved.fingerprint).not.toBe(
       session.configuration.snapshot?.effective.fingerprint
     );
-    expect(host.textContent).toContain("待手动重启生效");
+    expect(host.textContent).toContain("立即热生效");
     expect((await source.catalog()).checks).toHaveLength(5);
     await expect(
       source.createTask(CALLER, {
@@ -248,10 +248,16 @@ describe("Batch Checks JSON configuration workspace", () => {
         country: "CN"
       })
     ).rejects.toThrow();
+    // Hot activation rejects unregistered app-c-sim with 400 and preserves saved file for restart
+    button("立即热生效").click();
+    await vi.waitUntil(() => !!session.configuration.error);
+    await settle();
+    expect(session.configuration.error).toContain("app-c-sim");
+    expect(session.configuration.snapshot?.restartRequired).toBe(true);
     button("模拟重启生效").click();
     await vi.waitUntil(() => !session.configuration.snapshot?.restartRequired);
     await settle();
-    expect(host.textContent).not.toContain("配置已保存，待手动重启生效");
+    expect(host.textContent).not.toContain("可点击「立即热生效」");
     expect(host.textContent).toContain("已模拟重启");
     const created = await source.createTask(CALLER, {
       requestId: "new",

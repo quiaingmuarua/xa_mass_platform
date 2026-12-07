@@ -85,6 +85,16 @@ class BatchChecksTest {
         assertEquals(Map.of("fingerprint", next, "configuration", edited), result.get("saved"));
         assertEquals(view.get("effective"), result.get("effective"));
         assertEquals(true, result.get("restartRequired"));
+
+        response = "{\"saved\":" + saved + ",\"effective\":" + saved + ",\"restartRequired\":false,\"checkTypes\":[]}";
+        var activated = checks.activateConfiguration(next);
+        assertEquals("POST", method);
+        assertEquals("/api/v1/batch-checks/configuration:activate", path);
+        assertEquals("Bearer test-caller", authorization);
+        assertEquals("application/json", contentType);
+        assertEquals(JsonParser.parseString("{\"expectedFingerprint\":\"" + next + "\"}"), JsonParser.parseString(body));
+        assertEquals(false, activated.get("restartRequired"));
+        assertEquals(activated.get("saved"), activated.get("effective"));
     }
 
     @Test void preservesAConfigurationConflictAndDistinguishesReadFromUnconfirmedSave() {
@@ -95,6 +105,15 @@ class BatchChecksTest {
         assertEquals(409, conflict.status());
         assertEquals("CONFIGURATION_CONFLICT", conflict.details().get("errorCode"));
         assertFalse(conflict.outcomeUnconfirmed());
+        var activateConflict = assertThrows(RuntimeApiException.class, () -> checks.activateConfiguration(expected));
+        assertEquals(409, activateConflict.status());
+        assertEquals("CONFIGURATION_CONFLICT", activateConflict.details().get("errorCode"));
+        status = 400;
+        response = "{\"errorCode\":\"ACTIVATION_DEPENDENCY_UNSATISFIED\",\"message\":\"missing event\"}";
+        var dependencyError = assertThrows(RuntimeApiException.class, () -> checks.activateConfiguration(expected));
+        assertEquals(400, dependencyError.status());
+        assertEquals("ACTIVATION_DEPENDENCY_UNSATISFIED", dependencyError.details().get("errorCode"));
+        assertFalse(dependencyError.outcomeUnconfirmed());
         status = 503;
         response = "{\"errorCode\":\"STORAGE_UNAVAILABLE\"}";
         assertTrue(assertThrows(RuntimeApiException.class, () -> checks.saveConfiguration(expected, Map.of())).outcomeUnconfirmed());

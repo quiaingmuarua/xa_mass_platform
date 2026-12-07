@@ -19,8 +19,10 @@ public final class BatchCheckController {
     private final BatchCheckTaskService tasks;
     private final BatchCheckConfigurationStore configurations;
     private final BatchCheckCredits credits;
-    public BatchCheckController(BatchCheckTaskService tasks, BatchCheckConfigurationStore configurations, BatchCheckCredits credits) {
-        this.tasks = tasks; this.configurations = configurations; this.credits = credits;
+    private final BatchCheckScenarioConfiguration.BatchCheckConfigurationActivator activator;
+    public BatchCheckController(BatchCheckTaskService tasks, BatchCheckConfigurationStore configurations,
+            BatchCheckCredits credits, BatchCheckScenarioConfiguration.BatchCheckConfigurationActivator activator) {
+        this.tasks = tasks; this.configurations = configurations; this.credits = credits; this.activator = activator;
     }
     @GetMapping("/configuration") public Object configuration(TaskCaller caller) { caller.requirePermission("batch-checks.configuration"); caller.requireProject("batch-checks"); return configurations.view(); }
     @PutMapping("/configuration") public Object saveConfiguration(TaskCaller caller, @RequestBody Map<String, Object> input) {
@@ -34,6 +36,18 @@ public final class BatchCheckController {
                     "save", invalid.getMessage(), invalid);
         }
         return configurations.save(fingerprint, input.get("configuration"));
+    }
+    @PostMapping("/configuration:activate") public Object activateConfiguration(TaskCaller caller, @RequestBody Map<String, Object> input) {
+        caller.requirePermission("batch-checks.configuration"); caller.requireProject("batch-checks");
+        final String fingerprint;
+        try {
+            BatchCheckSettings.object(input, java.util.Set.of("expectedFingerprint"), java.util.Set.of(), "request");
+            fingerprint = BatchCheckSpecification.text(input.get("expectedFingerprint"), 64);
+        } catch (IllegalArgumentException invalid) {
+            throw new BatchCheckConfigurationException(400, BatchCheckConfigurationException.Code.INVALID_CONFIGURATION,
+                    "activate", invalid.getMessage(), invalid);
+        }
+        return activator.activate(fingerprint);
     }
     @ExceptionHandler(BatchCheckConfigurationException.class)
     ResponseEntity<?> configurationFailure(BatchCheckConfigurationException failure) {
