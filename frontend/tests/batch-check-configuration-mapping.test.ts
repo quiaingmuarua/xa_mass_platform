@@ -222,6 +222,9 @@ describe("BatchCheckConfiguration mapping UI & task drawer policy projection", (
       .use(router)
       .use(ElButton);
     app.mount(host);
+    await vi.waitUntil(
+      () => !!session.configuration.snapshot || !!session.configuration.error
+    );
     await settle();
     return { host, router, session };
   }
@@ -367,7 +370,7 @@ describe("BatchCheckConfiguration mapping UI & task drawer policy projection", (
         readAt: new Date().toISOString()
       })
     );
-    const { host } = await mountConfig(loader, directoryLoader);
+    const { host, session } = await mountConfig(loader, directoryLoader);
 
     const findButton = (root: ParentNode, text: string) =>
       [...root.querySelectorAll<HTMLButtonElement>("button")].find(
@@ -405,7 +408,8 @@ describe("BatchCheckConfiguration mapping UI & task drawer policy projection", (
 
     // Save & hot-activate directly from drawer in one click
     findButton(drawer()!, "保存并立即生效")!.click();
-    await settle();
+    await vi.waitUntil(() => drawer() === null && !session.configuration.saving);
+    await nextTick();
 
     expect(drawer()).toBeNull();
     expect(host.textContent).toContain("App A 美国 iOS 检测");
@@ -454,12 +458,14 @@ describe("BatchCheckConfiguration mapping UI & task drawer policy projection", (
     editLabel.dispatchEvent(new Event("input"));
     await settle();
     findButton(drawer()!, "仅保存（暂不生效）")!.click();
-    await settle();
+    await vi.waitUntil(() => drawer() === null && !session.configuration.saving);
+    await nextTick();
     expect(host.textContent).toContain("App A 美国 iOS 检测 v2");
     expect(host.textContent).toContain("立即热生效");
     expect((await source.loadConfiguration(CALLER)).restartRequired).toBe(true);
     findButton(host, "立即热生效")!.click();
-    await settle();
+    await vi.waitUntil(() => !session.configuration.snapshot?.restartRequired);
+    await nextTick();
     expect((await source.loadConfiguration(CALLER)).restartRequired).toBe(false);
     expect(
       (await source.catalog()).checks.find((c) => c.checkId === "app-a-us-ios")?.label
@@ -495,7 +501,12 @@ describe("BatchCheckConfiguration mapping UI & task drawer policy projection", (
     delBtn.click();
     await settle();
     findButton(host, "确认删除")!.click();
-    await settle();
+    await vi.waitUntil(
+      () =>
+        !session.configuration.saving &&
+        !session.configuration.snapshot?.saved.configuration.checks["app-a-us-ios"]
+    );
+    await nextTick();
 
     const savedAfterDelete = await source.loadConfiguration(CALLER);
     expect(savedAfterDelete.saved.configuration.checks["app-a-us-ios"]).toBeUndefined();
