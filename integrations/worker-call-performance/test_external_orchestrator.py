@@ -39,7 +39,7 @@ PRIVATE_PATH = "/run/user/1001/xa-mass-performance/12345678/access-key.txt"
 
 def configuration():
     return {"runtimeUrl": "https://runtime.example", "workerRuntimeUrl": "https://worker.example",
-            "project": "default", "endpointManager": "default", "groups": ["perf-a", "perf-b"],
+            "project": "staging-runtime-proof", "endpointManager": "default", "groups": ["perf-a", "perf-b"],
             "workersPerGroup": 5000, "consumerId": "public43-performance", "assignmentBatchLimit": 100,
             "serverDeployment": {"version": TAG[1:], "gitCommit": COMMIT, "configurationId": "consumer"}}
 

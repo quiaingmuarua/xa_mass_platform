@@ -16,10 +16,6 @@ xa:
           - id: example-messages
             label: Example Messages
             worker-group-id: example-workers
-    project-assembly:
-      projects:
-        - project-id: default
-          worker-group-ids: []
     worker-matching:
       groups:
         example-workers:

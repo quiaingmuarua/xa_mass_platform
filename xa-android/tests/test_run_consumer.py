@@ -76,7 +76,8 @@ class ConsumerArchiveTest(unittest.TestCase):
         self.assertEqual(receipt, self.prepare())
         command = consumer.server_command(receipt, "profile_example")
         self.assertIn("--spring.profiles.active=consumer", command)
-        self.assertIn("--xa.mass.project-assembly.projects[0].project-id=default", command)
+        self.assertIn("--xa.mass.project-assembly.projects[0].project-id=android-demo", command)
+        self.assertIn("--xa.mass.project-assembly.projects[0].worker-group-ids[0]=android-demo-workers", command)
         self.assertIn("--xa.mass.kernel-pacer.preset=DEFAULT", command)
         self.assertFalse(any("xa.mass.scenarios." in argument for argument in command),
                          "The consumer launcher must not override the profile's business defaults")
@@ -102,9 +103,13 @@ class ConsumerArchiveTest(unittest.TestCase):
         extra = "--spring.config.additional-location=" + config.resolve().as_uri()
         self.assertNotIn(extra, default)
         self.assertIn(extra, selected)
-        project = "--xa.mass.project-assembly.projects[0].project-id=default"
-        self.assertNotIn(project, selected)
-        self.assertEqual([argument for argument in default if argument != project],
+        projects = [
+            "--xa.mass.project-assembly.projects[0].project-id=android-demo",
+            "--xa.mass.project-assembly.projects[0].worker-group-ids[0]=android-demo-workers",
+        ]
+        for project in projects:
+            self.assertNotIn(project, selected)
+        self.assertEqual([argument for argument in default if argument not in projects],
                          [argument for argument in selected if argument != extra])
         self.assertFalse(any("preview" in argument for argument in selected))
         with self.assertRaisesRegex(ValueError, "configuration file"):
@@ -116,7 +121,7 @@ class ConsumerArchiveTest(unittest.TestCase):
         command = consumer.server_command(receipt, "test_platform", runtime_config=config)
         self.assertIn("--spring.config.additional-location=" + config.resolve().as_uri(), command)
         self.assertFalse(any("xa.mass.scenarios." in argument for argument in command))
-        self.assertNotIn("--xa.mass.project-assembly.projects[0].project-id=default", command)
+        self.assertNotIn("--xa.mass.project-assembly.projects[0].project-id=android-demo", command)
 
     def test_missing_binaries_and_corrupt_zip_are_rejected(self):
         runtime = self.archive("server-runtime", missing=f"lib/xa-mass-server-jvm-{self.version}.jar")

@@ -26,7 +26,7 @@ function taskRow(overrides: Partial<TaskRow> = {}): TaskRow {
     stats: undefined,
     task: {
       taskId: "t-1",
-      projectId: "default",
+      projectId: "scenario-workers",
       workerGroupId: "g1",
       idleDisposition: "CLOSE_WHEN_IDLE",
       refill: [],

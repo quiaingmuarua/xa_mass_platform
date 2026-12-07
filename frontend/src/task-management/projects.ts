@@ -30,8 +30,7 @@ export class ProjectRequestError extends TaskApiError {
 export const projectSchema = z
   .object({
     projectId: z.string().min(1),
-    workerGroupIds: z.array(z.string().min(1)),
-    workerGroupSource: z.enum(["registered", "declared"])
+    workerGroupIds: z.array(z.string().min(1))
   })
   .strict();
 export type Project = z.infer<typeof projectSchema>;

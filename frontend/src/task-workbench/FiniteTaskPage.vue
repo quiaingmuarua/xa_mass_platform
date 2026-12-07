@@ -348,10 +348,6 @@ function returnSubmission() {
       <header class="tw-section-header">
         <div>
           <h2 ref="createHeading" tabindex="-1">创建有限任务</h2>
-          <p v-if="project.workerGroupSource === 'registered'" class="raw-muted">
-            default 可使用当前环境全部已注册 Group；新注册后手动刷新。每个任务绑定一个
-            Group。
-          </p>
         </div>
         <div class="tw-button-row">
           <el-button

@@ -23,7 +23,6 @@ public record WorkerGroupBindingsDirectoryResponse(
     @Schema(name = "ProjectResourceTopology")
     public record ProjectTopology(
             String projectId,
-            String workerGroupSource,
             List<String> workerGroupIds,
             @Schema(nullable = true) @Nullable String exclusiveInputOwner
     ) {

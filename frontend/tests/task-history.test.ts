@@ -235,7 +235,7 @@ it("opening a drawer preserves an unsubmitted filter draft", async () => {
 
 it("keeps Scenario scope locked even if an operator edits URL filters", async () => {
   await consoleIdentity.login(devKey("1001"));
-  await mount("/batch-checks?view=history&project=default&userId=1000");
+  await mount("/batch-checks?view=history&project=scenario-workers&userId=1000");
   const query = new URL(String(fetcher.mock.calls[0][0]), "https://test.invalid")
     .searchParams;
   expect(query.get("projectId")).toBe("batch-checks");

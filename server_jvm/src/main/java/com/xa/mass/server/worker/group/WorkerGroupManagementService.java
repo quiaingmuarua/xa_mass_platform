@@ -382,7 +382,7 @@ public final class WorkerGroupManagementService {
             reasons.add("host_seed");
         }
         projects.projects().values().stream()
-                .filter(p -> "declared".equals(p.workerGroupSource()) && p.workerGroupIds().contains(workerGroupId))
+                .filter(p -> p.workerGroupIds().contains(workerGroupId))
                 .sorted(Comparator.comparing(ProjectDirectory.ProjectView::projectId))
                 .forEach(p -> {
                     declaredProjects.add(p.projectId());

@@ -46,7 +46,7 @@ it("late drawer and submission continuations cannot replace the current context"
     retention: null,
     task: {
       ...task("known", "g"),
-      projectId: "default",
+      projectId: "scenario-workers",
       idleDisposition: "CLOSE_WHEN_IDLE"
     }
   };
@@ -78,11 +78,10 @@ it("late drawer and submission continuations cannot replace the current context"
               : url.endsWith("/tasks/known")
                 ? row
                 : url.includes("/tasks?")
-                  ? { projectId: "default", truncated: false, tasks: [row] }
+                  ? { projectId: "scenario-workers", truncated: false, tasks: [row] }
                   : [
                       {
-                        projectId: "default",
-                        workerGroupSource: "registered",
+                        projectId: "scenario-workers",
                         workerGroupIds: ["g"]
                       }
                     ]
@@ -98,8 +97,7 @@ it("late drawer and submission continuations cannot replace the current context"
         component: FiniteTaskPage,
         props: {
           project: {
-            projectId: "default",
-            workerGroupSource: "registered",
+            projectId: "scenario-workers",
             workerGroupIds: ["g"]
           }
         }
@@ -171,7 +169,7 @@ it("late drawer and submission continuations cannot replace the current context"
     await router.push("/runtime/tasks?tab=finite&view=create");
     await new Promise((resolve) => setTimeout(resolve, 450));
     expect(router.currentRoute.value.query.view).toBe("create");
-    operations.project("default").submission = {
+    operations.project("scenario-workers").submission = {
       caller: CALLER,
       taskId: "known",
       fileName: "old.txt",
@@ -187,8 +185,8 @@ it("late drawer and submission continuations cannot replace the current context"
       document.querySelector('[data-testid="finish-submission"]') as HTMLButtonElement
     ).click();
     await vi.waitFor(() => expect(releaseRefresh).toBeTypeOf("function"));
-    operations.finishSubmission("default");
-    operations.project("default").submission = {
+    operations.finishSubmission("scenario-workers");
+    operations.project("scenario-workers").submission = {
       caller: CALLER,
       taskId: "next",
       fileName: "new.txt",
@@ -202,7 +200,11 @@ it("late drawer and submission continuations cannot replace the current context"
     await router.push("/runtime/tasks?tab=rpc");
     releaseRefresh!(
       new Response(
-        JSON.stringify({ projectId: "default", truncated: false, tasks: [row] })
+        JSON.stringify({
+          projectId: "scenario-workers",
+          truncated: false,
+          tasks: [row]
+        })
       )
     );
     await nextTick();

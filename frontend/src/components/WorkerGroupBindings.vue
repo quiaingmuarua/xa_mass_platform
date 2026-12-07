@@ -111,12 +111,7 @@ onBeforeUnmount(bindings.dispose);
         <h3>Project 使用范围</h3>
         <ul v-if="snapshot.projects.length">
           <li v-for="project in snapshot.projects" :key="project.projectId">
-            <code>{{ project.projectId }}</code> ·
-            {{
-              project.workerGroupSource === "declared"
-                ? "明确声明此 Group"
-                : "允许使用已注册 Group"
-            }}
+            <code>{{ project.projectId }}</code> · 明确声明此 Group
           </li>
         </ul>
         <p v-else>当前没有 Project 声明可使用此 Group。</p>

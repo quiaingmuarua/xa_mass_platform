@@ -57,14 +57,13 @@ Preview's host configuration and enabled module declarations form this topology:
 
 | Project | Groups | Declared events and Matching resources |
 | --- | --- | --- |
-| `default` | All currently registered Groups, read on demand | Explicit raw Task workspace; existing Group capabilities are reused |
 | `sms` | `demo-sim` | String/SMS/Messages events; Partitioned SMS, Country and Messaging Pools; independent `worker.phone` query |
 | `messages` | `demo-sim`, `app-a-sim`, `app-b-sim` | `extension.worker.message.send`; Group-isolated Messaging Pool and `worker.messaging.available` |
 | `batch-checks` | `app-a-sim`, `app-b-sim`, `demo-sim`, derived from checks | App A/B registration uses assignment-window; Demo carrier batch, uint32-prime and MD5 batch use Any. Queries are `worker.assignment.available` and `worker.any` |
 
 Explicit RPC preparation for `demo-sim` retains the host-configured Partitioned SMS supply;
 that Group also enables Any for Batch Checks. Raw finite Tasks may explicitly supply Country or Any.
-The explicitly declared `default` Project reads currently registered Groups; its reads never provision resources. Messages contributes the existing
+Messages contributes the existing
 `QualifiedCountryDefinition`; Worker qualification remains `messaging.enabled="true"`
 and the two-letter `country` field. Its Phone function declaration is retained by
 that basic contract but `worker.messaging.phone` is not enabled in Preview.
@@ -96,7 +95,7 @@ Messages API creation no longer exposes directed sending. Matching owns the
 Server initializes host Groups and validates module dependencies before Adapter
 startup. Project bindings create no Tasks. SMS prepares one shared RPC Task during
 its own initialization; Messages/Batch Checks create only finite business Tasks, and
-the default workbench explicitly prepares caller-named RPC Tasks. Scenarios consume
+the Runtime Tasks workbench explicitly prepares caller-named RPC Tasks. Scenarios consume
 the immutable Project directory; they do not register or amend Groups. A declaration is not evidence
 that the real Worker installed those handlers.
 
@@ -252,11 +251,10 @@ cross-process dynamic Matching and Host restart identity proof.
 
 ## Project topology
 
-Preview explicitly declares `default` with `worker-group-ids: []`. Server resolves
-its available Groups from current registration when capabilities are requested;
-new HTTP registrations appear on refresh. Nonempty default bindings fail startup.
-Other Projects retain explicit lists. Plain platform and Consumer do not receive
-an implicit default Project. No Group, Pool or Worker is registered by this convention.
+Every Project explicitly declares its non-empty `worker-group-ids` list; the special
+`default` Project ID is retired and rejected at startup. Plain platform and Consumer
+have empty host Project lists by default; no implicit `default` Project, Group, Pool
+or Worker is created.
 
 
 Production profiles can declare `xa.mass.project-assembly.projects` as a list:
@@ -273,7 +271,7 @@ xa:
 List overlays replace configuration-owned Projects only. Module `ProjectDefinition`
 Beans contribute additional Projects through the same immutable directory; duplicate
 IDs across either source fail even when their Group lists match. Preview therefore
-keeps default and SMS in the list and declares Messages and Batch Checks through their modules. Existing
+keeps SMS in the list and declares Messages and Batch Checks through their modules. Existing
 external configurations must remove the `messages` and `batch-checks` list entries and explicitly set
 `xa.mass.scenarios.messages.applications`; neither the old single Group path nor
 the shared String Bean is a fallback.
@@ -290,8 +288,7 @@ Default and Consumer have empty host Project lists. Enabled consumer businesses
 contribute their own Projects from their configuration; raw-only consumers explicitly
 disable both businesses and provide their own Groups and Projects before preparing RPC Tasks. An external
 Group registration or Project declaration alone creates no Task. Projects have no mutation API.
-The Console workbench consumes this directory and works without a Project named
-`default`: use `/runtime/tasks?project=agentforge&tab=rpc` for a deployment that
+The Console workbench consumes this directory directly: use `/runtime/tasks?project=agentforge&tab=rpc` for a deployment that
 declares `agentforge`. The profile name does not select or create a Project.
 A null Group descriptor means registration is still required in the current scope;
 it does not mean the Project binding was omitted. Register through the existing

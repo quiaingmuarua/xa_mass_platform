@@ -4,10 +4,6 @@ xa:
   mass:
     redis:
       scope: profile_local_mixed
-    project-assembly:
-      projects:
-        - project-id: default
-          worker-group-ids: []
     scenarios:
       batch-checks:
         enabled: false

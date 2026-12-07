@@ -9,8 +9,6 @@ xa:
         expire-after-write: 10m
     project-assembly:
       projects:
-        - project-id: default
-          worker-group-ids: []
         - project-id: sms
           worker-group-ids: [demo-sim]
     scenarios:

@@ -46,11 +46,10 @@ describe("WorkerGroup effective bindings", () => {
     const projects = await source.list();
     expect(projects).toContainEqual({
       projectId: "pool-validation",
-      workerGroupSource: "declared",
       workerGroupIds: ["android-demo-workers", "scenario-string-utils-workers"]
     });
     const inherited = await source.groups("pool-validation");
-    const defaults = await source.groups("default");
+    const scenarioGroups = await source.groups("scenario-workers");
     const view = await example("android-demo-workers");
     expect(inherited).toHaveLength(2);
     expect(inherited[1]!.matching.pools).not.toContain("device-window");
@@ -61,7 +60,7 @@ describe("WorkerGroup effective bindings", () => {
     ).toBe(false);
     expect(inherited[0]!.matching).toEqual(view.matching);
     expect(
-      defaults.find((g) => g.workerGroupId === "android-demo-workers")?.matching
+      scenarioGroups.find((g) => g.workerGroupId === "android-demo-workers")?.matching
     ).toEqual(view.matching);
     expect(view.fixedWindowPools[0]?.poolName).toBe("device-window");
     expect(view.fixedWindowPools[0]?.feedback.messageEvents).toEqual([

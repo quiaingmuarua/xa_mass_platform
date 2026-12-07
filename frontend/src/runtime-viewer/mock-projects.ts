@@ -1,30 +1,29 @@
 /** Shared declared scopes; resource enablement is independently defined by Group. */
 export const MOCK_PROJECTS = [
   {
-    projectId: "default",
-    workerGroupSource: "registered" as const,
-    workerGroupIds: []
+    projectId: "scenario-workers",
+    workerGroupIds: [
+      "scenario-phone-number-workers",
+      "scenario-string-utils-workers",
+      "android-demo-workers"
+    ]
   },
   {
     projectId: "pool-validation",
-    workerGroupSource: "declared" as const,
     workerGroupIds: ["android-demo-workers", "scenario-string-utils-workers"]
   },
   {
     projectId: "agentforge",
-    workerGroupSource: "declared" as const,
     workerGroupIds: ["detect-env", "instagram", "rcs", "telegram"].map(
       (name) => `agentforge-${name}-workers`
     )
   },
   {
     projectId: "batch-checks",
-    workerGroupSource: "declared" as const,
     workerGroupIds: ["app-a-sim", "app-b-sim"]
   },
   {
     projectId: "messages",
-    workerGroupSource: "declared" as const,
     workerGroupIds: ["demo-sim", "app-a-sim", "app-b-sim"]
   }
 ];

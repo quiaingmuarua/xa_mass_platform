@@ -55,7 +55,7 @@ Use the same archive arguments without `--prepare-only`, adding
 --runtime-config ./config/platform-runtime.yaml` for the raw RPC example.
 Normal startup selects `consumer`, whose business defaults require external configuration.
 The platform sample explicitly disables Batch Checks and Messages and declares
-Project `default`. The launcher loads
+Project `android-demo` (binding `android-demo-workers`). The launcher loads
 `config/worker-groups.json` through Runtime's existing create-only initialization,
 and starts the extracted JAR with its extracted frontend. It uses DEFAULT Pacer.
 It neither provisions RPC Tasks nor controls Android/freezer/Redis cleanup.
@@ -229,12 +229,12 @@ in Runtime ZIP `examples/messages`.
 ## Group window Pool through the raw workbench
 
 Use the same verified candidate arguments with `--runtime-config ./config/window-pool-runtime.yaml --groups ./config/worker-groups.json`
-and a new explicit Redis scope. This sample declares `default` and `pool-validation`, enables no Scenario,
+and a new explicit Redis scope. This sample declares `pool-validation`, enables no Scenario,
 and explicitly binds `device-window` to `android-demo-workers`, independently of Project membership.
 That one reference enables `worker.device.available` and the paired digest feedback; no second feedback binding is needed.
 The window is 60 seconds with threshold 10; feedback writes `deviceAssignedAt` and `deviceAssignmentCount`.
 
-Open `/runtime/tasks?project=default&tab=finite&view=create`, select `android-demo-workers`,
+Open `/runtime/tasks?project=pool-validation&tab=finite&view=create`, select `android-demo-workers`,
 `extension.worker.android.string.digest`, and `worker.device.available({})`; apply its `device-window` supply suggestion.
 Use payload JSONL such as `{"algorithm":"MD5","value":"a"}`. Create/import, explicitly approve, then inspect raw Results
 and export successful JSONL. Runtime Workers shows the resolved binding and observed Platform Properties.
@@ -259,7 +259,7 @@ a users file. Consumer Project/User declarations obey normal admission.
 
 1. After Runtime readiness and Group registration, an administrator sends one
    `POST /api/v1/tasks/rpc` with
-   `{"projectId":"default","workerGroupId":"android-demo-workers"}` (and optional
+   `{"projectId":"android-demo","workerGroupId":"android-demo-workers"}` (and optional
    `ownerUserId` if provisioning a channel for an `operator`) and receives the
    Server-minted `{"taskId":"<taskId>"}`.
 2. Send one `POST /api/v1/tasks/<taskId>/items:call`:

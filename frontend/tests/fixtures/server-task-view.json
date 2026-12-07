@@ -1,6 +1,6 @@
 {
   "taskId": "task-fixture",
-  "projectId": "default",
+  "projectId": "sms",
   "workerGroupId": "demo-sim",
   "idleDisposition": "CLOSE_WHEN_IDLE",
   "refill": [],

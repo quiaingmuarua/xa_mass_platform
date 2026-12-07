@@ -312,7 +312,7 @@ def main(arguments=None) -> int:
                         help="Console/API origin, for example https://staging.xamass.net")
     parser.add_argument("--access-key-file", type=Path, required=True, help="Private file with one xak_ access key")
     parser.add_argument("--group", required=True, help="Worker Group served by an already running Host")
-    parser.add_argument("--project", default="default")
+    parser.add_argument("--project", required=True, help="Declared Project ID granted to the access key")
     parser.add_argument("--items", type=_items, default=3, help="Items in the round, 1..100 (default 3)")
     parser.add_argument("--timeout-seconds", type=float, default=300, help="Approve-to-terminal wait (default 300)")
     options = parser.parse_args(arguments)

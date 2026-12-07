@@ -48,7 +48,7 @@ class GroupWindowBindingsIntegrationTest {
         evidence.put("resourceOnlyChange", "xa.mass.worker-assembly.fixed-window.groups");
         try {
             run(first, root, scope, A, "validation", 0);
-            run(first, root, scope, C, "default", 0);
+            run(first, root, scope, C, "host-ops", 0);
             run(second, root, scope, B, "validation", 1);
             run(third, root, scope, B, "validation", 2);
             evidence.put("passed", true);
@@ -64,7 +64,7 @@ class GroupWindowBindingsIntegrationTest {
         for (String group : enableB ? List.of(A, B, C) : List.of(A, C)) groups.put(group, Map.of("pools", Map.of(POOL, Map.of())));
         return Map.of(
                 "xa.mass.project-assembly.projects", List.of(
-                    Map.of("project-id", "default", "worker-group-ids", List.of()),
+                    Map.of("project-id", "host-ops", "worker-group-ids", List.of(A, B, C)),
                     Map.of("project-id", "validation", "worker-group-ids", members)),
                 "xa.mass.worker-assembly.group-config-json", Jsons.toJson(Map.of(
                     A, Map.of("attributes", Map.of(), "eventCodes", List.of(EVENT, OTHER)),
@@ -101,10 +101,10 @@ class GroupWindowBindingsIntegrationTest {
             var b = call(http, base, "GET", "/api/v1/runtime-view/worker-groups/" + B + "/bindings", null);
             assertThat(b.get("workerGroup")).isNotNull();
             assertThat(((List<Map<String,Object>>) b.get("projects")).stream().map(row -> row.get("projectId")))
-                    .containsExactlyElementsOf(phase == 0 ? List.of("default") : List.of("default", "validation"));
+                    .containsExactlyElementsOf(phase == 0 ? List.of("host-ops") : List.of("host-ops", "validation"));
             assertThat((List<?>) b.get("fixedWindowPools")).hasSize(phase == 2 ? 1 : 0);
             if (phase < 2) {
-                var rejected = send(http, base, "POST", "/api/v1/tasks", create(B, "default", phase, true));
+                var rejected = send(http, base, "POST", "/api/v1/tasks", create(B, "host-ops", phase, true));
                 assertThat(rejected.statusCode()).isEqualTo(400);
             }
             assertThat(send(http, base, "POST", "/api/v1/tasks", create(C, "validation", phase, true)).statusCode()).isEqualTo(400);

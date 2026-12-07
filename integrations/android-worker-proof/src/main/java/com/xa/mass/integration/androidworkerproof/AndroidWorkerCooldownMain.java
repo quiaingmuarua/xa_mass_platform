@@ -132,7 +132,7 @@ public final class AndroidWorkerCooldownMain {
     private void verifyFiniteTask(String workerId) {
         long processedBefore = device.snapshot().processedCommands();
         String taskId = JsonValues.requiredString(request("POST", "/api/v1/tasks", Map.of(
-                "requestId", options.proofId() + ":recovered", "projectId", "default", "workerGroupId", GROUP,
+                "requestId", options.proofId() + ":recovered", "projectId", "android-demo", "workerGroupId", GROUP,
                 "refill", List.of(Map.of("poolName", "any", "target", Map.of(), "count", 100))), 200), "taskId");
         evidence.check("taskId", taskId);
         var items = new ArrayList<Map<String, Object>>();
@@ -142,7 +142,7 @@ public final class AndroidWorkerCooldownMain {
         require(appended.keySet().equals(Set.copyOf(IDS)), "import-identity-set");
         request("POST", task(taskId) + "/approve", Map.of("expectedItemCount", 3), 200);
         var detail = ProofWait.until(options.maximumWait(),
-                () -> request("GET", "/api/v1/projects/default/tasks/" + taskId, null, 200),
+                () -> request("GET", "/api/v1/projects/android-demo/tasks/" + taskId, null, 200),
                 value -> "terminal".equals(value.get("scoreBand")),
                 "cooldown.finite-terminal", "Recovered Android finite Task did not finish", taskId);
         var descriptor = object(detail.get("task"));

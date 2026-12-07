@@ -196,9 +196,8 @@ The unchanged Preview entry is the built-in multi-Scenario demonstration.
 The `consumer` profile supplies Server/Adapter coordinates but no host Project or
 Group bindings. Enabled business modules contribute their Projects from external
 configuration. For raw-only use, explicitly disable both businesses and supply
-an explicit Project; `default` has no bound
-Group IDs and uses the registered catalog, while other Projects declare their
-bindings. The name need not equal the profile. The Console accepts any declared
+an explicit Project with non-empty `worker-group-ids` (the special `default` Project
+ID is retired). The name need not equal the profile. The Console accepts any declared
 Project, including an environment whose only Project is `agentforge`.
 
 Deployment proceeds in order: declare the Project at startup, register its Group
@@ -368,15 +367,25 @@ check with the installed `extension.worker.app.registration.check` event and
 configuration. The canary reads the effective Catalog before using the check.
 
 The [hourly workflow](../../.github/workflows/staging-hourly-canary.yml) runs
-[staging_canary.py](staging_canary.py) as the pre-funded `operator` in
-`release-preview-load`. Each run creates a fresh finite Task. Within each pair of UTC
+one Java 21 caller through the Runtime SDK with the pre-funded `canary`
+operator in `release-preview-load`. Its [configuration](staging-canary.properties)
+identifies the existing `default` Project and `persistent-workers` Group. Each run
+reads the Task designated by `STAGING_CANARY_RPC_TASK_ID` and verifies its Project,
+owner, Group, raw input ownership and parked disposition before submitting RPC Items.
+Each run also creates a fresh finite Batch Checks Task. Within each pair of UTC
 hours, a hash of the pair chooses the order of `CN/wifi` and `US/5g`, so consecutive
 slots in that pair cover both targets. For every raw Result, the reported executing
 Worker must belong to the target Group and match both values in the pre-task Runtime
-View sample. That sample records the observed properties at read time. The workflow sets
-`--registration-hash-domain app-checks/v1` to reproduce the installed 4.4.2 Worker
-kit's registration outcome; the 4.10 Runtime derives phone Item IDs and Task salts in
-`batch-checks/v1`. The separate RPC check verifies UTF-8 MD5 on `persistent-workers`.
+View sample. That sample records the observed properties at read time. The
+Canary configuration selects `app-checks/v1` for the installed 4.4.2 Worker's
+registration outcome. The 4.10 Runtime derives phone Item IDs and Task salts in
+`batch-checks/v1`.
+
+Run `./gradlew :runtime_client_jvm:test :distribution:server:stagingCanaryTest`
+to check the SDK and Canary contracts locally. To exercise the workflow entry
+against a local Runtime, set `RUNTIME_API_URL`, `STAGING_CANARY_ACCESS_KEY` and
+`STAGING_CANARY_RPC_TASK_ID` for that environment and pass a local `--config`
+matching its existing channel and installed Worker kit.
 
 ## Finite Task history
 

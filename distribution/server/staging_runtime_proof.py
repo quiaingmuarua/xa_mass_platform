@@ -34,8 +34,9 @@ from integrations.worker_proof_support.processes import start_process, stop_proc
 # Administrator 1000 receives a fresh private key in this proof's users file; the public
 # development key of the same user must be rejected through the gateway.
 ADMIN_KEY = "xak_" + secrets.token_urlsafe(32)
-# Kit rounds run as a separate operator granted only the default Project, never as the administrator.
+# Kit rounds run as a separate operator granted only the proof Project, never as the administrator.
 # Server user IDs are 4..9 lowercase alphanumerics (TaskUserId).
+PROOF_PROJECT = "staging-runtime-proof"
 EXTERNAL_USER = "external"
 EXTERNAL_KEY = "xak_" + secrets.token_urlsafe(32)
 PUBLIC_DEVELOPMENT_KEY = "xak_dev_1000"
@@ -132,7 +133,7 @@ def _users_file(directory: Path) -> Path:
         if user["userId"] == "1000":
             user["accessKeySha256"] = hashlib.sha256(ADMIN_KEY.encode("utf-8")).hexdigest()
     document["users"].append({"userId": EXTERNAL_USER, "displayName": "External user", "role": "operator",
-                              "projectIds": ["default"],
+                              "projectIds": [PROOF_PROJECT],
                               "accessKeySha256": hashlib.sha256(EXTERNAL_KEY.encode("utf-8")).hexdigest()})
     path = directory / "users.json"
     path.write_text(json.dumps(document, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
@@ -152,8 +153,9 @@ def _runtime_command(runtime_root: Path, data_root: Path, manifest: dict, java: 
             "--spring.web.resources.static-locations=" + (runtime_root / "frontend/dist").as_uri() + "/",
             f"--xa.mass.redis.url={redis_url}", f"--xa.mass.redis.scope={scope}",
             "--xa.mass.users.seed=" + _users_file(data_root).resolve().as_uri(),
-            "--xa.mass.project-assembly.projects[0].project-id=default",
-            "--xa.mass.project-assembly.projects[0].worker-group-ids=",
+            f"--xa.mass.project-assembly.projects[0].project-id={PROOF_PROJECT}",
+            *(f"--xa.mass.project-assembly.projects[0].worker-group-ids[{index}]={group}"
+              for index, group in enumerate(groups)),
             "--xa.mass.worker-assembly.group-config-json=" + json.dumps(groups, separators=(",", ":")),
             f"--xa.mass.worker-delivery.adapter.remote-base-url=http://127.0.0.1:{runtime_port}",
             f"--xa.mass.worker-delivery.adapter.instances.runtime-websocket.listen-port={adapter_port}",
@@ -244,7 +246,7 @@ def _finite(gate: Gateway, group: str, label: str, processes, *, simulator_home:
         key_file.chmod(0o600)
     command = [sys.executable, "-I", str(simulator_home / "acceptance/finite_round.py"),
                "--runtime-url", gate.admin_url, "--access-key-file", str(key_file),
-               "--group", group, "--timeout-seconds", "90"]
+               "--project", PROOF_PROJECT, "--group", group, "--timeout-seconds", "90"]
     clean = {**environment, "SSL_CERT_FILE": str(gate.ca_file)}
     clean.pop("PYTHONPATH", None)
     completed = subprocess.run(command, cwd=proof_root, env=clean, capture_output=True, timeout=150)
@@ -255,7 +257,7 @@ def _finite(gate: Gateway, group: str, label: str, processes, *, simulator_home:
     record = json.loads(lines[0])
     _require(completed.returncode == 0 and record.get("outcome") == "passed" and record.get("group") == group,
              f"Kit round {label} did not pass: outcome={record.get('outcome')} phase={record.get('phase')}")
-    point = _json(gate, "GET", f"/api/v1/projects/default/tasks/{record['taskId']}")
+    point = _json(gate, "GET", f"/api/v1/projects/{PROOF_PROJECT}/tasks/{record['taskId']}")
     _require(point.get("scoreBand") == "terminal" and point["task"]["workerGroupId"] == group
              and point["task"].get("metadata", {}).get("userId") == EXTERNAL_USER,
              "Kit round Task is not the external user's terminal Task in the declared Group")
@@ -273,7 +275,7 @@ def _loaded(gate: Gateway, processes, *, simulator_home: Path, proof_root: Path,
     output = proof_root / "external-capacity-diagnostic"
     command = [sys.executable, str(simulator_home / "acceptance/run_loaded.py"),
                "--runtime-url", gate.admin_url, "--worker-runtime-url", gate.worker_url,
-               "--project", "default", "--group", GROUP_LOADED, "--endpoint-manager", "runtime-websocket",
+               "--project", PROOF_PROJECT, "--group", GROUP_LOADED, "--endpoint-manager", "runtime-websocket",
                "--access-key-file", str(proof_root / "external-access-key.txt"),
                "--gateway-credential-file", str(credentials), "--output-dir", str(output),
                "--diagnostic", "--prepared-workers", "6", "--retained-workers", "4",
@@ -305,7 +307,7 @@ def _loaded(gate: Gateway, processes, *, simulator_home: Path, proof_root: Path,
     task_ids = [task for case in cases for task in case["taskIds"]]
     _require(len(task_ids) == len(set(task_ids)) == 20, "External diagnostic reused a Task identity")
     for task_id in task_ids:
-        point = _json(gate, "GET", f"/api/v1/projects/default/tasks/{task_id}")
+        point = _json(gate, "GET", f"/api/v1/projects/{PROOF_PROJECT}/tasks/{task_id}")
         _require(point.get("scoreBand") == "terminal" and point["task"]["workerGroupId"] == GROUP_LOADED
                  and point["task"].get("metadata", {}).get("userId") == EXTERNAL_USER,
                  "External diagnostic Task ownership, Group or terminal state is incorrect")
@@ -327,14 +329,14 @@ def _performance(gate: Gateway, processes, *, simulator_home: Path, proof_root: 
     gate.write_passwords(gate.worker_password_file, (OTHER_WORKER, PERFORMANCE_WORKER))
     rpc_task_ids = {
         group: _json(gate, "POST", "/api/v1/tasks/rpc", {
-            "projectId": "default", "workerGroupId": group, "ownerUserId": EXTERNAL_USER,
+            "projectId": PROOF_PROJECT, "workerGroupId": group, "ownerUserId": EXTERNAL_USER,
         })["taskId"]
         for group in PERFORMANCE_GROUPS
     }
     configuration = proof_root / "performance-deployment.json"
     configuration.write_text(json.dumps({
         "runtimeUrl": gate.admin_url, "workerRuntimeUrl": gate.worker_url,
-        "project": "default", "endpointManager": "runtime-websocket", "groups": list(PERFORMANCE_GROUPS),
+        "project": PROOF_PROJECT, "endpointManager": "runtime-websocket", "groups": list(PERFORMANCE_GROUPS),
         "rpcTaskIds": rpc_task_ids,
         "workersPerGroup": 100, "consumerId": "runtime-distribution-performance",
         "accessKeyFile": str(proof_root / "external-access-key.txt"), "gatewayCredentialFile": str(credentials),

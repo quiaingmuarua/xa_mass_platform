@@ -58,8 +58,7 @@ async function mountLayout(projectIds: string[], initialPath = "/runtime/tasks")
   const directory = {
     value: projectIds.map((projectId) => ({
       projectId,
-      workerGroupIds: [],
-      workerGroupSource: "declared" as const
+      workerGroupIds: []
     })),
     loading: false,
     stale: false,
@@ -111,7 +110,7 @@ describe("ConsoleLayout scenario discovery", () => {
         return new Response("not found", { status: 404 });
       })
     );
-    await mountLayout(["batch-checks", "default", "messages", "performance-consumer"]);
+    await mountLayout(["batch-checks", "messages", "performance-consumer"]);
     await vi.waitFor(() =>
       expect(requested.some((u) => u.includes("/messages/catalog"))).toBe(true)
     );
@@ -139,7 +138,7 @@ describe("ConsoleLayout scenario discovery", () => {
         return new Response("not found", { status: 404 });
       })
     );
-    await mountLayout(["default", "sms"]);
+    await mountLayout(["scenario-workers", "sms"]);
     await vi.waitFor(() =>
       expect(requested.some((u) => u.includes("/sms/catalog"))).toBe(true)
     );

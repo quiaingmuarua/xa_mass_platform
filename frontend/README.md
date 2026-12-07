@@ -975,10 +975,9 @@ physical error/identity coordinates; duplicate Item identities fail. Payload/TXT
 content is not deduplicated; extra imports use a fixed submission prefix. Only
 three examples are rendered. Matching remains the semantic parameter validator.
 
-Project reads include `workerGroupSource`: explicit default uses registered Groups,
-other Projects use declared IDs. Both RPC and finite selectors use the capabilities
-endpoint; startup declarations are not used as a resolved inventory. Default lists
-all registered Groups on manual refresh and never automatically enables Pools.
+Project reads return explicit `workerGroupIds` declarations. Both RPC and finite
+selectors use the capabilities endpoint; startup declarations are not used as a
+resolved inventory, and manual refresh never automatically enables Pools.
 Failed capability refresh keeps the old snapshot and disables dependent writes.
 
 Finite detail exposes GET `tasks/{id}/results:preview`: at most 100 raw Results,

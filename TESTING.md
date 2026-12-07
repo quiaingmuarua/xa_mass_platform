@@ -120,10 +120,11 @@ on `.github/workflows/product-coexistence.yml`.
 
 External Release Preview observability runs hourly in
 `.github/workflows/staging-hourly-canary.yml` (`cron: '15 * * * *'` and
-`workflow_dispatch`, using `distribution/server/staging_canary.py` and the
+`workflow_dispatch`, using the Distribution Java Canary and the
 `release-preview-load` GitHub Environment, outside PR Proof Gate and Release
 promotion). A dedicated, pre-funded `operator` checks standing Worker readiness over
-public HTTPS. It runs three rounds of 100 UTF-8 MD5 Items on its own
+public HTTPS. The Canary checks the configured RPC Task's Project, owner, Group
+and parked disposition before it runs three rounds of 100 UTF-8 MD5 Items on its own
 `persistent-workers` RPC channel by default. Each run also creates one finite
 `staging-target-registration` Task, imports 1,000 CN phone seeds by default and
 selects either `CN/wifi` or `US/5g` Workers in `staging-java-workers`.
@@ -503,7 +504,7 @@ independent; the Emulator consumes the same ZIP pair and verified APK artifact.
 Java Harness assertions and Python process choreography. It is not a second
 execution of the Java Worker proof.
 
-Android uses the packaged `consumer` profile, DEFAULT Pacer, explicit `default`
+Android uses the packaged `consumer` profile, DEFAULT Pacer, explicit `android-demo`
 Project and [consumer Group JSON](xa-android/config/worker-groups.json), not the
 shared JVM fixture. Its full scenario remains owned by [Android Worker Proof](integrations/android-worker-proof/README.md).
 

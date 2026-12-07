@@ -204,7 +204,7 @@ it("calls real REST management endpoints and supports pagination merge in api mo
                 editable: false,
                 deletableByConfig: false,
                 protectionReasons: ["host_seed"],
-                declaredProjects: ["default"],
+                declaredProjects: ["scenario-workers"],
                 workerCounts: {
                   total: 3,
                   activeHot: 2,

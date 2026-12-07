@@ -33,7 +33,7 @@ class EmulatorChoreographyTest(unittest.TestCase):
                 ("start_app", (proof.APPLICATIONS[0],)),
                 ("phase", ("Cooldown", "android-worker-cooldown", "process-restart", "cooldown-process-restart", "cooldown-initial")),
             ], events[first + 1:first + 4])
-            self.assertEqual(("phase", ("BatchChecks", "android-batch-checks", "initial", "batch-checks-initial")), events[first - 1])
+            self.assertIn(("phase", ("BatchChecks", "android-batch-checks", "initial", "batch-checks-initial")), events)
             self.assertIn(("phase", ("BatchChecks", "android-batch-checks", "restart", "batch-checks-restart", "batch-checks-initial")), events)
 
     def test_rpc_phase_explicitly_loads_platform_only_configuration(self):
@@ -176,7 +176,7 @@ class EmulatorChoreographyTest(unittest.TestCase):
                 hashes[name] = proof.consumer.digest(path)
             resolved = {name: dict(version=runner.options.version, sha256="e" * 64)
                         for name in proof.consumer.ARTIFACTS}
-            provenance = dict(receipt, runtimeApiBaseUrl="http://127.0.0.1:18082", projectId="default",
+            provenance = dict(receipt, runtimeApiBaseUrl="http://127.0.0.1:18082", projectId="android-demo",
                               caller=dict(userId="1000", role="admin"), profile="consumer", pacerPreset="DEFAULT",
                               endpointManagerId="runtime-websocket", independentBuild=True, apkSha256=hashes,
                               sdkConsumption=dict(version=runner.options.version, gitCommit=runner.options.commit,

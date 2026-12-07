@@ -72,7 +72,7 @@ function inspect() {
       <div class="project-topology__header">
         <h2>Project 资源拓扑（只读）</h2>
         <p>
-          展示当前进程已声明的 Project 与其 WorkerGroup 绑定来源；后续动态 Project
+          展示当前进程已声明的 Project 与其 WorkerGroup 绑定关系；后续动态 Project
           管理将复用同一资源视图。
         </p>
       </div>
@@ -97,13 +97,7 @@ function inspect() {
             </el-tag>
           </div>
           <div class="project-card__groups">
-            <span
-              v-if="project.workerGroupSource === 'registered'"
-              class="project-card__muted"
-            >
-              允许使用全部已注册 WorkerGroup
-            </span>
-            <template v-else-if="project.workerGroupIds.length > 0">
+            <template v-if="project.workerGroupIds.length > 0">
               <button
                 v-for="groupId in project.workerGroupIds"
                 :key="groupId"

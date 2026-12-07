@@ -19,7 +19,7 @@ class WorkerGroupBindingsQueryServiceTest {
             new FixedWindowBindingsProperties(Map.of("window", new Pool("window.take", "at", "count", 100, 2, new Feedback(List.of("check")))),
                     Map.of("a", new Group(Map.of("window", new Limits(null, null))))), List.of());
     private final ProjectDirectory projects = new ProjectDirectory(new ProjectAssemblyProperties(List.of(
-            new ProjectDefinition("default", List.of(), null), new ProjectDefinition("p", List.of("a", "b"), null))),
+            new ProjectDefinition("p", List.of("a", "b"), null))),
             List.of(new ProjectDefinition("module", List.of("a"), "scenario")));
     private final WorkerGroupBindingsQueryService service = new WorkerGroupBindingsQueryService(workers, matching, bindings, projects);
 
@@ -37,11 +37,11 @@ class WorkerGroupBindingsQueryServiceTest {
         assertThat(view.workerGroup().eventCodes()).containsExactly("check", "extra");
         assertThat(view.fixedWindowPools().getFirst().windowMillis()).isEqualTo(100);
         assertThat(view.fixedWindowPools().getFirst().feedback().messageEvents()).containsExactly("check");
-        assertThat(view.projects()).extracting(p -> p.projectId()).containsExactly("default", "module", "p");
+        assertThat(view.projects()).extracting(p -> p.projectId()).containsExactly("module", "p");
         verify(workers).getWorkerGroupDescriptors(List.of("a")); verify(matching).capabilities("a");
         verifyNoMoreInteractions(workers, matching);
     }
-    @Test void missingDescriptorKeepsDeclaredScopeButNotDefaultAndFailureIsNotEmptySuccess() {
+    @Test void missingDescriptorKeepsDeclaredScopeAndFailureIsNotEmptySuccess() {
         when(workers.getWorkerGroupDescriptors(List.of("b"))).thenReturn(Map.of());
         when(matching.capabilities("b")).thenReturn(new WorkerMatchingCatalog.Capabilities(Set.of(), List.of()));
         var missing = service.load("b", "missing");
@@ -58,7 +58,7 @@ class WorkerGroupBindingsQueryServiceTest {
         when(matching.capabilities("external")).thenReturn(new WorkerMatchingCatalog.Capabilities(Set.of(), List.of()));
         var view = service.load("external", "known");
         assertThat(view.workerGroup()).isNotNull(); assertThat(view.fixedWindowPools()).isEmpty();
-        assertThat(view.projects()).extracting(p -> p.projectId()).containsExactly("default");
+        assertThat(view.projects()).isEmpty();
         assertThat(service.directory().workerGroupIds()).doesNotContain("external");
     }
 }

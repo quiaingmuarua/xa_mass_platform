@@ -23,8 +23,7 @@ public final class ProjectDirectory {
         var owners = new LinkedHashMap<String, String>();
         for (var project : definitions) {
             if (project.exclusiveInputOwner() != null) owners.put(project.projectId(), project.exclusiveInputOwner());
-            if (result.putIfAbsent(project.projectId(), new ProjectView(project.projectId(), project.workerGroupIds(),
-                    "default".equals(project.projectId()) ? "registered" : "declared")) != null)
+            if (result.putIfAbsent(project.projectId(), new ProjectView(project.projectId(), project.workerGroupIds())) != null)
                 throw new IllegalArgumentException("Duplicate Project ID across startup declarations: " + project.projectId());
         }
         projects = Collections.unmodifiableMap(result);
@@ -59,26 +58,22 @@ public final class ProjectDirectory {
     /** Atomically replaces declared WorkerGroups for a Scenario-owned Project after live dependency verification. */
     public synchronized void replaceProjectWorkerGroups(
             String projectId, String expectedInputOwner, List<String> workerGroupIds) {
-        var existing = require(projectId);
-        if (!"declared".equals(existing.workerGroupSource())) {
-            throw new ServerException(ServerErrorCode.INVALID_TASK_DATA_REQUEST,
-                    "project.replaceWorkerGroups", "Only declared Projects can update WorkerGroups", null);
-        }
+        require(projectId);
         if (expectedInputOwner == null || !expectedInputOwner.equals(inputOwners.get(projectId))) {
             throw new ServerException(ServerErrorCode.TASK_ACCESS_DENIED,
                     "project.replaceWorkerGroups", "Caller does not own Project declarations", null);
         }
         var validated = new ProjectDefinition(projectId, workerGroupIds, expectedInputOwner);
         var updated = new LinkedHashMap<>(projects);
-        updated.put(projectId, new ProjectView(projectId, validated.workerGroupIds(), existing.workerGroupSource()));
+        updated.put(projectId, new ProjectView(projectId, validated.workerGroupIds()));
         projects = Collections.unmodifiableMap(updated);
     }
 
-    public record ProjectView(String projectId, List<String> workerGroupIds, String workerGroupSource) {
+    public record ProjectView(String projectId, List<String> workerGroupIds) {
         public ProjectView { workerGroupIds = List.copyOf(workerGroupIds); }
         /** Scope only; the operation must still point-read registration before writes. */
         public boolean allowsWorkerGroup(String group) {
-            return "registered".equals(workerGroupSource) || workerGroupIds.contains(group);
+            return workerGroupIds.contains(group);
         }
     }
 }

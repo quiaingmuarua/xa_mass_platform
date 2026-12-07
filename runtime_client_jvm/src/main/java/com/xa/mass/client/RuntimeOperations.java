@@ -56,6 +56,12 @@ public final class RuntimeOperations {
                 + "/workers:network-observe", workerIds, timeout);
     }
 
+    /** Reads scheduling states for the supplied bounded list in one Worker Group. */
+    public Map<String, Object> observeScheduling(String workerGroupId, List<String> workerIds) {
+        return client.postRead("/api/v1/runtime-view/worker-groups/" + RuntimeClient.segment(workerGroupId)
+                + "/workers:scheduling-observe", workerIds);
+    }
+
     public Map<String, Object> callWorkers(String endpointManagerId, String workerGroupId,
                                            Map<String, String> workerPayloads, String messageType, Duration wait) {
         return client.post(directCallPath(endpointManagerId), Map.of("workerGroupId", workerGroupId,

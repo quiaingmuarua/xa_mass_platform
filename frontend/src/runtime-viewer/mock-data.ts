@@ -60,13 +60,13 @@ const mockTasks: TaskView[] = [
 function mockTask(taskId: string, workerGroupId: string): TaskView {
   return {
     taskId,
-    projectId: "default",
+    projectId: "scenario-workers",
     workerGroupId,
     idleDisposition: "PARK_WHEN_IDLE",
     refill: [{ poolName: "any", target: {}, count: 100 }],
     name: null,
     metadata: {
-      "server.projectId": "default",
+      "server.projectId": "scenario-workers",
       "server.createdAtMillis": String(Date.parse(MOCK_GENERATED_AT))
     },
     config: {
@@ -86,7 +86,7 @@ export const MOCK_TASK_PREVIEW: TaskPreviewResponse = {
       task: {
         ...mockTasks[0]!,
         taskId: "mock-finite-awaiting-review",
-        projectId: "default",
+        projectId: "scenario-workers",
         idleDisposition: "CLOSE_WHEN_IDLE"
       },
       workerGroup: MOCK_WORKER_GROUPS[0]!
@@ -97,7 +97,7 @@ export const MOCK_TASK_PREVIEW: TaskPreviewResponse = {
       task: {
         ...mockTasks[1]!,
         taskId: "mock-finite-initial",
-        projectId: "default",
+        projectId: "scenario-workers",
         idleDisposition: "CLOSE_WHEN_IDLE"
       },
       workerGroup: MOCK_WORKER_GROUPS[1]!
@@ -114,7 +114,7 @@ export const MOCK_TASK_PREVIEW: TaskPreviewResponse = {
       task: {
         ...mockTasks[1]!,
         taskId: "mock-finite-closed",
-        projectId: "default",
+        projectId: "scenario-workers",
         idleDisposition: "CLOSE_WHEN_IDLE"
       },
       workerGroup: MOCK_WORKER_GROUPS[1]!
