@@ -4,6 +4,7 @@ import { useRoute } from "vue-router";
 import {
   Collection,
   Document,
+  FolderOpened,
   Link,
   Message,
   ChatDotRound,
@@ -37,6 +38,10 @@ const messagesEnabled = computed(() =>
   >
     <template v-if="allowed('runtime.view')">
       <span class="runtime-navigation__eyebrow">RUNTIME</span>
+      <router-link class="runtime-navigation__link" to="/runtime/projects">
+        <el-icon><FolderOpened /></el-icon>
+        <span>Projects</span>
+      </router-link>
       <router-link class="runtime-navigation__link" to="/runtime/workers">
         <el-icon><Collection /></el-icon>
         <span>Workers</span>

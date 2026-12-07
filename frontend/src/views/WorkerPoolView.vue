@@ -463,7 +463,7 @@ onBeforeUnmount(() => {
               size="small"
               @click="emit('openBindings', row.workerGroupId)"
             >
-              资源绑定
+              策略与绑定
             </el-button>
           </template>
         </el-table-column>

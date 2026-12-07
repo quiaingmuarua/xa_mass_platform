@@ -34,10 +34,10 @@ defineProps<{
         class="tw-link"
         :to="{
           path: '/runtime/workers',
-          query: { view: 'bindings', group: group?.workerGroupId || groupId }
+          query: { view: 'groups', bindings: group?.workerGroupId || groupId }
         }"
       >
-        查看资源绑定
+        查看策略与绑定
       </router-link>
     </header>
     <p v-if="!group" class="raw-muted tw-card__empty">

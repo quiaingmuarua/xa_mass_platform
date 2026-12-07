@@ -18,6 +18,8 @@ class FrontendControllerTest {
 
         for (String path : new String[]{
                 "/",
+                "/runtime/projects",
+                "/runtime/projects/",
                 "/runtime/workers",
                 "/runtime/workers/",
                 "/runtime/tasks",

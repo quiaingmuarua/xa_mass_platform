@@ -764,11 +764,17 @@ scheduling, creates no TaskItem or Worker lease, and never proves that a Worker
 is schedulable or executing. Mock mode disables this mutating action and does
 not fabricate a response.
 
-### WorkerGroup management and offline Worker cleanup
+### WorkerGroup management, Project topology, and offline Worker cleanup
 
-Runtime Workers exposes a 4-tab administrator workspace under `/runtime/workers`:
-**Worker 观察** (`view=workers`), **Group 管理** (`view=groups`), **Pool 观测**
-(`view=pools`), and **资源绑定** (`view=bindings`).
+Runtime exposes **Projects** at `/runtime/projects` (dedicated read-only
+**Project 配置与资源拓扑** page listing declared Projects, `Scenario 托管` vs
+`平台配置` ownership, bound `WorkerGroup` chips, admin operator-grant summaries,
+and direct links to `/runtime/tasks` or Scenario workspaces) and a streamlined
+3-tab workspace under `/runtime/workers`: **Worker 观察** (`view=workers`),
+**Group 管理** (`view=groups`), and **Pool 观测** (`view=pools`), plus a shared
+**Group 策略与资源绑定** drawer opened via `?bindings=<workerGroupId>` (legacy
+`/runtime/workers?view=bindings&group=...` links continue opening this drawer
+without mounting Worker observation).
 
 The **Pool 观测** tab provides a pure read-only, manual-refresh (zero auto-polling),
 process-local snapshot of `CandidateBudget` capacity counters and per-`(WorkerGroup, Pool)`
@@ -779,14 +785,15 @@ plus on-demand bounded Bucket (with decoded tuple `dimensions`) and Worker sampl
 up to 50 buckets / 50 samples, without exposing opaque `expectedScore` or triggering Redis I/O).
 It explicitly notes that `0` resident candidates is normal when no active `RUNNING` Task declares
 `refill` for that Pool (60s in-pool TTL) and lets administrators click a sampled `workerId` to jump
-straight to **Worker 观察** (`?view=workers&group=...&worker=...`).
+straight to **Worker 观察** (`?view=workers&group=...&worker=...`) or open the Group policy drawer.
 
 The **Group 管理** tab traverses the complete registered Group directory via
 paginated `GET /api/v1/worker-groups`, showing each Group's startup configuration
 reference (`startup_seeded`, `startup_bound`, or `dynamic`), declared Projects,
 and O(log N) Kernel Worker state counts. Administrators can register Groups, edit
 `attributes` and `eventCodes` metadata on any registered Group (explicitly scoped
-to Catalog metadata without altering live Worker Handlers), and safely remove any
+to Catalog metadata without altering live Worker Handlers), inspect effective
+Matching/TargetPool/feedback policies in the shared drawer, and safely remove any
 Group with zero active Workers and zero non-terminal/parked Tasks (typing the
 exact `workerGroupId` to confirm; startup config references are shown as
 informational warnings rather than hard locks; SQLite Task history is untouched).
@@ -799,11 +806,13 @@ Identity mappings.
 
 ### WorkerGroup effective resource bindings
 
-Runtime Workers separates Worker observations from Group management and the read-only resource relation view at
-`/runtime/workers?view=bindings&group=...`. The default remains Worker observation. The binding directory endpoint lists startup
-Matching/window Groups, a read-only **Project 资源拓扑** summary (`projectId`, `Scenario 托管` vs `平台配置`, and clickable Group links), plus declared Project members without Redis access; it is not a complete registration directory. Known-ID
-lookup remains available, including identities outside this list. Binding direct entry never starts random Worker sampling.
-The detail shows independent Project scope, declared events, Pool/query relations, paired windows, and separated read-side TargetPools (`targetPools`) and write-side Tracepoint projections (`feedbackProjections`).
+Group policy inspection lives in the shared drawer on `/runtime/workers?view=groups&bindings=...`
+(also accessible from **Pool 观测**, `/runtime/projects`, and legacy
+`/runtime/workers?view=bindings&group=...` URLs). The default `/runtime/workers`
+tab remains Worker observation. The binding directory endpoint lists startup
+Matching/window Groups and declared Project members without Redis access; it is not a complete registration directory. Known-ID
+lookup remains available inside the drawer, including identities outside this list. Direct drawer entry never starts random Worker sampling.
+The detail shows independent Project scope (linking to `/runtime/projects`), declared events, Pool/query relations, paired windows, and separated read-side TargetPools (`targetPools`) and write-side Tracepoint projections (`feedbackProjections`).
 Read and write property fields are explicit; feedback is event-selected allocation observation, not Pool consumption accounting.
 Missing registration, unavailable reads and stale snapshots stay visible. There is no claim of installed Handlers, online Workers or stock.
 An explicit observation link point-checks the selected Group and samples its Workers even outside the random Group sample.

@@ -168,7 +168,7 @@ describe("WorkerGroup effective bindings", () => {
     try {
       await nextTick();
       await nextTick();
-      expect(host.querySelector("details")?.open).toBe(true);
+      expect(host.querySelector('[data-testid="group-bindings"]')).not.toBeNull();
       expect(host.textContent).toContain("Mock 演示");
       expect(host.textContent).toContain("phone-window-demo");
       expect(host.textContent).toContain("demoAssignmentCount");
