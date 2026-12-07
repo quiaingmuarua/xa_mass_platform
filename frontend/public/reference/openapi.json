@@ -124,6 +124,29 @@
         },
         "type" : "object"
       },
+      "CreateProjectRequest" : {
+        "properties" : {
+          "poolBindings" : {
+            "description" : "Pool-first strategy bindings",
+            "items" : {
+              "$ref" : "#/components/schemas/ProjectPoolBindingInput"
+            },
+            "type" : "array"
+          },
+          "projectId" : {
+            "description" : "Lowercase Project identifier matching ^[a-z0-9][a-z0-9_-]{0,63}$ (excluding 'default')",
+            "type" : "string"
+          },
+          "targetedBindings" : {
+            "description" : "Unpooled targeted scheduling bindings",
+            "items" : {
+              "$ref" : "#/components/schemas/ProjectTargetedBindingInput"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
       "CreditAccountResponse" : {
         "properties" : {
           "balance" : {
@@ -443,6 +466,20 @@
         },
         "type" : "object"
       },
+      "GroupTargetedCapabilities" : {
+        "properties" : {
+          "functions" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "workerGroupId" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "Info" : {
         "properties" : {
           "expiresAtMillis" : {
@@ -477,6 +514,20 @@
           },
           "userId" : {
             "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "MatchingPoolOption" : {
+        "properties" : {
+          "poolName" : {
+            "type" : "string"
+          },
+          "workerGroupIds" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -571,8 +622,31 @@
         },
         "type" : "object"
       },
+      "ProjectPoolBindingInput" : {
+        "properties" : {
+          "allPoolGroups" : {
+            "description" : "When true, binds all startup Matching WorkerGroups enabling poolName",
+            "type" : "boolean"
+          },
+          "poolName" : {
+            "description" : "Pool name enabled in startup Matching configuration",
+            "type" : "string"
+          },
+          "workerGroupIds" : {
+            "description" : "Explicit WorkerGroup IDs when allPoolGroups is false",
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
       "ProjectResourceTopology" : {
         "properties" : {
+          "editable" : {
+            "type" : "boolean"
+          },
           "exclusiveInputOwner" : {
             "type" : [ "string", "null" ]
           },
@@ -585,6 +659,9 @@
           "projectId" : {
             "type" : "string"
           },
+          "source" : {
+            "type" : "string"
+          },
           "targetedBindings" : {
             "items" : {
               "$ref" : "#/components/schemas/TargetedBindingView"
@@ -592,6 +669,25 @@
             "type" : "array"
           },
           "workerGroupIds" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
+      "ProjectTargetedBindingInput" : {
+        "properties" : {
+          "functions" : {
+            "description" : "Optional allowlist of non-pool functions (empty allows all non-pool targeted functions on the Group)",
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "workerGroupIds" : {
+            "description" : "WorkerGroup IDs authorized for unpooled targeted scheduling",
             "items" : {
               "type" : "string"
             },
@@ -1256,6 +1352,25 @@
         },
         "type" : "object"
       },
+      "UpdateProjectRequest" : {
+        "properties" : {
+          "poolBindings" : {
+            "description" : "Replacement Pool-first strategy bindings",
+            "items" : {
+              "$ref" : "#/components/schemas/ProjectPoolBindingInput"
+            },
+            "type" : "array"
+          },
+          "targetedBindings" : {
+            "description" : "Replacement unpooled targeted scheduling bindings",
+            "items" : {
+              "$ref" : "#/components/schemas/ProjectTargetedBindingInput"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
       "UpdateUser" : {
         "properties" : {
           "displayName" : {
@@ -1488,6 +1603,21 @@
       },
       "WorkerGroupBindingsDirectoryResponse" : {
         "properties" : {
+          "availablePools" : {
+            "items" : {
+              "$ref" : "#/components/schemas/MatchingPoolOption"
+            },
+            "type" : "array"
+          },
+          "groupTargetedCapabilities" : {
+            "items" : {
+              "$ref" : "#/components/schemas/GroupTargetedCapabilities"
+            },
+            "type" : "array"
+          },
+          "projectDirectoryWritable" : {
+            "type" : "boolean"
+          },
           "projects" : {
             "items" : {
               "$ref" : "#/components/schemas/ProjectResourceTopology"
@@ -2235,7 +2365,7 @@
     },
     "/api/v1/projects" : {
       "get" : {
-        "operationId" : "list_1",
+        "operationId" : "list",
         "responses" : {
           "200" : {
             "content" : {
@@ -2294,13 +2424,93 @@
         "security" : [ {
           "accessKey" : [ ]
         } ],
-        "summary" : "Read the immutable startup Project directory without Runtime reads",
+        "summary" : "Read the current in-memory Project directory without Runtime or SQLite reads",
+        "tags" : [ "Tasks" ]
+      },
+      "post" : {
+        "operationId" : "create_1",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/CreateProjectRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProjectView"
+                }
+              }
+            },
+            "description" : "Created Project"
+          },
+          "400" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Project or limit is invalid"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          },
+          "409" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Project directory is read-only or Project ID already exists"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task Owner is unavailable"
+          }
+        },
+        "security" : [ {
+          "accessKey" : [ ]
+        } ],
+        "summary" : "Create a new non-exclusive control-plane Project (administrator only, requires control-plane.sqlite; no deletion)",
         "tags" : [ "Tasks" ]
       }
     },
     "/api/v1/projects/{projectId}" : {
       "get" : {
-        "operationId" : "get_2",
+        "operationId" : "get_1",
         "parameters" : [ {
           "in" : "path",
           "name" : "projectId",
@@ -2365,6 +2575,94 @@
           "accessKey" : [ ]
         } ],
         "summary" : "Read a configured Project and its bound WorkerGroups",
+        "tags" : [ "Tasks" ]
+      },
+      "put" : {
+        "operationId" : "update_1",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "projectId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/UpdateProjectRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ProjectView"
+                }
+              }
+            },
+            "description" : "Updated Project"
+          },
+          "400" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Project or limit is invalid"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          },
+          "409" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Project directory is read-only or Project is managed by a Scenario module"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task Owner is unavailable"
+          }
+        },
+        "security" : [ {
+          "accessKey" : [ ]
+        } ],
+        "summary" : "Replace Pool and Targeted bindings for an editable control-plane Project (administrator only)",
         "tags" : [ "Tasks" ]
       }
     },
@@ -3381,7 +3679,7 @@
     "/api/v1/storage/tasks" : {
       "get" : {
         "description" : "Storage only. Authorization filters precede cursor pagination; no Runtime fallback.",
-        "operationId" : "list",
+        "operationId" : "list_1",
         "parameters" : [ {
           "in" : "query",
           "name" : "caller",
@@ -3488,7 +3786,7 @@
     },
     "/api/v1/storage/tasks/{historyId}" : {
       "get" : {
-        "operationId" : "get_1",
+        "operationId" : "get_2",
         "parameters" : [ {
           "in" : "query",
           "name" : "caller",

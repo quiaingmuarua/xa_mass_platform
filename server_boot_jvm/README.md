@@ -123,12 +123,17 @@ The documentation site at `/docs/` is a static frontend artifact packaged by
 profile or add application Controllers; Frontend owns its rendering and navigation.
 `xa.mass.users.seed` selects the Server user directory seed, and optional
 `xa.mass.control-plane.database-path` (`XA_MASS_CONTROL_PLANE_DATABASE`, blank by default)
-enables the Server-owned WAL control-plane SQLite database (`control-plane.sqlite`). When
-enabled, an empty database bootstraps once from `xa.mass.users.seed` and subsequent restarts
-load users directly from SQLite while serving all reads from the in-memory snapshot. Without
-the control-plane database configured, the built-in classpath directory remains read-only and
-a `file:` directory persists successful edits across restarts with process-exclusive locking;
-see the [user-directory contract](../server_jvm/README.md#user-directory-and-access-keys).
+enables the Server-owned WAL control-plane SQLite database (`control-plane.sqlite`,
+schema `user_version=2`, upgrading `v1` in place). When enabled, empty tables bootstrap
+once from `xa.mass.users.seed` and `xa.mass.project-assembly.projects` respectively, and
+subsequent restarts load users and non-exclusive host Projects directly from SQLite while
+serving all reads from immutable in-memory snapshots (administrators may create or edit
+control-plane Projects via `POST`/`PUT /api/v1/projects`, without deletion; module Beans
+remain read-only). Without the control-plane database configured, host Projects and
+classpath user directories remain read-only and a `file:` user directory persists
+successful edits across restarts with process-exclusive locking; see the
+[user-directory contract](../server_jvm/README.md#user-directory-and-access-keys) and
+[Projects contract](../server_jvm/README.md#projects-and-explicit-rpc-tasks).
 Catalog observation controls feature
 availability; static assets never enable business. Unknown API and asset paths
 remain errors. The [Frontend Owner](../frontend/README.md) owns page data and

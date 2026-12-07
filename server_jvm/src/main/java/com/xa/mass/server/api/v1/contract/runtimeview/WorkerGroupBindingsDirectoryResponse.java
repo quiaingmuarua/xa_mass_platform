@@ -6,19 +6,24 @@ import java.time.Instant;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
 
-/** Startup-associated identities and read-only Project topology, not the complete registered Group directory. */
+/** Startup-associated identities, Project topology, and startup Matching catalog metadata for admin editors. */
 public record WorkerGroupBindingsDirectoryResponse(
         List<String> workerGroupIds,
         List<ProjectTopology> projects,
+        List<PoolOption> availablePools,
+        List<GroupTargetedCapabilities> groupTargetedCapabilities,
+        boolean projectDirectoryWritable,
         Instant readAt
 ) {
     public WorkerGroupBindingsDirectoryResponse {
         workerGroupIds = workerGroupIds == null ? List.of() : List.copyOf(workerGroupIds);
         projects = projects == null ? List.of() : List.copyOf(projects);
+        availablePools = availablePools == null ? List.of() : List.copyOf(availablePools);
+        groupTargetedCapabilities = groupTargetedCapabilities == null ? List.of() : List.copyOf(groupTargetedCapabilities);
     }
 
     public WorkerGroupBindingsDirectoryResponse(List<String> workerGroupIds, Instant readAt) {
-        this(workerGroupIds, List.of(), readAt);
+        this(workerGroupIds, List.of(), List.of(), List.of(), false, readAt);
     }
 
     @Schema(name = "ProjectResourceTopology")
@@ -27,12 +32,35 @@ public record WorkerGroupBindingsDirectoryResponse(
             List<String> workerGroupIds,
             List<ProjectDirectory.PoolBindingView> poolBindings,
             List<ProjectDirectory.TargetedBindingView> targetedBindings,
-            @Schema(nullable = true) @Nullable String exclusiveInputOwner
+            @Schema(nullable = true) @Nullable String exclusiveInputOwner,
+            String source,
+            boolean editable
     ) {
         public ProjectTopology {
             workerGroupIds = workerGroupIds == null ? List.of() : List.copyOf(workerGroupIds);
             poolBindings = poolBindings == null ? List.of() : List.copyOf(poolBindings);
             targetedBindings = targetedBindings == null ? List.of() : List.copyOf(targetedBindings);
+            source = source == null ? "config" : source;
+        }
+    }
+
+    @Schema(name = "MatchingPoolOption")
+    public record PoolOption(
+            String poolName,
+            List<String> workerGroupIds
+    ) {
+        public PoolOption {
+            workerGroupIds = workerGroupIds == null ? List.of() : List.copyOf(workerGroupIds);
+        }
+    }
+
+    @Schema(name = "GroupTargetedCapabilities")
+    public record GroupTargetedCapabilities(
+            String workerGroupId,
+            List<String> functions
+    ) {
+        public GroupTargetedCapabilities {
+            functions = functions == null ? List.of() : List.copyOf(functions);
         }
     }
 }

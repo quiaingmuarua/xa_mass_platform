@@ -748,6 +748,7 @@ class ServerArchitectureBoundaryTest {
     void controlPlaneSqliteStaysIsolatedFromHotSchedulingPaths() throws IOException {
         Path controlPlane = SERVER_SOURCE.resolve("com/xa/mass/server/assembly/controlplane");
         Path userPackage = SERVER_PACKAGE.resolve("user");
+        Path projectPackage = SERVER_PACKAGE.resolve("project");
         Path taskHistory = TASK.resolve("history");
         Path matchingSource = Path.of("../worker_matching_jvm/src/main/java");
         assertThat(controlPlane).isDirectory();
@@ -758,7 +759,7 @@ class ServerArchitectureBoundaryTest {
                         "com.xa.mass.matching", "TaskRuntime", "ScoreCore", "KernelPacerRuntime",
                         "WorkerDelivery", "MatchingComposition");
         // Only registered control-plane owners may reference ControlPlaneDatabase / ControlPlaneProperties.
-        assertThat(readSourcesExcluding(SERVER_SOURCE, controlPlane, userPackage))
+        assertThat(readSourcesExcluding(SERVER_SOURCE, controlPlane, userPackage, projectPackage))
                 .doesNotContain("ControlPlaneDatabase")
                 .doesNotContain("ControlPlaneProperties");
         // Only dedicated SQLite adapters and task/history may touch JDBC or jdbc:sqlite:.
@@ -766,7 +767,8 @@ class ServerArchitectureBoundaryTest {
                 SERVER_SOURCE,
                 controlPlane,
                 taskHistory,
-                userPackage.resolve("SqliteUserDirectoryStore.java")
+                userPackage.resolve("SqliteUserDirectoryStore.java"),
+                projectPackage.resolve("SqliteProjectDirectoryStore.java")
         ))
                 .doesNotContain("jdbc:sqlite:")
                 .doesNotContain("java.sql.");

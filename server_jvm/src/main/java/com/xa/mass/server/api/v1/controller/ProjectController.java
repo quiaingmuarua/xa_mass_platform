@@ -16,6 +16,9 @@ import java.util.List;
 import io.swagger.v3.oas.annotations.Operation;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -43,11 +46,44 @@ public final class ProjectController {
         this.groups = groups;
     }
 
-    @Operation(summary = "Read the immutable startup Project directory without Runtime reads")
+    @Operation(summary = "Read the current in-memory Project directory without Runtime or SQLite reads")
     @GetMapping
     @ApiResponse(responseCode = "200", description = "Configured Project directory")
     public List<ProjectDirectory.ProjectView> list(@io.swagger.v3.oas.annotations.Parameter(hidden = true) TaskCaller caller) {
         return List.copyOf(projects.projects().values());
+    }
+
+    @Operation(summary = "Create a new non-exclusive control-plane Project (administrator only, requires control-plane.sqlite; no deletion)")
+    @PostMapping
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Created Project",
+                    content = @Content(schema = @Schema(implementation = ProjectDirectory.ProjectView.class))),
+            @ApiResponse(responseCode = "403", description = "Administrator role required",
+                    content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
+            @ApiResponse(responseCode = "409", description = "Project directory is read-only or Project ID already exists",
+                    content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
+    })
+    public ProjectDirectory.ProjectView create(
+            @io.swagger.v3.oas.annotations.Parameter(hidden = true) TaskCaller caller,
+            @RequestBody ProjectDirectory.CreateProjectRequest request) {
+        return projects.create(caller, request);
+    }
+
+    @Operation(summary = "Replace Pool and Targeted bindings for an editable control-plane Project (administrator only)")
+    @PutMapping("/{projectId}")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Updated Project",
+                    content = @Content(schema = @Schema(implementation = ProjectDirectory.ProjectView.class))),
+            @ApiResponse(responseCode = "403", description = "Administrator role required",
+                    content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
+            @ApiResponse(responseCode = "409", description = "Project directory is read-only or Project is managed by a Scenario module",
+                    content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
+    })
+    public ProjectDirectory.ProjectView update(
+            @io.swagger.v3.oas.annotations.Parameter(hidden = true) TaskCaller caller,
+            @PathVariable String projectId,
+            @RequestBody ProjectDirectory.UpdateProjectRequest request) {
+        return projects.update(caller, projectId, request);
     }
 
     @Operation(summary = "Point-read a known Task in a configured Project")

@@ -10,8 +10,8 @@ import re
 
 # Current Server/Scenario operations. These are method/path allowlists, not prefix grants.
 ADMIN_OPERATIONS = (
-    ("GET", "/api/v1/projects"),
-    ("GET", "/api/v1/projects/{projectId}"),
+    ("GET", "/api/v1/projects"), ("POST", "/api/v1/projects"),
+    ("GET", "/api/v1/projects/{projectId}"), ("PUT", "/api/v1/projects/{projectId}"),
     ("GET", "/api/v1/projects/{projectId}/worker-groups"),
     ("GET", "/api/v1/projects/{projectId}/tasks"),
     ("GET", "/api/v1/projects/{projectId}/tasks/{taskId}"),

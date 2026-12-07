@@ -8,6 +8,8 @@ import { MOCK_PROJECTS, MOCK_AGENT_GROUPS } from "./mock-projects";
 import type { RuntimeViewerConfig } from "./types";
 
 const name = z.string().min(1);
+export const PROJECT_ID_PATTERN = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+
 export const workerGroupBindingsSchema = z.strictObject({
   workerGroupId: name,
   workerGroup: workerGroupViewSchema.nullable(),
@@ -68,6 +70,17 @@ export const workerGroupBindingsSchema = z.strictObject({
   ),
   readAt: z.string().datetime({ offset: true })
 });
+
+export const poolOptionSchema = z.strictObject({
+  poolName: name,
+  workerGroupIds: z.array(name)
+});
+
+export const groupTargetedCapabilitiesSchema = z.strictObject({
+  workerGroupId: name,
+  functions: z.array(name)
+});
+
 export const projectTopologySchema = z.strictObject({
   projectId: name,
   workerGroupIds: z.array(name),
@@ -88,18 +101,74 @@ export const projectTopologySchema = z.strictObject({
       })
     )
     .default([]),
-  exclusiveInputOwner: name.nullable()
+  exclusiveInputOwner: name.nullable(),
+  source: z.enum(["control-plane", "config", "module"]).default("config"),
+  editable: z.boolean().default(false)
 });
+
 export const workerGroupBindingsDirectorySchema = z.strictObject({
   workerGroupIds: z.array(name),
   projects: z.array(projectTopologySchema).optional(),
+  availablePools: z.array(poolOptionSchema).optional(),
+  groupTargetedCapabilities: z.array(groupTargetedCapabilitiesSchema).optional(),
+  projectDirectoryWritable: z.boolean().optional(),
   readAt: z.string().datetime({ offset: true })
 });
+
+export const projectViewResponseSchema = z.strictObject({
+  projectId: name,
+  workerGroupIds: z.array(name),
+  poolBindings: z.array(
+    z.strictObject({
+      poolName: name,
+      allPoolGroups: z.boolean(),
+      workerGroupIds: z.array(name)
+    })
+  ),
+  targetedBindings: z.array(
+    z.strictObject({
+      workerGroupIds: z.array(name),
+      functions: z.array(name)
+    })
+  )
+});
+
+export type PoolOption = z.infer<typeof poolOptionSchema>;
+export type GroupTargetedCapabilities = z.infer<typeof groupTargetedCapabilitiesSchema>;
 export type ProjectTopology = z.infer<typeof projectTopologySchema>;
 export type WorkerGroupBindings = z.infer<typeof workerGroupBindingsSchema>;
 export type WorkerGroupBindingsDirectory = z.infer<
   typeof workerGroupBindingsDirectorySchema
 >;
+export type ProjectViewResponse = z.infer<typeof projectViewResponseSchema>;
+
+export interface PoolBindingInput {
+  poolName: string;
+  workerGroupIds: string[];
+  allPoolGroups: boolean;
+}
+
+export interface TargetedBindingInput {
+  workerGroupIds: string[];
+  functions: string[];
+}
+
+export interface CreateProjectInput {
+  projectId: string;
+  poolBindings: PoolBindingInput[];
+  targetedBindings: TargetedBindingInput[];
+}
+
+export interface UpdateProjectInput {
+  poolBindings: PoolBindingInput[];
+  targetedBindings: TargetedBindingInput[];
+}
+
+export interface ProjectDirectoryMutator {
+  create(input: CreateProjectInput): Promise<ProjectViewResponse>;
+  update(projectId: string, input: UpdateProjectInput): Promise<ProjectViewResponse>;
+}
+
 export type WorkerGroupBindingsLoader = (
   group: string,
   signal?: AbortSignal
@@ -280,36 +349,82 @@ export function mockWorkerGroupBindings(workerGroupId: string): WorkerGroupBindi
     feedbackProjections
   });
 }
+
+function buildMockMatchingCatalog(allGroupIds: string[]): {
+  availablePools: PoolOption[];
+  groupTargetedCapabilities: GroupTargetedCapabilities[];
+} {
+  const poolMap = new Map<string, Set<string>>();
+  const groupTargetedCapabilities: GroupTargetedCapabilities[] = [];
+  for (const groupId of allGroupIds) {
+    const detail = mockWorkerGroupBindings(groupId);
+    for (const pool of detail.matching.pools) {
+      if (!poolMap.has(pool)) poolMap.set(pool, new Set());
+      poolMap.get(pool)!.add(groupId);
+    }
+    groupTargetedCapabilities.push({
+      workerGroupId: groupId,
+      functions: detail.matching.functions
+        .filter((fn) => fn.poolName === null)
+        .map((fn) => fn.name)
+        .sort()
+    });
+  }
+  const availablePools = [...poolMap.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([poolName, groups]) => ({
+      poolName,
+      workerGroupIds: [...groups].sort()
+    }));
+  return { availablePools, groupTargetedCapabilities };
+}
+
 export function createWorkerGroupBindingsDirectoryLoader(config: RuntimeViewerConfig) {
   if (config.mode === "mock")
-    return async (_signal?: AbortSignal): Promise<WorkerGroupBindingsDirectory> => ({
-      workerGroupIds: [
+    return async (_signal?: AbortSignal): Promise<WorkerGroupBindingsDirectory> => {
+      const workerGroupIds = [
         ...new Set([
           ...MOCK_WORKER_GROUPS.map((g) => g.workerGroupId),
           ...MOCK_PROJECTS.flatMap((p) => p.workerGroupIds)
         ])
-      ].sort(),
-      projects: MOCK_PROJECTS.map((p) => ({
-        projectId: p.projectId,
-        workerGroupIds: [...p.workerGroupIds],
-        poolBindings: p.poolBindings.map((b) => ({
-          poolName: b.poolName,
-          allPoolGroups: b.allPoolGroups,
-          workerGroupIds: [...b.workerGroupIds]
-        })),
-        targetedBindings: p.targetedBindings.map((b) => ({
-          workerGroupIds: [...b.workerGroupIds],
-          functions: [...b.functions]
-        })),
-        exclusiveInputOwner:
-          p.projectId === "messages"
-            ? "message-campaigns"
-            : p.projectId === "batch-checks"
-              ? "batch-checks"
-              : null
-      })),
-      readAt: new Date().toISOString()
-    });
+      ].sort();
+      const { availablePools, groupTargetedCapabilities } =
+        buildMockMatchingCatalog(workerGroupIds);
+      return {
+        workerGroupIds,
+        projects: MOCK_PROJECTS.map((p) => {
+          const exclusiveInputOwner =
+            p.exclusiveInputOwner !== undefined
+              ? p.exclusiveInputOwner
+              : p.projectId === "messages"
+                ? "message-campaigns"
+                : p.projectId === "batch-checks"
+                  ? "batch-checks"
+                  : null;
+          const source = p.source ?? (exclusiveInputOwner ? "module" : "control-plane");
+          return {
+            projectId: p.projectId,
+            workerGroupIds: [...p.workerGroupIds],
+            poolBindings: p.poolBindings.map((b) => ({
+              poolName: b.poolName,
+              allPoolGroups: b.allPoolGroups,
+              workerGroupIds: [...b.workerGroupIds]
+            })),
+            targetedBindings: p.targetedBindings.map((b) => ({
+              workerGroupIds: [...b.workerGroupIds],
+              functions: [...b.functions]
+            })),
+            exclusiveInputOwner,
+            source,
+            editable: source === "control-plane" && exclusiveInputOwner === null
+          };
+        }),
+        availablePools,
+        groupTargetedCapabilities,
+        projectDirectoryWritable: true,
+        readAt: new Date().toISOString()
+      };
+    };
   const client = axios.create({ baseURL: config.apiBaseUrl, timeout: 5000 });
   return async (signal?: AbortSignal) =>
     workerGroupBindingsDirectorySchema.parse(
@@ -324,6 +439,203 @@ export function createWorkerGroupBindingsDirectoryLoader(config: RuntimeViewerCo
       ).data
     );
 }
+
+function resolveMockBindings(
+  poolBindings: PoolBindingInput[],
+  targetedBindings: TargetedBindingInput[]
+): Omit<ProjectViewResponse, "projectId"> {
+  if (poolBindings.length === 0 && targetedBindings.length === 0) {
+    throw new Error("请至少配置 1 条 Pool 策略绑定或无 Pool 定向调度规则。");
+  }
+  const allKnownGroups = [
+    ...new Set([
+      ...MOCK_WORKER_GROUPS.map((g) => g.workerGroupId),
+      ...MOCK_PROJECTS.flatMap((p) => p.workerGroupIds)
+    ])
+  ].sort();
+  const { availablePools } = buildMockMatchingCatalog(allKnownGroups);
+  const poolIndex = new Map(availablePools.map((p) => [p.poolName, p.workerGroupIds]));
+
+  const seenPools = new Set<string>();
+  const resolvedPools: ProjectViewResponse["poolBindings"] = [];
+  const unionGroups = new Set<string>();
+  for (const item of poolBindings) {
+    if (!item.poolName || seenPools.has(item.poolName)) {
+      throw new Error(`Pool 绑定名称为空或重复：${item.poolName}`);
+    }
+    seenPools.add(item.poolName);
+    const eligible = poolIndex.get(item.poolName) ?? [];
+    const groups = item.allPoolGroups ? [...eligible] : [...item.workerGroupIds];
+    if (groups.length === 0) {
+      throw new Error(`Pool ${item.poolName} 至少需要匹配一个 WorkerGroup。`);
+    }
+    for (const g of groups) {
+      if (!eligible.includes(g)) {
+        throw new Error(
+          `WorkerGroup ${g} 未在 Matching 中启用 Pool ${item.poolName}。`
+        );
+      }
+      unionGroups.add(g);
+    }
+    resolvedPools.push({
+      poolName: item.poolName,
+      allPoolGroups: item.allPoolGroups,
+      workerGroupIds: groups
+    });
+  }
+
+  const seenTargetedGroups = new Set<string>();
+  const resolvedTargeted: ProjectViewResponse["targetedBindings"] = [];
+  for (const item of targetedBindings) {
+    if (item.workerGroupIds.length === 0) {
+      throw new Error("无 Pool 定向规则至少需要选择一个 WorkerGroup。");
+    }
+    for (const g of item.workerGroupIds) {
+      if (seenTargetedGroups.has(g)) {
+        throw new Error(`WorkerGroup ${g} 在无 Pool 定向规则中重复声明。`);
+      }
+      seenTargetedGroups.add(g);
+      unionGroups.add(g);
+    }
+    resolvedTargeted.push({
+      workerGroupIds: [...item.workerGroupIds],
+      functions: [...item.functions]
+    });
+  }
+
+  return {
+    workerGroupIds: [...unionGroups],
+    poolBindings: resolvedPools,
+    targetedBindings: resolvedTargeted
+  };
+}
+
+function mapProjectWriteError(cause: unknown, fallback: string): Error {
+  if (axios.isAxiosError(cause)) {
+    const status = cause.response?.status;
+    const data = cause.response?.data as
+      | { code?: number; message?: string }
+      | undefined;
+    const code = data?.code;
+    if (status === 403 || code === 12013) {
+      return new Error("仅管理员账号可以新增或编辑 Project。");
+    }
+    if (status === 409 || code === 18012) {
+      return new Error(
+        "操作被拒绝：Project 目录当前为只读模式、目标 Project 由 Scenario 模块托管，或 Project ID 已存在。"
+      );
+    }
+    if (status === 400 || code === 18011 || code === 19001) {
+      return new Error(
+        "Project 标识或绑定配置无效，请检查 Pool、WorkerGroup 与定向函数是否匹配启动配置。"
+      );
+    }
+    if (status === 503 || code === 18013) {
+      return new Error("控制面存储暂时不可用，当前内存快照未变更，请刷新后重试。");
+    }
+  }
+  return cause instanceof Error ? cause : new Error(fallback);
+}
+
+export function createProjectDirectoryMutator(
+  config: RuntimeViewerConfig
+): ProjectDirectoryMutator {
+  if (config.mode === "mock") {
+    return {
+      async create(input: CreateProjectInput): Promise<ProjectViewResponse> {
+        if (
+          !PROJECT_ID_PATTERN.test(input.projectId) ||
+          input.projectId === "default"
+        ) {
+          throw new Error(
+            "Project ID 需符合 ^[a-z0-9][a-z0-9_-]{0,63}$ 且不可为 default。"
+          );
+        }
+        if (MOCK_PROJECTS.some((p) => p.projectId === input.projectId)) {
+          throw new Error(`Project ${input.projectId} 已存在。`);
+        }
+        const resolved = resolveMockBindings(
+          input.poolBindings,
+          input.targetedBindings
+        );
+        MOCK_PROJECTS.push({
+          projectId: input.projectId,
+          ...resolved,
+          source: "control-plane",
+          exclusiveInputOwner: null
+        });
+        return { projectId: input.projectId, ...resolved };
+      },
+      async update(
+        projectId: string,
+        input: UpdateProjectInput
+      ): Promise<ProjectViewResponse> {
+        const index = MOCK_PROJECTS.findIndex((p) => p.projectId === projectId);
+        if (index < 0) {
+          throw new Error(`未找到 Project：${projectId}`);
+        }
+        const target = MOCK_PROJECTS[index]!;
+        const exclusive =
+          target.exclusiveInputOwner !== undefined
+            ? target.exclusiveInputOwner
+            : projectId === "messages" || projectId === "batch-checks"
+              ? projectId
+              : null;
+        if (target.source === "module" || exclusive !== null) {
+          throw new Error(`Project ${projectId} 由 Scenario 模块托管，不可在此编辑。`);
+        }
+        const resolved = resolveMockBindings(
+          input.poolBindings,
+          input.targetedBindings
+        );
+        MOCK_PROJECTS[index] = {
+          ...target,
+          ...resolved,
+          source: "control-plane",
+          exclusiveInputOwner: null
+        };
+        return { projectId, ...resolved };
+      }
+    };
+  }
+  const client = axios.create({ baseURL: config.apiBaseUrl, timeout: 8000 });
+  return {
+    async create(input: CreateProjectInput): Promise<ProjectViewResponse> {
+      try {
+        const response = await client.post("/v1/projects", input, {
+          headers: {
+            "X-Request-Id": `project-create-${crypto.randomUUID()}`,
+            ...sessionAuthHeaders()
+          }
+        });
+        return projectViewResponseSchema.parse(response.data);
+      } catch (cause) {
+        throw mapProjectWriteError(cause, "创建 Project 失败");
+      }
+    },
+    async update(
+      projectId: string,
+      input: UpdateProjectInput
+    ): Promise<ProjectViewResponse> {
+      try {
+        const response = await client.put(
+          `/v1/projects/${encodeURIComponent(projectId)}`,
+          input,
+          {
+            headers: {
+              "X-Request-Id": `project-update-${crypto.randomUUID()}`,
+              ...sessionAuthHeaders()
+            }
+          }
+        );
+        return projectViewResponseSchema.parse(response.data);
+      } catch (cause) {
+        throw mapProjectWriteError(cause, "更新 Project 绑定失败");
+      }
+    }
+  };
+}
+
 export function createWorkerGroupBindingsLoader(
   config: RuntimeViewerConfig
 ): WorkerGroupBindingsLoader {

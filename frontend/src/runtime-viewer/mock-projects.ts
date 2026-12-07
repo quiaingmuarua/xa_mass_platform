@@ -1,5 +1,20 @@
-/** Shared declared scopes; resource enablement is independently defined by Group. */
-export const MOCK_PROJECTS = [
+export interface MockProjectEntry {
+  projectId: string;
+  workerGroupIds: string[];
+  poolBindings: Array<{
+    poolName: string;
+    allPoolGroups: boolean;
+    workerGroupIds: string[];
+  }>;
+  targetedBindings: Array<{
+    workerGroupIds: string[];
+    functions: string[];
+  }>;
+  source?: "control-plane" | "config" | "module";
+  exclusiveInputOwner?: string | null;
+}
+
+const INITIAL_MOCK_PROJECTS: MockProjectEntry[] = [
   {
     projectId: "scenario-workers",
     workerGroupIds: [
@@ -26,7 +41,9 @@ export const MOCK_PROJECTS = [
         ],
         functions: ["workerId"]
       }
-    ]
+    ],
+    source: "control-plane",
+    exclusiveInputOwner: null
   },
   {
     projectId: "pool-validation",
@@ -48,7 +65,9 @@ export const MOCK_PROJECTS = [
         workerGroupIds: ["android-demo-workers", "scenario-string-utils-workers"],
         functions: []
       }
-    ]
+    ],
+    source: "control-plane",
+    exclusiveInputOwner: null
   },
   {
     projectId: "agentforge",
@@ -63,7 +82,9 @@ export const MOCK_PROJECTS = [
         ),
         functions: ["workerId"]
       }
-    ]
+    ],
+    source: "control-plane",
+    exclusiveInputOwner: null
   },
   {
     projectId: "batch-checks",
@@ -75,7 +96,9 @@ export const MOCK_PROJECTS = [
         workerGroupIds: ["app-a-sim", "app-b-sim"]
       }
     ],
-    targetedBindings: []
+    targetedBindings: [],
+    source: "module",
+    exclusiveInputOwner: "batch-checks"
   },
   {
     projectId: "messages",
@@ -92,9 +115,22 @@ export const MOCK_PROJECTS = [
         workerGroupIds: ["demo-sim", "app-a-sim", "app-b-sim"],
         functions: ["workerId"]
       }
-    ]
+    ],
+    source: "module",
+    exclusiveInputOwner: "message-campaigns"
   }
 ];
+
+/** Shared declared scopes; resource enablement is independently defined by Group. */
+export const MOCK_PROJECTS: MockProjectEntry[] = structuredClone(INITIAL_MOCK_PROJECTS);
+
+export function resetMockProjects() {
+  MOCK_PROJECTS.splice(
+    0,
+    MOCK_PROJECTS.length,
+    ...structuredClone(INITIAL_MOCK_PROJECTS)
+  );
+}
 
 export const MOCK_AGENT_GROUPS = ["detect-env", "instagram", "rcs", "telegram"].map(
   (name) => {

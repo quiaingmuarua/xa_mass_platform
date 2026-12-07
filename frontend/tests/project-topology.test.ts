@@ -6,17 +6,23 @@ import ProjectTopologyView from "@/views/ProjectTopologyView.vue";
 import { runtimeViewerConfigKey } from "@/runtime-context";
 import { consoleIdentity } from "@/console-identity";
 import { developmentAccessKey } from "@/development-users";
+import { resetMockProjects } from "@/runtime-viewer/mock-projects";
+import { createProjectSource } from "@/task-management/projects";
+import { MockUserDirectorySource } from "@/user-directory-source";
+import { ADMIN } from "./identity-fixture";
 
 let app: App | undefined;
 
 beforeEach(() => {
   consoleIdentity.logout();
+  resetMockProjects();
 });
 
 afterEach(() => {
   app?.unmount();
   app = undefined;
   consoleIdentity.logout();
+  resetMockProjects();
   document.body.replaceChildren();
   vi.restoreAllMocks();
 });
@@ -51,7 +57,7 @@ async function mountProjects(mode: "mock" | "api" = "mock") {
   return { router, host };
 }
 
-it("renders declared Projects with ownership filters, operator grants, and group policy drawer links in mock mode", async () => {
+it("renders declared Projects with ownership filters, operator grants, edit availability, and group policy drawer links in mock mode", async () => {
   await consoleIdentity.login(developmentAccessKey("1000"));
   const { host } = await mountProjects("mock");
 
@@ -62,6 +68,15 @@ it("renders declared Projects with ownership filters, operator grants, and group
   expect(host.textContent).toContain("batch-check-target");
   expect(host.textContent).toContain("无 Pool 定向调度");
   expect(host.textContent).toContain("未开启无 Pool 定向调度");
+
+  // Editable control-plane projects expose Edit button; Scenario-owned projects stay read-only; no Delete button exists.
+  expect(host.querySelector('[data-testid="create-project-btn"]')).not.toBeNull();
+  expect(
+    host.querySelector('[data-testid="edit-project-pool-validation"]')
+  ).not.toBeNull();
+  expect(host.querySelector('[data-testid="edit-project-batch-checks"]')).toBeNull();
+  expect(host.querySelector('[data-testid="edit-project-messages"]')).toBeNull();
+  expect(host.textContent).not.toContain("删除 Project");
 
   const groupLink = [...host.querySelectorAll<HTMLAnchorElement>("a.pt-group-chip")][0];
   expect(groupLink).toBeDefined();
@@ -85,7 +100,69 @@ it("renders declared Projects with ownership filters, operator grants, and group
   expect(host.textContent).toContain("pool-validation");
 });
 
-it("retains the last Project topology snapshot when a manual refresh fails", async () => {
+it("allows admin to create and edit Projects in mock mode via ProjectEditorDrawer", async () => {
+  await consoleIdentity.login(developmentAccessKey("1000"));
+  const { host } = await mountProjects("mock");
+
+  // 1. Open Create drawer and submit a new Project using default allPoolGroups binding
+  const createBtn = host.querySelector<HTMLButtonElement>(
+    '[data-testid="create-project-btn"]'
+  )!;
+  createBtn.click();
+  await flush();
+
+  const idInput = document.body.querySelector<HTMLInputElement>(
+    '[data-testid="project-id-input"]'
+  )!;
+  expect(idInput).not.toBeNull();
+  idInput.value = "ops-explorer";
+  idInput.dispatchEvent(new Event("input", { bubbles: true }));
+  await flush();
+
+  const submitBtn = document.body.querySelector<HTMLButtonElement>(
+    '[data-testid="project-editor-submit"]'
+  )!;
+  expect(submitBtn.disabled).toBe(false);
+  submitBtn.click();
+  await flush();
+
+  expect(host.textContent).toContain("ops-explorer");
+  expect(host.textContent).toContain('Project "ops-explorer" 已创建并持久化');
+  expect(
+    host.querySelector('[data-testid="edit-project-ops-explorer"]')
+  ).not.toBeNull();
+
+  // Cross-view Mock propagation: Task workbench / User management ProjectSource sees the new Project immediately
+  const crossViewSource = createProjectSource(
+    "/api",
+    "mock",
+    ADMIN,
+    new MockUserDirectorySource()
+  );
+  expect(
+    (await crossViewSource.list()).some((p) => p.projectId === "ops-explorer")
+  ).toBe(true);
+
+  // 2. Open Edit drawer for the newly created Project and submit update
+  host
+    .querySelector<HTMLButtonElement>('[data-testid="edit-project-ops-explorer"]')!
+    .click();
+  await flush();
+  expect(document.body.textContent).toContain("编辑 Project · ops-explorer");
+  expect(document.body.textContent).toContain(
+    "不会关闭或改写已运行中的 Task 或 RPC 通道"
+  );
+
+  document.body
+    .querySelector<HTMLButtonElement>('[data-testid="project-editor-submit"]')!
+    .click();
+  await flush();
+
+  expect(host.textContent).toContain('Project "ops-explorer" 绑定已更新');
+});
+
+it("shows read-only banner when server control-plane.sqlite is disabled and retains snapshot on refresh failure", async () => {
+  await consoleIdentity.login(developmentAccessKey("1000"));
   let fail = false;
   const get = vi.fn(async () => {
     if (fail) throw new Error("directory unavailable");
@@ -104,9 +181,18 @@ it("retains the last Project topology snapshot when a manual refresh fails", asy
               }
             ],
             targetedBindings: [],
-            exclusiveInputOwner: null
+            exclusiveInputOwner: null,
+            source: "config",
+            editable: false
           }
         ],
+        availablePools: [
+          { poolName: "staging-batch-target", workerGroupIds: ["staging-java-workers"] }
+        ],
+        groupTargetedCapabilities: [
+          { workerGroupId: "staging-java-workers", functions: ["workerId"] }
+        ],
+        projectDirectoryWritable: false,
         readAt: "2026-12-07T10:00:00Z"
       }
     };
@@ -117,6 +203,12 @@ it("retains the last Project topology snapshot when a manual refresh fails", asy
   expect(host.textContent).toContain("staging-rpc");
   expect(host.textContent).toContain("staging-batch-target");
   expect(host.textContent).toContain("staging-java-workers");
+  expect(host.textContent).toContain("未启用 control-plane.sqlite");
+  expect(
+    host.querySelector<HTMLButtonElement>('[data-testid="create-project-btn"]')!
+      .disabled
+  ).toBe(true);
+  expect(host.querySelector('[data-testid="edit-project-staging-rpc"]')).toBeNull();
 
   fail = true;
   const refreshBtn = [...host.querySelectorAll("button")].find((btn) =>
