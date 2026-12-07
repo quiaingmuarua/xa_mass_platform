@@ -104,6 +104,8 @@ public final class ConfiguredCheckProof {
                             && oldIds.equals(catalog(operator).keySet()),
                     "Unsatisfied dependency rejected with 400 without mutating effective or Catalog");
         }
+        // Baseline proves the original 5 shipped checks remain intact while pending/rejected saves are on disk
+        var baseline = FunctionalProof.baseline(admin, operator, lab);
         // Restore valid check and hot-activate WITHOUT restarting Server
         var restored = admin.batchChecks().saveConfiguration(brokenFingerprint, next);
         require(newFingerprint.equals(text(object(restored.get("saved")).get("fingerprint"))),
@@ -132,7 +134,6 @@ public final class ConfiguredCheckProof {
         var hotPending = hotExecution.prepare(hotCheck, Map.of("device", List.of(selected.device)),
                 List.of(MATCHED), Set.of(selected.id));
         var hotVerified = hotExecution.verify(hotPending, Set.of(selected.id));
-        var baseline = FunctionalProof.baseline(admin, operator, lab);
         var state = Map.of("checkId", id, "oldFingerprint", oldFingerprint, "newFingerprint", newFingerprint,
                 "oldCheckIds", oldIds.stream().sorted().toList(), "operatorId", owner,
                 "selected", selected.id, "fleet", fleet.stream().map(Worker::id).sorted().toList(), "country", selected.country, "device", selected.device);
