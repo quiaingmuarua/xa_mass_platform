@@ -35,7 +35,7 @@ public final class ProjectWorkerGroupQueryService {
                 var descriptors = workers.getWorkerGroupDescriptors(batch);
                 for (String id : batch) {
                     var descriptor = descriptors.get(id);
-                    result.add(view(id, descriptor));
+                    result.add(view(project, id, descriptor));
                 }
             }
             return List.copyOf(result);
@@ -45,11 +45,27 @@ public final class ProjectWorkerGroupQueryService {
         }
     }
 
-    private ProjectWorkerGroup view(String id, @Nullable WorkerGroupDescriptor descriptor) {
+    private ProjectWorkerGroup view(
+            ProjectDirectory.ProjectView project, String id, @Nullable WorkerGroupDescriptor descriptor) {
         if (descriptor != null && !id.equals(descriptor.workerGroupId()))
             throw new IllegalStateException("WorkerGroup descriptor identity differs");
+        var raw = matching.capabilities(id);
+        var scoped = filterCapabilities(project, id, raw);
         return new ProjectWorkerGroup(id, descriptor == null ? null : new WorkerGroupView(id,
-                descriptor.attributes(), descriptor.eventCodes().stream().sorted().toList()), matching.capabilities(id));
+                descriptor.attributes(), descriptor.eventCodes().stream().sorted().toList()), scoped);
+    }
+
+    private static WorkerMatchingCatalog.Capabilities filterCapabilities(
+            ProjectDirectory.ProjectView project, String groupId, WorkerMatchingCatalog.Capabilities raw) {
+        var allowedPools = raw.pools().stream()
+                .filter(pool -> project.allowsPool(groupId, pool))
+                .collect(java.util.stream.Collectors.toCollection(java.util.TreeSet::new));
+        var allowedFunctions = raw.functions().stream()
+                .filter(fn -> fn.poolName() != null
+                        ? project.allowsPool(groupId, fn.poolName())
+                        : project.allowsTargetedFunction(groupId, fn.name()))
+                .toList();
+        return new WorkerMatchingCatalog.Capabilities(allowedPools, allowedFunctions);
     }
 
     public record ProjectWorkerGroup(String workerGroupId, @Nullable WorkerGroupView workerGroup,

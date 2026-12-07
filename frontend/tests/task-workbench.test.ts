@@ -1295,3 +1295,70 @@ it("renders RPC create two-column slot summary and request preview while keeping
   expect(f.host.textContent).toContain("新槽位 · 可创建");
   expect(button("创建并启用").disabled).toBe(false);
 });
+
+it("auto-selects authorized Pool when Group has no targeted access and unlocks Pool switching after same-session creation", async () => {
+  const f = await mount("/runtime/tasks?project=scenario-workers&tab=rpc&view=create", {
+    missing: true
+  });
+  vi.mocked(f.source.groups).mockResolvedValueOnce([
+    {
+      workerGroupId: "g1",
+      workerGroup: {
+        workerGroupId: "g1",
+        attributes: {},
+        eventCodes: ["extension.worker.string.md5"]
+      },
+      matching: {
+        pools: ["staging-batch-target", "any"],
+        functions: [
+          { name: "worker.staging.batch-target", poolName: "staging-batch-target" },
+          { name: "worker.any", poolName: "any" }
+        ]
+      }
+    }
+  ]);
+  const liveTasks: ProjectTask[] = [];
+  vi.mocked(f.source.tasks).mockImplementation(async (projectId) => ({
+    projectId,
+    truncated: false,
+    tasks: [...liveTasks]
+  }));
+  await f.session.rpc.loadGroups("scenario-workers");
+  await f.session.rpc.loadTasks("scenario-workers");
+  await selectCreateGroup(f);
+
+  // Without any non-pool targeted function, RpcTaskPage auto-selects the first authorized Pool.
+  expect(f.session.project("scenario-workers").rpcCreate.supply.supplyRows).toEqual([
+    { poolName: "staging-batch-target", targetText: "{}", count: 100 }
+  ]);
+  expect(button("创建并启用").disabled).toBe(false);
+
+  // Creating the first channel returns to list; re-entering create keeps Pool picker unlocked to create a second Pool channel.
+  f.preparationClient.prepareTask.mockImplementationOnce(async () => {
+    liveTasks.push({
+      ...row("rpc-target-live", "g1", true, "scenario-workers"),
+      scoreBand: "running_visible",
+      task: {
+        ...row("rpc-target-live", "g1", true, "scenario-workers").task!,
+        metadata: { "server.inputOwner": "raw", userId: "1000" },
+        refill: [{ poolName: "staging-batch-target", target: {}, count: 100 }]
+      }
+    });
+    return "rpc-target-live";
+  });
+  button("创建并启用").click();
+  await vi.waitFor(() =>
+    expect(f.router.currentRoute.value.query.view).toBeUndefined()
+  );
+
+  await f.router.push("/runtime/tasks?project=scenario-workers&tab=rpc&view=create");
+  await nextTick();
+  // Still shows TaskSupplyEditor (not locked JsonBlock) so user can switch to "any" immediately.
+  expect(f.host.querySelector('[aria-label="RPC 绑定 Pool"]')).not.toBeNull();
+  expect(button("创建并启用").disabled).toBe(true);
+  f.session.project("scenario-workers").rpcCreate.supply.supplyRows = [
+    { poolName: "any", targetText: "{}", count: 50 }
+  ];
+  await nextTick();
+  expect(button("创建并启用").disabled).toBe(false);
+});

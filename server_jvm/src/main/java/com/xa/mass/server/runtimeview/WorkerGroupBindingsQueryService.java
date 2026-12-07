@@ -35,6 +35,8 @@ public final class WorkerGroupBindingsQueryService {
                 .map(p -> new WorkerGroupBindingsDirectoryResponse.ProjectTopology(
                         p.projectId(),
                         p.workerGroupIds(),
+                        p.poolBindings(),
+                        p.targetedBindings(),
                         projects.exclusiveInputOwner(p.projectId())))
                 .toList();
         return new WorkerGroupBindingsDirectoryResponse(startupGroups, projectViews, Instant.now());

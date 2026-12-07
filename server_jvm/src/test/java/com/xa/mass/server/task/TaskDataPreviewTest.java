@@ -16,7 +16,8 @@ class TaskDataPreviewTest {
     final TaskResourceCatalog catalog = mock(TaskResourceCatalog.class);
     final TaskItemScoreBandCore scores = mock(TaskItemScoreBandCore.class);
     final TaskDataService service = new TaskDataService(runtime, catalog, new TaskItemMapper(), scores,
-            new TaskItemOutcomeProperties(Map.of()), mock(com.xa.mass.workermatching.WorkerMatchingCatalog.class), mock(com.xa.mass.kernel.score.TaskScoreBandCore.class), new com.xa.mass.server.operation.OperationGuard(), com.xa.mass.server.testsupport.TaskRetentionFixtures.results(runtime, catalog, mock(com.xa.mass.kernel.score.TaskScoreBandCore.class), new com.xa.mass.server.operation.OperationGuard()));
+            new TaskItemOutcomeProperties(Map.of()), mock(com.xa.mass.workermatching.WorkerMatchingCatalog.class), mock(com.xa.mass.kernel.score.TaskScoreBandCore.class), new com.xa.mass.server.operation.OperationGuard(), com.xa.mass.server.testsupport.TaskRetentionFixtures.results(runtime, catalog, mock(com.xa.mass.kernel.score.TaskScoreBandCore.class), new com.xa.mass.server.operation.OperationGuard()),
+            mock(com.xa.mass.server.project.ProjectDirectory.class));
 
     TaskDataPreviewTest() { com.xa.mass.server.testsupport.TaskRetentionFixtures.openData(runtime); }
 

@@ -54,7 +54,7 @@ import org.mockito.ArgumentCaptor;
 class TaskRpcPreparationServiceTest {
     private static final TaskCaller ADMIN = TaskCallers.caller("proof", "admin");
     private static final TaskCaller OPERATOR = TaskCallers.caller("alice", "operator", "test-project");
-    private static final TaskCaller SERVICE = TaskCaller.forProjectService(new ProjectDefinition("sms", List.of("phone-tools"), null));
+    private static final TaskCaller SERVICE = TaskCaller.forProjectService(ProjectDefinition.targeted("sms", List.of("phone-tools"), null));
 
     private WorkerMatchingCatalog matching;
     private WorkerResourceCatalog workerCatalog;
@@ -278,7 +278,7 @@ class TaskRpcPreparationServiceTest {
     void serviceChannelDoesNotRepairAnUnclaimedScoreOnlyIdentity() {
         scoreStates.put("project-rpc-sms", observedBand(TaskScoreBand.PRE_REVIEW));
         var smsService = newService(defaultProperties(Map.of()), new ProjectDirectory(new ProjectAssemblyProperties(List.of()),
-                List.of(new ProjectDefinition("sms", List.of("phone-tools"), "sms"))));
+                List.of(ProjectDefinition.targeted("sms", List.of("phone-tools"), "sms"))));
         assertError(() -> smsService.prepareServiceChannel(SERVICE, "sms", "project-rpc-sms",
                         new TaskRpcPrepareRequest("sms", "phone-tools", null, Map.of(), null)),
                 ServerErrorCode.TASK_CALL_REGISTRATION_UNAVAILABLE, "taskRpc.prepare");
@@ -288,8 +288,8 @@ class TaskRpcPreparationServiceTest {
     @Test
     void twoProjectsSharingGroupProvisionIndependentSlots() {
         var directory = new ProjectDirectory(new ProjectAssemblyProperties(List.of(
-                new ProjectDefinition("one", List.of("phone-tools"), null),
-                new ProjectDefinition("two", List.of("phone-tools"), null))), List.of());
+                ProjectDefinition.targeted("one", List.of("phone-tools"), null),
+                ProjectDefinition.targeted("two", List.of("phone-tools"), null))), List.of());
         var initializer = newService(defaultProperties(Map.of()), directory);
 
         String oneId = initializer.ensureRawChannel(ADMIN, new TaskRpcPrepareRequest("one", "phone-tools", null, Map.of(), null)).taskId();
@@ -314,7 +314,7 @@ class TaskRpcPreparationServiceTest {
         assertError(() -> service.prepareServiceChannel(ADMIN, "sms", "project-rpc-sms", new TaskRpcPrepareRequest("sms", "phone-tools", null, Map.of(), null)),
                 ServerErrorCode.TASK_ACCESS_DENIED, "taskRpc.prepare");
         var smsService = newService(defaultProperties(Map.of()), new ProjectDirectory(new ProjectAssemblyProperties(List.of()),
-                List.of(new ProjectDefinition("sms", List.of("phone-tools"), "sms"))));
+                List.of(ProjectDefinition.targeted("sms", List.of("phone-tools"), "sms"))));
         var smsChannel = smsService.prepareServiceChannel(SERVICE, "sms", "project-rpc-sms",
                 new TaskRpcPrepareRequest("sms", "phone-tools", null, Map.of(), null));
         assertThat(smsChannel.taskId()).isEqualTo("project-rpc-sms");
@@ -411,6 +411,31 @@ class TaskRpcPreparationServiceTest {
                 ServerErrorCode.TASK_CALL_REGISTRATION_CONFLICT, "taskRpc.prepare");
     }
 
+    @Test
+    void rejectsUnauthorizedPoolOrUnauthorizedUnpooledTargetedChannel() {
+        var restrictedDir = new ProjectDirectory(new ProjectAssemblyProperties(List.of(
+                ProjectDefinition.pooled("pool-only",
+                        List.of(ProjectDefinition.PoolBinding.forGroups("staging-batch-target", List.of("phone-tools"))), null),
+                ProjectDefinition.targeted("targeted-only", List.of("phone-tools"), null))), List.of());
+        var restrictedService = newService(defaultProperties(Map.of()), restrictedDir);
+
+        // pool-only cannot create an empty-refill (unpooled targeted) channel or use unauthorized pool "any"
+        assertError(() -> restrictedService.ensureRawChannel(ADMIN,
+                        new TaskRpcPrepareRequest("pool-only", "phone-tools", null, Map.of(), List.of())),
+                ServerErrorCode.INVALID_TASK_DATA_REQUEST, "project.requireTargetedAccess");
+        assertError(() -> restrictedService.ensureRawChannel(ADMIN,
+                        new TaskRpcPrepareRequest("pool-only", "phone-tools", null, Map.of(),
+                                List.of(RefillTarget.of("any", new EligibilityQuery(Map.of()), 50)))),
+                ServerErrorCode.INVALID_TASK_DATA_REQUEST, "project.requirePool");
+
+        // targeted-only cannot create a pooled channel
+        assertError(() -> restrictedService.ensureRawChannel(ADMIN,
+                        new TaskRpcPrepareRequest("targeted-only", "phone-tools", null, Map.of(),
+                                List.of(RefillTarget.of("any", new EligibilityQuery(Map.of()), 50)))),
+                ServerErrorCode.INVALID_TASK_DATA_REQUEST, "project.requirePool");
+        org.mockito.Mockito.verifyNoInteractions(taskRuntime, taskLifecycle);
+    }
+
     private static TaskRpcPrepareRequest request() {
         return new TaskRpcPrepareRequest("test-project", "phone-tools", null, Map.of(), null);
     }
@@ -427,8 +452,16 @@ class TaskRpcPreparationServiceTest {
 
     private static ProjectDirectory projects() {
         return new ProjectDirectory(new ProjectAssemblyProperties(List.of(
-                new ProjectDefinition("test-project", List.of("phone-tools"), null),
-                new ProjectDefinition("other-project", List.of("phone-tools"), null))), List.of());
+                new ProjectDefinition(
+                        "test-project",
+                        List.of(
+                                ProjectDefinition.PoolBinding.forGroups("host", List.of("phone-tools")),
+                                ProjectDefinition.PoolBinding.forGroups("chosen", List.of("phone-tools")),
+                                ProjectDefinition.PoolBinding.forGroups("any", List.of("phone-tools")),
+                                ProjectDefinition.PoolBinding.forGroups("staging-batch-target", List.of("phone-tools"))),
+                        List.of(ProjectDefinition.TargetedBinding.allFunctions(List.of("phone-tools"))),
+                        null),
+                ProjectDefinition.targeted("other-project", List.of("phone-tools"), null))), List.of());
     }
 
     private static void assertError(

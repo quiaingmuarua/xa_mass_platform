@@ -20,12 +20,15 @@ Direct Call 不创建 TaskItem、不取得 Kernel 调度租约，也不提供任
 
 ## 通用 Task 的准备顺序
 
-1. 选择当前身份可访问的 Project，查看其 Group 与能力。
+1. 选择当前身份可访问的 Project，查看其授权的 Pool 策略、无 Pool 定向调度权限、Group 与事件能力（可在 `/runtime/projects` 查看完整拓扑）。
 2. 确认目标 Group 已注册、对应 Worker 的 Handler 已安装。
-3. 明确事件完整名称、输入格式和 Worker query。只有使用 Pool 时才配置相应供给；
-   按 `workerId` 直接定位不需要 Pool。底层通用 Task 不限制同一 Task 内只能使用单一
+3. 明确事件完整名称、输入格式和 Worker query。系统明确区分三类执行路径：
+   - **Pool 策略调度**（由 Project `poolBindings` 授权，如 `any` 或受限 `TargetPool`）；
+   - **无 Pool 定向调度**（由 Project `targetedBindings` 授权，如 `workerId`、`worker.phone` 等，仍走 Kernel 调度与租约、不需要 Pool 补给）；
+   - **免调度直连 Direct Debug**（独立 `/direct-calls` 接口，不走 Task/Project）。
+   底层通用 Task 不限制同一 Task 内只能使用单一
    `eventCode`（只要目标 Group/Pool 的 Worker 支持对应事件即可），但每条 RPC 通道只绑定
-   单一 Pool（或空供给 `[]`），按 `(Project, 归属用户, Group, Pool)` 各自维护唯一活跃通道；
+   单一 Pool（或空供给 `[]`，需该 Project 授权无 Pool 定向调度），按 `(Project, 归属用户, Group, Pool)` 各自维护唯一活跃通道；
    当通道绑定受限 TargetPool 时，Item 查询须被通道供给覆盖且不可用 `workerId` 绕过。
 4. 有限任务先创建、追加 Item，再核对实际数量批准；RPC 先显式准备 Task，再发起调用。
 5. 保留 Task ID、messageId 和请求回执，按对应结果读取接口核对。

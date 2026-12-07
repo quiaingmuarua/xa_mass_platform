@@ -15,8 +15,10 @@ import com.xa.mass.kernel.task.TaskRuntime.TaskItemResult;
 import com.xa.mass.server.api.v1.contract.task.TaskItemRequest;
 import com.xa.mass.server.error.ServerErrorCode;
 import com.xa.mass.server.error.ServerException;
+import com.xa.mass.server.project.ProjectDirectory;
 import com.xa.mass.server.task.TaskItemMapper;
 import com.xa.mass.server.task.access.TaskCaller;
+import com.xa.mass.server.task.directory.TaskAttribution;
 import com.xa.mass.workermatching.WorkerMatchingCatalog;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -45,18 +47,21 @@ public final class TaskCallSubmissionService {
     private final TaskItemMapper taskItems;
     private final WorkerMatchingCatalog matching;
     private final TaskRuntime taskRuntime;
+    private final ProjectDirectory projects;
     /** Descriptors are immutable; a removed Task still fails at Kernel submission. */
     private final ConcurrentHashMap<String, TaskDescriptor> descriptors = new ConcurrentHashMap<>();
     private final TaskCallSubmissionBatcher batcher = new TaskCallSubmissionBatcher(this::submitBatch);
 
     public TaskCallSubmissionService(
             TaskCallItemSubmission taskCallSubmission, TaskResourceCatalog taskCatalog,
-            TaskItemMapper taskItems, WorkerMatchingCatalog matching, TaskRuntime taskRuntime) {
+            TaskItemMapper taskItems, WorkerMatchingCatalog matching, TaskRuntime taskRuntime,
+            ProjectDirectory projects) {
         this.taskCallSubmission = taskCallSubmission;
         this.taskCatalog = taskCatalog;
         this.taskItems = taskItems;
         this.matching = matching;
         this.taskRuntime = taskRuntime;
+        this.projects = projects;
     }
 
     /** One submitted call: its message IDs, Results already observed and their read start. */
@@ -197,6 +202,12 @@ public final class TaskCallSubmissionService {
             return;
         }
         String selectorPool = fn.poolName();
+        String projectId = TaskAttribution.require(descriptor.metadata()).projectId();
+        if (selectorPool != null) {
+            projects.requirePool(projectId, descriptor.workerGroupId(), selectorPool);
+        } else {
+            projects.requireTargetedFunction(projectId, descriptor.workerGroupId(), fn.name());
+        }
         List<RefillTarget> refill = descriptor.refill();
         if (refill.isEmpty()) {
             if (selectorPool != null) {

@@ -30,7 +30,10 @@ class TaskInputWorkflowTest {
     final TaskCreationRegistry creations = com.xa.mass.server.testsupport.TaskRetentionFixtures.creations();
     final OperationGuard guard = new OperationGuard();
     final TaskDataService data = new TaskDataService(runtime, catalog, new TaskItemMapper(Clock.fixed(Instant.ofEpochMilli(1000), ZoneOffset.UTC)),
-            itemScores, new TaskItemOutcomeProperties(Map.of()), matching, scores, guard, com.xa.mass.server.testsupport.TaskRetentionFixtures.results(runtime, catalog, scores, guard));
+            itemScores, new TaskItemOutcomeProperties(Map.of()), matching, scores, guard, com.xa.mass.server.testsupport.TaskRetentionFixtures.results(runtime, catalog, scores, guard),
+            new ProjectDirectory(new com.xa.mass.server.project.ProjectAssemblyProperties(List.of(
+                    com.xa.mass.server.project.ProjectDefinition.pooled("p",
+                            List.of(com.xa.mass.server.project.ProjectDefinition.PoolBinding.forGroups("any", List.of("g"))), null))), List.of()));
     final Map<String, TaskRuntime.TaskDescriptor> descriptors = new HashMap<>();
     final Map<String, TaskScoreBandCore.TaskScoreState> states = new HashMap<>();
     final com.xa.mass.server.task.directory.TaskDirectory directory = mock(com.xa.mass.server.task.directory.TaskDirectory.class);

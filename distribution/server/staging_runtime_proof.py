@@ -154,7 +154,9 @@ def _runtime_command(runtime_root: Path, data_root: Path, manifest: dict, java: 
             f"--xa.mass.redis.url={redis_url}", f"--xa.mass.redis.scope={scope}",
             "--xa.mass.users.seed=" + _users_file(data_root).resolve().as_uri(),
             f"--xa.mass.project-assembly.projects[0].project-id={PROOF_PROJECT}",
-            *(f"--xa.mass.project-assembly.projects[0].worker-group-ids[{index}]={group}"
+            "--xa.mass.project-assembly.projects[0].pool-bindings[0].pool-name=any",
+            "--xa.mass.project-assembly.projects[0].pool-bindings[0].all-pool-groups=true",
+            *(f"--xa.mass.project-assembly.projects[0].targeted-bindings[0].worker-group-ids[{index}]={group}"
               for index, group in enumerate(groups)),
             "--xa.mass.worker-assembly.group-config-json=" + json.dumps(groups, separators=(",", ":")),
             f"--xa.mass.worker-delivery.adapter.remote-base-url=http://127.0.0.1:{runtime_port}",

@@ -106,6 +106,7 @@ public final class TaskRpcPreparationService {
         }
         List<RefillTarget> normalizedRefill = normalizeRefill(request);
         String poolKey = resolveSinglePoolKey(normalizedRefill);
+        requireProjectChannelAuthorization(request.projectId(), request.workerGroupId(), poolKey, normalizedRefill);
         var admitted = new TaskRpcPrepareRequest(request.projectId(), request.workerGroupId(), owner.userId(),
                 request.name(), inputMetadata, normalizedRefill);
         TaskRpcChannelRegistry.Claim candidate = channels.candidate(
@@ -159,9 +160,19 @@ public final class TaskRpcPreparationService {
             projects.requireWorkerGroup(admitted.projectId(), admitted.workerGroupId());
             requireWorkerGroup(admitted.workerGroupId(), REGISTER_OPERATION);
             List<RefillTarget> normalizedRefill = normalizeRefill(admitted);
-            resolveSinglePoolKey(normalizedRefill);
+            String poolKey = resolveSinglePoolKey(normalizedRefill);
+            requireProjectChannelAuthorization(admitted.projectId(), admitted.workerGroupId(), poolKey, normalizedRefill);
             return prepareObserved(caller, inputOwner, taskId, null, admitted, normalizedRefill);
         });
+    }
+
+    private void requireProjectChannelAuthorization(
+            String projectId, String workerGroupId, String poolKey, List<RefillTarget> normalizedRefill) {
+        if (TaskRpcChannelRegistry.NO_POOL_KEY.equals(poolKey)) {
+            projects.requireTargetedAccess(projectId, workerGroupId);
+        } else {
+            projects.requirePool(projectId, workerGroupId, normalizedRefill.getFirst().poolName());
+        }
     }
 
     private TaskCaller resolveOwner(TaskCaller admin, TaskRpcPrepareRequest request) {

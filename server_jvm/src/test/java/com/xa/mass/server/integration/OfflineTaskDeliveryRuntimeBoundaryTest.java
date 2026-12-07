@@ -88,7 +88,9 @@ class OfflineTaskDeliveryRuntimeBoundaryTest {
         registry.add("xa.mass.worker-matching.groups["+GROUP+"].functions[0]",()->"worker.any");
         registry.add("xa.mass.worker-assembly.group-config-json", () -> Jsons.toJson(Map.of(GROUP, Map.of("eventCodes", List.of(EVENT)))));
         registry.add("xa.mass.project-assembly.projects[0].project-id", () -> "offline-boundary");
-        registry.add("xa.mass.project-assembly.projects[0].worker-group-ids[0]", () -> GROUP);
+        registry.add("xa.mass.project-assembly.projects[0].pool-bindings[0].pool-name", () -> "any");
+        registry.add("xa.mass.project-assembly.projects[0].pool-bindings[0].worker-group-ids[0]", () -> GROUP);
+        registry.add("xa.mass.project-assembly.projects[0].targeted-bindings[0].worker-group-ids[0]", () -> GROUP);
         registry.add("server.port", () -> PORT);
         registry.add("xa.mass.redis.url", () -> REDIS_URL);
         registry.add("xa.mass.redis.scope", SCOPE::scope);

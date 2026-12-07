@@ -367,39 +367,41 @@ class BatchCheckConfigurationStoreTest {
             String newFp = fingerprint(savedView);
             assertThat(savedView).containsEntry("restartRequired", true);
 
+            var updatedSettings = new ArrayList<BatchCheckSettings>();
             // Stale fingerprint rejected with 409 without invoking validator
             assertThatThrownBy(() -> store.activate(initialFingerprint(),
                     ignored -> { throw new AssertionError("validator must not run on stale fingerprint"); },
-                    updatedGroups::add))
+                    updatedSettings::add))
                     .isInstanceOfSatisfying(BatchCheckConfigurationException.class,
                             failure -> assertThat(failure.status).isEqualTo(409));
 
             // Unsatisfied host dependency returns 400 and preserves previous effective snapshot
             assertThatThrownBy(() -> store.activate(newFp,
                     ignored -> { throw new IllegalArgumentException("missing event"); },
-                    updatedGroups::add))
+                    updatedSettings::add))
                     .isInstanceOfSatisfying(BatchCheckConfigurationException.class, failure -> {
                         assertThat(failure.status).isEqualTo(400);
                         assertThat(failure.code).isEqualTo(BatchCheckConfigurationException.Code.ACTIVATION_DEPENDENCY_UNSATISFIED);
                     });
             assertThat(store.effective().fingerprint()).isEqualTo(initialFingerprint());
-            assertThat(updatedGroups).isEmpty();
+            assertThat(updatedSettings).isEmpty();
 
             // Transient host read error returns 503 and preserves effective snapshot
             assertThatThrownBy(() -> store.activate(newFp,
                     ignored -> { throw new IllegalStateException("redis unavailable"); },
-                    updatedGroups::add))
+                    updatedSettings::add))
                     .isInstanceOfSatisfying(BatchCheckConfigurationException.class,
                             failure -> assertThat(failure.status).isEqualTo(503));
             assertThat(store.effective().fingerprint()).isEqualTo(initialFingerprint());
 
-            // Valid activation updates ProjectDirectory groups and swaps effective snapshot atomically
-            var activated = store.activate(newFp, ignored -> {}, updatedGroups::add);
+            // Valid activation updates ProjectDirectory bindings and swaps effective snapshot atomically
+            var activated = store.activate(newFp, ignored -> {}, updatedSettings::add);
             assertThat(activated).containsEntry("restartRequired", false);
             assertThat(store.effective().fingerprint()).isEqualTo(newFp);
             assertThat(store.effective().configuration().requireCheck("app-a-registration").label())
                     .isEqualTo("Hot Activated A");
-            assertThat(updatedGroups).containsExactly(updated.workerGroupIds());
+            assertThat(updatedSettings).extracting(BatchCheckSettings::workerGroupIds)
+                    .containsExactly(updated.workerGroupIds());
 
             // Repeated activation with same fingerprint is idempotent and does not re-run validator
             var idempotent = store.activate(newFp,

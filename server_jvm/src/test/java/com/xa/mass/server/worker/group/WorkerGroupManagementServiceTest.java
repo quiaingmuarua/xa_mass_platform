@@ -87,7 +87,7 @@ class WorkerGroupManagementServiceTest {
         connectionControls = mock(WorkerConnectionControlStore.class);
         projects = new ProjectDirectory(
                 new ProjectAssemblyProperties(List.of(
-                        new ProjectDefinition("proj-declared", List.of("seeded-group", "bound-group"), null)
+                        ProjectDefinition.targeted("proj-declared", List.of("seeded-group", "bound-group"), null)
                 )),
                 List.of()
         );

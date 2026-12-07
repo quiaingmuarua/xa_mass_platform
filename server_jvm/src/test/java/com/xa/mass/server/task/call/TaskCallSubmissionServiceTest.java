@@ -11,9 +11,13 @@ import com.xa.mass.kernel.score.TaskItemScoreBandCore;
 import com.xa.mass.server.api.v1.contract.task.TaskItemRequest;
 import com.xa.mass.server.error.ServerErrorCode;
 import com.xa.mass.server.error.ServerException;
+import com.xa.mass.server.project.ProjectAssemblyProperties;
+import com.xa.mass.server.project.ProjectDefinition;
+import com.xa.mass.server.project.ProjectDirectory;
 import com.xa.mass.server.task.TaskDataService;
 import com.xa.mass.server.task.TaskItemMapper;
 import com.xa.mass.server.task.TaskItemOutcomeProperties;
+import com.xa.mass.server.task.directory.TaskAttribution;
 import com.xa.mass.workermatching.WorkerMatchingCatalog;
 import com.xa.mass.workermatching.buckets.TupleBuckets;
 import java.util.ArrayList;
@@ -58,30 +62,50 @@ class TaskCallSubmissionServiceTest {
                     TaskCallItemSubmission.TaskCallSubmissionStatus.SUBMITTED, results, null);
         });
 
+        var meta = new TaskAttribution("p", 1_000L, "proof").stamp(Map.of("server.inputOwner", "raw"));
+        var poolOnlyMeta = new TaskAttribution("pool-only", 1_000L, "proof").stamp(Map.of("server.inputOwner", "raw"));
         var targetDescriptor = new TaskRuntime.TaskDescriptor("target-rpc", "group",
                 TaskRuntime.TaskIdleDisposition.PARK_WHEN_IDLE, Map.of("priority", "0", "maxRetryTimes", "3"),
                 List.of(
                         RefillTarget.of("staging-batch-target", new EligibilityQuery(Map.of("country", List.of("CN"), "networkType", List.of("wifi"))), 20),
                         RefillTarget.of("staging-batch-target", new EligibilityQuery(Map.of("country", List.of("US"), "networkType", List.of("5g"))), 20)),
-                null, Map.of("server.inputOwner", "raw"));
+                null, meta);
         var anyDescriptor = new TaskRuntime.TaskDescriptor("any-rpc", "group",
                 TaskRuntime.TaskIdleDisposition.PARK_WHEN_IDLE, Map.of("priority", "0", "maxRetryTimes", "3"),
                 List.of(RefillTarget.of("any", new EligibilityQuery(Map.of()), 100)),
-                null, Map.of("server.inputOwner", "raw"));
+                null, meta);
+        var anyPoolOnlyDescriptor = new TaskRuntime.TaskDescriptor("any-pool-only-rpc", "group",
+                TaskRuntime.TaskIdleDisposition.PARK_WHEN_IDLE, Map.of("priority", "0", "maxRetryTimes", "3"),
+                List.of(RefillTarget.of("any", new EligibilityQuery(Map.of()), 100)),
+                null, poolOnlyMeta);
         var directDescriptor = new TaskRuntime.TaskDescriptor("direct-rpc", "group",
                 TaskRuntime.TaskIdleDisposition.PARK_WHEN_IDLE, Map.of("priority", "0", "maxRetryTimes", "3"),
-                List.of(), null, Map.of("server.inputOwner", "raw"));
+                List.of(), null, meta);
         var wildcardTargetDescriptor = new TaskRuntime.TaskDescriptor("wild-target-rpc", "group",
                 TaskRuntime.TaskIdleDisposition.PARK_WHEN_IDLE, Map.of("priority", "0", "maxRetryTimes", "3"),
                 List.of(RefillTarget.of("staging-batch-target", new EligibilityQuery(Map.of()), 20)),
-                null, Map.of("server.inputOwner", "raw"));
+                null, meta);
 
         when(catalog.loadTaskAllocationDescriptors(List.of("target-rpc"))).thenReturn(Map.of("target-rpc", targetDescriptor));
         when(catalog.loadTaskAllocationDescriptors(List.of("any-rpc"))).thenReturn(Map.of("any-rpc", anyDescriptor));
+        when(catalog.loadTaskAllocationDescriptors(List.of("any-pool-only-rpc"))).thenReturn(Map.of("any-pool-only-rpc", anyPoolOnlyDescriptor));
         when(catalog.loadTaskAllocationDescriptors(List.of("direct-rpc"))).thenReturn(Map.of("direct-rpc", directDescriptor));
         when(catalog.loadTaskAllocationDescriptors(List.of("wild-target-rpc"))).thenReturn(Map.of("wild-target-rpc", wildcardTargetDescriptor));
 
-        var service = new TaskCallSubmissionService(submission, catalog, new TaskItemMapper(), matching, mock(TaskRuntime.class));
+        var projects = new ProjectDirectory(new ProjectAssemblyProperties(List.of(
+                new ProjectDefinition(
+                        "p",
+                        List.of(
+                                ProjectDefinition.PoolBinding.forGroups("any", List.of("group")),
+                                ProjectDefinition.PoolBinding.forGroups("staging-batch-target", List.of("group"))),
+                        List.of(ProjectDefinition.TargetedBinding.of(List.of("group"), List.of("workerId"))),
+                        null),
+                ProjectDefinition.pooled(
+                        "pool-only",
+                        List.of(ProjectDefinition.PoolBinding.forGroups("any", List.of("group"))),
+                        null))), List.of());
+
+        var service = new TaskCallSubmissionService(submission, catalog, new TaskItemMapper(), matching, mock(TaskRuntime.class), projects);
 
         // 1. Restricted TargetPool channel accepts covered cohorts (CN/wifi, US/5g)
         var cnWifi = new WorkerQuery("worker.staging.batch-target", Map.of("country", List.of("CN"), "networkType", List.of("wifi")));
@@ -117,13 +141,22 @@ class TaskCallSubmissionServiceTest {
                         new WorkerQuery("worker.staging.batch-target", Map.of("country", List.of("GB")))))))
                 .containsExactly("w1");
 
-        // 2. Plain any channel allows worker.any and workerId (for task-targeted), rejects staging-batch-target
+        // 2. Plain any channel allows worker.any and workerId ONLY when Project also authorizes targeted workerId
         assertThat(service.submit(CALLER, "raw", "any-rpc", List.of(
                 new TaskItemRequest("a1", "ev", Map.of(), 5, 1000L, new WorkerQuery("worker.any", Map.of())),
                 new TaskItemRequest("a2", "ev", Map.of(), 5, 1000L, new WorkerQuery("workerId", "worker-1")))))
                 .containsExactly("a1", "a2");
         assertThatThrownBy(() -> service.submit(CALLER, "raw", "any-rpc",
                 List.of(new TaskItemRequest("a3", "ev", Map.of(), 5, 1000L, cnWifi))))
+                .isInstanceOfSatisfying(ServerException.class,
+                        ex -> assertThat(ex.errorCode()).isEqualTo(ServerErrorCode.INVALID_TASK_DATA_REQUEST));
+
+        // Project with only poolBindings("any") and no targetedBindings CANNOT submit workerId even on an "any" channel
+        assertThat(service.submit(CALLER, "raw", "any-pool-only-rpc", List.of(
+                new TaskItemRequest("po1", "ev", Map.of(), 5, 1000L, new WorkerQuery("worker.any", Map.of())))))
+                .containsExactly("po1");
+        assertThatThrownBy(() -> service.submit(CALLER, "raw", "any-pool-only-rpc",
+                List.of(new TaskItemRequest("po2", "ev", Map.of(), 5, 1000L, new WorkerQuery("workerId", "worker-1")))))
                 .isInstanceOfSatisfying(ServerException.class,
                         ex -> assertThat(ex.errorCode()).isEqualTo(ServerErrorCode.INVALID_TASK_DATA_REQUEST));
 
@@ -150,7 +183,7 @@ class TaskCallSubmissionServiceTest {
                 TaskCallItemSubmission.TaskCallSubmissionStatus.SUBMITTED,
                 Map.of(((List<TaskRuntime.TaskItem>) call.getArgument(1)).getFirst().messageId(),
                         new TaskRuntime.TaskItemAppendResult(TaskRuntime.TaskItemAppendStatus.APPENDED)), null));
-        var service = new TaskCallSubmissionService(submission, catalog, new TaskItemMapper(), matching, mock(TaskRuntime.class));
+        var service = new TaskCallSubmissionService(submission, catalog, new TaskItemMapper(), matching, mock(TaskRuntime.class), mock(ProjectDirectory.class));
 
         service.submit(CALLER, "raw", "task", List.of(new TaskItemRequest("one", "event", Map.of(), 5, 1000L, query)));
         service.submit(CALLER, "raw", "task", List.of(new TaskItemRequest("two", "event", Map.of(), 5, 1000L, query)));
@@ -172,7 +205,7 @@ class TaskCallSubmissionServiceTest {
                 "task", new TaskRuntime.TaskDescriptor("task", "group", TaskRuntime.TaskIdleDisposition.PARK_WHEN_IDLE, Map.of("priority", "0", "maxRetryTimes", "3"), java.util.List.of(new com.xa.mass.kernel.assignment.RefillTarget("any", new com.xa.mass.kernel.assignment.EligibilityQuery(java.util.Map.of()), 100)), null, java.util.Map.of("server.inputOwner", "raw"))));
 
         when(matching.normalizeQuery(anyString(),any())).thenThrow(new IllegalStateException("unavailable"));
-        var service = new TaskCallSubmissionService(submission, catalog, new TaskItemMapper(), matching, mock(TaskRuntime.class));
+        var service = new TaskCallSubmissionService(submission, catalog, new TaskItemMapper(), matching, mock(TaskRuntime.class), mock(ProjectDirectory.class));
         var item = new TaskItemRequest("id", "event", Map.of(), 5, 1000L, new WorkerQuery("worker.any", Map.of()));
         assertThatThrownBy(() -> service.submit(CALLER, "raw", "task", List.of(item))).isInstanceOf(ServerException.class);
         verifyNoInteractions(submission);
@@ -188,7 +221,7 @@ class TaskCallSubmissionServiceTest {
 
         var descriptor = new TaskRuntime.TaskDescriptor("task", "group", TaskRuntime.TaskIdleDisposition.PARK_WHEN_IDLE, Map.of("priority", "0", "maxRetryTimes", "3"), java.util.List.of(new com.xa.mass.kernel.assignment.RefillTarget("any", new com.xa.mass.kernel.assignment.EligibilityQuery(java.util.Map.of()), 100)), null, java.util.Map.of("server.inputOwner", "raw"));
         when(catalog.loadTaskAllocationDescriptors(List.of("task"))).thenReturn(Map.of("task", descriptor));
-        var service = new TaskCallSubmissionService(submission, catalog, new TaskItemMapper(), matching, mock(TaskRuntime.class));
+        var service = new TaskCallSubmissionService(submission, catalog, new TaskItemMapper(), matching, mock(TaskRuntime.class), mock(ProjectDirectory.class));
         var cn = new WorkerQuery("worker.country", List.of("CN"));
         var malformed = new WorkerQuery("worker.country", List.of("cn"));
         doThrow(new IllegalArgumentException("invalid country")).when(matching).normalizeQuery("group",malformed);
@@ -213,7 +246,7 @@ class TaskCallSubmissionServiceTest {
     void invalidJavaInputsIncludingOverwrittenDuplicatesNeverReachAnOwner() {
         var submission = mock(TaskCallItemSubmission.class);
         var catalog = mock(TaskResourceCatalog.class);
-        var service = new TaskCallSubmissionService(submission, catalog, new TaskItemMapper(), org.mockito.Mockito.mock(com.xa.mass.workermatching.WorkerMatchingCatalog.class), mock(TaskRuntime.class));
+        var service = new TaskCallSubmissionService(submission, catalog, new TaskItemMapper(), org.mockito.Mockito.mock(com.xa.mass.workermatching.WorkerMatchingCatalog.class), mock(TaskRuntime.class), mock(ProjectDirectory.class));
         var valid = new TaskItemRequest("id", "event", Map.of(), 5, 1000L, new WorkerQuery("worker.any", Map.of()));
         var invalid = List.of(
                 new TaskItemRequest(" ", "event", Map.of(), 5, 1000L, new WorkerQuery("worker.any", Map.of())),
@@ -245,7 +278,7 @@ class TaskCallSubmissionServiceTest {
 
         var descriptor = new TaskRuntime.TaskDescriptor("task", "group", TaskRuntime.TaskIdleDisposition.PARK_WHEN_IDLE, Map.of("priority", "0", "maxRetryTimes", "3"), java.util.List.of(new com.xa.mass.kernel.assignment.RefillTarget("any", new com.xa.mass.kernel.assignment.EligibilityQuery(java.util.Map.of()), 100)), null, java.util.Map.of("server.inputOwner", "raw"));
         when(catalog.loadTaskAllocationDescriptors(List.of("task"))).thenReturn(Map.of("task", descriptor));
-        var service = new TaskCallSubmissionService(submission, catalog, new TaskItemMapper(), matching, mock(TaskRuntime.class));
+        var service = new TaskCallSubmissionService(submission, catalog, new TaskItemMapper(), matching, mock(TaskRuntime.class), mock(ProjectDirectory.class));
         var any = new TaskItemRequest("id", "event", Map.of(), 5, 1000L, new WorkerQuery("worker.any", Map.of()));
         for (Map<String, ?> expression : List.of(
                 Map.of("worker.test.region", List.of("east", "west")),
@@ -266,7 +299,8 @@ class TaskCallSubmissionServiceTest {
         var runtime = mock(TaskRuntime.class);
         var catalog = mock(TaskResourceCatalog.class);
         var service = new TaskDataService(runtime, catalog, new TaskItemMapper(),
-                mock(TaskItemScoreBandCore.class), new TaskItemOutcomeProperties(Map.of()), mock(com.xa.mass.workermatching.WorkerMatchingCatalog.class), mock(com.xa.mass.kernel.score.TaskScoreBandCore.class), new com.xa.mass.server.operation.OperationGuard(), com.xa.mass.server.testsupport.TaskRetentionFixtures.results(runtime, catalog, mock(com.xa.mass.kernel.score.TaskScoreBandCore.class), new com.xa.mass.server.operation.OperationGuard()));
+                mock(TaskItemScoreBandCore.class), new TaskItemOutcomeProperties(Map.of()), mock(com.xa.mass.workermatching.WorkerMatchingCatalog.class), mock(com.xa.mass.kernel.score.TaskScoreBandCore.class), new com.xa.mass.server.operation.OperationGuard(), com.xa.mass.server.testsupport.TaskRetentionFixtures.results(runtime, catalog, mock(com.xa.mass.kernel.score.TaskScoreBandCore.class), new com.xa.mass.server.operation.OperationGuard()),
+                mock(ProjectDirectory.class));
         var cases = new ArrayList<List<String>>();
         cases.add(null);
         cases.add(List.of());

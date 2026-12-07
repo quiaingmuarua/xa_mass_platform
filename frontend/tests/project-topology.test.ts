@@ -58,6 +58,10 @@ it("renders declared Projects with ownership filters, operator grants, and group
   expect(host.textContent).toContain("Project 配置与资源拓扑");
   expect(host.textContent).toContain("Scenario 托管 (message-campaigns)");
   expect(host.textContent).toContain("pool-validation");
+  expect(host.textContent).toContain("全池 Group (allPoolGroups)");
+  expect(host.textContent).toContain("batch-check-target");
+  expect(host.textContent).toContain("无 Pool 定向调度");
+  expect(host.textContent).toContain("未开启无 Pool 定向调度");
 
   const groupLink = [...host.querySelectorAll<HTMLAnchorElement>("a.pt-group-chip")][0];
   expect(groupLink).toBeDefined();
@@ -92,6 +96,14 @@ it("retains the last Project topology snapshot when a manual refresh fails", asy
           {
             projectId: "staging-rpc",
             workerGroupIds: ["staging-java-workers"],
+            poolBindings: [
+              {
+                poolName: "staging-batch-target",
+                allPoolGroups: false,
+                workerGroupIds: ["staging-java-workers"]
+              }
+            ],
+            targetedBindings: [],
             exclusiveInputOwner: null
           }
         ],
@@ -103,6 +115,7 @@ it("retains the last Project topology snapshot when a manual refresh fails", asy
 
   const { host } = await mountProjects("api");
   expect(host.textContent).toContain("staging-rpc");
+  expect(host.textContent).toContain("staging-batch-target");
   expect(host.textContent).toContain("staging-java-workers");
 
   fail = true;

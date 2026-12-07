@@ -257,7 +257,11 @@ have empty host Project lists by default; no implicit `default` Project, Group, 
 or Worker is created.
 
 
-Production profiles can declare `xa.mass.project-assembly.projects` as a list:
+Production profiles can declare `xa.mass.project-assembly.projects` as a list
+using Pool-first `pool-bindings` (explicit `worker-group-ids` or opt-in
+`all-pool-groups: true`) and/or unpooled `targeted-bindings` (scheduled
+non-pool selectors such as `workerId` or `worker.phone`, distinct from
+bypass-scheduling `/direct-calls`):
 
 ```yaml
 xa:
@@ -265,7 +269,12 @@ xa:
     project-assembly:
       projects:
         - project-id: sms
-          worker-group-ids: [demo-sim]
+          pool-bindings:
+            - pool-name: sms-reception
+              worker-group-ids: [demo-sim]
+          targeted-bindings:
+            - worker-group-ids: [demo-sim]
+              functions: [workerId, worker.phone]
 ```
 
 List overlays replace configuration-owned Projects only. Module `ProjectDefinition`

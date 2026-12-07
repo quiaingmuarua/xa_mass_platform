@@ -31,7 +31,8 @@ class CreditHttpTest {
     UserDirectory directory() { return directory(temp); }
     static UserDirectory directory(java.nio.file.Path temp) {
         return com.xa.mass.server.testing.TaskCallers.writableDevelopmentDirectory(temp, new ProjectDirectory(new ProjectAssemblyProperties(List.of(
-                new ProjectDefinition("messages", List.of("g"), null), new ProjectDefinition("batch-checks", List.of("g"), null))), List.of()));
+                ProjectDefinition.targeted("messages", List.of("g"), null),
+                ProjectDefinition.targeted("batch-checks", List.of("g"), null))), List.of()));
     }
     @BeforeEach void start() {
         users = directory();

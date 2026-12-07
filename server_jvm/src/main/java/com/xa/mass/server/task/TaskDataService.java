@@ -19,7 +19,9 @@ import com.xa.mass.server.api.v1.contract.task.TaskItemStateResponse;
 import com.xa.mass.server.error.ServerErrorCode;
 import com.xa.mass.server.error.ServerException;
 import com.xa.mass.server.operation.OperationGuard;
+import com.xa.mass.server.project.ProjectDirectory;
 import com.xa.mass.server.task.access.TaskCaller;
+import com.xa.mass.server.task.directory.TaskAttribution;
 import com.xa.mass.server.task.result.TaskResultsExportService;
 import com.xa.mass.workerdelivery.json.Jsons;
 import com.xa.mass.workermatching.WorkerMatchingCatalog;
@@ -48,12 +50,13 @@ public final class TaskDataService {
     private final TaskScoreBandCore taskScores;
     private final OperationGuard operations;
     private final TaskResultsExportService results;
+    private final ProjectDirectory projects;
 
     public TaskDataService(
             TaskRuntime taskRuntime, TaskResourceCatalog taskCatalog, TaskItemMapper taskItems,
             TaskItemScoreBandCore itemScores, TaskItemOutcomeProperties outcomes,
             WorkerMatchingCatalog matchingCatalog, TaskScoreBandCore taskScores,
-            OperationGuard operations, TaskResultsExportService results) {
+            OperationGuard operations, TaskResultsExportService results, ProjectDirectory projects) {
         this.taskRuntime = taskRuntime;
         this.taskCatalog = taskCatalog;
         this.taskItems = taskItems;
@@ -63,6 +66,7 @@ public final class TaskDataService {
         this.taskScores = taskScores;
         this.operations = operations;
         this.results = results;
+        this.projects = projects;
     }
 
     public Map<String, ActionOutcome> appendFiniteTaskItems(
@@ -111,6 +115,7 @@ public final class TaskDataService {
                         throw new IllegalArgumentException("workerSelector is required");
                     }
                     var normalized = matchingCatalog.normalizeQuery(descriptor.workerGroupId(), supplied);
+                    requireProjectSelectorAuthorization(descriptor, normalized);
                     validItems.add(taskItems.finiteItem(entry.getValue(), createdAtMillis, normalized));
                 } catch (IllegalArgumentException error) {
                     appended.put(entry.getKey(), new TaskItemAppendResult(TaskItemAppendStatus.INVALID, "TaskItem is invalid"));
@@ -260,6 +265,7 @@ public final class TaskDataService {
                 long now = taskItems.nowMillis();
                 for (var input : inputs.values()) {
                     var normalized = matchingCatalog.normalizeQuery(descriptor.workerGroupId(), input.workerSelector());
+                    requireProjectSelectorAuthorization(descriptor, normalized);
                     var item = existing.get(input.messageId());
                     var state = states.get(input.messageId());
                     if (item == null) {
@@ -305,6 +311,37 @@ public final class TaskDataService {
 
     public ResultPreview previewTaskResults(TaskCaller caller, String taskId) {
         return results.preview(caller, taskId);
+    }
+
+    private void requireProjectSelectorAuthorization(
+            TaskDescriptor descriptor, com.xa.mass.kernel.assignment.WorkerQuery normalized) {
+        var capabilities = matchingCatalog.capabilities(descriptor.workerGroupId());
+        if (capabilities == null) {
+            return;
+        }
+        var fn = capabilities.functions().stream()
+                .filter(item -> item.name().equals(normalized.executorName()))
+                .findFirst()
+                .orElse(null);
+        if (fn == null) {
+            return;
+        }
+        String projectId = TaskAttribution.require(descriptor.metadata()).projectId();
+        var project = projects.projects().get(projectId);
+        if (project == null) {
+            throw new IllegalArgumentException("Project is not configured: " + projectId);
+        }
+        if (fn.poolName() != null) {
+            if (!project.allowsPool(descriptor.workerGroupId(), fn.poolName())) {
+                throw new IllegalArgumentException("Pool " + fn.poolName()
+                        + " on WorkerGroup " + descriptor.workerGroupId()
+                        + " is not authorized by Project " + projectId);
+            }
+        } else if (!project.allowsTargetedFunction(descriptor.workerGroupId(), fn.name())) {
+            throw new IllegalArgumentException("Targeted function " + fn.name()
+                    + " on WorkerGroup " + descriptor.workerGroupId()
+                    + " is not authorized by Project " + projectId);
+        }
     }
 
     public record ResultEntry(String messageId, @Nullable TaskItem item, TaskItemResultResponse result) {}

@@ -461,10 +461,11 @@ name their resource; independent identity/Phone functions have null. There is no
 name-derived inference or requirement that a Task supply its own consumption Pool.
 
 `WorkerMatchingCatalog.capabilities(group)` returns immutable enabled Pool names and
-function descriptors, including global `workerId`. It reads startup values only: no Facts,
-Redis, stock or readiness lookup. The Server separately checks Project binding
-and registered Group evidence. This metadata transfers no selection or mutation
-authority.
+function descriptors, including global `workerId`; `groupsForPool(poolName)` returns the
+canonically sorted immutable set of startup-configured WorkerGroups that enable `poolName`.
+Both read startup values only: no Facts, Redis, stock or readiness lookup. The Server
+separately checks Project Pool/Targeted bindings and registered Group evidence. This metadata
+transfers no selection or mutation authority.
 
 ## Fixed Resource Composition
 

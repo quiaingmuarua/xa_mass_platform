@@ -1,5 +1,6 @@
 package com.xa.mass.server.api.v1.contract.runtimeview;
 
+import com.xa.mass.server.project.ProjectDirectory;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.time.Instant;
 import java.util.List;
@@ -24,10 +25,14 @@ public record WorkerGroupBindingsDirectoryResponse(
     public record ProjectTopology(
             String projectId,
             List<String> workerGroupIds,
+            List<ProjectDirectory.PoolBindingView> poolBindings,
+            List<ProjectDirectory.TargetedBindingView> targetedBindings,
             @Schema(nullable = true) @Nullable String exclusiveInputOwner
     ) {
         public ProjectTopology {
             workerGroupIds = workerGroupIds == null ? List.of() : List.copyOf(workerGroupIds);
+            poolBindings = poolBindings == null ? List.of() : List.copyOf(poolBindings);
+            targetedBindings = targetedBindings == null ? List.of() : List.copyOf(targetedBindings);
         }
     }
 }

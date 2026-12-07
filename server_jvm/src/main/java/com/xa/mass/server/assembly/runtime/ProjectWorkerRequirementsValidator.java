@@ -29,6 +29,12 @@ final class ProjectWorkerRequirementsValidator {
                 if (project == null) throw failure(requirement, group, "Project is not declared", null);
                 if (!project.allowsWorkerGroup(group))
                     throw failure(requirement, group, "Group is not declared by Project", null);
+                var required = requirement.requirementsByGroup().get(group);
+                for (String pool : required.pools()) {
+                    if (!project.allowsPool(group, pool)) {
+                        throw failure(requirement, group, "Pool is not authorized by Project: " + pool, null);
+                    }
+                }
             }
         }
     }

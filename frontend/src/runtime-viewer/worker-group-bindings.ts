@@ -71,6 +71,23 @@ export const workerGroupBindingsSchema = z.strictObject({
 export const projectTopologySchema = z.strictObject({
   projectId: name,
   workerGroupIds: z.array(name),
+  poolBindings: z
+    .array(
+      z.strictObject({
+        poolName: name,
+        allPoolGroups: z.boolean(),
+        workerGroupIds: z.array(name)
+      })
+    )
+    .default([]),
+  targetedBindings: z
+    .array(
+      z.strictObject({
+        workerGroupIds: z.array(name),
+        functions: z.array(name)
+      })
+    )
+    .default([]),
   exclusiveInputOwner: name.nullable()
 });
 export const workerGroupBindingsDirectorySchema = z.strictObject({
@@ -275,6 +292,15 @@ export function createWorkerGroupBindingsDirectoryLoader(config: RuntimeViewerCo
       projects: MOCK_PROJECTS.map((p) => ({
         projectId: p.projectId,
         workerGroupIds: [...p.workerGroupIds],
+        poolBindings: p.poolBindings.map((b) => ({
+          poolName: b.poolName,
+          allPoolGroups: b.allPoolGroups,
+          workerGroupIds: [...b.workerGroupIds]
+        })),
+        targetedBindings: p.targetedBindings.map((b) => ({
+          workerGroupIds: [...b.workerGroupIds],
+          functions: [...b.functions]
+        })),
         exclusiveInputOwner:
           p.projectId === "messages"
             ? "message-campaigns"

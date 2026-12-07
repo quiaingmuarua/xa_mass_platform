@@ -21,7 +21,13 @@ public class SmsScenarioConfiguration {
             TaskRpcCallService calls, TaskDataService results, TaskLeaseProjectionAccess projections, SmsResultCacheProperties cache,
             @Qualifier("scenarioWorkerGroup") String workerGroupId) {
         return new SmsReceptionService(preparations, calls, results, projections, workerGroupId, Clock.systemUTC(),
-                TaskCaller.forProjectService(new com.xa.mass.server.project.ProjectDefinition("sms", java.util.List.of(workerGroupId), null)), cache);
+                TaskCaller.forProjectService(new com.xa.mass.server.project.ProjectDefinition(
+                        "sms",
+                        java.util.List.of(com.xa.mass.server.project.ProjectDefinition.PoolBinding.forGroups(
+                                SmsReceptionService.POOL, java.util.List.of(workerGroupId))),
+                        java.util.List.of(com.xa.mass.server.project.ProjectDefinition.TargetedBinding.of(
+                                java.util.List.of(workerGroupId), java.util.List.of("workerId", "worker.phone"))),
+                        null)), cache);
     }
     @Bean PartitionedLeasePoolDefinition smsPoolDefinition() {
         return new PartitionedLeasePoolDefinition(SmsReceptionService.POOL, SmsReceptionService.FUNCTION,

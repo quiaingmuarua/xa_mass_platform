@@ -34,7 +34,7 @@ public final class TaskCallers {
         try {
             var entries = seedUsers(users);
             var projects = entries.stream().flatMap(user -> user.projectIds().stream()).distinct()
-                    .map(id -> new ProjectDefinition(id, List.of("g"), null)).toList();
+                    .map(id -> ProjectDefinition.targeted(id, List.of("g"), null)).toList();
             return new UserDirectory(MAPPER, new ByteArrayResource(MAPPER.writeValueAsBytes(new UserDirectory.Seed(defaultRoles(), entries))),
                     new ProjectDirectory(new ProjectAssemblyProperties(projects), List.of()));
         } catch (IOException error) { throw new UncheckedIOException(error); }

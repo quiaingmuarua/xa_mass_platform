@@ -17,6 +17,7 @@ public final class DefaultWorkerMatchingCatalog implements WorkerMatchingCatalog
     private static final int MAX_REFILL_CANDIDATES = 1_000;
     private final Map<String, QueryFunction> queryFunctions;
     private final Map<String, MatchingGroup> groups;
+    private final Map<String, Set<String>> groupsByPool;
     private final Set<String> globalFunctions;
     private final Map<String, String> poolByFunction;
     private final CandidateBudget budget;
@@ -88,6 +89,22 @@ public final class DefaultWorkerMatchingCatalog implements WorkerMatchingCatalog
             for (String name : configuration.functions())
                 if (!queryFunctions.containsKey(name)) throw new IllegalArgumentException("Unknown function: " + name);
         });
+        var byPool = new LinkedHashMap<String, TreeSet<String>>();
+        this.groups.forEach((group, configuration) -> {
+            for (String pool : configuration.pools()) {
+                byPool.computeIfAbsent(pool, ignored -> new TreeSet<>()).add(group);
+            }
+        });
+        var immutableByPool = new LinkedHashMap<String, Set<String>>();
+        byPool.forEach((pool, groupSet) -> immutableByPool.put(pool, Collections.unmodifiableSet(groupSet)));
+        this.groupsByPool = Collections.unmodifiableMap(immutableByPool);
+    }
+
+    @Override public Set<String> groupsForPool(String poolName) {
+        if (poolName == null || poolName.isBlank()) {
+            return Set.of();
+        }
+        return groupsByPool.getOrDefault(poolName, Set.of());
     }
 
     @Override public Capabilities capabilities(String group) {

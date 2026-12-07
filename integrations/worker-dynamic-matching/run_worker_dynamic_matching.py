@@ -291,8 +291,14 @@ def main() -> int:
     }), encoding="utf-8")
     config = private / "server.properties"
     config.write_text("xa.mass.project-assembly.projects[0].project-id=scenario-workers\n"
-        + f"xa.mass.project-assembly.projects[0].worker-group-ids[0]={STRING_GROUP}\n"
-        + f"xa.mass.project-assembly.projects[0].worker-group-ids[1]={PHONE_GROUP}\n"
+        + "xa.mass.project-assembly.projects[0].pool-bindings[0].pool-name=any\n"
+        + f"xa.mass.project-assembly.projects[0].pool-bindings[0].worker-group-ids[0]={STRING_GROUP}\n"
+        + f"xa.mass.project-assembly.projects[0].pool-bindings[0].worker-group-ids[1]={PHONE_GROUP}\n"
+        + "xa.mass.project-assembly.projects[0].pool-bindings[1].pool-name=proof-facts\n"
+        + f"xa.mass.project-assembly.projects[0].pool-bindings[1].worker-group-ids[0]={STRING_GROUP}\n"
+        + f"xa.mass.project-assembly.projects[0].pool-bindings[1].worker-group-ids[1]={PHONE_GROUP}\n"
+        + f"xa.mass.project-assembly.projects[0].targeted-bindings[0].worker-group-ids[0]={STRING_GROUP}\n"
+        + f"xa.mass.project-assembly.projects[0].targeted-bindings[0].worker-group-ids[1]={PHONE_GROUP}\n"
         + "xa.mass.worker-assembly.group-config-json=" + json.dumps(assembly) + "\n" + "".join(
         f"xa.mass.worker-matching.groups.{group}.pools[0]=any\n"
         f"xa.mass.worker-matching.groups.{group}.pools[1]=proof-facts\n"
