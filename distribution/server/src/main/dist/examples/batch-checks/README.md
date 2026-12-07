@@ -11,7 +11,7 @@ digest Handler; Group registration alone does not prove that it can execute.
 
 | File | Owner and purpose |
 | --- | --- |
-| `batch-checks-runtime.yaml` | Host: selects Batch Checks-only by disabling Messages, enables the Group's Any Pool/query and declares the optional raw `default` Project. |
+| `batch-checks-runtime.yaml` | Host: selects Batch Checks-only by disabling Messages and enables the Group's Any Pool/query. |
 | `worker-groups.json` | Host: Group attributes and event declarations, registered through the existing initializer. |
 | `batch-checks-configuration.json` | Scenario seed: the check, saved execution settings, grouping and price. |
 

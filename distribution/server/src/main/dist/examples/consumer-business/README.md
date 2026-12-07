@@ -30,7 +30,8 @@ and a deliberate Server restart applies it. Keep configuration, lock files,
 inventory and archives outside the extracted artifact.
 
 Both business Projects are contributed by their modules. Do not repeat them in
-host YAML. The example separately declares the optional raw `default` Project.
+host YAML. Declare an explicit non-exclusive Project in host YAML only when raw
+RPC or platform Tasks need one.
 Group membership and Pool enablement remain independent; creating a check does
 not enable its Pool or install its Handler.
 
