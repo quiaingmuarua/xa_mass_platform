@@ -61,7 +61,7 @@ class ConsumerBusinessIntegrationTest {
             assertThat(server.getBean(BatchCheckTaskService.class).isRunning()).isTrue();
             assertThat(server.getBean(MessageTaskService.class).isRunning()).isTrue();
             assertNoSms(server);
-            assertThat(server.getBean(ProjectDirectory.class).projects()).containsOnlyKeys("default", "batch-checks", "messages");
+            assertThat(server.getBean(ProjectDirectory.class).projects()).containsOnlyKeys("batch-checks", "messages");
             var workers = server.getBean(WorkerResourceCatalog.class);
             assertThat(workers.sampleWorkerGroupDescriptors(10)).containsOnlyKeys(GROUP);
             assertThat(workers.sampleWorkerDescriptors(GROUP, 1)).isEmpty();
