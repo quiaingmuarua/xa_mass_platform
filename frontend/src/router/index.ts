@@ -35,6 +35,12 @@ export const consoleRoutes: RouteRecordRaw[] = [
         meta: { section: "Runtime", permission: "runtime.view" },
         children: [
           {
+            path: "projects",
+            name: "runtime-projects",
+            component: () => import("@/views/ProjectTopologyView.vue"),
+            meta: { title: "Projects" }
+          },
+          {
             path: "workers",
             name: "runtime-workers",
             component: () => import("@/views/WorkerRuntimeView.vue"),

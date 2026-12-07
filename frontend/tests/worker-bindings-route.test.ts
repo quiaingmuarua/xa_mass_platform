@@ -104,9 +104,7 @@ it("directory refresh preserves selection and a failed read keeps the original s
   });
   vi.spyOn(axios, "create").mockReturnValue({ get } as unknown as AxiosInstance);
   const { host } = await mount("/runtime/workers?view=bindings");
-  const readTime = host.querySelector(
-    'section[aria-label="Group 资源绑定"] > p:nth-of-type(2)'
-  )!.textContent;
+  const readTime = host.querySelector(".wgpd-meta")!.textContent;
   const refresh = [...host.querySelectorAll("button")].find((button) =>
     button.textContent?.includes("刷新绑定目录")
   )!;

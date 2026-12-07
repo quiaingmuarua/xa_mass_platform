@@ -475,7 +475,7 @@ async function submitDelete() {
                 观察
               </el-button>
               <el-button size="small" @click="emit('openBindings', row.workerGroupId)">
-                绑定
+                策略
               </el-button>
               <el-button
                 size="small"

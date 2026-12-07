@@ -8,6 +8,8 @@ public final class FrontendController {
 
     @GetMapping({
             "/",
+            "/runtime/projects",
+            "/runtime/projects/",
             "/runtime/workers",
             "/runtime/workers/",
             "/runtime/tasks",

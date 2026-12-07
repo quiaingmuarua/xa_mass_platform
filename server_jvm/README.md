@@ -25,7 +25,7 @@ Read by use case:
 [Configuration](#configuration), and
 [Verification](#verification).
 
-The generic frontend controller forwards `/runtime/workers`, `/runtime/tasks` and `/storage/tasks`
+The generic frontend controller forwards `/runtime/projects`, `/runtime/workers`, `/runtime/tasks` and `/storage/tasks`
 (including trailing slashes) to the Console entry. Project selection is frontend context; Server
 independently checks caller permissions and stored ownership. Unknown API and asset paths are not forwarded.
 

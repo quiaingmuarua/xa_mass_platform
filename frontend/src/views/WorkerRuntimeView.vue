@@ -4,15 +4,15 @@ import { useRoute, useRouter } from "vue-router";
 import WorkerObservationView from "./WorkerObservationView.vue";
 import WorkerGroupManagementView from "./WorkerGroupManagementView.vue";
 import WorkerPoolView from "./WorkerPoolView.vue";
-import WorkerBindingsView from "./WorkerBindingsView.vue";
+import WorkerGroupPolicyDrawer from "./WorkerGroupPolicyDrawer.vue";
 
-type WorkerWorkspaceView = "workers" | "groups" | "pools" | "bindings";
+type WorkerWorkspaceView = "workers" | "groups" | "pools";
 
 const route = useRoute();
 const router = useRouter();
+const legacyBindings = computed(() => route.query.view === "bindings");
 const view = computed<WorkerWorkspaceView>(() => {
-  if (route.query.view === "bindings") return "bindings";
-  if (route.query.view === "groups") return "groups";
+  if (route.query.view === "groups" || legacyBindings.value) return "groups";
   if (route.query.view === "pools") return "pools";
   return "workers";
 });
@@ -25,6 +25,19 @@ const pool = computed(() =>
 const worker = computed(() =>
   typeof route.query.worker === "string" ? route.query.worker : undefined
 );
+const policyDrawerGroup = computed(() => {
+  if (typeof route.query.bindings === "string" && route.query.bindings.trim()) {
+    return route.query.bindings.trim();
+  }
+  if (legacyBindings.value && typeof route.query.group === "string") {
+    return route.query.group.trim();
+  }
+  return "";
+});
+const policyDrawerOpen = computed(
+  () => legacyBindings.value || Boolean(policyDrawerGroup.value)
+);
+
 function selectView(value: string | number) {
   return router.push({
     query: { view: String(value), ...(group.value ? { group: group.value } : {}) }
@@ -46,32 +59,53 @@ function openWorkerInObservation(workerGroupId: string, workerId: string) {
     query: { view: "workers", group: workerGroupId, worker: workerId }
   });
 }
+function openBindings(workerGroupId: string) {
+  return router.push({
+    query: {
+      ...route.query,
+      view: view.value,
+      bindings: workerGroupId
+    }
+  });
+}
+function selectBindingsGroup(workerGroupId: string) {
+  const baseQuery = legacyBindings.value ? { view: "groups" } : { ...route.query };
+  return router.push({
+    query: {
+      ...baseQuery,
+      bindings: workerGroupId
+    }
+  });
+}
+function setBindingsOpen(open: boolean) {
+  if (open) return;
+  const nextQuery = { ...route.query };
+  delete nextQuery.bindings;
+  if (nextQuery.view === "bindings") {
+    nextQuery.view = "groups";
+  }
+  return router.push({ query: nextQuery });
+}
 </script>
 <template>
   <el-tabs :model-value="view" aria-label="Workers 工作区" @tab-change="selectView">
     <el-tab-pane label="Worker 观察" name="workers" />
     <el-tab-pane label="Group 管理" name="groups" />
     <el-tab-pane label="Pool 观测" name="pools" />
-    <el-tab-pane label="资源绑定" name="bindings" />
   </el-tabs>
   <KeepAlive>
-    <WorkerBindingsView
-      v-if="view === 'bindings'"
-      :requested-group="group"
-      @select-group="selectGroup"
-    />
     <WorkerPoolView
-      v-else-if="view === 'pools'"
+      v-if="view === 'pools'"
       :requested-group="group"
       :requested-pool="pool"
       @select-pool="selectPool"
       @open-worker="openWorkerInObservation"
-      @open-bindings="openGroupInView('bindings', $event)"
+      @open-bindings="openBindings"
     />
     <WorkerGroupManagementView
       v-else-if="view === 'groups'"
       @open-workers="openGroupInView('workers', $event)"
-      @open-bindings="openGroupInView('bindings', $event)"
+      @open-bindings="openBindings"
     />
     <WorkerObservationView
       v-else
@@ -80,4 +114,12 @@ function openWorkerInObservation(workerGroupId: string, workerId: string) {
       @select-group="selectGroup"
     />
   </KeepAlive>
+  <WorkerGroupPolicyDrawer
+    :model-value="policyDrawerOpen"
+    :group-id="policyDrawerGroup"
+    @update:model-value="setBindingsOpen"
+    @select-group="selectBindingsGroup"
+    @open-workers="openGroupInView('workers', $event)"
+    @open-pools="openGroupInView('pools', $event)"
+  />
 </template>

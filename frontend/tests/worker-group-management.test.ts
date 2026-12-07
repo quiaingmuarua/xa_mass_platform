@@ -84,17 +84,19 @@ async function mountWorkspace(url: string, mode: "mock" | "api" = "mock") {
   return { router, host, mockBundle };
 }
 
-it("renders 3-tab Worker workspace, displays Project topology on bindings tab, and enforces admin on groups tab", async () => {
+it("renders 3-tab Worker workspace, opens legacy bindings drawer without mounting observation, and enforces admin on groups tab", async () => {
   const { router, host } = await mountWorkspace(
-    "/runtime/workers?view=bindings",
+    "/runtime/workers?view=bindings&group=android-demo-workers",
     "mock"
   );
   expect(host.textContent).toContain("Worker 观察");
   expect(host.textContent).toContain("Group 管理");
-  expect(host.textContent).toContain("资源绑定");
-  expect(host.textContent).toContain("Project 资源拓扑（只读）");
-  expect(host.textContent).toContain("Scenario 托管 (message-campaigns)");
-  expect(host.textContent).toContain("pool-validation");
+  expect(host.textContent).toContain("Pool 观测");
+  expect(host.textContent).not.toContain("Project 资源拓扑（只读）");
+  expect(
+    host.querySelector('[data-testid="worker-group-policy-drawer"]')
+  ).not.toBeNull();
+  expect(host.textContent).toContain("android-demo-workers");
   expect(observation.mounted).not.toHaveBeenCalled();
 
   await router.push("/runtime/workers?view=groups");
