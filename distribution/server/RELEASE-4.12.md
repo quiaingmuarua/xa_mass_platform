@@ -1,9 +1,11 @@
 # XA Mass 4.12 release and upgrade contract
 
-Status: current 4.12 release input. 4.12.0 is pending publication from `main`
-and retained-scope GCP Release Preview upgrade. Published artifacts remain
-immutable. Actual host installation state belongs to the host records reached
-through the
+Status: current 4.12 release input. 4.12.0 is published and its retained-scope
+GCP upgrade (with the breaking Project 2D bindings cutover and
+`control-plane.sqlite` `v1` → `v2` in-place migration) completed on 2026-12-07;
+temporary upgrade-material cleanup was confirmed at 17:00 UTC. Published
+artifacts remain immutable. Actual host installation state belongs to the host
+records reached through the
 [Release Preview guide](../../doc/guide/operations/deploy.md#release-preview).
 
 ## Release preparation
@@ -69,6 +71,21 @@ separate recorded facts.
     disabled SQLite deployments, and best-effort discovery of runtime-registered
     WorkerGroups.
 
+4.12.0 was published from merged commit
+`133eb46bd8ed23186410dd44a560bc051c989179` through
+[complete manual Proof 47868039082](https://github.com/quiaingmuarua/xa_mass_platform/actions/runs/47868039082),
+attempt 1, with all 15 jobs successful, including SMS Reception Preview.
+[Promotion 47872094866](https://github.com/quiaingmuarua/xa_mass_platform/actions/runs/47872094866)
+promoted those exact Proof ZIPs to
+[Release 4.12.0](https://github.com/quiaingmuarua/xa_mass_platform/releases/tag/v4.12.0)
+(Release ID `472615701`, Runtime Asset ID `846513892`).
+
+| ZIP | SHA256 |
+| --- | --- |
+| `xa-mass-server-runtime-4.12.0.zip` | `3935898e136af220d567936a800a260f636ff4f43402a0926bb7de86db5c0a74` |
+| `xa-mass-worker-sdk-4.12.0.zip` | `6f7c022a691138c4ebab2d8f976744625b5ed3d37c03c70b26fa52f1a801c2ff` |
+| `xa-mass-worker-simulator-4.12.0.zip` | `a2d173d89dbeee2f6a74f2065c1139665846332b2d365a557b9c3527cc67c200` |
+
 ### Breaking upgrade constraints from 4.11.0 (Release Preview cutover)
 
 Upgrading an existing 4.11.0 Release Preview Runtime to 4.12.0 retains the
@@ -116,6 +133,55 @@ window:
      `batch-checks` `staging-target-registration`), then run
      `upgrade_host.py cleanup` to remove retired `v4.11.0` and temporary backup
      files.
+
+### Accepted deployment and closeout (2026-12-07)
+
+The 2026-12-07 GCP Release Preview upgrade (`upgrade-4.12.0-20261207T165724Z`)
+migrated `/etc/xa-mass/runtime.yaml` (`root:xa-mass 640`) from the retired flat
+`worker-group-ids` lists to explicit 2D `pool-bindings` + `targeted-bindings`
+for `staging-rpc` (`staging-batch-target` + `any` + targeted on
+`staging-java-workers`) and `performance-consumer` (`any` + targeted on
+`performance-a`, `performance-b`), then activated immutable Runtime 4.12.0
+(`PID 1793505`) via `/opt/xa-mass/bin/upgrade_host.py` while retaining
+`profile_long_preview_4_4`, `/var/lib/xa-mass/task-history-4.4.sqlite`
+(`PRAGMA quick_check=ok`, WAL), `/var/lib/xa-mass/control-plane.sqlite`
+(migrated in place to `PRAGMA user_version=2`, `PRAGMA quick_check=ok`, WAL,
+8 existing users preserved, `cp_projects` bootstrapped with
+`["staging-rpc", "performance-consumer"]`), and standing Ali Cloud Worker Host
+fleets (`persistent-workers`: `1000/1000 activeHot`, `staging-java-workers`:
+`200/200 activeHot`, automatic reconnect with 0 `xa-mass-server` warnings or
+errors). Nginx staging ingress validated cleanly from the 4.12.0 archive
+(`nginx.conf` SHA256
+`c827d28b3804dda9c125b52674ed6b68055cf240280d7777384ce2c942fb5af4`, 0 `nginx -t`
+warnings).
+
+Post-start verification:
+- `verify_upgrade.py`: `passed=true` (`readiness=200`, loopback Prometheus `189`
+  `xa_mass_*` lines, public `/actuator/prometheus=404`, SPA pages `/batch-checks`,
+  `/runtime/workers`, `/runtime/tasks`, `/storage/tasks` `200`, unauth
+  `worker-groups=401`, retired `rpc:prepare=404`, unauth `worker-pools/summary=401`,
+  admin `worker-pools/summary=200` with `processLocal=true`, `poolCount=7`,
+  `containsExpectedScore=false`).
+- Public `/runtime/projects` & control-plane boundaries (`https://staging.xamass.net`):
+  `GET /runtime/projects=200`, unauth `POST /api/v1/projects=401`, unauth
+  `PUT /api/v1/projects/staging-rpc=401`, `DELETE /api/v1/projects/staging-rpc=404`
+  (denied by Nginx), admin `GET /api/v1/runtime-view/worker-groups/bindings`
+  confirmed `projectDirectoryWritable=true` with `staging-rpc` /
+  `performance-consumer` (`source="control-plane"`, `editable=true`) and
+  `batch-checks` / `messages` (`source="module"`, `editable=false`), admin
+  `PUT /api/v1/projects/batch-checks` returned `409/18012`, and admin
+  `POST /api/v1/projects` duplicate `staging-rpc` returned `409/18012`.
+- [Staging Hourly Canary Run 47872955793](https://github.com/quiaingmuarua/xa_mass_platform/actions/runs/47872955793):
+  passed in 57.24s against live 4.12.0 as least-privilege `operator` `canary` —
+  reused RPC `rpc-ef87e9061fab4770a1df557a3d18afcb` verified 300/300 targeted
+  `staging-batch-target` `CN/wifi` results across all 49 eligible executors;
+  Batch Checks `task-086377b2ec9449f1aac0db5b547b9650` verified 1,000/1,000
+  complementary `US/5g` raw results & CSV exports (`matched=479`,
+  `unmatched=521`) across all 20 eligible executors (`1,000` credits charged,
+  `9,912,000` remaining).
+- Post-acceptance cleanup (`upgrade_host.py cleanup` at `2026-12-07T17:00:42Z`):
+  removed retired `/opt/xa-mass/releases/v4.11.0`, temporary backup
+  `/var/tmp/xa-mass-backup-v4.12.0-20261207T165724Z`, and `/var/tmp/stage-v4.12.0`.
 
 ## Published Worker consumers
 
