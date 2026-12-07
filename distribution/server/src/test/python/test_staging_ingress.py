@@ -172,6 +172,9 @@ class StagingIngressTest(unittest.TestCase):
         self.assertTrue(allowed("DELETE", "/api/v1/worker-groups/g1"))
         self.assertTrue(allowed("DELETE", "/api/v1/worker-groups/g1/workers/w1"))
         self.assertFalse(allowed("POST", "/api/v1/worker-groups/g1"))
+        self.assertTrue(allowed("POST", "/api/v1/projects"))
+        self.assertTrue(allowed("PUT", "/api/v1/projects/p1"))
+        self.assertFalse(allowed("DELETE", "/api/v1/projects/p1"))
 
     def test_config_refuses_ambiguous_or_injected_values(self):
         bad = (
