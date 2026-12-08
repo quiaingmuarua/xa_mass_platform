@@ -44,8 +44,11 @@ $sdkRoot = (Get-Content (Join-Path $installation 'consumption.json') -Raw | Conv
 ```
 
 On Linux use `./gradlew` with the same three explicit properties. The build checks
-all four actually resolved SDK binaries against the verified archive hashes and
+all four Android SDK binaries resolved by each App variant against the verified archive hashes and
 writes `build/sdk-consumption.json`. No Maven-local or source fallback is allowed.
+The standalone consumer accepts SDK manifests v1 and v2. Its resolution receipt
+covers the four Android dependencies. Distribution validates the complete ZIP,
+including the additional Java Worker and Java Runtime client in v2.
 The App's own version remains independent of the Runtime/SDK version.
 
 ## Normal Runtime and App startup

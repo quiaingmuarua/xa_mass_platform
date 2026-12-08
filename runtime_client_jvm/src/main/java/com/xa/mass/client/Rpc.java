@@ -62,6 +62,21 @@ public final class Rpc {
         }
         Map<String, Object> response = client.post("/api/v1/tasks/" + RuntimeClient.segment(taskId) + "/items:call",
                 request, requestTimeout);
+        return decodeResults(response, ids);
+    }
+
+    /** Consumes stored raw RPC Results once. A lost response may follow successful consumption. */
+    public Map<String, Result> take(String taskId, List<String> messageIds) {
+        if (messageIds.isEmpty() || messageIds.size() > 1000
+                || messageIds.stream().anyMatch(id -> id == null || id.isBlank())) {
+            throw new IllegalArgumentException("RPC take requires 1..1000 non-blank message IDs");
+        }
+        var ids = List.copyOf(messageIds);
+        var response = client.post("/api/v1/tasks/" + RuntimeClient.segment(taskId) + "/results:take", ids);
+        return decodeResults(response, new HashSet<>(ids));
+    }
+
+    private static Map<String, Result> decodeResults(Map<String, Object> response, Set<String> ids) {
         if (!response.keySet().equals(ids)) throw RuntimeClient.malformed(200, true);
         var results = new LinkedHashMap<String, Result>();
         response.forEach((id, value) -> {

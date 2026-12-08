@@ -9,3 +9,7 @@ The Worker SDK artifacts have runtime or compile-time relationships with:
 
 Those dependencies are referenced by Maven metadata and are not copied into
 this SDK archive.
+
+The independent Runtime example includes the Gradle Wrapper, licensed under the
+Apache License 2.0. Its JAR includes the license in `META-INF/LICENSE`. Its distribution URL and checksum appear in the bundled
+`gradle/wrapper/gradle-wrapper.properties`.

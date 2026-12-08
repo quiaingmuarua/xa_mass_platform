@@ -1,0 +1,18 @@
+rootProject.name = 'xa-mass-independent-consumer'
+include 'worker', 'caller'
+
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        exclusiveContent {
+            forRepository {
+                maven {
+                    name = 'xaMassRelease'
+                    url = uri(providers.gradleProperty('xaMassSdkRepo').get())
+                }
+            }
+            filter { includeGroup('com.xa.mass') }
+        }
+        mavenCentral()
+    }
+}

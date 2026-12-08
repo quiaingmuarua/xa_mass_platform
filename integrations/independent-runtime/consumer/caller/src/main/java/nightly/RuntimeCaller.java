@@ -1,0 +1,273 @@
+package nightly;
+
+import com.google.gson.Gson;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import com.xa.mass.client.Rpc;
+import com.xa.mass.client.RuntimeApiException;
+import com.xa.mass.client.RuntimeClient;
+import com.xa.mass.client.RuntimeOperations;
+import java.net.URI;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.PosixFilePermissions;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/** A business caller using the published Runtime SDK and its own invoice contract. */
+public final class RuntimeCaller {
+    private static final String EVENT = "extension.worker.invoice.total";
+    private static final String SELECTOR = "worker.invoice.target";
+    private static final String OWNER = "1001";
+    private static final List<String> COHORTS = List.of("blue", "amber");
+    private static final Gson JSON = new Gson();
+    private final URI url = URI.create(env("URL"));
+    private final String group = env("GROUP");
+    private final String project = env("PROJECT");
+    private final String pool = env("POOL");
+    private final Path channelFile = Path.of(env("CHANNEL_FILE"));
+    private final Path keyFile = Path.of(env("OPERATOR_KEY_FILE"));
+    private final List<RouteCheck> routeChecks = new ArrayList<>();
+    private String operation = "bootstrap";
+    private String channelTaskId;
+    private String messageId;
+
+    public static void main(String[] args) throws Exception {
+        if (args.length != 1) throw new IllegalArgumentException("Expected provision or execute");
+        var caller = new RuntimeCaller();
+        if (!Set.of("provision", "execute").contains(args[0])) throw new IllegalArgumentException("Unknown command");
+        try {
+            if ("provision".equals(args[0])) caller.provision();
+            else caller.execute(Path.of(env("WITNESS_DIR")));
+        } catch (Exception failure) {
+            var diagnostic = new LinkedHashMap<String, Object>();
+            diagnostic.put("stage", args[0]);
+            diagnostic.put("operation", caller.operation);
+            diagnostic.put("completedChecks", caller.routeChecks.size());
+            if (caller.channelTaskId != null) diagnostic.put("channelTaskId", caller.channelTaskId);
+            if (caller.messageId != null) diagnostic.put("messageId", caller.messageId);
+            if (failure instanceof RuntimeApiException api) {
+                diagnostic.put("httpStatus", api.status());
+                if (api.code() != null) diagnostic.put("code", api.code());
+            }
+            System.err.println("NIGHTLY_DIAGNOSTIC " + JSON.toJson(diagnostic));
+            throw failure;
+        }
+    }
+
+    private void provision() throws Exception {
+        try (var admin = new RuntimeClient(url, env("ADMIN_KEY"))) {
+            operation = "admin-identity";
+            var identity = admin.me();
+            require(identity.roleId().equals("admin") && identity.userId().equals("1000"), "Expected fixture administrator");
+            var ops = admin.operations();
+            operation = "group-register";
+            var registered = ops.registerWorkerGroup(group, Map.of(), List.of(EVENT));
+            require(group.equals(registered.get("workerGroupId")) && "registered".equals(registered.get("status")),
+                    "Expected a newly registered Worker Group");
+
+            var dimension = Map.of("name", "cohort", "propertyKey", "cohort", "source", "worker", "required", true);
+            var spec = Map.of("dimensions", List.of(dimension));
+            operation = "pool-create";
+            var createdPool = ops.createPool(pool, "TARGET", SELECTOR, List.of(group), spec);
+            require(pool.equals(createdPool.get("poolName")) && "TARGET".equals(createdPool.get("type"))
+                    && SELECTOR.equals(createdPool.get("functionName")) && List.of(group).equals(createdPool.get("workerGroupIds"))
+                    && spec.equals(createdPool.get("spec")), "Unexpected Pool definition");
+            var binding = Map.of("poolName", pool, "workerGroupIds", List.of(group), "allPoolGroups", false);
+            operation = "project-create";
+            var createdProject = ops.createProject(project, List.of(binding), List.of());
+            require(project.equals(createdProject.get("projectId")) && List.of(binding).equals(createdProject.get("poolBindings"))
+                    && List.of().equals(createdProject.get("targetedBindings")), "Unexpected Project bindings");
+            operation = "operator-create";
+            var user = ops.createUser(OWNER, "Invoice operator", "operator", List.of(project));
+            require(OWNER.equals(user.get("userId")) && "operator".equals(user.get("role"))
+                    && List.of(project).equals(user.get("projectIds")) && Boolean.FALSE.equals(user.get("hasAccessKey")),
+                    "Unexpected initial operator grants or key");
+            operation = "key-issue";
+            var key = ops.issueAccessKey(OWNER);
+            Files.createFile(keyFile, PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
+            Files.writeString(keyFile, key);
+
+            operation = "channel-prepare";
+            String channel = admin.rpc().prepare(project, group, OWNER, refill());
+            require(channel.matches("rpc-[0-9a-f]{32}"), "Invalid minted channel ID");
+            channelTaskId = channel;
+            Files.writeString(channelFile, channel, StandardOpenOption.CREATE_NEW);
+            System.out.println(JSON.toJson(Map.of("passed", true, "provisioned", true, "channelTaskId", channel)));
+        }
+    }
+
+    private void execute(Path witnesses) throws Exception {
+        String channel = Files.readString(channelFile).strip();
+        require(channel.matches("rpc-[0-9a-f]{32}"), "Invalid channel file");
+        channelTaskId = channel;
+        try (var operator = new RuntimeClient(url, Files.readString(keyFile).strip())) {
+            operation = "operator-identity";
+            var identity = operator.me();
+            require(identity.userId().equals(OWNER) && identity.roleId().equals("operator")
+                    && identity.taskScope().equals("own") && identity.projectScope().equals("assigned")
+                    && identity.projectIds().equals(List.of(project)), "Unexpected operator identity or grants");
+            var ops = operator.operations();
+            operation = "channel-read";
+            var detail = ops.projectTask(project, channel);
+            require(detail.get("task") instanceof Map<?, ?> task && channel.equals(task.get("taskId"))
+                    && project.equals(task.get("projectId")) && group.equals(task.get("workerGroupId"))
+                    && "PARK_WHEN_IDLE".equals(task.get("idleDisposition"))
+                    && task.get("metadata") instanceof Map<?, ?> metadata && OWNER.equals(metadata.get("userId"))
+                    && "raw".equals(metadata.get("server.inputOwner"))
+                    && task.get("refill") instanceof List<?> saved && saved.size() == COHORTS.size()
+                    && Set.copyOf(saved).equals(Set.copyOf(refill())), "Unexpected channel ownership or stored supply");
+            operation = "admin-denial";
+            expectRejected(403, 12013, () -> ops.registerWorkerGroup(group, Map.of(), List.of(EVENT)));
+            operation = "worker-readiness";
+            Map<String, String> workers = awaitWorkers(ops, witnesses);
+            var rpc = operator.rpc();
+            operation = "selector-denial";
+            var bypass = new Rpc.Item("rejected-item", EVENT, Map.of("nonce", "rejected", "amounts", List.of(1)),
+                    Map.of("executorName", "workerId", "input", workers.get("blue")));
+            messageId = bypass.messageId();
+            expectRejected(400, 12001, () -> rpc.call(channel, List.of(bypass), Duration.ofSeconds(1)));
+
+            var blue = new Invoice("blue", "blue-invoice", List.of(1099, 501, -125), 1475);
+            var amber = new Invoice("amber", "amber-invoice", List.of(610, 1200), 1810);
+            operation = "invoice-call";
+            messageId = null;
+            var results = rpc.call(channel, List.of(blue.item(), amber.item()), Duration.ofSeconds(30));
+            operation = "invoice-verify";
+            for (var invoice : List.of(blue, amber)) {
+                messageId = invoice.messageId();
+                routeChecks.add(invoice.verify(results.get(messageId), workers.get(invoice.cohort()), witnesses));
+            }
+
+            var delayed = new Invoice("blue", "delayed", List.of(25, 75, 100), 200);
+            operation = "delayed-call";
+            messageId = delayed.messageId();
+            var first = rpc.call(channel, List.of(delayed.item()), Duration.ofMillis(1)).get(delayed.messageId());
+            require("not_observed".equals(first.status()), "Expected a pending invoice while its Handler was gated");
+            Files.createFile(witnesses.resolve("release-delayed"));
+            operation = "delayed-take";
+            routeChecks.add(delayed.verify(awaitResult(rpc, channel, messageId), workers.get(delayed.cohort()), witnesses));
+            operation = "consumption-check";
+            var afterTake = rpc.take(channel, List.of(delayed.messageId())).get(delayed.messageId());
+            require("not_observed".equals(afterTake.status()), "Expected consumed invoice Result to be absent");
+            operation = "exclusive-executions";
+            messageId = bypass.messageId();
+            var rejectedState = ops.itemStates(channel, List.of(messageId));
+            require(rejectedState.containsKey(messageId) && rejectedState.get(messageId) == null,
+                    "Rejected selector created a TaskItem");
+            var expectedFiles = new HashSet<>(List.of("blue-ready.json", "amber-ready.json"));
+            for (var invoice : List.of(blue, amber, delayed)) expectedFiles.add(invoice.witnessName());
+            try (var files = Files.list(witnesses)) {
+                var receipts = files.map(path -> path.getFileName().toString()).filter(name -> name.endsWith(".json")).toList();
+                require(expectedFiles.equals(Set.copyOf(receipts)), "Unexpected invoice execution on a Worker");
+            }
+            System.out.println(JSON.toJson(Map.of("passed", true, "cohortsVerified", COHORTS, "resultsVerified", routeChecks.size(),
+                    "delayedTakeVerified", true, "adminDenied", true, "workerIdDenied", true,
+                    "channelTaskId", channel, "rejectedMessageId", bypass.messageId(), "routeChecks", routeChecks)));
+        }
+    }
+
+    private Map<String, String> awaitWorkers(RuntimeOperations ops, Path witnesses) throws Exception {
+        long deadline = System.nanoTime() + Duration.ofSeconds(90).toNanos();
+        Map<String, String> ready = new HashMap<>();
+        do {
+            for (String cohort : COHORTS) {
+                Path path = witnesses.resolve(cohort + "-ready.json");
+                if (!ready.containsKey(cohort) && Files.exists(path)) {
+                    JsonObject record = JsonParser.parseString(Files.readString(path)).getAsJsonObject();
+                    require(cohort.equals(record.get("cohort").getAsString()), "Worker ready witness has the wrong cohort");
+                    ready.put(cohort, record.get("workerId").getAsString());
+                }
+            }
+            if (ready.size() == COHORTS.size()) {
+                require(!ready.get("blue").equals(ready.get("amber")), "Cohorts must have different Worker IDs");
+                var visible = new HashMap<String, String>();
+                var preview = ops.runtimeWorkerPreview(group, 10);
+                for (Object row : (List<?>) preview.get("workers")) {
+                    if (row instanceof Map<?, ?> worker && group.equals(worker.get("workerGroupId"))
+                            && worker.get("workerProperties") instanceof Map<?, ?> properties
+                            && properties.get("cohort") instanceof String cohort && worker.get("workerId") instanceof String id) {
+                        visible.put(cohort, id);
+                    }
+                }
+                if (ready.equals(visible)) {
+                    var states = (Map<?, ?>) ops.observeScheduling(group, List.copyOf(ready.values())).get("statesByWorkerId");
+                    if (ready.values().stream().allMatch(id -> "held-hot".equals(states.get(id))
+                            || "hot-score-overdue".equals(states.get(id)))) return ready;
+                }
+            }
+            Thread.sleep(150);
+        } while (System.nanoTime() < deadline);
+        throw new IllegalStateException("Worker identities, properties and hot state did not converge");
+    }
+
+    private static Rpc.Result awaitResult(Rpc rpc, String channel, String id) throws InterruptedException {
+        long deadline = System.nanoTime() + Duration.ofSeconds(45).toNanos();
+        do {
+            var result = rpc.take(channel, List.of(id)).get(id);
+            if (!"not_observed".equals(result.status())) return result;
+            Thread.sleep(100);
+        } while (System.nanoTime() < deadline);
+        throw new IllegalStateException("Timed out waiting for delayed invoice Result");
+    }
+
+    private record Invoice(String cohort, String nonce, List<Integer> amounts, int total) {
+        String messageId() { return "invoice-" + nonce; }
+        String witnessName() { return cohort + "-" + nonce + ".json"; }
+
+        Rpc.Item item() {
+            return new Rpc.Item(messageId(), EVENT, Map.of("nonce", nonce, "amounts", amounts),
+                    Map.of("executorName", SELECTOR, "input", target(cohort)));
+        }
+
+        RouteCheck verify(Rpc.Result result, String workerId, Path witnesses) throws Exception {
+            require("succeeded".equals(result.status()), "Invoice did not succeed: " + nonce);
+            var expected = Map.of("nonce", nonce, "total", total, "workerId", workerId);
+            var actual = JsonParser.parseString(result.opaqueResultPayload()).getAsJsonObject();
+            require(JSON.toJsonTree(expected).equals(actual),
+                    "Invoice Result differs from expected total, nonce or executor: " + nonce);
+            var witness = JsonParser.parseString(Files.readString(witnesses.resolve(witnessName())));
+            var expectedWitness = new HashMap<String, Object>(expected);
+            expectedWitness.put("cohort", cohort);
+            require(JSON.toJsonTree(expectedWitness).equals(witness), "Worker execution witness mismatch: " + nonce);
+            return new RouteCheck(messageId(), cohort, workerId, actual.get("workerId").getAsString(),
+                    total, actual.get("total").getAsBigDecimal().intValueExact());
+        }
+    }
+
+    private record RouteCheck(String messageId, String cohort, String expectedWorkerId, String actualWorkerId,
+                              int expectedTotal, int actualTotal) {}
+
+    private static Map<String, List<String>> target(String cohort) { return Map.of("cohort", List.of(cohort)); }
+
+    private List<Map<String, Object>> refill() {
+        return COHORTS.stream().map(cohort -> Map.<String, Object>of("poolName", pool, "count", 1L, "target", target(cohort))).toList();
+    }
+
+    private static void expectRejected(int status, int code, Runnable action) {
+        try {
+            action.run();
+        } catch (RuntimeApiException failure) {
+            if (failure.status() == status && Integer.valueOf(code).equals(failure.code())) return;
+            throw failure;
+        }
+        throw new IllegalStateException("Expected Runtime rejection " + code);
+    }
+
+    private static void require(boolean condition, String message) {
+        if (!condition) throw new IllegalStateException(message);
+    }
+
+    private static String env(String name) {
+        String value = System.getenv("XA_NIGHTLY_" + name);
+        if (value == null || value.isBlank()) throw new IllegalArgumentException("Missing XA_NIGHTLY_" + name);
+        return value;
+    }
+}

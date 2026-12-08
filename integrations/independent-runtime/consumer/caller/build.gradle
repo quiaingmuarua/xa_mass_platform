@@ -1,0 +1,5 @@
+dependencies {
+    implementation "com.xa.mass:xa-mass-runtime-client:${providers.gradleProperty('xaMassVersion').get()}"
+    implementation 'com.google.code.gson:gson:2.14.0'
+}
+application { mainClass = 'nightly.RuntimeCaller' }

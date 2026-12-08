@@ -33,7 +33,7 @@ def digest = { File file ->
 
 tasks.register('verifySdkConsumption') {
     group = 'verification'
-    description = 'Checks the actual four resolved SDK binaries against the verified ZIP bytes.'
+    description = 'Checks the four resolved Android SDK binaries against the verified ZIP bytes.'
     outputs.upToDateWhen { false }
     doLast {
         def records = [:]
@@ -54,7 +54,7 @@ tasks.register('verifySdkConsumption') {
                 }.artifacts.artifacts)
             }
             if (actual.collect { it.id.componentIdentifier.module }.toSet() != expected.keySet()) {
-                throw new GradleException("${variant} did not resolve exactly the four SDK components")
+                throw new GradleException("${variant} did not resolve exactly the four Android SDK components")
             }
             records[variant] = actual.collectEntries { artifact ->
                 def id = artifact.id.componentIdentifier

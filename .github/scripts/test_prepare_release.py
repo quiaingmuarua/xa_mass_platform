@@ -103,6 +103,19 @@ class ReleasePromotionTest(unittest.TestCase):
             self.assertEqual(release.digest(archive) + "  runtime.zip\n", sidecar.read_text())
             self.assertEqual(sidecar, release.checksum(archive))
 
+    def test_sdk_promotion_requires_schema_two(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "sdk.zip"
+            for schema in (1, 2):
+                with zipfile.ZipFile(path, "w") as archive:
+                    archive.writestr("xa-mass-worker-sdk-1.0.0/manifest.json", json.dumps({
+                        "version": "1.0.0", "gitCommit": self.commit, "schemaVersion": schema}))
+                if schema == 2:
+                    release.archive_manifest(path, "worker-sdk", "1.0.0", self.commit)
+                else:
+                    with self.assertRaisesRegex(ValueError, "schema"):
+                        release.archive_manifest(path, "worker-sdk", "1.0.0", self.commit)
+
     def test_simulator_requires_current_schema_without_changing_other_components(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "simulator.zip"
@@ -250,7 +263,7 @@ class ReleasePromotionTest(unittest.TestCase):
                 name = f"xa-mass-{component}-{version}.zip"
                 path = root / name
                 manifest = dict(version=version, gitCommit=self.commit,
-                                schemaVersion={"server-runtime": 6, "worker-sdk": 1, "worker-simulator": 3}[component])
+                                schemaVersion={"server-runtime": 6, "worker-sdk": 2, "worker-simulator": 3}[component])
                 with zipfile.ZipFile(path, "w") as archive:
                     archive.writestr(name[:-4] + "/manifest.json", json.dumps(manifest))
                 fixtures[component] = path

@@ -14,7 +14,7 @@ final class SingleSendBody implements BodyPublisher {
     private final AtomicBoolean subscribed = new AtomicBoolean();
 
     SingleSendBody(String utf8Text) {
-        this.body = BodyPublishers.ofString(Objects.requireNonNull(utf8Text, "Expected a mutation body"));
+        this.body = utf8Text == null ? BodyPublishers.noBody() : BodyPublishers.ofString(utf8Text);
     }
 
     @Override public long contentLength() {

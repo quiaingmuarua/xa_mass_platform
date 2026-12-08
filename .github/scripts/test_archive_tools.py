@@ -82,16 +82,21 @@ class ArchiveToolsTest(unittest.TestCase):
             "THIRD_PARTY_NOTICES.md": "fixture", "LICENSE.pure-admin-thin": "fixture",
         }
 
-    def sdk_files(self):
-        # The fixture independently names the four publications and their required dependencies.
+    def sdk_files(self, schema=2):
+        # Declare the expected publication graph independently of the verifier.
         artifacts = {
             "xa-mass-worker-delivery-contract": ("jar", [("com.google.code.gson", "gson")]),
             "xa-mass-worker-core": ("jar", [("com.xa.mass", "xa-mass-worker-delivery-contract")]),
             "xa-mass-android-worker": ("aar", [("com.xa.mass", "xa-mass-worker-core"), ("com.squareup.okhttp3", "okhttp")]),
             "xa-mass-android-capability-http": ("aar", [("com.xa.mass", "xa-mass-worker-core"), ("org.nanohttpd", "nanohttpd")]),
         }
+        if schema == 2:
+            artifacts.update({
+                "xa-mass-java-worker": ("jar", [("com.xa.mass", "xa-mass-worker-core"), ("com.squareup.okhttp3", "okhttp")]),
+                "xa-mass-runtime-client": ("jar", [("com.google.code.gson", "gson")]),
+            })
         files = {"LICENSE": "fixture", "THIRD_PARTY_NOTICES.md": "fixture", "manifest.json": json.dumps({
-            "schemaVersion": 1, "version": self.version, "gitCommit": self.commit, "repository": "repository",
+            "schemaVersion": schema, "version": self.version, "gitCommit": self.commit, "repository": "repository",
             "artifacts": [{"groupId": "com.xa.mass", "artifactId": name, "packaging": spec[0]}
                           for name, spec in artifacts.items()],
         })}
@@ -100,8 +105,10 @@ class ArchiveToolsTest(unittest.TestCase):
             files[base + "." + packaging] = b"fixture"
             files[base + "-sources.jar"] = b"fixture"
             files[base + ".pom"] = "<project><dependencies>" + "".join(
-                f"<dependency><groupId>{group}</groupId><artifactId>{artifact}</artifactId></dependency>"
+                f"<dependency><groupId>{group}</groupId><artifactId>{artifact}</artifactId><version>{self.version}</version></dependency>"
                 for group, artifact in dependencies) + "</dependencies></project>"
+        if schema == 2:
+            files.update({"examples/independent-runtime/" + name: "fixture" for name in tools.SDK_EXAMPLE_FILES})
         return files
 
     def simulator_archive(self, files, executable=True):
@@ -190,7 +197,7 @@ class ArchiveToolsTest(unittest.TestCase):
             consume.assert_not_called()
             self.assertEqual(0, tools.main(["sdk", "--archive", str(sdk), "--version", self.version,
                                             "--consumer-project", str(self.root)]))
-            consume.assert_called_once_with(sdk, self.version, self.root)
+            consume.assert_called_once_with(sdk.resolve(), self.version, self.root.resolve())
 
     def test_runtime_rejects_identity_and_packaging_regressions(self):
         original = self.runtime_files()
@@ -265,6 +272,34 @@ class ArchiveToolsTest(unittest.TestCase):
         files = self.runtime_files()
         files["frontend/dist/docs/assets/style-one.css"] = b""
         tools.verify_runtime(self.archive("server-runtime", files), self.version)
+
+    def test_sdk_schema_matches_publications_and_current_candidate_requires_v2(self):
+        for schema, other in [(1, 2), (2, 1)]:
+            with self.subTest(schema=schema):
+                files = self.sdk_files(schema)
+                archive = self.archive("worker-sdk", files)
+                tools.verify_sdk(archive, self.version, expected_schema=schema)
+                with self.assertRaisesRegex(RuntimeError, "schema"):
+                    tools.verify_sdk(archive, self.version, expected_schema=other)
+                manifest = json.loads(files["manifest.json"])
+                manifest["schemaVersion"] = other
+                files["manifest.json"] = json.dumps(manifest)
+                with self.assertRaisesRegex(RuntimeError, "artifacts"):
+                    tools.verify_sdk(self.archive("worker-sdk", files), self.version)
+
+    def test_sdk_v2_requires_packaged_example_and_consumable_java_publications(self):
+        files = self.sdk_files()
+        no_runner = dict(files)
+        del no_runner["examples/independent-runtime/run.py"]
+        cached = {**files, "examples/independent-runtime/.gradle/cache.bin": "unexpected"}
+        java_pom = next(name for name in files if "/xa-mass-java-worker/" in name and name.endswith(".pom"))
+        client_pom = next(name for name in files if "/xa-mass-runtime-client/" in name and name.endswith(".pom"))
+        wrong_version = {**files, java_pom: files[java_pom].replace(f"<version>{self.version}</version>", "<version>0.0.0</version>")}
+        no_gson = {**files, client_pom: files[client_pom].replace("<artifactId>gson</artifactId>", "<artifactId>missing</artifactId>")}
+        for altered, reason in [(no_runner, "missing independent"), (cached, "Unexpected independent"),
+                                (wrong_version, "different version"), (no_gson, "lost Gson")]:
+            with self.subTest(reason=reason), self.assertRaisesRegex(RuntimeError, reason):
+                tools.verify_sdk(self.archive("worker-sdk", altered), self.version)
 
     def test_sdk_rejects_invalid_identity_missing_sources_and_lost_transitive_dependency(self):
         original = self.sdk_files()

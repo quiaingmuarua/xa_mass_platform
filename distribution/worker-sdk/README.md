@@ -2,17 +2,32 @@
 
 Status: publishable XA Mass Worker SDK boundary.
 
-This module aggregates the four owner-published Worker SDK artifacts into a
-versioned Maven Repository ZIP. It owns packaging and verification only; the
-source modules remain the contract and implementation owners.
+This module packages the Worker and Runtime client libraries in the versioned
+`xa-mass-worker-sdk-<version>.zip`. Its schema-v2 manifest lists six Maven
+publications under `repository/` with group ID `com.xa.mass`. Use the version
+and SHA256 recorded for the selected release.
+
+| Application | Maven artifact | SDK dependencies |
+| --- | --- | --- |
+| Java 21 Worker Host | `xa-mass-java-worker` | Worker Core and Delivery Contract |
+| Java 21 application calling Runtime | `xa-mass-runtime-client` | Uses the public HTTP API |
+| Android Worker Host | `xa-mass-android-worker` | Worker Core and Delivery Contract |
+| Android HTTP capability host | `xa-mass-android-capability-http` | Worker Core and Delivery Contract |
+
+The common JARs are `xa-mass-worker-core` and `xa-mass-worker-delivery-contract`.
+Use the packaged Maven repository for `com.xa.mass` coordinates and resolve
+third-party dependencies from their normal repositories. The bundled
+`examples/independent-runtime/` directory contains the Gradle wrapper, two
+standalone Java applications and their runner. Its README describes how to run
+them with the corresponding Runtime archive.
 
 ```powershell
-.\gradlew.bat "-PxaMassVersion=3.2.0" `
+.\gradlew.bat "-PxaMassVersion=<major.minor.patch>" `
   :distribution:worker-sdk:workerSdkDistributionTest
 ```
 
 The resulting archive is
-`build/distributions/xa-mass-worker-sdk-3.2.0.zip`. Its `repository/` directory
+`build/distributions/xa-mass-worker-sdk-<version>.zip`. Its `repository/` directory
 can be used as an ordinary Maven repository after the archive and manifest
 have been verified by the consuming release resolver.
 
@@ -26,5 +41,9 @@ location and published coordinate are independent of that Gradle mapping.
 
 Archive validation is owned by `python -m distribution.archive_tools sdk`.
 Without `--consumer-project` it checks only publication bytes and metadata.
-The Gradle distribution test supplies the standalone consumer explicitly; CI
-performs its real SDK compilation in Android APK Assembly without repeating it.
+The Gradle distribution test supplies the standalone consumer explicitly. CI
+performs the real Android build in APK Assembly. Distribution can also verify
+schema-v1 archives, whose manifest lists the four Android-consumed publications.
+New candidate archives and release promotion require schema v2. Android acceptance
+checks the four dependencies actually resolved by each APK against the verified
+ZIP. The independent Java applications resolve their own dependencies from that ZIP.

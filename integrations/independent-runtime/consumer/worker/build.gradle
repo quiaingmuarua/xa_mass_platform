@@ -1,0 +1,4 @@
+dependencies {
+    implementation "com.xa.mass:xa-mass-java-worker:${providers.gradleProperty('xaMassVersion').get()}"
+}
+application { mainClass = 'nightly.NightlyWorker' }

@@ -32,6 +32,10 @@ publishing {
     }
     repositories {
         maven {
+            name = 'workerSdk'
+            url = rootProject.layout.projectDirectory.dir('distribution/worker-sdk/build/repository')
+        }
+        maven {
             name = 'runtimeClient'
             url = rootProject.layout.buildDirectory.dir('runtime-client-repository')
         }

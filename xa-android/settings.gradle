@@ -22,7 +22,7 @@ def sdkVersion = required('xaMassVersion')
 def sdkCommit = required('xaMassCommit')
 def manifest = new JsonSlurper().parse(new File(sdkRoot, 'manifest.json'))
 def origin = new JsonSlurper().parse(new File(sdkRoot, 'consumer-origin.json'))
-if (manifest.schemaVersion != 1 || manifest.version != sdkVersion || manifest.gitCommit != sdkCommit
+if (!(manifest.schemaVersion in [1, 2]) || manifest.version != sdkVersion || manifest.gitCommit != sdkCommit
         || origin.version != sdkVersion || origin.gitCommit != sdkCommit
         || !(sdkCommit ==~ /[0-9a-f]{40}/) || !(sdkVersion ==~ /[0-9]+\.[0-9]+\.[0-9]+/)) {
     throw new GradleException('Worker SDK identity differs from verified consumer inputs')

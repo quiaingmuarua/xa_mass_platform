@@ -335,11 +335,24 @@ def verify_runtime(archive: Path, version: str) -> None:
             server_jar_path.unlink(missing_ok=True)
 
 
-ARTIFACTS = {
+SDK_V1_ARTIFACTS = {
     "xa-mass-worker-delivery-contract": "jar",
     "xa-mass-worker-core": "jar",
     "xa-mass-android-worker": "aar",
     "xa-mass-android-capability-http": "aar",
+}
+
+
+SDK_V2_ARTIFACTS = {
+    **SDK_V1_ARTIFACTS,
+    "xa-mass-java-worker": "jar",
+    "xa-mass-runtime-client": "jar",
+}
+SDK_SCHEMAS = {1: SDK_V1_ARTIFACTS, 2: SDK_V2_ARTIFACTS}
+SDK_EXAMPLE_FILES = {
+    "README.md", "run.py", "settings.gradle", "build.gradle", "caller/build.gradle", "worker/build.gradle",
+    "gradlew", "gradlew.bat", "gradle/wrapper/gradle-wrapper.jar", "gradle/wrapper/gradle-wrapper.properties",
+    "caller/src/main/java/nightly/RuntimeCaller.java", "worker/src/main/java/nightly/NightlyWorker.java",
 }
 
 
@@ -369,7 +382,7 @@ def _safe_members(archive: zipfile.ZipFile, expected_root: str, label: str = "Wo
     return names
 
 
-def _pom_dependencies(payload: bytes) -> set[tuple[str, str]]:
+def _pom_dependencies(payload: bytes, sdk_version: str | None) -> set[tuple[str, str]]:
     root = ElementTree.fromstring(payload)
     namespace = ""
     if root.tag.startswith("{"):
@@ -380,19 +393,27 @@ def _pom_dependencies(payload: bytes) -> set[tuple[str, str]]:
     ):
         group = dependency.findtext(f"{namespace}groupId")
         artifact = dependency.findtext(f"{namespace}artifactId")
+        if sdk_version is not None and group == "com.xa.mass":
+            _sdk_require(dependency.findtext(f"{namespace}version") == sdk_version,
+                         f"SDK POM references a different version of {artifact}")
+        if sdk_version is not None and dependency.findtext(f"{namespace}scope", "compile") not in {"compile", "runtime"}:
+            continue
         if group and artifact:
             dependencies.add((group, artifact))
     return dependencies
 
 
-def verify_sdk(archive_path: Path, version: str) -> None:
+def verify_sdk(archive_path: Path, version: str, *, expected_schema: int | None = None) -> None:
     root = f"xa-mass-worker-sdk-{version}"
     with zipfile.ZipFile(archive_path) as archive:
         names = _safe_members(archive, root)
         for relative in ("manifest.json", "LICENSE", "THIRD_PARTY_NOTICES.md"):
             _sdk_require(f"{root}/{relative}" in names, f"missing {relative}")
         manifest = json.loads(archive.read(f"{root}/manifest.json"))
-        _sdk_require(manifest.get("schemaVersion") == 1, "SDK manifest schema mismatch")
+        schema = manifest.get("schemaVersion")
+        _sdk_require(type(schema) is int and schema in SDK_SCHEMAS
+                     and (expected_schema is None or schema == expected_schema), "SDK manifest schema mismatch")
+        artifacts = SDK_SCHEMAS[schema]
         _sdk_require(manifest.get("version") == version, "SDK manifest version mismatch")
         _sdk_require(
             re.fullmatch(r"[0-9a-f]{40}", manifest.get("gitCommit", ""))
@@ -406,15 +427,23 @@ def verify_sdk(archive_path: Path, version: str) -> None:
                 "artifactId": artifact,
                 "packaging": packaging,
             }
-            for artifact, packaging in ARTIFACTS.items()
+            for artifact, packaging in artifacts.items()
         ]
         _sdk_require(
             manifest.get("artifacts") == expected_manifest,
             "SDK manifest artifacts differ",
         )
 
+        if schema == 2:
+            prefix = f"{root}/examples/independent-runtime/"
+            files = {name.removeprefix(prefix) for name in names if name.startswith(prefix) and not name.endswith("/")}
+            _sdk_require(SDK_EXAMPLE_FILES <= files, "SDK is missing independent Runtime example files")
+            for name in files - SDK_EXAMPLE_FILES:
+                _sdk_require(name.startswith(("caller/src/main/java/", "worker/src/main/java/")) and name.endswith(".java"),
+                             f"Unexpected independent Runtime example file: {name}")
+
         pom_dependencies: dict[str, set[tuple[str, str]]] = {}
-        for artifact, packaging in ARTIFACTS.items():
+        for artifact, packaging in artifacts.items():
             base = f"{root}/repository/com/xa/mass/{artifact}/{version}/{artifact}-{version}"
             required = {
                 f"{base}.{packaging}",
@@ -423,7 +452,7 @@ def verify_sdk(archive_path: Path, version: str) -> None:
             }
             _sdk_require(not (required - names), f"{artifact} publication is incomplete")
             pom_dependencies[artifact] = _pom_dependencies(
-                archive.read(f"{base}.pom")
+                archive.read(f"{base}.pom"), version if schema == 2 else None
             )
 
         _sdk_require(
@@ -456,6 +485,13 @@ def verify_sdk(archive_path: Path, version: str) -> None:
             in pom_dependencies["xa-mass-android-capability-http"],
             "Capability HTTP POM lost NanoHTTPD",
         )
+
+        if schema == 2:
+            _sdk_require(("com.xa.mass", "xa-mass-worker-core") in pom_dependencies["xa-mass-java-worker"]
+                         and ("com.squareup.okhttp3", "okhttp") in pom_dependencies["xa-mass-java-worker"],
+                         "Java Worker POM lost Worker Core or OkHttp")
+            _sdk_require(("com.google.code.gson", "gson") in pom_dependencies["xa-mass-runtime-client"],
+                         "Runtime client POM lost Gson")
 
 
 def consume_sdk(

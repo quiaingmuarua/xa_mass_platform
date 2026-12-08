@@ -15,7 +15,7 @@ import sys
 import zipfile
 
 ROOT = Path(__file__).resolve().parent
-ARTIFACTS = {
+ANDROID_ARTIFACTS = {
     "xa-mass-worker-delivery-contract": "jar",
     "xa-mass-worker-core": "jar",
     "xa-mass-android-worker": "aar",
@@ -91,12 +91,19 @@ def _inspect(archive: Path, expected_hash: str, version: str,
                     "frontend/dist/index.html", "frontend/dist/reference/openapi.json",
                     "frontend/dist/reference/platform-diagnostic-codes.json"}
     else:
-        require(manifest.get("schemaVersion") == 1 and manifest.get("repository") == "repository"
-                and manifest.get("artifacts") == [
-                    {"groupId": "com.xa.mass", "artifactId": name, "packaging": packaging}
-                    for name, packaging in ARTIFACTS.items()], "Worker SDK manifest contract mismatch")
+        schema = manifest.get("schemaVersion")
+        entries = manifest.get("artifacts")
+        require(type(schema) is int and schema in (1, 2) and manifest.get("repository") == "repository"
+                and isinstance(entries, list) and all(isinstance(entry, dict) for entry in entries),
+                "Worker SDK manifest contract mismatch")
+        expected = [{"groupId": "com.xa.mass", "artifactId": name, "packaging": kind}
+                    for name, kind in ANDROID_ARTIFACTS.items()]
+        android_entries = [entry for entry in entries if entry.get("groupId") == "com.xa.mass"
+                           and entry.get("artifactId") in ANDROID_ARTIFACTS]
+        require((entries if schema == 1 else android_entries) == expected,
+                "Worker SDK manifest differs from the Android publication contract")
         required = {"LICENSE", "THIRD_PARTY_NOTICES.md"}
-        for name, packaging in ARTIFACTS.items():
+        for name, packaging in ANDROID_ARTIFACTS.items():
             base = f"repository/com/xa/mass/{name}/{version}/{name}-{version}"
             required.update({f"{base}.{packaging}", f"{base}.pom", f"{base}-sources.jar"})
     require(required <= files.keys(), f"{component} ZIP is missing required components")
@@ -124,7 +131,7 @@ def _materialize(archive: Path, inspected: dict, work_dir: Path) -> Path:
 
 def _sdk_origin(inspected: dict, root: Path, version: str, commit: str) -> dict:
     artifacts = {}
-    for name, packaging in ARTIFACTS.items():
+    for name, packaging in ANDROID_ARTIFACTS.items():
         relative = f"repository/com/xa/mass/{name}/{version}/{name}-{version}.{packaging}"
         artifacts[name] = {"path": relative, "packaging": packaging,
                            "sha256": inspected["files"][relative]}
