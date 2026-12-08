@@ -2,6 +2,7 @@ package com.xa.mass.server.api.v1.controller;
 
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -175,6 +176,20 @@ class ProjectControllerTest {
                                     """))
                     .andExpect(status().isForbidden())
                     .andExpect(jsonPath("$.code").value(12013));
+            operatorMvc.perform(delete("/api/v1/projects/ops-lab"))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.code").value(12013));
+            adminMvc.perform(delete("/api/v1/projects/batch-checks"))
+                    .andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.code").value(18012));
+            adminMvc.perform(delete("/api/v1/projects/ops-lab"))
+                    .andExpect(status().isNoContent());
+            adminMvc.perform(delete("/api/v1/projects/ops-lab"))
+                    .andExpect(status().isNoContent());
+            mvc(new ProjectDirectory(new ProjectAssemblyProperties(List.of()), List.of()), ADMIN)
+                    .perform(delete("/api/v1/projects/ops-lab"))
+                    .andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.code").value(18012));
         }
     }
 }

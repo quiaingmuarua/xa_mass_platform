@@ -109,6 +109,13 @@ public final class TaskDirectory implements AutoCloseable {
     public record Member(String taskId, long attributionScore) {}
     public record Batch(List<Member> members, boolean truncated) { public Batch { members = List.copyOf(members); } }
 
+    public boolean hasTasks(String projectId) {
+        try {
+            Long count = commands().zcard(key(projectId));
+            return count != null && count > 0;
+        } catch (RuntimeException failure) { throw unavailable("hasTasks", failure); }
+    }
+
     public boolean contains(String projectId, String taskId) {
         try {
             Double score = commands().zscore(key(projectId), taskId);

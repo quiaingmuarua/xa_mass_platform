@@ -20,7 +20,7 @@ Direct Call 不创建 TaskItem、不取得 Kernel 调度租约，也不提供任
 
 ## 通用 Task 的准备顺序
 
-1. 选择当前身份可访问的 Project，查看其授权的 Pool 策略、无 Pool 定向调度权限、Group 与事件能力（管理员可在 `/runtime/projects` 查看完整拓扑；当 Server 启用 `control-plane.sqlite` 时，还可在该页面直接新增或编辑非 Scenario 托管的 Project 绑定，支持 `allPoolGroups` 与限定 Group 策略，不提供删除且修改仅影响后续请求）。
+1. 选择当前身份可访问的 Project，查看其授权的 Pool 策略、无 Pool 定向调度权限、Group 与事件能力（管理员可在 `/runtime/projects` 查看完整拓扑；当 Server 启用 `control-plane.sqlite` 时，还可在该页面直接新增、编辑或删除非 Scenario 托管的 Project，支持 `allPoolGroups` 与限定 Group 策略，修改仅影响后续请求，删除前需撤销显式授权并清理热 Task）。
 2. 确认目标 Group 已注册、对应 Worker 的 Handler 已安装。
 3. 明确事件完整名称、输入格式和 Worker query。系统明确区分三类执行路径：
    - **Pool 策略调度**（由 Project `poolBindings` 授权，如 `any` 或受限 `TargetPool`）；

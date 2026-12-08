@@ -20,7 +20,7 @@ import org.springframework.stereotype.Service;
  */
 @Service
 public final class ControlPlaneDatabase implements AutoCloseable {
-    public static final int SCHEMA_VERSION = 2;
+    public static final int SCHEMA_VERSION = 3;
 
     private final @Nullable Path databasePath;
     private final @Nullable Connection writer;
@@ -129,7 +129,7 @@ public final class ControlPlaneDatabase implements AutoCloseable {
                 rows.next();
                 version = rows.getInt(1);
             }
-            if (version != 0 && version != 1 && version != SCHEMA_VERSION) {
+            if (version != 0 && version != 1 && version != 2 && version != SCHEMA_VERSION) {
                 throw new SQLException("Unsupported control-plane schema version: " + version);
             }
             if (version == 0) {
@@ -153,6 +153,17 @@ public final class ControlPlaneDatabase implements AutoCloseable {
                 inTransaction(connection -> {
                     try (var schema = connection.createStatement()) {
                         createProjectDirectoryTables(schema);
+                        schema.execute("PRAGMA user_version=" + SCHEMA_VERSION);
+                    }
+                    return null;
+                });
+            } else if (version == 2) {
+                verifyUserDirectoryColumns(statement);
+                statement.executeQuery("SELECT project_id, ordinal, definition_json FROM cp_projects LIMIT 0").close();
+                inTransaction(connection -> {
+                    try (var schema = connection.createStatement()) {
+                        createProjectBootstrapTable(schema);
+                        schema.execute("INSERT INTO cp_project_bootstrap SELECT 1 WHERE EXISTS (SELECT 1 FROM cp_projects)");
                         schema.execute("PRAGMA user_version=" + SCHEMA_VERSION);
                     }
                     return null;
@@ -209,6 +220,15 @@ public final class ControlPlaneDatabase implements AutoCloseable {
                   definition_json TEXT NOT NULL
                 )
                 """);
+        createProjectBootstrapTable(schema);
+    }
+
+    private static void createProjectBootstrapTable(java.sql.Statement schema) throws SQLException {
+        schema.execute("""
+                CREATE TABLE cp_project_bootstrap (
+                  initialized INTEGER PRIMARY KEY CHECK (initialized = 1)
+                )
+                """);
     }
 
     private static void verifyUserDirectoryColumns(java.sql.Statement statement) throws SQLException {
@@ -226,6 +246,9 @@ public final class ControlPlaneDatabase implements AutoCloseable {
     private static void verifyProjectDirectoryColumns(java.sql.Statement statement) throws SQLException {
         statement.executeQuery(
                 "SELECT project_id, ordinal, definition_json FROM cp_projects LIMIT 0"
+        ).close();
+        statement.executeQuery(
+                "SELECT initialized FROM cp_project_bootstrap LIMIT 0"
         ).close();
     }
 

@@ -342,7 +342,7 @@ function handleClose() {
         />
         <div v-else class="pe-readonly-id">
           <code>{{ projectId }}</code>
-          <span class="pe-hint">Project 创建后标识不可更改，且不提供删除。</span>
+          <span class="pe-hint">Project 创建后标识不可更改。</span>
         </div>
       </div>
 

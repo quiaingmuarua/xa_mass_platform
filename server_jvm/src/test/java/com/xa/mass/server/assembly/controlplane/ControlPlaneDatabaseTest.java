@@ -187,4 +187,57 @@ class ControlPlaneDatabaseTest {
             });
         }
     }
+
+    @Test
+    void migratesSchemaVersionTwoDatabaseInPlaceAndMarksPopulatedDirectoryInitialized() throws Exception {
+        Path v2Path = temp.resolve("v2-upgrade.sqlite");
+        try (var connection = DriverManager.getConnection("jdbc:sqlite:" + v2Path);
+             var stmt = connection.createStatement()) {
+            stmt.execute("PRAGMA foreign_keys=ON");
+            stmt.execute("""
+                    CREATE TABLE cp_roles (
+                      role_id TEXT PRIMARY KEY, ordinal INTEGER NOT NULL UNIQUE, label TEXT NOT NULL,
+                      permissions_json TEXT NOT NULL, task_scope TEXT NOT NULL, project_scope TEXT NOT NULL, home TEXT NOT NULL)
+                    """);
+            stmt.execute("""
+                    CREATE TABLE cp_users (
+                      user_id TEXT PRIMARY KEY, ordinal INTEGER NOT NULL UNIQUE, display_name TEXT NOT NULL,
+                      role_id TEXT NOT NULL REFERENCES cp_roles(role_id), access_key_sha256 TEXT UNIQUE)
+                    """);
+            stmt.execute("""
+                    CREATE TABLE cp_user_projects (
+                      user_id TEXT NOT NULL REFERENCES cp_users(user_id) ON DELETE CASCADE,
+                      ordinal INTEGER NOT NULL, project_id TEXT NOT NULL,
+                      PRIMARY KEY (user_id, project_id), UNIQUE (user_id, ordinal))
+                    """);
+            stmt.execute("""
+                    CREATE TABLE cp_projects (
+                      project_id TEXT PRIMARY KEY, ordinal INTEGER NOT NULL UNIQUE, definition_json TEXT NOT NULL)
+                    """);
+            stmt.execute("""
+                    INSERT INTO cp_projects(project_id, ordinal, definition_json)
+                    VALUES ('existing', 0, '{"poolBindings":[],"targetedBindings":[{"workerGroupIds":["g1"],"functions":[]}]}')
+                    """);
+            stmt.execute("PRAGMA user_version=2");
+        }
+
+        try (var db = ControlPlaneDatabase.open(v2Path)) {
+            int[] state = db.inTransaction(connection -> {
+                try (var stmt = connection.createStatement()) {
+                    int version;
+                    try (var rows = stmt.executeQuery("PRAGMA user_version")) {
+                        rows.next();
+                        version = rows.getInt(1);
+                    }
+                    int initialized;
+                    try (var rows = stmt.executeQuery("SELECT COUNT(*) FROM cp_project_bootstrap")) {
+                        rows.next();
+                        initialized = rows.getInt(1);
+                    }
+                    return new int[]{version, initialized};
+                }
+            });
+            assertThat(state).containsExactly(ControlPlaneDatabase.SCHEMA_VERSION, 1);
+        }
+    }
 }

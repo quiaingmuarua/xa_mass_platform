@@ -124,12 +124,14 @@ profile or add application Controllers; Frontend owns its rendering and navigati
 `xa.mass.users.seed` selects the Server user directory seed, and optional
 `xa.mass.control-plane.database-path` (`XA_MASS_CONTROL_PLANE_DATABASE`, blank by default)
 enables the Server-owned WAL control-plane SQLite database (`control-plane.sqlite`,
-schema `user_version=2`, upgrading `v1` in place). When enabled, empty tables bootstrap
-once from `xa.mass.users.seed` and `xa.mass.project-assembly.projects` respectively, and
-subsequent restarts load users and non-exclusive host Projects directly from SQLite while
-serving all reads from immutable in-memory snapshots (administrators may create or edit
-control-plane Projects via `POST`/`PUT /api/v1/projects`, without deletion; module Beans
-remain read-only). Without the control-plane database configured, host Projects and
+schema `user_version=3`, upgrading `v1` and `v2` in place). When enabled, users bootstrap
+once from `xa.mass.users.seed` and host Projects bootstrap once from
+`xa.mass.project-assembly.projects` (recording `cp_project_bootstrap` so deleting all
+Projects preserves an empty directory across restarts). Subsequent restarts load users and
+non-exclusive host Projects directly from SQLite while serving all reads from immutable
+in-memory snapshots (administrators may create, edit, or delete unused control-plane
+Projects via `POST`/`PUT`/`DELETE /api/v1/projects`; module Beans remain read-only).
+Without the control-plane database configured, host Projects and
 classpath user directories remain read-only and a `file:` user directory persists
 successful edits across restarts with process-exclusive locking; see the
 [user-directory contract](../server_jvm/README.md#user-directory-and-access-keys) and

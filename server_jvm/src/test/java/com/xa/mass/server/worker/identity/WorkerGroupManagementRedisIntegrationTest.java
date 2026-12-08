@@ -369,9 +369,9 @@ class WorkerGroupManagementRedisIntegrationTest {
     @ParameterizedTest
     @ValueSource(strings = {"identity", "cooldown", "matching"})
     void groupCleanupResumesAfterACommittedTailStageLosesItsResponse(String failingStage) {
-        String target = seedOfflineWorker("kept-group", "target", "+10001");
-        String other = seedOfflineWorker("other-group", "other", "+20001");
-        var otherIdentity = redis.hgetall(keyspace.base() + ":worker:identity:other-group");
+        String target = seedOfflineWorker("temp-group", "target", "+10001");
+        String other = seedOfflineWorker("kept-group", "other", "+20001");
+        var otherIdentity = redis.hgetall(keyspace.base() + ":worker:identity:kept-group");
         var identities = spy(identityService);
         var controls = spy(connectionControls);
         var matching = spy(matchingComposition.catalog());
@@ -382,32 +382,32 @@ class WorkerGroupManagementRedisIntegrationTest {
             return null;
         };
         switch (failingStage) {
-            case "identity" -> doAnswer(loseResponse).when(identities).deleteGroup("kept-group");
-            case "cooldown" -> doAnswer(loseResponse).when(controls).deleteGroup("kept-group");
-            case "matching" -> doAnswer(loseResponse).when(matching).purgeWorkerGroup("kept-group");
+            case "identity" -> doAnswer(loseResponse).when(identities).deleteGroup("temp-group");
+            case "cooldown" -> doAnswer(loseResponse).when(controls).deleteGroup("temp-group");
+            case "matching" -> doAnswer(loseResponse).when(matching).purgeWorkerGroup("temp-group");
             default -> throw new AssertionError(failingStage);
         }
         var service = managementWith(matching, identities, controls);
 
-        assertUnavailable(() -> service.deleteGroup(ADMIN, "kept-group"));
-        assertThat(workerCatalog.getWorkerGroupDescriptors(List.of("kept-group")).get("kept-group")).isNull();
+        assertUnavailable(() -> service.deleteGroup(ADMIN, "temp-group"));
+        assertThat(workerCatalog.getWorkerGroupDescriptors(List.of("temp-group")).get("temp-group")).isNull();
         assertThat(workerCatalog.getWorkerDescriptors(List.of(target)).get(target)).isNull();
-        assertThat(workerScoreCore.summarizeGroupStates("kept-group").total()).isZero();
+        assertThat(workerScoreCore.summarizeGroupStates("temp-group").total()).isZero();
 
-        var retried = service.deleteGroup(ADMIN, "kept-group");
+        var retried = service.deleteGroup(ADMIN, "temp-group");
         assertThat(retried.status()).isEqualTo("deleted");
         assertThat(retried.removedWorkers()).isZero();
         assertThat(redis.exists(
-                keyspace.base() + ":worker:identity:kept-group",
-                keyspace.base() + ":server:worker-connection-control:kept-group",
-                keyspace.base() + ":matching:worker:facts:kept-group",
-                keyspace.base() + ":matching:worker:platform-properties:kept-group",
-                com.xa.mass.workermatching.index.NetworkEvidenceTimestamps.key(keyspace, "kept-group"),
-                RedisHashPropertyIndex.key(keyspace, "kept-group", "phone"))).isZero();
-        assertThat(redis.hgetall(keyspace.base() + ":worker:identity:other-group")).isEqualTo(otherIdentity);
+                keyspace.base() + ":worker:identity:temp-group",
+                keyspace.base() + ":server:worker-connection-control:temp-group",
+                keyspace.base() + ":matching:worker:facts:temp-group",
+                keyspace.base() + ":matching:worker:platform-properties:temp-group",
+                com.xa.mass.workermatching.index.NetworkEvidenceTimestamps.key(keyspace, "temp-group"))).isZero();
+        assertThat(redis.exists(RedisHashPropertyIndex.key(keyspace, "kept-group", "phone"))).isOne();
+        assertThat(redis.hgetall(keyspace.base() + ":worker:identity:kept-group")).isEqualTo(otherIdentity);
         assertThat(workerCatalog.getWorkerDescriptors(List.of(other)).get(other)).isNotNull();
-        assertThat(connectionControls.read("other-group", other)).isNotNull();
-        assertThat(matchingComposition.properties().loadWorkerFacts("other-group", List.of(other)).get(other).workerProperties())
+        assertThat(connectionControls.read("kept-group", other)).isNotNull();
+        assertThat(matchingComposition.properties().loadWorkerFacts("kept-group", List.of(other)).get(other).workerProperties())
                 .containsEntry("phone", "+20001");
     }
 
@@ -475,27 +475,31 @@ class WorkerGroupManagementRedisIntegrationTest {
 
     @Test
     void missingBodiesDoNotBypassActiveScoreOrWrongGroupProtection() {
-        String target = seedOfflineWorker("kept-group", "target", "+10001");
+        assertThatThrownBy(() -> managementService.deleteGroup(ADMIN, "kept-group"))
+                .isInstanceOfSatisfying(ServerException.class,
+                        error -> assertThat(error.errorCode()).isEqualTo(ServerErrorCode.WORKER_GROUP_DECLARED));
+
+        String target = seedOfflineWorker("temp-group", "target", "+10001");
         assertThatThrownBy(() -> managementService.deleteOfflineWorker(ADMIN, "other-group", target))
                 .isInstanceOfSatisfying(ServerException.class,
                         error -> assertThat(error.errorCode()).isEqualTo(ServerErrorCode.WORKER_RESOURCE_NOT_FOUND));
-        workerCatalog.removeWorkerBindings("kept-group", List.of(target));
-        workerCatalog.deleteWorkerGroup("kept-group");
+        workerCatalog.removeWorkerBindings("temp-group", List.of(target));
+        workerCatalog.deleteWorkerGroup("temp-group");
         long now = clockMillis.get();
         workerScoreCore.rewriteCurrentPolarityWithinTimeFence(
-                "kept-group", Map.of(target, now), WorkerScorePolarity.HOT_ACQUIRE, now - 60_000L);
+                "temp-group", Map.of(target, now), WorkerScorePolarity.HOT_ACQUIRE, now - 60_000L);
 
-        assertThatThrownBy(() -> managementService.deleteOfflineWorker(ADMIN, "kept-group", target))
+        assertThatThrownBy(() -> managementService.deleteOfflineWorker(ADMIN, "temp-group", target))
                 .isInstanceOfSatisfying(ServerException.class,
                         error -> assertThat(error.errorCode()).isEqualTo(ServerErrorCode.WORKER_RESOURCE_STATE_CONFLICT));
-        assertThatThrownBy(() -> managementService.deleteGroup(ADMIN, "kept-group"))
+        assertThatThrownBy(() -> managementService.deleteGroup(ADMIN, "temp-group"))
                 .isInstanceOfSatisfying(ServerException.class,
                         error -> assertThat(error.errorCode()).isEqualTo(ServerErrorCode.WORKER_RESOURCE_STATE_CONFLICT));
-        assertThat(workerScoreCore.summarizeGroupStates("kept-group").activeTotal()).isEqualTo(1);
-        assertThat(connectionControls.read("kept-group", target)).isNotNull();
-        assertThat(matchingComposition.properties().loadWorkerFacts("kept-group", List.of(target)).get(target).workerProperties())
+        assertThat(workerScoreCore.summarizeGroupStates("temp-group").activeTotal()).isEqualTo(1);
+        assertThat(connectionControls.read("temp-group", target)).isNotNull();
+        assertThat(matchingComposition.properties().loadWorkerFacts("temp-group", List.of(target)).get(target).workerProperties())
                 .containsEntry("phone", "+10001");
-        assertThat(identityService.registerAll("kept-group", List.of("target"))).containsExactly(target);
+        assertThat(identityService.registerAll("temp-group", List.of("target"))).containsExactly(target);
     }
 
     private String seedOfflineWorker(String group, String registrationKey, String phone) {

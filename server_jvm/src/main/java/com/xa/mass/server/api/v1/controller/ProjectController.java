@@ -14,6 +14,8 @@ import com.xa.mass.server.project.ProjectTaskQueryService;
 import com.xa.mass.server.project.ProjectWorkerGroupQueryService;
 import java.util.List;
 import io.swagger.v3.oas.annotations.Operation;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -21,6 +23,7 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -53,7 +56,7 @@ public final class ProjectController {
         return List.copyOf(projects.projects().values());
     }
 
-    @Operation(summary = "Create a new non-exclusive control-plane Project (administrator only, requires control-plane.sqlite; no deletion)")
+    @Operation(summary = "Create a new non-exclusive control-plane Project (administrator only, requires control-plane.sqlite)")
     @PostMapping
     @ApiResponses({
             @ApiResponse(responseCode = "200", description = "Created Project",
@@ -84,6 +87,22 @@ public final class ProjectController {
             @PathVariable String projectId,
             @RequestBody ProjectDirectory.UpdateProjectRequest request) {
         return projects.update(caller, projectId, request);
+    }
+
+    @Operation(summary = "Delete an unused editable control-plane Project (administrator only, idempotent when absent)")
+    @DeleteMapping("/{projectId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @ApiResponses({
+            @ApiResponse(responseCode = "204", description = "Project deleted or already absent"),
+            @ApiResponse(responseCode = "403", description = "Administrator role required",
+                    content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),
+            @ApiResponse(responseCode = "409", description = "Project directory is read-only, managed by a module, still granted to users, or still has hot Tasks",
+                    content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
+    })
+    public void delete(
+            @io.swagger.v3.oas.annotations.Parameter(hidden = true) TaskCaller caller,
+            @PathVariable String projectId) {
+        projects.delete(caller, projectId);
     }
 
     @Operation(summary = "Point-read a known Task in a configured Project")

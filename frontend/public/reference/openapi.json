@@ -2504,11 +2504,82 @@
         "security" : [ {
           "accessKey" : [ ]
         } ],
-        "summary" : "Create a new non-exclusive control-plane Project (administrator only, requires control-plane.sqlite; no deletion)",
+        "summary" : "Create a new non-exclusive control-plane Project (administrator only, requires control-plane.sqlite)",
         "tags" : [ "Tasks" ]
       }
     },
     "/api/v1/projects/{projectId}" : {
+      "delete" : {
+        "operationId" : "delete",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "projectId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "204" : {
+            "description" : "Project deleted or already absent"
+          },
+          "400" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Project or limit is invalid"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          },
+          "409" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Project directory is read-only, managed by a module, still granted to users, or still has hot Tasks"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task Owner is unavailable"
+          }
+        },
+        "security" : [ {
+          "accessKey" : [ ]
+        } ],
+        "summary" : "Delete an unused editable control-plane Project (administrator only, idempotent when absent)",
+        "tags" : [ "Tasks" ]
+      },
       "get" : {
         "operationId" : "get_1",
         "parameters" : [ {
@@ -6309,6 +6380,16 @@
               }
             },
             "description" : "Task caller cannot access this resource or operation"
+          },
+          "409" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "WorkerGroup is still declared by a Project or startup configuration"
           },
           "503" : {
             "content" : {

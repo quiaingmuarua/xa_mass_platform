@@ -167,6 +167,7 @@ export interface UpdateProjectInput {
 export interface ProjectDirectoryMutator {
   create(input: CreateProjectInput): Promise<ProjectViewResponse>;
   update(projectId: string, input: UpdateProjectInput): Promise<ProjectViewResponse>;
+  remove(projectId: string): Promise<void>;
 }
 
 export type WorkerGroupBindingsLoader = (
@@ -514,24 +515,35 @@ function mapProjectWriteError(cause: unknown, fallback: string): Error {
   if (axios.isAxiosError(cause)) {
     const status = cause.response?.status;
     const data = cause.response?.data as
-      | { code?: number; message?: string }
+      | { code?: number; message?: string; requestId?: string }
       | undefined;
     const code = data?.code;
+    const suffix = data?.requestId ? ` (requestId: ${data.requestId})` : "";
     if (status === 403 || code === 12013) {
-      return new Error("仅管理员账号可以新增或编辑 Project。");
+      return new Error(`仅管理员账号可以管理 Project。${suffix}`);
+    }
+    if (code === 18014) {
+      return new Error(`请先在用户管理中撤销该 Project 的显式授权。${suffix}`);
+    }
+    if (code === 18015) {
+      return new Error(
+        `该 Project 仍有热 Task 引用，请先关闭常驻 RPC 并等待任务热数据回收。${suffix}`
+      );
     }
     if (status === 409 || code === 18012) {
       return new Error(
-        "操作被拒绝：Project 目录当前为只读模式、目标 Project 由 Scenario 模块托管，或 Project ID 已存在。"
+        `操作被拒绝：Project 目录当前为只读模式、目标 Project 由 Scenario 模块托管，或 Project ID 已存在。${suffix}`
       );
     }
     if (status === 400 || code === 18011 || code === 19001) {
       return new Error(
-        "Project 标识或绑定配置无效，请检查 Pool、WorkerGroup 与定向函数是否匹配启动配置。"
+        `Project 标识或绑定配置无效，请检查 Pool、WorkerGroup 与定向函数是否匹配启动配置。${suffix}`
       );
     }
     if (status === 503 || code === 18013) {
-      return new Error("控制面存储暂时不可用，当前内存快照未变更，请刷新后重试。");
+      return new Error(
+        `控制面存储或依赖暂时不可用，当前内存快照未变更，请刷新后重试。${suffix}`
+      );
     }
   }
   return cause instanceof Error ? cause : new Error(fallback);
@@ -595,6 +607,21 @@ export function createProjectDirectoryMutator(
           exclusiveInputOwner: null
         };
         return { projectId, ...resolved };
+      },
+      async remove(projectId: string): Promise<void> {
+        const index = MOCK_PROJECTS.findIndex((p) => p.projectId === projectId);
+        if (index < 0) return;
+        const target = MOCK_PROJECTS[index]!;
+        const exclusive =
+          target.exclusiveInputOwner !== undefined
+            ? target.exclusiveInputOwner
+            : projectId === "messages" || projectId === "batch-checks"
+              ? projectId
+              : null;
+        if (target.source === "module" || exclusive !== null) {
+          throw new Error(`Project ${projectId} 由 Scenario 模块托管，不可删除。`);
+        }
+        MOCK_PROJECTS.splice(index, 1);
       }
     };
   }
@@ -631,6 +658,18 @@ export function createProjectDirectoryMutator(
         return projectViewResponseSchema.parse(response.data);
       } catch (cause) {
         throw mapProjectWriteError(cause, "更新 Project 绑定失败");
+      }
+    },
+    async remove(projectId: string): Promise<void> {
+      try {
+        await client.delete(`/v1/projects/${encodeURIComponent(projectId)}`, {
+          headers: {
+            "X-Request-Id": `project-delete-${crypto.randomUUID()}`,
+            ...sessionAuthHeaders()
+          }
+        });
+      } catch (cause) {
+        throw mapProjectWriteError(cause, "删除 Project 失败");
       }
     }
   };

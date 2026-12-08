@@ -156,8 +156,11 @@ class TaskDirectoryRedisIntegrationTest {
     }
 
     @Test void explicitEnsureIsIdempotentAcrossOwnersAndNeverOverwritesOrRepairsKernelState() throws Exception {
+        assertThat(directory.hasTasks("p")).isFalse();
         var saved = create("t", "p", "zzzzzzzzz", 123);
+        assertThat(directory.hasTasks("p")).isTrue();
         connection.sync().unlink(key("p"));
+        assertThat(directory.hasTasks("p")).isFalse();
         assertThat(queries.get(CALLER, "p", "t").createdAtMillis()).isEqualTo(123L);
         assertThat(connection.sync().exists(key("p"))).isZero();
         try (var other = new TaskDirectory(client, scope.keyspace(), projects, catalog, scores, groups, new OperationGuard(), runtime);

@@ -42,19 +42,17 @@ class SqliteProjectDirectoryStore implements ProjectDirectoryStore {
     public List<ProjectDefinition> load(
             List<ProjectDefinition> bootstrapSeed,
             UnaryOperator<List<ProjectDefinition>> validator) throws IOException {
-        if (!isEmpty()) {
+        if (isInitialized()) {
             List<ProjectDefinition> loaded = validator.apply(loadAll());
             LOG.log(System.Logger.Level.INFO, "Loaded project directory from control-plane SQLite ({0} projects)",
                     loaded.size());
             return loaded;
         }
         List<ProjectDefinition> validated = validator.apply(bootstrapSeed);
-        if (!validated.isEmpty()) {
-            bootstrap(validated);
-            LOG.log(System.Logger.Level.INFO,
-                    "Bootstrapped control-plane SQLite project directory from host configuration ({0} projects)",
-                    validated.size());
-        }
+        bootstrap(validated);
+        LOG.log(System.Logger.Level.INFO,
+                "Bootstrapped control-plane SQLite project directory from host configuration ({0} projects)",
+                validated.size());
         return validated;
     }
 
@@ -102,12 +100,26 @@ class SqliteProjectDirectoryStore implements ProjectDirectoryStore {
         }));
     }
 
-    boolean isEmpty() throws IOException {
+    @Override
+    public void deleteProject(String projectId) throws IOException {
+        Objects.requireNonNull(projectId, "projectId");
+        run("delete control-plane project", () -> database.inTransaction(connection -> {
+            try (var delete = connection.prepareStatement("DELETE FROM cp_projects WHERE project_id = ?")) {
+                delete.setString(1, projectId);
+                if (delete.executeUpdate() != 1) {
+                    throw new SQLException("Control-plane project not found: " + projectId);
+                }
+            }
+            return null;
+        }));
+    }
+
+    private boolean isInitialized() throws IOException {
         return run("check control-plane project directory state", () -> database.inTransaction(connection -> {
             try (var statement = connection.createStatement();
-                 var rows = statement.executeQuery("SELECT EXISTS(SELECT 1 FROM cp_projects)")) {
+                 var rows = statement.executeQuery("SELECT EXISTS(SELECT 1 FROM cp_project_bootstrap)")) {
                 rows.next();
-                return rows.getInt(1) == 0;
+                return rows.getInt(1) != 0;
             }
         }));
     }
@@ -135,12 +147,8 @@ class SqliteProjectDirectoryStore implements ProjectDirectoryStore {
 
     private void bootstrap(List<ProjectDefinition> definitions) throws IOException {
         run("bootstrap control-plane project directory", () -> database.inTransaction(connection -> {
-            try (var check = connection.createStatement();
-                 var existing = check.executeQuery("SELECT EXISTS(SELECT 1 FROM cp_projects)")) {
-                existing.next();
-                if (existing.getInt(1) != 0) {
-                    throw new SQLException("Control-plane project directory is already populated");
-                }
+            try (var mark = connection.createStatement()) {
+                mark.executeUpdate("INSERT INTO cp_project_bootstrap(initialized) VALUES (1)");
             }
             try (var insert = connection.prepareStatement("""
                     INSERT INTO cp_projects(project_id, ordinal, definition_json)
