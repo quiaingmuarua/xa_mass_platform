@@ -188,6 +188,9 @@ on write failure and restarts with an empty directory after the last Project is 
 For the hot Task directory that blocks Project deletion, run [TaskDirectoryRedisIntegrationTest](server_jvm/src/test/java/com/xa/mass/server/task/directory/TaskDirectoryRedisIntegrationTest.java)
 with `:server_jvm:redisOwnerIntegrationTest`. It checks the directory in real Redis before
 Task registration, while a Task is present and after its entry is removed.
+For adding a Project and WorkerGroup after startup, run `:server_jvm:runtimeBoundaryIntegrationTest`.
+The [Runtime Boundary proof](doc/testing/proof-registry.md#runtime_boundary) executes the Project operator's
+Task on a newly connected Worker, verifies its result and removes the Project after Task retention.
 Query admission and Pool changes select Matching contracts, with Redis Owner
 for Facts/index atomicity and Runtime Boundary for actual Worker traversal.
 The [registered claims](doc/testing/proof-registry.md) identify the exact boundary;
