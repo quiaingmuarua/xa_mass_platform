@@ -28,6 +28,7 @@ mechanism flow, storage shape, configuration and scenario limits stay in Owners.
 
 ## Evolution Principles
 
+- For a new execution requirement, check whether existing `Runtime / Tasks` can express it directly through [choosing where a new requirement belongs](README.md#choosing-where-a-new-requirement-belongs) before proposing a new Project, Scenario or platform mechanism.
 - Distinguish implemented behavior, authorized plans, possible directions and
   version-scoped history. Discussion creates no required work or reserved interface.
 - Let concrete problems drive small, verifiable changes. Foundational risks or
