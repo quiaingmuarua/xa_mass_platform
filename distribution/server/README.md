@@ -4,8 +4,9 @@ This module owns Runtime and Scenario Preview ZIP delivery, frontend and
 documentation-site builds, diagnostic dictionaries, Preview process assembly
 and archive verification.
 
-The current [4.12 release contract](RELEASE-4.12.md) retains version-specific
-requirements, upgrade constraints and fixed links to earlier [4.10](RELEASE-4.10.md),
+The current [4.13 release contract](RELEASE-4.13.md) retains version-specific
+requirements, upgrade constraints and fixed links to earlier [4.12](RELEASE-4.12.md),
+[4.11](RELEASE-4.11.md), [4.10](RELEASE-4.10.md),
 [4.9](RELEASE-4.9.md),
 [4.8](RELEASE-4.8.md),
 [4.7](RELEASE-4.7.md), [4.6](RELEASE-4.6.md), [4.5](RELEASE-4.5.md), [4.4](RELEASE-4.4.md) and older release records. Current mechanisms remain in their Owners.
@@ -221,7 +222,7 @@ against source and extracted Runtime, identified explicitly as a test capability
 
 For an already running consumer, building this repository does not replace its
 locked installation. A local candidate ZIP is acceptance output, not a published
-Release. Formal delivery separately follows the [current release contract](RELEASE-4.12.md):
+Release. Formal delivery separately follows the [current release contract](RELEASE-4.13.md):
 publish immutable artifacts, update the consumer's exact version/commit/checksums,
 resolve into a separate installation, and switch deliberately. Apply the target
 release's configuration and data instructions; when it requires a fresh Redis scope,
