@@ -1,35 +1,27 @@
 package com.xa.mass.workermatching;
 
-import com.xa.mass.workermatching.functions.PhoneQueryFunction;
-import com.xa.mass.workermatching.functions.IdentityQueryFunction;
-import com.xa.mass.workermatching.functions.ProofFactsQueryFunction;
-import com.xa.mass.workermatching.functions.QualifiedCountryQueryFunction;
-import com.xa.mass.workermatching.functions.QualifiedCountryPhoneQueryFunction;
-import com.xa.mass.workermatching.functions.CountryQueryFunction;
-import com.xa.mass.workermatching.functions.EmptyInputPoolQueryFunction;
 import com.xa.mass.kernel.redis.RedisKeyspace;
-import com.xa.mass.workermatching.index.RedisHashPropertyIndex;
+import com.xa.mass.workermatching.functions.IdentityQueryFunction;
+import com.xa.mass.workermatching.functions.PhoneQueryFunction;
 import com.xa.mass.workermatching.index.NetworkEvidenceTimestamps;
+import com.xa.mass.workermatching.index.PropertyIndex;
+import com.xa.mass.workermatching.index.RedisHashPropertyIndex;
 import com.xa.mass.workermatching.pool.CandidateBudget;
 import com.xa.mass.workermatching.pool.PoolQualificationMetrics;
 import com.xa.mass.workermatching.pool.WorkerCandidatePool;
-import com.xa.mass.workermatching.refill.AnyPoolPolicy;
-import com.xa.mass.workermatching.refill.FixedWindowPoolPolicy;
-import com.xa.mass.workermatching.refill.CountryPoolPolicy;
-import com.xa.mass.workermatching.refill.QualifiedCountryPoolPolicy;
-import com.xa.mass.workermatching.refill.ProofFactsPoolPolicy;
-import com.xa.mass.workermatching.refill.TargetPoolPolicy;
 import com.xa.mass.workermatching.storage.FactsIndexStore;
 import com.xa.mass.workermatching.storage.RedisPlatformLeaseState;
-import com.xa.mass.workermatching.refill.PartitionedLeasePoolPolicy;
-import com.xa.mass.workermatching.functions.PartitionedLeaseQueryFunction;
-import com.xa.mass.workermatching.functions.TargetPoolQueryFunction;
 import io.lettuce.core.RedisClient;
 import java.util.*;
+import java.util.function.BiFunction;
 import java.util.function.LongSupplier;
+import java.util.function.Supplier;
 
 /** Fixed resource wiring; resource construction and startup precede every Pacer caller. */
 public final class MatchingComposition implements AutoCloseable {
+    private static final String GLOBAL_IDENTITY_FUNCTION = "workerId";
+    private static final String DIRECT_PHONE_FUNCTION = "worker.phone";
+
     private final FactsIndexStore storage;
     private final NetworkEvidenceTimestamps networkEvidenceTimestamps;
     private final PlatformLeaseState platformLeases;
@@ -40,8 +32,9 @@ public final class MatchingComposition implements AutoCloseable {
     private final Map<String, PoolRefillPolicy> policies;
     private final Map<String, QueryFunction> functions;
     private final Map<String, PoolQualificationMetrics> qualificationMetrics;
+    private final Map<String, Supplier<Object>> leaseMetricSuppliers;
     private final List<String> poolOrder;
-    private final Set<String> globalFunctions = Set.of("workerId");
+    private final Set<String> globalFunctions = Set.of(GLOBAL_IDENTITY_FUNCTION);
     private final DefaultWorkerMatchingCatalog catalog;
     private boolean closed;
 
@@ -57,198 +50,177 @@ public final class MatchingComposition implements AutoCloseable {
             Collection<QualifiedCountryDefinition> qualifiedDefinitions,
             Collection<PartitionedLeasePoolDefinition> leaseDefinitions,
             Collection<TargetPoolDefinition> targetPoolDefinitions) {
+        this(storage, groups, clock, PoolRegistrations.standard(
+                definitions, qualifiedDefinitions, leaseDefinitions, targetPoolDefinitions));
+    }
+
+    public MatchingComposition(FactsIndexStore storage, Map<String, MatchingGroup> groups, LongSupplier clock,
+            Collection<PoolRegistration> registrations) {
         this.storage = Objects.requireNonNull(storage);
         try {
             this.networkEvidenceTimestamps = new NetworkEvidenceTimestamps(storage::commands, storage.keyspace());
             this.clock = Objects.requireNonNull(clock);
-            this.groups = Map.copyOf(groups);
+            this.groups = Map.copyOf(Objects.requireNonNull(groups));
+            var captured = List.copyOf(Objects.requireNonNull(registrations));
+
+            var poolNames = new HashSet<String>();
+            var functionNames = new HashSet<>(Set.of(GLOBAL_IDENTITY_FUNCTION, DIRECT_PHONE_FUNCTION));
+            var dependencies = new HashMap<String, String>();
+            var leasePoolNames = new HashSet<String>();
+
+            for (var registration : captured) {
+                Objects.requireNonNull(registration, "registration");
+                String poolName = requireNonBlank(registration.poolName(), "poolName");
+                Objects.requireNonNull(registration.kind(), "kind");
+                if (!poolNames.add(poolName)) {
+                    throw new IllegalArgumentException("duplicate or reserved Pool name: " + poolName);
+                }
+                var declaredPoolFunctions = Set.copyOf(Objects.requireNonNull(registration.poolFunctionNames(), "poolFunctionNames"));
+                for (String fnName : declaredPoolFunctions) {
+                    requireNonBlank(fnName, "poolFunctionName");
+                    if (!functionNames.add(fnName)) {
+                        throw new IllegalArgumentException("duplicate or reserved function name: " + fnName);
+                    }
+                    dependencies.put(fnName, poolName);
+                }
+                var companions = Map.copyOf(Objects.requireNonNull(
+                        registration.companionFunctionPropertyIndexes(), "companionFunctionPropertyIndexes"));
+                companions.forEach((fnName, requiredProps) -> {
+                    requireNonBlank(fnName, "companionFunctionName");
+                    Objects.requireNonNull(requiredProps, "requiredPropertyIndexes");
+                    for (String prop : requiredProps) {
+                        requireNonBlank(prop, "propertyIndexName");
+                    }
+                    if (!functionNames.add(fnName)) {
+                        throw new IllegalArgumentException("duplicate or reserved function name: " + fnName);
+                    }
+                });
+                registration.validateGroups(this.groups);
+                if (registration.usesPlatformLease()) {
+                    leasePoolNames.add(poolName);
+                }
+            }
+
             var enabledPools = new HashSet<String>();
             var enabledFunctions = new HashSet<String>();
-            var builtInPools = List.of("any", "country", "proof-facts");
-            var poolNames = new HashSet<>(builtInPools);
-            var functionNames = new HashSet<>(Set.of("workerId", "worker.any", "worker.country",
-                    "proof.worker.facts", "worker.phone"));
-            var windows = new TreeMap<String, FixedWindowPoolDefinition>();
-            var qualified = new TreeMap<String, QualifiedCountryDefinition>();
-            var leased = new TreeMap<String, PartitionedLeasePoolDefinition>();
-            var targets = new TreeMap<String, TargetPoolDefinition>();
-            var dependencies = new HashMap<>(Map.of("worker.any", "any", "worker.country", "country",
-                    "proof.worker.facts", "proof-facts"));
-            for (var definition : List.copyOf(definitions)) {
-                if (!poolNames.add(definition.poolName()))
-                    throw new IllegalArgumentException("duplicate or reserved Pool name: " + definition.poolName());
-                windows.put(definition.poolName(), definition);
-                if (!functionNames.add(definition.functionName()))
-                    throw new IllegalArgumentException("duplicate or reserved function name: " + definition.functionName());
-                if (!this.groups.keySet().containsAll(definition.limitsByGroup().keySet())) {
-                    var missing = new TreeSet<>(definition.limitsByGroup().keySet());
-                    missing.removeAll(this.groups.keySet());
-                    throw new IllegalArgumentException("window Pool " + definition.poolName() + " names unknown Groups: " + missing);
-                }
-                this.groups.forEach((group, config) -> {
-                    if (config.pools().contains(definition.poolName()) != definition.limitsByGroup().containsKey(group))
-                        throw new IllegalArgumentException("window Pool " + definition.poolName() + " and Group " + group
-                                + " configuration must be enabled together");
-                });
-                dependencies.put(definition.functionName(), definition.poolName());
-            }
-            for (var definition : List.copyOf(qualifiedDefinitions)) {
-                if (!poolNames.add(definition.poolName()))
-                    throw new IllegalArgumentException("duplicate or reserved Pool name: " + definition.poolName());
-                for (String name : List.of(definition.poolFunctionName(), definition.phoneFunctionName()))
-                    if (!functionNames.add(name))
-                        throw new IllegalArgumentException("duplicate or reserved function name: " + name);
-                qualified.put(definition.poolName(), definition);
-                dependencies.put(definition.poolFunctionName(), definition.poolName());
-            }
-            for (var definition : List.copyOf(leaseDefinitions)) {
-                if (!poolNames.add(definition.poolName()) || !functionNames.add(definition.functionName()))
-                    throw new IllegalArgumentException("duplicate or reserved lease resource name");
-                leased.put(definition.poolName(), definition);
-                dependencies.put(definition.functionName(), definition.poolName());
-            }
-            for (var definition : List.copyOf(targetPoolDefinitions)) {
-                if (!poolNames.add(definition.poolName()))
-                    throw new IllegalArgumentException("duplicate or reserved Pool name: " + definition.poolName());
-                if (!functionNames.add(definition.functionName()))
-                    throw new IllegalArgumentException("duplicate or reserved function name: " + definition.functionName());
-                if (definition.fixedWindow() != null) {
-                    var windowLimits = definition.fixedWindow().limitsByGroup();
-                    if (!this.groups.keySet().containsAll(windowLimits.keySet())) {
-                        var missing = new TreeSet<>(windowLimits.keySet());
-                        missing.removeAll(this.groups.keySet());
-                        throw new IllegalArgumentException("TargetPool " + definition.poolName() + " names unknown Groups: " + missing);
-                    }
-                    this.groups.forEach((group, config) -> {
-                        if (config.pools().contains(definition.poolName()) != windowLimits.containsKey(group))
-                            throw new IllegalArgumentException("TargetPool " + definition.poolName() + " and Group " + group
-                                    + " fixed-window configuration must be enabled together");
-                    });
-                }
-                targets.put(definition.poolName(), definition);
-                dependencies.put(definition.functionName(), definition.poolName());
-            }
             var leaseResources = new HashMap<String, Set<String>>();
-            groups.forEach((group, config) -> {
-                for (String name : config.pools())
+            this.groups.forEach((group, config) -> {
+                for (String name : config.pools()) {
                     if (!poolNames.contains(name)) throw new IllegalArgumentException("Unknown Pool: " + name);
+                }
                 for (String name : config.functions()) {
                     if (!functionNames.contains(name)) throw new IllegalArgumentException("Unknown function: " + name);
                     String required = dependencies.get(name);
-                    if (required != null && !config.pools().contains(required))
+                    if (required != null && !config.pools().contains(required)) {
                         throw new IllegalArgumentException("Function " + name + " requires Pool " + required);
+                    }
                 }
                 enabledPools.addAll(config.pools());
                 enabledFunctions.addAll(config.functions());
                 var resources = new HashSet<>(config.pools());
-                resources.retainAll(leased.keySet());
+                resources.retainAll(leasePoolNames);
                 leaseResources.put(group, resources);
             });
+
             var leaseStore = new RedisPlatformLeaseState(storage::commands, storage.keyspace(), leaseResources);
             this.platformLeases = leaseStore;
+
+            var propertyIndexes = new HashMap<String, PropertyIndex>();
+            PoolAssemblyContext assemblyContext = new PoolAssemblyContext() {
+                @Override public LongSupplier clock() { return MatchingComposition.this.clock; }
+                @Override public BiFunction<String, List<String>, Map<String, Map<String, Object>>> workerFactsReader() {
+                    return MatchingComposition.this.storage::readWorkerFacts;
+                }
+                @Override public BiFunction<String, List<String>, Map<String, WorkerProperties.WorkerFacts>> factsSnapshotReader() {
+                    return MatchingComposition.this.storage::readFactsSnapshot;
+                }
+                @Override public PlatformLeaseState platformLeases() { return leaseStore; }
+                @Override public PropertyIndex propertyIndex(String propertyName) {
+                    requireNonBlank(propertyName, "propertyName");
+                    return propertyIndexes.computeIfAbsent(propertyName,
+                            name -> new RedisHashPropertyIndex(MatchingComposition.this.storage::commands,
+                                    MatchingComposition.this.storage.keyspace(), name));
+                }
+            };
+
+            var orderedRegistrations = captured.stream()
+                    .sorted(Comparator.comparingInt(PoolRegistration::refillOrder)
+                            .thenComparing(PoolRegistration::poolName))
+                    .toList();
+
             var pools = new LinkedHashMap<String, WorkerCandidatePool>();
             var policies = new LinkedHashMap<String, PoolRefillPolicy>();
             var functions = new LinkedHashMap<String, QueryFunction>();
-            functions.put("workerId", new IdentityQueryFunction());
-            for (String name : builtInPools) {
-                if (!enabledPools.contains(name)) continue;
-                var pool = new WorkerCandidatePool(clock, budget);
-                pools.put(name, pool);
-                switch (name) {
-                    case "any" -> {
-                        policies.put(name, new AnyPoolPolicy(pool));
-                        functions.put("worker.any", new EmptyInputPoolQueryFunction(pool));
-                    }
-                    case "country" -> {
-                        policies.put(name, new CountryPoolPolicy(pool, storage::readWorkerFacts));
-                        functions.put("worker.country", new CountryQueryFunction(pool));
-                    }
-                    case "proof-facts" -> {
-                        policies.put(name, new ProofFactsPoolPolicy(pool, storage::readFactsSnapshot));
-                        functions.put("proof.worker.facts", new ProofFactsQueryFunction(pool));
-                    }
-                    default -> throw new IllegalStateException("Unexpected built-in Pool");
-                }
-            }
-            windows.forEach((name, definition) -> {
-                if (!enabledPools.contains(name)) return;
-                var pool = new WorkerCandidatePool(clock, budget);
-                pools.put(name, pool);
-                policies.put(name, new FixedWindowPoolPolicy(pool, storage::readFactsSnapshot, clock, definition));
-                functions.put(definition.functionName(), new EmptyInputPoolQueryFunction(pool));
-            });
-            leased.forEach((name, definition) -> {
-                if (!enabledPools.contains(name)) return;
-                var pool = new WorkerCandidatePool(clock, budget);
-                pools.put(name, pool);
-                policies.put(name, new PartitionedLeasePoolPolicy(pool, storage::readWorkerFacts, platformLeases, definition, clock));
-                functions.put(definition.functionName(), new PartitionedLeaseQueryFunction(pool, definition));
-            });
-            var qualifications = new HashMap<String, QualifiedCountryEligibility>();
-            qualified.forEach((name, definition) -> {
-                var eligibility = new QualifiedCountryEligibility(definition);
-                qualifications.put(name, eligibility);
-                if (!enabledPools.contains(name)) return;
-                var pool = new WorkerCandidatePool(clock, budget);
-                pools.put(name, pool);
-                policies.put(name, new QualifiedCountryPoolPolicy(pool, storage::readWorkerFacts, eligibility));
-                functions.put(definition.poolFunctionName(), new QualifiedCountryQueryFunction(pool));
-            });
+            var kinds = new LinkedHashMap<String, WorkerMatchingCatalog.PoolKind>();
             var qualificationMetricsMap = new LinkedHashMap<String, PoolQualificationMetrics>();
             var targetMetaMap = new LinkedHashMap<String, WorkerMatchingCatalog.TargetPoolMeta>();
-            targets.forEach((name, definition) -> {
-                if (!enabledPools.contains(name)) return;
-                var pool = new WorkerCandidatePool(clock, budget);
-                var qMetrics = new PoolQualificationMetrics();
-                pools.put(name, pool);
-                policies.put(name, new TargetPoolPolicy(pool, storage::readFactsSnapshot, clock, definition, qMetrics));
-                functions.put(definition.functionName(), new TargetPoolQueryFunction(pool, definition));
-                qualificationMetricsMap.put(name, qMetrics);
-                targetMetaMap.put(name, new WorkerMatchingCatalog.TargetPoolMeta(
-                        definition.dimensions(), definition.cooldownUntilProperty()));
-            });
-            if (enabledFunctions.contains("worker.phone") || qualified.values().stream()
-                    .anyMatch(definition -> enabledFunctions.contains(definition.phoneFunctionName()))) {
-                var phone = new RedisHashPropertyIndex(storage::commands, storage.keyspace(), "phone");
-                if (enabledFunctions.contains("worker.phone")) functions.put("worker.phone", new PhoneQueryFunction(phone));
-                qualified.forEach((name, definition) -> {
-                    if (enabledFunctions.contains(definition.phoneFunctionName()))
-                        functions.put(definition.phoneFunctionName(), new QualifiedCountryPhoneQueryFunction(
-                                phone, storage::readWorkerFacts, qualifications.get(name)));
-                });
+            var leaseMetricsMap = new LinkedHashMap<String, Supplier<Object>>();
+            var order = new ArrayList<String>();
+
+            functions.put(GLOBAL_IDENTITY_FUNCTION, new IdentityQueryFunction());
+            var enabledFunctionsView = Set.copyOf(enabledFunctions);
+
+            for (var registration : orderedRegistrations) {
+                String poolName = registration.poolName();
+                if (enabledPools.contains(poolName)) {
+                    var pool = new WorkerCandidatePool(this.clock, budget);
+                    var assembled = Objects.requireNonNull(
+                            registration.assemble(pool, assemblyContext), "assembled pool");
+                    var expectedFunctions = Set.copyOf(registration.poolFunctionNames());
+                    if (!assembled.poolFunctions().keySet().equals(expectedFunctions)) {
+                        throw new IllegalArgumentException("Pool " + poolName
+                                + " assembled functions " + assembled.poolFunctions().keySet()
+                                + " do not match declared " + expectedFunctions);
+                    }
+                    pools.put(poolName, pool);
+                    policies.put(poolName, assembled.policy());
+                    functions.putAll(assembled.poolFunctions());
+                    kinds.put(poolName, registration.kind());
+                    order.add(poolName);
+                    if (assembled.targetPoolMeta() != null) {
+                        targetMetaMap.put(poolName, assembled.targetPoolMeta());
+                    }
+                    if (assembled.qualificationMetrics() != null) {
+                        qualificationMetricsMap.put(poolName, assembled.qualificationMetrics());
+                    }
+                    if (assembled.leaseMetrics() != null) {
+                        leaseMetricsMap.put(poolName, assembled.leaseMetrics());
+                    }
+                }
+                var declaredCompanions = registration.companionFunctionPropertyIndexes().keySet();
+                var enabledCompanions = new HashSet<String>();
+                for (String fnName : declaredCompanions) {
+                    if (enabledFunctionsView.contains(fnName)) enabledCompanions.add(fnName);
+                }
+                if (!enabledCompanions.isEmpty()) {
+                    var assembledCompanions = Map.copyOf(Objects.requireNonNull(
+                            registration.assembleCompanionFunctions(assemblyContext, enabledFunctionsView),
+                            "assembled companion functions"));
+                    if (!assembledCompanions.keySet().equals(enabledCompanions)) {
+                        throw new IllegalArgumentException("Pool " + poolName
+                                + " assembled companion functions " + assembledCompanions.keySet()
+                                + " do not match enabled " + enabledCompanions);
+                    }
+                    functions.putAll(assembledCompanions);
+                }
             }
+
+            if (enabledFunctionsView.contains(DIRECT_PHONE_FUNCTION)) {
+                functions.put(DIRECT_PHONE_FUNCTION, new PhoneQueryFunction(assemblyContext.propertyIndex("phone")));
+            }
+
+            if (!this.groups.keySet().containsAll(storage.indexedGroups())) {
+                throw new IllegalArgumentException("Index Group unavailable");
+            }
+
             this.pools = Map.copyOf(pools);
             this.policies = Map.copyOf(policies);
             this.functions = Map.copyOf(functions);
             this.qualificationMetrics = Map.copyOf(qualificationMetricsMap);
-            var kinds = new LinkedHashMap<String, WorkerMatchingCatalog.PoolKind>();
-            for (String name : builtInPools) {
-                if (this.pools.containsKey(name)) kinds.put(name, WorkerMatchingCatalog.PoolKind.BUILTIN);
-            }
-            windows.keySet().forEach(name -> {
-                if (this.pools.containsKey(name)) kinds.put(name, WorkerMatchingCatalog.PoolKind.FIXED_WINDOW);
-            });
-            targets.keySet().forEach(name -> {
-                if (this.pools.containsKey(name)) kinds.put(name, WorkerMatchingCatalog.PoolKind.TARGET_POOL);
-            });
-            leased.keySet().forEach(name -> {
-                if (this.pools.containsKey(name)) kinds.put(name, WorkerMatchingCatalog.PoolKind.PARTITIONED_LEASE);
-            });
-            qualified.keySet().forEach(name -> {
-                if (this.pools.containsKey(name)) kinds.put(name, WorkerMatchingCatalog.PoolKind.QUALIFIED_COUNTRY);
-            });
-            var order = new ArrayList<>(List.of("proof-facts", "country"));
-            order.addAll(windows.keySet());
-            order.addAll(targets.keySet());
-            order.addAll(leased.keySet());
-            order.add("any");
-            order.addAll(qualified.keySet());
-            this.poolOrder = order.stream()
-                    .filter(policies::containsKey).toList();
-            if (!groups.keySet().containsAll(storage.indexedGroups()))
-                throw new IllegalArgumentException("Index Group unavailable");
-            this.catalog = new DefaultWorkerMatchingCatalog(budget, this.pools, clock, this.policies,
-                    this.functions, this.groups, poolOrder, globalFunctions, dependencies, kinds,
+            this.leaseMetricSuppliers = Map.copyOf(leaseMetricsMap);
+            this.poolOrder = List.copyOf(order);
+            this.catalog = new DefaultWorkerMatchingCatalog(budget, this.pools, this.clock, this.policies,
+                    this.functions, this.groups, this.poolOrder, globalFunctions, dependencies, kinds,
                     targetMetaMap, this.qualificationMetrics,
                     group -> {
                         this.pools.values().forEach(pool -> pool.clearGroup(group));
@@ -271,12 +243,30 @@ public final class MatchingComposition implements AutoCloseable {
     /** Fixed dependencies, independent of Task demand or current Pool inventory. */
     public static Map<String, Set<String>> indexedProperties(Map<String, MatchingGroup> groups,
             Collection<QualifiedCountryDefinition> definitions) {
-        var phoneFunctions = new HashSet<>(Set.of("worker.phone"));
-        List.copyOf(definitions).forEach(definition -> phoneFunctions.add(definition.phoneFunctionName()));
+        var registrations = List.copyOf(definitions).stream()
+                .map(PoolRegistrations::qualifiedCountry)
+                .toList();
+        return indexedPropertiesForRegistrations(groups, registrations);
+    }
+
+    /** Fixed dependencies derived from startup {@link PoolRegistration} units. */
+    public static Map<String, Set<String>> indexedPropertiesForRegistrations(Map<String, MatchingGroup> groups,
+            Collection<PoolRegistration> registrations) {
+        var captured = List.copyOf(Objects.requireNonNull(registrations));
         var indexes = new LinkedHashMap<String, Set<String>>();
         groups.forEach((group, config) -> {
-            boolean phone = config.functions().stream().anyMatch(phoneFunctions::contains);
-            indexes.put(group, phone ? Set.of("phone") : Set.of());
+            var required = new LinkedHashSet<String>();
+            if (config.functions().contains(DIRECT_PHONE_FUNCTION)) {
+                required.add("phone");
+            }
+            for (var registration : captured) {
+                registration.companionFunctionPropertyIndexes().forEach((fnName, props) -> {
+                    if (config.functions().contains(fnName)) {
+                        required.addAll(props);
+                    }
+                });
+            }
+            indexes.put(group, Set.copyOf(required));
         });
         return Collections.unmodifiableMap(indexes);
     }
@@ -297,9 +287,7 @@ public final class MatchingComposition implements AutoCloseable {
 
     public Map<String, Object> leaseMetrics() {
         var result = new LinkedHashMap<String, Object>();
-        policies.forEach((name, policy) -> {
-            if (policy instanceof PartitionedLeasePoolPolicy leased) result.put(name, leased.metrics());
-        });
+        leaseMetricSuppliers.forEach((name, supplier) -> result.put(name, supplier.get()));
         result.put("inventory", budget.diagnostics());
         return Collections.unmodifiableMap(result);
     }
@@ -327,8 +315,21 @@ public final class MatchingComposition implements AutoCloseable {
             Collection<QualifiedCountryDefinition> qualifiedDefinitions,
             Collection<PartitionedLeasePoolDefinition> leaseDefinitions,
             Collection<TargetPoolDefinition> targetPoolDefinitions) {
-        var captured = List.copyOf(qualifiedDefinitions);
-        var storage = new FactsIndexStore(client, keyspace, indexedProperties(groups, captured));
-        return new MatchingComposition(storage, groups, System::currentTimeMillis, definitions, captured, leaseDefinitions, targetPoolDefinitions);
+        return create(client, keyspace, groups, PoolRegistrations.standard(
+                definitions, qualifiedDefinitions, leaseDefinitions, targetPoolDefinitions));
+    }
+
+    public static MatchingComposition create(RedisClient client, RedisKeyspace keyspace,
+            Map<String, MatchingGroup> groups, Collection<PoolRegistration> registrations) {
+        var captured = List.copyOf(Objects.requireNonNull(registrations));
+        var storage = new FactsIndexStore(client, keyspace, indexedPropertiesForRegistrations(groups, captured));
+        return new MatchingComposition(storage, groups, System::currentTimeMillis, captured);
+    }
+
+    private static String requireNonBlank(String value, String name) {
+        if (value == null || value.isBlank()) {
+            throw new IllegalArgumentException(name + " must be non-blank");
+        }
+        return value;
     }
 }

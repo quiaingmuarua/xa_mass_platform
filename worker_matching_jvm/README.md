@@ -531,10 +531,50 @@ explicit Group configuration; functions require their corresponding resource. A
 Group with no Pools can use Identity and an explicitly enabled Phone Index. No
 implicit Pool stock or managed supply is created.
 
-The stable rotation order is `proof-facts`, `country`, name-sorted fixed-window
-Pools, name-sorted TargetPools, `any`, then name-sorted qualified-country Pools. This retains the current
-Messages position. Existing rotation, shared capacity and one-Pool-per-candidate
+The stable rotation order is determined canonically by `(PoolRegistration.refillOrder(), poolName)`:
+`proof-facts` (`10`), `country` (`20`), name-sorted fixed-window Pools (`30`), name-sorted TargetPools (`40`),
+name-sorted partitioned-lease Pools (`50`), `any` (`60`), then name-sorted qualified-country Pools (`70`).
+This retains the existing Messages position. Existing rotation, shared capacity and one-Pool-per-candidate
 generation admission remain unchanged; no fairness or throughput claim is added.
+
+### Extending Worker Pooling (Code-Level Registration Contract)
+
+`MatchingComposition` is a strategy-agnostic startup host wired from an immutable collection of
+[PoolRegistration](src/main/java/com/xa/mass/workermatching/PoolRegistration.java) units (with all five
+existing families adapted in [PoolRegistrations](src/main/java/com/xa/mass/workermatching/PoolRegistrations.java)).
+Registration is startup-immutable code assembly—there is no runtime registration API or dynamic Pool registry.
+
+Every Pool strategy sits along four orthogonal axes:
+
+1. **Read source & trust boundary**: `None` (`any`), `WorkerFacts` (Worker-reported attributes), or
+   `PlatformProperties` (platform/external state written via `WorkerProperties.patchWorkerPlatformProperties`).
+   Both `refill` and `take` are strictly read-only with respect to Facts and Platform Properties; write-side
+   counters, scores, and cooldown updates remain outside Pool strategies.
+2. **Qualification & bucketing**: Pure qualification over caller-offered identities and optional bucket-key
+   projection (plus optional deferred `availableAt` within the 60-second admission TTL via `offerSharedBatch`).
+   Fallible reads and validation must finish before admitting into `WorkerCandidatePool`.
+3. **Bounded local ordering vs. non-global Top-K**: In-memory candidate pools retain only a bounded 60-second
+   window of Pacer-offered generations (bucketed FIFO by default, with discrete bucket tiers when needed).
+   Pool strategies must **never** attempt global Top-K scans across all Workers or inspect Kernel Scores;
+   fairness and execution admission remain owned by Pacer and Kernel.
+4. **Controlled assembly & TCK verification**: `MatchingComposition` allocates each enabled
+   `WorkerCandidatePool(clock, budget)` and passes only [PoolAssemblyContext](src/main/java/com/xa/mass/workermatching/PoolAssemblyContext.java)
+   (read-only Facts/snapshot readers, shared `clock`, `PlatformLeaseState`, and shared `PropertyIndex`).
+   Strategies never receive `RedisClient`, `FactsIndexStore`, `CandidateBudget`, `WorkerScoreCore`, or custom
+   purge callbacks—so `purgeWorkerGroup` and `purgeWorker` automatically reclaim all stock and budget.
+
+To add a new code-level Pool strategy without modifying `MatchingComposition`, `DefaultWorkerMatchingCatalog`,
+`kernel_jvm`, or `kernel_pacer_jvm`:
+
+1. Implement `PoolRefillPolicy` (extending `PoolMaintenance` when standard single-bucket or multi-bucket
+   qualification fits) and its read-only `QueryFunction`.
+2. Wrap them in a `PoolRegistration` declaring `poolName`, `kind`, `poolFunctionNames`, optional
+   `companionFunctionPropertyIndexes`, `refillOrder` (defaults to `ORDER_SELECTIVE = 40`, ahead of fallback
+   `any` at `ORDER_FALLBACK = 60`), and optional `validateGroups`.
+3. Supply the `PoolRegistration` in startup assembly and enable its Pool/function names in `MatchingGroup`.
+4. Add a fixture in [PoolStrategyContractTest](src/test/java/com/xa/mass/workermatching/PoolStrategyContractTest.java)
+   (TCK) to prove local-only normalization, empty-call no-ops, opaque fence preservation, Group isolation,
+   validate-before-admit atomicity, `maxAccepted`/budget bounds, read-only observation, and complete purge.
 
 ## Country Facts and Memory Buckets
 
