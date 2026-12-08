@@ -35,6 +35,8 @@ import com.xa.mass.kernel.score.WorkerScoreCore.WorkerScorePolarity;
 import static com.xa.mass.kernel.score.redis.WorkerScoreRedisFixture.*;
 import com.xa.mass.server.assembly.pacer.KernelPacerAssembly;
 import com.xa.mass.server.task.call.TaskRpcResultProbe;
+import com.xa.mass.server.task.retention.TaskRetentionService;
+import com.xa.mass.server.testing.TaskCallers;
 import com.xa.mass.server.testsupport.RedisTestScope;
 import com.xa.mass.server.assembly.runtime
         .ServerConfiguredRuntimeLifecycleHost;
@@ -99,7 +101,7 @@ import tools.jackson.databind.json.JsonMapper;
 @Tag("runtime-boundary")
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class RuntimeBoundaryIntegrationTest {
-    private static final TaskCaller TASK_CALLER = com.xa.mass.server.testing.TaskCallers.caller("proof", "admin");
+    private static final String ADMIN_KEY = TaskCallers.devKey("proof");
 
     @TestConfiguration(proxyBeanMethods=false)
     static class MatchingTestAssembly {
@@ -257,6 +259,9 @@ class RuntimeBoundaryIntegrationTest {
     private TaskRpcResultProbe taskRpcResultProbe;
 
     @Autowired
+    private TaskRetentionService retention;
+
+    @Autowired
     private ServerConfiguredRuntimeLifecycleHost workerAssemblyLifecycleHost;
 
     @MockitoSpyBean
@@ -307,8 +312,8 @@ class RuntimeBoundaryIntegrationTest {
         for (String group : groups.keySet()) {
             registry.add("xa.mass.project-assembly.projects[0].targeted-bindings[0].worker-group-ids[" + groupIndex++ + "]", () -> group);
         }
-        registry.add("xa.mass.project-assembly.projects[0].targeted-bindings[0].worker-group-ids[" + groupIndex++ + "]", () -> "raw-direct-boundary");
         registry.add("xa.mass.project-assembly.projects[0].targeted-bindings[0].worker-group-ids[" + groupIndex++ + "]", () -> "raw-pool-boundary");
+        registry.add("xa.mass.control-plane.database-path", () -> "./build/control-plane-fixtures/" + REDIS_TEST_SCOPE.scope() + ".sqlite");
         registry.add("xa.mass.redis.url", () -> REDIS_URL);
         for(String group:List.of("group-refill-b",SERVICEABILITY_WORKER_GROUP_ID)) {
             registry.add("xa.mass.worker-matching.groups["+group+"].pools[0]",()->"any");
@@ -792,49 +797,101 @@ class RuntimeBoundaryIntegrationTest {
     }
 
     @Test
-    void declaredProjectExecutesRawFiniteInputsThroughIdentityAndPool() throws Exception {
+    void newProjectRunsAnOperatorTaskOnANewWorkerGroupAndCanBeDeleted() throws Exception {
+        String runId = UUID.randomUUID().toString();
+        String project = "raw-project-" + runId;
+        String group = "raw-group-" + runId;
+        String user = "rawowner";
+        String projectPath = "/api/v1/projects/" + project;
+        var created = send("POST", "/api/v1/projects", Jsons.toJson(Map.of("projectId", project,
+                "targetedBindings", List.of(Map.of("workerGroupIds", List.of(group))))));
+        assertThat(created.statusCode()).isEqualTo(200);
+        var binding = JSON.readTree(created.body());
+        assertThat(binding.get("projectId").asText()).isEqualTo(project);
+        assertThat(binding.get("workerGroupIds").valueStream().map(id -> id.asText()).toList()).containsExactly(group);
+
+        assertThat(send("POST", "/api/v1/users", Jsons.toJson(Map.of("userId", user, "displayName", user,
+                "role", "operator", "projectIds", List.of(project)))).statusCode()).isEqualTo(200);
+        var issued = send("POST", "/api/v1/users/" + user + "/access-key", null);
+        assertThat(issued.statusCode()).isEqualTo(200);
+        String key = JSON.readTree(issued.body()).get("accessKey").asText();
+        String task = executeRawFiniteTask(project, group, "workerId", key);
+
+        // Remove the independent user-grant blocker so the refusal must come from this Task.
+        assertThat(send("PUT", "/api/v1/users/" + user, Jsons.toJson(Map.of("displayName", user,
+                "role", "operator", "projectIds", List.of()))).statusCode()).isEqualTo(200);
+        var blocked = send("DELETE", projectPath, null);
+        assertThat(blocked.statusCode()).isEqualTo(409);
+        assertThat(JSON.readTree(blocked.body()).get("code").asInt()).isEqualTo(18015);
+
+        var retained = send("GET", projectPath + "/tasks", null);
+        assertThat(retained.statusCode()).isEqualTo(200);
+        var entries = JSON.readTree(retained.body()).get("tasks");
+        assertThat(entries.size()).isOne();
+        var entry = entries.get(0);
+        assertThat(entry.get("taskId").asText()).isEqualTo(task);
+        assertThat(entry.get("scoreBand").asText()).isEqualTo("terminal");
+        assertThat(entry.at("/task/metadata/userId").asText()).isEqualTo(user);
+        long expiresAt = entry.at("/retention/expiresAtMillis").asLong();
+        assertThat(retention.maintain(task, expiresAt).retention().phase()).isEqualTo("PURGED");
+        assertThat(send("DELETE", projectPath, null).statusCode()).isEqualTo(204);
+        var remaining = send("GET", "/api/v1/projects", null);
+        assertThat(remaining.statusCode()).isEqualTo(200);
+        assertThat(JSON.readTree(remaining.body()).valueStream().map(row -> row.get("projectId").asText()).toList())
+                .contains("boundary").doesNotContain(project);
+    }
+
+    @Test
+    void declaredProjectExecutesRawFiniteInputThroughPool() throws Exception {
+        executeRawFiniteTask("boundary", "raw-pool-boundary", "worker.any", ADMIN_KEY);
+    }
+
+    private String executeRawFiniteTask(String project, String group, String selector, String key) throws Exception {
         String event = "extension.worker.raw.boundary";
-        for (String group : List.of("raw-direct-boundary", "raw-pool-boundary")) {
-            assertThat(send("POST", "/api/v1/tasks", Jsons.toJson(Map.of("requestId", UUID.randomUUID().toString(),
-                    "projectId", "boundary", "workerGroupId", group, "refill", List.of()))).statusCode()).isEqualTo(400);
-            assertThat(send("POST", "/api/v1/worker-groups/" + group + ":register",
-                    Jsons.toJson(Map.of("eventCodes", List.of(event)))).statusCode()).isEqualTo(200);
-            var available = send("GET", "/api/v1/projects/boundary/worker-groups", null);
-            assertThat(available.statusCode()).isEqualTo(200);
-            assertThat(available.body()).contains(group);
-            var handler = WorkerEventDefinition.extension("raw.boundary", WorkerEventParameterResolvers.jsonMap(),
-                    input -> "原始文本\n" + Jsons.toJson(new java.util.TreeMap<>(input)));
-            var facts = Map.of("fixture", "raw-boundary");
-            try (var worker = JavaWorker.create(URI.create("http://127.0.0.1:" + port), group, "raw-boundary-host",
-                    WorkerTransportType.WEBSOCKET, () -> facts, List.of(handler),
-                    WorkerConnectionOptions.of(Duration.ofSeconds(2), connectionPolicy()))) {
-                worker.start(); awaitCondition(() -> worker.snapshot().workerId() != null);
-                String workerId = worker.snapshot().workerId();
-                awaitRuntimeProperties(group, workerId, WEBSOCKET_ENDPOINT_MANAGER_ID, facts);
-                boolean pool = group.equals("raw-pool-boundary");
-                var refill = pool ? List.of(Map.of("poolName", "any", "target", Map.of(), "count", 100)) : List.of();
-                var created = send("POST", "/api/v1/tasks", Jsons.toJson(Map.of("requestId", UUID.randomUUID().toString(),
-                        "projectId", "boundary", "workerGroupId", group, "refill", refill)));
-                assertThat(created.statusCode()).isEqualTo(200);
-                String task = JSON.readTree(created.body()).get("taskId").asText();
-                var input = Map.of("registered", "opaque-not-a-scenario-answer", "nested", List.of("你好", true, 7));
-                String expected = "原始文本\n" + Jsons.toJson(new java.util.TreeMap<>(input));
-                var items = List.of(Map.of("messageId", "raw-1", "eventCode", event, "payload", input,
-                        "workerSelector", Map.of("executorName", pool ? "worker.any" : "workerId", "input", pool ? Map.of() : workerId)));
-                assertThat(send("POST", "/api/v1/tasks/" + task + "/items", Jsons.toJson(items)).statusCode()).isEqualTo(200);
-                assertThat(send("POST", "/api/v1/tasks/" + task + "/approve", Jsons.toJson(Map.of("expectedItemCount", 1))).statusCode()).isEqualTo(200);
-                var exported = awaitTaskExport(task);
-                assertThat(JSON.readTree(exported.body().strip()).get("opaqueResultPayload").asText()).isEqualTo(expected);
-                var preview = send("GET", "/api/v1/tasks/" + task + "/results:preview", null);
-                assertThat(preview.statusCode()).isEqualTo(200);
-                var body = JSON.readTree(preview.body());
-                assertThat(body.get("truncated").asBoolean()).isFalse();
-                assertThat(body.get("results").size()).isEqualTo(1);
-                assertThat(body.get("results").get(0).get("result").get("opaqueResultPayload").asText()).isEqualTo(expected);
-                var saved = taskCatalog.loadTaskAllocationDescriptors(List.of(task)).get(task);
-                assertThat(saved.metadata()).containsEntry("server.projectId", "boundary").containsEntry("server.inputOwner", "raw");
-                assertThat(saved.metadata()).doesNotContainKey("scenario");
-            }
+        var missing = sendWithKey(key, "POST", "/api/v1/tasks", Jsons.toJson(Map.of("requestId", UUID.randomUUID().toString(),
+                "projectId", project, "workerGroupId", group, "refill", List.of())));
+        assertThat(missing.statusCode()).isEqualTo(400);
+        assertThat(JSON.readTree(missing.body()).get("code").asInt()).isEqualTo(12011);
+        assertThat(send("POST", "/api/v1/worker-groups/" + group + ":register",
+                Jsons.toJson(Map.of("eventCodes", List.of(event)))).statusCode()).isEqualTo(200);
+        var available = sendWithKey(key, "GET", "/api/v1/projects/" + project + "/worker-groups", null);
+        assertThat(available.statusCode()).isEqualTo(200);
+        assertThat(available.body()).contains(group);
+        var host = new AtomicReference<JavaWorker>();
+        var handler = WorkerEventDefinition.extension("raw.boundary", WorkerEventParameterResolvers.jsonMap(),
+                input -> host.get().snapshot().workerId() + "\n原始文本\n" + Jsons.toJson(new java.util.TreeMap<>(input)));
+        var facts = Map.of("fixture", "raw-boundary");
+        try (var worker = JavaWorker.create(URI.create("http://127.0.0.1:" + port), group, "raw-boundary-host",
+                WorkerTransportType.WEBSOCKET, () -> facts, List.of(handler),
+                WorkerConnectionOptions.of(Duration.ofSeconds(2), connectionPolicy()))) {
+            host.set(worker);
+            worker.start(); awaitCondition(() -> worker.snapshot().workerId() != null);
+            String workerId = worker.snapshot().workerId();
+            awaitRuntimeProperties(group, workerId, WEBSOCKET_ENDPOINT_MANAGER_ID, facts);
+            boolean pool = selector.equals("worker.any");
+            var refill = pool ? List.of(Map.of("poolName", "any", "target", Map.of(), "count", 100)) : List.of();
+            var created = sendWithKey(key, "POST", "/api/v1/tasks", Jsons.toJson(Map.of("requestId", UUID.randomUUID().toString(),
+                    "projectId", project, "workerGroupId", group, "refill", refill)));
+            assertThat(created.statusCode()).isEqualTo(200);
+            String task = JSON.readTree(created.body()).get("taskId").asText();
+            var input = Map.of("registered", "opaque-not-a-scenario-answer", "nested", List.of("你好", true, 7));
+            String expected = workerId + "\n原始文本\n" + Jsons.toJson(new java.util.TreeMap<>(input));
+            var items = List.of(Map.of("messageId", "raw-1", "eventCode", event, "payload", input,
+                    "workerSelector", Map.of("executorName", selector, "input", pool ? Map.of() : workerId)));
+            assertThat(sendWithKey(key, "POST", "/api/v1/tasks/" + task + "/items", Jsons.toJson(items)).statusCode()).isEqualTo(200);
+            assertThat(sendWithKey(key, "POST", "/api/v1/tasks/" + task + "/approve", Jsons.toJson(Map.of("expectedItemCount", 1))).statusCode()).isEqualTo(200);
+            var exported = awaitTaskExport(task, key);
+            assertThat(JSON.readTree(exported.body().strip()).get("opaqueResultPayload").asText()).isEqualTo(expected);
+            var preview = sendWithKey(key, "GET", "/api/v1/tasks/" + task + "/results:preview", null);
+            assertThat(preview.statusCode()).isEqualTo(200);
+            var body = JSON.readTree(preview.body());
+            assertThat(body.get("truncated").asBoolean()).isFalse();
+            assertThat(body.get("results").size()).isEqualTo(1);
+            assertThat(body.get("results").get(0).get("result").get("opaqueResultPayload").asText()).isEqualTo(expected);
+            var saved = taskCatalog.loadTaskAllocationDescriptors(List.of(task)).get(task);
+            assertThat(saved.metadata()).containsEntry("server.projectId", project).containsEntry("server.inputOwner", "raw");
+            assertThat(saved.metadata()).doesNotContainKey("scenario");
+            return task;
         }
     }
 
@@ -2562,12 +2619,15 @@ class RuntimeBoundaryIntegrationTest {
         throw new AssertionError("TaskItem success result was not stored");
     }
 
-    private HttpResponse<String> awaitTaskExport(String taskId)
-            throws Exception {
+    private HttpResponse<String> awaitTaskExport(String taskId) throws Exception {
+        return awaitTaskExport(taskId, ADMIN_KEY);
+    }
+
+    private HttpResponse<String> awaitTaskExport(String taskId, String key) throws Exception {
         long deadline = System.nanoTime()
                 + RESULT_CONVERGENCE_TIMEOUT.toNanos();
         while (System.nanoTime() < deadline) {
-            HttpResponse<String> response = send(
+            HttpResponse<String> response = sendWithKey(key,
                     "POST",
                     "/api/v1/tasks/" + taskId + "/results:export",
                     null
@@ -2619,10 +2679,14 @@ class RuntimeBoundaryIntegrationTest {
             String path,
             String body
     ) throws Exception {
-        return send(TASK_CALLER, method, path, body);
+        return sendWithKey(ADMIN_KEY, method, path, body);
     }
 
     private HttpResponse<String> send(TaskCaller caller, String method, String path, String body) throws Exception {
+        return sendWithKey(caller == null ? ADMIN_KEY : TaskCallers.devKey(caller.userId()), method, path, body);
+    }
+
+    private HttpResponse<String> sendWithKey(String key, String method, String path, String body) throws Exception {
         HttpRequest.BodyPublisher publisher = body == null
                 ? HttpRequest.BodyPublishers.noBody()
                 : HttpRequest.BodyPublishers.ofString(
@@ -2632,8 +2696,7 @@ class RuntimeBoundaryIntegrationTest {
         HttpRequest.Builder request = HttpRequest.newBuilder()
                 .uri(URI.create("http://127.0.0.1:" + port + path))
                 .method(method, publisher);
-        // Exempt Worker routes ignore the key; every other route is admitted by the caller's public development key.
-        request.header("Authorization", "Bearer " + com.xa.mass.server.testing.TaskCallers.devKey(caller == null ? "proof" : caller.userId()));
+        request.header("Authorization", "Bearer " + key);
         if (body != null) {
             request.header("Content-Type", "application/json");
         }
