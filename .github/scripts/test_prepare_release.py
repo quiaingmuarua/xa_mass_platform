@@ -208,6 +208,12 @@ class ReleasePromotionTest(unittest.TestCase):
         self.assertTrue(expected.startswith("# XA Mass 4.13 release"))
         self.assertEqual(expected, release.release_contract("4.13.0"))
 
+    def test_current_four_fourteen_contract_is_read_from_repository(self):
+        contract = release.ROOT / "distribution/server/RELEASE-4.14.md"
+        expected = contract.read_text(encoding="utf-8")
+        self.assertTrue(expected.startswith("# XA Mass 4.14 release"))
+        self.assertEqual(expected, release.release_contract("4.14.0"))
+
     def test_preflight_checks_workflow_version_and_reports_missing_manual_proof(self):
         with patch.object(release, "distribution_workflow_version", return_value="4.11.0"), \
              patch.object(release, "api", return_value={"status": "identical"}), \
