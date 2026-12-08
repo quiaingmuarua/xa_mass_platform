@@ -1,7 +1,11 @@
 # XA Mass 4.14 release and upgrade contract
 
-Status: current 4.14 release input. Published artifacts remain immutable. Actual
-host installation state belongs to the host records reached through the
+Status: current 4.14 release input. 4.14.0 is published and its retained-scope
+GCP upgrade (`control-plane.sqlite` `v3` → `v4` in-place migration adding
+`cp_pools` and Nginx staging ingress update for `/api/v1/pools`) completed on
+2026-12-08; temporary upgrade-material cleanup was confirmed at 12:18 UTC.
+Published artifacts remain immutable. Actual host installation state belongs to
+the host records reached through the
 [Release Preview guide](../../doc/guide/operations/deploy.md#release-preview).
 
 ## Release preparation
@@ -63,6 +67,21 @@ separate recorded facts.
   - Clarified Runtime-first value layers, requirement escalation ladder, and
     streamlined execution entry points.
 
+4.14.0 was published from merged commit
+`2667fc1b09eb2327fd27cc12c18391b6bd66abdc` through
+[complete manual Proof 48054466440](https://github.com/quiaingmuarua/xa_mass_platform/actions/runs/48054466440),
+attempt 1, with all 15 jobs successful, including SMS Reception Preview.
+[Promotion 48057062466](https://github.com/quiaingmuarua/xa_mass_platform/actions/runs/48057062466)
+promoted those exact Proof ZIPs to
+[Release 4.14.0](https://github.com/quiaingmuarua/xa_mass_platform/releases/tag/v4.14.0)
+(Release ID `473682481`, Runtime Asset ID `850303335`).
+
+| ZIP | SHA256 |
+| --- | --- |
+| `xa-mass-server-runtime-4.14.0.zip` | `0308ff775f8fe9ffd0ca1a15759399b64d57d8c3ec5111c2ee499b66894313cf` |
+| `xa-mass-worker-sdk-4.14.0.zip` | `7c2d757f4033b254a7d06d7279c23292a9602d64c3ca1de855b5750c554248ed` |
+| `xa-mass-worker-simulator-4.14.0.zip` | `fc57542f96b93b51c699f8bd22d661b6a4291629fc508cdd1bd6c82113030f54` |
+
 ### Upgrade constraints from 4.13.0 (Release Preview in-place upgrade)
 
 Upgrading an existing 4.13.0 Release Preview Runtime to 4.14.0 is a **non-breaking
@@ -104,3 +123,40 @@ existing `staging-rpc` canary RPC channel
      `batch-checks` `staging-target-registration`), then run
      `upgrade_host.py cleanup` to remove retired `v4.13.0` and temporary backup
      files.
+
+### Accepted deployment and closeout (2026-12-08)
+
+The 2026-12-08 GCP Release Preview upgrade (`upgrade-4.14.0-20261208T121537Z`)
+installed the immutable `v4.14.0` Runtime archive (PID `1853549`, commit
+`2667fc1b0`), preserved `/etc/xa-mass/runtime.yaml` unchanged, re-rendered and
+reloaded `/etc/nginx/nginx.conf` (SHA256
+`ef85b3e814b64654604d819ea7142434efcbced86939495e7cdd83cf2faf7059`, adding
+`GET/POST /api/v1/pools` and `DELETE /api/v1/pools/{poolName}`, zero `nginx -t`
+warnings), and upgraded `/var/lib/xa-mass/control-plane.sqlite` in place from
+`user_version=3` to `4` (adding `cp_pools`).
+
+Post-upgrade verification confirmed:
+
+- `verify_upgrade.py` passed (`2026-12-08T12:16:29Z`, zero failures): loopback
+  readiness `200`, Prometheus `200` (`190` `xa_mass_*` lines), public SPA routes
+  `200`, public Prometheus `404`, unauth `401`, admin `worker-pools/summary`
+  `200` (`poolCount=7`, `resident=0`), standing fleet convergence
+  (`persistent-workers=1000/1000`, `staging-java-workers=200/200`), both SQLite
+  databases `quick_check=ok` in `WAL` mode, and `nginx -t` with `0` warnings.
+- Live public admin dynamic Pool lifecycle on `https://staging.xamass.net`:
+  unauthenticated `GET /api/v1/pools` returned `401`; admin `GET /api/v1/pools`
+  returned `200` (`writable=true`, `supportedTypes=[ANY, WINDOW, TARGET, QUALITY]`);
+  `POST /api/v1/pools` created temporary `QUALITY` Pool `accept-414-quality-smoke`
+  (`200`, `functionName=pool.accept-414-quality-smoke`), which immediately
+  surfaced `quality={scoreProperty: "qualityScore", minScore: 80, maxScore: 100}`
+  in `/api/v1/runtime-view/worker-pools/summary`, registered `9`
+  `xa_mass_matching_pool_qualification_total` series on loopback
+  `/actuator/prometheus`, and added `pool:accept-414-quality-smoke` to
+  `staging-java-workers` protection reasons; `DELETE /api/v1/pools/accept-414-quality-smoke`
+  returned `204` (idempotent repeat `204`) and removed all `9` Prometheus
+  series (`0` remaining).
+- [Staging Hourly Canary 48058006729](https://github.com/quiaingmuarua/xa_mass_platform/actions/runs/48058006729)
+  passed in 1m29s against live `v4.14.0`.
+- `upgrade_host.py cleanup` completed at `2026-12-08T12:18:49Z`, removing
+  retired `v4.13.0`, `/var/tmp/xa-mass-backup-v4.14.0-20261208T121537Z` and
+  `/tmp/xa-upgrade-4.14.0`; only `/opt/xa-mass/releases/v4.14.0` remains.
