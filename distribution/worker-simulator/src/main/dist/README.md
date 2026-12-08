@@ -198,8 +198,10 @@ origins, Project, Adapter, two Group IDs, their administrator-provided `rpcTaskI
 and Server deployment declaration, then
 provide the referenced private operator and Worker credential files. Relative file
 paths resolve against that configuration, not the shell directory. The Runtime
-operator must already have supplied the MD5 event, Any Pool/query, Group/Project
-bindings and access; an administrator must provision the two RPC channels first.
+operator must have access to the named Project. Both Groups need the MD5 event
+and the `any` Pool with its `worker.any` query. On **each** Group the Project
+must authorize `any` in `poolBindings` and `workerId` in `targetedBindings`.
+An administrator prepares one `any` RPC channel per Group for the operator.
 The runner only reads and validates the supplied Tasks, never provisions or closes
 them. No administrator key is required on the consumer.
 

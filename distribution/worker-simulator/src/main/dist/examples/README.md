@@ -50,9 +50,11 @@ Copy it outside the kit and replace every deployment coordinate, including the
 Server version, full commit and configuration identity. Relative file paths resolve
 against this configuration's directory, independently of the shell directory.
 
-Use two distinct Group IDs with existing Any supply/query and MD5 declarations,
-an access key granted to the named Project, and `rpcTaskIds` referencing the two
-administrator-provisioned RPC channels (`POST /api/v1/tasks/rpc` with `ownerUserId`
+Use two distinct Group IDs with the MD5 event and the `any` Pool and `worker.any`
+query enabled. Grant the operator access to the named Project. For both Groups,
+authorize `any` in the Project's `poolBindings` and `workerId` in its
+`targetedBindings`. Set `rpcTaskIds` to the two administrator-provisioned
+`any` channels, one per Group (`POST /api/v1/tasks/rpc` with `ownerUserId`
 set to that operator user). The deployed runner only validates those pre-provisioned
 channels via read-only `GET`; it never creates RPC Tasks. The recorded assignment ceiling
 uses the production default `100` in the template; replace it if the recorded

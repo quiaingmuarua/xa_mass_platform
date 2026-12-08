@@ -57,8 +57,8 @@ consumer 默认还启用 Batch Checks；只装配 Messages 时显式设置 `batc
 `MessageWorkerSupply` 集中 Project、发送事件、Pool、查询名称和 Worker 资格字段。
 严格配置 `xa.mass.scenarios.messages.applications` 是非空有序列表，每项包含 `id`、
 `label`、`worker-group-id`；应用 ID 与 Group ID 分别唯一，无隐式默认或旧单 Group 路径。
-模块从同一份不可变配置生成 Catalog、一个 `messages` Project 的 Group 列表、
-资源需求和创建映射。标签只作展示，不参与创建指纹。
+模块从这份配置生成 Catalog、资源需求和创建映射，并为 `messages` Project 在这些 Group 上
+声明 `messaging` Pool 和无池定向函数 `workerId`。标签只作展示，不参与创建指纹。
 
 `MessageCampaignsScenarioConfiguration` 注册现有纯数据 `QualifiedCountryDefinition`，
 Pool=`messaging`、库存查询=`worker.messaging.available`；Worker Properties 中
@@ -220,7 +220,8 @@ Redis Owner 证明展示字段 create-only、创建时间不刷新和数量命�
 
 ## Project ownership
 
-场景贡献不可变 Project 和资源需求声明，由 Server 组合配置列表与模块声明并统一准备目录；
+Server 将模块声明的 `messages` Project 与宿主 Project 合入当前目录。宿主声明的来源遵循
+[Server 的目录持久化规则](../../server_jvm/README.md#projects-and-explicit-rpc-tasks)。
 场景不直接创建资源，所有新消息任务使用 projectId=messages。重复 Project 声明包括相同
 内容均拒绝启动。现有外部配置应删除 `messages` Project 列表项，并设置显式 applications 绑定；
 SMS 的现有装配不迁移。Project／Group／managed refill 不变时无需迁移或清理业务数据，

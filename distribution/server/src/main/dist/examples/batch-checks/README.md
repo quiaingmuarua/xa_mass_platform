@@ -87,7 +87,9 @@ It never adds Projects, enables Pools, tops up credit or submits Tasks.
 
 Configure the real Android consumer against this Server/Adapter using the same
 verified candidate Runtime/SDK pair. For its dual-ZIP launcher, explicitly supply
-both `--runtime-config` and `--groups`; the file owns the host Project list.
+both `--runtime-config` and `--groups`. This example loads its host Projects
+from YAML. Deployments with control-plane SQLite import those declarations once,
+then load the stored Project directory on restart.
 An already built App must target these API/Adapter coordinates. An emulator may
 use explicit ADB reverse mappings; retain and restore pre-existing mappings.
 

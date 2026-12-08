@@ -128,10 +128,12 @@ profile or add application Controllers; Frontend owns its rendering and navigati
 `xa.mass.users.seed` selects the Server user directory seed, and optional
 `xa.mass.control-plane.database-path` (`XA_MASS_CONTROL_PLANE_DATABASE`, blank by default)
 enables the Server-owned WAL control-plane SQLite database (`control-plane.sqlite`,
-schema `user_version=3`, upgrading `v1` and `v2` in place). Users bootstrap from
+schema `user_version=4`, upgrading `v1` through `v3` in place). Users bootstrap from
 `xa.mass.users.seed` and host Projects from `xa.mass.project-assembly.projects`.
 The Project import records `cp_project_bootstrap` so deleting the last Project
-preserves an empty directory across restarts. Directory reads use in-memory snapshots.
+preserves an empty directory across restarts. Server replays dynamic Pool definitions
+from `cp_pools` into Matching before resolving the stored Project bindings.
+Directory reads use in-memory snapshots.
 Administrators create non-exclusive control-plane Projects with `POST /api/v1/projects`,
 edit bindings with `PUT /api/v1/projects/{projectId}`, and remove unused Projects with
 `DELETE /api/v1/projects/{projectId}`. Module Beans and Projects with an exclusive input
@@ -169,8 +171,11 @@ SCENARIO_LAB settings. Runners explicitly load that fixture before lane overlays
 it is not a production profile or packaged application resource.
 External consumers register their own Groups through host initialization or the public API;
 enabled-business dependencies must exist before startup validation. The profile embeds
-no Group bindings or Worker capabilities. Groups without a task-rpc refill
-override save empty managed supply and may use Identity without a Pool.
+no Group bindings or Worker capabilities. Raw RPC preparation uses the request's
+explicit `refill`. When omitted, supply comes from the Group's
+`xa.mass.task-rpc.refill-by-worker-group` default, or is empty if none is configured.
+Empty supply requires Targeted access on the Group. Each call then requires
+Project authorization for its non-pool selector, such as `workerId`.
 
 [Preview delivery](../distribution/server/PREVIEW.md#archive-delivery) copies the
 preview profile from this source and verifies it against the packaged resource.

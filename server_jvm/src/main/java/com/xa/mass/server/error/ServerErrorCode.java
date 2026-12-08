@@ -19,7 +19,7 @@ public enum ServerErrorCode {
     PROJECT_DIRECTORY_UNAVAILABLE(18013, "Project directory storage is unavailable; reload the directory before retrying"),
     PROJECT_HAS_GRANTS(18014, "Remove explicit user grants before deleting this Project"),
     PROJECT_HAS_TASKS(18015, "Close or reclaim remaining Tasks before deleting this Project"),
-    WORKER_GROUP_DECLARED(18016, "Remove Project bindings and startup declarations before deleting this WorkerGroup"),
+    WORKER_GROUP_DECLARED(18016, "Remove any Project bindings, dynamic Pool bindings and startup declarations that reference this WorkerGroup before deleting it"),
     INVALID_POOL_REQUEST(18017, "Pool directory request is invalid"),
     POOL_DIRECTORY_CONFLICT(18018, "Pool directory is read-only, Pool is startup-configured, or Pool/function name already exists"),
     POOL_DIRECTORY_UNAVAILABLE(18019, "Pool directory storage is unavailable; reload before retrying"),

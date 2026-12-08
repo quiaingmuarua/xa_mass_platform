@@ -43,7 +43,7 @@ public class WorkerGroupRegistrationController {
     }
 
     @Operation(
-            summary = "List registered WorkerGroups with startup protection and Kernel worker state counts"
+            summary = "List registered WorkerGroups with deletion protection reasons and Kernel Worker state counts"
     )
     @ApiResponses({
             @ApiResponse(
@@ -213,7 +213,7 @@ public class WorkerGroupRegistrationController {
             ),
             @ApiResponse(
                     responseCode = "409",
-                    description = "WorkerGroup is still declared by a Project or startup configuration",
+                    description = "A startup declaration, current Project binding or control-plane Pool Instance references this WorkerGroup",
                     content = @Content(schema = @Schema(
                             implementation = ApiErrorResponse.class
                     ))

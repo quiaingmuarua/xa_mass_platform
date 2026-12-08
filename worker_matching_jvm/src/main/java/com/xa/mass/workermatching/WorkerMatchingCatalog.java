@@ -134,15 +134,15 @@ public interface WorkerMatchingCatalog extends WorkerMatching {
         }
     }
 
-    /** Startup enablement only; does not read Facts, inspect stock or promise executable Workers. */
+    /** Pool and function enablement from the current catalog snapshot, independent of Facts and stock. */
     Capabilities capabilities(String workerGroupId);
 
-    /** Startup-configured WorkerGroups that enable the named Pool, sorted canonically. */
+    /** WorkerGroups enabling the named Pool in the current catalog snapshot, sorted canonically. */
     default Set<String> groupsForPool(String poolName) {
         return Set.of();
     }
 
-    /** Startup-immutable TargetPool metadata for a named Pool, or {@code null} if not a TargetPool. */
+    /** TargetPool metadata from the current catalog snapshot, or {@code null} for other or absent Pools. */
     default @Nullable TargetPoolMeta targetPoolMeta(String poolName) {
         return null;
     }

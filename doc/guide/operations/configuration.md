@@ -11,7 +11,8 @@ Status: current configuration ownership guide.
 | --- | --- | --- |
 | HTTP/Adapter 端口、Redis、profile、进程工作目录 | [本地启动器](../../../distribution/server/README.md#source-launch)及 [Boot](../../../server_boot_jvm/README.md#pages-and-configuration) | 启动时解析；所有子进程使用同一份最终坐标 |
 | Project 的 Pool 与无 Pool 定向调度权限 | [Server Project 目录](../../../server_jvm/README.md#projects-and-explicit-rpc-tasks) | 启用控制面 SQLite 后，首次导入宿主声明并记录初始化标记。删空后重启仍为空。管理员可在 `/runtime/projects` 创建和编辑可管理的 Project。撤销显式用户授权、等待任务回收使该 Project 的 Task 目录为空后，即可删除。模块声明由所属 Scenario 维护。 |
-| Group 实际启用的 Matching Pool、查询、窗口和反馈绑定 | [Boot 宿主配置](../../../server_boot_jvm/README.md#project-topology)及 [Matching Owner](../../../worker_matching_jvm/README.md#fixed-resource-composition) | 由宿主装配。Project 绑定限定调用方可使用其中的哪些资源。 |
+| 在已注册 Group 上启用具名 Pool 实例及其查询函数 | [Server Pool 实例目录](../../../server_jvm/README.md#projects-and-explicit-rpc-tasks) | 启用控制面 SQLite 后，管理员可在 Worker 页的「Pool 观测与管理」创建 `ANY`、`WINDOW`、`TARGET` 或 `QUALITY` 实例。Server 保存定义并立即更新 Matching，重启后重新加载。调用方还须获得相应 Project 绑定。 |
+| 启动装配的 Pool、独立查询、属性索引和反馈绑定 | [Boot 宿主配置](../../../server_boot_jvm/README.md#project-topology)及 [Matching Owner](../../../worker_matching_jvm/README.md#fixed-resource-composition) | 由宿主配置和模块声明装配。宿主的具名固定窗口可与反馈一起启用。动态 Pool 读取的窗口、冷却或质量属性仍需各自的数据来源。 |
 | Group catalog 中的事件声明 | [Server Group 准备](../../../server_jvm/README.md#workergroup-and-worker-preparation) | catalog 是声明；不能替代已安装 Handler |
 | Java Worker 的数量、事件、属性、inventory | [Simulator JSON](../../../worker_simulator_jvm/README.md#one-configuration-one-entry) | Host 启动装配；数量调整保留已有身份坐标 |
 | Android Worker 能力与应用生命周期 | [Android Host](../../../xa-android/README.md) | 由独立应用及 SDK 装配 |
@@ -66,7 +67,7 @@ RPC 的消费、Result idle TTL 和可选终态 Item 回收要分别配置和判
 至少需要同时具备：
 
 1. Worker Host 安装对应完整事件名的 Handler。
-2. 宿主注册 Group，并声明事件及所需 Pool/query；窗口资源同时具备配套反馈。
+2. 注册 Group 并声明事件。Batch Checks 在启动和激活时均校验宿主绑定，所需的 Pool 和查询函数须在该 Group 的宿主配置中启用。使用分配窗口时，还需为该事件配置更新窗口属性的反馈。
 3. Batch Checks 配置绑定检查类型、Group、event、refill、selector、参数与正整数单价。
 4. Server 在启动或显式激活时通过宿主依赖校验，执行时有符合查询条件的在线 Worker。
 

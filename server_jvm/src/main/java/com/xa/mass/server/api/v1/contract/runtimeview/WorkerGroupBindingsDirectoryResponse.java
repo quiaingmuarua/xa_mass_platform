@@ -6,7 +6,7 @@ import java.time.Instant;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
 
-/** Startup-associated identities, Project topology, and startup Matching catalog metadata for admin editors. */
+/** Group IDs from startup Matching configuration and current Projects, with startup Pool options and current targeted capabilities. */
 public record WorkerGroupBindingsDirectoryResponse(
         List<String> workerGroupIds,
         List<ProjectTopology> projects,

@@ -564,8 +564,8 @@ deadline and outcome assertions.
 
 Finite Task creation includes `projectId` and a fixture-owned `requestId`; Runtime API clients send the built-in public development access key of their user (`Authorization: Bearer xak_dev_<userId>`) on every `/api/` request and never to Lab or device Host paths; exempt Worker routes ignore it. Approval supplies `{expectedItemCount}` from the fixture input set. Convergence Health and
 Android clients explicitly provision their Server-minted RPC Task IDs through
-`POST /api/v1/tasks/rpc` during setup. Project reads expose Group
-bindings only; Group registration never creates Tasks. Dynamic Matching and
+`POST /api/v1/tasks/rpc` during setup. Project reads expose Pool and Targeted
+bindings and their resolved Worker Groups. Group registration creates no Tasks. Dynamic Matching and
 Loaded Recovery create finite Tasks without preparing RPC Tasks.
 The separate [Worker Call Performance](integrations/worker-call-performance/README.md)
 lane owns its preparation and measurement windows. Its deployed mode only reads
@@ -590,9 +590,10 @@ owns the mechanism. Scenario composition and real assignment-window qualificatio
 also select the [existing finite scenario proof](doc/testing/proof-registry.md#product_coexistence);
 its execution witness does not establish reliable counting or strict quotas.
 
-`GroupWindowBindingsIntegrationTest` uses registered A/B/C with Project and Pool Group sets that differ.
-Project-only membership changes leave resources unchanged; a later explicit Group Pool reference enables the paired query/feedback.
-Raw finite tasks verify allowed intersections, rejected combinations, B's independent Any capability and C through default.
+`GroupWindowBindingsIntegrationTest` exercises authorization and resource enablement on registered Groups A/B/C.
+The `validation` Project gains access to the existing Any Pool on B. Later, a host binding enables the window Pool and
+paired feedback on B. Only `host-ops` can then use that window on B. The fixture also runs it on A through
+`validation` and on C through `host-ops`.
 Selected events update properties even for directed workerId execution; unselected events do not. Actual external config hashes,
 Item queries, raw Results, terminal states and complete JSONL remain independent witnesses.
 The Android lane separately runs `WindowPool` on the verified ZIP/APK chain. Exact qualification boundaries and zero Facts reads on

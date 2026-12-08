@@ -112,14 +112,14 @@ public final class ProjectController {
         return tasks.get(caller, projectId, taskId);
     }
 
-    @Operation(summary = "Read bound Group descriptors and Matching enablement, without Worker discovery")
+    @Operation(summary = "Read bound Groups and the Matching Pools and functions authorized for this Project")
     @GetMapping("/{projectId}/worker-groups")
-    @ApiResponse(responseCode = "200", description = "Bound Group evidence and Matching enablement")
+    @ApiResponse(responseCode = "200", description = "Group descriptors, when registered, and Project-authorized Matching capabilities")
     public List<ProjectWorkerGroupQueryService.ProjectWorkerGroup> groups(@io.swagger.v3.oas.annotations.Parameter(hidden = true) TaskCaller caller, @PathVariable String projectId) {
         return groups.list(projectId);
     }
 
-    @Operation(summary = "Read a configured Project and its bound WorkerGroups")
+    @Operation(summary = "Read a Project's Pool bindings, targeted bindings and resolved WorkerGroups")
     @GetMapping("/{projectId}")
     @ApiResponse(responseCode = "200", description = "Configured Project",
             content = @Content(schema = @Schema(

@@ -10,7 +10,7 @@ import java.util.Optional;
 import org.springframework.stereotype.Service;
 
 /**
- * Read-only Server application capability exposing startup TargetPool dimension metadata
+ * Read-only Server application capability exposing current TargetPool dimension metadata
  * and Matching query/refill normalization to Scenarios without leaking Matching internals.
  */
 @Service

@@ -713,11 +713,11 @@
       "ProjectPoolBindingInput" : {
         "properties" : {
           "allPoolGroups" : {
-            "description" : "When true, binds all startup Matching WorkerGroups enabling poolName",
+            "description" : "When true, resolves all WorkerGroups that enable this Pool when the Project bindings are resolved",
             "type" : "boolean"
           },
           "poolName" : {
-            "description" : "Pool name enabled in startup Matching configuration",
+            "description" : "Name of a Pool enabled in the current Matching catalog",
             "type" : "string"
           },
           "workerGroupIds" : {
@@ -2971,7 +2971,7 @@
         "security" : [ {
           "accessKey" : [ ]
         } ],
-        "summary" : "Read a configured Project and its bound WorkerGroups",
+        "summary" : "Read a Project's Pool bindings, targeted bindings and resolved WorkerGroups",
         "tags" : [ "Tasks" ]
       },
       "put" : {
@@ -3338,7 +3338,7 @@
                 }
               }
             },
-            "description" : "Bound Group evidence and Matching enablement"
+            "description" : "Group descriptors, when registered, and Project-authorized Matching capabilities"
           },
           "400" : {
             "content" : {
@@ -3384,7 +3384,7 @@
         "security" : [ {
           "accessKey" : [ ]
         } ],
-        "summary" : "Read bound Group descriptors and Matching enablement, without Worker discovery",
+        "summary" : "Read bound Groups and the Matching Pools and functions authorized for this Project",
         "tags" : [ "Tasks" ]
       }
     },
@@ -3587,6 +3587,7 @@
     },
     "/api/v1/runtime-view/worker-groups/bindings" : {
       "get" : {
+        "description" : "Returns Project topology, Pool options from startup Matching configuration, and current non-pool Matching functions for the listed Groups.",
         "operationId" : "directory",
         "responses" : {
           "200" : {
@@ -3613,7 +3614,7 @@
         "security" : [ {
           "accessKey" : [ ]
         } ],
-        "summary" : "List startup-associated Groups without Redis, Facts or inventory reads",
+        "summary" : "List Groups from startup Matching configuration and current Project bindings",
         "tags" : [ "Runtime View" ]
       }
     },
@@ -3637,7 +3638,7 @@
                 }
               }
             },
-            "description" : "Registered Group and immutable startup bindings"
+            "description" : "Current Matching capabilities and Project references, host-configured window, target and feedback bindings, and the Group descriptor if registered"
           },
           "400" : {
             "content" : {
@@ -3673,7 +3674,7 @@
         "security" : [ {
           "accessKey" : [ ]
         } ],
-        "summary" : "Read effective WorkerGroup Pool and feedback bindings without reading Facts or stock",
+        "summary" : "Read a Group's Matching capabilities, host-configured bindings and current Projects",
         "tags" : [ "Runtime View" ]
       }
     },
@@ -6643,7 +6644,7 @@
         "security" : [ {
           "accessKey" : [ ]
         } ],
-        "summary" : "List registered WorkerGroups with startup protection and Kernel worker state counts",
+        "summary" : "List registered WorkerGroups with deletion protection reasons and Kernel Worker state counts",
         "tags" : [ "Worker Resources" ]
       }
     },
@@ -6715,7 +6716,7 @@
                 }
               }
             },
-            "description" : "WorkerGroup is still declared by a Project or startup configuration"
+            "description" : "A startup declaration, current Project binding or control-plane Pool Instance references this WorkerGroup"
           },
           "503" : {
             "content" : {

@@ -35,7 +35,7 @@ import tools.jackson.databind.ObjectMapper;
  * Project resource directory served from an immutable volatile in-memory snapshot.
  *
  * <p>Resolves Pool-first bindings ({@code poolBindings}) and unpooled Targeted scheduling bindings
- * ({@code targetedBindings}) against startup {@link WorkerMatchingCatalog} metadata with zero Redis
+ * ({@code targetedBindings}) against the current {@link WorkerMatchingCatalog} with zero Redis
  * or SQLite I/O on request hot paths. When {@code xa.mass.control-plane.database-path} is enabled,
  * non-exclusive host Projects are bootstrapped once into {@code control-plane.sqlite} and can be
  * created, updated, or deleted by administrators at runtime; module-contributed Scenario Beans
@@ -602,11 +602,11 @@ public final class ProjectDirectory {
 
     @Schema(name = "ProjectPoolBindingInput")
     public record PoolBindingInput(
-            @Schema(description = "Pool name enabled in startup Matching configuration")
+            @Schema(description = "Name of a Pool enabled in the current Matching catalog")
             String poolName,
             @Schema(description = "Explicit WorkerGroup IDs when allPoolGroups is false")
             @Nullable List<String> workerGroupIds,
-            @Schema(description = "When true, binds all startup Matching WorkerGroups enabling poolName")
+            @Schema(description = "When true, resolves all WorkerGroups that enable this Pool when the Project bindings are resolved")
             boolean allPoolGroups
     ) {
         @JsonAnySetter

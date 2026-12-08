@@ -775,8 +775,8 @@ administrators and links to `/runtime/tasks` or the Scenario workspace.
 With `control-plane.sqlite` enabled, administrators can create Projects with
 `POST /api/v1/projects` and edit non-exclusive control-plane Projects with
 `PUT /api/v1/projects/{projectId}` in the `ProjectEditorDrawer`. To delete one,
-clear its explicit user grants and hot Task directory entries, then type the
-exact ID to confirm `DELETE /api/v1/projects/{projectId}`.
+revoke its explicit user grants and wait for retention to clear its hot Task directory.
+Type the exact ID to confirm `DELETE /api/v1/projects/{projectId}`.
 
 The `/runtime/workers` workspace has three tabs, **Worker 观察** (`view=workers`),
 **Group 管理** (`view=groups`), and **Pool 观测与管理** (`view=pools`), plus a shared
@@ -806,15 +806,16 @@ The **Pool 观测与管理** tab combines two manual-refresh (zero auto-polling)
   straight to **Worker 观察** (`?view=workers&group=...&worker=...`) or open the Group policy drawer.
 
 The **Group 管理** tab traverses the complete registered Group directory via
-paginated `GET /api/v1/worker-groups`, showing each Group's startup configuration
-reference (`startup_seeded`, `startup_bound`, or `dynamic`), declared Projects,
+paginated `GET /api/v1/worker-groups`, showing each Group's source
+(`startup_seeded`, `startup_bound`, or `dynamic`), referencing Projects, deletion protection reasons,
 and O(log N) Kernel Worker state counts. Administrators can register Groups, edit
 `attributes` and `eventCodes` metadata on any registered Group (explicitly scoped
 to Catalog metadata without altering live Worker Handlers), inspect effective
-Matching/TargetPool/feedback policies in the shared drawer, and safely remove any
-undeclared Group (`deletableByConfig == true`) with zero active Workers and zero
-non-terminal/parked Tasks (typing the exact `workerGroupId` to confirm; Project or
-startup config declarations block deletion with `409/18016`; SQLite Task history is untouched).
+Matching/TargetPool/feedback policies in the shared drawer, and remove a Group
+by typing its exact `workerGroupId`. Deletion requires `deletableByConfig == true`,
+zero active Workers and zero non-terminal Tasks, including parked channels. A startup
+configuration, a Project binding or a dynamic Pool referencing the Group blocks deletion
+with `409/18016`, even when the Pool has no Project binding.
 
 In **Worker 观察**, the Worker detail drawer Overview tab provides an administrator-only
 **移除离线节点** action enabled for offline Workers (`cold` / offline `paused`),
@@ -827,8 +828,8 @@ Identity mappings.
 Group policy inspection lives in the shared drawer on `/runtime/workers?view=groups&bindings=...`
 (also accessible from **Pool 观测**, `/runtime/projects`, and legacy
 `/runtime/workers?view=bindings&group=...` URLs). The default `/runtime/workers`
-tab remains Worker observation. The binding directory endpoint lists startup
-Matching/window Groups and declared Project members without Redis access; it is not a complete registration directory. Known-ID
+tab remains Worker observation. The binding directory endpoint lists Groups from startup
+Matching/window configuration and the current Project bindings without Redis access. Known-ID
 lookup remains available inside the drawer, including identities outside this list. Direct drawer entry never starts random Worker sampling.
 The detail shows independent Project scope (linking to `/runtime/projects`), declared events, Pool/query relations, paired windows, and separated read-side TargetPools (`targetPools`) and write-side Tracepoint projections (`feedbackProjections`).
 Read and write property fields are explicit; feedback is event-selected allocation observation, not Pool consumption accounting.
@@ -882,7 +883,12 @@ state never edits Mock Network/Score observations or simulates scheduling.
 
 `/runtime/tasks` is the single admin-only (`runtime.view`) surface combining Project-scoped Task management (`tab=rpc`, `tab=finite`, defaulting to `tab=rpc`) and cross-Project global Runtime scheduling observation (`tab=global`; legacy `view=global` normalizes to `tab=global`). It reads every Project in the current Server directory snapshot (`GET /api/v1/projects`), including Scenario Projects, with manual-refresh reads bounded to the current 100-Task Redis batch (no pagination or polling). A single Project renders as a read-only label; multiple Projects use a selector. The `project` query selects context; without it, the console uses the last session choice if it still appears in the directory, otherwise the first directory entry. An explicit unknown Project stays unavailable until the user chooses another or switches to `tab=global`. With an empty directory, the Project-scoped Task tabs have no work to display. The global tab remains available.
 
-Explicit host Group bindings appear through the existing Group capability response, independently of Project membership. The finite form displays the selected query's actual Pool and uses that relation for supply suggestions; enabling supply alone does not change an Item query. Mock includes `pool-validation` and its Android `device-window` binding. Project capabilities and Runtime binding details share the same resolved example; Mock still disables raw writes and does not simulate window scheduling.
+The workbench reads `/api/v1/projects/{projectId}/worker-groups` for the selected Project.
+For each bound Group, Server filters Matching's Pools and functions through the current
+Pool and Targeted bindings. The finite form uses the selected query's Pool to suggest
+supply. Applying the suggestion keeps the Item query intact. Mock displays the
+`pool-validation` Project and its Android `device-window` binding in both the
+capabilities view and Runtime binding details. Mock disables raw writes and does not simulate window scheduling.
 
 `tab=global` keeps its independent cross-Project Score window (`POST /api/v1/runtime-view/tasks:preview`, 1..1000 coordinates in Owner order, not creation time). Search, Group and finite/managed filters operate only on the loaded collection; scrolling never fetches more data. Missing descriptors and Score bands remain unavailable, and refresh failures retain the last snapshot and successful read time. Its read-only drawer exposes original configuration, retention notice, whole-task JSONL export for terminal finite Tasks, and an in-route link to open the Task in its Project's `tab=rpc` or `tab=finite` view.
 
@@ -922,10 +928,10 @@ can be point-read outside that batch. Runtime links open configuration first.
 Creation is administrator-only; an explicit `ownerUserId` selects a Project-granted
 owner, otherwise the authenticated administrator owns the channel. A `user` query
 parameter does not grant authority to select an owner. Server generates
-`rpc-<32-hex>` and ensures one active raw channel per Project/owner/Group/Pool
-(single-Pool homogeneous `refill`, or empty `[]` for direct non-pool selectors;
-mixed-Pool `refill` is rejected); the
-browser's session key only retains the creation request, never defines Task IDs.
+`rpc-<32-hex>` and ensures one active raw channel per
+`(projectId, ownerUserId, workerGroupId, poolKey)`. All entries in a channel's `refill` name the same Pool. An explicit `[]`
+reserves the no-Pool slot and requires a Targeted binding on the Group.
+The browser's session key retains the creation request.
 The creation views for both RPC and finite raw tasks share a two-column
 exploration workbench layout (step cards on the left; sticky status/summary,
 request preview or conversion preview, and Group capability reference on the
@@ -953,10 +959,14 @@ Web debugging submits the existing `{items, waitTimeoutMillis}` request as JSON.
 Each request holds 1..100 Items; one Item uses the same editor and adapter. There
 is no chunking, automatic replay, synthesized message ID on submission or implicit
 Task creation. Example insertion generates a visible ID before submission.
-Worker queries accept bounded non-null JSON, including `workerId` strings;
-Matching retains local parameter interpretation. Duplicate IDs keep the Server's
-last-input behavior and are disclosed before submission. Shared Pool supply and
-per-Item queries remain independent.
+Worker queries accept bounded non-null JSON, including `workerId` strings.
+Matching normalizes each selector. Server checks every original Item against
+the current Project bindings and the channel's `refill` before submission.
+An empty-refill channel accepts authorized unpooled functions. A single-Pool
+channel accepts selectors for its Pool and may also use an authorized unpooled
+function, except on a TargetPool channel. TargetPool channels require a same-Pool
+selector covered by at least one refill target. The editor flags duplicate IDs
+before submission, and Server keeps the last input for each admitted ID.
 
 The adapter checks the full deduplicated response identity set. Each message
 independently shows succeeded, failed or not_observed with original Worker output.
@@ -1012,9 +1022,9 @@ physical error/identity coordinates; duplicate Item identities fail. Payload/TXT
 content is not deduplicated; extra imports use a fixed submission prefix. Only
 three examples are rendered. Matching remains the semantic parameter validator.
 
-Project reads return explicit `workerGroupIds` declarations. Both RPC and finite
-selectors use the capabilities endpoint; startup declarations are not used as a
-resolved inventory, and manual refresh never automatically enables Pools.
+Project reads return `poolBindings`, `targetedBindings` and `workerGroupIds`.
+Server derives the Group list from both binding sets, including the Groups
+resolved for `allPoolGroups`. RPC and finite selectors use the capabilities endpoint.
 Failed capability refresh keeps the old snapshot and disables dependent writes.
 
 Finite detail exposes GET `tasks/{id}/results:preview`: at most 100 raw Results,

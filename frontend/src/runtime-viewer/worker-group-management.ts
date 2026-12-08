@@ -101,7 +101,7 @@ function toApiError(error: unknown, fallback: string): Error {
       | undefined;
     const base =
       data?.code === 18016
-        ? "请先解除 Project 绑定，并移除该 Group 的启动配置声明。"
+        ? "请按保护原因解除 Project 绑定、解除动态 Pool 绑定或移除启动配置声明，再删除该 Group。"
         : typeof data?.message === "string" && data.message.trim().length > 0
           ? data.message
           : fallback;
@@ -393,7 +393,7 @@ export class MockWorkerGroupManagementSource implements WorkerGroupManagementSou
     if (existing && !this.withProjectBindings(existing).deletableByConfig) {
       throw new TaskApiError(
         409,
-        "请先解除 Project 绑定，并移除该 Group 的启动配置声明。"
+        "请按保护原因解除 Project 绑定、解除动态 Pool 绑定或移除启动配置声明，再删除该 Group。"
       );
     }
     if (existing && existing.workerCounts.activeTotal > 0) {
