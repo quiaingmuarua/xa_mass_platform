@@ -227,6 +227,14 @@ public final class WorkerGroupManagementService {
         }
         try {
             return operations.execute("worker-group-manage", workerGroupId, () -> {
+                if (!inspectProtection(workerGroupId).deletableByConfig()) {
+                    throw new ServerException(
+                            ServerErrorCode.WORKER_GROUP_DECLARED,
+                            "workerGroup.delete",
+                            "WorkerGroup is still declared by a Project or startup configuration",
+                            null
+                    );
+                }
                 List<String> activeTaskIds = findNonTerminalTasksForGroup(workerGroupId);
                 if (!activeTaskIds.isEmpty()) {
                     String sample = String.join(", ", activeTaskIds.subList(0, Math.min(5, activeTaskIds.size())));
@@ -391,11 +399,18 @@ public final class WorkerGroupManagementService {
         if (bindings.matchingGroups().containsKey(workerGroupId)) {
             reasons.add("matching");
         }
-        if (!bindings.group(workerGroupId).fixedWindowPools().isEmpty()) {
+        var configured = bindings.group(workerGroupId);
+        if (!configured.targetPools().isEmpty()) {
+            reasons.add("target_pool");
+        }
+        if (!configured.feedbackProjections().isEmpty()) {
+            reasons.add("feedback_projection");
+        }
+        if (!configured.fixedWindowPools().isEmpty()) {
             reasons.add("fixed_window");
         }
         String source = seeded ? "startup_seeded" : (!reasons.isEmpty() ? "startup_bound" : "dynamic");
-        return new ProtectionInfo(source, true, true, List.copyOf(reasons), List.copyOf(declaredProjects));
+        return new ProtectionInfo(source, true, reasons.isEmpty(), List.copyOf(reasons), List.copyOf(declaredProjects));
     }
 
     private List<String> findNonTerminalTasksForGroup(String workerGroupId) {

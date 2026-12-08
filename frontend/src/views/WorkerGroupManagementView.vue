@@ -69,6 +69,8 @@ function formatProtectionReason(reason: string): string {
   if (reason === "host_seed") return "启动种子配置 (group-config-json)";
   if (reason === "matching") return "Matching 启动配置";
   if (reason === "fixed_window") return "固定窗口 Pool 绑定";
+  if (reason === "target_pool") return "定向 Pool 配置";
+  if (reason === "feedback_projection") return "反馈投影配置";
   if (reason.startsWith("project:")) return `Project 声明 (${reason.slice(8)})`;
   return reason;
 }
@@ -236,18 +238,18 @@ const deleteBlockedReasons = computed(() => {
   const row = deleteTarget.value;
   if (!row) return [];
   const blockers: string[] = [];
+  if (!row.deletableByConfig) {
+    const reasons = row.protectionReasons.map(formatProtectionReason);
+    blockers.push(
+      `请先解除声明或配置引用${reasons.length ? "：" + reasons.join("、") : ""}。`
+    );
+  }
   if (row.workerCounts.activeTotal > 0) {
     blockers.push(
       `仍有 ${row.workerCounts.activeTotal} 个活跃 Worker（HOT ${row.workerCounts.activeHot} / 恢复中 ${row.workerCounts.recovery} / 暂停活跃 ${row.workerCounts.pausedActive}），请先由 Worker 控制方断开或迁移`
     );
   }
   return blockers;
-});
-
-const deleteConfigWarnings = computed(() => {
-  const row = deleteTarget.value;
-  if (!row || row.protectionReasons.length === 0) return [];
-  return row.protectionReasons.map(formatProtectionReason);
 });
 
 const canConfirmDelete = computed(
@@ -590,32 +592,7 @@ async function submitDelete() {
           title="将清除该 Group 的全部 Runtime Key（Catalog、Bindings、Score、Identity、接入控制、Matching 索引），并级联清理历史离线 Worker。SQLite Task 历史记录保持不变。"
         />
 
-        <el-alert
-          v-if="deleteConfigWarnings.length > 0"
-          type="warning"
-          :closable="false"
-          show-icon
-          title="提示：当前启动配置中仍引用该 Group（不阻断 Runtime 移除）"
-        >
-          <p class="wgm-warning-note">
-            引用项：{{
-              deleteConfigWarnings.join("、")
-            }}。若未同步从主机启动配置中删除，下次重启可能被 seed 重新注册或影响对应
-            Scenario 的启动依赖校验。
-          </p>
-        </el-alert>
-
         <dl class="wgm-precheck">
-          <div>
-            <dt>启动配置引用</dt>
-            <dd>
-              {{
-                deleteConfigWarnings.length > 0
-                  ? deleteConfigWarnings.join("、")
-                  : "无（纯动态注册）"
-              }}
-            </dd>
-          </div>
           <div>
             <dt>活跃 Worker 数</dt>
             <dd>{{ deleteTarget.workerCounts.activeTotal }}（要求为 0）</dd>

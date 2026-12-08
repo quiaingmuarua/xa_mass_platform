@@ -5,6 +5,8 @@ import com.xa.mass.server.assembly.controlplane.ControlPlaneDatabase;
 import com.xa.mass.server.error.ServerErrorCode;
 import com.xa.mass.server.error.ServerException;
 import com.xa.mass.server.task.access.TaskCaller;
+import com.xa.mass.server.task.directory.TaskDirectory;
+import com.xa.mass.server.user.UserDirectory;
 import com.xa.mass.workermatching.WorkerMatchingCatalog;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.io.IOException;
@@ -35,7 +37,7 @@ import tools.jackson.databind.ObjectMapper;
  * ({@code targetedBindings}) against startup {@link WorkerMatchingCatalog} metadata with zero Redis
  * or SQLite I/O on request hot paths. When {@code xa.mass.control-plane.database-path} is enabled,
  * non-exclusive host Projects are bootstrapped once into {@code control-plane.sqlite} and can be
- * created or updated by administrators at runtime (no deletion); module-contributed Scenario Beans
+ * created, updated, or deleted by administrators at runtime; module-contributed Scenario Beans
  * remain read-only on HTTP APIs.</p>
  */
 @Service
@@ -54,6 +56,12 @@ public final class ProjectDirectory {
     private volatile Snapshot snapshot;
     private final @Nullable WorkerMatchingCatalog matching;
     private final ProjectDirectoryStore store;
+    private final DeleteGuard deleteGuard;
+
+    @FunctionalInterface
+    public interface DeleteGuard {
+        void verifyUnused(String projectId);
+    }
 
     @Autowired
     public ProjectDirectory(
@@ -62,33 +70,47 @@ public final class ProjectDirectory {
             ObjectProvider<WorkerMatchingCatalog> matchingProvider,
             ObjectProvider<ConfigurableEnvironment> environmentProvider,
             ObjectProvider<ControlPlaneDatabase> controlPlaneProvider,
-            ObjectProvider<ObjectMapper> mapperProvider) {
+            ObjectProvider<ObjectMapper> mapperProvider,
+            ObjectProvider<UserDirectory> usersProvider,
+            ObjectProvider<TaskDirectory> tasksProvider) {
         this(properties, declarations, matchingProvider.getIfAvailable(),
                 validateKeysAndSelectStore(
                         environmentProvider.getIfAvailable(),
                         controlPlaneProvider.getIfAvailable(),
-                        mapperProvider.getIfAvailable()));
+                        mapperProvider.getIfAvailable()),
+                defaultDeleteGuard(usersProvider, tasksProvider));
     }
 
     public ProjectDirectory(ProjectAssemblyProperties properties, List<ProjectDefinition> declarations) {
-        this(properties, declarations, (WorkerMatchingCatalog) null, ProjectDirectoryStore.readOnly());
+        this(properties, declarations, (WorkerMatchingCatalog) null, ProjectDirectoryStore.readOnly(), id -> {});
     }
 
     public ProjectDirectory(
             ProjectAssemblyProperties properties,
             List<ProjectDefinition> declarations,
             @Nullable WorkerMatchingCatalog matching) {
-        this(properties, declarations, matching, ProjectDirectoryStore.readOnly());
+        this(properties, declarations, matching, ProjectDirectoryStore.readOnly(), id -> {});
     }
 
-    /** Control-plane SQLite persisted directory, bootstrapping once from host declarations when empty. */
+    /** Control-plane SQLite persisted directory, bootstrapping once from host declarations. */
     public ProjectDirectory(
             ProjectAssemblyProperties properties,
             List<ProjectDefinition> declarations,
             @Nullable WorkerMatchingCatalog matching,
             ControlPlaneDatabase controlPlane,
             ObjectMapper mapper) {
-        this(properties, declarations, matching, sqliteStore(controlPlane, mapper));
+        this(properties, declarations, matching, sqliteStore(controlPlane, mapper), id -> {});
+    }
+
+    /** Control-plane SQLite persisted directory with explicit pre-delete verification guard. */
+    public ProjectDirectory(
+            ProjectAssemblyProperties properties,
+            List<ProjectDefinition> declarations,
+            @Nullable WorkerMatchingCatalog matching,
+            ControlPlaneDatabase controlPlane,
+            ObjectMapper mapper,
+            DeleteGuard deleteGuard) {
+        this(properties, declarations, matching, sqliteStore(controlPlane, mapper), deleteGuard);
     }
 
     /** Package-local primary constructor used by public factories and persistence fault proofs. */
@@ -97,8 +119,18 @@ public final class ProjectDirectory {
             List<ProjectDefinition> declarations,
             @Nullable WorkerMatchingCatalog matching,
             ProjectDirectoryStore store) {
+        this(properties, declarations, matching, store, id -> {});
+    }
+
+    ProjectDirectory(
+            ProjectAssemblyProperties properties,
+            List<ProjectDefinition> declarations,
+            @Nullable WorkerMatchingCatalog matching,
+            ProjectDirectoryStore store,
+            DeleteGuard deleteGuard) {
         this.matching = matching;
         this.store = Objects.requireNonNull(store, "store");
+        this.deleteGuard = Objects.requireNonNull(deleteGuard, "deleteGuard");
         var moduleDeclarations = declarations.stream()
                 .sorted(Comparator.comparing(ProjectDefinition::projectId))
                 .toList();
@@ -196,7 +228,7 @@ public final class ProjectDirectory {
         }
     }
 
-    /** Creates a new non-exclusive control-plane Project (admin only, SQLite-backed, no deletion). */
+    /** Creates a new non-exclusive control-plane Project (admin only, SQLite-backed). */
     public synchronized ProjectView create(TaskCaller caller, @Nullable CreateProjectRequest request) {
         Objects.requireNonNull(caller, "caller").requireAdmin();
         if (!store.isWritable()) {
@@ -264,6 +296,56 @@ public final class ProjectDirectory {
                 current.sources(),
                 current.inputOwners());
         return resolved;
+    }
+
+    /** Deletes an unused editable control-plane Project (admin only, idempotent when absent). */
+    public synchronized void delete(TaskCaller caller, String projectId) {
+        Objects.requireNonNull(caller, "caller").requireAdmin();
+        if (!store.isWritable()) {
+            throw new ServerException(ServerErrorCode.PROJECT_DIRECTORY_CONFLICT,
+                    "project.delete", "Project directory is read-only; enable control-plane.sqlite to manage Projects", null);
+        }
+        if (projectId == null || projectId.isBlank()) {
+            throw invalidProject("project.delete", "Project ID is required", null);
+        }
+        Snapshot current = snapshot;
+        if (!current.projects().containsKey(projectId)) {
+            return;
+        }
+        if (!isEditable(projectId)) {
+            throw new ServerException(ServerErrorCode.PROJECT_DIRECTORY_CONFLICT,
+                    "project.delete", "Project is managed by a Scenario module or exclusive owner and cannot be deleted", null);
+        }
+        deleteGuard.verifyUnused(projectId);
+        try {
+            store.deleteProject(projectId);
+        } catch (IOException failure) {
+            throw new ServerException(ServerErrorCode.PROJECT_DIRECTORY_UNAVAILABLE,
+                    "project.delete", "Failed to delete Project from control-plane SQLite", failure);
+        }
+        var nextProjects = new LinkedHashMap<>(current.projects());
+        nextProjects.remove(projectId);
+        var nextSources = new LinkedHashMap<>(current.sources());
+        nextSources.remove(projectId);
+        snapshot = new Snapshot(
+                Collections.unmodifiableMap(nextProjects),
+                Collections.unmodifiableMap(nextSources),
+                current.inputOwners());
+    }
+
+    private static DeleteGuard defaultDeleteGuard(
+            ObjectProvider<UserDirectory> usersProvider,
+            ObjectProvider<TaskDirectory> tasksProvider) {
+        return projectId -> {
+            UserDirectory users = usersProvider.getIfAvailable();
+            if (users != null && users.hasExplicitProjectGrant(projectId)) {
+                throw new ServerException(ServerErrorCode.PROJECT_HAS_GRANTS, "project.delete", null, null);
+            }
+            TaskDirectory tasks = tasksProvider.getIfAvailable();
+            if (tasks != null && tasks.hasTasks(projectId)) {
+                throw new ServerException(ServerErrorCode.PROJECT_HAS_TASKS, "project.delete", null, null);
+            }
+        };
     }
 
     /** Atomically replaces resolved Pool and Targeted bindings for an exclusive-owner Scenario Project. */

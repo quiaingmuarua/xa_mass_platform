@@ -212,6 +212,13 @@ public class WorkerGroupRegistrationController {
                     ))
             ),
             @ApiResponse(
+                    responseCode = "409",
+                    description = "WorkerGroup is still declared by a Project or startup configuration",
+                    content = @Content(schema = @Schema(
+                            implementation = ApiErrorResponse.class
+                    ))
+            ),
+            @ApiResponse(
                     responseCode = "503",
                     description = "WorkerGroup Runtime cleanup is unconfirmed; retry DELETE with the same workerGroupId",
                     content = @Content(schema = @Schema(

@@ -762,6 +762,8 @@ class ServerArchitectureBoundaryTest {
         assertThat(readSourcesExcluding(SERVER_SOURCE, controlPlane, userPackage, projectPackage))
                 .doesNotContain("ControlPlaneDatabase")
                 .doesNotContain("ControlPlaneProperties");
+        assertThat(readSourcesExcluding(SERVER_SOURCE, controlPlane, projectPackage.resolve("SqliteProjectDirectoryStore.java")))
+                .doesNotContain("cp_project_bootstrap");
         // Only dedicated SQLite adapters and task/history may touch JDBC or jdbc:sqlite:.
         assertThat(readSourcesExcluding(
                 SERVER_SOURCE,

@@ -10,7 +10,8 @@ Status: current configuration ownership guide.
 | 要改变什么 | 维护入口 | 生效与保留 |
 | --- | --- | --- |
 | HTTP/Adapter 端口、Redis、profile、进程工作目录 | [本地启动器](../../../distribution/server/README.md#source-launch)及 [Boot](../../../server_boot_jvm/README.md#pages-and-configuration) | 启动时解析；所有子进程使用同一份最终坐标 |
-| Project 与 Group 关系、Matching Pool/query、窗口与反馈绑定 | [Boot 宿主配置](../../../server_boot_jvm/README.md#project-topology)及 [Matching Owner](../../../worker_matching_jvm/README.md#fixed-resource-composition) | 启动声明；Project 授权不会启用资源 |
+| Project 的 Pool 与无 Pool 定向调度权限 | [Server Project 目录](../../../server_jvm/README.md#projects-and-explicit-rpc-tasks) | 启用控制面 SQLite 时，首次导入宿主声明并记录初始化标记（删空后重启保持为空）。管理员可在 `/runtime/projects` 创建、编辑或删除未被引用的非模块 Project。 |
+| Group 实际启用的 Matching Pool、查询、窗口和反馈绑定 | [Boot 宿主配置](../../../server_boot_jvm/README.md#project-topology)及 [Matching Owner](../../../worker_matching_jvm/README.md#fixed-resource-composition) | 启动声明；Project 授权不会启用资源 |
 | Group catalog 中的事件声明 | [Server Group 准备](../../../server_jvm/README.md#workergroup-and-worker-preparation) | catalog 是声明；不能替代已安装 Handler |
 | Java Worker 的数量、事件、属性、inventory | [Simulator JSON](../../../worker_simulator_jvm/README.md#one-configuration-one-entry) | Host 启动装配；数量调整保留已有身份坐标 |
 | Android Worker 能力与应用生命周期 | [Android Host](../../../xa-android/README.md) | 由独立应用及 SDK 装配 |

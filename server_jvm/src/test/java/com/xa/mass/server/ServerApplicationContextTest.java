@@ -569,6 +569,9 @@ class ServerApplicationContextTest {
     }
 
     private static Set<String> operationResponseCodes(String tag, String path, String method) {
+        if (path.equals("/api/v1/worker-groups/{workerGroupId}") && "delete".equals(method)) {
+            return Set.of("200", "400", "403", "409", "503");
+        }
         if (path.equals("/api/v1/worker-groups")
                 || path.equals("/api/v1/worker-groups/{workerGroupId}:register")
                 || path.equals("/api/v1/worker-groups/{workerGroupId}")
@@ -587,6 +590,9 @@ class ServerApplicationContextTest {
         if (ApiTags.USERS.equals(tag)) {
             if (path.equals("/api/v1/me")) return Set.of("200", "400", "403");
             return "get".equals(method) ? Set.of("200", "400") : Set.of("200", "400", "403", "409");
+        }
+        if (path.equals("/api/v1/projects/{projectId}") && "delete".equals(method)) {
+            return Set.of("204", "400", "403", "409", "503");
         }
         if ((path.equals("/api/v1/projects") && "post".equals(method))
                 || (path.equals("/api/v1/projects/{projectId}") && "put".equals(method))) {

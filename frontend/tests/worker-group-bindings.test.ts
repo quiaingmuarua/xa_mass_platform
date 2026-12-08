@@ -231,9 +231,25 @@ describe("WorkerGroup effective bindings", () => {
         response: { status: 409, data: { code: 18012 } }
       })
     );
+    const del = vi
+      .fn()
+      .mockResolvedValueOnce({ status: 204, data: "" })
+      .mockRejectedValueOnce(
+        Object.assign(new Error("conflict"), {
+          isAxiosError: true,
+          response: { status: 409, data: { code: 18014, requestId: "req-grant-1" } }
+        })
+      )
+      .mockRejectedValueOnce(
+        Object.assign(new Error("conflict"), {
+          isAxiosError: true,
+          response: { status: 409, data: { code: 18015, requestId: "req-task-2" } }
+        })
+      );
     vi.spyOn(axios, "create").mockReturnValue({
       post,
-      put
+      put,
+      delete: del
     } as unknown as AxiosInstance);
 
     const mutator = createProjectDirectoryMutator({ mode: "api", apiBaseUrl: "/api" });
@@ -256,5 +272,16 @@ describe("WorkerGroup effective bindings", () => {
         targetedBindings: []
       })
     ).rejects.toThrow("只读模式");
+    await mutator.remove("scope/target");
+    expect(del).toHaveBeenCalledWith(
+      "/v1/projects/scope%2Ftarget",
+      expect.objectContaining({
+        headers: expect.objectContaining({
+          "X-Request-Id": expect.stringMatching(/^project-delete-/)
+        })
+      })
+    );
+    await expect(mutator.remove("granted")).rejects.toThrow(/显式授权.*req-grant-1/);
+    await expect(mutator.remove("busy")).rejects.toThrow(/热 Task.*req-task-2/);
   });
 });
