@@ -519,7 +519,8 @@ Pool/Identity Catalog tests construct their resources without a Redis Store.
 | --- | --- |
 | `any` | Empty target only, unconditional candidate stock; no Facts or property views |
 | Declared fixed-window Pool | One atomic Worker/Platform snapshot and one clock sample per refill; a single qualified bucket |
-| Declared TargetPool (`TargetPoolDefinition`) | One atomic Worker/Platform snapshot and one clock sample per refill; multi-attribute `TupleBuckets` (`worker` or `platform` dimensions with partial `IN` queries), optional fixed-window limit, and optional cooldown (`<= 60s` remaining admitted as `deferred` via `offerSharedBatch(availableAt)`, `> 60s` skipped as `skippedLongCooldown`); lock-free `PoolQualificationMetrics` tracks per-Group evaluation and rejection reasons |
+| Declared Quality Pool (`QualityPoolDefinition`) | One atomic Worker/Platform snapshot per refill; evaluates inclusive numeric `[minScore, maxScore]` over a literal `PlatformProperties` key (`QualityThreshold`) into a single `"qualified"` bucket, recording per-Group `PoolQualificationMetrics` (`skippedQualityThreshold`, `skippedMalformed`) |
+| Declared TargetPool (`TargetPoolDefinition`) | One atomic Worker/Platform snapshot and one clock sample per refill; multi-attribute `TupleBuckets` (`worker` or `platform` dimensions with partial `IN` queries), optional fixed-window limit, optional `QualityThreshold`, and optional cooldown (`<= 60s` remaining admitted as `deferred` via `offerSharedBatch(availableAt)`, `> 60s` skipped as `skippedLongCooldown`); lock-free `PoolQualificationMetrics` tracks per-Group evaluation and rejection reasons |
 | `country` | Valid Worker country Facts and local country buckets |
 | Declared qualified-country Pool | Exact Worker property qualification and country buckets; empty or country-only targets |
 | `proof-facts` | complete proof tuple buckets with rule-owned partial matching |
@@ -532,8 +533,9 @@ Group with no Pools can use Identity and an explicitly enabled Phone Index. No
 implicit Pool stock or managed supply is created.
 
 The stable rotation order is determined canonically by `(PoolRegistration.refillOrder(), poolName)`:
-`proof-facts` (`10`), `country` (`20`), name-sorted fixed-window Pools (`30`), name-sorted TargetPools (`40`),
-name-sorted partitioned-lease Pools (`50`), `any` (`60`), then name-sorted qualified-country Pools (`70`).
+`proof-facts` (`10`), `country` (`20`), name-sorted fixed-window Pools (`30`), name-sorted quality Pools (`35`),
+name-sorted TargetPools (`40`), name-sorted partitioned-lease Pools (`50`), `any` (`60`), then name-sorted
+qualified-country Pools (`70`).
 This retains the existing Messages position. Existing rotation, shared capacity and one-Pool-per-candidate
 generation admission remain unchanged; no fairness or throughput claim is added.
 
@@ -543,7 +545,7 @@ generation admission remain unchanged; no fairness or throughput claim is added.
 [PoolRegistration](src/main/java/com/xa/mass/workermatching/PoolRegistration.java) units (with all five
 existing families adapted in [PoolRegistrations](src/main/java/com/xa/mass/workermatching/PoolRegistrations.java)).
 Startup built-in and host registrations stay immutable for the process lifetime; Server's control plane can also
-hot-register and hot-unregister pure in-memory Pool Instances (`ANY`, `WINDOW`, `TARGET`) via
+hot-register and hot-unregister pure in-memory Pool Instances (`ANY`, `WINDOW`, `TARGET`, `QUALITY`) via
 `registerDynamicPool` / `unregisterDynamicPool` with lock-free atomic `CatalogSnapshot` swaps.
 
 Dynamic Pool Instance hot-swap boundaries:

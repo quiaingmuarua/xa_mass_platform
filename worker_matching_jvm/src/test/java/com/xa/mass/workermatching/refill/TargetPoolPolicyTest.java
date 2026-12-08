@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import com.xa.mass.kernel.assignment.EligibilityQuery;
 import com.xa.mass.workermatching.FixedWindowPoolDefinition.WindowLimit;
+import com.xa.mass.workermatching.QualityThreshold;
 import com.xa.mass.workermatching.TargetPoolDefinition;
 import com.xa.mass.workermatching.WorkerProperties.WorkerFacts;
 import com.xa.mass.workermatching.buckets.TupleBuckets;
@@ -13,6 +14,7 @@ import com.xa.mass.workermatching.functions.TargetPoolQueryFunction;
 import com.xa.mass.workermatching.pool.CandidateBudget;
 import com.xa.mass.workermatching.pool.PoolQualificationMetrics;
 import com.xa.mass.workermatching.pool.WorkerCandidatePool;
+import java.math.BigDecimal;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -257,5 +259,41 @@ class TargetPoolPolicyTest {
         // Even with maxAccepted=1 and 2 ineligible leading candidates, policy inspects past them and admits w-ok-1
         var outcome = policy.refill("g", Map.of(new EligibilityQuery(Map.of("country", List.of("US"))), 5), offered, 1);
         assertEquals(List.of("w-ok-1"), outcome.admittedWorkerIds());
+    }
+
+    @Test
+    void combinesDimensionsQualityThresholdAndCooldown() {
+        var budget = new CandidateBudget();
+        var now = new AtomicLong(1_000_000L);
+        var pool = new WorkerCandidatePool(now::get, budget);
+        var metrics = new PoolQualificationMetrics();
+        var def = new TargetPoolDefinition(
+                "cn-quality-target", "pool.cn-quality-target",
+                List.of(new Dimension("country", Source.WORKER, "country", true)),
+                null,
+                "cooldownUntil",
+                new QualityThreshold("qualityScore", new BigDecimal("80"))
+        );
+
+        var facts = Map.of(
+                "w-ok", new WorkerFacts("w-ok", "g", Map.of("country", "CN"), Map.of("qualityScore", 85, "cooldownUntil", 0L)),
+                "w-low-score", new WorkerFacts("w-low-score", "g", Map.of("country", "CN"), Map.of("qualityScore", 50, "cooldownUntil", 0L)),
+                "w-bad-score", new WorkerFacts("w-bad-score", "g", Map.of("country", "CN"), Map.of("qualityScore", "not-a-num")),
+                "w-wrong-country", new WorkerFacts("w-wrong-country", "g", Map.of("country", "US"), Map.of("qualityScore", 99))
+        );
+        var policy = new TargetPoolPolicy(pool, (g, ids) -> facts, now::get, def, metrics);
+        var offered = new LinkedHashMap<String, Long>();
+        offered.put("w-ok", 10L);
+        offered.put("w-low-score", 11L);
+        offered.put("w-bad-score", 12L);
+        offered.put("w-wrong-country", 13L);
+
+        var outcome = policy.refill("g", Map.of(new EligibilityQuery(Map.of("country", List.of("CN"))), 5), offered, 5);
+        assertEquals(List.of("w-ok"), outcome.admittedWorkerIds());
+        var snap = metrics.snapshot("g");
+        assertEquals(4L, snap.evaluated());
+        assertEquals(1L, snap.admittedReady());
+        assertEquals(1L, snap.skippedQualityThreshold());
+        assertEquals(1L, snap.skippedMalformed());
     }
 }

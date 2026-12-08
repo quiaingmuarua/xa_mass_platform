@@ -15,6 +15,7 @@ import com.xa.mass.workermatching.refill.FixedWindowPoolPolicy;
 import com.xa.mass.workermatching.refill.PartitionedLeasePoolPolicy;
 import com.xa.mass.workermatching.refill.ProofFactsPoolPolicy;
 import com.xa.mass.workermatching.refill.QualifiedCountryPoolPolicy;
+import com.xa.mass.workermatching.refill.QualityPoolPolicy;
 import com.xa.mass.workermatching.refill.TargetPoolPolicy;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -29,6 +30,7 @@ public final class PoolRegistrations {
     static final int ORDER_PROOF_FACTS = 10;
     static final int ORDER_COUNTRY = 20;
     static final int ORDER_FIXED_WINDOW = 30;
+    static final int ORDER_QUALITY = 35;
     static final int ORDER_TARGET_POOL = PoolRegistration.ORDER_SELECTIVE;
     static final int ORDER_PARTITIONED_LEASE = 50;
     static final int ORDER_ANY = PoolRegistration.ORDER_FALLBACK;
@@ -123,6 +125,27 @@ public final class PoolRegistrations {
                 return new AssembledPool(
                         new FixedWindowPoolPolicy(pool, context.factsSnapshotReader(), context.clock(), definition),
                         Map.of(definition.functionName(), new EmptyInputPoolQueryFunction(pool))
+                );
+            }
+        };
+    }
+
+    public static PoolRegistration quality(QualityPoolDefinition definition) {
+        Objects.requireNonNull(definition, "definition");
+        return new PoolRegistration() {
+            @Override public String poolName() { return definition.poolName(); }
+            @Override public WorkerMatchingCatalog.PoolKind kind() { return WorkerMatchingCatalog.PoolKind.QUALITY; }
+            @Override public Set<String> poolFunctionNames() { return Set.of(definition.functionName()); }
+            @Override public int refillOrder() { return ORDER_QUALITY; }
+
+            @Override public AssembledPool assemble(WorkerCandidatePool pool, PoolAssemblyContext context) {
+                var metrics = new PoolQualificationMetrics();
+                return new AssembledPool(
+                        new QualityPoolPolicy(pool, context.factsSnapshotReader(), definition, metrics),
+                        Map.of(definition.functionName(), new EmptyInputPoolQueryFunction(pool)),
+                        null,
+                        metrics,
+                        null
                 );
             }
         };

@@ -5,6 +5,7 @@ import com.xa.mass.kernel.assignment.WorkerMatching.RefillOutcome;
 import com.xa.mass.kernel.assignment.WorkerMatching.WorkerCandidate;
 import com.xa.mass.workermatching.FixedWindowPoolDefinition.WindowLimit;
 import com.xa.mass.workermatching.PoolRefillPolicy;
+import com.xa.mass.workermatching.QualityThreshold;
 import com.xa.mass.workermatching.RuleInputs;
 import com.xa.mass.workermatching.TargetPoolDefinition;
 import com.xa.mass.workermatching.WorkerProperties.WorkerFacts;
@@ -180,11 +181,13 @@ public final class TargetPoolPolicy implements PoolRefillPolicy {
         var fixedWindow = definition.fixedWindow();
         WindowLimit windowLimit = fixedWindow == null ? null : fixedWindow.limitsByGroup().get(group);
         long currentWindow = windowLimit == null ? 0L : Math.floorDiv(now, windowLimit.windowMillis());
+        QualityThreshold quality = definition.quality();
         String cooldownProperty = definition.cooldownUntilProperty();
 
         int evaluated = 0;
         int skippedMissing = 0;
         int skippedWindow = 0;
+        int skippedQuality = 0;
         int skippedLongCooldown = 0;
         int skippedMalformed = 0;
 
@@ -215,6 +218,17 @@ public final class TargetPoolPolicy implements PoolRefillPolicy {
                     continue;
                 }
             }
+            if (quality != null) {
+                QualityThreshold.Outcome outcome = quality.evaluate(snapshot.platformProperties());
+                if (outcome == QualityThreshold.Outcome.MISSING || outcome == QualityThreshold.Outcome.OUT_OF_RANGE) {
+                    skippedQuality++;
+                    continue;
+                }
+                if (outcome == QualityThreshold.Outcome.MALFORMED) {
+                    skippedMalformed++;
+                    continue;
+                }
+            }
             long availableAt = 0L;
             if (cooldownProperty != null) {
                 try {
@@ -238,6 +252,7 @@ public final class TargetPoolPolicy implements PoolRefillPolicy {
         metrics.recordEvaluated(group, evaluated);
         metrics.recordSkippedMissingDimension(group, skippedMissing);
         metrics.recordSkippedWindowLimit(group, skippedWindow);
+        metrics.recordSkippedQualityThreshold(group, skippedQuality);
         metrics.recordSkippedLongCooldown(group, skippedLongCooldown);
         metrics.recordSkippedMalformed(group, skippedMalformed);
         if (skippedMalformed != 0) {

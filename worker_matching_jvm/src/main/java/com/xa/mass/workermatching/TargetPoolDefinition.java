@@ -18,8 +18,19 @@ public record TargetPoolDefinition(
         String functionName,
         List<TupleBuckets.Dimension> dimensions,
         @Nullable FixedWindowSpec fixedWindow,
-        @Nullable String cooldownUntilProperty
+        @Nullable String cooldownUntilProperty,
+        @Nullable QualityThreshold quality
 ) {
+    public TargetPoolDefinition(
+            String poolName,
+            String functionName,
+            List<TupleBuckets.Dimension> dimensions,
+            @Nullable FixedWindowSpec fixedWindow,
+            @Nullable String cooldownUntilProperty
+    ) {
+        this(poolName, functionName, dimensions, fixedWindow, cooldownUntilProperty, null);
+    }
+
     public record FixedWindowSpec(
             String timestampProperty,
             String countProperty,
@@ -52,9 +63,19 @@ public record TargetPoolDefinition(
                 throw new IllegalArgumentException("cooldownUntilProperty must differ from fixed-window properties");
             }
         }
-        if (dimensions.isEmpty() && fixedWindow == null && cooldownUntilProperty == null) {
+        if (quality != null) {
+            String scoreProp = quality.scoreProperty();
+            if (fixedWindow != null && (scoreProp.equals(fixedWindow.timestampProperty())
+                    || scoreProp.equals(fixedWindow.countProperty()))) {
+                throw new IllegalArgumentException("quality.scoreProperty must differ from fixed-window properties");
+            }
+            if (cooldownUntilProperty != null && scoreProp.equals(cooldownUntilProperty)) {
+                throw new IllegalArgumentException("quality.scoreProperty must differ from cooldownUntilProperty");
+            }
+        }
+        if (dimensions.isEmpty() && fixedWindow == null && cooldownUntilProperty == null && quality == null) {
             throw new IllegalArgumentException(
-                    "TargetPoolDefinition must declare at least one of dimensions, fixedWindow, or cooldownUntilProperty"
+                    "TargetPoolDefinition must declare at least one of dimensions, fixedWindow, cooldownUntilProperty, or quality"
             );
         }
     }

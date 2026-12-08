@@ -4,8 +4,11 @@ import com.xa.mass.workermatching.FixedWindowPoolDefinition;
 import com.xa.mass.workermatching.FixedWindowPoolDefinition.WindowLimit;
 import com.xa.mass.workermatching.PoolRegistration;
 import com.xa.mass.workermatching.PoolRegistrations;
+import com.xa.mass.workermatching.QualityPoolDefinition;
+import com.xa.mass.workermatching.QualityThreshold;
 import com.xa.mass.workermatching.TargetPoolDefinition;
 import com.xa.mass.workermatching.buckets.TupleBuckets;
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -25,19 +28,21 @@ import org.jspecify.annotations.Nullable;
 public enum DynamicPoolType {
     ANY,
     WINDOW,
-    TARGET;
+    TARGET,
+    QUALITY;
 
     private static final Set<String> WINDOW_KEYS = Set.of(
             "timestampProperty", "countProperty", "windowMillis", "maxCount", "limitsByGroup");
     private static final Set<String> LIMIT_KEYS = Set.of("windowMillis", "maxCount");
+    private static final Set<String> QUALITY_KEYS = Set.of("scoreProperty", "minScore", "maxScore");
     private static final Set<String> TARGET_KEYS = Set.of(
-            "dimensions", "fixedWindow", "cooldownUntilProperty");
+            "dimensions", "fixedWindow", "cooldownUntilProperty", "quality");
     private static final Set<String> DIMENSION_KEYS = Set.of(
             "name", "source", "propertyKey", "required");
 
     public static DynamicPoolType parse(@Nullable String raw) {
         if (raw == null || raw.isBlank()) {
-            throw new IllegalArgumentException("Pool type is required (supported: ANY, WINDOW, TARGET)");
+            throw new IllegalArgumentException("Pool type is required (supported: ANY, WINDOW, TARGET, QUALITY)");
         }
         String normalized = raw.trim().toUpperCase(Locale.ROOT);
         for (DynamicPoolType type : values()) {
@@ -45,11 +50,11 @@ public enum DynamicPoolType {
                 return type;
             }
         }
-        throw new IllegalArgumentException("Unsupported Pool type: " + raw + " (supported: ANY, WINDOW, TARGET)");
+        throw new IllegalArgumentException("Unsupported Pool type: " + raw + " (supported: ANY, WINDOW, TARGET, QUALITY)");
     }
 
     public static List<String> supportedNames() {
-        return List.of(ANY.name(), WINDOW.name(), TARGET.name());
+        return List.of(ANY.name(), WINDOW.name(), TARGET.name(), QUALITY.name());
     }
 
     /** Compiles one validated {@link PoolInstanceDefinition} into a {@link PoolRegistration}. */
@@ -59,6 +64,7 @@ public enum DynamicPoolType {
             case ANY -> compileAny(definition);
             case WINDOW -> compileWindow(definition);
             case TARGET -> compileTarget(definition);
+            case QUALITY -> compileQuality(definition);
         };
     }
 
@@ -74,6 +80,7 @@ public enum DynamicPoolType {
             }
             case WINDOW -> canonicalizeWindowSpec(spec, workerGroupIds);
             case TARGET -> canonicalizeTargetSpec(spec, workerGroupIds);
+            case QUALITY -> canonicalizeQualitySpec(spec, "QUALITY spec");
         };
     }
 
@@ -103,9 +110,16 @@ public enum DynamicPoolType {
                 definition.functionName(),
                 cfg.dimensions(),
                 cfg.fixedWindow(),
-                cfg.cooldownUntilProperty()
+                cfg.cooldownUntilProperty(),
+                cfg.quality()
         );
         return PoolRegistrations.targetPool(target);
+    }
+
+    private static PoolRegistration compileQuality(PoolInstanceDefinition definition) {
+        QualityThreshold threshold = parseQualityThreshold(definition.spec(), "QUALITY spec");
+        var quality = new QualityPoolDefinition(definition.poolName(), definition.functionName(), threshold);
+        return PoolRegistrations.quality(quality);
     }
 
     record WindowConfig(
@@ -120,7 +134,8 @@ public enum DynamicPoolType {
             List<TupleBuckets.Dimension> dimensions,
             TargetPoolDefinition.@Nullable FixedWindowSpec fixedWindow,
             @Nullable WindowConfig windowConfig,
-            @Nullable String cooldownUntilProperty
+            @Nullable String cooldownUntilProperty,
+            @Nullable QualityThreshold quality
     ) {}
 
     static WindowConfig parseWindowConfig(Map<String, Object> spec, List<String> workerGroupIds) {
@@ -210,16 +225,65 @@ public enum DynamicPoolType {
             cooldownUntil = requireString(spec, "cooldownUntilProperty", "TARGET spec");
         }
 
-        if (validatedDimensions.isEmpty() && fixedWindowSpec == null && cooldownUntil == null) {
+        QualityThreshold quality = null;
+        if (spec.containsKey("quality") && spec.get("quality") != null) {
+            quality = parseQualityThreshold(asStringMap(spec.get("quality"), "quality"), "TARGET spec.quality");
+        }
+
+        if (validatedDimensions.isEmpty() && fixedWindowSpec == null && cooldownUntil == null && quality == null) {
             throw new IllegalArgumentException(
-                    "TARGET spec must declare at least one of dimensions, fixedWindow, or cooldownUntilProperty");
+                    "TARGET spec must declare at least one of dimensions, fixedWindow, cooldownUntilProperty, or quality");
         }
         if (cooldownUntil != null && fixedWindowSpec != null
                 && (cooldownUntil.equals(fixedWindowSpec.timestampProperty())
                 || cooldownUntil.equals(fixedWindowSpec.countProperty()))) {
             throw new IllegalArgumentException("cooldownUntilProperty must differ from fixedWindow properties");
         }
-        return new TargetConfig(validatedDimensions, fixedWindowSpec, windowCfg, cooldownUntil);
+        if (quality != null) {
+            String scoreProp = quality.scoreProperty();
+            if (fixedWindowSpec != null && (scoreProp.equals(fixedWindowSpec.timestampProperty())
+                    || scoreProp.equals(fixedWindowSpec.countProperty()))) {
+                throw new IllegalArgumentException("quality.scoreProperty must differ from fixedWindow properties");
+            }
+            if (cooldownUntil != null && scoreProp.equals(cooldownUntil)) {
+                throw new IllegalArgumentException("quality.scoreProperty must differ from cooldownUntilProperty");
+            }
+        }
+        return new TargetConfig(validatedDimensions, fixedWindowSpec, windowCfg, cooldownUntil, quality);
+    }
+
+    static QualityThreshold parseQualityThreshold(Map<String, Object> spec, String context) {
+        rejectUnknownKeys(spec, QUALITY_KEYS, context);
+        String scoreProperty = requireString(spec, "scoreProperty", context);
+        BigDecimal minScore = requireFiniteNumber(spec, "minScore", context);
+        BigDecimal maxScore = null;
+        if (spec.containsKey("maxScore") && spec.get("maxScore") != null) {
+            maxScore = requireFiniteNumber(spec, "maxScore", context);
+        }
+        return new QualityThreshold(scoreProperty, minScore, maxScore);
+    }
+
+    private static Map<String, Object> canonicalizeQualitySpec(Map<String, Object> spec, String context) {
+        QualityThreshold threshold = parseQualityThreshold(spec, context);
+        var result = new LinkedHashMap<String, Object>();
+        result.put("scoreProperty", threshold.scoreProperty());
+        result.put("minScore", canonicalJsonNumber(threshold.minScore()));
+        if (threshold.maxScore() != null) {
+            result.put("maxScore", canonicalJsonNumber(threshold.maxScore()));
+        }
+        return Collections.unmodifiableMap(result);
+    }
+
+    private static Number canonicalJsonNumber(BigDecimal value) {
+        BigDecimal stripped = value.stripTrailingZeros();
+        if (stripped.scale() <= 0) {
+            try {
+                return stripped.longValueExact();
+            } catch (ArithmeticException ignored) {
+                return stripped;
+            }
+        }
+        return stripped;
     }
 
     private static Map<String, Object> canonicalizeWindowSpec(Map<String, Object> spec, List<String> workerGroupIds) {
@@ -262,6 +326,9 @@ public enum DynamicPoolType {
         if (cfg.cooldownUntilProperty() != null) {
             result.put("cooldownUntilProperty", cfg.cooldownUntilProperty());
         }
+        if (cfg.quality() != null) {
+            result.put("quality", canonicalizeQualitySpec(asStringMap(spec.get("quality"), "quality"), "TARGET spec.quality"));
+        }
         return Collections.unmodifiableMap(result);
     }
 
@@ -293,6 +360,14 @@ public enum DynamicPoolType {
             throw new IllegalArgumentException(context + "." + key + " must be a non-blank string");
         }
         return s.trim();
+    }
+
+    private static BigDecimal requireFiniteNumber(Map<String, Object> map, String key, String context) {
+        BigDecimal parsed = QualityThreshold.parseNumber(map.get(key));
+        if (parsed == null) {
+            throw new IllegalArgumentException(context + "." + key + " must be a finite number");
+        }
+        return parsed;
     }
 
     private static long requirePositiveLong(Map<String, Object> map, String key, String context) {

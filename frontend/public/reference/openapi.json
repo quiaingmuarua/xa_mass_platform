@@ -691,6 +691,10 @@
             "format" : "int64",
             "type" : "integer"
           },
+          "skippedQualityThreshold" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
           "skippedWindowLimit" : {
             "format" : "int64",
             "type" : "integer"

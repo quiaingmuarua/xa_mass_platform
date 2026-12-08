@@ -105,6 +105,7 @@ final class RuntimeMetricsBinder {
             registerQualCounter(registry, poolName, "admitted_deferred", metrics, s -> s.admittedDeferred());
             registerQualCounter(registry, poolName, "skipped_missing_dimension", metrics, s -> s.skippedMissingDimension());
             registerQualCounter(registry, poolName, "skipped_window_limit", metrics, s -> s.skippedWindowLimit());
+            registerQualCounter(registry, poolName, "skipped_quality_threshold", metrics, s -> s.skippedQualityThreshold());
             registerQualCounter(registry, poolName, "skipped_long_cooldown", metrics, s -> s.skippedLongCooldown());
             registerQualCounter(registry, poolName, "skipped_malformed", metrics, s -> s.skippedMalformed());
             registerQualCounter(registry, poolName, "capacity_refused", metrics, s -> s.capacityRefused());

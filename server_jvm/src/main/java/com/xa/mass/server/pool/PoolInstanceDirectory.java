@@ -523,6 +523,7 @@ public final class PoolInstanceDirectory {
             case BUILTIN -> "BUILTIN";
             case FIXED_WINDOW -> "WINDOW";
             case TARGET_POOL -> "TARGET";
+            case QUALITY -> "QUALITY";
             case PARTITIONED_LEASE -> "PARTITIONED_LEASE";
             case QUALIFIED_COUNTRY -> "QUALIFIED_COUNTRY";
         };

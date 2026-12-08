@@ -32,7 +32,7 @@ flowchart TD
 Pool 扩展明确分为两层，避免把控制面 API 演变成通用动态规则引擎：
 
 - **机制级扩展（Pool Type，Java 代码 + TCK）**：新增一种候选选择机制（新的 Pool Type），必须在 [Matching](../../worker_matching_jvm/README.md#extending-worker-pooling-code-level-registration-contract) 中以受控 Java 代码实现并接入 `PoolRegistration` 与 `PoolStrategyContractTest`。
-- **平台级扩展（Pool Instance，零代码闭环）**：基于已有 Pool Type（如 `ANY`、`WINDOW`、`TARGET`），通过 `/api/v1/pools` 注册具名 Pool 实例、绑定 Group，再授权给 Project 即可直接用于 Runtime Task / RPC，无需编写代码或重启。API 只负责实例化平台已具备的机制。
+- **平台级扩展（Pool Instance，零代码闭环）**：基于已有 Pool Type（如 `ANY`、`WINDOW`、`TARGET`、`QUALITY`），通过 `/api/v1/pools` 注册具名 Pool 实例、绑定 Group，再授权给 Project 即可直接用于 Runtime Task / RPC，无需编写代码或重启。API 只负责实例化平台已具备的机制。
 
 ## 先认识运行对象
 
@@ -94,7 +94,7 @@ Server 和 Transport 不选择替代 Worker，不接管租约、Item claim 或�
 | 数据 | 如何理解和读取 |
 | --- | --- |
 | Runtime | Redis 中当前 Task、Item、Result 和调度资源；页面观察可能来自不同时间，有限 Task 的输入/结果释放后不能再由 Runtime 读取 |
-| 控制面目录 | 启用 `control-plane.sqlite` 时，Server 持久化用户、宿主 Project 与声明式 Pool 实例定义（`ANY` / `WINDOW` / `TARGET`）。管理变更提交后替换内存快照，后续业务请求与调度从快照读取。模块声明的 Project 与启动装配的 Pool 保持只读 |
+| 控制面目录 | 启用 `control-plane.sqlite` 时，Server 持久化用户、宿主 Project 与声明式 Pool 实例定义（`ANY` / `WINDOW` / `TARGET` / `QUALITY`）。管理变更提交后替换内存快照，后续业务请求与调度从快照读取。模块声明的 Project 与启动装配的 Pool 保持只读 |
 | 有限 Task 历史 | Server 将终态任务冻结并发布到 SQLite，独立 Storage API 分页读取只读快照；Runtime 清理后仍可在历史有效期内读取，不恢复执行 |
 | RPC 结果 | 消费读取会取走当前 Result；写刷新 HASH idle TTL，可选维护另行清理终态 Item；这些路径不生成有限 Task 历史 |
 
