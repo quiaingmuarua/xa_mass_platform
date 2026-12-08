@@ -43,6 +43,26 @@ class WorkerMatchingArchitectureTest {
         }
     }
 
+    @Test void compositionStaysStrategyAgnosticAndAssemblyContextStaysBounded() throws IOException {
+        String composition = Files.readString(SOURCE.resolve("com/xa/mass/workermatching/MatchingComposition.java"));
+        for (String forbidden : List.of(
+                "AnyPoolPolicy", "CountryPoolPolicy", "ProofFactsPoolPolicy",
+                "FixedWindowPoolPolicy", "TargetPoolPolicy", "PartitionedLeasePoolPolicy",
+                "QualifiedCountryPoolPolicy", "CountryQueryFunction", "ProofFactsQueryFunction",
+                "EmptyInputPoolQueryFunction", "TargetPoolQueryFunction", "PartitionedLeaseQueryFunction",
+                "QualifiedCountryQueryFunction", "QualifiedCountryPhoneQueryFunction")) {
+            assertFalse(composition.contains(forbidden),
+                    "MatchingComposition must wire strategies via PoolRegistration, not " + forbidden);
+        }
+        String context = Files.readString(SOURCE.resolve("com/xa/mass/workermatching/PoolAssemblyContext.java"));
+        for (String forbidden : List.of(
+                "FactsIndexStore", "RedisClient", "RedisCommands", "CandidateBudget",
+                "WorkerScoreCore", "upsertWorkerFactsBatch", "patchWorkerPlatformProperties")) {
+            assertFalse(context.contains(forbidden),
+                    "PoolAssemblyContext must not expose " + forbidden);
+        }
+    }
+
     @Test void propertyCallersDependOnlyOnThePropertiesPort() throws IOException {
         Path server = Path.of("../server_jvm/src/main/java/com/xa/mass/server");
         for (String file : List.of("delivery/application/WorkerDeliveryService.java",
