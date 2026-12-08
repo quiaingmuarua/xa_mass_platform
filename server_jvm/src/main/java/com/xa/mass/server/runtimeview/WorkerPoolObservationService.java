@@ -12,6 +12,7 @@ import com.xa.mass.server.api.v1.contract.runtimeview.WorkerPoolSummaryEntry;
 import com.xa.mass.server.api.v1.contract.runtimeview.WorkerPoolSummaryResponse;
 import com.xa.mass.server.error.ServerErrorCode;
 import com.xa.mass.server.error.ServerException;
+import com.xa.mass.server.pool.PoolInstanceDirectory;
 import com.xa.mass.server.task.access.TaskCaller;
 import com.xa.mass.server.worker.observation.WorkerGroupBindings;
 import com.xa.mass.workermatching.WorkerMatchingCatalog;
@@ -21,6 +22,9 @@ import java.time.Instant;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 /**
@@ -35,10 +39,21 @@ public final class WorkerPoolObservationService {
 
     private final WorkerMatchingCatalog matching;
     private final WorkerGroupBindings bindings;
+    private final @Nullable ObjectProvider<PoolInstanceDirectory> poolDirectoryProvider;
 
-    public WorkerPoolObservationService(WorkerMatchingCatalog matching, WorkerGroupBindings bindings) {
+    @Autowired
+    public WorkerPoolObservationService(
+            WorkerMatchingCatalog matching,
+            WorkerGroupBindings bindings,
+            @Nullable ObjectProvider<PoolInstanceDirectory> poolDirectoryProvider
+    ) {
         this.matching = matching;
         this.bindings = bindings;
+        this.poolDirectoryProvider = poolDirectoryProvider;
+    }
+
+    public WorkerPoolObservationService(WorkerMatchingCatalog matching, WorkerGroupBindings bindings) {
+        this(matching, bindings, null);
     }
 
     public WorkerPoolSummaryResponse summarize(TaskCaller caller) {
@@ -49,13 +64,21 @@ public final class WorkerPoolObservationService {
         var entries = snapshot.entries().stream().map(entry -> {
             var windowsByPool = windowCache.computeIfAbsent(entry.workerGroupId(), this::indexFixedWindows);
             var targetsByPool = targetCache.computeIfAbsent(entry.workerGroupId(), this::indexTargetPools);
+            var windowView = windowsByPool.get(entry.poolName());
+            if (windowView == null) {
+                windowView = dynamicWindowView(entry.workerGroupId(), entry.poolName());
+            }
+            var targetView = targetsByPool.get(entry.poolName());
+            if (targetView == null) {
+                targetView = dynamicTargetView(entry.workerGroupId(), entry.poolName());
+            }
             return new WorkerPoolSummaryEntry(
                     entry.workerGroupId(),
                     entry.poolName(),
                     formatKind(entry.kind()),
                     entry.queryFunctions(),
-                    windowsByPool.get(entry.poolName()),
-                    TargetPoolMetaView.from(entry.targetPool(), targetsByPool.get(entry.poolName())),
+                    windowView,
+                    TargetPoolMetaView.from(entry.targetPool(), targetView),
                     WorkerPoolStockView.from(entry.stock()),
                     PoolQualificationView.from(entry.qualification())
             );
@@ -125,7 +148,13 @@ public final class WorkerPoolObservationService {
         }
         var obs = result.observation();
         var fixedWindow = indexFixedWindows(result.workerGroupId()).get(result.poolName());
+        if (fixedWindow == null) {
+            fixedWindow = dynamicWindowView(result.workerGroupId(), result.poolName());
+        }
         var targetBinding = indexTargetPools(result.workerGroupId()).get(result.poolName());
+        if (targetBinding == null) {
+            targetBinding = dynamicTargetView(result.workerGroupId(), result.poolName());
+        }
         var targetMeta = TargetPoolMetaView.from(result.targetPool(), targetBinding);
         TupleBuckets decoder = result.targetPool() != null && !result.targetPool().dimensions().isEmpty()
                 ? new TupleBuckets(result.targetPool().dimensions())
@@ -166,6 +195,16 @@ public final class WorkerPoolObservationService {
             result.put(target.poolName(), target);
         }
         return result;
+    }
+
+    private WorkerGroupBindings.@Nullable WindowPool dynamicWindowView(String workerGroupId, String poolName) {
+        PoolInstanceDirectory dir = poolDirectoryProvider == null ? null : poolDirectoryProvider.getIfAvailable();
+        return dir == null ? null : dir.windowView(workerGroupId, poolName);
+    }
+
+    private WorkerGroupBindings.@Nullable TargetPoolView dynamicTargetView(String workerGroupId, String poolName) {
+        PoolInstanceDirectory dir = poolDirectoryProvider == null ? null : poolDirectoryProvider.getIfAvailable();
+        return dir == null ? null : dir.targetView(workerGroupId, poolName);
     }
 
     private static String formatKind(WorkerMatchingCatalog.PoolKind kind) {

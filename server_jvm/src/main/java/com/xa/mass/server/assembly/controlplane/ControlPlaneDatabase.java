@@ -20,7 +20,7 @@ import org.springframework.stereotype.Service;
  */
 @Service
 public final class ControlPlaneDatabase implements AutoCloseable {
-    public static final int SCHEMA_VERSION = 3;
+    public static final int SCHEMA_VERSION = 4;
 
     private final @Nullable Path databasePath;
     private final @Nullable Connection writer;
@@ -129,7 +129,7 @@ public final class ControlPlaneDatabase implements AutoCloseable {
                 rows.next();
                 version = rows.getInt(1);
             }
-            if (version != 0 && version != 1 && version != 2 && version != SCHEMA_VERSION) {
+            if (version != 0 && version != 1 && version != 2 && version != 3 && version != SCHEMA_VERSION) {
                 throw new SQLException("Unsupported control-plane schema version: " + version);
             }
             if (version == 0) {
@@ -144,6 +144,7 @@ public final class ControlPlaneDatabase implements AutoCloseable {
                         }
                         createUserDirectoryTables(schema);
                         createProjectDirectoryTables(schema);
+                        createPoolDirectoryTables(schema);
                         schema.execute("PRAGMA user_version=" + SCHEMA_VERSION);
                     }
                     return null;
@@ -153,6 +154,7 @@ public final class ControlPlaneDatabase implements AutoCloseable {
                 inTransaction(connection -> {
                     try (var schema = connection.createStatement()) {
                         createProjectDirectoryTables(schema);
+                        createPoolDirectoryTables(schema);
                         schema.execute("PRAGMA user_version=" + SCHEMA_VERSION);
                     }
                     return null;
@@ -164,6 +166,17 @@ public final class ControlPlaneDatabase implements AutoCloseable {
                     try (var schema = connection.createStatement()) {
                         createProjectBootstrapTable(schema);
                         schema.execute("INSERT INTO cp_project_bootstrap SELECT 1 WHERE EXISTS (SELECT 1 FROM cp_projects)");
+                        createPoolDirectoryTables(schema);
+                        schema.execute("PRAGMA user_version=" + SCHEMA_VERSION);
+                    }
+                    return null;
+                });
+            } else if (version == 3) {
+                verifyUserDirectoryColumns(statement);
+                verifyProjectDirectoryColumns(statement);
+                inTransaction(connection -> {
+                    try (var schema = connection.createStatement()) {
+                        createPoolDirectoryTables(schema);
                         schema.execute("PRAGMA user_version=" + SCHEMA_VERSION);
                     }
                     return null;
@@ -172,6 +185,7 @@ public final class ControlPlaneDatabase implements AutoCloseable {
             // Fail fast at startup if an existing schema is missing required columns.
             verifyUserDirectoryColumns(statement);
             verifyProjectDirectoryColumns(statement);
+            verifyPoolDirectoryColumns(statement);
             try (var mode = statement.executeQuery("PRAGMA journal_mode=WAL")) {
                 if (!mode.next() || !"wal".equalsIgnoreCase(mode.getString(1))) {
                     throw new SQLException("Control-plane database requires WAL mode");
@@ -231,6 +245,16 @@ public final class ControlPlaneDatabase implements AutoCloseable {
                 """);
     }
 
+    private static void createPoolDirectoryTables(java.sql.Statement schema) throws SQLException {
+        schema.execute("""
+                CREATE TABLE cp_pools (
+                  pool_name TEXT PRIMARY KEY,
+                  ordinal INTEGER NOT NULL UNIQUE,
+                  definition_json TEXT NOT NULL
+                )
+                """);
+    }
+
     private static void verifyUserDirectoryColumns(java.sql.Statement statement) throws SQLException {
         statement.executeQuery(
                 "SELECT role_id, ordinal, label, permissions_json, task_scope, project_scope, home FROM cp_roles LIMIT 0"
@@ -249,6 +273,12 @@ public final class ControlPlaneDatabase implements AutoCloseable {
         ).close();
         statement.executeQuery(
                 "SELECT initialized FROM cp_project_bootstrap LIMIT 0"
+        ).close();
+    }
+
+    private static void verifyPoolDirectoryColumns(java.sql.Statement statement) throws SQLException {
+        statement.executeQuery(
+                "SELECT pool_name, ordinal, definition_json FROM cp_pools LIMIT 0"
         ).close();
     }
 
