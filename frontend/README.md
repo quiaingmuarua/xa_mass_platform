@@ -785,6 +785,7 @@ The `/runtime/workers` workspace has three tabs, **Worker 观察** (`view=worker
 without mounting Worker observation).
 
 The **Pool 观测与管理** tab combines two manual-refresh (zero auto-polling) sections:
+
 - **Pool 实例目录** (`GET /POST /DELETE /api/v1/pools`): lists startup (`deletable: false`)
   and control-plane dynamic (`deletable: true`) Pool Instances alongside quota (`64`) and
   supported Pool Types (`ANY`, `WINDOW`, `TARGET`, `QUALITY`). When `control-plane.sqlite`

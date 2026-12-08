@@ -514,7 +514,8 @@ function buildMockDynamicEntry(
         ? {
             scoreProperty: rawQuality.scoreProperty,
             minScore: rawQuality.minScore,
-            maxScore: typeof rawQuality.maxScore === "number" ? rawQuality.maxScore : null
+            maxScore:
+              typeof rawQuality.maxScore === "number" ? rawQuality.maxScore : null
           }
         : null;
     targetPool = {
@@ -533,7 +534,9 @@ function buildMockDynamicEntry(
             }
           : null,
       cooldownUntilProperty:
-        typeof spec.cooldownUntilProperty === "string" ? spec.cooldownUntilProperty : null,
+        typeof spec.cooldownUntilProperty === "string"
+          ? spec.cooldownUntilProperty
+          : null,
       quality: targetQuality
     };
   }
@@ -610,7 +613,8 @@ function buildMockObservation(
   );
   if (!fixture) {
     const dynPool = listMockControlPlanePools().find(
-      (p) => p.poolName === query.poolName && p.workerGroupIds.includes(query.workerGroupId)
+      (p) =>
+        p.poolName === query.poolName && p.workerGroupIds.includes(query.workerGroupId)
     );
     if (dynPool) {
       const entry = buildMockDynamicEntry(dynPool, query.workerGroupId);

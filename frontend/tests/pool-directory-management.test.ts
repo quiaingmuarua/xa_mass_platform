@@ -33,7 +33,9 @@ async function flushUi(): Promise<void> {
 function findInput(testId: string): HTMLInputElement {
   const el = document.body.querySelector(`[data-testid="${testId}"]`);
   const input =
-    el instanceof HTMLInputElement ? el : el?.querySelector<HTMLInputElement>("input") ?? null;
+    el instanceof HTMLInputElement
+      ? el
+      : (el?.querySelector<HTMLInputElement>("input") ?? null);
   expect(input, `expected input for data-testid="${testId}"`).not.toBeNull();
   return input!;
 }
@@ -92,11 +94,13 @@ describe("Pool Instance Directory & PoolEditorDrawer", () => {
     expect(dirCard!.textContent).toContain("动态实例 1 / 64");
     expect(dirCard!.textContent).toContain("high-quality-demo");
     expect(dirCard!.textContent).toContain("评分 qualityScore ∈ [80, 100]");
-    expect(host.querySelector('[data-testid="worker-pool-table"]')?.textContent).toContain(
-      "质量阈值：qualityScore ∈ [80, 100]"
-    );
+    expect(
+      host.querySelector('[data-testid="worker-pool-table"]')?.textContent
+    ).toContain("质量阈值：qualityScore ∈ [80, 100]");
     expect(host.querySelector('[data-testid="pool-create-open"]')).not.toBeNull();
-    expect(host.querySelector('[data-testid="delete-pool-high-quality-demo"]')).not.toBeNull();
+    expect(
+      host.querySelector('[data-testid="delete-pool-high-quality-demo"]')
+    ).not.toBeNull();
     expect(host.querySelector('[data-testid="delete-pool-any"]')).toBeNull();
 
     mountedApp?.unmount();
@@ -107,7 +111,9 @@ describe("Pool Instance Directory & PoolEditorDrawer", () => {
     const { host: opHost } = await mountWithRouter(() => h(WorkerPoolView));
     await flushUi();
     expect(opHost.querySelector('[data-testid="pool-create-open"]')).toBeNull();
-    expect(opHost.querySelector('[data-testid="delete-pool-high-quality-demo"]')).toBeNull();
+    expect(
+      opHost.querySelector('[data-testid="delete-pool-high-quality-demo"]')
+    ).toBeNull();
   });
 
   it("compiles QUALITY, WINDOW, ANY, and combined TARGET payloads and validates errors in PoolEditorDrawer", async () => {
@@ -138,7 +144,8 @@ describe("Pool Instance Directory & PoolEditorDrawer", () => {
     await flushUi();
     expect(submitted).toHaveLength(0);
     expect(
-      document.body.querySelector('[data-testid="pool-editor-local-error"]')?.textContent
+      document.body.querySelector('[data-testid="pool-editor-local-error"]')
+        ?.textContent
     ).toContain("maxScore");
 
     // Fix maxScore -> valid QUALITY submit
@@ -162,7 +169,9 @@ describe("Pool Instance Directory & PoolEditorDrawer", () => {
     ]);
 
     // 2. Switch to ANY and submit
-    document.body.querySelector<HTMLButtonElement>('[data-testid="pool-type-ANY"]')!.click();
+    document.body
+      .querySelector<HTMLButtonElement>('[data-testid="pool-type-ANY"]')!
+      .click();
     await flushUi();
     setInputValue("pool-editor-name", "general-workers");
     await flushUi();
@@ -178,7 +187,9 @@ describe("Pool Instance Directory & PoolEditorDrawer", () => {
     });
 
     // 3. Switch to WINDOW and submit
-    document.body.querySelector<HTMLButtonElement>('[data-testid="pool-type-WINDOW"]')!.click();
+    document.body
+      .querySelector<HTMLButtonElement>('[data-testid="pool-type-WINDOW"]')!
+      .click();
     await flushUi();
     setInputValue("pool-editor-name", "reg-window");
     setInputValue("pool-editor-window-ts", "regAt");
@@ -201,7 +212,9 @@ describe("Pool Instance Directory & PoolEditorDrawer", () => {
     });
 
     // 4. Switch to TARGET with default dimension + cooldown
-    document.body.querySelector<HTMLButtonElement>('[data-testid="pool-type-TARGET"]')!.click();
+    document.body
+      .querySelector<HTMLButtonElement>('[data-testid="pool-type-TARGET"]')!
+      .click();
     await flushUi();
     setInputValue("pool-editor-name", "cn-target");
     setInputValue("pool-editor-target-cooldown", "checkCooldownUntil");
@@ -233,13 +246,17 @@ describe("Pool Instance Directory & PoolEditorDrawer", () => {
 
     // Blocked by 18020 POOL_IN_USE -> shows error and jump-to-Projects link
     host
-      .querySelector<HTMLButtonElement>('[data-testid="delete-pool-high-quality-demo"]')!
+      .querySelector<HTMLButtonElement>(
+        '[data-testid="delete-pool-high-quality-demo"]'
+      )!
       .click();
     await flushUi();
     expect(
       host.querySelector('[data-testid="pool-directory-error"]')?.textContent
     ).toContain("high-quality-demo");
-    const gotoBtn = host.querySelector<HTMLButtonElement>('[data-testid="pool-goto-projects"]');
+    const gotoBtn = host.querySelector<HTMLButtonElement>(
+      '[data-testid="pool-goto-projects"]'
+    );
     expect(gotoBtn).not.toBeNull();
     gotoBtn!.click();
     await vi.waitFor(() => {
@@ -249,7 +266,9 @@ describe("Pool Instance Directory & PoolEditorDrawer", () => {
     // Once unbound, deletion succeeds and removes from directory
     setMockPoolInUse("high-quality-demo", false);
     host
-      .querySelector<HTMLButtonElement>('[data-testid="delete-pool-high-quality-demo"]')!
+      .querySelector<HTMLButtonElement>(
+        '[data-testid="delete-pool-high-quality-demo"]'
+      )!
       .click();
     await flushUi();
     expect(

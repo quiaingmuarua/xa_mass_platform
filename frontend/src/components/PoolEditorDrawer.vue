@@ -51,12 +51,14 @@ const POOL_TYPE_META: Record<
   },
   QUALITY: {
     label: "QUALITY · 外部质量阈值",
-    summary: "只读 PlatformProperties 外部数值评分，仅调度满足 [minScore, maxScore] 的 Worker。",
+    summary:
+      "只读 PlatformProperties 外部数值评分，仅调度满足 [minScore, maxScore] 的 Worker。",
     tag: "success"
   },
   TARGET: {
     label: "TARGET · 多维组合池",
-    summary: "支持多维属性分桶（Worker / Platform），并可正交组合质量阈值、窗口限额与冷却属性。",
+    summary:
+      "支持多维属性分桶（Worker / Platform），并可正交组合质量阈值、窗口限额与冷却属性。",
     tag: "primary"
   }
 };
@@ -112,7 +114,9 @@ const localError = ref("");
 
 const availableTypes = computed<DynamicPoolType[]>(() => {
   const allowed = new Set(props.supportedTypes.map((t) => t.toUpperCase()));
-  const filtered = DYNAMIC_POOL_TYPES.filter((t) => allowed.size === 0 || allowed.has(t));
+  const filtered = DYNAMIC_POOL_TYPES.filter(
+    (t) => allowed.size === 0 || allowed.has(t)
+  );
   return filtered.length > 0 ? filtered : [...DYNAMIC_POOL_TYPES];
 });
 
@@ -121,7 +125,9 @@ const defaultFunctionName = computed(() =>
 );
 
 const effectiveFunctionName = computed(
-  () => functionName.value.trim() || (poolName.value.trim() ? `pool.${poolName.value.trim()}` : "")
+  () =>
+    functionName.value.trim() ||
+    (poolName.value.trim() ? `pool.${poolName.value.trim()}` : "")
 );
 
 const selectableGroupIds = computed(() =>
@@ -201,7 +207,8 @@ function parsePositiveInt(raw: string): number | null {
 
 function buildQualitySpec(): { spec?: Record<string, unknown>; error?: string } {
   const scoreProperty = qualityScoreProperty.value.trim();
-  if (!scoreProperty) return { error: "请填写质量评分属性名（PlatformProperties key）。" };
+  if (!scoreProperty)
+    return { error: "请填写质量评分属性名（PlatformProperties key）。" };
   const minScore = parseFiniteNumber(qualityMinScoreText.value);
   if (minScore === null) return { error: "最低分数（minScore）必须为有限数字。" };
   const maxRaw = qualityMaxScoreText.value.trim();
@@ -264,13 +271,16 @@ function buildPayload(): { payload?: CreatePoolPayload; error?: string } {
   const resolvedFn = fn || `pool.${name}`;
   if (!FUNCTION_NAME_PATTERN.test(resolvedFn)) {
     return {
-      error: "查询函数名须以小写字母或数字开头，仅含小写字母、数字、.、-、_，长度 1~96。"
+      error:
+        "查询函数名须以小写字母或数字开头，仅含小写字母、数字、.、-、_，长度 1~96。"
     };
   }
   if (props.existingFunctionNames.includes(resolvedFn)) {
     return { error: `查询函数名已被占用：${resolvedFn}` };
   }
-  const groups = [...new Set(workerGroupIds.value.map((g) => g.trim()).filter(Boolean))];
+  const groups = [
+    ...new Set(workerGroupIds.value.map((g) => g.trim()).filter(Boolean))
+  ];
   if (groups.length === 0) {
     return { error: "请至少绑定 1 个已注册的 WorkerGroup。" };
   }
@@ -437,7 +447,8 @@ function handleSubmit(): void {
             data-testid="pool-editor-name"
           />
           <span class="pool-editor__hint">
-            小写字母/数字开头，允许 <code>-</code> / <code>_</code>，创建后结构不可原地修改。
+            小写字母/数字开头，允许 <code>-</code> /
+            <code>_</code>，创建后结构不可原地修改。
           </span>
         </div>
 
@@ -521,7 +532,8 @@ function handleSubmit(): void {
         <div v-else-if="poolType === 'QUALITY'" class="pool-editor__grid">
           <div class="pool-editor__field pool-editor__field--full">
             <label class="pool-editor__label">
-              评分字段（PlatformProperties key） <span class="pool-editor__required">*</span>
+              评分字段（PlatformProperties key）
+              <span class="pool-editor__required">*</span>
             </label>
             <el-input
               v-model="qualityScoreProperty"
@@ -616,7 +628,11 @@ function handleSubmit(): void {
               添加维度
             </el-button>
           </div>
-          <div v-for="(dim, idx) in dimensions" :key="dim.key" class="pool-editor__dim-row">
+          <div
+            v-for="(dim, idx) in dimensions"
+            :key="dim.key"
+            class="pool-editor__dim-row"
+          >
             <el-input
               v-model="dim.name"
               size="small"
@@ -719,7 +735,9 @@ function handleSubmit(): void {
           </div>
 
           <div class="pool-editor__field">
-            <label class="pool-editor__label">冷却截止属性（可选，PlatformProperties）</label>
+            <label class="pool-editor__label"
+              >冷却截止属性（可选，PlatformProperties）</label
+            >
             <el-input
               v-model="targetCooldownProperty"
               size="small"
@@ -733,19 +751,29 @@ function handleSubmit(): void {
       <section class="pool-editor__section">
         <div class="pool-editor__subhead">
           <span>API 请求预览（POST /api/v1/pools）</span>
-          <el-button size="small" link type="primary" @click="showJsonPreview = !showJsonPreview">
+          <el-button
+            size="small"
+            link
+            type="primary"
+            @click="showJsonPreview = !showJsonPreview"
+          >
             {{ showJsonPreview ? "收起 JSON" : "展开 JSON" }}
           </el-button>
         </div>
-        <pre v-if="showJsonPreview" class="pool-editor__json" data-testid="pool-editor-preview">{{
-          previewJson
-        }}</pre>
+        <pre
+          v-if="showJsonPreview"
+          class="pool-editor__json"
+          data-testid="pool-editor-preview"
+          >{{ previewJson }}</pre
+        >
       </section>
     </div>
 
     <template #footer>
       <div class="pool-editor__footer">
-        <el-button :disabled="saving" @click="emit('update:modelValue', false)">取消</el-button>
+        <el-button :disabled="saving" @click="emit('update:modelValue', false)"
+          >取消</el-button
+        >
         <el-button
           type="primary"
           :loading="saving"
@@ -820,7 +848,9 @@ function handleSubmit(): void {
   border-radius: 8px;
   background: var(--el-bg-color);
   cursor: pointer;
-  transition: border-color 0.15s, background-color 0.15s;
+  transition:
+    border-color 0.15s,
+    background-color 0.15s;
 }
 
 .pool-editor__type-card:hover {

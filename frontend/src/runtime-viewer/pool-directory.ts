@@ -122,12 +122,18 @@ export function listMockControlPlanePools(): PoolInstanceView[] {
 function translateApiError(error: unknown, fallback: string): PoolDirectoryError {
   if (error instanceof PoolDirectoryError) return error;
   if (axios.isAxiosError(error)) {
-    const data = error.response?.data as { code?: number; message?: string } | undefined;
+    const data = error.response?.data as
+      | { code?: number; message?: string }
+      | undefined;
     const code = typeof data?.code === "number" ? data.code : undefined;
-    const detail = typeof data?.message === "string" && data.message.trim() ? data.message.trim() : "";
+    const detail =
+      typeof data?.message === "string" && data.message.trim()
+        ? data.message.trim()
+        : "";
     if (code === 18020) {
       return new PoolDirectoryError(
-        detail || "该 Pool 仍被 Project 或活跃 Task 引用，请先解绑 Project 并结束相关 Task 后再删除。",
+        detail ||
+          "该 Pool 仍被 Project 或活跃 Task 引用，请先解绑 Project 并结束相关 Task 后再删除。",
         { code, inUse: true }
       );
     }
@@ -138,7 +144,9 @@ function translateApiError(error: unknown, fallback: string): PoolDirectoryError
       );
     }
     if (code === 18017) {
-      return new PoolDirectoryError(detail || "Pool 参数校验失败，请检查字段格式。", { code });
+      return new PoolDirectoryError(detail || "Pool 参数校验失败，请检查字段格式。", {
+        code
+      });
     }
     if (code === 18019) {
       return new PoolDirectoryError(
@@ -153,10 +161,14 @@ function translateApiError(error: unknown, fallback: string): PoolDirectoryError
       return new PoolDirectoryError(detail, { code });
     }
   }
-  return new PoolDirectoryError(error instanceof Error && error.message ? error.message : fallback);
+  return new PoolDirectoryError(
+    error instanceof Error && error.message ? error.message : fallback
+  );
 }
 
-export function createPoolDirectorySource(config: RuntimeViewerConfig): PoolDirectorySource {
+export function createPoolDirectorySource(
+  config: RuntimeViewerConfig
+): PoolDirectorySource {
   if (config.mode === "mock") {
     return {
       async list() {
@@ -170,18 +182,16 @@ export function createPoolDirectorySource(config: RuntimeViewerConfig): PoolDire
       async create(payload) {
         const poolName = payload.poolName.trim();
         if (!POOL_NAME_PATTERN.test(poolName)) {
-          throw new PoolDirectoryError(
-            "Pool 名称须匹配 ^[a-z0-9][a-z0-9_-]{0,63}$。",
-            { code: 18017 }
-          );
+          throw new PoolDirectoryError("Pool 名称须匹配 ^[a-z0-9][a-z0-9_-]{0,63}$。", {
+            code: 18017
+          });
         }
         if (mockPools.some((p) => p.poolName === poolName)) {
           throw new PoolDirectoryError(`Pool 已存在或与启动配置冲突：${poolName}`, {
             code: 18018
           });
         }
-        const functionName =
-          payload.functionName?.trim() || `pool.${poolName}`;
+        const functionName = payload.functionName?.trim() || `pool.${poolName}`;
         if (!FUNCTION_NAME_PATTERN.test(functionName)) {
           throw new PoolDirectoryError(
             "查询函数名须匹配 ^[a-z0-9][a-z0-9._-]{0,95}$。",
@@ -193,9 +203,13 @@ export function createPoolDirectorySource(config: RuntimeViewerConfig): PoolDire
             code: 18018
           });
         }
-        const groups = [...new Set(payload.workerGroupIds.map((g) => g.trim()).filter(Boolean))];
+        const groups = [
+          ...new Set(payload.workerGroupIds.map((g) => g.trim()).filter(Boolean))
+        ];
         if (groups.length === 0) {
-          throw new PoolDirectoryError("请至少绑定 1 个 WorkerGroup。", { code: 18017 });
+          throw new PoolDirectoryError("请至少绑定 1 个 WorkerGroup。", {
+            code: 18017
+          });
         }
         const created: PoolInstanceView = poolInstanceViewSchema.parse({
           poolName,
@@ -213,9 +227,12 @@ export function createPoolDirectorySource(config: RuntimeViewerConfig): PoolDire
         const target = mockPools.find((p) => p.poolName === poolName);
         if (!target) return;
         if (!target.deletable) {
-          throw new PoolDirectoryError(`启动配置的 Pool 不允许通过 API 删除：${poolName}`, {
-            code: 18018
-          });
+          throw new PoolDirectoryError(
+            `启动配置的 Pool 不允许通过 API 删除：${poolName}`,
+            {
+              code: 18018
+            }
+          );
         }
         if (mockInUsePools.has(poolName)) {
           throw new PoolDirectoryError(

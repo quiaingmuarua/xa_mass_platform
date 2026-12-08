@@ -71,7 +71,8 @@ const isAdmin = computed(() => consoleIdentity.current.value?.role === "admin");
 const directoryWritable = computed(() => poolDirectory.value?.writable ?? false);
 const dynamicPoolCount = computed(
   () =>
-    (poolDirectory.value?.pools ?? []).filter((p) => p.source === "control_plane").length
+    (poolDirectory.value?.pools ?? []).filter((p) => p.source === "control_plane")
+      .length
 );
 const existingPoolNames = computed(() =>
   (poolDirectory.value?.pools ?? []).map((p) => p.poolName)
@@ -223,9 +224,7 @@ function formatDirectoryType(type: string): string {
   }
 }
 
-function directoryTypeTag(
-  type: string
-): "primary" | "success" | "warning" | "info" {
+function directoryTypeTag(type: string): "primary" | "success" | "warning" | "info" {
   switch (type.toUpperCase()) {
     case "TARGET":
     case "PARTITIONED_LEASE":
@@ -243,18 +242,21 @@ function directoryTypeTag(
 function formatPoolSpecSummary(pool: PoolInstanceView): string {
   const spec = pool.spec;
   if (!spec || Object.keys(spec).length === 0) {
-    return pool.type === "ANY" ? "无额外资格参数" : pool.source === "startup" ? "启动配置" : "-";
+    return pool.type === "ANY"
+      ? "无额外资格参数"
+      : pool.source === "startup"
+        ? "启动配置"
+        : "-";
   }
   const parts: string[] = [];
   if (pool.type === "QUALITY") {
     const prop = String(spec.scoreProperty ?? "");
     const min = spec.minScore !== undefined ? String(spec.minScore) : "";
     const max = spec.maxScore !== undefined ? String(spec.maxScore) : "";
-    parts.push(
-      max ? `评分 ${prop} ∈ [${min}, ${max}]` : `评分 ${prop} ≥ ${min}`
-    );
+    parts.push(max ? `评分 ${prop} ∈ [${min}, ${max}]` : `评分 ${prop} ≥ ${min}`);
   } else if (pool.type === "WINDOW") {
-    const ms = typeof spec.windowMillis === "number" ? formatDuration(spec.windowMillis) : "";
+    const ms =
+      typeof spec.windowMillis === "number" ? formatDuration(spec.windowMillis) : "";
     parts.push(
       `${spec.maxCount ?? "?"} 次 / ${ms} (${spec.timestampProperty ?? ""}, ${spec.countProperty ?? ""})`
     );
@@ -278,7 +280,8 @@ function formatPoolSpecSummary(pool: PoolInstanceView): string {
     }
     if (spec.fixedWindow && typeof spec.fixedWindow === "object") {
       const fw = spec.fixedWindow as Record<string, unknown>;
-      const ms = typeof fw.windowMillis === "number" ? formatDuration(fw.windowMillis) : "";
+      const ms =
+        typeof fw.windowMillis === "number" ? formatDuration(fw.windowMillis) : "";
       parts.push(`窗口 ${fw.maxCount} 次/${ms}`);
     }
     if (typeof spec.cooldownUntilProperty === "string" && spec.cooldownUntilProperty) {
@@ -635,7 +638,12 @@ onBeforeUnmount(() => {
         <div class="worker-pool-page__card-header">
           <div class="worker-pool-page__pool-cell">
             <span>Pool 实例目录（{{ filteredDirectoryPools.length }}）</span>
-            <el-tag size="small" type="info" effect="plain" data-testid="pool-directory-quota">
+            <el-tag
+              size="small"
+              type="info"
+              effect="plain"
+              data-testid="pool-directory-quota"
+            >
               动态实例 {{ dynamicPoolCount }} / {{ poolDirectory.maxDynamicPools }}
             </el-tag>
             <el-tag
@@ -672,7 +680,10 @@ onBeforeUnmount(() => {
         :title="directoryError"
         class="worker-pool-page__dir-alert"
         data-testid="pool-directory-error"
-        @close="directoryError = ''; showProjectsHint = false"
+        @close="
+          directoryError = '';
+          showProjectsHint = false;
+        "
       >
         <template v-if="showProjectsHint && router" #default>
           <el-button
@@ -725,13 +736,17 @@ onBeforeUnmount(() => {
               >
                 {{ gid }}
               </el-tag>
-              <span v-if="!row.workerGroupIds.length" class="worker-pool-page__muted">-</span>
+              <span v-if="!row.workerGroupIds.length" class="worker-pool-page__muted"
+                >-</span
+              >
             </div>
           </template>
         </el-table-column>
         <el-table-column label="策略参数摘要" min-width="220">
           <template #default="{ row }">
-            <span class="worker-pool-page__muted">{{ formatPoolSpecSummary(row) }}</span>
+            <span class="worker-pool-page__muted">{{
+              formatPoolSpecSummary(row)
+            }}</span>
           </template>
         </el-table-column>
         <el-table-column label="来源" width="130">
@@ -816,10 +831,7 @@ onBeforeUnmount(() => {
                   row.targetPool.fixedWindow.countProperty
                 }})
               </span>
-              <span
-                v-if="row.targetPool.quality"
-                class="worker-pool-page__muted"
-              >
+              <span v-if="row.targetPool.quality" class="worker-pool-page__muted">
                 质量阈值：{{ formatQualityThreshold(row.targetPool.quality) }}
               </span>
               <span
@@ -984,7 +996,11 @@ onBeforeUnmount(() => {
         class="worker-pool-page__sample-body"
       >
         <div
-          v-if="observation.targetPool || observation.quality || observation.qualification.evaluated > 0"
+          v-if="
+            observation.targetPool ||
+            observation.quality ||
+            observation.qualification.evaluated > 0
+          "
           class="worker-pool-page__qual-bar"
           data-testid="worker-pool-qualification"
         >
@@ -995,7 +1011,12 @@ onBeforeUnmount(() => {
             type="success"
             effect="light"
           >
-            质量阈值 {{ formatQualityThreshold((observation.quality ?? observation.targetPool?.quality)!) }}
+            质量阈值
+            {{
+              formatQualityThreshold(
+                (observation.quality ?? observation.targetPool?.quality)!
+              )
+            }}
           </el-tag>
           <el-tag size="small" type="info" effect="plain">
             评估 {{ observation.qualification.evaluated }}
