@@ -148,7 +148,7 @@ class ServerArchitectureBoundaryTest {
                             "delivery",
                             "error",
                             "frontend",
-                            "operation", "project",
+                            "operation", "pool", "project",
                             "runtimeview",
                             "task",
                             "user",
@@ -188,7 +188,7 @@ class ServerArchitectureBoundaryTest {
                     );
         }
 
-        assertThat(countJavaSources(CONTROLLERS)).isEqualTo(18L);
+        assertThat(countJavaSources(CONTROLLERS)).isEqualTo(19L);
         assertThat(CONTRACTS.resolve("ApiErrorResponse.java"))
                 .isRegularFile();
         assertThat(CONTRACTS.resolve("ActionOutcome.java"))
@@ -749,6 +749,7 @@ class ServerArchitectureBoundaryTest {
         Path controlPlane = SERVER_SOURCE.resolve("com/xa/mass/server/assembly/controlplane");
         Path userPackage = SERVER_PACKAGE.resolve("user");
         Path projectPackage = SERVER_PACKAGE.resolve("project");
+        Path poolPackage = SERVER_PACKAGE.resolve("pool");
         Path taskHistory = TASK.resolve("history");
         Path matchingSource = Path.of("../worker_matching_jvm/src/main/java");
         assertThat(controlPlane).isDirectory();
@@ -759,18 +760,21 @@ class ServerArchitectureBoundaryTest {
                         "com.xa.mass.matching", "TaskRuntime", "ScoreCore", "KernelPacerRuntime",
                         "WorkerDelivery", "MatchingComposition");
         // Only registered control-plane owners may reference ControlPlaneDatabase / ControlPlaneProperties.
-        assertThat(readSourcesExcluding(SERVER_SOURCE, controlPlane, userPackage, projectPackage))
+        assertThat(readSourcesExcluding(SERVER_SOURCE, controlPlane, userPackage, projectPackage, poolPackage))
                 .doesNotContain("ControlPlaneDatabase")
                 .doesNotContain("ControlPlaneProperties");
         assertThat(readSourcesExcluding(SERVER_SOURCE, controlPlane, projectPackage.resolve("SqliteProjectDirectoryStore.java")))
                 .doesNotContain("cp_project_bootstrap");
+        assertThat(readSourcesExcluding(SERVER_SOURCE, controlPlane, poolPackage.resolve("SqlitePoolDirectoryStore.java")))
+                .doesNotContain("cp_pools");
         // Only dedicated SQLite adapters and task/history may touch JDBC or jdbc:sqlite:.
         assertThat(readSourcesExcluding(
                 SERVER_SOURCE,
                 controlPlane,
                 taskHistory,
                 userPackage.resolve("SqliteUserDirectoryStore.java"),
-                projectPackage.resolve("SqliteProjectDirectoryStore.java")
+                projectPackage.resolve("SqliteProjectDirectoryStore.java"),
+                poolPackage.resolve("SqlitePoolDirectoryStore.java")
         ))
                 .doesNotContain("jdbc:sqlite:")
                 .doesNotContain("java.sql.");

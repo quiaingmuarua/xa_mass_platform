@@ -17,6 +17,8 @@ ADMIN_OPERATIONS = (
     ("GET", "/api/v1/projects/{projectId}/tasks"),
     ("GET", "/api/v1/projects/{projectId}/tasks/{taskId}"),
     ("POST", "/api/v1/projects/{projectId}/tasks:stats"),
+    ("GET", "/api/v1/pools"), ("POST", "/api/v1/pools"),
+    ("DELETE", "/api/v1/pools/{poolName}"),
     ("GET", "/api/v1/me"),
     ("GET", "/api/v1/users"), ("POST", "/api/v1/users"),
     ("PUT", "/api/v1/users/{userId}"), ("GET", "/api/v1/roles"),

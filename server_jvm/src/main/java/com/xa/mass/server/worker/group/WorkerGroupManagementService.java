@@ -22,6 +22,7 @@ import com.xa.mass.server.error.ServerErrorCode;
 import com.xa.mass.server.error.ServerException;
 import com.xa.mass.server.operation.OperationAlreadyRunningException;
 import com.xa.mass.server.operation.OperationGuard;
+import com.xa.mass.server.pool.PoolInstanceDirectory;
 import com.xa.mass.server.project.ProjectDirectory;
 import com.xa.mass.server.task.access.TaskCaller;
 import com.xa.mass.server.worker.connection.WorkerConnectionControlStore;
@@ -36,6 +37,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import org.jspecify.annotations.Nullable;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
@@ -65,6 +67,7 @@ public final class WorkerGroupManagementService {
     private final WorkerGroupBindings bindings;
     private final StartupSeededWorkerGroups seededGroups;
     private final OperationGuard operations;
+    private final @Nullable ObjectProvider<PoolInstanceDirectory> poolDirectoryProvider;
 
     @Autowired
     public WorkerGroupManagementService(
@@ -78,7 +81,8 @@ public final class WorkerGroupManagementService {
             ProjectDirectory projects,
             WorkerGroupBindings bindings,
             @Nullable StartupSeededWorkerGroups seededGroups,
-            OperationGuard operations
+            OperationGuard operations,
+            @Nullable ObjectProvider<PoolInstanceDirectory> poolDirectoryProvider
     ) {
         this.workerCatalog = Objects.requireNonNull(workerCatalog, "workerCatalog");
         this.workerScoreCore = Objects.requireNonNull(workerScoreCore, "workerScoreCore");
@@ -91,6 +95,24 @@ public final class WorkerGroupManagementService {
         this.bindings = Objects.requireNonNull(bindings, "bindings");
         this.seededGroups = seededGroups == null ? StartupSeededWorkerGroups.empty() : seededGroups;
         this.operations = Objects.requireNonNull(operations, "operations");
+        this.poolDirectoryProvider = poolDirectoryProvider;
+    }
+
+    public WorkerGroupManagementService(
+            WorkerResourceCatalog workerCatalog,
+            WorkerScoreCore workerScoreCore,
+            TaskScoreBandCore taskScoreCore,
+            TaskResourceCatalog taskCatalog,
+            WorkerMatchingCatalog matchingCatalog,
+            WorkerIdentityService identityService,
+            WorkerConnectionControlStore connectionControls,
+            ProjectDirectory projects,
+            WorkerGroupBindings bindings,
+            @Nullable StartupSeededWorkerGroups seededGroups,
+            OperationGuard operations
+    ) {
+        this(workerCatalog, workerScoreCore, taskScoreCore, taskCatalog, matchingCatalog,
+                identityService, connectionControls, projects, bindings, seededGroups, operations, null);
     }
 
     public WorkerGroupDirectoryPageResponse list(TaskCaller caller, @Nullable String cursor, int limit) {
@@ -408,6 +430,12 @@ public final class WorkerGroupManagementService {
         }
         if (!configured.fixedWindowPools().isEmpty()) {
             reasons.add("fixed_window");
+        }
+        PoolInstanceDirectory poolDirectory = poolDirectoryProvider == null ? null : poolDirectoryProvider.getIfAvailable();
+        if (poolDirectory != null) {
+            for (String poolName : poolDirectory.poolsForWorkerGroup(workerGroupId)) {
+                reasons.add("pool:" + poolName);
+            }
         }
         String source = seeded ? "startup_seeded" : (!reasons.isEmpty() ? "startup_bound" : "dynamic");
         return new ProtectionInfo(source, true, reasons.isEmpty(), List.copyOf(reasons), List.copyOf(declaredProjects));

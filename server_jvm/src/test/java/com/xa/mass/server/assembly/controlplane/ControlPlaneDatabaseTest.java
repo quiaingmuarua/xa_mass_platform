@@ -240,4 +240,59 @@ class ControlPlaneDatabaseTest {
             assertThat(state).containsExactly(ControlPlaneDatabase.SCHEMA_VERSION, 1);
         }
     }
+
+    @Test
+    void migratesSchemaVersionThreeDatabaseInPlaceToVersionFourWithCpPools() throws Exception {
+        Path v3Path = temp.resolve("v3-upgrade.sqlite");
+        try (var connection = DriverManager.getConnection("jdbc:sqlite:" + v3Path);
+             var stmt = connection.createStatement()) {
+            stmt.execute("PRAGMA foreign_keys=ON");
+            stmt.execute("""
+                    CREATE TABLE cp_roles (
+                      role_id TEXT PRIMARY KEY, ordinal INTEGER NOT NULL UNIQUE, label TEXT NOT NULL,
+                      permissions_json TEXT NOT NULL, task_scope TEXT NOT NULL, project_scope TEXT NOT NULL, home TEXT NOT NULL)
+                    """);
+            stmt.execute("""
+                    CREATE TABLE cp_users (
+                      user_id TEXT PRIMARY KEY, ordinal INTEGER NOT NULL UNIQUE, display_name TEXT NOT NULL,
+                      role_id TEXT NOT NULL REFERENCES cp_roles(role_id), access_key_sha256 TEXT UNIQUE)
+                    """);
+            stmt.execute("""
+                    CREATE TABLE cp_user_projects (
+                      user_id TEXT NOT NULL REFERENCES cp_users(user_id) ON DELETE CASCADE,
+                      ordinal INTEGER NOT NULL, project_id TEXT NOT NULL,
+                      PRIMARY KEY (user_id, project_id), UNIQUE (user_id, ordinal))
+                    """);
+            stmt.execute("""
+                    CREATE TABLE cp_projects (
+                      project_id TEXT PRIMARY KEY, ordinal INTEGER NOT NULL UNIQUE, definition_json TEXT NOT NULL)
+                    """);
+            stmt.execute("""
+                    CREATE TABLE cp_project_bootstrap (
+                      initialized INTEGER PRIMARY KEY CHECK (initialized = 1))
+                    """);
+            stmt.execute("INSERT INTO cp_project_bootstrap(initialized) VALUES (1)");
+            stmt.execute("PRAGMA user_version=3");
+        }
+
+        try (var db = ControlPlaneDatabase.open(v3Path)) {
+            db.inTransaction(connection -> {
+                try (var stmt = connection.createStatement()) {
+                    try (var rows = stmt.executeQuery("PRAGMA user_version")) {
+                        assertThat(rows.next()).isTrue();
+                        assertThat(rows.getInt(1)).isEqualTo(ControlPlaneDatabase.SCHEMA_VERSION);
+                    }
+                    stmt.execute("""
+                            INSERT INTO cp_pools(pool_name, ordinal, definition_json)
+                            VALUES ('general-workers', 0, '{"poolName":"general-workers","type":"ANY","functionName":"pool.general-workers","workerGroupIds":["g1"],"spec":{}}')
+                            """);
+                    try (var rows = stmt.executeQuery("SELECT pool_name FROM cp_pools")) {
+                        assertThat(rows.next()).isTrue();
+                        assertThat(rows.getString(1)).isEqualTo("general-workers");
+                    }
+                }
+                return null;
+            });
+        }
+    }
 }

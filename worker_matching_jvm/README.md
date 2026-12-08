@@ -542,7 +542,19 @@ generation admission remain unchanged; no fairness or throughput claim is added.
 `MatchingComposition` is a strategy-agnostic startup host wired from an immutable collection of
 [PoolRegistration](src/main/java/com/xa/mass/workermatching/PoolRegistration.java) units (with all five
 existing families adapted in [PoolRegistrations](src/main/java/com/xa/mass/workermatching/PoolRegistrations.java)).
-Registration is startup-immutable code assembly—there is no runtime registration API or dynamic Pool registry.
+Startup built-in and host registrations stay immutable for the process lifetime; Server's control plane can also
+hot-register and hot-unregister pure in-memory Pool Instances (`ANY`, `WINDOW`, `TARGET`) via
+`registerDynamicPool` / `unregisterDynamicPool` with lock-free atomic `CatalogSnapshot` swaps.
+
+Dynamic Pool Instance hot-swap boundaries:
+- Unchanged live Pools keep their existing `WorkerCandidatePool`, `PoolRefillPolicy`, `QueryFunction`, and
+  resident stock across swaps.
+- Removed dynamic Pools are swapped out of `CatalogSnapshot` first and then closed via
+  `WorkerCandidatePool.close()`, reclaiming 100% of their `CandidateBudget` slots and ensuring any racing
+  in-flight `refill` using a pre-swap snapshot admits nothing.
+- Dynamic registrations are restricted to pure in-memory stock + read-only Facts/PlatformProperties:
+  `usesPlatformLease()` and `companionFunctionPropertyIndexes()` are rejected dynamically, and startup Pool
+  or reserved direct function names cannot be overwritten or deleted.
 
 Every Pool strategy sits along four orthogonal axes:
 

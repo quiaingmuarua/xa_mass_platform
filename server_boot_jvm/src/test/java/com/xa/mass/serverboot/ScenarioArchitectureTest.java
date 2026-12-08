@@ -14,7 +14,7 @@ class ScenarioArchitectureTest {
         assertThat(Files.readString(batchChecks.resolve("build.gradle"))).doesNotContain("com.h2database", "spring-boot-starter-jdbc");
         try (var paths = Files.walk(batchChecks.resolve("src/main/java"))) {
             for (Path path : paths.filter(p -> p.toString().endsWith(".java")).toList())
-                assertThat(Files.readString(path)).as(path.toString()).doesNotContain("java.sql.", "org.h2.", "cp_project_bootstrap");
+                assertThat(Files.readString(path)).as(path.toString()).doesNotContain("java.sql.", "org.h2.", "cp_project_bootstrap", "cp_pools");
         }
         for (String module : Set.of("kernel_jvm", "kernel_pacer_jvm", "worker_matching_jvm", "server_jvm", "server_boot_jvm")) {
             Path directory = Path.of("..", module);
@@ -28,7 +28,8 @@ class ScenarioArchitectureTest {
                             && (normalizedPath.contains("/task/history/")
                                     || normalizedPath.contains("/assembly/controlplane/")
                                     || normalizedPath.endsWith("/user/SqliteUserDirectoryStore.java")
-                                    || normalizedPath.endsWith("/project/SqliteProjectDirectoryStore.java"));
+                                    || normalizedPath.endsWith("/project/SqliteProjectDirectoryStore.java")
+                                    || normalizedPath.endsWith("/pool/SqlitePoolDirectoryStore.java"));
                     if (!allowedSqliteOwner)
                         assertThat(source).as(path.toString()).doesNotContain("java.sql.");
                 }

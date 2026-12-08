@@ -67,6 +67,7 @@ public final class WorkerCandidatePool {
     private final Map<String, Stock> groups = new HashMap<>();
     private final LongSupplier clock;
     private final CandidateBudget budget;
+    private boolean closed;
 
     public WorkerCandidatePool(LongSupplier clock, CandidateBudget budget) {
         this.clock = Objects.requireNonNull(clock);
@@ -82,7 +83,7 @@ public final class WorkerCandidatePool {
             identity(candidate.workerId());
             if (candidate.expectedScore() == 0) throw new IllegalArgumentException("strict candidate required");
         }
-        if (offered.isEmpty()) return List.of();
+        if (offered.isEmpty() || closed) return List.of();
         long now = clock.getAsLong();
         Stock stock = groups.getOrDefault(group, new Stock());
         var accepted = new ArrayList<WorkerCandidate>();
@@ -114,6 +115,7 @@ public final class WorkerCandidatePool {
         });
         if (captured.values().stream().mapToInt(Map::size).sum() > 1000)
             throw new IllegalArgumentException("at most 1000 shared references per admission");
+        if (captured.isEmpty() || closed) return List.of();
         discardExpired(group);
         Stock stock = groups.getOrDefault(group, new Stock());
         var admitted = new LinkedHashMap<WorkerCandidate, Entry>();
@@ -268,6 +270,15 @@ public final class WorkerCandidatePool {
     /** Called by Matching under capacity pressure; no timer or cross-Pool ownership. */
     public synchronized void discardExpired() {
         for (String group : List.copyOf(groups.keySet())) discardExpired(group);
+    }
+
+    /** Permanently closes this Pool, clearing every active Group and returning all CandidateBudget slots. */
+    public synchronized void close() {
+        if (closed) return;
+        closed = true;
+        for (String group : List.copyOf(groups.keySet())) {
+            clearGroup(group);
+        }
     }
 
     /** Clears all resident candidates for one Group and returns their budget. */

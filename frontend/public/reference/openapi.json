@@ -124,6 +124,36 @@
         },
         "type" : "object"
       },
+      "CreatePoolRequest" : {
+        "description" : "Request to register a declarative Pool Instance (ANY, WINDOW, or TARGET)",
+        "properties" : {
+          "functionName" : {
+            "type" : "string",
+            "writeOnly" : true
+          },
+          "poolName" : {
+            "type" : "string",
+            "writeOnly" : true
+          },
+          "spec" : {
+            "additionalProperties" : { },
+            "type" : "object",
+            "writeOnly" : true
+          },
+          "type" : {
+            "type" : "string",
+            "writeOnly" : true
+          },
+          "workerGroupIds" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array",
+            "writeOnly" : true
+          }
+        },
+        "type" : "object"
+      },
       "CreateProjectRequest" : {
         "properties" : {
           "poolBindings" : {
@@ -566,6 +596,60 @@
             "type" : "boolean"
           },
           "poolName" : {
+            "type" : "string"
+          },
+          "workerGroupIds" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
+      "PoolDirectoryResponse" : {
+        "properties" : {
+          "maxDynamicPools" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "pools" : {
+            "items" : {
+              "$ref" : "#/components/schemas/PoolInstanceView"
+            },
+            "type" : "array"
+          },
+          "supportedTypes" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "writable" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "PoolInstanceView" : {
+        "properties" : {
+          "deletable" : {
+            "type" : "boolean"
+          },
+          "functionName" : {
+            "type" : "string"
+          },
+          "poolName" : {
+            "type" : "string"
+          },
+          "source" : {
+            "type" : "string"
+          },
+          "spec" : {
+            "additionalProperties" : { },
+            "type" : "object"
+          },
+          "type" : {
             "type" : "string"
           },
           "workerGroupIds" : {
@@ -2363,6 +2447,221 @@
         "tags" : [ "Development Users" ]
       }
     },
+    "/api/v1/pools" : {
+      "get" : {
+        "operationId" : "list_1",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PoolDirectoryResponse"
+                }
+              }
+            },
+            "description" : "Current Pool directory"
+          },
+          "400" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Pool request or spec is invalid"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Pool directory storage or dependency is unavailable"
+          }
+        },
+        "security" : [ {
+          "accessKey" : [ ]
+        } ],
+        "summary" : "List startup and control-plane Pool Instances from in-memory snapshots without SQLite or Redis I/O",
+        "tags" : [ "Worker Resources" ]
+      },
+      "post" : {
+        "operationId" : "create_2",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/CreatePoolRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PoolInstanceView"
+                }
+              }
+            },
+            "description" : "Registered Pool Instance"
+          },
+          "400" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Pool request or spec is invalid"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          },
+          "409" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Pool directory is read-only, limit reached, or Pool/function name conflicts"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Pool directory storage or dependency is unavailable"
+          }
+        },
+        "security" : [ {
+          "accessKey" : [ ]
+        } ],
+        "summary" : "Register a declarative control-plane Pool Instance (ANY, WINDOW, or TARGET; administrator only)",
+        "tags" : [ "Worker Resources" ]
+      }
+    },
+    "/api/v1/pools/{poolName}" : {
+      "delete" : {
+        "operationId" : "delete_1",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "poolName",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "204" : {
+            "description" : "Pool deleted or already absent"
+          },
+          "400" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Pool request or spec is invalid"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          },
+          "409" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Pool directory is read-only, Pool is startup-configured, or still bound by Projects/Tasks"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Pool directory storage or dependency is unavailable"
+          }
+        },
+        "security" : [ {
+          "accessKey" : [ ]
+        } ],
+        "summary" : "Delete an unused control-plane Pool Instance (administrator only, idempotent when absent)",
+        "tags" : [ "Worker Resources" ]
+      }
+    },
     "/api/v1/projects" : {
       "get" : {
         "operationId" : "list",
@@ -3750,7 +4049,7 @@
     "/api/v1/storage/tasks" : {
       "get" : {
         "description" : "Storage only. Authorization filters precede cursor pagination; no Runtime fallback.",
-        "operationId" : "list_1",
+        "operationId" : "list_2",
         "parameters" : [ {
           "in" : "query",
           "name" : "caller",
