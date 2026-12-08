@@ -128,12 +128,14 @@ profile or add application Controllers; Frontend owns its rendering and navigati
 `xa.mass.users.seed` selects the Server user directory seed, and optional
 `xa.mass.control-plane.database-path` (`XA_MASS_CONTROL_PLANE_DATABASE`, blank by default)
 enables the Server-owned WAL control-plane SQLite database (`control-plane.sqlite`,
-schema `user_version=2`, upgrading `v1` in place). When enabled, empty tables bootstrap
-once from `xa.mass.users.seed` and `xa.mass.project-assembly.projects` respectively, and
-subsequent restarts load the persisted users and host Projects from SQLite. Directory
-reads use in-memory snapshots. Administrators can create a non-exclusive Project with
-`POST /api/v1/projects` and edit its bindings with `PUT /api/v1/projects/{projectId}`.
-Module Beans and Projects with an exclusive input owner are read-only through these APIs. Without the control-plane database configured, host Projects and
+schema `user_version=3`, upgrading `v1` and `v2` in place). Users bootstrap from
+`xa.mass.users.seed` and host Projects from `xa.mass.project-assembly.projects`.
+The Project import records `cp_project_bootstrap` so deleting the last Project
+preserves an empty directory across restarts. Directory reads use in-memory snapshots.
+Administrators create non-exclusive control-plane Projects with `POST /api/v1/projects`,
+edit bindings with `PUT /api/v1/projects/{projectId}`, and remove unused Projects with
+`DELETE /api/v1/projects/{projectId}`. Module Beans and Projects with an exclusive input
+owner are read-only through these APIs. Without the control-plane database configured, host Projects and
 classpath user directories remain read-only and a `file:` user directory persists
 successful edits across restarts with process-exclusive locking; see the
 [user-directory contract](../server_jvm/README.md#user-directory-and-access-keys) and

@@ -21,6 +21,8 @@ interface ProjectDirectoryStore {
 
     void updateProject(ProjectDefinition definition) throws IOException;
 
+    void deleteProject(String projectId) throws IOException;
+
     static ProjectDirectoryStore readOnly() {
         return new ReadOnlyConfigStore();
     }
@@ -45,6 +47,11 @@ interface ProjectDirectoryStore {
 
         @Override
         public void updateProject(ProjectDefinition definition) {
+            throw new UnsupportedOperationException("Project directory is read-only");
+        }
+
+        @Override
+        public void deleteProject(String projectId) {
             throw new UnsupportedOperationException("Project directory is read-only");
         }
     }

@@ -69,14 +69,17 @@ it("renders declared Projects with ownership filters, operator grants, edit avai
   expect(host.textContent).toContain("无 Pool 定向调度");
   expect(host.textContent).toContain("未开启无 Pool 定向调度");
 
-  // Editable control-plane projects expose Edit button; Scenario-owned projects stay read-only; no Delete button exists.
+  // Editable control-plane projects expose Edit and Delete buttons; Scenario-owned projects stay read-only.
   expect(host.querySelector('[data-testid="create-project-btn"]')).not.toBeNull();
   expect(
     host.querySelector('[data-testid="edit-project-pool-validation"]')
   ).not.toBeNull();
+  expect(
+    host.querySelector('[data-testid="delete-project-pool-validation"]')
+  ).not.toBeNull();
   expect(host.querySelector('[data-testid="edit-project-batch-checks"]')).toBeNull();
+  expect(host.querySelector('[data-testid="delete-project-batch-checks"]')).toBeNull();
   expect(host.querySelector('[data-testid="edit-project-messages"]')).toBeNull();
-  expect(host.textContent).not.toContain("删除 Project");
 
   const groupLink = [...host.querySelectorAll<HTMLAnchorElement>("a.pt-group-chip")][0];
   expect(groupLink).toBeDefined();
@@ -159,6 +162,27 @@ it("allows admin to create and edit Projects in mock mode via ProjectEditorDrawe
   await flush();
 
   expect(host.textContent).toContain('Project "ops-explorer" 绑定已更新');
+
+  // 3. Delete the created Project after typing its exact ID
+  host
+    .querySelector<HTMLButtonElement>('[data-testid="delete-project-ops-explorer"]')!
+    .click();
+  await flush();
+  const promptInput = document.querySelector<HTMLInputElement>(
+    ".el-message-box input"
+  )!;
+  promptInput.value = "ops-explorer";
+  promptInput.dispatchEvent(new Event("input", { bubbles: true }));
+  await flush();
+  document
+    .querySelector<HTMLButtonElement>(".el-message-box__btns button:last-child")!
+    .click();
+  await vi.waitFor(() =>
+    expect(host.querySelector('[data-testid="project-card-ops-explorer"]')).toBeNull()
+  );
+  expect(
+    (await crossViewSource.list()).some((p) => p.projectId === "ops-explorer")
+  ).toBe(false);
 });
 
 it("shows read-only banner when server control-plane.sqlite is disabled and retains snapshot on refresh failure", async () => {

@@ -119,7 +119,7 @@ it("lists groups, keeps startup config references informational, blocks active-w
   expect(host.textContent).toContain("动态注册");
 
   const caller = consoleIdentity.requireCaller();
-  // Startup-seeded group can be edited in Runtime, while deletion is still blocked by active workers.
+  // Startup-seeded group can be edited in Runtime, while deletion is blocked by startup/Project declarations.
   const seededEdit = await mockBundle.workerGroupManagement.update(
     caller,
     "android-demo-workers",
@@ -129,7 +129,7 @@ it("lists groups, keeps startup config references informational, blocks active-w
   expect(seededEdit.status).toBe("updated");
   await expect(
     mockBundle.workerGroupManagement.deleteGroup(caller, "android-demo-workers")
-  ).rejects.toThrow("活跃 Worker");
+  ).rejects.toThrow("解除 Project 绑定");
 
   // Register a dynamic group and edit its metadata.
   const registered = await mockBundle.workerGroupManagement.register(

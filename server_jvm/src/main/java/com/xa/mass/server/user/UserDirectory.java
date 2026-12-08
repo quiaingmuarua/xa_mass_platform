@@ -56,7 +56,7 @@ public final class UserDirectory implements AutoCloseable {
 
     private final ProjectDirectory projects;
     private final UserDirectoryStore store;
-    private Snapshot snapshot;
+    private volatile Snapshot snapshot;
     private boolean closed;
 
     @Autowired
@@ -118,6 +118,10 @@ public final class UserDirectory implements AutoCloseable {
 
     public synchronized List<UserView> users() {
         return snapshot.users().values().stream().map(Entry::view).toList();
+    }
+
+    public boolean hasExplicitProjectGrant(String projectId) {
+        return snapshot.users().values().stream().anyMatch(entry -> entry.user().projectIds().contains(projectId));
     }
 
     /** Point lookup only; account I/O must not hold the directory monitor. */

@@ -232,6 +232,9 @@ class SqliteProjectDirectoryTest {
             @Override public void updateProject(ProjectDefinition definition) throws IOException {
                 throw new IOException("disk full");
             }
+            @Override public void deleteProject(String projectId) throws IOException {
+                throw new IOException("disk full");
+            }
         };
         var resilient = new ProjectDirectory(hostSeed, List.of(), matching, failingStore);
         assertThatThrownBy(() -> resilient.update(ADMIN, "stable", new UpdateProjectRequest(
@@ -241,5 +244,58 @@ class SqliteProjectDirectoryTest {
                 .isEqualTo(ServerErrorCode.PROJECT_DIRECTORY_UNAVAILABLE);
         assertThat(resilient.require("stable").allowsPool("g1", "any")).isTrue();
         assertThat(resilient.require("stable").allowsPool("g2", "any")).isFalse();
+        assertThatThrownBy(() -> resilient.delete(ADMIN, "stable"))
+                .isInstanceOf(ServerException.class)
+                .extracting(e -> ((ServerException) e).errorCode())
+                .isEqualTo(ServerErrorCode.PROJECT_DIRECTORY_UNAVAILABLE);
+        assertThat(resilient.projects()).containsKey("stable");
+    }
+
+    @Test
+    void deletesEditableProjectsPersistsEmptyDirectoryAcrossRestartAndEnforcesDeleteGuard() throws Exception {
+        Path dbPath = temp.resolve("delete.sqlite");
+        var matching = matchingCatalog();
+        var hostSeed = new ProjectAssemblyProperties(List.of(
+                ProjectDefinition.pooled("host-only", List.of(PoolBinding.forGroups("any", List.of("g1"))), null)));
+        var moduleBean = ProjectDefinition.pooled("messages", List.of(PoolBinding.forGroups("any", List.of("g1"))), "messages");
+
+        var blocked = new java.util.concurrent.atomic.AtomicReference<ServerErrorCode>();
+        try (var db = ControlPlaneDatabase.open(dbPath)) {
+            var directory = new ProjectDirectory(hostSeed, List.of(moduleBean), matching, db, MAPPER, id -> {
+                if (blocked.get() != null) {
+                    throw new ServerException(blocked.get(), "project.delete", null, null);
+                }
+            });
+            assertThatThrownBy(() -> directory.delete(OPERATOR, "host-only"))
+                    .isInstanceOf(ServerException.class)
+                    .extracting(e -> ((ServerException) e).errorCode())
+                    .isEqualTo(ServerErrorCode.TASK_ACCESS_DENIED);
+            assertThatThrownBy(() -> directory.delete(ADMIN, "messages"))
+                    .isInstanceOf(ServerException.class)
+                    .extracting(e -> ((ServerException) e).errorCode())
+                    .isEqualTo(ServerErrorCode.PROJECT_DIRECTORY_CONFLICT);
+
+            blocked.set(ServerErrorCode.PROJECT_HAS_GRANTS);
+            assertThatThrownBy(() -> directory.delete(ADMIN, "host-only"))
+                    .isInstanceOf(ServerException.class)
+                    .extracting(e -> ((ServerException) e).errorCode())
+                    .isEqualTo(ServerErrorCode.PROJECT_HAS_GRANTS);
+            blocked.set(ServerErrorCode.PROJECT_HAS_TASKS);
+            assertThatThrownBy(() -> directory.delete(ADMIN, "host-only"))
+                    .isInstanceOf(ServerException.class)
+                    .extracting(e -> ((ServerException) e).errorCode())
+                    .isEqualTo(ServerErrorCode.PROJECT_HAS_TASKS);
+
+            blocked.set(null);
+            directory.delete(ADMIN, "host-only");
+            directory.delete(ADMIN, "host-only"); // idempotent
+            assertThat(directory.projects()).containsOnlyKeys("messages");
+        }
+
+        // Restarting with the original host YAML seed keeps the emptied SQLite directory empty.
+        try (var db = ControlPlaneDatabase.open(dbPath)) {
+            var reloaded = new ProjectDirectory(hostSeed, List.of(moduleBean), matching, db, MAPPER);
+            assertThat(reloaded.projects()).containsOnlyKeys("messages");
+        }
     }
 }

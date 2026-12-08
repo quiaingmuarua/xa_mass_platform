@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
-import { ElAlert, ElButton, ElInput, ElTag } from "element-plus";
+import { ElAlert, ElButton, ElInput, ElMessageBox, ElTag } from "element-plus";
 import "element-plus/es/components/alert/style/css";
 import "element-plus/es/components/button/style/css";
 import "element-plus/es/components/input/style/css";
+import "element-plus/es/components/message-box/style/css";
 import "element-plus/es/components/tag/style/css";
 import { Edit, Plus, RefreshRight, Search } from "@element-plus/icons-vue";
 import { captureTaskCaller, consoleIdentity } from "@/console-identity";
@@ -31,6 +32,8 @@ const registeredGroupIds = ref<string[]>([]);
 const loading = ref(false);
 const error = ref("");
 const notice = ref("");
+const showGrantLink = ref(false);
+const removing = ref("");
 const searchText = ref("");
 const filter = ref<OwnershipFilter>("all");
 
@@ -191,6 +194,7 @@ async function handleEditorSubmit(payload: {
       });
       notice.value = `Project "${payload.projectId}" 绑定已更新；新绑定已对后续请求生效。`;
     }
+    showGrantLink.value = true;
     editorOpen.value = false;
     await refresh();
   } catch (cause) {
@@ -201,6 +205,40 @@ async function handleEditorSubmit(payload: {
 }
 
 let activeRequest: AbortController | undefined;
+let disposed = false;
+
+async function removeProject(projectId: string) {
+  if (removing.value || !isAdmin.value) return;
+  const generation = consoleIdentity.generation.value;
+  const currentSession = () =>
+    !disposed && generation === consoleIdentity.generation.value;
+  removing.value = projectId;
+  try {
+    await ElMessageBox.prompt(
+      `请输入完整 Project ID「${projectId}」确认删除。删除前请先撤销显式授权，关闭 RPC 并等待任务热数据回收。`,
+      "删除 Project",
+      {
+        confirmButtonText: "删除",
+        cancelButtonText: "取消",
+        type: "warning",
+        inputValidator: (value) =>
+          value === projectId || "请输入与目标完全一致的 Project ID"
+      }
+    );
+    if (!currentSession()) return;
+    await mutator.remove(projectId);
+    if (!currentSession()) return;
+    showGrantLink.value = false;
+    notice.value = `Project "${projectId}" 已删除。`;
+    await refresh();
+  } catch (cause) {
+    if (!currentSession() || cause === "cancel" || cause === "close") return;
+    notice.value = "";
+    error.value = cause instanceof Error ? cause.message : "删除 Project 失败";
+  } finally {
+    removing.value = "";
+  }
+}
 
 async function refresh() {
   activeRequest?.abort();
@@ -227,6 +265,7 @@ async function refresh() {
 
 onMounted(refresh);
 onBeforeUnmount(() => {
+  disposed = true;
   activeRequest?.abort();
   activeRequest = undefined;
   activeGroupsRequest?.abort();
@@ -276,7 +315,7 @@ onBeforeUnmount(() => {
       type="info"
       :closable="false"
       show-icon
-      title="当前 Server 未启用 control-plane.sqlite（xa.mass.control-plane.database-path），Project 目录处于只读模式；启用后可在线新增与编辑非 Scenario 托管 Project。"
+      title="当前 Server 未启用 control-plane.sqlite（xa.mass.control-plane.database-path），Project 目录处于只读模式；启用后可在线新增、编辑与删除非 Scenario 托管 Project。"
     />
 
     <el-alert
@@ -287,8 +326,8 @@ onBeforeUnmount(() => {
       data-testid="project-mutation-notice"
       @close="notice = ''"
     >
-      <template #default>
-        <router-link v-if="isAdmin" class="pt-link" to="/?view=users">
+      <template v-if="showGrantLink && isAdmin" #default>
+        <router-link class="pt-link" to="/?view=users">
           前往用户管理为普通操作员分配该 Project 权限
         </router-link>
       </template>
@@ -493,15 +532,29 @@ onBeforeUnmount(() => {
               {{ scenarioRoute(project.exclusiveInputOwner)!.label }}
             </router-link>
           </div>
-          <el-button
-            v-if="isAdmin && project.editable"
-            size="small"
-            :icon="Edit"
-            :data-testid="`edit-project-${project.projectId}`"
-            @click="openEdit(project)"
+          <div
+            v-if="isAdmin && directoryWritable && project.editable"
+            class="pt-card__actions"
           >
-            编辑绑定
-          </el-button>
+            <el-button
+              size="small"
+              :icon="Edit"
+              :data-testid="`edit-project-${project.projectId}`"
+              @click="openEdit(project)"
+            >
+              编辑绑定
+            </el-button>
+            <el-button
+              size="small"
+              type="danger"
+              plain
+              :disabled="Boolean(removing)"
+              :data-testid="`delete-project-${project.projectId}`"
+              @click="removeProject(project.projectId)"
+            >
+              删除 Project
+            </el-button>
+          </div>
         </footer>
       </article>
     </div>

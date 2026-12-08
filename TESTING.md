@@ -182,11 +182,12 @@ Worker Proof owns actual disconnect, process restart, early release and executio
 No hour-long wait, keepalive claim, GCP deployment or extra CI lane is required.
 
 For Project topology and startup assembly, select the affected Server/Boot contracts.
-For admin edits to Project resource bindings, run [SqliteProjectDirectoryTest](server_jvm/src/test/java/com/xa/mass/server/project/SqliteProjectDirectoryTest.java)
-with `:server_jvm:test`. It checks bootstrap, persistence across restarts, admin permissions
-and preservation of the current snapshot on write failure. For changes to the per-Project
-index of Task ownership, run [TaskDirectoryRedisIntegrationTest](server_jvm/src/test/java/com/xa/mass/server/task/directory/TaskDirectoryRedisIntegrationTest.java)
-with `:server_jvm:redisOwnerIntegrationTest` against real Redis.
+For Project binding edits or deletion, run [SqliteProjectDirectoryTest](server_jvm/src/test/java/com/xa/mass/server/project/SqliteProjectDirectoryTest.java)
+with `:server_jvm:test`. It checks administrator permissions, preserves the current snapshot
+on write failure and restarts with an empty directory after the last Project is deleted.
+For the hot Task directory that blocks Project deletion, run [TaskDirectoryRedisIntegrationTest](server_jvm/src/test/java/com/xa/mass/server/task/directory/TaskDirectoryRedisIntegrationTest.java)
+with `:server_jvm:redisOwnerIntegrationTest`. It checks the directory in real Redis before
+Task registration, while a Task is present and after its entry is removed.
 Query admission and Pool changes select Matching contracts, with Redis Owner
 for Facts/index atomicity and Runtime Boundary for actual Worker traversal.
 The [registered claims](doc/testing/proof-registry.md) identify the exact boundary;

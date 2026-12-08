@@ -96,11 +96,16 @@ function toApiError(error: unknown, fallback: string): Error {
   if (error instanceof TaskApiError) return error;
   if (axios.isAxiosError(error)) {
     const status = error.response?.status ?? 503;
-    const data = error.response?.data as { message?: unknown } | undefined;
-    const message =
-      typeof data?.message === "string" && data.message.trim().length > 0
-        ? data.message
-        : fallback;
+    const data = error.response?.data as
+      | { code?: number; message?: unknown; requestId?: string }
+      | undefined;
+    const base =
+      data?.code === 18016
+        ? "请先解除 Project 绑定，并移除该 Group 的启动配置声明。"
+        : typeof data?.message === "string" && data.message.trim().length > 0
+          ? data.message
+          : fallback;
+    const message = data?.requestId ? `${base} (requestId: ${data.requestId})` : base;
     return new TaskApiError(status, message);
   }
   return error instanceof Error ? error : new Error(fallback);
@@ -228,24 +233,17 @@ export class MockWorkerGroupManagementSource implements WorkerGroupManagementSou
 
   constructor() {
     for (const seed of MOCK_WORKER_GROUPS) {
-      const declaredProjects = MOCK_PROJECTS.filter((p) =>
-        p.workerGroupIds.includes(seed.workerGroupId)
-      ).map((p) => p.projectId);
       const isSeeded = seed.workerGroupId === "android-demo-workers";
-      const reasons = [
-        ...(isSeeded ? ["host_seed"] : []),
-        ...declaredProjects.map((p) => `project:${p}`),
-        "matching"
-      ];
+      const reasons = [...(isSeeded ? ["host_seed"] : []), "matching"];
       this.groups.set(seed.workerGroupId, {
         workerGroupId: seed.workerGroupId,
         attributes: structuredClone(seed.attributes),
         eventCodes: [...seed.eventCodes].sort(),
         source: isSeeded ? "startup_seeded" : "startup_bound",
         editable: true,
-        deletableByConfig: true,
+        deletableByConfig: false,
         protectionReasons: reasons,
-        declaredProjects,
+        declaredProjects: [],
         workerCounts: {
           total: 2,
           activeHot: 1,
@@ -284,6 +282,26 @@ export class MockWorkerGroupManagementSource implements WorkerGroupManagementSou
     }
   }
 
+  private withProjectBindings(group: WorkerGroupManagedView): WorkerGroupManagedView {
+    const declaredProjects = MOCK_PROJECTS.filter((p) =>
+      p.workerGroupIds.includes(group.workerGroupId)
+    ).map((p) => p.projectId);
+    const protectionReasons = [
+      ...group.protectionReasons,
+      ...declaredProjects.map((id) => `project:${id}`)
+    ];
+    return {
+      ...group,
+      declaredProjects,
+      protectionReasons,
+      source:
+        group.source === "dynamic" && declaredProjects.length
+          ? "startup_bound"
+          : group.source,
+      deletableByConfig: protectionReasons.length === 0
+    };
+  }
+
   async list(
     caller: TaskCaller,
     cursor = "0",
@@ -296,7 +314,7 @@ export class MockWorkerGroupManagementSource implements WorkerGroupManagementSou
     );
     const slice = ordered
       .slice(start, start + limit)
-      .map((item) => structuredClone(item));
+      .map((item) => structuredClone(this.withProjectBindings(item)));
     const nextCursor = start + limit < ordered.length ? String(start + limit) : "0";
     return {
       nextCursor,
@@ -372,6 +390,12 @@ export class MockWorkerGroupManagementSource implements WorkerGroupManagementSou
     this.assertAdmin(caller);
     if (!workerGroupId.trim()) throw new TaskApiError(400, "workerGroupId 不能为空");
     const existing = this.groups.get(workerGroupId);
+    if (existing && !this.withProjectBindings(existing).deletableByConfig) {
+      throw new TaskApiError(
+        409,
+        "请先解除 Project 绑定，并移除该 Group 的启动配置声明。"
+      );
+    }
     if (existing && existing.workerCounts.activeTotal > 0) {
       throw new TaskApiError(
         400,

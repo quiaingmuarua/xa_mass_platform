@@ -768,15 +768,17 @@ not fabricate a response.
 
 ### WorkerGroup management, Project topology, and offline Worker cleanup
 
-Runtime exposes **Projects** at `/runtime/projects` (**Project 配置与资源拓扑**
-page listing declared Projects, `control-plane` / `config` / `module` / `Scenario 托管`
-ownership, Pool-first `poolBindings` with `allPoolGroups` vs scoped `WorkerGroup`
-chips, separate unpooled `targetedBindings` scheduling permissions distinct from
-Direct Debug, admin operator-grant summaries, direct links to `/runtime/tasks` or
-Scenario workspaces, and—when the Server enables `control-plane.sqlite`—an
-administrator-only `ProjectEditorDrawer` to create or edit non-module/non-exclusive
-Projects via `POST /api/v1/projects` and `PUT /api/v1/projects/{projectId}`, without deletion) and a streamlined
-3-tab workspace under `/runtime/workers`: **Worker 观察** (`view=workers`),
+The **Project 配置与资源拓扑** page at `/runtime/projects` shows each Project's
+source, Scenario ownership, `poolBindings` (`allPoolGroups` or selected Groups)
+and unpooled `targetedBindings`. It includes operator-grant summaries for
+administrators and links to `/runtime/tasks` or the Scenario workspace.
+With `control-plane.sqlite` enabled, administrators can create Projects with
+`POST /api/v1/projects` and edit non-exclusive control-plane Projects with
+`PUT /api/v1/projects/{projectId}` in the `ProjectEditorDrawer`. To delete one,
+clear its explicit user grants and hot Task directory entries, then type the
+exact ID to confirm `DELETE /api/v1/projects/{projectId}`.
+
+The `/runtime/workers` workspace has three tabs, **Worker 观察** (`view=workers`),
 **Group 管理** (`view=groups`), and **Pool 观测** (`view=pools`), plus a shared
 **Group 策略与资源绑定** drawer opened via `?bindings=<workerGroupId>` (legacy
 `/runtime/workers?view=bindings&group=...` links continue opening this drawer
@@ -800,9 +802,9 @@ and O(log N) Kernel Worker state counts. Administrators can register Groups, edi
 `attributes` and `eventCodes` metadata on any registered Group (explicitly scoped
 to Catalog metadata without altering live Worker Handlers), inspect effective
 Matching/TargetPool/feedback policies in the shared drawer, and safely remove any
-Group with zero active Workers and zero non-terminal/parked Tasks (typing the
-exact `workerGroupId` to confirm; startup config references are shown as
-informational warnings rather than hard locks; SQLite Task history is untouched).
+undeclared Group (`deletableByConfig == true`) with zero active Workers and zero
+non-terminal/parked Tasks (typing the exact `workerGroupId` to confirm; Project or
+startup config declarations block deletion with `409/18016`; SQLite Task history is untouched).
 
 In **Worker 观察**, the Worker detail drawer Overview tab provides an administrator-only
 **移除离线节点** action enabled for offline Workers (`cold` / offline `paused`),
