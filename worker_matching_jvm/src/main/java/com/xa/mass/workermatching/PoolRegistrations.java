@@ -42,15 +42,26 @@ public final class PoolRegistrations {
     }
 
     public static PoolRegistration any() {
+        return any("any", "worker.any");
+    }
+
+    /** Creates an unconditional fallback {@code ANY} Pool registration with explicit names. */
+    public static PoolRegistration any(String poolName, String functionName) {
+        if (poolName == null || poolName.isBlank()) {
+            throw new IllegalArgumentException("poolName must be non-blank");
+        }
+        if (functionName == null || functionName.isBlank()) {
+            throw new IllegalArgumentException("functionName must be non-blank");
+        }
         return new PoolRegistration() {
-            @Override public String poolName() { return "any"; }
+            @Override public String poolName() { return poolName; }
             @Override public WorkerMatchingCatalog.PoolKind kind() { return WorkerMatchingCatalog.PoolKind.BUILTIN; }
-            @Override public Set<String> poolFunctionNames() { return Set.of("worker.any"); }
+            @Override public Set<String> poolFunctionNames() { return Set.of(functionName); }
             @Override public int refillOrder() { return ORDER_ANY; }
             @Override public AssembledPool assemble(WorkerCandidatePool pool, PoolAssemblyContext context) {
                 return new AssembledPool(
                         new AnyPoolPolicy(pool),
-                        Map.of("worker.any", new EmptyInputPoolQueryFunction(pool))
+                        Map.of(functionName, new EmptyInputPoolQueryFunction(pool))
                 );
             }
         };

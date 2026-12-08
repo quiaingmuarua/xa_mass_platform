@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonAnySetter;
 import com.xa.mass.server.assembly.controlplane.ControlPlaneDatabase;
 import com.xa.mass.server.error.ServerErrorCode;
 import com.xa.mass.server.error.ServerException;
+import com.xa.mass.server.pool.PoolInstanceDirectory;
 import com.xa.mass.server.task.access.TaskCaller;
 import com.xa.mass.server.task.directory.TaskDirectory;
 import com.xa.mass.server.user.UserDirectory;
@@ -68,17 +69,26 @@ public final class ProjectDirectory {
             ProjectAssemblyProperties properties,
             List<ProjectDefinition> declarations,
             ObjectProvider<WorkerMatchingCatalog> matchingProvider,
+            ObjectProvider<PoolInstanceDirectory> poolDirectoryProvider,
             ObjectProvider<ConfigurableEnvironment> environmentProvider,
             ObjectProvider<ControlPlaneDatabase> controlPlaneProvider,
             ObjectProvider<ObjectMapper> mapperProvider,
             ObjectProvider<UserDirectory> usersProvider,
             ObjectProvider<TaskDirectory> tasksProvider) {
-        this(properties, declarations, matchingProvider.getIfAvailable(),
+        this(properties, declarations, matchingAfterPoolReplay(matchingProvider, poolDirectoryProvider),
                 validateKeysAndSelectStore(
                         environmentProvider.getIfAvailable(),
                         controlPlaneProvider.getIfAvailable(),
                         mapperProvider.getIfAvailable()),
                 defaultDeleteGuard(usersProvider, tasksProvider));
+    }
+
+    private static @Nullable WorkerMatchingCatalog matchingAfterPoolReplay(
+            ObjectProvider<WorkerMatchingCatalog> matchingProvider,
+            ObjectProvider<PoolInstanceDirectory> poolDirectoryProvider) {
+        // Ensure persisted control-plane Pools are registered in Matching before resolving Project poolBindings.
+        poolDirectoryProvider.getIfAvailable();
+        return matchingProvider.getIfAvailable();
     }
 
     public ProjectDirectory(ProjectAssemblyProperties properties, List<ProjectDefinition> declarations) {
