@@ -893,7 +893,7 @@ symmetric layout: active serving channels (`running_visible` and `running-initia
 appear in a top channel board with one-click Task ID copy, retention-window usage stats
 (in-flight `tag 1`, window succeeded `tag 6..9` and window failed `tag 5`, explicitly
 scoped to the current Redis retention window rather than permanent cumulative totals)
-and direct debug/config actions, while pending-review and terminal RPC tasks appear
+and actions to debug an RPC batch or inspect channel configuration. Pending-review and terminal RPC Tasks appear
 below in a flat table with separate in-flight and window-outcome columns. RPC
 configuration drawers pair the window stats summary and `POST /api/v1/tasks/{id}/items:call`
 endpoint preview with structured supply/Group capability mappings, and batch debug

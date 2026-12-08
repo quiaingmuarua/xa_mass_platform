@@ -2,30 +2,32 @@
 
 Status: current human architecture projection.
 
-XA Mass 管理两条相连的状态线：一条是 Task/Item 的工作进度，另一条是 Worker 的资源、
-属性和执行资格。Matching 提供候选，Execution 取得执行权并投递，Convergence 将
-执行反馈与外部观察写回各自 Owner，供下一轮决策使用。
-
-这里解释如何理解系统；完整机制定义和代码指针仍由
-[调度主线](../kernel/scheduling-overview.md)及[各 Owner](../README.md#owner-documents)维护。
+XA Mass 同时跟踪 Task/Item 的工作进度和 Worker 的资源、属性与执行资格。
+执行结果和外部观察会影响下一轮派单。[调度主线](../kernel/scheduling-overview.md)
+描述两者如何衔接。
 
 ## 平台如何对外提供价值
 
-从使用与交付价值的角度，XA Mass 可以拆成一条纵向执行消费链和一个侧挂治理面（而不是要求所有业务先穿过 Scenario 或控制面）：
+Project 可以独立承载原始 Task。调用方可在已有授权 Project 中提交一批工作，或使用已准备的 RPC 通道持续调用。
+Scenario 可围绕 Project 提供专用界面、输入校验、计费和结果解释。有独占输入 Owner 的 Project 通过其业务入口提交。
 
 ```mermaid
 flowchart TD
-    DC["直接调用方 (Workbench / HTTP API / SDK)"] --> RC
-    SC["可选 Scenario (Batch Checks · Messages · SMS)"] --> RC
-    CP["Control Plane 低频治理面 (User · Grant · Project Bindings · Group Management)"] -. 内存快照授权 .-> RC
-    RC["Runtime Consumption 执行消费界面 (Finite Task · RPC Channel · Supply · Item Query)"] --> ER["Execution Runtime 调度与投递内核 (Kernel · Pacer · Matching · Transport)"]
-    ER -->|"Commands"| WH["Worker Hosts 外部执行能力 (Java / Android Workers · Handlers · Facts)"]
-    WH -. "Execution Feedback & Observations (Convergence 闭环)" .-> ER
+    C["调用方<br/>工作台 · HTTP 客户端（含 SDK）"] -->|"提交工作 · 读取进度与结果"| R
+    S["可选 Scenario<br/>Batch Checks · Messages · SMS"] --> R
+    subgraph CP["Control Plane · 低频管理"]
+        A["用户授权 · Project 资源绑定"]
+        G["Group 注册管理"]
+    end
+    A -.->|"授权快照"| R
+    G -.->|"注册状态（Redis）"| R
+    R["Runtime / Tasks · Server 准入<br/>授权 Project 内的有限 Task 或 RPC 通道<br/>Task 供给 · Item 查询"] --> E["Execution Runtime · 调度与投递<br/>Kernel · Pacer · Matching · Transport"]
+    E -->|"Commands 经 Server 路由投递"| W["Worker Hosts<br/>Java / Android Worker 执行已安装的 Handler"]
+    W -->|"执行结果 · 属性报告 · 后续业务观察"| E
 ```
 
-- **直接调用方与可选 Scenario 平级**：`Runtime Consumption`（有限 Task、常驻 RPC 通道、Supply 与 Item Query）本身就是完整的原始执行入口。新执行需求优先复用已有授权 Project 直接接入，不必为实验新建 Project，也不必默认开发 Scenario；见[需求归属判断](../../README.md#choosing-where-a-new-requirement-belongs)。
-- **Control Plane 侧挂治理**：用户、授权、Project 资源绑定与 Group 目录属于低频治理面，变更后以不可变内存快照约束执行准入，不在热路径上串联数据库 I/O。
-- **Worker Hosts 独立供给能力**：实际业务动作由外部 Java / Android Host 上的 `Handler` 执行，执行结果与外部观察通过 Convergence 闭环回流给各自 Owner。
+创建有限 Task 或准备 RPC 时，Server 从用户和 Project 目录快照检查授权，并从 Redis 核对目标 Group 已注册。
+这两项检查通过后，仍需有具备相应 Handler 的 Worker 才能完成实际工作。[Project 与 Group 准入](../../server_jvm/README.md#projects-and-explicit-rpc-tasks) · [新执行需求的改动归属](../../README.md#choosing-where-a-new-requirement-belongs)
 
 ## 先认识运行对象
 

@@ -2,34 +2,24 @@
 
 Status: current generic Task and direct-call user guide.
 
-管理员通过 `/runtime/tasks`（含 `RPC 任务`、`有限任务` 与 `全局调度` 视图）使用平台通用能力。已经有专门业务入口时，先使用
-[Batch Checks](batch-checks.md)、[Messages](messages.md)或 [SMS](sms.md)，
-让对应场景承担输入转换和结果解释。
+控制台的任务工作台（`/runtime/tasks`）和 Worker 观察页都要求 `runtime.view` 权限。提交任务时，Server 按调用者身份、Project 授权及 Task 归属校验请求。Project 声明了独占输入时，从对应业务入口提交，例如 [Batch Checks](batch-checks.md)。
 
 ## 选择执行方式
 
 | 需求 | 入口 | 结果如何读取 |
 | --- | --- | --- |
-| 一次导入一批工作，审核后执行 | 有限 Task 工作台 | Runtime 进度和结果；历史发布后显式切换 Storage |
-| 持续向同一明确 Project/Group 提交调用 | RPC 工作台 | 显式准备可复用 Task，再提交调用或按原 ID 消费结果 |
-| 已知道 Worker/Adapter，只调试一次本地能力 | Worker 观察页的 Direct Debug | Server 关联的一次回复；无持久 Result 查询保证 |
+| 创建原始有限 Task、追加 Item、按数量批准 | 有限 Task 工作台或 [Task HTTP API](../../../server_jvm/README.md#projects-tasks-and-results) | 查看 Runtime 进度与结果，已发布的历史从 Storage 读取 |
+| 在常驻通道上反复调用 Worker | RPC 工作台、HTTP API 或 [Java SDK 的 `rpc()`](../../../runtime_client_jvm/README.md) | 管理员为归属用户准备通道，获授权的调用者按 `messageId` 核对逐项结果 |
+| 对已知目标做一次诊断 | 在 `/runtime/workers` 的「Worker 观察 → Direct Debug」选择单个 Worker。[Direct Call API](../../../server_jvm/README.md#direct-calls-and-network-observation) 也可调用 Adapter | Server 返回本次调用的回复。超时表示等待结束，Handler 仍可能已执行 |
 
-Direct Call 不创建 TaskItem、不取得 Kernel 调度租约，也不提供任务重试。
-超时只表示本次等待没有获得回复，不能证明 Handler 没有执行。
-需要进度和调度推进的业务使用 Task 路径。
+程序通过 `POST /api/v1/worker-delivery/endpoint-managers/{endpointManagerId}/direct-calls` 发起诊断，用调用者的 access key 认证并指定目标。需要追踪 Task/Item 进度、调度重试或按 `messageId` 查询结果时，选用 Task 路径。
 
 ## 通用 Task 的准备顺序
 
 1. 在任务页选定当前身份可访问的 Project，查看允许使用的 Group、Pool 和无 Pool 定向查询。
 2. 确认目标 Group 已注册、对应 Worker 的 Handler 已安装。
-3. 明确事件完整名称、输入格式和 Worker query。系统明确区分三类执行路径：
-   - **Pool 策略调度**（由 Project `poolBindings` 授权，如 `any` 或受限 `TargetPool`）；
-   - **无 Pool 定向调度**（由 Project `targetedBindings` 授权，如 `workerId`、`worker.phone` 等，仍走 Kernel 调度与租约、不需要 Pool 补给）；
-   - **免调度直连 Direct Debug**（独立 `/direct-calls` 接口，不走 Task/Project）。
-   底层通用 Task 不限制同一 Task 内只能使用单一
-   `eventCode`（只要目标 Group/Pool 的 Worker 支持对应事件即可），但每条 RPC 通道只绑定
-   单一 Pool（或空供给 `[]`，需该 Project 授权无 Pool 定向调度），按 `(Project, 归属用户, Group, Pool)` 各自维护唯一活跃通道；
-   当通道绑定受限 TargetPool 时，Item 查询须被通道供给覆盖且不可用 `workerId` 绕过。
+3. 给每个 Item 指定完整的 `eventCode`、输入和 Worker 查询。同一 Task 可提交不同事件，目标 Worker 须具备相应 Handler。使用 Pool 时检查 Project 的 `poolBindings`（如 `any` 或受限 TargetPool）。按 `workerId`、`worker.phone` 做无 Pool 定向调度时检查 `targetedBindings`。两种方式都走 Kernel 调度与租约。
+   RPC 按 `(Project, 归属用户, Group, Pool)` 维护唯一活跃通道。每条通道绑定一个 Pool，或以空供给 `[]` 使用已授权的无 Pool 定向调度。受限 TargetPool 通道只接受其供给范围覆盖的 Item 查询。
 4. 有限任务先创建、追加 Item，再核对实际数量批准；RPC 先显式准备 Task，再发起调用。
 5. 保留 Task ID、messageId 和请求回执，按对应结果读取接口核对。
 
