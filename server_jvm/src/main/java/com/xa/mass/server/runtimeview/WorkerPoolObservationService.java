@@ -2,6 +2,7 @@ package com.xa.mass.server.runtimeview;
 
 import com.xa.mass.server.api.v1.contract.runtimeview.CandidateBudgetView;
 import com.xa.mass.server.api.v1.contract.runtimeview.PoolQualificationView;
+import com.xa.mass.server.api.v1.contract.runtimeview.QualityThresholdView;
 import com.xa.mass.server.api.v1.contract.runtimeview.TargetPoolMetaView;
 import com.xa.mass.server.api.v1.contract.runtimeview.WorkerPoolBucketSummaryView;
 import com.xa.mass.server.api.v1.contract.runtimeview.WorkerPoolObserveRequest;
@@ -79,6 +80,7 @@ public final class WorkerPoolObservationService {
                     entry.queryFunctions(),
                     windowView,
                     TargetPoolMetaView.from(entry.targetPool(), targetView),
+                    QualityThresholdView.from(entry.quality()),
                     WorkerPoolStockView.from(entry.stock()),
                     PoolQualificationView.from(entry.qualification())
             );
@@ -166,6 +168,7 @@ public final class WorkerPoolObservationService {
                 result.queryFunctions(),
                 fixedWindow,
                 targetMeta,
+                QualityThresholdView.from(result.quality()),
                 Instant.ofEpochMilli(obs.observedAtMillis()),
                 true,
                 obs.candidateTtlMillis(),

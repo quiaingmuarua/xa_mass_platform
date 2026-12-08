@@ -12,6 +12,7 @@ public record WorkerPoolObserveResponse(
         List<String> queryFunctions,
         WorkerGroupBindings.@Nullable WindowPool fixedWindow,
         @Nullable TargetPoolMetaView targetPool,
+        @Nullable QualityThresholdView quality,
         Instant observedAt,
         boolean processLocal,
         long candidateTtlMillis,
@@ -22,6 +23,28 @@ public record WorkerPoolObserveResponse(
         List<WorkerPoolSampledWorkerView> samples,
         boolean samplesTruncated
 ) {
+    public WorkerPoolObserveResponse(
+            String workerGroupId,
+            String poolName,
+            String poolKind,
+            List<String> queryFunctions,
+            WorkerGroupBindings.@Nullable WindowPool fixedWindow,
+            @Nullable TargetPoolMetaView targetPool,
+            Instant observedAt,
+            boolean processLocal,
+            long candidateTtlMillis,
+            WorkerPoolStockView summary,
+            PoolQualificationView qualification,
+            List<WorkerPoolBucketSummaryView> buckets,
+            boolean bucketsTruncated,
+            List<WorkerPoolSampledWorkerView> samples,
+            boolean samplesTruncated
+    ) {
+        this(workerGroupId, poolName, poolKind, queryFunctions, fixedWindow, targetPool, null,
+                observedAt, processLocal, candidateTtlMillis, summary, qualification,
+                buckets, bucketsTruncated, samples, samplesTruncated);
+    }
+
     public WorkerPoolObserveResponse {
         queryFunctions = List.copyOf(queryFunctions);
         buckets = List.copyOf(buckets);

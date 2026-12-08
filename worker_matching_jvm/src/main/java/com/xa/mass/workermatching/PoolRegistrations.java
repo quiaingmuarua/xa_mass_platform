@@ -145,7 +145,8 @@ public final class PoolRegistrations {
                         Map.of(definition.functionName(), new EmptyInputPoolQueryFunction(pool)),
                         null,
                         metrics,
-                        null
+                        null,
+                        definition.threshold()
                 );
             }
         };
@@ -179,7 +180,7 @@ public final class PoolRegistrations {
                 var metrics = new PoolQualificationMetrics();
                 var policy = new TargetPoolPolicy(pool, context.factsSnapshotReader(), context.clock(), definition, metrics);
                 var meta = new WorkerMatchingCatalog.TargetPoolMeta(
-                        definition.dimensions(), definition.cooldownUntilProperty());
+                        definition.dimensions(), definition.cooldownUntilProperty(), definition.quality());
                 return new AssembledPool(
                         policy,
                         Map.of(definition.functionName(), new TargetPoolQueryFunction(pool, definition)),

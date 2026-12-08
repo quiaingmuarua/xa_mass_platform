@@ -38,7 +38,7 @@ import tools.jackson.databind.ObjectMapper;
  * and served from an immutable volatile snapshot synchronized with {@link MatchingComposition}.
  *
  * <p>Supports runtime registration and deletion of pure in-memory {@code ANY}, {@code WINDOW},
- * and {@code TARGET} Pool Instances with atomic {@link WorkerMatchingCatalog} snapshot hot-swap
+ * {@code TARGET}, and {@code QUALITY} Pool Instances with atomic {@link WorkerMatchingCatalog} snapshot hot-swap
  * and zero SQLite I/O on request or scheduling hot paths.</p>
  */
 @Service
@@ -567,7 +567,7 @@ public final class PoolInstanceDirectory {
         }
     }
 
-    @Schema(description = "Request to register a declarative Pool Instance (ANY, WINDOW, or TARGET)")
+    @Schema(description = "Request to register a declarative Pool Instance (ANY, WINDOW, TARGET, or QUALITY)")
     public static final class CreatePoolRequest {
         private @Nullable String poolName;
         private @Nullable String type;

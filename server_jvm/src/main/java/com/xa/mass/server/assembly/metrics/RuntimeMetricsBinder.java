@@ -9,8 +9,10 @@ import com.xa.mass.workermatching.MatchingComposition;
 import com.xa.mass.workermatching.pool.PoolQualificationMetrics;
 import io.micrometer.core.instrument.FunctionCounter;
 import io.micrometer.core.instrument.Gauge;
+import io.micrometer.core.instrument.Meter;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.util.List;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Binds read-only Gauges and FunctionCounters for Server runtime state
@@ -99,35 +101,56 @@ final class RuntimeMetricsBinder {
     }
 
     static void bindMatchingQualification(MeterRegistry registry, MatchingComposition matching) {
-        matching.qualificationMetrics().forEach((poolName, metrics) -> {
-            registerQualCounter(registry, poolName, "evaluated", metrics, s -> s.evaluated());
-            registerQualCounter(registry, poolName, "admitted_ready", metrics, s -> s.admittedReady());
-            registerQualCounter(registry, poolName, "admitted_deferred", metrics, s -> s.admittedDeferred());
-            registerQualCounter(registry, poolName, "skipped_missing_dimension", metrics, s -> s.skippedMissingDimension());
-            registerQualCounter(registry, poolName, "skipped_window_limit", metrics, s -> s.skippedWindowLimit());
-            registerQualCounter(registry, poolName, "skipped_quality_threshold", metrics, s -> s.skippedQualityThreshold());
-            registerQualCounter(registry, poolName, "skipped_long_cooldown", metrics, s -> s.skippedLongCooldown());
-            registerQualCounter(registry, poolName, "skipped_malformed", metrics, s -> s.skippedMalformed());
-            registerQualCounter(registry, poolName, "capacity_refused", metrics, s -> s.capacityRefused());
+        var registeredMeters = new ConcurrentHashMap<String, List<Meter.Id>>();
+        matching.setQualificationMetricsListener(new MatchingComposition.QualificationMetricsListener() {
+            @Override
+            public void onQualificationPoolAdded(String poolName, PoolQualificationMetrics metrics) {
+                removeRegistered(poolName);
+                List<Meter.Id> ids = List.of(
+                        registerQualCounter(registry, poolName, "evaluated", metrics, s -> s.evaluated()),
+                        registerQualCounter(registry, poolName, "admitted_ready", metrics, s -> s.admittedReady()),
+                        registerQualCounter(registry, poolName, "admitted_deferred", metrics, s -> s.admittedDeferred()),
+                        registerQualCounter(registry, poolName, "skipped_missing_dimension", metrics, s -> s.skippedMissingDimension()),
+                        registerQualCounter(registry, poolName, "skipped_window_limit", metrics, s -> s.skippedWindowLimit()),
+                        registerQualCounter(registry, poolName, "skipped_quality_threshold", metrics, s -> s.skippedQualityThreshold()),
+                        registerQualCounter(registry, poolName, "skipped_long_cooldown", metrics, s -> s.skippedLongCooldown()),
+                        registerQualCounter(registry, poolName, "skipped_malformed", metrics, s -> s.skippedMalformed()),
+                        registerQualCounter(registry, poolName, "capacity_refused", metrics, s -> s.capacityRefused())
+                );
+                registeredMeters.put(poolName, ids);
+            }
+
+            @Override
+            public void onQualificationPoolRemoved(String poolName) {
+                removeRegistered(poolName);
+            }
+
+            private void removeRegistered(String poolName) {
+                List<Meter.Id> previous = registeredMeters.remove(poolName);
+                if (previous != null) {
+                    previous.forEach(registry::remove);
+                }
+            }
         });
     }
 
-    private static void registerQualCounter(
+    private static Meter.Id registerQualCounter(
             MeterRegistry registry,
             String poolName,
             String outcome,
             PoolQualificationMetrics metrics,
             java.util.function.ToLongFunction<PoolQualificationMetrics.Snapshot> extractor
     ) {
-        FunctionCounter.builder(
+        return FunctionCounter.builder(
                         "xa.mass.matching.pool.qualification",
                         metrics,
                         m -> extractor.applyAsLong(m.totalSnapshot())
                 )
-                .description("Matching TargetPool refill qualification counts by outcome")
+                .description("Matching Pool refill qualification counts by outcome")
                 .tag("pool", poolName)
                 .tag("outcome", outcome)
-                .register(registry);
+                .register(registry)
+                .getId();
     }
 
     static void bindLeaseProjections(MeterRegistry registry, TaskLeaseProjectionService leaseProjections) {

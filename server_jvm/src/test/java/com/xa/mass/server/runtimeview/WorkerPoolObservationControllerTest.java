@@ -17,11 +17,15 @@ import com.xa.mass.server.user.UserDirectory;
 import com.xa.mass.server.worker.observation.WorkerGroupBindings;
 import com.xa.mass.workermatching.DefaultWorkerMatchingCatalog;
 import com.xa.mass.workermatching.MatchingGroup;
+import com.xa.mass.workermatching.QualityThreshold;
 import com.xa.mass.workermatching.WorkerMatchingCatalog;
+import com.xa.mass.workermatching.buckets.TupleBuckets;
 import com.xa.mass.workermatching.functions.EmptyInputPoolQueryFunction;
 import com.xa.mass.workermatching.pool.CandidateBudget;
+import com.xa.mass.workermatching.pool.PoolQualificationMetrics;
 import com.xa.mass.workermatching.pool.WorkerCandidatePool;
 import com.xa.mass.workermatching.refill.AnyPoolPolicy;
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -183,5 +187,80 @@ class WorkerPoolObservationControllerTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"poolName\":\"nonexistent\"}"))
                 .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void exposesQualityThresholdForStandaloneQualityAndTargetPools() throws Exception {
+        var now = new AtomicLong(1_700_000_000_000L);
+        var localBudget = new CandidateBudget();
+        var qualityPool = new WorkerCandidatePool(now::get, localBudget);
+        var targetPool = new WorkerCandidatePool(now::get, localBudget);
+        var threshold = new QualityThreshold("qualityScore", BigDecimal.valueOf(80), BigDecimal.valueOf(100));
+        var targetMeta = new WorkerMatchingCatalog.TargetPoolMeta(
+                List.of(new TupleBuckets.Dimension("country", TupleBuckets.Source.WORKER, "country", true)),
+                null,
+                threshold
+        );
+        var groups = Map.of("g1", new MatchingGroup(
+                Set.of("tier-gold", "cn-gold"),
+                Set.of("pool.tier-gold", "pool.cn-gold")
+        ));
+        var catalog = new DefaultWorkerMatchingCatalog(
+                localBudget,
+                Map.of("tier-gold", qualityPool, "cn-gold", targetPool),
+                now::get,
+                Map.of("tier-gold", new AnyPoolPolicy(qualityPool), "cn-gold", new AnyPoolPolicy(targetPool)),
+                Map.of(
+                        "pool.tier-gold", new EmptyInputPoolQueryFunction(qualityPool),
+                        "pool.cn-gold", new EmptyInputPoolQueryFunction(targetPool)
+                ),
+                groups,
+                List.of("tier-gold", "cn-gold"),
+                Set.of(),
+                Map.of("pool.tier-gold", "tier-gold", "pool.cn-gold", "cn-gold"),
+                Map.of(
+                        "tier-gold", WorkerMatchingCatalog.PoolKind.QUALITY,
+                        "cn-gold", WorkerMatchingCatalog.PoolKind.TARGET_POOL
+                ),
+                Map.of("cn-gold", targetMeta),
+                Map.of("tier-gold", new PoolQualificationMetrics(), "cn-gold", new PoolQualificationMetrics()),
+                Map.of("tier-gold", threshold),
+                g -> {},
+                (g, w) -> {}
+        );
+        var emptyBindings = new WorkerGroupBindings(
+                groups,
+                new FixedWindowBindingsProperties(Map.of(), Map.of()),
+                List.of()
+        );
+        var localHttp = MockMvcBuilders.standaloneSetup(
+                        new WorkerPoolObservationController(new WorkerPoolObservationService(catalog, emptyBindings)))
+                .setControllerAdvice(new ApiExceptionHandler())
+                .setCustomArgumentResolvers(TaskCallerHttpConfiguration.resolver())
+                .addFilters(new AccessKeyFilter(users, JsonMapper.builder().build()))
+                .build();
+
+        localHttp.perform(get("/api/v1/runtime-view/worker-pools/summary")
+                        .header("Authorization", "Bearer " + TaskCallers.devKey("admin")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.pools[0].poolName").value("tier-gold"))
+                .andExpect(jsonPath("$.pools[0].poolKind").value("quality"))
+                .andExpect(jsonPath("$.pools[0].quality.scoreProperty").value("qualityScore"))
+                .andExpect(jsonPath("$.pools[0].quality.minScore").value(80))
+                .andExpect(jsonPath("$.pools[0].quality.maxScore").value(100))
+                .andExpect(jsonPath("$.pools[1].poolName").value("cn-gold"))
+                .andExpect(jsonPath("$.pools[1].targetPool.quality.scoreProperty").value("qualityScore"))
+                .andExpect(jsonPath("$.pools[1].targetPool.quality.minScore").value(80))
+                .andExpect(jsonPath("$.pools[1].targetPool.quality.maxScore").value(100));
+
+        localHttp.perform(post("/api/v1/runtime-view/worker-groups/g1/pools:observe")
+                        .header("Authorization", "Bearer " + TaskCallers.devKey("admin"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"poolName\":\"tier-gold\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.poolKind").value("quality"))
+                .andExpect(jsonPath("$.quality.scoreProperty").value("qualityScore"))
+                .andExpect(jsonPath("$.quality.minScore").value(80))
+                .andExpect(jsonPath("$.quality.maxScore").value(100));
     }
 }

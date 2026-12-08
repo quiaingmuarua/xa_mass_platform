@@ -24,8 +24,16 @@ public interface WorkerMatchingCatalog extends WorkerMatching {
 
     record TargetPoolMeta(
             List<TupleBuckets.Dimension> dimensions,
-            @Nullable String cooldownUntilProperty
+            @Nullable String cooldownUntilProperty,
+            @Nullable QualityThreshold quality
     ) {
+        public TargetPoolMeta(
+                List<TupleBuckets.Dimension> dimensions,
+                @Nullable String cooldownUntilProperty
+        ) {
+            this(dimensions, cooldownUntilProperty, null);
+        }
+
         public TargetPoolMeta {
             dimensions = List.copyOf(dimensions);
         }
@@ -44,7 +52,8 @@ public interface WorkerMatchingCatalog extends WorkerMatching {
             List<String> queryFunctions,
             WorkerCandidatePool.StockSummary stock,
             @Nullable TargetPoolMeta targetPool,
-            PoolQualificationMetrics.Snapshot qualification
+            PoolQualificationMetrics.Snapshot qualification,
+            @Nullable QualityThreshold quality
     ) {
         public GroupPoolSummary(
                 String workerGroupId,
@@ -53,7 +62,19 @@ public interface WorkerMatchingCatalog extends WorkerMatching {
                 List<String> queryFunctions,
                 WorkerCandidatePool.StockSummary stock
         ) {
-            this(workerGroupId, poolName, kind, queryFunctions, stock, null, PoolQualificationMetrics.Snapshot.EMPTY);
+            this(workerGroupId, poolName, kind, queryFunctions, stock, null, PoolQualificationMetrics.Snapshot.EMPTY, null);
+        }
+
+        public GroupPoolSummary(
+                String workerGroupId,
+                String poolName,
+                PoolKind kind,
+                List<String> queryFunctions,
+                WorkerCandidatePool.StockSummary stock,
+                @Nullable TargetPoolMeta targetPool,
+                PoolQualificationMetrics.Snapshot qualification
+        ) {
+            this(workerGroupId, poolName, kind, queryFunctions, stock, targetPool, qualification, null);
         }
 
         public GroupPoolSummary {
@@ -82,7 +103,8 @@ public interface WorkerMatchingCatalog extends WorkerMatching {
             List<String> queryFunctions,
             WorkerCandidatePool.Observation observation,
             @Nullable TargetPoolMeta targetPool,
-            PoolQualificationMetrics.Snapshot qualification
+            PoolQualificationMetrics.Snapshot qualification,
+            @Nullable QualityThreshold quality
     ) {
         public GroupPoolObservation(
                 String workerGroupId,
@@ -91,7 +113,19 @@ public interface WorkerMatchingCatalog extends WorkerMatching {
                 List<String> queryFunctions,
                 WorkerCandidatePool.Observation observation
         ) {
-            this(workerGroupId, poolName, kind, queryFunctions, observation, null, PoolQualificationMetrics.Snapshot.EMPTY);
+            this(workerGroupId, poolName, kind, queryFunctions, observation, null, PoolQualificationMetrics.Snapshot.EMPTY, null);
+        }
+
+        public GroupPoolObservation(
+                String workerGroupId,
+                String poolName,
+                PoolKind kind,
+                List<String> queryFunctions,
+                WorkerCandidatePool.Observation observation,
+                @Nullable TargetPoolMeta targetPool,
+                PoolQualificationMetrics.Snapshot qualification
+        ) {
+            this(workerGroupId, poolName, kind, queryFunctions, observation, targetPool, qualification, null);
         }
 
         public GroupPoolObservation {

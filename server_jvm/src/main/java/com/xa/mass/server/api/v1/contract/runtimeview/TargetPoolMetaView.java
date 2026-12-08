@@ -9,9 +9,18 @@ import org.jspecify.annotations.Nullable;
 public record TargetPoolMetaView(
         List<DimensionView> dimensions,
         WorkerGroupBindings.@Nullable TargetPoolWindow fixedWindow,
-        @Nullable String cooldownUntilProperty
+        @Nullable String cooldownUntilProperty,
+        @Nullable QualityThresholdView quality
 ) {
     public record DimensionView(String name, String source, String propertyKey, boolean required) {}
+
+    public TargetPoolMetaView(
+            List<DimensionView> dimensions,
+            WorkerGroupBindings.@Nullable TargetPoolWindow fixedWindow,
+            @Nullable String cooldownUntilProperty
+    ) {
+        this(dimensions, fixedWindow, cooldownUntilProperty, null);
+    }
 
     public TargetPoolMetaView {
         dimensions = List.copyOf(dimensions);
@@ -34,6 +43,7 @@ public record TargetPoolMetaView(
                         .toList();
         String cooldown = meta != null ? meta.cooldownUntilProperty() : bindingView.cooldownUntilProperty();
         WorkerGroupBindings.TargetPoolWindow window = bindingView == null ? null : bindingView.fixedWindow();
-        return new TargetPoolMetaView(dims, window, cooldown);
+        QualityThresholdView quality = meta == null ? null : QualityThresholdView.from(meta.quality());
+        return new TargetPoolMetaView(dims, window, cooldown, quality);
     }
 }

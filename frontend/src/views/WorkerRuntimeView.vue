@@ -91,7 +91,7 @@ function setBindingsOpen(open: boolean) {
   <el-tabs :model-value="view" aria-label="Workers 工作区" @tab-change="selectView">
     <el-tab-pane label="Worker 观察" name="workers" />
     <el-tab-pane label="Group 管理" name="groups" />
-    <el-tab-pane label="Pool 观测" name="pools" />
+    <el-tab-pane label="Pool 观测与管理" name="pools" />
   </el-tabs>
   <KeepAlive>
     <WorkerPoolView

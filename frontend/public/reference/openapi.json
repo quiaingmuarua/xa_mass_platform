@@ -125,7 +125,7 @@
         "type" : "object"
       },
       "CreatePoolRequest" : {
-        "description" : "Request to register a declarative Pool Instance (ANY, WINDOW, or TARGET)",
+        "description" : "Request to register a declarative Pool Instance (ANY, WINDOW, TARGET, or QUALITY)",
         "properties" : {
           "functionName" : {
             "type" : "string",
@@ -841,6 +841,20 @@
         },
         "type" : "object"
       },
+      "QualityThresholdView" : {
+        "properties" : {
+          "maxScore" : {
+            "type" : "number"
+          },
+          "minScore" : {
+            "type" : "number"
+          },
+          "scoreProperty" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "RefillTarget" : {
         "additionalProperties" : false,
         "description" : "Shared Pool supply declaration. Equal normalized targets in a Group/Pool merge by MAX; target is required, including an explicit empty object. This is not a Task-private quota.",
@@ -959,6 +973,9 @@
           },
           "fixedWindow" : {
             "$ref" : "#/components/schemas/TargetPoolWindow"
+          },
+          "quality" : {
+            "$ref" : "#/components/schemas/QualityThresholdView"
           }
         },
         "type" : "object"
@@ -2064,6 +2081,9 @@
           "qualification" : {
             "$ref" : "#/components/schemas/PoolQualificationView"
           },
+          "quality" : {
+            "$ref" : "#/components/schemas/QualityThresholdView"
+          },
           "queryFunctions" : {
             "items" : {
               "type" : "string"
@@ -2162,6 +2182,9 @@
           },
           "qualification" : {
             "$ref" : "#/components/schemas/PoolQualificationView"
+          },
+          "quality" : {
+            "$ref" : "#/components/schemas/QualityThresholdView"
           },
           "queryFunctions" : {
             "items" : {

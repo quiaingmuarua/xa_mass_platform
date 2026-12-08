@@ -1,17 +1,33 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { routerKey } from "vue-router";
+import { ElMessageBox } from "element-plus";
+import "element-plus/es/components/message-box/style/css";
 import {
   Collection,
   DataAnalysis,
+  Delete,
   InfoFilled,
+  Plus,
   RefreshRight,
   Tickets,
   TrendCharts
 } from "@element-plus/icons-vue";
 import MetricCard from "@/components/MetricCard.vue";
+import PoolEditorDrawer from "@/components/PoolEditorDrawer.vue";
+import { captureTaskCaller, consoleIdentity } from "@/console-identity";
 import { useRuntimeViewerConfig } from "@/runtime-context";
 import {
+  createPoolDirectorySource,
+  PoolDirectoryError,
+  type CreatePoolPayload,
+  type PoolDirectoryResponse,
+  type PoolInstanceView
+} from "@/runtime-viewer/pool-directory";
+import { createWorkerGroupManagementSource } from "@/runtime-viewer/worker-group-management";
+import {
   createWorkerPoolObservationSource,
+  type QualityThresholdView,
   type TargetPoolMetaView,
   type WorkerPoolObserveResponse,
   type WorkerPoolSummaryEntry,
@@ -30,11 +46,48 @@ const emit = defineEmits<{
 }>();
 
 const config = useRuntimeViewerConfig();
+const router = inject(routerKey, null);
 const source = createWorkerPoolObservationSource(config);
+const poolDirectorySource = createPoolDirectorySource(config);
+const groupManagementSource = createWorkerGroupManagementSource(config);
 
 const summary = ref<WorkerPoolSummaryResponse>();
 const summaryLoading = ref(false);
 const summaryError = ref("");
+
+const poolDirectory = ref<PoolDirectoryResponse>();
+const directoryLoading = ref(false);
+const directoryError = ref("");
+const directoryNotice = ref("");
+const showProjectsHint = ref(false);
+const registeredGroupIds = ref<string[]>([]);
+const removingPool = ref("");
+
+const editorOpen = ref(false);
+const editorSaving = ref(false);
+const editorError = ref("");
+
+const isAdmin = computed(() => consoleIdentity.current.value?.role === "admin");
+const directoryWritable = computed(() => poolDirectory.value?.writable ?? false);
+const dynamicPoolCount = computed(
+  () =>
+    (poolDirectory.value?.pools ?? []).filter((p) => p.source === "control_plane").length
+);
+const existingPoolNames = computed(() =>
+  (poolDirectory.value?.pools ?? []).map((p) => p.poolName)
+);
+const existingFunctionNames = computed(() =>
+  (poolDirectory.value?.pools ?? []).map((p) => p.functionName).filter(Boolean)
+);
+const knownGroupIds = computed(() =>
+  [
+    ...new Set([
+      ...(summary.value?.pools.map((p) => p.workerGroupId) ?? []),
+      ...(poolDirectory.value?.pools.flatMap((p) => p.workerGroupIds) ?? []),
+      ...registeredGroupIds.value
+    ])
+  ].sort()
+);
 
 const filterGroup = ref("");
 const filterPool = ref("");
@@ -49,7 +102,22 @@ const observationLoading = ref(false);
 const observationError = ref("");
 
 let summaryAbort: AbortController | undefined;
+let directoryAbort: AbortController | undefined;
+let groupsAbort: AbortController | undefined;
 let observeAbort: AbortController | undefined;
+
+const filteredDirectoryPools = computed<PoolInstanceView[]>(() => {
+  const entries = poolDirectory.value?.pools ?? [];
+  const g = filterGroup.value.trim().toLowerCase();
+  const p = filterPool.value.trim().toLowerCase();
+  return entries.filter((item) => {
+    if (p && !item.poolName.toLowerCase().includes(p)) return false;
+    if (g && !item.workerGroupIds.some((gid) => gid.toLowerCase().includes(g))) {
+      return false;
+    }
+    return true;
+  });
+});
 
 const filteredPools = computed<WorkerPoolSummaryEntry[]>(() => {
   const entries = summary.value?.pools ?? [];
@@ -110,6 +178,12 @@ function formatTargetDimensions(dimensions: TargetPoolMetaView["dimensions"]): s
     .join(" × ");
 }
 
+function formatQualityThreshold(q: QualityThresholdView): string {
+  return q.maxScore !== null && q.maxScore !== undefined
+    ? `${q.scoreProperty} ∈ [${q.minScore}, ${q.maxScore}]`
+    : `${q.scoreProperty} >= ${q.minScore}`;
+}
+
 function formatDuration(ms: number): string {
   if (ms >= 3_600_000 && ms % 3_600_000 === 0) return `${ms / 3_600_000}h`;
   if (ms >= 60_000 && ms % 60_000 === 0) return `${ms / 60_000}m`;
@@ -128,6 +202,208 @@ function isSelectedRow(row: WorkerPoolSummaryEntry): boolean {
   return (
     row.workerGroupId === selectedGroup.value && row.poolName === selectedPool.value
   );
+}
+
+function formatDirectoryType(type: string): string {
+  switch (type.toUpperCase()) {
+    case "ANY":
+      return "通用兜底 (ANY)";
+    case "WINDOW":
+      return "固定窗口 (WINDOW)";
+    case "QUALITY":
+      return "质量阈值 (QUALITY)";
+    case "TARGET":
+      return "多维组合 (TARGET)";
+    case "QUALIFIED_COUNTRY":
+      return "国家资质";
+    case "PARTITIONED_LEASE":
+      return "分区租约";
+    default:
+      return "内置 Pool";
+  }
+}
+
+function directoryTypeTag(
+  type: string
+): "primary" | "success" | "warning" | "info" {
+  switch (type.toUpperCase()) {
+    case "TARGET":
+    case "PARTITIONED_LEASE":
+      return "primary";
+    case "WINDOW":
+      return "warning";
+    case "QUALITY":
+    case "QUALIFIED_COUNTRY":
+      return "success";
+    default:
+      return "info";
+  }
+}
+
+function formatPoolSpecSummary(pool: PoolInstanceView): string {
+  const spec = pool.spec;
+  if (!spec || Object.keys(spec).length === 0) {
+    return pool.type === "ANY" ? "无额外资格参数" : pool.source === "startup" ? "启动配置" : "-";
+  }
+  const parts: string[] = [];
+  if (pool.type === "QUALITY") {
+    const prop = String(spec.scoreProperty ?? "");
+    const min = spec.minScore !== undefined ? String(spec.minScore) : "";
+    const max = spec.maxScore !== undefined ? String(spec.maxScore) : "";
+    parts.push(
+      max ? `评分 ${prop} ∈ [${min}, ${max}]` : `评分 ${prop} ≥ ${min}`
+    );
+  } else if (pool.type === "WINDOW") {
+    const ms = typeof spec.windowMillis === "number" ? formatDuration(spec.windowMillis) : "";
+    parts.push(
+      `${spec.maxCount ?? "?"} 次 / ${ms} (${spec.timestampProperty ?? ""}, ${spec.countProperty ?? ""})`
+    );
+  } else if (pool.type === "TARGET") {
+    if (Array.isArray(spec.dimensions) && spec.dimensions.length > 0) {
+      const dims = spec.dimensions
+        .map((d) => {
+          const obj = d as Record<string, unknown>;
+          return `${obj.name}(${obj.source}.${obj.propertyKey})`;
+        })
+        .join(" × ");
+      parts.push(`维度：${dims}`);
+    }
+    if (spec.quality && typeof spec.quality === "object") {
+      const q = spec.quality as Record<string, unknown>;
+      parts.push(
+        q.maxScore !== undefined
+          ? `质量 ${q.scoreProperty} ∈ [${q.minScore}, ${q.maxScore}]`
+          : `质量 ${q.scoreProperty} ≥ ${q.minScore}`
+      );
+    }
+    if (spec.fixedWindow && typeof spec.fixedWindow === "object") {
+      const fw = spec.fixedWindow as Record<string, unknown>;
+      const ms = typeof fw.windowMillis === "number" ? formatDuration(fw.windowMillis) : "";
+      parts.push(`窗口 ${fw.maxCount} 次/${ms}`);
+    }
+    if (typeof spec.cooldownUntilProperty === "string" && spec.cooldownUntilProperty) {
+      parts.push(`冷却 ${spec.cooldownUntilProperty}`);
+    }
+  }
+  return parts.length > 0 ? parts.join(" · ") : JSON.stringify(spec);
+}
+
+async function refreshDirectory(): Promise<void> {
+  directoryAbort?.abort();
+  const current = new AbortController();
+  directoryAbort = current;
+  directoryLoading.value = true;
+  try {
+    const result = await poolDirectorySource.list(current.signal);
+    if (directoryAbort !== current) return;
+    poolDirectory.value = result;
+    directoryError.value = "";
+  } catch (error) {
+    if (directoryAbort === current) {
+      directoryError.value =
+        error instanceof Error && error.message
+          ? error.message
+          : "Pool 目录读取失败，请确认管理员权限后重试。";
+    }
+  } finally {
+    if (directoryAbort === current) directoryLoading.value = false;
+  }
+}
+
+async function refreshRegisteredGroups(): Promise<void> {
+  if (!isAdmin.value) return;
+  const caller = captureTaskCaller();
+  if (!caller) return;
+  groupsAbort?.abort();
+  const current = new AbortController();
+  groupsAbort = current;
+  try {
+    const page = await groupManagementSource.list(caller, "0", 100, current.signal);
+    if (groupsAbort === current) {
+      registeredGroupIds.value = page.groups.map((g) => g.workerGroupId);
+    }
+  } catch {
+    // Best-effort: fallback to observed groups + allow-create input.
+  } finally {
+    if (groupsAbort === current) groupsAbort = undefined;
+  }
+}
+
+async function refreshAll(): Promise<void> {
+  await Promise.all([refreshSummary(), refreshDirectory()]);
+}
+
+function openCreateDrawer(): void {
+  editorError.value = "";
+  directoryNotice.value = "";
+  showProjectsHint.value = false;
+  editorOpen.value = true;
+  void refreshRegisteredGroups();
+}
+
+async function handleCreatePool(payload: CreatePoolPayload): Promise<void> {
+  editorSaving.value = true;
+  editorError.value = "";
+  directoryNotice.value = "";
+  showProjectsHint.value = false;
+  try {
+    const created = await poolDirectorySource.create(payload);
+    editorOpen.value = false;
+    directoryNotice.value = `已注册 Pool 实例 ${created.poolName}（${created.type}），并热切换至 Matching 快照；下一步可在 Project 管理中授权绑定。`;
+    await refreshAll();
+  } catch (error) {
+    editorError.value =
+      error instanceof Error && error.message ? error.message : "Pool 注册失败。";
+  } finally {
+    editorSaving.value = false;
+  }
+}
+
+async function handleDeletePool(pool: PoolInstanceView): Promise<void> {
+  if (!pool.deletable) return;
+  try {
+    await ElMessageBox.confirm(
+      `确认删除控制面 Pool 实例「${pool.poolName}」（绑定 Group：${pool.workerGroupIds.join(", ")}）？\n删除后将从 Matching 快照移除并立即清空其在池候选、归还 CandidateBudget；若仍被 Project 或活跃 Task 引用将被拒绝。`,
+      "删除 Pool 实例",
+      {
+        type: "warning",
+        confirmButtonText: "确认删除",
+        cancelButtonText: "取消"
+      }
+    );
+  } catch {
+    return;
+  }
+
+  removingPool.value = pool.poolName;
+  directoryError.value = "";
+  directoryNotice.value = "";
+  showProjectsHint.value = false;
+  try {
+    await poolDirectorySource.remove(pool.poolName);
+    directoryNotice.value = `已删除 Pool 实例 ${pool.poolName} 并回收其候选预算。`;
+    if (selectedPool.value === pool.poolName) {
+      selectedPool.value = "";
+      observation.value = undefined;
+    }
+    await refreshAll();
+  } catch (error) {
+    if (error instanceof PoolDirectoryError && error.inUse) {
+      directoryError.value = error.message;
+      showProjectsHint.value = true;
+    } else {
+      directoryError.value =
+        error instanceof Error && error.message ? error.message : "Pool 删除失败。";
+    }
+  } finally {
+    removingPool.value = "";
+  }
+}
+
+function goToProjects(): void {
+  if (router) {
+    void router.push("/runtime/projects");
+  }
 }
 
 async function refreshSummary(): Promise<void> {
@@ -226,7 +502,7 @@ watch(
 );
 
 onMounted(() => {
-  void refreshSummary();
+  void refreshAll();
   if (props.requestedGroup && props.requestedPool) {
     selectedGroup.value = props.requestedGroup;
     selectedPool.value = props.requestedPool;
@@ -236,6 +512,8 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   summaryAbort?.abort();
+  directoryAbort?.abort();
+  groupsAbort?.abort();
   observeAbort?.abort();
 });
 </script>
@@ -268,12 +546,22 @@ onBeforeUnmount(() => {
           style="width: 160px"
         />
         <el-button
+          v-if="isAdmin && directoryWritable"
+          type="success"
+          size="small"
+          :icon="Plus"
+          data-testid="pool-create-open"
+          @click="openCreateDrawer"
+        >
+          注册 Pool 实例
+        </el-button>
+        <el-button
           type="primary"
           size="small"
           :icon="RefreshRight"
-          :loading="summaryLoading"
+          :loading="summaryLoading || directoryLoading"
           data-testid="worker-pool-refresh"
-          @click="refreshSummary"
+          @click="refreshAll"
         >
           刷新 Pool 快照
         </el-button>
@@ -337,6 +625,146 @@ onBeforeUnmount(() => {
       />
     </div>
 
+    <el-card
+      v-if="poolDirectory"
+      shadow="never"
+      class="worker-pool-page__card"
+      data-testid="pool-directory-card"
+    >
+      <template #header>
+        <div class="worker-pool-page__card-header">
+          <div class="worker-pool-page__pool-cell">
+            <span>Pool 实例目录（{{ filteredDirectoryPools.length }}）</span>
+            <el-tag size="small" type="info" effect="plain" data-testid="pool-directory-quota">
+              动态实例 {{ dynamicPoolCount }} / {{ poolDirectory.maxDynamicPools }}
+            </el-tag>
+            <el-tag
+              v-if="!poolDirectory.writable"
+              size="small"
+              type="warning"
+              effect="plain"
+              data-testid="pool-directory-readonly"
+            >
+              控制面 SQLite 未启用（只读）
+            </el-tag>
+          </div>
+          <span class="worker-pool-page__hint" data-testid="pool-directory-types">
+            支持动态注册类型：{{ poolDirectory.supportedTypes.join(" · ") }}
+          </span>
+        </div>
+      </template>
+
+      <el-alert
+        v-if="directoryNotice"
+        type="success"
+        :closable="true"
+        show-icon
+        :title="directoryNotice"
+        class="worker-pool-page__dir-alert"
+        data-testid="pool-directory-notice"
+        @close="directoryNotice = ''"
+      />
+      <el-alert
+        v-if="directoryError"
+        type="warning"
+        :closable="true"
+        show-icon
+        :title="directoryError"
+        class="worker-pool-page__dir-alert"
+        data-testid="pool-directory-error"
+        @close="directoryError = ''; showProjectsHint = false"
+      >
+        <template v-if="showProjectsHint && router" #default>
+          <el-button
+            size="small"
+            link
+            type="primary"
+            data-testid="pool-goto-projects"
+            @click="goToProjects"
+          >
+            前往 Project 管理解除绑定 →
+          </el-button>
+        </template>
+      </el-alert>
+
+      <el-table
+        v-loading="directoryLoading"
+        :data="filteredDirectoryPools"
+        size="small"
+        border
+        empty-text="暂无匹配的 Pool 实例"
+        data-testid="pool-directory-table"
+      >
+        <el-table-column prop="poolName" label="Pool 名称" min-width="150">
+          <template #default="{ row }">
+            <strong>{{ row.poolName }}</strong>
+          </template>
+        </el-table-column>
+        <el-table-column label="Pool Type" width="160">
+          <template #default="{ row }">
+            <el-tag size="small" :type="directoryTypeTag(row.type)" effect="plain">
+              {{ formatDirectoryType(row.type) }}
+            </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="查询函数" min-width="160">
+          <template #default="{ row }">
+            <span v-if="row.functionName">{{ row.functionName }}</span>
+            <span v-else class="worker-pool-page__muted">-</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="绑定 WorkerGroup" min-width="180">
+          <template #default="{ row }">
+            <div class="worker-pool-page__pool-cell">
+              <el-tag
+                v-for="gid in row.workerGroupIds"
+                :key="gid"
+                size="small"
+                type="info"
+                effect="plain"
+              >
+                {{ gid }}
+              </el-tag>
+              <span v-if="!row.workerGroupIds.length" class="worker-pool-page__muted">-</span>
+            </div>
+          </template>
+        </el-table-column>
+        <el-table-column label="策略参数摘要" min-width="220">
+          <template #default="{ row }">
+            <span class="worker-pool-page__muted">{{ formatPoolSpecSummary(row) }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="来源" width="130">
+          <template #default="{ row }">
+            <el-tag
+              size="small"
+              :type="row.source === 'control_plane' ? 'success' : 'info'"
+              effect="plain"
+            >
+              {{ row.source === "control_plane" ? "控制面动态" : "启动配置（只读）" }}
+            </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="操作" width="100" fixed="right">
+          <template #default="{ row }">
+            <el-button
+              v-if="isAdmin && directoryWritable && row.deletable"
+              size="small"
+              type="danger"
+              link
+              :icon="Delete"
+              :loading="removingPool === row.poolName"
+              :data-testid="`delete-pool-${row.poolName}`"
+              @click="handleDeletePool(row)"
+            >
+              删除
+            </el-button>
+            <span v-else class="worker-pool-page__muted">只读</span>
+          </template>
+        </el-table-column>
+      </el-table>
+    </el-card>
+
     <el-card shadow="never" class="worker-pool-page__card">
       <template #header>
         <div class="worker-pool-page__card-header">
@@ -389,6 +817,12 @@ onBeforeUnmount(() => {
                 }})
               </span>
               <span
+                v-if="row.targetPool.quality"
+                class="worker-pool-page__muted"
+              >
+                质量阈值：{{ formatQualityThreshold(row.targetPool.quality) }}
+              </span>
+              <span
                 v-if="row.targetPool.cooldownUntilProperty"
                 class="worker-pool-page__muted"
               >
@@ -405,6 +839,18 @@ onBeforeUnmount(() => {
                 {{ row.qualification.skippedQualityThreshold }} · 长冷却
                 {{ row.qualification.skippedLongCooldown }} · 缺维
                 {{ row.qualification.skippedMissingDimension }}
+              </span>
+            </div>
+            <div v-else-if="row.quality" class="worker-pool-page__constraint">
+              <span>质量阈值：{{ formatQualityThreshold(row.quality) }}</span>
+              <span
+                v-if="row.qualification.evaluated > 0"
+                class="worker-pool-page__muted"
+              >
+                准入评估 {{ row.qualification.evaluated }}：就绪
+                {{ row.qualification.admittedReady }} · 质量拒
+                {{ row.qualification.skippedQualityThreshold }} · 异常值
+                {{ row.qualification.skippedMalformed }}
               </span>
             </div>
             <div v-else-if="row.fixedWindow" class="worker-pool-page__constraint">
@@ -538,11 +984,19 @@ onBeforeUnmount(() => {
         class="worker-pool-page__sample-body"
       >
         <div
-          v-if="observation.targetPool || observation.qualification.evaluated > 0"
+          v-if="observation.targetPool || observation.quality || observation.qualification.evaluated > 0"
           class="worker-pool-page__qual-bar"
           data-testid="worker-pool-qualification"
         >
           <span class="worker-pool-page__qual-title">准入分流诊断（进程累计）：</span>
+          <el-tag
+            v-if="observation.quality || observation.targetPool?.quality"
+            size="small"
+            type="success"
+            effect="light"
+          >
+            质量阈值 {{ formatQualityThreshold((observation.quality ?? observation.targetPool?.quality)!) }}
+          </el-tag>
           <el-tag size="small" type="info" effect="plain">
             评估 {{ observation.qualification.evaluated }}
           </el-tag>
@@ -731,6 +1185,17 @@ onBeforeUnmount(() => {
         </template>
       </div>
     </el-card>
+
+    <PoolEditorDrawer
+      v-model="editorOpen"
+      :supported-types="poolDirectory?.supportedTypes ?? []"
+      :existing-pool-names="existingPoolNames"
+      :existing-function-names="existingFunctionNames"
+      :known-group-ids="knownGroupIds"
+      :saving="editorSaving"
+      :server-error="editorError"
+      @submit="handleCreatePool"
+    />
   </section>
 </template>
 
@@ -839,5 +1304,9 @@ onBeforeUnmount(() => {
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
+}
+
+.worker-pool-page__dir-alert {
+  margin-bottom: 10px;
 }
 </style>

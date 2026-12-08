@@ -26,7 +26,8 @@ record CatalogSnapshot(
         Map<String, Integer> poolPositions,
         Map<String, PoolKind> poolKinds,
         Map<String, TargetPoolMeta> targetPoolMeta,
-        Map<String, PoolQualificationMetrics> qualificationMetrics
+        Map<String, PoolQualificationMetrics> qualificationMetrics,
+        Map<String, QualityThreshold> qualityThresholds
 ) {
     static CatalogSnapshot build(
             Map<String, WorkerCandidatePool> pools,
@@ -40,6 +41,23 @@ record CatalogSnapshot(
             Map<String, TargetPoolMeta> targetPoolMeta,
             Map<String, PoolQualificationMetrics> qualificationMetrics
     ) {
+        return build(pools, policies, queryFunctions, groups, poolOrder, globalFunctions,
+                poolByFunction, poolKinds, targetPoolMeta, qualificationMetrics, Map.of());
+    }
+
+    static CatalogSnapshot build(
+            Map<String, WorkerCandidatePool> pools,
+            Map<String, PoolRefillPolicy> policies,
+            Map<String, QueryFunction> queryFunctions,
+            Map<String, MatchingGroup> groups,
+            List<String> poolOrder,
+            Set<String> globalFunctions,
+            Map<String, String> poolByFunction,
+            Map<String, PoolKind> poolKinds,
+            Map<String, TargetPoolMeta> targetPoolMeta,
+            Map<String, PoolQualificationMetrics> qualificationMetrics,
+            Map<String, QualityThreshold> qualityThresholds
+    ) {
         var copiedPools = Map.copyOf(Objects.requireNonNull(pools, "pools"));
         var copiedPolicies = Map.copyOf(Objects.requireNonNull(policies, "poolPolicies"));
         var copiedFunctions = Map.copyOf(Objects.requireNonNull(queryFunctions, "queryFunctions"));
@@ -50,6 +68,7 @@ record CatalogSnapshot(
         var copiedKinds = Map.copyOf(Objects.requireNonNull(poolKinds, "poolKinds"));
         var copiedTargetMeta = Map.copyOf(Objects.requireNonNull(targetPoolMeta, "targetPoolMeta"));
         var copiedQualMetrics = Map.copyOf(Objects.requireNonNull(qualificationMetrics, "qualificationMetrics"));
+        var copiedQualityThresholds = Map.copyOf(Objects.requireNonNull(qualityThresholds, "qualityThresholds"));
 
         if (!copiedFunctions.keySet().containsAll(copiedGlobal)) {
             throw new IllegalArgumentException("unknown global function");
@@ -104,7 +123,8 @@ record CatalogSnapshot(
                 Map.copyOf(positions),
                 copiedKinds,
                 copiedTargetMeta,
-                copiedQualMetrics
+                copiedQualMetrics,
+                copiedQualityThresholds
         );
     }
 

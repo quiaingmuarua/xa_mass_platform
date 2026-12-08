@@ -1,6 +1,7 @@
 import { sessionAuthHeaders } from "@/access-session";
 import axios from "axios";
 import { z } from "zod";
+import { listMockControlPlanePools, type PoolInstanceView } from "./pool-directory";
 import type { RuntimeViewerConfig } from "./types";
 
 const nonEmpty = z.string().min(1);
@@ -55,10 +56,17 @@ export const targetPoolWindowSchema = z.strictObject({
   maxCount: z.number().int().positive()
 });
 
+export const qualityThresholdSchema = z.strictObject({
+  scoreProperty: nonEmpty,
+  minScore: z.number(),
+  maxScore: z.number().nullable().optional()
+});
+
 export const targetPoolMetaSchema = z.strictObject({
   dimensions: z.array(targetPoolDimensionSchema),
   fixedWindow: targetPoolWindowSchema.nullable(),
-  cooldownUntilProperty: nonEmpty.nullable()
+  cooldownUntilProperty: nonEmpty.nullable(),
+  quality: qualityThresholdSchema.nullable().optional()
 });
 
 export const workerPoolFixedWindowSchema = z.strictObject({
@@ -70,7 +78,7 @@ export const workerPoolFixedWindowSchema = z.strictObject({
   maxCount: z.number().int().positive(),
   feedback: z.strictObject({
     observationEventName: z.literal("worker.assigned"),
-    messageEvents: z.array(nonEmpty).min(1)
+    messageEvents: z.array(nonEmpty)
   })
 });
 
@@ -90,6 +98,7 @@ export const workerPoolSummaryEntrySchema = z.strictObject({
   queryFunctions: z.array(nonEmpty),
   fixedWindow: workerPoolFixedWindowSchema.nullable(),
   targetPool: targetPoolMetaSchema.nullable(),
+  quality: qualityThresholdSchema.nullable().optional(),
   stock: workerPoolStockSchema,
   qualification: poolQualificationSchema
 });
@@ -128,6 +137,7 @@ export const workerPoolObserveResponseSchema = z.strictObject({
   queryFunctions: z.array(nonEmpty),
   fixedWindow: workerPoolFixedWindowSchema.nullable(),
   targetPool: targetPoolMetaSchema.nullable(),
+  quality: qualityThresholdSchema.nullable().optional(),
   observedAt: isoDateTime,
   processLocal: z.boolean(),
   candidateTtlMillis: z.number().int().positive(),
@@ -142,6 +152,7 @@ export const workerPoolObserveResponseSchema = z.strictObject({
 export type CandidateBudgetView = z.infer<typeof candidateBudgetSchema>;
 export type WorkerPoolStockView = z.infer<typeof workerPoolStockSchema>;
 export type PoolQualificationView = z.infer<typeof poolQualificationSchema>;
+export type QualityThresholdView = z.infer<typeof qualityThresholdSchema>;
 export type TargetPoolMetaView = z.infer<typeof targetPoolMetaSchema>;
 export type WorkerPoolFixedWindow = z.infer<typeof workerPoolFixedWindowSchema>;
 export type WorkerPoolSummaryEntry = z.infer<typeof workerPoolSummaryEntrySchema>;
@@ -440,7 +451,134 @@ const MOCK_FIXTURES: MockPoolFixture[] = [
   }
 ];
 
+function mockPoolKindFor(type: string): WorkerPoolSummaryEntry["poolKind"] {
+  switch (type) {
+    case "WINDOW":
+      return "fixed_window";
+    case "TARGET":
+      return "target_pool";
+    case "QUALITY":
+      return "quality";
+    default:
+      return "builtin";
+  }
+}
+
+function buildMockDynamicEntry(
+  pool: PoolInstanceView,
+  workerGroupId: string
+): WorkerPoolSummaryEntry {
+  const kind = mockPoolKindFor(pool.type);
+  const spec = pool.spec as Record<string, unknown>;
+  let fixedWindow: WorkerPoolFixedWindow | null = null;
+  let targetPool: TargetPoolMetaView | null = null;
+  if (pool.type === "WINDOW") {
+    if (
+      typeof spec.timestampProperty === "string" &&
+      typeof spec.countProperty === "string" &&
+      typeof spec.windowMillis === "number" &&
+      typeof spec.maxCount === "number"
+    ) {
+      fixedWindow = {
+        poolName: pool.poolName,
+        functionName: pool.functionName,
+        timestampProperty: spec.timestampProperty,
+        countProperty: spec.countProperty,
+        windowMillis: spec.windowMillis,
+        maxCount: spec.maxCount,
+        feedback: {
+          observationEventName: "worker.assigned",
+          messageEvents: []
+        }
+      };
+    }
+  } else if (pool.type === "TARGET") {
+    const rawDims = Array.isArray(spec.dimensions) ? spec.dimensions : [];
+    const dimensions = rawDims
+      .filter((d): d is Record<string, unknown> => Boolean(d && typeof d === "object"))
+      .map((d) => ({
+        name: String(d.name ?? ""),
+        source: d.source === "platform" ? ("platform" as const) : ("worker" as const),
+        propertyKey: String(d.propertyKey ?? ""),
+        required: Boolean(d.required)
+      }));
+    const rawFw =
+      spec.fixedWindow && typeof spec.fixedWindow === "object"
+        ? (spec.fixedWindow as Record<string, unknown>)
+        : null;
+    const rawQuality = spec.quality as Record<string, unknown> | undefined;
+    const targetQuality: QualityThresholdView | null =
+      rawQuality &&
+      typeof rawQuality.scoreProperty === "string" &&
+      typeof rawQuality.minScore === "number"
+        ? {
+            scoreProperty: rawQuality.scoreProperty,
+            minScore: rawQuality.minScore,
+            maxScore: typeof rawQuality.maxScore === "number" ? rawQuality.maxScore : null
+          }
+        : null;
+    targetPool = {
+      dimensions,
+      fixedWindow:
+        rawFw &&
+        typeof rawFw.timestampProperty === "string" &&
+        typeof rawFw.countProperty === "string" &&
+        typeof rawFw.windowMillis === "number" &&
+        typeof rawFw.maxCount === "number"
+          ? {
+              timestampProperty: rawFw.timestampProperty,
+              countProperty: rawFw.countProperty,
+              windowMillis: rawFw.windowMillis,
+              maxCount: rawFw.maxCount
+            }
+          : null,
+      cooldownUntilProperty:
+        typeof spec.cooldownUntilProperty === "string" ? spec.cooldownUntilProperty : null,
+      quality: targetQuality
+    };
+  }
+  const quality: QualityThresholdView | null =
+    pool.type === "QUALITY" &&
+    typeof spec.scoreProperty === "string" &&
+    typeof spec.minScore === "number"
+      ? {
+          scoreProperty: spec.scoreProperty,
+          minScore: spec.minScore,
+          maxScore: typeof spec.maxScore === "number" ? spec.maxScore : null
+        }
+      : null;
+  return {
+    workerGroupId,
+    poolName: pool.poolName,
+    poolKind: kind,
+    queryFunctions: pool.functionName ? [pool.functionName] : [],
+    fixedWindow,
+    targetPool,
+    quality,
+    stock: {
+      bucketCount: 0,
+      totalEntries: 0,
+      readyEntries: 0,
+      deferredEntries: 0,
+      expiredPendingEntries: 0,
+      remainingCapacity: 1000
+    },
+    qualification: structuredClone(ZERO_QUALIFICATION)
+  };
+}
+
 function buildMockSummary(): WorkerPoolSummaryResponse {
+  const entries = MOCK_FIXTURES.map((item) => structuredClone(item.entry));
+  const seen = new Set(entries.map((e) => `${e.workerGroupId}::${e.poolName}`));
+  for (const dynPool of listMockControlPlanePools()) {
+    for (const groupId of dynPool.workerGroupIds) {
+      const key = `${groupId}::${dynPool.poolName}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        entries.push(buildMockDynamicEntry(dynPool, groupId));
+      }
+    }
+  }
   return workerPoolSummaryResponseSchema.parse({
     observedAt: new Date().toISOString(),
     processLocal: true,
@@ -458,7 +596,7 @@ function buildMockSummary(): WorkerPoolSummaryResponse {
       capacityLimited: 0,
       replacedDeferred: 3
     },
-    pools: MOCK_FIXTURES.map((item) => structuredClone(item.entry))
+    pools: entries
   });
 }
 
@@ -471,6 +609,30 @@ function buildMockObservation(
       item.entry.poolName === query.poolName
   );
   if (!fixture) {
+    const dynPool = listMockControlPlanePools().find(
+      (p) => p.poolName === query.poolName && p.workerGroupIds.includes(query.workerGroupId)
+    );
+    if (dynPool) {
+      const entry = buildMockDynamicEntry(dynPool, query.workerGroupId);
+      return workerPoolObserveResponseSchema.parse({
+        workerGroupId: entry.workerGroupId,
+        poolName: entry.poolName,
+        poolKind: entry.poolKind,
+        queryFunctions: [...entry.queryFunctions],
+        fixedWindow: entry.fixedWindow,
+        targetPool: entry.targetPool,
+        quality: entry.quality ?? null,
+        observedAt: new Date().toISOString(),
+        processLocal: true,
+        candidateTtlMillis: 60_000,
+        summary: structuredClone(entry.stock),
+        qualification: structuredClone(entry.qualification),
+        buckets: [],
+        bucketsTruncated: false,
+        samples: [],
+        samplesTruncated: false
+      });
+    }
     throw new Error(
       `Pool ${query.poolName} is not enabled for WorkerGroup ${query.workerGroupId}`
     );
@@ -503,6 +665,7 @@ function buildMockObservation(
     targetPool: fixture.entry.targetPool
       ? structuredClone(fixture.entry.targetPool)
       : null,
+    quality: fixture.entry.quality ? structuredClone(fixture.entry.quality) : null,
     observedAt: new Date(now).toISOString(),
     processLocal: true,
     candidateTtlMillis: 60_000,
