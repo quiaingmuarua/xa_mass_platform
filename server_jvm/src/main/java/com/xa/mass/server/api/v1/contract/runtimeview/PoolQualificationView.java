@@ -8,6 +8,7 @@ public record PoolQualificationView(
         long admittedDeferred,
         long skippedMissingDimension,
         long skippedWindowLimit,
+        long skippedQualityThreshold,
         long skippedLongCooldown,
         long skippedMalformed,
         long capacityRefused
@@ -19,6 +20,7 @@ public record PoolQualificationView(
                 snapshot.admittedDeferred(),
                 snapshot.skippedMissingDimension(),
                 snapshot.skippedWindowLimit(),
+                snapshot.skippedQualityThreshold(),
                 snapshot.skippedLongCooldown(),
                 snapshot.skippedMalformed(),
                 snapshot.capacityRefused()

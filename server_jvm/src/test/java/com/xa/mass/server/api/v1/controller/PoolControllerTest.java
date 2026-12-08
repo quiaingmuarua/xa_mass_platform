@@ -96,6 +96,37 @@ class PoolControllerTest {
                     .andExpect(jsonPath("$.supportedTypes[0]").value("ANY"))
                     .andExpect(jsonPath("$.pools[0].poolName").value("any"));
 
+            // Admin registers a standalone QUALITY pool.
+            adminMvc.perform(post("/api/v1/pools")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("""
+                                    {
+                                      "poolName": "high-quality",
+                                      "type": "QUALITY",
+                                      "workerGroupIds": ["g1"],
+                                      "spec": {"scoreProperty": "qualityScore", "minScore": 80, "maxScore": 100}
+                                    }
+                                    """))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.poolName").value("high-quality"))
+                    .andExpect(jsonPath("$.type").value("QUALITY"))
+                    .andExpect(jsonPath("$.functionName").value("pool.high-quality"))
+                    .andExpect(jsonPath("$.spec.minScore").value(80));
+
+            // Invalid QUALITY spec (maxScore < minScore) -> 400 (18017).
+            adminMvc.perform(post("/api/v1/pools")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("""
+                                    {
+                                      "poolName": "bad-quality",
+                                      "type": "QUALITY",
+                                      "workerGroupIds": ["g1"],
+                                      "spec": {"scoreProperty": "qualityScore", "minScore": 90, "maxScore": 80}
+                                    }
+                                    """))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value(ServerErrorCode.INVALID_POOL_REQUEST.code()));
+
             // Admin registers a TARGET pool.
             adminMvc.perform(post("/api/v1/pools")
                             .contentType(MediaType.APPLICATION_JSON)

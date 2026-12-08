@@ -20,6 +20,7 @@ import io.lettuce.core.RedisClient;
 import io.lettuce.core.api.StatefulRedisConnection;
 import io.lettuce.core.api.sync.RedisCommands;
 import io.lettuce.core.codec.StringCodec;
+import java.math.BigDecimal;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BiFunction;
@@ -76,6 +77,10 @@ class PoolStrategyContractTest {
         var qualifiedDef = new QualifiedCountryDefinition(
                 "tck-qualified", "tck.qualified", "tck.qualified.phone",
                 "tck.enabled", "yes", "country"
+        );
+        var qualityDef = new QualityPoolDefinition(
+                "tck-quality", "tck.quality",
+                new QualityThreshold("qualityScore", new BigDecimal("80"))
         );
 
         return Stream.of(
@@ -163,6 +168,18 @@ class PoolStrategyContractTest {
                         new WorkerQuery(qualifiedDef.poolFunctionName(), Map.of("unknown", "x")),
                         Map.of("tck.enabled", "yes", "country", "CN"),
                         Map.of()
+                ),
+                new PoolContractFixture(
+                        "quality",
+                        PoolRegistrations.quality(qualityDef),
+                        qualityDef.functionName(),
+                        true,
+                        new RefillTarget(qualityDef.poolName(), new EligibilityQuery(Map.of()), 5),
+                        new EligibilityQuery(Map.of("worker.country", List.of("CN"))),
+                        new WorkerQuery(qualityDef.functionName(), Map.of()),
+                        new WorkerQuery(qualityDef.functionName(), Map.of("unexpected", "x")),
+                        Map.of(),
+                        Map.of("qualityScore", 88)
                 ),
                 new PoolContractFixture(
                         "custom-threshold",

@@ -18,7 +18,8 @@ public interface WorkerMatchingCatalog extends WorkerMatching {
         FIXED_WINDOW,
         QUALIFIED_COUNTRY,
         PARTITIONED_LEASE,
-        TARGET_POOL
+        TARGET_POOL,
+        QUALITY
     }
 
     record TargetPoolMeta(

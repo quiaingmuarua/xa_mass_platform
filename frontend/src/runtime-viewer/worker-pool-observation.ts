@@ -35,6 +35,7 @@ export const poolQualificationSchema = z.strictObject({
   admittedDeferred: z.number().int().min(0),
   skippedMissingDimension: z.number().int().min(0),
   skippedWindowLimit: z.number().int().min(0),
+  skippedQualityThreshold: z.number().int().min(0),
   skippedLongCooldown: z.number().int().min(0),
   skippedMalformed: z.number().int().min(0),
   capacityRefused: z.number().int().min(0)
@@ -77,6 +78,7 @@ export const poolKindSchema = z.enum([
   "builtin",
   "fixed_window",
   "target_pool",
+  "quality",
   "qualified_country",
   "partitioned_lease"
 ]);
@@ -183,6 +185,7 @@ const ZERO_QUALIFICATION: PoolQualificationView = {
   admittedDeferred: 0,
   skippedMissingDimension: 0,
   skippedWindowLimit: 0,
+  skippedQualityThreshold: 0,
   skippedLongCooldown: 0,
   skippedMalformed: 0,
   capacityRefused: 0
@@ -223,6 +226,7 @@ const MOCK_FIXTURES: MockPoolFixture[] = [
         admittedDeferred: 5,
         skippedMissingDimension: 2,
         skippedWindowLimit: 4,
+        skippedQualityThreshold: 0,
         skippedLongCooldown: 3,
         skippedMalformed: 0,
         capacityRefused: 0

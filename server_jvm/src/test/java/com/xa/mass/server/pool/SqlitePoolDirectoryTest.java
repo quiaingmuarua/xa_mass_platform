@@ -64,11 +64,18 @@ class SqlitePoolDirectoryTest {
             assertThat(winView.type()).isEqualTo("WINDOW");
             assertThat(pools.windowView("g1", "reg-window")).isNotNull();
 
+            var qualityView = pools.create(ADMIN, new CreatePoolRequest(
+                    "high-quality", "QUALITY", null, List.of("g1"),
+                    Map.of("scoreProperty", "qualityScore", "minScore", 80, "maxScore", 100)));
+            assertThat(qualityView.type()).isEqualTo("QUALITY");
+            assertThat(qualityView.functionName()).isEqualTo("pool.high-quality");
+
             var targetView = pools.create(ADMIN, new CreatePoolRequest(
                     "cn-target", "TARGET", null, List.of("g-dyn"),
                     Map.of(
                             "dimensions", List.of(Map.of(
                                     "name", "country", "source", "worker", "propertyKey", "country", "required", true)),
+                            "quality", Map.of("scoreProperty", "qualityScore", "minScore", 85),
                             "cooldownUntilProperty", "cdUntil")));
             assertThat(targetView.type()).isEqualTo("TARGET");
             assertThat(pools.targetView("g-dyn", "cn-target")).isNotNull();
@@ -90,14 +97,15 @@ class SqlitePoolDirectoryTest {
 
             assertThat(composition.catalog().groupsForPool("general-workers")).containsExactly("g-dyn", "g1");
             assertThat(composition.catalog().groupsForPool("reg-window")).containsExactly("g1");
+            assertThat(composition.catalog().groupsForPool("high-quality")).containsExactly("g1");
             assertThat(composition.catalog().groupsForPool("cn-target")).containsExactly("g-dyn");
             assertThat(projects.require("ops-target").workerGroupIds()).containsExactly("g-dyn");
 
             var listed = pools.list(ADMIN);
-            assertThat(listed.supportedTypes()).containsExactly("ANY", "WINDOW", "TARGET");
+            assertThat(listed.supportedTypes()).containsExactly("ANY", "WINDOW", "TARGET", "QUALITY");
             assertThat(listed.writable()).isTrue();
             assertThat(listed.pools().stream().map(PoolInstanceDirectory.PoolInstanceView::poolName))
-                    .contains("any", "general-workers", "reg-window", "cn-target");
+                    .contains("any", "general-workers", "reg-window", "high-quality", "cn-target");
         }
     }
 

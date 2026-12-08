@@ -68,6 +68,8 @@ function formatPoolKind(kind: WorkerPoolSummaryEntry["poolKind"]): string {
       return "目标维度池";
     case "fixed_window":
       return "固定窗口";
+    case "quality":
+      return "质量阈值";
     case "qualified_country":
       return "国家资质";
     case "partitioned_lease":
@@ -85,6 +87,8 @@ function poolKindTagType(
       return "primary";
     case "fixed_window":
       return "warning";
+    case "quality":
+      return "success";
     case "qualified_country":
       return "success";
     case "partitioned_lease":
@@ -397,7 +401,8 @@ onBeforeUnmount(() => {
                 准入评估 {{ row.qualification.evaluated }}：就绪
                 {{ row.qualification.admittedReady }} · 延迟
                 {{ row.qualification.admittedDeferred }} · 窗口拒
-                {{ row.qualification.skippedWindowLimit }} · 长冷却
+                {{ row.qualification.skippedWindowLimit }} · 质量拒
+                {{ row.qualification.skippedQualityThreshold }} · 长冷却
                 {{ row.qualification.skippedLongCooldown }} · 缺维
                 {{ row.qualification.skippedMissingDimension }}
               </span>
@@ -549,6 +554,14 @@ onBeforeUnmount(() => {
           </el-tag>
           <el-tag size="small" type="danger" effect="plain">
             窗口拒入 {{ observation.qualification.skippedWindowLimit }}
+          </el-tag>
+          <el-tag
+            v-if="observation.qualification.skippedQualityThreshold > 0"
+            size="small"
+            type="danger"
+            effect="plain"
+          >
+            质量阈值拒入 {{ observation.qualification.skippedQualityThreshold }}
           </el-tag>
           <el-tag size="small" type="danger" effect="plain">
             长冷却跳过 {{ observation.qualification.skippedLongCooldown }}

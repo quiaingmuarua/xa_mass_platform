@@ -47,7 +47,7 @@ class WorkerMatchingArchitectureTest {
         String composition = Files.readString(SOURCE.resolve("com/xa/mass/workermatching/MatchingComposition.java"));
         for (String forbidden : List.of(
                 "AnyPoolPolicy", "CountryPoolPolicy", "ProofFactsPoolPolicy",
-                "FixedWindowPoolPolicy", "TargetPoolPolicy", "PartitionedLeasePoolPolicy",
+                "FixedWindowPoolPolicy", "QualityPoolPolicy", "TargetPoolPolicy", "PartitionedLeasePoolPolicy",
                 "QualifiedCountryPoolPolicy", "CountryQueryFunction", "ProofFactsQueryFunction",
                 "EmptyInputPoolQueryFunction", "TargetPoolQueryFunction", "PartitionedLeaseQueryFunction",
                 "QualifiedCountryQueryFunction", "QualifiedCountryPhoneQueryFunction")) {
