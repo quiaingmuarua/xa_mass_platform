@@ -2,9 +2,10 @@
 
 Status: current repository change contract.
 
-Use the root [reading path](README.md#reading-path) to select the scope for an
-overall handoff, cross-owner change or local edit. This file governs changes;
-mechanism flow, storage shape, configuration and scenario limits stay in Owners.
+Start with the [root README](README.md) for a concrete Task from submission to
+result. If you already have a task, use the [reading path](README.md#reading-path)
+to go straight to its Owner. This file governs changes; mechanism and storage
+contracts live with their Owners.
 
 ## Applying This Contract
 
@@ -28,7 +29,7 @@ mechanism flow, storage shape, configuration and scenario limits stay in Owners.
 
 ## Evolution Principles
 
-- For a new execution requirement, check whether existing `Runtime / Tasks` can express it directly through [choosing where a new requirement belongs](README.md#choosing-where-a-new-requirement-belongs) before proposing a new Project, Scenario or platform mechanism.
+- For new execution needs, [check what the current Task path can express and which Owner should handle any gap](README.md#choosing-where-a-new-requirement-belongs).
 - Distinguish implemented behavior, authorized plans, possible directions and
   version-scoped history. Discussion creates no required work or reserved interface.
 - Let concrete problems drive small, verifiable changes. Foundational risks or

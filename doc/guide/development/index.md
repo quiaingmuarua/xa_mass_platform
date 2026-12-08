@@ -2,9 +2,8 @@
 
 Status: current task-oriented development navigation.
 
-先确认当前 Git HEAD、工作区改动和用户要求；保留无关修改。
-仓库变更规则由 [AGENTS](../../../AGENTS.md)维护，下面按任务定位读取范围，
-不要求每次修改都重新通读项目。
+第一次了解项目，可先读[根 README 的有限任务示例](../../../README.md)和[架构图](../architecture.md#平台如何对外提供价值)。
+已有具体任务时，从下表进入对应 Owner。修改前按 [AGENTS](../../../AGENTS.md) 核对 HEAD、工作区和用户要求，保留无关改动。
 
 日常开发先沿实际调用方找到 Owner，再针对本次改动做本地验证。用户只要求本地验收时，交付工作区改动和验证结果；需要 PR 时，再检查受影响的 CI。
 Android Worker、认证和公网连接能力也遵循这条路径；需要真实链路时，使用本地
@@ -16,14 +15,14 @@ Server／Adapter、设备及测试网关或现有 CI fixture。GCP 地址、凭�
 
 | 开发任务 | 从哪里开始 | 继续读什么 |
 | --- | --- | --- |
-| 新执行需求或实验 | [需求归属判断](../../../README.md#choosing-where-a-new-requirement-belongs) | 先确认能否复用已有 Project + `Runtime / Tasks`（工作台、API 或 SDK）直接表达；不要为实验新建 Project 或默认开发 Scenario，确认具体缺口后再进入加 Handler、调绑定或对应 Owner |
-| 第一次整体交接 | [仓库摘要](../../../README.md) → [完整行为主线](../../kernel/scheduling-overview.md) | 状态 Owner、主调用链、失败边界、代码与 proof 入口明确后停止扩展 |
+| 新执行需求或实验 | [需求归属判断](../../../README.md#choosing-where-a-new-requirement-belongs) | 选定业务归属合适的 Project，用一个具体 Item 说明要执行的动作、Worker 选择条件和预期结果，据此定位需要改动的部分。 |
+| 完整技术交接 | [仓库摘要](../../../README.md) → [完整行为主线](../../kernel/scheduling-overview.md) | 状态 Owner、主调用链、失败边界、代码与 proof 入口明确后停止扩展 |
 | GCP／Release Preview 维护 | [环境定位与交接](../operations/deploy.md#release-preview) → 只读核对环境记录 | 确认实际版本、配置坐标及已完成／待补验收；需要升级才读目标版本说明，需要修代码才进入对应 Owner |
 | 局部修复 | 对应 Owner 的受影响章节与修改点 | 直接调用者、消费者、最近的断言和相应验证 |
-| 新 Worker 能力 | [接入走读](walkthrough.md) → [Worker Core](../../../transport/worker-core/README.md#message-path)；Android 从[能力集合](../../../xa-android/capabilities/README.md)与 [Host 装配](../../../xa-android/worker-demo/README.md#runtime-behavior)进入 | Host 安装、Group 声明、场景适配及实际执行证明 |
+| 新 Worker 能力 | [接入走读](walkthrough.md) → [Worker Core](../../../transport/worker-core/README.md#message-path)；Android 从[能力集合](../../../xa-android/capabilities/README.md)与 [Host 装配](../../../xa-android/worker-demo/README.md#runtime-behavior)进入 | 核对 Host 安装和 Group 事件声明，通过实际入口验证 Handler 结果。使用 Scenario 时再核对其输入转换与结果解释。 |
 | 用已有 Handler 和 `checkType` 注册新 `checkId` | [新增检查能力](../usage/batch-checks.md#管理检查配置) | 核对宿主已有的 Group、事件、Pool 和查询，保存并激活配置，从有效 Catalog 创建新 Task 验收 |
 | 新增或改变 Batch Checks 输入／结果协议 | [具名执行契约](../../../scenarios/batch-checks-jvm/README.md#具名执行契约) | 对照实际 Worker Handler 的载荷、Scenario 的结果解释和已有 Task 快照 |
-| Java 业务程序或 CI 调用 Runtime | [Java Runtime 客户端 SDK](../../../runtime_client_jvm/README.md)和[独立调用示例](../../../examples/runtime-client/README.md) | 先确认业务归属、调用者的 Project 授权及 Group 的 Pool 或定向绑定。RPC 调用复用已授权通道；需要准备通道时由管理员为 owner 显式准备。业务程序决定何时提交、批准和核对结果。 |
+| Java 业务程序或 CI 调用 Runtime | [Java SDK 公共操作](../../../runtime_client_jvm/README.md)和[独立示例](../../../examples/runtime-client/README.md) | RPC 调用复用 owner 已获授权的通道，Batch Checks 通过业务 SDK 导入、报价和批准。程序创建或追加原始有限 Task 使用 [Server HTTP API](../../../server_jvm/README.md#projects-tasks-and-results)。 |
 | 修改 Pool/query/Properties | [Matching Owner](../../../worker_matching_jvm/README.md) | qualification/refill、消费、失败规则及实际调用者 |
 | 修改调度、租约、重试或恢复 | [Kernel 索引](../../kernel/README.md)与 [Pacer](../../../kernel_pacer_jvm/README.md) | 受影响主线、机械 Owner、Policy、装配与 Redis proof |
 | 修改 API、认证或用户权限 | [Server 响应合同](../../../server_jvm/README.md#api-reference-and-response-contract)与[认证/用户目录路径](#认证与用户目录) | DTO、请求 caller、目录发布、前端与 OpenAPI snapshot |
