@@ -245,15 +245,17 @@ python integrations/scenario-coexistence/run_proof.py --scenario functional --ro
 python integrations/scenario-coexistence/run_proof.py --scenario pool-selection --root <extracted-preview-root> --port 18600
 ```
 
-Ordinary `product_coexistence` Proof CI runs source functional, Pool selection and
-lifecycle, plus fresh ZIP functional and Pool selection. Each proof has its own
-step, output directory, port and scope. The freshly extracted ZIP also runs
+When selected, PR `product_coexistence` builds Preview from source and runs
+`functional`, `pool-selection` and `lifecycle` once each against the freshly
+extracted ZIP. Each proof has its own step, output directory, port and scope.
+The same extracted ZIP also runs
 one [Batch Checks workload](../../scenarios/batch-checks-jvm/README.md#配置新增检查项的端到端验收).
-An administrator saves a new check. The operator exercises the shipped App A/B checks
-before restart and completes the new task after a temporary loss of eligibility.
+An administrator saves and hot-activates a new check. The operator verifies it
+before restart and exercises the saved check after restart, including a temporary
+loss of Worker eligibility.
 Each `functional` invocation checks documentation delivery against its supplied
-frontend before running the business workload. CI therefore checks the source
-Preview once and the freshly extracted ZIP once. The runner compares GET responses
+frontend before running the business workload. Local source staging uses the
+same runner. It compares GET responses
 for `/docs`, `/docs/`, the documentation index, the first-task page and their
 local scripts and styles with the supplied artifact. It checks the pages' build
 identity and requires 404 for missing documentation resources. A successful check

@@ -10,12 +10,12 @@ Status: current configuration ownership guide.
 | 要改变什么 | 维护入口 | 生效与保留 |
 | --- | --- | --- |
 | HTTP/Adapter 端口、Redis、profile、进程工作目录 | [本地启动器](../../../distribution/server/README.md#source-launch)及 [Boot](../../../server_boot_jvm/README.md#pages-and-configuration) | 启动时解析；所有子进程使用同一份最终坐标 |
-| Project 的 Pool 与无 Pool 定向调度权限 | [Server Project 目录](../../../server_jvm/README.md#projects-and-explicit-rpc-tasks) | 启用控制面 SQLite 时，首次导入宿主声明并记录初始化标记（删空后重启保持为空）。管理员可在 `/runtime/projects` 创建、编辑或删除未被引用的非模块 Project。 |
-| Group 实际启用的 Matching Pool、查询、窗口和反馈绑定 | [Boot 宿主配置](../../../server_boot_jvm/README.md#project-topology)及 [Matching Owner](../../../worker_matching_jvm/README.md#fixed-resource-composition) | 启动声明；Project 授权不会启用资源 |
+| Project 的 Pool 与无 Pool 定向调度权限 | [Server Project 目录](../../../server_jvm/README.md#projects-and-explicit-rpc-tasks) | 启用控制面 SQLite 后，首次导入宿主声明并记录初始化标记。删空后重启仍为空。管理员可在 `/runtime/projects` 创建和编辑可管理的 Project。撤销显式用户授权、等待任务回收使该 Project 的 Task 目录为空后，即可删除。模块声明由所属 Scenario 维护。 |
+| Group 实际启用的 Matching Pool、查询、窗口和反馈绑定 | [Boot 宿主配置](../../../server_boot_jvm/README.md#project-topology)及 [Matching Owner](../../../worker_matching_jvm/README.md#fixed-resource-composition) | 由宿主装配。Project 绑定限定调用方可使用其中的哪些资源。 |
 | Group catalog 中的事件声明 | [Server Group 准备](../../../server_jvm/README.md#workergroup-and-worker-preparation) | catalog 是声明；不能替代已安装 Handler |
 | Java Worker 的数量、事件、属性、inventory | [Simulator JSON](../../../worker_simulator_jvm/README.md#one-configuration-one-entry) | Host 启动装配；数量调整保留已有身份坐标 |
 | Android Worker 能力与应用生命周期 | [Android Host](../../../xa-android/README.md) | 由独立应用及 SDK 装配 |
-| Batch Checks 的检查项、参数、单价、执行绑定 | [场景配置文件/页面](../../../scenarios/batch-checks-jvm/README.md#模块内配置存储) | 文件保存；重启生效；旧 Task 保留首次执行快照 |
+| Batch Checks 的检查项、参数、单价、执行绑定 | [场景配置文件及激活入口](../../../scenarios/batch-checks-jvm/README.md#模块内配置存储) | 保存写入文件，显式激活校验依赖并更新有效 Catalog。重新启动时也读取保存文件。旧 Task 保留创建时的快照。 |
 | Messages 应用到 Group 的选择 | [Messages applications](../../../scenarios/message-campaigns-jvm/README.md#worker-供给与装配) | 新建 Task 解析；旧 Task 不随映射改写 |
 | 用户、角色、Project 授权与访问密钥 | [Server 用户目录](../../../server_jvm/README.md#user-directory-and-access-keys) | 配置 `xa.mass.control-plane.database-path` 时持久化于独立控制面 SQLite（空库首次从 `xa.mass.users.seed` 导入，请求鉴权全内存快照读）；未配置时由 `xa.mass.users.seed` 文件锁持久化；consumer 首次启动必须显式配置 seed |
 | 用户积分 | [Server 账户](../../../server_jvm/README.md#user-credit-accounts) | Server 自有 Redis 账本；与用户目录分开 |
@@ -31,8 +31,8 @@ consumer 默认启用 Batch Checks 和 Messages，但不自动提供应用、检
 ## 用户密钥与 Worker 凭据
 
 Console 登录和 API 请求使用用户 access key；角色、Project 授权及 Task 所有者决定具体操作权限。
-consumer 的 `xa.mass.users.seed` 必须显式指定。需要在页面维护用户时使用外部 `file:` 目录；
-classpath seed 只读。本地开发公开密钥只用于本地示例，外部部署按
+consumer 初次初始化用户目录时须显式指定 `xa.mass.users.seed`。启用控制面 SQLite 后，
+用户维护写入数据库。使用文件模式时，可写的 `file:` 用户目录支持页面维护，classpath 目录只读。本地开发公开密钥只用于本地示例，外部部署按
 [用户目录合同](../../../server_jvm/README.md#user-directory-and-access-keys)在 Server 停止时准备首个管理员。
 
 运行中通过 Server 管理用户、授权及密钥，变更作用于之后准入的请求；已创建 Task 的归属不变。
@@ -68,15 +68,13 @@ RPC 的消费、Result idle TTL 和可选终态 Item 回收要分别配置和判
 1. Worker Host 安装对应完整事件名的 Handler。
 2. 宿主注册 Group，并声明事件及所需 Pool/query；窗口资源同时具备配套反馈。
 3. Batch Checks 配置绑定检查类型、Group、event、refill、selector、参数与正整数单价。
-4. Server 启动依赖校验通过，Worker 连接且满足该查询资格。
+4. Server 在启动或显式激活时通过宿主依赖校验，执行时有符合查询条件的在线 Worker。
 
-管理员保存配置只校验文档自身，不能证明依赖已经准备好。保存后手动重启，
-再检查 Catalog 和实际执行；用一小批明确答案完成闭环。
+在[配置页面](../usage/batch-checks.md#管理检查配置)保存并激活后，检查有效 Catalog，再用一小批已知答案核对实际执行。
 
 ## 配置已保存，为什么行为没变
 
-先比较配置页面的“已保存”和“当前生效”文档。Batch Checks 的运行对象只在启动时创建，
-保存不会热更新。seed 只初始化不存在的配置文件；升级包中的 seed 不覆盖已经保存的文件。
+先比较“已保存”和“当前生效”的指纹。不同表示有待激活的修改。激活返回 409 时重新读取保存指纹；提示宿主依赖不足时，核对生效的 Group、事件和 Pool/query。两种情况下都可以继续用原有效检查。seed 只初始化缺失的配置文件。
 
 再检查观察的是新 Task 还是旧 Task。旧 Task 保存了检查类型、执行绑定、参数、分组大小
 和单价，后续导入与结果解释继续使用旧快照。不能通过编辑当前配置改变已创建任务。

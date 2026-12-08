@@ -64,10 +64,9 @@ operator 继续使用 `/batch-checks?view=history` 查看自己任务的历史�
 
 ## 管理检查配置
 
-管理员在 `/batch-checks?view=configuration` 编辑整份 JSON。保存校验配置结构，
-生效需要手动重启；新增检查依赖的 Group、事件、Pool/query 和真实 Worker 需要由
-宿主另外准备。保存成功不表示这些依赖已经具备。
+1. 管理员打开 `/batch-checks?view=configuration`，选择“新增检查能力”，填写检查 ID、类型、执行绑定、参数与单价。需要批量编辑时也可以编辑整份 JSON。
+2. 保存后，核对“已保存指纹”和“当前生效指纹”。两者不同时，业务 Catalog 仍使用原配置。
+3. 点击“立即热生效”。Server 按保存指纹核对 Group、事件和 Matching 依赖。遇到指纹冲突时重新读取并比较修改；依赖不足时按提示补齐对应宿主资源。激活失败期间，原有效配置继续服务。
+4. 刷新检查能力列表（`GET /api/v1/batch-checks/catalog`），用新检查创建一个小任务，核对实际 Worker 结果和 CSV。已有任务继续使用创建时冻结的执行设置、参数和单价。
 
-现有任务沿用首次创建时保存的执行配置、参数与单价；新配置只作用于后续新任务。
-查看[配置归属](../operations/configuration.md)和
-[Batch Checks Owner](../../../scenarios/batch-checks-jvm/README.md#模块内配置存储)。
+新增 Host Handler 或更改宿主 Pool 属于各自的部署操作。参见[配置归属](../operations/configuration.md)和[配置存储与激活契约](../../../scenarios/batch-checks-jvm/README.md#模块内配置存储)。

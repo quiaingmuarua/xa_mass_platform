@@ -10,13 +10,10 @@ raw Results/Item states, business CSV and paired Platform Properties feedback.
 generated window overrides never modify the extracted example files. Group-name
 expansion belongs to the parameterized JVM deployment proof, not Android runtime rebinding.
 
-RPC Tasks are explicitly prepared with stable fixture IDs via
-`POST /api/v1/tasks/rpc` during setup, before readiness/load
-measurement. Project directory reads only expose bound Groups. Preparation does
-not alter the lane's supply configuration, workload, deadlines or assertions.
-Only the initial/active/baseline phase prepares the Task. Later fault and recovery
-phases use that original identity without preparing or repairing it, including
-the terminal phase which deliberately runs while Server is absent.
+The Java harness prepares the channel with `POST /api/v1/tasks/rpc` and uses the
+`taskId` returned by Server. Triad baseline, outage and recovery each prepare
+the same channel when starting their Java process. The terminal phase runs
+while Server is absent and relies on its existing evidence.
 
 `:integrations:android-worker-proof` is the Java 21 proof owner for the real
 Android Worker emulator lane. It drives both one Debug App and a fixed three-App
@@ -121,7 +118,7 @@ issued once and an ambiguous transport failure fails the phase. Invalid JSON,
 unexpected HTTP status, invalid state or identity drift fails immediately.
 Defaults are 180 seconds for the whole phase and 5 seconds for one request,
 with `requestTimeout <= maximumWait`. The launcher uses the packaged `consumer`
-profile with DEFAULT Pacer, an explicitly declared `default` Project, the
+profile with DEFAULT Pacer, an explicitly declared `android-demo` Project, the
 consumer-owned Group JSON and the existing independent Worker-ID query. A due
 RECOVERY recheck remains owned by the Pacer and Score Owner. Connected evidence restores HOT
 polarity while preserving a still-current/future coordinate; it does not bypass
@@ -365,8 +362,8 @@ vendor policy and background execution remain manual proofs.
 This lane imports only its archive preparation and Server command construction.
 It does not load `integrations/worker_proof_support/platform-runtime.yaml`.
 Server uses ports 18082/18083 and `runtime-websocket`; the APK build explicitly
-uses Runtime API 18082. User 1000/admin declares Task calls through public headers.
-The caller's stable RPC Task ID is `xa-android-rpc-v1.android-demo-workers`.
+uses Runtime API 18082. User 1000 authenticates as administrator and prepares
+the RPC channel for Project `android-demo` and Group `android-demo-workers`.
 
 `consumption.json` associates the expected commit, both ZIP hashes, actual Server
 JAR and four resolved SDK hashes, four APK hashes, independent build provenance,

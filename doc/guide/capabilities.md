@@ -8,6 +8,8 @@ Status: current capability guide with explicitly dated evidence.
 <a id="external-public-closeout"></a>
 ## 外部公网验收收尾
 
+4.12.0 的 Project 绑定切换、控制面 SQLite v2 升级及互补目标 Canary，见[该版本的发布验收记录](https://github.com/quiaingmuarua/xa_mass_platform/blob/f03be58ebcde4a312e2e483ad6e8df0e8ba8ad18/distribution/server/RELEASE-4.12.md#accepted-deployment-and-closeout-2026-12-07)。
+
 | Workload／用途 | 日期与被测版本 | 已完成结果 | 边界与原始证据 |
 | --- | --- | --- | --- |
 | Runtime 4.7.0 保留 Scope 升级与控制面 SQLite 迁移验收 | 2026-11-26；Runtime 4.7.0 `adcb7761dd4968395054ce28a87e082ff54eefc2`（`configurationId` `sha256:3d50c770…`），启用 `/var/lib/xa-mass/control-plane.sqlite`（schema 1，WAL）并复用原 scope／历史库／Nginx 规则，常驻 Host 4.4.2 与 kit 4.4.4 不变 | 首次启动自动从 `users.json` 导入 2 角色／7 用户／5 条 Project 授权到 `control-plane.sqlite` 且未生成 `users.json.lock`；双 SQLite `quick_check=ok`；本机 `/actuator/prometheus` 输出 94 行 `xa_mass_*` 且公网 404；`/runtime/workers`、`/storage/tasks`、`/runtime/tasks`、`/docs/` 均 200 且 `/docs/` 提供 `adcb7761d`；公网认证 `/me`、`/users`（7 人）、`/worker-groups`（10 组、`unreadable=0`、全部 `editable=true` 与 `deletableByConfig=true`）及动态组 `accept-470-smoke` register→update→delete 通过；`persistent-workers` 观测 10/20 `activeHot` + 10/20 `recovery`（未触碰 Ali Host），三 Item 有限 MD5 任务（含导出）与三 Item RPC MD5 独立校验通过；旧 4.6.0 二进制与恢复点已清理 | 升级、控制面 SQLite 首次导入与公网接口/执行闭环验收，未包含本轮 10k 负载观测。制品指纹与细节见 [4.7 发布契约](../../distribution/server/RELEASE-4.7.md#accepted-deployment-and-closeout-2026-11-26) |
@@ -36,9 +38,9 @@ Status: current capability guide with explicitly dated evidence.
 [固定收尾报告](https://github.com/quiaingmuarua/xa_mass_platform/blob/69773ada6b5bd6c67d3d5ee2b2adf6c5269c5db2/external-release-load/20261113-v4.2.0-closeout/closeout.md)
 及其[证据索引](https://github.com/quiaingmuarua/xa_mass_platform/blob/69773ada6b5bd6c67d3d5ee2b2adf6c5269c5db2/external-release-load/20261113-v4.2.0-closeout/evidence-index.json)，已结束调查不作为待办。
 
-当前公网 CI 使用既有 Performance consumer。手动测量与
+当前公网性能测量由 `main` 上手动选择 `external` 触发，复用曾用于
 [限期七日观测](../../integrations/worker-call-performance/README.md#seven-date-external-observation)
-共用执行机制；日期配置不是运行结果，缺席也不能补写为通过。旧 Loaded 公网 Actions 路线已退役，
+的 Performance consumer。该定时窗口已结束。旧 Loaded 公网 Actions 路线已退役，
 本地 Loaded Nightly 与包内交付检查仍保留。操作入口见[运维指南](operations/deploy.md#外网观测入口)。
 
 ## 源码 Nightly 的固定性能快照

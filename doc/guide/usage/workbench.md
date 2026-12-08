@@ -20,7 +20,7 @@ Direct Call 不创建 TaskItem、不取得 Kernel 调度租约，也不提供任
 
 ## 通用 Task 的准备顺序
 
-1. 选择当前身份可访问的 Project，查看其授权的 Pool 策略、无 Pool 定向调度权限、Group 与事件能力（管理员可在 `/runtime/projects` 查看完整拓扑；当 Server 启用 `control-plane.sqlite` 时，还可在该页面直接新增、编辑或删除非 Scenario 托管的 Project，支持 `allPoolGroups` 与限定 Group 策略，修改仅影响后续请求，删除前需撤销显式授权并清理热 Task）。
+1. 在任务页选定当前身份可访问的 Project，查看允许使用的 Group、Pool 和无 Pool 定向查询。
 2. 确认目标 Group 已注册、对应 Worker 的 Handler 已安装。
 3. 明确事件完整名称、输入格式和 Worker query。系统明确区分三类执行路径：
    - **Pool 策略调度**（由 Project `poolBindings` 授权，如 `any` 或受限 `TargetPool`）；
@@ -36,6 +36,8 @@ Direct Call 不创建 TaskItem、不取得 Kernel 调度租约，也不提供任
 Group catalog 的事件声明不是已加载 Handler 的证据；可通过
 `platform.worker.events.snapshot` 查看实际 Worker 进程的安装结果。
 Project 绑定控制准入，不会创建 Task、Pool 或 Worker。
+
+管理员可在 `/runtime/projects` 查看拓扑。启用 `control-plane.sqlite` 后，可在此创建 Project，或编辑、删除由控制面管理且没有独占输入 Owner 的 Project。Pool 绑定可以选取该 Pool 的全部 Group（`allPoolGroups`），也可以限定 Group。收紧绑定后，已有 Task 保留，后续提交的 Item 按新绑定检查。删除前先撤销显式用户授权，等待该 Project 的热 Task 目录清空，再输入完整 Project ID 确认删除。[Server 的 Project 契约](../../../server_jvm/README.md#projects-and-explicit-rpc-tasks)
 
 ## 有限任务的 Runtime 与 Storage
 
