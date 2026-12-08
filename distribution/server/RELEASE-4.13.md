@@ -1,8 +1,11 @@
 # XA Mass 4.13 release and upgrade contract
 
-Status: pending 4.13.0 release input. Not yet published or deployed. Published
-artifacts remain immutable. Actual host installation state belongs to the host
-records reached through the
+Status: current 4.13 release input. 4.13.0 is published and its retained-scope
+GCP upgrade (`control-plane.sqlite` `v2` → `v3` in-place migration and Nginx
+staging ingress update for `DELETE /api/v1/projects/{projectId}`) completed on
+2026-12-08; temporary upgrade-material cleanup was confirmed at 05:53 UTC.
+Published artifacts remain immutable. Actual host installation state belongs to
+the host records reached through the
 [Release Preview guide](../../doc/guide/operations/deploy.md#release-preview).
 
 ## Release preparation
@@ -48,6 +51,21 @@ separate recorded facts.
   - Extended `RuntimeBoundaryIntegrationTest` to verify live Project creation,
     WorkerGroup onboarding and execution end-to-end.
 
+4.13.0 was published from merged commit
+`c3e0e7908f906aa9bbdd5f65e9ef122c582bcd46` through
+[complete manual Proof 47994513202](https://github.com/quiaingmuarua/xa_mass_platform/actions/runs/47994513202),
+attempt 1, with all 15 jobs successful, including SMS Reception Preview.
+[Promotion 47996637648](https://github.com/quiaingmuarua/xa_mass_platform/actions/runs/47996637648)
+promoted those exact Proof ZIPs to
+[Release 4.13.0](https://github.com/quiaingmuarua/xa_mass_platform/releases/tag/v4.13.0)
+(Release ID `473288456`, Runtime Asset ID `848955512`).
+
+| ZIP | SHA256 |
+| --- | --- |
+| `xa-mass-server-runtime-4.13.0.zip` | `78aef6f15142d3a896993cf5d6a7c8bfae36389e2db2e4bcc6f2462c88529ab6` |
+| `xa-mass-worker-sdk-4.13.0.zip` | `6d096e4513d7fefd3d1c05b7fc6c1d447ea07411b2f282fd2eb30a0ee31d941f` |
+| `xa-mass-worker-simulator-4.13.0.zip` | `1d169605e9edb9ad3b3d03bf7b05194087dcf4114d464fcff8b11344a0f68609` |
+
 ### Upgrade constraints from 4.12.0 (Release Preview in-place upgrade)
 
 Upgrading an existing 4.12.0 Release Preview Runtime to 4.13.0 is a **non-breaking
@@ -88,3 +106,36 @@ canary RPC channel (`rpc-ef87e9061fab4770a1df557a3d18afcb`).
      `batch-checks` `staging-target-registration`), then run
      `upgrade_host.py cleanup` to remove retired `v4.12.0` and temporary backup
      files.
+
+### Accepted deployment and closeout (2026-12-08)
+
+The 2026-12-08 GCP Release Preview upgrade (`upgrade-4.13.0-20261208T055022Z`)
+installed the immutable `v4.13.0` Runtime archive (PID `1829051`, commit
+`c3e0e7908`), preserved `/etc/xa-mass/runtime.yaml` unchanged, re-rendered and
+reloaded `/etc/nginx/nginx.conf` (SHA256
+`1e8db2e566623f63c8c08c4e8b45180ac43ff828b7092ad4413200ac8a3bf59c`, adding
+`DELETE /api/v1/projects/{projectId}`, zero `nginx -t` warnings), and upgraded
+`/var/lib/xa-mass/control-plane.sqlite` in place from `user_version=2` to `3`
+(`cp_project_bootstrap` initialized = `1`, retaining `staging-rpc` and
+`performance-consumer`).
+
+Post-upgrade verification confirmed:
+
+- `verify_upgrade.py` passed (`2026-12-08T05:52:17Z`, zero failures): loopback
+  readiness `200`, Prometheus `200` (`595` `xa_mass_*` lines), public SPA routes
+  `200`, public Prometheus `404`, unauth `401`, operator `403`, admin
+  `worker-pools/summary` `200` (`poolCount=7`, `resident=20`), standing fleet
+  convergence (`persistent-workers=1000/1000`, `staging-java-workers=200/200`),
+  both SQLite databases `quick_check=ok` in `WAL` mode, and `nginx -t` with `0`
+  warnings.
+- Live public admin lifecycle on `https://staging.xamass.net`:
+  `POST /api/v1/projects` (`v413-acceptance-tmp`, `200`) →
+  `DELETE /api/v1/worker-groups/staging-java-workers` blocked with
+  `409/18016` (`WORKER_GROUP_DECLARED`) →
+  `DELETE /api/v1/projects/v413-acceptance-tmp` returned `204` and idempotent
+  repeat `204`.
+- [Staging Hourly Canary 47997479907](https://github.com/quiaingmuarua/xa_mass_platform/actions/runs/47997479907)
+  passed in 1m35s against live `v4.13.0`.
+- `upgrade_host.py cleanup` completed at `2026-12-08T05:53:23Z`, removing
+  retired `v4.12.0`, `/var/tmp/xa-mass-backup-v4.13.0-20261208T055022Z` and
+  `/tmp/xa-upgrade-4.13.0`; only `/opt/xa-mass/releases/v4.13.0` remains.
