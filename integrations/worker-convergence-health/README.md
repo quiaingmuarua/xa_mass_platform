@@ -1,9 +1,8 @@
 # Worker Convergence Health
 
-RPC Tasks are explicitly prepared with stable fixture IDs via
-`POST /api/v1/tasks/rpc` during setup, before readiness/load
-measurement. Project directory reads only expose bound Groups. Preparation does
-not alter the lane's supply configuration, workload, deadlines or assertions.
+Java phases that need RPC prepare a channel for Project `scenario-workers` and
+the fixture Group with `POST /api/v1/tasks/rpc`. The client uses the Task ID
+returned by Server.
 
 This Java 21 and Python Integration is the Primary Proof for
 Worker fault and scheduling convergence. It owns no Worker, Adapter, Server,

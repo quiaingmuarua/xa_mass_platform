@@ -137,10 +137,11 @@ owns the shared-Worker business proof. The independent
 [Android Host](xa-android/README.md) exercise real Worker SDK capabilities and lifecycle.
 
 [Projects](server_jvm/README.md#projects-and-explicit-rpc-tasks) provide
-business attribution and configured Group associations; an explicitly declared
-`default` instead admits all registered Groups through Server. RPC Tasks are explicitly
-prepared by callers; Project declarations do not create them.
-They do not partition Kernel scheduling or Matching stock. Read scenario
+business attribution and authorize Pool-backed and unpooled Targeted scheduling
+within Worker Groups. Server rejects the retired `default` Project ID. Administrators
+can manage non-exclusive host Projects when the control-plane database is enabled.
+RPC channels require explicit preparation. Projects do not partition Kernel
+scheduling or Matching stock. Read scenario
 workloads after the platform mainline, so business state remains distinct from
 scheduling and delivery truth.
 

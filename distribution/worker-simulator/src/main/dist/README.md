@@ -21,8 +21,8 @@ The Host and small finite round require Java 21 and Python 3.9 or later. The loa
 and deployed Performance entries require Linux, Java 21 and Python 3.11+.
 `manifest.json` schema 3 holds the kit's version, commit and four entries. Pin the
 immutable kit and target Runtime separately; use the target Release's documented
-compatibility and configuration requirements. The current
-[4.8 contract](https://github.com/quiaingmuarua/xa_mass_platform/blob/main/distribution/server/RELEASE-4.8.md#published-worker-consumers)
+compatibility and configuration requirements. The
+[4.8 compatibility record](https://github.com/quiaingmuarua/xa_mass_platform/blob/main/distribution/server/RELEASE-4.8.md#published-worker-consumers)
 records deployed Performance's separate kit/Server attribution, not a general
 cross-version promise. The kit includes both compiled Harness installations;
 consumers do not run Gradle or build source.
@@ -53,7 +53,7 @@ Task timer or health-judgment loop.
 
 ```sh
 python3 acceptance/finite_round.py --runtime-url https://console.example.com \
-  --access-key-file private/access-key.txt --group your-java-workers
+  --access-key-file private/access-key.txt --project your-project --group your-java-workers
 ```
 
 | Option | Meaning |
@@ -61,10 +61,12 @@ python3 acceptance/finite_round.py --runtime-url https://console.example.com \
 | `--runtime-url` | Console/API origin. `https` is required except for a loopback Runtime |
 | `--access-key-file` | File holding exactly one `xak_` access key |
 | `--group` | The Worker Group your Host serves |
-| `--project` | Project to create the Task in (default `default`) |
+| `--project` | Required. An existing Project granted to the caller that authorizes the `any` Pool on the selected Group |
 | `--items` | Items per round, 1..100 (default 3) |
 | `--timeout-seconds` | Wait from approval to terminal state, 1..3600 (default 300) |
 
+The Group must enable the `any` Pool and `worker.any` query and declare the
+`extension.worker.string.md5` event. A connected Worker must have its MD5 Handler installed.
 A round creates one raw finite Task, appends the Items, checks the saved descriptor,
 approves it, waits until it is terminal, then checks every MD5 Result, the Item states,
 the Result preview and the JSONL export. It never resubmits, closes or deletes a Task; the

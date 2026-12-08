@@ -1,9 +1,9 @@
 # Worker Call Performance
 
-RPC Tasks are explicitly prepared with stable fixture IDs via
-`POST /api/v1/tasks/rpc` during local setup (or read-only `GET /api/v1/projects/{projectId}/tasks/{taskId}` for deployed external configs), before readiness/load
-measurement. Project directory reads only expose bound Groups. Preparation does
-not alter the lane's supply configuration, workload, deadlines or assertions.
+Local setup prepares one RPC Task per Group with `POST /api/v1/tasks/rpc` and
+retains the returned Task IDs. External setup reads the pre-provisioned IDs from
+deployment configuration and verifies each channel with
+`GET /api/v1/projects/{projectId}/tasks/{taskId}` before measuring load.
 
 RPC call responses are validated and retained when received. Follow-up requests
 use `results:take` only for unresolved IDs; an empty take cannot erase a received
@@ -112,14 +112,12 @@ source, saturation, diagnostics and A/B contracts below remain separate.
 The existing [Worker Call Performance workflow](../../.github/workflows/worker-call-performance.yml)
 can run this deployed mode from a GitHub-hosted runner through SSH to a dedicated
 consumer user on the Ali Worker host. Select `execution_target=external` manually
-on `main`. That branch and the bounded scheduled observation below call the same
-[reusable external consumer](../../.github/workflows/external-performance-consumer.yml);
-they share kit consumption, orchestration and report collection. The default
+on `main`. This calls the [reusable external consumer](../../.github/workflows/external-performance-consumer.yml)
+for kit consumption, orchestration and report collection. The default
 target and source Nightly at 03:00 Asia/Shanghai remain `source`, with their
 existing four jobs, three repetitions, build, saturation and trend behavior.
-The manual quantity is normalized with `fromJSON` at the reusable-workflow
-boundary: dispatch/API strings become the required numeric input; the schedule
-already supplies a numeric literal. Both enter the same consumer validation.
+The workflow uses `fromJSON` to pass the dispatch Worker count per Group to the
+reusable consumer as a number.
 The external job consumes the pinned published Simulator kit in its own run directory. It does
 not checkout or build source on the consumer, and needs neither Git nor Gradle
 there. Its kit consumption is independent of the persistent Host's current link;
@@ -207,8 +205,8 @@ reconcile any still-active old campaign process or unknown cleanup result;
 unknown workload outcomes and unknown process cleanup are different evidence.
 Manual External Performance runs serialize in the `release-preview-load`
 Actions concurrency group with cancellation disabled; local Loaded Recovery
-runs independently. The fixed-date schedule below bypasses that waiting queue
-and uses nonblocking admission on the same remote consumer instead.
+runs independently. The completed seven-date observation used nonblocking
+admission on the same remote consumer.
 The remote campaign budget
 is 45 minutes for one repetition or 100 minutes for three; GitHub allows 120
 minutes, and owned-unit shutdown has a 120-second budget. Cleanup and receipt

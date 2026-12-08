@@ -57,12 +57,12 @@ Preview's host configuration and enabled module declarations form this topology:
 
 | Project | Groups | Declared events and Matching resources |
 | --- | --- | --- |
-| `sms` | `demo-sim` | String/SMS/Messages events; Partitioned SMS, Country and Messaging Pools; independent `worker.phone` query |
+| `sms` | `demo-sim` | `sms-reception` Pool and unpooled `workerId` / `worker.phone` selectors |
 | `messages` | `demo-sim`, `app-a-sim`, `app-b-sim` | `extension.worker.message.send`; Group-isolated Messaging Pool and `worker.messaging.available` |
-| `batch-checks` | `app-a-sim`, `app-b-sim`, `demo-sim`, derived from checks | App A/B registration uses assignment-window; Demo carrier batch, uint32-prime and MD5 batch use Any. Queries are `worker.assignment.available` and `worker.any` |
+| `batch-checks` | `app-a-sim`, `app-b-sim`, `demo-sim`, derived from checks | App A/B registration uses `batch-check-target` and `worker.batch-check.target`; Demo carrier, prime and MD5 checks use `any` and `worker.any` |
 
-Explicit RPC preparation for `demo-sim` retains the host-configured Partitioned SMS supply;
-that Group also enables Any for Batch Checks. Raw finite Tasks may explicitly supply Country or Any.
+The Host enables several Pools on `demo-sim`. Each Project can use only its authorized
+bindings there. The SMS service uses partitioned SMS supply; the Demo Batch Checks use Any.
 Messages contributes the existing
 `QualifiedCountryDefinition`; Worker qualification remains `messaging.enabled="true"`
 and the two-letter `country` field. Its Phone function declaration is retained by
@@ -74,9 +74,9 @@ The shared String Bean remains for SMS. New API creation requires an application
 only Messaging Pool selection is used. Simulator App Workers install both Messages
 and Batch Checks, with explicit nonoverlapping phone ranges and country Properties.
 
-The Preview seed binds each App Group to `assignment-window`. Batch Checks owns its JSON configuration file
-and reads one immutable startup snapshot. That snapshot contributes the Project,
-resource requirements and Catalog. Host bindings separately own window definitions and projections.
+The Preview checks use the `batch-check-target` Pool on each App Group. Batch Checks loads
+its initial Project bindings, resource requirements and Catalog from its saved configuration.
+Host bindings own the Pool's dimensions and window and the associated feedback projections.
 Boot passes `xa.mass.scenarios.batch-checks.configuration.path` through
 `XA_MASS_BATCH_CHECKS_CONFIG_PATH`, and `configuration.seed` through `XA_MASS_BATCH_CHECKS_SEED`
 (default `classpath:batch-checks/preview-configuration.json`). The seed contains App
@@ -87,16 +87,20 @@ Batch Checks derives and unions event/refill/query dependencies per Group from t
 App A/B retain their registration checks. Demo exposes one original-carrier check and the uint32-prime/MD5-prefix demonstrations through explicitly enabled Any; these events do not enter the registration window observation. Other checks can also select Any without a window entry. Any remains available to
 explicit callers, without a default Group-wide window gate. The old Group-level
 `assignment-window-pool` path and `max-assignments` field have no aliases. The
-scenario no longer reads window parameters from YAML. Saves require manual restart;
-window length changes require a new Redis scope. Host resources are not auto-enabled.
-Direct `workerId` remains available in every Group for general Runtime callers;
+scenario saves the check configuration separately from its effective Catalog.
+Administrators can [activate the saved configuration](../scenarios/batch-checks-jvm/README.md#模块内配置存储)
+once its host dependencies are available. New host YAML resources require host
+configuration and restart. Changing the window length requires a new Redis scope.
+Matching provides `workerId` in every Group. A scheduled Item can use it only
+when the Project authorizes that unpooled Targeted function for the Group;
 Messages API creation no longer exposes directed sending. Matching owns the
 [query and index contracts](../worker_matching_jvm/README.md#identity-and-phone-query-functions).
 Server initializes host Groups and validates module dependencies before Adapter
 startup. Project bindings create no Tasks. SMS prepares one shared RPC Task during
 its own initialization; Messages/Batch Checks create only finite business Tasks, and
-the Runtime Tasks workbench explicitly prepares caller-named RPC Tasks. Scenarios consume
-the immutable Project directory; they do not register or amend Groups. A declaration is not evidence
+the Runtime Tasks workbench prepares raw RPC channels through Server, which assigns
+their Task IDs. Scenarios consume the current Project snapshot. Registering and
+amending Worker Groups remain separate host operations. A declaration is not evidence
 that the real Worker installed those handlers.
 
 Boot assembles each scenario to start after the platform lifecycle is ready; a scenario
@@ -126,10 +130,10 @@ profile or add application Controllers; Frontend owns its rendering and navigati
 enables the Server-owned WAL control-plane SQLite database (`control-plane.sqlite`,
 schema `user_version=2`, upgrading `v1` in place). When enabled, empty tables bootstrap
 once from `xa.mass.users.seed` and `xa.mass.project-assembly.projects` respectively, and
-subsequent restarts load users and non-exclusive host Projects directly from SQLite while
-serving all reads from immutable in-memory snapshots (administrators may create or edit
-control-plane Projects via `POST`/`PUT /api/v1/projects`, without deletion; module Beans
-remain read-only). Without the control-plane database configured, host Projects and
+subsequent restarts load the persisted users and host Projects from SQLite. Directory
+reads use in-memory snapshots. Administrators can create a non-exclusive Project with
+`POST /api/v1/projects` and edit its bindings with `PUT /api/v1/projects/{projectId}`.
+Module Beans and Projects with an exclusive input owner are read-only through these APIs. Without the control-plane database configured, host Projects and
 classpath user directories remain read-only and a `file:` user directory persists
 successful edits across restarts with process-exclusive locking; see the
 [user-directory contract](../server_jvm/README.md#user-directory-and-access-keys) and
@@ -293,16 +297,17 @@ the shared String Bean is a fallback.
 Changing the list does not disable an imported module. Module selection remains
 explicit static Configuration assembly, with no new production profile or switch.
 
-A proof or deployment changing Groups must update both its configuration-owned
-Project list and enabled modules' Group bindings. Shared Group definitions remain
-host-owned; module requirements only validate subsets and can use an already
-registered Group without a host creation entry. Explicit preparation with the same
-caller Task ID and complete descriptor reuses retained work. Changing Group
-is a new binding, not an implicit data migration.
+Change host Project bindings at their source: the startup configuration in
+read-only mode, or the Project management API for editable SQLite-backed Projects.
+Each enabled Scenario owns its declared bindings. Its dependencies may use an
+already registered Group whose capabilities satisfy its requirements.
+To reuse a raw RPC channel, prepare the same Project, owner, Worker Group and Pool
+key with equivalent configuration. Server returns the existing Task ID. A request
+for another Group uses a separate slot.
 Default and Consumer have empty host Project lists. Enabled consumer businesses
 contribute their own Projects from their configuration; raw-only consumers explicitly
 disable both businesses and provide their own Groups and Projects before preparing RPC Tasks. An external
-Group registration or Project declaration alone creates no Task. Projects have no mutation API.
+Group registration and Project declaration are independent of Task creation.
 The Console workbench consumes this directory directly: use `/runtime/tasks?project=agentforge&tab=rpc` for a deployment that
 declares `agentforge`. The profile name does not select or create a Project.
 A null Group descriptor means registration is still required in the current scope;
@@ -368,8 +373,8 @@ Pacer callback, remote control or cleanup thread.
 
 ### Named WorkerGroup window bindings
 
-Preview declares the assignment-window Pool, query and nested registration-event feedback through
-`xa.mass.worker-assembly.fixed-window`. App A/B each reference the Pool once; their raw Matching enablement retains only Any/Messaging.
+Preview declares the registration TargetPool and query under `xa.mass.worker-assembly.target-pools`.
+App A/B bind its assignment-window and failure-cooldown feedback separately under `feedback-projections`.
 Server expands the strict host startup input; Boot owns values and packaging, not qualification or projection execution.
 Batch Checks JSON stores only common/checks and must not contain poolGroups. Default/Consumer without bindings create none.
 See [Server bindings](../server_jvm/README.md#named-window-pool-and-feedback-bindings) for paired Pool/query/feedback binding,

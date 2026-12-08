@@ -15,6 +15,7 @@ flowchart TD
     G --> R
     R --> D["Redis：运行状态与结果"]
     R --> H["SQLite：有限 Task 历史"]
+    R --> C["可选控制面 SQLite：用户、授权、可管理 Project"]
 ```
 
 Server 与 Worker Host 独立运行；Redis 由环境提供，Runtime 不会启动 Worker。
@@ -80,7 +81,7 @@ GitHub CI 负责构建与 proof，主机消费已发布制品，不构建源码�
 Runtime 用户目录决定角色与 Project 授权。Worker 使用独立的共享 Basic 网关凭据，
 它不提供用户管理权限，也不隔离单个 Worker 身份。内置 `xak_dev_*` 密钥仅供本地体验。
 
-用户、角色、Project 授权与密钥由 Console／API 管理；运行中用户文件只由 Server 写入。
+通过 Console／API 管理用户、授权与密钥。启用控制面 SQLite 时，Server 将用户目录变更写入数据库；使用可写文件目录时，由 Server 持锁更新文件。
 首次管理员初始化、文件权限与密钥保管见[公网接入](#公网接入)和
 [用户目录 Owner](../../../server_jvm/README.md#user-directory-and-access-keys)。
 
@@ -115,7 +116,7 @@ Runtime 用户目录决定角色与 Project 授权。Worker 使用独立的共�
 
 ## 变更与验收
 
-保存配置、重启生效和旧 Task 快照分别核对，详见[配置说明](configuration.md)。
+变更 Batch Checks 时，分别核对保存指纹、激活后的有效 Catalog 和新任务结果。宿主资源变更按对应部署步骤验收，详见[配置说明](configuration.md)。
 部署前明确目标 Release、要改的组件、数据／scope 处理和验收范围，读取当前未结束操作。
 版本特有步骤随 Release 审查，主机执行时不临场设计兼容层或数据迁移。
 

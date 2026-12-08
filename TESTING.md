@@ -74,12 +74,14 @@ extracted Preview ZIP. Local source staging and extracted archives use the same
 `run_acceptance.py` entry point. Its Owner defines fixtures and observation
 bounds. [Product Coexistence](doc/testing/proof-registry.md#product_coexistence)
 registers the claims without promoting projections to reliable counters or quotas.
-Scenario-local real-file tests cover persistence, process-exclusive ownership, content-fingerprint
-conflicts, atomic publication failures and unknown-save readback; the same composition lane covers App C configuration activation and real
-HTTP/Redis/Worker execution after restart. No new lane is introduced.
-The external deployment fixture also verifies complete check replacement: removal,
-Group rebinding and protocol changes take effect only after restart. Destructive
-changes use new scopes; raw execution and CSV are checked without claiming old-data migration.
+Scenario-local real-file tests cover persistence, process-exclusive ownership,
+fingerprint conflicts, atomic publication failures and unknown-save readback.
+The packaged workload saves a new check, rejects stale activation and missing
+host dependencies, then explicitly activates the restored configuration and runs
+the check before restarting the Server. It verifies the saved binding again after
+restart. Boot's external deployment fixture separately exercises removal, Group
+rebinding and protocol replacement across restarts in fresh scopes, checking
+raw execution and CSV in each world.
 
 [Scenario Coexistence](integrations/scenario-coexistence/README.md) runs `functional`,
 `pool-selection` and `lifecycle` once against the freshly extracted Preview ZIP in PR CI
@@ -122,15 +124,18 @@ External Release Preview observability runs hourly in
 `.github/workflows/staging-hourly-canary.yml` (`cron: '15 * * * *'` and
 `workflow_dispatch`, using the Distribution Java Canary and the
 `release-preview-load` GitHub Environment, outside PR Proof Gate and Release
-promotion). A dedicated, pre-funded `operator` checks standing Worker readiness over
-public HTTPS. The Canary checks the configured RPC Task's Project, owner, Group
-and parked disposition before it runs three rounds of 100 UTF-8 MD5 Items on its own
-`persistent-workers` RPC channel by default. Each run also creates one finite
-`staging-target-registration` Task, imports 1,000 CN phone seeds by default and
-selects either `CN/wifi` or `US/5g` Workers in `staging-java-workers`.
-The canary checks the Task's saved routing, every raw Result's executor and registration
-answer, all three CSV filters and the recorded debit. It uses the observed Worker
-Properties as its routing reference. A missing or mismatched executor fails the run.
+promotion). A pre-funded `operator` checks the scheduling state of the standing
+`persistent-workers` and `staging-java-workers` Groups over public HTTPS. Both
+business calls use the registration Handler in `staging-java-workers`. The Canary
+verifies the pre-provisioned raw RPC channel's Project (`staging-rpc`), owner,
+Group, parked disposition and restricted TargetPool refill. It submits three
+rounds of 100 Items by default, matching each response to its message ID.
+Batch Checks creates one finite `staging-target-registration` Task and imports
+1,000 CN phone seeds by default. Each run assigns `CN/wifi` to one path and
+`US/5g` to the other. For every Result, the Canary compares the executor with
+the pre-task Worker Properties and recomputes the registration answer. Batch
+Checks also verifies the frozen Task contract, approval, terminal state, three
+CSV exports and the recorded debit.
 GitHub Actions publishes counts and verdicts. [Staging canary setup](distribution/server/README.md#hourly-staging-canary)
 
 ## Proof Model
@@ -158,7 +163,7 @@ For the affected mechanism, follow its Owner and the registered proof boundary:
 
 | Affected mechanism | Contract and proof entry |
 | --- | --- |
-| Prepare, Binding and Project descriptors | [Server](server_jvm/README.md#workergroup-and-worker-preparation), [Redis Owner](doc/testing/proof-registry.md#redis_owner), [Runtime Boundary](doc/testing/proof-registry.md#runtime_boundary) |
+| Worker preparation and binding | [Server](server_jvm/README.md#workergroup-and-worker-preparation), [Redis Owner](doc/testing/proof-registry.md#redis_owner), [Runtime Boundary](doc/testing/proof-registry.md#runtime_boundary) |
 | Worker network evidence, candidate generations and execution fences | [Worker Score Owner](kernel_jvm/doc/score/worker-score-band-scheduling.md), [Redis Owner](doc/testing/proof-registry.md#redis_owner) |
 | Matching admission, Properties, indexes and Pool resources | [Matching Owner](worker_matching_jvm/README.md#cost-failure-and-proof), [JVM Contracts](doc/testing/proof-registry.md#jvm_contracts), [Redis Owner](doc/testing/proof-registry.md#redis_owner) |
 | Item outcomes and independent Result content | [Item Score](kernel_jvm/doc/score/task-item-score-band-scheduling.md), [Result Owner](kernel_jvm/doc/runtime-redis/task-result-runtime-redis-shape.md), [Runtime Boundary](doc/testing/proof-registry.md#runtime_boundary) |
@@ -176,8 +181,12 @@ Android process-local checking uses a controllable clock; the existing Android
 Worker Proof owns actual disconnect, process restart, early release and execution.
 No hour-long wait, keepalive claim, GCP deployment or extra CI lane is required.
 
-Project topology and startup changes select Server/Boot contracts; persistent
-Project descriptors and directory changes additionally select Redis Owner.
+For Project topology and startup assembly, select the affected Server/Boot contracts.
+For admin edits to Project resource bindings, run [SqliteProjectDirectoryTest](server_jvm/src/test/java/com/xa/mass/server/project/SqliteProjectDirectoryTest.java)
+with `:server_jvm:test`. It checks bootstrap, persistence across restarts, admin permissions
+and preservation of the current snapshot on write failure. For changes to the per-Project
+index of Task ownership, run [TaskDirectoryRedisIntegrationTest](server_jvm/src/test/java/com/xa/mass/server/task/directory/TaskDirectoryRedisIntegrationTest.java)
+with `:server_jvm:redisOwnerIntegrationTest` against real Redis.
 Query admission and Pool changes select Matching contracts, with Redis Owner
 for Facts/index atomicity and Runtime Boundary for actual Worker traversal.
 The [registered claims](doc/testing/proof-registry.md) identify the exact boundary;
@@ -321,15 +330,16 @@ Proof runners must not maintain a private RESP client. Each high-level lane
 retains one orchestration entrypoint because its process topology and failure
 sequence are part of that lane's evidence.
 
-The local Worker Convergence `--scenario all` entry remains the complete
-one-shot command. Proof CI runs `state` and `task-fault` as two independent
-matrix jobs, each with its own Redis service, scope, evidence artifact and
-summary; the matrix aggregate remains the one selected Proof Gate result.
+The local Worker Convergence `--scenario all` entry runs both scenarios.
+The nightly/manual [Worker Loaded Recovery workflow](.github/workflows/worker-loaded-recovery.yml)
+runs `state` and `task-fault` in independent matrix jobs with their own Redis
+service, scope, evidence artifact and summary. PR JVM Contracts builds the
+Convergence harness and runs its deterministic runner tests.
 
 ## Deployed Call Performance
 
 The [deployed Call Performance mode](integrations/worker-call-performance/README.md#deployed-runtime-consumer)
-is the public-network CI route. Select the existing Harness/runner tests and
+measures performance on the public deployment. Select the existing Harness/runner tests and
 Simulator archive-consumption checks for delivery changes; an actual public run
 requires its own explicitly requested, versioned evidence. The
 [Registry](doc/testing/proof-registry.md#worker_call_performance) records its claims.
@@ -371,7 +381,7 @@ do not select a new execution lane or establish current host health.
 
 ## External Release load
 
-Current public-network CI uses only [Deployed Call Performance](#deployed-call-performance).
+Public capacity measurement uses [Deployed Call Performance](#deployed-call-performance).
 The Loaded workflow runs the local nightly/manual recovery proof.
 
 The schema-3 Simulator kit still supplies `acceptance/run_loaded.py` and its
@@ -450,7 +460,7 @@ resolution; they do not replace tests, candidate identities or proof evidence.
 Root and standalone Android plugin resolution query Maven Central before Plugin
 Portal, avoiding Portal redirects for libraries already available from Central.
 
-Correctness and Convergence share `integrations/worker_proof_support/processes.py`
+The Convergence runner and the external Loaded runner share `integrations/worker_proof_support/processes.py`
 for child-process creation, readiness, bounded log tails and owned-process shutdown.
 It owns no phase registry, workload or scheduling behavior. Linux resource samplers
 and Android ADB/freezer orchestration retain their own contracts.

@@ -23,8 +23,9 @@ Copy these three files to a deployment-owned directory before editing. Keep the
 Runtime ZIP extraction immutable. The writable Scenario document and finite Task
 archives belong in a separate data directory that survives restarts. The seed is
 used only when the writable document is absent; editing the seed does not update
-an existing deployment. Use the configuration page, or edit the actual document
-while Server is stopped. Changes take effect on restart; existing Tasks retain
+an existing deployment. On the configuration page, save the change and activate
+the saved fingerprint. Check the effective Catalog with a new Task. Offline edits
+to the saved document are loaded at the next startup. Existing Tasks retain
 their first execution snapshot. Window-length changes still require a new Redis
 scope. Do not put runtime state or lock files back in this examples directory.
 
@@ -97,8 +98,8 @@ CSV against independent MD5 vectors; do not infer execution from a declared even
 or enabled Pool. Saved configuration and Task data survive the documented restart.
 
 To add another Group using the same protocol, provide its registration JSON,
-enable its Pool/query in host YAML, and add a check in the actual Scenario document.
-Restart and validate dependencies. No profile edit or rebuilt artifact is needed.
+enable its Pool/query in host YAML, and apply those host changes through the deployment procedure.
+Once the Group and resources are available, save and activate the check on the configuration page.
 Different input/result protocols require an existing or new pure Scenario contract.
 
 The product name (Batch Checks / 批量检查) and technical identifiers (`batch-checks`,

@@ -25,13 +25,14 @@ can be obtained with `Resolve-Path`, `[IO.Path]::GetFullPath` and `[uri]`.
 
 The seed is read only when the writable check document does not exist. Reusing
 the data directory preserves saved configuration; editing only the seed does not
-change an existing deployment. The configuration page saves the actual document,
-and a deliberate Server restart applies it. Keep configuration, lock files,
+change an existing deployment. Save and activate the edited document on the
+configuration page. Check the effective Catalog, then create a new Task to exercise it.
+Keep configuration, lock files,
 inventory and archives outside the extracted artifact.
 
 Both business Projects are contributed by their modules. Do not repeat them in
-host YAML. Declare an explicit non-exclusive Project in host YAML only when raw
-RPC or platform Tasks need one.
+host YAML. For raw RPC or platform Tasks, use an existing non-exclusive Project
+with the required Group and Pool or Targeted bindings.
 Group membership and Pool enablement remain independent; creating a check does
 not enable its Pool or install its Handler.
 

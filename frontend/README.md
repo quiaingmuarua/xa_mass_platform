@@ -562,7 +562,7 @@ Successful import receipts and source summaries are likewise session-only; after
 refresh the UI reports unavailable history rather than reconstructing it from
 execution counts. Shared Messages and finite Task file limits are unchanged.
 
-Business input is admitted by the fixed input owner. Preview has no retired supply/input-version compatibility path. Pool configuration becomes effective only after Server restart.
+The Scenario owns business input. Host Pool definitions load at Server startup. A check can bind an already enabled Pool through [configuration activation](#application-configuration-storage-and-activation).
 
 ### Preview drawer, management and results
 
@@ -614,16 +614,16 @@ presented as a fourth business category.
 
 ### Application configuration storage and activation
 
-One monospaced textarea edits the saved JSON document. Its structure is
+The guided check editor and the advanced JSON textarea edit the same saved document. Its structure is
 `common.typeDefaults`, `checks` (a checkId-keyed object containing label, checkType, Group,
 event, Task refill and Item selector), as defined by the
 [Batch Checks configuration contract](../scenarios/batch-checks-jvm/README.md#模块内配置存储).
 Check parameters replace the named default object as a whole; there is no recursive
 merge. A collapsed reference shows
 registered contracts and examples, read-only countries/import limits, and the current
-effective document. There is no second form or editor framework.
+effective document.
 
-Edit, format, save, cancel and reread operate on raw session text. The UI validates
+In the advanced editor, edit, format, save, cancel and reread operate on raw session text. This editor validates
 only JSON syntax and an object root; the server validates semantic fields and returns
 paths/reasons. `PUT /api/v1/batch-checks/configuration` uses `expectedFingerprint` and
 whole-document replacement. Invalid JSON/fields, content-fingerprint conflict and uncertain saves
@@ -637,10 +637,12 @@ The editor retains its text after a write failure or uncertain save and supports
 API fingerprints are opaque SHA-256 content tokens carried unchanged by the client.
 Object key order and formatting do not change the token; array order and string content do.
 Catalog checks use stable checkId order, independent of JSON key order. Saving persists the document
-atomically without mutating the running snapshot; admins can then invoke **立即热生效**
-(`POST /api/v1/batch-checks/configuration:activate`, or one-click **保存并立即生效** from the
-guided editor drawer) to verify host dependencies and hot-swap the effective Catalog immediately
-without restarting, or wait for manual restart when new host YAML Pools/Groups are required.
+atomically. **立即热生效** submits the saved fingerprint to
+`POST /api/v1/batch-checks/configuration:activate`. When host dependencies pass,
+new Tasks use the activated Catalog. **保存并立即生效** runs save and activation in
+order. If activation fails, the saved draft remains on disk and the previous
+Catalog stays effective. Newly required host YAML resources must be configured
+and loaded before they can pass activation.
 The complete JSON may add, delete or rename checks,
 and change an existing checkId's type or Group. At least one valid check must remain; parameters and execution
 must fit the selected contract. No enabled flag, replacement mapping or automatic conversion is added.
@@ -773,7 +775,7 @@ chips, separate unpooled `targetedBindings` scheduling permissions distinct from
 Direct Debug, admin operator-grant summaries, direct links to `/runtime/tasks` or
 Scenario workspaces, and—when the Server enables `control-plane.sqlite`—an
 administrator-only `ProjectEditorDrawer` to create or edit non-module/non-exclusive
-Projects via `POST`/`PUT /api/v1/projects`, without deletion) and a streamlined
+Projects via `POST /api/v1/projects` and `PUT /api/v1/projects/{projectId}`, without deletion) and a streamlined
 3-tab workspace under `/runtime/workers`: **Worker 观察** (`view=workers`),
 **Group 管理** (`view=groups`), and **Pool 观测** (`view=pools`), plus a shared
 **Group 策略与资源绑定** drawer opened via `?bindings=<workerGroupId>` (legacy
@@ -866,7 +868,7 @@ state never edits Mock Network/Score observations or simulates scheduling.
 
 ## Runtime Tasks
 
-`/runtime/tasks` is the single admin-only (`runtime.view`) surface combining Project-scoped Task management (`tab=rpc`, `tab=finite`, defaulting to `tab=rpc`) and cross-Project global Runtime scheduling observation (`tab=global`; legacy `view=global` normalizes to `tab=global`). It reads every Project in the immutable startup directory (`GET /api/v1/projects`), including Scenario Projects, with manual-refresh reads bounded to the current 100-Task Redis batch (no pagination or polling). A single Project renders as a read-only label; multiple Projects use a selector. The `project` query selects context; without it, the console restores the last valid session choice, prefers `default`, or falls back to the first directory entry. An explicit unknown Project stays unavailable until the user chooses another or switches to `tab=global`. When no Project is configured, Project management stays unavailable while `tab=global` remains usable.
+`/runtime/tasks` is the single admin-only (`runtime.view`) surface combining Project-scoped Task management (`tab=rpc`, `tab=finite`, defaulting to `tab=rpc`) and cross-Project global Runtime scheduling observation (`tab=global`; legacy `view=global` normalizes to `tab=global`). It reads every Project in the current Server directory snapshot (`GET /api/v1/projects`), including Scenario Projects, with manual-refresh reads bounded to the current 100-Task Redis batch (no pagination or polling). A single Project renders as a read-only label; multiple Projects use a selector. The `project` query selects context; without it, the console uses the last session choice if it still appears in the directory, otherwise the first directory entry. An explicit unknown Project stays unavailable until the user chooses another or switches to `tab=global`. With an empty directory, the Project-scoped Task tabs have no work to display. The global tab remains available.
 
 Explicit host Group bindings appear through the existing Group capability response, independently of Project membership. The finite form displays the selected query's actual Pool and uses that relation for supply suggestions; enabling supply alone does not change an Item query. Mock includes `pool-validation` and its Android `device-window` binding. Project capabilities and Runtime binding details share the same resolved example; Mock still disables raw writes and does not simulate window scheduling.
 

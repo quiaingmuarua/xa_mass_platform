@@ -82,9 +82,9 @@ Proof Gate 要求被选中的 lane 成功、未选中的 lane 正确跳过；不
 
 Loaded Recovery 则在规定的 Worker 数量、故障和重启次序下验证完成与资源稳定。
 它不寻找系统最大容量，也不提供持续无限时长的 SLA。
-两条 nightly 都不能用一个绿色图标替代具体 workload 和独立断言。公网 Performance 的
-[限期七日观测](../../integrations/worker-call-performance/README.md#seven-date-external-observation)
-与源码 nightly 分开；日程配置就绪不等于未来日期已有结果，缺席不补记为成功。
+两条 nightly 的报告分别记录各自的 workload 和断言。公网 Performance 在 `main` 手动选择
+`external` 时运行；[限期七日观测](../../integrations/worker-call-performance/README.md#seven-date-external-observation)
+已结束。每小时的 [Staging Canary](../../distribution/server/README.md#hourly-staging-canary) 单独验证已部署环境中的业务链。
 
 ## 记录结论
 

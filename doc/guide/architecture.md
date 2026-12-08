@@ -16,7 +16,7 @@ XA Mass 管理两条相连的状态线：一条是 Task/Item 的工作进度，�
 | Task / Item | 一份工作配置和其中的执行项；有进度、重试、终态与结果 | 多个业务种子可能属于一个 Item |
 | Worker / Group | 执行端身份及其能力/资源归属 | Group catalog 不是实际 Handler 清单 |
 | Event / Handler | 完整事件名和 Host 中处理它的本地代码 | Report 事件不是可调用能力 |
-| Project | Server 的业务归属、Group 关联和准入范围 | 不拥有独立调度器、Pool 库存或 Worker 配额 |
+| Project | Server 的业务归属，以及指定 Worker Group 上可使用的 Pool 和无池 Targeted 调度范围 | 不拥有独立调度器、Pool 库存或 Worker 配额 |
 | Properties | 接受的 Worker/Platform 事实，供规则解释 | 连接状态、执行资格与业务事实分别成立 |
 | Pool / query | 有限候选库存及对 Item 输入的查询解释 | 候选不是已预约的执行权 |
 | Score / lease | Kernel Owner 控制的调度坐标和执行 fence | 外部模块不得自行解码或计算坐标 |
@@ -69,6 +69,7 @@ Server 和 Transport 不选择替代 Worker，不接管租约、Item claim 或�
 | 数据 | 如何理解和读取 |
 | --- | --- |
 | Runtime | Redis 中当前 Task、Item、Result 和调度资源；页面观察可能来自不同时间，有限 Task 的输入/结果释放后不能再由 Runtime 读取 |
+| 控制面目录 | 启用 `control-plane.sqlite` 时，Server 持久化用户与宿主 Project 定义。管理变更提交后替换内存快照，后续业务请求从快照检查授权。模块声明的 Project 由模块管理 |
 | 有限 Task 历史 | Server 将终态任务冻结并发布到 SQLite，独立 Storage API 分页读取只读快照；Runtime 清理后仍可在历史有效期内读取，不恢复执行 |
 | RPC 结果 | 消费读取会取走当前 Result；写刷新 HASH idle TTL，可选维护另行清理终态 Item；这些路径不生成有限 Task 历史 |
 

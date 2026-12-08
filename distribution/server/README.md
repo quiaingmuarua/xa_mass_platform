@@ -201,10 +201,12 @@ an explicit Project declaring `pool-bindings` and/or `targeted-bindings` (the sp
 ID and flat `worker-group-ids` key are retired). The name need not equal the profile. The Console accepts any declared
 Project, including an environment whose only Project is `agentforge`.
 
-Deployment proceeds in order: declare the Project at startup, register its Group
-descriptors through Runtime `group-config-json` or `/api/v1/worker-groups/{id}:register`, connect Workers
-with the required installed Handlers, then prepare/call RPC Tasks or create/import/
-approve finite Tasks in `/runtime/tasks?project=agentforge`. Registration alone
+Use an existing Project with the appropriate bindings and grant the intended caller access.
+With a writable control-plane database, an administrator can manage host Project bindings
+in `/runtime/projects`; configuration-only deployments load them at startup.
+Register the Group descriptors through Runtime `group-config-json` or `/api/v1/worker-groups/{id}:register`,
+connect Workers with the required Handlers, then prepare/call RPC Tasks or create/import/
+approve finite Tasks in the Project workbench. Registration alone
 creates no Task. The capabilities page distinguishes an unregistered Group from
 an empty Pool configuration; `workerId` accepts a JSON string and needs no Pool.
 An old registration report is not evidence for a different Redis scope or process.
@@ -364,8 +366,8 @@ During initial setup, bind the TargetPool `staging-batch-target` and its query
 `worker.staging.batch-target` to `staging-java-workers`. The two Worker Properties
 dimensions are `country` and `networkType`. Register the `staging-target-registration`
 check with the installed `extension.worker.app.registration.check` event and
-`simulated-registration-v1` contract, then restart the Runtime to activate the saved
-configuration. The canary reads the effective Catalog before using the check.
+`simulated-registration-v1` contract. Once the host dependencies are available,
+save and activate the check. The canary reads the effective Catalog before using it.
 
 The [hourly workflow](../../.github/workflows/staging-hourly-canary.yml) runs
 one Java 21 caller through the Runtime SDK with the pre-funded `canary`

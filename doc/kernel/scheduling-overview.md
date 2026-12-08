@@ -26,10 +26,10 @@ resource selection distinctive, while Task/Item progress, retry, termination
 and results remain independent responsibilities.
 
 The current [Project contract](../../server_jvm/README.md#projects-and-explicit-rpc-tasks)
-provides business attribution and configured Group associations. Callers explicitly
-prepare RPC Tasks. Projects do not partition Kernel scheduling or Matching stock;
-they do not own the Pools or query strategies used by their Tasks. Broader
-Project ideas are possible evolution, not implied current authority.
+records business attribution and authorizes Pool-backed or unpooled Targeted
+scheduling on the bound Groups. RPC Tasks require explicit preparation.
+Projects share Kernel scheduling and Group-level Matching stock. Matching owns the
+Pools and query strategies used by their Tasks.
 
 Task/Item scheduling decides which work enters a round. Matching supplies
 candidates for that work. Execution attempts the pairing, and Convergence
@@ -173,10 +173,10 @@ including INITIAL and idle-parked Tasks regardless of due time. Each observation
 is bounded; Refill and Serviceability reuse due NORMAL descriptors and load
 their missing roots. The [Task Score Owner](../../kernel_jvm/doc/score/task-score-band-scheduling.md#normal-coordinate)
 defines all three ranges.
-Finite Tasks require explicit approval before INITIAL processing; managed Calls
-use the reusable Task prepared for their configured Project/Group pair. External
-Group registration creates no Task. Task lifecycle and descriptor storage
-belong to the [Task Owner](../../kernel_jvm/doc/resource-model/task-resource-model.md).
+Finite Tasks require explicit approval before INITIAL processing. Managed Calls use
+an already prepared RPC Task. For raw channels, Server resolves the active slot from
+Project, owner, Worker Group and Pool key. External Group registration creates no
+Task. Task lifecycle and descriptor storage belong to the [Task Owner](../../kernel_jvm/doc/resource-model/task-resource-model.md).
 Producers discover only vertical resources under those inputs. Busy Producers
 skip that snapshot; they do not accumulate a pending source queue. Assembly and
 lifecycle are defined in

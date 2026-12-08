@@ -179,7 +179,7 @@ business configuration then fails startup. Use `config/platform-runtime.yaml`
 explicitly for raw-only operation. The launcher does not parse
 business configuration, fund accounts or infer Pool enablement.
 With `--runtime-config`, the file owns the complete host Project list: the launcher adds no command-line Project override.
-The Batch Checks sample explicitly retains `default`; its business Project is contributed once by the Scenario.
+The Batch Checks Scenario contributes its own Project from the effective check configuration.
 
 Group JSON declares events; host YAML enables `any` and `worker.any`; check JSON
 binds the existing Android digest protocol. Registration does not install a Handler
@@ -188,8 +188,9 @@ The supply target of 100 is not a concurrency or exclusive Worker allocation.
 
 Open `/batch-checks`, select text and Android MD5 prefix matching, import seeds and
 confirm the quantity/fee. An administrator explicitly credits the Task owner first.
-The sample charges 1 point per persisted seed. Existing locks, fingerprints,
-manual restart activation and Task snapshots apply. Existing files are not reseeded.
+The sample charges 1 point per persisted seed. To change a check on the running host,
+save it and activate the saved fingerprint, then verify the effective Catalog with
+a new Task. Existing Tasks use their original snapshots.
 
 These three files are the canonical sample sources also packaged in Runtime ZIP
 `examples/batch-checks`; there is no second maintained definition. The

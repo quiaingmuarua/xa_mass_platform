@@ -15,12 +15,12 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 
-/** Each invocation performs exactly the selected step against the supplied Preview. */
+/** Each invocation performs one step against the supplied Runtime. */
 public final class RuntimeExample {
     private static final String USAGE = """
             Specify one of:
               me
-              prepare-rpc <ownerUserId>
+              prepare-rpc <projectId> <workerGroupId> <ownerUserId>
               call <rpcTaskId> <messageId> <text>
               fund <userId> <requestId> <credits>
               create <requestId>
@@ -52,9 +52,9 @@ public final class RuntimeExample {
                 System.out.printf("userId=%s role=%s projects=%s%n", me.userId(), me.roleId(), me.projectIds());
             }
             case "prepare-rpc" -> {
-                requireArgs(args, 2);
+                requireArgs(args, 4);
                 var any = Map.of("poolName", "any", "target", Map.of(), "count", 10);
-                String taskId = client.rpc().prepare("messages", "demo-sim", args[1], List.of(any));
+                String taskId = client.rpc().prepare(args[1], args[2], args[3], List.of(any));
                 System.out.println("taskId=" + taskId);
             }
             case "call" -> {
@@ -63,16 +63,17 @@ public final class RuntimeExample {
                         Map.of("executorName", "worker.any", "input", Map.of()));
                 var result = client.rpc().call(args[1], List.of(item), Duration.ofSeconds(30)).get(args[2]);
                 System.out.printf("taskId=%s messageId=%s status=%s%n", args[1], args[2], result.status());
-                if ("succeeded".equals(result.status())) {
-                    var answer = JsonParser.parseString(result.opaqueResultPayload()).getAsJsonObject();
-                    String expected = HexFormat.of().formatHex(
-                            MessageDigest.getInstance("MD5").digest(args[3].getBytes(StandardCharsets.UTF_8)));
-                    if (!answer.get("valid").getAsBoolean() || !args[3].equals(answer.get("input").getAsString())
-                            || !expected.equals(answer.get("md5").getAsString())) {
-                        throw new IllegalStateException("Worker MD5 result differs from the caller's computation");
-                    }
-                    System.out.println("digestVerified=true");
+                if (!"succeeded".equals(result.status())) {
+                    throw new IllegalStateException("RPC success was not confirmed for " + args[2]);
                 }
+                var answer = JsonParser.parseString(result.opaqueResultPayload()).getAsJsonObject();
+                String expected = HexFormat.of().formatHex(
+                        MessageDigest.getInstance("MD5").digest(args[3].getBytes(StandardCharsets.UTF_8)));
+                if (!answer.get("valid").getAsBoolean() || !args[3].equals(answer.get("input").getAsString())
+                        || !expected.equals(answer.get("md5").getAsString())) {
+                    throw new IllegalStateException("Worker MD5 result differs from the caller's computation");
+                }
+                System.out.println("digestVerified=true");
             }
             case "fund" -> {
                 requireArgs(args, 4);
