@@ -23,13 +23,16 @@ public class WorkerGroupBindingsController {
     public WorkerGroupBindingsController(WorkerGroupBindingsQueryService bindings) { this.bindings = bindings; }
 
     @GetMapping("/bindings")
-    @Operation(summary = "List startup-associated Groups without Redis, Facts or inventory reads")
+    @Operation(summary = "List Groups from startup Matching configuration and current Project bindings",
+            description = "Returns Project topology, Pool options from startup Matching configuration, "
+                    + "and current non-pool Matching functions for the listed Groups.")
     public WorkerGroupBindingsDirectoryResponse directory() { return bindings.directory(); }
 
     @GetMapping("/{workerGroupId}/bindings")
-    @Operation(summary = "Read effective WorkerGroup Pool and feedback bindings without reading Facts or stock")
+    @Operation(summary = "Read a Group's Matching capabilities, host-configured bindings and current Projects")
     @ApiResponses({
-        @ApiResponse(responseCode = "200", description = "Registered Group and immutable startup bindings",
+        @ApiResponse(responseCode = "200", description = "Current Matching capabilities and Project references, host-configured window, "
+                + "target and feedback bindings, and the Group descriptor if registered",
                 content = @Content(schema = @Schema(implementation = WorkerGroupBindingsResponse.class))),
         @ApiResponse(responseCode = "400", description = "Invalid Group identity",
                 content = @Content(schema = @Schema(implementation = ApiErrorResponse.class))),

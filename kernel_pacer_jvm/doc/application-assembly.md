@@ -146,9 +146,11 @@ Property HASHes retain the last Writer for each exact value independently of Poo
 stock. Direct functions use the lookup interface; no index rebuild runs at startup.
 Candidate inventory
 is replenished from Task-declared targets without inspecting Items.
-Messages with an explicit sender phone declares empty supply and uses Matching's
-qualified Direct Phone function. Its identity hint follows the existing current
-execution acquisition; Pacer adds no Pool notification or business qualification.
+Messages Tasks declare `messaging` supply and consume Pool candidates through
+`worker.messaging.available`, optionally restricting the sender country.
+An Item admitted with an enabled direct Phone query instead supplies an identity
+hint for current execution acquisition. Pacer interprets neither phone numbers
+nor business qualification.
 
 The module direction remains:
 

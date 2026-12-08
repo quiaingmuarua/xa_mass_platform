@@ -12,7 +12,7 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  * <p>A Project declares access through two explicit dimensions:
  * <ul>
  *   <li>{@link PoolBinding}: Pool-first scheduling strategies scoped to explicit WorkerGroups or
- *       opt-in {@code allPoolGroups=true} (all startup Matching Groups enabling that Pool);</li>
+ *       opt-in {@code allPoolGroups=true} (all Groups enabling that Pool when Matching is queried during binding resolution);</li>
  *   <li>{@link TargetedBinding}: unpooled scheduled execution (e.g. {@code workerId}, {@code worker.phone},
  *       or future identity/index selectors that still go through Kernel scheduling and leases, distinct from
  *       bypass-scheduling {@code /direct-calls}).</li>

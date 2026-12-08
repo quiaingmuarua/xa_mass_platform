@@ -24,7 +24,7 @@ SDK 和 Worker 协议使用既有机制；Matching 基础规则由宿主启动�
 | `GET /api/v1/batch-checks/tasks/{taskId}/credits` | 实际种子数量、固定单价、总额、所有者余额及原启动请求的扣分核对；可带 requestId |
 | `GET /api/v1/batch-checks/configuration` | 已保存与当前进程生效配置及内容指纹、待生效提示及契约说明/示例 |
 | `PUT /api/v1/batch-checks/configuration` | `{expectedFingerprint, configuration}` 整份校验与原子文件替换；不直接改变进程生效态 |
-| `POST /api/v1/batch-checks/configuration:activate` | `{expectedFingerprint}` 执行实时宿主依赖与 Matching 准入校验，通过后原子热切换生效快照与 Project 声明 Group 集合 |
+| `POST /api/v1/batch-checks/configuration:activate` | 按 `expectedFingerprint` 核对已保存配置，校验实时宿主依赖与 Matching 准入，更新 Project 的 Pool 与无池 Targeted 绑定后发布生效快照 |
 | `POST /api/v1/batch-checks/tasks` | 创建空待审核任务，201 返回 `{"taskId":"..."}` |
 | `POST /api/v1/batch-checks/tasks/{taskId}/seeds:import` | `text/plain` UTF-8 种子文件；全文件校验后每批最多 100 个 Item |
 | `POST /api/v1/batch-checks/tasks/{taskId}/results:export?filter=all` | 终态 CSV；filter 为 all、matched 或 unmatched |

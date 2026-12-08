@@ -55,7 +55,7 @@ Use the same archive arguments without `--prepare-only`, adding
 --runtime-config ./config/platform-runtime.yaml` for the raw RPC example.
 Normal startup selects `consumer`, whose business defaults require external configuration.
 The platform sample explicitly disables Batch Checks and Messages and declares
-Project `android-demo` (binding `android-demo-workers`). The launcher loads
+Project `android-demo` with Any Pool and unpooled Targeted access on `android-demo-workers`. The launcher loads
 `config/worker-groups.json` through Runtime's existing create-only initialization,
 and starts the extracted JAR with its extracted frontend. It uses DEFAULT Pacer.
 It neither provisions RPC Tasks nor controls Android/freezer/Redis cleanup.
@@ -178,7 +178,9 @@ Omitting the option does not disable the consumer's business defaults: absent
 business configuration then fails startup. Use `config/platform-runtime.yaml`
 explicitly for raw-only operation. The launcher does not parse
 business configuration, fund accounts or infer Pool enablement.
-With `--runtime-config`, the file owns the complete host Project list: the launcher adds no command-line Project override.
+With `--runtime-config`, the launcher takes the host Project declarations from that file.
+If the optional control-plane SQLite database is enabled, Server uses them for the initial
+import and reads the persisted host Projects on subsequent starts.
 The Batch Checks Scenario contributes its own Project from the effective check configuration.
 
 Group JSON declares events; host YAML enables `any` and `worker.any`; check JSON
@@ -230,9 +232,9 @@ in Runtime ZIP `examples/messages`.
 ## Group window Pool through the raw workbench
 
 Use the same verified candidate arguments with `--runtime-config ./config/window-pool-runtime.yaml --groups ./config/worker-groups.json`
-and a new explicit Redis scope. This sample declares `pool-validation`, enables no Scenario,
-and explicitly binds `device-window` to `android-demo-workers`, independently of Project membership.
-That one reference enables `worker.device.available` and the paired digest feedback; no second feedback binding is needed.
+and a new explicit Redis scope. In this raw platform sample, the host enables
+`device-window` on `android-demo-workers`, including `worker.device.available` and its paired
+digest feedback. A separate `pool-bindings` entry authorizes `pool-validation` to use that Pool on the Group.
 The window is 60 seconds with threshold 10; feedback writes `deviceAssignedAt` and `deviceAssignmentCount`.
 
 Open `/runtime/tasks?project=pool-validation&tab=finite&view=create`, select `android-demo-workers`,
@@ -242,9 +244,10 @@ and export successful JSONL. Runtime Workers shows the resolved binding and obse
 Supply count 100 is a shared watermark. Feedback is a lossy assignment observation and window qualification occurs on refill;
 this does not promise an exact execution ceiling. Other events do not increment this feedback.
 
-Registering a new Group alone does not grant the window. Bind the named Pool under `fixed-window.groups` and restart;
-Project admission must independently allow the selected Group;
-it must declare the feedback event and run a Worker with its Handler. The Android demo's own Group identity remains fixed.
+To use the window on a new Group in this sample, register the Group with the feedback
+event. Enable the Pool under `fixed-window.groups` and include the Group in the
+Project's `device-window` Pool binding. Restart with the updated YAML and connect a
+Worker with the event Handler. The Android demo's own Group identity remains fixed.
 Independent Project/Pool scopes and config-only Group activation are proved with the parameterized Java Host, not by claiming Android runtime rebinding.
 Reuse the local development emulator; test APKs/data may be reset for acceptance. Stop owned Servers/Apps, restore prior ADB mappings,
 and clean only the exact test scopes after verification. A new emulator is not required.
@@ -260,7 +263,7 @@ a users file. Consumer Project/User declarations obey normal admission.
 
 1. After Runtime readiness and Group registration, an administrator sends one
    `POST /api/v1/tasks/rpc` with
-   `{"projectId":"android-demo","workerGroupId":"android-demo-workers"}` (and optional
+   `{"projectId":"android-demo","workerGroupId":"android-demo-workers","refill":[]}` (and optional
    `ownerUserId` if provisioning a channel for an `operator`) and receives the
    Server-minted `{"taskId":"<taskId>"}`.
 2. Send one `POST /api/v1/tasks/<taskId>/items:call`:
@@ -289,8 +292,8 @@ a users file. Consumer Project/User declarations obey normal admission.
    Task/Item identity; Group registration and Project declaration create no Tasks.
 
 MD5 is a deterministic demonstration, not a security capability. This path adds
-no business Controller, Scenario module or dedicated Matching strategy; directed
-`workerId` queries use the platform's existing fixed function without a Pool.
+no business Controller, Scenario module or dedicated Matching strategy. The sample's
+Targeted binding authorizes the unpooled `workerId` function on this Group.
 
 ## Proof and ownership
 

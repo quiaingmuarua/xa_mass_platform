@@ -61,9 +61,10 @@ flowchart TD
     O --> P
 ```
 
-供给与 Item 查询是独立路径。Task 可以声明某 Pool 的补充目标，
-Item 再通过具名函数消费候选；按 Worker ID 或号码的直接查询可以不使用 Pool。
-两条路径最终仍需 Kernel 检查当前 Worker 与 Item，并写入精确执行资格。
+Task 的供给声明驱动 Pool 补给，调度每个 Item 时再执行其具名查询。有限 Task
+的 Item 可以使用 Project 在该 Group 授权的 Pool 或无池定向函数。原始 RPC
+另有[通道准入约束](../../server_jvm/README.md#projects-and-explicit-rpc-tasks)。
+通过 Pool 或按 Worker ID、号码取得候选后，都由 Kernel 检查当前 Worker 与 Item 并写入精确执行资格。
 
 图中的箭头不是一次原子事务。成功执行、Result 保存、Item 终态和 Worker 释放可能
 分别发生；其中某一步失败不意味着其他步骤自动回滚。
@@ -94,7 +95,7 @@ Server 和 Transport 不选择替代 Worker，不接管租约、Item claim 或�
 | 数据 | 如何理解和读取 |
 | --- | --- |
 | Runtime | Redis 中当前 Task、Item、Result 和调度资源；页面观察可能来自不同时间，有限 Task 的输入/结果释放后不能再由 Runtime 读取 |
-| 控制面目录 | 启用 `control-plane.sqlite` 时，Server 持久化用户、宿主 Project 与声明式 Pool 实例定义（`ANY` / `WINDOW` / `TARGET` / `QUALITY`）。管理变更提交后替换内存快照，后续业务请求与调度从快照读取。模块声明的 Project 与启动装配的 Pool 保持只读 |
+| 控制面目录 | 启用 `control-plane.sqlite` 时，Server 持久化用户、宿主 Project 和动态 Pool 实例定义。管理变更提交后替换内存快照，后续请求按当前绑定准入。启动装配的 Pool 和模块声明的 Project 通过通用管理 API 只读。Batch Checks 可在场景配置激活时更新自己 Project 的绑定 |
 | 有限 Task 历史 | Server 将终态任务冻结并发布到 SQLite，独立 Storage API 分页读取只读快照；Runtime 清理后仍可在历史有效期内读取，不恢复执行 |
 | RPC 结果 | 消费读取会取走当前 Result；写刷新 HASH idle TTL，可选维护另行清理终态 Item；这些路径不生成有限 Task 历史 |
 

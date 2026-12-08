@@ -253,7 +253,7 @@ public final class WorkerGroupManagementService {
                     throw new ServerException(
                             ServerErrorCode.WORKER_GROUP_DECLARED,
                             "workerGroup.delete",
-                            "WorkerGroup is still declared by a Project or startup configuration",
+                            "WorkerGroup deletion is blocked by a Project binding, dynamic Pool binding or startup declaration",
                             null
                     );
                 }

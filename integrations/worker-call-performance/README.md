@@ -62,8 +62,12 @@ file references, never access keys or Worker secrets:
 | `assignmentBatchLimit` | Recorded Server assignment ceiling, `1..1000`; the consumer does not change the Server |
 | `serverDeployment` | Operator-recorded `version`, full `gitCommit` and `configurationId` for the target Server |
 
-The operator must supply Group registrations, `any` Pool / `worker.any`, the
-MD5 event, Project grants and gateway admission before the run. Declared deployment
+Register both Groups with the MD5 event and enable the `any` Pool and its
+`worker.any` query on each. Grant the operator access to a Project whose
+`poolBindings` authorize `any` and whose `targetedBindings` authorize `workerId`
+on both Groups. An administrator prepares one `any` RPC channel per Group for
+that operator. The harness sends both selectors on each channel. Configure Worker
+gateway admission before the run. Declared deployment
 metadata is attribution supplied by the operator, not a live measurement of Server
 configuration or resources. A separate persistent Host must use different Group
 and inventory coordinates; another local directory alone does not create distinct

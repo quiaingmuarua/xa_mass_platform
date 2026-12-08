@@ -24,10 +24,12 @@ normalization, explicit Group/Worker Runtime purge (`purgeWorkerGroup`, `purgeWo
 for admin-driven resource removal (cleaning Facts, Platform Properties, property indexes,
 evidence timestamps, lease state and in-memory Pool entries while releasing `CandidateBudget`),
 and pure read-only bounded Pool observation (`observePoolInventory`, `observePool`).
-Read-only observation inspects only process-local `CandidateBudget` counters and
-in-memory `WorkerCandidatePool` buckets without Redis/Facts reads, without calling
-`discardExpired` or mutating `CandidateBudget`, with explicit per-call bounds
-(`maxBuckets <= 50`, `maxSamples <= 50`), and without exposing opaque `expectedScore` fences.
+Inventory observation reads the current Catalog snapshot, process-local capacity,
+stock and per-Group qualification counters. Entries include enabled query names,
+TargetPool metadata and applicable quality thresholds. A single-Pool observation
+also reads bounded bucket and Worker samples (`maxBuckets <= 50`, `maxSamples <= 50`).
+Both operations leave stock and capacity untouched, perform zero Redis/Facts reads
+and keep opaque `expectedScore` fences private.
 Properties types and mutation results belong to `WorkerProperties`;
 Catalog has no Facts JSON, Redis connection or resource-close responsibility.
 
@@ -76,17 +78,17 @@ generic Properties changes and Direct Call network views do not advance this HAS
 Source interpretation and failure flow remain in the
 [Pacer Serviceability Policy](../kernel_pacer_jvm/doc/dispatch/worker-serviceability-scheduling.md#evidence-forms).
 
-Matching uses an immutable, construction-time name-to-function table for Item
-consumption. Functions interpret local JSON inputs and choose resource access.
+Each Item query batch uses the name-to-function table from one immutable Catalog
+snapshot. Functions interpret local JSON inputs and choose resource access.
 Function names are protocol identities, independent of Pool resource names. Independent `workerId`,
 `worker.phone` and qualified `worker.messaging.phone` functions locate identity hints without Pool stock; storage itself is not an executor. Pool maintenance and Item
 consumption are separate capabilities.
 
 Each Group/Pool has one bounded inventory shared by its Tasks. One strategy can
-serve multiple Groups, with Group passed explicitly on every call. There is no
-dynamic registry, per-Task cache or Matching execution thread. Identity and exact phone lookup use fixed functions.
-Fixed-window Pools accept immutable startup definitions; external strategy code and
-dynamic property index configuration are not supported.
+serve multiple Groups, with Group passed explicitly on every call. Startup assembly
+installs direct functions and their property indexes. Registering or removing a
+supported [dynamic Pool instance](#extending-worker-pooling-code-level-registration-contract)
+publishes its Pool, query functions and Group bindings in a new Catalog snapshot.
 
 ## Owner Boundary
 
@@ -116,7 +118,7 @@ Platform patch -> one fixed Lua -> Platform Facts only
 NORMAL Task descriptors -> Group/Pool target MAX -> maintenance deficits
   -> Pacer HOT head -> Kernel exact candidateize -> offered generation fences
   -> qualification and admission -> shared Pool resource
-messageId -> WorkerQuery(executorName, input) -> fixed function table
+messageId -> WorkerQuery(executorName, input) -> current Catalog function table
   -> strategy interpretation/grouping -> Pool range take / identity / phone index
   -> messageId -> WorkerCandidate -> current address
   -> Kernel strict observed / current execution acquire -> exact Item claim -> Command
@@ -138,8 +140,11 @@ Pool, target or Task configuration. Unknown/disabled Pools and invalid targets f
 
 Server stores the complete list in TaskDescriptor.refill. Ordinary Task creation
 omission means `[]`; explicit null and retired `ruleId/refillTargets` fields fail.
-Managed Call registration also saves `[]` unless its Group explicitly configures
-`xa.mass.task-rpc.refill-by-worker-group`. An explicit `[]` requests no supply.
+During raw RPC preparation, an omitted `refill` uses the Group's
+`xa.mass.task-rpc.refill-by-worker-group` default, or `[]` if absent. An explicit
+list replaces the default. Nonempty declarations must name a single authorized Pool.
+An explicit `[]` selects an authorized unpooled Targeted channel. Explicit JSON
+`null` fails request validation.
 Matching does not receive Task IDs or own Task lifecycle. The [Task Owner](../kernel_jvm/doc/resource-model/task-resource-model.md)
 owns persistence, strict decoding and descriptor equality.
 
@@ -149,8 +154,8 @@ absent Groups have no observed demand. Pacer limits its raw candidate read to th
 smaller of that count and its per-Group ceiling, then calls
 `refill(group, declarations, candidateScores)` for candidateized Groups. Matching selects
 Pool maintenance by resource name, normalizes targets and MAX-merges them.
-Composition supplies the rotation base order: proof-facts, country, declared fixed-window
-Pools sorted by name, any, messaging. Disabled resources are omitted.
+The rotation uses the [registration order](#fixed-resource-composition) of the
+enabled Pools.
 The Refill coordinator interprets the policy's fixed targetBatching capability, never its name:
 Country uses ALL; the other fixed policies use PAGED.
 Input limits are 100 Groups and 10,000 declarations, with no 100 Group/Pool-coordinate
@@ -207,8 +212,10 @@ Server admission uses `WorkerMatchingCatalog.normalizeQuery(group, WorkerQuery)`
 The Pacer port exposes shortage observation, candidate refill and
 `take(group, queriesByMessageId)`. The function name belongs to each Item, not an
 outer Task binding. Unknown or Group-disabled names fail without fallback; names
-are matched exactly, never classified by prefix. Item functions do not depend on Task supply declarations. A Task with no supply can
-consume stock maintained by another Task. Group resource enablement controls indexes
+are matched exactly, never classified by prefix. A finite Task can consume shared
+stock replenished by another Task even when it declares no supply. Server also
+checks [raw RPC channel scope](../server_jvm/README.md#projects-and-explicit-rpc-tasks)
+before admitting a Call. Group resource enablement controls indexes
 independently of demand, including Phone Index updates. Startup preserves existing mappings without scanning Facts.
 
 Take accepts at most 1000 nonblank message IDs at the Catalog entry. Catalog captures input order and
@@ -269,10 +276,12 @@ There is no Normalizer/Executor callback pair, strategy factory or required refi
 interface. The consume-request budget remains local to Catalog; resource operation
 limits and entry/expiry/capacity checks retain their independent owners.
 
-| Current function name | Local input |
+| Function or registration | Local input |
 | --- | --- |
-| `worker.any` | Only `{}`; explicitly enabled `any` Pool, no Facts required |
-| Declared fixed-window function | Only `{}`; consumes its own admission-qualified Pool stock |
+| ANY function (built-in `worker.any` or a named instance function) | `{}` consumes unconditional stock |
+| Fixed-window or QUALITY function | `{}` consumes its own admission-qualified stock |
+| TARGET function | `{}` or an object mapping declared dimension names to nonempty lists of strings |
+| Partitioned-lease function | Object with one `partition` string and one `country` string |
 | `worker.country` | `{}` or a nonempty country list such as `["CN","US"]` |
 | Declared qualified-country Pool function | `{}` or an object with optional `country` list; consumes its own qualified Pool stock |
 | Declared qualified-country Phone function | Object with required nonblank `phone` and optional `country` list; qualified Direct lookup |
@@ -280,15 +289,16 @@ limits and entry/expiry/capacity checks retain their independent owners.
 | `workerId` | One nonblank Worker ID string; no facts or stock read |
 | `worker.phone` | One exact nonempty Worker phone string; Group-enabled independent property index |
 
-Each Pool function rejects unknown local fields and preserves its previous qualification
-rules. Countries remain strict uppercase two-letter codes. Empty object means no
-additional condition within a Pool function; empty arrays are not ANY. Messages
-with a sender phone use qualified Direct lookup and declare no Pool supply. Other
-Messages use Messaging Pool ANY/country stock. SMS number acquisition uses its declared partitioned lease Pool; each Item selects one app partition and country. The retired default function and ID-list
+Country selectors accept uppercase two-letter codes. Messages Tasks declare
+`messaging` supply and select `worker.messaging.available` with `{}` or the
+requested sender country. The qualified Phone function remains available to
+callers whose Group enables it and whose Project authorizes it. SMS number
+acquisition selects one app partition and country from its partitioned-lease Pool.
+The retired default function and ID-list
 choice have no aliases or replacement multi-ID function.
 
 ```json
-{"workerSelector":{"executorName":"worker.messaging.phone","input":{"country":["CN"],"phone":"+8613800000000"}}}
+{"workerSelector":{"executorName":"worker.messaging.available","input":{"country":["CN"]}}}
 ```
 
 ### Partitioned Lease Pools
@@ -339,31 +349,26 @@ coordinates, captured references and actual resident references, including repla
 ### Fixed Window Pools
 
 [FixedWindowPoolDefinition](src/main/java/com/xa/mass/workermatching/FixedWindowPoolDefinition.java)
-is a passive startup value: Pool name, function name, literal top-level Platform
-Properties timestamp/count keys, and immutable Group-to-WindowLimit settings.
+contains the Pool name, function name, literal top-level Platform Properties
+timestamp/count keys and immutable Group-to-WindowLimit settings.
 WindowLimit requires positive `windowMillis` and `maxCount`; the two nonblank keys
 must differ. Keys are exact Map keys, never paths or expressions. Matching contains
 no scenario property names, Pool names or configuration prefixes for this rule.
 
-`MatchingGroup` declares only enabled Pools and functions. Composition receives an
-explicit definition collection, including an empty collection in platform-only
-assemblies. Pool names and function names are separately unique and cannot replace
+`MatchingGroup` declares enabled Pools and functions. At startup, composition
+assembles the host's enabled window registrations. Pool and function names are separately unique and cannot replace
 any built-in name, even when that built-in is disabled. Every enabled window Pool
 requires that Group's limit; every configured Group must exist and enable the Pool.
 Enabling a declared function also requires its Pool. Missing definitions and unknown
 names fail startup. Definition order cannot change the name-sorted rotation order.
 
-Server collects the definitions at startup; the declaring module has no stock,
-store, callback, thread or destruction authority. Composition creates one resource
-per enabled Pool, sharing CandidateBudget while isolating Group inventory. A
-window definition is not an external strategy implementation or runtime registry.
-The host [named window bindings](../server_jvm/README.md#named-window-pool-and-feedback-bindings)
-produce these definitions and corresponding Server projections from a single startup expansion.
-Host Groups explicitly enable a window Pool together with its paired feedback. Project membership does not enable resources;
-Matching receives only Group limits and does not interpret Projects or maintain Project quotas.
-Batch Checks only references enabled Pool/function names. Matching receives no configuration file handle,
-performs no configuration reads, and keeps its existing resource ownership, namespace checks and rotation.
-Startup window definition errors identify the Pool and missing or mismatched Group.
+The host's [named window bindings](../server_jvm/README.md#named-window-pool-and-feedback-bindings)
+enable a window Pool and its paired feedback projection together at startup.
+Server can also compile a control-plane `WINDOW` instance into this definition
+and register it on the specified Groups at runtime. It reads the configured
+Platform Properties. Their writer is configured independently for a dynamic instance.
+Matching creates one resource per Pool, shares the CandidateBudget, and keeps
+inventory separate by Group. Server enforces Project access to those resources.
 
 Refill reads only the offered identities once through the atomic Worker/Platform
 Facts snapshot. After reading, one clock sample determines the fixed window for
@@ -439,14 +444,14 @@ invalidation. Phone lookup independently reads its bounded index matches and
 qualifies their current Worker Facts, including current phone equality. It returns
 zero-fence identity evidence; neither path changes Kernel execution admission.
 
-Group configuration independently enables the declared Pool and named functions.
+Startup Group configuration independently enables the declared qualified-country Pool and named functions.
 The Pool function requires its Pool; the Phone function requires neither that
 Pool nor the generic Phone function. All enabled Phone functions share the one
-physical `phone` index. Unused declarations allocate no Pool or index. Names must
-be unique among built-ins, fixed-window declarations and qualified-country
-declarations; unknown enabled names and missing dependencies fail startup.
+physical `phone` index. Unused declarations allocate no Pool or index. Pool and
+function names must each be unique across registrations. Unknown enabled names
+and missing dependencies fail startup.
 
-Server collects both declaration types separately. Messages supplies its binding
+Messages supplies its qualified-country registration
 from [its scenario configuration](../scenarios/message-campaigns-jvm/README.md#worker-供给与装配);
 Matching has no built-in Messaging names or business property keys. Existing
 Messages names, query inputs, Task descriptors and stored Properties remain valid
@@ -455,48 +460,46 @@ needed. Platform-only composition passes empty declaration collections.
 
 ## Capability Observation
 
-Capabilities expose functions as `{name,poolName}`. The nullable Pool name comes
-from the same immutable dependency bindings used at composition: stock consumers
-name their resource; independent identity/Phone functions have null. There is no
-name-derived inference or requirement that a Task supply its own consumption Pool.
+Capabilities expose functions as `{name,poolName}`. The current Catalog snapshot
+maps stock consumers to their registered Pool. Independent identity and Phone
+functions have a null Pool name.
 
 `WorkerMatchingCatalog.capabilities(group)` returns immutable enabled Pool names and
 function descriptors, including global `workerId`; `groupsForPool(poolName)` returns the
-canonically sorted immutable set of startup-configured WorkerGroups that enable `poolName`.
-Both read startup values only: no Facts, Redis, stock or readiness lookup. The Server
-separately checks Project Pool/Targeted bindings and registered Group evidence. This metadata
-transfers no selection or mutation authority.
+canonically sorted immutable set of Groups enabling `poolName`. Each call reads
+one Catalog snapshot including startup and dynamically registered instances.
+Neither performs Facts, Redis, stock or readiness lookups. Server separately
+checks Project Pool/Targeted bindings and registered Group evidence.
 
 ## Fixed Resource Composition
 
-`MatchingComposition` receives the Group availability map and separate immutable
-fixed-window and qualified-country definitions, creates each enabled resource once and injects it into its
-users. Pool maintenance and named consumer functions receive the same WorkerCandidatePool;
-Direct functions receive the PropertyIndex lookup interface, backed by one shared
-RedisHashPropertyIndex bound to `phone`. Resources do not know executorName.
-Functions need not implement a maintenance interface. There is no dynamic registry
-or executorType, and composition does not create a Pool or policy for Identity/Phone-only Groups.
+`MatchingComposition` assembles enabled startup registrations and adds or removes
+supported dynamic instances through the [registration contract](#extending-worker-pooling-code-level-registration-contract).
+For each Pool, maintenance and query functions share one `WorkerCandidatePool`.
+Identity queries use the supplied Worker ID. Phone queries share a
+`RedisHashPropertyIndex` bound to `phone`. A Group using only direct functions
+needs no Pool.
 
 | Package | Owned implementation |
 | --- | --- |
 | `functions` | Local input interpretation, resource access and candidate correlation |
-| `pool` | WorkerCandidatePool single-bucket queues, admission age and CandidateBudget |
-| `refill` | Target interpretation, supplied-ID qualification and one bucket key per offer |
+| `pool` | WorkerCandidatePool bucket queues, shared references, admission age and CandidateBudget |
+| `refill` | Target interpretation, supplied-ID qualification and bucket selection |
 | `buckets` | Pure Proof and generic multi-attribute `TupleBuckets` encoding and partial-query bucket matching |
 | `index` | PropertyIndex lookup contract and property-bound Redis HASH reads/key definitions |
 | `storage` | Facts encoding, fixed atomic Facts/HASH writes and shared Redis connection |
 
 WorkerCandidatePool receives only a clock and shared CandidateBudget. Composition
-retains the fixed Pool map; the Refill coordinator invokes lazy cleanup only when a requested
+retains live resources across Catalog swaps. The Refill coordinator invokes lazy cleanup only when a requested
 Group-Pool has no room and reads budget diagnostics. There is no self-registration
 or resource manager. Index resources have no Pool, capacity, policy or function dependency.
 Country and qualified-country policies receive the bounded Worker Facts reader;
-Proof and fixed-window policies receive the atomic Worker/Platform snapshot reader.
+Proof, fixed-window, TARGET and QUALITY policies receive the atomic Worker/Platform snapshot reader.
 Qualified-country refill and Phone lookup share one pure eligibility instance per
 declaration. Proof refill and query share the complete tuple codec and bucket matching.
-All fixed policies use PoolMaintenance for fence validation, complete fallible
-qualification, batch budgeting and grouped offers. No admission observes resident
-Worker identities, compares generations, replaces entries or removes old mismatches.
+Any, country, qualified-country, proof and fixed-window policies use PoolMaintenance
+for validation, qualification, budgeting and grouped offers. QUALITY, TARGET and
+partitioned-lease policies implement their own bounded refill operations.
 Country counts its complete target set from one bucket-count snapshot.
 
 `FactsIndexStore` receives immutable Group-to-property-name sets. Worker replacement
@@ -519,9 +522,10 @@ Pool/Identity Catalog tests construct their resources without a Redis Store.
 | --- | --- |
 | `any` | Empty target only, unconditional candidate stock; no Facts or property views |
 | Declared fixed-window Pool | One atomic Worker/Platform snapshot and one clock sample per refill; a single qualified bucket |
-| Declared Quality Pool (`QualityPoolDefinition`) | One atomic Worker/Platform snapshot per refill; evaluates inclusive numeric `[minScore, maxScore]` over a literal `PlatformProperties` key (`QualityThreshold`) into a single `"qualified"` bucket, recording per-Group `PoolQualificationMetrics` (`skippedQualityThreshold`, `skippedMalformed`) |
+| Declared Quality Pool (`QualityPoolDefinition`) | Reads an atomic Worker/Platform snapshot and compares a numeric Platform Property against an inclusive minimum and optional inclusive maximum. Qualified candidates enter one `"qualified"` bucket. Per-Group counters distinguish threshold rejection and malformed data. |
 | Declared TargetPool (`TargetPoolDefinition`) | One atomic Worker/Platform snapshot and one clock sample per refill; multi-attribute `TupleBuckets` (`worker` or `platform` dimensions with partial `IN` queries), optional fixed-window limit, optional `QualityThreshold`, and optional cooldown (`<= 60s` remaining admitted as `deferred` via `offerSharedBatch(availableAt)`, `> 60s` skipped as `skippedLongCooldown`); lock-free `PoolQualificationMetrics` tracks per-Group evaluation and rejection reasons |
 | `country` | Valid Worker country Facts and local country buckets |
+| Declared partitioned-lease Pool | Offered Worker Facts and stored lease deadlines for declared partition/country targets. See [Partitioned Lease Pools](#partitioned-lease-pools). |
 | Declared qualified-country Pool | Exact Worker property qualification and country buckets; empty or country-only targets |
 | `proof-facts` | complete proof tuple buckets with rule-owned partial matching |
 
@@ -534,26 +538,28 @@ implicit Pool stock or managed supply is created.
 
 The stable rotation order is determined canonically by `(PoolRegistration.refillOrder(), poolName)`:
 `proof-facts` (`10`), `country` (`20`), name-sorted fixed-window Pools (`30`), name-sorted quality Pools (`35`),
-name-sorted TargetPools (`40`), name-sorted partitioned-lease Pools (`50`), `any` (`60`), then name-sorted
+name-sorted TargetPools (`40`), name-sorted partitioned-lease Pools (`50`), name-sorted ANY Pools (`60`), then name-sorted
 qualified-country Pools (`70`).
 This retains the existing Messages position. Existing rotation, shared capacity and one-Pool-per-candidate
 generation admission remain unchanged; no fairness or throughput claim is added.
 
 ### Extending Worker Pooling (Code-Level Registration Contract)
 
-`MatchingComposition` is a strategy-agnostic startup host wired from an immutable collection of
-[PoolRegistration](src/main/java/com/xa/mass/workermatching/PoolRegistration.java) units (with all five
-existing families adapted in [PoolRegistrations](src/main/java/com/xa/mass/workermatching/PoolRegistrations.java)).
-Startup built-in and host registrations stay immutable for the process lifetime; Server's control plane can also
-hot-register and hot-unregister pure in-memory Pool Instances (`ANY`, `WINDOW`, `TARGET`, `QUALITY`) via
-`registerDynamicPool` / `unregisterDynamicPool` with lock-free atomic `CatalogSnapshot` swaps.
+`MatchingComposition` assembles
+[PoolRegistration](src/main/java/com/xa/mass/workermatching/PoolRegistration.java) units.
+[PoolRegistrations](src/main/java/com/xa/mass/workermatching/PoolRegistrations.java) defines the standard strategies.
+Startup built-in and host registrations stay immutable for the process lifetime.
+Server's control plane calls `registerDynamicPool` and `unregisterDynamicPool`
+for `ANY`, `WINDOW`, `TARGET` and `QUALITY` instances. Matching serializes
+these changes and atomically publishes a `CatalogSnapshot` for lock-free readers.
 
-Dynamic Pool Instance hot-swap boundaries:
+Dynamic Pool Instance hot-swap boundaries
+
 - Unchanged live Pools keep their existing `WorkerCandidatePool`, `PoolRefillPolicy`, `QueryFunction`, and
   resident stock across swaps.
-- Removed dynamic Pools are swapped out of `CatalogSnapshot` first and then closed via
-  `WorkerCandidatePool.close()`, reclaiming 100% of their `CandidateBudget` slots and ensuring any racing
-  in-flight `refill` using a pre-swap snapshot admits nothing.
+- Removal publishes a snapshot without the Pool, then calls `WorkerCandidatePool.close()`.
+  Close clears all resident stock and releases its budget, including offers from old
+  snapshots admitted before close. Offers reaching the Pool after close admit nothing.
 - Dynamic registrations are restricted to pure in-memory stock + read-only Facts/PlatformProperties:
   `usesPlatformLease()` and `companionFunctionPropertyIndexes()` are rejected dynamically, and startup Pool
   or reserved direct function names cannot be overwritten or deleted.
@@ -618,7 +624,8 @@ validated, rebuilt nor deleted. Phone remains the independent discovery index.
 ## Worker Facts Qualification
 
 Every policy reads only the remaining Catalog-admitted identities, at most 1000. Any makes
-no read. Country and qualified-country policies each use one Worker Facts HMGET. Proof and fixed-window policies each use one
+no read. Country and qualified-country policies each use one Worker Facts HMGET.
+Proof, fixed-window, TARGET and QUALITY policies each use one
 fixed EVAL_RO containing two HMGETs, so Worker and Platform rows share a Redis
 execution snapshot. A missing Worker row is ineligible; missing Platform is an
 empty map. Malformed present Facts fail before this Pool changes inventory. This
@@ -766,11 +773,12 @@ xa:
           - '{"poolName":"country","target":{},"count":100}'
 ```
 
-Managed supply uses complete JSON declaration strings so an explicit empty target
-survives Boot binding and missing target still fails the shared strict decoder.
-Lab explicitly enables any/worker.any and supplies 1000. Preview SMS supplies
-country/{} /100; new Messages Tasks declare messaging supply in their selected Group. Unconfigured managed and
-ordinary Tasks save no supply.
+The YAML example sets a Group default for RPC preparation. The JSON string preserves
+an explicit empty target through Boot binding. A missing target fails validation.
+[Preview](../server_boot_jvm/src/main/resources/application-preview.yaml) configures
+`sms-reception` supply by app partition and country. SMS number-acquisition Items
+query `worker.sms.available` with the selected pair. Messages creates finite Tasks
+with its own `messaging` supply for the selected app Group.
 Phone Index depends on Group resource composition, never Task demand.
 
 ## Inventory and Refill Bounds
@@ -913,7 +921,9 @@ autonomous source take, index repair scan, lease registry or per-Task publicatio
   separate 100-per-Group/1000-per-round budget and its own Group rotation hint.
 - Each Group needing fresh supply: one mark=0 due-head Lua, one exact candidateize
   Lua for a nonempty head, then one HMGET for Country/qualified-country or one EVAL_RO
-  (two HMGETs) for Proof/fixed-window policies, only when that policy needs qualification. A full-stock
+  (two HMGETs) for Proof, fixed-window, TARGET or QUALITY, when the policy needs qualification.
+  Partitioned-lease qualification reads Worker Facts and checks the selected lease coordinates.
+  A full-stock
   deficit suppresses normal Pacer supply. If a batch is supplied anyway, it still
   qualifies before capacity refusal; no resident-identity pre-read skips that work.
 - Any needs no qualification read and never discovers substitute IDs.

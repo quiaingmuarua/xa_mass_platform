@@ -27,11 +27,12 @@ in them. Missing display fields mean unknown/empty, with no read-time write.
 
 ## Cross-Owner Creation
 
-Server normalizes explicit supply through Matching before Kernel create. Ordinary
-Task omission means `[]`, explicit null fails. Managed Call registration also saves no supply unless its Group has explicit
-refill declarations configured. Saved declarations are a
-creation-time snapshot. Re-registration compares the full expected descriptor;
-normal lookup does not recompute current defaults.
+Server normalizes explicit supply through Matching before Kernel create. For an
+ordinary finite Task, omitting `refill` means `[]`. For raw RPC preparation, an
+explicit list selects one Pool or, with `[]`, no Pool. Only omission selects the
+Group default, which is empty when none is configured. Explicit null fails.
+Kernel stores the resolved declarations as a creation-time snapshot.
+Re-preparation compares the expected descriptor. Reading it uses the saved supply.
 
 Descriptor creation writes only the descriptor HASH in one create-only Lua. Score
 initialization and descriptor writing retain separate commit/retry boundaries;
