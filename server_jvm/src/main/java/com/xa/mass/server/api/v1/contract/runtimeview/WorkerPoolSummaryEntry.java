@@ -11,9 +11,23 @@ public record WorkerPoolSummaryEntry(
         List<String> queryFunctions,
         WorkerGroupBindings.@Nullable WindowPool fixedWindow,
         @Nullable TargetPoolMetaView targetPool,
+        @Nullable QualityThresholdView quality,
         WorkerPoolStockView stock,
         PoolQualificationView qualification
 ) {
+    public WorkerPoolSummaryEntry(
+            String workerGroupId,
+            String poolName,
+            String poolKind,
+            List<String> queryFunctions,
+            WorkerGroupBindings.@Nullable WindowPool fixedWindow,
+            @Nullable TargetPoolMetaView targetPool,
+            WorkerPoolStockView stock,
+            PoolQualificationView qualification
+    ) {
+        this(workerGroupId, poolName, poolKind, queryFunctions, fixedWindow, targetPool, null, stock, qualification);
+    }
+
     public WorkerPoolSummaryEntry {
         queryFunctions = List.copyOf(queryFunctions);
     }

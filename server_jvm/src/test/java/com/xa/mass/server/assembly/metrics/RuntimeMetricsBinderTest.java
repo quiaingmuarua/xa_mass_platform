@@ -2,10 +2,17 @@ package com.xa.mass.server.assembly.metrics;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.when;
 
+import com.xa.mass.kernel.assignment.EligibilityQuery;
+import com.xa.mass.kernel.assignment.RefillTarget;
 import com.xa.mass.kernel.pacer.KernelPacerRuntime;
+import com.xa.mass.kernel.redis.RedisKeyspace;
 import com.xa.mass.kernel.task.TaskRuntime.TaskItemResult;
 import com.xa.mass.server.api.ApiExceptionHandler;
 import com.xa.mass.server.assembly.pacer.WorkerObservationMetrics;
@@ -21,11 +28,22 @@ import com.xa.mass.server.task.call.TaskRpcProperties;
 import com.xa.mass.server.task.call.TaskRpcWaitRegistry;
 import com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.DeliveryCommand;
 import com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.DeliveryEndpoint;
+import com.xa.mass.workermatching.MatchingComposition;
+import com.xa.mass.workermatching.MatchingGroup;
+import com.xa.mass.workermatching.PoolRegistrations;
+import com.xa.mass.workermatching.QualityPoolDefinition;
+import com.xa.mass.workermatching.QualityThreshold;
+import com.xa.mass.workermatching.WorkerProperties.WorkerFacts;
+import com.xa.mass.workermatching.storage.FactsIndexStore;
+import io.lettuce.core.RedisClient;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import jakarta.servlet.http.HttpServletRequest;
+import java.math.BigDecimal;
 import java.time.Duration;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.springframework.web.context.request.async.DeferredResult;
@@ -192,5 +210,55 @@ class RuntimeMetricsBinderTest {
                 TargetPlan.rejected("w1", TargetOutcomeReason.NOT_FOUND)
         ));
         assertThat(handle.completion().toCompletableFuture()).isCompleted();
+    }
+
+    @Test
+    void bindsAndRemovesMicrometerQualificationMetersAcrossDynamicPoolLifecycle() {
+        var registry = new SimpleMeterRegistry();
+        var client = mock(RedisClient.class);
+        var store = spy(new FactsIndexStore(client, new RedisKeyspace("test_metrics_dynamic_pool"), Map.of()));
+        doAnswer(inv -> {
+            String group = inv.getArgument(0);
+            List<String> ids = inv.getArgument(1);
+            var out = new LinkedHashMap<String, WorkerFacts>();
+            for (String id : ids) {
+                int score = "w-high".equals(id) ? 95 : 50;
+                out.put(id, new WorkerFacts(id, group, Map.of(), Map.of("qualityScore", score)));
+            }
+            return out;
+        }).when(store).readFactsSnapshot(anyString(), anyList());
+
+        var staticGroups = Map.of("g1", new MatchingGroup(Set.of("any"), Set.of("worker.any")));
+        try (var composition = new MatchingComposition(store, staticGroups, () -> 1_700_000_000_000L,
+                PoolRegistrations.builtins())) {
+            RuntimeMetricsBinder.bindMatchingQualification(registry, composition);
+
+            var qualityReg = PoolRegistrations.quality(new QualityPoolDefinition(
+                    "tier-gold",
+                    "pool.tier-gold",
+                    new QualityThreshold("qualityScore", BigDecimal.valueOf(80), BigDecimal.valueOf(100))
+            ));
+            composition.registerDynamicPool(qualityReg, Set.of("g1"));
+
+            composition.catalog().refill(
+                    "g1",
+                    List.of(new RefillTarget("tier-gold", new EligibilityQuery(Map.of()), 10)),
+                    Map.of("w-high", 1L, "w-low", 2L)
+            );
+
+            assertThat(registry.get("xa.mass.matching.pool.qualification")
+                    .tag("pool", "tier-gold").tag("outcome", "evaluated").functionCounter().count())
+                    .isEqualTo(2.0);
+            assertThat(registry.get("xa.mass.matching.pool.qualification")
+                    .tag("pool", "tier-gold").tag("outcome", "admitted_ready").functionCounter().count())
+                    .isEqualTo(1.0);
+            assertThat(registry.get("xa.mass.matching.pool.qualification")
+                    .tag("pool", "tier-gold").tag("outcome", "skipped_quality_threshold").functionCounter().count())
+                    .isEqualTo(1.0);
+
+            composition.unregisterDynamicPool("tier-gold");
+            assertThat(registry.find("xa.mass.matching.pool.qualification").tag("pool", "tier-gold").meters())
+                    .isEmpty();
+        }
     }
 }

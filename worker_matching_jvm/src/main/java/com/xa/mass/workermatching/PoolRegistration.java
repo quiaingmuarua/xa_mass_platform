@@ -69,7 +69,8 @@ public interface PoolRegistration {
             Map<String, QueryFunction> poolFunctions,
             @Nullable TargetPoolMeta targetPoolMeta,
             @Nullable PoolQualificationMetrics qualificationMetrics,
-            @Nullable Supplier<Object> leaseMetrics
+            @Nullable Supplier<Object> leaseMetrics,
+            @Nullable QualityThreshold qualityThreshold
     ) {
         public AssembledPool {
             Objects.requireNonNull(policy, "policy");
@@ -77,7 +78,17 @@ public interface PoolRegistration {
         }
 
         public AssembledPool(PoolRefillPolicy policy, Map<String, QueryFunction> poolFunctions) {
-            this(policy, poolFunctions, null, null, null);
+            this(policy, poolFunctions, null, null, null, null);
+        }
+
+        public AssembledPool(
+                PoolRefillPolicy policy,
+                Map<String, QueryFunction> poolFunctions,
+                @Nullable TargetPoolMeta targetPoolMeta,
+                @Nullable PoolQualificationMetrics qualificationMetrics,
+                @Nullable Supplier<Object> leaseMetrics
+        ) {
+            this(policy, poolFunctions, targetPoolMeta, qualificationMetrics, leaseMetrics, null);
         }
     }
 }

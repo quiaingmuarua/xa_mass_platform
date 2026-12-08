@@ -60,8 +60,21 @@ public final class DefaultWorkerMatchingCatalog implements WorkerMatchingCatalog
             Map<String, TargetPoolMeta> targetPoolMeta,
             Map<String, PoolQualificationMetrics> qualificationMetrics,
             Consumer<String> groupPurger, BiConsumer<String, String> workerPurger) {
+        this(budget, pools, clock, poolPolicies, queryFunctions, groups, poolOrder, globalFunctions, poolByFunction,
+                poolKinds, targetPoolMeta, qualificationMetrics, Map.of(), groupPurger, workerPurger);
+    }
+
+    public DefaultWorkerMatchingCatalog(CandidateBudget budget, Map<String, WorkerCandidatePool> pools,
+            LongSupplier clock, Map<String, PoolRefillPolicy> poolPolicies,
+            Map<String, QueryFunction> queryFunctions, Map<String, MatchingGroup> groups,
+            List<String> poolOrder, Set<String> globalFunctions, Map<String, String> poolByFunction,
+            Map<String, PoolKind> poolKinds,
+            Map<String, TargetPoolMeta> targetPoolMeta,
+            Map<String, PoolQualificationMetrics> qualificationMetrics,
+            Map<String, QualityThreshold> qualityThresholds,
+            Consumer<String> groupPurger, BiConsumer<String, String> workerPurger) {
         this(budget, clock, CatalogSnapshot.build(pools, poolPolicies, queryFunctions, groups, poolOrder,
-                globalFunctions, poolByFunction, poolKinds, targetPoolMeta, qualificationMetrics),
+                globalFunctions, poolByFunction, poolKinds, targetPoolMeta, qualificationMetrics, qualityThresholds),
                 groupPurger, workerPurger);
     }
 
@@ -225,7 +238,8 @@ public final class DefaultWorkerMatchingCatalog implements WorkerMatchingCatalog
                         functionsForPool(snap, poolName, config),
                         pool.summarize(group),
                         snap.targetPoolMeta().get(poolName),
-                        qm == null ? PoolQualificationMetrics.Snapshot.EMPTY : qm.snapshot(group)
+                        qm == null ? PoolQualificationMetrics.Snapshot.EMPTY : qm.snapshot(group),
+                        snap.qualityThresholds().get(poolName)
                 ));
             }
         }
@@ -267,7 +281,8 @@ public final class DefaultWorkerMatchingCatalog implements WorkerMatchingCatalog
                 functionsForPool(snap, poolName, config),
                 observation,
                 snap.targetPoolMeta().get(poolName),
-                qm == null ? PoolQualificationMetrics.Snapshot.EMPTY : qm.snapshot(workerGroupId)
+                qm == null ? PoolQualificationMetrics.Snapshot.EMPTY : qm.snapshot(workerGroupId),
+                snap.qualityThresholds().get(poolName)
         );
     }
 

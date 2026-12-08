@@ -72,6 +72,7 @@ function formatProtectionReason(reason: string): string {
   if (reason === "target_pool") return "定向 Pool 配置";
   if (reason === "feedback_projection") return "反馈投影配置";
   if (reason.startsWith("project:")) return `Project 声明 (${reason.slice(8)})`;
+  if (reason.startsWith("pool:")) return `动态 Pool 绑定 (${reason.slice(5)})`;
   return reason;
 }
 

@@ -779,21 +779,31 @@ clear its explicit user grants and hot Task directory entries, then type the
 exact ID to confirm `DELETE /api/v1/projects/{projectId}`.
 
 The `/runtime/workers` workspace has three tabs, **Worker 观察** (`view=workers`),
-**Group 管理** (`view=groups`), and **Pool 观测** (`view=pools`), plus a shared
+**Group 管理** (`view=groups`), and **Pool 观测与管理** (`view=pools`), plus a shared
 **Group 策略与资源绑定** drawer opened via `?bindings=<workerGroupId>` (legacy
 `/runtime/workers?view=bindings&group=...` links continue opening this drawer
 without mounting Worker observation).
 
-The **Pool 观测** tab provides a pure read-only, manual-refresh (zero auto-polling),
-process-local snapshot of `CandidateBudget` capacity counters and per-`(WorkerGroup, Pool)`
-definitions/inventory (including `target_pool` dimensions, cooldown properties, and
-cumulative `qualification` diagnostics) via `GET /api/v1/runtime-view/worker-pools/summary`,
-plus on-demand bounded Bucket (with decoded tuple `dimensions`) and Worker sampling
-(`POST /api/v1/runtime-view/worker-groups/{workerGroupId}/pools:observe`,
-up to 50 buckets / 50 samples, without exposing opaque `expectedScore` or triggering Redis I/O).
-It explicitly notes that `0` resident candidates is normal when no active `RUNNING` Task declares
-`refill` for that Pool (60s in-pool TTL) and lets administrators click a sampled `workerId` to jump
-straight to **Worker 观察** (`?view=workers&group=...&worker=...`) or open the Group policy drawer.
+The **Pool 观测与管理** tab combines two manual-refresh (zero auto-polling) sections:
+
+- **Pool 实例目录** (`GET /POST /DELETE /api/v1/pools`): lists startup (`deletable: false`)
+  and control-plane dynamic (`deletable: true`) Pool Instances alongside quota (`64`) and
+  supported Pool Types (`ANY`, `WINDOW`, `TARGET`, `QUALITY`). When `control-plane.sqlite`
+  is enabled, administrators can open `PoolEditorDrawer` to instantiate any supported Pool
+  Type bound to registered WorkerGroups (with collapsible `POST /api/v1/pools` JSON preview)
+  and safely remove unused dynamic Pools (`409/18020 POOL_IN_USE` surfaces a direct jump to
+  `/runtime/projects` to unbind first).
+- **全局 `(WorkerGroup, Pool)` 实时库存与抽样观测**: pure read-only, process-local snapshot
+  of `CandidateBudget` capacity counters and per-`(WorkerGroup, Pool)` definitions/inventory
+  (including `target_pool` dimensions, `quality` Pools, cooldown properties, and cumulative
+  `qualification` diagnostics including `skippedQualityThreshold`) via
+  `GET /api/v1/runtime-view/worker-pools/summary`, plus on-demand bounded Bucket (with decoded
+  tuple `dimensions`) and Worker sampling
+  (`POST /api/v1/runtime-view/worker-groups/{workerGroupId}/pools:observe`,
+  up to 50 buckets / 50 samples, without exposing opaque `expectedScore` or triggering Redis I/O).
+  It explicitly notes that `0` resident candidates is normal when no active `RUNNING` Task declares
+  `refill` for that Pool (60s in-pool TTL) and lets administrators click a sampled `workerId` to jump
+  straight to **Worker 观察** (`?view=workers&group=...&worker=...`) or open the Group policy drawer.
 
 The **Group 管理** tab traverses the complete registered Group directory via
 paginated `GET /api/v1/worker-groups`, showing each Group's startup configuration

@@ -16,6 +16,7 @@ import java.util.*;
 import java.util.function.BiFunction;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
+import org.jspecify.annotations.Nullable;
 
 /** Fixed and dynamically registered Pool wiring; resource construction precedes Pacer callers. */
 public final class MatchingComposition implements AutoCloseable {
@@ -46,7 +47,14 @@ public final class MatchingComposition implements AutoCloseable {
     private final Map<String, PoolRegistration.AssembledPool> liveAssembled = new LinkedHashMap<>();
 
     private final DefaultWorkerMatchingCatalog catalog;
+    private @Nullable QualificationMetricsListener qualificationMetricsListener;
     private boolean closed;
+
+    /** Lifecycle observer notified when Pools with {@link PoolQualificationMetrics} are added or removed. */
+    public interface QualificationMetricsListener {
+        void onQualificationPoolAdded(String poolName, PoolQualificationMetrics metrics);
+        void onQualificationPoolRemoved(String poolName);
+    }
 
     public MatchingComposition(FactsIndexStore storage, Map<String, MatchingGroup> groups, LongSupplier clock,
             Collection<FixedWindowPoolDefinition> definitions,
@@ -229,6 +237,19 @@ public final class MatchingComposition implements AutoCloseable {
         }
     }
 
+    /**
+     * Registers (or clears) a lifecycle listener for Pools exposing {@link PoolQualificationMetrics}.
+     * Immediately replays all currently active startup and dynamic Pools under synchronization.
+     */
+    public synchronized void setQualificationMetricsListener(@Nullable QualificationMetricsListener listener) {
+        this.qualificationMetricsListener = listener;
+        if (listener == null) {
+            return;
+        }
+        catalog.snapshot().qualificationMetrics().forEach((poolName, metrics) ->
+                notifyQualificationAdded(listener, poolName, metrics));
+    }
+
     /** Startup-immutable Pool names that cannot be overwritten or deleted dynamically. */
     public Set<String> staticPoolNames() {
         return staticPoolNames;
@@ -252,8 +273,9 @@ public final class MatchingComposition implements AutoCloseable {
         var normalizedGroups = validateDynamicLocked(registration, enabledGroups);
         String poolName = registration.poolName();
         var pool = new WorkerCandidatePool(this.clock, budget);
+        PoolRegistration.AssembledPool assembled;
         try {
-            var assembled = assembleChecked(registration, pool);
+            assembled = assembleChecked(registration, pool);
             dynamicRegistrations.put(poolName, registration);
             dynamicGroupsByPool.put(poolName, normalizedGroups);
             livePools.put(poolName, pool);
@@ -267,6 +289,9 @@ public final class MatchingComposition implements AutoCloseable {
             liveAssembled.remove(poolName);
             pool.close();
             throw failure;
+        }
+        if (assembled.qualificationMetrics() != null && qualificationMetricsListener != null) {
+            notifyQualificationAdded(qualificationMetricsListener, poolName, assembled.qualificationMetrics());
         }
     }
 
@@ -299,6 +324,9 @@ public final class MatchingComposition implements AutoCloseable {
         }
         if (removedPool != null) {
             removedPool.close();
+        }
+        if (removedAssembled != null && removedAssembled.qualificationMetrics() != null && qualificationMetricsListener != null) {
+            notifyQualificationRemoved(qualificationMetricsListener, poolName);
         }
     }
 
@@ -397,6 +425,7 @@ public final class MatchingComposition implements AutoCloseable {
         var kinds = new LinkedHashMap<String, WorkerMatchingCatalog.PoolKind>();
         var targetMeta = new LinkedHashMap<String, WorkerMatchingCatalog.TargetPoolMeta>();
         var qualMetrics = new LinkedHashMap<String, PoolQualificationMetrics>();
+        var qualityThresholds = new LinkedHashMap<String, QualityThreshold>();
         var order = new ArrayList<String>();
 
         for (var registration : allRegistrations) {
@@ -418,10 +447,30 @@ public final class MatchingComposition implements AutoCloseable {
             if (assembled.qualificationMetrics() != null) {
                 qualMetrics.put(poolName, assembled.qualificationMetrics());
             }
+            if (assembled.qualityThreshold() != null) {
+                qualityThresholds.put(poolName, assembled.qualityThreshold());
+            }
         }
 
         return CatalogSnapshot.build(pools, policies, functions, mergedGroups, order,
-                globalFunctions, dependencies, kinds, targetMeta, qualMetrics);
+                globalFunctions, dependencies, kinds, targetMeta, qualMetrics, qualityThresholds);
+    }
+
+    private static void notifyQualificationAdded(
+            QualificationMetricsListener listener, String poolName, PoolQualificationMetrics metrics) {
+        try {
+            listener.onQualificationPoolAdded(poolName, metrics);
+        } catch (RuntimeException ignored) {
+            // Metrics observer failures must never disrupt Matching Pool lifecycle.
+        }
+    }
+
+    private static void notifyQualificationRemoved(QualificationMetricsListener listener, String poolName) {
+        try {
+            listener.onQualificationPoolRemoved(poolName);
+        } catch (RuntimeException ignored) {
+            // Metrics observer failures must never disrupt Matching Pool lifecycle.
+        }
     }
 
     private void requireOpen() {
