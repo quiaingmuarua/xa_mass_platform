@@ -18,7 +18,7 @@ concurrency:
 env:
   XA_MASS_PYTHON_EXECUTABLE: python3
   XA_MASS_REDIS_EPHEMERAL: "true"
-  XA_MASS_DISTRIBUTION_VERSION: "4.14.0"
+  XA_MASS_DISTRIBUTION_VERSION: "4.15.0"
 
 jobs:
   changes:
@@ -618,7 +618,7 @@ jobs:
       (needs.changes.outputs.runtime_distribution == 'true' ||
       github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     services:
       redis:
         image: redis:7.4.10
@@ -649,9 +649,11 @@ jobs:
       - name: Verify distribution and release helper contracts
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y nginx apache2-utils openssl
+          sudo apt-get install -y nginx apache2-utils openssl redis-tools
           python3 -m pip install -r .github/scripts/requirements.txt
           python3 .github/scripts/test_prepare_release.py -v
+          python3 .github/scripts/test_independent_runtime_release.py -v
+          python3 -m unittest discover -s integrations/independent-runtime -p 'test_*.py' -v
           python3 .github/scripts/test_archive_tools.py -v
           python3 .github/scripts/test_consumer_ci_gate.py -v
           python3 .github/scripts/test_run_local_runtime.py -v
@@ -670,6 +672,27 @@ jobs:
           --redis-url redis://127.0.0.1:6379/15
           --staging-ingress
           --simulator-home build/external-host/xa-mass-worker-simulator-${{ env.XA_MASS_DISTRIBUTION_VERSION }}
+
+
+      - name: Verify independent Java consumers from these candidate ZIPs
+        env:
+          RUNTIME_SHA: ${{ needs.candidate-distributions.outputs.runtime_sha256 }}
+          SDK_SHA: ${{ needs.candidate-distributions.outputs.sdk_sha256 }}
+        run: >-
+          python3 .github/scripts/run_independent_runtime.py candidate
+          --runtime-zip "build/consumer-inputs/xa-mass-server-runtime-${XA_MASS_DISTRIBUTION_VERSION}.zip"
+          --sdk-zip "build/consumer-inputs/xa-mass-worker-sdk-${XA_MASS_DISTRIBUTION_VERSION}.zip"
+          --version "$XA_MASS_DISTRIBUTION_VERSION" --commit "$GITHUB_SHA"
+          --runtime-sha256 "$RUNTIME_SHA" --sdk-sha256 "$SDK_SHA"
+          --redis-url redis://127.0.0.1:6379/15 --output build/independent-runtime/summary.json
+      - name: Upload independent consumer evidence
+        if: always()
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: independent-runtime-candidate-${{ github.run_attempt }}
+          path: build/independent-runtime/summary.json
+          retention-days: 7
+          if-no-files-found: warn
 
   product-coexistence:
     name: Product Coexistence

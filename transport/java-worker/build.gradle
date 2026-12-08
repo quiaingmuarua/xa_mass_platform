@@ -1,5 +1,6 @@
 plugins {
     id 'java-library'
+    id 'maven-publish'
 }
 
 base {
@@ -12,6 +13,22 @@ java {
     }
     sourceCompatibility = JavaVersion.VERSION_21
     targetCompatibility = JavaVersion.VERSION_21
+    withSourcesJar()
+}
+
+publishing {
+    publications {
+        workerSdk(MavenPublication) {
+            from components.java
+            artifactId = 'xa-mass-java-worker'
+        }
+    }
+    repositories {
+        maven {
+            name = 'workerSdk'
+            url = rootProject.layout.projectDirectory.dir('distribution/worker-sdk/build/repository')
+        }
+    }
 }
 
 tasks.named('compileJava', JavaCompile) {

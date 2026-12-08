@@ -87,7 +87,7 @@ supports raw RPC, the Batch Checks workflow and selected Task and Result reads.
 | [Pacer](kernel_pacer_jvm/README.md) | Kernel scheduling policy, bounded rounds, retry/recovery decisions and lifecycle |
 | [Matching](worker_matching_jvm/README.md) | Worker/Platform Properties, query functions, indexes, Pool maintenance and candidate stock |
 | [Server](server_jvm/README.md) | Runtime API, validation, identity/Binding, cross-owner use cases, routing and assembly |
-| [Java Runtime client](runtime_client_jvm/README.md) | Caller-side API for identity, managed RPC and finite Batch Checks over HTTP |
+| [Java Runtime client](runtime_client_jvm/README.md) | Caller-side API for identity, resource provisioning, raw RPC and finite Batch Checks over HTTP |
 | [Server Boot](server_boot_jvm/README.md) | Sole production main, Boot JAR, production YAML and explicit profiles |
 | [Transport](transport/README.md) | Adapter routes/delivery; Worker-local Event Handlers and execution evidence; Java and Android SDKs |
 | [Frontend](frontend/README.md) | Runtime observation, scenario pages, finite Task files, Direct Debug and public Mock demo |
@@ -160,7 +160,7 @@ Use [Boot](server_boot_jvm/README.md) for main, profiles and page/Scenario assem
 and delivery commands; and [Preview](distribution/server/PREVIEW.md) for the
 Server/Simulator launcher. Worker SDKs are [published separately](distribution/worker-sdk/README.md), and
 external users run the published [Worker Simulator kit](distribution/worker-simulator/README.md).
-Server never starts Worker processes. AgentForge consumes release artifacts and
+The [independent Java consumer](integrations/independent-runtime/consumer/README.md) builds its Worker and caller from the SDK ZIP and provisions their resources over HTTP. Server never starts Worker processes. AgentForge consumes release artifacts and
 public APIs. Within one Redis scope, only one Server may enable Pacer; the
 [Pacer lifecycle contract](kernel_pacer_jvm/doc/application-assembly.md#lifecycle) defines this boundary.
 

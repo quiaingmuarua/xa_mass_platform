@@ -33,7 +33,7 @@ def main(arguments=None) -> None:
     verify_runtime(
         options.runtime_archive, options.version)
     verify_sdk(
-        options.sdk_archive, options.version)
+        options.sdk_archive, options.version, expected_schema=2)
     verify_simulator(options.simulator_archive, options.version)
     options.runtime_sha256 = consumer.digest(options.runtime_archive)
     options.sdk_sha256 = consumer.digest(options.sdk_archive)

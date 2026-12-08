@@ -19,7 +19,7 @@ class ConsumerArchiveTest(unittest.TestCase):
 
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
-        self.root = Path(self.temporary.name)
+        self.root = Path(self.temporary.name).resolve()
         self.runtime = self.archive("server-runtime")
         self.sdk = self.archive("worker-sdk")
 
@@ -33,7 +33,13 @@ class ConsumerArchiveTest(unittest.TestCase):
         self.assertEqual(source.read_bytes(), (destination / source.name).read_bytes())
         self.assertFalse((destination / "worker-demo/build").exists())
 
-    def archive(self, component, *, commit=None, version=None, extra=None, missing=None):
+    def test_legacy_sdk_preserves_android_dependency_provenance(self):
+        sdk = self.archive("worker-sdk", sdk_schema=1)
+        root = consumer.prepare_sdk(sdk, self.version, self.commit, consumer.digest(sdk), self.root / "old-install")
+        origin = json.loads((root / "consumer-origin.json").read_text())
+        self.assertEqual(set(consumer.ANDROID_ARTIFACTS), set(origin["artifacts"]))
+
+    def archive(self, component, *, commit=None, version=None, extra=None, missing=None, sdk_schema=2):
         root = f"xa-mass-{component}-{self.version}"
         manifest = {"version": version or self.version, "gitCommit": commit or self.commit}
         files = {}
@@ -47,10 +53,13 @@ class ConsumerArchiveTest(unittest.TestCase):
                           "frontend/dist/reference/platform-diagnostic-codes.json": b"{}"})
         else:
             files.update({"LICENSE": b"license", "THIRD_PARTY_NOTICES.md": b"notices"})
-            manifest.update(schemaVersion=1, repository="repository", artifacts=[
+            artifacts = dict(consumer.ANDROID_ARTIFACTS)
+            if sdk_schema == 2:
+                artifacts.update({"xa-mass-java-worker": "jar", "xa-mass-runtime-client": "jar"})
+            manifest.update(schemaVersion=sdk_schema, repository="repository", artifacts=[
                 {"groupId": "com.xa.mass", "artifactId": name, "packaging": packaging}
-                for name, packaging in consumer.ARTIFACTS.items()])
-            for name, packaging in consumer.ARTIFACTS.items():
+                for name, packaging in artifacts.items()])
+            for name, packaging in artifacts.items():
                 base = f"repository/com/xa/mass/{name}/{self.version}/{name}-{self.version}"
                 files.update({f"{base}.{packaging}": name.encode(), f"{base}.pom": b"pom",
                               f"{base}-sources.jar": b"sources"})
@@ -81,7 +90,7 @@ class ConsumerArchiveTest(unittest.TestCase):
         self.assertIn("--xa.mass.kernel-pacer.preset=DEFAULT", command)
         self.assertFalse(any("xa.mass.scenarios." in argument for argument in command),
                          "The consumer launcher must not override the profile's business defaults")
-        self.assertEqual(4, len(receipt["sdkArtifacts"]))
+        self.assertEqual(set(consumer.ANDROID_ARTIFACTS), set(receipt["sdkArtifacts"]))
         self.assertFalse(any("scenario-workers" in argument for argument in command))
         self.assertTrue(Path(receipt["sdkRoot"], "consumer-origin.json").is_file())
 

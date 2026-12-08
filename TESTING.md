@@ -138,6 +138,16 @@ Checks also verifies the frozen Task contract, approval, terminal state, three
 CSV exports and the recorded debit.
 GitHub Actions publishes counts and verdicts. [Staging canary setup](distribution/server/README.md#hourly-staging-canary)
 
+**Independent Runtime Consumer Nightly** runs daily at 02:43 Asia/Shanghai
+(`43 18 * * *` UTC) or by manual stable tag. It verifies the SHA256 sidecars
+and runs the [independent Java example](integrations/independent-runtime/consumer/README.md)
+from the published SDK ZIP against the same Release's Runtime ZIP, private Redis
+and temporary SQLite files. The report covers resource creation, authorization,
+the custom Handler, actual execution identities, delayed Result consumption
+and cleanup. Candidate Distribution Archives supplies the two inputs to the
+same check in Runtime And Worker SDK Distribution before promotion.
+
+
 ## Proof Model
 
 Every mechanism claim has one **Primary Proof**. A repeated check elsewhere is
@@ -287,7 +297,7 @@ these correctness claims and add no heavy ordinary CI lane.
 | Android APK Assembly | Independent consumer unit tests and Debug plus three fixed Lab APKs from that SDK ZIP | Android SDK |
 | Android Worker Proof | `Android Worker Proof` in Proof CI | Redis, KVM API 33 Emulator |
 | Frontend | `pnpm lint`, `typecheck`, `test`, `build`, `build:demo` | Node, pnpm |
-| Runtime Distribution | Real-Redis tests of the supplied candidate Runtime ZIP; SDK consumption belongs to APK Assembly | Redis, Java |
+| Runtime Distribution | Real-Redis tests of the supplied candidate Runtime ZIP and the independent Java Worker and caller from the candidate SDK ZIP | Redis, Java 21, Gradle wrapper |
 | Scenario Coexistence | PR CI runs `functional`, `pool-selection`, `lifecycle` and `Batch Checks` once against the freshly extracted Preview ZIP; local source runs `python integrations/scenario-coexistence/run_proof.py --build --scenario functional`; explicit `--scenario messages-send-100k` verifies 105000 sends across 51 Tasks without receipts | Redis 7, Java 21, Python, Node for build |
 | Docs Contract | `python .github/scripts/check_docs.py`, then `pnpm --dir frontend docs:build` and `pnpm --dir frontend docs:check` | Python, Node, pnpm |
 

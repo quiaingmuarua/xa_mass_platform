@@ -1,0 +1,37 @@
+import java.security.MessageDigest
+import java.nio.file.Files
+
+subprojects {
+    apply plugin: 'application'
+    java { toolchain.languageVersion = JavaLanguageVersion.of(21) }
+
+    def version = providers.gradleProperty('xaMassVersion').get()
+    def repository = rootProject.file(providers.gradleProperty('xaMassSdkRepo').get())
+    def expectedModules = project.name == 'caller'
+            ? ['xa-mass-runtime-client'] as Set
+            : ['xa-mass-java-worker', 'xa-mass-worker-core', 'xa-mass-worker-delivery-contract'] as Set
+    def verify = tasks.register('verifyReleaseDependencies') {
+        doLast {
+            def rows = []
+            def artifacts = configurations.runtimeClasspath.resolvedConfiguration.resolvedArtifacts
+                    .findAll { it.moduleVersion.id.group == 'com.xa.mass' }
+            if (artifacts.collect { it.moduleVersion.id.name }.toSet() != expectedModules) {
+                throw new GradleException("Unexpected XA Mass modules in ${project.name}")
+            }
+            artifacts.each { artifact ->
+                def id = artifact.moduleVersion.id
+                def published = new File(repository, "com/xa/mass/${id.name}/${version}/${id.name}-${version}.jar")
+                if (id.version != version || !published.isFile() || Files.mismatch(
+                        artifact.file.toPath(), published.toPath()) != -1L) {
+                    throw new GradleException("Resolved ${id} differs from the SDK ZIP")
+                }
+                def digest = MessageDigest.getInstance('SHA-256').digest(published.bytes).encodeHex()
+                rows.add("${id} ${digest}")
+            }
+            def output = layout.buildDirectory.file('release-dependencies.txt').get().asFile
+            output.parentFile.mkdirs()
+            output.text = rows.sort().join('\n') + '\n'
+        }
+    }
+    tasks.named('installDist') { dependsOn verify }
+}

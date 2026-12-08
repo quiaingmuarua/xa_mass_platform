@@ -168,14 +168,14 @@ class EmulatorChoreographyTest(unittest.TestCase):
             runner.options.apk_root.mkdir()
             receipt = dict(version=runner.options.version, gitCommit=runner.options.commit,
                            archives={}, serverJarSha256="d" * 64,
-                           sdkArtifacts={name: {"sha256": "e" * 64} for name in proof.consumer.ARTIFACTS})
+                           sdkArtifacts={name: {"sha256": "e" * 64} for name in proof.consumer.ANDROID_ARTIFACTS})
             hashes = {}
             for name in proof.APK_NAMES:
                 path = runner.options.apk_root / name
                 path.write_bytes(name.encode())
                 hashes[name] = proof.consumer.digest(path)
             resolved = {name: dict(version=runner.options.version, sha256="e" * 64)
-                        for name in proof.consumer.ARTIFACTS}
+                        for name in proof.consumer.ANDROID_ARTIFACTS}
             provenance = dict(receipt, runtimeApiBaseUrl="http://127.0.0.1:18082", projectId="android-demo",
                               caller=dict(userId="1000", role="admin"), profile="consumer", pacerPreset="DEFAULT",
                               endpointManagerId="runtime-websocket", independentBuild=True, apkSha256=hashes,

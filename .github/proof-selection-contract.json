@@ -2,12 +2,27 @@
   "schemaVersion": 1,
   "cases": [
     {
+      "path": "integrations/independent-runtime/consumer/worker/src/main/java/nightly/NightlyWorker.java",
+      "lanes": [
+        "runtime_distribution"
+      ],
+      "reason": "The release-only Java consumer must execute from the candidate SDK and Runtime ZIPs."
+    },
+    {
+      "path": ".github/workflows/independent-runtime-nightly.yml",
+      "lanes": [
+        "runtime_distribution"
+      ],
+      "reason": "The release-only Java consumer must execute from the candidate SDK and Runtime ZIPs."
+    },
+    {
       "path": "runtime_client_jvm/src/main/java/com/xa/mass/client/RuntimeClient.java",
       "lanes": [
         "jvm_contracts",
+        "runtime_distribution",
         "product_coexistence"
       ],
-      "reason": "The Java Runtime client supplies HTTP identity and operations to the external Batch Checks proof caller."
+      "reason": "This published Java module is consumed by the independent Runtime distribution proof."
     },
     {
       "path": "examples/runtime-client/build.gradle",
@@ -646,10 +661,11 @@
         "jvm_contracts",
         "runtime_boundary",
         "worker_dynamic_matching",
+        "runtime_distribution",
         "product_coexistence",
         "sms_reception_preview"
       ],
-      "reason": "Dynamic matching crosses this production or proof entry."
+      "reason": "This published Java module is consumed by the independent Runtime distribution proof."
     },
     {
       "path": "kernel_jvm/src/main/java/com/xa/mass/kernel/score/redis/RedisWorkerScoreCore.java",

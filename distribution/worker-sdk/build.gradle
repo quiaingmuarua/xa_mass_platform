@@ -38,6 +38,17 @@ def artifacts = [
                 projectPath: ':android-capability-http',
                 artifactId : 'xa-mass-android-capability-http',
                 packaging  : 'aar'
+        ],
+        [
+                projectPath: ':transport:java-worker',
+                artifactId : 'xa-mass-java-worker',
+                packaging  : 'jar'
+        ],
+        [
+                projectPath: ':runtime_client_jvm',
+                artifactId : 'xa-mass-runtime-client',
+                packaging  : 'jar',
+                publication: 'RuntimeClient'
         ]
 ]
 
@@ -68,7 +79,7 @@ tasks.register('cleanWorkerSdkRepository', Delete) {
 
 def publicationTasks = artifacts.collect { artifact ->
     project(artifact.projectPath).tasks.named(
-            'publishWorkerSdkPublicationToWorkerSdkRepository'
+            "publish${artifact.publication ?: 'WorkerSdk'}PublicationToWorkerSdkRepository"
     )
 }
 publicationTasks.each { publicationTask ->
@@ -79,7 +90,7 @@ publicationTasks.each { publicationTask ->
 
 tasks.register('publishWorkerSdkRepository') {
     group = 'distribution'
-    description = 'Publishes the four owning Worker SDK modules to one local Maven repository.'
+    description = 'Publishes the Worker and Runtime client SDK modules to one local Maven repository.'
     dependsOn tasks.named('validateWorkerSdkVersion'), publicationTasks
     outputs.dir(repositoryDirectory)
 }
@@ -102,7 +113,7 @@ tasks.register('generateWorkerSdkManifest') {
         output.parentFile.mkdirs()
         output.setText(
                 JsonOutput.prettyPrint(JsonOutput.toJson([
-                        schemaVersion: 1,
+                        schemaVersion: 2,
                         version      : sdkVersion,
                         gitCommit    : resolvedGitCommit,
                         repository   : 'repository',
@@ -128,6 +139,18 @@ tasks.register('stageWorkerSdk', Sync) {
     from(generatedDirectory.map { it.file('manifest.json') })
     from('src/main/dist/LICENSE')
     from('src/main/dist/THIRD_PARTY_NOTICES.md')
+    into('examples/independent-runtime') {
+        from(rootProject.file('integrations/independent-runtime/consumer')) {
+            include 'settings.gradle', 'build.gradle', 'README.md',
+                    'caller/build.gradle', 'worker/build.gradle',
+                    'caller/src/main/java/**/*.java', 'worker/src/main/java/**/*.java'
+        }
+        from(rootProject.file('integrations/independent-runtime/run.py'))
+        from(rootProject.projectDir) {
+            include 'gradlew', 'gradlew.bat', 'gradle/wrapper/gradle-wrapper.jar',
+                    'gradle/wrapper/gradle-wrapper.properties'
+        }
+    }
 }
 
 tasks.register('distZip', Zip) {
@@ -141,6 +164,9 @@ tasks.register('distZip', Zip) {
     reproducibleFileOrder = true
     into(sdkRootName) {
         from(stagedDirectory)
+        filesMatching('examples/independent-runtime/gradlew') {
+            permissions { unix('rwxr-xr-x') }
+        }
     }
 }
 

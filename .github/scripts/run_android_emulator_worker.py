@@ -242,6 +242,8 @@ class ProofRunner:
                 or resolved.get("runtimeApiBaseUrl") != required["runtimeApiBaseUrl"]
                 or set(resolved.get("variants", {})) != {"debug", "lab1", "lab2", "lab3"}):
             raise RuntimeError("Actual SDK consumption evidence differs")
+        if set(self.consumption["sdkArtifacts"]) != set(consumer.ANDROID_ARTIFACTS):
+            raise RuntimeError("Consumption receipt differs from the Android SDK dependency set")
         expected = {name: {"version": self.options.version, "sha256": info["sha256"]}
                     for name, info in self.consumption["sdkArtifacts"].items()}
         if any(value != expected for value in resolved["variants"].values()):

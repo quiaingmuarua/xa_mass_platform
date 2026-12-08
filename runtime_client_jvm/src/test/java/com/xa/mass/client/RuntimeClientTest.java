@@ -1,5 +1,6 @@
 package com.xa.mass.client;
 
+import com.google.gson.JsonParser;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import java.io.File;
@@ -12,6 +13,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
@@ -76,6 +78,53 @@ class RuntimeClientTest {
             assertFalse(failure.toString().contains(KEY));
             assertFalse(failure.details().toString().contains(KEY));
         }
+    }
+
+    @Test void provisionsResourcesAndIssuesANewUsersFirstKeyWithNamedOperations() {
+        var paths = new CopyOnWriteArrayList<String>();
+        var bodies = new CopyOnWriteArrayList<String>();
+        server.createContext("/api/v1/", exchange -> {
+            paths.add(exchange.getRequestMethod() + " " + exchange.getRequestURI().getRawPath());
+            bodies.add(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+            respond(exchange, 200, exchange.getRequestURI().getPath().endsWith("access-key")
+                    ? "{\"userId\":\"1001\",\"accessKey\":\"issued-key\"}" : "{}");
+        });
+        var ops = client.operations();
+        ops.registerWorkerGroup("test group", Map.of("region", "lab"), List.of("extension.worker.sum"));
+        ops.createPool("blue", "ANY", null, List.of("test group"), Map.of());
+        ops.createProject("accounts", List.of(Map.of("poolName", "blue", "workerGroupIds", List.of("test group"))), List.of());
+        ops.createUser("1001", "Accounts", "operator", List.of("accounts"));
+        assertEquals("issued-key", ops.issueAccessKey("1001"));
+        assertEquals(List.of("POST /api/v1/worker-groups/test%20group:register", "POST /api/v1/pools",
+                "POST /api/v1/projects", "POST /api/v1/users", "POST /api/v1/users/1001/access-key"), paths);
+        List<String> expected = List.of(
+                "{\"attributes\":{\"region\":\"lab\"},\"eventCodes\":[\"extension.worker.sum\"]}",
+                "{\"poolName\":\"blue\",\"type\":\"ANY\",\"workerGroupIds\":[\"test group\"],\"spec\":{}}",
+                "{\"projectId\":\"accounts\",\"poolBindings\":[{\"poolName\":\"blue\",\"workerGroupIds\":[\"test group\"]}],\"targetedBindings\":[]}",
+                "{\"userId\":\"1001\",\"displayName\":\"Accounts\",\"role\":\"operator\",\"projectIds\":[\"accounts\"]}");
+        for (int i = 0; i < expected.size(); i++) {
+            assertEquals(JsonParser.parseString(expected.get(i)), JsonParser.parseString(bodies.get(i)));
+        }
+        assertEquals("", bodies.getLast());
+    }
+
+    @Test void takeConsumesOnlyOriginalIdsAndRejectsMissingResultsAsUnconfirmed() {
+        var body = new AtomicReference<String>();
+        var reply = new AtomicReference<>("""
+                {"m":{"status":"succeeded","opaqueResultPayload":"answer"},"n":{"status":"not_observed"},
+                 "f":{"status":"failed"}}
+                """);
+        server.createContext("/api/v1/tasks/rpc-channel/results:take", exchange -> {
+            body.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+            respond(exchange, 200, reply.get());
+        });
+        var ids = List.of("m", "n", "f", "m");
+        assertEquals(Map.of("m", new Rpc.Result("succeeded", "answer"), "n", new Rpc.Result("not_observed", null),
+                "f", new Rpc.Result("failed", null)), client.rpc().take("rpc-channel", ids));
+        assertEquals("[\"m\",\"n\",\"f\",\"m\"]", body.get());
+        reply.set("{}");
+        assertTrue(assertThrows(RuntimeApiException.class, () -> client.rpc().take("rpc-channel", ids)).outcomeUnconfirmed());
+        assertThrows(IllegalArgumentException.class, () -> client.rpc().take("rpc-channel", List.of()));
     }
 
     @Test void fetchesTheBoundedRawTaskPreviewWithTheSuppliedCaller() {

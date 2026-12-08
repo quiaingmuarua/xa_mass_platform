@@ -1,6 +1,7 @@
 package com.xa.mass.client;
 
 import java.time.Duration;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -10,6 +11,46 @@ public final class RuntimeOperations {
 
     RuntimeOperations(RuntimeClient client) {
         this.client = client;
+    }
+
+    /** Registers a Group's declared metadata and full event names. Requires an administrator. */
+    public Map<String, Object> registerWorkerGroup(String groupId, Map<String, ?> attributes, List<String> eventCodes) {
+        return client.post("/api/v1/worker-groups/" + RuntimeClient.segment(groupId) + ":register",
+                Map.of("attributes", attributes, "eventCodes", eventCodes));
+    }
+
+    /** Instantiates an existing Pool type on registered Groups. A null functionName selects the Server default. */
+    public Map<String, Object> createPool(String poolName, String type, String functionName,
+                                          List<String> workerGroupIds, Map<String, ?> spec) {
+        var request = new LinkedHashMap<String, Object>();
+        request.put("poolName", poolName);
+        request.put("type", type);
+        if (functionName != null) request.put("functionName", functionName);
+        request.put("workerGroupIds", workerGroupIds);
+        request.put("spec", spec);
+        return client.post("/api/v1/pools", request);
+    }
+
+    /** Creates a control-plane Project with the supplied Pool and unpooled Targeted bindings. */
+    public Map<String, Object> createProject(String projectId, List<? extends Map<String, ?>> poolBindings,
+                                             List<? extends Map<String, ?>> targetedBindings) {
+        return client.post("/api/v1/projects", Map.of("projectId", projectId, "poolBindings", poolBindings,
+                "targetedBindings", targetedBindings));
+    }
+
+    /** Creates a user with initial Project grants. The access key is issued separately. */
+    public Map<String, Object> createUser(String userId, String displayName, String role, List<String> projectIds) {
+        return client.post("/api/v1/users", Map.of("userId", userId, "displayName", displayName,
+                "role", role, "projectIds", projectIds));
+    }
+
+    /** Issues another user's access key. A confirmed issuance replaces any previous key. */
+    public String issueAccessKey(String userId) {
+        var response = client.post("/api/v1/users/" + RuntimeClient.segment(userId) + "/access-key", null);
+        if (!userId.equals(response.get("userId")) || !(response.get("accessKey") instanceof String key) || key.isBlank()) {
+            throw RuntimeClient.malformed(200, true);
+        }
+        return key;
     }
 
     public Map<String, Object> adjustCredits(String userId, String requestId, long delta, String reason) {
