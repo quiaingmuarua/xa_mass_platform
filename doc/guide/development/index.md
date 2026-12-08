@@ -16,6 +16,7 @@ Server／Adapter、设备及测试网关或现有 CI fixture。GCP 地址、凭�
 
 | 开发任务 | 从哪里开始 | 继续读什么 |
 | --- | --- | --- |
+| 新执行需求或实验 | [需求归属判断](../../../README.md#choosing-where-a-new-requirement-belongs) | 先确认能否复用已有 Project + `Runtime / Tasks`（工作台、API 或 SDK）直接表达；不要为实验新建 Project 或默认开发 Scenario，确认具体缺口后再进入加 Handler、调绑定或对应 Owner |
 | 第一次整体交接 | [仓库摘要](../../../README.md) → [完整行为主线](../../kernel/scheduling-overview.md) | 状态 Owner、主调用链、失败边界、代码与 proof 入口明确后停止扩展 |
 | GCP／Release Preview 维护 | [环境定位与交接](../operations/deploy.md#release-preview) → 只读核对环境记录 | 确认实际版本、配置坐标及已完成／待补验收；需要升级才读目标版本说明，需要修代码才进入对应 Owner |
 | 局部修复 | 对应 Owner 的受影响章节与修改点 | 直接调用者、消费者、最近的断言和相应验证 |

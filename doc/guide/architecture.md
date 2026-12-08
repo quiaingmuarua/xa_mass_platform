@@ -9,6 +9,24 @@ XA Mass 管理两条相连的状态线：一条是 Task/Item 的工作进度，�
 这里解释如何理解系统；完整机制定义和代码指针仍由
 [调度主线](../kernel/scheduling-overview.md)及[各 Owner](../README.md#owner-documents)维护。
 
+## 平台如何对外提供价值
+
+从使用与交付价值的角度，XA Mass 可以拆成一条纵向执行消费链和一个侧挂治理面（而不是要求所有业务先穿过 Scenario 或控制面）：
+
+```mermaid
+flowchart TD
+    DC["直接调用方 (Workbench / HTTP API / SDK)"] --> RC
+    SC["可选 Scenario (Batch Checks · Messages · SMS)"] --> RC
+    CP["Control Plane 低频治理面 (User · Grant · Project Bindings · Group Management)"] -. 内存快照授权 .-> RC
+    RC["Runtime Consumption 执行消费界面 (Finite Task · RPC Channel · Supply · Item Query)"] --> ER["Execution Runtime 调度与投递内核 (Kernel · Pacer · Matching · Transport)"]
+    ER -->|"Commands"| WH["Worker Hosts 外部执行能力 (Java / Android Workers · Handlers · Facts)"]
+    WH -. "Execution Feedback & Observations (Convergence 闭环)" .-> ER
+```
+
+- **直接调用方与可选 Scenario 平级**：`Runtime Consumption`（有限 Task、常驻 RPC 通道、Supply 与 Item Query）本身就是完整的原始执行入口。新执行需求优先复用已有授权 Project 直接接入，不必为实验新建 Project，也不必默认开发 Scenario；见[需求归属判断](../../README.md#choosing-where-a-new-requirement-belongs)。
+- **Control Plane 侧挂治理**：用户、授权、Project 资源绑定与 Group 目录属于低频治理面，变更后以不可变内存快照约束执行准入，不在热路径上串联数据库 I/O。
+- **Worker Hosts 独立供给能力**：实际业务动作由外部 Java / Android Host 上的 `Handler` 执行，执行结果与外部观察通过 Convergence 闭环回流给各自 Owner。
+
 ## 先认识运行对象
 
 | 对象 | 作用 | 不应混同 |

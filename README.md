@@ -51,6 +51,7 @@ local/CI proofs. GCP records are needed only when the task includes that deploye
 
 | Task | Read | Stop expanding when |
 | --- | --- | --- |
+| New execution requirement or experiment | [Choosing where a new requirement belongs](#choosing-where-a-new-requirement-belongs), then the applicable Owner | You can describe how the existing execution path serves the requirement and identify any specific change it needs. |
 | First overall handoff | This summary, the complete [behavior mainline](doc/kernel/scheduling-overview.md), then Owner/proof navigation | State ownership, main calls, failure boundaries and evidence locations are clear. Do not open every Owner, integration or historical record. |
 | GCP / Release Preview maintenance | [Environment role and handoff](doc/guide/operations/deploy.md#release-preview), then read-only environment records; target release notes or an affected Owner only as needed | Release identity, configuration coordinates, completed/pending acceptance and the requested operation are clear. Environment maintenance alone does not require the scheduling mainline. |
 | Cross-owner mechanism change | This summary and authority map; the three [overview chapters](doc/kernel/scheduling-overview.md#system-behavior-model); affected Dispatch, Results, Scale or [Delivery](doc/kernel/worker-delivery-dispatch.md) sections; applicable Owners, callers, assembly and proof | Every affected input, state writer, consumer, call order and failure window has been checked. Follow adjacent modules only where they participate in that chain. |
@@ -75,6 +76,43 @@ The [Documentation Index](doc/README.md) identifies each document's role.
 [evolution principles](AGENTS.md#evolution-principles). Current implementation,
 authorized plans, possible directions and historical evidence have different
 status; source pointers alone do not establish a passing proof.
+
+### Choosing where a new requirement belongs
+
+| Concept | Architectural role | Responsibility |
+| --- | --- | --- |
+| [Project](server_jvm/README.md#projects-and-explicit-rpc-tasks) | First-class business and resource authorization boundary | Organizes a business's right to use resources: records Task attribution and authorizes Pool-backed and unpooled targeted scheduling within Worker Groups. Server checks caller role, Project access and Task ownership. |
+| [Runtime / Tasks](server_jvm/README.md#projects-tasks-and-results) ([workbench](doc/guide/usage/workbench.md), [SDK](examples/runtime-client/README.md)) | Execution core | Raw execution entry for finite Tasks and prepared RPC channels: accepts Tasks and Items, schedules eligible work for Worker Handlers, and tracks progress, outcomes and Results. |
+| [Scenario](server_jvm/README.md#assembly-boundaries) | Optional productized adapter | Optional business surface layered on top of Runtime: dedicated UI, input translation/validation, Result interpretation, approval and billing. |
+
+A Project can be declared and used without any Scenario; callers submit raw Tasks
+directly through `Runtime / Tasks` (HTTP API, SDK or `/runtime/tasks`). A Scenario
+is an optional productized form for a Project and may declare an exclusive business
+input owner; when present, submit inputs through that owner's entry point.
+
+Default goal: **express new execution requirements directly through existing
+`Runtime / Tasks` whenever possible**, escalating in cost order only when a lower
+layer cannot serve the requirement:
+
+1. **Reuse an existing authorized Project + `Runtime / Tasks`**: check first whether
+   a finite Task or prepared RPC channel can express the work with an installed
+   Handler, allowed Worker selector and Item payload. If the caller can consume the
+   Result/export directly, the workbench or a client program is the entire
+   implementation—do not create a new Project for an experiment, and do not build a
+   Scenario by default.
+2. **Adjust grants/bindings or add a Worker Handler**: grant users access to the
+   existing Project, update its Group/Pool/targeted bindings when resource scope
+   changes, or implement a new `extension.*` Handler on the Worker Host when a new
+   worker-side action is needed.
+3. **Create a Project or add/extend a Scenario only for lasting product boundaries**:
+   create a new Project only when a distinct, lasting business or authorization
+   boundary is required; extend or add a Scenario only when users need a repeatable
+   productized workflow (import, quote/billing, dedicated UI or business result
+   interpretation).
+4. **Change a platform mechanism last**: propose changes to Kernel, Pacer, Matching,
+   Server or Transport only when a required execution guarantee cannot be expressed
+   by existing `Runtime / Tasks`. State the exact operation and condition where the
+   current path falls short, then follow the [responsible Owner](#authority-and-dispatch).
 
 ## Authority And Dispatch
 
@@ -136,14 +174,12 @@ owns the shared-Worker business proof. The independent
 [Worker Simulator](worker_simulator_jvm/README.md) and
 [Android Host](xa-android/README.md) exercise real Worker SDK capabilities and lifecycle.
 
-[Projects](server_jvm/README.md#projects-and-explicit-rpc-tasks) provide
-business attribution and authorize Pool-backed and unpooled Targeted scheduling
-within Worker Groups. Server rejects the retired `default` Project ID. Administrators
+[Server](server_jvm/README.md#projects-and-explicit-rpc-tasks) rejects the retired `default` Project ID. Administrators
 can manage non-exclusive host Projects when the control-plane database is enabled.
 RPC channels require explicit preparation. Projects do not partition Kernel
-scheduling or Matching stock. Read scenario
-workloads after the platform mainline, so business state remains distinct from
-scheduling and delivery truth.
+scheduling or Matching stock. For an overall handoff, read Scenario workloads
+after the platform mainline to distinguish business state from scheduling and
+delivery truth.
 
 ## Runtime And Deployment
 
