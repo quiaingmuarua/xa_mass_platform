@@ -606,6 +606,27 @@
       "reason": "The shared distribution build consumes the Boot executable for Runtime and Preview and retains its existing host proof coverage."
     },
     {
+      "path": "distribution/server/src/stagingCanary/java/com/xa/mass/distribution/canary/StagingCanary.java",
+      "lanes": [
+        "jvm_contracts"
+      ],
+      "reason": "JVM Contracts compiles the hourly caller and exercises its offline verdicts."
+    },
+    {
+      "path": "distribution/server/src/stagingCanaryTest/java/com/xa/mass/distribution/canary/StagingCanaryTest.java",
+      "lanes": [
+        "jvm_contracts"
+      ],
+      "reason": "The Canary JUnit suite runs inside JVM Contracts."
+    },
+    {
+      "path": "distribution/server/staging-canary.properties",
+      "lanes": [
+        "jvm_contracts"
+      ],
+      "reason": "The deployment properties are an input to the Canary JUnit suite."
+    },
+    {
       "path": "worker_simulator_jvm/src/main/java/com/xa/mass/workersimulator/WorkerSimulatorControlServer.java",
       "lanes": [
         "jvm_contracts",

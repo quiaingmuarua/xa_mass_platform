@@ -125,6 +125,7 @@ jobs:
           :integrations:worker-convergence-health:build
           :integrations:worker-loaded-recovery:build
           :integrations:worker-call-performance:build
+          :distribution:server:stagingCanaryTest
           :distribution:server:verifyPlatformDiagnosticCodes
       - name: Compile standalone Runtime SDK consumer
         run: ./gradlew -p examples/runtime-client build --console=plain
@@ -157,6 +158,13 @@ jobs:
           --label "JVM Contracts"
           --require-reports
           "**/build/test-results/test/TEST-*.xml"
+      - name: Summarize staging Canary contracts
+        if: always()
+        run: >-
+          python3 .github/scripts/summarize_junit.py
+          --label "Staging Canary contracts"
+          --require-reports
+          "distribution/server/build/test-results/stagingCanaryTest/TEST-*.xml"
       - name: Upload JVM failure reports
         if: failure()
         uses: actions/upload-artifact@v7.0.1
@@ -165,6 +173,8 @@ jobs:
           path: |
             **/build/test-results/test/**
             **/build/reports/tests/test/**
+            distribution/server/build/test-results/stagingCanaryTest/**
+            distribution/server/build/reports/tests/stagingCanaryTest/**
             build/reports/problems/**
           if-no-files-found: ignore
           retention-days: 7

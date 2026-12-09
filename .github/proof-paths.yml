@@ -1,4 +1,7 @@
 jvm_contracts:
+  - 'distribution/server/src/stagingCanary/**'
+  - 'distribution/server/src/stagingCanaryTest/**'
+  - 'distribution/server/staging-canary.properties'
   - 'runtime_client_jvm/**'
   - 'examples/runtime-client/**'
   - '!scenarios/*/*.py'
@@ -276,6 +279,9 @@ frontend:
   - '.github/actions/setup-node-pnpm/**'
   - '!**/*.md'
 runtime_distribution:
+  - '!distribution/server/src/stagingCanary/**'
+  - '!distribution/server/src/stagingCanaryTest/**'
+  - '!distribution/server/staging-canary.properties'
   - 'transport/java-worker/src/main/**'
   - 'transport/java-worker/build.gradle'
   - 'integrations/worker-loaded-recovery/src/main/**'
@@ -415,6 +421,9 @@ independent_consumer:
   - '.github/actions/setup-node-pnpm/**'
   - '!**/*.md'
 product_coexistence:
+  - '!distribution/server/src/stagingCanary/**'
+  - '!distribution/server/src/stagingCanaryTest/**'
+  - '!distribution/server/staging-canary.properties'
   - '!scenarios/sms-reception-jvm/*.py'
   - '.github/actions/prepare-preview/**'
   - '.github/actions/consume-preview/**'
@@ -461,6 +470,9 @@ product_coexistence:
   - '.github/proof-paths.yml'
   - '!**/*.md'
 sms_reception_preview:
+  - '!distribution/server/src/stagingCanary/**'
+  - '!distribution/server/src/stagingCanaryTest/**'
+  - '!distribution/server/staging-canary.properties'
   - '.github/actions/prepare-preview/**'
   - '.github/actions/consume-preview/**'
   - '.github/actions/setup-node-pnpm/**'

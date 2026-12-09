@@ -131,6 +131,11 @@ in the same directory runs manually.
 SMS + Messages `load-1k` remains an explicit manual `workflow_dispatch` option
 on `.github/workflows/product-coexistence.yml`.
 
+PR changes to the Distribution Canary Java sources, tests or
+`distribution/server/staging-canary.properties` select JVM Contracts.
+Run `./gradlew :distribution:server:stagingCanaryTest` locally to check the
+configured route and the RPC, CSV and debit verdicts against controlled inputs.
+
 External Release Preview observability runs hourly in
 `.github/workflows/staging-hourly-canary.yml` (`cron: '15 * * * *'` and
 `workflow_dispatch`, using the Distribution Java Canary and the
