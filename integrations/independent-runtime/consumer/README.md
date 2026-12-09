@@ -79,7 +79,8 @@ deployed Runtime's release record. Example nonsecret coordinates:
 }
 ```
 
-Dispatch Independent Runtime Consumer Nightly from `main` with `target=gcp`.
+To run the original invoice example, dispatch **Public Runtime Acceptance**
+from `main` with `mode=legacy` and `target=gcp`.
 Each run downloads the deployment's pinned SDK, verifies its commit and
 digest and uses two stable Worker aliases with new per-run message IDs.
 From a trusted runner with the same three environment values and verified SDK:
@@ -92,12 +93,11 @@ python3 "xa-mass-worker-sdk-$version/examples/independent-runtime/run.py" \
 
 Only the public HTTPS and WSS endpoints are needed. Across serial runs the
 stable Worker IDs and the RPC Task ID repeat, while run IDs and message IDs
-differ. In **Public Runtime Acceptance**, manual `mode=nightly` runs the mixed
-workload and `mode=legacy` runs the selected Release's original example. Pick
-`target=local` for an isolated Runtime or `target=gcp` for the deployed pin.
-The transitional `INDEPENDENT_GCP_SCHEDULE` variable selects the existing
-scheduled example only during cutover. Historical v4.15 artifacts retain the
-manual local path and v4.16 artifacts retain their two Java Hosts.
+differ. Each night the [mixed workload](#public-runtime-acceptance) exercises
+the same invoice channel while the restricted Batch Checks Task waits for its
+Android Worker. To run it manually, use `mode=nightly` with `target=local` for
+an isolated Runtime or `target=gcp` for the deployment pin. The `legacy` mode
+supports v4.15 locally and Provider-enabled releases from v4.16 on GCP.
 
 ## Follow the consumer code
 

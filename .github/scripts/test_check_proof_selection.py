@@ -96,6 +96,31 @@ class ProofSelectionContractTest(unittest.TestCase):
                         "run_acceptance.py --scenario lifecycle --port 18420 --root"):
             self.assertIn(command, sms)
 
+    def test_public_acceptance_routes_each_cron_to_one_workload(self):
+        workflows = proof_selection.ROOT / ".github/workflows"
+        scheduled = {}
+        for path in workflows.glob("*.yml"):
+            body = path.read_text(encoding="utf-8")
+            if "  schedule:" in body and ("distribution.canary.StagingCanary" in body
+                                          or "run_independent_runtime.py release" in body):
+                scheduled[path.name] = body
+        self.assertEqual({"independent-runtime-nightly.yml"}, set(scheduled))
+        triggers, jobs = scheduled["independent-runtime-nightly.yml"].split("\njobs:\n", 1)
+        routes = {"hourly": "15 * * * *", "nightly": "43 18 * * *"}
+        self.assertCountEqual(routes.values(), re.findall(r"^    - cron: '([^']+)'", triggers, re.M))
+        for job, cron in routes.items():
+            with self.subTest(job=job):
+                body = re.search(rf"(?ms)^  {job}:\n(.*?)(?=^  [\w-]+:|\Z)", jobs).group(1)
+                self.assertEqual([cron], re.findall(r"github.event.schedule == '([^']+)'", body))
+                self.assertIn(f"github.event_name == 'workflow_dispatch' && inputs.mode == '{job}'", body)
+        for job in ("released-consumer", "staged-consumer"):
+            with self.subTest(job=job):
+                body = re.search(rf"(?ms)^  {job}:\n(.*?)(?=^  [\w-]+:|\Z)", jobs).group(1)
+                guard = re.search(r"^    if: (.*)$", body, re.M).group(1)
+                self.assertIn("github.event_name == 'workflow_dispatch'", guard)
+                self.assertIn("inputs.mode == 'legacy'", guard)
+                self.assertNotIn("schedule", guard)
+
     def test_single_path_selects_its_evidence_and_producers(self):
         filters = proof_selection.load_filters()
         examples = [

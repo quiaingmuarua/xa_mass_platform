@@ -2,7 +2,8 @@ name: Public Runtime Acceptance
 
 on:
   schedule:
-    - cron: '43 18 * * *' # Existing released consumer until the public cutover.
+    - cron: '15 * * * *' # Standing fleet, hourly
+    - cron: '43 18 * * *' # Mixed supply, 02:43 Asia/Shanghai
   workflow_dispatch:
     inputs:
       mode:
@@ -45,7 +46,10 @@ permissions:
 
 jobs:
   hourly:
-    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.mode == 'hourly'
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      ((github.event_name == 'schedule' && github.event.schedule == '15 * * * *') ||
+      (github.event_name == 'workflow_dispatch' && inputs.mode == 'hourly'))
     name: Standing fleet RPC and Batch Checks
     concurrency:
       group: staging-hourly-canary
@@ -104,7 +108,10 @@ jobs:
 
   nightly:
     name: External Java and Android supply
-    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.mode == 'nightly'
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      ((github.event_name == 'schedule' && github.event.schedule == '43 18 * * *') ||
+      (github.event_name == 'workflow_dispatch' && inputs.mode == 'nightly'))
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     environment: release-preview-load
@@ -208,7 +215,7 @@ jobs:
       group: public-runtime-nightly-local
       cancel-in-progress: false
     name: Local released Runtime and external Java consumers
-    if: (github.event_name == 'schedule' && vars.INDEPENDENT_GCP_SCHEDULE != 'true') || (github.event_name == 'workflow_dispatch' && inputs.mode == 'legacy' && inputs.target != 'gcp')
+    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'legacy' && inputs.target != 'gcp'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     services:
@@ -237,10 +244,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ inputs.release_tag }}
         run: |
-          options=()
-          if [[ "$GITHUB_EVENT_NAME" == schedule ]]; then options+=(--scheduled); fi
           python3 .github/scripts/run_independent_runtime.py release \
-            --repository "$GITHUB_REPOSITORY" --tag "$RELEASE_TAG" "${options[@]}" \
+            --repository "$GITHUB_REPOSITORY" --tag "$RELEASE_TAG" \
             --redis-url redis://127.0.0.1:6379/0 --output build/independent-runtime/summary.json
       - name: Upload release identity and consumer evidence
         if: always()
@@ -256,7 +261,7 @@ jobs:
       group: public-runtime-nightly-gcp
       cancel-in-progress: false
     name: CI Workers on deployed staging Runtime
-    if: github.ref == 'refs/heads/main' && ((github.event_name == 'schedule' && vars.INDEPENDENT_GCP_SCHEDULE == 'true') || (github.event_name == 'workflow_dispatch' && inputs.mode == 'legacy' && inputs.target == 'gcp'))
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.mode == 'legacy' && inputs.target == 'gcp'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     environment: release-preview-load

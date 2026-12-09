@@ -11,7 +11,7 @@ Status: current repository proof-lane registry entrypoint.
 | A developer's ability to extend a running platform using the published SDK | [Independent Runtime Consumer](doc/testing/proof-registry.md#independent_consumer) starts with two Provider Workers already online. The same RPC preparation goes from denied to admitted after the Project binding changes. The Consumer reconciles each invoice with the selected Worker's receipt and takes a delayed result by its original message ID. |
 | A delivered product or Android application | Product Coexistence and SMS Reception Preview run their own business assertions on one verified Preview ZIP. Android APK Assembly builds the external app; [Android Worker Proof](integrations/android-worker-proof/README.md) exercises it on the Emulator. |
 | Behavior under load, faults or prolonged execution | [Loaded Recovery](integrations/worker-loaded-recovery/README.md), [Convergence Health](integrations/worker-convergence-health/README.md), the 1k Dynamic Matching run and Scenario Nightly cover recovery, perturbation and retention. Worker Call Performance measures trends, A/B comparisons and explicitly selected external workloads. |
-| The deployed service | Staging Hourly Canary checks the standing fleet and product workloads. Independent Consumer in GCP mode checks whether a new runner can supply Workers to the deployed channel. |
+| The deployed service | Public Runtime Acceptance checks standing-fleet RPC and Batch Checks hourly. Nightly, a fresh runner supplies Java and Android Workers, executes invoices and completes two routed Tasks across one App outage. |
 
 Proof CI selects jobs by the change. The candidate producers identify the bytes
 their consumers must use, Proof Gate checks their results, and Release promotion
@@ -136,11 +136,13 @@ PR changes to the Distribution Canary Java sources, tests or
 Run `./gradlew :distribution:server:stagingCanaryTest` locally to check the
 configured route and the RPC, CSV and debit verdicts against controlled inputs.
 
-External Release Preview observability runs hourly in
-`.github/workflows/staging-hourly-canary.yml` (`cron: '15 * * * *'` and
-`workflow_dispatch`, using the Distribution Java Canary and the
-`release-preview-load` GitHub Environment, outside PR Proof Gate and Release
-promotion). A pre-funded `operator` checks the scheduling state of the standing
+[Public Runtime Acceptance](.github/workflows/independent-runtime-nightly.yml)
+runs on `main` in the `release-preview-load` Environment. Its hourly and nightly
+GCP jobs have separate concurrency groups. Both publish `summary.json` and
+`summary.md` with seven-day retention.
+
+At minute 15 of every hour, the Distribution Java Canary runs with a 10-minute
+budget. A pre-funded `operator` checks the scheduling state of the standing
 `persistent-workers` and `staging-java-workers` Groups over public HTTPS. Both
 business calls use the registration Handler in `staging-java-workers`. The Canary
 verifies the pre-provisioned raw RPC channel's Project (`staging-rpc`), owner,
@@ -154,12 +156,11 @@ Checks also verifies the frozen Task contract, approval, terminal state, three
 CSV exports and the recorded debit.
 GitHub Actions publishes counts and verdicts. [Staging canary setup](distribution/server/README.md#hourly-staging-canary)
 
-**Public Runtime Acceptance** has a standing-fleet hourly workload and a mixed
-nightly workload. The [release procedure](distribution/server/RELEASE-4.17.md)
-gates the schedule change on manual public receipts. Use `mode=hourly` for the
-standing fleet, `mode=nightly` with `target=local|gcp` for Java and Android, or
-`mode=legacy` for the original shipped Java example. The protected deployment
-record selects the SDK and matching Android source in GCP.
+The mixed workload runs at 18:43 UTC (02:43 Asia/Shanghai) with a 45-minute
+budget. The protected deployment record pins the SDK and Android source commit.
+For a manual run, select `mode=hourly` for the standing fleet, `mode=nightly`
+with `target=local|gcp` for mixed supply, or `mode=legacy` for the original
+Java-only release example.
 
 Nightly uses one API 33 Emulator with three independent applications and eight
 Java Worker identities. During one App's outage the ordinary finite Task must
