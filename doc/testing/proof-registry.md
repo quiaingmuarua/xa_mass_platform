@@ -22,6 +22,7 @@ contracts and architecture guards.
 
 | Proven boundary | Conditions that distinguish the claim |
 | --- | --- |
+| Staging Canary configuration and verdicts | The Distribution Canary suite reads the deployed configuration template and uses controlled replies to check restricted routing, executor identity, result correlation, CSV contents and the original debit. The hourly run supplies the live fleet and ledger evidence. |
 | Matching admission and correlation | Complete Catalog admission precedes resource access; immutable queries are normalized once and correlated in input order. Unsupported inputs fail, IDs remain call-local, and address/exclusion filtering does not trigger replacement takes. |
 | Pool and function effects | Immutable occurrences include equal-value reinsertion; concurrent consumption/capacity, Group isolation and lazy expiry remain local. Earlier function/Pool effects survive later failure. Failed refill qualification admits no stock; declared fixed-window rules qualify independent Pools at refill, and its take performs no Facts read. |
 | Fixed Matching composition | Properties, Catalog and refill coordination retain distinct responsibilities, one stable interface pair and independently closed connection. No-Pool Identity/Phone need no startup I/O; failed startup never closes the Server-owned client. Literal Proof values, ALL/PAGED rotation and empty-demand cursor cleanup do not imply deduplication or background expiry. |
@@ -261,6 +262,7 @@ physical effects. State and permission edge cases remain Android Host tests.
 - **Primary proof:** [Independent Runtime Consumer](../../integrations/independent-runtime/consumer/README.md) builds an external Java Caller and two Java Worker applications from the candidate SDK's Maven repository.
 - **Local candidate:** the Consumer already has a Project grant, and both Provider Workers have reported their distinct IDs and reached HOT before the administrator registers the cohort TARGET Pool. RPC preparation initially fails on the Project binding. Replacing the same Project's bindings, preserving its targeted binding, makes the same preparation succeed. The original Caller credential and running Hosts execute the invoices. The Java Caller reconciles the Worker IDs, per-run messages and amounts with the Host receipts and consumes the delayed result.
 - **Public deployment:** the same execution phase uses the configured channel and accounts. New runner processes and fresh messages establish access from outside the deployment. Pool algorithms, physical reconnect counts and capacity have their own proofs.
+- **Build failure evidence:** when the packaged Caller or Worker fails to build, the runner records a bounded diagnostic in `summary.json`. A recognized Gradle cause and an explicitly reported task are independent evidence. A run stopped here has yet to exercise Worker registration or invoice routing.
 
 ## runtime_distribution
 

@@ -8,7 +8,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import check_proof_selection as proof_selection
-from explain_proof_selection import prerequisites
+from explain_proof_selection import explain, prerequisites
 
 
 class ProofSelectionContractTest(unittest.TestCase):
@@ -103,6 +103,7 @@ class ProofSelectionContractTest(unittest.TestCase):
              {"independent_consumer"}, {"candidate_distributions"}),
             ("distribution/server/staging_runtime_proof.py", {"runtime_distribution"}, {"candidate_distributions"}),
             ("scenarios/sms-reception-jvm/run_acceptance.py", {"sms_reception_preview"}, {"candidate_preview"}),
+            ("distribution/server/staging-canary.properties", {"jvm_contracts"}, set()),
             ("distribution/worker-sdk/build.gradle", {"android_consumer", "independent_consumer"},
              {"android_apk", "candidate_distributions"}),
             ("TESTING.md", set(), set()),
@@ -112,6 +113,18 @@ class ProofSelectionContractTest(unittest.TestCase):
                 actual = proof_selection.selected_lanes(path, filters)
                 self.assertEqual(lanes, actual)
                 self.assertEqual(producers, {job for job, active in prerequisites(actual).items() if active})
+
+    def test_canary_and_packaged_config_changes_select_both_owners(self) -> None:
+        paths = [
+            "distribution/server/staging-canary.properties",
+            "distribution/server/src/main/dist/examples/consumer-business/runtime.yaml",
+        ]
+        with patch("explain_proof_selection.changed_paths", return_value=paths), patch("builtins.print") as output:
+            explain("origin/main")
+        output.assert_any_call("selectedLanes=jvm_contracts,product_coexistence,runtime_distribution,sms_reception_preview")
+        output.assert_any_call("candidate_distributions=selected")
+        output.assert_any_call("candidate_preview=selected")
+        output.assert_any_call("android_apk=skipped")
 
     def test_repository_files_follow_uncommitted_moves(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

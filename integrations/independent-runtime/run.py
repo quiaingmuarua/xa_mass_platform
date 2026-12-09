@@ -266,7 +266,36 @@ def caller_diagnostic(tail, stage):
     return None
 
 
-def failure_diagnostics(logs):
+def gradle_failure(tail):
+    # Use Gradle's own failure section. Source lines and the last scheduled task do not identify a cause.
+    task = r":(?:caller|worker):(?:compileJava|processResources|classes|jar|startScripts|installDist|verifyReleaseDependencies)"
+    log = "\n" + tail.replace("\r\n", "\n")
+    result = {"failureKind": "unknown"}
+    _, heading, problem = ("\n" + log).rpartition("\n* What went wrong:\n")
+    problem = problem.partition("\n* ")[0] if heading else ""
+    failed = re.search(rf"^Execution failed for task '({task})'\.$", problem, re.MULTILINE)
+    if not failed:
+        failed = re.search(rf"^> Task ({task}) FAILED$", log, re.MULTILINE)
+    if failed:
+        result["failedTask"] = failed[1]
+
+    if re.search(r"^[ \t]*> Could not resolve all (?:files|dependencies|artifacts|task dependencies) for configuration ",
+                 problem, re.MULTILINE):
+        result["failureKind"] = "dependency-resolution"
+    elif failed and failed[1].endswith(":compileJava") and re.search(
+            r"^> Compilation failed; see the compiler ", problem, re.MULTILINE):
+        result["failureKind"] = "compilation"
+    elif failed and failed[1].endswith(":verifyReleaseDependencies") and re.search(
+            r"^> (?:Unexpected XA Mass modules in (?:caller|worker)|Resolved com\.xa\.mass:[\w.:-]+ differs from the SDK ZIP)$",
+            problem, re.MULTILINE):
+        result["failureKind"] = "sdk-dependency-verification"
+    elif (not heading and re.search(r'^Exception in thread "main" ', log, re.MULTILINE)
+          and re.search(r"^[ \t]+at org\.gradle\.wrapper\.(?:Download|Install)(?:\$1)?\.", log, re.MULTILINE)):
+        result["failureKind"] = "wrapper-bootstrap"
+    return result
+
+
+def failure_diagnostics(logs, stage, gradle_exit):
     # JVM logs may contain credentials or payloads. Export only types and the caller's checked fields.
     result = {}
     for path in sorted(logs.glob("*.log")):
@@ -274,8 +303,14 @@ def failure_diagnostics(logs):
             stream.seek(max(0, path.stat().st_size - 32768))
             tail = stream.read().decode("utf-8", "replace")
         classes = set(re.findall(r"\b(?:[a-z]\w*\.)+[A-Z]\w*(?:Exception|Error)\b", tail))
+        if path.stem == "gradle":
+            classes &= {"java.io.IOException", "java.net.ConnectException", "java.net.SocketTimeoutException",
+                        "java.net.UnknownHostException", "java.lang.RuntimeException", "org.gradle.api.GradleException"}
         result[path.stem] = {"bytes": path.stat().st_size, "exceptionClasses": sorted(classes)[:10]}
-        if path.stem in ("provision", "bind", "execute"):
+        if path.stem == "gradle" and stage == "build-consumers":
+            # A launch failure or timeout can leave an incomplete log. Only attribute a confirmed nonzero exit.
+            result[path.stem].update(gradle_failure(tail) if gradle_exit not in (None, 0) else {"failureKind": "unknown"})
+        elif path.stem in ("provision", "bind", "execute"):
             diagnostic = caller_diagnostic(tail, path.stem)
             if diagnostic:
                 result[path.stem]["caller"] = diagnostic
@@ -489,6 +524,7 @@ def run(args, report):
             report["lastCompletedStage"] = "execute"
             report["stage"] = "cleanup"
         finally:
+            gradle_exit = processes["gradle"].poll() if "gradle" in processes else None
             cleanup["processStops"] = {}
             for name, proc in reversed(processes.items()):
                 try:
@@ -509,7 +545,7 @@ def run(args, report):
                 except Exception as error:
                     cleanup["errors"].append(f"Redis cleanup failed ({type(error).__name__})")
             if report["stage"] != "cleanup" or cleanup["errors"]:
-                report["diagnostics"] = failure_diagnostics(logs)
+                report["diagnostics"] = failure_diagnostics(logs, report["stage"], gradle_exit)
                 report["knownIds"] = known_ids(work)
     require(not cleanup["errors"], "Cleanup incomplete")
     report["lastCompletedStage"] = "cleanup"

@@ -42,6 +42,10 @@ XA Mass JARs with the repository bytes. It starts the consumer profile with a
 private SQLite control plane and an initial administrator. It removes its
 processes, private files and exact Redis scope on exit. Inspect `summary.json`
 for the stage, artifact identity, routing evidence and cleanup result.
+On a failed build, `diagnostics.gradle.failureKind` identifies a recognized
+Gradle failure or reports `unknown` when the log provides insufficient evidence.
+`failedTask` appears when Gradle explicitly identifies a known Caller or Worker
+task. Both fields use fixed values.
 
 ## Run on a deployed Runtime
 

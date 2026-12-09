@@ -20,6 +20,7 @@ dependencies {
     stagingCanaryTestRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 tasks.register('stagingCanaryTest', Test) {
+    inputs.file(layout.projectDirectory.file('staging-canary.properties')).withPathSensitivity(PathSensitivity.RELATIVE)
     testClassesDirs = sourceSets.stagingCanaryTest.output.classesDirs
     classpath = sourceSets.stagingCanaryTest.runtimeClasspath
     useJUnitPlatform()

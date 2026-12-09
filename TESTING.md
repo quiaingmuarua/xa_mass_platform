@@ -131,6 +131,11 @@ in the same directory runs manually.
 SMS + Messages `load-1k` remains an explicit manual `workflow_dispatch` option
 on `.github/workflows/product-coexistence.yml`.
 
+PR changes to the Distribution Canary Java sources, tests or
+`distribution/server/staging-canary.properties` select JVM Contracts.
+Run `./gradlew :distribution:server:stagingCanaryTest` locally to check the
+configured route and the RPC, CSV and debit verdicts against controlled inputs.
+
 External Release Preview observability runs hourly in
 `.github/workflows/staging-hourly-canary.yml` (`cron: '15 * * * *'` and
 `workflow_dispatch`, using the Distribution Java Canary and the
@@ -157,6 +162,8 @@ channel. Their local receipts identify each execution. The first public acceptan
 compares two serial manual runs for stable Worker and Task IDs and fresh messages.
 The daily schedule (02:43 Asia/Shanghai) selects GCP once the deployment gate is
 enabled. The Independent Runtime Consumer job uses the local target for candidate acceptance.
+If the job stops at `build-consumers`, inspect `diagnostics.gradle` in the
+candidate's `summary.json` for the failure category and any identified task.
 
 
 ## Proof Model
