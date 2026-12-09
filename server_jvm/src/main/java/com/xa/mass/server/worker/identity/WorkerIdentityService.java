@@ -6,6 +6,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import org.jspecify.annotations.Nullable;
 
 public final class WorkerIdentityService {
 
@@ -16,6 +18,10 @@ public final class WorkerIdentityService {
 
     /** Prepare has already checked Group and default Endpoint before entering here. */
     public List<String> registerAll(String workerGroupId, List<String> registrationKeys) {
+        return registerAll(workerGroupId, registrationKeys, null);
+    }
+
+    public List<String> registerAll(String workerGroupId, List<String> registrationKeys, @Nullable String providerUserId) {
         String operation = "workerIdentity.registerAll";
         requireNonBlank(workerGroupId, "workerGroupId", operation);
         if (registrationKeys == null || registrationKeys.isEmpty() || registrationKeys.size() > 100
@@ -25,7 +31,8 @@ public final class WorkerIdentityService {
         }
         registrationKeys.forEach(key -> requireNonBlank(key, "registrationKey", operation));
         try {
-            List<String> workerIds = registry.registerAll(workerGroupId, registrationKeys);
+            List<String> workerIds = providerUserId == null ? registry.registerAll(workerGroupId, registrationKeys)
+                    : registry.registerAll(workerGroupId, registrationKeys, providerUserId);
             if (workerIds.size() != registrationKeys.size()
                     || workerIds.stream().anyMatch(id -> !isCanonicalUuid(id))) {
                 throw failure(ServerErrorCode.WORKER_IDENTITY_CONFLICT, operation,
@@ -37,6 +44,11 @@ public final class WorkerIdentityService {
         } catch (RuntimeException error) {
             throw failure(ServerErrorCode.WORKER_IDENTITY_UNAVAILABLE, operation, null, error);
         }
+    }
+
+    /** Missing entries denote trusted Host identities. Called with descriptor-confirmed, bounded IDs. */
+    public CompletableFuture<Map<String, String>> providerOwners(String group, List<String> workerIds) {
+        return registry.providerOwners(group, workerIds);
     }
 
     public void deleteGroup(String workerGroupId) {

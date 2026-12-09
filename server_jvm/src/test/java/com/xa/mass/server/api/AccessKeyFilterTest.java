@@ -53,4 +53,36 @@ class AccessKeyFilterTest {
         assertThat(AccessKeyFilter.exemptTemplate("POST", "/api/v1/worker-delivery/endpoint-managers/{endpointManagerId}/direct-calls")).isFalse();
         assertThat(AccessKeyFilter.exemptTemplate("GET", "/api/v1/worker-groups/{workerGroupId}/workers:prepare")).isFalse();
     }
+
+    @Test void onlyAnAuthenticatedProviderCanEstablishAnUpgradeSession(@org.junit.jupiter.api.io.TempDir java.nio.file.Path tmp) throws Exception {
+        var admission = new com.xa.mass.server.worker.preparation.WorkerProviderAdmission("supply");
+        var projects = new com.xa.mass.server.project.ProjectDirectory(
+                new com.xa.mass.server.project.ProjectAssemblyProperties(List.of()), List.of());
+        try (var users = TaskCallers.writableDevelopmentDirectory(tmp, projects)) {
+            var admin = users.findCaller("1000");
+            users.update(admin, "1002", new UserDirectory.UpdateUser("Provider", "operator", List.of(), true));
+            var client = MockMvcBuilders.standaloneSetup(new Routes(),
+                            new com.xa.mass.server.api.v1.controller.WorkerProviderSessionController(admission))
+                    .setControllerAdvice(new ApiExceptionHandler()).setCustomArgumentResolvers(TaskCallerHttpConfiguration.resolver())
+                    .addFilters(new AccessKeyFilter(users, JsonMapper.builder().build(), admission)).build();
+            String path = "/api/v1/worker-provider/session";
+            client.perform(get(path)).andExpect(status().isUnauthorized());
+            client.perform(get(path).header("Authorization", "Bearer " + TaskCallers.devKey("1000")))
+                    .andExpect(status().isForbidden());
+            client.perform(get(path).header("Authorization", "Bearer " + TaskCallers.devKey("1002")))
+                    .andExpect(status().isNoContent()).andExpect(header().string("X-XA-Provider-User", "1002"));
+            for (String action : List.of("prepare", "prepare-batch"))
+                client.perform(post("/api/v1/worker-groups/supply/workers:" + action)).andExpect(status().isUnauthorized());
+            client.perform(post("/api/v1/worker-groups/trusted/workers:prepare")).andExpect(status().isOk());
+            client.perform(post("/api/v1/worker-groups/trusted/workers:prepare").header("Authorization", "Bearer invalid"))
+                    .andExpect(status().isUnauthorized());
+            var replacement = users.issueAccessKey(admin, "1002").accessKey();
+            client.perform(get(path).header("Authorization", "Bearer " + TaskCallers.devKey("1002")))
+                    .andExpect(status().isUnauthorized());
+            client.perform(get(path).header("Authorization", "Bearer " + replacement))
+                    .andExpect(status().isNoContent()).andExpect(header().string("X-XA-Provider-User", "1002"));
+            users.update(admin, "1002", new UserDirectory.UpdateUser("Provider", "operator", List.of(), false));
+            client.perform(get(path).header("Authorization", "Bearer " + replacement)).andExpect(status().isForbidden());
+        }
+    }
 }

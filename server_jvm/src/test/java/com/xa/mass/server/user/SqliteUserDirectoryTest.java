@@ -122,7 +122,7 @@ class SqliteUserDirectoryTest {
             var mvc = client(directory);
             mvc.perform(post("/api/v1/users").header("Authorization", bearer("1000"))
                             .contentType(MediaType.APPLICATION_JSON).content("""
-                            {"userId":"userc","displayName":"User C","role":"operator","projectIds":["messages"]}
+                            {"userId":"userc","displayName":"User C","role":"operator","projectIds":[],"workerProvider":true}
                             """))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.userId").value("userc"))
@@ -134,6 +134,7 @@ class SqliteUserDirectoryTest {
                             """))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.displayName").value("User C updated"))
+                    .andExpect(jsonPath("$.workerProvider").value(true))
                     .andExpect(jsonPath("$.projectIds[0]").value("batch-checks"))
                     .andExpect(jsonPath("$.projectIds[1]").value("messages"));
 
@@ -177,6 +178,7 @@ class SqliteUserDirectoryTest {
                         assertThat(user.displayName()).isEqualTo("User C updated");
                         assertThat(user.projectIds()).containsExactly("batch-checks", "messages");
                         assertThat(user.hasAccessKey()).isTrue();
+                        assertThat(user.workerProvider()).isTrue();
                     });
             var cleared = restarted.clearAccessKey(restarted.authenticate(devKey("1000")), "userc");
             assertThat(cleared.hasAccessKey()).isFalse();

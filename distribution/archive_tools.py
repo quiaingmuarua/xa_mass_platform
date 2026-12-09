@@ -354,6 +354,7 @@ SDK_EXAMPLE_FILES = {
     "gradlew", "gradlew.bat", "gradle/wrapper/gradle-wrapper.jar", "gradle/wrapper/gradle-wrapper.properties",
     "caller/src/main/java/nightly/RuntimeCaller.java", "worker/src/main/java/nightly/NightlyWorker.java",
 }
+PROVIDER_GATEWAY_FILES = {f"staging_ingress/{name}" for name in ("__init__.py", "gateway.py", "renderer.py")}
 
 
 def _sdk_require(condition: bool, message: str) -> None:
@@ -437,8 +438,11 @@ def verify_sdk(archive_path: Path, version: str, *, expected_schema: int | None 
         if schema == 2:
             prefix = f"{root}/examples/independent-runtime/"
             files = {name.removeprefix(prefix) for name in names if name.startswith(prefix) and not name.endswith("/")}
-            _sdk_require(SDK_EXAMPLE_FILES <= files, "SDK is missing independent Runtime example files")
-            for name in files - SDK_EXAMPLE_FILES:
+            expected_example = SDK_EXAMPLE_FILES
+            if files & PROVIDER_GATEWAY_FILES or tuple(map(int, version.split("."))) >= (4, 16, 0):
+                expected_example = expected_example | PROVIDER_GATEWAY_FILES
+            _sdk_require(expected_example <= files, "SDK is missing independent Runtime example files")
+            for name in files - expected_example:
                 _sdk_require(name.startswith(("caller/src/main/java/", "worker/src/main/java/")) and name.endswith(".java"),
                              f"Unexpected independent Runtime example file: {name}")
 

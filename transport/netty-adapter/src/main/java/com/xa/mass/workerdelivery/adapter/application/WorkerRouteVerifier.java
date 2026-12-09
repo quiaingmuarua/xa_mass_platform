@@ -9,6 +9,12 @@ public interface WorkerRouteVerifier {
 
     CompletionStage<Decision> verify(String adapterId, String workerId);
 
+    /** Provider identity is authenticated by the trusted ingress on this physical upgrade. */
+    default CompletionStage<Decision> verify(String adapterId, String workerId, String providerUserId) {
+        return providerUserId == null ? verify(adapterId, workerId)
+                : java.util.concurrent.CompletableFuture.completedFuture(Decision.REJECTED);
+    }
+
     record Decision(Status status, Long cooldownUntilMillis) {
         public static final Decision VERIFIED = new Decision(Status.VERIFIED, null);
         public static final Decision REJECTED = new Decision(Status.REJECTED, null);

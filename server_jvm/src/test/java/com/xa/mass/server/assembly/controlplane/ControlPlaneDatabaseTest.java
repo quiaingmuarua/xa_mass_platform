@@ -27,7 +27,7 @@ class ControlPlaneDatabaseTest {
     }
 
     @Test
-    void initializesWalSchemaVersionOneAndSurvivesReopen() throws Exception {
+    void initializesCurrentWalSchemaAndSurvivesReopen() throws Exception {
         Path dbPath = temp.resolve("nested/control-plane.sqlite");
         try (var db = ControlPlaneDatabase.open(dbPath)) {
             assertThat(db.isEnabled()).isTrue();
@@ -119,6 +119,34 @@ class ControlPlaneDatabaseTest {
         }
         assertThatThrownBy(() -> ControlPlaneDatabase.open(incomplete))
                 .isInstanceOf(SQLException.class);
+    }
+
+    @Test
+    void v4UserMigratesWithoutAnImplicitProviderGrant() throws Exception {
+        Path path = temp.resolve("v4.sqlite");
+        try (var db = ControlPlaneDatabase.open(path)) {
+            db.inTransaction(connection -> {
+                try (var sql = connection.createStatement()) {
+                    sql.execute("ALTER TABLE cp_users DROP COLUMN worker_provider");
+                    sql.execute("INSERT INTO cp_roles VALUES ('operator',0,'Operator','[]','own','assigned','/runtime/tasks')");
+                    sql.execute("INSERT INTO cp_users VALUES ('1001',0,'Operator','operator',NULL)");
+                    sql.execute("INSERT INTO cp_user_projects VALUES ('1001',0,'messages')");
+                    sql.execute("PRAGMA user_version=4");
+                }
+                return null;
+            });
+        }
+        try (var upgraded = ControlPlaneDatabase.open(path)) {
+            upgraded.inTransaction(connection -> {
+                try (var sql = connection.createStatement();
+                     var users = sql.executeQuery("SELECT worker_provider, project_id FROM cp_users JOIN cp_user_projects USING (user_id)")) {
+                    assertThat(users.next()).isTrue();
+                    assertThat(users.getBoolean(1)).isFalse();
+                    assertThat(users.getString(2)).isEqualTo("messages");
+                }
+                return null;
+            });
+        }
     }
 
     @Test
@@ -242,7 +270,7 @@ class ControlPlaneDatabaseTest {
     }
 
     @Test
-    void migratesSchemaVersionThreeDatabaseInPlaceToVersionFourWithCpPools() throws Exception {
+    void migratesSchemaVersionThreeDatabaseInPlaceWithCpPools() throws Exception {
         Path v3Path = temp.resolve("v3-upgrade.sqlite");
         try (var connection = DriverManager.getConnection("jdbc:sqlite:" + v3Path);
              var stmt = connection.createStatement()) {

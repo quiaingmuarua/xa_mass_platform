@@ -19,6 +19,8 @@ spring:
 
 xa:
   mass:
+    worker-provider:
+      group-id: ${XA_MASS_WORKER_PROVIDER_GROUP_ID:}
     control-plane:
       database-path: ${XA_MASS_CONTROL_PLANE_DATABASE:}
     task-retention:

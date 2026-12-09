@@ -10,6 +10,7 @@ import static com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.Deliver
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.xa.mass.workerdelivery.adapter.application.WorkerDeliveryAdapter;
+import com.xa.mass.workerdelivery.adapter.application.WorkerRouteVerifier;
 import com.xa.mass.workerdelivery.adapter.application.WorkerRouteVerifier.Decision;
 import com.xa.mass.workerdelivery.adapter.support.ScriptedHttpServer;
 import com.xa.mass.workerdelivery.adapter.support.ScriptedHttpServer.Response;
@@ -47,6 +48,7 @@ import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
@@ -307,16 +309,49 @@ class NettyAdapterContractTest {
         }
     }
 
+    @Test
+    void gatewayIdentityIsBoundToOnePhysicalUpgradeAndOfferedWithItsFirstWorkerId() throws Exception {
+        var remote = new TestRemoteApi();
+        int port = availablePort();
+        var observed = new CopyOnWriteArrayList<String>();
+        var verifier = new WorkerRouteVerifier() {
+            @Override public CompletionStage<Decision> verify(String adapterId, String workerId) {
+                return CompletableFuture.completedFuture(Decision.REJECTED);
+            }
+            @Override public CompletionStage<Decision> verify(String adapterId, String workerId, String provider) {
+                observed.add(workerId + ":" + provider);
+                return CompletableFuture.completedFuture("1002".equals(provider) ? Decision.VERIFIED : Decision.REJECTED);
+            }
+        };
+        try (var adapter = adapter(Protocol.WEBSOCKET, port, remote, verifier)) {
+            adapter.start();
+            try (var first = WebSocketPeer.connect(port, "1002")) {
+                first.send(identity());
+                assertBaselineRequest(first);
+            }
+            try (var next = WebSocketPeer.connect(port)) {
+                next.send(identity());
+                assertThat(codec.decodeDeliveryCommand(next.receive()).messageType()).isEqualTo(WORKER_CONNECTION_CLOSE_EVENT_CODE);
+            }
+            assertThat(observed).containsExactly(WORKER_ID + ":1002", WORKER_ID + ":null");
+        }
+    }
+
     private WorkerDeliveryAdapter adapter(
             Protocol protocol,
             int port,
             TestRemoteApi remoteApi
     ) {
+        return adapter(protocol, port, remoteApi, remoteApi::verifyRoute);
+    }
+
+    private WorkerDeliveryAdapter adapter(Protocol protocol, int port, TestRemoteApi remoteApi,
+                                         WorkerRouteVerifier verifier) {
         NettyWorkerDeliveryAdapterFactory factory =
                 new NettyWorkerDeliveryAdapterFactory(
                         remoteApi.server.baseUri(),
                         Duration.ofSeconds(2),
-                        remoteApi::verifyRoute
+                        verifier
                 );
         return factory.create(
                 protocol.adapterId,
@@ -480,11 +515,14 @@ class NettyAdapterContractTest {
         private volatile WebSocket socket;
 
         private static WebSocketPeer connect(int port) throws Exception {
+            return connect(port, null);
+        }
+
+        private static WebSocketPeer connect(int port, String provider) throws Exception {
             WebSocketPeer peer = new WebSocketPeer();
-            peer.socket = HttpClient.newHttpClient()
-                    .newWebSocketBuilder()
-                    .connectTimeout(Duration.ofSeconds(2))
-                    .buildAsync(
+            var builder = HttpClient.newHttpClient().newWebSocketBuilder().connectTimeout(Duration.ofSeconds(2));
+            if (provider != null) builder.header("X-XA-Provider-User", provider);
+            peer.socket = builder.buildAsync(
                             URI.create(
                                     "ws://127.0.0.1:" + port
                                             + "/api/v1/worker-delivery/"

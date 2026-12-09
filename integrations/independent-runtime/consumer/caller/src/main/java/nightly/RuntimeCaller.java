@@ -25,7 +25,9 @@ import java.util.Set;
 public final class RuntimeCaller {
     private static final String EVENT = "extension.worker.invoice.total";
     private static final String SELECTOR = "worker.invoice.target";
-    private static final String OWNER = "1001";
+    private final String owner = env("CONSUMER");
+    private final String provider = env("PROVIDER");
+    private final String runId = env("RUN_ID");
     private static final List<String> COHORTS = List.of("blue", "amber");
     private static final Gson JSON = new Gson();
     private final URI url = URI.create(env("URL"));
@@ -42,6 +44,7 @@ public final class RuntimeCaller {
     public static void main(String[] args) throws Exception {
         if (args.length != 1) throw new IllegalArgumentException("Expected provision or execute");
         var caller = new RuntimeCaller();
+        require(!caller.owner.equals(caller.provider), "Consumer and Provider must be separate users");
         if (!Set.of("provision", "execute").contains(args[0])) throw new IllegalArgumentException("Unknown command");
         try {
             if ("provision".equals(args[0])) caller.provision();
@@ -86,17 +89,21 @@ public final class RuntimeCaller {
             require(project.equals(createdProject.get("projectId")) && List.of(binding).equals(createdProject.get("poolBindings"))
                     && List.of().equals(createdProject.get("targetedBindings")), "Unexpected Project bindings");
             operation = "operator-create";
-            var user = ops.createUser(OWNER, "Invoice operator", "operator", List.of(project));
-            require(OWNER.equals(user.get("userId")) && "operator".equals(user.get("role"))
+            var user = ops.createUser(owner, "Invoice consumer", "operator", List.of(project), false);
+            require(owner.equals(user.get("userId")) && "operator".equals(user.get("role"))
+                    && Boolean.FALSE.equals(user.get("workerProvider"))
                     && List.of(project).equals(user.get("projectIds")) && Boolean.FALSE.equals(user.get("hasAccessKey")),
                     "Unexpected initial operator grants or key");
+            operation = "provider-create";
+            var supplier = ops.createUser(provider, "Invoice provider", "operator", List.of(), true);
+            require(provider.equals(supplier.get("userId")) && Boolean.TRUE.equals(supplier.get("workerProvider"))
+                    && List.of().equals(supplier.get("projectIds")), "Unexpected Provider grants");
             operation = "key-issue";
-            var key = ops.issueAccessKey(OWNER);
-            Files.createFile(keyFile, PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
-            Files.writeString(keyFile, key);
+            storeKey(keyFile, ops.issueAccessKey(owner));
+            storeKey(Path.of(env("PROVIDER_KEY_FILE")), ops.issueAccessKey(provider));
 
             operation = "channel-prepare";
-            String channel = admin.rpc().prepare(project, group, OWNER, refill());
+            String channel = admin.rpc().prepare(project, group, owner, refill());
             require(channel.matches("rpc-[0-9a-f]{32}"), "Invalid minted channel ID");
             channelTaskId = channel;
             Files.writeString(channelFile, channel, StandardOpenOption.CREATE_NEW);
@@ -111,7 +118,7 @@ public final class RuntimeCaller {
         try (var operator = new RuntimeClient(url, Files.readString(keyFile).strip())) {
             operation = "operator-identity";
             var identity = operator.me();
-            require(identity.userId().equals(OWNER) && identity.roleId().equals("operator")
+            require(identity.userId().equals(owner) && identity.roleId().equals("operator") && !identity.workerProvider()
                     && identity.taskScope().equals("own") && identity.projectScope().equals("assigned")
                     && identity.projectIds().equals(List.of(project)), "Unexpected operator identity or grants");
             var ops = operator.operations();
@@ -120,7 +127,7 @@ public final class RuntimeCaller {
             require(detail.get("task") instanceof Map<?, ?> task && channel.equals(task.get("taskId"))
                     && project.equals(task.get("projectId")) && group.equals(task.get("workerGroupId"))
                     && "PARK_WHEN_IDLE".equals(task.get("idleDisposition"))
-                    && task.get("metadata") instanceof Map<?, ?> metadata && OWNER.equals(metadata.get("userId"))
+                    && task.get("metadata") instanceof Map<?, ?> metadata && owner.equals(metadata.get("userId"))
                     && "raw".equals(metadata.get("server.inputOwner"))
                     && task.get("refill") instanceof List<?> saved && saved.size() == COHORTS.size()
                     && Set.copyOf(saved).equals(Set.copyOf(refill())), "Unexpected channel ownership or stored supply");
@@ -130,13 +137,13 @@ public final class RuntimeCaller {
             Map<String, String> workers = awaitWorkers(ops, witnesses);
             var rpc = operator.rpc();
             operation = "selector-denial";
-            var bypass = new Rpc.Item("rejected-item", EVENT, Map.of("nonce", "rejected", "amounts", List.of(1)),
+            var bypass = new Rpc.Item("rejected-" + runId, EVENT, Map.of("nonce", "rejected-" + runId, "amounts", List.of(1)),
                     Map.of("executorName", "workerId", "input", workers.get("blue")));
             messageId = bypass.messageId();
             expectRejected(400, 12001, () -> rpc.call(channel, List.of(bypass), Duration.ofSeconds(1)));
 
-            var blue = new Invoice("blue", "blue-invoice", List.of(1099, 501, -125), 1475);
-            var amber = new Invoice("amber", "amber-invoice", List.of(610, 1200), 1810);
+            var blue = new Invoice("blue", runId + "-blue", List.of(1099, 501, -125), 1475, false);
+            var amber = new Invoice("amber", runId + "-amber", List.of(610, 1200), 1810, false);
             operation = "invoice-call";
             messageId = null;
             var results = rpc.call(channel, List.of(blue.item(), amber.item()), Duration.ofSeconds(30));
@@ -146,7 +153,7 @@ public final class RuntimeCaller {
                 routeChecks.add(invoice.verify(results.get(messageId), workers.get(invoice.cohort()), witnesses));
             }
 
-            var delayed = new Invoice("blue", "delayed", List.of(25, 75, 100), 200);
+            var delayed = new Invoice("blue", runId + "-delayed", List.of(25, 75, 100), 200, true);
             operation = "delayed-call";
             messageId = delayed.messageId();
             var first = rpc.call(channel, List.of(delayed.item()), Duration.ofMillis(1)).get(delayed.messageId());
@@ -170,7 +177,8 @@ public final class RuntimeCaller {
             }
             System.out.println(JSON.toJson(Map.of("passed", true, "cohortsVerified", COHORTS, "resultsVerified", routeChecks.size(),
                     "delayedTakeVerified", true, "adminDenied", true, "workerIdDenied", true,
-                    "channelTaskId", channel, "rejectedMessageId", bypass.messageId(), "routeChecks", routeChecks)));
+                    "channelTaskId", channel, "rejectedMessageId", bypass.messageId(), "routeChecks", routeChecks,
+                    "workerIdsByCohort", workers)));
         }
     }
 
@@ -182,30 +190,20 @@ public final class RuntimeCaller {
                 Path path = witnesses.resolve(cohort + "-ready.json");
                 if (!ready.containsKey(cohort) && Files.exists(path)) {
                     JsonObject record = JsonParser.parseString(Files.readString(path)).getAsJsonObject();
-                    require(cohort.equals(record.get("cohort").getAsString()), "Worker ready witness has the wrong cohort");
+                    require(cohort.equals(record.get("cohort").getAsString())
+                            && provider.equals(record.get("providerUserId").getAsString()), "Unexpected Worker ready witness");
                     ready.put(cohort, record.get("workerId").getAsString());
                 }
             }
             if (ready.size() == COHORTS.size()) {
                 require(!ready.get("blue").equals(ready.get("amber")), "Cohorts must have different Worker IDs");
-                var visible = new HashMap<String, String>();
-                var preview = ops.runtimeWorkerPreview(group, 10);
-                for (Object row : (List<?>) preview.get("workers")) {
-                    if (row instanceof Map<?, ?> worker && group.equals(worker.get("workerGroupId"))
-                            && worker.get("workerProperties") instanceof Map<?, ?> properties
-                            && properties.get("cohort") instanceof String cohort && worker.get("workerId") instanceof String id) {
-                        visible.put(cohort, id);
-                    }
-                }
-                if (ready.equals(visible)) {
-                    var states = (Map<?, ?>) ops.observeScheduling(group, List.copyOf(ready.values())).get("statesByWorkerId");
-                    if (ready.values().stream().allMatch(id -> "held-hot".equals(states.get(id))
-                            || "hot-score-overdue".equals(states.get(id)))) return ready;
-                }
+                var states = (Map<?, ?>) ops.observeScheduling(group, List.copyOf(ready.values())).get("statesByWorkerId");
+                if (ready.values().stream().allMatch(id -> "held-hot".equals(states.get(id))
+                        || "hot-score-overdue".equals(states.get(id)))) return ready;
             }
             Thread.sleep(150);
         } while (System.nanoTime() < deadline);
-        throw new IllegalStateException("Worker identities, properties and hot state did not converge");
+        throw new IllegalStateException("Expected both runner Hosts to report their IDs and reach hot scheduling state");
     }
 
     private static Rpc.Result awaitResult(Rpc rpc, String channel, String id) throws InterruptedException {
@@ -218,12 +216,12 @@ public final class RuntimeCaller {
         throw new IllegalStateException("Timed out waiting for delayed invoice Result");
     }
 
-    private record Invoice(String cohort, String nonce, List<Integer> amounts, int total) {
+    private record Invoice(String cohort, String nonce, List<Integer> amounts, int total, boolean delayed) {
         String messageId() { return "invoice-" + nonce; }
         String witnessName() { return cohort + "-" + nonce + ".json"; }
 
         Rpc.Item item() {
-            return new Rpc.Item(messageId(), EVENT, Map.of("nonce", nonce, "amounts", amounts),
+            return new Rpc.Item(messageId(), EVENT, Map.of("nonce", nonce, "amounts", amounts, "delayed", delayed),
                     Map.of("executorName", SELECTOR, "input", target(cohort)));
         }
 
@@ -263,6 +261,11 @@ public final class RuntimeCaller {
 
     private static void require(boolean condition, String message) {
         if (!condition) throw new IllegalStateException(message);
+    }
+
+    private static void storeKey(Path path, String key) throws Exception {
+        Files.createFile(path, PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")));
+        Files.writeString(path, key);
     }
 
     private static String env(String name) {

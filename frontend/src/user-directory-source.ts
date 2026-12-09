@@ -77,6 +77,7 @@ const user = z
     displayName: z.string().min(1).max(80),
     role: z.enum(["admin", "operator"]),
     projectIds: z.array(z.string().min(1)).max(100),
+    workerProvider: z.boolean().default(false),
     hasAccessKey: z.boolean()
   })
   .strict();
@@ -85,7 +86,8 @@ const me = z
     userId,
     displayName: z.string().min(1).max(80),
     role,
-    projectIds: z.array(z.string().min(1)).max(100)
+    projectIds: z.array(z.string().min(1)).max(100),
+    workerProvider: z.boolean().default(false)
   })
   .strict();
 const issued = z.object({ userId, accessKey: z.string().refine(isAccessKey) }).strict();
@@ -120,7 +122,8 @@ export class ApiUserDirectorySource implements UserDirectorySource {
         userId: value.userId,
         displayName: value.displayName,
         role: value.role.id,
-        projectIds: value.projectIds
+        projectIds: value.projectIds,
+        workerProvider: value.workerProvider
       },
       role: value.role
     };
@@ -163,7 +166,7 @@ export class ApiUserDirectorySource implements UserDirectorySource {
     }
   }
   async save(caller: TaskCaller, input: ConsoleUser, existingUserId?: string) {
-    const { userId, displayName, role, projectIds } = input;
+    const { userId, displayName, role, projectIds, workerProvider } = input;
     return this.write(
       caller,
       existingUserId === undefined
@@ -172,8 +175,8 @@ export class ApiUserDirectorySource implements UserDirectorySource {
       existingUserId === undefined ? "POST" : "PUT",
       user,
       existingUserId === undefined
-        ? { userId, displayName, role, projectIds }
-        : { displayName, role, projectIds }
+        ? { userId, displayName, role, projectIds, workerProvider }
+        : { displayName, role, projectIds, workerProvider }
     );
   }
   async issueKey(caller: TaskCaller, target: string) {
@@ -229,6 +232,7 @@ export class MockUserDirectorySource implements UserDirectorySource {
       displayName: entry.displayName,
       role: entry.role,
       projectIds: Object.freeze([...entry.projectIds]),
+      workerProvider: entry.workerProvider ?? false,
       hasAccessKey: this.keys.has(entry.userId)
     });
   }
@@ -305,11 +309,18 @@ export class MockUserDirectorySource implements UserDirectorySource {
       throw new Error("已创建用户的 userId 不能修改");
     if (existingUserId === caller.userId)
       throw new Error("请使用其他管理员修改当前登录用户");
+    const previousGrant =
+      this.users.find((entry) => entry.userId === existingUserId)?.workerProvider ??
+      false;
+    const workerProvider = input.workerProvider ?? previousGrant;
+    if (workerProvider !== previousGrant && caller.role !== "admin")
+      throw new TaskApiError(403, "只有管理员可以更改 Worker 接入资格");
     const saved = this.freeze({
       userId,
       displayName,
       role: input.role,
-      projectIds: input.projectIds
+      projectIds: input.projectIds,
+      workerProvider
     });
     this.users =
       existingUserId === undefined

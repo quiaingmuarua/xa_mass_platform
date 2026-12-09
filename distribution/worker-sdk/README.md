@@ -18,8 +18,9 @@ The common JARs are `xa-mass-worker-core` and `xa-mass-worker-delivery-contract`
 Use the packaged Maven repository for `com.xa.mass` coordinates and resolve
 third-party dependencies from their normal repositories. The bundled
 `examples/independent-runtime/` directory contains the Gradle wrapper, two
-standalone Java applications and their runner. Its README describes how to run
-them with the corresponding Runtime archive.
+standalone Java applications and their runner. The [external consumer example](../../integrations/independent-runtime/consumer/README.md)
+uses separate Consumer and Provider credentials with either the corresponding
+Runtime archive and a test TLS gateway, or a deployment pinned to the same Release.
 
 ```powershell
 .\gradlew.bat "-PxaMassVersion=<major.minor.patch>" `

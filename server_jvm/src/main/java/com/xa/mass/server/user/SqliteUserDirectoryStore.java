@@ -111,7 +111,7 @@ class SqliteUserDirectoryStore implements UserDirectoryStore {
             var users = new ArrayList<UserDirectory.SeedUser>();
             try (var statement = connection.createStatement();
                  var rows = statement.executeQuery(
-                         "SELECT user_id, display_name, role_id, access_key_sha256 FROM cp_users ORDER BY ordinal ASC")) {
+                         "SELECT user_id, display_name, role_id, access_key_sha256, worker_provider FROM cp_users ORDER BY ordinal ASC")) {
                 while (rows.next()) {
                     String userId = rows.getString(1);
                     users.add(new UserDirectory.SeedUser(
@@ -119,7 +119,7 @@ class SqliteUserDirectoryStore implements UserDirectoryStore {
                             rows.getString(2),
                             rows.getString(3),
                             List.copyOf(projectsByUser.getOrDefault(userId, List.of())),
-                            rows.getString(4)
+                            rows.getString(4), rows.getBoolean(5)
                     ));
                 }
             }
@@ -155,8 +155,8 @@ class SqliteUserDirectoryStore implements UserDirectoryStore {
                 }
             }
             try (var insertUser = connection.prepareStatement("""
-                    INSERT INTO cp_users(user_id, ordinal, display_name, role_id, access_key_sha256)
-                    VALUES (?, ?, ?, ?, ?)
+                    INSERT INTO cp_users(user_id, ordinal, display_name, role_id, access_key_sha256, worker_provider)
+                    VALUES (?, ?, ?, ?, ?, ?)
                     """);
                  var insertProject = connection.prepareStatement("""
                     INSERT INTO cp_user_projects(user_id, ordinal, project_id)
@@ -169,6 +169,7 @@ class SqliteUserDirectoryStore implements UserDirectoryStore {
                     insertUser.setString(3, user.displayName());
                     insertUser.setString(4, user.role());
                     insertUser.setString(5, user.accessKeySha256());
+                    insertUser.setBoolean(6, user.workerProvider());
                     insertUser.executeUpdate();
                     insertUserProjects(insertProject, user.userId(), user.projectIds());
                 }
@@ -186,14 +187,15 @@ class SqliteUserDirectoryStore implements UserDirectoryStore {
                 nextOrdinal = rows.getInt(1);
             }
             try (var insertUser = connection.prepareStatement("""
-                    INSERT INTO cp_users(user_id, ordinal, display_name, role_id, access_key_sha256)
-                    VALUES (?, ?, ?, ?, ?)
+                    INSERT INTO cp_users(user_id, ordinal, display_name, role_id, access_key_sha256, worker_provider)
+                    VALUES (?, ?, ?, ?, ?, ?)
                     """)) {
                 insertUser.setString(1, user.userId());
                 insertUser.setInt(2, nextOrdinal);
                 insertUser.setString(3, user.displayName());
                 insertUser.setString(4, user.role());
                 insertUser.setString(5, accessKeySha256);
+                insertUser.setBoolean(6, user.workerProvider());
                 insertUser.executeUpdate();
             }
             if (!user.projectIds().isEmpty()) {
@@ -211,10 +213,11 @@ class SqliteUserDirectoryStore implements UserDirectoryStore {
     void updateUser(UserDirectory.User user) throws IOException {
         run("update control-plane user", () -> database.inTransaction(connection -> {
             try (var update = connection.prepareStatement(
-                    "UPDATE cp_users SET display_name = ?, role_id = ? WHERE user_id = ?")) {
+                    "UPDATE cp_users SET display_name = ?, role_id = ?, worker_provider = ? WHERE user_id = ?")) {
                 update.setString(1, user.displayName());
                 update.setString(2, user.role());
-                update.setString(3, user.userId());
+                update.setBoolean(3, user.workerProvider());
+                update.setString(4, user.userId());
                 if (update.executeUpdate() != 1) {
                     throw new SQLException("User row was not found for update: " + user.userId());
                 }

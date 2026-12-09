@@ -54,10 +54,11 @@ public final class RuntimeClient implements AutoCloseable {
 
     public Identity me() {
         Map<String, Object> body = get("/api/v1/me");
-        if (body.get("role") instanceof Map<?, ?> role) {
+        if (body.get("role") instanceof Map<?, ?> role
+                && body.getOrDefault("workerProvider", false) instanceof Boolean workerProvider) {
             return new Identity(string(body, "userId"), string(body, "displayName"), string(role, "id"),
                     strings(role, "permissions"), string(role, "taskScope"), string(role, "projectScope"),
-                    strings(body, "projectIds"));
+                    strings(body, "projectIds"), workerProvider);
         }
         throw malformed(200, false);
     }

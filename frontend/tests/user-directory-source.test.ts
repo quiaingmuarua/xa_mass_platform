@@ -95,7 +95,8 @@ it("independent API clients authenticate by key and read the shared Server direc
         userId: user.userId,
         displayName: user.displayName,
         role,
-        projectIds: user.projectIds
+        projectIds: user.projectIds,
+        workerProvider: user.workerProvider
       });
     }
     return Response.json(url.endsWith("roles") ? developmentRoles : users);
@@ -110,7 +111,8 @@ it("independent API clients authenticate by key and read the shared Server direc
     userId: "userc",
     displayName: "C",
     role: "operator" as const,
-    projectIds: ["messages"]
+    projectIds: ["messages"],
+    workerProvider: true
   };
   await first.saveUser(user);
   const key = await first.issueAccessKey("userc");
@@ -137,6 +139,7 @@ it("independent API clients authenticate by key and read the shared Server direc
     Authorization: `Bearer ${devKey("1000")}`
   });
   expect(JSON.parse(String(writes[2]![1]!.body))).not.toHaveProperty("userId");
+  expect(JSON.parse(String(writes[2]![1]!.body)).workerProvider).toBe(true);
   for (const [, init] of fetcher.mock.calls)
     expect(String(init?.body ?? "")).not.toContain("xak_");
 });

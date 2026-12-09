@@ -192,6 +192,55 @@ class IndependentRuntimeReleaseTest(unittest.TestCase):
         self.assertEqual((False, "resolve-release", 1), (report["passed"], report["stage"], report["exitCode"]))
         self.assertNotIn("private", self.output.read_text())
 
+    def test_gcp_selects_only_the_pinned_sdk_and_never_starts_another_tag(self):
+        release = self.release()
+        tag = "v4.16.0"
+        release["tag_name"] = tag
+        for asset in release["assets"]:
+            asset["name"] = asset["name"].replace(self.version, tag[1:])
+        responses = [release, {"object": {"type": "commit", "sha": self.commit}}]
+        args = [runner.__file__, "release", "--repository", self.repo, "--target", "gcp", "--output", str(self.output)]
+        env = {"INDEPENDENT_DEPLOYMENT": json.dumps({"version": tag[1:], "gitCommit": self.commit})}
+        with patch.dict("os.environ", env), patch.object(sys, "argv", args), \
+                patch.object(runner, "github", side_effect=responses) as api, \
+                patch.object(runner, "download", return_value=[None, None, "sdk.zip", "d"*64]) as download, \
+                patch.object(runner, "run_example") as execute:
+            runner.main()
+            self.assertIn(f"/releases/tags/{tag}", api.call_args_list[0].args[0])
+            self.assertEqual({"xa-mass-worker-sdk-4.16.0.zip", "xa-mass-worker-sdk-4.16.0.zip.sha256"},
+                             set(download.call_args.args[0]["assets"]))
+            self.assertEqual("gcp", execute.call_args.kwargs["target"])
+            self.assertEqual((None, None), execute.call_args.args[2:4])
+        for invalid in (["--tag", "v4.15.0"], ["--redis-url", "redis://localhost"]):
+            with patch.dict("os.environ", env), patch.object(sys, "argv", args + invalid), \
+                    patch.object(runner, "github") as api, self.assertRaises(runner.InvalidInput):
+                runner.main()
+            api.assert_not_called()
+
+    def test_gcp_child_receives_only_consumer_credentials_and_no_local_services(self):
+        version = "4.16.0"
+        sdk = self.directory / "sdk.zip"
+        root = f"xa-mass-worker-sdk-{version}"
+        with zipfile.ZipFile(sdk, "w") as archive:
+            archive.writestr(f"{root}/manifest.json", json.dumps(
+                {"schemaVersion": 2, "version": version, "gitCommit": self.commit}))
+            archive.writestr(f"{root}/examples/independent-runtime/run.py", "pass")
+        env = {"GH_TOKEN": "private", "INDEPENDENT_DEPLOYMENT": "coordinates",
+               "INDEPENDENT_PROVIDER_KEY": "B", "INDEPENDENT_CONSUMER_KEY": "A"}
+
+        def done(command, *, env, cwd):
+            self.assertIn("gcp", command)
+            self.assertNotIn("--runtime-zip", command)
+            self.assertNotIn("--redis-url", command)
+            self.assertNotIn("GH_TOKEN", env)
+            self.assertEqual("B", env["INDEPENDENT_PROVIDER_KEY"])
+            Path(command[command.index("--output") + 1]).write_text('{"passed":true}')
+            return subprocess.CompletedProcess(command, 0)
+
+        with patch.dict("os.environ", env), patch.object(runner.subprocess, "run", side_effect=done):
+            runner.run_example(version, self.commit, None, None, sdk, runner.sha256(sdk),
+                               None, self.output, target="gcp")
+
     def test_inner_failure_preserves_only_this_attempts_report(self):
         detail = {"passed": False, "stage": "execute", "knownIds": {"channelTaskId": "rpc-" + "a" * 32}}
 

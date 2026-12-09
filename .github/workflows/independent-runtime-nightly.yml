@@ -5,8 +5,13 @@ on:
     - cron: '43 18 * * *' # 02:43 Asia/Shanghai
   workflow_dispatch:
     inputs:
+      target:
+        description: Run in a private local Runtime or use the protected staging deployment
+        type: choice
+        options: [local, gcp]
+        default: local
       release_tag:
-        description: Stable Release tag (empty selects the latest published release)
+        description: Stable Release tag (local defaults to latest, GCP uses the protected deployment pin)
         type: string
         required: false
 
@@ -14,12 +19,13 @@ permissions:
   contents: read
 
 concurrency:
-  group: independent-runtime-nightly-${{ github.ref }}
+  group: independent-runtime-nightly-${{ inputs.target || (vars.INDEPENDENT_GCP_SCHEDULE == 'true' && 'gcp' || 'local') }}
   cancel-in-progress: false
 
 jobs:
   released-consumer:
-    name: Released Runtime and external Java consumers
+    name: Local released Runtime and external Java consumers
+    if: (github.event_name == 'schedule' && vars.INDEPENDENT_GCP_SCHEDULE != 'true') || (github.event_name == 'workflow_dispatch' && inputs.target != 'gcp')
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     services:
@@ -39,12 +45,10 @@ jobs:
       - uses: ./.github/actions/setup-jvm
         with:
           gradle: 'false'
-      - name: Install Redis client if needed
+      - name: Install local TLS gateway and Redis client
         run: |
-          if ! command -v redis-cli >/dev/null; then
-            sudo apt-get update -qq
-            sudo apt-get install -y redis-tools
-          fi
+          sudo apt-get update -qq
+          sudo apt-get install -y nginx openssl redis-tools
       - name: Run the example shipped by the selected immutable Release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -60,6 +64,41 @@ jobs:
         uses: actions/upload-artifact@v7.0.1
         with:
           name: independent-runtime-release-${{ github.run_attempt }}
+          path: build/independent-runtime/*.json
+          retention-days: 7
+          if-no-files-found: warn
+
+  staged-consumer:
+    name: CI Workers on deployed staging Runtime
+    if: github.ref == 'refs/heads/main' && ((github.event_name == 'schedule' && vars.INDEPENDENT_GCP_SCHEDULE == 'true') || (github.event_name == 'workflow_dispatch' && inputs.target == 'gcp'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: release-preview-load
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .github/scripts
+            .github/actions/setup-jvm
+      - uses: ./.github/actions/setup-jvm
+        with:
+          gradle: 'false'
+      - name: Run pinned SDK against the deployed Runtime
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          INDEPENDENT_DEPLOYMENT: ${{ vars.INDEPENDENT_DEPLOYMENT }}
+          INDEPENDENT_CONSUMER_KEY: ${{ secrets.INDEPENDENT_CONSUMER_KEY }}
+          INDEPENDENT_PROVIDER_KEY: ${{ secrets.INDEPENDENT_PROVIDER_KEY }}
+        run: |
+          python3 .github/scripts/run_independent_runtime.py release --target gcp \
+            --repository "$GITHUB_REPOSITORY" --tag "$RELEASE_TAG" --output build/independent-runtime/summary.json
+      - name: Upload release and run evidence
+        if: always()
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: independent-runtime-gcp-${{ github.run_attempt }}
           path: build/independent-runtime/*.json
           retention-days: 7
           if-no-files-found: warn

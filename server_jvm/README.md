@@ -50,7 +50,7 @@ decision source whenever classifying existing or newly requested state:
 | Storage tier | Owns | Decision rule for new state | Read / write pattern |
 | --- | --- | --- | --- |
 | **Redis** (`xa_mass:<scope>:*`) | Kernel Scores, Worker/Group descriptors & bindings, Matching facts and property indexes, active Task/Item/Result, delivery queues, Worker identity/cooldown, user credit ledger | Put here if scheduling, Matching, Worker lifecycle, active Task execution, per-request rate/cooldown or ledger atomicity requires shared state across calls or processes | Owner-local Redis/Lua operations. Matching keeps bounded Pool candidate stock in process memory. |
-| **`control-plane.sqlite`** (optional WAL, `user_version=4`) | Low-frequency runtime-managed Server control-plane directories: `UserDirectory` (`cp_roles`, `cp_users`, `cp_user_projects`), `ProjectDirectory` (`cp_projects`, host Project definitions, plus `cp_project_bootstrap` one-time import marker), and `PoolInstanceDirectory` (`cp_pools`, declarative `ANY` / `WINDOW` / `TARGET` / `QUALITY` Pool Instances) | Put here **only** if it is low-frequency Server control-plane metadata that is managed at runtime (or needs atomic DB persistence beyond declarative YAML), survives restarts independently of active execution and fits in an immutable in-memory snapshot | Loaded/bootstrapped at startup (schemas `v1`, `v2`, and `v3` migrate in place to `v4`); request hot paths read **only** the immutable in-memory snapshot (zero SQLite I/O); rare admin writes commit SQLite first, then swap snapshot |
+| **`control-plane.sqlite`** (optional WAL, `user_version=5`) | Low-frequency runtime-managed Server control-plane directories: `UserDirectory` (`cp_roles`, `cp_users`, `cp_user_projects`), `ProjectDirectory` (`cp_projects`, host Project definitions, plus `cp_project_bootstrap` one-time import marker), and `PoolInstanceDirectory` (`cp_pools`, declarative `ANY` / `WINDOW` / `TARGET` / `QUALITY` Pool Instances) | Put here **only** if it is low-frequency Server control-plane metadata that is managed at runtime (or needs atomic DB persistence beyond declarative YAML), survives restarts independently of active execution and fits in an immutable in-memory snapshot | Loaded/bootstrapped at startup (schemas `v1` through `v4` migrate in place to `v5`); request hot paths read **only** the immutable in-memory snapshot (zero SQLite I/O); rare admin writes commit SQLite first, then swap snapshot |
 | **`task-history.sqlite`** (WAL, `user_version=1`) | Immutable archived finite Task snapshots, Items and Results (`TaskHistoryStore`) | Put here **only** for post-terminal finite Task retention/archive reads | Written by retention archival; read only by explicit `/storage/tasks` history APIs |
 | **YAML / Env / Scenario files** | Process coordinates (ports, Redis URL/scope, Adapters, Endpoints, Pacer presets), declarative host Project topology (`xa.mass.project-assembly.projects`), Redis-scope-bound Matching/window/refill structure, startup seeds and Scenario-owned configuration | Keep here if it is declarative startup topology (without a runtime mutation API), alters process wiring/Redis-scope physical structure, or belongs to a business Scenario | Parsed at startup; Scenarios own their own storage boundaries |
 
@@ -112,24 +112,26 @@ For Task-ID routes, a missing Task returns `400/12002` and the wrong Task type r
 ### Access-key front door
 
 - `AccessKeyFilter` authenticates every `/api/**` request via exactly one `Authorization: Bearer <access key>` header; missing, malformed or unknown keys return `401/18008` with `WWW-Authenticate: Bearer` before routing (so unknown `/api/**` paths also return `401`).
-- Exact method/route exemptions (gateway Worker realm / loopback): `workers:prepare`, `workers:prepare-batch`, `commands:poll`, `workers/{workerId}/results`, `commands:consume`, `results:append`. Static pages, `/docs`, `/reference` and actuator sit outside `/api`.
+- Trusted Host Prepare and Prepare batch can omit the user key outside the configured Provider Group. Prepare requests carrying Authorization are authenticated; [Provider admission](#external-worker-providers) requires Bearer. The remaining exact machine exemptions are `commands:poll`, `workers/{workerId}/results`, `commands:consume`, and `results:append`. Static pages, `/docs`, `/reference` and actuator sit outside `/api`.
 - Each key resolves one immutable per-request `TaskCaller` snapshot (role policy + Project grants) handed to controllers via MVC argument resolver. No request can declare a user, role, grant or service identity. There is no session, password, ThreadLocal or token refresh.
 - Directory updates apply to subsequent requests; admitted work retains its snapshot (including already-issued writes), and user/role/Project/key edits never rewrite Task attribution or creation correlation.
 
 ### User directory and access keys
 
-- `UserDirectory` owns roles (`admin`, `operator`), users, Project grants and lowercase SHA-256 `accessKeySha256` hashes (keys are `xak_` + 32 random base64url bytes; plaintext is never stored or logged; a user without a hash cannot authenticate).
+- `UserDirectory` owns roles (`admin`, `operator`), users, Project grants, the per-user `workerProvider` qualification and lowercase SHA-256 `accessKeySha256` hashes (keys are `xak_` + 32 random base64url bytes; plaintext is never stored or logged; a user without a hash cannot authenticate).
 - **Seed & profile guard**: without `xa.mass.users.seed`, `default`/`preview` load built-in `classpath:users/development-directory.json` (`1000`/`1001`/`1002`, public keys `xak_dev_<userId>`) with a warning. `consumer` sets `xa.mass.users.require-configured-seed=true` and refuses to start with a blank seed unless `control-plane.sqlite` is already populated. Seed grants may reference a currently disabled business Project; loading rejects unknown fields, malformed/duplicate hashes, duplicate users and an admin-less directory.
-- **Control-plane SQLite mode** (`xa.mass.control-plane.database-path` / `XA_MASS_CONTROL_PLANE_DATABASE`): `ControlPlaneDatabase` (`WAL`, `PRAGMA user_version=4`, in-place upgrade from `v1`, `v2`, or `v3`) stores users in `cp_roles`, `cp_users`, `cp_user_projects`, runtime-managed host Projects in `cp_projects` (with `cp_project_bootstrap` recording one-time import), and declarative dynamic Pool Instances in `cp_pools`. An empty user directory imports `xa.mass.users.seed` once atomically without locking or editing the seed file; subsequent restarts load directly from SQLite even if the seed file is removed. Reads and authentication hit only the immutable in-memory snapshot (zero SQLite I/O); writes commit SQLite first, mapping storage errors to `503/18010` without mutating the snapshot.
+- **Control-plane SQLite mode** (`xa.mass.control-plane.database-path` / `XA_MASS_CONTROL_PLANE_DATABASE`): `ControlPlaneDatabase` (`WAL`, `PRAGMA user_version=5`, in-place upgrade from `v1` through `v4`) stores users in `cp_roles`, `cp_users`, `cp_user_projects`, runtime-managed host Projects in `cp_projects` (with `cp_project_bootstrap` recording one-time import), and declarative dynamic Pool Instances in `cp_pools`. An empty user directory imports `xa.mass.users.seed` once atomically without locking or editing the seed file; subsequent restarts load directly from SQLite even if the seed file is removed. Reads and authentication hit only the immutable in-memory snapshot (zero SQLite I/O); writes commit SQLite first, mapping storage errors to `503/18010` without mutating the snapshot.
 - **File / classpath mode** (when control-plane DB path is blank): a `file:` seed holds an exclusive `<file>.lock` sidecar, verifies SHA-256 against the loaded snapshot before atomic temp-file/fsync/replace publication, and returns `409/18009` on external edits (or any write against a read-only `classpath:` seed) and `503/18010` on publication failure.
 
 | Operation | Admission | State effect |
 | --- | --- | --- |
 | `GET /me`, `/users`, `/roles` | Authenticated caller | Return caller/directory views (`hasAccessKey` only, never hashes) |
-| `POST /users` | `users.manage`; new `userId`; declared Projects | Persist user without an access key |
-| `PUT /users/{userId}` | `users.manage`; another existing user | Persist name, role and Projects; preserve key |
+| `POST /users` | `users.manage`; new `userId`; declared Projects | Persist user without an access key. Worker supply defaults to disabled |
+| `PUT /users/{userId}` | `users.manage`; another existing user | Persist name, role and Projects. An explicit `workerProvider` changes supply access; omission preserves the prior value and the access key |
 | `POST /users/{userId}/access-key` | `users.manage`; another existing user | Replace key; return `{userId, accessKey}` once (`Cache-Control: no-store`) |
 | `DELETE /users/{userId}/access-key` | `users.manage`; another existing user | Clear key; subsequent requests return `401` |
+
+Worker Providers can hold zero Project grants. Both `/me` and `/users` expose `workerProvider`. A missing seed field and a migrated pre-v5 database grant no supply access. Key rotation keeps the qualification attached to the same user.
 
 Rejections use `400/18001` (`403/12013` for denied permission). Self-edit is forbidden to prevent self-lockout/escalation; there is no user deletion, registration or key expiry, and `userId` must not be reassigned to another person.
 
@@ -274,6 +276,26 @@ concurrent re-registration is outside this maintenance contract.
 - Existing same-Group Binding wins over a changed default Endpoint; Prepare only initializes absent `COLD` Scores and never overwrites active leases, PAUSE, Platform Properties or Matching facts. Non-identity fields in `workerProperties` are never persisted as Matching facts; transparent reconnect reuses in-memory identity/Endpoint without re-preparing.
 - Responses tag each entry `status=prepared` (`workerId`, `transport`, `endpoint`) or `status=cooldown` (`workerId`, `cooldownUntilMillis`, no endpoint); admission Redis errors return `503`. Identity/Binding resolution is independent of cooldown admission, so denial/failure does not promise zero registration writes. See [Worker Owner](../kernel_jvm/doc/runtime-redis/worker-runtime-redis-shape.md) and [Matching](../worker_matching_jvm/README.md#item-queries-and-pool-maintenance).
 
+### External Worker Providers
+
+An administrator grants `workerProvider` on a User, independently of Project grants.
+The deployment names one supply Group with `xa.mass.worker-provider.group-id`. Its
+single and batch Prepare endpoints accept Provider Bearer, `CLIENT_KEY` and
+`WEBSOCKET`. The supplied credential resolves the user for the whole request.
+For each client registration key the Server writes a namespaced mapping and
+`owner:<workerId>` in the same Group identity HASH and Lua operation. Repeating
+Prepare after an unconfirmed binding reuses that user's ID. Another Provider may
+use the same client key. Removing an offline Worker preserves its identity;
+deleting the Group removes all its identity fields.
+
+On each physical upgrade the trusted TLS gateway authenticates the Provider key
+through the private `GET /api/v1/worker-provider/session` subrequest and supplies
+the authenticated user to the loopback Adapter. The Server checks the first
+Worker identity against its Provider, current Group, Endpoint Binding and
+cooldown before installing a route. Credential rotation or grant withdrawal
+affects subsequent Prepare and upgrade requests. Existing routes use their
+normal lifecycle and the administrative connection-control operation.
+
 ### Worker connection cooldown
 
 - Admin-only `GET/PUT /api/v1/worker-groups/{groupId}/workers/{workerId}/connection-control` manages WebSocket admission cooldown independently of scheduling `PAUSE` and Matching Pools. Only known WebSocket Workers bound to a running Adapter managed by this Runtime can be changed (Polling/Socket targets are rejected before mutation).
@@ -318,7 +340,7 @@ concurrent re-registration is outside this maintenance contract.
 - **Polling vs Adapter-batch identity check**: Polling point reports verify the path Worker's Binding and require its identity in `sourceId`; Adapter-batch Worker execution Reports do **not** perform a Binding lookup or compare `sourceId` against the Worker encoded in `forward` (Kernel Result Routing decodes `forward` for execution evidence without comparing `sourceId`, whereas later outcome observations explicitly check that Worker identity match).
 - **`dst=KERNEL`**: forwards all `ADAPTER -> KERNEL` Serviceability Reports (snapshots, route changes, delivery expiry) without parsing payloads or touching Worker Scores ([Serviceability policy](../kernel_pacer_jvm/doc/dispatch/worker-serviceability-scheduling.md)).
 - **`dst=SYSTEM`**: routes only `platform.adapter.worker-properties.observed` to Properties admission; unknown events are rejected and never wake Direct Call waiters.
-- **Route verification batcher**: one Server-owned bounded queue (default `100000`, `5s` timeout) drained by one virtual thread batches Catalog Binding reads (≤100) plus per-Group cooldown checks for `transport/netty-adapter`. Queue/timeout/Owner errors fail affected verifications without retry.
+- **Route verification batcher**: one Server-owned bounded queue (default `100000`, `5s` timeout) drained by one virtual thread batches Catalog Binding reads (≤100) plus parallel per-Group cooldown and identity-owner reads for those IDs. Queue/timeout/Owner errors fail affected verifications without retry.
 
 ### Direct Calls and Network Observation
 

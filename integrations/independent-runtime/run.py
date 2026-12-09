@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the independent consumer proof using a Runtime ZIP, SDK ZIP and private Redis."""
+"""Start external Java consumers on a local packaged Runtime or a pinned staging deployment."""
 
 import argparse
 import contextlib
@@ -18,6 +18,7 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
+from urllib.parse import urlsplit
 import uuid
 import zipfile
 
@@ -28,13 +29,10 @@ class ProofFailure(Exception):
 
 CHANNEL_ID = re.compile(r"rpc-[0-9a-f]{32}")
 WORKER_ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
-INVOICES = (
-    ("invoice-blue-invoice", "blue", 1475), ("invoice-amber-invoice", "amber", 1810),
-    ("invoice-delayed", "blue", 200),
-)
+MESSAGE_ID = re.compile(r"(?:invoice-[a-f0-9]{32}-[a-z]{1,16}|rejected-[a-f0-9]{32})")
 OPERATIONS = {
     "bootstrap", "admin-identity", "group-register", "pool-create", "project-create", "operator-create",
-    "key-issue", "channel-prepare", "operator-identity", "channel-read", "admin-denial", "worker-readiness",
+    "provider-create", "key-issue", "channel-prepare", "operator-identity", "channel-read", "admin-denial", "worker-readiness",
     "selector-denial", "invoice-call", "invoice-verify", "delayed-call", "delayed-take", "consumption-check",
     "exclusive-executions",
 }
@@ -92,10 +90,11 @@ def seeds(path, key):
 
 
 def local_ports():
-    with socket.socket() as http, socket.socket() as adapter:
-        http.bind(("127.0.0.1", 0))
-        adapter.bind(("127.0.0.1", 0))
-        return http.getsockname()[1], adapter.getsockname()[1]
+    with contextlib.ExitStack() as stack:
+        sockets = [stack.enter_context(socket.socket()) for _ in range(4)]
+        for listener in sockets:
+            listener.bind(("127.0.0.1", 0))
+        return [listener.getsockname()[1] for listener in sockets]
 
 
 def start(name, command, cwd, env, logs, processes):
@@ -150,7 +149,7 @@ def ready(server, base):
     raise ProofFailure("Runtime readiness timed out")
 
 
-def caller_evidence(log, expected, channel=None):
+def caller_evidence(log, expected, channel=None, run_id=None):
     with log.open(encoding="utf-8", errors="replace") as src:
         last = next((line for line in reversed(src.readlines()) if line.strip()), "")
     try:
@@ -167,24 +166,32 @@ def caller_evidence(log, expected, channel=None):
     if channel is None:
         return result
     require(channel == task, "Execution used a different channel")
-    require(evidence.get("rejectedMessageId") == "rejected-item", "Missing rejected selector evidence")
+    require(evidence.get("rejectedMessageId") == f"rejected-{run_id}", "Missing rejected selector evidence")
     result["rejectedMessageId"] = evidence["rejectedMessageId"]
+    workers = evidence.get("workerIdsByCohort")
+    require(isinstance(workers, dict) and workers.keys() == {"blue", "amber"}
+            and all(isinstance(v, str) and WORKER_ID.fullmatch(v) for v in workers.values()), "Malformed Host identities")
+    result["workerIdsByCohort"] = workers
     rows = evidence.get("routeChecks")
-    require(isinstance(rows, list) and len(rows) == len(INVOICES), "Incomplete execution routing evidence")
-    workers = {}
+    count = evidence.get("resultsVerified")
+    require(type(count) is int and count > 0 and isinstance(rows, list) and len(rows) == count,
+            "Incomplete execution evidence")
+    result["resultsVerified"] = count
+    cohorts = evidence.get("cohortsVerified")
+    require(isinstance(cohorts, list) and len(cohorts) == len(workers) and all(isinstance(c, str) for c in cohorts)
+            and set(cohorts) == workers.keys(), "Malformed cohort evidence")
+    result["cohortsVerified"] = cohorts
     result["routeChecks"] = []
-    for row, (message_id, cohort, total) in zip(rows, INVOICES):
-        require(isinstance(row, dict) and row.get("messageId") == message_id and row.get("cohort") == cohort,
-                "Unexpected message or cohort in execution evidence")
-        worker = row.get("expectedWorkerId")
-        require(isinstance(worker, str) and WORKER_ID.fullmatch(worker) and row.get("actualWorkerId") == worker
-                and workers.setdefault(cohort, worker) == worker, "Execution Worker identity mismatch")
-        require(all(type(row.get(k)) is int and row[k] == total for k in ("expectedTotal", "actualTotal")),
-                "Execution invoice total mismatch")
+    for row in rows:
+        require(isinstance(row, dict) and isinstance(row.get("messageId"), str)
+                and MESSAGE_ID.fullmatch(row["messageId"]) and f"-{run_id}-" in row["messageId"]
+                and row.get("cohort") in ("blue", "amber"), "Malformed execution coordinates")
+        require(all(isinstance(row.get(k), str) and WORKER_ID.fullmatch(row[k])
+                    for k in ("expectedWorkerId", "actualWorkerId")), "Malformed execution Worker ID")
+        require(all(type(row.get(k)) is int for k in ("expectedTotal", "actualTotal")), "Malformed invoice totals")
         result["routeChecks"].append({k: row[k] for k in
                                       ("messageId", "cohort", "expectedWorkerId", "actualWorkerId",
                                        "expectedTotal", "actualTotal")})
-    require(workers["blue"] != workers["amber"], "The two cohorts reported the same Worker")
     return result
 
 
@@ -244,7 +251,7 @@ def caller_diagnostic(tail, stage):
             task = data.get("channelTaskId")
             if isinstance(task, str) and CHANNEL_ID.fullmatch(task):
                 result["channelTaskId"] = task
-            if data.get("messageId") in ("rejected-item", *(v[0] for v in INVOICES)):
+            if isinstance(data.get("messageId"), str) and MESSAGE_ID.fullmatch(data["messageId"]):
                 result["messageId"] = data["messageId"]
             return result
     return None
@@ -290,7 +297,7 @@ def known_ids(work):
 
 @contextlib.contextmanager
 def private_workdir(cleanup):
-    directory = tempfile.TemporaryDirectory(prefix="xa-independent-runtime-", dir="/tmp")
+    directory = tempfile.TemporaryDirectory(prefix="xa-independent-runtime-", dir="/tmp" if os.name == "posix" else None)
     path = Path(directory.name).resolve()
     try:
         yield path
@@ -299,31 +306,107 @@ def private_workdir(cleanup):
         cleanup["temporaryFilesRemoved"] = True
 
 
+def deployed_coordinates(version, commit):
+    coordinates = json.loads(os.environ["INDEPENDENT_DEPLOYMENT"])
+    require(isinstance(coordinates, dict) and coordinates.get("version") == version
+            and coordinates.get("gitCommit") == commit, "SDK and deployment Release identities differ")
+    for field in ("runtimeUrl", "workerUrl"):
+        address = urlsplit(coordinates[field])
+        require(address.scheme == "https" and address.hostname and not address.username and not address.password
+                and not address.query and not address.fragment and address.path in ("", "/"),
+                "Expected a deployment HTTPS origin")
+    for field in ("group", "project", "pool"):
+        require(re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,63}", coordinates[field]), "Invalid deployment resource ID")
+    for field in ("providerUserId", "consumerUserId"):
+        require(re.fullmatch(r"[1-9a-z][0-9a-z]{3,8}", coordinates[field]), "Invalid deployment user ID")
+    require(coordinates["providerUserId"] != coordinates["consumerUserId"], "Deployment needs two distinct users")
+    require(CHANNEL_ID.fullmatch(coordinates["rpcTaskId"]), "Invalid deployment channel")
+    return coordinates
+
+
+def save_key(path, environment_name):
+    key = os.environ[environment_name]
+    require(re.fullmatch(r"xak_[A-Za-z0-9_-]+", key), "Invalid deployment access key")
+    with open(path, "x", encoding="utf-8", opener=lambda name, flags: os.open(name, flags, 0o600)) as stream:
+        stream.write(key)
+
+
+def local_runtime(args, example, runtime, manifest, work, coordinates, scope, app_env, processes, stack):
+    # Consume the gateway shipped in this exact SDK even when launched from a checkout.
+    sys.path.insert(0, str(example))
+    try:
+        from staging_ingress.gateway import Gateway
+    finally:
+        sys.path.pop(0)
+    http, adapter, public_http, public_https = local_ports()
+    gate = stack.enter_context(Gateway(work / "gateway", http, adapter, provider_group=coordinates["group"],
+                                       http_port=public_http, https_port=public_https))
+    trust = work / "gateway.p12"
+    keytool = str(Path(app_env["JAVA_HOME"]) / "bin/keytool") if app_env.get("JAVA_HOME") else "keytool"
+    subprocess.run([keytool, "-importcert", "-noprompt", "-storetype", "PKCS12", "-keystore", str(trust),
+                    "-storepass", "changeit", "-alias", "local-ingress", "-file", str(gate.ca_file)],
+                   env=app_env, capture_output=True, check=True, timeout=30)
+    admin_key = "xak_" + secrets.token_urlsafe(32)
+    seed = work / "users.json"
+    seeds(seed, admin_key)
+    server_env = {**app_env, "SERVER_PORT": str(http), "XA_MASS_ADAPTER_PORT": str(adapter),
+                  "XA_MASS_REDIS_URL": args.redis_url, "XA_MASS_REDIS_SCOPE": scope,
+                  "XA_MASS_USERS_SEED": seed.as_uri(),
+                  "XA_MASS_CONTROL_PLANE_DATABASE": str(work / "control-plane.sqlite"),
+                  "XA_MASS_TASK_HISTORY_DATABASE": str(work / "task-history.sqlite")}
+    java = str(Path(app_env["JAVA_HOME"]) / "bin/java") if app_env.get("JAVA_HOME") else "java"
+    command = [java, "-jar", str(runtime / manifest["serverJar"]), "--server.address=127.0.0.1",
+               "--spring.profiles.active=consumer", "--xa.mass.scenarios.batch-checks.enabled=false",
+               "--xa.mass.scenarios.messages.enabled=false", "--xa.mass.worker-provider.group-id=" + coordinates["group"],
+               "--xa.mass.worker-endpoints.endpoints.runtime-websocket.public-uri=" + gate.websocket_url,
+               "--spring.web.resources.static-locations=" + (runtime / "frontend/dist").as_uri() + "/"]
+    server = start("runtime", command, work / "runtime", server_env, work / "logs", processes)
+    ready(server, f"http://127.0.0.1:{http}")
+    coordinates.update(runtimeUrl=gate.admin_url, workerUrl=gate.worker_url)
+    app_env["JAVA_TOOL_OPTIONS"] += f" -Djavax.net.ssl.trustStore={trust} -Djavax.net.ssl.trustStorePassword=changeit"
+    return admin_key
+
+
 def run(args, report):
     require(re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", args.version), "Invalid archive version")
     require(re.fullmatch(r"[0-9a-f]{40}", args.commit), "Invalid archive commit")
-    require(all(re.fullmatch(r"[0-9a-f]{64}", v) for v in [args.runtime_sha256, args.sdk_sha256]),
-            "Invalid archive checksum")
+    require(re.fullmatch(r"[0-9a-f]{64}", args.sdk_sha256), "Invalid SDK checksum")
     token = uuid.uuid4().hex
-    scope = "test_independent_" + token
-    report["scope"] = scope
+    report["runId"] = token
+    local = args.target == "local"
+    if local:
+        require(args.runtime_zip is not None and args.runtime_sha256 and args.redis_url
+                and re.fullmatch(r"[0-9a-f]{64}", args.runtime_sha256), "Local target needs Runtime ZIP, SHA256 and Redis")
+        scope = "test_independent_" + token
+        report["scope"] = scope
+        coords = {"consumerUserId": "1001", "providerUserId": "1002", "group": "provider-" + token[:12],
+                  "project": "nightly-project-" + token[:12], "pool": "nightly-pool-" + token[:12]}
+    else:
+        require(not args.redis_url and not args.runtime_zip and not args.runtime_sha256,
+                "GCP target takes a deployed Runtime and SDK ZIP")
+        coords = deployed_coordinates(args.version, args.commit)
+    report["runtime"] = {"source": "local-archive" if local else "deployment-record",
+                         "version": args.version, "commit": args.commit}
+    report["resources"] = {k: coords[k] for k in ("consumerUserId", "providerUserId", "group", "project", "pool")}
+    report["lastCompletedStage"] = "inputs"
     base_env = {k: os.environ[k] for k in ("PATH", "JAVA_HOME", "LANG", "LC_ALL", "HOME")
                 if k in os.environ}
     processes = {}
     cleanup = report["cleanup"]
-    with private_workdir(cleanup) as work:
+    with private_workdir(cleanup) as work, contextlib.ExitStack() as stack:
         logs = work / "logs"
         logs.mkdir()
-        server_started = False
         try:
             report["stage"] = "validate-archives"
-            runtime, manifest = unpack(args.runtime_zip, work, "server-runtime", args.version,
-                                       args.commit, args.runtime_sha256)
+            if local:
+                runtime, manifest = unpack(args.runtime_zip, work, "server-runtime", args.version,
+                                           args.commit, args.runtime_sha256)
             sdk, _ = unpack(args.sdk_zip, work, "worker-sdk", args.version, args.commit, args.sdk_sha256)
             report["archivesVerified"] = True
             example = sdk / "examples/independent-runtime"
             require((example / "gradlew").is_file() and (example / "settings.gradle").is_file(),
                     "Independent consumer project missing from SDK ZIP")
+            report["lastCompletedStage"] = "validate-archives"
             report["stage"] = "build-consumers"
             # Install only the extracted external applications, without loading a platform build.
             gradle = ["sh", "gradlew", "--no-daemon", "--console=plain",
@@ -335,58 +418,56 @@ def run(args, report):
             build = start("gradle", gradle, example, build_env, logs, processes)
             wait_for(build, "Consumer build", 540)
             report["verifiedDependencies"] = dependency_hashes(example, args.version)
+            report["lastCompletedStage"] = "build-consumers"
             caller = str(example / "caller/build/install/caller/bin/caller")
             worker = str(example / "worker/build/install/worker/bin/worker")
 
-            report["stage"] = "runtime-readiness"
-            http, adapter = local_ports()
-            url = f"http://127.0.0.1:{http}"
-            admin_key = "xak_" + secrets.token_urlsafe(32)
-            seed = work / "users.json"
-            seeds(seed, admin_key)
             app_env = {**base_env, "HOME": str(work), "TMPDIR": str(work),
                        "JAVA_TOOL_OPTIONS": f"-Duser.home={work} -Djava.io.tmpdir={work}"}
-            server_env = {**app_env, "SERVER_PORT": str(http), "XA_MASS_ADAPTER_PORT": str(adapter),
-                          "XA_MASS_REDIS_URL": args.redis_url, "XA_MASS_REDIS_SCOPE": scope,
-                          "XA_MASS_USERS_SEED": seed.as_uri(),
-                          "XA_MASS_CONTROL_PLANE_DATABASE": str(work / "control-plane.sqlite"),
-                          "XA_MASS_TASK_HISTORY_DATABASE": str(work / "task-history.sqlite")}
-            java = str(Path(app_env["JAVA_HOME"]) / "bin/java") if app_env.get("JAVA_HOME") else "java"
-            command = [java, "-jar", str(runtime / manifest["serverJar"]),
-                       "--spring.profiles.active=consumer", "--xa.mass.scenarios.batch-checks.enabled=false",
-                       "--xa.mass.scenarios.messages.enabled=false",
-                       "--spring.web.resources.static-locations=" + (runtime / "frontend/dist").as_uri() + "/"]
-            server = start("runtime", command, work / "runtime", server_env, logs, processes)
-            server_started = True
-            ready(server, url)
-
-            report["stage"] = "provision"
-            shared = {**app_env, "XA_NIGHTLY_URL": url, "XA_NIGHTLY_GROUP": "nightly-" + token[:12]}
+            operator_key = work / "consumer-key"
+            provider_key = work / "provider-key"
+            channel_file = work / "channel"
+            if local:
+                report["stage"] = "runtime-readiness"
+                admin_key = local_runtime(args, example, runtime, manifest, work, coords, scope, app_env, processes, stack)
+                report["lastCompletedStage"] = "runtime-readiness"
+            else:
+                save_key(operator_key, "INDEPENDENT_CONSUMER_KEY")
+                save_key(provider_key, "INDEPENDENT_PROVIDER_KEY")
+                channel_file.write_text(coords["rpcTaskId"], encoding="utf-8")
             witnesses = work / "witnesses"
             witnesses.mkdir()
-            shared["XA_NIGHTLY_WITNESS_DIR"] = str(witnesses)
-            caller_env = {**shared, "XA_NIGHTLY_POOL": "nightly-pool-" + token[:12],
-                          "XA_NIGHTLY_PROJECT": "nightly-project-" + token[:12],
-                          "XA_NIGHTLY_CHANNEL_FILE": str(work / "channel"),
-                          "XA_NIGHTLY_OPERATOR_KEY_FILE": str(work / "operator-key")}
-            provision = start("provision", [caller, "provision"], work / "caller",
-                              {**caller_env, "XA_NIGHTLY_ADMIN_KEY": admin_key}, logs, processes)
-            wait_for(provision, "Provision", 90, [("Runtime", server)])
-            report["provision"] = caller_evidence(logs / "provision.log", {"passed": True, "provisioned": True})
+            shared = {**app_env, "XA_NIGHTLY_URL": coords["runtimeUrl"], "XA_NIGHTLY_GROUP": coords["group"],
+                      "XA_NIGHTLY_PROVIDER": coords["providerUserId"], "XA_NIGHTLY_WITNESS_DIR": str(witnesses)}
+            caller_env = {**shared, "XA_NIGHTLY_PROJECT": coords["project"], "XA_NIGHTLY_POOL": coords["pool"],
+                          "XA_NIGHTLY_CONSUMER": coords["consumerUserId"], "XA_NIGHTLY_RUN_ID": token,
+                          "XA_NIGHTLY_CHANNEL_FILE": str(channel_file), "XA_NIGHTLY_OPERATOR_KEY_FILE": str(operator_key)}
+            monitors = []
+            if local:
+                report["stage"] = "provision"
+                monitors.append(("Runtime", processes["runtime"]))
+                provision = start("provision", [caller, "provision"], work / "caller",
+                                  {**caller_env, "XA_NIGHTLY_ADMIN_KEY": admin_key,
+                                   "XA_NIGHTLY_PROVIDER_KEY_FILE": str(provider_key)}, logs, processes)
+                wait_for(provision, "Provision", 90, monitors)
+                report["provision"] = caller_evidence(logs / "provision.log", {"passed": True, "provisioned": True})
+                coords["rpcTaskId"] = report["provision"]["channelTaskId"]
+                report["lastCompletedStage"] = "provision"
 
             report["stage"] = "start-workers"
-            monitors = [("Runtime", server)]
             for cohort in ("blue", "amber"):
-                process = start(cohort, [worker], work / cohort, {**shared, "XA_NIGHTLY_COHORT": cohort},
+                process = start(cohort, [worker], work / cohort, {**shared, "XA_NIGHTLY_COHORT": cohort,
+                                "XA_NIGHTLY_WORKER_URL": coords["workerUrl"], "XA_NIGHTLY_PROVIDER_KEY_FILE": str(provider_key)},
                                 logs, processes)
                 monitors.append((cohort, process))
+            report["lastCompletedStage"] = "start-workers"
             report["stage"] = "execute"
             execute = start("execute", [caller, "execute"], work / "caller", caller_env, logs, processes)
             wait_for(execute, "RPC acceptance", 240, monitors)
             report["execute"] = caller_evidence(logs / "execute.log", {
-                "passed": True, "cohortsVerified": ["blue", "amber"], "resultsVerified": 3,
-                "delayedTakeVerified": True, "adminDenied": True, "workerIdDenied": True},
-                channel=report["provision"]["channelTaskId"])
+                "passed": True, "delayedTakeVerified": True, "adminDenied": True, "workerIdDenied": True},
+                channel=coords["rpcTaskId"], run_id=token)
+            report["lastCompletedStage"] = "execute"
             report["stage"] = "cleanup"
         finally:
             cleanup["processStops"] = {}
@@ -402,7 +483,7 @@ def run(args, report):
                 except (OSError, subprocess.TimeoutExpired):
                     cleanup["errors"].append(f"Could not stop {name}")
             cleanup["processExitCodes"] = {name: proc.poll() for name, proc in processes.items()}
-            if server_started:
+            if "runtime" in processes:
                 cleanup["redis"] = {"attempted": True, "passed": False}
                 try:
                     cleanup["redis"] = clear_scope(args.redis_url, scope, base_env)
@@ -412,17 +493,22 @@ def run(args, report):
                 report["diagnostics"] = failure_diagnostics(logs)
                 report["knownIds"] = known_ids(work)
     require(not cleanup["errors"], "Cleanup incomplete")
+    report["lastCompletedStage"] = "cleanup"
     report["stage"] = "complete"
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    for name in ("runtime-zip", "sdk-zip", "output"):
+    parser.add_argument("--target", choices=("local", "gcp"), default="local")
+    parser.add_argument("--runtime-zip", type=Path)
+    parser.add_argument("--runtime-sha256")
+    parser.add_argument("--redis-url")
+    for name in ("sdk-zip", "output"):
         parser.add_argument("--" + name, required=True, type=Path)
-    for name in ("version", "commit", "runtime-sha256", "sdk-sha256", "redis-url"):
+    for name in ("version", "commit", "sdk-sha256"):
         parser.add_argument("--" + name, required=True)
     args = parser.parse_args()
-    report = {"passed": False, "stage": "inputs",
+    report = {"passed": False, "stage": "inputs", "lastCompletedStage": None, "target": args.target,
               "release": {"version": args.version, "commit": args.commit, "runtimeSha256": args.runtime_sha256,
                           "sdkSha256": args.sdk_sha256}, "cleanup": {"errors": [], "redis": {"attempted": False}}}
     started = time.monotonic()

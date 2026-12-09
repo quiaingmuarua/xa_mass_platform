@@ -330,7 +330,8 @@ public final class WorkerConnectionMechanism {
             String workerId
     ) {
         try {
-            routeVerifier.verify(adapterId, workerId)
+            String providerUser = context.channel().attr(NettyWorkerServer.PROVIDER_USER).getAndSet(null);
+            routeVerifier.verify(adapterId, workerId, providerUser)
                     .whenComplete((decision, failure) ->
                             context.executor().execute(() ->
                                     finishVerification(

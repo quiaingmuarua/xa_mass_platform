@@ -84,6 +84,25 @@ class JavaGatewayCredentialTest {
 
     @Test
     void everyPhysicalWebSocketReconnectSendsTheCredential() throws Exception {
+        verifyWebSocketReconnects(CREDENTIAL);
+    }
+
+    @Test
+    void providerPrepareAndEveryReconnectCarryTheUserBearer() throws Exception {
+        var credential = WorkerConnectionOptions.defaults().withProviderAccessKey("xak_provider_fixture").gatewayCredential();
+        try (TlsWorld world = new TlsWorld()) {
+            var control = new JavaOkHttpWorkerControlClient(world.http, world.runtime(), credential);
+            try {
+                world.server.enqueue(new MockResponse.Builder().body(world.prepared("blue")).build());
+                control.prepare("supply", WorkerTransportType.WEBSOCKET, Map.of("clientWorkerKey", "blue"), TIMEOUT);
+                assertEquals("Bearer xak_provider_fixture", world.server.takeRequest(3, TimeUnit.SECONDS)
+                        .getHeaders().get("Authorization"));
+            } finally { control.close(); }
+        }
+        verifyWebSocketReconnects(credential);
+    }
+
+    private static void verifyWebSocketReconnects(WorkerGatewayCredential credential) throws Exception {
         try (TlsWorld world = new TlsWorld()) {
             var scheduler = Executors.newSingleThreadScheduledExecutor();
             CountDownLatch opened = new CountDownLatch(2);
@@ -91,14 +110,14 @@ class JavaGatewayCredentialTest {
             world.server.enqueue(upgrade(false));
             JavaOkHttpTextWebSocketClient client = new JavaOkHttpTextWebSocketClient(world.http, scheduler,
                     world.endpoint(), TextMessageReconnectPolicy.of(3, Duration.ofMillis(20), Duration.ofSeconds(1)),
-                    world.runtime(), CREDENTIAL);
+                    world.runtime(), credential);
             try {
                 client.start(listener(opened, new CountDownLatch(1)));
                 assertTrue(opened.await(5, TimeUnit.SECONDS));
                 for (int index = 0; index < 2; index++) {
                     var request = world.server.takeRequest(3, TimeUnit.SECONDS);
                     assertNotNull(request);
-                    assertEquals(CREDENTIAL.authorizationHeader(), request.getHeaders().get("Authorization"));
+                    assertEquals(credential.authorizationHeader(), request.getHeaders().get("Authorization"));
                 }
             } finally {
                 client.close();

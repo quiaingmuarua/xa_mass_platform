@@ -569,6 +569,9 @@ class ServerApplicationContextTest {
     }
 
     private static Set<String> operationResponseCodes(String tag, String path, String method) {
+        if (path.endsWith("/workers:prepare") || path.endsWith("/workers:prepare-batch")) {
+            return Set.of("200", "400", "401", "403", "503");
+        }
         if (path.equals("/api/v1/worker-groups/{workerGroupId}") && "delete".equals(method)) {
             return Set.of("200", "400", "403", "409", "503");
         }

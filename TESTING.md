@@ -138,14 +138,14 @@ Checks also verifies the frozen Task contract, approval, terminal state, three
 CSV exports and the recorded debit.
 GitHub Actions publishes counts and verdicts. [Staging canary setup](distribution/server/README.md#hourly-staging-canary)
 
-**Independent Runtime Consumer Nightly** runs daily at 02:43 Asia/Shanghai
-(`43 18 * * *` UTC) or by manual stable tag. It verifies the SHA256 sidecars
-and runs the [independent Java example](integrations/independent-runtime/consumer/README.md)
-from the published SDK ZIP against the same Release's Runtime ZIP, private Redis
-and temporary SQLite files. The report covers resource creation, authorization,
-the custom Handler, actual execution identities, delayed Result consumption
-and cleanup. Candidate Distribution Archives supplies the two inputs to the
-same check in Runtime And Worker SDK Distribution before promotion.
+**Independent Runtime Consumer Nightly** uses the [released Java example](integrations/independent-runtime/consumer/README.md).
+In `local` mode the two candidate or released ZIPs run against private Redis,
+SQLite and a TLS gateway. In `gcp` mode the runner starts the same two Java
+Workers as Provider B and the Caller as Consumer A, using the configured staging
+channel. Their local receipts identify each execution. The first public acceptance
+compares two serial manual runs for stable Worker and Task IDs and fresh messages.
+The daily schedule (02:43 Asia/Shanghai) selects GCP once the deployment gate is
+enabled. Candidate Distribution continues to select local before promotion.
 
 
 ## Proof Model

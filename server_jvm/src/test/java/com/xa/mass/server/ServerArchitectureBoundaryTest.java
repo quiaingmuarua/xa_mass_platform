@@ -188,7 +188,8 @@ class ServerArchitectureBoundaryTest {
                     );
         }
 
-        assertThat(countJavaSources(CONTROLLERS)).isEqualTo(19L);
+        assertThat(countJavaSources(CONTROLLERS)).isEqualTo(20L);
+        assertThat(CONTROLLERS.resolve("WorkerProviderSessionController.java")).isRegularFile();
         assertThat(CONTRACTS.resolve("ApiErrorResponse.java"))
                 .isRegularFile();
         assertThat(CONTRACTS.resolve("ActionOutcome.java"))

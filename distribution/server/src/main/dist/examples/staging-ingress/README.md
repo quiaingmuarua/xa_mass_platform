@@ -13,14 +13,14 @@ Nginx/TLS proof. The examples do not require access to GCP, its credentials or i
 DNS for ordinary changes. Apply them to a public host only within an explicitly
 requested deployment or environment acceptance task.
 
-This gateway owns TLS, route allowlists, limits and the shared Worker Host realm.
+This gateway owns TLS, route allowlists, limits and the trusted Worker Host Basic realm.
 It does not authenticate Console users: the administrator host has no gateway
 credential and forwards only a well-formed `Authorization: Bearer xak_…` access key,
 which the Runtime [front door](https://github.com/quiaingmuarua/xa_mass_platform/blob/main/server_jvm/README.md#access-key-front-door)
 authenticates against its users file. Any other `Authorization` value, including a
-Worker Basic credential, is cleared before the Runtime. The Worker realm does not isolate
-one Worker Host from another Worker identity. Administrator access keys cannot Prepare
-or connect Workers, and Worker credentials cannot administer Tasks.
+Worker Basic credential, is cleared before the Runtime. Trusted Basic Hosts share
+a realm. Access through the optional Provider branch requires an explicit user
+grant; the Runtime separately checks the Consumer's Project and Task access.
 
 The management allowlist includes administrator Worker connection-control GET/PUT.
 Runtime still checks the authenticated administrator and the locally managed
@@ -77,7 +77,7 @@ enabling the public protocol requires no upstream protocol or Worker event chang
 Set the WebSocket public endpoint to
 `wss://workers-staging.xamass.net/api/v1/worker-delivery/websocket`.
 Adapter-to-Runtime HTTP continues to use its internal loopback address.
-Only the externally running Worker Host needs its own Basic credential. Android
+Each trusted external Host supplies its own Basic credential. Android
 application provisioning is a separate Host concern; this example installs no Worker.
 
 ## Admission and limits
@@ -97,6 +97,23 @@ CLI calls without those browser headers still require a Runtime access key. Port
 serves only GET/HEAD ACME challenge files for the two known hosts; application HTTP
 is denied without redirecting credentials. TLS is required. Certificate provisioning
 must be completed separately before starting the final TLS configuration.
+
+### Provider admission
+
+Set the optional `provider_group` in the deployment JSON to the same Group as
+the Server's `xa.mass.worker-provider.group-id`. Keep this Group distinct from
+the Basic Host `worker_groups`. Leaving the field absent disables this branch.
+The external Java Host uses its Provider user's access key for HTTPS Prepare
+and same-origin WSS; the Consumer uses its own key at the management hostname.
+
+The gateway forwards the Bearer only to the Runtime. On WSS Upgrade its
+internal Nginx `auth_request` calls the Runtime session check and passes the
+verified user ID to the loopback Adapter. Incoming identity headers are
+overwritten. The Server route check ties the identified Worker to that user,
+its Endpoint Binding and connection control before the Adapter admits work.
+Per-Provider and shared Host connection limits apply after authentication.
+Each reconnect repeats admission; clearing a key or withdrawing Provider
+qualification takes effect on the next Prepare or physical connection.
 
 The deployment JSON accepts these optional capacity fields. Omitting them preserves
 the existing defaults; each supplied value must be a positive JSON integer (not a
@@ -164,8 +181,9 @@ Application logs retain their existing owners and limits.
 Changing the Worker htpasswd file rejects new requests/upgrades. Existing WSS connections
 remain active; a deliberate gateway stop/start closes them all. Administrator access is
 revoked in the Runtime by clearing the user's key; the next request returns `401`. A graceful reload is
-not claimed to revoke existing connections. This is a shared trusted environment,
-not a credential-to-workerId authorization system.
+not claimed to revoke existing connections. Basic Hosts remain in the shared
+trusted realm. Provider connections use the individual Runtime user and Worker
+ownership checks described above.
 
 ## Proof
 

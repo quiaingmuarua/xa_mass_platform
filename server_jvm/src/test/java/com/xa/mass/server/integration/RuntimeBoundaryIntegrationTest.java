@@ -84,6 +84,7 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
@@ -469,7 +470,7 @@ class RuntimeBoundaryIntegrationTest {
                 awaitRuntimeProperties(groupId, workerId, adapterId, Map.of());
                 Thread.sleep(150); // SYSTEM failure has no automatic replay, including the first baseline.
                 assertThat(firstSubmissions).hasValue(1);
-                verify(preparationService, times(1)).prepareAll(eq(groupId), any(), any(), anyList());
+                verify(preparationService, times(1)).prepareAll(eq(groupId), any(), any(), anyList(), isNull());
                 doCallRealMethod().when(workerProperties).upsertWorkerFactsBatch(eq(groupId), anyMap());
                 assertThat(worker.reportProperties()).isTrue();
                 awaitRuntimeProperties(groupId, workerId, adapterId, host.get());
@@ -524,7 +525,7 @@ class RuntimeBoundaryIntegrationTest {
                 assertThat(submissions).hasValue(2);
                 assertThat(worker.snapshot().workerId()).isEqualTo(workerId);
                 assertThat(worker.snapshot().endpointUri()).isEqualTo(endpoint);
-                verify(preparationService, times(2)).prepareAll(eq(groupId), any(), any(), anyList());
+                verify(preparationService, times(2)).prepareAll(eq(groupId), any(), any(), anyList(), isNull());
             } finally {
                 doCallRealMethod().when(workerProperties).upsertWorkerFactsBatch(eq(groupId), anyMap());
             }
@@ -595,7 +596,7 @@ class RuntimeBoundaryIntegrationTest {
                         .allSatisfy(rule -> assertThat(rule.refill()).extracting(RefillTarget::poolName).containsOnly("country"));
                 assertThat(first.snapshot().workerId()).isEqualTo(firstId);
                 assertThat(second.snapshot().workerId()).isEqualTo(secondId);
-                verify(preparationService, times(2)).prepareAll(eq(group), any(), any(), anyList());
+                verify(preparationService, times(2)).prepareAll(eq(group), any(), any(), anyList(), isNull());
             }
         }
     }
@@ -646,7 +647,7 @@ class RuntimeBoundaryIntegrationTest {
             }
             assertThat(taskCatalog.loadTaskAllocationDescriptors(List.copyOf(tasks.keySet())).values())
                     .allSatisfy(binding -> assertThat(binding.refill()).extracting(RefillTarget::poolName).containsOnly(BucketPoolFixture.ID));
-            verify(preparationService,times(1)).prepareAll(eq(group),any(),any(),anyList());
+            verify(preparationService,times(1)).prepareAll(eq(group),any(),any(),anyList(),isNull());
         }
     }
 
@@ -1257,7 +1258,7 @@ class RuntimeBoundaryIntegrationTest {
                 long held = readWorkerFences(groupId, List.of(workerId)).get(workerId);
                 assertThat(worker.snapshot().workerId()).isEqualTo(workerId);
                 assertThat(worker.snapshot().endpointUri()).isEqualTo(endpoint);
-                verify(preparationService, times(1)).prepareAll(eq(groupId), any(), any(), anyList());
+                verify(preparationService, times(1)).prepareAll(eq(groupId), any(), any(), anyList(), isNull());
             } finally {
                 doCallRealMethod().when(workerProperties).upsertWorkerFactsBatch(eq(groupId), anyMap());
             }
@@ -2696,7 +2697,9 @@ class RuntimeBoundaryIntegrationTest {
         HttpRequest.Builder request = HttpRequest.newBuilder()
                 .uri(URI.create("http://127.0.0.1:" + port + path))
                 .method(method, publisher);
-        request.header("Authorization", "Bearer " + key);
+        if (!path.endsWith("/workers:prepare") && !path.endsWith("/workers:prepare-batch")) {
+            request.header("Authorization", "Bearer " + key);
+        }
         if (body != null) {
             request.header("Content-Type", "application/json");
         }

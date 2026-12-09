@@ -35,6 +35,25 @@ class WorkerRouteVerificationBatcherTest {
     }
 
     @Test
+    void verifiesEachConnectionAgainstItsProviderAndConfiguredGroup() {
+        var bindings = mock(WorkerResourceCatalog.class);
+        var controls = mock(com.xa.mass.server.worker.connection.WorkerConnectionControlStore.class);
+        var identities = mock(com.xa.mass.server.worker.identity.WorkerIdentityService.class);
+        when(bindings.getWorkerDescriptorsAsync(List.of("worker"))).thenReturn(
+                CompletableFuture.completedFuture(Map.of("worker", new WorkerDescriptor("worker", "supply", "adapter"))));
+        when(controls.readAllAsync("supply", List.of("worker"))).thenReturn(CompletableFuture.completedFuture(Map.of()));
+        when(identities.providerOwners("supply", List.of("worker"))).thenReturn(CompletableFuture.completedFuture(Map.of("worker", "1002")));
+        try (var batcher = new WorkerRouteVerificationBatcher(bindings, controls, identities,
+                new com.xa.mass.server.worker.preparation.WorkerProviderAdmission("supply"), 10, Duration.ofSeconds(2))) {
+            batcher.start();
+            assertThat(batcher.verify("adapter", "worker", "1002").join()).isEqualTo(Decision.VERIFIED);
+            assertThat(batcher.verify("adapter", "worker", "1003").join()).isEqualTo(Decision.REJECTED);
+            assertThat(batcher.verify("adapter", "worker").join()).isEqualTo(Decision.REJECTED);
+            assertThat(batcher.verify("different", "worker", "1002").join()).isEqualTo(Decision.REJECTED);
+        }
+    }
+
+    @Test
     void submitsOneRequestImmediatelyOnTheResidentVirtualThread()
             throws Exception {
         WorkerResourceCatalog bindings = mock(WorkerResourceCatalog.class);
@@ -322,11 +341,14 @@ class WorkerRouteVerificationBatcherTest {
             Duration timeout
     ) {
         var controls = mock(com.xa.mass.server.worker.connection.WorkerConnectionControlStore.class);
+        var identities = mock(com.xa.mass.server.worker.identity.WorkerIdentityService.class);
+        when(identities.providerOwners(org.mockito.ArgumentMatchers.anyString(), anyList())).thenReturn(CompletableFuture.completedFuture(Map.of()));
         when(controls.readAllAsync(org.mockito.ArgumentMatchers.anyString(), anyList())).thenReturn(CompletableFuture.completedFuture(Map.of()));
         WorkerRouteVerificationBatcher batcher =
                 new WorkerRouteVerificationBatcher(
                         bindings,
                         controls,
+                        identities, new com.xa.mass.server.worker.preparation.WorkerProviderAdmission(""),
                         capacity,
                         timeout
                 );

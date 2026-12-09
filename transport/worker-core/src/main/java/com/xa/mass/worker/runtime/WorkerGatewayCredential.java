@@ -9,7 +9,12 @@ public final class WorkerGatewayCredential {
     private final String keyId;
     private final String authorizationHeader;
 
-    private WorkerGatewayCredential(String keyId, String secret) {
+    private WorkerGatewayCredential(String keyId, String authorizationHeader) {
+        this.keyId = keyId;
+        this.authorizationHeader = authorizationHeader;
+    }
+
+    public static WorkerGatewayCredential of(String keyId, String secret) {
         if (keyId == null || keyId.isEmpty() || keyId.length() > 128
                 || keyId.chars().anyMatch(value -> value < 33 || value > 126 || value == ':')) {
             throw new IllegalArgumentException("Gateway keyId must contain 1..128 visible ASCII characters without colon");
@@ -19,13 +24,15 @@ public final class WorkerGatewayCredential {
                 || secret.codePoints().anyMatch(Character::isISOControl)) {
             throw new IllegalArgumentException("Gateway secret must be non-blank, at most 4096 UTF-8 bytes and contain no control characters");
         }
-        this.keyId = keyId;
-        this.authorizationHeader = "Basic " + Base64.getEncoder().encodeToString(
-                (keyId + ":" + secret).getBytes(StandardCharsets.UTF_8));
+        return new WorkerGatewayCredential(keyId, "Basic " + Base64.getEncoder().encodeToString(
+                (keyId + ":" + secret).getBytes(StandardCharsets.UTF_8)));
     }
 
-    public static WorkerGatewayCredential of(String keyId, String secret) {
-        return new WorkerGatewayCredential(keyId, secret);
+    static WorkerGatewayCredential provider(String accessKey) {
+        if (accessKey == null || !accessKey.matches("xak_[a-zA-Z0-9_-]{8,128}")) {
+            throw new IllegalArgumentException("Invalid Provider access key");
+        }
+        return new WorkerGatewayCredential("provider", "Bearer " + accessKey);
     }
 
     public String keyId() { return keyId; }

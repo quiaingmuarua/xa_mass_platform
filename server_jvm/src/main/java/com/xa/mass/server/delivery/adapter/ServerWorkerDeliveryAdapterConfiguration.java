@@ -5,6 +5,8 @@ import com.xa.mass.kernel.worker.WorkerResourceCatalog;
 import com.xa.mass.kernel.worker.WorkerResourceCatalog.WorkerDescriptor;
 import com.xa.mass.server.worker.endpoint.WorkerTransportType;
 import com.xa.mass.server.worker.connection.WorkerConnectionControlStore;
+import com.xa.mass.server.worker.identity.WorkerIdentityService;
+import com.xa.mass.server.worker.preparation.WorkerProviderAdmission;
 import com.xa.mass.workerdelivery.adapter.application.WorkerDeliveryAdapterManager;
 import com.xa.mass.workerdelivery.adapter.netty.NettyWorkerDeliveryAdapterConfig;
 import com.xa.mass.workerdelivery.adapter.netty.NettyWorkerDeliveryAdapterFactory;
@@ -22,11 +24,12 @@ public class ServerWorkerDeliveryAdapterConfiguration {
     WorkerRouteVerificationBatcher workerRouteVerificationBatcher(
             ServerWorkerDeliveryAdapterProperties properties,
             WorkerResourceCatalog workerCatalog,
-            WorkerConnectionControlStore connectionControls
+            WorkerConnectionControlStore connectionControls, WorkerIdentityService identities, WorkerProviderAdmission providers
     ) {
         return new WorkerRouteVerificationBatcher(
                 workerCatalog,
                 connectionControls,
+                identities, providers,
                 properties.verificationQueueCapacity(),
                 properties.verificationTimeout()
         );

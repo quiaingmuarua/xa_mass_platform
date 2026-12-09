@@ -409,13 +409,13 @@ on Prepare and every WebSocket handshake, including reconnects; authenticated
 requests do not follow redirects. Credentials are never sent to an unapproved
 Endpoint. Unauthenticated local defaults retain their existing behavior.
 
-This is an environment access gate, not Worker authentication or Group isolation.
-Every admitted credential holder shares the existing Worker trust domain and may
-claim a known Worker ID. It adds no identity owner, wire fields, refresh, automatic
-Prepare or new run/connection state. Revocation must close existing gateway
-connections as well as reject subsequent requests; changing a password file does
-not itself end an upgraded WebSocket. A changed immutable Host credential takes
-effect through explicit Host replacement/restart.
+Basic credentials admit trusted Hosts to the legacy Worker domain. For the
+deployment's Provider Group a Java Host uses `options.withProviderAccessKey(key)`.
+It sends the user's Bearer key on Prepare and each same-origin WSS upgrade.
+The Server authorizes the Provider and verifies ownership of the first Worker
+ID on each physical connection. Updated credentials take effect through
+explicit Host replacement/restart. An admitted connection continues on its
+existing lifecycle when a credential changes.
 
 `PollingWorkerTransport` remains a separate request-response mechanism and
 accepts an already assembled `WorkerCommandExecutor`; it does not compose

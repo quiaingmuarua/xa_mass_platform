@@ -101,9 +101,11 @@ reconnect does the same. The returned Endpoint must match the Runtime's HTTPS
 host/effective port, using WSS. Authenticated clients disable HTTP and scheme
 redirects without adding a shared interceptor or changing thread ownership.
 No credential enters replica Properties, identity Reports or business content.
-The option is an environment gate shared by trusted Workers, not per-Worker or
-Group authorization. Hosts keep secrets outside public configuration/evidence
-and explicitly replace the immutable credential on restart.
+Trusted Hosts use the Basic gateway credential. An external Provider supplies
+`WorkerConnectionOptions.defaults().withProviderAccessKey(accessKey)` and the
+Worker HTTPS origin to the same factory. The Server binds its client key to the
+authenticated user in the configured supply Group, including on a later run
+with a rotated key. Keep keys outside public configuration and evidence.
 
 `start()` submits one Preparation to the Worker's internal Control executor
 and returns immediately:

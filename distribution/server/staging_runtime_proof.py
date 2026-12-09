@@ -25,8 +25,9 @@ from urllib.parse import urlsplit
 
 from distribution.acceptance.finite_round import EVENT
 from distribution.server.local_runtime import child_environment
+from distribution.server.staging_ingress.gateway import Gateway, basic, free_port
 from distribution.server.staging_ingress.proof import (
-    OTHER_WORKER, WORKER, Gateway, basic, free_port,
+    OTHER_WORKER, WORKER,
 )
 from integrations.worker_proof_support.processes import start_process, stop_process
 
@@ -432,7 +433,7 @@ def _verify(*, runtime_root: Path, simulator_home: Path, redis_url: str, scope: 
     while len(ports) != 4:
         ports.add(free_port())
     runtime_port, adapter_port, http_port, https_port = sorted(ports)
-    gate = Gateway(proof_root / "gateway", runtime_port, adapter_port,
+    gate = Gateway(proof_root / "gateway", runtime_port, adapter_port, legacy_credentials=(WORKER, OTHER_WORKER),
                    worker_groups=(GROUP_A, GROUP_B, GROUP_LOADED, *PERFORMANCE_GROUPS),
                    http_port=http_port, https_port=https_port)
     # The separate ingress contract proof retains the actual conservative defaults.

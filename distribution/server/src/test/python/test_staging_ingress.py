@@ -192,6 +192,7 @@ class StagingIngressTest(unittest.TestCase):
             {"worker_password_file": "relative/workers.htpasswd"},
             {"worker_groups": ()}, {"worker_groups": ("same", "same")},
             {"worker_groups": ("a/.+",)}, {"worker_groups": ("a$host",)},
+            {"provider_group": "group-a"}, {"provider_group": "outside/path"},
         )
         for replacement in bad:
             with self.subTest(replacement=replacement), self.assertRaises(ValueError):
@@ -213,6 +214,16 @@ class StagingIngressTest(unittest.TestCase):
         self.assertNotIn("auth_basic", admin)
         self.assertIn("proxy_next_upstream off;", text)
         self.assertIn("log_format staging '$time_iso8601 $host $remote_user $request_method $uri $status';", text)
+
+    def test_provider_group_enables_only_its_prepare_and_verified_upgrade(self):
+        self.assertNotIn("auth_request /_xa_provider_session", render(configuration()))
+        text = render(configuration(provider_group="external-java"))
+        for operation in ("prepare", "prepare-batch"):
+            self.assertIn(f"location = /api/v1/worker-groups/external-java/workers:{operation} ", text)
+        self.assertIn("auth_request /_xa_provider_session;", text)
+        self.assertIn("auth_request_set $xa_provider_user $upstream_http_x_xa_provider_user;", text)
+        self.assertEqual(1, text.count("proxy_set_header X-XA-Provider-User $xa_provider_user;"))
+        self.assertNotIn(("GET", "/api/v1/worker-provider/session"), ADMIN_OPERATIONS)
 
     def test_cli_rejects_unknown_duplicate_and_missing_fields(self):
         with tempfile.TemporaryDirectory() as directory:
