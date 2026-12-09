@@ -172,6 +172,10 @@ final class RegistrationTasks {
             }
         }
         require(witnesses.keySet().equals(Set.copyOf(task.numbers())), "Missing registration receipts");
+        var result = new LinkedHashMap<>(task.coordinates());
+        result.put("executors", executors);
+        result.put("itemIdDigest", hash(task.ids().toArray(String[]::new)));
+        if (duringOutage) return result;
         var exports = new LinkedHashMap<String, Long>();
         for (var filter : List.of("all", "matched", "unmatched")) {
             var csv = client.batchChecks().export(task.id(), filter);
@@ -180,12 +184,9 @@ final class RegistrationTasks {
         }
         var settled = client.batchChecks().quote(task.id(), task.debitId());
         verifyDebit(task, settled);
-        var result = new LinkedHashMap<>(task.coordinates());
-        result.put("executors", executors);
         result.put("exports", exports);
         result.put("creditsCharged", settled.amount());
         result.put("ledgerSequence", settled.transaction().get("sequence"));
-        result.put("itemIdDigest", hash(task.ids().toArray(String[]::new)));
         return result;
     }
 
@@ -245,7 +246,8 @@ final class RegistrationTasks {
                 && "applied".equals(quote.requestStatus()) && quote.amount() == task.count(), "Original debit is unconfirmed");
         var tx = json(quote.transaction());
         var business = tx.getAsJsonObject("business");
-        require(owner.equals(tx.get("userId").getAsString()) && owner.equals(tx.get("actorUserId").getAsString())
+        require(task.debitId().equals(tx.get("requestId").getAsString())
+                && owner.equals(tx.get("userId").getAsString()) && owner.equals(tx.get("actorUserId").getAsString())
                 && tx.get("sequence").getAsLong() > 0 && tx.get("delta").getAsLong() == -quote.amount()
                 && tx.get("balanceBefore").getAsLong() - quote.amount() == tx.get("balanceAfter").getAsLong()
                 && task.id().equals(business.get("taskId").getAsString()) && CHECK.equals(business.get("checkId").getAsString())

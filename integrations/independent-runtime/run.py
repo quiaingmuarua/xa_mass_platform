@@ -80,11 +80,16 @@ def unpack(path, dest, component, version, commit, checksum):
     return dest / root, manifest
 
 
-def seeds(path, key):
+def seeds(path, key, *, mixed=False):
+    admin_permissions = ["users.manage", "runtime.view"]
+    operator_permissions = []
+    if mixed:
+        admin_permissions.extend(["batch-checks.configuration", "batch-checks.tasks", "credits.manage", "credits.view"])
+        operator_permissions.extend(["batch-checks.tasks", "credits.view"])
     roles = [
-        {"id": "admin", "label": "Admin", "permissions": ["users.manage", "runtime.view"],
+        {"id": "admin", "label": "Admin", "permissions": admin_permissions,
          "taskScope": "all", "projectScope": "all", "home": "/runtime/workers"},
-        {"id": "operator", "label": "Operator", "permissions": [],
+        {"id": "operator", "label": "Operator", "permissions": operator_permissions,
          "taskScope": "own", "projectScope": "assigned", "home": "/runtime/tasks"},
     ]
     admin = {"userId": "1000", "displayName": "Nightly administrator", "role": "admin",
@@ -479,7 +484,7 @@ def local_runtime(args, example, runtime, manifest, work, coordinates, scope, ap
                    env=app_env, capture_output=True, check=True, timeout=30)
     admin_key = "xak_" + secrets.token_urlsafe(32)
     seed = work / "users.json"
-    seeds(seed, admin_key)
+    seeds(seed, admin_key, mixed=bool(getattr(args, "android_serial", None)))
     server_env = {**app_env, "SERVER_PORT": str(http), "XA_MASS_ADAPTER_PORT": str(adapter),
                   "XA_MASS_REDIS_URL": args.redis_url, "XA_MASS_REDIS_SCOPE": scope,
                   "XA_MASS_USERS_SEED": seed.as_uri(),

@@ -58,6 +58,24 @@ class ProjectWorkerRequirementsVerifierTest {
         verifyNoInteractions(workers);
     }
 
+    @Test void theSameScenarioCanActivateAfterAPoolIsRegisteredOnline() {
+        var catalog = mock(WorkerMatchingCatalog.class);
+        var empty = new WorkerMatchingCatalog.Capabilities(Set.of(), List.of());
+        var registered = new WorkerMatchingCatalog.Capabilities(Set.of("provider-checks"),
+                List.of(new WorkerMatchingCatalog.FunctionCapability("provider.take", "provider-checks")));
+        when(catalog.capabilities("providers")).thenReturn(empty, registered);
+        when(workers.getWorkerGroupDescriptors(List.of("providers"))).thenReturn(Map.of(
+                "providers", new WorkerGroupDescriptor("providers", Map.of(), Set.of("check"))));
+        var verifier = new ProjectWorkerRequirementsVerifier(workers, catalog);
+        var demand = new ProjectWorkerRequirements("batch-checks", Map.of("providers",
+                new ProjectWorkerRequirements.Resources(Set.of("check"), Set.of("provider-checks"), Set.of("provider.take"))));
+        assertThatThrownBy(() -> verifier.verify(demand)).isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("provider-checks");
+        verifyNoInteractions(workers);
+        verifier.verify(demand);
+        verify(workers).getWorkerGroupDescriptors(List.of("providers"));
+    }
+
     @Test void rejectsUnregisteredGroupOrUndeclaredEventAndWrapsCatalogFailureAsUnavailable() {
         var matching = simpleCatalog();
         var verifier = new ProjectWorkerRequirementsVerifier(workers, matching);
@@ -86,6 +104,7 @@ class ProjectWorkerRequirementsVerifierTest {
                         ex -> org.assertj.core.api.Assertions.assertThat(ex.errorCode())
                                 .isEqualTo(ServerErrorCode.TASK_DATA_UNAVAILABLE));
     }
+
     private static WorkerMatchingCatalog simpleCatalog() {
         var matching = mock(WorkerMatchingCatalog.class);
         when(matching.capabilities("app-a-sim")).thenReturn(new WorkerMatchingCatalog.Capabilities(
