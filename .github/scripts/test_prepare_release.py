@@ -74,16 +74,51 @@ class ReleasePromotionTest(unittest.TestCase):
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
                 release.validate_artifacts(invalid, attempt)
 
-    def test_candidate_attempt_supports_failed_job_rerun(self):
+    def test_candidate_origin_uses_execution_window_for_selective_rerun(self):
+        run = dict(self.run, id=17, run_attempt=2, run_started_at="2026-12-09T04:08:43Z")
         jobs = copy.deepcopy(self.jobs)
-        next(job for job in jobs if job["name"] == "Candidate Distribution Archives")["run_attempt"] = 1
-        self.assertEqual(1, release.candidate_artifact_attempt(jobs, 2))
-        self.assertEqual(2, release.candidate_artifact_attempt(self.jobs, 2))
-        for bad_attempt in (0, 3, True, "1"):
-            bad_jobs = copy.deepcopy(self.jobs)
-            next(job for job in bad_jobs if job["name"] == "Candidate Distribution Archives")["run_attempt"] = bad_attempt
-            with self.subTest(bad_attempt=bad_attempt), self.assertRaises(ValueError):
-                release.candidate_artifact_attempt(bad_jobs, 2)
+        producer = next(job for job in jobs if job["name"] == "Candidate Distribution Archives")
+        producer.update(id=200, run_attempt=2, started_at="2026-12-09T03:54:50Z", completed_at="2026-12-09T03:57:20Z")
+        first = dict(run, run_attempt=1, run_started_at="2026-12-09T03:54:18Z")
+        with patch.object(release, "api", return_value=first) as get:
+            self.assertEqual(1, release.candidate_artifact_attempt(self.repository, run, jobs))
+            get.assert_called_once_with(f"repos/{self.repository}/actions/runs/17/attempts/1")
+
+        producer.update(started_at="2026-12-09T04:09:20Z", completed_at="2026-12-09T04:11:10Z")
+        with patch.object(release, "api") as get:
+            self.assertEqual(2, release.candidate_artifact_attempt(self.repository, run, jobs))
+            get.assert_not_called()
+        third = dict(run, run_attempt=3, run_started_at="2026-12-09T05:00:00Z")
+        producer.update(id=300, run_attempt=3)
+        with patch.object(release, "api", return_value=run):
+            self.assertEqual(2, release.candidate_artifact_attempt(self.repository, third, jobs))
+
+    def test_missing_or_inconsistent_history_cannot_select_an_archive(self):
+        run = dict(self.run, id=17, run_attempt=2, run_started_at="2026-12-09T04:08:43Z")
+        jobs = copy.deepcopy(self.jobs)
+        producer = next(job for job in jobs if job["name"] == "Candidate Distribution Archives")
+        with self.assertRaisesRegex(ValueError, "Missing execution time"):
+            release.candidate_artifact_attempt(self.repository, run, jobs)
+        producer.update(started_at="2026-12-09T03:54:50Z", completed_at="2026-12-09T03:57:20Z")
+        for previous in ({}, dict(run, run_attempt=1), dict(run, run_attempt=1, id=19)):
+            with self.subTest(previous=previous), patch.object(release, "api", return_value=previous), self.assertRaises(ValueError):
+                release.candidate_artifact_attempt(self.repository, run, jobs)
+        producer["completed_at"] = "2026-12-09T04:09:10Z"
+        with self.assertRaisesRegex(ValueError, "single Proof attempt"):
+            release.candidate_artifact_attempt(self.repository, run, jobs)
+        for attempt in (0, True, "2"):
+            with self.subTest(attempt=attempt), self.assertRaises(ValueError):
+                release.candidate_artifact_attempt(self.repository, dict(run, run_attempt=attempt), jobs)
+
+    def test_find_run_refuses_another_attempts_assets(self):
+        run = dict(self.run, id=17, run_attempt=2, run_started_at="2026-12-09T04:08:43Z")
+        jobs = copy.deepcopy(self.jobs)
+        producer = next(job for job in jobs if job["name"] == "Candidate Distribution Archives")
+        producer.update(id=200, run_attempt=2, started_at="2026-12-09T04:09:00Z", completed_at="2026-12-09T04:11:20Z")
+        older = [dict(name=f"xa-mass-{component}-1", expired=False) for component in release.COMPONENTS]
+        with patch.object(release, "api", return_value=run), patch.object(release, "paged", side_effect=[[run], jobs, older]):
+            with self.assertRaisesRegex(ValueError, "xa-mass-server-runtime-2"):
+                release.find_run(self.repository, self.commit)
 
     def test_archive_version_sha_and_schema_are_verified(self):
         with tempfile.TemporaryDirectory() as directory:

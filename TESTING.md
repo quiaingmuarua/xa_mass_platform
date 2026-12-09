@@ -681,7 +681,8 @@ requires Candidate Preview Archive; both product consumers obtain the producer's
 verify the commit and ZIP hash before launching their separate environments. A consumer-only rerun
 uses the successful producer's artifact attempt. Direct manual product runs build their own Preview.
 Release validation requires all mandatory jobs at the same SHA, including both candidate producers
-and Independent Runtime Consumer. Only the three formal distribution archives are promoted.
+and Independent Runtime Consumer. After a partial rerun it resolves the execution attempt of
+Candidate Distribution Archives before selecting the three formal archives for promotion.
 
 CI does not retry failed proofs. Evidence artifacts contain IDs, relation sets,
 counts, state timelines and process logs, never full Worker payloads,
