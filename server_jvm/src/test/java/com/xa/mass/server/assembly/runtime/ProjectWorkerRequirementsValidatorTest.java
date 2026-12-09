@@ -5,6 +5,7 @@ import com.xa.mass.kernel.worker.WorkerResourceCatalog.WorkerGroupDescriptor;
 import com.xa.mass.server.assembly.matching.MatchingProperties;
 import com.xa.mass.server.project.*;
 import com.xa.mass.workermatching.MatchingGroup;
+import com.xa.mass.workermatching.WorkerMatchingCatalog;
 import java.util.*;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
@@ -31,7 +32,7 @@ class ProjectWorkerRequirementsValidatorTest {
             ids.forEach(id -> result.put(id, new WorkerGroupDescriptor(id, Map.of(), Set.of("check", "extra"))));
             return result;
         });
-        var validator = new ProjectWorkerRequirementsValidator(project, workers, host, List.of());
+        var validator = new ProjectWorkerRequirementsValidator(project, workers, host, mock(WorkerMatchingCatalog.class), List.of());
         validator.validate();
         assertThat(reads).containsExactly(100, 100, 5);
         when(workers.getWorkerGroupDescriptors(anyList())).thenReturn(Map.of());
@@ -64,7 +65,7 @@ class ProjectWorkerRequirementsValidatorTest {
     }
 
     @Test void noRequirementsMakeNoOwnerCalls() {
-        new ProjectWorkerRequirementsValidator(directory(), workers, bindings(new MatchingProperties(Map.of())), List.of()).validate();
+        new ProjectWorkerRequirementsValidator(directory(), workers, bindings(new MatchingProperties(Map.of())), mock(WorkerMatchingCatalog.class), List.of()).validate();
         verifyNoInteractions(workers);
     }
 
@@ -74,7 +75,8 @@ class ProjectWorkerRequirementsValidatorTest {
                 new WorkerGroupDescriptor("shared", Map.of("host", "retained"), Set.of("send", "listen", "extra"))));
         var validator = new ProjectWorkerRequirementsValidator(directory(
                 ProjectDefinition.pooled("messages", List.of(ProjectDefinition.PoolBinding.forGroups("delivery", List.of("shared"))), null),
-                ProjectDefinition.targeted("sms", List.of("shared"), null)), workers, bindings(available()), List.of(REQUIRED, other));
+                ProjectDefinition.targeted("sms", List.of("shared"), null)), workers, bindings(new MatchingProperties(Map.of())),
+                catalog(available()), List.of(REQUIRED, other));
         verifyNoInteractions(workers);
         validator.validate();
         verify(workers).getWorkerGroupDescriptors(List.of("shared"));
@@ -92,7 +94,7 @@ class ProjectWorkerRequirementsValidatorTest {
             return result;
         });
         new ProjectWorkerRequirementsValidator(directory(ProjectDefinition.targeted("p", groups, null)), workers,
-                bindings(new MatchingProperties(Map.of())), requirements).validate();
+                bindings(new MatchingProperties(Map.of())), catalog(new MatchingProperties(Map.of())), requirements).validate();
         assertThat(pages).extracting(List::size).containsExactly(100, 100, 5);
         assertThat(pages.stream().flatMap(List::stream).toList()).containsExactlyInAnyOrderElementsOf(groups);
         verify(workers, times(3)).getWorkerGroupDescriptors(anyList());
@@ -163,7 +165,16 @@ class ProjectWorkerRequirementsValidatorTest {
 
     private ProjectWorkerRequirementsValidator validator(ProjectDirectory projects, MatchingProperties matching,
             List<ProjectWorkerRequirements> requirements) {
-        return new ProjectWorkerRequirementsValidator(projects, workers, bindings(matching), requirements);
+        return new ProjectWorkerRequirementsValidator(projects, workers, bindings(matching), catalog(matching), requirements);
+    }
+    private static WorkerMatchingCatalog catalog(MatchingProperties properties) {
+        var catalog = mock(WorkerMatchingCatalog.class);
+        when(catalog.capabilities(anyString())).thenAnswer(call -> {
+            var group = properties.groups().getOrDefault(call.getArgument(0), new MatchingGroup(Set.of(), Set.of()));
+            return new WorkerMatchingCatalog.Capabilities(group.pools(), group.functions().stream()
+                    .map(fn -> new WorkerMatchingCatalog.FunctionCapability(fn, null)).toList());
+        });
+        return catalog;
     }
     private static com.xa.mass.server.worker.observation.WorkerGroupBindings bindings(MatchingProperties matching) {
         return new com.xa.mass.server.worker.observation.WorkerGroupBindings(matching.groups(), new FixedWindowBindingsProperties(null, null), List.of());

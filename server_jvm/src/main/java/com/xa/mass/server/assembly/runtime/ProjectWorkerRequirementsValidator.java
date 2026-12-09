@@ -5,7 +5,7 @@ import com.xa.mass.kernel.worker.WorkerResourceCatalog.WorkerGroupDescriptor;
 import com.xa.mass.server.worker.observation.WorkerGroupBindings;
 import com.xa.mass.server.project.ProjectDirectory;
 import com.xa.mass.server.project.ProjectWorkerRequirements;
-import com.xa.mass.workermatching.MatchingGroup;
+import com.xa.mass.workermatching.WorkerMatchingCatalog;
 import java.util.*;
 
 /** One startup check over caller-known Groups, after host registration and before Adapter startup. */
@@ -14,11 +14,13 @@ final class ProjectWorkerRequirementsValidator {
     private final List<ProjectWorkerRequirements> requirements;
     private final WorkerResourceCatalog workers;
     private final WorkerGroupBindings matching;
+    private final WorkerMatchingCatalog catalog;
 
     ProjectWorkerRequirementsValidator(ProjectDirectory projects, WorkerResourceCatalog workers,
-            WorkerGroupBindings matching, List<ProjectWorkerRequirements> requirements) {
+            WorkerGroupBindings matching, WorkerMatchingCatalog catalog, List<ProjectWorkerRequirements> requirements) {
         this.workers = Objects.requireNonNull(workers);
         this.matching = Objects.requireNonNull(matching);
+        this.catalog = Objects.requireNonNull(catalog);
         this.requirements = requirements.stream().sorted(Comparator.comparing(ProjectWorkerRequirements::projectId)).toList();
         var pairs = new HashSet<Map.Entry<String, String>>();
         for (var requirement : this.requirements) {
@@ -43,9 +45,11 @@ final class ProjectWorkerRequirementsValidator {
         var byGroup = new LinkedHashMap<String, List<ProjectWorkerRequirements>>();
         for (var requirement : requirements) {
             for (String group : requirement.requirementsByGroup().keySet()) {
-                var available = matching.matchingGroups().getOrDefault(group, new MatchingGroup(Set.of(), Set.of()));
+                var available = catalog.capabilities(group);
                 requireSubset(requirement, group, "Pools", requirement.requirementsByGroup().get(group).pools(), available.pools());
-                requireSubset(requirement, group, "functions", requirement.requirementsByGroup().get(group).functions(), available.functions());
+                requireSubset(requirement, group, "functions", requirement.requirementsByGroup().get(group).functions(),
+                        available.functions().stream().map(WorkerMatchingCatalog.FunctionCapability::name)
+                                .collect(java.util.stream.Collectors.toSet()));
                 byGroup.computeIfAbsent(group, ignored -> new ArrayList<>()).add(requirement);
             }
         }

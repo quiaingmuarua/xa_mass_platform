@@ -96,6 +96,13 @@ check. No Android system scheduler or new configuration input is required.
 
 ## Public Runtime connection
 
+The Public Runtime Acceptance App can also supply Workers to the deployment's
+Provider Group. Its private access file binds the Provider credential to the
+HTTPS origin. The three Lab package names provide stable, distinct client keys
+across runner installations. See the [App's access and receipt contract](worker-demo/README.md)
+for configuration and the [release procedure](../distribution/server/RELEASE-4.17.md)
+for the shared Java/Android workload.
+
 These static build/install/provision steps also work with a local authenticated
 test gateway. Private credential provisioning is target-independent; choosing
 an HTTPS target does not imply a GCP deployment or a special App mode. Access to

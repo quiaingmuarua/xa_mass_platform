@@ -4,6 +4,7 @@ import static org.junit.Assert.*;
 
 import android.app.Application;
 import java.io.File;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.List;
 import java.util.Map;
@@ -25,7 +26,7 @@ public class AndroidRegistrationCheckTest {
         AndroidRegistrationCheck first = new AndroidRegistrationCheck(directory, pkg, "supply", "b", () -> "device-2");
         assertEquals("restricted", first.profile);
         first.prepared("device-2");
-        String ready = Files.readString(directory.toPath().resolve("provider-ready.json"));
+        String ready = new String(Files.readAllBytes(directory.toPath().resolve("provider-ready.json")), StandardCharsets.UTF_8);
         assertTrue(ready.contains("\"workerId\":\"device-2\""));
         assertTrue(ready.contains("\"providerUserId\":\"b\""));
         String yes = first.check(Map.of("number", "+8617000000002"));

@@ -4,8 +4,7 @@ import com.xa.mass.kernel.worker.WorkerResourceCatalog;
 import com.xa.mass.kernel.worker.WorkerResourceCatalog.WorkerGroupDescriptor;
 import com.xa.mass.server.error.ServerErrorCode;
 import com.xa.mass.server.error.ServerException;
-import com.xa.mass.server.worker.observation.WorkerGroupBindings;
-import com.xa.mass.workermatching.MatchingGroup;
+import com.xa.mass.workermatching.WorkerMatchingCatalog;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -21,9 +20,9 @@ import org.springframework.stereotype.Service;
 public class ProjectWorkerRequirementsVerifier {
     private static final int GROUP_READ_BATCH_SIZE = 100;
     private final WorkerResourceCatalog workers;
-    private final WorkerGroupBindings matching;
+    private final WorkerMatchingCatalog matching;
 
-    public ProjectWorkerRequirementsVerifier(WorkerResourceCatalog workers, WorkerGroupBindings matching) {
+    public ProjectWorkerRequirementsVerifier(WorkerResourceCatalog workers, WorkerMatchingCatalog matching) {
         this.workers = Objects.requireNonNull(workers, "workers");
         this.matching = Objects.requireNonNull(matching, "matching");
     }
@@ -40,9 +39,10 @@ public class ProjectWorkerRequirementsVerifier {
         for (var entry : requirement.requirementsByGroup().entrySet()) {
             String group = entry.getKey();
             var resources = entry.getValue();
-            var available = matching.matchingGroups().getOrDefault(group, new MatchingGroup(Set.of(), Set.of()));
+            var available = matching.capabilities(group);
             requireSubset(group, "Pools", resources.pools(), available.pools());
-            requireSubset(group, "functions", resources.functions(), available.functions());
+            requireSubset(group, "functions", resources.functions(), available.functions().stream()
+                    .map(WorkerMatchingCatalog.FunctionCapability::name).collect(java.util.stream.Collectors.toSet()));
         }
         var ids = List.copyOf(requirement.requirementsByGroup().keySet());
         for (int start = 0; start < ids.size(); start += GROUP_READ_BATCH_SIZE) {

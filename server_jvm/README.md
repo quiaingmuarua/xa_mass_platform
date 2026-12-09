@@ -396,6 +396,10 @@ Only `assembly` selects providers and imports `KernelPacerRuntime` ([application
 - Startup sequence: Pacer & observation consumer → create-only configured WorkerGroups (`ServerWorkerGroupInitializer` skips already-registered Runtime descriptors) → `ProjectWorkerRequirementsValidator` → Adapter ingress → Scenarios. Shutdown reverses order within bounded deadlines and never clears the Redis scope; failed initialization tears down created resources.
 - Extension points for Scenarios (configuration/static bindings only; never Task services or Redis clients):
   - `ProjectDefinition` & `ProjectWorkerRequirements`: declare module Projects and per-Group required `eventCodes`/`pools`/`functions`. `ProjectWorkerRequirementsValidator` point-reads required Groups in batches of 100 and verifies required events as subsets of registered descriptors (missing dependencies fail startup before Adapter/Scenario start; no rollback of prior Group registrations).
+    Startup verification and Scenario configuration activation read Pool and function
+    availability from the current Matching catalog, including registered Pool
+    instances restored from the control-plane directory. Startup feedback event
+    declarations still come from the host's Worker Group bindings.
   - `FiniteTaskApprovalAdmission`: optional approval pre-check/billing hook bound by `exclusiveInputOwner`.
   - Matching Pool/function definitions (e.g. `QualifiedCountryDefinition`, partitioned lease pools): resolved with host window bindings before `MatchingComposition` creation.
 - Server never manages Worker processes (owned by [Simulator Host](../worker_simulator_jvm/README.md)); [Boot](../server_boot_jvm/README.md#platform-and-preview) owns profile/scenario wiring and [Distribution](../distribution/server/README.md) owns packaging.

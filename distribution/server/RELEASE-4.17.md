@@ -5,6 +5,12 @@ manual Proof CI on the release commit. Android applications are built from
 that commit against the verified SDK. Each run records its actual endpoint
 and APK identity.
 
+Scenario activation and startup validate required Pool and selector names
+against the current Matching catalog. A Pool registered online can therefore
+serve an activated Batch Checks check and is visible on the next startup.
+Registered Group events and host feedback dependencies keep their existing
+Owners.
+
 ## Retained-scope upgrade
 
 Use the existing [Release Preview upgrade procedure](../../doc/guide/operations/deploy.md#release-preview)
@@ -14,6 +20,11 @@ Back up the current runtime configuration and SQLite databases before switching
 the service. Keep the existing data scope, Provider admission Group, users,
 credentials and channels. The 4.17 acceptance uses the existing schema.
 Retain the previous installation and recovery point through public acceptance.
+Run `upgrade_host.py upgrade --dry-run` with the verified archive and its
+published digest first. For the deployment supply the active
+`--batch-checks-config`, the successful manual `--proof-run-id`,
+`--proof-attempt` and `--proof-job-count`. Retain both deployment records
+and the Batch Checks document in the recovery point.
 
 ## One-time setup
 

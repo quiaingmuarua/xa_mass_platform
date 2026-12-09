@@ -57,6 +57,7 @@ jobs:
       - uses: actions/checkout@v7.0.1
       - uses: ./.github/actions/setup-jvm
       - name: Build the external SDK caller
+        id: caller
         run: ./gradlew :distribution:server:stagingCanaryTest :distribution:server:stageStagingCanary --console=plain
       - name: Run hourly public-internet staging canary
         env:
@@ -77,10 +78,19 @@ jobs:
           --output distribution/server/build/staging-canary
       - name: Publish Step Summary
         if: always()
+        env:
+          CALLER_BUILD: ${{ steps.caller.outcome }}
         run: |
-          if [ -f distribution/server/build/staging-canary/summary.md ]; then
-            cat distribution/server/build/staging-canary/summary.md >> "$GITHUB_STEP_SUMMARY"
+          dir=distribution/server/build/staging-canary
+          if [[ ! -s "$dir/summary.json" || ! -s "$dir/summary.md" ]]; then
+            mkdir -p "$dir"
+            stage=build-caller
+            if [[ "$CALLER_BUILD" == success ]]; then stage=run-caller; fi
+            jq -n --arg stage "$stage" --arg sha "$GITHUB_SHA" '{passed:false,mode:"hourly",stage:$stage,callerCommit:$sha}' > "$dir/summary.json"
+            echo "Hourly acceptance stopped at $stage." | tee "$dir/summary.md" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
           fi
+          cat "$dir/summary.md" >> "$GITHUB_STEP_SUMMARY"
       - name: Upload safe canary summary
         if: always()
         uses: actions/upload-artifact@v7.0.1
@@ -149,6 +159,7 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - name: Verify original tasks across the restricted App outage
+        id: workload
         uses: reactivecircus/android-emulator-runner@v2.38.0
         env:
           GH_TOKEN: ${{ github.token }}
@@ -168,10 +179,19 @@ jobs:
             --regular-seeds 900 --restricted-seeds 100 --output build/public-runtime-acceptance/summary.json
       - name: Publish business evidence
         if: always()
+        env:
+          EMULATOR_OUTCOME: ${{ steps.workload.outcome }}
         run: |
-          if [[ -f build/public-runtime-acceptance/summary.md ]]; then
-            cat build/public-runtime-acceptance/summary.md >> "$GITHUB_STEP_SUMMARY"
+          dir=build/public-runtime-acceptance
+          if [[ ! -s "$dir/summary.json" || ! -s "$dir/summary.md" ]]; then
+            mkdir -p "$dir"
+            stage=prepare-runner
+            if [[ "$EMULATOR_OUTCOME" != skipped ]]; then stage=run-emulator; fi
+            jq -n --arg target "$TARGET" --arg stage "$stage" --arg tag "$RELEASE_TAG" '{passed:false,mode:"nightly",target:$target,stage:$stage,requestedRelease:$tag}' > "$dir/summary.json"
+            echo "Nightly acceptance stopped at $stage." | tee "$dir/summary.md" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
           fi
+          cat "$dir/summary.md" >> "$GITHUB_STEP_SUMMARY"
       - name: Upload receipt
         if: always()
         uses: actions/upload-artifact@v7.0.1

@@ -5,8 +5,10 @@ from contextlib import closing
 import hashlib
 import importlib.util
 import json
+import os
 from pathlib import Path
 import sqlite3
+import stat
 import sys
 import tempfile
 import unittest
@@ -55,6 +57,54 @@ def _make_runtime_zip(path: Path, version: str, commit: str = "a" * 40) -> str:
 
 
 class UpgradeHostTest(unittest.TestCase):
+    def test_host_recovery_point_keeps_distinct_configs_and_live_database(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            paths = mod.HostPaths(etc_dir=root / "etc", var_lib_dir=root / "data",
+                                  opt_dir=root / "opt", nginx_conf=root / "nginx.conf",
+                                  ingress_deployment_json=root / "private-ingress" / "deployment.json")
+            batch = root / "external" / "installed.json"
+            expected = ((paths.deployment_json, "deployment.json", "runtime"),
+                        (paths.ingress_deployment_json, "ingress/deployment.json", "ingress"),
+                        (batch, "batch-checks/configuration.json", "current checks"))
+            for source, _, content in expected:
+                source.parent.mkdir(parents=True)
+                source.write_text(content, encoding="utf-8")
+                source.chmod(0o640)
+            if os.name == "posix" and os.geteuid() == 0:
+                os.chown(batch, 65534, 65534)
+            paths.var_lib_dir.mkdir()
+            database = paths.var_lib_dir / "control-plane.sqlite"
+            backup = root / "recovery"
+            with closing(sqlite3.connect(database)) as writer:
+                writer.execute("PRAGMA journal_mode=WAL")
+                writer.execute("CREATE TABLE settings (value TEXT)")
+                writer.execute("INSERT INTO settings VALUES ('committed')")
+                writer.commit()
+                mod.backup_host_files(paths, backup, batch)
+            if os.name == "posix":
+                self.assertEqual(0o700, stat.S_IMODE(backup.stat().st_mode))
+            for source, relative, content in expected:
+                saved = backup / relative
+                self.assertEqual(content, saved.read_text(encoding="utf-8"))
+                if os.name == "posix":
+                    original, copied = source.stat(), saved.stat()
+                    self.assertEqual((original.st_uid, original.st_gid, 0o640),
+                                     (copied.st_uid, copied.st_gid, stat.S_IMODE(copied.st_mode)))
+            with closing(sqlite3.connect(backup / database.name)) as restored:
+                self.assertEqual(("committed",), restored.execute("SELECT value FROM settings").fetchone())
+
+    def test_deployment_records_only_supplied_proof_facts_for_new_commit(self):
+        prior = {"proof": {"commit": "b" * 40, "allJobs": "18 successful"}}
+        args = dict(release_record={"release": "v4.17.0", "manifest": {"gitCommit": "a" * 40}},
+                    extracted_root=Path("runtime"), runtime_pid="123", reason="test", nginx_sha256=None)
+        self.assertNotIn("proof", mod.update_deployment_record(prior, proof_run_id=None, **args))
+        minimal = mod.update_deployment_record(prior, proof_run_id=123, **args)["proof"]
+        self.assertNotIn("allJobs", minimal)
+        self.assertNotIn("attempt", minimal)
+        observed = mod.update_deployment_record(prior, proof_run_id=123, proof_attempt=2, proof_job_count=17, **args)
+        self.assertEqual(dict(minimal, attempt=2, allJobs="17 successful"), observed["proof"])
+
     def test_open_operations_lock_detection(self):
         with tempfile.TemporaryDirectory() as tmp:
             log = Path(tmp) / "operations.log"
@@ -149,6 +199,10 @@ class UpgradeHostTest(unittest.TestCase):
             self.assertEqual("# rendered-v4.8.1\n", nginx_conf.read_text(encoding="utf-8"))
             self.assertFalse((opt / "releases" / "v4.9.0").exists())
             self.assertEqual("", (etc / "operations.log").read_text(encoding="utf-8"))
+            with self.assertRaisesRegex(FileNotFoundError, "Active Batch Checks configuration"):
+                mod.main(["--etc-dir", str(etc), "upgrade", "--tag", "v4.9.0", "--zip", str(zip_path),
+                          "--sha256", sha, "--reason", "dry run", "--dry-run",
+                          "--batch-checks-config", str(var_lib / "missing.json")])
 
 
 if __name__ == "__main__":

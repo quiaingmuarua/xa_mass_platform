@@ -680,6 +680,7 @@ jobs:
           python3 .github/scripts/test_staging_runtime_proof.py -v
           python3 .github/scripts/test_finite_round.py -v
           python3 -m unittest discover -s distribution/server/src/test/python -p 'test_staging*.py' -v
+          python3 -m unittest discover -s distribution/server/src/test/python -p 'test_*upgrade*.py' -v
       - name: Extract the candidate Worker Simulator kit as the external Java Host
         run: >-
           unzip -q build/consumer-inputs/xa-mass-worker-simulator-${{ env.XA_MASS_DISTRIBUTION_VERSION }}.zip

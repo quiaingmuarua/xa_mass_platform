@@ -65,7 +65,8 @@ public class ServerWorkerAssemblyConfiguration {
             com.xa.mass.server.project.ProjectDirectory projects,
             com.xa.mass.kernel.worker.WorkerResourceCatalog workers,
             com.xa.mass.server.worker.observation.WorkerGroupBindings matching,
+            com.xa.mass.workermatching.WorkerMatchingCatalog catalog,
             java.util.List<com.xa.mass.server.project.ProjectWorkerRequirements> requirements) {
-        return new ProjectWorkerRequirementsValidator(projects, workers, matching, requirements);
+        return new ProjectWorkerRequirementsValidator(projects, workers, matching, catalog, requirements);
     }
 }
