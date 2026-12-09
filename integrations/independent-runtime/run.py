@@ -229,7 +229,7 @@ def batch_evidence(name, log):
     require(isinstance(receipt, dict) and receipt.get("passed") is True, "Missing Batch phase receipt")
     keys = {
         "configure-registration": ("group", "pool", "firstActivation", "operatorCatalogVerified", "activeFingerprint"),
-        "fleet-ready": ("workerIds",), "batch-offline": ("offlineWorkerId", "otherHot"),
+        "fleet-ready": ("consumerUserId", "group", "poolName", "workerIds"), "batch-offline": ("offlineWorkerId", "otherHot"),
         "batch-submit": ("ordinary", "restricted"), "batch-progress": ("ordinary", "restrictedPending"),
         "batch-recovered": ("recoveredWorkerId",), "batch-verify": ("ordinary", "restricted", "workerIds"),
     }[name]

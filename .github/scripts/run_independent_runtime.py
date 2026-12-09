@@ -247,6 +247,10 @@ def main():
                      f"Current stage: `{report.get('stage', stage)}`"]
             if stages:
                 lines.extend(["", "### Batch Checks", ""])
+                fleet = stages.get("fleet-ready", {})
+                if all(key in fleet for key in ("consumerUserId", "checkId", "poolName", "group")):
+                    lines.append(f"- Consumer `{fleet['consumerUserId']}` used check `{fleet['checkId']}` "
+                                 f"with Pool `{fleet['poolName']}` on `{fleet['group']}`.")
                 if "batch-offline" in stages:
                     lines.append(f"- Stopped Worker: `{stages['batch-offline']['offlineWorkerId']}`")
                 if "batch-progress" in stages:

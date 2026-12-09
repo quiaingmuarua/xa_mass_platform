@@ -62,9 +62,13 @@ final class RegistrationAcceptance {
         var tasks = new RegistrationTasks(client, directory, group, runId, owner);
         switch (phase) {
             case "fleet-ready" -> {
-                verifyCatalog(client, group);
+                var check = verifyCatalog(client, group);
+                var execution = check.getAsJsonObject("execution");
                 awaitNetwork(fleet, false);
                 if (!Files.exists(fleetFile)) write(fleetFile, json(fleet));
+                evidence.put("consumerUserId", me.userId());
+                evidence.put("group", check.get("workerGroupId").getAsString());
+                evidence.put("poolName", execution.getAsJsonArray("refill").get(0).getAsJsonObject().get("poolName").getAsString());
                 evidence.put("workerIds", fleet);
             }
             case "batch-offline" -> {

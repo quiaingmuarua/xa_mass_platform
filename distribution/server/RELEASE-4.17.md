@@ -53,7 +53,10 @@ existing roles.
    original debit and all three exports for each Task.
 3. Switch both schedules together after the manual receipts pass. Record
    one actual scheduled hourly and one actual scheduled nightly receipt.
-   A rollback restores the earlier workflow and deployment pin together
-   with the matching installation. Preserve existing task history. If removing
-   the added check, edit only that entry through the configuration Owner and
-   activate the verified document before retiring its Pool.
+   To revert to 4.16, pause new mixed submissions and let accepted Tasks
+   finish. While 4.17 is serving, remove only the new check from the current
+   document using the observed fingerprint and activate it. Verify the standing
+   checks and original invoice channel. The 4.16 startup verifier cannot admit
+   the dynamically registered Pool as a Scenario dependency. Then restore the
+   matching installation, deployment pin and previous schedule. Keep Task
+   history and credit transactions that were written during acceptance.

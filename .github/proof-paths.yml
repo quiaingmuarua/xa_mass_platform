@@ -185,6 +185,8 @@ android_consumer:
   - '.github/actions/setup-node-pnpm/**'
   - '!**/*.md'
 android_emulator:
+  - 'runtime_client_jvm/src/main/java/com/xa/mass/client/BatchChecks.java'
+  - 'runtime_client_jvm/src/main/java/com/xa/mass/client/RuntimeOperations.java'
   - 'xa-android/emulator_freezer.py'
   - 'xa-android/provision_worker_access.py'
   - 'integrations/independent-runtime/consumer/**'
