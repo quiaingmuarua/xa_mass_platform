@@ -1,6 +1,7 @@
 """Focused checks on the release consumer's archive, evidence and cleanup boundaries."""
 
 import json
+import os
 from pathlib import Path
 from argparse import Namespace
 import stat
@@ -16,6 +17,34 @@ import android_supply
 
 
 class ConsumerRunnerTest(unittest.TestCase):
+    def test_provisioning_passes_a_private_origin_bound_file_to_each_lab(self):
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            (work / "logs").mkdir()
+            key = work / "provider"
+            key.write_text("synthetic-provider")
+            device = Mock(work=work, app=work, registration=work / "receipts", origin="https://example.test",
+                          serial="emulator-5554", ca=None, env={}, installed=[],
+                          apks={lab: work / (lab + ".apk") for lab in android_supply.LABS})
+            device.has_package.return_value = False
+            device.adb.side_effect = lambda *args, **kw: Mock(stdout=b"33" if args[-1] == "ro.build.version.sdk" else b"1")
+            packages = []
+
+            def provision(command, **kwargs):
+                path = Path(command[command.index("--credential-file") + 1])
+                if os.name == "posix":
+                    self.assertEqual(0o600, stat.S_IMODE(path.stat().st_mode))
+                self.assertEqual({"allowedOrigin": device.origin, "providerAccessKey": key.read_text(),
+                                  "providerUserId": "supplier", "workerGroupId": "supply"}, json.loads(path.read_text()))
+                self.assertNotIn(key.read_text(), command)
+                packages.append(command[command.index("--package") + 1])
+                return Mock(returncode=0)
+
+            with patch.object(android_supply.subprocess, "run", side_effect=provision):
+                android_supply.AndroidSupply.open(device, key, "supplier", "supply")
+            self.assertEqual([android_supply.PACKAGE + lab for lab in android_supply.LABS], packages)
+            self.assertFalse((work / "android-access.json").exists())
+
     def test_android_source_uses_the_exact_committed_app_tree(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

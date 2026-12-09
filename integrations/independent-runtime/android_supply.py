@@ -118,7 +118,7 @@ class AndroidSupply:
             self.adb("reverse", "--no-rebind", port, port)
             self.reverse = port
         credential = self.work / "android-access.json"
-        with credential.open("x", encoding="utf-8", opener=lambda p, flags: os.open(p, flags, 0o600)) as stream:
+        with open(credential, "x", encoding="utf-8", opener=lambda p, flags: os.open(p, flags, 0o600)) as stream:
             json.dump({"allowedOrigin": self.origin, "providerAccessKey": provider_key.read_text().strip(),
                        "providerUserId": provider, "workerGroupId": group}, stream)
         for lab, apk in self.apks.items():

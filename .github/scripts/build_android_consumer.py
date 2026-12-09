@@ -40,7 +40,7 @@ def main(arguments=None) -> int:
         spec.loader.exec_module(copied)
         receipt = copied.prepare_options(options, workspace / "installation")
         wrapper = project / ("gradlew.bat" if os.name == "nt" else "gradlew")
-        command = [str(wrapper), "--no-daemon", "-p", str(project),
+        command = [str(wrapper), "--no-daemon", "--stacktrace", "-p", str(project),
                    f"-PxaMassSdkRoot={receipt['sdkRoot']}", f"-PxaMassVersion={options.version}",
                    f"-PxaMassCommit={options.commit}", f"-PxaMassRuntimeApiBaseUrl={options.runtime_api_base_url}",
                    f"-PxaMassGatewayCredentialRequired={str(options.gateway_credential_required).lower()}",
