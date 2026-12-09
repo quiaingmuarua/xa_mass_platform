@@ -18,6 +18,8 @@ Android 设备和测试网关。认证或公网连接能力的改动也不默认
 | 算法、参数校验、合法状态、受控并发次序 | focused Owner JVM tests |
 | Redis 原子性、精确 fence、实际命令成本 | real Redis Owner |
 | HTTP、DTO、Adapter/Worker 协议跨界 | Runtime Boundary |
+| 解压候选 Runtime 后启动，通过网关接入同批次的 Worker Simulator | [Runtime And Worker SDK Distribution](../testing/proof-registry.md#runtime_distribution) |
+| 外部 Java Caller 和 Worker 从候选 SDK 构建，验证 Project 的 Pool 授权及在线 Worker 的自定义 Handler 执行 | [Independent Runtime Consumer](../testing/proof-registry.md#independent_consumer) |
 | 活属性变化下真正选中执行的 Worker 与 Host 重启身份保持 | Worker Dynamic Matching（PR 跑 200-Worker 高密度规模，Nightly 跑 1,000-Worker） |
 | 已建立故障后的 1k-Worker 命名工作与状态恢复 | Worker Convergence Health（Nightly / 手动） |
 | 负载、Worker 收缩、多次重启和资源稳定 | Worker Loaded Recovery |
@@ -50,8 +52,8 @@ Proof Gate 要求被选中的 lane 成功、未选中的 lane 正确跳过；不
 
 本节用于明确的部署、现场诊断或公网验收任务。
 [GCP Release Preview](operations/deploy.md#release-preview) 按 Release 推进；普通 PR
-只按既有规则选择本地／CI 检查，不附加主机访问或现场验收。发布所需的完整 Proof
-要求保持不变。GCP 消费已发布制品并验证真实部署，不在主机重复完整 proof。
+只按既有规则选择本地／CI 检查。发版时取发布提交最近一次手动 Proof CI 的当前 attempt，要求必需作业齐全且所有作业均成功。
+GCP 消费已发布制品并验证真实部署。
 
 | 已取得的证据 | 可以说明什么 | 不能代替什么 |
 | --- | --- | --- |
@@ -74,6 +76,19 @@ Proof Gate 要求被选中的 lane 成功、未选中的 lane 正确跳过；不
 
 ## 如何读 nightly
 
+### 公网 hourly 和 nightly 各验什么
+
+[Public Runtime Acceptance](../../.github/workflows/independent-runtime-nightly.yml) 在 GCP 上有两个定时作业。读回执时先核对本次实际运行的作业和部署版本。
+
+- 每小时第 15 分运行 [Staging Canary](../../distribution/server/README.md#hourly-staging-canary)。它检查常驻 Worker Group，经预置 raw RPC 通道和 Batch Checks 有限 Task 核对实际执行者与逐项结果，并核对 Batch Checks 的 CSV 和扣费。
+- 每天北京时间 02:43 运行[混合验收](../../integrations/independent-runtime/consumer/README.md#public-runtime-acceptance)。runner 提供 Java Worker 和 Android App。唯一符合 restricted 条件的 App 离线时，普通 Task 和发票 RPC 应完成，原 restricted Items 应继续等待。App 以原 Worker ID 恢复后完成这些 Items，调用方核对结果、CSV 和扣费。
+
+手动选择 `mode=nightly` 和 `target=local` 可用发布包跑同一混合验收。`mode=legacy` 手动运行纯 Java 示例。
+
+### 场景、性能与恢复 nightly
+
+[Scenario Nightly](../../.github/workflows/scenario-nightly.yml) 从源码构建 Preview，验证 Batch Checks 在每组 1,000 个 Worker 下的匹配与扰动，以及有限 Task 的保留与清除。
+
 性能 nightly 在固定环境执行 open-loop 和 saturation。open-loop 观察指定到达率下的
 响应与最终结果；saturation 在深 backlog 中测窗口完成吞吐。
 读取时一并核对 commit、环境、配置 hash、measurement/lane 版本、状态分布和重复次数。
@@ -82,9 +97,9 @@ Proof Gate 要求被选中的 lane 成功、未选中的 lane 正确跳过；不
 
 Loaded Recovery 则在规定的 Worker 数量、故障和重启次序下验证完成与资源稳定。
 它不寻找系统最大容量，也不提供持续无限时长的 SLA。
-两条 nightly 的报告分别记录各自的 workload 和断言。公网 Performance 在 `main` 手动选择
+公网 Performance 在 `main` 手动选择
 `external` 时运行；[限期七日观测](../../integrations/worker-call-performance/README.md#seven-date-external-observation)
-已结束。每小时的 [Staging Canary](../../distribution/server/README.md#hourly-staging-canary) 单独验证已部署环境中的业务链。
+已结束。
 
 ## 记录结论
 

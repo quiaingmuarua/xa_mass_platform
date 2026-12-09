@@ -294,7 +294,10 @@ physical effects. State and permission edge cases remain Android Host tests.
 Product Coexistence and SMS Reception Preview consume the same verified Preview
 ZIP when selected together in Proof CI. Each records its own receipt for the
 producer commit, attempt, artifact name and SHA256, then runs in an isolated
-environment. Direct manual runs obtain a local Preview through the same build action.
+environment. A standalone manual Product Coexistence `small` run or SMS Reception
+Preview run builds and consumes its own Preview ZIP. The manual Product Coexistence
+`load-1k` and `messages-send-100k` scenarios stage the Preview Server, Host and
+frontend directly from source.
 
 **Primary Owner:** [Scenario Coexistence](../../integrations/scenario-coexistence/README.md).
 [Batch Checks](../../scenarios/batch-checks-jvm/README.md#装配与证明) owns its additional
