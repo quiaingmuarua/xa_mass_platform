@@ -246,8 +246,8 @@ final class RegistrationTasks {
                 && "applied".equals(quote.requestStatus()) && quote.amount() == task.count(), "Original debit is unconfirmed");
         var tx = json(quote.transaction());
         var business = tx.getAsJsonObject("business");
-        require(task.debitId().equals(tx.get("requestId").getAsString())
-                && owner.equals(tx.get("userId").getAsString()) && owner.equals(tx.get("actorUserId").getAsString())
+        // The approval request resolves its own reserved ledger transaction. Their UUIDs are independent.
+        require(owner.equals(tx.get("userId").getAsString()) && owner.equals(tx.get("actorUserId").getAsString())
                 && tx.get("sequence").getAsLong() > 0 && tx.get("delta").getAsLong() == -quote.amount()
                 && tx.get("balanceBefore").getAsLong() - quote.amount() == tx.get("balanceAfter").getAsLong()
                 && task.id().equals(business.get("taskId").getAsString()) && CHECK.equals(business.get("checkId").getAsString())
