@@ -374,7 +374,7 @@ def failure_diagnostics(logs, stage, gradle_exit):
             diagnostic = caller_diagnostic(tail, path.stem)
             if diagnostic:
                 result[path.stem]["caller"] = diagnostic
-        elif path.stem in ("fleet-ready", "fleet-restored", "batch-offline", "batch-submit",
+        elif path.stem in ("configure-registration", "fleet-ready", "fleet-restored", "batch-offline", "batch-submit",
                            "batch-progress", "batch-recovered", "batch-verify"):
             for line in reversed(tail.splitlines()):
                 if line.startswith("REGISTRATION_DIAGNOSTIC "):
@@ -508,7 +508,7 @@ def local_runtime(args, example, runtime, manifest, work, coordinates, scope, ap
     ready(server, f"http://127.0.0.1:{http}")
     coordinates.update(runtimeUrl=gate.admin_url, workerUrl=gate.worker_url)
     app_env["JAVA_TOOL_OPTIONS"] += f" -Djavax.net.ssl.trustStore={trust} -Djavax.net.ssl.trustStorePassword=changeit"
-    return admin_key
+    return admin_key, f"http://127.0.0.1:{http}"
 
 
 def run(args, report):
@@ -564,8 +564,9 @@ def run(args, report):
                       f"-PxaMassSdkRepo={sdk / 'repository'}", f"-PxaMassVersion={args.version}",
                       ":caller:installDist", ":worker:installDist"]
             build_env = dict(base_env)
-            if "GRADLE_USER_HOME" in os.environ:
-                build_env["GRADLE_USER_HOME"] = os.environ["GRADLE_USER_HOME"]
+            for name in ("GRADLE_USER_HOME", "MAVEN_CENTRAL_MIRROR_URL"):
+                if name in os.environ:
+                    build_env[name] = os.environ[name]
             build = start("gradle", gradle, example, build_env, logs, processes)
             wait_for(build, "Consumer build", 540)
             report["verifiedDependencies"] = dependency_hashes(example, args.version)
@@ -580,7 +581,7 @@ def run(args, report):
             channel_file = work / "channel"
             if local:
                 report["stage"] = "runtime-readiness"
-                admin_key = local_runtime(args, example, runtime, manifest, work, coords, scope, app_env, processes, stack)
+                admin_key, setup_url = local_runtime(args, example, runtime, manifest, work, coords, scope, app_env, processes, stack)
                 report["lastCompletedStage"] = "runtime-readiness"
             else:
                 save_key(operator_key, "INDEPENDENT_CONSUMER_KEY")
@@ -618,7 +619,8 @@ def run(args, report):
             def batch_phase(name, *, stage=None, admin=False):
                 stage = stage or name
                 report["stage"] = stage
-                phase_env = {**caller_env, "XA_NIGHTLY_ADMIN_KEY": admin_key} if admin else caller_env
+                # Activation is a host administration operation. Consumers always use the TLS gateway.
+                phase_env = {**caller_env, "XA_NIGHTLY_URL": setup_url, "XA_NIGHTLY_ADMIN_KEY": admin_key} if admin else caller_env
                 child = start(stage, [caller, name], work / "caller", phase_env, logs, processes)
                 wait_for(child, name, 540, monitors)
                 report.setdefault("batchChecks", {})[stage] = batch_evidence(name, logs / f"{stage}.log")

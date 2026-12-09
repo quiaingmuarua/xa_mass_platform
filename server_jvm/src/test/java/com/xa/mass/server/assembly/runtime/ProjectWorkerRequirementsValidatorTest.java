@@ -93,8 +93,10 @@ class ProjectWorkerRequirementsValidatorTest {
             ids.forEach(id -> result.put(id, new WorkerGroupDescriptor(id, Map.of(), Set.of("send"))));
             return result;
         });
+        var catalog = mock(WorkerMatchingCatalog.class);
         new ProjectWorkerRequirementsValidator(directory(ProjectDefinition.targeted("p", groups, null)), workers,
-                bindings(new MatchingProperties(Map.of())), catalog(new MatchingProperties(Map.of())), requirements).validate();
+                bindings(new MatchingProperties(Map.of())), catalog, requirements).validate();
+        verifyNoInteractions(catalog);
         assertThat(pages).extracting(List::size).containsExactly(100, 100, 5);
         assertThat(pages.stream().flatMap(List::stream).toList()).containsExactlyInAnyOrderElementsOf(groups);
         verify(workers, times(3)).getWorkerGroupDescriptors(anyList());

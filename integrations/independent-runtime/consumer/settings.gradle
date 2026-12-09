@@ -13,6 +13,10 @@ dependencyResolutionManagement {
             }
             filter { includeGroup('com.xa.mass') }
         }
+        def mirror = providers.environmentVariable('MAVEN_CENTRAL_MIRROR_URL').orNull
+        if (mirror) {
+            maven { url = uri(mirror) }
+        }
         mavenCentral()
     }
 }

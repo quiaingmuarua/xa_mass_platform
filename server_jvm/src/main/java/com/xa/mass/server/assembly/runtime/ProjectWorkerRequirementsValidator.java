@@ -45,11 +45,13 @@ final class ProjectWorkerRequirementsValidator {
         var byGroup = new LinkedHashMap<String, List<ProjectWorkerRequirements>>();
         for (var requirement : requirements) {
             for (String group : requirement.requirementsByGroup().keySet()) {
-                var available = catalog.capabilities(group);
-                requireSubset(requirement, group, "Pools", requirement.requirementsByGroup().get(group).pools(), available.pools());
-                requireSubset(requirement, group, "functions", requirement.requirementsByGroup().get(group).functions(),
-                        available.functions().stream().map(WorkerMatchingCatalog.FunctionCapability::name)
-                                .collect(java.util.stream.Collectors.toSet()));
+                var resources = requirement.requirementsByGroup().get(group);
+                if (!resources.pools().isEmpty() || !resources.functions().isEmpty()) {
+                    var available = catalog.capabilities(group);
+                    requireSubset(requirement, group, "Pools", resources.pools(), available.pools());
+                    requireSubset(requirement, group, "functions", resources.functions(), available.functions().stream()
+                            .map(WorkerMatchingCatalog.FunctionCapability::name).collect(java.util.stream.Collectors.toSet()));
+                }
                 byGroup.computeIfAbsent(group, ignored -> new ArrayList<>()).add(requirement);
             }
         }

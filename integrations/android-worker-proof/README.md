@@ -348,10 +348,10 @@ Lab APKs independently of `Android Host`; the Emulator consumes those APKs and t
 same candidate ZIP pair. The APK job also runs consumer unit tests outside the checkout. The launcher starts one bounded Java process per phase without a Gradle
 wrapper or shared daemon in its process tree. App, Server, Redis-scope and
 evidence lifecycles remain the same. Before installing the Apps, the harness disables Android's
-cached-app freezer and reboots the disposable Emulator so all three Lab
-processes remain executable during the fixed topology proof. This is
-test-environment control, not a background-liveness mechanism. The launcher
-restores the original freezer settings and reboots after stopping its owned
+cached-app freezer so all three Lab processes remain executable. The harness
+checks the live Activity Manager state and uses an orderly reboot only if the
+setting requires a boot to take effect. The launcher restores the original
+setting and verifies the effective state after stopping its owned
 processes and removing only its own ADB mappings and exact test scopes. Physical-device
 vendor policy and background execution remain manual proofs.
 

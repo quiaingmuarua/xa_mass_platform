@@ -13,6 +13,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import static nightly.RuntimeCaller.env;
@@ -31,6 +32,17 @@ final class RegistrationSetup {
 
     static void require(boolean condition, String message) {
         if (!condition) throw new IllegalStateException(message);
+    }
+
+    static void reportFailure(Map<String, Object> evidence, Exception failure) {
+        evidence.put("passed", false);
+        if (failure instanceof RuntimeApiException api) {
+            evidence.put("outcomeUnconfirmed", api.outcomeUnconfirmed());
+            evidence.put("httpStatus", api.status());
+            evidence.put("errorCode", api.code());
+            evidence.put("requestId", api.requestId());
+        }
+        System.err.println("REGISTRATION_DIAGNOSTIC " + JSON.toJson(evidence));
     }
 
     static JsonObject json(Object value) { return JSON.toJsonTree(value).getAsJsonObject(); }
@@ -151,6 +163,9 @@ final class RegistrationSetup {
             System.out.println(JSON.toJson(Map.of("passed", true, "checkId", CHECK, "pool", CHECK, "group", group,
                     "firstActivation", newCheck, "operatorCatalogVerified", operator != null,
                     "activeFingerprint", after.getAsJsonObject("effective").get("fingerprint"))));
+        } catch (Exception failure) {
+            reportFailure(new LinkedHashMap<>(), failure);
+            throw failure;
         }
     }
 

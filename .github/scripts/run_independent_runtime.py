@@ -123,7 +123,8 @@ def run_example(version, commit, runtime, runtime_sha, sdk, sdk_sha, redis_url, 
                     if android_serial and root + "/examples/independent-runtime/android_supply.py" not in archive.namelist():
                         raise InvalidInput("This SDK Release predates mixed Android supply; use the Java-only entry")
                     entry.write_bytes(unique_member(archive, root + "/examples/independent-runtime/run.py"))
-        env = {k: os.environ[k] for k in ("PATH", "JAVA_HOME", "HOME", "LANG", "LC_ALL", "GRADLE_USER_HOME")
+        env = {k: os.environ[k] for k in ("PATH", "JAVA_HOME", "HOME", "LANG", "LC_ALL", "GRADLE_USER_HOME",
+                                          "MAVEN_CENTRAL_MIRROR_URL")
                if k in os.environ}
         summary = Path(temporary) / "summary.json"
         command = [sys.executable, str(entry), "--sdk-zip", str(Path(sdk).resolve()), "--version", version,
@@ -142,7 +143,7 @@ def run_example(version, commit, runtime, runtime_sha, sdk, sdk_sha, redis_url, 
             command.extend(["--android-serial", android_serial, "--android-source", str(Path(android_source).resolve()),
                             "--regular-seeds", str(regular_seeds), "--restricted-seeds", str(restricted_seeds)])
             for key in ("ANDROID_HOME", "ANDROID_SDK_ROOT", "ANDROID_USER_HOME", "ANDROID_ADB_SERVER_PORT",
-                        "ADB_SERVER_SOCKET", "MAVEN_CENTRAL_MIRROR_URL"):
+                        "ADB_SERVER_SOCKET"):
                 if key in os.environ:
                     env[key] = os.environ[key]
             if target == "gcp":

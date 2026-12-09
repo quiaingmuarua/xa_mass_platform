@@ -285,20 +285,35 @@ class EmulatorChoreographyTest(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, "INSTALL_FAILED_UPDATE_INCOMPATIBLE"):
                     runner.adb("install", "-r", "demo.apk")
 
-    def test_restores_absent_original_freezer_settings(self):
+    def test_freezer_changes_and_restores_the_effective_state_without_reboot(self):
         with tempfile.TemporaryDirectory() as directory:
             runner = self.runner(Path(directory))
-            runner.freezer_original = ("null", "null")
-            runner.adb = Mock()
-            runner.wait_boot = Mock()
+            runner.adb = Mock(return_value="null")
+            runner.freezer_enabled = Mock(side_effect=[True, False, True])
+            runner.reboot = Mock()
+            runner.disable_freezer()
             runner.restore_freezer()
             self.assertEqual([
-                call("shell", "device_config", "delete", "activity_manager_native_boot", "use_freezer"),
+                call("shell", "settings", "get", "global", "cached_apps_freezer"),
+                call("shell", "settings", "put", "global", "cached_apps_freezer", "disabled"),
                 call("shell", "settings", "delete", "global", "cached_apps_freezer"),
-                call("reboot"),
-                call("wait-for-disconnect", timeout=60),
             ], runner.adb.call_args_list)
-            runner.wait_boot.assert_called_once()
+            runner.reboot.assert_not_called()
+            self.assertIsNone(runner.freezer_original)
+
+    def test_deferred_freezer_change_requires_effective_state_after_reboot(self):
+        with tempfile.TemporaryDirectory() as directory:
+            runner = self.runner(Path(directory))
+            runner.reboot = Mock()
+            for final in (False, True):
+                runner.freezer_enabled = Mock(side_effect=[True, final])
+                with patch("emulator_freezer.time.monotonic", side_effect=[0, 5]):
+                    if final:
+                        with self.assertRaisesRegex(RuntimeError, "did not apply"):
+                            runner.await_freezer(False)
+                    else:
+                        runner.await_freezer(False)
+            self.assertEqual(2, runner.reboot.call_count)
 
     def test_reboot_fences_the_old_transport_before_reading_boot_state(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -307,7 +322,7 @@ class EmulatorChoreographyTest(unittest.TestCase):
             runner.adb = steps.adb
             runner.wait_boot = steps.wait_boot
             runner.reboot()
-            self.assertEqual([call.adb("reboot"), call.adb("wait-for-disconnect", timeout=60),
+            self.assertEqual([call.adb("shell", "svc", "power", "reboot"), call.adb("wait-for-disconnect", timeout=60),
                               call.wait_boot()], steps.mock_calls)
 
 

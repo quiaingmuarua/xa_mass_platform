@@ -19,9 +19,8 @@ class EmulatorFreezer:
         raise TimeoutError("Selected Emulator did not finish booting")
 
     def reboot(self) -> None:
-        self.adb("reboot")
-        # The old transport can still report boot_completed=1 immediately after
-        # reboot returns. Fence that transport before accepting the next boot.
+        # An orderly framework shutdown persists SettingsProvider's asynchronous writes.
+        self.adb("shell", "svc", "power", "reboot")
         self.adb("wait-for-disconnect", timeout=60)
         self.wait_boot()
 
@@ -35,28 +34,26 @@ class EmulatorFreezer:
     def disable_freezer(self) -> None:
         if not self.freezer_enabled():
             return
-        self.freezer_original = (
-            self.adb("shell", "device_config", "get", "activity_manager_native_boot", "use_freezer"),
-            self.adb("shell", "settings", "get", "global", "cached_apps_freezer"),
-        )
-        self.adb("shell", "device_config", "put", "activity_manager_native_boot", "use_freezer", "false")
+        self.freezer_original = self.adb("shell", "settings", "get", "global", "cached_apps_freezer")
         self.adb("shell", "settings", "put", "global", "cached_apps_freezer", "disabled")
-        self.reboot()
-        if self.freezer_enabled():
-            raise RuntimeError("Emulator cached-app freezer remained enabled")
+        self.await_freezer(False)
+
+    def await_freezer(self, enabled: bool) -> None:
+        deadline = time.monotonic() + 5
+        while self.freezer_enabled() != enabled:
+            if time.monotonic() >= deadline:
+                self.reboot()
+                if self.freezer_enabled() != enabled:
+                    raise RuntimeError("Emulator did not apply the cached-app freezer setting")
+                return
+            time.sleep(0.25)
 
     def restore_freezer(self) -> None:
         if self.freezer_original is None:
             return
-        native, global_value = self.freezer_original
-        for prefix, key, value in [
-            (["shell", "device_config", "activity_manager_native_boot"], "use_freezer", native),
-            (["shell", "settings", "global"], "cached_apps_freezer", global_value),
-        ]:
-            verb = "delete" if value in {"null", ""} else "put"
-            command = [*prefix[:2], verb, *prefix[2:], key]
-            if verb == "put":
-                command.append(value)
-            self.adb(*command)
-        self.reboot()
+        if self.freezer_original in {"null", ""}:
+            self.adb("shell", "settings", "delete", "global", "cached_apps_freezer")
+        else:
+            self.adb("shell", "settings", "put", "global", "cached_apps_freezer", self.freezer_original)
+        self.await_freezer(True)
         self.freezer_original = None

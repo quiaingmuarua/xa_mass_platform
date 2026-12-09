@@ -124,7 +124,7 @@ class ProofRunner(EmulatorFreezer):
         self.mappings: list[tuple[str, int]] = []
         self.touched_apps: set[str] = set()
         self.scopes: set[str] = set()
-        self.freezer_original: tuple[str, str] | None = None
+        self.freezer_original: str | None = None
         self.consumption = None
         self.apk_provenance = None
         self.ui_touched = False

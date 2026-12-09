@@ -2,7 +2,6 @@ package nightly;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-import com.xa.mass.client.RuntimeApiException;
 import com.xa.mass.client.RuntimeClient;
 import com.xa.mass.client.RuntimeOperations;
 import java.net.URI;
@@ -39,14 +38,7 @@ final class RegistrationAcceptance {
                 acceptance.evidence.put("passed", true);
                 System.out.println(JSON.toJson(acceptance.evidence));
             } catch (Exception error) {
-                acceptance.evidence.put("passed", false);
-                if (error instanceof RuntimeApiException api) {
-                    acceptance.evidence.put("outcomeUnconfirmed", api.outcomeUnconfirmed());
-                    acceptance.evidence.put("httpStatus", api.status());
-                    acceptance.evidence.put("errorCode", api.code());
-                    acceptance.evidence.put("requestId", api.requestId());
-                }
-                System.err.println("REGISTRATION_DIAGNOSTIC " + JSON.toJson(acceptance.evidence));
+                reportFailure(acceptance.evidence, error);
                 throw error;
             }
         }

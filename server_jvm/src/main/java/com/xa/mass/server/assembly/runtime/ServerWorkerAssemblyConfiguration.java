@@ -9,6 +9,7 @@ import org.springframework.boot.context.properties
         .EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Lazy;
 
 @Configuration(proxyBeanMethods = false)
 @EnableConfigurationProperties({ServerWorkerAssemblyProperties.class, com.xa.mass.server.project.ProjectAssemblyProperties.class})
@@ -65,7 +66,7 @@ public class ServerWorkerAssemblyConfiguration {
             com.xa.mass.server.project.ProjectDirectory projects,
             com.xa.mass.kernel.worker.WorkerResourceCatalog workers,
             com.xa.mass.server.worker.observation.WorkerGroupBindings matching,
-            com.xa.mass.workermatching.WorkerMatchingCatalog catalog,
+            @Lazy com.xa.mass.workermatching.WorkerMatchingCatalog catalog,
             java.util.List<com.xa.mass.server.project.ProjectWorkerRequirements> requirements) {
         return new ProjectWorkerRequirementsValidator(projects, workers, matching, catalog, requirements);
     }
