@@ -177,7 +177,10 @@ def caller_evidence(log, expected, channel=None, run_id=None):
     require(type(count) is int and count > 0 and isinstance(rows, list) and len(rows) == count,
             "Incomplete execution evidence")
     result["resultsVerified"] = count
-    result["cohortsVerified"] = sorted(workers)
+    cohorts = evidence.get("cohortsVerified")
+    require(isinstance(cohorts, list) and len(cohorts) == len(workers) and all(isinstance(c, str) for c in cohorts)
+            and set(cohorts) == workers.keys(), "Malformed cohort evidence")
+    result["cohortsVerified"] = cohorts
     result["routeChecks"] = []
     for row in rows:
         require(isinstance(row, dict) and isinstance(row.get("messageId"), str)

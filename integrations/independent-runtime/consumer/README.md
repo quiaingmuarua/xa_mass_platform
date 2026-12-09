@@ -77,6 +77,14 @@ deployed Runtime's release record. Example nonsecret coordinates:
 Dispatch Independent Runtime Consumer Nightly from `main` with `target=gcp`.
 Each run downloads the deployment's pinned SDK, verifies its commit and
 digest and uses two stable Worker aliases with new per-run message IDs.
+From a trusted runner with the same three environment values and verified SDK:
+
+```sh
+python3 "xa-mass-worker-sdk-$version/examples/independent-runtime/run.py" \
+  --target gcp --sdk-zip "$sdk" --version "$version" --commit "$commit" \
+  --sdk-sha256 "$(cut -d ' ' -f 1 "$sdk.sha256")" --output summary.json
+```
+
 Only the public HTTPS and WSS endpoints are needed. Compare two serial runs:
 both Worker IDs and the RPC Task ID repeat, while run IDs and message IDs
 differ. Set the **repository** variable `INDEPENDENT_GCP_SCHEDULE=true` after

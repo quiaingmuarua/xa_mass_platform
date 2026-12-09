@@ -203,7 +203,7 @@ public final class RuntimeCaller {
             }
             Thread.sleep(150);
         } while (System.nanoTime() < deadline);
-        throw new IllegalStateException("Worker identities, properties and hot state did not converge");
+        throw new IllegalStateException("Expected both runner Hosts to report their IDs and reach hot scheduling state");
     }
 
     private static Rpc.Result awaitResult(Rpc rpc, String channel, String id) throws InterruptedException {
