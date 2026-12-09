@@ -60,8 +60,10 @@ python integrations/scenario-coexistence/run_retention_proof.py --port 18720
 
 ## Small functional, Pool selection and lifecycle worlds
 
-The `functional` and `lifecycle` worlds retain 12 Demo Workers (four per country)
-and no App Workers. The `pool-selection` world has the same deterministic 12-Worker
+The `functional` workload follows one of 12 Demo Workers (four per country)
+from shared SMS/Messages execution through a Worker restart. The focused
+`lifecycle` command can exercise just the restart phase locally. Neither uses App
+Workers. The `pool-selection` world has the same deterministic 12-Worker
 population in each of Demo, App A and App B, with nonoverlapping phone ranges.
 These receipt fixtures explicitly select lab-json; Preview itself defaults to text.
 Every scenario starts an independent scope, inventory and Batch Checks configuration
@@ -119,9 +121,10 @@ proofs complement, rather than replace, actual HTTP/Worker traversal below.
 The composition refactor preserves source/fresh-ZIP fixtures, mixed-load callback
 pacing, 105000-send workload, deadlines and capacities; it makes no throughput claim.
 
-The functional world sends four messages. Terminal export first observes held SENT
-content, then later replies, and can be repeated after a new reply. Exported
-payloads remain private; only pass/fail witnesses enter the summary.
+The first four messages exercise terminal export, which first observes held SENT
+content, then later replies, and can be repeated after a new reply. The restart
+phase sends two more messages to the same Worker, one on each side of its restart.
+Exported payloads remain private.
 
 `pool-selection` creates six product Tasks: two US-constrained recipients and two
 ANY recipients for each application, twelve successful messages in total. Creation
@@ -144,13 +147,13 @@ population already admitted elsewhere need not become available within the send
 window. The proof makes no cross-Pool fairness, starvation-freedom under insufficient
 supply or fixed-throughput claim. It does not prewarm stock, change Properties,
 restore Pool sharing or retry mutations to construct a preferred supply state.
-The `lifecycle` world retains same-Worker restart and original Reporter checks via
-explicit generic Task/workerId fixtures. Worker stop now releases full local observations
-and held receipts. The runner checks those releases, rejects old-message actions
-after restart, keeps the old Runtime SENT Result and verifies a fresh message
-on the same Worker. Focused HTTP tests retain the already-admitted callback/stop
-race; no old Reporter is rebound. It does not retain a hidden directed
-Messages creation API. Pool-only product evidence stays in pool-selection.
+The restart phase targets the Worker already observed receiving SMS and sending
+Messages. It stops and starts that replica in the existing Host. The runner checks
+release of its local message and held receipt, rejection of old-message actions,
+retention of the old Runtime SENT Result and delivery of a fresh Item on the
+same Worker ID. `summary.lifecycle` records the two Item IDs, the Worker ID and
+the new delivery checkpoint. The standalone `lifecycle` command first obtains
+its own SMS Worker and reports the same fields at the root of its summary.
 
 `scenarioCompositionIntegrationTest` complements the process runner: platform/preview assembly asserts one resource set, API/Group/lifecycle gating and exact Console
 forwards. Its fault fixtures use real Server services/Redis for an append whose
@@ -247,8 +250,9 @@ python integrations/scenario-coexistence/run_proof.py --scenario pool-selection 
 
 When selected, PR `product_coexistence` consumes the
 [verified Preview candidate](../../distribution/server/PREVIEW.md#verification) and runs
-`functional`, `pool-selection` and `lifecycle` once each against the freshly
-extracted ZIP. Each proof has its own step, output directory, port and scope.
+`functional` and `pool-selection` once each against the freshly extracted ZIP.
+The shared-Worker restart uses the functional run's Server, Host and scope.
+Pool selection starts a separate three-Group environment.
 The same extracted ZIP also runs
 one [Batch Checks workload](../../scenarios/batch-checks-jvm/README.md#配置新增检查项的端到端验收).
 An administrator saves and hot-activates a new check. The operator verifies it

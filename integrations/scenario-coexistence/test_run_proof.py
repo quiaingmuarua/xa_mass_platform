@@ -349,18 +349,41 @@ class ScenarioSummaryTest(unittest.TestCase):
         self.assertEqual("private remote response", private_failure)
 
     def test_success_completes_last_stage_and_shutdown(self):
+        used_runs = []
+
         def succeed(run):
+            used_runs.append(run)
             proof.begin_stage(run, "latest-result-export")
-            return {"passed": True}
+            return {"passed": True, "sharedWorkerId": "shared-worker"}
+
+        def restart(run, worker_id):
+            self.assertIs(used_runs[-1], run)
+            self.assertEqual("shared-worker", worker_id)
+            proof.begin_stage(run, "lifecycle-old-result-retained")
+            return {"passed": True, "workerId": worker_id}
 
         for frontend in (Path("source/frontend"), Path("extracted/frontend")):
-            with self.subTest(frontend=frontend):
+            with self.subTest(frontend=frontend), patch.object(proof, "lifecycle", side_effect=restart):
                 result, failure = self.execute("functional", succeed, frontend=frontend)
                 self.assertTrue(result["passed"])
-                self.assertEqual(["startup", "documentation", "inventory", "latest-result-export", "shutdown"], result["completedStages"])
+                self.assertEqual(["startup", "documentation", "inventory", "latest-result-export",
+                                  "lifecycle-old-result-retained", "shutdown"], result["completedStages"])
+                self.assertEqual(result["sharedWorkerId"], result["lifecycle"]["workerId"])
                 self.assertEqual({"pages": 4}, result["documentation"])
                 self.assertNotIn("failedStage", result)
                 self.assertIsNone(failure)
+
+    def test_restart_failure_retains_pre_restart_business_evidence(self):
+        def fail(run, worker_id):
+            proof.begin_stage(run, "lifecycle-new-run-send")
+            raise AssertionError("Restart changed Worker identity")
+
+        with patch.object(proof, "lifecycle", side_effect=fail):
+            result, _ = self.execute("functional", lambda run: {"passed": True, "sharedWorkerId": "original"})
+        self.assertFalse(result["passed"])
+        self.assertEqual("original", result["sharedWorkerId"])
+        self.assertEqual("lifecycle-new-run-send", result["failedStage"])
+        self.assertNotIn("lifecycle", result)
 
     def test_documentation_failure_stops_functional_before_business_checks(self):
         calls = []

@@ -3,6 +3,7 @@ package nightly;
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.google.gson.reflect.TypeToken;
 import com.xa.mass.client.Rpc;
 import com.xa.mass.client.RuntimeApiException;
 import com.xa.mass.client.RuntimeClient;
@@ -20,6 +21,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import static java.util.Map.entry;
 
 /** A business caller using the published Runtime SDK and its own invoice contract. */
 public final class RuntimeCaller {
@@ -104,10 +106,13 @@ public final class RuntimeCaller {
     }
 
     private void bindPool(Path witnesses) throws Exception {
+        operation = "worker-readiness";
+        Map<String, String> workers;
+        try (var operator = new RuntimeClient(url, Files.readString(keyFile).strip())) {
+            workers = awaitWorkers(operator.operations(), witnesses);
+        }
         try (var admin = new RuntimeClient(url, env("ADMIN_KEY"))) {
             var ops = admin.operations();
-            operation = "worker-readiness";
-            var workers = awaitWorkers(ops, witnesses);
             operation = "pool-create";
             var dimension = Map.of("name", "cohort", "propertyKey", "cohort", "source", "worker", "required", true);
             var spec = Map.of("dimensions", List.of(dimension));
@@ -158,12 +163,9 @@ public final class RuntimeCaller {
             operation = "admin-denial";
             expectRejected(403, 12013, () -> ops.registerWorkerGroup(group, Map.of(), List.of(EVENT)));
             operation = "worker-readiness";
-            Map<String, String> workers = awaitWorkers(ops, witnesses);
             String beforeBinding = System.getenv("XA_NIGHTLY_WORKERS_BEFORE_BINDING");
-            if (beforeBinding != null) {
-                require(JSON.toJsonTree(workers).equals(JsonParser.parseString(beforeBinding)),
-                        "The executing Hosts differ from the Workers observed before the Project binding");
-            }
+            Map<String, String> workers = beforeBinding == null ? awaitWorkers(ops, witnesses)
+                    : JSON.fromJson(beforeBinding, new TypeToken<Map<String, String>>() {});
             var rpc = operator.rpc();
             operation = "selector-denial";
             var bypass = new Rpc.Item("rejected-" + runId, EVENT, Map.of("nonce", "rejected-" + runId, "amounts", List.of(1)),
@@ -186,7 +188,11 @@ public final class RuntimeCaller {
             operation = "delayed-call";
             messageId = delayed.messageId();
             var first = rpc.call(channel, List.of(delayed.item()), Duration.ofMillis(1)).get(delayed.messageId());
-            require("not_observed".equals(first.status()), "Expected a pending invoice while its Handler was gated");
+            require("not_observed".equals(first.status()), "Expected the delayed invoice to remain pending");
+            delayed.awaitHandlerEntry(witnesses, workers.get(delayed.cohort()));
+            var held = rpc.take(channel, List.of(messageId)).get(messageId);
+            boolean pendingWhileHandlerHeld = "not_observed".equals(held.status());
+            require(pendingWhileHandlerHeld, "A Result became available while its Handler was waiting");
             Files.createFile(witnesses.resolve("release-delayed"));
             operation = "delayed-take";
             routeChecks.add(delayed.verify(awaitResult(rpc, channel, messageId), workers.get(delayed.cohort()), witnesses));
@@ -198,16 +204,18 @@ public final class RuntimeCaller {
             var rejectedState = ops.itemStates(channel, List.of(messageId));
             require(rejectedState.containsKey(messageId) && rejectedState.get(messageId) == null,
                     "Rejected selector created a TaskItem");
-            var expectedFiles = new HashSet<>(List.of("blue-ready.json", "amber-ready.json"));
+            var expectedFiles = new HashSet<>(List.of("blue-ready.json", "amber-ready.json", delayed.entryWitnessName()));
             for (var invoice : List.of(blue, amber, delayed)) expectedFiles.add(invoice.witnessName());
             try (var files = Files.list(witnesses)) {
                 var receipts = files.map(path -> path.getFileName().toString()).filter(name -> name.endsWith(".json")).toList();
                 require(expectedFiles.equals(Set.copyOf(receipts)), "Unexpected invoice execution on a Worker");
             }
-            System.out.println(JSON.toJson(Map.of("passed", true, "cohortsVerified", COHORTS, "resultsVerified", routeChecks.size(),
-                    "delayedTakeVerified", true, "adminDenied", true, "workerIdDenied", true,
-                    "channelTaskId", channel, "rejectedMessageId", bypass.messageId(), "routeChecks", routeChecks,
-                    "workerIdsByCohort", workers)));
+            System.out.println(JSON.toJson(Map.ofEntries(
+                    entry("passed", true), entry("cohortsVerified", COHORTS), entry("resultsVerified", routeChecks.size()),
+                    entry("pendingWhileHandlerHeld", pendingWhileHandlerHeld), entry("delayedTakeVerified", true),
+                    entry("adminDenied", true), entry("workerIdDenied", true), entry("channelTaskId", channel),
+                    entry("rejectedMessageId", bypass.messageId()), entry("routeChecks", routeChecks),
+                    entry("workerIdsByCohort", workers))));
         }
     }
 
@@ -248,6 +256,19 @@ public final class RuntimeCaller {
     private record Invoice(String cohort, String nonce, List<Integer> amounts, int total, boolean delayed) {
         String messageId() { return "invoice-" + nonce; }
         String witnessName() { return cohort + "-" + nonce + ".json"; }
+        String entryWitnessName() { return cohort + "-" + nonce + "-entered.json"; }
+
+        void awaitHandlerEntry(Path witnesses, String workerId) throws Exception {
+            Path path = witnesses.resolve(entryWitnessName());
+            long deadline = System.nanoTime() + Duration.ofSeconds(45).toNanos();
+            while (!Files.exists(path)) {
+                require(System.nanoTime() < deadline, "Timed out waiting for the delayed invoice Handler");
+                Thread.sleep(25);
+            }
+            var entered = JsonParser.parseString(Files.readString(path));
+            require(JSON.toJsonTree(Map.of("nonce", nonce, "cohort", cohort, "workerId", workerId)).equals(entered),
+                    "Delayed invoice entered the wrong Handler");
+        }
 
         Rpc.Item item() {
             return new Rpc.Item(messageId(), EVENT, Map.of("nonce", nonce, "amounts", amounts, "delayed", delayed),
