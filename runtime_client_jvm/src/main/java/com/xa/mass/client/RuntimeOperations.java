@@ -19,6 +19,20 @@ public final class RuntimeOperations {
                 Map.of("attributes", attributes, "eventCodes", eventCodes));
     }
 
+    public Map<String, Object> workerGroups(List<String> ids) {
+        return client.postRead("/api/v1/runtime-view/worker-groups:batch-get", List.copyOf(ids));
+    }
+
+    /** Replaces the full registered Group descriptor, including its event list. */
+    public Map<String, Object> updateWorkerGroup(String groupId, Map<String, ?> attributes, List<String> eventCodes) {
+        return client.put("/api/v1/worker-groups/" + RuntimeClient.segment(groupId),
+                Map.of("attributes", attributes, "eventCodes", List.copyOf(eventCodes)));
+    }
+
+    public Map<String, Object> pools() {
+        return client.get("/api/v1/pools");
+    }
+
     /** Instantiates an existing Pool type on registered Groups. A null functionName selects the Server default. */
     public Map<String, Object> createPool(String poolName, String type, String functionName,
                                           List<String> workerGroupIds, Map<String, ?> spec) {

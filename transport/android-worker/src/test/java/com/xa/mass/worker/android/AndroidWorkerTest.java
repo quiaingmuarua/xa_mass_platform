@@ -281,6 +281,16 @@ public class AndroidWorkerTest {
     }
 
     @Test
+    public void externallyManagedKeyIsSentOnPrepare() throws Exception {
+        enqueuePrepare();
+        server.enqueue(webSocketSession(new ClosingWebSocketListener() {}));
+        worker = AndroidWorker.create(application, URI.create(server.url("/").toString()), WORKER_GROUP_ID,
+                "invoice-lab2", context -> Map.of(), List.of(), WorkerConnectionOptions.defaults());
+        worker.start();
+        assertEquals("invoice-lab2", bindingProperties(takeRequest()).get("clientWorkerKey"));
+    }
+
+    @Test
     public void stopThenStartKeepsClientKeyAndPreparesAgain()
             throws Exception {
         enqueuePrepare();

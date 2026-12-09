@@ -1,6 +1,7 @@
 """Focused checks on the release consumer's archive, evidence and cleanup boundaries."""
 
 import json
+import os
 from pathlib import Path
 from argparse import Namespace
 import stat
@@ -12,9 +13,87 @@ from unittest.mock import Mock, patch
 import zipfile
 
 import run
+import android_supply
 
 
 class ConsumerRunnerTest(unittest.TestCase):
+    def test_provisioning_passes_a_private_origin_bound_file_to_each_lab(self):
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            (work / "logs").mkdir()
+            key = work / "provider"
+            key.write_text("synthetic-provider")
+            device = Mock(work=work, app=work, registration=work / "receipts", origin="https://example.test",
+                          serial="emulator-5554", ca=None, env={}, installed=[],
+                          apks={lab: work / (lab + ".apk") for lab in android_supply.LABS})
+            device.has_package.return_value = False
+            device.adb.side_effect = lambda *args, **kw: Mock(stdout=b"33" if args[-1] == "ro.build.version.sdk" else b"1")
+            packages = []
+
+            def provision(command, **kwargs):
+                path = Path(command[command.index("--credential-file") + 1])
+                if os.name == "posix":
+                    self.assertEqual(0o600, stat.S_IMODE(path.stat().st_mode))
+                self.assertEqual({"allowedOrigin": device.origin, "providerAccessKey": key.read_text(),
+                                  "providerUserId": "supplier", "workerGroupId": "supply"}, json.loads(path.read_text()))
+                self.assertNotIn(key.read_text(), command)
+                packages.append(command[command.index("--package") + 1])
+                return Mock(returncode=0)
+
+            with patch.object(android_supply.subprocess, "run", side_effect=provision):
+                android_supply.AndroidSupply.open(device, key, "supplier", "supply")
+            self.assertEqual([android_supply.PACKAGE + lab for lab in android_supply.LABS], packages)
+            self.assertFalse((work / "android-access.json").exists())
+
+    def test_android_source_uses_the_exact_committed_app_tree(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            app = root / "xa-android"
+            app.mkdir()
+            (app / "gradlew").write_text("committed")
+            subprocess.run(["git", "init", "-q", str(root)], check=True)
+            subprocess.run(["git", "-C", str(root), "add", "xa-android/gradlew"], check=True)
+            subprocess.run(["git", "-C", str(root), "-c", "user.name=test", "-c", "user.email=test@example.invalid",
+                            "commit", "-qm", "fixture"], check=True)
+            commit = subprocess.check_output(["git", "-C", str(root), "rev-parse", "HEAD"], text=True).strip()
+            (app / "gradlew").write_text("worktree")
+            work = root / "scratch"
+            work.mkdir()
+            self.assertEqual("committed", (android_supply.pinned_app(app, commit, work) / "gradlew").read_text())
+            with self.assertRaises(android_supply.AndroidFailure):
+                android_supply.pinned_app(app, "0" * 40, work)
+
+    def test_android_cleanup_attempts_each_owned_package_reverse_and_cache_policy(self):
+        device = android_supply.AndroidSupply.__new__(android_supply.AndroidSupply)
+        device.installed = ["package1", "package2"]
+        device.reverse = "tcp:1234"
+        device.freezer = Mock()
+        device.adb = Mock(side_effect=[android_supply.AndroidFailure("failed"), None, None])
+        device.has_package = Mock(side_effect=[True, True, False])
+        with self.assertRaises(android_supply.AndroidFailure):
+            device.close()
+        self.assertEqual([("uninstall", "package2"), ("uninstall", "package1"), ("reverse", "--remove", "tcp:1234")],
+                         [c.args for c in device.adb.call_args_list])
+        device.freezer.restore_freezer.assert_called_once()
+
+    def test_batch_reports_keep_coordinates_and_original_debit_after_failure(self):
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            registration = work / "witnesses/registration"
+            registration.mkdir(parents=True)
+            (registration / "task-coordinates.json").write_text(json.dumps({
+                "restricted": {"createRequestId": "create-1", "taskId": "task1", "debitRequestId": "debit-1",
+                               "number": "private"}, "ordinary": {"createRequestId": "create-2"}}))
+            identifiers = run.known_ids(work)["batchTasks"]
+            self.assertEqual({"ordinary": {"createRequestId": "create-2"},
+                              "restricted": {"createRequestId": "create-1", "debitRequestId": "debit-1", "taskId": "task1"}},
+                             identifiers)
+            raw = work / "batch-submit.log"
+            raw.write_text(json.dumps({"passed": True, "checkId": "check", "privatePayload": "sensitive",
+                                       "restricted": {"items": 3, "input": "sensitive"}, "ordinary": {"items": 12}}))
+            self.assertEqual({"passed": True, "checkId": "check", "restricted": {"items": 3}, "ordinary": {"items": 12}},
+                             run.batch_evidence("batch-submit", raw))
+
     def test_archives_are_verified_before_extraction(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

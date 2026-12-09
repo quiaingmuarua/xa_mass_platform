@@ -46,8 +46,9 @@ any configured target; public acceptance is not an App/SDK PR completion gate.
 
 With valid static connection inputs, the
 [Application](src/main/java/com/xa/mass/android/workerdemo/AndroidWorkerDemoApplication.java) creates and starts
-one `AndroidWorker` for `android-demo-workers`. Android Worker owns the long-lived `clientWorkerKey`
-and WorkerGroup coordinate and performs one Prepare per explicit start. Its
+one `AndroidWorker` for its configured Group (normally `android-demo-workers`).
+Anonymous and Basic installations retain their generated client key. Provider
+installations use the package alias described below. Each explicit start performs one Prepare. Its
 [Android Client](../../transport/android-worker/README.md#platform-resources)
 owns transparent reconnect within that run. The platform-issued
 Worker ID is held only for the current run and resolved again by Server from
@@ -121,13 +122,26 @@ HTTPS and reads `worker-access.json` from `Context.getNoBackupFilesDir()` once
 at process startup. It supplies the existing SDK's immutable connection options;
 there is no address override or hot reload.
 
-The private UTF-8 JSON contains exactly `allowedOrigin`, `keyId` and `secret`.
+Basic Host files contain `allowedOrigin`, `keyId` and `secret`. External Provider
+files contain `allowedOrigin`, `workerGroupId`, `providerUserId` and `providerAccessKey`.
 The allowed origin must be HTTPS with no userinfo, query or fragment and only an
 empty/root path. Its host and effective port must match the compiled Runtime
 address. Credential fields and the Runtime URI also pass the SDK's existing
 validation. Missing, unreadable, malformed or mismatched required input fails
 before Worker creation or Host HTTP startup; it never falls back anonymously.
 Safe diagnostics describe the failure without echoing input or secret material.
+
+In Provider mode each package uses its application ID as a stable client key
+within the credential's Provider and Group. The Host exposes its checkProfile
+Property (`restricted` for lab2, `decoy` for the other Labs) and installs
+`extension.worker.provider.registration` on the Worker. The registration-v1
+Handler returns the submitted number, its parity verdict, the Worker ID and
+the Group. Its process-ready receipt and execution rows live under the App's
+private no-backup directory in `provider-ready.json` and `provider-receipts.jsonl`.
+The runner retrieves the files in batches using `adb exec-out run-as`.
+Each new acceptance run starts with clean App data; restarting lab2 within a
+run preserves its receipts. The local Emulator build accepts a test CA PEM
+via `-PxaMassTestCaFile` only for its fixed HTTPS loopback origin.
 
 The provisioning helper is a narrow developer operation for a stopped, installed
 debuggable App: `--device`, `--package` and `--credential-file` select the exact

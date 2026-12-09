@@ -100,7 +100,7 @@ class ProofSelectionContractTest(unittest.TestCase):
         filters = proof_selection.load_filters()
         examples = [
             ("integrations/independent-runtime/consumer/worker/src/main/java/nightly/NightlyWorker.java",
-             {"independent_consumer"}, {"candidate_distributions"}),
+             {"android_emulator", "independent_consumer"}, {"android_apk", "candidate_distributions"}),
             ("distribution/server/staging_runtime_proof.py", {"runtime_distribution"}, {"candidate_distributions"}),
             ("scenarios/sms-reception-jvm/run_acceptance.py", {"sms_reception_preview"}, {"candidate_preview"}),
             ("distribution/server/staging-canary.properties", {"jvm_contracts"}, set()),

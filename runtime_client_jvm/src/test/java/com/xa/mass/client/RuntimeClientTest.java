@@ -136,6 +136,26 @@ class RuntimeClientTest {
         assertEquals("", bodies.getLast());
     }
 
+    @Test void readsResourceDescriptorsAndReplacesGroupMetadata() {
+        var requests = new CopyOnWriteArrayList<String>();
+        var bodies = new CopyOnWriteArrayList<String>();
+        server.createContext("/api/v1/", exchange -> {
+            requests.add(exchange.getRequestMethod() + " " + exchange.getRequestURI().getRawPath());
+            bodies.add(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+            respond(exchange, 200, "{}");
+        });
+        var ops = client.operations();
+        ops.workerGroups(List.of("provider group"));
+        ops.pools();
+        ops.updateWorkerGroup("provider group", Map.of("source", "fixture"), List.of("a", "b"));
+        assertEquals(List.of("POST /api/v1/runtime-view/worker-groups:batch-get", "GET /api/v1/pools",
+                "PUT /api/v1/worker-groups/provider%20group"), requests);
+        assertEquals(JsonParser.parseString("[\"provider group\"]"), JsonParser.parseString(bodies.getFirst()));
+        assertEquals("", bodies.get(1));
+        assertEquals(JsonParser.parseString("{\"attributes\":{\"source\":\"fixture\"},\"eventCodes\":[\"a\",\"b\"]}"),
+                JsonParser.parseString(bodies.getLast()));
+    }
+
     @Test void takeConsumesOnlyOriginalIdsAndRejectsMissingResultsAsUnconfirmed() {
         var body = new AtomicReference<String>();
         var reply = new AtomicReference<>("""

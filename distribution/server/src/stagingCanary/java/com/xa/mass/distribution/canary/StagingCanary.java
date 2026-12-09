@@ -35,6 +35,7 @@ public final class StagingCanary {
 
     StagingCanary() {
         report.put("passed", false);
+        report.put("mode", "hourly");
         report.put("checks", checks);
         report.put("lastCompletedPhase", "none");
         phase("configuration");
@@ -46,7 +47,17 @@ public final class StagingCanary {
         try {
             var options = Options.arguments(args);
             output = Path.of(options.getOrDefault("output", output.toString()));
-            var config = Config.read(Path.of(options.getOrDefault("config", "distribution/server/staging-canary.properties")));
+            var configPath = Path.of(options.getOrDefault("config", "distribution/server/staging-canary.properties"));
+            var config = Config.read(configPath);
+            canary.report.put("configSha256", HexFormat.of().formatHex(digest("SHA-256").digest(Files.readAllBytes(configPath))));
+            var source = StagingCanary.class.getProtectionDomain().getCodeSource();
+            var callerPath = Path.of(source.getLocation().toURI());
+            if (Files.isRegularFile(callerPath)) {
+                canary.report.put("callerJarSha256", HexFormat.of().formatHex(digest("SHA-256").digest(Files.readAllBytes(callerPath))));
+            }
+            canary.report.put("callerCommit", System.getenv("GITHUB_SHA"));
+            canary.report.put("deploymentRelease", System.getenv("INSTALLED_RELEASE_TAG"));
+            canary.report.put("deploymentCommit", System.getenv("INSTALLED_RELEASE_COMMIT"));
             String url = System.getenv("RUNTIME_API_URL");
             String taskId = System.getenv("STAGING_CANARY_RPC_TASK_ID");
             require(url != null && taskId != null && !taskId.isBlank(), "Runtime URL and pre-provisioned RPC task ID are required");

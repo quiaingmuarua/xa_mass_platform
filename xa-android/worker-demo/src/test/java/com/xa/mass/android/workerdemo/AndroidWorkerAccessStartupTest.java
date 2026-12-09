@@ -8,7 +8,6 @@ import android.content.res.Resources;
 import android.net.Uri;
 import android.os.Bundle;
 import android.widget.TextView;
-import com.xa.mass.worker.runtime.WorkerConnectionOptions;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.net.URI;
@@ -28,7 +27,7 @@ public class AndroidWorkerAccessStartupTest {
         int accessReads;
         byte[] repaired;
 
-        @Override WorkerConnectionOptions loadWorkerConnectionOptions(URI runtime) {
+        @Override AndroidWorkerAccessFile loadWorkerAccess(URI runtime) {
             accessReads++;
             return AndroidWorkerAccessFile.load(URI.create("https://workers.example.test"), true, () -> {
                 if (repaired == null) throw new IOException("private-file-material");
@@ -39,7 +38,7 @@ public class AndroidWorkerAccessStartupTest {
 
     public static class UnsupportedRuntimeApplication extends AndroidWorkerDemoApplication {
         private Resources testResources;
-        WorkerConnectionOptions loadedOptions;
+        AndroidWorkerAccessFile loadedOptions;
 
         @Override @SuppressWarnings("deprecation") public Resources getResources() {
             if (testResources == null) {
@@ -54,7 +53,7 @@ public class AndroidWorkerAccessStartupTest {
             return testResources;
         }
 
-        @Override WorkerConnectionOptions loadWorkerConnectionOptions(URI runtime) {
+        @Override AndroidWorkerAccessFile loadWorkerAccess(URI runtime) {
             byte[] file = ("{\"allowedOrigin\":\"" + runtime + "\","
                     + "\"keyId\":\"fixture-host\",\"secret\":\"fixture-only-secret\"}").getBytes(StandardCharsets.UTF_8);
             loadedOptions = AndroidWorkerAccessFile.load(runtime, true, () -> new ByteArrayInputStream(file));
@@ -66,7 +65,7 @@ public class AndroidWorkerAccessStartupTest {
     public void concreteClientRejectionAfterCredentialReadLeavesSafeUnavailableUi() {
         UnsupportedRuntimeApplication app = (UnsupportedRuntimeApplication) RuntimeEnvironment.getApplication();
         assertNotNull("The file/shared SDK checks succeeded before concrete client construction", app.loadedOptions);
-        assertEquals("fixture-host", app.loadedOptions.gatewayCredential().keyId());
+        assertEquals("fixture-host", app.loadedOptions.options.gatewayCredential().keyId());
         assertEquals("无法初始化 Worker 连接，请检查构建地址并完整重启 App。", app.connectionStartupError());
         assertFalse(app.connectionStartupError().contains("fixture-only-secret"));
         assertFalse(app.hasWorker());

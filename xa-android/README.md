@@ -96,6 +96,13 @@ check. No Android system scheduler or new configuration input is required.
 
 ## Public Runtime connection
 
+The Public Runtime Acceptance App can also supply Workers to the deployment's
+Provider Group. Its private access file binds the Provider credential to the
+HTTPS origin. The three Lab package names provide stable, distinct client keys
+across runner installations. See the [App's access and receipt contract](worker-demo/README.md)
+for configuration and the [release procedure](../distribution/server/RELEASE-4.17.md)
+for the shared Java/Android workload.
+
 These static build/install/provision steps also work with a local authenticated
 test gateway. Private credential provisioning is target-independent; choosing
 an HTTPS target does not imply a GCP deployment or a special App mode. Access to
@@ -125,7 +132,9 @@ adb -s $device shell am start -W -n "$package/com.xa.mass.android.workerdemo.Mai
 ```
 
 Prepare a private UTF-8 JSON file excluded from source control and artifact inputs,
-containing only `allowedOrigin`, `keyId` and `secret`. `allowedOrigin` is the HTTPS origin of
+containing `allowedOrigin`, `keyId` and `secret` for the Basic Host example.
+The [Provider mode](worker-demo/README.md#static-connection-and-private-access)
+uses a Provider key and its designated Group. `allowedOrigin` is the HTTPS origin of
 the compiled Runtime address, with no userinfo, query, fragment or non-root path.
 Use a Worker credential, not an administrator credential. The helper requires a
 stopped, installed debuggable App on the explicitly selected device. It transfers

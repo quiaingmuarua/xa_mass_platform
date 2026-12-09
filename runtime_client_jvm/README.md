@@ -29,6 +29,10 @@ Callers with the Batch Checks configuration permission and Project access use `b
 
 Keep business correlation IDs across uncertain writes. An accepted RPC call can consume results before its HTTP response arrives. Each SDK write supplies its body once, including when the host JVM attempts a transport retry. `RuntimeApiException` exposes the HTTP status (zero if no complete response was received), available Server correlation and error fields, and whether a mutation may have taken effect. The caller decides how to reconcile with the original IDs. The [Server contract](../server_jvm/README.md#managed-task-call) and [Batch Checks contract](../scenarios/batch-checks-jvm/README.md#api-和-task-数据) define the wire and business behavior.
 
+For a Worker Group metadata change, `operations().workerGroups(ids)` reads the
+current descriptors and `updateWorkerGroup` replaces all attributes and events.
+Use `operations().pools()` to inspect the registered policy before provisioning.
+
 An external Java application can resolve `com.xa.mass:xa-mass-runtime-client:<version>`
 from the `repository/` directory of the extracted [SDK ZIP](../distribution/worker-sdk/README.md).
 For a source build, the standalone Java example consumes the local publication from `build/runtime-client-repository`.

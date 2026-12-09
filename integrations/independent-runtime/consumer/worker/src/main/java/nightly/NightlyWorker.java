@@ -13,7 +13,9 @@ import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -25,13 +27,17 @@ public final class NightlyWorker {
     private final Path evidence;
     private final JavaWorker worker;
     private final String provider;
+    private final String group = System.getenv("XA_NIGHTLY_GROUP");
+    private final boolean hybrid = "true".equals(System.getenv("XA_NIGHTLY_CROSS_PLATFORM"));
+    private final boolean invoiceHost;
+    private final Path registration;
 
     private NightlyWorker() throws Exception {
         cohort = System.getenv("XA_NIGHTLY_COHORT");
-        if (!Set.of("blue", "amber").contains(cohort)) {
-            throw new IllegalArgumentException("Expected a blue or amber Worker");
-        }
+        invoiceHost = Set.of("blue", "amber").contains(cohort);
+        if (!invoiceHost && !(hybrid && cohort.matches("java[3-8]"))) throw new IllegalArgumentException("Unknown Worker alias");
         evidence = Path.of(System.getenv("XA_NIGHTLY_WITNESS_DIR"));
+        registration = evidence.resolve("registration");
         String key = Files.readString(Path.of(System.getenv("XA_NIGHTLY_PROVIDER_KEY_FILE"))).strip();
         try (var client = new RuntimeClient(URI.create(System.getenv("XA_NIGHTLY_URL")), key)) {
             var identity = client.me();
@@ -42,11 +48,28 @@ public final class NightlyWorker {
                 throw new IllegalStateException("Unexpected Provider identity or grants");
             }
         }
+        var handlers = new ArrayList<WorkerEventDefinition<?>>();
+        if (invoiceHost) handlers.add(WorkerEventDefinition.extension("invoice.total", WorkerEventParameterResolvers.jsonMap(), this::total));
+        if (hybrid) {
+            Files.createDirectories(registration);
+            Files.createFile(registration.resolve(cohort + "-receipts.jsonl"));
+            handlers.add(WorkerEventDefinition.extension("provider.registration", WorkerEventParameterResolvers.jsonMap(), this::register));
+        }
         worker = JavaWorker.create(URI.create(System.getenv("XA_NIGHTLY_WORKER_URL")),
-                System.getenv("XA_NIGHTLY_GROUP"), "invoice-" + cohort, WorkerTransportType.WEBSOCKET,
-                () -> Map.of("cohort", cohort), List.of(WorkerEventDefinition.extension(
-                        "invoice.total", WorkerEventParameterResolvers.jsonMap(), this::total)),
+                group, "invoice-" + cohort, WorkerTransportType.WEBSOCKET,
+                () -> hybrid ? Map.of("cohort", cohort, "checkProfile", "ordinary") : Map.of("cohort", cohort), handlers,
                 WorkerConnectionOptions.defaults().withProviderAccessKey(key));
+    }
+
+    private synchronized String register(Map<String, Object> input) throws Exception {
+        if (!(input.get("number") instanceof String number) || !number.matches("\\+[1-9][0-9]{1,14}")) {
+            throw new IllegalArgumentException("Expected an E.164 number");
+        }
+        var receipt = Map.of("number", number, "registered", (number.charAt(number.length() - 1) - '0') % 2 == 0,
+                "workerId", worker.snapshot().workerId(), "workerGroupId", group);
+        String result = Jsons.toJson(receipt);
+        Files.writeString(registration.resolve(cohort + "-receipts.jsonl"), result + "\n", StandardOpenOption.APPEND);
+        return result;
     }
 
     private String total(Map<String, Object> input) throws Exception {
@@ -89,7 +112,13 @@ public final class NightlyWorker {
             var snapshot = worker.snapshot();
             if (snapshot.state() == WorkerLifecycle.State.RUNNING && snapshot.workerId() != null
                     && worker.reportProperties()) {
-                record("ready", Map.of("cohort", cohort, "workerId", snapshot.workerId(), "providerUserId", provider));
+                if (invoiceHost) record("ready", Map.of("cohort", cohort, "workerId", snapshot.workerId(), "providerUserId", provider));
+                if (hybrid) {
+                    Path temporary = Files.createTempFile(registration, cohort, ".tmp");
+                    Files.writeString(temporary, Jsons.toJson(Map.of("workerId", snapshot.workerId(),
+                            "workerGroupId", group, "providerUserId", provider, "checkProfile", "ordinary")));
+                    Files.move(temporary, registration.resolve(cohort + "-ready.json"), StandardCopyOption.ATOMIC_MOVE);
+                }
                 break;
             }
             if (snapshot.stopReason() != null || System.nanoTime() >= deadline) {

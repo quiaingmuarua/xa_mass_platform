@@ -410,7 +410,7 @@ requests do not follow redirects. Credentials are never sent to an unapproved
 Endpoint. Unauthenticated local defaults retain their existing behavior.
 
 Basic credentials admit trusted Hosts to the legacy Worker domain. For the
-deployment's Provider Group a Java Host uses `options.withProviderAccessKey(key)`.
+deployment's Provider Group both Java and Android Hosts use `options.withProviderAccessKey(key)`.
 It sends the user's Bearer key on Prepare and each same-origin WSS upgrade.
 The Server authorizes the Provider and verifies ownership of the first Worker
 ID on each physical connection. Updated credentials take effect through

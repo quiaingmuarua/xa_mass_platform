@@ -43,6 +43,16 @@ class ProvisionWorkerAccessTest(unittest.TestCase):
         self.write(dict(self.value, secret="\u00a0"))
         self.assertEqual("\u00a0", json.loads(provision.read_credential(self.credential))["secret"])
 
+    def test_provider_input_is_disjoint_from_basic_and_preserves_origin(self):
+        valid = {"allowedOrigin": "https://workers.example", "workerGroupId": "supply",
+                 "providerUserId": "b", "providerAccessKey": "xak_" + "testProviderOnly"}
+        self.write(valid)
+        self.assertEqual(valid, json.loads(provision.read_credential(self.credential)))
+        for change in ({"secret": "not-basic"}, {"providerAccessKey": ""}, {"workerGroupId": "../group"}):
+            self.write(valid | change)
+            with self.assertRaises(provision.ProvisionError):
+                provision.read_credential(self.credential)
+
     def test_invalid_origins_and_sdk_credential_shapes_are_rejected(self):
         origins = ["http://workers.example", "https://user:pass@workers.example", "https://workers.example/api",
                    "https://workers.example?", "https://workers.example#", "https://workers.example:0",

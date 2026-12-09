@@ -70,6 +70,14 @@ final class AndroidWorkerTriadConvergenceHealth {
         triad.runtime().prepareRpcTask();
         Map<String, String> identities = triad.awaitAvailableWorld(Map.of());
         evidence.workers(identities);
+        var calls = triad.callDelay(AndroidWorkerTriadTopology.WORKERS, identities);
+        triad.requireSucceeded(calls, "triad.baseline.task-success");
+        Map<String, String> messageIds = new LinkedHashMap<>();
+        calls.forEach((applicationId, call) -> messageIds.put(applicationId, call.messageId()));
+        evidence.check("workerIdsDistinct", true);
+        evidence.check("offeredItemCount", calls.size());
+        evidence.check("succeededItemCount", calls.size());
+        evidence.check("messageIdsByApplicationId", Map.copyOf(messageIds));
         evidence.check("connectedWorkerCount", 3);
         evidence.check("schedulableWorkerCount", 3);
     }

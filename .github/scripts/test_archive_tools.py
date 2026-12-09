@@ -331,6 +331,16 @@ class ArchiveToolsTest(unittest.TestCase):
             files["examples/independent-runtime/staging_ingress/" + name] = "fixture"
         tools.verify_sdk(self.archive("worker-sdk", files), self.version)
 
+    def test_mixed_supply_release_contains_the_runner_and_business_callers(self):
+        self.version = "4.17.0"
+        files = self.sdk_files()
+        prefix = "examples/independent-runtime/"
+        files.update({prefix + name: "fixture" for name in tools.PROVIDER_GATEWAY_FILES | tools.MIXED_PROVIDER_FILES})
+        tools.verify_sdk(self.archive("worker-sdk", files), self.version)
+        for name in tools.MIXED_PROVIDER_FILES:
+            with self.subTest(missing=name), self.assertRaisesRegex(RuntimeError, "missing independent"):
+                tools.verify_sdk(self.archive("worker-sdk", {k: v for k, v in files.items() if k != prefix + name}), self.version)
+
     def test_corrupt_archives_are_rejected(self):
         archive = self.root / "broken.zip"
         archive.write_bytes(b"not a zip")

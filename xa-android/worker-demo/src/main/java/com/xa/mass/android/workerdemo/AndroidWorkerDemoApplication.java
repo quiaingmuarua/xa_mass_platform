@@ -6,7 +6,7 @@ import com.xa.mass.android.capabilityhttp.AndroidCapabilityHttpServer;
 import com.xa.mass.android.capabilities.AndroidDemoCapabilities;
 import com.xa.mass.worker.android.AndroidWorker;
 import com.xa.mass.worker.execution.WorkerEventDefinition;
-import com.xa.mass.worker.runtime.WorkerConnectionOptions;
+import com.xa.mass.worker.android.AndroidWorkerProperties;
 import com.xa.mass.worker.runtime.WorkerLifecycle;
 
 import java.io.IOException;
@@ -14,6 +14,7 @@ import java.net.URI;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.LinkedHashMap;
 
 public class AndroidWorkerDemoApplication extends Application {
 
@@ -44,30 +45,48 @@ public class AndroidWorkerDemoApplication extends Application {
         messages = new AndroidMessageDemo(() -> worker == null ? null : worker.snapshot(), deviceProperties.demoPhone());
         workerDefinitions.add(messages.sendingDefinition());
         hostDefinitions.add(messages.observationDefinition());
-        workerDefinitions = Collections.unmodifiableList(workerDefinitions);
         // Pure presentation owners also exist when required access material cannot be loaded.
         // A previous process's notification can never recover its Reporter.
         messageNotifications = new AndroidMessageNotifications(this, messages);
         messages.addListener(messageNotifications::requestRefresh);
         URI runtimeApiBaseUrl;
-        WorkerConnectionOptions connectionOptions;
+        AndroidWorkerAccessFile access;
         try {
             runtimeApiBaseUrl = URI.create(getString(R.string.runtime_api_base_url));
-            connectionOptions = loadWorkerConnectionOptions(runtimeApiBaseUrl);
+            access = loadWorkerAccess(runtimeApiBaseUrl);
         } catch (RuntimeException error) {
             connectionStartupError = "Worker 接入不可用，请检查构建地址和私有 worker-access.json，然后完整重启 App。";
             capabilityHttpDiagnostic = "Worker access is unavailable";
             return;
         }
         try {
+            AndroidWorkerProperties properties = deviceProperties;
+            String registrationKey = null;
+            AndroidRegistrationCheck registration = null;
+            if (access.providerUserId != null) {
+                registration = new AndroidRegistrationCheck(getNoBackupFilesDir(), getPackageName(), access.workerGroupId,
+                        access.providerUserId, () -> worker.snapshot().workerId());
+                String profile = registration.profile;
+                properties = context -> {
+                    var snapshot = new LinkedHashMap<>(deviceProperties.getProperties(context));
+                    snapshot.put("checkProfile", profile);
+                    return snapshot;
+                };
+                workerDefinitions.add(registration.definition());
+                registrationKey = getPackageName();
+            }
             worker = AndroidWorker.create(
                     this,
                     runtimeApiBaseUrl,
-                    WORKER_GROUP_ID,
-                    deviceProperties,
-                    workerDefinitions,
-                    connectionOptions
+                    access.workerGroupId,
+                    registrationKey,
+                    properties,
+                    Collections.unmodifiableList(workerDefinitions),
+                    access.options
             );
+            if (registration != null) {
+                registration.observeConnection(worker);
+            }
         } catch (RuntimeException unavailable) {
             // The concrete client can reject a URI that passed the shared credential checks.
             // Worker.create owns cleanup of partially constructed SDK resources.
@@ -98,7 +117,7 @@ public class AndroidWorkerDemoApplication extends Application {
         workerControl.start();
     }
 
-    WorkerConnectionOptions loadWorkerConnectionOptions(URI runtimeApiBaseUrl) {
+    AndroidWorkerAccessFile loadWorkerAccess(URI runtimeApiBaseUrl) {
         return AndroidWorkerAccessFile.load(this, runtimeApiBaseUrl,
                 getResources().getBoolean(R.bool.gateway_credential_required));
     }

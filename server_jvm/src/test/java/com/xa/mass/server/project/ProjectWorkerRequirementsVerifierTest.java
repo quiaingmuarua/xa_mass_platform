@@ -2,11 +2,9 @@ package com.xa.mass.server.project;
 
 import com.xa.mass.kernel.worker.WorkerResourceCatalog;
 import com.xa.mass.kernel.worker.WorkerResourceCatalog.WorkerGroupDescriptor;
-import com.xa.mass.server.assembly.runtime.FixedWindowBindingsProperties;
 import com.xa.mass.server.error.ServerErrorCode;
 import com.xa.mass.server.error.ServerException;
-import com.xa.mass.server.worker.observation.WorkerGroupBindings;
-import com.xa.mass.workermatching.MatchingGroup;
+import com.xa.mass.workermatching.WorkerMatchingCatalog;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -23,11 +21,9 @@ class ProjectWorkerRequirementsVerifierTest {
     private final WorkerResourceCatalog workers = mock(WorkerResourceCatalog.class);
 
     @Test void acceptsRegisteredGroupsWithEnabledPoolsFunctionsAndDeclaredEvents() {
-        var matching = new WorkerGroupBindings(
-                Map.of("app-a-sim", new MatchingGroup(Set.of("any", "batch-check-target"),
-                        Set.of("worker.any", "worker.batch-check.target"))),
-                new FixedWindowBindingsProperties(null, null),
-                List.of());
+        var matching = mock(WorkerMatchingCatalog.class);
+        when(matching.capabilities("app-a-sim")).thenReturn(new WorkerMatchingCatalog.Capabilities(
+                Set.of("any", "batch-check-target"), List.of(new WorkerMatchingCatalog.FunctionCapability("worker.batch-check.target", "batch-check-target"))));
         when(workers.getWorkerGroupDescriptors(List.of("app-a-sim"))).thenReturn(Map.of(
                 "app-a-sim", new WorkerGroupDescriptor("app-a-sim", Map.of(),
                         Set.of("extension.worker.app.registration.check", "extra"))));
@@ -42,10 +38,7 @@ class ProjectWorkerRequirementsVerifierTest {
     }
 
     @Test void rejectsMissingPoolOrFunctionBeforeReadingRedis() {
-        var matching = new WorkerGroupBindings(
-                Map.of("app-a-sim", new MatchingGroup(Set.of("any"), Set.of("worker.any"))),
-                new FixedWindowBindingsProperties(null, null),
-                List.of());
+        var matching = simpleCatalog();
         var verifier = new ProjectWorkerRequirementsVerifier(workers, matching);
 
         assertThatThrownBy(() -> verifier.verify(new ProjectWorkerRequirements("batch-checks", Map.of(
@@ -65,11 +58,26 @@ class ProjectWorkerRequirementsVerifierTest {
         verifyNoInteractions(workers);
     }
 
+    @Test void theSameScenarioCanActivateAfterAPoolIsRegisteredOnline() {
+        var catalog = mock(WorkerMatchingCatalog.class);
+        var empty = new WorkerMatchingCatalog.Capabilities(Set.of(), List.of());
+        var registered = new WorkerMatchingCatalog.Capabilities(Set.of("provider-checks"),
+                List.of(new WorkerMatchingCatalog.FunctionCapability("provider.take", "provider-checks")));
+        when(catalog.capabilities("providers")).thenReturn(empty, registered);
+        when(workers.getWorkerGroupDescriptors(List.of("providers"))).thenReturn(Map.of(
+                "providers", new WorkerGroupDescriptor("providers", Map.of(), Set.of("check"))));
+        var verifier = new ProjectWorkerRequirementsVerifier(workers, catalog);
+        var demand = new ProjectWorkerRequirements("batch-checks", Map.of("providers",
+                new ProjectWorkerRequirements.Resources(Set.of("check"), Set.of("provider-checks"), Set.of("provider.take"))));
+        assertThatThrownBy(() -> verifier.verify(demand)).isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("provider-checks");
+        verifyNoInteractions(workers);
+        verifier.verify(demand);
+        verify(workers).getWorkerGroupDescriptors(List.of("providers"));
+    }
+
     @Test void rejectsUnregisteredGroupOrUndeclaredEventAndWrapsCatalogFailureAsUnavailable() {
-        var matching = new WorkerGroupBindings(
-                Map.of("app-a-sim", new MatchingGroup(Set.of("any"), Set.of("worker.any"))),
-                new FixedWindowBindingsProperties(null, null),
-                List.of());
+        var matching = simpleCatalog();
         var verifier = new ProjectWorkerRequirementsVerifier(workers, matching);
         var req = new ProjectWorkerRequirements("batch-checks", Map.of(
                 "app-a-sim", new ProjectWorkerRequirements.Resources(
@@ -95,5 +103,12 @@ class ProjectWorkerRequirementsVerifierTest {
                 .isInstanceOfSatisfying(ServerException.class,
                         ex -> org.assertj.core.api.Assertions.assertThat(ex.errorCode())
                                 .isEqualTo(ServerErrorCode.TASK_DATA_UNAVAILABLE));
+    }
+
+    private static WorkerMatchingCatalog simpleCatalog() {
+        var matching = mock(WorkerMatchingCatalog.class);
+        when(matching.capabilities("app-a-sim")).thenReturn(new WorkerMatchingCatalog.Capabilities(
+                Set.of("any"), List.of(new WorkerMatchingCatalog.FunctionCapability("worker.any", "any"))));
+        return matching;
     }
 }

@@ -4,11 +4,13 @@
 import argparse
 import contextlib
 import hashlib
+import importlib.util
 import json
 import os
 from pathlib import Path
 import re
 import secrets
+import shutil
 import signal
 import socket
 import stat
@@ -78,11 +80,16 @@ def unpack(path, dest, component, version, commit, checksum):
     return dest / root, manifest
 
 
-def seeds(path, key):
+def seeds(path, key, *, mixed=False):
+    admin_permissions = ["users.manage", "runtime.view"]
+    operator_permissions = []
+    if mixed:
+        admin_permissions.extend(["batch-checks.configuration", "batch-checks.tasks", "credits.manage", "credits.view"])
+        operator_permissions.extend(["batch-checks.tasks", "credits.view"])
     roles = [
-        {"id": "admin", "label": "Admin", "permissions": ["users.manage", "runtime.view"],
+        {"id": "admin", "label": "Admin", "permissions": admin_permissions,
          "taskScope": "all", "projectScope": "all", "home": "/runtime/workers"},
-        {"id": "operator", "label": "Operator", "permissions": [],
+        {"id": "operator", "label": "Operator", "permissions": operator_permissions,
          "taskScope": "own", "projectScope": "assigned", "home": "/runtime/tasks"},
     ]
     admin = {"userId": "1000", "displayName": "Nightly administrator", "role": "admin",
@@ -215,6 +222,59 @@ def dependency_hashes(example, version):
     return result
 
 
+def batch_evidence(name, log):
+    # The packed Java Caller owns the verdict. Only its declared public coordinates enter artifacts.
+    with log.open(encoding="utf-8") as stream:
+        receipt = json.loads(next(line for line in reversed(stream.readlines()) if line.strip()))
+    require(isinstance(receipt, dict) and receipt.get("passed") is True, "Missing Batch phase receipt")
+    keys = {
+        "configure-registration": ("group", "pool", "firstActivation", "operatorCatalogVerified", "activeFingerprint"),
+        "fleet-ready": ("consumerUserId", "group", "poolName", "workerIds"), "batch-offline": ("offlineWorkerId", "otherHot"),
+        "batch-submit": ("ordinary", "restricted"), "batch-progress": ("ordinary", "restrictedPending"),
+        "batch-recovered": ("recoveredWorkerId",), "batch-verify": ("ordinary", "restricted", "workerIds"),
+    }[name]
+    safe = {"passed": True, "checkId": receipt["checkId"]}
+    for key in keys:
+        value = receipt[key]
+        if key in ("ordinary", "restricted"):
+            value = {k: value[k] for k in ("taskId", "createRequestId", "debitRequestId", "items", "executors",
+                                           "creditsCharged", "ledgerSequence", "itemIdDigest") if k in value}
+            if "exports" in receipt[key]:
+                value["exports"] = {k: receipt[key]["exports"][k] for k in ("all", "matched", "unmatched")}
+        elif key == "workerIds":
+            require(isinstance(value, dict) and all(WORKER_ID.fullmatch(i) for i in value.values()),
+                    "Invalid Worker IDs in Batch phase receipt")
+            value = {k: value[k] for k in ("blue", "amber", "java3", "java4", "java5", "java6", "java7", "java8",
+                                            "lab1", "lab2", "lab3")}
+        safe[key] = value
+    return safe
+
+
+def confirm_wrong_receipt_rejected(caller, work, witnesses, caller_env, logs, processes, monitors):
+    with tempfile.TemporaryDirectory(dir=work) as temporary:
+        alternate = Path(temporary)
+        registration = alternate / "registration"
+        shutil.copytree(witnesses / "registration", registration)
+        path = registration / "lab2-receipts.jsonl"
+        rows = path.read_text(encoding="utf-8").splitlines()
+        require(bool(rows), "No restricted receipt for negative reconciliation")
+        wrong = json.loads((registration / "lab1-ready.json").read_text(encoding="utf-8"))["workerId"]
+        original = json.loads(rows[0])
+        require(WORKER_ID.fullmatch(wrong) and original["workerId"] != wrong, "Missing distinct witness for negative reconciliation")
+        rows[0] = json.dumps({**original, "workerId": wrong})
+        path.write_text("\n".join(rows) + "\n", encoding="utf-8")
+        proc = start("wrong-receipt", [caller, "batch-verify"], work / "caller",
+                     {**caller_env, "XA_NIGHTLY_WITNESS_DIR": str(alternate)}, logs, processes)
+        try:
+            wait_for(proc, "Negative reconciliation", 240, monitors)
+        except ProofFailure:
+            if proc.poll() not in (None, 0) and "Host execution identity or answer differs" in (
+                    logs / "wrong-receipt.log").read_text(encoding="utf-8", errors="replace"):
+                return
+            raise
+        raise ProofFailure("Mismatched Android Worker receipt was admitted")
+
+
 def clear_scope(redis_url, scope, env):
     require(re.fullmatch(r"test_independent_[0-9a-f]{32}", scope), "Invalid owned Redis scope")
     pattern = f"xa_mass:{scope}:*"
@@ -314,6 +374,24 @@ def failure_diagnostics(logs, stage, gradle_exit):
             diagnostic = caller_diagnostic(tail, path.stem)
             if diagnostic:
                 result[path.stem]["caller"] = diagnostic
+        elif path.stem in ("configure-registration", "fleet-ready", "fleet-restored", "batch-offline", "batch-submit",
+                           "batch-progress", "batch-recovered", "batch-verify"):
+            for line in reversed(tail.splitlines()):
+                if line.startswith("REGISTRATION_DIAGNOSTIC "):
+                    try:
+                        detail = json.loads(line.removeprefix("REGISTRATION_DIAGNOSTIC "))
+                    except ValueError:
+                        break
+                    if isinstance(detail, dict):
+                        api = {k: detail[k] for k in ("httpStatus", "errorCode")
+                               if type(detail.get(k)) is int and 0 <= detail[k] <= 99999}
+                        if type(detail.get("outcomeUnconfirmed")) is bool:
+                            api["outcomeUnconfirmed"] = detail["outcomeUnconfirmed"]
+                        if isinstance(detail.get("requestId"), str) and re.fullmatch(r"[A-Za-z0-9_.-]{1,128}", detail["requestId"]):
+                            api["requestId"] = detail["requestId"]
+                        if api:
+                            result[path.stem]["api"] = api
+                    break
     return result
 
 
@@ -336,6 +414,20 @@ def known_ids(work):
                 workers[cohort] = worker
     if workers:
         identities["readyWorkerIds"] = workers
+    coordinates = work / "witnesses/registration/task-coordinates.json"
+    if coordinates.is_file():
+        try:
+            tasks = json.loads(coordinates.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            tasks = {}
+        identities["batchTasks"] = {}
+        for cohort in ("ordinary", "restricted"):
+            values = tasks.get(cohort) if isinstance(tasks, dict) else None
+            if isinstance(values, dict):
+                identities["batchTasks"][cohort] = {
+                    name: value for name, value in values.items()
+                    if name in ("createRequestId", "debitRequestId", "taskId") and isinstance(value, str)
+                    and re.fullmatch(r"[A-Za-z0-9_-]{1,128}", value)}
     return identities
 
 
@@ -392,7 +484,7 @@ def local_runtime(args, example, runtime, manifest, work, coordinates, scope, ap
                    env=app_env, capture_output=True, check=True, timeout=30)
     admin_key = "xak_" + secrets.token_urlsafe(32)
     seed = work / "users.json"
-    seeds(seed, admin_key)
+    seeds(seed, admin_key, mixed=bool(getattr(args, "android_serial", None)))
     server_env = {**app_env, "SERVER_PORT": str(http), "XA_MASS_ADAPTER_PORT": str(adapter),
                   "XA_MASS_REDIS_URL": args.redis_url, "XA_MASS_REDIS_SCOPE": scope,
                   "XA_MASS_USERS_SEED": seed.as_uri(),
@@ -400,15 +492,23 @@ def local_runtime(args, example, runtime, manifest, work, coordinates, scope, ap
                   "XA_MASS_TASK_HISTORY_DATABASE": str(work / "task-history.sqlite")}
     java = str(Path(app_env["JAVA_HOME"]) / "bin/java") if app_env.get("JAVA_HOME") else "java"
     command = [java, "-jar", str(runtime / manifest["serverJar"]), "--server.address=127.0.0.1",
-               "--spring.profiles.active=consumer", "--xa.mass.scenarios.batch-checks.enabled=false",
+               "--spring.profiles.active=consumer",
                "--xa.mass.scenarios.messages.enabled=false", "--xa.mass.worker-provider.group-id=" + coordinates["group"],
                "--xa.mass.worker-endpoints.endpoints.runtime-websocket.public-uri=" + gate.websocket_url,
                "--spring.web.resources.static-locations=" + (runtime / "frontend/dist").as_uri() + "/"]
+    if getattr(args, "android_serial", None):
+        baseline = runtime / "examples/batch-checks"
+        server_env.update(XA_MASS_BATCH_CHECKS_SEED=(baseline / "batch-checks-configuration.json").as_uri(),
+                          XA_MASS_BATCH_CHECKS_CONFIG_PATH=str(work / "batch-checks.json"))
+        command.extend(["--spring.config.additional-location=" + (baseline / "batch-checks-runtime.yaml").as_uri(),
+                        "--xa.mass.worker-assembly.group-config-json=" + (baseline / "worker-groups.json").read_text()])
+    else:
+        command.append("--xa.mass.scenarios.batch-checks.enabled=false")
     server = start("runtime", command, work / "runtime", server_env, work / "logs", processes)
     ready(server, f"http://127.0.0.1:{http}")
     coordinates.update(runtimeUrl=gate.admin_url, workerUrl=gate.worker_url)
     app_env["JAVA_TOOL_OPTIONS"] += f" -Djavax.net.ssl.trustStore={trust} -Djavax.net.ssl.trustStorePassword=changeit"
-    return admin_key
+    return admin_key, f"http://127.0.0.1:{http}"
 
 
 def run(args, report):
@@ -417,6 +517,11 @@ def run(args, report):
     require(re.fullmatch(r"[0-9a-f]{64}", args.sdk_sha256), "Invalid SDK checksum")
     token = uuid.uuid4().hex
     report["runId"] = token
+    mixed = bool(getattr(args, "android_serial", None))
+    if mixed:
+        require(args.android_source is not None and 1 <= args.regular_seeds <= 900 and 1 <= args.restricted_seeds <= 100,
+                "Mixed supply requires pinned Android sources and bounded positive seed counts")
+        report["mode"] = "nightly"
     local = args.target == "local"
     if local:
         require(args.runtime_zip is not None and args.runtime_sha256 and args.redis_url
@@ -436,6 +541,8 @@ def run(args, report):
     base_env = {k: os.environ[k] for k in ("PATH", "JAVA_HOME", "LANG", "LC_ALL", "HOME")
                 if k in os.environ}
     processes = {}
+    java_hosts = ("blue", "amber")
+    android = None
     cleanup = report["cleanup"]
     with private_workdir(cleanup) as work, contextlib.ExitStack() as stack:
         logs = work / "logs"
@@ -457,8 +564,9 @@ def run(args, report):
                       f"-PxaMassSdkRepo={sdk / 'repository'}", f"-PxaMassVersion={args.version}",
                       ":caller:installDist", ":worker:installDist"]
             build_env = dict(base_env)
-            if "GRADLE_USER_HOME" in os.environ:
-                build_env["GRADLE_USER_HOME"] = os.environ["GRADLE_USER_HOME"]
+            for name in ("GRADLE_USER_HOME", "MAVEN_CENTRAL_MIRROR_URL"):
+                if name in os.environ:
+                    build_env[name] = os.environ[name]
             build = start("gradle", gradle, example, build_env, logs, processes)
             wait_for(build, "Consumer build", 540)
             report["verifiedDependencies"] = dependency_hashes(example, args.version)
@@ -473,7 +581,7 @@ def run(args, report):
             channel_file = work / "channel"
             if local:
                 report["stage"] = "runtime-readiness"
-                admin_key = local_runtime(args, example, runtime, manifest, work, coords, scope, app_env, processes, stack)
+                admin_key, setup_url = local_runtime(args, example, runtime, manifest, work, coords, scope, app_env, processes, stack)
                 report["lastCompletedStage"] = "runtime-readiness"
             else:
                 save_key(operator_key, "INDEPENDENT_CONSUMER_KEY")
@@ -486,7 +594,37 @@ def run(args, report):
             caller_env = {**shared, "XA_NIGHTLY_PROJECT": coords["project"], "XA_NIGHTLY_POOL": coords["pool"],
                           "XA_NIGHTLY_CONSUMER": coords["consumerUserId"], "XA_NIGHTLY_RUN_ID": token,
                           "XA_NIGHTLY_CHANNEL_FILE": str(channel_file), "XA_NIGHTLY_OPERATOR_KEY_FILE": str(operator_key)}
+            if mixed:
+                batch_key = work / "batch-key"
+                if not local:
+                    save_key(batch_key, "STAGING_CANARY_ACCESS_KEY")
+                registration = witnesses / "registration"
+                registration.mkdir()
+                caller_env.update(XA_NIGHTLY_CROSS_PLATFORM="true", XA_NIGHTLY_BATCH_KEY_FILE=str(batch_key),
+                                  XA_NIGHTLY_BATCH_OWNER="1003" if local else "canary",
+                                  XA_NIGHTLY_ORDINARY_COUNT=str(args.regular_seeds),
+                                  XA_NIGHTLY_RESTRICTED_COUNT=str(args.restricted_seeds),
+                                  XA_NIGHTLY_ADAPTER=coords.get("adapterId", "runtime-websocket"))
+                java_hosts += tuple(f"java{i}" for i in range(3, 9))
+                shared.update(XA_NIGHTLY_CROSS_PLATFORM="true", XA_NIGHTLY_RUN_ID=token)
+                report["stage"] = "build-android"
+                spec = importlib.util.spec_from_file_location("android_supply", example / "android_supply.py")
+                device = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(device)
+                android = device.AndroidSupply(args, work, coords["workerUrl"],
+                                              work / "gateway/test-ca.pem" if local else None, registration, build_env)
+                report["android"] = android.build(args, sdk)
+                report["lastCompletedStage"] = report["stage"]
             monitors = []
+            def batch_phase(name, *, stage=None, admin=False):
+                stage = stage or name
+                report["stage"] = stage
+                # Activation is a host administration operation. Consumers always use the TLS gateway.
+                phase_env = {**caller_env, "XA_NIGHTLY_URL": setup_url, "XA_NIGHTLY_ADMIN_KEY": admin_key} if admin else caller_env
+                child = start(stage, [caller, name], work / "caller", phase_env, logs, processes)
+                wait_for(child, name, 540, monitors)
+                report.setdefault("batchChecks", {})[stage] = batch_evidence(name, logs / f"{stage}.log")
+                report["lastCompletedStage"] = stage
             if local:
                 report["stage"] = "provision"
                 monitors.append(("Runtime", processes["runtime"]))
@@ -495,9 +633,11 @@ def run(args, report):
                                    "XA_NIGHTLY_PROVIDER_KEY_FILE": str(provider_key)}, logs, processes)
                 wait_for(provision, "Provision", 90, monitors)
                 report["lastCompletedStage"] = "provision"
+                if mixed:
+                    batch_phase("configure-registration", admin=True)
 
             report["stage"] = "start-workers"
-            for cohort in ("blue", "amber"):
+            for cohort in java_hosts:
                 process = start(cohort, [worker], work / cohort, {**shared, "XA_NIGHTLY_COHORT": cohort,
                                 "XA_NIGHTLY_WORKER_URL": coords["workerUrl"], "XA_NIGHTLY_PROVIDER_KEY_FILE": str(provider_key)},
                                 logs, processes)
@@ -515,6 +655,16 @@ def run(args, report):
                 coords["rpcTaskId"] = extension["channelTaskId"]
                 caller_env["XA_NIGHTLY_WORKERS_BEFORE_BINDING"] = json.dumps(extension["hotWorkerIdsBeforeBinding"])
                 report["lastCompletedStage"] = "bind"
+            if mixed:
+                report["stage"] = "start-android"
+                android.open(provider_key, coords["providerUserId"], coords["group"])
+                report["lastCompletedStage"] = report["stage"]
+                batch_phase("fleet-ready")
+                report["stage"] = "stop-restricted"
+                android.stop_restricted()
+                report["lastCompletedStage"] = report["stage"]
+                batch_phase("batch-offline")
+                batch_phase("batch-submit")
             report["stage"] = "execute"
             execute = start("execute", [caller, "execute"], work / "caller", caller_env, logs, processes)
             wait_for(execute, "RPC acceptance", 240, monitors)
@@ -523,8 +673,29 @@ def run(args, report):
                 "adminDenied": True, "workerIdDenied": True},
                 channel=coords["rpcTaskId"], run_id=token)
             report["lastCompletedStage"] = "execute"
+            if mixed:
+                android.collect_receipts()
+                batch_phase("batch-progress")
+                report["stage"] = "restart-restricted"
+                android.start("lab2")
+                android.read_ready("lab2")
+                report["lastCompletedStage"] = report["stage"]
+                batch_phase("fleet-ready", stage="fleet-restored")
+                batch_phase("batch-recovered")
+                android.collect_receipts()
+                if local:
+                    report["stage"] = "negative-reconciliation"
+                    confirm_wrong_receipt_rejected(caller, work, witnesses, caller_env, logs, processes, monitors)
+                    report["wrongWorkerReceiptRejected"] = True
+                    report["lastCompletedStage"] = report["stage"]
+                batch_phase("batch-verify")
             report["stage"] = "cleanup"
         finally:
+            if android is not None:
+                try:
+                    android.close()
+                except Exception:
+                    cleanup["errors"].append("Could not clean up the selected Emulator")
             gradle_exit = processes["gradle"].poll() if "gradle" in processes else None
             cleanup["processStops"] = {}
             for name, proc in reversed(processes.items()):
@@ -533,7 +704,7 @@ def run(args, report):
                     cleanup["processStops"][name] = outcome
                     if outcome == "killed":
                         cleanup["errors"].append(f"{name} required forced termination")
-                    elif name in ("runtime", "blue", "amber") and report["stage"] == "cleanup":
+                    elif name in ("runtime", *java_hosts) and report["stage"] == "cleanup":
                         if outcome == "exited" or proc.returncode not in (0, -signal.SIGTERM, 128 + signal.SIGTERM):
                             cleanup["errors"].append(f"Unexpected {name} shutdown")
                 except (OSError, subprocess.TimeoutExpired):
@@ -559,6 +730,10 @@ def main():
     parser.add_argument("--runtime-zip", type=Path)
     parser.add_argument("--runtime-sha256")
     parser.add_argument("--redis-url")
+    parser.add_argument("--android-serial", help="Run the mixed supply workload on this API 33 Emulator")
+    parser.add_argument("--android-source", type=Path, help="xa-android directory of the pinned source checkout")
+    parser.add_argument("--regular-seeds", type=int, default=900)
+    parser.add_argument("--restricted-seeds", type=int, default=100)
     for name in ("sdk-zip", "output"):
         parser.add_argument("--" + name, required=True, type=Path)
     for name in ("version", "commit", "sdk-sha256"):

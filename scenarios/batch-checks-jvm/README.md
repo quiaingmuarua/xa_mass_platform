@@ -336,7 +336,7 @@ GET 的 `saved` 与 `effective` 各包含 `fingerprint`、`configuration`。指�
 
 模块启动加载一次生效快照以生成初始 Catalog、ProjectDefinition、ProjectWorkerRequirements 和创建映射。
 `PUT /api/v1/batch-checks/configuration` 仅做配置结构校验与原子落盘，不改变进程生效态，以便暂存草稿或为下次重启预置依赖新宿主 YAML 资源的配置。
-调用 `POST /api/v1/batch-checks/configuration:activate` 时提交已保存文档的 `expectedFingerprint`。Server 在锁内重读文件，指纹过期返回 409。`ProjectWorkerRequirementsVerifier` 核对已注册 Group、声明事件与已启用的 Pool / 查询函数，`TargetPoolAdmissionService` 校验 refill、selector 和 metadata 上限。校验通过后，模块更新其在 `ProjectDirectory` 中的 Pool / Targeted 绑定并发布生效快照，新的 Catalog 和新建任务使用该配置。宿主依赖不满足时返回 400（`ACTIVATION_DEPENDENCY_UNSATISFIED`），原有效绑定和 Catalog 继续服务。
+调用 `POST /api/v1/batch-checks/configuration:activate` 时提交已保存文档的 `expectedFingerprint`。Server 在锁内重读文件，指纹过期返回 409。`ProjectWorkerRequirementsVerifier` 核对已注册 Group、声明事件，以及当前 Matching 目录为该 Group 启用的 Pool 和查询函数，包含管理员在线注册的实例。`TargetPoolAdmissionService` 校验 refill、selector 和 metadata 上限。校验通过后，模块更新其在 `ProjectDirectory` 中的 Pool / Targeted 绑定并发布生效快照，新的 Catalog 和新建任务使用该配置。宿主依赖不满足时返回 400（`ACTIVATION_DEPENDENCY_UNSATISFIED`），原有效绑定和 Catalog 继续服务。
 任务保存的 Group、事件、查询和契约参数也不随配置变化；运行时存储故障仅影响配置读写。
 删除检查项不会删除注册资源、Task、Item、Result 或扣费记录。破坏性配置切换在新 scope 验证，
 不提供旧环境兼容、资源退役或历史任务迁移；系统不自动切换 scope 或清理旧数据。

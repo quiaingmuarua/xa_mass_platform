@@ -355,6 +355,10 @@ SDK_EXAMPLE_FILES = {
     "caller/src/main/java/nightly/RuntimeCaller.java", "worker/src/main/java/nightly/NightlyWorker.java",
 }
 PROVIDER_GATEWAY_FILES = {f"staging_ingress/{name}" for name in ("__init__.py", "gateway.py", "renderer.py")}
+MIXED_PROVIDER_FILES = {"android_supply.py"} | {
+    f"caller/src/main/java/nightly/{name}.java"
+    for name in ("RegistrationSetup", "RegistrationTasks", "RegistrationAcceptance")
+}
 
 
 def _sdk_require(condition: bool, message: str) -> None:
@@ -441,6 +445,8 @@ def verify_sdk(archive_path: Path, version: str, *, expected_schema: int | None 
             expected_example = SDK_EXAMPLE_FILES
             if files & PROVIDER_GATEWAY_FILES or tuple(map(int, version.split("."))) >= (4, 16, 0):
                 expected_example = expected_example | PROVIDER_GATEWAY_FILES
+            if files & MIXED_PROVIDER_FILES or tuple(map(int, version.split("."))) >= (4, 17, 0):
+                expected_example = expected_example | MIXED_PROVIDER_FILES
             _sdk_require(expected_example <= files, "SDK is missing independent Runtime example files")
             for name in files - expected_example:
                 _sdk_require(name.startswith(("caller/src/main/java/", "worker/src/main/java/")) and name.endswith(".java"),

@@ -158,6 +158,44 @@ def backup_sqlite_database(source: Path, destination: Path) -> None:
             src_conn.backup(dst_conn)
 
 
+def preserve_file_metadata(source: Path, destination: Path) -> None:
+    if os.name == "posix":
+        original, copied = source.stat(), destination.stat()
+        if (original.st_uid, original.st_gid) != (copied.st_uid, copied.st_gid):
+            os.chown(destination, original.st_uid, original.st_gid)
+    shutil.copystat(source, destination)
+
+
+def backup_host_files(paths: HostPaths, directory: Path, batch_config: Path | None) -> None:
+    directory.mkdir(mode=0o700, parents=True, exist_ok=False)
+    files = [
+        (paths.release_json, "release.json"),
+        (paths.deployment_json, "deployment.json"),
+        (paths.etc_dir / "runtime.yaml", "runtime.yaml"),
+        (paths.etc_dir / "worker-groups.json", "worker-groups.json"),
+        (paths.ingress_deployment_json, "ingress/deployment.json"),
+        (paths.nginx_conf, "nginx.conf"),
+        (paths.start_runtime, "start-runtime"),
+    ]
+    if batch_config is not None:
+        files.append((batch_config, "batch-checks/configuration.json"))
+    for source, relative in files:
+        if source != batch_config and not source.is_file():
+            continue
+        destination = directory / relative
+        destination.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        shutil.copyfile(source, destination)
+        preserve_file_metadata(source, destination)
+    for name in ("control-plane.sqlite", "task-history-4.4.sqlite"):
+        database = paths.var_lib_dir / name
+        if database.is_file():
+            snapshot = directory / name
+            backup_sqlite_database(database, snapshot)
+            if quick_check_sqlite(snapshot) != "ok":
+                raise RuntimeError(f"Recovery point quick_check failed for {name}")
+            preserve_file_metadata(database, snapshot)
+
+
 def quick_check_sqlite(path: Path) -> str:
     src_uri = f"file:{path.resolve().as_posix()}?mode=ro"
     with closing(sqlite3.connect(src_uri, uri=True)) as conn:
@@ -277,6 +315,8 @@ def update_deployment_record(
     reason: str,
     nginx_sha256: str | None,
     proof_run_id: int | None,
+    proof_attempt: int | None = None,
+    proof_job_count: int | None = None,
 ) -> dict:
     updated = json.loads(json.dumps(existing)) if existing else {}
     now = utc_now()
@@ -293,11 +333,15 @@ def update_deployment_record(
     if proof_run_id is not None:
         updated["proof"] = {
             "runId": proof_run_id,
-            "attempt": 1,
             "event": "workflow_dispatch",
-            "allJobs": "18 successful",
             "commit": release_record["manifest"]["gitCommit"],
         }
+        if proof_attempt is not None:
+            updated["proof"]["attempt"] = proof_attempt
+        if proof_job_count is not None:
+            updated["proof"]["allJobs"] = f"{proof_job_count} successful"
+    elif (updated.get("proof") or {}).get("commit") != release_record["manifest"]["gitCommit"]:
+        updated.pop("proof", None)
     if nginx_sha256 is not None:
         updated.setdefault("ingress", {})
         updated["ingress"]["renderedFromRelease"] = release_record["release"]
@@ -335,6 +379,18 @@ def cmd_upgrade(paths: HostPaths, args: argparse.Namespace) -> dict:
     open_ops = find_open_operations(paths.operations_log)
     if open_ops:
         raise RuntimeError(f"Refusing upgrade: unclosed operation(s) in {paths.operations_log}: {open_ops}")
+
+    if args.proof_run_id is None and (args.proof_attempt is not None or args.proof_job_count is not None):
+        raise ValueError("Proof attempt and job count require --proof-run-id")
+    if any(value is not None and value < 1 for value in (args.proof_run_id, args.proof_attempt, args.proof_job_count)):
+        raise ValueError("Proof run ID, attempt and job count must be positive")
+    batch_config = args.batch_checks_config
+    if batch_config is None:
+        standard = paths.var_lib_dir / "batch-checks" / "configuration.json"
+        if standard.exists():
+            batch_config = standard
+    if batch_config is not None and not batch_config.is_file():
+        raise FileNotFoundError(f"Active Batch Checks configuration is missing: {batch_config}")
 
     manifest = verify_archive(args.zip, args.tag, args.sha256)
     version = manifest["version"]
@@ -399,22 +455,7 @@ def cmd_upgrade(paths: HostPaths, args: argparse.Namespace) -> dict:
     )
     try:
         # 1. Create recovery point (configs + WAL-safe SQLite backups)
-        backup_dir.mkdir(parents=True, exist_ok=False)
-        for src in (
-            paths.release_json,
-            paths.deployment_json,
-            paths.etc_dir / "runtime.yaml",
-            paths.etc_dir / "worker-groups.json",
-            paths.ingress_deployment_json,
-            paths.nginx_conf,
-            paths.start_runtime,
-        ):
-            if src.is_file():
-                shutil.copy2(src, backup_dir / src.name)
-        for db_name in ("control-plane.sqlite", "task-history-4.4.sqlite"):
-            db_path = paths.var_lib_dir / db_name
-            if db_path.is_file():
-                backup_sqlite_database(db_path, backup_dir / db_name)
+        backup_host_files(paths, backup_dir, batch_config)
 
         # 2. Extract immutable archive into /opt/xa-mass/releases/<tag>/
         release_dir.mkdir(parents=True, exist_ok=False)
@@ -472,6 +513,8 @@ def cmd_upgrade(paths: HostPaths, args: argparse.Namespace) -> dict:
             reason=args.reason,
             nginx_sha256=nginx_sha256,
             proof_run_id=args.proof_run_id,
+            proof_attempt=args.proof_attempt,
+            proof_job_count=args.proof_job_count,
         )
         atomic_write_text(paths.release_json, json.dumps(release_record, indent=2) + "\n")
         atomic_write_text(paths.deployment_json, json.dumps(updated_deployment, indent=2) + "\n")
@@ -557,6 +600,9 @@ def build_parser() -> argparse.ArgumentParser:
     up.add_argument("--release-id", type=int, default=None)
     up.add_argument("--asset-id", type=int, default=None)
     up.add_argument("--proof-run-id", type=int, default=None)
+    up.add_argument("--proof-attempt", type=int, help="Observed attempt of the completed manual Proof CI run")
+    up.add_argument("--proof-job-count", type=int, help="Observed count of successful jobs in the complete Proof CI run")
+    up.add_argument("--batch-checks-config", type=Path, help="Active configuration to back up (defaults to batch-checks/configuration.json under --var-lib-dir when present)")
     up.add_argument("--actor", default="antigravity")
     up.add_argument("--reason", required=True)
     up.add_argument("--readiness-timeout", type=int, default=60)

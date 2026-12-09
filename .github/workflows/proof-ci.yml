@@ -18,7 +18,7 @@ concurrency:
 env:
   XA_MASS_PYTHON_EXECUTABLE: python3
   XA_MASS_REDIS_EPHEMERAL: "true"
-  XA_MASS_DISTRIBUTION_VERSION: "4.16.0"
+  XA_MASS_DISTRIBUTION_VERSION: "4.17.0"
 
 jobs:
   changes:
@@ -536,6 +536,8 @@ jobs:
       - name: Verify Emulator choreography
         run: |
           python3 -m pip install -r .github/scripts/requirements.txt
+          sudo apt-get update -qq
+          sudo apt-get install -y nginx openssl redis-tools
           python3 .github/scripts/test_run_android_emulator_worker.py -v
       - name: Stage Java proof runtime
         run: >-
@@ -559,6 +561,17 @@ jobs:
             -no-window -gpu swiftshader_indirect -no-snapshot -noaudio
             -no-boot-anim -camera-back none
           script: >-
+            python3 .github/scripts/run_independent_runtime.py candidate
+            --runtime-zip build/consumer-inputs/xa-mass-server-runtime-${{ env.XA_MASS_DISTRIBUTION_VERSION }}.zip
+            --sdk-zip build/consumer-inputs/xa-mass-worker-sdk-${{ env.XA_MASS_DISTRIBUTION_VERSION }}.zip
+            --version ${{ env.XA_MASS_DISTRIBUTION_VERSION }} --commit ${{ github.sha }}
+            --runtime-sha256 ${{ needs.candidate-distributions.outputs.runtime_sha256 }}
+            --sdk-sha256 ${{ needs.candidate-distributions.outputs.sdk_sha256 }}
+            --redis-url redis://127.0.0.1:6379/15 --android-serial emulator-5554 --android-source xa-android
+            --regular-seeds ${{ github.event_name == 'workflow_dispatch' && '900' || '12' }}
+            --restricted-seeds ${{ github.event_name == 'workflow_dispatch' && '100' || '3' }}
+            --output build/mixed-acceptance/summary.json
+
             python3 .github/scripts/run_android_emulator_worker.py
             --android-serial emulator-5554
             --runtime-archive build/consumer-inputs/xa-mass-server-runtime-${{ env.XA_MASS_DISTRIBUTION_VERSION }}.zip
@@ -583,6 +596,8 @@ jobs:
         with:
           name: android-worker-proof-${{ github.run_attempt }}
           path: |
+            build/mixed-acceptance/summary.json
+            build/mixed-acceptance/summary.md
             build/android-emulator-proof/evidence/*.json
             build/android-emulator-proof/*.out
             build/android-emulator-proof/logs/server-*.log
@@ -665,6 +680,7 @@ jobs:
           python3 .github/scripts/test_staging_runtime_proof.py -v
           python3 .github/scripts/test_finite_round.py -v
           python3 -m unittest discover -s distribution/server/src/test/python -p 'test_staging*.py' -v
+          python3 -m unittest discover -s distribution/server/src/test/python -p 'test_*upgrade*.py' -v
       - name: Extract the candidate Worker Simulator kit as the external Java Host
         run: >-
           unzip -q build/consumer-inputs/xa-mass-worker-simulator-${{ env.XA_MASS_DISTRIBUTION_VERSION }}.zip

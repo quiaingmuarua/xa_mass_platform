@@ -22,6 +22,9 @@ import yaml
 from cleanup_redis_test_scope import cleanup as cleanup_scope
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "xa-android"))
+from emulator_freezer import EmulatorFreezer
+
 SPEC = importlib.util.spec_from_file_location("xa_android_consumer", ROOT / "xa-android/run_consumer.py")
 consumer = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(consumer)
@@ -109,7 +112,7 @@ def ui_target(xml: str, *, resource: str | None = None, description: str | None 
     return ((left + right) // 2, (top + bottom) // 2) if right > left and bottom > top else None
 
 
-class ProofRunner:
+class ProofRunner(EmulatorFreezer):
     def __init__(self, options: argparse.Namespace):
         self.options = options
         self.proof_root = options.proof_root.resolve()
@@ -121,7 +124,7 @@ class ProofRunner:
         self.mappings: list[tuple[str, int]] = []
         self.touched_apps: set[str] = set()
         self.scopes: set[str] = set()
-        self.freezer_original: tuple[str, str] | None = None
+        self.freezer_original: str | None = None
         self.consumption = None
         self.apk_provenance = None
         self.ui_touched = False
@@ -134,58 +137,6 @@ class ProofRunner:
             detail = (result.stderr.strip() or result.stdout.strip())[-2000:]
             raise RuntimeError(f"Selected Emulator ADB {args[0]} failed: {detail}")
         return result.stdout.strip()
-
-    def wait_boot(self) -> None:
-        self.adb("wait-for-device", timeout=180)
-        deadline = time.monotonic() + 180
-        while time.monotonic() < deadline:
-            if self.adb("shell", "getprop", "sys.boot_completed") == "1":
-                return
-            time.sleep(1)
-        raise TimeoutError("Selected Emulator did not finish booting")
-
-    def reboot(self) -> None:
-        self.adb("reboot")
-        # The old transport can still report boot_completed=1 immediately after
-        # reboot returns. Fence that transport before accepting the next boot.
-        self.adb("wait-for-disconnect", timeout=60)
-        self.wait_boot()
-
-    def freezer_enabled(self) -> bool:
-        settings = self.adb("shell", "dumpsys", "activity", "settings")
-        value = re.search(r"^\s*use_freezer=(true|false)\s*$", settings, re.MULTILINE)
-        if value is None:
-            raise RuntimeError("Cannot establish Emulator cached-app freezer state")
-        return value.group(1) == "true"
-
-    def disable_freezer(self) -> None:
-        if not self.freezer_enabled():
-            return
-        self.freezer_original = (
-            self.adb("shell", "device_config", "get", "activity_manager_native_boot", "use_freezer"),
-            self.adb("shell", "settings", "get", "global", "cached_apps_freezer"),
-        )
-        self.adb("shell", "device_config", "put", "activity_manager_native_boot", "use_freezer", "false")
-        self.adb("shell", "settings", "put", "global", "cached_apps_freezer", "disabled")
-        self.reboot()
-        if self.freezer_enabled():
-            raise RuntimeError("Emulator cached-app freezer remained enabled")
-
-    def restore_freezer(self) -> None:
-        if self.freezer_original is None:
-            return
-        native, global_value = self.freezer_original
-        for prefix, key, value in [
-            (["shell", "device_config", "activity_manager_native_boot"], "use_freezer", native),
-            (["shell", "settings", "global"], "cached_apps_freezer", global_value),
-        ]:
-            verb = "delete" if value in {"null", ""} else "put"
-            command = [*prefix[:2], verb, *prefix[2:], key]
-            if verb == "put":
-                command.append(value)
-            self.adb(*command)
-        self.reboot()
-        self.freezer_original = None
 
     def preflight(self) -> None:
         import redis  # Host dependency; never taken from a Runtime venv.
@@ -460,12 +411,6 @@ class ProofRunner:
         self.stop_app(APPLICATIONS[0])
         self.stop_server()
 
-        self.start_server("triad-correctness", scope + "_triad_correctness")
-        self.reset_apps(APPLICATIONS[1:])
-        self.phase("TriadCorrectness", "android-worker-triad-correctness", "initial", "triad-correctness")
-        for package in APPLICATIONS[1:]:
-            self.stop_app(package)
-        self.stop_server()
         self.start_server("triad-convergence", scope + "_triad_convergence")
         self.reset_apps(APPLICATIONS[1:])
         for phase, baseline in [("baseline", None), ("outage", "triad-convergence-baseline"),
