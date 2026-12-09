@@ -4,14 +4,14 @@
     {
       "path": "integrations/independent-runtime/consumer/worker/src/main/java/nightly/NightlyWorker.java",
       "lanes": [
-        "runtime_distribution"
+        "independent_consumer"
       ],
       "reason": "The release-only Java consumer must execute from the candidate SDK and Runtime ZIPs."
     },
     {
       "path": ".github/workflows/independent-runtime-nightly.yml",
       "lanes": [
-        "runtime_distribution"
+        "independent_consumer"
       ],
       "reason": "The release-only Java consumer must execute from the candidate SDK and Runtime ZIPs."
     },
@@ -19,10 +19,10 @@
       "path": "runtime_client_jvm/src/main/java/com/xa/mass/client/RuntimeClient.java",
       "lanes": [
         "jvm_contracts",
-        "runtime_distribution",
+        "independent_consumer",
         "product_coexistence"
       ],
-      "reason": "This published Java module is consumed by the independent Runtime distribution proof."
+      "reason": "Independent Java applications compile and execute against the published SDK module."
     },
     {
       "path": "examples/runtime-client/build.gradle",
@@ -42,6 +42,7 @@
         "android_consumer",
         "android_emulator",
         "runtime_distribution",
+        "independent_consumer",
         "product_coexistence",
         "sms_reception_preview"
       ],
@@ -50,12 +51,15 @@
     {
       "path": ".github/actions/setup-node-pnpm/action.yml",
       "lanes": [
-        "frontend",
         "android_consumer",
         "android_emulator",
-        "runtime_distribution"
+        "frontend",
+        "runtime_distribution",
+        "independent_consumer",
+        "product_coexistence",
+        "sms_reception_preview"
       ],
-      "reason": "The shared Node and pnpm composite action powers Frontend, Candidate Distribution Archives and Docs Contract."
+      "reason": "Frontend, Docs Contract and both candidate producers use the Node/pnpm toolchain."
     },
     {
       "path": ".github/scripts/check_credentials.py",
@@ -232,9 +236,10 @@
         "jvm_contracts",
         "redis_owner",
         "runtime_boundary",
+        "worker_dynamic_matching",
         "android_emulator",
         "runtime_distribution",
-        "worker_dynamic_matching",
+        "independent_consumer",
         "product_coexistence",
         "sms_reception_preview"
       ],
@@ -246,9 +251,10 @@
         "jvm_contracts",
         "redis_owner",
         "runtime_boundary",
+        "worker_dynamic_matching",
         "android_emulator",
         "runtime_distribution",
-        "worker_dynamic_matching",
+        "independent_consumer",
         "product_coexistence",
         "sms_reception_preview"
       ],
@@ -335,10 +341,11 @@
       "lanes": [
         "jvm_contracts",
         "runtime_boundary",
+        "worker_dynamic_matching",
         "android_host",
         "android_emulator",
         "runtime_distribution",
-        "worker_dynamic_matching",
+        "independent_consumer",
         "product_coexistence",
         "sms_reception_preview"
       ],
@@ -360,9 +367,10 @@
       "lanes": [
         "jvm_contracts",
         "runtime_boundary",
+        "worker_dynamic_matching",
         "android_emulator",
         "runtime_distribution",
-        "worker_dynamic_matching",
+        "independent_consumer",
         "product_coexistence",
         "sms_reception_preview"
       ],
@@ -442,8 +450,9 @@
         "jvm_contracts",
         "redis_owner",
         "runtime_boundary",
-        "runtime_distribution",
         "worker_dynamic_matching",
+        "runtime_distribution",
+        "independent_consumer",
         "product_coexistence",
         "sms_reception_preview"
       ],
@@ -469,9 +478,10 @@
         "jvm_contracts",
         "redis_owner",
         "runtime_boundary",
+        "worker_dynamic_matching",
         "android_emulator",
         "runtime_distribution",
-        "worker_dynamic_matching",
+        "independent_consumer",
         "product_coexistence",
         "sms_reception_preview"
       ],
@@ -483,9 +493,10 @@
         "jvm_contracts",
         "redis_owner",
         "runtime_boundary",
+        "worker_dynamic_matching",
         "android_emulator",
         "runtime_distribution",
-        "worker_dynamic_matching",
+        "independent_consumer",
         "product_coexistence",
         "sms_reception_preview"
       ],
@@ -549,13 +560,14 @@
         "jvm_contracts",
         "redis_owner",
         "runtime_boundary",
+        "worker_dynamic_matching",
         "android_host",
+        "android_consumer",
         "android_emulator",
         "frontend",
         "runtime_distribution",
-        "worker_dynamic_matching",
+        "independent_consumer",
         "product_coexistence",
-        "android_consumer",
         "sms_reception_preview"
       ],
       "reason": "Workflow changes re-prove the complete required gate."
@@ -566,13 +578,14 @@
         "jvm_contracts",
         "redis_owner",
         "runtime_boundary",
+        "worker_dynamic_matching",
         "android_host",
+        "android_consumer",
         "android_emulator",
         "frontend",
         "runtime_distribution",
-        "worker_dynamic_matching",
+        "independent_consumer",
         "product_coexistence",
-        "android_consumer",
         "sms_reception_preview"
       ],
       "reason": "Selection-contract changes re-prove the complete required gate."
@@ -586,6 +599,7 @@
         "worker_dynamic_matching",
         "android_emulator",
         "runtime_distribution",
+        "independent_consumer",
         "product_coexistence",
         "sms_reception_preview"
       ],
@@ -614,11 +628,12 @@
     {
       "path": "transport/netty-adapter/src/main/java/com/xa/mass/workerdelivery/adapter/netty/internal/connection/WorkerConnectionMechanism.java",
       "lanes": [
-        "android_emulator",
         "jvm_contracts",
         "runtime_boundary",
-        "runtime_distribution",
         "worker_dynamic_matching",
+        "android_emulator",
+        "runtime_distribution",
+        "independent_consumer",
         "product_coexistence",
         "sms_reception_preview"
       ],
@@ -662,10 +677,11 @@
         "runtime_boundary",
         "worker_dynamic_matching",
         "runtime_distribution",
+        "independent_consumer",
         "product_coexistence",
         "sms_reception_preview"
       ],
-      "reason": "This published Java module is consumed by the independent Runtime distribution proof."
+      "reason": "Independent Java applications compile and execute against the published SDK module."
     },
     {
       "path": "kernel_jvm/src/main/java/com/xa/mass/kernel/score/redis/RedisWorkerScoreCore.java",
@@ -689,6 +705,7 @@
         "worker_dynamic_matching",
         "android_emulator",
         "runtime_distribution",
+        "independent_consumer",
         "product_coexistence",
         "sms_reception_preview"
       ],
@@ -742,7 +759,6 @@
     {
       "path": "scenarios/batch-checks-jvm/run_acceptance.py",
       "lanes": [
-        "jvm_contracts",
         "product_coexistence"
       ],
       "reason": "One Batch Checks runner exercises the shipped checks, new configuration activation and existing TargetPool recovery."
@@ -858,6 +874,7 @@
         "worker_dynamic_matching",
         "android_emulator",
         "runtime_distribution",
+        "independent_consumer",
         "product_coexistence",
         "sms_reception_preview"
       ],
@@ -866,13 +883,14 @@
     {
       "path": "server_boot_jvm/src/main/resources/application.yaml",
       "lanes": [
-        "android_emulator",
         "jvm_contracts",
-        "product_coexistence",
         "redis_owner",
         "runtime_boundary",
-        "runtime_distribution",
         "worker_dynamic_matching",
+        "android_emulator",
+        "runtime_distribution",
+        "independent_consumer",
+        "product_coexistence",
         "sms_reception_preview"
       ],
       "reason": "Executable-owned deployment configuration retains every proof selected before its move out of the Server library."
@@ -893,12 +911,13 @@
       "path": "server_boot_jvm/src/main/resources/application-consumer.yaml",
       "lanes": [
         "jvm_contracts",
-        "product_coexistence",
         "redis_owner",
         "runtime_boundary",
-        "runtime_distribution",
         "worker_dynamic_matching",
         "android_emulator",
+        "runtime_distribution",
+        "independent_consumer",
+        "product_coexistence",
         "sms_reception_preview"
       ],
       "reason": "The packaged consumer profile now supplies the real Android archive-consumption proof in addition to Runtime configuration contracts."
@@ -979,6 +998,7 @@
         "worker_dynamic_matching",
         "android_emulator",
         "runtime_distribution",
+        "independent_consumer",
         "product_coexistence",
         "sms_reception_preview"
       ],
@@ -993,6 +1013,7 @@
         "worker_dynamic_matching",
         "android_emulator",
         "runtime_distribution",
+        "independent_consumer",
         "product_coexistence",
         "sms_reception_preview"
       ],
@@ -1041,9 +1062,10 @@
         "jvm_contracts",
         "redis_owner",
         "runtime_boundary",
+        "worker_dynamic_matching",
         "android_emulator",
         "runtime_distribution",
-        "worker_dynamic_matching",
+        "independent_consumer",
         "product_coexistence",
         "sms_reception_preview"
       ],
@@ -1455,15 +1477,18 @@
       "lanes": [
         "android_consumer",
         "android_emulator",
-        "runtime_distribution"
+        "runtime_distribution",
+        "independent_consumer"
       ],
       "reason": "One clean-commit archive pair supplies all downstream consumption proofs."
     },
     {
       "path": "distribution/archive_tools.py",
       "lanes": [
-        "product_coexistence",
+        "android_consumer",
         "runtime_distribution",
+        "independent_consumer",
+        "product_coexistence",
         "sms_reception_preview"
       ],
       "reason": "Distribution owns one component verifier; candidate and Preview consumers retain their independent checks."
@@ -1541,8 +1566,6 @@
     {
       "path": "scenarios/sms-reception-jvm/run_acceptance.py",
       "lanes": [
-        "jvm_contracts",
-        "product_coexistence",
         "sms_reception_preview"
       ],
       "reason": "The SMS acceptance runner retains its source functional/lifecycle and extracted-Preview oracle; SMS is required in selected and complete manual Proof."
@@ -1558,6 +1581,75 @@
         "runtime_distribution"
       ],
       "reason": "Changes to the local launcher test itself must execute its existing Runtime Distribution owner test rather than receive an empty selection."
+    },
+    {
+      "path": "distribution/server/staging_runtime_proof.py",
+      "lanes": [
+        "runtime_distribution"
+      ],
+      "reason": "The trusted Simulator and gateway workload belongs to Runtime Distribution."
+    },
+    {
+      "path": "distribution/worker-sdk/build.gradle",
+      "lanes": [
+        "android_consumer",
+        "independent_consumer"
+      ],
+      "reason": "Changes to the shared SDK ZIP need both Android APK and Java consumer checks."
+    },
+    {
+      "path": "distribution/server/staging_ingress/gateway.py",
+      "lanes": [
+        "runtime_distribution",
+        "independent_consumer"
+      ],
+      "reason": "The public TLS fixture is used by the trusted Simulator and by the independent Java consumer."
+    },
+    {
+      "path": ".github/actions/prepare-preview/action.yml",
+      "lanes": [
+        "product_coexistence",
+        "sms_reception_preview"
+      ],
+      "reason": "Both isolated product runs consume the same validated Preview build."
+    },
+    {
+      "path": ".github/actions/consume-preview/action.yml",
+      "lanes": [
+        "product_coexistence",
+        "sms_reception_preview"
+      ],
+      "reason": "Both product reports validate and identify their supplied Preview."
+    },
+    {
+      "path": "distribution/preview_candidate.py",
+      "lanes": [
+        "product_coexistence",
+        "sms_reception_preview"
+      ],
+      "reason": "Preview artifact identity is consumed by both products."
+    },
+    {
+      "path": "integrations/independent-runtime/run.py",
+      "lanes": [
+        "independent_consumer"
+      ],
+      "reason": "Changing the independent consumer process orchestration selects the external Java workload."
+    },
+    {
+      "path": "server_jvm/src/main/java/com/xa/mass/server/worker/preparation/WorkerProviderAdmission.java",
+      "lanes": [
+        "jvm_contracts",
+        "redis_owner",
+        "runtime_boundary",
+        "worker_dynamic_matching",
+        "android_emulator",
+        "runtime_distribution",
+        "independent_consumer",
+        "product_coexistence",
+        "sms_reception_preview"
+      ],
+      "reason": "Worker entry admission affects the external Provider, trusted Hosts and existing clients."
     }
   ]
 }

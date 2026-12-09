@@ -2,6 +2,19 @@ name: Product Coexistence
 
 on:
   workflow_call:
+    inputs:
+      artifact_name:
+        type: string
+        required: true
+      artifact_attempt:
+        type: string
+        required: true
+      commit:
+        type: string
+        required: true
+      sha256:
+        type: string
+        required: true
   workflow_dispatch:
     inputs:
       scenario:
@@ -28,51 +41,60 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: ./.github/actions/setup-jvm
-      - uses: actions/setup-node@v7.0.0
-        with:
-          node-version: '22.19.0'
+      - if: github.event_name == 'workflow_dispatch' && github.workflow == 'Product Coexistence'
+        uses: ./.github/actions/setup-node-pnpm
       - uses: actions/setup-python@v7.0.0
         with:
           python-version: '3.13'
-      - name: Install fixed proof prerequisites
-        run: |
-          corepack enable
-          corepack prepare pnpm@11.9.0 --activate
-          python -m pip install -r distribution/server/requirements-preview.txt
-      - name: Owner tests and real product composition
+      - name: Build the Preview for a standalone manual run
+        if: github.event_name == 'workflow_dispatch' && github.workflow == 'Product Coexistence' && !inputs.artifact_name && (inputs.scenario != 'load-1k' && inputs.scenario != 'messages-send-100k')
+        uses: ./.github/actions/prepare-preview
+        id: standalone
+      - name: Consume the selected Preview
+        if: (inputs.scenario != 'load-1k' && inputs.scenario != 'messages-send-100k')
+        id: archive
+        uses: ./.github/actions/consume-preview
+        with:
+          artifact_name: ${{ inputs.artifact_name || steps.standalone.outputs.artifact_name }}
+          artifact_attempt: ${{ inputs.artifact_attempt || steps.standalone.outputs.artifact_attempt }}
+          commit: ${{ inputs.commit || steps.standalone.outputs.commit }}
+          sha256: ${{ inputs.sha256 || steps.standalone.outputs.sha256 }}
+          receipt: integrations/scenario-coexistence/build/archive.json
+      - name: Install product runner prerequisites
+        if: steps.standalone.outcome != 'success'
+        run: python -m pip install -r distribution/server/requirements-preview.txt
+      - name: Prepare shared product composition and Batch Checks harness
         id: prepare
+        shell: bash
+        env:
+          SCENARIO: ${{ inputs.scenario }}
         run: |
-          ./gradlew :scenarios:batch-checks-jvm:test :scenarios:batch-checks-jvm:stageFunctionalProof :scenarios:message-campaigns-jvm:test :scenarios:sms-reception-jvm:test :worker_simulator_jvm:test :server_boot_jvm:test :server_boot_jvm:scenarioCompositionIntegrationTest :distribution:server:stagePreviewServer :distribution:server:stagePreviewHost :distribution:server:stagePreviewFrontend --console=plain
+          targets=(:scenarios:batch-checks-jvm:stageFunctionalProof :server_boot_jvm:scenarioCompositionIntegrationTest)
+          if [[ "$SCENARIO" == load-1k || "$SCENARIO" == messages-send-100k ]]; then
+            targets+=(:distribution:server:stagePreviewServer :distribution:server:stagePreviewHost :distribution:server:stagePreviewFrontend)
+          else
+            targets+=(-PxaMassPreviewFrontend=distribution/server/build/preview/ci-unpacked/xa-mass-scenario-preview-0.1.0-preview/frontend/dist)
+          fi
+          ./gradlew "${targets[@]}" --console=plain
           python -m unittest discover -s integrations/scenario-coexistence -p 'test_run_proof.py'
           python -m unittest discover -s scenarios/batch-checks-jvm -p 'test_*.py'
-          ./gradlew :distribution:server:previewLauncherTest --console=plain
-          corepack pnpm@11.9.0 --dir frontend lint
-          corepack pnpm@11.9.0 --dir frontend typecheck
-          corepack pnpm@11.9.0 --dir frontend test
       - name: Explicit 1000 Worker combined acceptance
         if: inputs.scenario == 'load-1k'
         run: python integrations/scenario-coexistence/run_proof.py --scenario load-1k --port 18560 --output integrations/scenario-coexistence/build/ci-1k
       - name: Explicit 100000 recipient sending acceptance
         if: inputs.scenario == 'messages-send-100k'
         run: python integrations/scenario-coexistence/run_proof.py --scenario messages-send-100k --port 18560 --output integrations/scenario-coexistence/build/ci-send-100k
-      - name: Fresh unified Preview archive
-        id: archive
-        if: ${{ !cancelled() && steps.prepare.outcome == 'success' && (inputs.scenario != 'load-1k' && inputs.scenario != 'messages-send-100k') }}
-        run: |
-          ./gradlew :distribution:server:previewZip --console=plain
-          python -m distribution.archive_tools preview --archive distribution/server/build/distributions/xa-mass-scenario-preview-0.1.0-preview.zip --frontend distribution/server/build/frontend-api --output integrations/scenario-coexistence/build/archive.json
-          python -m zipfile -e distribution/server/build/distributions/xa-mass-scenario-preview-0.1.0-preview.zip distribution/server/build/preview/ci-unpacked
       - name: Shared Worker product behavior from ZIP
-        if: ${{ !cancelled() && steps.prepare.outcome == 'success' && steps.archive.outcome == 'success' && (inputs.scenario != 'load-1k' && inputs.scenario != 'messages-send-100k') }}
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' && steps.archive.outcome == 'success' }}
         run: python integrations/scenario-coexistence/run_proof.py --scenario functional --port 18580 --root distribution/server/build/preview/ci-unpacked/xa-mass-scenario-preview-0.1.0-preview --output integrations/scenario-coexistence/build/ci-zip-functional
       - name: Independent Messaging Pool selection from ZIP
-        if: ${{ !cancelled() && steps.prepare.outcome == 'success' && steps.archive.outcome == 'success' && (inputs.scenario != 'load-1k' && inputs.scenario != 'messages-send-100k') }}
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' && steps.archive.outcome == 'success' }}
         run: python integrations/scenario-coexistence/run_proof.py --scenario pool-selection --port 18600 --root distribution/server/build/preview/ci-unpacked/xa-mass-scenario-preview-0.1.0-preview --output integrations/scenario-coexistence/build/ci-zip-pool-selection
       - name: Worker lifecycle isolation from ZIP
-        if: ${{ !cancelled() && steps.prepare.outcome == 'success' && steps.archive.outcome == 'success' && (inputs.scenario != 'load-1k' && inputs.scenario != 'messages-send-100k') }}
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' && steps.archive.outcome == 'success' }}
         run: python integrations/scenario-coexistence/run_proof.py --scenario lifecycle --port 18540 --root distribution/server/build/preview/ci-unpacked/xa-mass-scenario-preview-0.1.0-preview --output integrations/scenario-coexistence/build/ci-zip-lifecycle
       - name: Batch Checks configuration and task recovery from ZIP
-        if: ${{ !cancelled() && steps.prepare.outcome == 'success' && steps.archive.outcome == 'success' && (inputs.scenario != 'load-1k' && inputs.scenario != 'messages-send-100k') }}
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' && steps.archive.outcome == 'success' }}
         run: python scenarios/batch-checks-jvm/run_acceptance.py --port 18640 --root distribution/server/build/preview/ci-unpacked/xa-mass-scenario-preview-0.1.0-preview --output scenarios/batch-checks-jvm/build/ci-zip
       - name: Upload safe summaries only
         if: always()

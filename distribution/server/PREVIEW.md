@@ -143,7 +143,14 @@ Scenario configuration, lock files or temporary state.
 
 Business runners remain in the checkout. `--build` uses source staging;
 `--root <extracted-directory>` loads only the packaged launcher, HTTP client and
-artifacts, without checkout fallback or ZIP-local builds. Proof scripts and run
+artifacts, without checkout fallback or ZIP-local builds. When Proof CI selects
+Product Coexistence or SMS Reception Preview, **Candidate Preview Archive**
+builds and verifies one ZIP for that run. Each selected product downloads its
+producer's artifact, checks its SHA256 and manifest commit, and extracts its
+own copy. Its Actions summary and artifact receipt identify the ZIP and
+producer attempt. Re-running a consumer reuses the successful producer's
+attempt. A standalone manual small run produces the same ZIP in its own run.
+Proof scripts and run
 evidence are not packaged. Private process metadata/logs live beneath `build/runs`;
 CI publishes bounded safe summaries. The private Server access log records only
 HTTP method, path and status for independent Prepare counts.

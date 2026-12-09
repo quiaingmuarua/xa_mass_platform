@@ -95,19 +95,28 @@ The historical 4.15 Release retains its original local example.
 ## Follow the consumer code
 
 1. `caller/src/main/java/nightly/RuntimeCaller.java` uses
-   `com.xa.mass:xa-mass-runtime-client`. Its `provision` command registers a
-   Group, creates a TARGET Pool over the Worker property `cohort`, binds a new
-   Project, creates the two users, issues their separate keys and prepares
-   a raw RPC channel on behalf of A.
+   `com.xa.mass:xa-mass-runtime-client`. In the current local example its
+   `provision` command registers the Group, creates a Project with an unpooled
+   Targeted binding, and issues separate credentials to its Consumer and Provider.
 2. `worker/src/main/java/nightly/NightlyWorker.java` uses
    `com.xa.mass:xa-mass-java-worker`. Each Host installs `invoice.total` at
    startup. It checks its Provider identity with the Runtime client, connects
    through the Java Worker SDK, reports its cohort and records its assigned Worker ID. The
    Handler sums integer amounts in minor units and records the nonce and total
    at the executing Host.
-3. The caller's `execute` command uses the operator key and the registered
+3. In local mode the administrator runs `bind` once both Hosts are running.
+   The caller observes their exact Worker IDs in HOT scheduling state, creates
+   a TARGET Pool over `cohort` and tries to prepare the channel for A. The
+   Server rejects the unbound Pool with HTTP 400 and code 12001. The caller
+   updates the same Project, retaining its original Targeted binding and adding
+   the new Pool. Preparing the same supply now returns a channel ID.
+   `summary.json` records these coordinates, both Host process IDs and the
+   pre-binding Worker IDs under `onlineExtension`. The published v4.16.0
+   example provisions its Pool and channel before starting the two Hosts.
+4. The caller's `execute` command uses the operator key and the registered
    event `extension.worker.invoice.total`. It verifies blue and amber routing
-   against the observed IDs and Host records. It checks rejection of an admin
+   against the observed IDs and Host records. In local mode it compares the
+   executing Worker identities with the ones observed before binding. It checks rejection of an admin
    operation and of a direct Worker ID selector on this channel. One invoice
    waits for the caller to release it, so the caller observes `not_observed`
    and then takes the completed result with its original message ID.

@@ -33,11 +33,18 @@ tasks.withType(Test).configureEach {
     systemProperty 'xa.mass.repository.root', rootProject.projectDir.absolutePath
 }
 tasks.named('test') { useJUnitPlatform { excludeTags 'sms-composition', 'scenario-composition' } }
+def compositionFrontend = providers.gradleProperty('xaMassPreviewFrontend')
+tasks.withType(Test).matching { it.name in ['scenarioCompositionIntegrationTest', 'smsCompositionIntegrationTest'] }.configureEach {
+    if (compositionFrontend.isPresent()) {
+        systemProperty 'xa.mass.test.frontend', rootProject.file(compositionFrontend.get()).absolutePath
+    } else {
+        dependsOn ':distribution:server:buildFrontend'
+        systemProperty 'xa.mass.test.frontend', project(':distribution:server').layout.buildDirectory.dir('frontend-api').get().asFile.absolutePath
+    }
+}
 tasks.register('scenarioCompositionIntegrationTest', Test) {
     group = 'verification'
     description = 'Proves platform and preview composition share one platform and explicit page delivery.'
-    dependsOn ':distribution:server:buildFrontend'
-    systemProperty 'xa.mass.test.frontend', project(':distribution:server').layout.buildDirectory.dir('frontend-api').get().asFile.absolutePath
     testClassesDirs = sourceSets.test.output.classesDirs
     classpath = sourceSets.test.runtimeClasspath
     useJUnitPlatform { includeTags 'scenario-composition' }
@@ -51,8 +58,6 @@ tasks.register('scenarioCompositionIntegrationTest', Test) {
 tasks.register('smsCompositionIntegrationTest', Test) {
     group = 'verification'
     description = 'Proves one Server context, profile isolation and the real SMS Worker path.'
-    dependsOn ':distribution:server:buildFrontend'
-    systemProperty 'xa.mass.test.frontend', project(':distribution:server').layout.buildDirectory.dir('frontend-api').get().asFile.absolutePath
     testClassesDirs = sourceSets.test.output.classesDirs
     classpath = sourceSets.test.runtimeClasspath
     useJUnitPlatform { includeTags 'sms-composition' }

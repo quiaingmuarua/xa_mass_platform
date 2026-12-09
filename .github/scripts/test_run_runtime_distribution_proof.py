@@ -23,6 +23,7 @@ class RuntimeDistributionProofApiContractTest(unittest.TestCase):
 
     def test_prepares_rpc_task_then_point_reads_the_supplied_identity(self) -> None:
         task_id = "rpc-0123456789abcdef0123456789abcdef"
+        refill = [{"poolName": "any", "target": {}, "count": 1000}]
         entry = {
             "taskId": task_id,
             "scoreBand": "running-initial",
@@ -31,19 +32,25 @@ class RuntimeDistributionProofApiContractTest(unittest.TestCase):
                 "projectId": "scenario-workers",
                 "workerGroupId": "group-a",
                 "idleDisposition": "PARK_WHEN_IDLE",
-                "refill": [],
+                "refill": refill,
             },
         }
         with patch.object(proof, "_request", side_effect=[
             (200, json.dumps({"taskId": task_id}).encode(), "application/json"),
             (200, json.dumps(entry).encode(), "application/json"),
         ]) as request:
-            self.assertEqual(proof._prepare_rpc_task("http://runtime", "scenario-workers", "group-a"), task_id)
+            self.assertEqual(proof._prepare_rpc_task("http://runtime", "scenario-workers", "group-a", refill), task_id)
         self.assertEqual(request.call_args_list, [
             call("POST", "http://runtime/api/v1/tasks/rpc",
                  {"projectId": "scenario-workers", "workerGroupId": "group-a"}, headers=proof.TASK_CALLER_HEADERS),
             call("GET", f"http://runtime/api/v1/projects/scenario-workers/tasks/{task_id}", headers=proof.TASK_CALLER_HEADERS),
         ])
+        entry["task"]["refill"] = []
+        with patch.object(proof, "_request", side_effect=[
+            (200, json.dumps({"taskId": task_id}).encode(), "application/json"),
+            (200, json.dumps(entry).encode(), "application/json"),
+        ]), self.assertRaisesRegex(RuntimeError, "refill differs"):
+            proof._prepare_rpc_task("http://runtime", "scenario-workers", "group-a", refill)
 
     def test_preparation_uses_explicit_non_default_project_for_request_and_read(self) -> None:
         task_id = "rpc-fedcba9876543210fedcba9876543210"
@@ -54,14 +61,14 @@ class RuntimeDistributionProofApiContractTest(unittest.TestCase):
             (200, json.dumps({"taskId": task_id}).encode(), "application/json"),
             (200, json.dumps(entry).encode(), "application/json"),
         ]) as request:
-            self.assertEqual(proof._prepare_rpc_task("http://runtime", "agentforge", "group-a"), task_id)
+            self.assertEqual(proof._prepare_rpc_task("http://runtime", "agentforge", "group-a", []), task_id)
         self.assertEqual(request.call_args_list[0].args[2]["projectId"], "agentforge")
         self.assertEqual(request.call_args_list[1].args[1], f"http://runtime/api/v1/projects/agentforge/tasks/{task_id}")
 
     def test_unconfirmed_preparation_does_not_retry_or_change_identity(self) -> None:
         with patch.object(proof, "_request", return_value=(503, b"{}", "application/json")) as request:
             with self.assertRaisesRegex(RuntimeError, "not confirmed"):
-                proof._prepare_rpc_task("http://runtime", "scenario-workers", "group-a")
+                proof._prepare_rpc_task("http://runtime", "scenario-workers", "group-a", [])
         self.assertEqual(request.call_count, 1)
 
     def test_preview_requests_use_direct_integer_bodies(self) -> None:

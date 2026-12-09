@@ -319,9 +319,12 @@ in nested platform/Scenario libraries and all test configuration.
 It also requires exactly the deployment README and three Batch Checks example files;
 saved configuration, lock files and temporary state are rejected in the sample directory.
 Preview adds [external-profile and packaged-launch checks](PREVIEW.md#archive-delivery).
-The Runtime proof loads the external platform fixture, verifies that its Project
-bindings create no Tasks, then explicitly prepares its named RPC Tasks and
-point-reads their approved descriptors from the extracted archive.
+The Runtime proof verifies that the platform fixture starts with zero Tasks and
+zero Workers in both declared Scenario Groups. It prepares one RPC channel
+without a refill argument and checks the saved `any` default (1,000 with an empty
+target). The separate AgentForge fixture verifies an empty refill for its
+directed-only Group. Dynamic business registration and execution belong to
+[Independent Runtime Consumer](../../doc/testing/proof-registry.md#independent_consumer).
 
 ## Trusted staging ingress
 

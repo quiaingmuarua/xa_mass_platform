@@ -36,14 +36,20 @@ class ConsumerRunnerTest(unittest.TestCase):
                 run.unpack(archive, dest, "worker-sdk", "4.15.0", "a" * 40, run.file_hash(archive))
             self.assertFalse(dest.exists())
 
-    def test_summary_exports_only_confirmed_fields(self):
+    def test_online_binding_receipt_exports_prior_hot_workers_and_admission(self):
         with tempfile.TemporaryDirectory() as directory:
             log = Path(directory) / "caller.log"
             channel = "rpc-" + "a" * 32
-            expected = {"passed": True, "provisioned": True}
-            log.write_text("private inputs\n" + json.dumps(expected | {"channelTaskId": channel, "opaque": "private"}))
-            self.assertEqual(expected | {"channelTaskId": channel}, run.caller_evidence(log, expected))
-            log.write_text('{"passed":1,"provisioned":true}\n')
+            expected = {"passed": True, "projectId": "accounts", "poolName": "invoice"}
+            receipt = expected | {"channelTaskId": channel, "prepareBeforeBindingStatus": 400,
+                                  "prepareBeforeBindingCode": 12001, "hotWorkerIdsBeforeBinding":
+                                  {cohort: str(uuid.uuid4()) for cohort in ("blue", "amber")}}
+            log.write_text("private inputs\n" + json.dumps(receipt | {"opaque": "private"}))
+            self.assertEqual(receipt, run.caller_evidence(log, expected))
+            log.write_text(json.dumps(receipt | {"hotWorkerIdsBeforeBinding": {}}))
+            with self.assertRaisesRegex(run.ProofFailure, "Host identities"):
+                run.caller_evidence(log, expected)
+            log.write_text(json.dumps(receipt | {"passed": 1}))
             with self.assertRaises(run.ProofFailure):
                 run.caller_evidence(log, expected)
 

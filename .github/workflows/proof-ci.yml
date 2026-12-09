@@ -31,10 +31,13 @@ jobs:
       runtime_boundary: ${{ steps.filter.outputs.runtime_boundary }}
       worker_dynamic_matching: ${{ steps.filter.outputs.worker_dynamic_matching }}
       android_host: ${{ steps.filter.outputs.android_host }}
-      android_consumer: ${{ steps.filter.outputs.android_consumer }}
       android_emulator: ${{ steps.filter.outputs.android_emulator }}
       frontend: ${{ steps.filter.outputs.frontend }}
       runtime_distribution: ${{ steps.filter.outputs.runtime_distribution }}
+      independent_consumer: ${{ steps.filter.outputs.independent_consumer }}
+      candidate_distributions: ${{ steps.jobs.outputs.candidate_distributions }}
+      candidate_preview: ${{ steps.jobs.outputs.candidate_preview }}
+      android_apk: ${{ steps.jobs.outputs.android_apk }}
       product_coexistence: ${{ steps.filter.outputs.product_coexistence }}
       sms_reception_preview: ${{ steps.filter.outputs.sms_reception_preview }}
     steps:
@@ -42,16 +45,25 @@ jobs:
         with:
           fetch-depth: 0
       - name: Verify proof selection contract
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          PUSH_BEFORE_SHA: ${{ github.event.before }}
         run: |
           python3 .github/scripts/test_check_proof_selection.py
           python3 .github/scripts/check_proof_selection.py
           python3 .github/scripts/test_consumer_ci_gate.py
           python3 .github/scripts/test_check_credentials.py
           python3 .github/scripts/check_credentials.py
+      - id: filter
+        uses: dorny/paths-filter@v4.0.3
+        with:
+          filters: .github/proof-paths.yml
+          predicate-quantifier: some-with-excludes
+      - name: Explain the selected lanes and their artifact prerequisites
+        id: jobs
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE_SHA: ${{ github.event.before }}
+          FILTERED_LANES: ${{ steps.filter.outputs.changes }}
+        run: |
           if [[ "$EVENT_NAME" == "pull_request" ]]; then
             proof_base="$PR_BASE_SHA"
           elif [[ "$EVENT_NAME" == "push" && \
@@ -60,12 +72,7 @@ jobs:
           else
             proof_base="$(git rev-parse HEAD^)"
           fi
-          python3 .github/scripts/explain_proof_selection.py --base "$proof_base"
-      - id: filter
-        uses: dorny/paths-filter@v4.0.3
-        with:
-          filters: .github/proof-paths.yml
-          predicate-quantifier: some-with-excludes
+          python3 .github/scripts/explain_proof_selection.py --base "$proof_base" --github-outputs
   docs-contract:
     name: Docs Contract
     runs-on: ubuntu-24.04
@@ -350,9 +357,7 @@ jobs:
     name: Candidate Distribution Archives
     needs: changes
     if: >-
-      needs.changes.outputs.android_consumer == 'true' ||
-      needs.changes.outputs.android_emulator == 'true' ||
-      needs.changes.outputs.runtime_distribution == 'true' ||
+      needs.changes.outputs.candidate_distributions == 'true' ||
       github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -415,10 +420,7 @@ jobs:
     needs: [changes, candidate-distributions]
     if: >-
       always() && needs.candidate-distributions.result == 'success' &&
-      (needs.changes.outputs.android_consumer == 'true' ||
-      needs.changes.outputs.android_emulator == 'true' ||
-      needs.changes.outputs.runtime_distribution == 'true' ||
-      github.event_name == 'workflow_dispatch')
+      (needs.changes.outputs.android_apk == 'true' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
@@ -636,11 +638,6 @@ jobs:
         with:
           name: xa-mass-server-runtime-${{ needs.candidate-distributions.outputs.artifact_attempt }}
           path: build/consumer-inputs
-      - name: Download candidate Worker SDK ZIP
-        uses: actions/download-artifact@v8.0.0
-        with:
-          name: xa-mass-worker-sdk-${{ needs.candidate-distributions.outputs.artifact_attempt }}
-          path: build/consumer-inputs
       - name: Download candidate Worker Simulator kit ZIP
         uses: actions/download-artifact@v8.0.0
         with:
@@ -652,10 +649,7 @@ jobs:
           sudo apt-get install -y nginx apache2-utils openssl redis-tools
           python3 -m pip install -r .github/scripts/requirements.txt
           python3 .github/scripts/test_prepare_release.py -v
-          python3 .github/scripts/test_independent_runtime_release.py -v
-          python3 -m unittest discover -s integrations/independent-runtime -p 'test_*.py' -v
           python3 .github/scripts/test_archive_tools.py -v
-          python3 .github/scripts/test_consumer_ci_gate.py -v
           python3 .github/scripts/test_run_local_runtime.py -v
           python3 .github/scripts/test_run_runtime_distribution_proof.py -v
           python3 .github/scripts/test_staging_runtime_proof.py -v
@@ -673,7 +667,43 @@ jobs:
           --staging-ingress
           --simulator-home build/external-host/xa-mass-worker-simulator-${{ env.XA_MASS_DISTRIBUTION_VERSION }}
 
-
+  independent-consumer:
+    name: Independent Runtime Consumer
+    needs: [changes, candidate-distributions]
+    if: >-
+      always() && needs.candidate-distributions.result == 'success' &&
+      (needs.changes.outputs.independent_consumer == 'true' ||
+      github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      redis:
+        image: redis:7.4.10
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 5s
+          --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: ./.github/actions/setup-jvm
+        with:
+          gradle: 'false'
+      - name: Download candidate Runtime ZIP
+        uses: actions/download-artifact@v8.0.0
+        with:
+          name: xa-mass-server-runtime-${{ needs.candidate-distributions.outputs.artifact_attempt }}
+          path: build/consumer-inputs
+      - name: Download candidate Worker SDK ZIP
+        uses: actions/download-artifact@v8.0.0
+        with:
+          name: xa-mass-worker-sdk-${{ needs.candidate-distributions.outputs.artifact_attempt }}
+          path: build/consumer-inputs
+      - name: Verify independent consumer launcher and release handoff
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y nginx openssl redis-tools
+          python3 .github/scripts/test_independent_runtime_release.py -v
+          python3 -m unittest discover -s integrations/independent-runtime -p 'test_*.py' -v
       - name: Verify independent Java consumers from these candidate ZIPs
         env:
           RUNTIME_SHA: ${{ needs.candidate-distributions.outputs.runtime_sha256 }}
@@ -694,21 +724,53 @@ jobs:
           retention-days: 7
           if-no-files-found: warn
 
+  candidate-preview:
+    name: Candidate Preview Archive
+    needs: changes
+    if: needs.changes.outputs.candidate_preview == 'true' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      artifact_name: ${{ steps.preview.outputs.artifact_name }}
+      artifact_attempt: ${{ steps.preview.outputs.artifact_attempt }}
+      commit: ${{ steps.preview.outputs.commit }}
+      sha256: ${{ steps.preview.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: ./.github/actions/setup-jvm
+      - uses: ./.github/actions/setup-node-pnpm
+      - uses: actions/setup-python@v7.0.0
+        with:
+          python-version: '3.13'
+      - name: Build and verify the shared Preview ZIP
+        id: preview
+        uses: ./.github/actions/prepare-preview
+
   product-coexistence:
     name: Product Coexistence
-    needs: changes
+    needs: [changes, candidate-preview]
     if: >-
       needs.changes.outputs.product_coexistence == 'true' ||
       github.event_name == 'workflow_dispatch'
     uses: ./.github/workflows/product-coexistence.yml
+    with:
+      artifact_name: ${{ needs.candidate-preview.outputs.artifact_name }}
+      artifact_attempt: ${{ needs.candidate-preview.outputs.artifact_attempt }}
+      commit: ${{ needs.candidate-preview.outputs.commit }}
+      sha256: ${{ needs.candidate-preview.outputs.sha256 }}
 
   sms-reception-preview:
     name: SMS Reception Preview
-    needs: changes
+    needs: [changes, candidate-preview]
     if: >-
       needs.changes.outputs.sms_reception_preview == 'true' ||
       github.event_name == 'workflow_dispatch'
     uses: ./.github/workflows/sms-reception-preview.yml
+    with:
+      artifact_name: ${{ needs.candidate-preview.outputs.artifact_name }}
+      artifact_attempt: ${{ needs.candidate-preview.outputs.artifact_attempt }}
+      commit: ${{ needs.candidate-preview.outputs.commit }}
+      sha256: ${{ needs.candidate-preview.outputs.sha256 }}
 
   proof-gate:
     name: Proof Gate
@@ -725,6 +787,8 @@ jobs:
       - android-emulator-worker
       - frontend
       - runtime-distribution
+      - independent-consumer
+      - candidate-preview
       - product-coexistence
       - sms-reception-preview
       - docs-contract
@@ -743,9 +807,9 @@ jobs:
       WORKER_DYNAMIC_MATCHING_RESULT: ${{ needs.worker-dynamic-matching.result }}
       ANDROID_HOST_SELECTED: ${{ needs.changes.outputs.android_host }}
       ANDROID_HOST_RESULT: ${{ needs.android-host.result }}
-      CANDIDATE_DISTRIBUTIONS_SELECTED: ${{ needs.changes.outputs.android_consumer == 'true' || needs.changes.outputs.android_emulator == 'true' || needs.changes.outputs.runtime_distribution == 'true' }}
+      CANDIDATE_DISTRIBUTIONS_SELECTED: ${{ needs.changes.outputs.candidate_distributions }}
       CANDIDATE_DISTRIBUTIONS_RESULT: ${{ needs.candidate-distributions.result }}
-      ANDROID_APK_SELECTED: ${{ needs.changes.outputs.android_consumer == 'true' || needs.changes.outputs.android_emulator == 'true' || needs.changes.outputs.runtime_distribution == 'true' }}
+      ANDROID_APK_SELECTED: ${{ needs.changes.outputs.android_apk }}
       ANDROID_APK_RESULT: ${{ needs.android-apk.result }}
       ANDROID_EMULATOR_SELECTED: ${{ needs.changes.outputs.android_emulator }}
       ANDROID_EMULATOR_RESULT: ${{ needs.android-emulator-worker.result }}
@@ -753,6 +817,10 @@ jobs:
       FRONTEND_RESULT: ${{ needs.frontend.result }}
       RUNTIME_DISTRIBUTION_SELECTED: ${{ needs.changes.outputs.runtime_distribution }}
       RUNTIME_DISTRIBUTION_RESULT: ${{ needs.runtime-distribution.result }}
+      INDEPENDENT_CONSUMER_SELECTED: ${{ needs.changes.outputs.independent_consumer }}
+      INDEPENDENT_CONSUMER_RESULT: ${{ needs.independent-consumer.result }}
+      CANDIDATE_PREVIEW_SELECTED: ${{ needs.changes.outputs.candidate_preview }}
+      CANDIDATE_PREVIEW_RESULT: ${{ needs.candidate-preview.result }}
       PRODUCT_COEXISTENCE_SELECTED: ${{ needs.changes.outputs.product_coexistence }}
       PRODUCT_COEXISTENCE_RESULT: ${{ needs.product-coexistence.result }}
       SMS_RECEPTION_PREVIEW_SELECTED: ${{ needs.changes.outputs.sms_reception_preview }}
@@ -808,6 +876,10 @@ jobs:
             "Frontend" "$FRONTEND_SELECTED" "$FRONTEND_RESULT"
           check_lane \
             "Runtime Distribution" "$RUNTIME_DISTRIBUTION_SELECTED" "$RUNTIME_DISTRIBUTION_RESULT"
+          check_lane \
+            "Independent Runtime Consumer" "$INDEPENDENT_CONSUMER_SELECTED" "$INDEPENDENT_CONSUMER_RESULT"
+          check_lane \
+            "Candidate Preview Archive" "$CANDIDATE_PREVIEW_SELECTED" "$CANDIDATE_PREVIEW_RESULT"
           check_lane \
             "Product Coexistence" "$PRODUCT_COEXISTENCE_SELECTED" "$PRODUCT_COEXISTENCE_RESULT"
           check_lane \

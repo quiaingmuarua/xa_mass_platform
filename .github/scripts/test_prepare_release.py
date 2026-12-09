@@ -56,10 +56,14 @@ class ReleasePromotionTest(unittest.TestCase):
                 release.validate_run(self.run, jobs, self.commit, self.repository)
 
     def test_archive_producer_and_real_consumer_are_release_requirements(self):
-        for name in ("Candidate Distribution Archives", "Android APK Assembly"):
+        for name in ("Candidate Distribution Archives", "Android APK Assembly",
+                     "Candidate Preview Archive", "Independent Runtime Consumer"):
             with self.subTest(name=name), self.assertRaises(ValueError):
                 release.validate_run(self.run, [job for job in self.jobs if job["name"] != name],
                                      self.commit, self.repository)
+            with self.subTest(skipped=name), self.assertRaises(ValueError):
+                release.validate_run(self.run, [dict(job, conclusion="skipped") if job["name"] == name else job
+                                               for job in self.jobs], self.commit, self.repository)
 
     def test_artifacts_require_current_attempt_and_every_unexpired_component(self):
         artifacts = [dict(name=f"xa-mass-{component}-2", expired=False) for component in release.COMPONENTS]

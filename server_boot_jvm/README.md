@@ -250,6 +250,10 @@ for repository-independent deployment.
 .\gradlew.bat :server_boot_jvm:smsCompositionIntegrationTest :server_boot_jvm:scenarioCompositionIntegrationTest
 ```
 
+The two composition tests build their frontend locally by default. Product CI
+passes `-PxaMassPreviewFrontend=<extracted Preview>/frontend/dist` to run the
+same tests against the verified candidate's static files.
+
 The Boot JAR retains the external `xa-mass-server-jvm` name. [Runtime distribution](../distribution/server/README.md)
 owns ZIP delivery, frontend builds, diagnostic dictionaries and archive proof.
 This executable owns JVM composition proof: platform/preview resource isolation,

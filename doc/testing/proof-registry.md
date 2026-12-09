@@ -140,7 +140,7 @@ no scheduling pause, Pool exclusion or business cancellation is inferred.
 
 | Proven boundary | Conditions that distinguish the claim |
 | --- | --- |
-| Adding a Project and WorkerGroup to a running Server | The administrator creates a Project with a fresh ID, binds a new Group and registers it through HTTP. A Project operator submits a finite Task to the new WebSocket Worker by ID and verifies its reported executor ID and raw output in both the Result preview and JSONL export. The existing Pool case exercises the same Handler via `worker.any`. At teardown the completed Task blocks deletion (`409/18015`) until retention reclaims it, then the Project is deleted (`204`) and disappears from the directory. |
+| Raw finite Task and Project lifecycle | The administrator creates a Project, binds and registers a Group. Its operator submits a finite Task to the WebSocket Worker by ID and verifies the executor and raw output in preview and JSONL. A separate Pool case exercises the same Handler via `worker.any`. The completed Task blocks Project deletion (`409/18015`) until retention reclaims it, then deletion returns `204` and the Project disappears from the directory. |
 | Explicit RPC configuration and batch debug | HTTP preparation saves explicit Pool supply or empty supply, reuses unchanged descriptors and rejects configuration conflicts. A 100-Item batch traverses a real Worker and is reconciled by known IDs; 101 Items are rejected, and empty-supply identity calls remain supported. No exactly-once or throughput claim is made. |
 | Public Task/Result/Direct/Serviceability paths | One Java Server context traverses real WebSocket, Socket and Polling Workers. Prepare establishes identity/cold membership without Facts; network evidence and Properties have independent effects. Preview may expose identity before baseline, and explicit Any Polling executes without Facts. |
 | Continuous Task observations | Actual Handlers return send success before later delivered/read/replied observations. Item-state queries, repeatable latest replies and subsequent execution establish the boundary through all three transports. |
@@ -256,11 +256,16 @@ physical effects. State and permission edge cases remain Android Host tests.
 - **Required evidence:** Owner lint, type, test and build checks; a successful build alone does not replace the other checks.
 - **Nonclaims:** browser compatibility, visual regression, or protection of a key stored in the tab against hostile scripts.
 
+## independent_consumer
+
+- **Primary proof:** [Independent Runtime Consumer](../../integrations/independent-runtime/consumer/README.md) builds an external Java Caller and two Java Worker applications from the candidate SDK's Maven repository.
+- **Local candidate:** the Consumer already has a Project grant, and both Provider Workers have reported their distinct IDs and reached HOT before the administrator registers the cohort TARGET Pool. RPC preparation initially fails on the Project binding. Replacing the same Project's bindings, preserving its targeted binding, makes the same preparation succeed. The original Caller credential and running Hosts execute the invoices. The Java Caller reconciles the Worker IDs, per-run messages and amounts with the Host receipts and consumes the delayed result.
+- **Public deployment:** the same execution phase uses the configured channel and accounts. New runner processes and fresh messages establish access from outside the deployment. Pool algorithms, physical reconnect counts and capacity have their own proofs.
+
 ## runtime_distribution
 
 - **Primary Owner:** [Server Distribution](../../distribution/server/README.md), [Worker SDK Distribution](../../distribution/worker-sdk/README.md) and [Worker Simulator Kit Distribution](../../distribution/worker-simulator/README.md).
 - **Boundary:** publishable archives work outside the checkout and contain only declared runtime/publication boundaries.
-- **Independent Java consumers:** build the Worker and Caller shipped in the SDK ZIP against its Maven repository. The local target sets up an isolated Runtime and TLS gateway, Provider, Consumer and restricted raw RPC channel. The GCP target uses pre-provisioned credentials and the deployed channel. Both run the external Java applications on the runner, compare per-run invoice totals and both Host receipts with the selected Worker IDs, and consume the delayed result. Candidate and [release acceptance](../../integrations/independent-runtime/consumer/README.md) use the same packaged business calls.
 - **Required evidence:** Owner archive/launch checks from extracted artifacts, without checkout fallback. The packaged consumer profile also proves with a temporary users file that a created user's issued access key authenticates, survives Runtime restart and is rejected after clearing. The existing Linux lane also runs real Nginx/TLS refusal, administrator access-key forwarding and Worker credential separation, request/connection limits and restart-revocation checks. Its JDK fixture proves HTTP/2 negotiation, the default stream refusal, declared capacity above 128 concurrent streams, original POST bodies received once across GOAWAY, an explicit SNI-selected administrator connection-reuse budget, and HTTP/1.1 fallback; these are mock transport assertions, not a throughput result. It then runs the supplied Runtime with a private administrator key and the extracted same-build Worker Simulator kit as its external Java Host through the gateway. Every finite round uses the kit's shipped round command under an operator granted only the fixture Project `staging-runtime-proof`. The proof independently checks each round Task's owner and terminal state. Test CA trust and hostname verification remain enabled; original internal delivery endpoints stay private.
 - **Staging nonclaims:** Worker gateway credentials admit a trusted Worker environment, not individual Workers; administrator access keys are authenticated by the Runtime, not the gateway. Android SDK and App changes use their local/CI proofs. The [public device/API witness](../../integrations/android-worker-proof/README.md#public-runtime-deployment-acceptance) applies only to an explicitly scoped environment task; it is not an additional gate for ordinary PRs. This lane's small deployment witness does not run the CI workloads on the long-lived instance; an explicitly authorized external-capacity campaign belongs to `worker_loaded_recovery`. Device/API evidence does not prove an unperformed browser flow or create an obligation to run one outside the requested scope.
 - **Nonclaims:** OCI deployment or Redis lifecycle; repeated-round soak, scheduling or rate of external kit users.
@@ -273,6 +278,11 @@ physical effects. State and permission edge cases remain Android Host tests.
 - **Nonclaims:** implementation behavior, Runtime state, successful Worker execution or a fresh passing result from any behavioral proof.
 
 ## product_coexistence
+
+Product Coexistence and SMS Reception Preview consume the same verified Preview
+ZIP when selected together in Proof CI. Each records its own receipt for the
+producer commit, attempt, artifact name and SHA256, then runs in an isolated
+environment. Direct manual runs obtain a local Preview through the same build action.
 
 **Primary Owner:** [Scenario Coexistence](../../integrations/scenario-coexistence/README.md).
 [Batch Checks](../../scenarios/batch-checks-jvm/README.md#装配与证明) owns its additional

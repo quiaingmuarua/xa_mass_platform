@@ -234,7 +234,10 @@ Fresh ZIP functional must run with `--root <extracted Preview>` and no build or 
 fallback. Summaries contain bounded metadata and fingerprints; private logs are
 not public artifacts. Proof CI selects the reusable
 `.github/workflows/sms-reception-preview.yml` for the regular
-functional/lifecycle/ZIP checks and requires its result in Proof Gate. Complete
+functional/lifecycle/ZIP checks and requires its result in Proof Gate. SMS uses
+the [shared Preview candidate](../../distribution/server/PREVIEW.md#verification)
+with an isolated runtime; its `ci-archive.json` records the ZIP SHA256, commit
+and producer attempt. Complete
 manual Proof and subsequent Release promotion require the same successful SMS
 checks; a standalone manual SMS entry remains available without a duplicate PR
 trigger. The sustained workload stays explicit. These are Preview regression

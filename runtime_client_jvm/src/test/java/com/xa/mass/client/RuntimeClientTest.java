@@ -115,14 +115,20 @@ class RuntimeClientTest {
         ops.registerWorkerGroup("test group", Map.of("region", "lab"), List.of("extension.worker.sum"));
         ops.createPool("blue", "ANY", null, List.of("test group"), Map.of());
         ops.createProject("accounts", List.of(Map.of("poolName", "blue", "workerGroupIds", List.of("test group"))), List.of());
+        ops.updateProject("project A", List.of(Map.of("poolName", "blue", "workerGroupIds", List.of("test group"))),
+                List.of(Map.of("workerGroupIds", List.of("test group"), "functions", List.of("workerId"))));
         ops.createUser("1001", "Accounts", "operator", List.of("accounts"));
         assertEquals("issued-key", ops.issueAccessKey("1001"));
         assertEquals(List.of("POST /api/v1/worker-groups/test%20group:register", "POST /api/v1/pools",
-                "POST /api/v1/projects", "POST /api/v1/users", "POST /api/v1/users/1001/access-key"), paths);
+                "POST /api/v1/projects", "PUT /api/v1/projects/project%20A", "POST /api/v1/users", "POST /api/v1/users/1001/access-key"), paths);
         List<String> expected = List.of(
                 "{\"attributes\":{\"region\":\"lab\"},\"eventCodes\":[\"extension.worker.sum\"]}",
                 "{\"poolName\":\"blue\",\"type\":\"ANY\",\"workerGroupIds\":[\"test group\"],\"spec\":{}}",
                 "{\"projectId\":\"accounts\",\"poolBindings\":[{\"poolName\":\"blue\",\"workerGroupIds\":[\"test group\"]}],\"targetedBindings\":[]}",
+                """
+                {"poolBindings":[{"poolName":"blue","workerGroupIds":["test group"]}],
+                 "targetedBindings":[{"workerGroupIds":["test group"],"functions":["workerId"]}]}
+                """,
                 "{\"userId\":\"1001\",\"displayName\":\"Accounts\",\"role\":\"operator\",\"projectIds\":[\"accounts\"]}");
         for (int i = 0; i < expected.size(); i++) {
             assertEquals(JsonParser.parseString(expected.get(i)), JsonParser.parseString(bodies.get(i)));

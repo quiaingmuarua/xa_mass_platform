@@ -245,7 +245,8 @@ python integrations/scenario-coexistence/run_proof.py --scenario functional --ro
 python integrations/scenario-coexistence/run_proof.py --scenario pool-selection --root <extracted-preview-root> --port 18600
 ```
 
-When selected, PR `product_coexistence` builds Preview from source and runs
+When selected, PR `product_coexistence` consumes the
+[verified Preview candidate](../../distribution/server/PREVIEW.md#verification) and runs
 `functional`, `pool-selection` and `lifecycle` once each against the freshly
 extracted ZIP. Each proof has its own step, output directory, port and scope.
 The same extracted ZIP also runs
@@ -269,7 +270,8 @@ Cancellation stops further execution and any required failure still fails the jo
 whose ordinary 20-minute limit is unchanged. The existing workflow accepts explicit
 `workflow_dispatch` with scenario=load-1k or messages-send-100k; the latter has a
 40-minute job budget including preparation. Ordinary CI selects neither workload.
-Artifacts contain safe summary.json, archive fingerprints and the sending workload
+The product receipt `archive.json` records its SHA256, commit and producer
+attempt. Artifacts contain safe summary.json, archive fingerprints and the sending workload
 process-resources.jsonl. Raw logs, source
 Properties, messages/replies and private phase records remain excluded. Small
 scenario summaries retain `completedStages` and completed receipt checkpoints on

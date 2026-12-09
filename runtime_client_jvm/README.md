@@ -9,7 +9,9 @@ This Java 21 library calls a running XA Mass Runtime over HTTP. An application s
 | `operations()` | Named Runtime operations for Group registration, Pool and Project creation, user creation and key issuance, Project Task reads, credit adjustments and Worker observations. |
 
 An administrator can register a Group with `registerWorkerGroup`, create a Pool on it with
-`createPool`, and authorize that Pool in a new Project with `createProject`.
+`createPool`, and authorize that Pool in a new Project with `createProject`. For an
+existing editable Project, `updateProject` replaces both the Pool and unpooled Targeted
+bindings. Include the bindings that should continue to apply in both lists.
 Pool and Project creation require a writable control-plane database. Create a new operator
 with its initial Project grants using `createUser`. The overload with a final
 `workerProvider` boolean can grant supply access to a user with an empty Project list.

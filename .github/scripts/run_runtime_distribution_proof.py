@@ -158,7 +158,9 @@ def _preview_worker_groups(base_url: str) -> dict[str, Any]:
     return preview
 
 
-def _prepare_rpc_task(base_url: str, project_id: str, worker_group_id: str) -> str:
+def _prepare_rpc_task(
+    base_url: str, project_id: str, worker_group_id: str, expected_refill: list[dict[str, Any]]
+) -> str:
     status, payload, _ = _request(
         "POST",
         f"{base_url}/api/v1/tasks/rpc",
@@ -184,10 +186,11 @@ def _prepare_rpc_task(base_url: str, project_id: str, worker_group_id: str) -> s
         or task.get("projectId") != project_id
         or task.get("workerGroupId") != worker_group_id
         or task.get("idleDisposition") != "PARK_WHEN_IDLE"
-        or not isinstance(task.get("refill"), list)
         or entry.get("scoreBand") not in ("running-initial", "running_visible")
     ):
         raise RuntimeError("Prepared RPC Task identity or approved state is invalid")
+    if task.get("refill") != expected_refill:
+        raise RuntimeError(f"Prepared RPC Task refill differs from the packaged configuration for {worker_group_id}")
     return task_id
 
 
@@ -314,7 +317,8 @@ def _prove_runtime(
                     raise RuntimeError(
                         "Packaged Server implicitly started Scenario Workers"
                     )
-                _prepare_rpc_task(base_url, "scenario-workers", worker_group_id)
+            _prepare_rpc_task(base_url, "scenario-workers", "scenario-string-utils-workers",
+                              [{"poolName": "any", "target": {}, "count": 1000}])
 
             status, scalar, scalar_type = _request("GET", f"{base_url}/scalar")
             if status != 200 or scalar_type != "text/html":
@@ -450,7 +454,7 @@ def _prove_agentforge_bindings(base_url: str) -> None:
         raise RuntimeError("Registered Group capabilities cannot be refreshed")
     if _preview_tasks(base_url) != []:
         raise RuntimeError("Registering Groups implicitly created Tasks")
-    _prepare_rpc_task(base_url, "agentforge", _AGENTFORGE_GROUPS[0])
+    _prepare_rpc_task(base_url, "agentforge", _AGENTFORGE_GROUPS[0], [])
     status, payload, _ = _request("POST", f"{base_url}/api/v1/tasks", {
         "requestId": "distribution-agentforge-task",
         "projectId": "agentforge", "workerGroupId": _AGENTFORGE_GROUPS[0],

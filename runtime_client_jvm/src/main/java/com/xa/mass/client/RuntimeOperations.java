@@ -38,6 +38,12 @@ public final class RuntimeOperations {
                 "targetedBindings", targetedBindings));
     }
 
+    /** Replaces both binding lists of an editable Project with the supplied configuration. */
+    public Map<String, Object> updateProject(String projectId, List<? extends Map<String, ?>> poolBindings,
+                                             List<? extends Map<String, ?>> targetedBindings) {
+        return client.put(projectPath(projectId), Map.of("poolBindings", poolBindings, "targetedBindings", targetedBindings));
+    }
+
     /** Creates a user with initial Project grants. The access key is issued separately. */
     public Map<String, Object> createUser(String userId, String displayName, String role, List<String> projectIds) {
         return client.post("/api/v1/users", Map.of("userId", userId, "displayName", displayName,
