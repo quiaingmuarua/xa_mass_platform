@@ -242,7 +242,9 @@ class IndependentRuntimeReleaseTest(unittest.TestCase):
                                None, self.output, target="gcp")
 
     def test_inner_failure_preserves_only_this_attempts_report(self):
-        detail = {"passed": False, "stage": "execute", "knownIds": {"channelTaskId": "rpc-" + "a" * 32}}
+        detail = {"passed": False, "stage": "build-consumers", "knownIds": {},
+                  "diagnostics": {"gradle": {"bytes": 1719, "exceptionClasses": [],
+                                             "failedTask": ":caller:compileJava", "failureKind": "dependency-resolution"}}}
 
         def fail(command, **kwargs):
             Path(command[command.index("--output") + 1]).write_text(json.dumps(detail))
@@ -257,6 +259,7 @@ class IndependentRuntimeReleaseTest(unittest.TestCase):
         report = json.loads(self.output.read_text())
         self.assertEqual((False, "execute-example", 2), (report["passed"], report["stage"], report["exitCode"]))
         self.assertNotIn("knownIds", report)
+        self.assertNotIn("diagnostics", report)
 
 
 if __name__ == "__main__":

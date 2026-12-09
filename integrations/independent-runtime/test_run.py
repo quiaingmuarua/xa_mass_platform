@@ -83,6 +83,46 @@ class ConsumerRunnerTest(unittest.TestCase):
         self.assertIsNone(run.caller_diagnostic(tail, "provision"))
         self.assertIsNone(run.caller_diagnostic(tail.replace("invoice-verify", "private text"), "execute"))
 
+    def test_failed_gradle_task_and_cause_are_independent(self):
+        compile_task = ":caller:compileJava"
+        verify_task = ":worker:verifyReleaseDependencies"
+        cases = [
+            (compile_task, "Compilation failed; see the compiler output below.", "compilation"),
+            (compile_task, "Could not resolve all files for configuration ':caller:compileClasspath'.", "dependency-resolution"),
+            (verify_task, "Could not resolve all artifacts for configuration ':worker:runtimeClasspath'.", "dependency-resolution"),
+            (verify_task, "Unexpected XA Mass modules in worker", "sdk-dependency-verification"),
+            (verify_task, "Resolved com.xa.mass:xa-mass-java-worker:1.2.3 differs from the SDK ZIP", "sdk-dependency-verification"),
+            (compile_task, "private failure message", "unknown"),
+        ]
+        for task, cause, kind in cases:
+            with self.subTest(task=task, cause=cause):
+                tail = f"> Task {task} FAILED\r\n* What went wrong:\r\nExecution failed for task '{task}'.\r\n> {cause}\r\n"
+                self.assertEqual({"failedTask": task, "failureKind": kind}, run.gradle_failure(tail))
+        wrapper = ('Exception in thread "main" java.lang.RuntimeException: Verification of Gradle distribution failed!\n'
+                   '\tat org.gradle.wrapper.Install.verifyDownloadChecksum(SourceFile:2)')
+        self.assertEqual({"failureKind": "wrapper-bootstrap"}, run.gradle_failure(wrapper))
+        self.assertEqual({"failedTask": compile_task, "failureKind": "unknown"},
+                         run.gradle_failure(f"> Task {compile_task} FAILED"))
+        self.assertEqual({"failureKind": "unknown"}, run.gradle_failure("Downloading https://private\n> Task :worker:jar"))
+
+    def test_gradle_summary_is_bounded_and_reports_only_this_stages_failure(self):
+        with tempfile.TemporaryDirectory() as directory:
+            logs = Path(directory)
+            log = logs / "gradle.log"
+            log.write_bytes(b"> Task :worker:installDist FAILED\n" + b"x" * 32768
+                            + b"\n> Task :worker:secret FAILED\n* What went wrong:\n"
+                              b"Execution failed for task ':worker:secret'.\n> private.customer.SecretException\n"
+                              b"/home/operator/item.csv https://user:password@private/ Authorization: Bearer private")
+            base = {"bytes": log.stat().st_size, "exceptionClasses": []}
+            self.assertEqual(base | {"failureKind": "unknown"},
+                             run.failure_diagnostics(logs, "build-consumers", 1)["gradle"])
+            log.write_text("> Task :worker:compileJava FAILED")
+            base["bytes"] = log.stat().st_size
+            for exit_code in (None, 0):
+                self.assertEqual(base | {"failureKind": "unknown"},
+                                 run.failure_diagnostics(logs, "build-consumers", exit_code)["gradle"])
+            self.assertEqual(base, run.failure_diagnostics(logs, "execute", 0)["gradle"])
+
     def test_only_valid_ready_witness_ids_survive_failure_cleanup(self):
         with tempfile.TemporaryDirectory() as directory:
             work = Path(directory)
