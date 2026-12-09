@@ -375,8 +375,8 @@ check with the installed `extension.worker.app.registration.check` event and
 `simulated-registration-v1` contract. Once the host dependencies are available,
 save and activate the check. The canary reads the effective Catalog before using it.
 
-The [hourly workflow](../../.github/workflows/staging-hourly-canary.yml) runs
-one Java 21 caller through the Runtime SDK with the pre-funded `canary`
+The hourly job in [Public Runtime Acceptance](../../.github/workflows/independent-runtime-nightly.yml)
+runs one Java 21 caller through the Runtime SDK with the pre-funded `canary`
 operator in `release-preview-load`. Its [configuration](staging-canary.properties)
 locks the RPC channel to the explicit non-exclusive `staging-rpc` Project,
 `staging-java-workers` Group, restricted `staging-batch-target` TargetPool,

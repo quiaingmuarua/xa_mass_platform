@@ -25,7 +25,7 @@ def github(endpoint):
     return json.loads(subprocess.check_output(["gh", "api", endpoint], stderr=subprocess.PIPE))
 
 
-def resolve_release(repository, tag, scheduled, *, target_mode="local"):
+def resolve_release(repository, tag, *, target_mode="local"):
     if not re.fullmatch(r"[\w.-]+/[\w.-]+", repository):
         raise InvalidInput("Invalid repository")
     if tag and not re.fullmatch(r"v\d+\.\d+\.\d+", tag):
@@ -37,8 +37,6 @@ def resolve_release(repository, tag, scheduled, *, target_mode="local"):
             or release.get("immutable") is not True):
         raise InvalidInput("Expected the selected immutable stable Release")
     if tuple(map(int, actual[1:].split("."))) < (4, 15, 0):
-        if scheduled and not tag:
-            return None
         raise InvalidInput("The independent Java consumer requires SDK v2 (Release 4.15.0 or later)")
     if target_mode == "gcp" and tuple(map(int, actual[1:].split("."))) < (4, 16, 0):
         raise InvalidInput("Provider access requires Release 4.16.0 or later")
@@ -174,7 +172,6 @@ def main():
     release = modes.add_parser("release")
     release.add_argument("--repository", required=True)
     release.add_argument("--tag", default="")
-    release.add_argument("--scheduled", action="store_true")
     release.add_argument("--target", choices=("local", "gcp"), default="local")
     for mode in (candidate, release):
         mode.add_argument("--redis-url", required=mode is candidate)
@@ -204,13 +201,7 @@ def main():
             tag = pinned
         elif not args.redis_url:
             raise InvalidInput("Local target requires a private Redis URL")
-        lock = resolve_release(args.repository, tag, args.scheduled, target_mode=args.target)
-        if lock is None:
-            if mixed:
-                raise InvalidInput("Mixed Android supply requires Release v4.17.0 or later")
-            print("Awaiting publication of the first SDK v2 Release. Consumer proof did not run.")
-            args.output.write_text(json.dumps({"status": "awaiting_first_sdk_v2_release"}) + "\n")
-            return
+        lock = resolve_release(args.repository, tag, target_mode=args.target)
         if mixed and tuple(map(int, lock["tag"][1:].split("."))) < (4, 17, 0):
             raise InvalidInput("Mixed Android supply requires Release v4.17.0 or later; use the Java-only entry for older Releases")
         if args.target == "gcp" and deployment.get("gitCommit") != lock["commit"]:

@@ -2,7 +2,6 @@
 
 import copy
 import hashlib
-import io
 import json
 from pathlib import Path
 import subprocess
@@ -64,7 +63,7 @@ class IndependentRuntimeReleaseTest(unittest.TestCase):
         with patch.object(runner, "github", side_effect=responses) as api, \
                 patch.object(runner.subprocess, "run", side_effect=receive), \
                 patch.object(runner, "run_example") as execute:
-            self.main("release", "--repository", self.repo, "--scheduled")
+            self.main("release", "--repository", self.repo)
         self.assertEqual([f"repos/{self.repo}/releases/latest", f"repos/{self.repo}/git/ref/tags/v{self.version}",
                           f"repos/{self.repo}/git/tags/{tag_sha}"], [call.args[0] for call in api.call_args_list])
         self.assertCountEqual(list(assets_by_id), downloaded)
@@ -85,10 +84,10 @@ class IndependentRuntimeReleaseTest(unittest.TestCase):
                         dict(tag_name="v4.15.1"), dict(tag_name="v4.15.0-rc1")]:
             with self.subTest(changes=changes), patch.object(runner, "github", return_value=self.release() | changes) as api:
                 with self.assertRaises(ValueError):
-                    runner.resolve_release(self.repo, "v" + self.version, False)
+                    runner.resolve_release(self.repo, "v" + self.version)
                 api.assert_called_once_with(f"repos/{self.repo}/releases/tags/v{self.version}")
         with patch.object(runner, "github") as api, self.assertRaises(ValueError):
-            runner.resolve_release(self.repo, "main", False)
+            runner.resolve_release(self.repo, "main")
         api.assert_not_called()
 
     def test_missing_duplicate_unuploaded_or_unpinned_assets_are_rejected(self):
@@ -103,7 +102,7 @@ class IndependentRuntimeReleaseTest(unittest.TestCase):
             responses = [self.release() | {"assets": assets}, {"object": {"type": "commit", "sha": self.commit}}]
             with self.subTest(assets=assets), patch.object(runner, "github", side_effect=responses):
                 with self.assertRaises(ValueError):
-                    runner.resolve_release(self.repo, "", False)
+                    runner.resolve_release(self.repo, "")
 
     def test_archive_bytes_and_sidecar_contents_are_verified_before_launch(self):
         name = self.names["server-runtime"]
@@ -129,13 +128,11 @@ class IndependentRuntimeReleaseTest(unittest.TestCase):
                     self.main("release", "--repository", self.repo, "--tag", "v" + self.version)
                 execute.assert_not_called()
 
-    def test_only_scheduled_latest_may_wait_for_first_v2_release(self):
+    def test_release_before_sdk_v2_is_rejected_before_download(self):
         old = self.release() | {"tag_name": "v4.14.0"}
         with patch.object(runner, "github", return_value=old), patch.object(runner, "download") as download, \
-                patch.object(runner, "run_example") as execute, patch("sys.stdout", new_callable=io.StringIO):
-            self.main("release", "--repository", self.repo, "--scheduled")
-            self.assertEqual({"status": "awaiting_first_sdk_v2_release"}, json.loads(self.output.read_text()))
-            for options in [[], ["--tag", "v4.14.0"], ["--tag", "v4.14.0", "--scheduled"]]:
+                patch.object(runner, "run_example") as execute:
+            for options in [[], ["--tag", "v4.14.0"]]:
                 with self.subTest(options=options), self.assertRaisesRegex(ValueError, "requires SDK v2"):
                     self.main("release", "--repository", self.repo, *options)
             download.assert_not_called()

@@ -123,6 +123,8 @@ Runtime 用户目录决定角色、Project 授权与 Provider 资格。可信常
 替换外部配置文件时保留属主、属组和权限，并在重启前以实际服务账号确认可读；
 仅复制时间戳和 mode 不会保留属主／属组。维护中启动失败的 journal 和回执继续保留；
 若修复后需要解除 systemd 启动频率保护，应单独记明原失败次数与恢复动作。
+私有恢复点由 root 持有，目录权限为 `0700`。如果外层脚本设置了 `umask 077`，
+在单独的子进程中以 `umask 022` 运行制品升级命令，让服务账户能进入新版目录并读取已发布的 JAR。
 
 主机改动遵守既有单操作者记录：开始、结束各记一行，精确格式以 `OPERATIONS.txt` 为准。
 准备一份临时恢复点，覆盖本次要求的配置、用户文件、入口、Redis 和 SQLite；
@@ -201,7 +203,7 @@ Server 和 Worker 网关配置相同的独立 Group。消费账号使用自己�
 复用同一 consumer；按 Run ID 接回原任务，不因未知状态重新提交 workload。
 2026-11-20 至 11-26 的一次性七日定时窗口（`external-10k-20261120`）已结束并退役其过期日程文件，
 其历史记录与[日期准入规则](../../../integrations/worker-call-performance/README.md#seven-date-external-observation)保留供追溯；
-七个日期不保证七次成功，缺席不补跑。日常部署不附加这项测量；源码 Nightly、每小时 Staging Canary 与常驻 Host 各自保持独立。
+七个日期不保证七次成功，缺席不补跑。日常公网验收由 [Public Runtime Acceptance](../../../TESTING.md) 调度，每小时检查常驻 fleet 的 RPC 与 Batch Checks，夜间由 runner 提供 Java 与 Android Worker，在一个 App 离线和恢复期间核对原任务、结果与扣费。
 
 升级 Runtime 时同时检查保留的消费者版本：4.8 起移除了旧 RPC prepare 接口，
 旧 Performance kit 4.4.4 不能继续启动。按
