@@ -42,13 +42,16 @@ public final class RuntimeCaller {
     private String messageId;
 
     public static void main(String[] args) throws Exception {
-        if (args.length != 1) throw new IllegalArgumentException("Expected provision or execute");
+        if (args.length != 1) throw new IllegalArgumentException("Expected provision, bind or execute");
         var caller = new RuntimeCaller();
         require(!caller.owner.equals(caller.provider), "Consumer and Provider must be separate users");
-        if (!Set.of("provision", "execute").contains(args[0])) throw new IllegalArgumentException("Unknown command");
         try {
-            if ("provision".equals(args[0])) caller.provision();
-            else caller.execute(Path.of(env("WITNESS_DIR")));
+            switch (args[0]) {
+                case "provision" -> caller.provision();
+                case "bind" -> caller.bindPool(Path.of(env("WITNESS_DIR")));
+                case "execute" -> caller.execute(Path.of(env("WITNESS_DIR")));
+                default -> throw new IllegalArgumentException("Unknown command");
+            }
         } catch (Exception failure) {
             var diagnostic = new LinkedHashMap<String, Object>();
             diagnostic.put("stage", args[0]);
@@ -76,18 +79,10 @@ public final class RuntimeCaller {
             require(group.equals(registered.get("workerGroupId")) && "registered".equals(registered.get("status")),
                     "Expected a newly registered Worker Group");
 
-            var dimension = Map.of("name", "cohort", "propertyKey", "cohort", "source", "worker", "required", true);
-            var spec = Map.of("dimensions", List.of(dimension));
-            operation = "pool-create";
-            var createdPool = ops.createPool(pool, "TARGET", SELECTOR, List.of(group), spec);
-            require(pool.equals(createdPool.get("poolName")) && "TARGET".equals(createdPool.get("type"))
-                    && SELECTOR.equals(createdPool.get("functionName")) && List.of(group).equals(createdPool.get("workerGroupIds"))
-                    && spec.equals(createdPool.get("spec")), "Unexpected Pool definition");
-            var binding = Map.of("poolName", pool, "workerGroupIds", List.of(group), "allPoolGroups", false);
             operation = "project-create";
-            var createdProject = ops.createProject(project, List.of(binding), List.of());
-            require(project.equals(createdProject.get("projectId")) && List.of(binding).equals(createdProject.get("poolBindings"))
-                    && List.of().equals(createdProject.get("targetedBindings")), "Unexpected Project bindings");
+            var createdProject = ops.createProject(project, List.of(), targetedBindings());
+            require(project.equals(createdProject.get("projectId")) && List.of().equals(createdProject.get("poolBindings"))
+                    && targetedBindings().equals(createdProject.get("targetedBindings")), "Unexpected initial Project bindings");
             operation = "operator-create";
             var user = ops.createUser(owner, "Invoice consumer", "operator", List.of(project), false);
             require(owner.equals(user.get("userId")) && "operator".equals(user.get("role"))
@@ -101,13 +96,42 @@ public final class RuntimeCaller {
             operation = "key-issue";
             storeKey(keyFile, ops.issueAccessKey(owner));
             storeKey(Path.of(env("PROVIDER_KEY_FILE")), ops.issueAccessKey(provider));
+        }
+    }
 
+    private List<Map<String, Object>> targetedBindings() {
+        return List.of(Map.of("workerGroupIds", List.of(group), "functions", List.of()));
+    }
+
+    private void bindPool(Path witnesses) throws Exception {
+        try (var admin = new RuntimeClient(url, env("ADMIN_KEY"))) {
+            var ops = admin.operations();
+            operation = "worker-readiness";
+            var workers = awaitWorkers(ops, witnesses);
+            operation = "pool-create";
+            var dimension = Map.of("name", "cohort", "propertyKey", "cohort", "source", "worker", "required", true);
+            var spec = Map.of("dimensions", List.of(dimension));
+            var createdPool = ops.createPool(pool, "TARGET", SELECTOR, List.of(group), spec);
+            require(pool.equals(createdPool.get("poolName")) && "TARGET".equals(createdPool.get("type"))
+                    && SELECTOR.equals(createdPool.get("functionName")) && List.of(group).equals(createdPool.get("workerGroupIds"))
+                    && spec.equals(createdPool.get("spec")), "Unexpected Pool definition");
+            var rpc = admin.rpc();
+            var supply = refill();
+            operation = "unbound-pool-denial";
+            var denied = expectRejected(400, 12001, () -> rpc.prepare(project, group, owner, supply));
+            operation = "project-update";
+            var bindings = List.of(Map.of("poolName", pool, "workerGroupIds", List.of(group), "allPoolGroups", false));
+            var updated = ops.updateProject(project, bindings, targetedBindings());
+            require(project.equals(updated.get("projectId")) && bindings.equals(updated.get("poolBindings"))
+                    && targetedBindings().equals(updated.get("targetedBindings")), "Updated Project bindings differ");
             operation = "channel-prepare";
-            String channel = admin.rpc().prepare(project, group, owner, refill());
+            String channel = rpc.prepare(project, group, owner, supply);
             require(channel.matches("rpc-[0-9a-f]{32}"), "Invalid minted channel ID");
             channelTaskId = channel;
             Files.writeString(channelFile, channel, StandardOpenOption.CREATE_NEW);
-            System.out.println(JSON.toJson(Map.of("passed", true, "provisioned", true, "channelTaskId", channel)));
+            System.out.println(JSON.toJson(Map.of("passed", true, "projectId", project, "poolName", pool,
+                    "hotWorkerIdsBeforeBinding", workers, "prepareBeforeBindingStatus", denied.status(),
+                    "prepareBeforeBindingCode", denied.code(), "channelTaskId", channel)));
         }
     }
 
@@ -135,6 +159,11 @@ public final class RuntimeCaller {
             expectRejected(403, 12013, () -> ops.registerWorkerGroup(group, Map.of(), List.of(EVENT)));
             operation = "worker-readiness";
             Map<String, String> workers = awaitWorkers(ops, witnesses);
+            String beforeBinding = System.getenv("XA_NIGHTLY_WORKERS_BEFORE_BINDING");
+            if (beforeBinding != null) {
+                require(JSON.toJsonTree(workers).equals(JsonParser.parseString(beforeBinding)),
+                        "The executing Hosts differ from the Workers observed before the Project binding");
+            }
             var rpc = operator.rpc();
             operation = "selector-denial";
             var bypass = new Rpc.Item("rejected-" + runId, EVENT, Map.of("nonce", "rejected-" + runId, "amounts", List.of(1)),
@@ -249,11 +278,11 @@ public final class RuntimeCaller {
         return COHORTS.stream().map(cohort -> Map.<String, Object>of("poolName", pool, "count", 1L, "target", target(cohort))).toList();
     }
 
-    private static void expectRejected(int status, int code, Runnable action) {
+    private static RuntimeApiException expectRejected(int status, int code, Runnable action) {
         try {
             action.run();
         } catch (RuntimeApiException failure) {
-            if (failure.status() == status && Integer.valueOf(code).equals(failure.code())) return;
+            if (failure.status() == status && Integer.valueOf(code).equals(failure.code())) return failure;
             throw failure;
         }
         throw new IllegalStateException("Expected Runtime rejection " + code);

@@ -24,6 +24,7 @@ EXPECTED_LANES = {
     "android_emulator",
     "frontend",
     "runtime_distribution",
+    "independent_consumer",
     "product_coexistence",
     "sms_reception_preview",
 }

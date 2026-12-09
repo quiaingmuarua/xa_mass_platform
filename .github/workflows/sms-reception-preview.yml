@@ -2,6 +2,19 @@ name: SMS Reception Preview
 
 on:
   workflow_call:
+    inputs:
+      artifact_name:
+        type: string
+        required: true
+      artifact_attempt:
+        type: string
+        required: true
+      commit:
+        type: string
+        required: true
+      sha256:
+        type: string
+        required: true
   workflow_dispatch:
 
 permissions:
@@ -26,42 +39,35 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: ./.github/actions/setup-jvm
-      - uses: actions/setup-node@v7.0.0
-        with:
-          node-version: '22.19.0'
+      - if: github.event_name == 'workflow_dispatch' && github.workflow == 'SMS Reception Preview'
+        uses: ./.github/actions/setup-node-pnpm
       - uses: actions/setup-python@v7.0.0
         with:
           python-version: '3.13'
-      - name: Install product dependencies
+      - name: Build the Preview for a standalone manual run
+        if: github.event_name == 'workflow_dispatch' && github.workflow == 'SMS Reception Preview' && !inputs.artifact_name
+        uses: ./.github/actions/prepare-preview
+        id: standalone
+      - name: Consume the selected Preview
+        id: archive
+        uses: ./.github/actions/consume-preview
+        with:
+          artifact_name: ${{ inputs.artifact_name || steps.standalone.outputs.artifact_name }}
+          artifact_attempt: ${{ inputs.artifact_attempt || steps.standalone.outputs.artifact_attempt }}
+          commit: ${{ inputs.commit || steps.standalone.outputs.commit }}
+          sha256: ${{ inputs.sha256 || steps.standalone.outputs.sha256 }}
+          receipt: scenarios/sms-reception-jvm/build/ci-archive.json
+      - name: Install SMS runner prerequisites
+        if: steps.standalone.outcome != 'success'
+        run: python -m pip install -r distribution/server/requirements-preview.txt
+      - name: Verify SMS composition and runner
         run: |
-          corepack enable
-          corepack prepare pnpm@11.9.0 --activate
-          corepack pnpm@11.9.0 --dir frontend install --frozen-lockfile
-          python -m pip install -r distribution/server/requirements-preview.txt
-      - name: Product contracts and frontend
-        run: |
-          ./gradlew :worker_matching_jvm:test :worker_simulator_jvm:test :scenarios:sms-reception-jvm:test :server_boot_jvm:test :server_boot_jvm:smsCompositionIntegrationTest --console=plain
-          ./gradlew :server_jvm:test --tests '*TaskLeaseProjectionServiceTest' --tests '*TaskRpcCallServiceTest' --tests '*TaskRpcWaitRegistryTest' --console=plain
-          ./gradlew :server_jvm:redisOwnerIntegrationTest --tests '*PlatformLeaseIntegrationTest' --console=plain
-          corepack pnpm@11.9.0 --dir frontend lint
-          corepack pnpm@11.9.0 --dir frontend typecheck
-          corepack pnpm@11.9.0 --dir frontend test
+          ./gradlew :server_boot_jvm:smsCompositionIntegrationTest -PxaMassPreviewFrontend=distribution/server/build/preview/ci-unpacked/xa-mass-scenario-preview-0.1.0-preview/frontend/dist --console=plain
           python -m unittest discover -s scenarios/sms-reception-jvm -p 'test_*.py'
-          ./gradlew :distribution:server:previewLauncherTest --console=plain
-      - name: Verify and extract the unified Preview archive
-        run: |
-          ./gradlew :distribution:server:previewZip --console=plain
-          python -m distribution.archive_tools preview --archive distribution/server/build/distributions/xa-mass-scenario-preview-0.1.0-preview.zip --frontend distribution/server/build/frontend-api --output scenarios/sms-reception-jvm/build/ci-archive.json
-          python -m zipfile -e distribution/server/build/distributions/xa-mass-scenario-preview-0.1.0-preview.zip distribution/server/build/preview/ci-unpacked
       - name: Real product path from ZIP
         run: python scenarios/sms-reception-jvm/run_acceptance.py --scenario functional --port 18440 --root distribution/server/build/preview/ci-unpacked/xa-mass-scenario-preview-0.1.0-preview --output scenarios/sms-reception-jvm/build/ci-zip-proof
       - name: Worker stop and new-run isolation from ZIP
         run: python scenarios/sms-reception-jvm/run_acceptance.py --scenario lifecycle --port 18420 --root distribution/server/build/preview/ci-unpacked/xa-mass-scenario-preview-0.1.0-preview --output scenarios/sms-reception-jvm/build/ci-zip-lifecycle
-      - name: Documentation and proof selection
-        run: |
-          python .github/scripts/check_docs.py
-          python .github/scripts/check_proof_selection.py
-          git diff --check
       - name: Upload finite acceptance summary
         if: always()
         uses: actions/upload-artifact@v7.0.1

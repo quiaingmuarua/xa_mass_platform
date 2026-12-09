@@ -32,7 +32,8 @@ WORKER_ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 MESSAGE_ID = re.compile(r"(?:invoice-[a-f0-9]{32}-[a-z]{1,16}|rejected-[a-f0-9]{32})")
 OPERATIONS = {
     "bootstrap", "admin-identity", "group-register", "pool-create", "project-create", "operator-create",
-    "provider-create", "key-issue", "channel-prepare", "operator-identity", "channel-read", "admin-denial", "worker-readiness",
+    "provider-create", "key-issue", "unbound-pool-denial", "project-update", "channel-prepare",
+    "operator-identity", "channel-read", "admin-denial", "worker-readiness",
     "selector-denial", "invoice-call", "invoice-verify", "delayed-call", "delayed-take", "consumption-check",
     "exclusive-executions",
 }
@@ -149,6 +150,12 @@ def ready(server, base):
     raise ProofFailure("Runtime readiness timed out")
 
 
+def worker_ids(value):
+    require(isinstance(value, dict) and value.keys() == {"blue", "amber"}
+            and all(isinstance(v, str) and WORKER_ID.fullmatch(v) for v in value.values()), "Malformed Host identities")
+    return value
+
+
 def caller_evidence(log, expected, channel=None, run_id=None):
     with log.open(encoding="utf-8", errors="replace") as src:
         last = next((line for line in reversed(src.readlines()) if line.strip()), "")
@@ -164,13 +171,15 @@ def caller_evidence(log, expected, channel=None, run_id=None):
     result = {key: evidence[key] for key in expected}
     result["channelTaskId"] = task
     if channel is None:
+        result["hotWorkerIdsBeforeBinding"] = worker_ids(evidence.get("hotWorkerIdsBeforeBinding"))
+        for key in ("prepareBeforeBindingStatus", "prepareBeforeBindingCode"):
+            require(type(evidence.get(key)) is int and 0 <= evidence[key] <= 99999, "Malformed admission receipt")
+            result[key] = evidence[key]
         return result
     require(channel == task, "Execution used a different channel")
     require(evidence.get("rejectedMessageId") == f"rejected-{run_id}", "Missing rejected selector evidence")
     result["rejectedMessageId"] = evidence["rejectedMessageId"]
-    workers = evidence.get("workerIdsByCohort")
-    require(isinstance(workers, dict) and workers.keys() == {"blue", "amber"}
-            and all(isinstance(v, str) and WORKER_ID.fullmatch(v) for v in workers.values()), "Malformed Host identities")
+    workers = worker_ids(evidence.get("workerIdsByCohort"))
     result["workerIdsByCohort"] = workers
     rows = evidence.get("routeChecks")
     count = evidence.get("resultsVerified")
@@ -266,7 +275,7 @@ def failure_diagnostics(logs):
             tail = stream.read().decode("utf-8", "replace")
         classes = set(re.findall(r"\b(?:[a-z]\w*\.)+[A-Z]\w*(?:Exception|Error)\b", tail))
         result[path.stem] = {"bytes": path.stat().st_size, "exceptionClasses": sorted(classes)[:10]}
-        if path.stem in ("provision", "execute"):
+        if path.stem in ("provision", "bind", "execute"):
             diagnostic = caller_diagnostic(tail, path.stem)
             if diagnostic:
                 result[path.stem]["caller"] = diagnostic
@@ -450,8 +459,6 @@ def run(args, report):
                                   {**caller_env, "XA_NIGHTLY_ADMIN_KEY": admin_key,
                                    "XA_NIGHTLY_PROVIDER_KEY_FILE": str(provider_key)}, logs, processes)
                 wait_for(provision, "Provision", 90, monitors)
-                report["provision"] = caller_evidence(logs / "provision.log", {"passed": True, "provisioned": True})
-                coords["rpcTaskId"] = report["provision"]["channelTaskId"]
                 report["lastCompletedStage"] = "provision"
 
             report["stage"] = "start-workers"
@@ -461,6 +468,18 @@ def run(args, report):
                                 logs, processes)
                 monitors.append((cohort, process))
             report["lastCompletedStage"] = "start-workers"
+            if local:
+                report["stage"] = "bind"
+                binding = start("bind", [caller, "bind"], work / "caller", {**caller_env, "XA_NIGHTLY_ADMIN_KEY": admin_key},
+                                logs, processes)
+                wait_for(binding, "Online Project binding", 180, monitors)
+                extension = caller_evidence(logs / "bind.log", {
+                    "passed": True, "projectId": coords["project"], "poolName": coords["pool"]})
+                extension["hostPidsByCohort"] = {c: processes[c].pid for c in ("blue", "amber")}
+                report["onlineExtension"] = extension
+                coords["rpcTaskId"] = extension["channelTaskId"]
+                caller_env["XA_NIGHTLY_WORKERS_BEFORE_BINDING"] = json.dumps(extension["hotWorkerIdsBeforeBinding"])
+                report["lastCompletedStage"] = "bind"
             report["stage"] = "execute"
             execute = start("execute", [caller, "execute"], work / "caller", caller_env, logs, processes)
             wait_for(execute, "RPC acceptance", 240, monitors)

@@ -4,15 +4,27 @@
 from __future__ import annotations
 
 import argparse
+import json
+import os
+from pathlib import Path
 import subprocess
 import sys
 
-from check_proof_selection import ROOT, lane_matches, load_filters
+from check_proof_selection import EXPECTED_LANES, ROOT, lane_matches, load_filters
+
+
+def prerequisites(lanes: set[str]) -> dict[str, bool]:
+    apk = bool(lanes & {"android_consumer", "android_emulator"})
+    return {
+        "android_apk": apk,
+        "candidate_distributions": apk or bool(lanes & {"independent_consumer", "runtime_distribution"}),
+        "candidate_preview": bool(lanes & {"product_coexistence", "sms_reception_preview"}),
+    }
 
 
 def changed_paths(base: str) -> list[str]:
     result = subprocess.run(
-        ["git", "diff", "--name-only", "--diff-filter=ACDMRTUXB", f"{base}...HEAD"],
+        ["git", "diff", "--name-only", "--no-renames", f"{base}...HEAD"],
         cwd=ROOT,
         check=True,
         capture_output=True,
@@ -22,15 +34,10 @@ def changed_paths(base: str) -> list[str]:
     return sorted(path for path in result.stdout.splitlines() if path)
 
 
-def explain(base: str) -> int:
+def explain(base: str, filtered: set[str] | None = None, manual: bool = False) -> None:
     filters = load_filters()
     paths = changed_paths(base)
     print(f"base={base}")
-    if not paths:
-        print("changedFiles=0")
-        print("selectedLanes=none")
-        return 0
-
     print(f"changedFiles={len(paths)}")
     selected: dict[str, list[str]] = {}
     for path in paths:
@@ -43,12 +50,19 @@ def explain(base: str) -> int:
         for lane in lanes:
             selected.setdefault(lane, []).append(path)
 
-    print("selectedLanes=" + (",".join(sorted(selected)) or "none"))
+    # paths-filter uses the event file list, including GitHub's PR rename semantics.
+    # Local runs explain the repository diff. Manual dispatch always runs the full gate.
+    lanes = set(selected) if filtered is None else filtered
+    if manual:
+        lanes = EXPECTED_LANES
+    print("selectedLanes=" + (",".join(sorted(lanes)) or "none"))
+    for job, active in prerequisites(lanes).items():
+        print(f"{job}={'selected' if active else 'skipped'}")
+    print("always=changes,docs_contract,proof_gate")
     for lane in sorted(selected):
         print(f"reason {lane}: matched {len(selected[lane])} changed path(s)")
         for path in selected[lane]:
             print(f"  - {path}")
-    return 0
 
 
 def main() -> int:
@@ -56,10 +70,21 @@ def main() -> int:
         description="Explain proof-lane selection for changes since a base ref."
     )
     parser.add_argument("--base", default="origin/main")
+    parser.add_argument("--github-outputs", action="store_true",
+                        help="Use the event's paths-filter selection and export producer job decisions")
     options = parser.parse_args()
     try:
-        return explain(options.base)
-    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+        filtered = None
+        if options.github_outputs:
+            filtered = set(json.loads(os.environ["FILTERED_LANES"]))
+            if not filtered <= EXPECTED_LANES:
+                raise ValueError(f"Unexpected path-selected lanes: {sorted(filtered - EXPECTED_LANES)}")
+            with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as output:
+                for job, active in prerequisites(filtered).items():
+                    print(f"{job}={str(active).lower()}", file=output)
+        explain(options.base, filtered, os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch")
+        return 0
+    except (KeyError, OSError, ValueError, subprocess.CalledProcessError) as error:
         print(f"Could not explain proof selection: {error}", file=sys.stderr)
         return 1
 

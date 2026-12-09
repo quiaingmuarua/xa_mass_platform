@@ -1,0 +1,41 @@
+name: Prepare Preview archive
+description: Build and verify the Preview once and publish its exact bytes for this run.
+outputs:
+  artifact_name:
+    description: Name of the verified archive artifact
+    value: xa-mass-scenario-preview-${{ github.run_attempt }}
+  artifact_attempt:
+    description: Attempt that produced the artifact
+    value: ${{ github.run_attempt }}
+  commit:
+    description: Verified Preview build commit
+    value: ${{ github.sha }}
+  sha256:
+    description: SHA256 of the Preview ZIP
+    value: ${{ steps.identity.outputs.sha256 }}
+runs:
+  using: composite
+  steps:
+    - name: Verify the launcher and build the candidate Preview
+      shell: bash
+      run: |
+        python -m pip install -r distribution/server/requirements-preview.txt
+        ./gradlew :distribution:server:previewLauncherTest :distribution:server:verifyPreviewArchive --console=plain
+    - name: Stage the verified Preview and its receipt
+      id: identity
+      shell: bash
+      run: |
+        source_dir=distribution/server/build
+        receipt="$source_dir/preview/archive-verification.json"
+        sha=$(jq -er --arg commit "$GITHUB_SHA" 'select(.passed == true and .gitCommit == $commit) | .archiveSha256 | select(test("^[a-f0-9]{64}$"))' "$receipt")
+        mkdir -p build/ci-preview-candidate
+        cp "$source_dir/distributions/xa-mass-scenario-preview-0.1.0-preview.zip" build/ci-preview-candidate/
+        cp "$receipt" build/ci-preview-candidate/archive-verification.json
+        echo "sha256=$sha" >> "$GITHUB_OUTPUT"
+    - uses: actions/upload-artifact@v7.0.1
+      with:
+        name: xa-mass-scenario-preview-${{ github.run_attempt }}
+        path: build/ci-preview-candidate/
+        if-no-files-found: error
+        retention-days: 7
+        compression-level: 0

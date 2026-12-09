@@ -37,15 +37,16 @@ class ConsumerProofGateTest(unittest.TestCase):
             return subprocess.run([executable, "-c", script], env=environment,
                                   capture_output=True, text=True).returncode
 
-    def test_runtime_archive_lane_requires_the_real_consumer_and_single_producer(self):
+    def test_independent_consumer_requires_the_candidate_and_skips_unrelated_consumers(self):
         selected = dict(CANDIDATE_DISTRIBUTIONS_SELECTED="true", CANDIDATE_DISTRIBUTIONS_RESULT="success",
-                        ANDROID_APK_SELECTED="true", ANDROID_APK_RESULT="success",
-                        RUNTIME_DISTRIBUTION_SELECTED="true", RUNTIME_DISTRIBUTION_RESULT="success")
+                        INDEPENDENT_CONSUMER_SELECTED="true", INDEPENDENT_CONSUMER_RESULT="success")
         self.assertEqual(0, self.run_gate(**selected))
-        for key in ("CANDIDATE_DISTRIBUTIONS_RESULT", "ANDROID_APK_RESULT", "RUNTIME_DISTRIBUTION_RESULT"):
+        for key in ("CANDIDATE_DISTRIBUTIONS_RESULT", "INDEPENDENT_CONSUMER_RESULT"):
             for outcome in ("skipped", "failure", ""):
                 with self.subTest(key=key, outcome=outcome):
                     self.assertNotEqual(0, self.run_gate(**dict(selected, **{key: outcome})))
+        for extra in ("ANDROID_APK_RESULT", "RUNTIME_DISTRIBUTION_RESULT", "CANDIDATE_PREVIEW_RESULT"):
+            self.assertNotEqual(0, self.run_gate(**dict(selected, **{extra: "success"})))
 
     def test_pure_owner_checks_need_no_archive_chain(self):
         self.assertEqual(0, self.run_gate(ANDROID_HOST_SELECTED="true", ANDROID_HOST_RESULT="success"))
@@ -54,14 +55,17 @@ class ConsumerProofGateTest(unittest.TestCase):
         self.assertEqual(0, self.run_gate(manual=True))
         self.assertNotEqual(0, self.run_gate(manual=True, CANDIDATE_DISTRIBUTIONS_RESULT="skipped"))
         self.assertNotEqual(0, self.run_gate(manual=True, ANDROID_EMULATOR_RESULT="failure"))
+        self.assertNotEqual(0, self.run_gate(manual=True, INDEPENDENT_CONSUMER_RESULT="skipped"))
+        self.assertNotEqual(0, self.run_gate(manual=True, CANDIDATE_PREVIEW_RESULT="skipped"))
 
     def test_sms_selection_and_complete_manual_proof_require_success(self):
-        self.assertEqual(0, self.run_gate(SMS_RECEPTION_PREVIEW_SELECTED="true",
-                                        SMS_RECEPTION_PREVIEW_RESULT="success"))
+        selected = dict(CANDIDATE_PREVIEW_SELECTED="true", CANDIDATE_PREVIEW_RESULT="success",
+                        SMS_RECEPTION_PREVIEW_SELECTED="true", SMS_RECEPTION_PREVIEW_RESULT="success")
+        self.assertEqual(0, self.run_gate(**selected))
         for outcome in ("failure", "cancelled", "skipped", ""):
             with self.subTest(outcome=outcome):
-                self.assertNotEqual(0, self.run_gate(SMS_RECEPTION_PREVIEW_SELECTED="true",
-                                                   SMS_RECEPTION_PREVIEW_RESULT=outcome))
+                for key in ("SMS_RECEPTION_PREVIEW_RESULT", "CANDIDATE_PREVIEW_RESULT"):
+                    self.assertNotEqual(0, self.run_gate(**dict(selected, **{key: outcome})))
                 self.assertNotEqual(0, self.run_gate(manual=True,
                                                    SMS_RECEPTION_PREVIEW_RESULT=outcome))
         self.assertEqual(0, self.run_gate(SMS_RECEPTION_PREVIEW_RESULT="skipped"))

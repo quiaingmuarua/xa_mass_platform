@@ -8,6 +8,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import check_proof_selection as proof_selection
+from explain_proof_selection import prerequisites
 
 
 class ProofSelectionContractTest(unittest.TestCase):
@@ -84,17 +85,33 @@ class ProofSelectionContractTest(unittest.TestCase):
         self.assertEqual(1, workflow.count(call))
         job = re.search(r"(?ms)^  sms-reception-preview:\n(.*?)(?=^  [a-z]|\Z)", workflow)
         self.assertIsNotNone(job)
-        for contract in ("name: SMS Reception Preview", "needs: changes", call,
+        for contract in ("name: SMS Reception Preview", "needs: [changes, candidate-preview]", call,
                          "needs.changes.outputs.sms_reception_preview == 'true'",
                          "github.event_name == 'workflow_dispatch'"):
             self.assertIn(contract, job.group(1))
         gate = workflow.split("  proof-gate:", 1)[1]
         self.assertIn("      - sms-reception-preview\n", gate)
         for command in (":server_boot_jvm:smsCompositionIntegrationTest",
-                        ":distribution:server:previewZip",
                         "run_acceptance.py --scenario functional --port 18440 --root",
                         "run_acceptance.py --scenario lifecycle --port 18420 --root"):
             self.assertIn(command, sms)
+
+    def test_single_path_selects_its_evidence_and_producers(self):
+        filters = proof_selection.load_filters()
+        examples = [
+            ("integrations/independent-runtime/consumer/worker/src/main/java/nightly/NightlyWorker.java",
+             {"independent_consumer"}, {"candidate_distributions"}),
+            ("distribution/server/staging_runtime_proof.py", {"runtime_distribution"}, {"candidate_distributions"}),
+            ("scenarios/sms-reception-jvm/run_acceptance.py", {"sms_reception_preview"}, {"candidate_preview"}),
+            ("distribution/worker-sdk/build.gradle", {"android_consumer", "independent_consumer"},
+             {"android_apk", "candidate_distributions"}),
+            ("TESTING.md", set(), set()),
+        ]
+        for path, lanes, producers in examples:
+            with self.subTest(path=path):
+                actual = proof_selection.selected_lanes(path, filters)
+                self.assertEqual(lanes, actual)
+                self.assertEqual(producers, {job for job, active in prerequisites(actual).items() if active})
 
     def test_repository_files_follow_uncommitted_moves(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

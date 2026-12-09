@@ -2,10 +2,21 @@
 
 Status: current repository proof-lane registry entrypoint.
 
-Tests are organized by mechanism claim, not by coverage percentage. A test is
-valuable when it is the cheapest credible proof of one named invariant or
-boundary. Repeating the same success path at another scale does not create a
-new claim.
+## Choose the primary proof
+
+| What could this change break? | Where to verify it |
+| --- | --- |
+| An Owner's validation, storage operation, API contract or user interface | JVM Contracts, Redis Owner, Android Host, Frontend and Docs Contract own their respective checks. |
+| Execution across scheduling and delivery Owners | [Runtime Boundary](doc/testing/proof-registry.md#runtime_boundary) follows real Tasks across the assembled system. [Worker Dynamic Matching](integrations/worker-dynamic-matching/README.md) changes live eligibility and verifies execution and Host identity after restart. |
+| A developer's ability to extend a running platform using the published SDK | [Independent Runtime Consumer](doc/testing/proof-registry.md#independent_consumer) runs an external Caller and two Workers. The local candidate proves online Pool registration and Project authorization. |
+| A delivered product or Android application | Product Coexistence and SMS Reception Preview run their own business assertions on one verified Preview ZIP. Android APK Assembly builds the external app; [Android Worker Proof](integrations/android-worker-proof/README.md) exercises it on the Emulator. |
+| Behavior under load, faults or prolonged execution | [Loaded Recovery](integrations/worker-loaded-recovery/README.md), [Convergence Health](integrations/worker-convergence-health/README.md), the 1k Dynamic Matching run and Scenario Nightly cover recovery, perturbation and retention. Worker Call Performance measures trends, A/B comparisons and explicitly selected external workloads. |
+| The deployed service | Staging Hourly Canary checks the standing fleet and product workloads. Independent Consumer in GCP mode checks whether a new runner can supply Workers to the deployed channel. |
+
+Proof CI selects jobs by the change. The candidate producers identify the bytes
+their consumers must use, Proof Gate checks their results, and Release promotion
+uses the verified Runtime, SDK and Simulator archives from a complete manual run.
+These four steps are described under [CI Gate](#ci-gate).
 
 [Proof Registry](doc/testing/proof-registry.md) owns claims, nonclaims and
 Primary Owners. Each linked Integration README owns its complete world,
@@ -145,7 +156,7 @@ Workers as Provider B and the Caller as Consumer A, using the configured staging
 channel. Their local receipts identify each execution. The first public acceptance
 compares two serial manual runs for stable Worker and Task IDs and fresh messages.
 The daily schedule (02:43 Asia/Shanghai) selects GCP once the deployment gate is
-enabled. Candidate Distribution continues to select local before promotion.
+enabled. The Independent Runtime Consumer job uses the local target for candidate acceptance.
 
 
 ## Proof Model
@@ -153,14 +164,10 @@ enabled. Candidate Distribution continues to select local before promotion.
 Every mechanism claim has one **Primary Proof**. A repeated check elsewhere is
 a prerequisite or Boundary Witness, not a second owner of that invariant.
 
-| Proof | Contract |
-| --- | --- |
-| Owner Test | Local algorithm, legal transition, strict contract or concurrency fence |
-| Boundary Proof | Encoding and behavior across adjacent owners or processes |
-| [Worker Dynamic Matching](integrations/worker-dynamic-matching/README.md) | Live Worker/Platform facts overlap loaded Matching execution, actual replica witnesses, Result closure and graceful Host restart identity retention (PR runs 200-Worker high-density scale; nightly runs 1,000-Worker scale) |
-| [Worker Convergence Health](integrations/worker-convergence-health/README.md) | Nightly/manual 1,000-Worker named witness convergence after established state and process faults |
-| [Worker Loaded Capacity + Recovery Stability](integrations/worker-loaded-recovery/README.md) | Sustained work, repeated Server recovery and resource bounds |
-| [Android Worker](integrations/android-worker-proof/README.md) | Real Android lifecycle and fixed multi-process isolation |
+Owner tests cover local algorithms, legal transitions and concurrency fences.
+Boundary proofs follow an interaction across Owners or processes. For example,
+Dynamic Matching uses the same workload at 200 Workers on PRs and 1,000 on its
+nightly run. Use the [primary proof map](#choose-the-primary-proof) to select the workload.
 
 World size is a fixture, not a proof level. Do not multiply topology, Group or
 Adapter cardinality, mutation and workload dimensions into a Cartesian product.
@@ -198,9 +205,10 @@ on write failure and restarts with an empty directory after the last Project is 
 For the hot Task directory that blocks Project deletion, run [TaskDirectoryRedisIntegrationTest](server_jvm/src/test/java/com/xa/mass/server/task/directory/TaskDirectoryRedisIntegrationTest.java)
 with `:server_jvm:redisOwnerIntegrationTest`. It checks the directory in real Redis before
 Task registration, while a Task is present and after its entry is removed.
-For adding a Project and WorkerGroup after startup, run `:server_jvm:runtimeBoundaryIntegrationTest`.
-The [Runtime Boundary proof](doc/testing/proof-registry.md#runtime_boundary) executes the Project operator's
-Task on a newly connected Worker, verifies its result and removes the Project after Task retention.
+For dynamic Pool registration on a running deployment and authorization to use it from an
+existing Project, select [Independent Runtime Consumer](doc/testing/proof-registry.md#independent_consumer).
+For the lifecycle of a new Project and WorkerGroup, `:server_jvm:runtimeBoundaryIntegrationTest`
+executes a raw finite Task and verifies that its retention blocks Project deletion until reclamation.
 Query admission and Pool changes select Matching contracts, with Redis Owner
 for Facts/index atomicity and Runtime Boundary for actual Worker traversal.
 The [registered claims](doc/testing/proof-registry.md) identify the exact boundary;
@@ -294,10 +302,12 @@ these correctness claims and add no heavy ordinary CI lane.
 | [Worker Call Performance](integrations/worker-call-performance/README.md) | Source nightly/manual [execution and A/B](integrations/worker-call-performance/README.md#trend-and-ab); public-network [deployed entry](#deployed-call-performance) | Source: Ubuntu 24.04, 4 logical CPUs, Docker Redis 7.4.10, Java 21. External: dedicated Linux consumer, Java 21, Python 3.11+, published Simulator kit |
 | Android Host | Platform Android library/proof-tool contracts; no consumer artifact prerequisite | Robolectric, MockWebServer, JDK HttpServer |
 | Candidate Distribution Archives | One clean-commit Runtime/SDK/Simulator kit set, archive checks and hashes | Java, Android SDK, Node |
+| Candidate Preview Archive | Build and verify the shared Preview ZIP and identify it by commit, artifact, producer attempt and SHA256 | Java, Node, Python |
 | Android APK Assembly | Independent consumer unit tests and Debug plus three fixed Lab APKs from that SDK ZIP | Android SDK |
 | Android Worker Proof | `Android Worker Proof` in Proof CI | Redis, KVM API 33 Emulator |
 | Frontend | `pnpm lint`, `typecheck`, `test`, `build`, `build:demo` | Node, pnpm |
-| Runtime Distribution | Real-Redis tests of the supplied candidate Runtime ZIP and the independent Java Worker and caller from the candidate SDK ZIP | Redis, Java 21, Gradle wrapper |
+| Runtime Distribution | Runtime ZIP launch and served assets, configured supply, trusted ingress and Simulator kit execution | Redis, Java 21, Nginx |
+| Independent Runtime Consumer | Run the [external application](integrations/independent-runtime/consumer/README.md) from the candidate SDK against the matching Runtime ZIP | Redis, Java 21, Nginx, Gradle wrapper |
 | Scenario Coexistence | PR CI runs `functional`, `pool-selection`, `lifecycle` and `Batch Checks` once against the freshly extracted Preview ZIP; local source runs `python integrations/scenario-coexistence/run_proof.py --build --scenario functional`; explicit `--scenario messages-send-100k` verifies 105000 sends across 51 Tasks without receipts | Redis 7, Java 21, Python, Node for build |
 | Docs Contract | `python .github/scripts/check_docs.py`, then `pnpm --dir frontend docs:build` and `pnpm --dir frontend docs:check` | Python, Node, pnpm |
 
@@ -518,8 +528,8 @@ Its explicitly selected external mode has two capacity workloads and no Server
 faults; consumer-only process sampling does not establish remote Server resources.
 
 Android Host owns platform deterministic tests and library assembly. Candidate
-Distribution Archives produces one verified Runtime/SDK pair plus the Worker Simulator kit when Runtime Distribution,
-Android Consumer or Android Worker Proof is selected. APK Assembly runs consumer
+Distribution Archives produces one verified Runtime/SDK pair plus the Worker Simulator kit when Independent Runtime Consumer,
+Runtime Distribution, Android Consumer or Android Worker Proof is selected. Android Consumer and Emulator selections trigger APK Assembly, which runs consumer
 unit tests and builds the four variants outside the checkout from that SDK.
 Consumer-only tests select assembly without requiring Emulator execution. Pure
 platform/proof-client test edits do not select the archive chain. Host tests remain
@@ -665,10 +675,14 @@ assertions, time limits or the release gate below.
 `.github/workflows/proof-ci.yml` runs on pull requests, `main` pushes and
 manual dispatch. `.github/proof-paths.yml` selects claim-driven lanes. Manual
 dispatch selects every required lane. The final Proof Gate requires each
-selected lane to succeed and each unselected lane to be skipped. It checks
-Candidate Distribution Archives, Android Host, Android APK Assembly and Android Worker Proof independently. The selected
-SMS Reception Preview reusable workflow is also required; complete manual Proof
-requires it, and Release promotion checks its successful result at the exact SHA.
+selected lane to succeed and each unselected lane to be skipped. An invoice-only change selects
+Candidate Distribution Archives and Independent Runtime Consumer. A selected product workflow
+requires Candidate Preview Archive; both product consumers obtain the producer's artifact and
+verify the commit and ZIP hash before launching their separate environments. A consumer-only rerun
+uses the successful producer's artifact attempt. Direct manual product runs build their own Preview.
+Release validation requires all mandatory jobs at the same SHA, including both candidate producers
+and Independent Runtime Consumer. After a partial rerun it resolves the execution attempt of
+Candidate Distribution Archives before selecting the three formal archives for promotion.
 
 CI does not retry failed proofs. Evidence artifacts contain IDs, relation sets,
 counts, state timelines and process logs, never full Worker payloads,

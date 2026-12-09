@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from datetime import datetime
 import hashlib
 import json
 from pathlib import Path
@@ -21,7 +22,7 @@ REQUIRED_JOBS = {
     "Runtime Boundary", "Worker Dynamic Matching",
     "Android Host", "Android APK Assembly", "Android Worker Proof", "Frontend",
     "Runtime And Worker SDK Distribution", "Candidate Distribution Archives", "Product Coexistence",
-    "SMS Reception Preview", "Proof Gate",
+    "Candidate Preview Archive", "Independent Runtime Consumer", "SMS Reception Preview", "Proof Gate",
 }
 COMPONENTS = ("server-runtime", "worker-sdk", "worker-simulator")
 
@@ -54,13 +55,37 @@ def validate_run(run: dict, jobs: list[dict], commit: str, repository: str) -> N
             "Proof contains failed, incomplete or skipped jobs")
 
 
-def candidate_artifact_attempt(jobs: list[dict], run_attempt: int) -> int:
-    job = next((item for item in jobs if item.get("name") == "Candidate Distribution Archives"), None)
-    attempt = run_attempt if job is None or job.get("run_attempt") is None else job["run_attempt"]
-    require(
-        isinstance(attempt, int) and not isinstance(attempt, bool) and 1 <= attempt <= run_attempt,
-        "Candidate Distribution Archives attempt is out of range",
-    )
+def execution_time(record: dict, field: str) -> datetime:
+    value = record.get(field)
+    require(isinstance(value, str), f"Missing execution time: {field}")
+    result = datetime.fromisoformat(value)
+    require(result.tzinfo is not None, f"Missing execution time zone: {field}")
+    return result
+
+
+def candidate_artifact_attempt(repository: str, run: dict, jobs: list[dict]) -> int:
+    attempt = run.get("run_attempt")
+    require(type(attempt) is int and attempt > 0, "Invalid Proof run attempt")
+    producers = [job for job in jobs if job["name"] == "Candidate Distribution Archives"]
+    require(len(producers) == 1, "Expected one candidate archive producer")
+    if attempt == 1:
+        return attempt
+
+    # A selective rerun projects successful jobs with new IDs and run_attempt
+    # values. Their original execution timestamps survive that projection.
+    started = execution_time(producers[0], "started_at")
+    completed = execution_time(producers[0], "completed_at")
+    require(started <= completed, "Invalid candidate archive producer interval")
+    boundary = execution_time(run, "run_started_at")
+    while started < boundary:
+        require(attempt > 1 and completed <= boundary, "Candidate execution is outside a single Proof attempt")
+        attempt -= 1
+        previous = api(f"repos/{repository}/actions/runs/{run['id']}/attempts/{attempt}")
+        require(previous.get("id") == run["id"] and previous.get("head_sha") == run["head_sha"]
+                and previous.get("run_attempt") == attempt, "Candidate attempt history differs from the Proof run")
+        previous_start = execution_time(previous, "run_started_at")
+        require(previous_start < boundary, "Candidate attempt history is out of order")
+        boundary = previous_start
     return attempt
 
 
@@ -137,10 +162,10 @@ def find_run(repository: str, commit: str) -> tuple[dict, list[str]]:
     run = max(runs, key=lambda value: value["id"])
     # Read current attempt status, never promote an older successful attempt.
     run = api(f"repos/{repository}/actions/runs/{run['id']}")
-    jobs = paged(f"repos/{repository}/actions/runs/{run['id']}/jobs?filter=latest", "jobs")
+    jobs = paged(f"repos/{repository}/actions/runs/{run['id']}/attempts/{run['run_attempt']}/jobs", "jobs")
     validate_run(run, jobs, commit, repository)
     artifacts = paged(f"repos/{repository}/actions/runs/{run['id']}/artifacts", "artifacts")
-    attempt = candidate_artifact_attempt(jobs, run["run_attempt"])
+    attempt = candidate_artifact_attempt(repository, run, jobs)
     return run, validate_artifacts(artifacts, attempt)
 
 

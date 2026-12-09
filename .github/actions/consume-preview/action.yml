@@ -1,0 +1,48 @@
+name: Consume candidate Preview
+description: Download the specified producer artifact and unpack it for product acceptance.
+inputs:
+  artifact_name:
+    description: Artifact name from the producer
+    required: true
+  artifact_attempt:
+    description: Producer attempt
+    required: true
+  commit:
+    description: Producer commit
+    required: true
+  sha256:
+    description: Producer ZIP SHA256
+    required: true
+  receipt:
+    description: Consumer receipt included in the product evidence
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Check the requested artifact coordinates
+      shell: bash
+      env:
+        ARCHIVE_NAME: ${{ inputs.artifact_name }}
+        PRODUCER_ATTEMPT: ${{ inputs.artifact_attempt }}
+        PRODUCER_COMMIT: ${{ inputs.commit }}
+        ARCHIVE_SHA256: ${{ inputs.sha256 }}
+      run: |
+        [[ "$PRODUCER_ATTEMPT" =~ ^[1-9][0-9]*$ && "$ARCHIVE_NAME" == "xa-mass-scenario-preview-$PRODUCER_ATTEMPT" ]]
+        [[ "$PRODUCER_COMMIT" == "$GITHUB_SHA" && "$ARCHIVE_SHA256" =~ ^[a-f0-9]{64}$ ]]
+    - uses: actions/download-artifact@v8.0.0
+      with:
+        name: ${{ inputs.artifact_name }}
+        path: build/ci-preview-input
+    - name: Verify downloaded bytes, extract the Preview and record its identity
+      shell: bash
+      env:
+        ARCHIVE_NAME: ${{ inputs.artifact_name }}
+        PRODUCER_ATTEMPT: ${{ inputs.artifact_attempt }}
+        ARCHIVE_SHA256: ${{ inputs.sha256 }}
+        CONSUMER_RECEIPT: ${{ inputs.receipt }}
+      run: |
+        python -m distribution.preview_candidate --input build/ci-preview-input \
+          --destination distribution/server/build/preview/ci-unpacked --receipt "$CONSUMER_RECEIPT" \
+          --artifact-name "$ARCHIVE_NAME" --producer-attempt "$PRODUCER_ATTEMPT" \
+          --commit "$GITHUB_SHA" --sha256 "$ARCHIVE_SHA256"
+        echo "Verified Preview \`$ARCHIVE_NAME\` at \`$GITHUB_SHA\`, ZIP SHA256 \`$ARCHIVE_SHA256\`." >> "$GITHUB_STEP_SUMMARY"
