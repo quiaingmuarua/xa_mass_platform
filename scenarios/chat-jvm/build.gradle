@@ -1,0 +1,26 @@
+import org.springframework.boot.gradle.plugin.SpringBootPlugin
+
+plugins { id 'java-library' }
+base { archivesName.set('xa-mass-chat') }
+java { toolchain { languageVersion = JavaLanguageVersion.of(21) } }
+tasks.withType(JavaCompile).configureEach { options.compilerArgs.add('-parameters') }
+
+sourceSets { worker }
+dependencies {
+    implementation platform(SpringBootPlugin.BOM_COORDINATES)
+    implementation 'org.springframework.boot:spring-boot-starter-webmvc'
+    implementation 'org.springdoc:springdoc-openapi-starter-webmvc-api:3.1.0'
+    implementation project(':server_jvm')
+    implementation project(':kernel_jvm')
+    implementation project(':transport:netty-adapter')
+    implementation project(':transport:worker-delivery-contract')
+    workerImplementation project(':transport:java-worker')
+    workerImplementation 'com.squareup.okhttp3:okhttp:5.3.0'
+    testImplementation 'org.springframework.boot:spring-boot-starter-test'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+tasks.named('test') { useJUnitPlatform() }
+tasks.register('chatWorkerJar', Jar) {
+    archiveClassifier.set('worker')
+    from sourceSets.worker.output
+}

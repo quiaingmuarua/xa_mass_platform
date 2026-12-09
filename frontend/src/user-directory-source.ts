@@ -44,6 +44,7 @@ const permission = z.enum([
   "tasks.retention.manage",
   "runtime.view",
   "messages.use",
+  "chat.use",
   "sms.use",
   "batch-checks.tasks",
   "batch-checks.configuration",

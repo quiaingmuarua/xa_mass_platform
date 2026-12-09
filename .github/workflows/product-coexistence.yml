@@ -93,6 +93,18 @@ jobs:
       - name: Batch Checks configuration and task recovery from ZIP
         if: ${{ !cancelled() && steps.prepare.outcome == 'success' && steps.archive.outcome == 'success' }}
         run: python scenarios/batch-checks-jvm/run_acceptance.py --port 18640 --root distribution/server/build/preview/ci-unpacked/xa-mass-scenario-preview-0.1.0-preview --output scenarios/batch-checks-jvm/build/ci-zip
+      - name: Install the Chat browser
+        if: ${{ !cancelled() && steps.prepare.outcome == 'success' && steps.archive.outcome == 'success' }}
+        run: |
+          python -m pip install -r integrations/chat-preview/requirements.txt
+          python -m playwright install --with-deps chromium
+      - name: Verify real Console chat and Redis privacy from the candidate Preview
+        if: ${{ success() && steps.archive.outcome == 'success' }}
+        run: >-
+          python integrations/chat-preview/run_browser.py
+          --root distribution/server/build/preview/ci-unpacked/xa-mass-scenario-preview-0.1.0-preview
+          --redis-image redis:7.4.10
+          --output integrations/chat-preview/build/ci-zip
       - name: Upload safe summaries only
         if: always()
         uses: actions/upload-artifact@v7.0.1
@@ -104,6 +116,7 @@ jobs:
             integrations/scenario-coexistence/build/ci-send-100k/process-resources.jsonl
             integrations/scenario-coexistence/build/ci-zip-functional/summary.json
             integrations/scenario-coexistence/build/ci-zip-pool-selection/summary.json
+            integrations/chat-preview/build/ci-zip/summary.json
             integrations/scenario-coexistence/build/archive.json
             scenarios/batch-checks-jvm/build/ci-zip/summary.json
           if-no-files-found: warn

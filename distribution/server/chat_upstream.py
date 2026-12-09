@@ -1,0 +1,143 @@
+"""Loopback model for the Preview Chat Workers. All conversation context arrives with the turn."""
+from __future__ import annotations
+
+import hashlib
+import hmac
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import os
+from pathlib import Path
+import re
+import select
+import socket
+import sys
+import tempfile
+import threading
+import time
+
+
+def digest(text):
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def atomic_json(path, value):
+    with tempfile.NamedTemporaryFile(dir=path.parent, mode="w", encoding="utf-8", delete=False) as temporary:
+        json.dump(value, temporary, ensure_ascii=False)
+    os.replace(temporary.name, path)
+
+
+def answer(messages):
+    last = messages[-1]["content"]
+    colors = re.compile("蓝色|绿色|红色|黄色|橙色|紫色")
+    for message in reversed(messages):
+        if message["role"] == "user" and (color := colors.search(message["content"])):
+            if message is messages[-1]:
+                return f"好的，我记住了{color.group()}。"
+            return f"你之前说的是{color.group()}。"
+    if len(messages) > 1:
+        return f"这段对话里，你先说了「{messages[0]['content'][:80]}」。我收到你的追问了。"
+    return f"收到：「{last[:120]}」。你可以告诉我一个颜色，再问问我记住了什么。"
+
+
+class Upstream(BaseHTTPRequestHandler):
+    def log_message(self, *_):
+        pass
+
+    def do_POST(self):
+        if self.path != "/v1/chat/completions":
+            self.send_error(404)
+            return
+        supplied = self.headers.get("Authorization", "").encode()
+        alias = next((name for name, key in self.server.keys.items()
+                      if hmac.compare_digest(supplied, ("Bearer " + key).encode())), None)
+        if alias is None:
+            self.send_error(401)
+            return
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            if not 0 < length <= 256 * 1024:
+                raise ValueError()
+            body = json.loads(self.rfile.read(length))
+            messages = body["messages"]
+            if (body.get("model") != "preview-chat" or body.get("stream") is not True
+                    or not isinstance(messages, list) or not 1 <= len(messages) <= 17
+                    or not all(isinstance(m, dict) and m.get("role") in ("user", "assistant")
+                               and isinstance(m.get("content"), str) for m in messages)
+                    or messages[-1]["role"] != "user"):
+                raise ValueError()
+        except (ValueError, KeyError, TypeError):
+            self.send_error(400)
+            return
+
+        probe = self.server.probe
+        plan = {}
+        if probe:
+            hashes = [digest(m["content"]) for m in messages]
+            name = hashes[-1]
+            plan_file = probe / f"{name}.json"
+            if plan_file.exists():
+                plan = json.loads(plan_file.read_text(encoding="utf-8"))
+            receipt_path = probe / f"{name}.receipt.json"
+            with self.server.lock:
+                count = self.server.counts.get(name, 0) + 1
+                self.server.counts[name] = count
+            receipt = dict(alias=alias, roles=[m["role"] for m in messages], hashes=hashes, requests=count,
+                           streamId=self.headers.get("X-Stream-Id"))
+
+        def observed(state):
+            if probe:
+                atomic_json(receipt_path, dict(receipt, state=state))
+
+        if "error" in plan:
+            observed("error")
+            self.send_response(503)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(json.dumps({"error": {"message": plan["error"]}}, ensure_ascii=False).encode())
+            return
+        reply = plan.get("reply", answer(messages))
+        split = max(1, len(reply) // 2)
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+        self.end_headers()
+        try:
+            self.delta(reply[:split])
+            observed("first")
+            if plan.get("holdAfterFirst"):
+                until = time.monotonic() + 7
+                while not (probe / f"{name}.release").exists():
+                    if time.monotonic() >= until or (select.select([self.connection], [], [], .02)[0]
+                            and not self.connection.recv(1, socket.MSG_PEEK)):
+                        observed("cancelled")
+                        return
+            else:
+                time.sleep(.12)
+            if plan.get("truncate"):
+                observed("truncated")
+                return
+            if reply[split:]:
+                self.delta(reply[split:])
+            self.wfile.write(b"data: [DONE]\n\n")
+            self.wfile.flush()
+            observed("completed")
+        except (BrokenPipeError, ConnectionResetError):
+            observed("cancelled")
+
+    def delta(self, text):
+        payload = {"choices": [{"index": 0, "delta": {"content": text}}]}
+        self.wfile.write(("data: " + json.dumps(payload, ensure_ascii=False) + "\n\n").encode("utf-8"))
+        self.wfile.flush()
+
+
+def main():
+    config = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+    with ThreadingHTTPServer(("127.0.0.1", 0), Upstream) as server:
+        server.keys = config["keys"]
+        server.probe = Path(config["probe"]) if "probe" in config else None
+        server.counts, server.lock = {}, threading.Lock()
+        atomic_json(Path(sys.argv[2]), {"port": server.server_port})
+        server.serve_forever()
+
+
+if __name__ == "__main__":
+    main()

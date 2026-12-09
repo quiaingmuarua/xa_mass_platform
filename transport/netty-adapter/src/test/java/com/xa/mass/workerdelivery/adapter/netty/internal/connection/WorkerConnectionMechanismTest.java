@@ -15,6 +15,7 @@ import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 
 import com.github.benmanes.caffeine.cache.Ticker;
+import com.xa.mass.workerdelivery.adapter.application.VerifiedRouteExtension;
 import com.xa.mass.workerdelivery.adapter.application.WorkerRouteVerifier;
 import com.xa.mass.workerdelivery.adapter.application.WorkerRouteVerifier.Decision;
 import com.xa.mass.workerdelivery.adapter.support.ScriptedHttpServer;
@@ -1289,6 +1290,49 @@ class WorkerConnectionMechanismTest {
         throw new AssertionError("Worker route did not become verified");
     }
 
+    @Test
+    void optionalExtensionUsesTheSameVerifiedPhysicalRouteForCommandAndReport() {
+        var seen = new ArrayList<VerifiedRouteExtension.Route>();
+        var received = new ArrayList<VerifiedRouteExtension.Route>();
+        var disconnected = new ArrayList<VerifiedRouteExtension.Route>();
+        VerifiedRouteExtension extension = new VerifiedRouteExtension() {
+            @Override public Dispatch deliver(Route route, DeliveryCommand command) {
+                seen.add(route);
+                return route.send(command) ? Dispatch.SENT : Dispatch.REJECTED;
+            }
+            @Override public boolean receive(Route route, DeliveryReport report) {
+                received.add(route);
+                return true;
+            }
+            @Override public void disconnected(Route route) { disconnected.add(route); }
+        };
+        Fixture fixture = new Fixture(10, new WorkerRouteRegistry(Duration.ofMinutes(10), 100), extension);
+        EmbeddedChannel original = fixture.verified("worker-1");
+        EmbeddedChannel replacement = null;
+        try {
+            var command = DeliveryCommand.create(TASK, WORKER, "example", System.currentTimeMillis() + 5000,
+                    "{}", "opaque");
+            assertThat(fixture.mechanism.deliver("worker-1", command)).isEqualTo(DeliveryAttempt.STARTED);
+            var first = seen.getFirst();
+            original.writeInbound(fixture.taskResult("other-worker")); // Source/route mismatch.
+            assertThat(received).isEmpty();
+            original.writeInbound(fixture.taskResult("worker-1"));
+            assertThat(received).containsExactly(first);
+            assertThat(fixture.reportQueues.get(TASK)).isEmpty();
+            assertThat(first.workerId()).isEqualTo("worker-1");
+            replacement = fixture.verified("worker-1");
+            assertThat(first.current()).isFalse();
+            assertThat(first.send(command)).isFalse();
+            assertThat(fixture.mechanism.deliver("worker-1", command)).isEqualTo(DeliveryAttempt.STARTED);
+            assertThat(seen.getLast()).isNotSameAs(first);
+            original.close();
+            assertThat(disconnected).containsExactly(first);
+        } finally {
+            original.finishAndReleaseAll();
+            if (replacement != null) replacement.finishAndReleaseAll();
+        }
+    }
+
     private static void awaitVerificationCalls(
             PendingRouteVerifier routeVerifier,
             int expected
@@ -1345,6 +1389,10 @@ class WorkerConnectionMechanismTest {
                 int reportCapacity,
                 WorkerRouteRegistry routes
         ) {
+            this(reportCapacity, routes, null);
+        }
+
+        private Fixture(int reportCapacity, WorkerRouteRegistry routes, VerifiedRouteExtension extension) {
             this.routes = routes;
             this.reportCapacity = reportCapacity;
             reportQueues.put(TASK, new ArrayDeque<>());
@@ -1364,13 +1412,21 @@ class WorkerConnectionMechanismTest {
                         reportDispatcher,
                         "adapter-1",
                         Duration.ofSeconds(1),
-                        64L * 1024L * 1024L
+                        64L * 1024L * 1024L, extension
                 );
             inboundHandler = new WorkerConnectionInboundHandler(mechanism);
         }
 
         private EmbeddedChannel channel() {
             return new EmbeddedChannel(inboundHandler);
+        }
+
+        private EmbeddedChannel verified(String workerId) {
+            EmbeddedChannel channel = channel();
+            channel.writeInbound(identity(workerId));
+            routeVerifier.currentVerification().complete(Decision.VERIFIED);
+            awaitBound(this, channel);
+            return channel;
         }
 
         private EmbeddedChannel channel(ChannelHandler nextHandler) {

@@ -12,5 +12,5 @@ import com.xa.mass.scenario.messages.MessageScenarioProperties;
 @SpringBootConfiguration
 @EnableAutoConfiguration
 @EnableConfigurationProperties({BatchCheckConfigurationProperties.class, MessageScenarioProperties.class})
-@Import({XaMassServerConfiguration.class, PreviewConfiguration.class, BatchChecksConfiguration.class, MessagesConfiguration.class, ConsoleFrontendConfiguration.class})
+@Import({XaMassServerConfiguration.class, PreviewConfiguration.class, BatchChecksConfiguration.class, MessagesConfiguration.class, ChatConfiguration.class, ConsoleFrontendConfiguration.class})
 public class ServerBootConfiguration {}

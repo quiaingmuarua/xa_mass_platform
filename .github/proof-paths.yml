@@ -1,4 +1,5 @@
 jvm_contracts:
+  - 'scenarios/chat-jvm/**'
   - 'distribution/server/src/stagingCanary/**'
   - 'distribution/server/src/stagingCanaryTest/**'
   - 'distribution/server/staging-canary.properties'
@@ -76,6 +77,8 @@ redis_owner:
   - '.github/scripts/summarize_junit.py'
   - '!**/*.md'
 runtime_boundary:
+  - 'scenarios/chat-jvm/**'
+  - 'scenarios/short-sse-jvm/**'
   - 'server_boot_jvm/src/main/resources/application-consumer.yaml'
   - 'integrations/worker_proof_support/platform-runtime.yaml'
   - 'server_boot_jvm/src/main/resources/application.yaml'
@@ -423,6 +426,17 @@ independent_consumer:
   - '.github/actions/setup-node-pnpm/**'
   - '!**/*.md'
 product_coexistence:
+  - 'scenarios/chat-jvm/**'
+  - 'integrations/chat-preview/**'
+  - 'frontend/src/chat/**'
+  - 'frontend/src/App.vue'
+  - 'frontend/src/console-identity.ts'
+  - 'frontend/src/layouts/ConsoleLayout.vue'
+  - 'frontend/src/user-directory-source.ts'
+  - 'frontend/src/router/**'
+  - 'frontend/src/layouts/ConsoleNavigation.vue'
+  - 'frontend/src/layouts/ConsoleSessionProvider.vue'
+  - 'frontend/src/access-policy.ts'
   - '!distribution/server/src/stagingCanary/**'
   - '!distribution/server/src/stagingCanaryTest/**'
   - '!distribution/server/staging-canary.properties'

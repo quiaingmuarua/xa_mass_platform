@@ -14,6 +14,7 @@ import {
   createMessageAvailability,
   messageAvailabilityKey
 } from "@/message-campaigns/availability";
+import { chatSessionKey } from "@/chat/session";
 import { useThemeStore } from "@/stores/theme";
 import { messageTaskSourceKey } from "@/message-campaigns/task-source";
 import { ApiMessageTaskSource } from "@/message-campaigns/api-task-source";
@@ -45,10 +46,12 @@ provide(
       )
 );
 provide(messageSessionKey, createMessageSession());
+const chat = inject(chatSessionKey, undefined);
 const mobileNavigation = ref(false);
 const taskSession = inject(taskSessionKey, undefined);
 onMounted(() => {
   const probeAll = () => {
+    if (canUseConsole(identity, "chat.use")) void chat?.load();
     if (canUseConsole(identity, "sms.use")) void sms.load();
     if (canUseConsole(identity, "messages.use")) void messages.load();
     if (canUseConsole(identity, "batch-checks.tasks")) void batchChecks.load();
@@ -64,6 +67,11 @@ onMounted(() => {
       return;
     }
     const declared = new Set(projects.map((item) => item.projectId));
+    if (
+      canUseConsole(identity, "chat.use") &&
+      (declared.has("chat") || route.path === "/chat")
+    )
+      void chat?.load();
     if (canUseConsole(identity, "sms.use")) {
       if (declared.has("sms") || route.path.startsWith("/sms")) void sms.load();
       else sms.markDisabled();

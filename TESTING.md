@@ -651,6 +651,21 @@ loaded live-facts execution, and [Coexistence](integrations/scenario-coexistence
 owns business observations. A focused pass does not establish another lane's
 correctness or a performance improvement; retain each claim's own evidence.
 
+## Console Chat
+
+The [real Chromium Chat proof](integrations/chat-preview/README.md) runs on source staging or
+an extracted Preview and produces a safe summary. The small Product Coexistence job runs it on the
+verified Preview ZIP. Keep the first-event gate, cross-Worker receipt and transient Redis observation
+when changing the Chat input or output path.
+
+## Internal short SSE Scenario
+
+The Runtime Boundary job also runs the [six short SSE cases](scenarios/short-sse-jvm/README.md)
+with a source-only Runtime assembly, real Redis and external HTTP and WebSocket processes.
+Run `./gradlew :scenarios:short-sse-jvm:test :scenarios:short-sse-jvm:shortSseBoundaryTest`
+with Java 21, Python and the repository Python dependencies. Each case owns its processes
+and an exact Redis scope. The Gradle task checks all six case names and their outcomes.
+
 ## Long-running commands and CI waiting
 
 Compilation, tests, packaging and CI use one execution and one waiter per task.

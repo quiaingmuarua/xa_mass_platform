@@ -2,8 +2,8 @@
 
 Status: current shared scenario launch and archive owner.
 
-This finite Preview launches one Server and an optional independent Worker
-Simulator. [Boot](../../server_boot_jvm/README.md#platform-and-preview) owns its
+The default Preview launches the Runtime, the Worker Simulator, two independent
+Java Chat Workers and a loopback fake model. [Boot](../../server_boot_jvm/README.md#platform-and-preview) owns its
 profile and Scenario composition. This document owns Preview paths, source/ZIP
 delivery and cleanup; [local composition](README.md#source-launch) owns shared
 argument resolution and process lifecycle. The
@@ -47,8 +47,8 @@ the Host is `http://127.0.0.1:18504/lab`. Use the
 and [Boot page mappings](../../server_boot_jvm/README.md#pages-and-configuration)
 for serving configuration. Business contracts remain in
 [SMS](../../scenarios/sms-reception-jvm/README.md),
-[Messages](../../scenarios/message-campaigns-jvm/README.md) and
-[Batch Checks](../../scenarios/batch-checks-jvm/README.md).
+[Messages](../../scenarios/message-campaigns-jvm/README.md),
+[Batch Checks](../../scenarios/batch-checks-jvm/README.md) and [Chat](../../scenarios/chat-jvm/README.md).
 
 ## Inventory and process lifecycle
 
@@ -90,7 +90,9 @@ Scenario proofs use Python `Preview` with their own pre-materialized inventory,
 explicit coordinate plans and Adapter +3 / Host +4 fixture offsets. They share
 `LocalRun` staging, readiness and cleanup without converting proof counts or fault
 timing into the public quantity interface. Each proof owns its exact fixture and
-reuses its private inventory/configuration paths for restart.
+reuses its private inventory/configuration paths for restart. The SMS and
+coexistence fixtures explicitly enable their own workloads. Chat runs in its
+separate Preview acceptance.
 
 Ctrl+C stops only owned processes. A child exit ends the run without automatic
 recovery. After successful process cleanup, a generated `test_products_<UUID>`
@@ -98,6 +100,25 @@ scope is removed with SCAN/UNLINK of that exact scope; explicit scopes remain.
 Both public entries print the temporary-scope warning before build/start and
 describe retention in `--help`. A hard-killed launcher may leave owned processes
 and data requiring explicit cleanup.
+
+## Console Chat
+
+Open `/chat` with a Preview account granted the `chat` Project and `chat.use`.
+The launcher starts one loopback HTTP completions service on an ephemeral port.
+It creates a distinct random bearer key for each Java Chat Worker (alpha and
+beta) and passes the fixed endpoint, model and key through private per-run
+configuration files. The fake model checks the actual key on each request and
+streams a deterministic reply using only that turn's messages. For example,
+ask it to remember a color and then ask which color you named. The browser
+keeps the conversation in tab memory. The [Chat Scenario](../../scenarios/chat-jvm/README.md)
+owns the message, stream and cancellation contract.
+
+`run.json` records the two aliases and actual Worker IDs in `chatWorkers`.
+Readiness checks both verified WebSocket routes. Normal shutdown and partial
+startup cleanup stop the Chat processes and remove their private files.
+`--no-java-workers` runs the Server without the Simulator and Chat Workers.
+Setting `xa.mass.scenarios.chat.enabled=false` in the Runtime YAML disables
+the Chat scenario and its Preview workers.
 
 ## Archive delivery
 
@@ -107,7 +128,8 @@ and data requiring explicit cleanup.
 ```
 
 The ZIP contains the Server JAR, Host classpath in `worker-simulator/lib`, the
-four Simulator examples in `worker-simulator/config`, unified frontend with
+four Simulator examples in `worker-simulator/config`, the Chat Worker classpath in
+`chat-worker/lib`, the fake `chat_upstream.py`, unified frontend with
 `/docs/`, configuration, Python entry and requirements. The output is
 `distribution/server/build/distributions/xa-mass-scenario-preview-0.1.0-preview.zip`.
 After extraction, run from its root:
@@ -126,7 +148,7 @@ Scenarios and SHA-256 fingerprints of binaries, frontend, launcher and deploymen
 configuration. Preview version `0.1.0-preview` is independent of the platform
 version; its tasks require no release version or Runtime ZIP staging.
 
-Source staging uses `build/preview/server`, `build/preview/host`,
+Source staging uses `build/preview/server`, `build/preview/host`, `build/preview/chat-worker`,
 `build/preview/config` and `build/preview/frontend` in this distribution, including
 the current documentation site and diagnostic dictionary. All inputs use the
 same Gradle graph as the ZIP; a running installation is not reused or overwritten.

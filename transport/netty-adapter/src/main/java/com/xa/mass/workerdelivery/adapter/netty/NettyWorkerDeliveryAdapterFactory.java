@@ -2,6 +2,7 @@ package com.xa.mass.workerdelivery.adapter.netty;
 
 import static com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.SYSTEM_POLLING_ENDPOINT_MANAGER_ID;
 
+import com.xa.mass.workerdelivery.adapter.application.VerifiedRouteExtension;
 import com.xa.mass.workerdelivery.adapter.application.WorkerDeliveryAdapter;
 import com.xa.mass.workerdelivery.adapter.application.WorkerRouteVerifier;
 import com.xa.mass.workerdelivery.adapter.netty.internal.connection.WorkerConnectionInboundHandler;
@@ -32,12 +33,21 @@ public final class NettyWorkerDeliveryAdapterFactory {
     private final WorkerDeliveryCodec codec;
     private final WorkerDeliveryRemoteApi remoteApi;
     private final WorkerRouteVerifier routeVerifier;
+    private final VerifiedRouteExtension routeExtension;
 
     public NettyWorkerDeliveryAdapterFactory(
             URI remoteBaseUrl,
             Duration remoteRequestTimeout,
             WorkerRouteVerifier routeVerifier
     ) {
+        this(remoteBaseUrl, remoteRequestTimeout, routeVerifier, null);
+    }
+
+    public NettyWorkerDeliveryAdapterFactory(
+            URI remoteBaseUrl, Duration remoteRequestTimeout, WorkerRouteVerifier routeVerifier,
+            VerifiedRouteExtension routeExtension
+    ) {
+        this.routeExtension = routeExtension;
         codec = new WorkerDeliveryCodec();
         remoteApi = new WorkerDeliveryRemoteApi(
                 remoteBaseUrl,
@@ -93,7 +103,8 @@ public final class NettyWorkerDeliveryAdapterFactory {
                         reportDispatcher,
                         requiredAdapterId,
                         requiredConfig.sendTimeLimit(),
-                        requiredConfig.maximumEncodedPropertiesBytes()
+                        requiredConfig.maximumEncodedPropertiesBytes(),
+                        requiredConfig.type() == NettyWorkerDeliveryAdapterConfig.Type.WEBSOCKET ? routeExtension : null
                 );
         WorkerConnectionInboundHandler connectionInboundHandler =
                 new WorkerConnectionInboundHandler(connectionMechanism);

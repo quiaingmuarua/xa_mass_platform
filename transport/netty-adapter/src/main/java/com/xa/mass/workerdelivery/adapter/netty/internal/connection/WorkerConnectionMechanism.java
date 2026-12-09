@@ -17,6 +17,7 @@ import static com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.Deliver
 import static com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.DeliveryEndpoint.WORKER;
 
 import com.xa.mass.workerdelivery.adapter.application.WorkerDeliveryAdapterErrorCode;
+import com.xa.mass.workerdelivery.adapter.application.VerifiedRouteExtension;
 import com.xa.mass.workerdelivery.adapter.application.WorkerRouteVerifier;
 import com.xa.mass.workerdelivery.adapter.application.WorkerRouteVerifier.Decision;
 import com.xa.mass.workerdelivery.adapter.netty.internal.network.AdapterConnectionCloseReason;
@@ -30,6 +31,7 @@ import com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.DeliveryComman
 import com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.DeliveryReport;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelHandlerContext;
+import io.netty.util.AttributeKey;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -51,6 +53,10 @@ public final class WorkerConnectionMechanism {
     private static final String WORKER_PROPERTIES_SNAPSHOT_EVENT =
             "platform.worker.properties.snapshot";
     private static final int MAX_PROPERTIES_REPORT_BYTES = 1_000_000;
+    private static final AttributeKey<String> VERIFIED_GROUP =
+            AttributeKey.valueOf(WorkerConnectionMechanism.class, "verifiedGroup");
+    private static final AttributeKey<VerifiedRouteExtension.Route> EXTENSION_ROUTE =
+            AttributeKey.valueOf(WorkerConnectionMechanism.class, "extensionRoute");
     private static final String WORKER_SERVICEABILITY_EVIDENCE_FORWARD =
             "worker-serviceability-evidence:v1";
 
@@ -66,6 +72,7 @@ public final class WorkerConnectionMechanism {
     private final DeliveryReportDispatcher reportDispatcher;
     private final String adapterId;
     private final Duration sendTimeLimit;
+    private final VerifiedRouteExtension extension;
 
     public WorkerConnectionMechanism(
             WorkerRouteRegistry routes,
@@ -77,6 +84,16 @@ public final class WorkerConnectionMechanism {
             Duration sendTimeLimit,
             long maximumEncodedPropertiesBytes
     ) {
+        this(routes, networkServer, routeVerifier, codec, reportDispatcher, adapterId,
+                sendTimeLimit, maximumEncodedPropertiesBytes, null);
+    }
+
+    public WorkerConnectionMechanism(
+            WorkerRouteRegistry routes, NettyWorkerServer networkServer, WorkerRouteVerifier routeVerifier,
+            WorkerDeliveryCodec codec, DeliveryReportDispatcher reportDispatcher, String adapterId,
+            Duration sendTimeLimit, long maximumEncodedPropertiesBytes, VerifiedRouteExtension routeExtension
+    ) {
+        extension = routeExtension;
         this.routes = Objects.requireNonNull(routes, "routes");
         propertiesCache = new WorkerPropertiesCache(
                 maximumEncodedPropertiesBytes
@@ -124,6 +141,10 @@ public final class WorkerConnectionMechanism {
         String disconnectedWorkerId = routes.onChannelClosed(channel);
         invalidatePropertiesIfRouteForgotten(workerId);
         reportDisconnected(disconnectedWorkerId);
+        if (extension != null) {
+            var route = channel.attr(EXTENSION_ROUTE).getAndSet(null);
+            if (route != null) extension.disconnected(route);
+        }
     }
 
     void channelFailed(Channel channel, Throwable failure) {
@@ -153,6 +174,13 @@ public final class WorkerConnectionMechanism {
 
         String encodedCommand;
         try {
+            if (extension != null && command.src() == TASK && command.dst() == WORKER) {
+                switch (extension.deliver(extensionRoute(workerId, channel), command)) {
+                    case SENT -> { return DeliveryAttempt.STARTED; }
+                    case REJECTED -> { return DeliveryAttempt.UNKNOWN; }
+                    case PASS -> { }
+                }
+            }
             encodedCommand = codec.encodeDeliveryCommand(command);
         } catch (RuntimeException error) {
             closeCurrent(
@@ -379,6 +407,7 @@ public final class WorkerConnectionMechanism {
             return;
         }
 
+        if (extension != null) channel.attr(VERIFIED_GROUP).set(decision.verifiedGroupId());
         WorkerRouteRegistry.Activation activation = routes.completeVerification(workerId, channel);
         if (activation == null) {
             routes.onChannelClosed(channel);
@@ -426,6 +455,10 @@ public final class WorkerConnectionMechanism {
             logDrop("dropUnsupportedDestination", report);
             return;
         }
+        if (extension != null && (report.dst() == TASK || report.dst() == SERVER)
+                && extension.receive(extensionRoute(workerId, context.channel()), report)) {
+            return;
+        }
 
         if ((report.dst() == TASK || report.dst() == SERVER)
                 && !WORKER_COMMAND_SUCCEEDED.equals(report.messageType())
@@ -467,6 +500,28 @@ public final class WorkerConnectionMechanism {
     private static boolean isPropertiesEvent(String eventName) {
         return WORKER_PROPERTIES_UPDATED.equals(eventName)
                 || WORKER_PROPERTIES_REPLACED.equals(eventName);
+    }
+
+    private VerifiedRouteExtension.Route extensionRoute(String workerId, Channel channel) {
+        var attribute = channel.attr(EXTENSION_ROUTE);
+        var existing = attribute.get();
+        if (existing != null) return existing;
+        var route = new VerifiedRouteExtension.Route() {
+            @Override public String workerId() { return workerId; }
+            @Override public String verifiedGroupId() { return channel.attr(VERIFIED_GROUP).get(); }
+            @Override public boolean current() {
+                return channel.isActive() && routes.isCurrentConnected(workerId, channel);
+            }
+            @Override public boolean send(DeliveryCommand command) {
+                return current() && networkServer.writeText(channel, codec.encodeDeliveryCommand(command))
+                        == TextWriteAttempt.STARTED;
+            }
+            @Override public void close() {
+                networkServer.closeConnection(channel, AdapterConnectionCloseReason.TRANSPORT_ERROR);
+            }
+        };
+        var prior = attribute.setIfAbsent(route);
+        return prior == null ? route : prior;
     }
 
     private void observeProperties(Channel channel, DeliveryReport report) {

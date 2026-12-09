@@ -64,7 +64,9 @@ Hard boundaries enforced by `ServerArchitectureBoundaryTest` and `ScenarioArchit
 
 Routes, DTO fields and schema bounds live in the [committed OpenAPI snapshot](../frontend/public/reference/openapi.json).
 After changing a Controller, DTO, Tag or OpenAPI description, regenerate it via
-`./gradlew :server_jvm:exportOpenApiSnapshot` (contract tests detect drift).
+`./gradlew :server_jvm:exportOpenApiSnapshot`. Server tests check the platform API
+contract. [Boot](../server_boot_jvm/README.md) assembles the public reference and
+compares it with the committed snapshot.
 
 | Reference | Route |
 | --- | --- |
@@ -173,7 +175,7 @@ Rejections use `400/18001` (`403/12013` for denied permission). Self-edit is for
   - External `POST /api/v1/tasks/rpc` (`ensureRawChannel`, administrator-only) enforces single-Pool homogeneity (all `refill` entries must share one `poolName` → `poolKey = "pool:<poolName>"`, or `[]` → `poolKey = "none"`; mixed-pool `refill` is rejected with `400`), checks Project Pool authorization (`requirePool`) for pooled channels or Targeted scheduling authorization (`requireTargetedAccess`) for empty `refill: []` channels, reserves one active Redis slot `(projectId, ownerUserId, workerGroupId, poolKey)` in `TaskRpcChannelRegistry` (`xa_mass:<scope>:server:rpc-channel:<sha256>`), mints `rpc-<32-hex>`, and creates & approves a `PARK_WHEN_IDLE` Task (priority `0`, `maxRetryTimes=3`). Explicit `refill` (max 100, `[]` = empty, `null` = invalid) is normalized by Matching and replaces host Group defaults; omission resolves `xa.mass.task-rpc.refill-by-worker-group`. Identical normalized config returns the existing `taskId`; conflicting config on the same 4-tuple slot is rejected with `400/12006`.
   - At Item Call admission (`TaskCallSubmissionService`), Server enforces zero-Redis-I/O Project authorization (`requirePool` for pooled selectors, `requireTargetedFunction` for non-pool selectors) plus supply-consumption consistency against `descriptor.refill()` and `WorkerMatchingCatalog.capabilities(groupId)` / `targetPoolMeta(poolName)`: cross-Pool queries are rejected with `400`; empty-`refill` channels accept only authorized non-pool selectors (e.g. `workerId`); restricted `TargetPool` channels unconditionally forbid `workerId` bypass and require each Item's normalized query dimensions to be covered by at least one `RefillTarget` on the channel (`{}` covers all valid dimensions, otherwise every constrained dimension in a refill entry must be present in the query with subset values). Non-TargetPool channels (e.g. `any`) allow `workerId` targeted queries only when the Project also authorizes `workerId` under `targetedBindings` on that Group.
   - The Registry generates an in-memory candidate ID and slot key before reservation. Server constructs the complete Descriptor, including stamped attribution and channel metadata, before the first persistent slot write; invalid input cannot reserve an unreachable channel. The single-active slot is a raw management policy, not a Kernel/Group invariant, cumulative resource quota or Scenario channel identity.
-  - In-process Project Scenarios (e.g. SMS) use JVM-only `prepareServiceChannel(serviceCaller, inputOwner, taskId, request)` requiring `caller.isService()`.
+  - In-process Project Scenarios (SMS and Chat) use JVM-only `prepareServiceChannel(serviceCaller, inputOwner, taskId, request)` requiring `caller.isService()`.
   - Serializes per Task via `OperationGuard.taskMutation`. Separate Owner commits: slot reservation → Kernel creation → Server directory confirmation → Kernel approval (subject to the 100 `RUNNING`+parked soft limit, which can leave a re-preparable `PRE_REVIEW` Task). Only confirmed approval returns `200 {taskId}`; `503` retains the reserved slot for explicit retry.
   - A matching current raw slot can resume Kernel creation when the Descriptor is missing, the Project directory has no member, and Score is absent or `PRE_REVIEW`. Other Score bands, an existing directory member or an uncertain read remain unavailable. Service channels without this persistent raw claim do not repair Score-only identities. Existing Descriptors still require stored ownership and complete configuration equality before directory confirmation and approval.
 
@@ -223,9 +225,22 @@ Rejections use `400/18001` (`403/12013` for denied permission). Self-edit is for
 
 ### Managed Task Call
 
+- An in-process caller that needs an execution-time consumer can register its bounded
+  session with `TaskCallSubmissionService.submitAfterAdmission`. Registration runs
+  after the ordinary Task ownership and selector checks and before the first Kernel
+  submission. The caller owns cleanup on an unconfirmed submission and retains the
+  original message ID for reconciliation. The [source-only short SSE Scenario](../scenarios/short-sse-jvm/README.md)
+  uses this handoff and consumes the ordinary final Result by that ID.
 - `TaskCallSubmissionService` caches immutable Task descriptors (bounded, reset at capacity; missing Tasks are not cached) and uses a per-Task group commit: an idle call submits immediately; concurrent arrivals queue and batch up to 100 Items in arrival order without splitting a call, starting a **new batch before any call that repeats an earlier call's `messageId`** so repeated IDs preserve sequential semantics. One batch performs one Kernel submit + immediate Result take **only** for callers requesting observation (submit-only IDs are never consumed by another call in the batch); whole-batch failure fails every call in the batch as if submitted alone.
 - Consuming probe threads wake immediately on Pacer's best-effort `ResultObservation` (after TASK success or Dispatch-terminal failure; fallback probe intervals `50/100/250ms`). Before each Redis take, the Registry captures active waiters and acquires their fair completion gates in registration order outside its monitor: timeout first leaves the Result in Redis for a later consumer; take first delivers obtained entries before timeout marks the remainder `not_observed`. An in-flight take may delay that waiter's timeout callback until Redis returns/fails, while unrelated admissions/wakeups/timeouts never block on it; no new take starts for an already-expired waiter.
 - Accepted submission returns `200` with per-ID `succeeded | failed | not_observed` (timeout, observation saturation or shutdown mark only unresolved IDs `not_observed`, never `429`). A Dispatch-terminal failure completes its waiter without a payload; duplicate `messageId`s within one request use the latest Item and return one entry; empty takes never retract prior content. Call remains at-least-once: if submission returns `503`, retain original `messageId`s and check `results:take`.
+
+[Console Chat](../scenarios/chat-jvm/README.md) submits one Item under its exclusive
+Project service identity after checking the human caller's permission and Project.
+Its Item and mailbox carry a single-use reference. The verified physical route binds
+Task, Item and Worker before attaching the in-memory conversation to the outgoing
+WebSocket copy. The ordinary TASK lane accepts only a checked data-free completion
+receipt or a fixed failure for that Chat turn.
 
 ### RPC Result consumption and idle reclamation
 

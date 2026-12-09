@@ -46,7 +46,7 @@ class WorkerRouteVerificationBatcherTest {
         try (var batcher = new WorkerRouteVerificationBatcher(bindings, controls, identities,
                 new com.xa.mass.server.worker.preparation.WorkerProviderAdmission("supply"), 10, Duration.ofSeconds(2))) {
             batcher.start();
-            assertThat(batcher.verify("adapter", "worker", "1002").join()).isEqualTo(Decision.VERIFIED);
+            assertThat(batcher.verify("adapter", "worker", "1002").join()).isEqualTo(Decision.verified("supply"));
             assertThat(batcher.verify("adapter", "worker", "1003").join()).isEqualTo(Decision.REJECTED);
             assertThat(batcher.verify("adapter", "worker").join()).isEqualTo(Decision.REJECTED);
             assertThat(batcher.verify("different", "worker", "1002").join()).isEqualTo(Decision.REJECTED);
@@ -79,7 +79,7 @@ class WorkerRouteVerificationBatcherTest {
 
         assertThat(called.await(1, TimeUnit.SECONDS)).isTrue();
         assertThat(result.get(1, TimeUnit.SECONDS)).isEqualTo(
-                Decision.VERIFIED
+                Decision.verified("group")
         );
         assertThat(ownerThread.get().isVirtual()).isTrue();
         assertThat(ownerThread.get().getName()).isEqualTo(
@@ -137,12 +137,12 @@ class WorkerRouteVerificationBatcherTest {
         firstLookup.complete(Map.of("warmup", new WorkerDescriptor("warmup", "group", "adapter-1")));
 
         assertThat(warmup.get(1, TimeUnit.SECONDS)).isEqualTo(
-                Decision.VERIFIED
+                Decision.verified("group")
         );
         CompletableFuture.allOf(results.toArray(CompletableFuture[]::new))
                 .get(2, TimeUnit.SECONDS);
         assertThat(results).allSatisfy(result ->
-                assertThat(result.join()).isEqualTo(Decision.VERIFIED)
+                assertThat(result.join()).isEqualTo(Decision.verified("group"))
         );
         assertThat(ownerBatches.stream().skip(1).map(List::size).toList())
                 .containsExactly(100, 100, 5);
@@ -198,10 +198,10 @@ class WorkerRouteVerificationBatcherTest {
         firstLookup.complete(Map.of("warmup", new WorkerDescriptor("warmup", "group", "adapter-a")));
 
         assertThat(warmup.get(1, TimeUnit.SECONDS)).isEqualTo(
-                Decision.VERIFIED
+                Decision.verified("group")
         );
         assertThat(accepted.get(1, TimeUnit.SECONDS)).isEqualTo(
-                Decision.VERIFIED
+                Decision.verified("group")
         );
         assertThat(rejected.get(1, TimeUnit.SECONDS)).isEqualTo(
                 Decision.REJECTED
@@ -301,7 +301,7 @@ class WorkerRouteVerificationBatcherTest {
                 java.util.concurrent.TimeoutException.class
         );
         assertThat(batcher.verify("adapter-1", "worker-3")
-                .get(1, TimeUnit.SECONDS)).isEqualTo(Decision.VERIFIED);
+                .get(1, TimeUnit.SECONDS)).isEqualTo(Decision.verified("group"));
         assertThat(calls).hasValue(2);
     }
 
@@ -331,7 +331,7 @@ class WorkerRouteVerificationBatcherTest {
                 "worker-1"
         ).join()).hasCause(ownerFailure);
         assertThat(batcher.verify("adapter-1", "worker-2")
-                .get(1, TimeUnit.SECONDS)).isEqualTo(Decision.VERIFIED);
+                .get(1, TimeUnit.SECONDS)).isEqualTo(Decision.verified("group"));
         assertThat(calls).hasValue(2);
     }
 

@@ -65,6 +65,8 @@ def build(settings):
     tasks = [":distribution:server:stagePreviewServer", ":distribution:server:stagePreviewFrontend"]
     if settings["java_config"]:
         tasks.append(":distribution:server:stagePreviewHost")
+    if settings.get("chat_workers"):
+        tasks.append(":distribution:server:stagePreviewChat")
     if settings["android_count"]:
         version = version.split("-")[0]
         signature = source_signature()

@@ -1,0 +1,48 @@
+server:
+  tomcat:
+    connection-timeout: 5s
+xa:
+  mass:
+    task-retention:
+      enabled: false
+    project-assembly:
+      projects:
+        - project-id: short-sse
+          pool-bindings:
+            - pool-name: any
+              worker-group-ids: [short-sse-workers]
+    worker-assembly:
+      group-config-json: '{"short-sse-workers":{"attributes":{},"eventCodes":["extension.worker.sse.proxy"]}}'
+    worker-matching:
+      groups:
+        short-sse-workers:
+          pools: [any]
+          functions: [worker.any]
+    kernel-pacer:
+      preset: SCENARIO_LAB
+    worker-delivery:
+      adapter:
+        instances:
+          proof-websocket:
+            type: WEBSOCKET
+            listen-host: 127.0.0.1
+            listen-port: ${proof.ws}
+            command-backoff-min: 10ms
+            command-backoff-step: 10ms
+            command-backoff-max: 100ms
+            command-consume-limit: 100
+            command-retry-capacity: 100
+            report-backoff: 100ms
+            report-queue-capacity: 1000
+            reconnect-verification-retention: 10m
+            maximum-disconnected-workers: 100
+            maximum-encoded-properties-bytes: 1048576
+            send-time-limit: 5s
+            shutdown-timeout: 5s
+    worker-endpoints:
+      defaults:
+        WEBSOCKET: proof-websocket
+      endpoints:
+        proof-websocket:
+          transport-type: WEBSOCKET
+          public-uri: ws://127.0.0.1:${proof.ws}/api/v1/worker-delivery/websocket

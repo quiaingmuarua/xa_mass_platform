@@ -68,12 +68,18 @@ public final class TaskCallSubmissionService {
     record SubmittedCall(List<String> messageIds, Map<String, TaskItemResult> observed, long observationStarted) {}
 
     public List<String> submit(TaskCaller caller, String inputOwner, String taskId, List<TaskItemRequest> items) {
-        return submit(caller, inputOwner, taskId, items, false).messageIds();
+        return submit(caller, inputOwner, taskId, items, false, () -> {}).messageIds();
+    }
+
+    /** Register a bounded in-process consumer after authorization, before any Item can execute. */
+    public void submitAfterAdmission(TaskCaller caller, String inputOwner, String taskId,
+            List<TaskItemRequest> items, Runnable beforeSubmission) {
+        submit(caller, inputOwner, taskId, items, false, beforeSubmission);
     }
 
     /** Submits a synchronous Item Call and consumes its already stored Results once. */
     SubmittedCall submitCall(TaskCaller caller, String inputOwner, String taskId, List<TaskItemRequest> items) {
-        return submit(caller, inputOwner, taskId, items, true);
+        return submit(caller, inputOwner, taskId, items, true, () -> {});
     }
 
     /** Evicts a cached immutable descriptor when a raw RPC channel is closed or retired. */
@@ -84,7 +90,8 @@ public final class TaskCallSubmissionService {
     }
 
     private SubmittedCall submit(
-            TaskCaller caller, String inputOwner, String taskId, List<TaskItemRequest> items, boolean observe) {
+            TaskCaller caller, String inputOwner, String taskId, List<TaskItemRequest> items, boolean observe,
+            Runnable beforeSubmission) {
         if (taskId == null || taskId.isBlank()) {
             throw invalid("taskId must be non-blank");
         }
@@ -109,6 +116,7 @@ public final class TaskCallSubmissionService {
         }
         // No mutation until every original input has passed Matching admission.
         List<String> messageIds = List.copyOf(latest.keySet());
+        beforeSubmission.run();
         TaskCallSubmissionBatcher.BatchOutcome outcome;
         try {
             outcome = batcher.submit(taskId, List.copyOf(latest.values()), observe);

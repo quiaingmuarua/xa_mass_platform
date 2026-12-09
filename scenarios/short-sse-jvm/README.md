@@ -1,0 +1,70 @@
+# Internal short SSE Scenario
+
+This source workload connects an HTTP caller, a scheduled Java Worker and a
+controlled SSE upstream. The caller uses the Scenario's HTTP endpoint on a
+single local Runtime. The Java Worker lives in a separate process, prepares its
+identity and uses the real WebSocket Adapter. The proof assembly and Worker
+launcher live outside the production Boot and SDK distributions.
+
+## Call and execution
+
+1. An administrator registers the proof Group and its event
+   `extension.worker.sse.proxy`, enables the `any` Pool, grants the Project
+   access to it and prepares a raw RPC channel for its owner. The Worker is
+   online before the call. Group selection uses `worker.any`.
+2. The caller supplies its Bearer access key to
+   `POST /api/v1/internal/short-sse/{callId}`. Use a fresh UUID for the call.
+   The Server assigns each admission its own Item message ID and returns it
+   in `X-XA-Message-Id`. The JSON body contains `taskId` and `source`. The Worker resolves
+   the source name only under the upstream origin configured when it starts.
+3. The Server checks raw Task ownership and selector admission. Before
+   scheduling the Item it registers one bounded, in-memory session with a
+   private stream ID. At physical delivery, the Adapter binds the first
+   eligible Command, its opaque forward and the verified connection to this
+   session. Kernel matches the Command context to the registered Task, Item
+   and Worker, returning only the identity match. Another dispatch attempt or a replacement connection cannot take
+   it over. A caller facing uncertain submission retains the original message
+   ID for reconciliation.
+4. The Worker sends one data report per complete UTF-8 SSE event while its
+   Handler is still executing. The Server accepts contiguous sequence numbers
+   starting at one. The Scenario flushes a `data` event containing `seq` and
+   `data` to the caller for each admitted report. Multiline SSE data uses LF
+   between its data lines. No per-chunk Redis record is created.
+5. The Worker returns a small receipt by the ordinary TASK Result path. A
+   single consumer observes that message's Result. A successful `complete`
+   event requires the bound stream ID, contiguous flushed sequence, total
+   bytes and SHA256 to match. The hash covers the concatenated UTF-8 data
+   strings. Failure produces an `error` event when the response is still
+   writable. EOF without a `complete` event is incomplete, including after a
+   prefix was delivered.
+6. The same caller may send `DELETE /api/v1/internal/short-sse/{callId}` to
+   close the session and cancel the upstream on the original connection.
+   A write error, lost route or deadline also ends the stream. Subsequent
+   Worker availability and the original Item state are separate observations.
+
+The shared dispatch deadline is five seconds **from the scheduling round**.
+The Worker uses the remaining budget for upstream I/O and shutdown. Sessions
+waiting for a bind expire after ten seconds. At most 64 calls can be active.
+An event is limited to 32 KiB of UTF-8 data, with a 64-byte queue charge per
+event. Per-stream and aggregate queue budgets are 64 KiB and 256 KiB
+respectively and include the frame currently being written. Overflow fails
+the affected call. A blocked writer keeps its call slot and in-flight bytes
+until it exits. Administrator-only `GET /api/v1/internal/short-sse/metrics`
+reports active sessions, reserved call slots, high-water marks, overflows, duplicate bind
+rejections and final receipts observed.
+
+## Verification
+
+Run from the repository root, with real Redis available for the boundary task:
+
+```shell
+./gradlew :scenarios:short-sse-jvm:test
+./gradlew :scenarios:short-sse-jvm:shortSseBoundaryTest
+```
+
+The source proof uses an independent HTTP caller and a streaming proxy. The
+upstream waits for the caller to observe the first event before it proceeds.
+Five further cases exercise interleaved UTF-8 framing, authorization and
+binding, slow writes and cancellation, reconnection and receipt integrity,
+and deadline cleanup. The test uses an isolated Redis scope and leaves a
+separate JUnit result for each of the six cases. See [Runtime Boundary](../../doc/testing/proof-registry.md#runtime_boundary).

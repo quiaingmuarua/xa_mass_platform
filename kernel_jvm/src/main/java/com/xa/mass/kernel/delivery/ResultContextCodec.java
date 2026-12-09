@@ -33,6 +33,17 @@ public final class ResultContextCodec {
         }
     }
 
+    /** Match an already-decided Command to its Task, Item and physical Worker without exposing its lease. */
+    public boolean matchesExecution(String forward, String taskId, String messageId, String workerId) {
+        return decodeForRouting(forward).filter(context -> context.taskId().equals(taskId)
+                && context.messageId().equals(messageId) && context.workerId().equals(workerId)).isPresent();
+    }
+
+    /** Classify late execution evidence by the event originally bound into its opaque context. */
+    public boolean isExecutionEvent(String forward, String event) {
+        return decodeForRouting(forward).filter(context -> event.equals(context.messageEventName())).isPresent();
+    }
+
     public Optional<RoutedResultContext> decodeForRouting(String value) {
         if (value == null) {
             return Optional.empty();

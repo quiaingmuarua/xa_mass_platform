@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, inject } from "vue";
 import { useRoute } from "vue-router";
 import {
   Collection,
@@ -8,9 +8,11 @@ import {
   Link,
   Message,
   ChatDotRound,
+  ChatLineRound,
   Tickets,
   User
 } from "@element-plus/icons-vue";
+import { chatSessionKey } from "@/chat/session";
 import { useSmsAvailability } from "@/sms/availability";
 import { useMessageAvailability } from "@/message-campaigns/availability";
 import { useBatchChecks } from "@/batch-checks/context";
@@ -20,6 +22,7 @@ const allowed = (permission: Permission) =>
   canUseConsole(consoleIdentity.current.value, permission);
 const emit = defineEmits<{ navigate: [] }>();
 const route = useRoute();
+const chat = inject(chatSessionKey, undefined);
 const sms = useSmsAvailability();
 const smsEnabled = computed(() => sms.state.value.status === "enabled");
 const messages = useMessageAvailability();
@@ -59,6 +62,7 @@ const messagesEnabled = computed(() =>
     </template>
     <template
       v-if="
+        (allowed('chat.use') && chat?.availability.value === 'enabled') ||
         (allowed('sms.use') && smsEnabled) ||
         (allowed('messages.use') && messagesEnabled) ||
         (allowed('batch-checks.tasks') && batchChecksEnabled)
@@ -67,6 +71,13 @@ const messagesEnabled = computed(() =>
       <span class="runtime-navigation__eyebrow runtime-navigation__eyebrow--section"
         >SCENARIOS</span
       >
+      <router-link
+        v-if="allowed('chat.use') && chat?.availability.value === 'enabled'"
+        class="runtime-navigation__link"
+        to="/chat"
+      >
+        <el-icon><ChatLineRound /></el-icon><span>Chat</span>
+      </router-link>
       <router-link
         v-if="allowed('sms.use') && smsEnabled"
         class="runtime-navigation__link"
@@ -142,6 +153,14 @@ const messagesEnabled = computed(() =>
       </router-link>
     </template>
   </nav>
+  <div
+    v-if="allowed('chat.use') && chat?.availability.value === 'unavailable'"
+    class="runtime-sidebar__note"
+    role="status"
+  >
+    <p>Chat 可用性未确认</p>
+    <el-button size="small" @click="chat.load(true)">重试 Chat 可用性</el-button>
+  </div>
   <div
     v-if="allowed('sms.use') && sms.state.value.status === 'unavailable'"
     class="runtime-sidebar__note"

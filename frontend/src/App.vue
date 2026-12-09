@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ChatSessionProvider from "@/chat/ChatSessionProvider.vue";
 import zhCn from "element-plus/es/locale/lang/zh-cn";
 import { onMounted, provide } from "vue";
 import { consoleIdentity, consoleUserSource } from "@/console-identity";
@@ -14,11 +15,13 @@ if (consoleUserSource instanceof MockUserDirectorySource)
 <template>
   <el-config-provider :locale="zhCn">
     <router-view v-slot="{ Component, route }">
-      <component
-        :is="Component"
-        v-if="isPublicRoute(route) || consoleIdentity.current.value"
-        :key="isPublicRoute(route) ? 'public' : consoleIdentity.generation.value"
-      />
+      <component :is="Component" v-if="isPublicRoute(route)" key="public" />
+      <ChatSessionProvider
+        v-else-if="consoleIdentity.current.value"
+        :key="consoleIdentity.generation.value"
+      >
+        <component :is="Component" />
+      </ChatSessionProvider>
     </router-view>
   </el-config-provider>
 </template>

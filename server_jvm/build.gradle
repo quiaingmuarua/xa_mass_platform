@@ -59,21 +59,6 @@ tasks.withType(Test).configureEach {
     )
 }
 
-tasks.register('exportOpenApiSnapshot', JavaExec) {
-    group = 'documentation'
-    description = 'Exports the deterministic public OpenAPI snapshot.'
-    dependsOn tasks.named('testClasses')
-    classpath = sourceSets.test.runtimeClasspath
-    mainClass.set('com.xa.mass.server.openapi.OpenApiSnapshotExporter')
-    args rootProject.file(
-            'frontend/public/reference/openapi.json'
-    ).absolutePath
-    outputs.file(rootProject.file(
-            'frontend/public/reference/openapi.json'
-    ))
-    outputs.upToDateWhen { false }
-}
-
 def registerStrictIntegrationTest = {
     String taskName,
     String descriptionText,

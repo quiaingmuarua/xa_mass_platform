@@ -131,6 +131,13 @@ archive/expiry proof and SMS business claims remain separate.
 
 ## runtime_boundary
 
+The [internal short SSE Scenario](../../scenarios/short-sse-jvm/README.md) runs six named
+source acceptance cases against an isolated Runtime, Redis, WebSocket Worker and controlled upstream.
+The independent HTTP caller verifies first-event delivery while the Handler is still running,
+framing and call isolation, authorization and single binding, bounded slow writes and cancellation,
+disconnect and receipt integrity, and deadline cleanup. Each case records its stage, safe counts
+and cleanup verdict. This proof covers the existing short execution window.
+
 Worker cooldown traverses administrator HTTP, persisted control, live Adapter
 revocation, mixed Prepare outcomes, explicit release and a recovered finite Any
 Task. It checks saved Item query, actual executor, raw Result, terminal Item/Task
@@ -290,6 +297,11 @@ physical effects. State and permission edge cases remain Android Host tests.
 - **Nonclaims:** implementation behavior, Runtime state, successful Worker execution or a fresh passing result from any behavioral proof.
 
 ## product_coexistence
+
+The [Chat browser proof](../../integrations/chat-preview/README.md) drives Chromium against the verified
+Preview. It observes the first chunk before upstream release, checks two browser conversations and
+continues one on a different authenticated Worker. A private Redis command observer checks transient
+and retained traffic for synthetic prompt, reply, error and credential markers.
 
 Product Coexistence and SMS Reception Preview consume the same verified Preview
 ZIP when selected together in Proof CI. Each records its own receipt for the

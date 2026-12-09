@@ -15,20 +15,26 @@ public interface WorkerRouteVerifier {
                 : java.util.concurrent.CompletableFuture.completedFuture(Decision.REJECTED);
     }
 
-    record Decision(Status status, Long cooldownUntilMillis) {
-        public static final Decision VERIFIED = new Decision(Status.VERIFIED, null);
-        public static final Decision REJECTED = new Decision(Status.REJECTED, null);
+    record Decision(Status status, Long cooldownUntilMillis, String verifiedGroupId) {
+        public static final Decision VERIFIED = new Decision(Status.VERIFIED, null, null);
+        public static final Decision REJECTED = new Decision(Status.REJECTED, null, null);
 
         public Decision {
             Objects.requireNonNull(status, "status");
+            if (verifiedGroupId != null && (status != Status.VERIFIED || verifiedGroupId.isBlank()))
+                throw new IllegalArgumentException("Only a verified decision can identify a Group");
             if ((status == Status.COOLDOWN) != (cooldownUntilMillis != null)
                     || (cooldownUntilMillis != null && cooldownUntilMillis <= 0)) {
                 throw new IllegalArgumentException("Cooldown requires a positive deadline only");
             }
         }
 
+        public static Decision verified(String group) {
+            return new Decision(Status.VERIFIED, null, Objects.requireNonNull(group));
+        }
+
         public static Decision cooldown(long untilMillis) {
-            return new Decision(Status.COOLDOWN, untilMillis);
+            return new Decision(Status.COOLDOWN, untilMillis, null);
         }
     }
 

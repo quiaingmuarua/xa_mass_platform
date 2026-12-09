@@ -1,0 +1,99 @@
+package com.xa.mass.shortsse;
+
+import static com.xa.mass.workerdelivery.adapter.application.VerifiedRouteExtension.Dispatch.*;
+import static com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.DeliveryEndpoint.*;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.xa.mass.workerdelivery.adapter.application.VerifiedRouteExtension;
+import com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.DeliveryCommand;
+import com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.DeliveryReport;
+import java.util.ArrayList;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+
+class ShortSseRoutesTest {
+    private final RecordingIngress receiver = new RecordingIngress();
+    private final ShortSseRoutes routes = new ShortSseRoutes(receiver);
+    private final Route original = new Route("worker-1");
+    private final DeliveryCommand command = command("opaque-forward");
+    private final DeliveryReport data = DeliveryReport.create(WORKER, "worker-1", SERVER, "platform.worker.stream.data",
+            "", "{\"streamId\":\"session\",\"seq\":1,\"data\":\"hello\"}", command.forward());
+    private final DeliveryReport result = DeliveryReport.fromCommand(command, WORKER, "worker-1",
+            "platform.worker.command.succeeded", "", "receipt");
+
+    @Test
+    void onlyTheFirstSchedulerCommandCanStartTheUpstream() {
+        var other = new Route("worker-2");
+        assertThat(routes.deliver(original, command)).isEqualTo(SENT);
+        assertThat(routes.deliver(original, command)).isEqualTo(REJECTED);
+        assertThat(routes.deliver(other, command("retry-forward"))).isEqualTo(REJECTED);
+        assertThat(original.writes).containsExactly(command);
+        assertThat(other.writes).isEmpty();
+        assertThat(routes.receive(other, data)).isTrue();
+        assertThat(routes.receive(other, result)).isTrue();
+        assertThat(receiver.data).isEmpty();
+        assertThat(routes.receive(original, data)).isTrue();
+        assertThat(receiver.data).containsExactly("1:hello");
+        // Valid final Report must continue to the normal TASK owner.
+        assertThat(routes.receive(original, result)).isFalse();
+    }
+
+    @Test
+    void replacedRouteCannotSupplyLateDataOrFinalEvidenceForTheActiveStream() {
+        assertThat(routes.deliver(original, command)).isEqualTo(SENT);
+        original.current = false;
+        var replacement = new Route(original.workerId());
+        assertThat(routes.receive(original, data)).isTrue();
+        assertThat(routes.receive(replacement, data)).isTrue();
+        assertThat(routes.receive(original, result)).isTrue();
+        assertThat(routes.receive(replacement, result)).isTrue();
+        assertThat(receiver.data).isEmpty();
+        routes.disconnected(original);
+        routes.disconnected(original);
+        assertThat(receiver.failures).containsExactly("worker-disconnected");
+        assertThat(routes.deliver(replacement, command("retry-forward"))).isEqualTo(REJECTED);
+    }
+
+    @Test
+    void cancellationSendsOneControlOnTheOriginalRouteAndRejectsLaterData() {
+        assertThat(routes.deliver(original, command)).isEqualTo(SENT);
+        receiver.control.run();
+        receiver.control.run();
+        assertThat(original.writes).hasSize(2);
+        var cancel = original.writes.getLast();
+        assertThat(cancel.messageType()).isEqualTo("worker.stream.cancel");
+        assertThat(cancel.forward()).isEqualTo(command.forward());
+        assertThat(routes.receive(original, data)).isTrue();
+        assertThat(receiver.data).isEmpty();
+    }
+
+    private static DeliveryCommand command(String forward) {
+        return DeliveryCommand.create(TASK, WORKER, "extension.worker.sse.proxy",
+                System.currentTimeMillis() + 5000, "{\"streamId\":\"session\"}", forward);
+    }
+
+    private static final class RecordingIngress implements ExecutionStreamIngress, ExecutionStreamIngress.Binding {
+        final List<String> data = new ArrayList<>(), failures = new ArrayList<>();
+        Control control;
+
+        @Override public Binding bind(String id, String worker, String forward, long deadline, Control control) {
+            if (this.control != null || !"session".equals(id)) return null;
+            this.control = control;
+            return this;
+        }
+        @Override public void data(long seq, String value) { data.add(seq + ":" + value); }
+        @Override public void failed(String reason) { failures.add(reason); }
+    }
+
+    private static final class Route implements VerifiedRouteExtension.Route {
+        final List<DeliveryCommand> writes = new ArrayList<>();
+        final String workerId;
+        boolean current = true;
+        Route(String workerId) { this.workerId = workerId; }
+        @Override public String verifiedGroupId() { return "short-sse-workers"; }
+        @Override public String workerId() { return workerId; }
+        @Override public boolean current() { return current; }
+        @Override public boolean send(DeliveryCommand command) { return writes.add(command); }
+        @Override public void close() { current = false; }
+    }
+}

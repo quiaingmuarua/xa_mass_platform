@@ -63,7 +63,7 @@ class ScenarioCompositionIntegrationTest {
             assertThat(directoryHttp.statusCode()).isEqualTo(200);
             if (preview) {
                 assertThat(directoryHttp.body())
-                        .contains("\"projectId\":\"sms\"", "\"projectId\":\"messages\"", "\"projectId\":\"batch-checks\"")
+                        .contains("\"projectId\":\"sms\"", "\"projectId\":\"messages\"", "\"projectId\":\"batch-checks\"", "\"projectId\":\"chat\"")
                         .doesNotContain("\"projectId\":\"default\"");
                 var capabilityHttp = get(client, base, "/api/v1/projects/batch-checks/worker-groups");
                 assertThat(capabilityHttp.statusCode()).isEqualTo(200);
@@ -80,13 +80,15 @@ class ScenarioCompositionIntegrationTest {
             assertThat(java.nio.file.Files.exists(Path.of(storage.get("xa.mass.scenarios.batch-checks.configuration.path").toString()))).isEqualTo(preview);
             assertThat(java.nio.file.Files.exists(Path.of(storage.get("xa.mass.scenarios.batch-checks.configuration.path") + ".lock"))).isEqualTo(preview);
             assertThat(context.getBeansOfType(com.xa.mass.workermatching.QualifiedCountryDefinition.class)).hasSize(preview ? 1 : 0);
-            assertThat(context.getBeansOfType(com.xa.mass.server.project.ProjectDefinition.class)).hasSize(preview ? 2 : 0);
-            assertThat(context.getBeansOfType(com.xa.mass.server.project.ProjectWorkerRequirements.class)).hasSize(preview ? 2 : 0);
+            assertThat(context.getBeansOfType(com.xa.mass.server.project.ProjectDefinition.class)).hasSize(preview ? 3 : 0);
+            assertThat(context.getBeansOfType(com.xa.mass.server.project.ProjectWorkerRequirements.class)).hasSize(preview ? 3 : 0);
             if (preview) {
                 assertThat(context.getBean(com.xa.mass.server.project.ProjectAssemblyProperties.class).projects())
                         .extracting(com.xa.mass.server.project.ProjectDefinition::projectId).containsExactly("sms");
                 assertThat(context.getBeansOfType(com.xa.mass.server.project.ProjectDefinition.class).values())
-                        .extracting(com.xa.mass.server.project.ProjectDefinition::projectId).containsExactlyInAnyOrder("messages", "batch-checks");
+                        .extracting(com.xa.mass.server.project.ProjectDefinition::projectId).containsExactlyInAnyOrder("messages", "batch-checks", "chat");
+                var chat = context.getBean(com.xa.mass.server.project.ProjectDirectory.class).require("chat");
+                assertThat(chat.workerGroupIds()).containsExactly("chat-workers");
                 var messageSupply = context.getBean(com.xa.mass.workermatching.QualifiedCountryDefinition.class);
                 assertThat(messageSupply).isEqualTo(new com.xa.mass.workermatching.QualifiedCountryDefinition(
                         "messaging", "worker.messaging.available", "worker.messaging.phone", "messaging.enabled", "true", "country"));
@@ -143,21 +145,23 @@ class ScenarioCompositionIntegrationTest {
             assertThat(get(client, base, "/api/v1/sms/catalog").statusCode()).isEqualTo(sms ? 200 : 404);
             assertThat(get(client, base, "/api/v1/messages/catalog").statusCode()).isEqualTo(messages ? 200 : 404);
             assertThat(get(client, base, "/api/v1/batch-checks/catalog").statusCode()).isEqualTo(preview ? 200 : 404);
+            assertThat(get(client, base, "/api/v1/chat/catalog").statusCode()).isEqualTo(preview ? 200 : 404);
             String openapi = get(client, base, "/v3/api-docs").body();
             assertThat(openapi.contains("/api/v1/sms/catalog")).isEqualTo(preview);
             assertThat(openapi.contains("/api/v1/messages/catalog")).isEqualTo(preview);
             assertThat(openapi.contains("/api/v1/batch-checks/catalog")).isEqualTo(preview);
+            assertThat(openapi.contains("/api/v1/chat/turns/{turnId}")).isEqualTo(preview);
             String index = get(client, base, "/").body();
             assertThat(index).contains("/static/js/");
             DocumentationDelivery.verify(client, base);
-            for (String page : List.of("/sms", "/sms/", "/sms/metrics", "/messages", "/messages/",
+            for (String page : List.of("/chat", "/chat/", "/sms", "/sms/", "/sms/metrics", "/messages", "/messages/",
                     "/messages/tasks/example", "/messages/tasks/example/", "/batch-checks", "/batch-checks/",
                     "/batch-checks/tasks/example", "/batch-checks/tasks/example/")) {
                 var response = get(client, base, page);
                 assertThat(response.statusCode()).as(page).isEqualTo(200);
                 assertThat(response.body()).isEqualTo(index);
             }
-            for (String unknown : List.of("/messages/unknown", "/messages/assets/missing.js", "/messages/campaigns/id/extra",
+            for (String unknown : List.of("/chat/unknown", "/api/v1/chat/unknown", "/messages/unknown", "/messages/assets/missing.js", "/messages/campaigns/id/extra",
                     "/api/v1/messages/unknown", "/api/v1/sms/unknown", "/static/missing.js",
                     "/batch-checks/unknown", "/batch-checks/tasks/example/extra", "/batch-checks/assets/missing.js", "/api/v1/batch-checks/unknown"))
                 assertThat(get(client, base, unknown).statusCode()).as(unknown).isEqualTo(404);

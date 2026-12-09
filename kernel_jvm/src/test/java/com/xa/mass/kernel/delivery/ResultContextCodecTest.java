@@ -15,6 +15,16 @@ class ResultContextCodecTest {
     private final ResultContextCodec codec = new ResultContextCodec();
 
     @Test
+    void matchesOnlyTheClaimedTaskItemAndWorker() {
+        var forward = context("123");
+        assertTrue(codec.matchesExecution(forward, "task-1", "message-1", "worker-1"));
+        assertFalse(codec.matchesExecution(forward, "other", "message-1", "worker-1"));
+        assertFalse(codec.matchesExecution(forward, "task-1", "other", "worker-1"));
+        assertFalse(codec.matchesExecution(forward, "task-1", "message-1", "other"));
+        assertFalse(codec.matchesExecution("malformed", "task-1", "message-1", "worker-1"));
+    }
+
+    @Test
     void decodesGoldenContextAndIgnoresUnknownFields() {
         var decoded = codec.decodeForRouting("""
                 {

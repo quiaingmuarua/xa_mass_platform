@@ -207,8 +207,10 @@ class TaskCallSubmissionServiceTest {
         when(matching.normalizeQuery(anyString(),any())).thenThrow(new IllegalStateException("unavailable"));
         var service = new TaskCallSubmissionService(submission, catalog, new TaskItemMapper(), matching, mock(TaskRuntime.class), mock(ProjectDirectory.class));
         var item = new TaskItemRequest("id", "event", Map.of(), 5, 1000L, new WorkerQuery("worker.any", Map.of()));
-        assertThatThrownBy(() -> service.submit(CALLER, "raw", "task", List.of(item))).isInstanceOf(ServerException.class);
-        verifyNoInteractions(submission);
+        var beforeSubmission = mock(Runnable.class);
+        assertThatThrownBy(() -> service.submitAfterAdmission(CALLER, "raw", "task", List.of(item),
+                beforeSubmission)).isInstanceOf(ServerException.class);
+        verifyNoInteractions(submission, beforeSubmission);
         verify(matching).normalizeQuery("group", item.workerSelector());
         verifyNoMoreInteractions(matching);
     }
