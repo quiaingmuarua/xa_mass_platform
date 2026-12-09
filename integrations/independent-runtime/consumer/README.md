@@ -108,9 +108,9 @@ The historical 4.15 Release retains its original local example.
    through the Java Worker SDK, reports its cohort and records its assigned Worker ID. The
    Handler sums integer amounts in minor units and records the nonce and total
    at the executing Host.
-3. In local mode the administrator runs `bind` once both Hosts are running.
-   The caller observes their exact Worker IDs in HOT scheduling state, creates
-   a TARGET Pool over `cohort` and tries to prepare the channel for A. The
+3. In local mode `bind` uses A's key to observe both Hosts' exact Worker IDs
+   in HOT scheduling state. The administrator creates a TARGET Pool over
+   `cohort` and tries to prepare the channel for A. The
    Server rejects the unbound Pool with HTTP 400 and code 12001. The caller
    updates the same Project, retaining its original Targeted binding and adding
    the new Pool. Preparing the same supply now returns a channel ID.
@@ -119,11 +119,15 @@ The historical 4.15 Release retains its original local example.
    example provisions its Pool and channel before starting the two Hosts.
 4. The caller's `execute` command uses the operator key and the registered
    event `extension.worker.invoice.total`. It verifies blue and amber routing
-   against the observed IDs and Host records. In local mode it compares the
-   executing Worker identities with the ones observed before binding. It checks rejection of an admin
-   operation and of a direct Worker ID selector on this channel. One invoice
-   waits for the caller to release it, so the caller observes `not_observed`
-   and then takes the completed result with its original message ID.
+   against the pre-binding Worker IDs in local mode and the observed HOT IDs
+   in GCP mode. Both routes also check the Host receipts. The caller checks
+   rejection of an admin operation and of a direct Worker ID selector. For
+   the delayed invoice, the blue Handler records its Worker ID and invoice
+   nonce on entry. A verifies that witness and checks that the Result is still
+   `not_observed` while the Handler is waiting. A releases the Handler, takes
+   the Result by its original message ID and verifies that a second take is empty.
+   The execution receipt records these checks under `pendingWhileHandlerHeld`
+   and `delayedTakeVerified`.
 
 For your own application, put the Handler and input validation in the Worker
 project and the business request and result interpretation in the caller

@@ -493,16 +493,19 @@ def pool_selection(run):
             "independentRecipientAndSenderCountries": True, "anyMessagingSend": True}
 
 
-def lifecycle(run):
-    run.phase_deadline = time.monotonic() + 180
+def lifecycle(run, worker_id=None):
     begin_stage(run, "lifecycle-supply-preconditions")
-    listener = sms_wait(run, sms_create(run), "WAITING")
-    require(run.input_workers_by_id[listener["workerId"]]["workerGroupId"] == "demo-sim", "SMS used another Group")
+    if worker_id is None:
+        run.phase_deadline = time.monotonic() + 180
+        worker_id = sms_wait(run, sms_create(run), "WAITING")["workerId"]
+    target = run.input_workers_by_id[worker_id]
+    require(target["workerGroupId"] == "demo-sim", "SMS used another Group")
     begin_stage(run, "lifecycle-old-run-send")
     http(run.host, "/lab/v1/messages/receipts:hold", {"enabled": True})
-    value, _ = directed_control_task(run, listener["workerId"], "old-run", 1)
+    value, _ = directed_control_task(run, worker_id, "old-run", 1)
     value, rows = sent(run, value)
-    target = next(w for w in all_pages(run.host, "/lab/v1/messages/inventory") if w["workerId"] == rows[0]["workerId"])
+    require(rows[0]["workerId"] == worker_id and rows[0]["id"] == value["rawMessageIds"][0],
+            "Pre-restart send missed the original shared Worker or Item")
     control = f'/lab/v1/messages/workers/{target["workerGroupId"]}/{target["replicaKey"]}'
     begin_stage(run, "lifecycle-stopped-run-receipt")
     receipt_id = delivered_id(run, rows[0])
@@ -526,9 +529,11 @@ def lifecycle(run):
             require(error.code == 404, "Unexpected old observation response")
     begin_stage(run, "lifecycle-new-run-send")
     http(run.host, "/lab/v1/messages/receipts:hold", {"enabled": True})
-    fresh, _ = directed_control_task(run, target["workerId"], "new-run", 1)
+    fresh, _ = directed_control_task(run, worker_id, "new-run", 1)
     fresh, fresh_rows = sent(run, fresh)
-    require(fresh_rows[0]["workerId"] == rows[0]["workerId"], "Restart changed Worker identity")
+    require(fresh_rows[0]["workerId"] == worker_id, "Restart changed Worker identity")
+    require(fresh_rows[0]["id"] == fresh["rawMessageIds"][0] and fresh_rows[0]["id"] != rows[0]["id"]
+            and fresh["taskId"] != value["taskId"], "New run did not execute a fresh Task and Item")
     begin_stage(run, "lifecycle-new-run-receipt")
     began = release_delivered(run, fresh_rows[0])
     checkpoint = observe_receipt(run, fresh, fresh_rows[0], "DELIVERED", began)
@@ -536,7 +541,8 @@ def lifecycle(run):
     require(campaign_messages(run, value)[0]["status"] == "SENT", "Product fabricated outcome for old run")
     old_result = http(run.url, f'/api/v1/tasks/{value["taskId"]}/results:load', [rows[0]["id"]])[rows[0]["id"]]
     require(json.loads(old_result["opaqueResultPayload"])["status"] == "SENT", "Old run Result changed")
-    return {"passed": True, "workers": 12, "reporterRebound": False, "oldObservationReleased": True,
+    return {"passed": True, "workers": 12, "workerId": worker_id, "beforeRestartMessageId": rows[0]["id"],
+            "afterRestartMessageId": fresh_rows[0]["id"], "reporterRebound": False, "oldObservationReleased": True,
             "oldResultRetained": True, "newRunCheckpoint": checkpoint}
 
 
@@ -938,6 +944,8 @@ def execute_scenario(run, scenario, output):
             action = {"functional": functional, "pool-selection": pool_selection,
                       "lifecycle": lifecycle, "load-1k": load_1k, "messages-send-100k": messages_send_100k}[scenario]
             result.update(action(run))
+            if scenario == "functional":
+                result["lifecycle"] = lifecycle(run, result["sharedWorkerId"])
             if small:
                 begin_stage(run, "shutdown")
         if small:

@@ -59,14 +59,15 @@ public final class NightlyWorker {
             if (!(amount instanceof Number value)) throw new IllegalArgumentException("Expected numeric amount");
             sum = Math.addExact(sum, new BigDecimal(value.toString()).longValueExact());
         }
+        String id = worker.snapshot().workerId();
         if (Boolean.TRUE.equals(input.get("delayed"))) {
+            record(nonce + "-entered", Map.of("cohort", cohort, "workerId", id, "nonce", nonce));
             long deadline = System.nanoTime() + Duration.ofSeconds(30).toNanos();
             while (!Files.exists(evidence.resolve("release-delayed"))) {
                 if (System.nanoTime() >= deadline) throw new IllegalStateException("Delayed invoice was not released");
                 Thread.sleep(25);
             }
         }
-        String id = worker.snapshot().workerId();
         record(nonce, Map.of("cohort", cohort, "workerId", id, "nonce", nonce, "total", sum));
         return Jsons.toJson(Map.of("workerId", id, "nonce", nonce, "total", sum));
     }

@@ -8,7 +8,7 @@ Status: current repository proof-lane registry entrypoint.
 | --- | --- |
 | An Owner's validation, storage operation, API contract or user interface | JVM Contracts, Redis Owner, Android Host, Frontend and Docs Contract own their respective checks. |
 | Execution across scheduling and delivery Owners | [Runtime Boundary](doc/testing/proof-registry.md#runtime_boundary) follows real Tasks across the assembled system. [Worker Dynamic Matching](integrations/worker-dynamic-matching/README.md) changes live eligibility and verifies execution and Host identity after restart. |
-| A developer's ability to extend a running platform using the published SDK | [Independent Runtime Consumer](doc/testing/proof-registry.md#independent_consumer) runs an external Caller and two Workers. The local candidate proves online Pool registration and Project authorization. |
+| A developer's ability to extend a running platform using the published SDK | [Independent Runtime Consumer](doc/testing/proof-registry.md#independent_consumer) starts with two Provider Workers already online. The same RPC preparation goes from denied to admitted after the Project binding changes. The Consumer reconciles each invoice with the selected Worker's receipt and takes a delayed result by its original message ID. |
 | A delivered product or Android application | Product Coexistence and SMS Reception Preview run their own business assertions on one verified Preview ZIP. Android APK Assembly builds the external app; [Android Worker Proof](integrations/android-worker-proof/README.md) exercises it on the Emulator. |
 | Behavior under load, faults or prolonged execution | [Loaded Recovery](integrations/worker-loaded-recovery/README.md), [Convergence Health](integrations/worker-convergence-health/README.md), the 1k Dynamic Matching run and Scenario Nightly cover recovery, perturbation and retention. Worker Call Performance measures trends, A/B comparisons and explicitly selected external workloads. |
 | The deployed service | Staging Hourly Canary checks the standing fleet and product workloads. Independent Consumer in GCP mode checks whether a new runner can supply Workers to the deployed channel. |
@@ -94,17 +94,17 @@ restart. Boot's external deployment fixture separately exercises removal, Group
 rebinding and protocol replacement across restarts in fresh scopes, checking
 raw execution and CSV in each world.
 
-[Scenario Coexistence](integrations/scenario-coexistence/README.md) runs `functional`,
-`pool-selection` and `lifecycle` once against the freshly extracted Preview ZIP in PR CI
-(with `functional` checking documentation delivery once against the packaged frontend);
-local source staging uses the same `run_proof.py` entry point. Its independent CI steps retain later outcomes
-after a failure while every required failure still fails the job. The larger dual
+[Scenario Coexistence](integrations/scenario-coexistence/README.md) runs `functional`
+and `pool-selection` against the freshly extracted Preview ZIP. In `functional`,
+the Worker that serves both SMS and Messages is stopped and restarted in the same
+Preview. Its earlier result and the new run's delivery are checked together.
+Use `--scenario lifecycle` to isolate that phase locally. Pool selection has its
+own three-Group fixture. The larger dual
 workload is explicit/manual:
 
 ```powershell
 python integrations/scenario-coexistence/run_proof.py --build --scenario functional
 python integrations/scenario-coexistence/run_proof.py --scenario pool-selection --port 18560
-python integrations/scenario-coexistence/run_proof.py --scenario lifecycle
 python integrations/scenario-coexistence/run_proof.py --scenario load-1k
 python integrations/scenario-coexistence/run_proof.py --scenario messages-send-100k
 ```
@@ -315,7 +315,7 @@ these correctness claims and add no heavy ordinary CI lane.
 | Frontend | `pnpm lint`, `typecheck`, `test`, `build`, `build:demo` | Node, pnpm |
 | Runtime Distribution | Runtime ZIP launch and served assets, configured supply, trusted ingress and Simulator kit execution | Redis, Java 21, Nginx |
 | Independent Runtime Consumer | Run the [external application](integrations/independent-runtime/consumer/README.md) from the candidate SDK against the matching Runtime ZIP | Redis, Java 21, Nginx, Gradle wrapper |
-| Scenario Coexistence | PR CI runs `functional`, `pool-selection`, `lifecycle` and `Batch Checks` once against the freshly extracted Preview ZIP; local source runs `python integrations/scenario-coexistence/run_proof.py --build --scenario functional`; explicit `--scenario messages-send-100k` verifies 105000 sends across 51 Tasks without receipts | Redis 7, Java 21, Python, Node for build |
+| Scenario Coexistence | Run the shared SMS/Messages workflow through Worker restart, three-Group Pool selection and Batch Checks against one extracted Preview ZIP. The local shared workflow is `python integrations/scenario-coexistence/run_proof.py --build --scenario functional`. Explicit `--scenario messages-send-100k` verifies 105000 sends across 51 Tasks without receipts. | Redis 7, Java 21, Python, Node for build |
 | Docs Contract | `python .github/scripts/check_docs.py`, then `pnpm --dir frontend docs:build` and `pnpm --dir frontend docs:check` | Python, Node, pnpm |
 
 The exact JVM module build list and Android assembly commands are maintained in
