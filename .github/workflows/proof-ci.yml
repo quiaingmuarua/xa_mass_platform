@@ -560,31 +560,31 @@ jobs:
           emulator-options: >-
             -no-window -gpu swiftshader_indirect -no-snapshot -noaudio
             -no-boot-anim -camera-back none
-          script: >-
-            python3 .github/scripts/run_independent_runtime.py candidate
-            --runtime-zip build/consumer-inputs/xa-mass-server-runtime-${{ env.XA_MASS_DISTRIBUTION_VERSION }}.zip
-            --sdk-zip build/consumer-inputs/xa-mass-worker-sdk-${{ env.XA_MASS_DISTRIBUTION_VERSION }}.zip
-            --version ${{ env.XA_MASS_DISTRIBUTION_VERSION }} --commit ${{ github.sha }}
-            --runtime-sha256 ${{ needs.candidate-distributions.outputs.runtime_sha256 }}
-            --sdk-sha256 ${{ needs.candidate-distributions.outputs.sdk_sha256 }}
-            --redis-url redis://127.0.0.1:6379/15 --android-serial emulator-5554 --android-source xa-android
-            --regular-seeds ${{ github.event_name == 'workflow_dispatch' && '900' || '12' }}
-            --restricted-seeds ${{ github.event_name == 'workflow_dispatch' && '100' || '3' }}
-            --output build/mixed-acceptance/summary.json
-
-            python3 .github/scripts/run_android_emulator_worker.py
-            --android-serial emulator-5554
-            --runtime-archive build/consumer-inputs/xa-mass-server-runtime-${{ env.XA_MASS_DISTRIBUTION_VERSION }}.zip
-            --sdk-archive build/consumer-inputs/xa-mass-worker-sdk-${{ env.XA_MASS_DISTRIBUTION_VERSION }}.zip
-            --version ${{ env.XA_MASS_DISTRIBUTION_VERSION }} --commit ${{ github.sha }}
-            --runtime-sha256 ${{ needs.candidate-distributions.outputs.runtime_sha256 }}
-            --sdk-sha256 ${{ needs.candidate-distributions.outputs.sdk_sha256 }}
-            --apk-root build/android-emulator-proof/apk
+          script: |
+            set -euo pipefail
+            python3 .github/scripts/run_independent_runtime.py candidate \
+              --runtime-zip build/consumer-inputs/xa-mass-server-runtime-${{ env.XA_MASS_DISTRIBUTION_VERSION }}.zip \
+              --sdk-zip build/consumer-inputs/xa-mass-worker-sdk-${{ env.XA_MASS_DISTRIBUTION_VERSION }}.zip \
+              --version ${{ env.XA_MASS_DISTRIBUTION_VERSION }} --commit ${{ github.sha }} \
+              --runtime-sha256 ${{ needs.candidate-distributions.outputs.runtime_sha256 }} \
+              --sdk-sha256 ${{ needs.candidate-distributions.outputs.sdk_sha256 }} \
+              --redis-url redis://127.0.0.1:6379/15 --android-serial emulator-5554 --android-source xa-android \
+              --regular-seeds ${{ github.event_name == 'workflow_dispatch' && '900' || '12' }} \
+              --restricted-seeds ${{ github.event_name == 'workflow_dispatch' && '100' || '3' }} \
+              --output build/mixed-acceptance/summary.json
+            python3 .github/scripts/run_android_emulator_worker.py \
+              --android-serial emulator-5554 \
+              --runtime-archive build/consumer-inputs/xa-mass-server-runtime-${{ env.XA_MASS_DISTRIBUTION_VERSION }}.zip \
+              --sdk-archive build/consumer-inputs/xa-mass-worker-sdk-${{ env.XA_MASS_DISTRIBUTION_VERSION }}.zip \
+              --version ${{ env.XA_MASS_DISTRIBUTION_VERSION }} --commit ${{ github.sha }} \
+              --runtime-sha256 ${{ needs.candidate-distributions.outputs.runtime_sha256 }} \
+              --sdk-sha256 ${{ needs.candidate-distributions.outputs.sdk_sha256 }} \
+              --apk-root build/android-emulator-proof/apk
       - name: Summarize Android Worker proof
         if: always()
         run: |
           if [ "${{ job.status }}" = "success" ]; then
-            echo "- **Android Worker Proof:** API=33, singleCorrectness=10/10, singleLifecycle=converged, triadCorrectness=3/3, partialOutage=converged" \
+            echo "- **Android Worker Proof:** API=33, mixedAcceptance=passed, singleCorrectness=10/10, singleLifecycle=converged, partialOutage=converged" \
               >> "$GITHUB_STEP_SUMMARY"
           else
             echo "- **Android Worker Proof:** failed; inspect scenario evidence and filtered logs" \

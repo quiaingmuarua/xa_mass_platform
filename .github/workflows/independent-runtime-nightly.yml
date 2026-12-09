@@ -107,26 +107,19 @@ jobs:
           retention-days: 7
 
   nightly:
-    name: External Java and Android supply
+    name: External Java and Android supply (GCP)
     if: >-
       github.ref == 'refs/heads/main' &&
       ((github.event_name == 'schedule' && github.event.schedule == '43 18 * * *') ||
-      (github.event_name == 'workflow_dispatch' && inputs.mode == 'nightly'))
+      (github.event_name == 'workflow_dispatch' && inputs.mode == 'nightly' && inputs.target == 'gcp'))
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     environment: release-preview-load
     concurrency:
-      group: public-runtime-nightly-${{ inputs.target || 'gcp' }}
+      group: public-runtime-nightly-gcp
       cancel-in-progress: false
-    services:
-      redis:
-        image: redis:7.4.10
-        ports: ['6379:6379']
-        options: >-
-          --health-cmd "redis-cli ping" --health-interval 5s
-          --health-timeout 5s --health-retries 10
     env:
-      TARGET: ${{ inputs.target || 'gcp' }}
+      TARGET: gcp
       REQUESTED_TAG: ${{ inputs.release_tag }}
       INDEPENDENT_DEPLOYMENT: ${{ vars.INDEPENDENT_DEPLOYMENT }}
     steps:
@@ -136,17 +129,10 @@ jobs:
       - uses: ./.github/actions/setup-jvm
       - name: Select immutable Android application sources
         id: source
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
-          if [[ "$TARGET" == gcp ]]; then
-            ref=$(jq -er '.gitCommit | select(test("^[a-f0-9]{40}$"))' <<<"$INDEPENDENT_DEPLOYMENT")
-            tag=v$(jq -er .version <<<"$INDEPENDENT_DEPLOYMENT")
-            [[ -z "$REQUESTED_TAG" || "$REQUESTED_TAG" == "$tag" ]]
-          else
-            tag=${REQUESTED_TAG:-$(gh release view --json tagName --jq .tagName)}
-            ref="refs/tags/$tag"
-          fi
+          ref=$(jq -er '.gitCommit | select(test("^[a-f0-9]{40}$"))' <<<"$INDEPENDENT_DEPLOYMENT")
+          tag=v$(jq -er .version <<<"$INDEPENDENT_DEPLOYMENT")
+          [[ -z "$REQUESTED_TAG" || "$REQUESTED_TAG" == "$tag" ]]
           [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           echo "ref=$ref" >> "$GITHUB_OUTPUT"
           echo "RELEASE_TAG=$tag" >> "$GITHUB_ENV"
@@ -156,12 +142,8 @@ jobs:
           path: build/acceptance-source
           sparse-checkout: xa-android
           persist-credentials: false
-      - name: Prepare Emulator and local runtime tooling
+      - name: Enable Emulator KVM access
         run: |
-          if [[ "$TARGET" == local ]]; then
-            sudo apt-get update -qq
-            sudo apt-get install -y nginx openssl redis-tools
-          fi
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
@@ -170,9 +152,9 @@ jobs:
         uses: reactivecircus/android-emulator-runner@v2.38.0
         env:
           GH_TOKEN: ${{ github.token }}
-          INDEPENDENT_CONSUMER_KEY: ${{ env.TARGET == 'gcp' && secrets.INDEPENDENT_CONSUMER_KEY || '' }}
-          INDEPENDENT_PROVIDER_KEY: ${{ env.TARGET == 'gcp' && secrets.INDEPENDENT_PROVIDER_KEY || '' }}
-          STAGING_CANARY_ACCESS_KEY: ${{ env.TARGET == 'gcp' && secrets.STAGING_CANARY_ACCESS_KEY || '' }}
+          INDEPENDENT_CONSUMER_KEY: ${{ secrets.INDEPENDENT_CONSUMER_KEY }}
+          INDEPENDENT_PROVIDER_KEY: ${{ secrets.INDEPENDENT_PROVIDER_KEY }}
+          STAGING_CANARY_ACCESS_KEY: ${{ secrets.STAGING_CANARY_ACCESS_KEY }}
         with:
           api-level: 33
           arch: x86_64
@@ -181,7 +163,7 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
           script: >-
             python3 .github/scripts/run_independent_runtime.py release --repository "$GITHUB_REPOSITORY"
-            --target "$TARGET" --tag "$RELEASE_TAG" ${{ env.TARGET == 'local' && '--redis-url redis://127.0.0.1:6379/15' || '' }}
+            --target gcp --tag "$RELEASE_TAG"
             --android-source build/acceptance-source/xa-android --android-serial emulator-5554
             --regular-seeds 900 --restricted-seeds 100 --output build/public-runtime-acceptance/summary.json
       - name: Publish business evidence
@@ -204,6 +186,94 @@ jobs:
         uses: actions/upload-artifact@v7.0.1
         with:
           name: public-runtime-nightly-${{ github.run_attempt }}
+          path: |
+            build/public-runtime-acceptance/summary.json
+            build/public-runtime-acceptance/summary.md
+          retention-days: 7
+          if-no-files-found: warn
+
+  nightly-local:
+    name: External Java and Android supply (Local)
+    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'nightly' && inputs.target != 'gcp'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    concurrency:
+      group: public-runtime-nightly-local
+      cancel-in-progress: false
+    services:
+      redis:
+        image: redis:7.4.10
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 5s
+          --health-timeout 5s --health-retries 10
+    env:
+      TARGET: local
+      REQUESTED_TAG: ${{ inputs.release_tag }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-jvm
+      - name: Select immutable Android application sources
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=${REQUESTED_TAG:-$(gh release view --json tagName --jq .tagName)}
+          ref="refs/tags/$tag"
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+          echo "RELEASE_TAG=$tag" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ steps.source.outputs.ref }}
+          path: build/acceptance-source
+          sparse-checkout: xa-android
+          persist-credentials: false
+      - name: Prepare Emulator and local runtime tooling
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y nginx openssl redis-tools
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Verify original tasks across the restricted App outage
+        id: workload
+        uses: reactivecircus/android-emulator-runner@v2.38.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+        with:
+          api-level: 33
+          arch: x86_64
+          target: default
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
+          script: >-
+            python3 .github/scripts/run_independent_runtime.py release --repository "$GITHUB_REPOSITORY"
+            --target local --tag "$RELEASE_TAG" --redis-url redis://127.0.0.1:6379/15
+            --android-source build/acceptance-source/xa-android --android-serial emulator-5554
+            --regular-seeds 900 --restricted-seeds 100 --output build/public-runtime-acceptance/summary.json
+      - name: Publish business evidence
+        if: always()
+        env:
+          EMULATOR_OUTCOME: ${{ steps.workload.outcome }}
+        run: |
+          dir=build/public-runtime-acceptance
+          if [[ ! -s "$dir/summary.json" || ! -s "$dir/summary.md" ]]; then
+            mkdir -p "$dir"
+            stage=prepare-runner
+            if [[ "$EMULATOR_OUTCOME" != skipped ]]; then stage=run-emulator; fi
+            jq -n --arg target "$TARGET" --arg stage "$stage" --arg tag "$RELEASE_TAG" '{passed:false,mode:"nightly",target:$target,stage:$stage,requestedRelease:$tag}' > "$dir/summary.json"
+            echo "Nightly acceptance stopped at $stage." | tee "$dir/summary.md" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          cat "$dir/summary.md" >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload receipt
+        if: always()
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: public-runtime-nightly-local-${{ github.run_attempt }}
           path: |
             build/public-runtime-acceptance/summary.json
             build/public-runtime-acceptance/summary.md
