@@ -60,7 +60,7 @@ class ConsumerRunnerTest(unittest.TestCase):
         rows = [{"messageId": f"invoice-{run_id}-{cohort}", "cohort": cohort, "expectedWorkerId": workers[cohort],
                  "actualWorkerId": workers[cohort], "expectedTotal": total, "actualTotal": total}
                 for cohort, total in (("blue", 12), ("amber", 21))]
-        expected = {"passed": True, "resultsVerified": len(rows)}
+        expected = {"passed": True, "pendingWhileHandlerHeld": True, "resultsVerified": len(rows)}
         summary = expected | {"channelTaskId": channel, "cohortsVerified": sorted(workers), "rejectedMessageId": "rejected-" + run_id,
                               "routeChecks": rows, "workerIdsByCohort": workers}
         with tempfile.TemporaryDirectory() as directory:
@@ -69,6 +69,9 @@ class ConsumerRunnerTest(unittest.TestCase):
             self.assertEqual(summary, run.caller_evidence(log, expected, channel, run_id))
             with self.assertRaisesRegex(run.ProofFailure, "different channel"):
                 run.caller_evidence(log, expected, "rpc-" + "1" * 32, run_id)
+            log.write_text(json.dumps(summary | {"pendingWhileHandlerHeld": False}))
+            with self.assertRaisesRegex(run.ProofFailure, "pendingWhileHandlerHeld"):
+                run.caller_evidence(log, expected, channel, run_id)
             rows[0]["actualWorkerId"] = "private"
             log.write_text(json.dumps(summary))
             with self.assertRaisesRegex(run.ProofFailure, "Malformed execution Worker ID"):

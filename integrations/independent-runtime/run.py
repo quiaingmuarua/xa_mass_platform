@@ -519,7 +519,8 @@ def run(args, report):
             execute = start("execute", [caller, "execute"], work / "caller", caller_env, logs, processes)
             wait_for(execute, "RPC acceptance", 240, monitors)
             report["execute"] = caller_evidence(logs / "execute.log", {
-                "passed": True, "delayedTakeVerified": True, "adminDenied": True, "workerIdDenied": True},
+                "passed": True, "pendingWhileHandlerHeld": True, "delayedTakeVerified": True,
+                "adminDenied": True, "workerIdDenied": True},
                 channel=coords["rpcTaskId"], run_id=token)
             report["lastCompletedStage"] = "execute"
             report["stage"] = "cleanup"

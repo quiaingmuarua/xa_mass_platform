@@ -205,8 +205,9 @@ Android 的容量、10 分钟进程内窗口及回调清理由该 Host 拥有，
 .\gradlew.bat :server_jvm:redisOwnerIntegrationTest :server_jvm:runtimeBoundaryIntegrationTest
 .\gradlew.bat :server_boot_jvm:scenarioCompositionIntegrationTest
 python integrations/scenario-coexistence/run_proof.py --build --scenario functional
-python integrations/scenario-coexistence/run_proof.py --scenario lifecycle
 ```
+
+`functional` 会在同一套 Preview 中继续验证共享 Worker 重启后的回执隔离。单独排查这个阶段时可运行 `python integrations/scenario-coexistence/run_proof.py --scenario lifecycle`。
 
 [Scenario Coexistence](../../integrations/scenario-coexistence/README.md) 验证三应用实际 Pool Worker 的跨国/ANY 与 Group 隔离、
 显式 JSON 模式的输入拒绝、文本无回执完成、终态后连续回执、共享 SMS、旧 run 隔离及打包执行。
