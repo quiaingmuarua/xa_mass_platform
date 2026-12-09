@@ -41,11 +41,13 @@ The base/default profile loads no business Scenario Controllers or jobs. `consum
 loads Messages and Batch Checks using required external configuration; either can
 be disabled explicitly. It never imports SMS. Missing enabled-business configuration
 fails startup instead of borrowing Preview bindings. `preview` imports [SMS Reception](../scenarios/sms-reception-jvm/README.md),
-[Message Campaigns](../scenarios/message-campaigns-jvm/README.md) and
-[Batch Checks](../scenarios/batch-checks-jvm/README.md). There is one
-fixed preview assembly. Messages and Batch Checks also have explicit independent
-enable switches, without adding per-business deployment profiles. SMS retains its
-existing Preview-only Group binding and startup behavior.
+[Message Campaigns](../scenarios/message-campaigns-jvm/README.md),
+[Batch Checks](../scenarios/batch-checks-jvm/README.md) and
+[Console Chat](../scenarios/chat-jvm/README.md). Chat is selected by
+`xa.mass.scenarios.chat.enabled`, on in Preview and off in the base and Consumer
+configurations. Its programmatic Project owns turn submission and requires the
+Chat event and the Group's enabled Pool and query function. Preview delivery
+starts the independently configured Chat Workers and the local fake upstream.
 
 The [combined consumer example](../distribution/server/src/main/dist/examples/consumer-business/README.md)
 supplies both businesses without repeating their enabled defaults. Existing raw
@@ -57,6 +59,7 @@ Preview's host configuration and enabled module declarations form this topology:
 
 | Project | Groups | Declared events and Matching resources |
 | --- | --- | --- |
+| `chat` | `chat-workers` | `extension.worker.chat.turn` with the `any` Pool and `worker.any` |
 | `sms` | `demo-sim` | `sms-reception` Pool and unpooled `workerId` / `worker.phone` selectors |
 | `messages` | `demo-sim`, `app-a-sim`, `app-b-sim` | `extension.worker.message.send`; Group-isolated Messaging Pool and `worker.messaging.available` |
 | `batch-checks` | `app-a-sim`, `app-b-sim`, `demo-sim`, derived from checks | App A/B registration uses `batch-check-target` and `worker.batch-check.target`; Demo carrier, prime and MD5 checks use `any` and `worker.any` |
@@ -97,7 +100,8 @@ Messages API creation no longer exposes directed sending. Matching owns the
 [query and index contracts](../worker_matching_jvm/README.md#identity-and-phone-query-functions).
 Server initializes host Groups and validates module dependencies before Adapter
 startup. Project bindings create no Tasks. SMS prepares one shared RPC Task during
-its own initialization; Messages/Batch Checks create only finite business Tasks, and
+its own initialization. Chat prepares its service-owned RPC channel on the first authorized turn.
+Messages and Batch Checks create finite business Tasks, and
 the Runtime Tasks workbench prepares raw RPC channels through Server, which assigns
 their Task IDs. Scenarios consume the current Project snapshot. Registering and
 amending Worker Groups remain separate host operations. A declaration is not evidence
@@ -109,13 +113,13 @@ startup failure fails the context. The
 owns permitted service calls, partial-initialization cleanup and closing business
 admission/submission/observation before platform resources.
 
-Boot configuration lives outside the platform's package scan. Server tests and
-OpenAPI export use their own platform-only test bootstrap, without a dependency
-on this executable or the scenarios.
+Boot configuration lives outside the platform's package scan. Server tests use
+their own bootstrap. OpenAPI export additionally loads the annotated Chat
+HTTP controller with test collaborators, without starting a Chat workload.
 
 ## Pages and configuration
 
-Boot forwards `/sms`, `/sms/metrics`, `/messages`,
+Boot forwards `/chat`, `/sms`, `/sms/metrics`, `/messages`,
 `/messages/tasks/{taskId}`, `/batch-checks` and `/batch-checks/tasks/{taskId}`
 to the shared Console, including trailing slashes, in platform and preview
 instances. Server's generic page controller also forwards `/runtime/tasks` and `/storage/tasks`,
@@ -145,8 +149,9 @@ successful edits across restarts with process-exclusive locking; see the
 Catalog observation controls feature
 availability; static assets never enable business. Unknown API and asset paths
 remain errors. The [Frontend Owner](../frontend/README.md) owns page data and
-polling lifetimes. Platform OpenAPI snapshots exclude scenarios; preview's live
-OpenAPI includes all three business namespaces.
+polling lifetimes. The static OpenAPI snapshot includes platform operations and
+the annotated Chat endpoints. Live OpenAPI lists the controllers enabled in that
+Runtime.
 
 All production `application*.yaml` files live in this module's `src/main/resources`.
 The Server library supplies binding, validation and lifecycle implementation;
@@ -161,7 +166,7 @@ Leaving it empty keeps Provider admission disabled. Use a loopback Adapter behin
 | --- | --- | --- |
 | Default | `application.yaml` | Server 18082, Redis `redis://localhost:6379/15`, scope `profile_default`, DEFAULT Pacer, no Adapter or Group seeds, built-in development users |
 | `consumer` | `application-consumer.yaml` over the base | Server 18182, `runtime-websocket` Adapter 18183, scope `profile_consumer`, DEFAULT, Batch Checks and Messages enabled; no Group seeds; requires user and enabled-business configuration |
-| `preview` | `application-preview.yaml` over the base | Server 18500, `products-websocket` Adapter 18503, required `XA_MASS_REDIS_SCOPE`, DEFAULT and all three business Scenarios, built-in development users |
+| `preview` | `application-preview.yaml` over the base | Server 18500, `products-websocket` Adapter 18503, required `XA_MASS_REDIS_SCOPE`, DEFAULT, SMS, Messages, Batch Checks and Chat, built-in development users |
 
 The built-in development users carry public access keys (`xak_dev_<userId>`) and are
 for local runs only. `consumer` sets `xa.mass.users.require-configured-seed`, so an
@@ -304,7 +309,7 @@ xa:
 List overlays replace configuration-owned Projects only. Module `ProjectDefinition`
 Beans contribute additional Projects through the same immutable directory; duplicate
 IDs across either source fail even when their Group lists match. Preview therefore
-keeps SMS in the list and declares Messages and Batch Checks through their modules. Existing
+keeps SMS in the list and declares Messages, Batch Checks and Chat through their modules. Existing
 external configurations must remove the `messages` and `batch-checks` list entries and explicitly set
 `xa.mass.scenarios.messages.applications`; neither the old single Group path nor
 the shared String Bean is a fallback.

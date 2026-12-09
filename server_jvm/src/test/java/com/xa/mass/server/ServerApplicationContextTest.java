@@ -64,7 +64,8 @@ import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.JsonNode;
 
 @ActiveProfiles("test")
-@SpringBootTest(classes = com.xa.mass.server.testsupport.ServerTestConfiguration.class,
+@SpringBootTest(classes = {com.xa.mass.server.testsupport.ServerTestConfiguration.class,
+        com.xa.mass.shortsse.ChatApiExportConfiguration.class},
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT
 )
 class ServerApplicationContextTest {
@@ -425,7 +426,8 @@ class ServerApplicationContextTest {
                                 .toString())
                                 .as("error schema for %s %s %s",
                                         candidate.getKey(), path.getKey(), errorCode)
-                                .contains("ApiErrorResponse");
+                                .contains(path.getKey().startsWith("/api/v1/chat/") && Set.of("409", "429").contains(errorCode)
+                                        ? "AdmissionError" : "ApiErrorResponse");
                     }
                 }
             }
@@ -569,6 +571,9 @@ class ServerApplicationContextTest {
     }
 
     private static Set<String> operationResponseCodes(String tag, String path, String method) {
+        if (path.equals("/api/v1/chat/catalog")) return Set.of("200", "403");
+        if (path.equals("/api/v1/chat/turns/{turnId}")) return method.equals("delete")
+                ? Set.of("204", "403") : Set.of("200", "400", "403", "409", "429", "503");
         if (path.endsWith("/workers:prepare") || path.endsWith("/workers:prepare-batch")) {
             return Set.of("200", "400", "401", "403", "503");
         }

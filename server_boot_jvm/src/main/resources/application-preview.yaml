@@ -17,6 +17,8 @@ xa:
             - worker-group-ids: [demo-sim]
               functions: [workerId, worker.phone]
     scenarios:
+      chat:
+        enabled: true
       batch-checks:
         enabled: true
         configuration:
@@ -48,6 +50,9 @@ xa:
           - '{"poolName":"sms-reception","target":{"partition":["C"],"worker.country":["GB"]},"count":100}'
     worker-matching:
       groups:
+        chat-workers:
+          pools: [any]
+          functions: [worker.any]
         demo-sim:
           pools: [country, any, sms-reception, messaging]
           functions: [worker.country, worker.any, worker.sms.available, worker.messaging.available, worker.phone]
@@ -118,6 +123,7 @@ xa:
                 message-events: [extension.worker.app.registration.check]
       group-config-json: |
         {
+          "chat-workers": {"attributes": {}, "eventCodes": ["extension.worker.chat.turn"]},
           "app-a-sim": {
             "attributes": {},
             "eventCodes": ["extension.worker.app.registration.check", "extension.worker.message.send"]

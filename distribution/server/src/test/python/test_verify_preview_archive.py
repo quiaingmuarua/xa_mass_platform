@@ -33,6 +33,7 @@ class PreviewArchiveTest(unittest.TestCase):
         self.frontend = self.directory / "frontend"
         (self.frontend / "static/js").mkdir(parents=True)
         (self.frontend / "index.html").write_text("console", encoding="utf-8")
+        (self.frontend / "static/js/ChatPage-one.js").write_text("chat", encoding="utf-8")
         (self.frontend / "static/js/SmsPage-one.js").write_text("sms", encoding="utf-8")
         (self.frontend / "static/js/MessagePage-one.js").write_text("messages", encoding="utf-8")
         (self.frontend / "reference").mkdir()
@@ -59,6 +60,7 @@ class PreviewArchiveTest(unittest.TestCase):
             if scenario_configuration:
                 scenario_entries[scenario_configuration] = b"stale"
             bundle.writestr("BOOT-INF/lib/xa-mass-message-campaigns-test.jar", library(scenario_entries))
+            bundle.writestr("BOOT-INF/lib/xa-mass-chat-test.jar", library({"Chat.class": b"chat"}))
             batch_check_entries = dict(scenario_entries)
             if not missing_seed:
                 batch_check_entries["batch-checks/preview-configuration.json"] = b"{}"
@@ -79,18 +81,19 @@ class PreviewArchiveTest(unittest.TestCase):
         path = self.directory / "preview.zip"
         root = "xa-mass-scenario-preview-0.1.0-preview/"
         files = {name: b"launcher" for name in (
-            "run_preview.py", "local_runtime.py", "requirements.txt", "README.md", "config/application-preview.yaml")}
+            "run_preview.py", "local_runtime.py", "chat_upstream.py", "requirements.txt", "README.md", "config/application-preview.yaml")}
         files["config/application-preview.yaml"] = (b"different" if different_external_configuration
                 else CONFIGURATIONS["application-preview.yaml"])
         files["worker-simulator/lib/xa-mass-worker-simulator-test.jar"] = b"host"
         for name in ("lab", "sms", "messages", "products"):
             files["worker-simulator/config/" + name + ".json"] = b"{}"
+        files["chat-worker/lib/xa-mass-chat-test-worker.jar"] = library({"com/xa/mass/worker/javase/ChatWorker.class": b"chat"})
         files["lib/server.jar"] = jar.getvalue()
         for asset in self.frontend.rglob("*"):
             if asset.is_file():
                 files["frontend/dist/" + asset.relative_to(self.frontend).as_posix()] = asset.read_bytes()
         files["preview-manifest.json"] = json.dumps({
-            "scenarios": ["sms", "messages", "batch-checks"], "processModel": ["server", "host"], "gitCommit": "a" * 40,
+            "scenarios": ["sms", "messages", "batch-checks", "chat"], "processModel": ["server", "host", "chat-upstream", "chat-alpha", "chat-beta"], "gitCommit": "a" * 40,
             "sha256": {name: hashlib.sha256(data).hexdigest() for name, data in files.items()}
         }).encode()
         with zipfile.ZipFile(path, "w") as bundle:
@@ -157,6 +160,10 @@ class PreviewArchiveTest(unittest.TestCase):
         (self.frontend / "static/js/SmsPage-one.js").write_text("changed", encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "current unified frontend"):
             verify(archive, self.frontend)
+
+    def test_rejects_private_chat_inputs_in_package(self):
+        with self.assertRaisesRegex(ValueError, "Unexpected or unverified Chat Worker"):
+            verify(self.archive(extra="xa-mass-scenario-preview-0.1.0-preview/chat-worker/alpha.json"), self.frontend)
 
     def test_rejects_docs_missing_from_both_source_and_archive(self):
         for page in ("docs/index.html", "docs/doc/guide/first-task.html", "docs/assets/site.js"):

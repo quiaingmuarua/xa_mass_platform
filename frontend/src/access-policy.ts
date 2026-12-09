@@ -7,6 +7,7 @@ export type Permission =
   | "credits.manage"
   | "tasks.retention.manage"
   | "runtime.view"
+  | "chat.use"
   | "messages.use"
   | "sms.use"
   | "batch-checks.tasks"
@@ -45,6 +46,7 @@ export interface ProjectAccessSubject extends AccessSubject {
 
 // Console feature bindings; these do not add fields to the HTTP caller contract.
 const permissionProjects: Partial<Record<Permission, string>> = {
+  "chat.use": "chat",
   "messages.use": "messages",
   "batch-checks.tasks": "batch-checks",
   "batch-checks.configuration": "batch-checks",
@@ -58,6 +60,7 @@ export const projectEntrypoints = [
     path: "/batch-checks"
   },
   { projectId: "messages", permission: "messages.use", path: "/messages" },
+  { projectId: "chat", permission: "chat.use", path: "/chat" },
   { projectId: "sms", permission: "sms.use", path: "/sms" }
 ] as const;
 

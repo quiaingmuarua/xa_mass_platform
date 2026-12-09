@@ -52,7 +52,7 @@ def build():
     repo = PRODUCT.parents[1]
     gradle = repo / ("gradlew.bat" if os.name == "nt" else "gradlew")
     subprocess.run([str(gradle), "--no-daemon", ":distribution:server:stagePreviewServer", ":distribution:server:stagePreviewFrontend",
-                    ":distribution:server:stagePreviewHost",
+                    ":distribution:server:stagePreviewHost", ":distribution:server:stagePreviewChat",
                     "--console=plain"], cwd=repo, env=child_environment(), check=True)
 
 
@@ -81,7 +81,7 @@ class Preview(LocalRun):
             raise ValueError("Unsupported message content mode")
         self.count, self.app_count, self.seed = count, app_count, seed
         self.message_content_mode, self.message_settings = message_content_mode, message_settings
-        self.server_overrides = dict(server_overrides or {})
+        self.server_overrides = {"xa.mass.scenarios.chat.enabled": False, **(server_overrides or {})}
         self.scenarios, self.lab = ("sms", "messages", "batch-checks"), "/lab/v1/sms"
         source = (root / "build.gradle").is_file()
         configuration = root / ("build/preview/config" if source else "config") / "application-preview.yaml"

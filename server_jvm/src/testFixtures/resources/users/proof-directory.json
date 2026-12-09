@@ -5,6 +5,7 @@
       "label": "管理员",
       "permissions": [
         "console.view",
+        "chat.use",
         "users.manage",
         "credits.view",
         "credits.manage",
@@ -27,6 +28,7 @@
       "label": "普通用户",
       "permissions": [
         "console.view",
+        "chat.use",
         "credits.view",
         "batch-checks.tasks",
         "messages.use"

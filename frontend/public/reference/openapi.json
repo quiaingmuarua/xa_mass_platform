@@ -17,6 +17,14 @@
         },
         "type" : "object"
       },
+      "AdmissionError" : {
+        "properties" : {
+          "reason" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "ApiErrorResponse" : {
         "properties" : {
           "code" : {
@@ -120,6 +128,28 @@
             },
             "type" : "array",
             "uniqueItems" : true
+          }
+        },
+        "type" : "object"
+      },
+      "Catalog" : {
+        "properties" : {
+          "enabled" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "ChatTurnRequest" : {
+        "description" : "Current user input preceded by up to eight completed user/assistant pairs. The combined text limit is 32 KiB of UTF-8.",
+        "properties" : {
+          "messages" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Message"
+            },
+            "maxItems" : 17,
+            "minItems" : 1,
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -561,6 +591,19 @@
               "type" : "string"
             },
             "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
+      "Message" : {
+        "properties" : {
+          "content" : {
+            "description" : "Plain text. Each user message is at most 4 KiB of UTF-8.",
+            "type" : "string"
+          },
+          "role" : {
+            "enum" : [ "user", "assistant" ],
+            "type" : "string"
           }
         },
         "type" : "object"
@@ -2434,6 +2477,193 @@
   },
   "openapi" : "3.1.0",
   "paths" : {
+    "/api/v1/chat/catalog" : {
+      "get" : {
+        "description" : "Available when the Chat Scenario is enabled and the caller has chat.use and access to the chat Project.",
+        "operationId" : "catalog",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Catalog"
+                }
+              }
+            },
+            "description" : "Chat is available"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          }
+        },
+        "security" : [ {
+          "accessKey" : [ ]
+        } ],
+        "summary" : "Read Chat availability",
+        "tags" : [ "Tasks" ]
+      }
+    },
+    "/api/v1/chat/turns/{turnId}" : {
+      "delete" : {
+        "operationId" : "cancel",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "turnId",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "204" : {
+            "description" : "Cancelled or already finished"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          }
+        },
+        "security" : [ {
+          "accessKey" : [ ]
+        } ],
+        "summary" : "Stop the caller's active Chat turn",
+        "tags" : [ "Tasks" ]
+      },
+      "post" : {
+        "description" : "Submit once using a fresh turn UUID. data events carry seq and data. A complete event carries the verified lastSeq, bytes, sha256 and workerId. An error event or EOF before complete means the answer is incomplete. Chat text is held in memory for delivery to the selected Worker.",
+        "operationId" : "turn",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "turnId",
+          "required" : true,
+          "schema" : {
+            "format" : "uuid",
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ChatTurnRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "text/event-stream" : {
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            },
+            "description" : "SSE stream"
+          },
+          "400" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Invalid turn or messages"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          },
+          "409" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AdmissionError"
+                }
+              }
+            },
+            "description" : "Turn ID already active"
+          },
+          "429" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/AdmissionError"
+                }
+              }
+            },
+            "description" : "Stream capacity reached"
+          },
+          "503" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Runtime unavailable"
+          }
+        },
+        "security" : [ {
+          "accessKey" : [ ]
+        } ],
+        "summary" : "Stream one plain-text Chat turn",
+        "tags" : [ "Tasks" ]
+      }
+    },
     "/api/v1/me" : {
       "get" : {
         "operationId" : "me",

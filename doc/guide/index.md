@@ -31,6 +31,7 @@ XA Mass 将一批工作交给 Java 或 Android Worker 执行，记录进度、�
 | 管理用户、密钥、积分、Project 绑定与 Worker 接入 | [配置与数据归属](operations/configuration.md) | 用户的 Project 授权与 Project 可用的 Pool／定向查询分别配置 |
 | 导入号码或文本、报价、批准扣费、导出分类 CSV | [Batch Checks](usage/batch-checks.md) 或 [Java SDK 示例](../../examples/runtime-client/README.md#batch-checks-on-local-preview) | 已启用 Scenario，检查配置、用户积分、Group 资源和实际 Handler |
 | 发送消息并查看送达、已读和回复 | [Messages](usage/messages.md) | 已启用 Scenario，应用已绑定 Group，接收端具备相应能力 |
+| 在浏览器内新建、切换纯文本对话并停止生成 | [Console Chat](../../scenarios/chat-jvm/README.md) | Preview 启用 Chat，登录用户具有 `chat.use` 和 `chat` Project 访问权。刷新或登出会清空对话 |
 | 取号并用原 `messageId` 读取最新短信 | [SMS Reception](usage/sms.md) | Preview 场景，演示短信由 Host 输入 |
 
 `consumer` 默认启用 Batch Checks 和 Messages，需提供外部业务与资源配置；Worker 独立接入。

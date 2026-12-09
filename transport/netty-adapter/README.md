@@ -140,6 +140,19 @@ physical-Server policy, not Worker execution threads or per-Worker resources.
 
 ## Connection Protocol
 
+[Chat](../../scenarios/chat-jvm/README.md) and the source-only short SSE workload
+install a local `VerifiedRouteExtension` on their WebSocket Adapter. Each verified
+physical connection has its own route handle. The existing Server verification
+supplies the Group from the registered Worker descriptor for that connection.
+The handle checks current ownership before writing a Command, and disconnect
+notifies the extension for that connection. The extension may consume a report
+only after the Adapter has verified the Worker identity and checked its source.
+Chat rejects unexpected TASK or SERVER result payloads from its dedicated Group
+even when their execution context is missing. Properties and connection control
+retain their existing admission path. Stream framing, buffers and admission
+belong to the enabled Scenario. The standard Runtime installs no extension and takes the ordinary
+Command and Report paths below.
+
 WebSocket uses:
 
 ```text

@@ -30,7 +30,7 @@ class PreviewCandidateTest(unittest.TestCase):
     def write_verification(self, commit, sha256):
         (self.root / "archive-verification.json").write_text(json.dumps({
             "passed": True, "gitCommit": commit, "archiveSha256": sha256,
-            "scenarios": ["sms", "messages", "batch-checks"],
+            "scenarios": ["sms", "messages", "batch-checks", "chat"],
         }), encoding="utf-8")
 
     def consume(self, **changes):

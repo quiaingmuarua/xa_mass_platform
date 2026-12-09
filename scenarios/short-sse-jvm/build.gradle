@@ -1,0 +1,56 @@
+import org.springframework.boot.gradle.plugin.SpringBootPlugin
+
+plugins { id 'java' }
+
+java { toolchain { languageVersion = JavaLanguageVersion.of(21) } }
+tasks.withType(JavaCompile).configureEach { options.compilerArgs.add('-parameters') }
+
+// The Worker and the fault-injection harness are only on the source proof classpaths.
+sourceSets { worker { java.srcDir rootProject.file('scenarios/chat-jvm/src/worker/java') } }
+dependencies {
+    implementation platform(SpringBootPlugin.BOM_COORDINATES)
+    implementation 'org.springframework.boot:spring-boot-starter-webmvc'
+    runtimeOnly files(rootProject.file('server_boot_jvm/src/main/resources'))
+    implementation project(':server_jvm')
+    implementation project(':scenarios:chat-jvm')
+    implementation project(':kernel_jvm')
+    implementation project(':transport:netty-adapter')
+    implementation project(':transport:worker-delivery-contract')
+    workerImplementation project(':transport:java-worker')
+    workerImplementation 'com.squareup.okhttp3:okhttp:5.3.0'
+    testImplementation sourceSets.worker.output
+    testImplementation 'org.springframework.boot:spring-boot-starter-test'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+tasks.named('test') { useJUnitPlatform { excludeTags 'short-sse-boundary' } }
+
+def requiredCases = ['firstEvent', 'framingAndIsolation', 'authorizationAndBinding',
+                     'slowReadAndCancel', 'disconnectAndIntegrity', 'deadlineAndCleanup'] as Set
+tasks.register('shortSseBoundaryTest', Test) {
+    description = 'Runs six independent HTTP/Redis/WebSocket short-stream acceptance cases.'
+    group = 'verification'
+    dependsOn tasks.named('workerClasses'), tasks.named('testClasses')
+    testClassesDirs = sourceSets.test.output.classesDirs
+    classpath = sourceSets.test.runtimeClasspath
+    useJUnitPlatform { includeTags 'short-sse-boundary' }
+    inputs.dir('src/test/python')
+    inputs.files(sourceSets.worker.runtimeClasspath)
+    outputs.upToDateWhen { false }
+    def passed = [] as Set
+    doFirst {
+        environment 'SHORT_SSE_SERVER_CP', sourceSets.test.runtimeClasspath.asPath
+        environment 'SHORT_SSE_WORKER_CP', sourceSets.worker.runtimeClasspath.asPath
+        environment 'SHORT_SSE_JAVA', javaLauncher.get().executablePath.asFile.absolutePath
+    }
+    afterTest { descriptor, result ->
+        if (result.resultType == TestResult.ResultType.SUCCESS) {
+            passed.add(descriptor.name.replaceFirst(/\(\)$/, ''))
+        }
+    }
+    afterSuite { descriptor, result ->
+        if (descriptor.parent == null && (passed != requiredCases || result.testCount != requiredCases.size())) {
+            throw new GradleException("Short SSE acceptance missing successful cases: ${requiredCases - passed}")
+        }
+    }
+}

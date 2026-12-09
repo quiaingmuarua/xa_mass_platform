@@ -8,11 +8,13 @@ import com.xa.mass.server.worker.connection.WorkerConnectionControlStore;
 import com.xa.mass.server.worker.identity.WorkerIdentityService;
 import com.xa.mass.server.worker.preparation.WorkerProviderAdmission;
 import com.xa.mass.workerdelivery.adapter.application.WorkerDeliveryAdapterManager;
+import com.xa.mass.workerdelivery.adapter.application.VerifiedRouteExtension;
 import com.xa.mass.workerdelivery.adapter.netty.NettyWorkerDeliveryAdapterConfig;
 import com.xa.mass.workerdelivery.adapter.netty.NettyWorkerDeliveryAdapterFactory;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.beans.factory.ObjectProvider;
 
 @Configuration(proxyBeanMethods = false)
 @EnableConfigurationProperties(
@@ -39,7 +41,8 @@ public class ServerWorkerDeliveryAdapterConfiguration {
     WorkerDeliveryAdapterManager workerDeliveryAdapterManager(
             ServerWorkerDeliveryAdapterProperties properties,
             WorkerEndpointDirectory endpointDirectory,
-            WorkerRouteVerificationBatcher routeVerifier
+            WorkerRouteVerificationBatcher routeVerifier,
+            ObjectProvider<VerifiedRouteExtension> routeExtension
     ) {
         WorkerDeliveryAdapterManager manager =
                 new WorkerDeliveryAdapterManager();
@@ -47,7 +50,7 @@ public class ServerWorkerDeliveryAdapterConfiguration {
                 new NettyWorkerDeliveryAdapterFactory(
                         properties.remoteBaseUrl(),
                         properties.remoteRequestTimeout(),
-                        routeVerifier
+                        routeVerifier, routeExtension.getIfAvailable()
                 );
         properties.instances().forEach((adapterId, config) -> {
             requireMatchingEndpoint(adapterId, config, endpointDirectory);

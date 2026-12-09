@@ -121,6 +121,7 @@ jobs:
           :scenarios:sms-reception-jvm:build
           :scenarios:message-campaigns-jvm:build
           :scenarios:batch-checks-jvm:build
+          :scenarios:chat-jvm:build
           :integrations:worker-dynamic-matching:build
           :integrations:worker-convergence-health:build
           :integrations:worker-loaded-recovery:build
@@ -244,10 +245,17 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: ./.github/actions/setup-jvm
-      - name: Verify Java-owned Runtime boundary
+      - name: Prepare the short SSE caller
+        run: |
+          python3 -m venv "$RUNNER_TEMP/short-sse-python"
+          "$RUNNER_TEMP/short-sse-python/bin/pip" install -r distribution/server/requirements-preview.txt
+          echo "XA_MASS_PYTHON_EXECUTABLE=$RUNNER_TEMP/short-sse-python/bin/python" >> "$GITHUB_ENV"
+      - name: Verify Java-owned Runtime boundary and the six short SSE cases
         run: >-
           ./gradlew --no-daemon
           :server_jvm:runtimeBoundaryIntegrationTest
+          :scenarios:short-sse-jvm:test
+          :scenarios:short-sse-jvm:shortSseBoundaryTest
       - name: Summarize Runtime proof
         if: always()
         run: >-
@@ -255,6 +263,13 @@ jobs:
           --label "Runtime Boundary"
           --require-reports
           "server_jvm/build/test-results/runtimeBoundaryIntegrationTest/TEST-*.xml"
+      - name: Summarize short SSE acceptance
+        if: always()
+        run: >-
+          python3 .github/scripts/summarize_junit.py
+          --label "Short SSE (six required cases)"
+          --require-reports
+          "scenarios/short-sse-jvm/build/test-results/shortSseBoundaryTest/TEST-*.xml"
       - name: Upload Runtime failure evidence
         if: failure()
         uses: actions/upload-artifact@v7.0.1
@@ -263,6 +278,8 @@ jobs:
           path: |
             server_jvm/build/test-results/runtimeBoundaryIntegrationTest/**
             server_jvm/build/reports/tests/runtimeBoundaryIntegrationTest/**
+            scenarios/short-sse-jvm/build/test-results/shortSseBoundaryTest/**
+            scenarios/short-sse-jvm/build/short-sse/*/*/summary.json
             build/reports/problems/**
           if-no-files-found: ignore
           retention-days: 7
@@ -771,6 +788,21 @@ jobs:
       - name: Build and verify the shared Preview ZIP
         id: preview
         uses: ./.github/actions/prepare-preview
+
+      - name: Exercise the staged Chat page in Chromium
+        if: needs.changes.outputs.product_coexistence == 'true' || github.event_name == 'workflow_dispatch'
+        run: |
+          python -m pip install -r integrations/chat-preview/requirements.txt
+          python -m playwright install --with-deps chromium
+          python integrations/chat-preview/run_browser.py --smoke --redis-image redis:7.4.10 --output integrations/chat-preview/build/ci-source
+      - name: Upload safe Chat smoke verdict
+        if: always()
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: chat-preview-source-${{ github.run_attempt }}
+          path: integrations/chat-preview/build/ci-source/summary.json
+          if-no-files-found: ignore
+          retention-days: 7
 
   product-coexistence:
     name: Product Coexistence

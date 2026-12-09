@@ -19,6 +19,11 @@ with `KernelOperationNotImplementedException` rather than a no-op or fallback.
 | `serviceability` | Adapter probe and shared network-evidence handoff owner |
 | owner-local `redis` packages | Redis implementations for their package Owner only |
 
+The delivery codec checks an opaque Command context against an expected Task,
+message and Worker, and can identify the original event of late execution evidence. The [short SSE proof](../scenarios/short-sse-jvm/README.md)
+uses that identity check when binding a physical route. It grants no Worker lease
+and performs no Redis operation.
+
 Matching supplies bounded identities through the `WorkerMatching` port. Dispatch policy, result disposition,
 serviceability policy, Pacer loops and thread lifecycle belong to
 [`kernel_pacer_jvm`](../kernel_pacer_jvm/). Worker facts, fixed query functions, Pool maintenance and constraint evaluation belong to

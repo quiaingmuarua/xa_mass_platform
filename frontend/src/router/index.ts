@@ -64,6 +64,12 @@ export const consoleRoutes: RouteRecordRaw[] = [
           permission: "reference.view"
         }
       },
+      {
+        path: "chat",
+        name: "chat",
+        component: () => import("@/chat/ChatPage.vue"),
+        meta: { section: "Scenarios", title: "Chat", permission: "chat.use" }
+      },
       ...["sms", "sms/metrics"].map((path) => ({
         path,
         component: smsPage,

@@ -600,12 +600,12 @@ def verify_preview(archive, frontend):
         files = {name[len(root) + 1:]: bundle.read(name) for name in names if not name.endswith("/")}
         if any(is_application_configuration(name) and name != "config/application-preview.yaml" for name in files):
             raise ValueError("Preview contains unexpected external application configuration")
-        required = {"run_preview.py", "local_runtime.py", "requirements.txt", "README.md", "preview-manifest.json", "config/application-preview.yaml"}
+        required = {"run_preview.py", "local_runtime.py", "chat_upstream.py", "requirements.txt", "README.md", "preview-manifest.json", "config/application-preview.yaml"}
         required.update("worker-simulator/config/" + name + ".json" for name in ("lab", "sms", "messages", "products"))
         if not required <= files.keys():
             raise ValueError("Incomplete Preview entrypoints")
         manifest = json.loads(files["preview-manifest.json"])
-        if manifest["scenarios"] != ["sms", "messages", "batch-checks"] or manifest["processModel"] != ["server", "host"]:
+        if manifest["scenarios"] != ["sms", "messages", "batch-checks", "chat"] or manifest["processModel"] != ["server", "host", "chat-upstream", "chat-alpha", "chat-beta"]:
             raise ValueError("Wrong default composition")
         if len(manifest["gitCommit"]) != 40:
             raise ValueError("Missing build identity")
@@ -623,7 +623,7 @@ def verify_preview(archive, frontend):
         actual.pop(dictionary)
         if "index.html" not in expected or actual != expected:
             raise ValueError("Preview does not contain the current unified frontend")
-        for component in ("SmsPage-", "MessagePage-"):
+        for component in ("SmsPage-", "MessagePage-", "ChatPage-"):
             if not any(name.startswith("static/js/" + component) for name in actual):
                 raise ValueError("Missing lazy product page")
         jars = [name for name in files if name.startswith("lib/") and name.endswith(".jar")]
@@ -631,7 +631,17 @@ def verify_preview(archive, frontend):
             raise ValueError("Expected one Server JAR")
         if not any(name.startswith("worker-simulator/lib/xa-mass-worker-simulator-") for name in files):
             raise ValueError("Missing actual Worker Simulator")
-        if any("node_modules" in PurePosixPath(name).parts or "private" in PurePosixPath(name).parts
+        chat_jars = [name for name in files if re.fullmatch(r"chat-worker/lib/xa-mass-chat-.+-worker\.jar", name)]
+        if len(chat_jars) != 1:
+            raise ValueError("Missing Chat Worker artifact")
+        with zipfile.ZipFile(io.BytesIO(files[chat_jars[0]])) as worker:
+            if "com/xa/mass/worker/javase/ChatWorker.class" not in worker.namelist():
+                raise ValueError("Missing Chat Worker entrypoint")
+        chat_inputs = {name for name in files if name.startswith("chat-worker/")} | {"chat_upstream.py"}
+        if not chat_inputs <= manifest["sha256"].keys() or any(
+                not re.fullmatch(r"chat-worker/lib/[^/]+\.jar", name) for name in chat_inputs - {"chat_upstream.py"}):
+            raise ValueError("Unexpected or unverified Chat Worker input")
+        if any({"node_modules", "private", "chat-private"} & set(PurePosixPath(name).parts)
                 or "data/batch-checks/" in name
                 or name.endswith((".jsonl", "package.json", "gradlew", "build.gradle", ".log", ".mv.db", ".trace.db", ".lock", ".tmp")) for name in files):
             raise ValueError("Source toolchain or private run material in Preview")
@@ -642,6 +652,8 @@ def verify_preview(archive, frontend):
             entries = jar.namelist()
             if any("sms-frontend/" in name or "worker-simulator" in name for name in entries):
                 raise ValueError("Server embeds a separate frontend or Worker Simulator")
+            if not any(re.fullmatch(r"BOOT-INF/lib/xa-mass-chat-.+\.jar", name) for name in entries):
+                raise ValueError("Chat backend absent")
             if not any("xa-mass-message-campaigns-" in name for name in entries):
                 raise ValueError("Messages backend absent")
             if not any("xa-mass-batch-checks-" in name for name in entries):

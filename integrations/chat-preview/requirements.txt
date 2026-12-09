@@ -1,0 +1,2 @@
+-r ../../distribution/server/requirements-preview.txt
+playwright==1.57.0

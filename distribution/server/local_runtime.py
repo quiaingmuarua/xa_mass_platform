@@ -10,6 +10,7 @@ import json
 import os
 from pathlib import Path
 import re
+import secrets
 import shutil
 import signal
 import socket
@@ -261,7 +262,9 @@ def resolve(args, *, product=PRODUCT):
                 java_config.get("controlPort", 18086) if args.java_config else server_port + 4, "Java controlPort")
     elif args.java_count:
         raise ValueError("--java-count requires Java configuration")
-    if (java_config or args.android_count) and adapter_port is None:
+    chat_workers = (args.profile == "preview" and not args.no_java_workers
+                    and at(mass, "scenarios", "chat", "enabled", default=True) is True)
+    if (java_config or chat_workers or args.android_count) and adapter_port is None:
         raise ValueError("Workers require a configured default WebSocket Adapter")
     ports = [server_port] + ([adapter_port] if adapter_port else []) + ([java_config["controlPort"]] if java_config else [])
     if len(ports) != len(set(ports)):
@@ -271,7 +274,7 @@ def resolve(args, *, product=PRODUCT):
                 adapter_port=adapter_port, adapter=adapter_id, redis_url=redis_url, scope=scope,
                 temporary_scope=temporary_scope, work=work, java_config=java_config, java_file=java_file,
                 android_count=args.android_count, android_device=args.android_device, product=product, source=source,
-                captured_runtime=True)
+                chat_workers=chat_workers, captured_runtime=True)
 
 
 def check_ports(ports):
@@ -419,6 +422,8 @@ class LocalRun(Processes):
         if configured_history is not None:
             self.task_history = Path(literal(configured_history, "Task history database")).resolve()
         self.redis, self.android, self.closed, self.artifacts = None, None, False, {}
+        self.chat_workers = {}
+        self.chat_private = None
 
     def preflight(self):
         s = self.settings
@@ -474,11 +479,20 @@ class LocalRun(Processes):
             host = source_root / ("host/lib" if s["source"] else "worker-simulator/lib")
             self.host_lib = stage / "host"
             shutil.copytree(host, self.host_lib)
+        if s.get("chat_workers"):
+            self.chat_lib = stage / "chat-worker"
+            shutil.copytree(source_root / "chat-worker/lib", self.chat_lib)
+            self.chat_fake = stage / "chat_upstream.py"
+            shutil.copy2(self.root / "chat_upstream.py", self.chat_fake)
         if s["runtime_config"] and s.get("captured_runtime"):
             self.frozen_runtime = self.output / "runtime.yaml"
             self.frozen_runtime.write_text(yaml.safe_dump(s["runtime"], allow_unicode=True, sort_keys=False), encoding="utf-8")
         self.artifacts = {"server": {"file": self.server_jar.name, "sha256": digest(self.server_jar)},
                           "hostClasspath": [{"file": p.name, "sha256": digest(p)} for p in sorted(self.host_lib.glob("*.jar"))] if s["java_config"] else []}
+        if s.get("chat_workers"):
+            self.artifacts["chatWorkerClasspath"] = [
+                {"file": p.name, "sha256": digest(p)} for p in sorted(self.chat_lib.glob("*.jar"))]
+            self.artifacts["chatUpstreamSha256"] = digest(self.chat_fake)
         frontend_hash = hashlib.sha256()
         for asset in sorted(p for p in self.frontend.rglob("*") if p.is_file()):
             frontend_hash.update(asset.relative_to(self.frontend).as_posix().encode() + b"\0")
@@ -533,11 +547,52 @@ class LocalRun(Processes):
                                 "--config", str(self.worker_config_path)], dict(self.environment))
             self.wait_for(self.host_ready, 90, "Java Worker identities")
             self.wait_for(self.connected, 60, "Java Worker connections")
+        if s.get("chat_workers"):
+            self.start_chat_workers()
         if self.android:
             self.android.start()
             self.wait_for(lambda: self.network_connected(self.android.worker_ids()), 90, "Android Worker connections")
         self.write_record()
         return self
+
+    def start_chat_workers(self):
+        # Only the fixed local fake receives these per-run credentials. Child arguments contain paths.
+        private = self.output / "chat-private"
+        private.mkdir(mode=0o700)
+        self.chat_private = private
+        def write_config(filename, values):
+            path = private / filename
+            with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w",
+                           encoding="utf-8") as stream:
+                json.dump(values, stream)
+            return path
+
+        keys = {alias: "xa_chat_fixture_" + secrets.token_urlsafe(32) for alias in ("alpha", "beta")}
+        upstream = {"keys": keys}
+        if probe := self.settings.get("chat_proof_dir"):
+            upstream["probe"] = str(Path(probe).resolve())
+        address = private / "upstream-ready.json"
+        self.launch("chat-upstream", [sys.executable, str(self.chat_fake),
+                    str(write_config("upstream.json", upstream)), str(address)], dict(self.environment))
+        self.wait_for(address.is_file, 15, "Chat upstream")
+        endpoint = f"http://127.0.0.1:{file_object(address)['port']}/v1/chat/completions"
+        ready = {}
+        for alias, key in keys.items():
+            config = write_config(alias + ".json", {"endpoint": endpoint, "model": "preview-chat", "apiKey": key})
+            ready[alias] = private / (alias + "-ready.json")
+            self.launch("chat-" + alias, [shutil.which("java"), "-XX:ActiveProcessorCount=2", "-Xmx128m",
+                        "-cp", str(self.chat_lib / "*"), "com.xa.mass.worker.javase.ChatWorker",
+                        self.url, "preview-chat-" + alias, str(config), str(ready[alias])], dict(self.environment))
+
+        def connected():
+            if not all(p.is_file() for p in ready.values()):
+                return False
+            workers = {alias: file_object(path)["workerId"] for alias, path in ready.items()}
+            if len(set(workers.values())) != len(workers) or not self.network_connected(list(workers.values())):
+                return False
+            self.chat_workers = workers
+            return True
+        self.wait_for(connected, 30, "Chat Worker identities and WebSocket routes")
 
     def server_process_environment(self):
         env = dict(self.environment)
@@ -575,7 +630,7 @@ class LocalRun(Processes):
                       adapter=self.adapter, adapterPort=s["adapter_port"], artifacts=self.artifacts,
                       javaCounts=s["java_config"].get("startupPlan", {}).get("workerCounts") if s["java_config"] else {},
                       seed=s["java_config"].get("seed", 0) if s["java_config"] else None,
-                      androidCount=s["android_count"], pids={name: p.pid for name, p in self.processes.items()},
+                      androidCount=s["android_count"], chatWorkers=self.chat_workers, pids={name: p.pid for name, p in self.processes.items()},
                       workDir=str(s["work"]), sandboxRoot=str(self.sandbox_root) if self.sandbox_root else None,
                       batchChecksConfiguration=str(self.batch_checks_config), temporaryScope=s["temporary_scope"],
                       runtimeConfig=str(s["runtime_config"]) if s["runtime_config"] else None,
@@ -590,6 +645,11 @@ class LocalRun(Processes):
         if self.android:
             failures += self.android.close()
         failures += self.close_processes()
+        if self.chat_private is not None:
+            try:
+                shutil.rmtree(self.chat_private)
+            except OSError as error:
+                failures.append("Preview Chat private files: " + type(error).__name__)
         if self.redis:
             try:
                 if self.settings["temporary_scope"] and not failures:

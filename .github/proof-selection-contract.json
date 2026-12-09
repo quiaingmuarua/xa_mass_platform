@@ -2,6 +2,21 @@
   "schemaVersion": 1,
   "cases": [
     {
+      "path": "integrations/chat-preview/run_browser.py",
+      "lanes": ["product_coexistence"],
+      "reason": "The real Chromium conversation, Worker identity and Redis privacy witness consume the candidate Preview."
+    },
+    {
+      "path": "scenarios/chat-jvm/build.gradle",
+      "lanes": ["jvm_contracts", "runtime_boundary", "product_coexistence"],
+      "reason": "Chat assembly and the shared short-stream execution path are exercised by JVM, Runtime and Preview checks."
+    },
+    {
+      "path": "scenarios/short-sse-jvm/src/test/python/acceptance.py",
+      "lanes": ["runtime_boundary"],
+      "reason": "The internal short SSE workload runs all six named cases in Runtime Boundary."
+    },
+    {
       "path": "integrations/independent-runtime/consumer/worker/src/main/java/nightly/NightlyWorker.java",
       "lanes": [
         "independent_consumer",
@@ -751,9 +766,10 @@
     {
       "path": "frontend/src/layouts/ConsoleLayout.vue",
       "lanes": [
-        "frontend"
+        "frontend",
+        "product_coexistence"
       ],
-      "reason": "Shared Console layout and navigation are verified in the Frontend lane without duplicating backend scenario proofs."
+      "reason": "The shared login and navigation shell participates in the real Chat browser lifecycle."
     },
     {
       "path": "server_boot_jvm/src/main/java/com/xa/mass/serverboot/ConsoleFrontendConfiguration.java",

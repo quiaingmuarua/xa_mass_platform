@@ -337,8 +337,16 @@ tasks.register('stagePreviewHost', Sync) {
     }
 }
 
+tasks.register('stagePreviewChat', Sync) {
+    def chat = project(':scenarios:chat-jvm')
+    dependsOn chat.tasks.named('chatWorkerJar')
+    into previewDirectory.map { it.dir('chat-worker/lib') }
+    from(chat.tasks.named('chatWorkerJar'))
+    from(chat.configurations.workerRuntimeClasspath)
+}
+
 tasks.register('previewManifest') {
-    dependsOn 'stagePreviewServer', 'stagePreviewHost', 'stagePreviewFrontend'
+    dependsOn 'stagePreviewServer', 'stagePreviewHost', 'stagePreviewChat', 'stagePreviewFrontend'
     def output = previewDirectory.map { it.file('preview-manifest.json') }
     outputs.file(output)
     outputs.upToDateWhen { false }
@@ -350,13 +358,16 @@ tasks.register('previewManifest') {
         fileTree(host).files.each { files['worker-simulator/' + host.toPath().relativize(it.toPath()).toString().replace('\\', '/')] = hash(it) }
         def frontend = previewDirectory.get().dir('frontend/dist').asFile
         fileTree(frontend).files.each { files['frontend/dist/' + frontend.toPath().relativize(it.toPath()).toString().replace('\\', '/')] = hash(it) }
+        def chat = previewDirectory.get().dir('chat-worker').asFile
+        fileTree(chat).files.each { files['chat-worker/' + chat.toPath().relativize(it.toPath()).toString().replace('\\', '/')] = hash(it) }
+        files['chat_upstream.py'] = hash(file('chat_upstream.py'))
         files['run_preview.py'] = hash(file('run_preview.py'))
         files['local_runtime.py'] = hash(file('local_runtime.py'))
         files['requirements.txt'] = hash(file('requirements-preview.txt'))
         fileTree(previewDirectory.get().dir('config').asFile).files.each { files['config/' + it.name] = hash(it) }
         def manifest = [version: previewVersion, platformVersion: runtimeVersion,
-                gitCommit: gitCommit.get(), includesWorktree: true, scenarios: ['sms', 'messages', 'batch-checks'],
-                processModel: ['server', 'host'], sha256: files.sort()]
+                gitCommit: gitCommit.get(), includesWorktree: true, scenarios: ['sms', 'messages', 'batch-checks', 'chat'],
+                processModel: ['server', 'host', 'chat-upstream', 'chat-alpha', 'chat-beta'], sha256: files.sort()]
         output.get().asFile.text = JsonOutput.prettyPrint(JsonOutput.toJson(manifest)) + '\n'
     }
 }
@@ -370,7 +381,7 @@ tasks.register('previewZip', Zip) {
     preserveFileTimestamps = false
     reproducibleFileOrder = true
     into("xa-mass-scenario-preview-${previewVersion}") {
-        from('run_preview.py')
+        from('run_preview.py', 'chat_upstream.py')
         from('local_runtime.py')
         from('requirements-preview.txt') { rename { 'requirements.txt' } }
         from('PREVIEW.md') { rename { 'README.md' } }
@@ -379,6 +390,7 @@ tasks.register('previewZip', Zip) {
         from(serverBootJar) { into 'lib' }
         from(previewDirectory.map { it.dir('frontend/dist') }) { into 'frontend/dist' }
         from(previewDirectory.map { it.dir('host') }) { into 'worker-simulator' }
+        from(previewDirectory.map { it.dir('chat-worker') }) { into 'chat-worker' }
         from(rootProject.file('frontend/LICENSE.pure-admin-thin'))
         from(rootProject.file('frontend/THIRD_PARTY_NOTICES.md')) { rename { 'THIRD_PARTY_NOTICES.frontend.md' } }
     }
@@ -389,7 +401,7 @@ tasks.register('previewLauncherTest', Exec) {
     description = 'Tests the common Preview launcher, root CLI and archive contract.'
     dependsOn tasks.named('sourceLauncherTest')
     workingDir repositoryRoot
-    inputs.files('run_preview.py', 'src/test/python/test_run_preview.py',
+    inputs.files('run_preview.py', 'chat_upstream.py', 'local_runtime.py', 'src/test/python/test_chat_preview.py', 'src/test/python/test_run_preview.py',
             'src/test/python/test_verify_preview_archive.py',
             rootProject.file('distribution/archive_tools.py'))
     commandLine(pythonExecutable.get(), '-m', 'unittest', 'discover', '-s',

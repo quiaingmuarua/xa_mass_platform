@@ -14,6 +14,7 @@ dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-webmvc'
     implementation 'io.micrometer:micrometer-registry-prometheus'
     implementation project(':server_jvm')
+    implementation project(':scenarios:chat-jvm')
     implementation project(':scenarios:sms-reception-jvm')
     implementation project(':scenarios:message-campaigns-jvm')
     implementation project(':scenarios:batch-checks-jvm')

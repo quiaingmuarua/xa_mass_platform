@@ -268,7 +268,7 @@ public final class WorkerRouteVerificationBatcher
                         || !Objects.equals(owners.get(request.workerId()), request.providerUserId())
                         || providers.accepts(descriptor.workerGroupId()) != (request.providerUserId() != null)
                         ? Decision.REJECTED : control != null && control.cooling(now)
-                        ? Decision.cooldown(control.cooldownUntilMillis()) : Decision.VERIFIED;
+                        ? Decision.cooldown(control.cooldownUntilMillis()) : Decision.verified(descriptor.workerGroupId());
                 request.completion().complete(decision);
             });
         } catch (InterruptedException error) {

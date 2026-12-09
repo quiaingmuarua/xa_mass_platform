@@ -27,7 +27,7 @@ public final class OpenApiSnapshotExporter {
         Path output = Path.of(arguments[0]).toAbsolutePath().normalize();
         String snapshot;
         try (ConfigurableApplicationContext context =
-                     new SpringApplicationBuilder(ServerTestConfiguration.class)
+                     new SpringApplicationBuilder(ServerTestConfiguration.class, com.xa.mass.shortsse.ChatApiExportConfiguration.class)
                              .profiles("test")
                              .properties(Map.of(
                                      "server.address", "127.0.0.1",

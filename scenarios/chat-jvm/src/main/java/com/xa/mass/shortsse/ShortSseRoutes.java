@@ -1,0 +1,182 @@
+package com.xa.mass.shortsse;
+
+import static com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.DeliveryEndpoint.ADAPTER;
+import static com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.DeliveryEndpoint.SERVER;
+import static com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.DeliveryEndpoint.TASK;
+import static com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.DeliveryEndpoint.WORKER;
+
+import com.xa.mass.workerdelivery.adapter.application.VerifiedRouteExtension;
+import com.xa.mass.workerdelivery.json.Jsons;
+import com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.DeliveryCommand;
+import com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.DeliveryReport;
+import com.xa.mass.kernel.delivery.ResultContextCodec;
+import java.util.Map;
+import java.util.LinkedHashMap;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+
+/** Short-lived execution routes for the optional in-process Scenario receiver. */
+final class ShortSseRoutes implements VerifiedRouteExtension {
+    private final ExecutionStreamIngress ingress;
+    private final String event;
+    private final ResultContextCodec contexts = new ResultContextCodec();
+    private final Map<String, Attempt> active = new ConcurrentHashMap<>();
+
+    ShortSseRoutes(ExecutionStreamIngress ingress) {
+        this(ingress, ShortSseService.EVENT);
+    }
+
+    ShortSseRoutes(ExecutionStreamIngress ingress, String event) {
+        this.ingress = ingress;
+        this.event = event;
+    }
+
+    @Override
+    public Dispatch deliver(Route route, DeliveryCommand command) {
+        if (command.src() != TASK || command.dst() != WORKER
+                || !command.messageType().equals(event)) return Dispatch.PASS;
+        if (command.forward().isEmpty() || (event.equals(ChatChannel.EVENT)
+                && !ChatChannel.GROUP.equals(route.verifiedGroupId()))) return Dispatch.REJECTED;
+        Object reference = Jsons.parseObject(command.payload()).get("streamId");
+        if (!(reference instanceof String streamId) || streamId.isBlank()) {
+            return Dispatch.REJECTED;
+        }
+        var attempt = new Attempt(streamId, command.forward(), route, command.executeBeforeMillis());
+        var binding = ingress.bind(streamId, route.workerId(), command.forward(), command.executeBeforeMillis(), attempt);
+        if (binding == null) return Dispatch.REJECTED;
+        if (attempt.start(binding, command)) return Dispatch.SENT;
+        binding.failed("command-not-delivered");
+        attempt.detach();
+        return Dispatch.REJECTED;
+    }
+
+    @Override
+    public boolean receive(Route route, DeliveryReport report) {
+        Attempt attempt = active.get(report.forward());
+        boolean streamData = report.dst() == SERVER && report.messageType().equals("platform.worker.stream.data");
+        if (attempt == null) {
+            // A late terminal Report still carries the original Command context. Never forward
+            // its payload to TASK storage once the associated Chat turn has been detached.
+            if (streamData) return true;
+            if (!event.equals(ChatChannel.EVENT)) return false;
+            // An unbound reply from a dedicated Chat Host must fail closed even if its forward is
+            // missing, damaged, or replaced. Group identity came from the authenticated Binding.
+            if (ChatChannel.GROUP.equals(route.verifiedGroupId())) return true;
+            return report.dst() == TASK && contexts.isExecutionEvent(report.forward(), event);
+        }
+        if (attempt.route != route || !route.current()) return true;
+        // The ordinary Result still follows the TASK path, fenced to this execution's connection.
+        if (!streamData) {
+            if (!event.equals(ChatChannel.EVENT)) return false;
+            if (report.dst() == TASK && safeTerminal(report, attempt)) {
+                if (report.messageType().equals("platform.worker.command.failed")) {
+                    // The live turn ends immediately while the ordinary failure evidence still
+                    // reaches Pacer, which owns the Worker lease and Item retry decision.
+                    attempt.binding.failed("upstream_failed");
+                }
+                return false;
+            }
+            attempt.binding.failed("invalid-worker-receipt");
+            return true;
+        }
+        try {
+            Map<String, Object> payload = Jsons.parseObject(report.payload());
+            if (!attempt.streamId.equals(payload.get("streamId")) || !(payload.get("seq") instanceof Long seq)
+                    || seq < 1 || !(payload.get("data") instanceof String data) || payload.size() != 3) {
+                attempt.binding.failed("invalid-stream-frame");
+            } else {
+                attempt.binding.data(seq, data);
+            }
+        } catch (IllegalArgumentException malformed) {
+            attempt.binding.failed("invalid-stream-frame");
+        }
+        return true;
+    }
+
+    /** Only this exact data-free terminal representation may enter ordinary TASK evidence. */
+    private static boolean safeTerminal(DeliveryReport report, Attempt attempt) {
+        if (report.messageType().equals("platform.worker.command.failed"))
+            return report.diagnosticCode().equals("3303") && report.payload().equals("null");
+        if (!report.messageType().equals("platform.worker.command.succeeded") || !report.diagnosticCode().isEmpty()
+                || report.payload().length() > 512) return false;
+        try {
+            var receipt = Jsons.parseObject(report.payload());
+            return receipt.keySet().equals(Set.of("streamId", "lastSeq", "bytes", "sha256"))
+                    && attempt.streamId.equals(receipt.get("streamId"))
+                    && receipt.get("lastSeq") instanceof Long seq && seq >= 0
+                    && receipt.get("bytes") instanceof Long bytes && bytes >= 0
+                    && receipt.get("sha256") instanceof String digest && digest.matches("[0-9a-f]{64}")
+                    // Reject duplicate/overwritten fields, escapes, and trailing content in the raw evidence.
+                    && report.payload().equals(Jsons.toJson(receipt))
+                    && attempt.binding.sealReceipt(seq, bytes, digest);
+        } catch (IllegalArgumentException invalid) {
+            return false;
+        }
+    }
+
+    @Override
+    public void disconnected(Route route) {
+        // Active entries are bounded by Server admission. A reconnect always gets a distinct Route.
+        for (Attempt attempt : active.values()) {
+            if (attempt.route == route) attempt.disconnected();
+        }
+    }
+
+    private final class Attempt implements ExecutionStreamIngress.Control {
+        private final String streamId;
+        private final String forward;
+        private final Route route;
+        private final long deadline;
+        private ExecutionStreamIngress.Binding binding;
+        private boolean closed;
+        private boolean sent;
+
+        Attempt(String streamId, String forward, Route route, long deadline) {
+            this.streamId = streamId;
+            this.forward = forward;
+            this.route = route;
+            this.deadline = deadline;
+        }
+
+        synchronized boolean start(ExecutionStreamIngress.Binding receiver, DeliveryCommand command) {
+            binding = receiver;
+            if (closed || System.currentTimeMillis() >= deadline || !route.current()
+                    || active.putIfAbsent(forward, this) != null) return false;
+            if (event.equals(ChatChannel.EVENT)) {
+                var privateInput = receiver.takePrivateInput();
+                if (privateInput == null) return false;
+                var wireInput = new LinkedHashMap<>(privateInput);
+                wireInput.put("streamId", streamId);
+                // Only this ephemeral WS copy contains plaintext. The mailbox Command is immutable.
+                command = DeliveryCommand.create(command.src(), command.dst(), event, deadline,
+                        Jsons.toJson(wireInput), forward);
+            }
+            sent = route.send(command);
+            return sent;
+        }
+
+        private void disconnected() {
+            synchronized (this) {
+                if (closed) return;
+                detach();
+            }
+            binding.failed("worker-disconnected");
+        }
+
+        @Override
+        public synchronized void run() {
+            if (closed) return;
+            detach();
+            if (!sent || !route.current()) return;
+            var cancel = DeliveryCommand.create(ADAPTER, WORKER, "worker.stream.cancel",
+                    deadline, Jsons.toJson(Map.of("streamId", streamId)), forward);
+            if (!route.send(cancel)) route.close();
+        }
+
+        @Override
+        public synchronized void detach() {
+            closed = true;
+            active.remove(forward, this);
+        }
+    }
+}

@@ -432,6 +432,26 @@ reconciliation; ending a raw attempt allocates a new requestId. New reads use th
 current identity, old list/detail snapshots are invalidated on identity change, and
 late preparation/call responses stay attached to their original operation.
 
+## Chat conversations
+
+Open `/chat` from the Scenarios navigation when Chat is enabled and the current login has
+both `chat.use` and access to the `chat` Project. Preview uses the real Chat HTTP API,
+a scheduled Worker and a local fake model upstream. The standalone Mock Console has no
+Chat upstream.
+
+Choose **新建会话** to start with an empty conversation. Switching conversations or
+visiting another Console page preserves the messages, drafts and running replies of this
+login in the current tab's memory. Refreshing, closing the tab or logging out clears them.
+Each conversation admits one generation at a time. **停止生成** keeps the displayed
+prefix in the conversation. Follow-up requests include only complete exchanges from
+that conversation, up to eight preceding pairs and 32 KiB of UTF-8 message content
+including the current input. A new input is limited to 4 KiB.
+
+The browser sends plain text with a per-turn UUID. It accepts only contiguous data
+events and a completion receipt consistent with the delivered sequence and byte count.
+The Server checks the receipt digest against the Worker's execution. Missing completion
+or an error event leaves the visible reply incomplete.
+
 ## Batch Checks Task workspace
 
 The Batch Checks workbench (technical module and route: batch-checks) is the first business Task workflow sample. It keeps

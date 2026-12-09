@@ -77,6 +77,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.ApplicationContextInitializer;
 import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -100,6 +101,8 @@ import tools.jackson.databind.json.JsonMapper;
                 .DedicatedRedisInitializer.class
 )
 @Tag("runtime-boundary")
+// Release this Runtime's process-wide JFR sampler before another HTTP executor is measured.
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class RuntimeBoundaryIntegrationTest {
     private static final String ADMIN_KEY = TaskCallers.devKey("proof");
