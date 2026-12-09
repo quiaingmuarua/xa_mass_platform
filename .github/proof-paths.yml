@@ -165,6 +165,7 @@ android_host:
   - '.github/scripts/summarize_junit.py'
   - '!**/*.md'
 android_consumer:
+  - 'xa-android/gradle.properties'
   - 'distribution/worker-sdk/**'
   - 'distribution/archive_tools.py'
   - 'xa-android/capabilities/**'
@@ -185,6 +186,7 @@ android_consumer:
   - '.github/actions/setup-node-pnpm/**'
   - '!**/*.md'
 android_emulator:
+  - 'xa-android/gradle.properties'
   - 'runtime_client_jvm/src/main/java/com/xa/mass/client/BatchChecks.java'
   - 'runtime_client_jvm/src/main/java/com/xa/mass/client/RuntimeOperations.java'
   - 'xa-android/emulator_freezer.py'
