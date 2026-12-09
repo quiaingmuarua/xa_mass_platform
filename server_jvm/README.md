@@ -64,7 +64,9 @@ Hard boundaries enforced by `ServerArchitectureBoundaryTest` and `ScenarioArchit
 
 Routes, DTO fields and schema bounds live in the [committed OpenAPI snapshot](../frontend/public/reference/openapi.json).
 After changing a Controller, DTO, Tag or OpenAPI description, regenerate it via
-`./gradlew :server_jvm:exportOpenApiSnapshot` (contract tests detect drift).
+`./gradlew :server_jvm:exportOpenApiSnapshot`. Server tests check the platform API
+contract. [Boot](../server_boot_jvm/README.md) assembles the public reference and
+compares it with the committed snapshot.
 
 | Reference | Route |
 | --- | --- |

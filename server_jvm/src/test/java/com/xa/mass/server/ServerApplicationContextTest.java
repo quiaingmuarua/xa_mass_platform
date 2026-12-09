@@ -32,7 +32,6 @@ import com.xa.mass.kernel.worker.redis.RedisWorkerResourceCatalog;
 import com.xa.mass.server.assembly.kernel.KernelOwnerAssemblyConfiguration;
 import com.xa.mass.server.assembly.pacer.KernelPacerAssembly;
 import com.xa.mass.server.assembly.pacer.KernelPacerProperties;
-import com.xa.mass.server.openapi.OpenApiSnapshotSupport;
 import com.xa.mass.server.delivery.directcall.DirectCallService;
 import com.xa.mass.server.runtimeview.RuntimeViewService;
 import com.xa.mass.server.task.call.TaskRpcPreparationService;
@@ -47,8 +46,6 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Set;
 import java.util.List;
@@ -64,8 +61,7 @@ import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.JsonNode;
 
 @ActiveProfiles("test")
-@SpringBootTest(classes = {com.xa.mass.server.testsupport.ServerTestConfiguration.class,
-        com.xa.mass.shortsse.ChatApiExportConfiguration.class},
+@SpringBootTest(classes = com.xa.mass.server.testsupport.ServerTestConfiguration.class,
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT
 )
 class ServerApplicationContextTest {
@@ -426,8 +422,7 @@ class ServerApplicationContextTest {
                                 .toString())
                                 .as("error schema for %s %s %s",
                                         candidate.getKey(), path.getKey(), errorCode)
-                                .contains(path.getKey().startsWith("/api/v1/chat/") && Set.of("409", "429").contains(errorCode)
-                                        ? "AdmissionError" : "ApiErrorResponse");
+                                .contains("ApiErrorResponse");
                     }
                 }
             }
@@ -516,24 +511,6 @@ class ServerApplicationContextTest {
         assertThat(creditDelta.path("type").asText()).isEqualTo("integer");
         assertThat(creditDelta.path("minimum").asLong()).isEqualTo(-9_007_199_254_740_991L);
         assertThat(creditDelta.path("maximum").asLong()).isEqualTo(9_007_199_254_740_991L);
-
-        Path snapshot = Path.of(
-                System.getProperty("xa.mass.repository.root")
-        ).resolve("frontend/public/reference/openapi.json");
-        assertThat(snapshot)
-                .withFailMessage(
-                        "OpenAPI snapshot is missing; run "
-                                + ".\\gradlew.bat "
-                                + ":server_jvm:exportOpenApiSnapshot"
-                )
-                .exists();
-        assertThat(Files.readString(snapshot, StandardCharsets.UTF_8))
-                .withFailMessage(
-                        "OpenAPI snapshot drifted; run "
-                                + ".\\gradlew.bat "
-                                + ":server_jvm:exportOpenApiSnapshot"
-                )
-                .isEqualTo(OpenApiSnapshotSupport.canonicalize(response.body()));
     }
 
     private void assertPositiveOptionalBound(
@@ -571,9 +548,6 @@ class ServerApplicationContextTest {
     }
 
     private static Set<String> operationResponseCodes(String tag, String path, String method) {
-        if (path.equals("/api/v1/chat/catalog")) return Set.of("200", "403");
-        if (path.equals("/api/v1/chat/turns/{turnId}")) return method.equals("delete")
-                ? Set.of("204", "403") : Set.of("200", "400", "403", "409", "429", "503");
         if (path.endsWith("/workers:prepare") || path.endsWith("/workers:prepare-batch")) {
             return Set.of("200", "400", "401", "403", "503");
         }

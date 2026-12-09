@@ -114,8 +114,10 @@ owns permitted service calls, partial-initialization cleanup and closing busines
 admission/submission/observation before platform resources.
 
 Boot configuration lives outside the platform's package scan. Server tests use
-their own bootstrap. OpenAPI export additionally loads the annotated Chat
-HTTP controller with test collaborators, without starting a Chat workload.
+their own bootstrap. Boot exports the OpenAPI reference from its platform
+assembly plus the annotated Chat HTTP controller with test collaborators.
+The Boot contract test compares the complete generated document with the
+committed snapshot and checks the Chat response schemas.
 
 ## Pages and configuration
 

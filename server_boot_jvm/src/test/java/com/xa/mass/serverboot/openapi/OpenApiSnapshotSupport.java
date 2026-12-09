@@ -1,4 +1,4 @@
-package com.xa.mass.server.openapi;
+package com.xa.mass.serverboot.openapi;
 
 import java.util.ArrayList;
 import java.util.Comparator;

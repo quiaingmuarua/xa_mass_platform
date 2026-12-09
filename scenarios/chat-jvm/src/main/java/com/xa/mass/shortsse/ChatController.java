@@ -1,7 +1,6 @@
 package com.xa.mass.shortsse;
 
 import com.xa.mass.server.api.ApiTags;
-import com.xa.mass.server.api.v1.contract.ApiErrorResponse;
 import com.xa.mass.server.error.ServerErrorCode;
 import com.xa.mass.server.error.ServerException;
 import org.springframework.web.server.ResponseStatusException;
@@ -58,7 +57,7 @@ public final class ChatController {
 
     @Operation(summary = "Read Chat availability", description = "Available when the Chat Scenario is enabled and the caller has chat.use and access to the chat Project.")
     @ApiResponse(responseCode = "200", description = "Chat is available")
-    @ApiResponse(responseCode = "403", description = "Chat access denied", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiErrorResponse.class)))
+    @ApiResponse(responseCode = "403", description = "Chat access denied", content = @Content(mediaType = "application/json", schema = @Schema(ref = "#/components/schemas/ApiErrorResponse")))
     @GetMapping("/catalog")
     public Catalog catalog(@Parameter(hidden = true) TaskCaller caller) {
         authorize(caller);
@@ -70,11 +69,11 @@ public final class ChatController {
             requestBody = @io.swagger.v3.oas.annotations.parameters.RequestBody(required = true,
                     content = @Content(mediaType = "application/json", schema = @Schema(implementation = ChatTurnRequest.class))))
     @ApiResponse(responseCode = "200", description = "SSE stream", content = @Content(mediaType = "text/event-stream", schema = @Schema(type = "string")))
-    @ApiResponse(responseCode = "400", description = "Invalid turn or messages", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiErrorResponse.class)))
-    @ApiResponse(responseCode = "403", description = "Chat access denied", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiErrorResponse.class)))
+    @ApiResponse(responseCode = "400", description = "Invalid turn or messages", content = @Content(mediaType = "application/json", schema = @Schema(ref = "#/components/schemas/ApiErrorResponse")))
+    @ApiResponse(responseCode = "403", description = "Chat access denied", content = @Content(mediaType = "application/json", schema = @Schema(ref = "#/components/schemas/ApiErrorResponse")))
     @ApiResponse(responseCode = "409", description = "Turn ID already active", content = @Content(mediaType = "application/json", schema = @Schema(implementation = AdmissionError.class)))
     @ApiResponse(responseCode = "429", description = "Stream capacity reached", content = @Content(mediaType = "application/json", schema = @Schema(implementation = AdmissionError.class)))
-    @ApiResponse(responseCode = "503", description = "Runtime unavailable", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiErrorResponse.class)))
+    @ApiResponse(responseCode = "503", description = "Runtime unavailable", content = @Content(mediaType = "application/json", schema = @Schema(ref = "#/components/schemas/ApiErrorResponse")))
     @PostMapping(value = "/turns/{turnId}", consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public void turn(@Parameter(hidden = true) TaskCaller caller, @PathVariable UUID turnId,
             HttpServletRequest request, HttpServletResponse response) throws IOException {
@@ -94,7 +93,7 @@ public final class ChatController {
 
     @Operation(summary = "Stop the caller's active Chat turn")
     @ApiResponse(responseCode = "204", description = "Cancelled or already finished", content = @Content)
-    @ApiResponse(responseCode = "403", description = "Chat access or turn ownership denied", content = @Content(mediaType = "application/json", schema = @Schema(implementation = ApiErrorResponse.class)))
+    @ApiResponse(responseCode = "403", description = "Chat access or turn ownership denied", content = @Content(mediaType = "application/json", schema = @Schema(ref = "#/components/schemas/ApiErrorResponse")))
     @DeleteMapping("/turns/{turnId}")
     public ResponseEntity<Void> cancel(@Parameter(hidden = true) TaskCaller caller, @PathVariable UUID turnId) {
         authorize(caller);

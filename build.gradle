@@ -18,3 +18,10 @@ allprojects {
         }
     }
 }
+
+// Keep the existing documentation command while Boot owns the assembled API classpath.
+project(':server_jvm').tasks.register('exportOpenApiSnapshot') {
+    group = 'documentation'
+    description = 'Exports the public API reference assembled by Boot.'
+    dependsOn ':server_boot_jvm:exportOpenApiSnapshot'
+}

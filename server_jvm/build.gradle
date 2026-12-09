@@ -22,7 +22,6 @@ dependencies {
     implementation platform(SpringBootPlugin.BOM_COORDINATES)
     annotationProcessor platform(SpringBootPlugin.BOM_COORDINATES)
     testImplementation platform(SpringBootPlugin.BOM_COORDINATES)
-    testImplementation project(':scenarios:chat-jvm')
 
     implementation 'org.springframework.boot:spring-boot-starter-webmvc'
     implementation 'org.springframework.boot:spring-boot-starter-validation'
@@ -58,21 +57,6 @@ tasks.withType(Test).configureEach {
             'xa.mass.repository.root',
             rootProject.projectDir.absolutePath
     )
-}
-
-tasks.register('exportOpenApiSnapshot', JavaExec) {
-    group = 'documentation'
-    description = 'Exports the deterministic public OpenAPI snapshot.'
-    dependsOn tasks.named('testClasses')
-    classpath = sourceSets.test.runtimeClasspath
-    mainClass.set('com.xa.mass.server.openapi.OpenApiSnapshotExporter')
-    args rootProject.file(
-            'frontend/public/reference/openapi.json'
-    ).absolutePath
-    outputs.file(rootProject.file(
-            'frontend/public/reference/openapi.json'
-    ))
-    outputs.upToDateWhen { false }
 }
 
 def registerStrictIntegrationTest = {
