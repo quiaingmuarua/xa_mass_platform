@@ -70,22 +70,29 @@ def read_credential(path: Path) -> bytes:
             raise ValueError("Invalid size")
         value = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_object,
                            parse_constant=lambda _: (_ for _ in ()).throw(ValueError("Invalid number")))
-        if not isinstance(value, dict) or set(value) != {"allowedOrigin", "keyId", "secret"}:
+        if not isinstance(value, dict) or set(value) not in (
+                {"allowedOrigin", "keyId", "secret"},
+                {"allowedOrigin", "providerAccessKey", "providerUserId", "workerGroupId"}):
             raise ValueError("Invalid fields")
         if not all(isinstance(item, str) for item in value.values()):
             raise ValueError("Invalid field type")
         if not _valid_origin(value["allowedOrigin"]):
             raise ValueError("Invalid origin")
-        key, secret = value["keyId"], value["secret"]
-        if not 1 <= len(key) <= 128 or any(not 33 <= ord(char) <= 126 or char == ":" for char in key):
-            raise ValueError("Invalid key")
-        if (not secret or all(ord(char) in JAVA_WHITESPACE for char in secret)
-                or len(secret.encode("utf-8")) > 4096
-                or any(ord(char) < 32 or 127 <= ord(char) <= 159 for char in secret)):
-            raise ValueError("Invalid secret")
+        if "providerAccessKey" in value:
+            if not re.fullmatch(r"xak_[A-Za-z0-9_-]{8,128}", value["providerAccessKey"]) or not all(
+                    re.fullmatch(r"[A-Za-z0-9_.-]{1,128}", value[field]) for field in ("providerUserId", "workerGroupId")):
+                raise ValueError("Invalid Provider credential")
+        else:
+            key, secret = value["keyId"], value["secret"]
+            if not 1 <= len(key) <= 128 or any(not 33 <= ord(char) <= 126 or char == ":" for char in key):
+                raise ValueError("Invalid key")
+            if (not secret or all(ord(char) in JAVA_WHITESPACE for char in secret)
+                    or len(secret.encode("utf-8")) > 4096
+                    or any(ord(char) < 32 or 127 <= ord(char) <= 159 for char in secret)):
+                raise ValueError("Invalid secret")
         return json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     except (OSError, ValueError, UnicodeError, TypeError, RecursionError):
-        raise ProvisionError("Credential file must be bounded UTF-8 JSON with valid allowedOrigin, keyId and secret") from None
+        raise ProvisionError("Invalid private Worker access document") from None
 
 
 def find_adb():

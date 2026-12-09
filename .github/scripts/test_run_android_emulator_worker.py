@@ -227,7 +227,7 @@ class EmulatorChoreographyTest(unittest.TestCase):
             with patch.object(proof, "spawn", return_value=process) as start:
                 runner.phase("Correctness", "proof", "initial", "single")
                 single = start.call_args.args[0]
-                runner.phase("TriadCorrectness", "proof", "initial", "triad")
+                runner.phase("TriadConvergenceHealth", "proof", "baseline", "triad")
                 triad = start.call_args.args[0]
             self.assertIn("--device-base-url=http://127.0.0.1:18084", single)
             self.assertFalse(any(argument.startswith("--lab") for argument in single))

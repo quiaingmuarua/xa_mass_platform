@@ -58,6 +58,27 @@ android {
     }
 }
 
+def testCa = providers.gradleProperty('xaMassTestCaFile')
+if (testCa.isPresent()) {
+    def origin = new URI(providers.gradleProperty('xaMassRuntimeApiBaseUrl').get())
+    if (origin.scheme != 'https' || origin.host != '127.0.0.1') {
+        throw new GradleException('The Emulator test CA is supported only for a local HTTPS Worker origin')
+    }
+    def pem = file(testCa.get())
+    if (!pem.isFile()) throw new GradleException('Missing Emulator test CA')
+    def stageCa = tasks.register('stageEmulatorTestCa', Sync) {
+        from(pem) { into 'raw'; rename { 'provider_test_ca.pem' } }
+        into layout.buildDirectory.dir('generated/emulator-test-ca/res')
+    }
+    ['lab1', 'lab2', 'lab3'].each { name ->
+        def sources = android.sourceSets.getByName(name)
+        sources.manifest.srcFile 'src/localCa/AndroidManifest.xml'
+        sources.res.srcDir 'src/localCa/res'
+        sources.res.srcDir stageCa
+    }
+    tasks.named('preBuild') { dependsOn stageCa }
+}
+
 dependencies {
     implementation "com.xa.mass:xa-mass-android-worker:${project.version}"
     implementation project(':capabilities')

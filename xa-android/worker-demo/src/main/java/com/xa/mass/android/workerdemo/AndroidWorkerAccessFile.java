@@ -18,21 +18,33 @@ import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Set;
 
 /** Reads one private deployment input at process startup; it never changes Runtime coordinates. */
 final class AndroidWorkerAccessFile {
     static final String FILE_NAME = "worker-access.json";
     static final int MAX_BYTES = 65_536;
 
-    private AndroidWorkerAccessFile() { }
+    private static final Set<String> BASIC = Set.of("allowedOrigin", "keyId", "secret");
+    private static final Set<String> PROVIDER = Set.of("allowedOrigin", "workerGroupId", "providerUserId", "providerAccessKey");
+    final WorkerConnectionOptions options;
+    final String workerGroupId;
+    final String providerUserId;
 
-    static WorkerConnectionOptions load(Context context, URI runtimeApiBaseUrl, boolean required) {
+    private AndroidWorkerAccessFile(WorkerConnectionOptions options, String workerGroupId, String providerUserId) {
+        this.options = options;
+        this.workerGroupId = workerGroupId;
+        this.providerUserId = providerUserId;
+    }
+
+    static AndroidWorkerAccessFile load(Context context, URI runtimeApiBaseUrl, boolean required) {
         return load(runtimeApiBaseUrl, required, () -> new FileInputStream(
                 new File(context.getNoBackupFilesDir(), FILE_NAME)));
     }
 
-    static WorkerConnectionOptions load(URI runtimeApiBaseUrl, boolean required, Input input) {
-        if (!required) return WorkerConnectionOptions.defaults();
+    static AndroidWorkerAccessFile load(URI runtimeApiBaseUrl, boolean required, Input input) {
+        if (!required) return new AndroidWorkerAccessFile(WorkerConnectionOptions.defaults(),
+                AndroidWorkerDemoApplication.WORKER_GROUP_ID, null);
         byte[] bytes = null;
         try (InputStream source = input.open()) {
             bytes = readBounded(source);
@@ -43,13 +55,27 @@ final class AndroidWorkerAccessFile {
             Map<String, String> values = parse(document);
             URI allowedOrigin = URI.create(values.get("allowedOrigin"));
             requireOrigin(allowedOrigin);
-            WorkerGatewayCredential credential = WorkerGatewayCredential.of(values.get("keyId"), values.get("secret"));
-            credential.validateRuntimeUri(runtimeApiBaseUrl);
+            WorkerConnectionOptions options = WorkerConnectionOptions.defaults();
+            String group = AndroidWorkerDemoApplication.WORKER_GROUP_ID;
+            String provider = null;
+            if (values.keySet().equals(PROVIDER)) {
+                group = values.get("workerGroupId");
+                provider = values.get("providerUserId");
+                if (!group.matches("[A-Za-z0-9_.-]{1,128}") || !provider.matches("[A-Za-z0-9_.-]{1,128}")) {
+                    throw new IllegalArgumentException();
+                }
+                options = options.withProviderAccessKey(values.get("providerAccessKey"));
+            } else if (values.keySet().equals(BASIC)) {
+                options = options.withGatewayCredential(WorkerGatewayCredential.of(values.get("keyId"), values.get("secret")));
+            } else {
+                throw new IllegalArgumentException();
+            }
+            options.gatewayCredential().validateRuntimeUri(runtimeApiBaseUrl);
             if (!allowedOrigin.getHost().equalsIgnoreCase(runtimeApiBaseUrl.getHost())
                     || effectivePort(allowedOrigin) != effectivePort(runtimeApiBaseUrl)) {
                 throw new IllegalArgumentException();
             }
-            return WorkerConnectionOptions.defaults().withGatewayCredential(credential);
+            return new AndroidWorkerAccessFile(options, group, provider);
         } catch (Exception unavailable) {
             // File, parser and URI causes can contain private input; keep only a fixed safe diagnostic.
             throw new IllegalStateException("Required Worker gateway credential file is unavailable or invalid");
@@ -79,14 +105,14 @@ final class AndroidWorkerAccessFile {
             Map<String, String> values = new LinkedHashMap<>();
             while (reader.hasNext()) {
                 String name = reader.nextName();
-                if (!("allowedOrigin".equals(name) || "keyId".equals(name) || "secret".equals(name))
-                        || values.containsKey(name) || reader.peek() != JsonToken.STRING) {
+                if (values.containsKey(name) || reader.peek() != JsonToken.STRING
+                        || (!BASIC.contains(name) && !PROVIDER.contains(name))) {
                     throw new IOException();
                 }
                 values.put(name, reader.nextString());
             }
             reader.endObject();
-            if (values.size() != 3 || reader.peek() != JsonToken.END_DOCUMENT) throw new IOException();
+            if (reader.peek() != JsonToken.END_DOCUMENT) throw new IOException();
             return values;
         }
     }

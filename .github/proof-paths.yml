@@ -185,6 +185,12 @@ android_consumer:
   - '.github/actions/setup-node-pnpm/**'
   - '!**/*.md'
 android_emulator:
+  - 'xa-android/emulator_freezer.py'
+  - 'xa-android/provision_worker_access.py'
+  - 'integrations/independent-runtime/consumer/**'
+  - 'integrations/independent-runtime/*.py'
+  - '.github/scripts/run_independent_runtime.py'
+  - '.github/workflows/independent-runtime-nightly.yml'
   - 'distribution/server/local_runtime.py'
   - 'run_local_runtime.py'
   - 'scenarios/batch-checks-jvm/src/main/**'

@@ -1,0 +1,48 @@
+# XA Mass 4.17 public runtime acceptance
+
+The candidate Runtime, Worker SDK and Simulator ZIPs come from a complete
+manual Proof CI on the release commit. Android applications are built from
+that commit against the verified SDK. Each run records its actual endpoint
+and APK identity.
+
+## Retained-scope upgrade
+
+Use the existing [Release Preview upgrade procedure](../../doc/guide/operations/deploy.md#release-preview)
+and the published Runtime ZIP/checksum pair. Record the previous deployment pin,
+ingress, Group metadata, active Batch Checks fingerprint and RPC coordinates.
+Back up the current runtime configuration and SQLite databases before switching
+the service. Keep the existing data scope, Provider admission Group, users,
+credentials and channels. The 4.17 acceptance uses the existing schema.
+Retain the previous installation and recovery point through public acceptance.
+
+## One-time setup
+
+Use an administrator to run the packaged external caller's
+`configure-registration` against the existing Provider Group. Preserve its
+attributes and invoice event; add `extension.worker.provider.registration`.
+Register the `provider-registration` TARGET Pool with the Worker dimension
+`checkProfile`. Save the new `provider-registration` entry using the current
+Batch Checks document fingerprint and activate that saved document. It uses
+`registration-v1`, one number per Item and unit price 1. Confirm the operator
+can see its effective Group, Pool, selector and event. Resolve any unrelated
+pending configuration before applying the change. The invoicer's sole
+`staging-rpc` grant and the canary's funded Batch Checks account retain their
+existing roles.
+
+## Public cutover
+
+1. Verify the deployed release, service readiness, Provider endpoint and
+   standing fleets. Pin the protected deployment record to that release and
+   commit. Keep the existing invoice Task ID and blue/amber Worker aliases.
+2. Dispatch **Public Runtime Acceptance** once in hourly mode and twice in
+   nightly GCP mode on separate runners. Compare Task, Pool and Worker
+   identities. Both nightly runs must show new finite Tasks, the restricted
+   Items outstanding while ordinary work completes, and the same Android
+   identity completing those original Items after restart. Verify each
+   original debit and all three exports for each Task.
+3. Switch both schedules together after the manual receipts pass. Record
+   one actual scheduled hourly and one actual scheduled nightly receipt.
+   A rollback restores the earlier workflow and deployment pin together
+   with the matching installation. Preserve existing task history. If removing
+   the added check, edit only that entry through the configuration Owner and
+   activate the verified document before retiring its Pool.

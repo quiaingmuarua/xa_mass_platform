@@ -1,10 +1,11 @@
-# Run an independent Java Worker and caller
+# Run the independent Runtime consumers
 
 Use the Server Runtime and SDK ZIPs from the same stable XA Mass Release
 (4.16.0 or later for Provider access). Consumer A owns the RPC channel.
-Provider B supplies two Java Workers using its own access key and an
-administrator-granted `workerProvider` capability. Both targets execute the
-same invoices and check the results against the two Host execution records.
+Provider B supplies Java Workers using its own access key and an
+administrator-granted `workerProvider` capability. The original Java example
+uses two Hosts. The v4.17 mixed acceptance adds six Java and three Android
+identities in those Hosts' Group and runs two Batch Checks Tasks.
 
 ## Run from an empty directory
 
@@ -89,12 +90,14 @@ python3 "xa-mass-worker-sdk-$version/examples/independent-runtime/run.py" \
   --sdk-sha256 "$(cut -d ' ' -f 1 "$sdk.sha256")" --output summary.json
 ```
 
-Only the public HTTPS and WSS endpoints are needed. Compare two serial runs:
-both Worker IDs and the RPC Task ID repeat, while run IDs and message IDs
-differ. Set the **repository** variable `INDEPENDENT_GCP_SCHEDULE=true` after
-both runs pass to select GCP for the daily schedule. Clear it to resume local
-nightly runs. Candidate distribution always exercises the local target.
-The historical 4.15 Release retains its original local example.
+Only the public HTTPS and WSS endpoints are needed. Across serial runs the
+stable Worker IDs and the RPC Task ID repeat, while run IDs and message IDs
+differ. In **Public Runtime Acceptance**, manual `mode=nightly` runs the mixed
+workload and `mode=legacy` runs the selected Release's original example. Pick
+`target=local` for an isolated Runtime or `target=gcp` for the deployed pin.
+The transitional `INDEPENDENT_GCP_SCHEDULE` variable selects the existing
+scheduled example only during cutover. Historical v4.15 artifacts retain the
+manual local path and v4.16 artifacts retain their two Java Hosts.
 
 ## Follow the consumer code
 
@@ -133,3 +136,36 @@ For your own application, put the Handler and input validation in the Worker
 project and the business request and result interpretation in the caller
 project. In the shipped layout both modules share the wrapper and resolve the
 same Release version.
+
+## Public Runtime Acceptance
+
+The v4.17 hybrid workload runs the invoice sequence while a second consumer
+waits for a particular Android App to return. Eight Java Hosts advertise
+`checkProfile=ordinary`. Three independent App sandboxes join the same Provider
+Group. Only lab2 advertises `restricted`, and lab1/lab3 advertise `decoy`.
+The invoice channel keeps its two stable aliases blue and amber. All eleven
+Hosts publish their own ready receipt. The Caller checks the exact IDs and
+properties against live network and scheduling observations.
+
+The operator creates two finite Tasks under one `provider-registration` check,
+because each Task freezes its selector at creation. With lab2 stopped, the
+ordinary Task completes on eligible Java Hosts while the original restricted
+Items stay active without Results. On recovery, lab2 handles those Items on its
+original Worker ID. The Caller checks the two Tasks' original debit transactions,
+three full CSVs per Task, raw Results and the per-Host execution journals.
+The simple `registration-v1` check accepts synthetic E.164 numbers and marks
+the ones ending in an even digit as registered. Numbers and raw receipts stay
+in the run's private work directory.
+
+For one-time deployment preparation, run the extracted caller application's
+`inspect-registration` and then `configure-registration` command with
+`XA_NIGHTLY_URL`, `XA_NIGHTLY_GROUP` and `XA_NIGHTLY_ADMIN_KEY_FILE`. Set
+`XA_NIGHTLY_SETUP_SNAPSHOT` on inspection to a new file in a private directory
+to retain the original Group, Pool and configuration fingerprints. The setup
+preserves existing Group events, attributes and checks, saves the complete
+configuration against the observed fingerprint, and verifies activation.
+If an unrelated pending configuration exists it stops before writing.
+In the isolated fixture the operator also checks that an unactivated check
+rejects creation. Public setup uses the administrator credential and the next
+protected run independently reads the effective catalog with its existing
+Batch Checks operator key before creating a Task.

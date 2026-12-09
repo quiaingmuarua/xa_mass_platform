@@ -142,11 +142,11 @@ different application IDs on the same emulator. They use independent Android
 data sandboxes and Host ports while joining the same `android-demo-workers`
 Group and WebSocket Adapter.
 
-Triad Correctness closes three distinct worker IDs and one DELAY Item per
+The Triad baseline closes three distinct worker IDs and one DELAY Item per
 application. Each independent `workerId` query uses one known identity as its exact target;
 the independently observed `worker.packageName` Property proves the App-to-
-Worker relation but is not part of the Item Worker Selector. Triad
-Convergence force-stops only `lab2`, proves
+Worker relation but is not part of the Item Worker Selector. In the same
+Runtime, with the same installed Apps and recorded IDs, the runner force-stops only `lab2`, proves
 that `lab1` and `lab3` remain connected, schedulable, and executable, then
 restarts `lab2` and requires its original worker ID to return. The Triad does
 not repeat endpoint exhaustion, Server restart, or in-flight route-loss claims
@@ -246,7 +246,6 @@ external process between phases:
 ```text
 ./gradlew :integrations:android-worker-proof:runAndroidWorkerCorrectness --args="..."
 ./gradlew :integrations:android-worker-proof:runAndroidWorkerConvergenceHealth --args="..."
-./gradlew :integrations:android-worker-proof:runAndroidWorkerTriadCorrectness --args="..."
 ./gradlew :integrations:android-worker-proof:runAndroidWorkerTriadConvergenceHealth --args="..."
 ```
 

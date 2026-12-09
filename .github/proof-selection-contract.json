@@ -4,16 +4,18 @@
     {
       "path": "integrations/independent-runtime/consumer/worker/src/main/java/nightly/NightlyWorker.java",
       "lanes": [
-        "independent_consumer"
+        "independent_consumer",
+        "android_emulator"
       ],
-      "reason": "The release-only Java consumer must execute from the candidate SDK and Runtime ZIPs."
+      "reason": "The standalone SDK consumer and the mixed Provider workload on the real Emulator both exercise this entry."
     },
     {
       "path": ".github/workflows/independent-runtime-nightly.yml",
       "lanes": [
-        "independent_consumer"
+        "independent_consumer",
+        "android_emulator"
       ],
-      "reason": "The release-only Java consumer must execute from the candidate SDK and Runtime ZIPs."
+      "reason": "The standalone SDK consumer and the mixed Provider workload on the real Emulator both exercise this entry."
     },
     {
       "path": "runtime_client_jvm/src/main/java/com/xa/mass/client/RuntimeClient.java",
@@ -1653,9 +1655,10 @@
     {
       "path": "integrations/independent-runtime/run.py",
       "lanes": [
-        "independent_consumer"
+        "independent_consumer",
+        "android_emulator"
       ],
-      "reason": "Changing the independent consumer process orchestration selects the external Java workload."
+      "reason": "The standalone SDK consumer and the mixed Provider workload on the real Emulator both exercise this entry."
     },
     {
       "path": "server_jvm/src/main/java/com/xa/mass/server/worker/preparation/WorkerProviderAdmission.java",

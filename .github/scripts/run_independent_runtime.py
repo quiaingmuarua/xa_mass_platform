@@ -102,7 +102,8 @@ class ExampleFailure(Exception):
         self.report_saved = report_saved
 
 
-def run_example(version, commit, runtime, runtime_sha, sdk, sdk_sha, redis_url, output, *, target="local"):
+def run_example(version, commit, runtime, runtime_sha, sdk, sdk_sha, redis_url, output, *, target="local",
+                android_serial=None, android_source=None, regular_seeds=900, restricted_seeds=100):
     if not re.fullmatch(r"\d+\.\d+\.\d+", version) or not re.fullmatch(r"[a-f0-9]{40}", commit):
         raise InvalidInput("Invalid candidate coordinates")
     if sha256(Path(sdk)) != sdk_sha or target == "local" and sha256(Path(runtime)) != runtime_sha:
@@ -119,6 +120,8 @@ def run_example(version, commit, runtime, runtime_sha, sdk, sdk_sha, redis_url, 
                 if (manifest.get("schemaVersion"), manifest.get("gitCommit"), manifest.get("version")) != (schema, commit, version):
                     raise InvalidInput(f"{component} manifest identity mismatch")
                 if component == "worker-sdk":
+                    if android_serial and root + "/examples/independent-runtime/android_supply.py" not in archive.namelist():
+                        raise InvalidInput("This SDK Release predates mixed Android supply; use the Java-only entry")
                     entry.write_bytes(unique_member(archive, root + "/examples/independent-runtime/run.py"))
         env = {k: os.environ[k] for k in ("PATH", "JAVA_HOME", "HOME", "LANG", "LC_ALL", "GRADLE_USER_HOME")
                if k in os.environ}
@@ -133,6 +136,17 @@ def run_example(version, commit, runtime, runtime_sha, sdk, sdk_sha, redis_url, 
             command.extend(["--target", "gcp"])
             for key in ("INDEPENDENT_DEPLOYMENT", "INDEPENDENT_PROVIDER_KEY", "INDEPENDENT_CONSUMER_KEY"):
                 env[key] = os.environ[key]
+        if android_serial or android_source:
+            if not android_serial or not android_source:
+                raise InvalidInput("Mixed supply needs both --android-serial and --android-source")
+            command.extend(["--android-serial", android_serial, "--android-source", str(Path(android_source).resolve()),
+                            "--regular-seeds", str(regular_seeds), "--restricted-seeds", str(restricted_seeds)])
+            for key in ("ANDROID_HOME", "ANDROID_SDK_ROOT", "ANDROID_USER_HOME", "ANDROID_ADB_SERVER_PORT",
+                        "ADB_SERVER_SOCKET", "MAVEN_CENTRAL_MIRROR_URL"):
+                if key in os.environ:
+                    env[key] = os.environ[key]
+            if target == "gcp":
+                env["STAGING_CANARY_ACCESS_KEY"] = os.environ["STAGING_CANARY_ACCESS_KEY"]
         proc = subprocess.run(command, cwd=temporary, env=env)
         report = None
         if summary.is_file():
@@ -164,13 +178,20 @@ def main():
     for mode in (candidate, release):
         mode.add_argument("--redis-url", required=mode is candidate)
         mode.add_argument("--output", required=True, type=Path)
+        mode.add_argument("--android-serial")
+        mode.add_argument("--android-source", type=Path)
+        mode.add_argument("--regular-seeds", type=int, default=900)
+        mode.add_argument("--restricted-seeds", type=int, default=100)
     args = parser.parse_args()
     args.output.parent.mkdir(parents=True, exist_ok=True)
     stage = "verify-archives"
+    mixed = {"android_serial": args.android_serial, "android_source": args.android_source,
+             "regular_seeds": args.regular_seeds, "restricted_seeds": args.restricted_seeds} if (
+                 args.android_serial or args.android_source) else {}
     try:
         if args.mode == "candidate":
             run_example(args.version, args.commit, args.runtime_zip, args.runtime_sha256, args.sdk_zip,
-                        args.sdk_sha256, args.redis_url, args.output)
+                        args.sdk_sha256, args.redis_url, args.output, **mixed)
             return
         stage = "resolve-release"
         tag = args.tag
@@ -184,9 +205,13 @@ def main():
             raise InvalidInput("Local target requires a private Redis URL")
         lock = resolve_release(args.repository, tag, args.scheduled, target_mode=args.target)
         if lock is None:
+            if mixed:
+                raise InvalidInput("Mixed Android supply requires Release v4.17.0 or later")
             print("Awaiting publication of the first SDK v2 Release. Consumer proof did not run.")
             args.output.write_text(json.dumps({"status": "awaiting_first_sdk_v2_release"}) + "\n")
             return
+        if mixed and tuple(map(int, lock["tag"][1:].split("."))) < (4, 17, 0):
+            raise InvalidInput("Mixed Android supply requires Release v4.17.0 or later; use the Java-only entry for older Releases")
         if args.target == "gcp" and deployment.get("gitCommit") != lock["commit"]:
             raise InvalidInput("Immutable SDK commit differs from the protected deployment record")
         args.output.with_name("release.json").write_text(json.dumps(lock, indent=2) + "\n")
@@ -194,7 +219,7 @@ def main():
         with tempfile.TemporaryDirectory(prefix="xa-mass-release-assets-") as temporary:
             artifacts = download(lock, Path(temporary), target=args.target)
             stage = "verify-archives"
-            run_example(lock["tag"][1:], lock["commit"], *artifacts, args.redis_url, args.output, target=args.target)
+            run_example(lock["tag"][1:], lock["commit"], *artifacts, args.redis_url, args.output, target=args.target, **mixed)
     except Exception as error:
         if isinstance(error, ExampleFailure) and error.report_saved:
             raise
@@ -210,6 +235,29 @@ def main():
             failure["exitCode"] = error.exit_code
         args.output.write_text(json.dumps(failure) + "\n")
         raise
+    finally:
+        if mixed and args.output.exists():
+            report = json.loads(args.output.read_text(encoding="utf-8"))
+            stages = report.get("batchChecks", {})
+            lines = ["# Public Runtime Acceptance", "",
+                     f"Nightly · {report.get('target', getattr(args, 'target', 'local'))} · "
+                     + ("PASS" if report.get("passed") else "FAIL"),
+                     "", f"Last completed stage: `{report.get('lastCompletedStage') or 'none'}`",
+                     f"Current stage: `{report.get('stage', stage)}`"]
+            if stages:
+                lines.extend(["", "### Batch Checks", ""])
+                if "batch-offline" in stages:
+                    lines.append(f"- Stopped Worker: `{stages['batch-offline']['offlineWorkerId']}`")
+                if "batch-progress" in stages:
+                    lines.append(f"- Restricted items pending during ordinary completion: {stages['batch-progress']['restrictedPending']}")
+                if "batch-recovered" in stages:
+                    lines.append(f"- Recovered Worker: `{stages['batch-recovered']['recoveredWorkerId']}`")
+                for profile in ("ordinary", "restricted"):
+                    item = stages.get("batch-verify", {}).get(profile) or stages.get("batch-submit", {}).get(profile)
+                    if item:
+                        lines.append(f"- {profile}: `{item['taskId']}`, items {item['items']}, "
+                                     f"debit request `{item['debitRequestId']}`")
+            args.output.with_suffix(".md").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":

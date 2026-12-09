@@ -35,7 +35,7 @@ public class AndroidWorkerAccessFileTest {
         Context context = RuntimeEnvironment.getApplication();
         File path = new File(context.getNoBackupFilesDir(), "worker-access.json");
         Files.write(path.toPath(), document("https://WORKERS.EXAMPLE.TEST:443/", KEY, SECRET));
-        WorkerConnectionOptions result = AndroidWorkerAccessFile.load(context, RUNTIME, true);
+        WorkerConnectionOptions result = AndroidWorkerAccessFile.load(context, RUNTIME, true).options;
         assertEquals(KEY, result.gatewayCredential().keyId());
         assertEquals(header(KEY, SECRET), result.gatewayCredential().authorizationHeader());
         assertFalse(result.toString().contains(SECRET));
@@ -46,10 +46,10 @@ public class AndroidWorkerAccessFileTest {
         Context context = new ContextWrapper(RuntimeEnvironment.getApplication()) {
             @Override public File getNoBackupFilesDir() { throw new AssertionError("Anonymous build read private location"); }
         };
-        assertNull(AndroidWorkerAccessFile.load(context, URI.create("http://127.0.0.1:18182"), false).gatewayCredential());
+        assertNull(AndroidWorkerAccessFile.load(context, URI.create("http://127.0.0.1:18182"), false).options.gatewayCredential());
         assertNull(AndroidWorkerAccessFile.load(RUNTIME, false, () -> {
             throw new AssertionError("Anonymous build attempted credential I/O");
-        }).gatewayCredential());
+        }).options.gatewayCredential());
     }
 
     @Test public void missingAndUnreadableRequiredFileFailWithOnlySafeDiagnostics() {
@@ -69,6 +69,21 @@ public class AndroidWorkerAccessFileTest {
         WorkerConnectionOptions result = load(URI.create("https://workers.example.test:8443/base"),
                 document("https://workers.example.test:8443", KEY, SECRET));
         assertEquals(KEY, result.gatewayCredential().keyId());
+    }
+
+    @Test public void providerFileBindsGroupAndBearerToTheConfiguredOrigin() {
+        String key = "xak_" + "testProviderOnly";
+        Map<String, String> fields = Map.of("allowedOrigin", RUNTIME.toString(), "providerUserId", "supply",
+                "workerGroupId", "registered-workers", "providerAccessKey", key);
+        byte[] data = Jsons.toJson(fields).getBytes(StandardCharsets.UTF_8);
+        AndroidWorkerAccessFile access = AndroidWorkerAccessFile.load(RUNTIME, true, () -> new ByteArrayInputStream(data));
+        assertEquals("registered-workers", access.workerGroupId);
+        assertEquals("supply", access.providerUserId);
+        assertEquals("Bearer " + key, access.options.gatewayCredential().authorizationHeader());
+        rejected(URI.create("https://another.example.test"), data);
+        var mixed = new LinkedHashMap<>(fields);
+        mixed.put("secret", "unexpected");
+        rejected(RUNTIME, Jsons.toJson(mixed).getBytes(StandardCharsets.UTF_8));
     }
 
     @Test public void differentOriginNeverProducesConnectionOptions() {
@@ -131,17 +146,17 @@ public class AndroidWorkerAccessFileTest {
             reads.incrementAndGet();
             return new ByteArrayInputStream(current.get());
         };
-        WorkerConnectionOptions first = AndroidWorkerAccessFile.load(RUNTIME, true, file);
+        WorkerConnectionOptions first = AndroidWorkerAccessFile.load(RUNTIME, true, file).options;
         current.set(document(RUNTIME.toString(), "replacement-host", "replacement-fixture"));
         assertEquals(1, reads.get());
         assertEquals(header(KEY, SECRET), first.gatewayCredential().authorizationHeader());
-        WorkerConnectionOptions nextStartup = AndroidWorkerAccessFile.load(RUNTIME, true, file);
+        WorkerConnectionOptions nextStartup = AndroidWorkerAccessFile.load(RUNTIME, true, file).options;
         assertEquals(2, reads.get());
         assertEquals("replacement-host", nextStartup.gatewayCredential().keyId());
     }
 
     private static WorkerConnectionOptions load(URI runtime, byte[] bytes) {
-        return AndroidWorkerAccessFile.load(runtime, true, () -> new ByteArrayInputStream(bytes));
+        return AndroidWorkerAccessFile.load(runtime, true, () -> new ByteArrayInputStream(bytes)).options;
     }
 
     private static void rejected(URI runtime, byte[] bytes) {

@@ -1,31 +1,194 @@
-name: Independent Runtime Consumer Nightly
+name: Public Runtime Acceptance
 
 on:
   schedule:
-    - cron: '43 18 * * *' # 02:43 Asia/Shanghai
+    - cron: '43 18 * * *' # Existing released consumer until the public cutover.
   workflow_dispatch:
     inputs:
+      mode:
+        description: Standing fleet checks, mixed Java/Android acceptance, or the original release example
+        type: choice
+        options: [hourly, nightly, legacy]
+        default: nightly
       target:
-        description: Run in a private local Runtime or use the protected staging deployment
+        description: Nightly or legacy environment
         type: choice
         options: [local, gcp]
         default: local
       release_tag:
-        description: Stable Release tag (local defaults to latest, GCP uses the protected deployment pin)
+        description: Stable Release tag (local defaults to latest, GCP uses its deployment pin)
         type: string
         required: false
+      batch_checks_seeds:
+        description: Number of CN phone seeds for the targeted registration task on staging-java-workers
+        type: number
+        default: 1000
+      rpc_items:
+        description: Number of targeted registration items per RPC round on staging-java-workers
+        type: number
+        default: 100
+      rpc_rounds:
+        description: Number of sequential targeted RPC rounds on staging-java-workers
+        type: number
+        default: 3
+      min_persistent_hot:
+        description: Minimum activeHot workers required in persistent-workers (0 skips persistent-workers observation)
+        type: number
+        default: 950
+      min_staging_java_hot:
+        description: Minimum activeHot workers required in staging-java-workers
+        type: number
+        default: 190
 
 permissions:
   contents: read
 
-concurrency:
-  group: independent-runtime-nightly-${{ inputs.target || (vars.INDEPENDENT_GCP_SCHEDULE == 'true' && 'gcp' || 'local') }}
-  cancel-in-progress: false
-
 jobs:
+  hourly:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.mode == 'hourly'
+    name: Standing fleet RPC and Batch Checks
+    concurrency:
+      group: staging-hourly-canary
+      cancel-in-progress: false
+    environment: release-preview-load
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: ./.github/actions/setup-jvm
+      - name: Build the external SDK caller
+        run: ./gradlew :distribution:server:stagingCanaryTest :distribution:server:stageStagingCanary --console=plain
+      - name: Run hourly public-internet staging canary
+        env:
+          RUNTIME_API_URL: ${{ vars.RUNTIME_API_URL }}
+          INSTALLED_RELEASE_TAG: ${{ vars.INSTALLED_RELEASE_TAG }}
+          INSTALLED_RELEASE_COMMIT: ${{ vars.INSTALLED_RELEASE_COMMIT }}
+          STAGING_CANARY_RPC_TASK_ID: ${{ vars.STAGING_CANARY_RPC_TASK_ID }}
+          STAGING_CANARY_ACCESS_KEY: ${{ secrets.STAGING_CANARY_ACCESS_KEY }}
+        run: >-
+          java -cp 'distribution/server/build/staging-canary-client/lib/*'
+          com.xa.mass.distribution.canary.StagingCanary
+          --config distribution/server/staging-canary.properties
+          --batch-checks-seeds ${{ github.event_name == 'schedule' && 1000 || inputs.batch_checks_seeds }}
+          --rpc-items ${{ github.event_name == 'schedule' && 100 || inputs.rpc_items }}
+          --rpc-rounds ${{ github.event_name == 'schedule' && 3 || inputs.rpc_rounds }}
+          --min-persistent-hot ${{ github.event_name == 'schedule' && 950 || inputs.min_persistent_hot }}
+          --min-staging-java-hot ${{ github.event_name == 'schedule' && 190 || inputs.min_staging_java_hot }}
+          --output distribution/server/build/staging-canary
+      - name: Publish Step Summary
+        if: always()
+        run: |
+          if [ -f distribution/server/build/staging-canary/summary.md ]; then
+            cat distribution/server/build/staging-canary/summary.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Upload safe canary summary
+        if: always()
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: staging-hourly-canary-${{ github.run_attempt }}
+          path: |
+            distribution/server/build/staging-canary/summary.json
+            distribution/server/build/staging-canary/summary.md
+          if-no-files-found: warn
+          retention-days: 7
+
+  nightly:
+    name: External Java and Android supply
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.mode == 'nightly'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    environment: release-preview-load
+    concurrency:
+      group: public-runtime-nightly-${{ inputs.target || 'gcp' }}
+      cancel-in-progress: false
+    services:
+      redis:
+        image: redis:7.4.10
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 5s
+          --health-timeout 5s --health-retries 10
+    env:
+      TARGET: ${{ inputs.target || 'gcp' }}
+      REQUESTED_TAG: ${{ inputs.release_tag }}
+      INDEPENDENT_DEPLOYMENT: ${{ vars.INDEPENDENT_DEPLOYMENT }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-jvm
+      - name: Select immutable Android application sources
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ "$TARGET" == gcp ]]; then
+            ref=$(jq -er '.gitCommit | select(test("^[a-f0-9]{40}$"))' <<<"$INDEPENDENT_DEPLOYMENT")
+            tag=v$(jq -er .version <<<"$INDEPENDENT_DEPLOYMENT")
+            [[ -z "$REQUESTED_TAG" || "$REQUESTED_TAG" == "$tag" ]]
+          else
+            tag=${REQUESTED_TAG:-$(gh release view --json tagName --jq .tagName)}
+            ref="refs/tags/$tag"
+          fi
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+          echo "RELEASE_TAG=$tag" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ steps.source.outputs.ref }}
+          path: build/acceptance-source
+          sparse-checkout: xa-android
+          persist-credentials: false
+      - name: Prepare Emulator and local runtime tooling
+        run: |
+          if [[ "$TARGET" == local ]]; then
+            sudo apt-get update -qq
+            sudo apt-get install -y nginx openssl redis-tools
+          fi
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Verify original tasks across the restricted App outage
+        uses: reactivecircus/android-emulator-runner@v2.38.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INDEPENDENT_CONSUMER_KEY: ${{ env.TARGET == 'gcp' && secrets.INDEPENDENT_CONSUMER_KEY || '' }}
+          INDEPENDENT_PROVIDER_KEY: ${{ env.TARGET == 'gcp' && secrets.INDEPENDENT_PROVIDER_KEY || '' }}
+          STAGING_CANARY_ACCESS_KEY: ${{ env.TARGET == 'gcp' && secrets.STAGING_CANARY_ACCESS_KEY || '' }}
+        with:
+          api-level: 33
+          arch: x86_64
+          target: default
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
+          script: >-
+            python3 .github/scripts/run_independent_runtime.py release --repository "$GITHUB_REPOSITORY"
+            --target "$TARGET" --tag "$RELEASE_TAG" ${{ env.TARGET == 'local' && '--redis-url redis://127.0.0.1:6379/15' || '' }}
+            --android-source build/acceptance-source/xa-android --android-serial emulator-5554
+            --regular-seeds 900 --restricted-seeds 100 --output build/public-runtime-acceptance/summary.json
+      - name: Publish business evidence
+        if: always()
+        run: |
+          if [[ -f build/public-runtime-acceptance/summary.md ]]; then
+            cat build/public-runtime-acceptance/summary.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Upload receipt
+        if: always()
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: public-runtime-nightly-${{ github.run_attempt }}
+          path: |
+            build/public-runtime-acceptance/summary.json
+            build/public-runtime-acceptance/summary.md
+          retention-days: 7
+          if-no-files-found: warn
+
   released-consumer:
+    concurrency:
+      group: public-runtime-nightly-local
+      cancel-in-progress: false
     name: Local released Runtime and external Java consumers
-    if: (github.event_name == 'schedule' && vars.INDEPENDENT_GCP_SCHEDULE != 'true') || (github.event_name == 'workflow_dispatch' && inputs.target != 'gcp')
+    if: (github.event_name == 'schedule' && vars.INDEPENDENT_GCP_SCHEDULE != 'true') || (github.event_name == 'workflow_dispatch' && inputs.mode == 'legacy' && inputs.target != 'gcp')
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     services:
@@ -69,8 +232,11 @@ jobs:
           if-no-files-found: warn
 
   staged-consumer:
+    concurrency:
+      group: public-runtime-nightly-gcp
+      cancel-in-progress: false
     name: CI Workers on deployed staging Runtime
-    if: github.ref == 'refs/heads/main' && ((github.event_name == 'schedule' && vars.INDEPENDENT_GCP_SCHEDULE == 'true') || (github.event_name == 'workflow_dispatch' && inputs.target == 'gcp'))
+    if: github.ref == 'refs/heads/main' && ((github.event_name == 'schedule' && vars.INDEPENDENT_GCP_SCHEDULE == 'true') || (github.event_name == 'workflow_dispatch' && inputs.mode == 'legacy' && inputs.target == 'gcp'))
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     environment: release-preview-load

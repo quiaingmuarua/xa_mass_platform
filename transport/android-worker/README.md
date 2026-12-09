@@ -39,7 +39,10 @@ worker.start();
 `create()` builds the complete Worker and local Platform resources but does
 not load the client key, call Prepare, or connect. The common overloads omit
 extensions and/or use default connection options. Android generates and stores
-a canonical UUID client key together with its WorkerGroup coordinate. It never
+a canonical UUID client key together with its WorkerGroup coordinate by default.
+Externally managed installations can pass a stable `clientWorkerKey` after
+`workerGroupId` in the full `create` overload. The Host allocates a distinct
+key to each concurrent Worker and reuses it across installations. The SDK never
 stores the platform-issued Worker ID; any legacy preference value for that ID
 is ignored. The Properties function cannot override the reserved
 `clientWorkerKey` field. Its ordinary Prepare request explicitly selects the
@@ -72,15 +75,16 @@ owns payload semantics. Android borrows its existing Client and adds no
 Properties HandlerThread, publication scheduler or stored snapshot.
 
 The optional [gateway credential](../worker-core/README.md#client-boundary)
-is supplied through `WorkerConnectionOptions.withGatewayCredential(...)`.
+is supplied through `WorkerConnectionOptions.withGatewayCredential(...)`
+for Basic or `withProviderAccessKey(...)` for a platform user.
 Android validates the Runtime HTTPS origin before creating local resources,
-attaches Basic credentials to Prepare and every WSS handshake/reconnect, and
+attaches the configured Basic or Provider Bearer credential to Prepare and every WSS handshake/reconnect, and
 rejects returned Endpoints outside the Runtime host/effective port or with an
 insecure scheme/userinfo/query/fragment. Authenticated requests do not follow
 redirects. This changes no callback, stop, key persistence or run semantics.
 The Host owns private credential loading; the SDK adds no Android App onboarding
-screen, secret resource or credential persistence. This is a trusted-environment
-gateway, not per-Worker or Group authorization. Runtime identity and Properties
+screen, secret resource or credential persistence. Basic authenticates a trusted Host;
+the Server binds Provider registrations to the authenticated platform user. Runtime Properties
 remain free of the credential.
 
 ## Platform Resources

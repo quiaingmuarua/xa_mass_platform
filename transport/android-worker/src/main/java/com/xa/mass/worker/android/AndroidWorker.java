@@ -90,6 +90,20 @@ public final class AndroidWorker implements WorkerLifecycle {
                     definitionExtensions,
             WorkerConnectionOptions options
     ) {
+        return create(applicationContext, runtimeApiBaseUrl, workerGroupId, null,
+                workerProperties, definitionExtensions, options);
+    }
+
+    /** An externally managed Host may supply a stable registration key across fresh installations. */
+    public static AndroidWorker create(
+            Context applicationContext,
+            URI runtimeApiBaseUrl,
+            String workerGroupId,
+            String clientWorkerKey,
+            AndroidWorkerProperties workerProperties,
+            Collection<? extends WorkerEventDefinition<?>> definitionExtensions,
+            WorkerConnectionOptions options
+    ) {
         Context resolvedContext = requireApplicationContext(
                 applicationContext
         );
@@ -117,11 +131,9 @@ public final class AndroidWorker implements WorkerLifecycle {
         if (resolvedOptions.gatewayCredential() != null) {
             resolvedOptions.gatewayCredential().validateRuntimeUri(resolvedRuntimeApiBaseUrl);
         }
-        AndroidClientWorkerKeyStore clientKeyStore =
-                new AndroidClientWorkerKeyStore(
-                        resolvedContext,
-                        resolvedWorkerGroupId
-                );
+        if (clientWorkerKey != null) requireNonBlank(clientWorkerKey, CLIENT_WORKER_KEY);
+        AndroidClientWorkerKeyStore clientKeyStore = clientWorkerKey == null
+                ? new AndroidClientWorkerKeyStore(resolvedContext, resolvedWorkerGroupId) : null;
         WorkerPropertiesProvider liveProperties = () ->
                 resolvedWorkerProperties.getProperties(resolvedContext);
         WorkerPropertiesProvider completeProperties = () -> {
@@ -140,7 +152,7 @@ public final class AndroidWorker implements WorkerLifecycle {
             Map<String, String> complete = new LinkedHashMap<>();
             complete.put(
                     CLIENT_WORKER_KEY,
-                    clientKeyStore.loadOrCreate()
+                    clientWorkerKey == null ? clientKeyStore.loadOrCreate() : clientWorkerKey
             );
             complete.putAll(supplied);
             return complete;

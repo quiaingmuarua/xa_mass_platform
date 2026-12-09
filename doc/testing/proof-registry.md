@@ -217,6 +217,15 @@ timing or delivery of the terminal reason across a lost connection.
 
 ## android_emulator
 
+The mixed Provider workload uses the existing Emulator and a released or candidate
+SDK. Two finite Tasks freeze different selectors from the same check and TARGET
+Pool. The ordinary Task and the existing invoice RPC progress while the sole
+qualified Android App is stopped. Its return under the original Worker identity
+must complete the restricted Task's original Items. Compare actual executors and
+per-Host receipts before reconciling CSVs and debits. Three packages on one API
+33 Emulator provide three application identities. Their shared device and the
+eligible Java fleet establish no device-matrix or scheduling-fairness claim.
+
 The existing lane also verifies an external Batch Checks consumer: one actual
 Android Group, Any Pool, 123 finite Items, independently checked digests, bounded
 previews, full CSV, one owner debit and same-scope restart reads. It consumes the

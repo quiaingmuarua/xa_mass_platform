@@ -145,7 +145,9 @@ tasks.register('stageWorkerSdk', Sync) {
                     'caller/build.gradle', 'worker/build.gradle',
                     'caller/src/main/java/**/*.java', 'worker/src/main/java/**/*.java'
         }
-        from(rootProject.file('integrations/independent-runtime/run.py'))
+        from(rootProject.file('integrations/independent-runtime')) {
+            include 'run.py', 'android_supply.py'
+        }
         into('staging_ingress') {
             from(rootProject.file('distribution/server/staging_ingress')) {
                 include '__init__.py', 'renderer.py', 'gateway.py'

@@ -154,17 +154,22 @@ Checks also verifies the frozen Task contract, approval, terminal state, three
 CSV exports and the recorded debit.
 GitHub Actions publishes counts and verdicts. [Staging canary setup](distribution/server/README.md#hourly-staging-canary)
 
-**Independent Runtime Consumer Nightly** uses the [released Java example](integrations/independent-runtime/consumer/README.md).
-In `local` mode the two candidate or released ZIPs run against private Redis,
-SQLite and a TLS gateway. In `gcp` mode the runner starts the same two Java
-Workers as Provider B and the Caller as Consumer A, using the configured staging
-channel. Their local receipts identify each execution. The first public acceptance
-compares two serial manual runs for stable Worker and Task IDs and fresh messages.
-The daily schedule (02:43 Asia/Shanghai) selects GCP once the deployment gate is
-enabled. The Independent Runtime Consumer job uses the local target for candidate acceptance.
-If the job stops at `build-consumers`, inspect `diagnostics.gradle` in the
-candidate's `summary.json` for the failure category and any identified task.
+**Public Runtime Acceptance** has a standing-fleet hourly workload and a mixed
+nightly workload. The [release procedure](distribution/server/RELEASE-4.17.md)
+gates the schedule change on manual public receipts. Use `mode=hourly` for the
+standing fleet, `mode=nightly` with `target=local|gcp` for Java and Android, or
+`mode=legacy` for the original shipped Java example. The protected deployment
+record selects the SDK and matching Android source in GCP.
 
+Nightly uses one API 33 Emulator with three independent applications and eight
+Java Worker identities. During one App's outage the ordinary finite Task must
+finish, the original restricted Items must remain pending, and the invoice RPC
+must still work. Restoring the App must complete those same Items. The receipt
+reconciles Host evidence, raw results, all three CSVs and both original debits.
+In PR Proof CI the existing Android Worker job runs the same mixed path on its
+Emulator with 12 ordinary and 3 restricted seeds; complete manual Proof uses
+900 and 100. The independent Java example also exercises the SDK on its own.
+For a consumer build failure inspect `diagnostics.gradle` in `summary.json`.
 
 ## Proof Model
 

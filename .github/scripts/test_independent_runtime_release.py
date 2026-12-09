@@ -141,7 +141,7 @@ class IndependentRuntimeReleaseTest(unittest.TestCase):
             download.assert_not_called()
             execute.assert_not_called()
 
-    def candidate(self, invalid):
+    def candidate(self, invalid, *extra):
         options = []
         for component, schema, flag in [("server-runtime", 6, "runtime"), ("worker-sdk", 2, "sdk")]:
             root = self.names[component].removesuffix(".zip")
@@ -155,9 +155,33 @@ class IndependentRuntimeReleaseTest(unittest.TestCase):
                 archive.writestr(root + "/manifest.json", json.dumps(manifest))
                 if component == "worker-sdk":
                     archive.writestr(root + "/examples/independent-runtime/run.py", "print('fixture')\n")
+                    if invalid != "old-example":
+                        archive.writestr(root + "/examples/independent-runtime/android_supply.py", "")
             digest = "0" * 64 if invalid == flag + "-hash" else runner.sha256(path)
             options.extend(["--" + flag + "-zip", str(path), "--" + flag + "-sha256", digest])
-        self.main("candidate", "--version", self.version, "--commit", self.commit, *options)
+        self.main("candidate", "--version", self.version, "--commit", self.commit, *options, *extra)
+
+    def test_mixed_candidate_handoff_pins_source_and_never_imports_public_credentials(self):
+        extra = ["--android-serial", "emulator-5554", "--android-source", str(self.directory),
+                 "--regular-seeds", "12", "--restricted-seeds", "3"]
+        def done(command, *, cwd, env):
+            self.assertEqual(str(self.directory.resolve()), command[command.index("--android-source") + 1])
+            self.assertEqual("12", command[command.index("--regular-seeds") + 1])
+            self.assertEqual("3", command[command.index("--restricted-seeds") + 1])
+            self.assertNotIn("STAGING_CANARY_ACCESS_KEY", env)
+            self.assertNotIn("INDEPENDENT_PROVIDER_KEY", env)
+            self.assertIn("ANDROID_HOME", env)
+            Path(command[command.index("--output") + 1]).write_text('{"passed":true,"stage":"complete"}')
+            return subprocess.CompletedProcess(command, 0)
+
+        with patch.dict("os.environ", {"ANDROID_HOME": "sdk", "STAGING_CANARY_ACCESS_KEY": "private",
+                                       "INDEPENDENT_PROVIDER_KEY": "private"}), patch.object(runner.subprocess, "run", side_effect=done):
+            self.candidate(None, *extra)
+        self.assertIn("PASS", self.output.with_suffix(".md").read_text())
+        with patch.object(runner.subprocess, "run") as execute, self.assertRaisesRegex(runner.InvalidInput, "predates"):
+            self.candidate("old-example", *extra)
+        execute.assert_not_called()
+        self.assertIn("FAIL", self.output.with_suffix(".md").read_text())
 
     def test_candidate_handoff_requires_both_archive_hashes_and_manifest_identities(self):
         for problem in ("runtime-hash", "sdk-hash", "runtime-identity", "sdk-identity", "runtime-schema", "sdk-schema"):

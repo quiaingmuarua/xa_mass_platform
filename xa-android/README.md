@@ -125,7 +125,9 @@ adb -s $device shell am start -W -n "$package/com.xa.mass.android.workerdemo.Mai
 ```
 
 Prepare a private UTF-8 JSON file excluded from source control and artifact inputs,
-containing only `allowedOrigin`, `keyId` and `secret`. `allowedOrigin` is the HTTPS origin of
+containing `allowedOrigin`, `keyId` and `secret` for the Basic Host example.
+The [Provider mode](worker-demo/README.md#static-connection-and-private-access)
+uses a Provider key and its designated Group. `allowedOrigin` is the HTTPS origin of
 the compiled Runtime address, with no userinfo, query, fragment or non-root path.
 Use a Worker credential, not an administrator credential. The helper requires a
 stopped, installed debuggable App on the explicitly selected device. It transfers

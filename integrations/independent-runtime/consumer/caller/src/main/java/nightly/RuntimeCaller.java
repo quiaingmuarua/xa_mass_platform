@@ -44,7 +44,15 @@ public final class RuntimeCaller {
     private String messageId;
 
     public static void main(String[] args) throws Exception {
-        if (args.length != 1) throw new IllegalArgumentException("Expected provision, bind or execute");
+        if (args.length != 1) throw new IllegalArgumentException("Expected a caller operation");
+        if (Set.of("configure-registration", "inspect-registration").contains(args[0])) {
+            RegistrationSetup.configure(args[0].equals("inspect-registration"));
+            return;
+        }
+        if (args[0].startsWith("batch-") || args[0].equals("fleet-ready")) {
+            RegistrationAcceptance.run(args[0]);
+            return;
+        }
         var caller = new RuntimeCaller();
         require(!caller.owner.equals(caller.provider), "Consumer and Provider must be separate users");
         try {
@@ -98,6 +106,12 @@ public final class RuntimeCaller {
             operation = "key-issue";
             storeKey(keyFile, ops.issueAccessKey(owner));
             storeKey(Path.of(env("PROVIDER_KEY_FILE")), ops.issueAccessKey(provider));
+            if ("true".equals(System.getenv("XA_NIGHTLY_CROSS_PLATFORM"))) {
+                String operator = env("BATCH_OWNER");
+                ops.createUser(operator, "Batch Checks consumer", "operator", List.of("batch-checks"), false);
+                storeKey(Path.of(env("BATCH_KEY_FILE")), ops.issueAccessKey(operator));
+                ops.adjustCredits(operator, java.util.UUID.randomUUID().toString(), 10000L, "Isolated Batch Checks acceptance");
+            }
         }
     }
 
@@ -318,7 +332,7 @@ public final class RuntimeCaller {
         Files.writeString(path, key);
     }
 
-    private static String env(String name) {
+    static String env(String name) {
         String value = System.getenv("XA_NIGHTLY_" + name);
         if (value == null || value.isBlank()) throw new IllegalArgumentException("Missing XA_NIGHTLY_" + name);
         return value;
