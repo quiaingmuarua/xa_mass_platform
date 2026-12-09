@@ -13,6 +13,7 @@ import io.netty.channel.ChannelHandler;
 import io.netty.channel.ChannelHandlerAdapter;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelInitializer;
+import io.netty.channel.ChannelInboundHandlerAdapter;
 import io.netty.channel.ChannelOption;
 import io.netty.channel.EventLoopGroup;
 import io.netty.channel.MultiThreadIoEventLoopGroup;
@@ -128,6 +129,7 @@ public final class WebSocketNettyWorkerServer
                                     .addLast(new HttpObjectAggregator(
                                             MAX_FRAME_BYTES
                                     ))
+                                    .addLast(new ProviderUpgradeIdentity())
                                     .addLast(
                                             new WebSocketServerProtocolHandler(
                                                     WORKER_WEBSOCKET_PATH,
@@ -577,6 +579,29 @@ public final class WebSocketNettyWorkerServer
                         AdapterConnectionCloseReason.BINARY_UNSUPPORTED
                 );
             }
+        }
+    }
+
+    private static final class ProviderUpgradeIdentity extends ChannelInboundHandlerAdapter {
+        @Override
+        public void channelRead(ChannelHandlerContext context, Object message) throws Exception {
+            if (message instanceof FullHttpRequest request) {
+                List<String> values = request.headers().getAll("X-XA-Provider-User");
+                if (!values.isEmpty()) {
+                    var channel = (SocketChannel) context.channel();
+                    if (values.size() != 1 || values.getFirst().isBlank()
+                            || !channel.remoteAddress().getAddress().isLoopbackAddress()
+                            || !channel.localAddress().getAddress().isLoopbackAddress()) {
+                        request.release();
+                        context.close();
+                        return;
+                    }
+                    channel.attr(PROVIDER_USER).set(values.getFirst());
+                } else {
+                    context.channel().attr(PROVIDER_USER).set(null);
+                }
+            }
+            super.channelRead(context, message);
         }
     }
 

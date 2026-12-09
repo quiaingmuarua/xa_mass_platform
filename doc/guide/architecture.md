@@ -11,6 +11,8 @@ XA Mass 同时跟踪 Task/Item 的工作进度和 Worker 的资源、属性与�
 Project 可以独立承载原始 Task。调用方可在已有授权 Project 中提交一批工作，或使用已准备的 RPC 通道持续调用。
 Scenario 可围绕 Project 提供专用界面、输入校验、计费和结果解释。有独占输入 Owner 的 Project 通过其业务入口提交。
 
+Provider 通过 Worker 提供已安装的 Handler；Consumer 通过 Task 提交工作。Provider 资格决定一个用户能否向部署指定的 Group 接入 Worker，Project 绑定决定调用方可使用哪些资源。提供 Worker 的用户与拥有 Task 的用户可以不同。Runtime 根据 Item 的选择条件匹配、派发并收敛结果。
+
 ```mermaid
 flowchart TD
     C["调用方<br/>工作台 · HTTP 客户端（含 SDK）"] -->|"提交工作 · 读取进度与结果"| R

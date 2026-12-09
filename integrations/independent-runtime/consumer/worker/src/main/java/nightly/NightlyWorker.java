@@ -1,10 +1,12 @@
 package nightly;
 
+import com.xa.mass.client.RuntimeClient;
 import com.xa.mass.transport.client.WorkerTransportType;
 import com.xa.mass.worker.execution.WorkerEventDefinition;
 import com.xa.mass.worker.execution.WorkerEventParameterResolvers;
 import com.xa.mass.worker.javase.JavaWorker;
 import com.xa.mass.worker.runtime.WorkerLifecycle;
+import com.xa.mass.worker.runtime.WorkerConnectionOptions;
 import com.xa.mass.workerdelivery.json.Jsons;
 import java.math.BigDecimal;
 import java.net.URI;
@@ -22,17 +24,29 @@ public final class NightlyWorker {
     private final String cohort;
     private final Path evidence;
     private final JavaWorker worker;
+    private final String provider;
 
-    private NightlyWorker() {
+    private NightlyWorker() throws Exception {
         cohort = System.getenv("XA_NIGHTLY_COHORT");
         if (!Set.of("blue", "amber").contains(cohort)) {
             throw new IllegalArgumentException("Expected a blue or amber Worker");
         }
         evidence = Path.of(System.getenv("XA_NIGHTLY_WITNESS_DIR"));
-        worker = JavaWorker.create(URI.create(System.getenv("XA_NIGHTLY_URL")),
+        String key = Files.readString(Path.of(System.getenv("XA_NIGHTLY_PROVIDER_KEY_FILE"))).strip();
+        try (var client = new RuntimeClient(URI.create(System.getenv("XA_NIGHTLY_URL")), key)) {
+            var identity = client.me();
+            provider = identity.userId();
+            if (!provider.equals(System.getenv("XA_NIGHTLY_PROVIDER")) || !identity.workerProvider()
+                    || !identity.roleId().equals("operator") || !identity.projectIds().isEmpty()
+                    || !identity.projectScope().equals("assigned") || !identity.taskScope().equals("own")) {
+                throw new IllegalStateException("Unexpected Provider identity or grants");
+            }
+        }
+        worker = JavaWorker.create(URI.create(System.getenv("XA_NIGHTLY_WORKER_URL")),
                 System.getenv("XA_NIGHTLY_GROUP"), "invoice-" + cohort, WorkerTransportType.WEBSOCKET,
                 () -> Map.of("cohort", cohort), List.of(WorkerEventDefinition.extension(
-                        "invoice.total", WorkerEventParameterResolvers.jsonMap(), this::total)));
+                        "invoice.total", WorkerEventParameterResolvers.jsonMap(), this::total)),
+                WorkerConnectionOptions.defaults().withProviderAccessKey(key));
     }
 
     private String total(Map<String, Object> input) throws Exception {
@@ -45,7 +59,7 @@ public final class NightlyWorker {
             if (!(amount instanceof Number value)) throw new IllegalArgumentException("Expected numeric amount");
             sum = Math.addExact(sum, new BigDecimal(value.toString()).longValueExact());
         }
-        if (nonce.equals("delayed")) {
+        if (Boolean.TRUE.equals(input.get("delayed"))) {
             long deadline = System.nanoTime() + Duration.ofSeconds(30).toNanos();
             while (!Files.exists(evidence.resolve("release-delayed"))) {
                 if (System.nanoTime() >= deadline) throw new IllegalStateException("Delayed invoice was not released");
@@ -74,7 +88,7 @@ public final class NightlyWorker {
             var snapshot = worker.snapshot();
             if (snapshot.state() == WorkerLifecycle.State.RUNNING && snapshot.workerId() != null
                     && worker.reportProperties()) {
-                record("ready", Map.of("cohort", cohort, "workerId", snapshot.workerId()));
+                record("ready", Map.of("cohort", cohort, "workerId", snapshot.workerId(), "providerUserId", provider));
                 break;
             }
             if (snapshot.stopReason() != null || System.nanoTime() >= deadline) {

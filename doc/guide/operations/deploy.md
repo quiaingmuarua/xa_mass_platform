@@ -63,7 +63,7 @@ GitHub CI 负责构建与 proof，主机消费已发布制品，不构建源码�
 | 入口 renderer | `deployment.json` 最近一次入口变更的 Release／commit／SHA、生成配置指纹 | 单独更新 renderer 不应把 Runtime 重标为其版本 |
 
 按实际已生效记录选择 renderer；不要从旧安装目录或历史排查段落推定当前版本。
-具体兼容与数据处理采用[目标 Release 契约](../../../distribution/server/RELEASE-4.15.md)（历史版本契约见 `distribution/server/RELEASE-*.md`）。
+具体兼容与数据处理采用[目标 Release 契约](../../../distribution/server/RELEASE-4.16.md)（历史版本契约见 `distribution/server/RELEASE-*.md`）。
 已结束升级和测量的摘要见[带日期的证据](../capabilities.md#external-public-closeout)，不是实时状态表。
 
 ### 访问与凭据
@@ -78,8 +78,8 @@ GitHub CI 负责构建与 proof，主机消费已发布制品，不构建源码�
 | Ali consumer | `release-preview-load` Environment 的 `CONSUMER_SSH_HOST`；campaign 账户为 `xa-mass-performance`，管理入口以私有运维记录为准 |
 
 管理员和普通用户在 Console 输入自己的访问密钥，程序调用传 `Authorization: Bearer <access key>`。
-Runtime 用户目录决定角色与 Project 授权。Worker 使用独立的共享 Basic 网关凭据，
-它不提供用户管理权限，也不隔离单个 Worker 身份。内置 `xak_dev_*` 密钥仅供本地体验。
+Runtime 用户目录决定角色、Project 授权与 Provider 资格。可信常驻 Host 使用现有 Basic 网关凭据；
+外部 Provider 使用平台用户凭证接入部署指定的供给组。内置 `xak_dev_*` 密钥仅供本地体验。
 
 通过 Console／API 管理用户、授权与密钥。启用控制面 SQLite 时，Server 将用户目录变更写入数据库；使用可写文件目录时，由 Server 持锁更新文件。
 首次管理员初始化、文件权限与密钥保管见[公网接入](#公网接入)和
@@ -187,6 +187,10 @@ Java Host 配置 HTTPS `runtimeApiBaseUrl` 和私有 `gatewayCredentialFile`，�
 读取失败不回退匿名连接，更换凭据需明确重启 Host。使用独立 kit，不用本地 Server 启动器接远端。
 Android 沿用[静态构建、安装和私有凭据注入](../../../xa-android/README.md#public-runtime-connection)。
 SDK 凭据只发送给认可的 HTTPS/WSS authority；公网连接不依赖 SSH 隧道或 ADB reverse。
+
+Provider 模式使用平台签发的用户 access key。在用户管理页为供给账号开启 Provider，并在
+Server 和 Worker 网关配置相同的独立 Group。消费账号使用自己的 Project 授权。
+两个外部 Java 应用的接入和回执核对见[独立消费示例](../../../integrations/independent-runtime/consumer/README.md)。
 
 清除用户密钥会拒绝其下一次 API 请求；删除 Worker 网关凭据主要拒绝新接入，
 撤销已有连接还需实际关闭连接，不能把 Nginx reload 当作已断连。

@@ -226,13 +226,19 @@ describe("console login and shared task access", () => {
     await settle();
     input("userId", "userc");
     input("用户名称", "消息用户 C");
+    document.querySelector<HTMLInputElement>('input[name="workerProvider"]')!.click();
     await select("支持的 Project", "messages");
     document
       .getElementById("console-user-form")!
       .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
     await settle();
     expect(consoleIdentity.users.find((user) => user.userId === "userc")).toMatchObject(
-      { role: "operator", projectIds: ["messages"], hasAccessKey: false }
+      {
+        role: "operator",
+        projectIds: ["messages"],
+        workerProvider: true,
+        hasAccessKey: false
+      }
     );
     document
       .querySelector<HTMLButtonElement>('[aria-label="签发访问密钥 userc"]')!

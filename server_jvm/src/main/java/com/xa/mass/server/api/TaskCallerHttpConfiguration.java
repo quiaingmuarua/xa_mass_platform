@@ -42,11 +42,14 @@ public class TaskCallerHttpConfiguration implements WebMvcConfigurer {
         return document -> {
             document.getComponents().addSecuritySchemes(SECURITY_SCHEME, new SecurityScheme()
                     .type(SecurityScheme.Type.HTTP).scheme("bearer")
-                    .description("Per-user access key issued by an administrator. Worker and internal Adapter "
-                            + "machine routes are exempt; the gateway Worker realm and loopback binding own their exposure."));
+                    .description("Per-user access key issued by an administrator. Provider Prepare requires an enabled user; "
+                            + "trusted Host and internal Adapter routes use their deployment ingress."));
             if (document.getPaths() == null) return;
             document.getPaths().forEach((template, item) -> item.readOperationsMap().forEach((method, operation) -> {
-                if (AccessKeyFilter.exemptTemplate(method.name(), template)) return;
+                if (AccessKeyFilter.exemptTemplate(method.name(), template)) {
+                    if (!AccessKeyFilter.isPrepare(template)) return;
+                    operation.addSecurityItem(new SecurityRequirement());
+                }
                 operation.addSecurityItem(new SecurityRequirement().addList(SECURITY_SCHEME));
                 operation.getResponses().addApiResponse("401", errorResponse("Access key is missing or invalid"));
             }));

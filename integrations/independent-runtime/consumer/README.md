@@ -1,20 +1,21 @@
 # Run an independent Java Worker and caller
 
 Use the Server Runtime and SDK ZIPs from the same stable XA Mass Release
-(4.15.0 or later). This example starts the packaged Runtime, registers fresh
-resources through its public SDK and executes an application-defined invoice
-Handler on two external Java processes.
+(4.16.0 or later for Provider access). Consumer A owns the RPC channel.
+Provider B supplies two Java Workers using its own access key and an
+administrator-granted `workerProvider` capability. Both targets execute the
+same invoices and check the results against the two Host execution records.
 
 ## Run from an empty directory
 
 Use Linux or macOS with JDK 21, Python 3.11+, GitHub CLI, unzip, a Redis 7+
-client (`redis-cli`) and a private loopback Redis instance. The Gradle wrapper
+client (`redis-cli`), Nginx with the HTTP auth request module, OpenSSL and a private loopback Redis instance. The Gradle wrapper
 downloads its distribution and ordinary third-party libraries. Every
 `com.xa.mass` dependency resolves exclusively from the SDK's Maven repository.
 
 ```sh
 repo=quiaingmuarua/xa_mass_platform
-tag=v4.15.0
+tag=v4.16.0
 version=${tag#v}
 runtime="xa-mass-server-runtime-$version.zip"
 sdk="xa-mass-worker-sdk-$version.zip"
@@ -28,7 +29,7 @@ unzip -q "$sdk"
 redis_container=$(docker run --rm -d -p 127.0.0.1:16379:6379 redis:7.4.10)
 trap 'docker stop "$redis_container" >/dev/null' EXIT
 python3 "xa-mass-worker-sdk-$version/examples/independent-runtime/run.py" \
-  --runtime-zip "$runtime" --sdk-zip "$sdk" --version "$version" --commit "$commit" \
+  --target local --runtime-zip "$runtime" --sdk-zip "$sdk" --version "$version" --commit "$commit" \
   --runtime-sha256 "$(cut -d ' ' -f 1 "$runtime.sha256")" \
   --sdk-sha256 "$(cut -d ' ' -f 1 "$sdk.sha256")" \
   --redis-url redis://127.0.0.1:16379/0 --output summary.json
@@ -42,16 +43,58 @@ private SQLite control plane and an initial administrator. It removes its
 processes, private files and exact Redis scope on exit. Inspect `summary.json`
 for the stage, artifact identity, routing evidence and cleanup result.
 
+## Run on a deployed Runtime
+
+The `gcp` target builds the same SDK applications and starts both Hosts and
+the caller on the runner. An administrator first enables one Provider Group,
+registers `extension.worker.invoice.total`, creates a TARGET Pool with the
+required Worker dimension `cohort` and selector `worker.invoice.target`,
+and binds it on the existing raw RPC Project. Prepare A's channel with two
+refill entries for this Pool, each with count 1 and target `{"cohort":["blue"]}`
+or `{"cohort":["amber"]}`. A is an operator assigned that Project, B is a
+separate Provider-enabled operator with no Projects.
+
+In the protected `release-preview-load` GitHub Environment set the secrets
+`INDEPENDENT_CONSUMER_KEY` and `INDEPENDENT_PROVIDER_KEY` and the
+`INDEPENDENT_DEPLOYMENT` variable. Use the version and full commit from the
+deployed Runtime's release record. Example nonsecret coordinates:
+
+```json
+{
+  "runtimeUrl":"https://staging.xamass.net",
+  "workerUrl":"https://workers-staging.xamass.net",
+  "version":"4.16.0",
+  "gitCommit":"<40 lowercase hex characters from the deployed release>",
+  "project":"staging-rpc",
+  "group":"provider-java-workers",
+  "pool":"provider-invoice",
+  "rpcTaskId":"<Server-issued raw RPC channel ID>",
+  "consumerUserId":"invoicer",
+  "providerUserId":"invoices"
+}
+```
+
+Dispatch Independent Runtime Consumer Nightly from `main` with `target=gcp`.
+Each run downloads the deployment's pinned SDK, verifies its commit and
+digest and uses two stable Worker aliases with new per-run message IDs.
+Only the public HTTPS and WSS endpoints are needed. Compare two serial runs:
+both Worker IDs and the RPC Task ID repeat, while run IDs and message IDs
+differ. Set the **repository** variable `INDEPENDENT_GCP_SCHEDULE=true` after
+both runs pass to select GCP for the daily schedule. Clear it to resume local
+nightly runs. Candidate distribution always exercises the local target.
+The historical 4.15 Release retains its original local example.
+
 ## Follow the consumer code
 
 1. `caller/src/main/java/nightly/RuntimeCaller.java` uses
    `com.xa.mass:xa-mass-runtime-client`. Its `provision` command registers a
    Group, creates a TARGET Pool over the Worker property `cohort`, binds a new
-   Project, creates an operator with that Project grant, issues its key and
-   prepares a raw RPC channel on behalf of that operator.
+   Project, creates the two users, issues their separate keys and prepares
+   a raw RPC channel on behalf of A.
 2. `worker/src/main/java/nightly/NightlyWorker.java` uses
    `com.xa.mass:xa-mass-java-worker`. Each Host installs `invoice.total` at
-   startup, reports its own cohort and records its assigned Worker ID. The
+   startup. It checks its Provider identity with the Runtime client, connects
+   through the Java Worker SDK, reports its cohort and records its assigned Worker ID. The
    Handler sums integer amounts in minor units and records the nonce and total
    at the executing Host.
 3. The caller's `execute` command uses the operator key and the registered

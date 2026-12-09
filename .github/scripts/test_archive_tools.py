@@ -322,6 +322,15 @@ class ArchiveToolsTest(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             tools.verify_sdk(self.archive("worker-sdk", {**original, "../escaped": "fixture"}), self.version)
 
+    def test_provider_release_requires_the_local_tls_gateway_in_the_external_example(self):
+        self.version = "4.16.0"
+        files = self.sdk_files()
+        with self.assertRaisesRegex(RuntimeError, "missing independent"):
+            tools.verify_sdk(self.archive("worker-sdk", files), self.version)
+        for name in ("__init__.py", "gateway.py", "renderer.py"):
+            files["examples/independent-runtime/staging_ingress/" + name] = "fixture"
+        tools.verify_sdk(self.archive("worker-sdk", files), self.version)
+
     def test_corrupt_archives_are_rejected(self):
         archive = self.root / "broken.zip"
         archive.write_bytes(b"not a zip")

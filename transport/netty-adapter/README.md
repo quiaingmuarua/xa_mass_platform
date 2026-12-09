@@ -171,7 +171,13 @@ Channel atomically claims the single pending slot; another pending Channel for
 the same workerId is physically closed. An existing verified Channel remains
 usable while its replacement is pending. Server confirms that the workerId's
 current Endpoint Binding points to this Adapter's `endpointManagerId` and that
-its current connection control permits admission. Successful verification
+its current connection control permits admission. A loopback WSS ingress can
+supply the Provider user authenticated for this upgrade in `X-XA-Provider-User`.
+The gateway must strip client-supplied identity headers. The Adapter accepts
+this header only over a local loopback connection, associates it with the
+physical Channel and passes it once to Server along with the first Worker ID.
+Server checks the ID's registered owner and configured supply Group. A trusted
+Host connection carries no Provider subject. Successful verification
 atomically installs that exact pending Channel as the current route without an
 identity ACK. No WorkerGroup metadata is stored on the Channel or route. A
 `WorkerRouteVerifier.REJECTED` decision causes the Adapter to write

@@ -25,7 +25,7 @@ def github(endpoint):
     return json.loads(subprocess.check_output(["gh", "api", endpoint], stderr=subprocess.PIPE))
 
 
-def resolve_release(repository, tag, scheduled):
+def resolve_release(repository, tag, scheduled, *, target_mode="local"):
     if not re.fullmatch(r"[\w.-]+/[\w.-]+", repository):
         raise InvalidInput("Invalid repository")
     if tag and not re.fullmatch(r"v\d+\.\d+\.\d+", tag):
@@ -40,6 +40,8 @@ def resolve_release(repository, tag, scheduled):
         if scheduled and not tag:
             return None
         raise InvalidInput("The independent Java consumer requires SDK v2 (Release 4.15.0 or later)")
+    if target_mode == "gcp" and tuple(map(int, actual[1:].split("."))) < (4, 16, 0):
+        raise InvalidInput("Provider access requires Release 4.16.0 or later")
     target = github(f"repos/{repository}/git/ref/tags/{actual}")["object"]
     for _ in range(8):
         if target.get("type") != "tag" or not re.fullmatch(r"[0-9a-f]{40}", target.get("sha", "")):
@@ -50,7 +52,8 @@ def resolve_release(repository, tag, scheduled):
         raise InvalidInput("Could not resolve the Release tag to its commit")
     assets = {}
     asset_ids = set()
-    for component in ("server-runtime", "worker-sdk"):
+    components = ("worker-sdk",) if target_mode == "gcp" else ("server-runtime", "worker-sdk")
+    for component in components:
         archive = f"xa-mass-{component}-{actual[1:]}.zip"
         for name in (archive, archive + ".sha256"):
             matches = [a for a in release["assets"] if a["name"] == name and a["state"] == "uploaded"]
@@ -65,7 +68,7 @@ def resolve_release(repository, tag, scheduled):
             "releaseId": release["id"], "assets": assets}
 
 
-def download(lock, directory):
+def download(lock, directory, *, target="local"):
     for name, asset in lock["assets"].items():
         path = directory / name
         with path.open("xb") as stream:
@@ -76,8 +79,8 @@ def download(lock, directory):
             raise InvalidInput(f"Release asset digest mismatch: {name}")
 
     version = lock["tag"][1:]
-    archives = []
-    for component in ("server-runtime", "worker-sdk"):
+    archives = [None, None] if target == "gcp" else []
+    for component in (("worker-sdk",) if target == "gcp" else ("server-runtime", "worker-sdk")):
         archive = directory / f"xa-mass-{component}-{version}.zip"
         digest = lock["assets"][archive.name]["sha256"]
         if (directory / (archive.name + ".sha256")).read_text().split() != [digest, archive.name]:
@@ -99,14 +102,17 @@ class ExampleFailure(Exception):
         self.report_saved = report_saved
 
 
-def run_example(version, commit, runtime, runtime_sha, sdk, sdk_sha, redis_url, output):
+def run_example(version, commit, runtime, runtime_sha, sdk, sdk_sha, redis_url, output, *, target="local"):
     if not re.fullmatch(r"\d+\.\d+\.\d+", version) or not re.fullmatch(r"[a-f0-9]{40}", commit):
         raise InvalidInput("Invalid candidate coordinates")
-    if sha256(Path(sdk)) != sdk_sha or sha256(Path(runtime)) != runtime_sha:
+    if sha256(Path(sdk)) != sdk_sha or target == "local" and sha256(Path(runtime)) != runtime_sha:
         raise InvalidInput("Candidate bytes differ from producer SHA256")
     with tempfile.TemporaryDirectory(prefix="xa-mass-release-entry-") as temporary:
         entry = Path(temporary) / "run.py"
-        for component, path, schema in (("server-runtime", runtime, 6), ("worker-sdk", sdk, 2)):
+        inputs = [("worker-sdk", sdk, 2)]
+        if target == "local":
+            inputs.append(("server-runtime", runtime, 6))
+        for component, path, schema in inputs:
             root = f"xa-mass-{component}-{version}"
             with zipfile.ZipFile(path) as archive:
                 manifest = json.loads(unique_member(archive, root + "/manifest.json"))
@@ -117,10 +123,17 @@ def run_example(version, commit, runtime, runtime_sha, sdk, sdk_sha, redis_url, 
         env = {k: os.environ[k] for k in ("PATH", "JAVA_HOME", "HOME", "LANG", "LC_ALL", "GRADLE_USER_HOME")
                if k in os.environ}
         summary = Path(temporary) / "summary.json"
-        proc = subprocess.run([sys.executable, str(entry), "--runtime-zip", str(Path(runtime).resolve()),
-                        "--sdk-zip", str(Path(sdk).resolve()), "--version", version, "--commit", commit,
-                        "--runtime-sha256", runtime_sha, "--sdk-sha256", sdk_sha,
-                        "--redis-url", redis_url, "--output", str(summary)], cwd=temporary, env=env)
+        command = [sys.executable, str(entry), "--sdk-zip", str(Path(sdk).resolve()), "--version", version,
+                   "--commit", commit, "--sdk-sha256", sdk_sha, "--output", str(summary)]
+        if target == "local":
+            # The immutable 4.15 example predates --target.
+            command.extend(["--runtime-zip", str(Path(runtime).resolve()), "--runtime-sha256", runtime_sha,
+                            "--redis-url", redis_url])
+        else:
+            command.extend(["--target", "gcp"])
+            for key in ("INDEPENDENT_DEPLOYMENT", "INDEPENDENT_PROVIDER_KEY", "INDEPENDENT_CONSUMER_KEY"):
+                env[key] = os.environ[key]
+        proc = subprocess.run(command, cwd=temporary, env=env)
         report = None
         if summary.is_file():
             try:
@@ -147,8 +160,9 @@ def main():
     release.add_argument("--repository", required=True)
     release.add_argument("--tag", default="")
     release.add_argument("--scheduled", action="store_true")
+    release.add_argument("--target", choices=("local", "gcp"), default="local")
     for mode in (candidate, release):
-        mode.add_argument("--redis-url", required=True)
+        mode.add_argument("--redis-url", required=mode is candidate)
         mode.add_argument("--output", required=True, type=Path)
     args = parser.parse_args()
     args.output.parent.mkdir(parents=True, exist_ok=True)
@@ -159,17 +173,28 @@ def main():
                         args.sdk_sha256, args.redis_url, args.output)
             return
         stage = "resolve-release"
-        lock = resolve_release(args.repository, args.tag, args.scheduled)
+        tag = args.tag
+        if args.target == "gcp":
+            deployment = json.loads(os.environ["INDEPENDENT_DEPLOYMENT"])
+            pinned = "v" + deployment["version"]
+            if args.redis_url or tag and tag != pinned:
+                raise InvalidInput("GCP requires the protected deployment's pinned Release and no Redis URL")
+            tag = pinned
+        elif not args.redis_url:
+            raise InvalidInput("Local target requires a private Redis URL")
+        lock = resolve_release(args.repository, tag, args.scheduled, target_mode=args.target)
         if lock is None:
             print("Awaiting publication of the first SDK v2 Release. Consumer proof did not run.")
             args.output.write_text(json.dumps({"status": "awaiting_first_sdk_v2_release"}) + "\n")
             return
+        if args.target == "gcp" and deployment.get("gitCommit") != lock["commit"]:
+            raise InvalidInput("Immutable SDK commit differs from the protected deployment record")
         args.output.with_name("release.json").write_text(json.dumps(lock, indent=2) + "\n")
         stage = "download-assets"
         with tempfile.TemporaryDirectory(prefix="xa-mass-release-assets-") as temporary:
-            artifacts = download(lock, Path(temporary))
+            artifacts = download(lock, Path(temporary), target=args.target)
             stage = "verify-archives"
-            run_example(lock["tag"][1:], lock["commit"], *artifacts, args.redis_url, args.output)
+            run_example(lock["tag"][1:], lock["commit"], *artifacts, args.redis_url, args.output, target=args.target)
     except Exception as error:
         if isinstance(error, ExampleFailure) and error.report_saved:
             raise

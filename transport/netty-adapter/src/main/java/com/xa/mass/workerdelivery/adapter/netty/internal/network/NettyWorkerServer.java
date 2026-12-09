@@ -2,6 +2,7 @@ package com.xa.mass.workerdelivery.adapter.netty.internal.network;
 
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelHandler;
+import io.netty.util.AttributeKey;
 
 /**
  * Complete physical Netty server owned by one Worker Delivery Adapter.
@@ -12,6 +13,7 @@ import io.netty.channel.ChannelHandler;
  */
 public interface NettyWorkerServer extends AutoCloseable {
 
+    AttributeKey<String> PROVIDER_USER = AttributeKey.valueOf(NettyWorkerServer.class, "providerUser");
     void start(ChannelHandler sharedConnectionHandler);
 
     TextWriteAttempt writeText(Channel channel, String message);

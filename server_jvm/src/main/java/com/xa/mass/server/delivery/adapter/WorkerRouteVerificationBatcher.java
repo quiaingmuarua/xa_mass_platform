@@ -4,6 +4,8 @@ import com.xa.mass.kernel.worker.WorkerResourceCatalog;
 import com.xa.mass.kernel.worker.WorkerResourceCatalog.WorkerDescriptor;
 import com.xa.mass.workerdelivery.adapter.application.WorkerRouteVerifier;
 import com.xa.mass.server.worker.connection.WorkerConnectionControlStore;
+import com.xa.mass.server.worker.identity.WorkerIdentityService;
+import com.xa.mass.server.worker.preparation.WorkerProviderAdmission;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -25,6 +27,8 @@ public final class WorkerRouteVerificationBatcher
 
     private final WorkerResourceCatalog workerCatalog;
     private final WorkerConnectionControlStore connectionControls;
+    private final WorkerIdentityService identities;
+    private final WorkerProviderAdmission providers;
     private final Duration timeout;
     private final ArrayBlockingQueue<Request> requests;
     private final Object lifecycleGate = new Object();
@@ -37,11 +41,15 @@ public final class WorkerRouteVerificationBatcher
     public WorkerRouteVerificationBatcher(
             WorkerResourceCatalog workerCatalog,
             WorkerConnectionControlStore connectionControls,
+            WorkerIdentityService identities,
+            WorkerProviderAdmission providers,
             int queueCapacity,
             Duration timeout
     ) {
         this.workerCatalog = Objects.requireNonNull(workerCatalog, "workerCatalog");
         this.connectionControls = Objects.requireNonNull(connectionControls, "connectionControls");
+        this.identities = Objects.requireNonNull(identities);
+        this.providers = Objects.requireNonNull(providers);
         if (queueCapacity <= 0) {
             throw new IllegalArgumentException(
                     "queueCapacity must be positive"
@@ -87,9 +95,15 @@ public final class WorkerRouteVerificationBatcher
             String adapterId,
             String workerId
     ) {
+        return verify(adapterId, workerId, null);
+    }
+
+    @Override
+    public CompletableFuture<Decision> verify(String adapterId, String workerId, String providerUserId) {
         Request request = new Request(
                 requireNonBlank(adapterId, "adapterId"),
                 requireNonBlank(workerId, "workerId"),
+                providerUserId,
                 new CompletableFuture<>()
         );
         synchronized (lifecycleGate) {
@@ -226,8 +240,14 @@ public final class WorkerRouteVerificationBatcher
                 if (descriptor != null) groups.computeIfAbsent(descriptor.workerGroupId(), ignored -> new ArrayList<>()).add(id);
             }
             List<CompletableFuture<Map<String, WorkerConnectionControlStore.Control>>> reads = new ArrayList<>();
-            groups.forEach((group, ids) -> reads.add(connectionControls.readAllAsync(group, ids)));
-            CompletableFuture<Void> policyLookup = CompletableFuture.allOf(reads.toArray(CompletableFuture[]::new));
+            List<CompletableFuture<Map<String, String>>> ownerReads = new ArrayList<>();
+            groups.forEach((group, ids) -> {
+                reads.add(connectionControls.readAllAsync(group, ids));
+                ownerReads.add(identities.providerOwners(group, ids));
+            });
+            var outstanding = new ArrayList<CompletableFuture<?>>(reads);
+            outstanding.addAll(ownerReads);
+            CompletableFuture<Void> policyLookup = CompletableFuture.allOf(outstanding.toArray(CompletableFuture[]::new));
             synchronized (lifecycleGate) {
                 if (state != State.RUNNING || activeBatch != batch) { policyLookup.cancel(true); return; }
                 activeLookup = policyLookup;
@@ -235,6 +255,8 @@ public final class WorkerRouteVerificationBatcher
             policyLookup.get(Math.max(1, deadline - System.nanoTime()), TimeUnit.NANOSECONDS);
             Map<String, WorkerConnectionControlStore.Control> controls = new LinkedHashMap<>();
             reads.forEach(read -> controls.putAll(read.join()));
+            Map<String, String> owners = new LinkedHashMap<>();
+            ownerReads.forEach(read -> owners.putAll(read.join()));
             if (!releaseActive(batch)) {
                 return;
             }
@@ -243,6 +265,8 @@ public final class WorkerRouteVerificationBatcher
                 WorkerDescriptor descriptor = endpoints.get(request.workerId());
                 var control = controls.get(request.workerId());
                 Decision decision = descriptor == null || !request.adapterId().equals(descriptor.endpointManagerId())
+                        || !Objects.equals(owners.get(request.workerId()), request.providerUserId())
+                        || providers.accepts(descriptor.workerGroupId()) != (request.providerUserId() != null)
                         ? Decision.REJECTED : control != null && control.cooling(now)
                         ? Decision.cooldown(control.cooldownUntilMillis()) : Decision.VERIFIED;
                 request.completion().complete(decision);
@@ -329,6 +353,7 @@ public final class WorkerRouteVerificationBatcher
     private record Request(
             String adapterId,
             String workerId,
+            String providerUserId,
             CompletableFuture<Decision> completion
     ) {
     }

@@ -314,6 +314,9 @@
           },
           "userId" : {
             "type" : "string"
+          },
+          "workerProvider" : {
+            "type" : "boolean"
           }
         },
         "type" : "object"
@@ -1496,6 +1499,9 @@
             "minLength" : 1,
             "pattern" : "admin|operator",
             "type" : "string"
+          },
+          "workerProvider" : {
+            "type" : "boolean"
           }
         },
         "required" : [ "displayName", "projectIds", "role" ],
@@ -1526,6 +1532,9 @@
             "minLength" : 1,
             "pattern" : "[1-9a-z][0-9a-z]{3,8}",
             "type" : "string"
+          },
+          "workerProvider" : {
+            "type" : "boolean"
           }
         },
         "required" : [ "displayName", "projectIds", "role", "userId" ],
@@ -1550,6 +1559,9 @@
           },
           "userId" : {
             "type" : "string"
+          },
+          "workerProvider" : {
+            "type" : "boolean"
           }
         },
         "type" : "object"
@@ -2409,7 +2421,7 @@
     },
     "securitySchemes" : {
       "accessKey" : {
-        "description" : "Per-user access key issued by an administrator. Worker and internal Adapter machine routes are exempt; the gateway Worker realm and loopback binding own their exposure.",
+        "description" : "Per-user access key issued by an administrator. Provider Prepare requires an enabled user; trusted Host and internal Adapter routes use their deployment ingress.",
         "scheme" : "bearer",
         "type" : "http"
       }
@@ -2470,7 +2482,7 @@
         "security" : [ {
           "accessKey" : [ ]
         } ],
-        "summary" : "Read the authenticated user's directory record and role grants",
+        "summary" : "Read the authenticated user's role, Projects and Worker Provider qualification",
         "tags" : [ "Development Users" ]
       }
     },
@@ -5648,7 +5660,7 @@
         "security" : [ {
           "accessKey" : [ ]
         } ],
-        "summary" : "Add a user to the persisted directory without an access key",
+        "summary" : "Add a user without an access key. Administrators can grant Worker Provider access.",
         "tags" : [ "Development Users" ]
       }
     },
@@ -5728,7 +5740,7 @@
         "security" : [ {
           "accessKey" : [ ]
         } ],
-        "summary" : "Replace another user's name, role and Projects in the persisted directory",
+        "summary" : "Update another user's name, role and Projects. Administrators may set workerProvider; omit it to retain the grant.",
         "tags" : [ "Development Users" ]
       }
     },
@@ -7300,6 +7312,7 @@
     },
     "/api/v1/worker-groups/{workerGroupId}/workers:prepare" : {
       "post" : {
+        "description" : "The configured Provider Group requires a Provider Bearer access key; trusted Host Groups use their gateway.",
         "operationId" : "prepareWorker",
         "parameters" : [ {
           "in" : "path",
@@ -7341,6 +7354,26 @@
             },
             "description" : "Worker preparation request was rejected"
           },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          },
           "503" : {
             "content" : {
               "*/*" : {
@@ -7352,12 +7385,16 @@
             "description" : "Worker preparation Owner is unavailable"
           }
         },
+        "security" : [ { }, {
+          "accessKey" : [ ]
+        } ],
         "summary" : "Prepare a Worker identity and Endpoint Binding",
         "tags" : [ "Worker Resources" ]
       }
     },
     "/api/v1/worker-groups/{workerGroupId}/workers:prepare-batch" : {
       "post" : {
+        "description" : "The configured Provider Group requires a Provider Bearer access key; trusted Host Groups use their gateway.",
         "operationId" : "prepareWorkers",
         "parameters" : [ {
           "in" : "path",
@@ -7407,6 +7444,26 @@
             },
             "description" : "Worker batch preparation was rejected"
           },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          },
           "503" : {
             "content" : {
               "*/*" : {
@@ -7418,6 +7475,9 @@
             "description" : "Worker preparation Owner is unavailable"
           }
         },
+        "security" : [ { }, {
+          "accessKey" : [ ]
+        } ],
         "summary" : "Prepare multiple Worker identities and bindings",
         "tags" : [ "Worker Resources" ]
       }

@@ -128,7 +128,7 @@ profile or add application Controllers; Frontend owns its rendering and navigati
 `xa.mass.users.seed` selects the Server user directory seed, and optional
 `xa.mass.control-plane.database-path` (`XA_MASS_CONTROL_PLANE_DATABASE`, blank by default)
 enables the Server-owned WAL control-plane SQLite database (`control-plane.sqlite`,
-schema `user_version=4`, upgrading `v1` through `v3` in place). Users bootstrap from
+schema `user_version=5`, upgrading `v1` through `v4` in place). Users bootstrap from
 `xa.mass.users.seed` and host Projects from `xa.mass.project-assembly.projects`.
 The Project import records `cp_project_bootstrap` so deleting the last Project
 preserves an empty directory across restarts. Server replays dynamic Pool definitions
@@ -153,6 +153,9 @@ The Server library supplies binding, validation and lifecycle implementation;
 it contributes no application YAML to the classpath. Tests do not inject these
 resources into the Server library. External configuration continues through Boot's
 standard environment, command-line and `spring.config.additional-location` inputs.
+
+`XA_MASS_WORKER_PROVIDER_GROUP_ID` selects one registered Group for [Provider access](../server_jvm/README.md#external-worker-providers).
+Leaving it empty keeps Provider admission disabled. Use a loopback Adapter behind the Worker TLS gateway in this mode.
 
 | Profile | Configuration | Default deployment |
 | --- | --- | --- |

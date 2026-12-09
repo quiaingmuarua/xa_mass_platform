@@ -10,6 +10,8 @@ import com.xa.mass.server.worker.endpoint.WorkerTransportType;
 import com.xa.mass.server.worker.identity.WorkerIdentityService;
 import com.xa.mass.server.worker.identity.WorkerRegistrationKind;
 import com.xa.mass.server.worker.connection.WorkerConnectionControlStore;
+import com.xa.mass.server.task.access.TaskCaller;
+import org.jspecify.annotations.Nullable;
 import java.net.URI;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -25,6 +27,7 @@ public final class WorkerPreparationService {
     private final WorkerEndpointDirectory endpoints;
     private final WorkerResourceCatalog catalog;
     private final WorkerConnectionControlStore connectionControls;
+    private final WorkerProviderAdmission providers;
 
     public WorkerPreparationService(
             WorkerIdentityService identities,
@@ -32,6 +35,14 @@ public final class WorkerPreparationService {
             WorkerResourceCatalog catalog,
             WorkerConnectionControlStore connectionControls
     ) {
+        this(identities, endpoints, catalog, connectionControls, new WorkerProviderAdmission(""));
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public WorkerPreparationService(WorkerIdentityService identities, WorkerEndpointDirectory endpoints,
+                                    WorkerResourceCatalog catalog, WorkerConnectionControlStore connectionControls,
+                                    WorkerProviderAdmission providers) {
+        this.providers = providers;
         this.identities = Objects.requireNonNull(identities, "identities");
         this.endpoints = Objects.requireNonNull(endpoints, "endpoints");
         this.catalog = Objects.requireNonNull(catalog, "catalog");
@@ -44,7 +55,20 @@ public final class WorkerPreparationService {
             WorkerTransportType transportType,
             List<Map<String, Object>> workerProperties
     ) {
+        return prepareAll(workerGroupId, workerKind, transportType, workerProperties, null);
+    }
+
+    public List<PreparationResult> prepareAll(String workerGroupId, WorkerRegistrationKind workerKind,
+            WorkerTransportType transportType, List<Map<String, Object>> workerProperties, @Nullable TaskCaller caller) {
         String operation = "workerPreparation.prepareAll";
+        String providerUser = null;
+        if (providers.accepts(workerGroupId)) {
+            providerUser = providers.requireUser(caller);
+            if (workerKind != WorkerRegistrationKind.CLIENT_KEY || transportType != WorkerTransportType.WEBSOCKET)
+                throw invalidRequest(operation, "Provider Workers require CLIENT_KEY and WEBSOCKET");
+        } else if (caller != null) {
+            throw failure(ServerErrorCode.TASK_ACCESS_DENIED, operation, null, null);
+        }
         if (workerGroupId == null || workerGroupId.isBlank() || workerKind == null
                 || transportType == null
                 || workerProperties == null
@@ -87,7 +111,8 @@ public final class WorkerPreparationService {
         } catch (RuntimeException error) {
             throw failure(ServerErrorCode.WORKER_BINDING_UNAVAILABLE, operation, null, error);
         }
-        List<String> workerIds = identities.registerAll(workerGroupId, registrationKeys);
+        List<String> workerIds = providerUser == null ? identities.registerAll(workerGroupId, registrationKeys)
+                : identities.registerAll(workerGroupId, registrationKeys, providerUser);
         Map<String, WorkerRegistrationResult> registrations;
         try {
             registrations = catalog.registerWorkers(workerGroupId, workerIds, defaultEndpointId);

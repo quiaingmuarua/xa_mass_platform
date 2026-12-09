@@ -406,7 +406,11 @@ class RuntimeApiControllerTest {
                 )
                 .setControllerAdvice(new ApiExceptionHandler())
                 .setCustomArgumentResolvers(com.xa.mass.server.api.TaskCallerHttpConfiguration.resolver())
-                .defaultRequest(post("/").header("Authorization", "Bearer " + com.xa.mass.server.testing.TaskCallers.devKey("proof")))
+                .defaultRequest(post("/").with(request -> {
+                    if (request.getHeader("Authorization") == null && !request.getRequestURI().contains("/workers:prepare"))
+                        request.addHeader("Authorization", "Bearer " + com.xa.mass.server.testing.TaskCallers.devKey("proof"));
+                    return request;
+                }))
                 .setValidator(validator)
                 .addFilters(new RequestIdFilter(), new com.xa.mass.server.api.AccessKeyFilter(
                         com.xa.mass.server.testing.TaskCallers.directory(

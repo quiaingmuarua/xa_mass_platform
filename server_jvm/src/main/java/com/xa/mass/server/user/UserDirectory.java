@@ -1,6 +1,8 @@
 package com.xa.mass.server.user;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.annotation.JsonSetter;
+import com.fasterxml.jackson.annotation.Nulls;
 import com.xa.mass.server.assembly.controlplane.ControlPlaneDatabase;
 import com.xa.mass.server.error.ServerErrorCode;
 import com.xa.mass.server.error.ServerException;
@@ -158,12 +160,14 @@ public final class UserDirectory implements AutoCloseable {
             throw unauthenticated();
         }
         var user = entry.user();
-        return new CurrentUser(user.userId(), user.displayName(), snapshot.roles().get(user.role()), user.projectIds());
+        return new CurrentUser(user.userId(), user.displayName(), snapshot.roles().get(user.role()), user.projectIds(),
+                user.workerProvider());
     }
 
     public synchronized UserView create(TaskCaller caller, User input) {
         caller.requirePermission("users.manage");
         var user = normalize(input);
+        if (user.workerProvider()) caller.requireAdmin();
         if (snapshot.users().containsKey(user.userId())) {
             throw rejected("User already exists");
         }
@@ -176,7 +180,9 @@ public final class UserDirectory implements AutoCloseable {
 
     public synchronized UserView update(TaskCaller caller, String userId, UpdateUser input) {
         var existing = target(caller, userId);
-        var user = normalize(new User(userId, input.displayName(), input.role(), input.projectIds()));
+        var user = normalize(new User(userId, input.displayName(), input.role(), input.projectIds(),
+                input.workerProvider() == null ? existing.user().workerProvider() : input.workerProvider()));
+        if (user.workerProvider() != existing.user().workerProvider()) caller.requireAdmin();
         user.projectIds().forEach(projects::require);
         var next = new LinkedHashMap<>(snapshot.users());
         next.put(userId, new Entry(user, existing.accessKeySha256()));
@@ -344,7 +350,8 @@ public final class UserDirectory implements AutoCloseable {
         var users = new LinkedHashMap<String, Entry>();
         var keyIndex = new LinkedHashMap<String, String>();
         for (var input : Objects.requireNonNull(seed.users(), "users")) {
-            var user = validate(new User(input.userId(), input.displayName(), input.role(), input.projectIds()), roles);
+            var user = validate(new User(input.userId(), input.displayName(), input.role(), input.projectIds(),
+                    input.workerProvider()), roles);
             if (users.putIfAbsent(user.userId(), new Entry(user, input.accessKeySha256())) != null) {
                 throw new IllegalArgumentException("Duplicate user");
             }
@@ -368,7 +375,8 @@ public final class UserDirectory implements AutoCloseable {
         var entries = new ArrayList<SeedUser>();
         for (var entry : users) {
             var user = entry.user();
-            entries.add(new SeedUser(user.userId(), user.displayName(), user.role(), user.projectIds(), entry.accessKeySha256()));
+            entries.add(new SeedUser(user.userId(), user.displayName(), user.role(), user.projectIds(),
+                    entry.accessKeySha256(), user.workerProvider()));
         }
         return new Seed(List.copyOf(roles), entries);
     }
@@ -386,7 +394,7 @@ public final class UserDirectory implements AutoCloseable {
         if (roles.get(input.role()).projectScope().equals("all") && !grants.isEmpty()) {
             throw new IllegalArgumentException("Role already grants all Projects");
         }
-        return new User(id, name, input.role(), grants);
+        return new User(id, name, input.role(), grants, input.workerProvider());
     }
 
     static String newAccessKey() {
@@ -424,14 +432,20 @@ public final class UserDirectory implements AutoCloseable {
     private record Snapshot(Map<String, Role> roles, Map<String, Entry> users, Map<String, String> userByKeyHash) {}
     private record Entry(User user, @Nullable String accessKeySha256) {
         UserView view() {
-            return new UserView(user.userId(), user.displayName(), user.role(), user.projectIds(), accessKeySha256 != null);
+            return new UserView(user.userId(), user.displayName(), user.role(), user.projectIds(), accessKeySha256 != null,
+                    user.workerProvider());
         }
     }
 
     /** The persisted document; access-key hashes are not secret but are never returned by the API. */
     public record Seed(List<Role> roles, List<SeedUser> users) {}
     public record SeedUser(String userId, String displayName, String role, List<String> projectIds,
-            @Nullable @JsonInclude(JsonInclude.Include.NON_NULL) String accessKeySha256) {}
+            @Nullable @JsonInclude(JsonInclude.Include.NON_NULL) String accessKeySha256,
+            @JsonSetter(nulls = Nulls.AS_EMPTY) boolean workerProvider) {
+        public SeedUser(String userId, String displayName, String role, List<String> projectIds, @Nullable String accessKeySha256) {
+            this(userId, displayName, role, projectIds, accessKeySha256, false);
+        }
+    }
     public record Role(String id, String label, List<String> permissions, String taskScope, String projectScope, String home) {
         public Role {
             permissions = List.copyOf(permissions);
@@ -444,11 +458,22 @@ public final class UserDirectory implements AutoCloseable {
     public record User(@NotBlank @jakarta.validation.constraints.Pattern(regexp = "[1-9a-z][0-9a-z]{3,8}") String userId,
             @NotBlank @Size(max = 80) String displayName,
             @NotBlank @jakarta.validation.constraints.Pattern(regexp = "admin|operator") String role,
-            @NotNull @Size(max = 100) List<@NotBlank String> projectIds) {}
+            @NotNull @Size(max = 100) List<@NotBlank String> projectIds,
+            @JsonSetter(nulls = Nulls.AS_EMPTY) boolean workerProvider) {
+        public User(String userId, String displayName, String role, List<String> projectIds) {
+            this(userId, displayName, role, projectIds, false);
+        }
+    }
     public record UpdateUser(@NotBlank @Size(max = 80) String displayName,
             @NotBlank @jakarta.validation.constraints.Pattern(regexp = "admin|operator") String role,
-            @NotNull @Size(max = 100) List<@NotBlank String> projectIds) {}
-    public record UserView(String userId, String displayName, String role, List<String> projectIds, boolean hasAccessKey) {}
-    public record CurrentUser(String userId, String displayName, Role role, List<String> projectIds) {}
+            @NotNull @Size(max = 100) List<@NotBlank String> projectIds,
+            @Nullable Boolean workerProvider) {
+        public UpdateUser(String displayName, String role, List<String> projectIds) {
+            this(displayName, role, projectIds, null);
+        }
+    }
+    public record UserView(String userId, String displayName, String role, List<String> projectIds, boolean hasAccessKey,
+            boolean workerProvider) {}
+    public record CurrentUser(String userId, String displayName, Role role, List<String> projectIds, boolean workerProvider) {}
     public record IssuedAccessKey(String userId, String accessKey) {}
 }

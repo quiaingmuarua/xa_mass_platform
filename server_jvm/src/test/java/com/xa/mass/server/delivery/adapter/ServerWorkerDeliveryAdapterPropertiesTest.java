@@ -20,6 +20,10 @@ class ServerWorkerDeliveryAdapterPropertiesTest {
 
     private final ApplicationContextRunner contextRunner =
             new ApplicationContextRunner()
+                    .withBean(com.xa.mass.server.worker.identity.WorkerIdentityService.class,
+                            () -> mock(com.xa.mass.server.worker.identity.WorkerIdentityService.class))
+                    .withBean(com.xa.mass.server.worker.preparation.WorkerProviderAdmission.class,
+                            () -> new com.xa.mass.server.worker.preparation.WorkerProviderAdmission(""))
                     .withBean(com.xa.mass.server.worker.connection.WorkerConnectionControlStore.class,
                             () -> mock(com.xa.mass.server.worker.connection.WorkerConnectionControlStore.class))
                     .withUserConfiguration(

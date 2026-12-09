@@ -53,7 +53,8 @@ const form = reactive({
   userId: "",
   displayName: "",
   role: "operator" as RoleId,
-  projectIds: [] as string[]
+  projectIds: [] as string[],
+  workerProvider: false
 });
 const allProjects = computed(() => projectScope(form) === "all");
 const roleOptions = Object.entries(roles).map(([value, role]) => ({
@@ -100,7 +101,8 @@ function open(user?: ConsoleUser) {
     userId: user?.userId ?? "",
     displayName: user?.displayName ?? "",
     role: user?.role ?? "operator",
-    projectIds: [...(user?.projectIds ?? [])]
+    projectIds: [...(user?.projectIds ?? [])],
+    workerProvider: user?.workerProvider ?? false
   });
   error.value = "";
   notice.value = "";
@@ -185,7 +187,7 @@ function projectLabel(projectId: string) {
     <header class="user-management__heading">
       <div>
         <h1>用户管理</h1>
-        <p>配置用户的角色、可使用的 Project 和访问密钥。</p>
+        <p>配置用户角色、Project 授权、Worker 接入资格和访问密钥。</p>
       </div>
       <div>
         <el-button
@@ -249,6 +251,11 @@ function projectLabel(projectId: string) {
           (row as ConsoleUser).hasAccessKey ? "已签发" : "未签发"
         }}</template></el-table-column
       >
+      <el-table-column label="Worker 接入" min-width="100">
+        <template #default="{ row }">{{
+          row.workerProvider ? "已授权" : "未授权"
+        }}</template>
+      </el-table-column>
       <el-table-column label="操作" width="360"
         ><template #default="{ row }">
           <span v-if="row.userId === consoleIdentity.current.value?.userId"
@@ -386,7 +393,19 @@ function projectLabel(projectId: string) {
             />
           </el-select>
         </label>
-        <p>角色决定操作权限，Project 决定可用的业务入口。SMS 仍需管理员角色。</p>
+        <label class="user-management__provider">
+          <input
+            v-model="form.workerProvider"
+            type="checkbox"
+            name="workerProvider"
+            :disabled="consoleIdentity.current.value?.role !== 'admin'"
+          />
+          允许向平台提供 Worker
+        </label>
+        <p>
+          获得接入资格的用户可用自己的访问密钥接入部署指定的 WorkerGroup，可不分配
+          Project。
+        </p>
         <el-alert
           v-if="error"
           :title="error"
@@ -444,6 +463,10 @@ function projectLabel(projectId: string) {
 .user-management__form label {
   display: grid;
   gap: 8px;
+}
+.user-management__form .user-management__provider {
+  display: flex;
+  align-items: center;
 }
 .user-management__form p {
   margin: 0;

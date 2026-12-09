@@ -26,7 +26,7 @@ public final class UserController {
     public UserController(UserDirectory directory) { this.directory = directory; }
 
     @GetMapping("/me")
-    @Operation(summary = "Read the authenticated user's directory record and role grants")
+    @Operation(summary = "Read the authenticated user's role, Projects and Worker Provider qualification")
     public UserDirectory.CurrentUser me(@Parameter(hidden = true) TaskCaller caller) { return directory.current(caller); }
 
     @GetMapping("/users")
@@ -38,7 +38,7 @@ public final class UserController {
     public List<UserDirectory.Role> roles() { return directory.roles(); }
 
     @PostMapping("/users")
-    @Operation(summary = "Add a user to the persisted directory without an access key")
+    @Operation(summary = "Add a user without an access key. Administrators can grant Worker Provider access.")
     @ApiResponse(responseCode = "409", description = "Directory is read-only or changed outside this Server",
             content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
     public UserDirectory.UserView create(@Parameter(hidden = true) TaskCaller caller, @jakarta.validation.Valid @RequestBody UserDirectory.User input) {
@@ -46,7 +46,7 @@ public final class UserController {
     }
 
     @PutMapping("/users/{userId}")
-    @Operation(summary = "Replace another user's name, role and Projects in the persisted directory")
+    @Operation(summary = "Update another user's name, role and Projects. Administrators may set workerProvider; omit it to retain the grant.")
     @ApiResponse(responseCode = "409", description = "Directory is read-only or changed outside this Server",
             content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
     public UserDirectory.UserView update(@Parameter(hidden = true) TaskCaller caller, @PathVariable String userId,

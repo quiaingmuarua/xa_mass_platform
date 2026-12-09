@@ -4,7 +4,11 @@ import java.util.List;
 
 /** The current user and scopes reported by the configured Runtime. */
 public record Identity(String userId, String displayName, String roleId, List<String> permissions,
-                       String taskScope, String projectScope, List<String> projectIds) {
+                       String taskScope, String projectScope, List<String> projectIds, boolean workerProvider) {
+    public Identity(String userId, String displayName, String roleId, List<String> permissions,
+                    String taskScope, String projectScope, List<String> projectIds) {
+        this(userId, displayName, roleId, permissions, taskScope, projectScope, projectIds, false);
+    }
     public Identity {
         permissions = List.copyOf(permissions);
         projectIds = List.copyOf(projectIds);

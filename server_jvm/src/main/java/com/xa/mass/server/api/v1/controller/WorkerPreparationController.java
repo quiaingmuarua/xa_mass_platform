@@ -5,6 +5,10 @@ import com.xa.mass.server.api.v1.contract.ApiErrorResponse;
 import com.xa.mass.server.api.v1.contract.worker.WorkerPreparationRequest;
 import com.xa.mass.server.api.v1.contract.worker.WorkerPreparationResponse;
 import com.xa.mass.server.worker.preparation.WorkerPreparationService;
+import com.xa.mass.server.api.AccessKeyFilter;
+import com.xa.mass.server.task.access.TaskCaller;
+import io.swagger.v3.oas.annotations.Parameter;
+import org.springframework.web.bind.annotation.RequestAttribute;
 import com.xa.mass.server.error.ServerErrorCode;
 import com.xa.mass.server.error.ServerException;
 import io.swagger.v3.oas.annotations.Operation;
@@ -42,7 +46,7 @@ public class WorkerPreparationController {
     }
 
     @PostMapping("/{workerGroupId}/workers:prepare")
-    @Operation(summary = "Prepare a Worker identity and Endpoint Binding")
+    @Operation(summary = "Prepare a Worker identity and Endpoint Binding", description = "The configured Provider Group requires a Provider Bearer access key; trusted Host Groups use their gateway.")
     @ApiResponses({
             @ApiResponse(
                     responseCode = "200",
@@ -67,6 +71,7 @@ public class WorkerPreparationController {
             )
     })
     public WorkerPreparationResponse prepareWorker(
+            @Parameter(hidden = true) @RequestAttribute(name = AccessKeyFilter.CALLER_ATTRIBUTE, required = false) TaskCaller caller,
             @PathVariable @NotBlank String workerGroupId,
             @Valid @RequestBody WorkerPreparationRequest request
     ) {
@@ -75,13 +80,13 @@ public class WorkerPreparationController {
                         workerGroupId,
                         request.workerKind(),
                         request.transportType(),
-                        List.of(request.workerProperties())
+                        List.of(request.workerProperties()), caller
                 ).get(0)
         );
     }
 
     @PostMapping("/{workerGroupId}/workers:prepare-batch")
-    @Operation(summary = "Prepare multiple Worker identities and bindings")
+    @Operation(summary = "Prepare multiple Worker identities and bindings", description = "The configured Provider Group requires a Provider Bearer access key; trusted Host Groups use their gateway.")
     @ApiResponses({
             @ApiResponse(
                     responseCode = "200",
@@ -109,6 +114,7 @@ public class WorkerPreparationController {
             )
     })
     public List<WorkerPreparationResponse> prepareWorkers(
+            @Parameter(hidden = true) @RequestAttribute(name = AccessKeyFilter.CALLER_ATTRIBUTE, required = false) TaskCaller caller,
             @PathVariable @NotBlank String workerGroupId,
             @io.swagger.v3.oas.annotations.parameters.RequestBody(
                     required = true,
@@ -144,7 +150,7 @@ public class WorkerPreparationController {
                         workerGroupId,
                         first.workerKind(),
                         first.transportType(),
-                        workerProperties
+                        workerProperties, caller
                 ).stream()
                 .map(WorkerPreparationResponse::from)
                 .toList();

@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+from argparse import Namespace
 import stat
 import subprocess
 import tempfile
@@ -48,25 +49,29 @@ class ConsumerRunnerTest(unittest.TestCase):
 
     def test_routing_evidence_preserves_verified_ids_without_payload_or_unknown_fields(self):
         channel = "rpc-" + "0" * 32
+        run_id = "1" * 32
         workers = {cohort: str(uuid.uuid4()) for cohort in ("blue", "amber")}
-        rows = [{"messageId": msg, "cohort": cohort, "expectedWorkerId": workers[cohort],
+        rows = [{"messageId": f"invoice-{run_id}-{cohort}", "cohort": cohort, "expectedWorkerId": workers[cohort],
                  "actualWorkerId": workers[cohort], "expectedTotal": total, "actualTotal": total}
-                for msg, cohort, total in run.INVOICES]
-        summary = {"passed": True, "channelTaskId": channel, "rejectedMessageId": "rejected-item", "routeChecks": rows}
+                for cohort, total in (("blue", 12), ("amber", 21))]
+        expected = {"passed": True, "resultsVerified": len(rows)}
+        summary = expected | {"channelTaskId": channel, "cohortsVerified": sorted(workers), "rejectedMessageId": "rejected-" + run_id,
+                              "routeChecks": rows, "workerIdsByCohort": workers}
         with tempfile.TemporaryDirectory() as directory:
             log = Path(directory) / "execute.log"
             log.write_text(json.dumps(summary | {"routeChecks": [r | {"requestBody": "private"} for r in rows]}))
-            self.assertEqual(summary, run.caller_evidence(log, {"passed": True}, channel))
+            self.assertEqual(summary, run.caller_evidence(log, expected, channel, run_id))
             with self.assertRaisesRegex(run.ProofFailure, "different channel"):
-                run.caller_evidence(log, {"passed": True}, "rpc-" + "1" * 32)
-            rows[0]["actualWorkerId"] = workers["amber"]
+                run.caller_evidence(log, expected, "rpc-" + "1" * 32, run_id)
+            rows[0]["actualWorkerId"] = "private"
             log.write_text(json.dumps(summary))
-            with self.assertRaisesRegex(run.ProofFailure, "identity mismatch"):
-                run.caller_evidence(log, {"passed": True}, channel)
+            with self.assertRaisesRegex(run.ProofFailure, "Malformed execution Worker ID"):
+                run.caller_evidence(log, expected, channel, run_id)
 
     def test_failure_diagnostics_do_not_publish_user_content(self):
         safe = {"stage": "execute", "operation": "invoice-verify", "completedChecks": 1,
-                "httpStatus": 400, "code": 12001, "messageId": "invoice-amber-invoice", "channelTaskId": "rpc-" + "4" * 32}
+                "httpStatus": 400, "code": 12001, "messageId": "invoice-" + "1" * 32 + "-amber",
+                "channelTaskId": "rpc-" + "4" * 32}
         tail = "unsafe user info\nNIGHTLY_DIAGNOSTIC " + json.dumps(safe | {"exceptionMessage": "private"})
         self.assertEqual(safe, run.caller_diagnostic(tail, "execute"))
         self.assertIsNone(run.caller_diagnostic(tail, "provision"))
@@ -123,6 +128,58 @@ class ConsumerRunnerTest(unittest.TestCase):
                 raise RuntimeError
         self.assertFalse(directory.exists())
         self.assertTrue(cleanup["temporaryFilesRemoved"])
+
+    def test_deployed_coordinates_pin_release_and_separate_provider_and_consumer(self):
+        coords = {"version": "4.16.0", "gitCommit": "a"*40, "runtimeUrl": "https://management.example",
+                  "workerUrl": "https://workers.example", "consumerUserId": "1001", "providerUserId": "1002",
+                  "group": "provider", "pool": "target", "project": "rpc", "rpcTaskId": "rpc-" + "0"*32}
+        for override in ({}, {"providerUserId": "1001"}, {"gitCommit": "b"*40}, {"workerUrl":"http://example"}):
+            with self.subTest(override=override), patch.dict("os.environ", {"INDEPENDENT_DEPLOYMENT": json.dumps(coords | override)}):
+                if override:
+                    with self.assertRaises(run.ProofFailure):
+                        run.deployed_coordinates("4.16.0", "a"*40)
+                else:
+                    self.assertEqual(coords, run.deployed_coordinates("4.16.0", "a"*40))
+
+    def test_deployed_cleanup_owns_only_runner_processes_and_files(self):
+        coords = {"version": "4.16.0", "gitCommit": "a"*40, "runtimeUrl": "https://management.example",
+                  "workerUrl": "https://workers.example", "consumerUserId": "1001", "providerUserId": "1002",
+                  "group": "provider", "pool": "target", "project": "rpc", "rpcTaskId": "rpc-" + "0"*32}
+        args = Namespace(target="gcp", version="4.16.0", commit=coords["gitCommit"], sdk_sha256="a"*64,
+                         sdk_zip=Path("sdk.zip"), runtime_zip=None, runtime_sha256=None, redis_url=None)
+        env = {"INDEPENDENT_DEPLOYMENT": json.dumps(coords), "INDEPENDENT_CONSUMER_KEY": "xak_user_a",
+               "INDEPENDENT_PROVIDER_KEY": "xak_user_b"}
+        with tempfile.TemporaryDirectory() as root:
+            example = Path(root) / "examples/independent-runtime"
+            example.mkdir(parents=True)
+            for entry in ("gradlew", "settings.gradle"):
+                (example / entry).touch()
+
+            def started(name, _cmd, _cwd, child_env, _logs, processes):
+                self.assertNotIn("INDEPENDENT_CONSUMER_KEY", child_env)
+                self.assertNotIn("INDEPENDENT_PROVIDER_KEY", child_env)
+                self.assertNotIn("XA_NIGHTLY_ADMIN_KEY", child_env)
+                if name in ("blue", "amber"):
+                    self.assertEqual("xak_user_b", Path(child_env["XA_NIGHTLY_PROVIDER_KEY_FILE"]).read_text())
+                    self.assertNotIn("XA_NIGHTLY_OPERATOR_KEY_FILE", child_env)
+                if name == "execute":
+                    self.assertEqual("xak_user_a", Path(child_env["XA_NIGHTLY_OPERATOR_KEY_FILE"]).read_text())
+                    self.assertNotIn("XA_NIGHTLY_PROVIDER_KEY_FILE", child_env)
+                processes[name] = Mock(returncode=0)
+                return processes[name]
+
+            report = {"cleanup": {"errors": []}}
+            with patch.dict("os.environ", env), patch.object(run, "unpack", return_value=(Path(root), {})), \
+                    patch.object(run, "start", side_effect=started) as start, \
+                    patch.object(run, "wait_for"), patch.object(run, "dependency_hashes"), \
+                    patch.object(run, "stop", return_value="terminated"), patch.object(run, "caller_evidence"), \
+                    patch.object(run, "clear_scope") as clear, patch.object(run, "local_runtime") as runtime:
+                run.run(args, report)
+            self.assertEqual(["gradle", "blue", "amber", "execute"], [c.args[0] for c in start.call_args_list])
+            self.assertTrue(report["cleanup"]["temporaryFilesRemoved"])
+            self.assertNotIn("scope", report)
+            clear.assert_not_called()
+            runtime.assert_not_called()
 
 
 if __name__ == "__main__":

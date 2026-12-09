@@ -48,6 +48,26 @@ class WorkerPreparationServiceTest {
     }
 
     @Test
+    void providerRegistrationRequiresAUserGrantAndUsesOnlyItsConfiguredWebSocketGroup() {
+        var restricted = new WorkerPreparationService(identities, endpoints, catalog, controls,
+                new WorkerProviderAdmission("group"));
+        var directory = com.xa.mass.server.testing.TaskCallers.directory(
+                new com.xa.mass.server.user.UserDirectory.User("1002", "Provider", "operator", List.of(), true));
+        var provider = directory.findCaller("1002");
+        var properties = List.of(Map.<String, Object>of("clientWorkerKey", "blue"));
+        var kind = WorkerRegistrationKind.CLIENT_KEY;
+        var ws = WorkerTransportType.WEBSOCKET;
+        when(identities.registerAll("group", List.of("blue"), "1002")).thenReturn(List.of("worker"));
+        assertCode(() -> restricted.prepareAll("group", kind, ws, properties), ServerErrorCode.UNAUTHENTICATED);
+        assertCode(() -> restricted.prepareAll("group", kind, ws, properties, directory.findCaller("seedadmin")),
+                ServerErrorCode.TASK_ACCESS_DENIED);
+        assertCode(() -> restricted.prepareAll("other", kind, ws, properties, provider), ServerErrorCode.TASK_ACCESS_DENIED);
+        assertCode(() -> restricted.prepareAll("group", kind, WorkerTransportType.POLLING, properties, provider),
+                ServerErrorCode.INVALID_WORKER_IDENTITY_REQUEST);
+        assertThat(restricted.prepareAll("group", kind, ws, properties, provider).getFirst().workerId()).isEqualTo("worker");
+    }
+
+    @Test
     void validatesThenReadsGroupAndDefaultBeforeOneIdentityAndCatalogBatch() {
         var properties = java.util.stream.IntStream.range(0, 100)
                 .mapToObj(i -> Map.<String, Object>of("clientWorkerKey", "worker-" + i)).toList();

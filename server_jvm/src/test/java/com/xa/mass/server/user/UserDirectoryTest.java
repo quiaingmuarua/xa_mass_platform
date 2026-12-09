@@ -78,6 +78,7 @@ class UserDirectoryTest {
                             {"userId":"userc","displayName":"User C","role":"operator","projectIds":["messages"]}
                             """))
                     .andExpect(status().isOk()).andExpect(jsonPath("$.userId").value("userc"))
+                    .andExpect(jsonPath("$.workerProvider").value(false))
                     .andExpect(jsonPath("$.hasAccessKey").value(false));
             client.perform(put("/api/v1/users/userc").header("Authorization", bearer("1000"))
                             .contentType(MediaType.APPLICATION_JSON).content("""
@@ -101,6 +102,7 @@ class UserDirectoryTest {
         client.perform(get("/api/v1/me").header("Authorization", bearer("1001")))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.userId").value("1001"))
                 .andExpect(jsonPath("$.role.id").value("operator"))
+                .andExpect(jsonPath("$.workerProvider").value(false))
                 .andExpect(jsonPath("$.role.permissions").value(org.hamcrest.Matchers.hasItem("batch-checks.tasks")))
                 .andExpect(jsonPath("$.projectIds[0]").value("batch-checks"));
         for (var header : List.of("", "Bearer ", "Bearer xak_dev_missing", "Basic eGFrX2Rldl8xMDAw", "Bearer not-a-key"))
@@ -139,6 +141,36 @@ class UserDirectoryTest {
         client(readOnly).perform(post("/api/v1/users/1001/access-key").header("Authorization", bearer("1000")))
                 .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value(ServerErrorCode.USER_DIRECTORY_CONFLICT.code()));
         assertThat(readOnly.authenticate(devKey("1001")).userId()).isEqualTo("1001");
+    }
+
+    @Test void providerGrantSurvivesLegacyEditsFileRestartAndKeyRotation() throws Exception {
+        String key;
+        try (var state = writable()) {
+            var mvc = client(state);
+            var update = put("/api/v1/users/1002").contentType(MediaType.APPLICATION_JSON);
+            String base = """
+                    {"displayName":"External supplier","role":"operator","projectIds":[]}
+                    """.strip();
+            String grant = base.replace("[]", "[],\"workerProvider\":true");
+            mvc.perform(put("/api/v1/users/1002").header("Authorization", bearer("1001"))
+                    .contentType(MediaType.APPLICATION_JSON).content(grant)).andExpect(status().isForbidden());
+            mvc.perform(update.header("Authorization", bearer("1000")).content(grant))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.workerProvider").value(true));
+            mvc.perform(put("/api/v1/users/1002").header("Authorization", bearer("1000"))
+                    .contentType(MediaType.APPLICATION_JSON).content(base)).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.workerProvider").value(true));
+            key = state.issueAccessKey(state.authenticate(devKey("1000")), "1002").accessKey();
+        }
+        try (var restarted = new UserDirectory(MAPPER, temp.resolve("users.json"), projects())) {
+            var provider = restarted.authenticate(key);
+            provider.requireWorkerProvider();
+            assertThatThrownBy(() -> provider.requireProject("messages")).isInstanceOf(ServerException.class);
+            client(restarted).perform(get("/api/v1/me").header("Authorization", "Bearer " + key))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.workerProvider").value(true));
+            restarted.update(restarted.authenticate(devKey("1000")), "1002",
+                    new UserDirectory.UpdateUser("Former supplier", "operator", List.of(), false));
+            assertThatThrownBy(() -> restarted.authenticate(key).requireWorkerProvider()).isInstanceOf(ServerException.class);
+        }
     }
 
     @Test void issuedKeysAreShownOnceReplacePreviousKeysAndSurviveRestart() throws Exception {
@@ -271,7 +303,7 @@ class UserDirectoryTest {
 
     @Test void accessUsesTheSeedRolePolicyRatherThanRoleNameBranches() throws Exception {
         var roles = builtIn().roles().stream().map(role -> role.id().equals("operator")
-                ? new UserDirectory.Role(role.id(), role.label(), List.of("runtime.view"), "all", "assigned", role.home())
+                ? new UserDirectory.Role(role.id(), role.label(), List.of("runtime.view", "users.manage"), "all", "assigned", role.home())
                 : new UserDirectory.Role(role.id(), role.label(), List.of("users.manage"), role.taskScope(), role.projectScope(), role.home())).toList();
         var users = builtIn().users().stream().map(user -> new UserDirectory.SeedUser(user.userId(), user.displayName(), user.role(),
                 user.projectIds(), UserDirectory.hash(devKey(user.userId())))).toList();
@@ -280,6 +312,8 @@ class UserDirectoryTest {
                 new ProjectDirectory(new ProjectAssemblyProperties(List.of()), List.of()));
         var operator = state.authenticate(devKey("1001"));
         operator.requirePermission("runtime.view");
+        assertThatThrownBy(() -> state.create(operator, new UserDirectory.User("hostb", "Host B", "operator", List.of(), true)))
+                .satisfies(error -> assertThat(code(error)).isEqualTo(ServerErrorCode.TASK_ACCESS_DENIED));
         assertThat(operator.canRead("1002")).isTrue();
         assertThat(operator.selectUser("1002")).isEqualTo("1002");
         assertThatThrownBy(() -> operator.requireProject("unassigned")).isInstanceOf(ServerException.class);

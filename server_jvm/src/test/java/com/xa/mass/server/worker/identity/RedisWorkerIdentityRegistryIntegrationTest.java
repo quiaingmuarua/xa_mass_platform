@@ -67,6 +67,23 @@ class RedisWorkerIdentityRegistryIntegrationTest {
     }
 
     @Test
+    void providerReplayKeepsOwnerAndConcurrentProvidersHaveIndependentAliases() {
+        var keys = List.of("client-key:4:blue", "client-key:5:amber");
+        // Registration committed before the downstream endpoint binding was confirmed.
+        var initial = registry.registerAll("supply", keys, "1002");
+        var retried = registry.registerAll("supply", keys, "1002");
+        var other = registry.registerAll("supply", keys, "1003");
+        var trusted = registry.registerAll("supply", keys);
+        assertThat(retried).isEqualTo(initial);
+        assertThat(initial).doesNotContainAnyElementsOf(other).doesNotContainAnyElementsOf(trusted);
+        var ids = List.of(initial.getFirst(), other.getFirst(), trusted.getFirst());
+        assertThat(registry.providerOwners("supply", ids).join())
+                .containsExactlyInAnyOrderEntriesOf(Map.of(initial.getFirst(), "1002", other.getFirst(), "1003"));
+        registry.deleteGroup("supply");
+        assertThat(registry.providerOwners("supply", ids).join()).isEmpty();
+    }
+
+    @Test
     void concurrentRegistrationReturnsOneStableWorkerId() throws Exception {
         try (var executor = Executors.newFixedThreadPool(8)) {
             var futures = new ArrayList<Future<String>>();

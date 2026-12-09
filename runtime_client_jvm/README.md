@@ -11,7 +11,10 @@ This Java 21 library calls a running XA Mass Runtime over HTTP. An application s
 An administrator can register a Group with `registerWorkerGroup`, create a Pool on it with
 `createPool`, and authorize that Pool in a new Project with `createProject`.
 Pool and Project creation require a writable control-plane database. Create a new operator
-with its initial Project grants using `createUser`. A caller with `users.manage` can then
+with its initial Project grants using `createUser`. The overload with a final
+`workerProvider` boolean can grant supply access to a user with an empty Project list.
+`updateUser` changes that grant and `me().workerProvider()` reads the effective value.
+A caller with `users.manage` can then
 use `issueAccessKey` once and pass that credential privately to the operator.
 Each issuance replaces the user's previous key.
 

@@ -11,6 +11,17 @@ class WorkerGatewayCredentialTest {
     private final WorkerGatewayCredential credential = WorkerGatewayCredential.of("host-1", "a-private-secret");
 
     @Test
+    void providerKeyUsesBearerWithTheSameTlsOriginPolicyAndRedaction() {
+        String key = "xak_provider_sample";
+        var provider = WorkerConnectionOptions.defaults().withProviderAccessKey(key).gatewayCredential();
+        assertEquals("Bearer " + key, provider.authorizationHeader());
+        assertFalse(provider.toString().contains(key));
+        assertThrows(IllegalArgumentException.class, () -> provider.validateEndpointUri(
+                URI.create("https://workers.example"), URI.create("wss://another.example")));
+        assertThrows(IllegalArgumentException.class, () -> WorkerConnectionOptions.defaults().withProviderAccessKey("bad"));
+    }
+
+    @Test
     void immutableOptionsKeepDefaultsAndRedactTheSecret() {
         WorkerConnectionOptions defaults = WorkerConnectionOptions.defaults();
         WorkerConnectionOptions configured = defaults.withGatewayCredential(credential);

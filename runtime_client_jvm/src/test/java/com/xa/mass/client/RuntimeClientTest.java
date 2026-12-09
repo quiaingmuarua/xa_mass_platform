@@ -80,6 +80,28 @@ class RuntimeClientTest {
         }
     }
 
+    @Test void providerGrantIsReadAndWrittenIndependentlyOfProjectGrants() {
+        server.createContext("/api/v1/me", exchange -> respond(exchange, 200, """
+                {"userId":"1002","displayName":"Provider","projectIds":[],"workerProvider":true,
+                "role":{"id":"operator","permissions":[],"taskScope":"own","projectScope":"assigned"}}
+                """));
+        var identity = client.me();
+        assertTrue(identity.workerProvider());
+        assertTrue(identity.projectIds().isEmpty());
+        var methods = new CopyOnWriteArrayList<String>();
+        var grants = new CopyOnWriteArrayList<Boolean>();
+        server.createContext("/api/v1/users", exchange -> {
+            methods.add(exchange.getRequestMethod());
+            var user = JsonParser.parseString(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8)).getAsJsonObject();
+            grants.add(user.get("workerProvider").getAsBoolean());
+            respond(exchange, 200, "{}");
+        });
+        client.operations().createUser("1002", "Provider", "operator", List.of(), true);
+        client.operations().updateUser("1002", "Provider", "operator", List.of(), false);
+        assertEquals(List.of("POST", "PUT"), methods);
+        assertEquals(List.of(true, false), grants);
+    }
+
     @Test void provisionsResourcesAndIssuesANewUsersFirstKeyWithNamedOperations() {
         var paths = new CopyOnWriteArrayList<String>();
         var bodies = new CopyOnWriteArrayList<String>();

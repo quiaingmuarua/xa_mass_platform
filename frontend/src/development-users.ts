@@ -2,6 +2,7 @@ import type { ProjectAccessSubject, RoleDefinition } from "./access-policy";
 
 export interface ConsoleUser extends ProjectAccessSubject {
   readonly displayName: string;
+  readonly workerProvider?: boolean;
   /** Directory reads report only whether a key exists, never key material. */
   readonly hasAccessKey?: boolean;
 }

@@ -9,7 +9,7 @@ subprojects {
     def repository = rootProject.file(providers.gradleProperty('xaMassSdkRepo').get())
     def expectedModules = project.name == 'caller'
             ? ['xa-mass-runtime-client'] as Set
-            : ['xa-mass-java-worker', 'xa-mass-worker-core', 'xa-mass-worker-delivery-contract'] as Set
+            : ['xa-mass-java-worker', 'xa-mass-worker-core', 'xa-mass-worker-delivery-contract', 'xa-mass-runtime-client'] as Set
     def verify = tasks.register('verifyReleaseDependencies') {
         doLast {
             def rows = []

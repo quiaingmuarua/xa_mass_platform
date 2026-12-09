@@ -54,6 +54,11 @@ public final class WorkerConnectionOptions {
                 Objects.requireNonNull(value, "gatewayCredential"));
     }
 
+    /** Sends this user's access key on HTTPS Prepare and each same-origin WSS connection. */
+    public WorkerConnectionOptions withProviderAccessKey(String accessKey) {
+        return withGatewayCredential(WorkerGatewayCredential.provider(accessKey));
+    }
+
     /** Null means the existing unauthenticated transport behavior. */
     public WorkerGatewayCredential gatewayCredential() { return gatewayCredential; }
 

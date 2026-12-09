@@ -5,6 +5,7 @@ import com.xa.mass.server.error.ServerErrorCode;
 import com.xa.mass.server.error.ServerException;
 import com.xa.mass.server.task.access.TaskCaller;
 import com.xa.mass.server.user.UserDirectory;
+import com.xa.mass.server.worker.preparation.WorkerProviderAdmission;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -30,7 +31,7 @@ import tools.jackson.databind.ObjectMapper;
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE + 20)
 public final class AccessKeyFilter extends OncePerRequestFilter {
-    public static final String CALLER_ATTRIBUTE = AccessKeyFilter.class.getName() + ".caller";
+    public static final String CALLER_ATTRIBUTE = "com.xa.mass.server.api.AccessKeyFilter.caller";
     private static final String SEGMENT = "[A-Za-z0-9_.:-]+";
     public static final List<Exemption> EXEMPTIONS = List.of(
             new Exemption("POST", "/api/v1/worker-groups/{workerGroupId}/workers:prepare"),
@@ -42,11 +43,18 @@ public final class AccessKeyFilter extends OncePerRequestFilter {
 
     private final UserDirectory directory;
     private final ObjectMapper mapper;
+    private final WorkerProviderAdmission providers;
     private volatile ApiErrorObserver errorObserver = ApiErrorObserver.NOOP;
 
     public AccessKeyFilter(UserDirectory directory, ObjectMapper mapper) {
+        this(directory, mapper, new WorkerProviderAdmission(""));
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public AccessKeyFilter(UserDirectory directory, ObjectMapper mapper, WorkerProviderAdmission providers) {
         this.directory = directory;
         this.mapper = mapper;
+        this.providers = providers;
     }
 
     public void setErrorObserver(ApiErrorObserver errorObserver) {
@@ -68,7 +76,14 @@ public final class AccessKeyFilter extends OncePerRequestFilter {
     protected boolean shouldNotFilter(HttpServletRequest request) {
         String path = request.getRequestURI().substring(request.getContextPath().length());
         if (!path.equals("/api") && !path.startsWith("/api/")) return true;
+        if ("POST".equals(request.getMethod()) && (providers.requiresKey(path)
+                || request.getHeader("Authorization") != null && isPrepare(path))) return false;
         return exemptRequest(request.getMethod(), path);
+    }
+
+    static boolean isPrepare(String path) {
+        return path.startsWith("/api/v1/worker-groups/") && (path.endsWith("/workers:prepare")
+                || path.endsWith("/workers:prepare-batch"));
     }
 
     @Override
