@@ -266,6 +266,19 @@ class ReleasePromotionTest(unittest.TestCase):
         self.assertTrue(expected.startswith("# XA Mass 4.14 release"))
         self.assertEqual(expected, release.release_contract("4.14.0"))
 
+    def test_current_four_fifteen_through_seventeen_contracts_are_read_from_repository(self):
+        for version, prefix in (
+            ("4.15.0", "# XA Mass 4.15 release"),
+            ("4.16.0", "# XA Mass 4.16 Provider admission"),
+            ("4.17.0", "# XA Mass 4.17 public runtime acceptance"),
+        ):
+            with self.subTest(version=version):
+                major, minor, _ = version.split(".")
+                contract = release.ROOT / f"distribution/server/RELEASE-{major}.{minor}.md"
+                expected = contract.read_text(encoding="utf-8")
+                self.assertTrue(expected.startswith(prefix))
+                self.assertEqual(expected, release.release_contract(version))
+
     def test_preflight_checks_workflow_version_and_reports_missing_manual_proof(self):
         with patch.object(release, "distribution_workflow_version", return_value="4.11.0"), \
              patch.object(release, "api", return_value={"status": "identical"}), \

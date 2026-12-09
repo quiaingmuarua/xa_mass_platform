@@ -584,7 +584,7 @@ jobs:
         if: always()
         run: |
           if [ "${{ job.status }}" = "success" ]; then
-            echo "- **Android Worker Proof:** API=33, singleCorrectness=10/10, singleLifecycle=converged, triadCorrectness=3/3, partialOutage=converged" \
+            echo "- **Android Worker Proof:** API=33, mixedAcceptance=passed, singleCorrectness=10/10, singleLifecycle=converged, partialOutage=converged" \
               >> "$GITHUB_STEP_SUMMARY"
           else
             echo "- **Android Worker Proof:** failed; inspect scenario evidence and filtered logs" \

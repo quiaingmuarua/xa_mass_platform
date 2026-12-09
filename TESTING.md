@@ -248,9 +248,9 @@ Use the lowest-cost proof that owns the changed claim:
 5. Java Worker connection resource ownership changes: run focused Java Worker
    tests; Worker Loaded Capacity + Recovery Stability remains nightly/manual
    unless its loaded recovery or resource-stability claim must be re-established.
-7. Documentation-only changes run Docs Contract. They do not select runtime
+6. Documentation-only changes run Docs Contract. They do not select runtime
    proofs.
-8. Call-performance Harness or runner changes run their deterministic JVM/Python
+7. Call-performance Harness or runner changes run their deterministic JVM/Python
    tests. Full offered-load and latency measurement belongs to the independent
    nightly/manual performance lane. A production optimization re-establishes its
    Owner claim and the selected existing lanes, then uses the lane's per-case

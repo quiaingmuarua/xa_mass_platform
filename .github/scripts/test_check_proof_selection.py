@@ -120,6 +120,13 @@ class ProofSelectionContractTest(unittest.TestCase):
                 self.assertIn("github.event_name == 'workflow_dispatch'", guard)
                 self.assertIn("inputs.mode == 'legacy'", guard)
                 self.assertNotIn("schedule", guard)
+        nightly_gcp = re.search(r"(?ms)^  nightly:\n(.*?)(?=^  [\w-]+:|\Z)", jobs).group(1)
+        self.assertIn("environment: release-preview-load", nightly_gcp)
+        self.assertNotIn("services:", nightly_gcp)
+        nightly_local = re.search(r"(?ms)^  nightly-local:\n(.*?)(?=^  [\w-]+:|\Z)", jobs).group(1)
+        self.assertNotIn("environment: release-preview-load", nightly_local)
+        self.assertIn("services:", nightly_local)
+        self.assertNotIn("schedule", nightly_local)
 
     def test_single_path_selects_its_evidence_and_producers(self):
         filters = proof_selection.load_filters()
