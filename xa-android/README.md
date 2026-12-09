@@ -15,7 +15,8 @@ with a local gateway and a normally trusted test CA when that boundary is under
 test; certificate and hostname validation remain enabled. GCP access and live
 credentials are not prerequisites for an ordinary development task or PR. Public
 provisioning adds no Computer Use gate; UI changes still require their affected
-local interaction checks. Public deployment acceptance is selected only when explicitly requested.
+local interaction checks. For an explicitly requested check on a selected device,
+see the [static App deployment procedure](../integrations/android-worker-proof/README.md#public-runtime-deployment-acceptance).
 
 ## Pinned inputs and preparation
 
@@ -96,24 +97,23 @@ check. No Android system scheduler or new configuration input is required.
 
 ## Public Runtime connection
 
-The Public Runtime Acceptance App can also supply Workers to the deployment's
-Provider Group. Its private access file binds the Provider credential to the
-HTTPS origin. The three Lab package names provide stable, distinct client keys
-across runner installations. See the [App's access and receipt contract](worker-demo/README.md)
-for configuration and the [release procedure](../distribution/server/RELEASE-4.17.md)
-for the shared Java/Android workload.
+In the [nightly mixed acceptance](../integrations/independent-runtime/consumer/README.md#public-runtime-acceptance),
+the three Lab Apps and the external Java Workers join the deployment's Provider
+Group. Each App uses its package name as a stable client key within that Provider
+and Group. See the [App's access and receipt contract](worker-demo/README.md#static-connection-and-private-access).
 
 These static build/install/provision steps also work with a local authenticated
 test gateway. Private credential provisioning is target-independent; choosing
 an HTTPS target does not imply a GCP deployment or a special App mode. Access to
 a public environment is part of an explicitly scoped deployment or acceptance task.
 
-Connection selection is static: the existing `-PxaMassRuntimeApiBaseUrl` fixes
-the address in the APK, and `-PxaMassGatewayCredentialRequired=true` requires a
-private Worker credential at process startup. The Group remains
-`android-demo-workers`. The archive-consumer build helper exposes the same choice
-as `--gateway-credential-required`; neither build option accepts a secret. There
-is no App settings page, runtime address override or GCP-specific product/profile.
+The build property `-PxaMassRuntimeApiBaseUrl` fixes the address in the APK,
+and `-PxaMassGatewayCredentialRequired=true` requires a private Worker
+credential at process startup. Anonymous and Basic Host connections use
+`android-demo-workers`. In Provider mode the App reads the `workerGroupId`
+from its origin-bound private access file at startup. The archive-consumer build
+helper enables required credentials with `--gateway-credential-required`.
+The provisioning step supplies the secret separately.
 
 Use the existing verified SDK preparation above, then build, install, provision
 and start one selected Lab package. Run from this directory; `$sdkRoot` and
@@ -134,7 +134,8 @@ adb -s $device shell am start -W -n "$package/com.xa.mass.android.workerdemo.Mai
 Prepare a private UTF-8 JSON file excluded from source control and artifact inputs,
 containing `allowedOrigin`, `keyId` and `secret` for the Basic Host example.
 The [Provider mode](worker-demo/README.md#static-connection-and-private-access)
-uses a Provider key and its designated Group. `allowedOrigin` is the HTTPS origin of
+uses `allowedOrigin`, `workerGroupId`, `providerUserId` and `providerAccessKey`.
+`allowedOrigin` is the HTTPS origin of
 the compiled Runtime address, with no userinfo, query, fragment or non-root path.
 Use a Worker credential, not an administrator credential. The helper requires a
 stopped, installed debuggable App on the explicitly selected device. It transfers
@@ -259,7 +260,7 @@ this does not promise an exact execution ceiling. Other events do not increment 
 To use the window on a new Group in this sample, register the Group with the feedback
 event. Enable the Pool under `fixed-window.groups` and include the Group in the
 Project's `device-window` Pool binding. Restart with the updated YAML and connect a
-Worker with the event Handler. The Android demo's own Group identity remains fixed.
+Worker with the event Handler. The Android App in this local example uses `android-demo-workers`.
 Independent Project/Pool scopes and config-only Group activation are proved with the parameterized Java Host, not by claiming Android runtime rebinding.
 Reuse the local development emulator; test APKs/data may be reset for acceptance. Stop owned Servers/Apps, restore prior ADB mappings,
 and clean only the exact test scopes after verification. A new emulator is not required.

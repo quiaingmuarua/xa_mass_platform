@@ -136,9 +136,9 @@ PR changes to the Distribution Canary Java sources, tests or
 Run `./gradlew :distribution:server:stagingCanaryTest` locally to check the
 configured route and the RPC, CSV and debit verdicts against controlled inputs.
 
-[Public Runtime Acceptance](.github/workflows/independent-runtime-nightly.yml)
-runs on `main` in the `release-preview-load` Environment. Its hourly and nightly
-GCP jobs have separate concurrency groups. Both publish `summary.json` and
+The GCP jobs in [Public Runtime Acceptance](.github/workflows/independent-runtime-nightly.yml)
+run on `main` in the `release-preview-load` Environment. The scheduled hourly and
+nightly jobs have separate concurrency groups. Both publish `summary.json` and
 `summary.md` with seven-day retention.
 
 At minute 15 of every hour, the Distribution Java Canary runs with a 10-minute
@@ -156,20 +156,25 @@ Checks also verifies the frozen Task contract, approval, terminal state, three
 CSV exports and the recorded debit.
 GitHub Actions publishes counts and verdicts. [Staging canary setup](distribution/server/README.md#hourly-staging-canary)
 
-The mixed workload runs at 18:43 UTC (02:43 Asia/Shanghai) with a 45-minute
-budget. The protected deployment record pins the SDK and Android source commit.
-For a manual run, select `mode=hourly` for the standing fleet, `mode=nightly`
-with `target=local|gcp` for mixed supply, or `mode=legacy` for the original
-Java-only release example.
+The GCP mixed workload runs daily at 18:43 UTC (02:43 Asia/Shanghai) with a
+45-minute budget. It connects to the deployed Runtime, takes the SDK version
+from the deployment record and builds the Android Apps from the recorded commit.
+For a manual GCP run, select `mode=hourly` for the standing fleet or
+`mode=nightly` with `target=gcp` for mixed supply. Manual `mode=nightly` with
+`target=local` starts the Runtime from the requested Release tag (latest by
+default) and uses the SDK and Android sources from that release. The local
+jobs can run on the selected ref without the GCP Environment. Manual
+`mode=legacy` runs the original Java-only example on the selected target.
 
 Nightly uses one API 33 Emulator with three independent applications and eight
 Java Worker identities. During one App's outage the ordinary finite Task must
 finish, the original restricted Items must remain pending, and the invoice RPC
 must still work. Restoring the App must complete those same Items. The receipt
 reconciles Host evidence, raw results, all three CSVs and both original debits.
-In PR Proof CI the existing Android Worker job runs the same mixed path on its
-Emulator with 12 ordinary and 3 restricted seeds; complete manual Proof uses
-900 and 100. The independent Java example also exercises the SDK on its own.
+When selected on a PR or `main` push, Android Worker Proof runs the same mixed
+path on its Emulator with 12 ordinary and 3 restricted seeds. Complete manual
+Proof uses 900 and 100. Independent Runtime Consumer runs the external Java
+Caller and Worker against the candidate Runtime and SDK ZIPs in its own job.
 For a consumer build failure inspect `diagnostics.gradle` in `summary.json`.
 
 ## Proof Model
@@ -362,7 +367,8 @@ shared dependency set once before running them locally:
 python -m pip install -r .github/scripts/requirements.txt
 ```
 
-Redis protocol, authentication, TLS and URL handling belong to `redis-py`.
+The shared Redis scope cleanup utility uses `redis-py` for protocol,
+authentication, TLS and URL handling.
 Proof runners must not maintain a private RESP client. Each high-level lane
 retains one orchestration entrypoint because its process topology and failure
 sequence are part of that lane's evidence.
@@ -456,12 +462,14 @@ deployment check. Focused App tests own required/anonymous mode, private-file an
 origin validation, captured startup credentials and safe unavailable startup;
 provisioning tests own the stopped debuggable target and stdin transfer. Local Server/Adapter
 and the existing test gateway cover these features during development. When explicitly
-requested, the separate
-[public Runtime acceptance](integrations/android-worker-proof/README.md#public-runtime-deployment-acceptance)
+requested, the
+[static App deployment check](integrations/android-worker-proof/README.md#public-runtime-deployment-acceptance)
 uses the existing static build/install/provision/start sequence and authenticated
 finite Task APIs against the published Runtime, with normal TLS and no SSH/ADB
 reverse for Runtime traffic. It does not require Computer Use. Record App and
-published SDK provenance separately. Preserve the existing CI assertions. Device/API
+published SDK provenance separately. The scheduled
+[mixed Java/Android acceptance](integrations/independent-runtime/consumer/README.md#public-runtime-acceptance)
+exercises the Provider Group during an App outage and recovery. Device/API
 evidence does not prove an unperformed browser flow; this limit does not add a browser
 or GCP acceptance requirement to an unrelated development task.
 
@@ -516,15 +524,15 @@ without production implementation imports or Report injection. Device/Host state
 establishes a local mutation only; Network and Scheduling remain independent
 observations. Bounded Runtime Preview samples must not become fleet enumeration.
 
-Real Redis proofs use unique `test_*` scopes; the scope is the isolation
-contract. Cleanup is best-effort resource hygiene for persistent local Redis,
-uses bounded `SCAN` and `UNLINK` for only that exact scope, and never changes a
-Proof result. Python runners use the shared
-[scope cleanup utility](.github/scripts/cleanup_redis_test_scope.py); Redis protocol
-handling stays in `redis-py`, as required by the [runner contract](#lane-index).
-GitHub jobs explicitly skip cleanup for their disposable Redis
-Service container. A proof that needs a Server or Worker Simulator owns those
-process lifecycles and stops all writers before a local cleanup attempt.
+Real Redis proofs isolate their data in unique `test_*` scopes. Stop owned
+writers before cleaning the exact scope with bounded `SCAN` and `UNLINK`.
+The shared [scope cleanup utility](.github/scripts/cleanup_redis_test_scope.py)
+supports best-effort cleanup on persistent Redis and skips cleanup when the
+job marks its Redis service ephemeral. When the
+[independent consumer runner](integrations/independent-runtime/run.py) starts
+a local Runtime, it uses `redis-cli` to clean its own scope and scans again to
+verify that it is empty. This check also runs against the disposable Redis in
+Proof CI. A cleanup error fails the proof even if the business assertions passed.
 
 Runtime Boundary starts its Server context; Dynamic Matching and Convergence Health
 own independent Server/Host processes. Use their linked
@@ -688,14 +696,26 @@ assertions, time limits or the release gate below.
 `.github/workflows/proof-ci.yml` runs on pull requests, `main` pushes and
 manual dispatch. `.github/proof-paths.yml` selects claim-driven lanes. Manual
 dispatch selects every required lane. The final Proof Gate requires each
-selected lane to succeed and each unselected lane to be skipped. An invoice-only change selects
-Candidate Distribution Archives and Independent Runtime Consumer. A selected product workflow
-requires Candidate Preview Archive; both product consumers obtain the producer's artifact and
-verify the commit and ZIP hash before launching their separate environments. A consumer-only rerun
-uses the successful producer's artifact attempt. Direct manual product runs build their own Preview.
-Release validation requires all mandatory jobs at the same SHA, including both candidate producers
-and Independent Runtime Consumer. After a partial rerun it resolves the execution attempt of
-Candidate Distribution Archives before selecting the three formal archives for promotion.
+selected lane to succeed and each unselected lane to be skipped. For example,
+changing the invoice example's `NightlyWorker.java` selects Independent Runtime
+Consumer and Android Worker Proof, along with Candidate Distribution Archives
+and Android APK Assembly to supply their inputs.
+
+When Proof CI selects Product Coexistence or SMS Reception Preview, Candidate
+Preview Archive produces one ZIP. Each selected consumer verifies its commit
+and SHA256 before launching its own environment. A consumer-only rerun uses
+the successful producer's artifact attempt. The [Product Coexistence entry](doc/testing/proof-registry.md#product_coexistence)
+describes how standalone manual scenarios obtain their inputs.
+
+The [Release validator](.github/scripts/prepare_release.py) selects the latest
+manual Proof CI run in the same repository for the release SHA. Its current
+attempt must cover all 17 required top-level job names, including both candidate
+archive producers and Independent Runtime Consumer. Every job returned for that
+attempt must have completed successfully. After a partial rerun the validator
+traces Candidate Distribution Archives to the attempt that produced the ZIPs.
+The [tag workflow](.github/workflows/release-server-runtime.yml) prepares a
+Draft Release with those exact Runtime, Worker SDK and Worker Simulator ZIPs
+and their three SHA256 files. Publication follows consumer acceptance.
 
 CI does not retry failed proofs. Evidence artifacts contain IDs, relation sets,
 counts, state timelines and process logs, never full Worker payloads,

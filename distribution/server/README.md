@@ -302,11 +302,13 @@ there are no compatibility aliases or reads.
 
 ## Archive verification
 
-Distribution owns the single component verifier: `python -m distribution.archive_tools`
-with `runtime`, `sdk` and `preview` subcommands. Candidate and release tools import
-its verification functions directly. SDK validation is pure unless the caller
-explicitly supplies `--consumer-project`; CI builds the real consumer in APK Assembly.
-
+Distribution's component verifier, `python -m distribution.archive_tools`, provides
+the `runtime`, `sdk`, `simulator` and `preview` subcommands. Candidate and release
+tools import its verification functions directly. The `sdk` command checks the
+archive by default. Passing `--consumer-project` also builds the Android consumer.
+In Proof CI, Android APK Assembly tests and builds that consumer against the
+candidate SDK. Independent Runtime Consumer builds the external Java Caller and
+Worker from the candidate SDK and runs them against the matching Runtime ZIP.
 
 The archive verifier requires the diagnostic JSON and checks its version and
 full Git commit against `manifest.json`, plus the exact Server, Adapter and

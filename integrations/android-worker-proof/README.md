@@ -258,11 +258,9 @@ from the independent archive-consumption build. Preflight verifies all hashes
 before ADB changes; there is no source-JAR fallback. The Host Python requires the Redis dependency
 from `.github/scripts/requirements.txt`.
 
-The complete API 33 proof is owned by:
-
-```text
-.github/scripts/run_android_emulator_worker.py
-```
+[`run_android_emulator_worker.py`](../../.github/scripts/run_android_emulator_worker.py)
+runs the Android-specific phases described above. In Proof CI they follow the
+mixed Java/Android acceptance on the same emulator (see [Verification](#verification)).
 
 Evidence contains identities, states, outcome classes, established mutations,
 and relation checks. It excludes Worker Properties, Task payloads, business
@@ -290,12 +288,11 @@ it must not add a test-only Properties control API to the Demo Host.
 
 ## Public Runtime deployment acceptance
 
-The [static App connection](../../xa-android/worker-demo/README.md#static-connection-and-private-access)
-can have a separate small deployment witness when the task explicitly requests
-public connectivity or Release Preview acceptance. It is not a default
-App/SDK/authentication PR completion gate. The existing CI correctness,
-convergence, Triad and scenario phases retain their workloads, assertions and
-deadlines; their local port mappings do not prove public connectivity.
+Use this procedure for an explicitly requested check of the
+[static App connection](../../xa-android/worker-demo/README.md#static-connection-and-private-access)
+on a selected device against a deployed Runtime. For the scheduled nightly GCP
+run with external Java Workers and three Provider Apps, see the
+[mixed acceptance workload](../independent-runtime/consumer/README.md#public-runtime-acceptance).
 
 Use the explicitly selected device/package and record the actual App source
 commit, SDK version/commit/ZIP, resolved dependencies and APK hash. For GCP, choose
@@ -342,12 +339,19 @@ python .github/scripts/build_android_consumer.py --help
 python .github/scripts/run_android_emulator_worker.py --help
 ```
 
-The real proof runs as `Android Worker Proof` in Proof CI on one API 33 x86_64
-emulator. `Android APK Assembly` builds and uploads the Debug and three fixed
-Lab APKs independently of `Android Host`; the Emulator consumes those APKs and the
-same candidate ZIP pair. The APK job also runs consumer unit tests outside the checkout. The launcher starts one bounded Java process per phase without a Gradle
-wrapper or shared daemon in its process tree. App, Server, Redis-scope and
-evidence lifecycles remain the same. Before installing the Apps, the harness disables Android's
+When Proof CI selects `Android Worker Proof`, both workloads run on one API 33
+x86_64 emulator with the same candidate Runtime and SDK ZIPs. First the
+[mixed acceptance](../independent-runtime/consumer/README.md#public-runtime-acceptance)
+builds the three Lab Apps from the tested commit's `xa-android` source against
+the candidate SDK. It exercises Java and Android Workers through lab2's outage
+and recovery, using 12 ordinary and 3 restricted seeds on PRs and `main` pushes,
+or 900 ordinary and 100 restricted seeds on a complete manual Proof.
+
+The Android-specific phases then consume the Debug and three Lab APKs built
+and uploaded by `Android APK Assembly`, which also runs consumer unit tests
+outside the checkout. The launcher starts one bounded Java process per phase
+without a Gradle wrapper or shared daemon in its process tree. Before
+installing the Apps, the harness disables Android's
 cached-app freezer so all three Lab processes remain executable. The harness
 checks the live Activity Manager state and uses an orderly reboot only if the
 setting requires a boot to take effect. The launcher restores the original
@@ -358,7 +362,7 @@ vendor policy and background execution remain manual proofs.
 ## Consumer inputs and provenance
 
 [XA Android](../../xa-android/README.md) owns the normal external-consumer entry.
-This lane imports only its archive preparation and Server command construction.
+The Android-specific launcher imports its archive preparation and Server command construction.
 It does not load `integrations/worker_proof_support/platform-runtime.yaml`.
 Server uses ports 18082/18083 and `runtime-websocket`; the APK build explicitly
 uses Runtime API 18082. User 1000 authenticates as administrator and prepares

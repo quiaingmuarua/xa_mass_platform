@@ -100,9 +100,9 @@ GCP 环境维护使用上面的专项路线，不要求先通读完整调度主�
 [Consumer 业务断言](../../../server_boot_jvm/src/test/java/com/xa/mass/serverboot/ConsumerBusinessIntegrationTest.java)
 检查默认业务的外部配置、执行与重启；[launcher 断言](../../../distribution/server/src/test/python/test_run_preview.py)
 和[archive 断言](../../../distribution/server/src/test/python/test_verify_preview_archive.py)检查源码/ZIP 边界及自有资源清理。
-这些单元/集成入口不能代替提取包的实际启动；涉及交付 claim 时按
-[runtime_distribution](../../testing/proof-registry.md#runtime_distribution)和
-[product_coexistence](../../testing/proof-registry.md#product_coexistence)选现有 proof。
+验证解压后启动 Runtime 并接入 Simulator，选 [Runtime And Worker SDK Distribution](../../testing/proof-registry.md#runtime_distribution)。
+验证外部 Java Caller 和 Worker 用候选 SDK 接入、在 Project 获得 Pool 授权后调用自定义 Handler，选 [Independent Runtime Consumer](../../testing/proof-registry.md#independent_consumer)。
+验证多个业务在同一 Preview 中共存，选 [Product Coexistence](../../testing/proof-registry.md#product_coexistence)。
 
 ## 变更、验证与文档维护
 
