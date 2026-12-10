@@ -25,7 +25,6 @@ import os
 from pathlib import Path
 import platform
 import re
-import secrets
 import shutil
 import socket
 import sqlite3
@@ -389,7 +388,7 @@ class ChatInstallation:
     manifest: dict
     ingress: dict
     groups: dict
-    password_file: Path
+    gateway_source: Path
 
     @property
     def config(self) -> Path:
@@ -402,7 +401,7 @@ class ChatInstallation:
     def files(self) -> tuple[Path, ...]:
         return (
             self.paths.etc_dir / "worker-groups.json",
-            self.paths.ingress_deployment_json, self.password_file,
+            self.paths.ingress_deployment_json,
             self.config / "gateway.json", self.config / "host.json",
             *(self.config / f"{alias}.json" for alias in chat_reference.ALIASES),
             *(self.paths.systemd_dir / name for name in chat_reference.SYSTEMD[:-1]),
@@ -444,9 +443,19 @@ def plan_chat(paths: HostPaths, args: argparse.Namespace, runtime_manifest: dict
         raise ValueError("chat-workers requires the trusted Worker gateway realm")
     ingress["worker_groups"] = sorted(set(ingress["worker_groups"]) | {chat_reference.GROUP})
     password_file = Path(ingress["worker_password_file"])
-    if not password_file.is_absolute() or not password_file.is_file():
-        raise ValueError("Trusted Worker password file is unavailable")
-    return ChatInstallation(paths, bundle, manifest, ingress, groups, password_file)
+    gateway_source = paths.ingress_deployment_json.parent / "private/worker.json"
+    try:
+        credential = chat_reference.read_json(gateway_source)
+        if (not isinstance(credential, dict) or set(credential) != {"keyId", "secret"}
+                or not all(isinstance(value, str) and value.strip() for value in credential.values())):
+            raise ValueError()
+        if not password_file.is_absolute() or not any(
+                line.partition(":")[0] == credential["keyId"]
+                for line in password_file.read_text(encoding="utf-8").splitlines()):
+            raise ValueError()
+    except (OSError, ValueError):
+        raise ValueError("The existing private trusted Worker credential is unavailable or invalid") from None
+    return ChatInstallation(paths, bundle, manifest, ingress, groups, gateway_source)
 
 
 def snapshot_files(files: tuple[Path, ...], directory: Path) -> list[tuple[Path, Path | None]]:
@@ -508,17 +517,7 @@ def install_chat_configuration(chat: ChatInstallation) -> None:
     atomic_write_text(paths.ingress_deployment_json, json.dumps(chat.ingress, indent=2) + "\n")
 
     gateway = config / "gateway.json"
-    key_id = "xa-mass-chat-reference"
-    password_text = chat.password_file.read_text(encoding="utf-8")
-    has_entry = any(line.partition(":")[0] == key_id for line in password_text.splitlines())
-    if gateway.is_file() != has_entry:
-        raise ValueError("Chat Worker gateway credential is incomplete")
-    if not has_entry:
-        secret = secrets.token_urlsafe(32)
-        hashed = subprocess.run(["openssl", "passwd", "-6", "-stdin"],
-                                input=secret + "\n", text=True, capture_output=True, check=True).stdout.strip()
-        atomic_write_text(chat.password_file, password_text.rstrip("\n") + f"\n{key_id}:{hashed}\n")
-        atomic_write_text(gateway, json.dumps({"keyId": key_id, "secret": secret}) + "\n", mode=0o640)
+    atomic_write_text(gateway, chat.gateway_source.read_text(encoding="utf-8"), mode=0o640)
 
     port = chat.ingress.get("https_port", 443)
     authority = chat.ingress["worker_host"] + (f":{port}" if port != 443 else "")

@@ -23,8 +23,8 @@ for a carried producer, its original attempt to `--chat-producer-attempt`.
 Use the current Batch Checks config and retain the existing Redis scope,
 runtime data and standing Worker credentials.
 
-The optional companion adds the Chat Group and Matching resources, a private
-trusted Worker credential, and systemd dependencies of the Runtime. Compose
+The optional companion adds the Chat Group and Matching resources, a private copy of
+`ingress/private/worker.json`, and systemd dependencies of the Runtime. Compose
 starts both loopback Providers. Three Worker JVMs wait for the Runtime and
 their respective Providers. Startup failure restores the prior installation,
 configuration, ingress and services and retains the recovery point.

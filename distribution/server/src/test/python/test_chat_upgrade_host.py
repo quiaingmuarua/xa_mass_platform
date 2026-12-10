@@ -46,24 +46,24 @@ class ChatUpgradeTest(unittest.TestCase):
         prior = paths.etc_dir / "worker-groups.json"
         original = b"{}\r\n"
         prior.write_bytes(original)
-        path = paths.etc_dir / "worker.htpasswd"
-        path.write_text("standing:prior-hash\n", encoding="utf-8")
+        path = paths.etc_dir / "worker.json"
+        bundle.write_json(path, {"keyId": "standing-host", "secret": "synthetic"})
+        source_before = path.read_bytes()
         chat = mod.ChatInstallation(paths, self.companion, self.manifest,
                                     {"worker_host": "workers.example.net"}, {"chat-workers": {}}, path)
         snapshot = mod.snapshot_files(chat.files(), self.root / "snapshot")
-        with patch.object(mod.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, "new-hash\n", "")) as openssl, \
-                patch.object(mod, "run_cmd"), patch.object(mod.shutil, "chown"):
+        with patch.object(mod, "run_cmd"), patch.object(mod.shutil, "chown"):
             mod.install_chat_configuration(chat)
             mod.install_chat_configuration(chat)
-        openssl.assert_called_once()
-        self.assertEqual(1, path.read_text().count("xa-mass-chat-reference:"))
+        self.assertEqual(source_before, path.read_bytes())
+        self.assertEqual(source_before, (chat.config / "gateway.json").read_bytes())
         self.assertEqual(bundle.read_json(chat.config / "alpha.json")["endpoint"],
                          bundle.read_json(chat.config / "beta.json")["endpoint"])
         self.assertIn(":8081", bundle.read_json(chat.config / "gamma.json")["endpoint"])
         self.assertEqual("https://workers.example.net", bundle.read_json(chat.config / "host.json")["gateway"])
         mod.restore_files(snapshot)
         self.assertEqual(original, prior.read_bytes())
-        self.assertEqual("standing:prior-hash\n", path.read_text())
+        self.assertEqual(source_before, path.read_bytes())
         self.assertFalse(chat.drop_in.exists())
         self.assertFalse((chat.config / "gateway.json").exists())
 
@@ -72,8 +72,8 @@ class ChatUpgradeTest(unittest.TestCase):
         paths.current_link.mkdir()
         start = paths.start_runtime
         start.write_text("exec java -jar /opt/old.jar\n", encoding="utf-8")
-        path = paths.etc_dir / "worker.htpasswd"
-        path.write_text("standing:prior-hash\n", encoding="utf-8")
+        path = paths.etc_dir / "worker-groups.json"
+        path.write_text("{}\n", encoding="utf-8")
         chat = mod.ChatInstallation(paths, self.companion, self.manifest,
                                     {"worker_host": "workers.example.net"}, {"chat-workers": {}}, path)
         archive = self.root / "runtime.zip"
@@ -94,7 +94,7 @@ class ChatUpgradeTest(unittest.TestCase):
         self.assertEqual(2, switch.call_count)
         self.assertEqual((paths, paths.current_link.resolve()), switch.call_args.args)
         self.assertEqual("exec java -jar /opt/old.jar\n", start.read_text())
-        self.assertEqual("standing:prior-hash\n", path.read_text())
+        self.assertEqual("{}\n", path.read_text())
         self.assertIn("previous Runtime and configuration restored", paths.operations_log.read_text())
         self.assertTrue(any(paths.backup_parent.iterdir()))
         self.assertFalse((paths.releases_dir / args.tag).exists())
