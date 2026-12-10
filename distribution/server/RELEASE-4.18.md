@@ -15,7 +15,12 @@ log. The companion requires an amd64 host, Java 21, Docker Engine and Compose
 v2, trusted Worker HTTPS/WSS ingress, and loopback ports 8080 and 8081. Check
 capacity and install supported Docker packages in the maintenance window if needed.
 
-Use the companion's `operator/upgrade_host.py` for `preflight`, then
+For 4.18.0, use the repository's corrected [host operator](upgrade_host.py)
+and its adjacent [bundle validator](chat_reference.py). The correction sets
+the installed companion and Chat configuration ownership on Ubuntu. Use
+the original verified deployment attachment as the bundle input.
+
+Run `preflight`, then
 `upgrade --dry-run` and `upgrade`. Supply the published Runtime ZIP and
 checksum, tag, Release and asset IDs, successful run ID, current attempt and
 job count. Pass the companion directory to `--chat-reference-bundle` and,

@@ -46,12 +46,13 @@ class ChatUpgradeTest(unittest.TestCase):
         extracted.mkdir()
         self.companion.chmod(0o700)
         (self.companion / "start-worker.py").chmod(0o600)
-        with patch.object(mod, "run_cmd") as commands, patch.object(mod.shutil, "chown") as chown, \
+        with patch.object(mod, "run_cmd") as commands, \
+                patch.object(mod.shutil, "chown", autospec=True) as chown, \
                 patch.object(bundle, "image_identity", return_value="sha256:" + "c" * 64):
             mod.load_chat_images(chat, extracted)
         installed = extracted / "chat-reference"
-        chown.assert_any_call(installed, owner="root", group="xa-mass")
-        chown.assert_any_call(installed / "start-worker.py", owner="root", group="xa-mass")
+        chown.assert_any_call(installed, user="root", group="xa-mass")
+        chown.assert_any_call(installed / "start-worker.py", user="root", group="xa-mass")
         if os.name == "posix":
             self.assertEqual(0o750, S_IMODE(installed.stat().st_mode))
             self.assertEqual(0o640, S_IMODE((installed / "start-worker.py").stat().st_mode))
@@ -73,7 +74,7 @@ class ChatUpgradeTest(unittest.TestCase):
         chat = mod.ChatInstallation(paths, self.companion, self.manifest,
                                     {"worker_host": "workers.example.net"}, {"chat-workers": {}}, path)
         snapshot = mod.snapshot_files(chat.files(), self.root / "snapshot")
-        with patch.object(mod, "run_cmd"), patch.object(mod.shutil, "chown"):
+        with patch.object(mod, "run_cmd"), patch.object(mod.shutil, "chown", autospec=True):
             mod.install_chat_configuration(chat)
             mod.install_chat_configuration(chat)
         self.assertEqual(source_before, path.read_bytes())
