@@ -506,7 +506,7 @@ def load_chat_images(chat: ChatInstallation, extracted_root: Path) -> None:
     # Artifact transfer may use root-only modes. Grant the systemd Worker account
     # read and traversal access on the installed companion explicitly.
     for path in (destination, *destination.rglob("*")):
-        shutil.chown(path, owner="root", group="xa-mass")
+        shutil.chown(path, user="root", group="xa-mass")
         path.chmod(0o750 if path.is_dir() else 0o640)
     run_cmd(["docker", "load", "-i", str(destination / "images.tar.gz")])
     for model, expected in installed["images"].items():
@@ -536,9 +536,9 @@ def install_chat_configuration(chat: ChatInstallation) -> None:
             "endpoint": f"http://127.0.0.1:{port}/v1/chat/completions", "model": model,
             "providerId": provider, "apiKey": "local", "gatewayCredentialFile": "gateway.json",
         }) + "\n", mode=0o640)
-    shutil.chown(config, owner="root", group="xa-mass")
+    shutil.chown(config, user="root", group="xa-mass")
     for path in (gateway, config / "host.json", *(config / f"{alias}.json" for alias in chat_reference.ALIASES)):
-        shutil.chown(path, owner="root", group="xa-mass")
+        shutil.chown(path, user="root", group="xa-mass")
 
     chat_root = paths.current_link / "chat-reference"
     for name in chat_reference.SYSTEMD:
