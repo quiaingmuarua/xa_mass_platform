@@ -1,0 +1,609 @@
+"""Exercise scheduled Chat turns over HTTP/SSE with controlled or real Providers."""
+from __future__ import annotations
+
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager, ExitStack
+import hashlib
+import json
+import math
+from pathlib import Path
+import secrets
+import subprocess
+import sys
+import tempfile
+from threading import Event
+import time
+import urllib.error
+import urllib.request
+import uuid
+
+from preview_runtime import preview
+from redis_witness import RedisWitness, free_port, isolated_redis
+
+MODEL = "qwen3-0.6b"
+LARGE_MODEL = "qwen3-1.7b"
+TURN_PATH = "/api/v1/chat/turns/"
+COMPLETIONS = "/v1/chat/completions"
+HTTP = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+METRICS = (b"llamacpp:prompt_tokens_total", b"llamacpp:requests_processing", b"llamacpp:requests_deferred")
+MAX_STREAM_BYTES = 256 * 1024
+TRACE_FIELDS = {
+    "admitted": {"stage", "atMs"},
+    "worker_bound": {"stage", "atMs", "workerId"},
+    "upstream_started": {"stage", "atMs", "workerId", "provider"},
+    "upstream_response": {"stage", "atMs", "workerId", "provider", "status"},
+    "worker_failure": {"stage", "atMs", "workerId", "provider", "cause"},
+}
+TRACE_CAUSES = {"connect_failed", "http_status", "invalid_sse", "upstream_eof", "upstream_timeout",
+                "upstream_io", "worker_cancelled", "execution_deadline", "worker_delivery", "worker_execution"}
+
+
+class ProofFailure(RuntimeError):
+    """The reason may be included in the proof summary."""
+
+
+def require(condition, reason):
+    if not condition:
+        raise ProofFailure(reason)
+
+
+def docker(*args):
+    return subprocess.check_output(["docker", *args], stderr=subprocess.PIPE, text=True, timeout=30).strip()
+
+
+@contextmanager
+def provider(image, *, slots=1, max_tokens=32):
+    image_id = docker("image", "inspect", "--format", "{{.Id}}", image)
+    address = f"127.0.0.1:{free_port()}"
+    container = docker("create", "--publish", address + ":8080",
+                       "-e", "LLAMA_ARG_CTX_SIZE=2048", "-e", f"LLAMA_ARG_N_PARALLEL={slots}",
+                       "-e", "LLAMA_ARG_THREADS=2", "-e", f"LLAMA_ARG_N_PREDICT={max_tokens}", image_id)
+    try:
+        docker("start", container)
+        require(docker("port", container, "8080/tcp") == address, "Provider must keep its assigned loopback address")
+        yield "http://" + address, image_id, container
+    finally:
+        docker("rm", "--force", container)
+
+
+def await_ready(base):
+    deadline = time.monotonic() + 60
+    while time.monotonic() < deadline:
+        try:
+            with HTTP.open(base + "/health", timeout=1) as response:
+                if json.load(response).get("status") == "ok":
+                    return
+        except urllib.error.HTTPError as err:
+            err.close()
+            if err.code != 503:
+                raise
+        except OSError:
+            pass
+        time.sleep(.1)
+    raise ProofFailure("Provider did not become ready")
+
+
+def provider_metrics(base):
+    with HTTP.open(base + "/metrics", timeout=2) as response:
+        values = {}
+        for line in response:
+            fields = line.split()
+            if len(fields) >= 2 and fields[0] in METRICS:
+                values[fields[0]] = float(fields[1])
+    require(all(key in values and math.isfinite(values[key]) and values[key] >= 0 for key in METRICS),
+            "Provider metrics are missing or invalid")
+    return tuple(int(values[key]) for key in METRICS)
+
+
+def await_idle(base):
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        tokens, active, queued = provider_metrics(base)
+        if active == queued == 0:
+            return tokens
+        time.sleep(.1)
+    raise ProofFailure("Provider did not return to idle")
+
+
+def request(url, payload, key, timeout):
+    req = urllib.request.Request(url, data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+                                 headers={"Content-Type": "application/json", "Accept": "text/event-stream",
+                                          "Authorization": "Bearer " + key})
+    return HTTP.open(req, timeout=timeout)
+
+
+def frames(response):
+    require(response.status == 200 and response.headers.get_content_type() == "text/event-stream",
+            "Expected an HTTP event stream")
+    event = "message"
+    data = []
+    remaining = MAX_STREAM_BYTES
+    while raw := response.readline(remaining + 1):
+        remaining -= len(raw)
+        require(remaining >= 0, "Event stream exceeded the proof byte budget")
+        line = raw.decode("utf-8").rstrip("\r\n")
+        if not line:
+            if data:
+                yield event, "\n".join(data)
+            event, data = "message", []
+        elif line.startswith("event:"):
+            event = line[6:].removeprefix(" ")
+        elif line.startswith("data:"):
+            data.append(line[5:].removeprefix(" "))
+    require(not data, "Event stream ended inside a frame")
+
+
+def check_provider_stream(response):
+    done = False
+    chunks = 0
+    for _, frame in frames(response):
+        require(not done, "Provider sent data after DONE")
+        if frame == "[DONE]":
+            done = True
+            continue
+        value = json.loads(frame)
+        require(isinstance(value, dict), "Provider event body must be an object")
+        choices = value.get("choices")
+        require(isinstance(choices, list) and len(choices) == 1 and isinstance(choices[0], dict),
+                "Provider returned unexpected completion choices")
+        delta = choices[0].get("delta")
+        require(isinstance(delta, dict), "Provider completion has no delta object")
+        content = delta.get("content")
+        require(content is None or isinstance(content, str), "Provider delta content must be text")
+        if content:
+            chunks += 1
+    require(done and chunks > 0, "Provider did not stream text and DONE")
+    return chunks
+
+
+def check_trace(value, trace, worker_ids, provider_id):
+    stage, at_ms = value.get("stage"), value.get("atMs")
+    require(isinstance(stage, str) and stage in TRACE_FIELDS and set(value) == TRACE_FIELDS[stage]
+            and type(at_ms) is int and at_ms >= 0 and stage not in trace,
+            "Chat returned a malformed or duplicate trace stage")
+    if trace:
+        previous = next(reversed(trace))
+        order = tuple(TRACE_FIELDS)
+        require(order.index(previous) < order.index(stage) and trace[previous]["atMs"] <= at_ms,
+                "Chat trace stages are out of order")
+    if stage == "worker_bound":
+        require(isinstance(value["workerId"], str) and value["workerId"] in worker_ids,
+                "Chat bound an unexpected Worker")
+    elif stage != "admitted":
+        require("worker_bound" in trace and value["workerId"] == trace["worker_bound"]["workerId"]
+                and value["provider"] == provider_id, "Chat trace reported a different Worker or Provider")
+    if stage == "upstream_response":
+        require(type(value["status"]) is int and 100 <= value["status"] <= 599, "Invalid Provider HTTP status")
+    if stage == "worker_failure":
+        require(isinstance(value["cause"], str) and value["cause"] in TRACE_CAUSES, "Unexpected Worker failure cause")
+    trace[stage] = value
+
+
+def check_chat_stream(response, worker_ids, started, *, provider_id, first_data=None,
+                      failure_reasons=("deadline", "upstream_failed")):
+    require(bool(response.headers.get("X-XA-Message-Id")), "Chat did not return its admitted message ID")
+    chunks, size = 0, 0
+    first_data_ms = None
+    digest = hashlib.sha256()
+    terminal = None
+    trace = {}
+    for event, frame in frames(response):
+        require(terminal is None, "Chat sent an event after its terminal frame")
+        value = json.loads(frame)
+        require(isinstance(value, dict), "Chat event body must be an object")
+        if event == "trace":
+            check_trace(value, trace, worker_ids, provider_id)
+        elif event == "data":
+            seq, content = value.get("seq"), value.get("data")
+            require(type(seq) is int and seq == chunks + 1 and isinstance(content, str) and bool(content),
+                    "Chat data frame is out of sequence or empty")
+            if first_data_ms is None:
+                first_data_ms = round((time.monotonic() - started) * 1000)
+                if first_data is not None:
+                    first_data.set()
+            chunk = content.encode("utf-8")
+            chunks += 1
+            size += len(chunk)
+            digest.update(chunk)
+        elif event == "complete":
+            worker = value.get("workerId")
+            require(chunks > 0 and type(value.get("lastSeq")) is int and value["lastSeq"] == chunks
+                    and type(value.get("bytes")) is int and value["bytes"] == size
+                    and value.get("sha256") == digest.hexdigest() and isinstance(worker, str) and worker in worker_ids
+                    and worker == trace.get("worker_bound", {}).get("workerId"),
+                    "Chat completion receipt disagrees with its data or Worker")
+            terminal = {"outcome": "complete", "workerId": worker}
+        elif event == "error" and value.get("reason") in failure_reasons:
+            # The current lease can end an observed real turn. Keep the actual reason.
+            terminal = {"outcome": "incomplete", "reason": value["reason"]}
+        else:
+            raise ProofFailure("Chat returned an unexpected event or failure")
+    require(terminal is not None, "Chat disconnected without a terminal event")
+    require("admitted" in trace, "Chat did not report admission")
+    require(not chunks or "worker_bound" in trace, "Chat data arrived without a verified Worker binding")
+    return dict(terminal, chunks=chunks, bytes=size, firstDataMillis=first_data_ms,
+                elapsedMillis=round((time.monotonic() - started) * 1000), trace=trace)
+
+
+def run_proof(args, result):
+    marker = "chat-proof-" + secrets.token_hex(16)
+    key = "chat-provider-" + secrets.token_hex(16)
+    with tempfile.TemporaryDirectory(prefix="xa-chat-provider-") as directory:
+        work = Path(directory)
+        with provider(args.provider_image) as (base, image_id, _):
+            result.update(imageId=image_id, stage="provider-ready")
+            await_ready(base)
+            result["stage"] = "provider-stream"
+            warmup = [{"role": "user", "content": "用一句中文打招呼。"}]
+            with request(base + COMPLETIONS, {"model": MODEL, "stream": True, "messages": warmup}, key, 45) as response:
+                result["providerChunks"] = check_provider_stream(response)
+            baseline = await_idle(base)
+
+            config = work / "upstream.json"
+            config.write_text(json.dumps({"endpoint": base + COMPLETIONS, "model": MODEL, "apiKey": key}),
+                              encoding="utf-8")
+            result["stage"] = "preview-start"
+            with isolated_redis(work, args.redis_image) as (client, url):
+                with RedisWitness(client, {"input": marker, "credential": key}, result["redis"]):
+                    with preview(args.root.resolve(), work, url, upstream_config=config) as (module, run):
+                        worker_ids = set(run.chat_workers.values())
+                        require(len(worker_ids) == 2 and "chat-upstream" not in run.processes,
+                                "Preview did not start two Workers on the external Provider")
+                        result["stage"] = "chat-turn"
+                        started = time.monotonic()
+                        turn = {"messages": [{"role": "user", "content": f"请用一句中文欢迎我。编号 {marker}。"}]}
+                        with request(f"{run.url}/api/v1/chat/turns/{uuid.uuid4()}", turn,
+                                     module.local_runtime.DEVELOPMENT_ADMIN_KEY, 25) as response:
+                            result["chat"] = check_chat_stream(response, worker_ids, started, provider_id="preview-local")
+                        prompt_tokens = await_idle(base) - baseline
+                        require(prompt_tokens > 0, "No real Provider work was observed for the Chat turn")
+                        result["chat"]["providerPromptTokens"] = prompt_tokens
+                        result["stage"] = "cleanup"
+                require(client.dbsize() == 0, "Private Redis retained keys after Preview cleanup")
+    result.update(stage="complete", passed=True)
+
+
+def user_message(text):
+    return {"role": "user", "content": text}
+
+
+class ReferenceChat:
+    def __init__(self, module, run):
+        self.module, self.run = module, run
+        self.key = module.local_runtime.DEVELOPMENT_ADMIN_KEY
+        workers = run.chat_workers
+        require(set(workers) == {"alpha", "beta", "gamma"} and len(set(workers.values())) == 3,
+                "Expected three distinct reference Worker identities")
+        self.worker_ids = {MODEL: {workers["alpha"], workers["beta"]}, LARGE_MODEL: {workers["gamma"]}}
+
+    def await_properties(self):
+        expected = {worker: model for model, ids in self.worker_ids.items() for worker in ids}
+        route = "/api/v1/runtime-view/worker-groups/chat-workers/workers:preview"
+        deadline = time.monotonic() + 15
+        while time.monotonic() < deadline:
+            rows = self.module.http(self.run.url, route, 16)["workers"]
+            observed = {row["workerId"]: row["workerProperties"].get("chat.model")
+                        for row in rows if row["workerId"] in expected}
+            if observed == expected:
+                return observed
+            time.sleep(.05)
+        raise ProofFailure("Matching did not observe the declared properties of all three Workers")
+
+    def turn(self, model, messages, *, turn_id=None, admitted=None, first_data=None,
+             failures=("deadline", "upstream_failed", "execution")):
+        started = time.monotonic()
+        with request(self.run.url + TURN_PATH + str(turn_id or uuid.uuid4()),
+                     {"model": model, "messages": messages}, self.key, 25) as response:
+            if admitted is not None:
+                require(bool(response.headers.get("X-XA-Message-Id")), "Pending turn was not admitted")
+                admitted.set()
+            provider_id = "provider-a" if model == MODEL else "provider-b"
+            return check_chat_stream(response, self.worker_ids[model], started, provider_id=provider_id,
+                                     first_data=first_data, failure_reasons=failures)
+
+    def cancel(self, turn_id):
+        cancel = urllib.request.Request(self.run.url + TURN_PATH + str(turn_id), method="DELETE",
+                                       headers={"Authorization": "Bearer " + self.key})
+        with HTTP.open(cancel, timeout=3) as response:
+            require(response.status == 204, "Chat did not acknowledge Stop")
+
+    @contextmanager
+    def pause(self, worker):
+        path = "/api/v1/worker-groups/chat-workers/workers/" + worker
+        self.module.http(self.run.url, path + ":pause-scheduling", {})
+        try:
+            yield
+        finally:
+            self.module.http(self.run.url, path + ":resume-scheduling", {})
+
+
+def prompt_hash(text):
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+class ControlledProvider:
+    def __init__(self, work, process):
+        self.work = work
+        self.process = process
+
+    def stop(self):
+        if self.process.poll() is None:
+            self.process.terminate()
+        self.process.wait(timeout=8)
+
+    def plan(self, prompt, **settings):
+        (self.work / (prompt_hash(prompt) + ".json")).write_text(json.dumps(settings), encoding="utf-8")
+
+    def receipt(self, prompt):
+        path = self.work / (prompt_hash(prompt) + ".receipt.json")
+        return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+
+    def await_state(self, prompt, state):
+        deadline = time.monotonic() + 8
+        while time.monotonic() < deadline:
+            receipt = self.receipt(prompt)
+            if receipt.get("state") == state:
+                return receipt
+            time.sleep(.01)
+        raise ProofFailure("Controlled Provider did not observe " + state)
+
+    def release(self, prompt):
+        (self.work / (prompt_hash(prompt) + ".release")).touch()
+
+
+@contextmanager
+def controlled_provider(root, work, model, key):
+    work.mkdir()
+    config, ready = work / "upstream.json", work / "ready.json"
+    settings = {"model": model, "keys": {model: key}, "probe": str(work)}
+    config.write_text(json.dumps(settings), encoding="utf-8")
+    process = subprocess.Popen([sys.executable, str(root / "chat_upstream.py"), str(config), str(ready)],
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    control = ControlledProvider(work, process)
+    try:
+        deadline = time.monotonic() + 10
+        while not ready.is_file():
+            require(process.poll() is None and time.monotonic() < deadline, "Controlled Provider did not start")
+            time.sleep(.05)
+        port = json.loads(ready.read_text(encoding="utf-8"))["port"]
+        yield f"http://127.0.0.1:{port}", control
+    finally:
+        control.stop()
+
+
+@contextmanager
+def reference_preview(args, work, roots, keys, marker, result):
+    config = work / "reference.json"
+    config.write_text(json.dumps({model: {"endpoint": base + COMPLETIONS, "model": model, "apiKey": keys[model]}
+                                  for model, base in roots.items()}), encoding="utf-8")
+    result["stage"] = "preview-start"
+    with isolated_redis(work, args.redis_image) as (client, url):
+        markers = {"input": marker, "credential0": keys[MODEL], "credential1": keys[LARGE_MODEL]}
+        with RedisWitness(client, markers, result["redis"]):
+            with preview(args.root.resolve(), work, url, reference_config=config) as (module, run):
+                result.update(serverSha256=run.artifacts["server"]["sha256"],
+                              frontendSha256=run.artifacts["frontendSha256"], stage="worker-properties")
+                chat = ReferenceChat(module, run)
+                result["modelByWorkerId"] = chat.await_properties()
+                catalog = module.http(run.url, "/api/v1/chat/catalog")
+                require(catalog == {"enabled": True, "models": [MODEL, LARGE_MODEL], "defaultModel": MODEL},
+                        "Preview did not expose the reference model catalog")
+                yield chat
+                result["stage"] = "cleanup"
+        require(client.dbsize() == 0, "Private Redis retained keys after Preview cleanup")
+
+
+def fixture_contention(chat, small, large, marker, result):
+    result["stage"] = "competing-turns-and-stop"
+    held, other, waiting, independent = (marker + " " + label for label in ("held", "other", "waiting", "independent"))
+    for prompt in (held, other):
+        small.plan(prompt, holdAfterFirst=True, reply="正在生成。")
+    held_id, waiting_id = uuid.uuid4(), uuid.uuid4()
+    admitted, independent_data = Event(), Event()
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        a = pool.submit(chat.turn, MODEL, [user_message(held)], turn_id=held_id, failures=("cancelled",))
+        b = pool.submit(chat.turn, MODEL, [user_message(other)], failures=())
+        small.await_state(held, "first")
+        small.await_state(other, "first")
+        c = pool.submit(chat.turn, MODEL, [user_message(waiting)], turn_id=waiting_id, admitted=admitted,
+                        failures=("cancelled",))
+        require(admitted.wait(timeout=3), "Contending turn did not enter Chat")
+        d = pool.submit(chat.turn, LARGE_MODEL, [user_message(independent)], first_data=independent_data, failures=())
+        require(independent_data.wait(timeout=8) and all(small.receipt(prompt).get("state") == "first"
+                for prompt in (held, other)), "The independent 1.7B turn did not stream during 0.6B contention")
+        chat.cancel(waiting_id)
+        waiting_result = c.result()
+        require(waiting_result.get("reason") == "cancelled" and waiting_result["chunks"] == 0
+                and set(waiting_result["trace"]) == {"admitted"}
+                and not small.receipt(waiting) and not large.receipt(waiting),
+                "Contending 0.6B turn ran before a 0.6B Worker became available")
+        chat.cancel(held_id)
+        small.await_state(held, "cancelled")
+        small.release(other)
+        stopped, unaffected, separate = a.result(), b.result(), d.result()
+        require(stopped.get("reason") == "cancelled" and stopped["chunks"] > 0,
+                "Stop did not terminate the exact in-flight stream")
+        require(small.receipt(other).get("state") == "completed", "Stop affected the other 0.6B stream")
+    result["contention"] = {"waiting": waiting_result, "stopped": stopped, "unaffected": unaffected,
+                            "independent": separate, "independentDataDuringContention": True}
+
+
+def fixture_cases(chat, small, large, marker, result):
+    # Establish contention before the deliberate pause/resume operations in the Matching cases.
+    fixture_contention(chat, small, large, marker, result)
+    result["stage"] = "exact-model-and-history"
+    initial, follow, switched = (marker + " " + label for label in ("first", "follow", "switch"))
+    answer = "已记下蓝色。"
+    small.plan(initial, reply=answer)
+    first = chat.turn(MODEL, [user_message(initial)], failures=())
+    history = [user_message(initial), {"role": "assistant", "content": answer}]
+    with chat.pause(first["workerId"]):
+        second = chat.turn(MODEL, [*history, user_message(follow)], failures=())
+    require(second["workerId"] != first["workerId"], "Continuation did not use the other 0.6B Worker")
+    require(small.receipt(follow).get("hashes") == list(map(prompt_hash, (initial, answer, follow))),
+            "Cross-Worker continuation lost its conversation history")
+    third = chat.turn(LARGE_MODEL, [*history, user_message(switched)], failures=())
+    require(all(turn["trace"].get("upstream_response", {}).get("status") == 200 for turn in (first, second, third)),
+            "A successful controlled turn lacked its Provider HTTP evidence")
+    require(large.receipt(switched).get("hashes") == list(map(prompt_hash, (initial, answer, switched))),
+            "Model switch lost its conversation history")
+    require(not any((large.receipt(initial), large.receipt(follow), small.receipt(switched))),
+            "Provider observed a request for the other model")
+    try:
+        with request(chat.run.url + TURN_PATH + str(uuid.uuid4()),
+                     {"model": "unknown-model", "messages": [user_message(marker + " unknown")]}, chat.key, 5):
+            raise ProofFailure("Chat accepted an unknown model")
+    except urllib.error.HTTPError as error:
+        with error:
+            require(error.code == 400 and not error.headers.get("X-XA-Message-Id"),
+                    "Unknown model did not fail before admission")
+    result["matching"] = {"initial": first, "followUp": second, "modelSwitch": third, "unknownModelStatus": 400}
+
+    result["stage"] = "failure-trace"
+    diagnostics = result["failureTrace"] = {}
+    http_error, truncated, blocked = (marker + " " + label for label in ("503", "truncated", "paused"))
+    small.plan(http_error, error=marker + " synthetic error body")
+    small.plan(truncated, truncate=True, reply="保留这段输出。")
+    failed = chat.turn(MODEL, [user_message(http_error)], failures=("upstream_failed",))
+    diagnostics["http503"] = failed
+    require(failed["trace"].get("upstream_response", {}).get("status") == 503
+            and failed["trace"].get("worker_failure", {}).get("cause") == "http_status" and failed["chunks"] == 0,
+            "Chat lost the Provider HTTP 503 evidence")
+    partial = chat.turn(MODEL, [user_message(truncated)], failures=("upstream_failed",))
+    diagnostics["truncated"] = partial
+    require(partial["trace"].get("upstream_response", {}).get("status") == 200
+            and partial["trace"].get("worker_failure", {}).get("cause") == "upstream_eof" and partial["chunks"] > 0,
+            "Chat lost the truncated Provider stream or its visible prefix")
+    with ExitStack() as paused:
+        for worker in sorted(chat.worker_ids[MODEL]):
+            paused.enter_context(chat.pause(worker))
+        unbound = chat.turn(MODEL, [user_message(blocked)], failures=("deadline", "execution"))
+        diagnostics["unbound"] = unbound
+        require(set(unbound["trace"]) == {"admitted"} and not small.receipt(blocked) and not large.receipt(blocked),
+                "A turn with both selected Workers paused showed evidence of execution")
+    small.stop()
+    refused = chat.turn(MODEL, [user_message(marker + " Provider stopped")], failures=("upstream_failed",))
+    diagnostics["connectFailed"] = refused
+    require(refused["trace"].get("worker_failure", {}).get("cause") == "connect_failed"
+            and "upstream_response" not in refused["trace"], "Chat did not distinguish connection failure from an HTTP response")
+    diagnostics["healthy"] = chat.turn(LARGE_MODEL, [user_message(marker + " healthy Provider")], failures=())
+
+
+def live_cases(chat, roots, containers, marker, result):
+    result["stage"] = "real-model-turns"
+    result["turns"] = {}
+    for model, base in roots.items():
+        tokens = {name: await_idle(endpoint) for name, endpoint in roots.items()}
+        outcome = chat.turn(model, [user_message(f"请用一句中文欢迎我。编号 {marker} {model}。")])
+        outcome["providerPromptTokens"] = await_idle(base) - tokens[model]
+        require(outcome["providerPromptTokens"] > 0, "No real work was observed on the selected Provider")
+        require(all(await_idle(endpoint) == tokens[name] for name, endpoint in roots.items() if name != model),
+                "The other model's Provider unexpectedly received work")
+        result["turns"][model] = outcome
+
+    result["stage"] = "provider-outage"
+    docker("stop", "--time", "2", containers[MODEL])
+    require(chat.run.network_connected(list(chat.run.chat_workers.values())),
+            "A Worker disconnected during the Provider outage")
+    baseline = await_idle(roots[LARGE_MODEL])
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        unavailable = pool.submit(chat.turn, MODEL, [user_message(marker + " stopped Provider")],
+                                  failures=("upstream_failed",))
+        unaffected = chat.turn(LARGE_MODEL, [user_message(f"只回复你好。{marker}。")])
+        failed = unavailable.result()
+    unaffected["providerPromptTokens"] = await_idle(roots[LARGE_MODEL]) - baseline
+    result["outage"] = {"stopped": failed, "unaffected": unaffected}
+    require(failed.get("reason") == "upstream_failed" and unaffected["providerPromptTokens"] > 0,
+            "Stopped Provider did not fail independently of the healthy Provider")
+
+    result["stage"] = "real-provider-concurrency"
+    docker("start", containers[MODEL])
+    await_ready(roots[MODEL])
+    peak = 0
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        streams = [pool.submit(chat.turn, MODEL, [user_message(f"请逐行列举城市名称。{marker} {i}。")])
+                   for i in range(2)]
+        while not all(stream.done() for stream in streams):
+            _, active, _ = provider_metrics(roots[MODEL])
+            peak = max(peak, active)
+            time.sleep(.02)
+        active_turns = [stream.result() for stream in streams]
+    await_idle(roots[MODEL])
+    result["realConcurrency"] = {"outcome": "observed" if peak == 2 else "not_observed",
+                                 "peakProcessing": peak, "turns": active_turns}
+
+
+def run_reference(args, result):
+    marker = "chat-reference-" + secrets.token_hex(16)
+    keys = {model: "chat-provider-" + secrets.token_hex(16) for model in (MODEL, LARGE_MODEL)}
+    with tempfile.TemporaryDirectory(prefix="xa-chat-reference-") as directory, ExitStack() as stack:
+        work = Path(directory)
+        root = args.root.resolve()
+        if args.reference_fixture:
+            roots, controls = {}, {}
+            for model in keys:
+                roots[model], controls[model] = stack.enter_context(controlled_provider(root, work / model, model, keys[model]))
+            with reference_preview(args, work, roots, keys, marker, result) as chat:
+                fixture_cases(chat, controls[MODEL], controls[LARGE_MODEL], marker, result)
+        else:
+            roots, containers = {}, {}
+            result["providers"] = {}
+            for model, image, slots in ((MODEL, args.provider_image, 2), (LARGE_MODEL, args.secondary_provider_image, 1)):
+                result["stage"] = "provider-ready"
+                started = time.monotonic()
+                base, image_id, container = stack.enter_context(
+                    provider(image, slots=slots, max_tokens=128 if model == MODEL else 32))
+                roots[model], containers[model] = base, container
+                await_ready(base)
+                cold_start = round((time.monotonic() - started) * 1000)
+                result["stage"] = "provider-stream"
+                warmup = {"model": model, "stream": True, "messages": [user_message("请用一句中文打招呼。")],
+                          "max_tokens": 16}
+                with request(base + COMPLETIONS, warmup, keys[model], 45) as response:
+                    chunks = check_provider_stream(response)
+                await_idle(base)
+                memory = docker("stats", "--no-stream", "--format", "{{.MemUsage}}", container).split(" / ", 1)[0]
+                result["providers"][model] = {"imageId": image_id, "coldStartMillis": cold_start,
+                                              "warmupChunks": chunks, "idleMemory": memory, "slots": slots}
+            with reference_preview(args, work, roots, keys, marker, result) as chat:
+                live_cases(chat, roots, containers, marker, result)
+    result.update(stage="complete", passed=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--root", type=Path, required=True, help="Source staging product or verified extracted Preview")
+    parser.add_argument("--provider-image", help="Locally built 0.6B Chat Provider image")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--reference-fixture", action="store_true", help="Run deterministic double-model HTTP/SSE checks")
+    mode.add_argument("--secondary-provider-image", help="Run the reference workload with this 1.7B Provider image")
+    parser.add_argument("--redis-image", default="redis:7.4.10")
+    parser.add_argument("--output", type=Path, required=True)
+    args = parser.parse_args()
+    if args.reference_fixture == bool(args.provider_image):
+        parser.error("Specify --provider-image or --reference-fixture")
+    args.output.mkdir(parents=True, exist_ok=True)
+    result = {"stage": "setup", "passed": False, "redis": {}}
+    try:
+        if args.reference_fixture or args.secondary_provider_image:
+            run_reference(args, result)
+        else:
+            run_proof(args, result)
+    except Exception as error:
+        # Exceptions from HTTP, Docker and Preview may contain request details.
+        result["failure"] = str(error) if isinstance(error, ProofFailure) else type(error).__name__
+    finally:
+        (args.output / "summary.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+    if not result["passed"]:
+        raise SystemExit(f"Chat Provider proof failed at {result['stage']}: {result['failure']}")
+    if "chat" in result:
+        chat = result["chat"]
+        print(f"Chat Provider proof passed: {chat['outcome']}, {chat['chunks']} Chat chunks, "
+              f"{chat['providerPromptTokens']} prompt tokens checked in the real Provider")
+    else:
+        print("Chat reference proof passed. See summary.json for observed outcomes.")
+
+
+if __name__ == "__main__":
+    main()

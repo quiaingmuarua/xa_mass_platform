@@ -5,6 +5,7 @@ import { OPERATOR_A, devKey } from "./identity-fixture";
 
 afterEach(() => vi.unstubAllGlobals());
 const key = "round-1";
+const model = "qwen3-1.7b";
 const request = [{ role: "user" as const, content: "第一问" }];
 const event = (name: string, data: unknown) =>
   "event: " + name + "\r\ndata: " + JSON.stringify(data) + "\r\n\r\n";
@@ -17,13 +18,28 @@ function fakeResponse(chunks: Uint8Array[]) {
         controller.close();
       }
     }),
-    { headers: { "Content-Type": "text/event-stream; charset=UTF-8" } }
+    {
+      headers: {
+        "Content-Type": "text/event-stream; charset=UTF-8",
+        "X-XA-Message-Id": "item-1"
+      }
+    }
   );
 }
 
 it("decodes UTF-8 split across chunks and uses the login's captured Bearer for streaming and cancellation", async () => {
   const wire =
     ": admitted\r\n\r\n" +
+    event("trace", { stage: "admitted", atMs: 1 }) +
+    event("trace", { stage: "worker_bound", atMs: 4, workerId: "a" }) +
+    event("trace", {
+      stage: "upstream_response",
+      atMs: 8,
+      workerId: "a",
+      provider: "provider-b",
+      status: 200
+    }) +
+    "event: trace\r\ndata: {bad diagnostic\r\n\r\n" +
     event("data", { seq: 1, data: "蓝" }) +
     event("data", { seq: 2, data: "\n🙂" }) +
     event("complete", {
@@ -39,17 +55,40 @@ it("decodes UTF-8 split across chunks and uses the login's captured Bearer for s
     .mockResolvedValueOnce(new Response(null, { status: 204 }));
   vi.stubGlobal("fetch", fetcher);
   const api = chatApi(OPERATOR_A, "/api");
-  const append = vi.fn();
+  const observe = vi.fn();
   const signal = new AbortController().signal;
-  await api.stream(key, request, signal, append);
-  expect(append.mock.calls).toEqual([["蓝"], ["\n🙂"]]);
+  await expect(api.stream(key, model, request, signal, observe)).resolves.toEqual({
+    workerId: "a",
+    lastSeq: 2,
+    bytes: 8,
+    sha256: createHash("sha256").update("蓝\n🙂").digest("hex")
+  });
+  expect(observe.mock.calls).toEqual([
+    [{ type: "http", status: 200, messageId: "item-1" }],
+    [{ type: "trace", frame: { stage: "admitted", atMs: 1 } }],
+    [{ type: "trace", frame: { stage: "worker_bound", atMs: 4, workerId: "a" } }],
+    [
+      {
+        type: "trace",
+        frame: {
+          stage: "upstream_response",
+          atMs: 8,
+          workerId: "a",
+          provider: "provider-b",
+          status: 200
+        }
+      }
+    ],
+    [{ type: "data", seq: 1, text: "蓝" }],
+    [{ type: "data", seq: 2, text: "\n🙂" }]
+  ]);
   const bearer = "Bearer " + devKey(OPERATOR_A.userId);
   expect(fetcher.mock.calls[0]).toMatchObject([
     "/api/v1/chat/turns/round-1",
     {
       signal,
       method: "POST",
-      body: JSON.stringify({ messages: request }),
+      body: JSON.stringify({ model, messages: request }),
       headers: { Authorization: bearer }
     }
   ]);
@@ -61,12 +100,20 @@ it("decodes UTF-8 split across chunks and uses the login's captured Bearer for s
 });
 
 it.each([
-  event("data", { seq: 1, data: "prefix" }),
-  event("data", { seq: 2, data: "gap" }),
-  event("data", { seq: 1, data: "prefix" }) +
-    event("complete", { lastSeq: 2, bytes: 6, sha256: "a".repeat(64), workerId: "w" }),
-  event("error", { reason: "deadline" })
-])("rejects truncated, out-of-order or unconfirmed streams", async (wire) => {
+  [event("data", { seq: 1, data: "prefix" }), "stream_eof"],
+  [event("data", { seq: 2, data: "gap" }), "invalid_stream"],
+  [
+    event("data", { seq: 1, data: "prefix" }) +
+      event("complete", {
+        lastSeq: 2,
+        bytes: 6,
+        sha256: "a".repeat(64),
+        workerId: "w"
+      }),
+    "invalid_stream"
+  ],
+  [event("error", { reason: "upstream_failed" }), "upstream_failed"]
+])("distinguishes truncated, invalid and failed streams", async (wire, reason) => {
   vi.stubGlobal(
     "fetch",
     vi.fn(async () => fakeResponse([new TextEncoder().encode(wire)]))
@@ -74,11 +121,30 @@ it.each([
   await expect(
     chatApi(OPERATOR_A, "/api").stream(
       key,
+      model,
       request,
       new AbortController().signal,
       () => {}
     )
-  ).rejects.toThrow();
+  ).rejects.toMatchObject({ reason });
+});
+
+it("observes the HTTP status of a turn rejected before admission", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => new Response(null, { status: 429 }))
+  );
+  const observe = vi.fn();
+  await expect(
+    chatApi(OPERATOR_A, "/api").stream(
+      key,
+      model,
+      request,
+      new AbortController().signal,
+      observe
+    )
+  ).rejects.toMatchObject({ status: 429 });
+  expect(observe).toHaveBeenCalledWith({ type: "http", status: 429, messageId: null });
 });
 
 it("requires both the chat permission and the project for the Console route", async () => {

@@ -35,17 +35,17 @@ final class ShortSseService {
         if (taskId == null || taskId.isBlank() || source == null || !source.matches("[A-Za-z0-9_-]{1,96}"))
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         return submit(caller, TaskCaller.RAW_INPUT, caller.identityKey(), callId, taskId, EVENT,
-                Map.of("source", source), null, admittedMessageId);
+                new WorkerQuery("worker.any", Map.of()), Map.of("source", source), null, admittedMessageId);
     }
 
     ShortSseSessions.Session submit(TaskCaller executionOwner, String inputOwner, String httpOwner, UUID callId,
-            String taskId, String event, Map<String, Object> routing, Map<String, Object> privateInput,
+            String taskId, String event, WorkerQuery selector, Map<String, Object> routing, Map<String, Object> privateInput,
             Consumer<String> admittedMessageId) {
         var session = sessions.prepare(callId, httpOwner, taskId);
         var payload = new java.util.LinkedHashMap<>(routing);
         payload.put("streamId", session.token);
         var item = new TaskItemRequest(session.messageId, event, payload,
-                null, 5_000L, new WorkerQuery("worker.any", Map.of()));
+                null, 5_000L, selector);
         try {
             submissions.submitAfterAdmission(executionOwner, inputOwner, taskId, List.of(item), () -> {
                 sessions.register(session, privateInput);

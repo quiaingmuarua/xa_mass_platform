@@ -24,15 +24,15 @@ import java.util.*;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.boot.SpringApplication;
 import static org.assertj.core.api.Assertions.*;
 
 @Tag("scenario-composition")
 class ScenarioCompositionIntegrationTest {
     private static final com.xa.mass.server.task.access.TaskCaller CALLER = com.xa.mass.server.testing.TaskCallers.caller("proof", "admin");
-    @ParameterizedTest @ValueSource(booleans = {false, true}) @Timeout(90)
-    void platformAndPreviewShareOnePlatform(boolean preview) throws Exception {
+    @ParameterizedTest @CsvSource({"false,false", "true,false", "true,true"}) @Timeout(90)
+    void platformAndPreviewShareOnePlatform(boolean preview, boolean chatReference) throws Exception {
         boolean sms = preview, messages = preview;
         String scope = "test_products_" + UUID.randomUUID().toString().replace("-", "");
         String redisUrl = System.getenv().getOrDefault("XA_MASS_REDIS_URL", "redis://127.0.0.1:6379/15");
@@ -42,6 +42,7 @@ class ScenarioCompositionIntegrationTest {
         application.setRegisterShutdownHook(false);
         String profiles = preview ? "preview" : "default";
         var arguments = new ArrayList<>(List.of("--spring.profiles.active=" + profiles, "--server.port=" + port,
+                "--xa.mass.scenarios.chat.reference-workload=" + chatReference,
                 "--xa.mass.users.seed=classpath:users/proof-directory.json", "--xa.mass.redis.url=" + redisUrl, "--xa.mass.redis.scope=" + scope,
                     "--xa.mass.task-retention.database-path=" + java.nio.file.Path.of("build", "task-history-fixtures", scope + ".sqlite").toAbsolutePath(),
                 "--spring.web.resources.static-locations=" + Path.of(System.getProperty("xa.mass.test.frontend")).toUri(),
@@ -145,7 +146,13 @@ class ScenarioCompositionIntegrationTest {
             assertThat(get(client, base, "/api/v1/sms/catalog").statusCode()).isEqualTo(sms ? 200 : 404);
             assertThat(get(client, base, "/api/v1/messages/catalog").statusCode()).isEqualTo(messages ? 200 : 404);
             assertThat(get(client, base, "/api/v1/batch-checks/catalog").statusCode()).isEqualTo(preview ? 200 : 404);
-            assertThat(get(client, base, "/api/v1/chat/catalog").statusCode()).isEqualTo(preview ? 200 : 404);
+            var chatCatalog = get(client, base, "/api/v1/chat/catalog");
+            assertThat(chatCatalog.statusCode()).isEqualTo(preview ? 200 : 404);
+            if (preview) {
+                assertThat(com.xa.mass.workerdelivery.json.Jsons.parseObject(chatCatalog.body())).containsEntry("enabled", true)
+                        .containsEntry("models", chatReference ? List.of("qwen3-0.6b", "qwen3-1.7b") : List.of("preview-chat"))
+                        .containsEntry("defaultModel", chatReference ? "qwen3-0.6b" : "preview-chat");
+            }
             String openapi = get(client, base, "/v3/api-docs").body();
             assertThat(openapi.contains("/api/v1/sms/catalog")).isEqualTo(preview);
             assertThat(openapi.contains("/api/v1/messages/catalog")).isEqualTo(preview);

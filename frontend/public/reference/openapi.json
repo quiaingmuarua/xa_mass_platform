@@ -134,8 +134,17 @@
       },
       "Catalog" : {
         "properties" : {
+          "defaultModel" : {
+            "type" : "string"
+          },
           "enabled" : {
             "type" : "boolean"
+          },
+          "models" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
@@ -150,6 +159,10 @@
             "maxItems" : 17,
             "minItems" : 1,
             "type" : "array"
+          },
+          "model" : {
+            "description" : "Model ID from the Chat catalog. Omit to use the catalog default.",
+            "type" : "string"
           }
         },
         "type" : "object"
@@ -2564,7 +2577,7 @@
         "tags" : [ "Tasks" ]
       },
       "post" : {
-        "description" : "Submit once using a fresh turn UUID. data events carry seq and data. A complete event carries the verified lastSeq, bytes, sha256 and workerId. An error event or EOF before complete means the answer is incomplete. Chat text is held in memory for delivery to the selected Worker.",
+        "description" : "Submit once using a fresh turn UUID. trace events carry stage and server-relative atMs, with workerId, provider, status or cause when observed. Trace stages are admitted, worker_bound, upstream_started, upstream_response and worker_failure. data events carry seq and data. A complete event carries the verified lastSeq, bytes, sha256 and workerId. An error event or EOF before complete means the answer is incomplete. Chat text is held in memory for delivery to the selected Worker.",
         "operationId" : "turn",
         "parameters" : [ {
           "in" : "path",
@@ -2604,7 +2617,7 @@
                 }
               }
             },
-            "description" : "Invalid turn or messages"
+            "description" : "Invalid turn, model or messages"
           },
           "401" : {
             "content" : {

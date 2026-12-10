@@ -31,21 +31,34 @@ final class ShortSseResponse {
     }
 
     private void stream(ShortSseSessions.Session session, HttpServletResponse response) throws IOException {
-        try {
-            response.getOutputStream().write(": admitted\n\n".getBytes(StandardCharsets.UTF_8));
-            response.flushBuffer();
-            for (ShortSseSessions.Data data; (data = session.next()) != null;) {
-                writer.beforeData(session.callId, data.seq());
-                if (!session.active()) break;
-                event(response, "data", Map.of("seq", data.seq(), "data", data.data()));
-                session.wrote(data);
+        response.getOutputStream().write(": admitted\n\n".getBytes(StandardCharsets.UTF_8));
+        response.flushBuffer();
+        while (true) {
+            try {
+                switch (session.next()) {
+                    case ShortSseSessions.Trace trace -> event(response, "trace", trace);
+                    case ShortSseSessions.Data data -> {
+                        boolean flushed = false;
+                        try {
+                            writer.beforeData(session.callId, data.seq());
+                            if (session.active()) {
+                                event(response, "data", Map.of("seq", data.seq(), "data", data.data()));
+                                flushed = true;
+                            }
+                        } finally {
+                            session.wrote(data, flushed);
+                        }
+                    }
+                    case null -> {
+                        var complete = session.complete();
+                        if (complete != null) event(response, "complete", complete);
+                        else event(response, "error", Map.of("reason", session.failure()));
+                        return;
+                    }
+                }
+            } catch (InterruptedException cancelled) {
+                session.failed("writer_interrupted");
             }
-            var complete = session.complete();
-            if (complete != null) event(response, "complete", complete);
-            else event(response, "error", Map.of("reason", session.failure()));
-        } catch (InterruptedException cancelled) {
-            session.failed("writer_interrupted");
-            event(response, "error", Map.of("reason", session.failure()));
         }
     }
 

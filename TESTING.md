@@ -653,10 +653,13 @@ correctness or a performance improvement; retain each claim's own evidence.
 
 ## Console Chat
 
-The [real Chromium Chat proof](integrations/chat-preview/README.md) runs on source staging or
-an extracted Preview and produces a safe summary. The small Product Coexistence job runs it on the
-verified Preview ZIP. Keep the first-event gate, cross-Worker receipt and transient Redis observation
-when changing the Chat input or output path.
+The [Chat Provider proof](integrations/chat-preview/README.md) exercises the verified Preview ZIP
+over HTTP/SSE. CI covers controlled two-model Matching, cross-Worker context, contention and Stop,
+and a scheduled turn on a pinned real Qwen3 0.6B Provider. The manual two-model run checks both real
+Providers and stop-one isolation. The runner checks completion receipts and records actual
+incomplete outcomes. Its isolated Redis witness checks synthetic inputs and test credentials.
+Browser interaction is a developer check. Use the [short SSE proof](#internal-short-sse-scenario)
+for the generic transport and lifecycle assertions.
 
 ## Internal short SSE Scenario
 
@@ -716,7 +719,7 @@ changing the invoice example's `NightlyWorker.java` selects Independent Runtime
 Consumer and Android Worker Proof, along with Candidate Distribution Archives
 and Android APK Assembly to supply their inputs.
 
-When Proof CI selects Product Coexistence or SMS Reception Preview, Candidate
+When Proof CI selects Chat Provider, Product Coexistence or SMS Reception Preview, Candidate
 Preview Archive produces one ZIP. Each selected consumer verifies its commit
 and SHA256 before launching its own environment. A consumer-only rerun uses
 the successful producer's artifact attempt. The [Product Coexistence entry](doc/testing/proof-registry.md#product_coexistence)
@@ -724,7 +727,7 @@ describes how standalone manual scenarios obtain their inputs.
 
 The [Release validator](.github/scripts/prepare_release.py) selects the latest
 manual Proof CI run in the same repository for the release SHA. Its current
-attempt must cover all 17 required top-level job names, including both candidate
+attempt must cover all 18 required top-level job names, including Chat Provider and both candidate
 archive producers and Independent Runtime Consumer. Every job returned for that
 attempt must have completed successfully. After a partial rerun the validator
 traces Candidate Distribution Archives to the attempt that produced the ZIPs.

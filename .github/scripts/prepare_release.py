@@ -22,7 +22,7 @@ REQUIRED_JOBS = {
     "Runtime Boundary", "Worker Dynamic Matching",
     "Android Host", "Android APK Assembly", "Android Worker Proof", "Frontend",
     "Runtime And Worker SDK Distribution", "Candidate Distribution Archives", "Product Coexistence",
-    "Candidate Preview Archive", "Independent Runtime Consumer", "SMS Reception Preview", "Proof Gate",
+    "Candidate Preview Archive", "Chat Provider", "Independent Runtime Consumer", "SMS Reception Preview", "Proof Gate",
 }
 COMPONENTS = ("server-runtime", "worker-sdk", "worker-simulator")
 
@@ -63,10 +63,11 @@ def execution_time(record: dict, field: str) -> datetime:
     return result
 
 
-def candidate_artifact_attempt(repository: str, run: dict, jobs: list[dict]) -> int:
+def candidate_artifact_attempt(repository: str, run: dict, jobs: list[dict],
+                               producer_job: str = "Candidate Distribution Archives") -> int:
     attempt = run.get("run_attempt")
     require(type(attempt) is int and attempt > 0, "Invalid Proof run attempt")
-    producers = [job for job in jobs if job["name"] == "Candidate Distribution Archives"]
+    producers = [job for job in jobs if job["name"] == producer_job]
     require(len(producers) == 1, "Expected one candidate archive producer")
     if attempt == 1:
         return attempt
@@ -92,9 +93,13 @@ def candidate_artifact_attempt(repository: str, run: dict, jobs: list[dict]) -> 
 def validate_artifacts(artifacts: list[dict], attempt: int) -> list[str]:
     expected = [f"xa-mass-{component}-{attempt}" for component in COMPONENTS]
     for name in expected:
-        found = [artifact for artifact in artifacts if artifact.get("name") == name]
-        require(len(found) == 1 and not found[0].get("expired", True), f"Proof artifact unavailable: {name}")
+        require_artifact(artifacts, name)
     return expected
+
+
+def require_artifact(artifacts: list[dict], name: str) -> None:
+    found = [artifact for artifact in artifacts if artifact.get("name") == name]
+    require(len(found) == 1 and not found[0].get("expired", True), f"Proof artifact unavailable: {name}")
 
 
 def archive_manifest(path: Path, component: str, version: str, commit: str) -> dict:
@@ -166,7 +171,11 @@ def find_run(repository: str, commit: str) -> tuple[dict, list[str]]:
     validate_run(run, jobs, commit, repository)
     artifacts = paged(f"repos/{repository}/actions/runs/{run['id']}/artifacts", "artifacts")
     attempt = candidate_artifact_attempt(repository, run, jobs)
-    return run, validate_artifacts(artifacts, attempt)
+    runtime_artifacts = validate_artifacts(artifacts, attempt)
+    chat_attempt = candidate_artifact_attempt(repository, run, jobs, "Chat Provider")
+    require_artifact(artifacts, f"xa-mass-chat-reference-deploy-{chat_attempt}")
+    return dict(run, chat_producer_attempt=chat_attempt, runtime_producer_attempt=attempt,
+                proof_job_count=len(jobs)), runtime_artifacts
 
 
 def verify_tag(repository: str, tag: str, commit: str) -> None:
@@ -265,6 +274,7 @@ def check_preflight(repository: str, tag: str, commit: str) -> dict:
     require(comparison["status"] in {"identical", "ahead"}, "Release commit does not belong to main")
     proof_run_id: int | None = None
     proof_status = "ready"
+    run = {}
     try:
         run, _ = find_run(repository, commit)
         proof_run_id = int(run["id"])
@@ -278,6 +288,10 @@ def check_preflight(repository: str, tag: str, commit: str) -> dict:
         "contractPresent": True,
         "commitOnMain": True,
         "manualProofRunId": proof_run_id,
+        "manualProofAttempt": run.get("run_attempt"),
+        "manualProofJobCount": run.get("proof_job_count"),
+        "runtimeProducerAttempt": run.get("runtime_producer_attempt"),
+        "chatProducerAttempt": run.get("chat_producer_attempt"),
         "manualProofStatus": proof_status,
         "readyToTag": proof_run_id is not None,
     }

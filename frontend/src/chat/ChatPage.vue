@@ -1,17 +1,15 @@
 <script setup lang="ts">
 import { computed, inject, nextTick, onMounted, ref, watch } from "vue";
-import {
-  ChatDotRound,
-  ChatLineRound,
-  EditPen,
-  Promotion,
-  VideoPause
-} from "@element-plus/icons-vue";
-import { chatSessionKey, INPUT_LIMIT } from "./session";
+import { ChatLineRound, EditPen, Promotion, VideoPause } from "@element-plus/icons-vue";
+import ChatTurnInspector from "./ChatTurnInspector.vue";
+import type { ChatMockControls } from "./mock";
+import { chatSessionKey, INPUT_LIMIT, turnStatusText } from "./session";
 import { utf8Bytes } from "./source";
 
+defineProps<{ mock?: ChatMockControls }>();
+
 const chat = inject(chatSessionKey)!;
-const { current, conversations, selected, availability } = chat;
+const { current, conversations, selected, inspected, availability, catalog } = chat;
 const textarea = ref<HTMLTextAreaElement>();
 const transcript = ref<HTMLElement>();
 const latest = computed(() => current.value.turns.at(-1));
@@ -19,12 +17,19 @@ const busy = computed(() => latest.value?.status === "streaming");
 const oversized = computed(() => utf8Bytes(current.value.draft) > INPUT_LIMIT);
 const title = (prompt?: string) =>
   prompt?.trim().split("\n")[0]?.slice(0, 42) || "新会话";
-const statuses = {
-  streaming: "生成中",
-  stopped: "已停止",
-  incomplete: "回复不完整",
-  complete: "已完成"
-};
+const inspectedIndex = computed(() =>
+  current.value.turns.findIndex((turn) => turn.id === inspected.value?.id)
+);
+const previous = computed(() => {
+  const turn = inspected.value;
+  if (!turn) return undefined;
+  return current.value.turns
+    .slice(0, inspectedIndex.value)
+    .reverse()
+    .find(
+      (candidate) => candidate.status === "complete" && candidate.model === turn.model
+    );
+});
 let follow = true;
 
 function scrollToLatest() {
@@ -71,10 +76,12 @@ onMounted(() => {
     <p v-else-if="availability === 'disabled'">当前环境未启用 Chat。</p>
     <template v-else
       ><p>无法连接 Chat。</p>
-      <el-button @click="chat.load(true)">重新连接</el-button></template
+      <button type="button" class="chat-new" @click="chat.load(true)">
+        重新连接
+      </button></template
     >
   </section>
-  <section v-else class="chat-workspace" aria-label="Chat">
+  <section v-else class="chat-workspace" aria-label="Chat Debugger">
     <aside class="chat-library" aria-label="会话列表">
       <header class="chat-library-heading">
         <h2>会话</h2>
@@ -104,8 +111,18 @@ onMounted(() => {
     </aside>
     <div class="chat-detail">
       <header class="chat-detail-heading">
-        <ChatLineRound />
-        <h1>{{ title(current.turns[0]?.prompt) }}</h1>
+        <div class="chat-heading-text">
+          <h1>Chat Debugger</h1>
+          <small v-if="mock">Mock 数据</small>
+          <small v-else-if="current.turns.length">{{
+            title(current.turns[0]?.prompt)
+          }}</small>
+        </div>
+        <select v-model="current.model" class="chat-model-select" aria-label="模型">
+          <option v-for="model in catalog?.models" :key="model" :value="model">
+            {{ model }}
+          </option>
+        </select>
       </header>
       <div
         ref="transcript"
@@ -116,29 +133,60 @@ onMounted(() => {
         @scroll="scrolled"
       >
         <div v-if="!current.turns.length" class="chat-empty">
-          <div class="chat-empty-icon"><ChatDotRound /></div>
-          <h2>开始对话</h2>
+          <h2>发送一轮请求</h2>
         </div>
-        <div v-for="turn in current.turns" :key="turn.id" class="chat-turn">
-          <div class="chat-user" data-testid="chat-user-message">{{ turn.prompt }}</div>
-          <div class="chat-response">
-            <div class="chat-avatar" aria-hidden="true"><ChatDotRound /></div>
-            <div class="chat-response-body">
-              <div class="chat-author">
-                <strong>助手</strong>
-                <span
-                  :class="['chat-status', turn.status]"
-                  data-testid="chat-turn-status"
-                  role="status"
-                  >{{ statuses[turn.status] }}</span
-                >
-              </div>
-              <div class="chat-answer" data-testid="chat-assistant-message">
-                {{ turn.reply }}
+        <article
+          v-for="(turn, index) in current.turns"
+          :key="turn.id"
+          class="chat-turn"
+          :class="{ 'chat-turn-inspected': turn.id === inspected?.id }"
+        >
+          <button
+            type="button"
+            class="chat-turn-head"
+            :aria-label="`回合 ${index + 1}，${turn.model}，${turnStatusText[turn.status]}`"
+            :aria-pressed="turn.id === inspected?.id"
+            @click="chat.inspect(turn)"
+          >
+            <code class="chat-turn-number">#{{ index + 1 }}</code>
+            <code class="chat-execution">{{ turn.model }}</code>
+            <span
+              :class="['chat-status', turn.status]"
+              data-testid="chat-turn-status"
+              role="status"
+            >
+              {{ turnStatusText[turn.status] }}
+            </span>
+            <code v-if="turn.trace.elapsedMs !== undefined" class="chat-turn-duration">
+              {{ turn.trace.elapsedMs }} ms
+            </code>
+          </button>
+          <div class="chat-turn-content">
+            <div class="chat-payload">
+              <span>请求</span>
+              <div class="chat-text" data-testid="chat-user-message">
+                {{ turn.prompt }}
               </div>
             </div>
+            <div class="chat-payload">
+              <span>输出</span>
+              <div class="chat-text" data-testid="chat-assistant-message">
+                {{ turn.reply }}
+              </div>
+              <span v-if="!turn.reply" class="chat-execution">
+                {{ turn.status === "streaming" ? "等待首段" : "未收到输出" }}
+              </span>
+            </div>
+            <code
+              v-if="turn.trace.receipt"
+              class="chat-execution"
+              data-testid="chat-worker"
+            >
+              Worker {{ turn.trace.receipt.workerId }}
+            </code>
+            <code v-if="turn.reason" class="chat-execution">{{ turn.reason }}</code>
           </div>
-        </div>
+        </article>
       </div>
       <form class="chat-composer" @submit.prevent="submit">
         <textarea
@@ -156,14 +204,32 @@ onMounted(() => {
           <small v-if="oversized" id="chat-input-error" role="alert"
             >消息超过 4 KiB，请缩短后再发送。</small
           >
+          <label v-else-if="mock" class="chat-mock-controls">
+            <span>模拟场景</span>
+            <select
+              :value="mock.scenario"
+              class="chat-model-select"
+              aria-label="模拟场景"
+              @change="mock.selectScenario(($event.target as HTMLSelectElement).value)"
+            >
+              <option
+                v-for="scenario in mock.scenarios"
+                :key="scenario.id"
+                :value="scenario.id"
+              >
+                {{ scenario.label }}
+              </option>
+            </select>
+          </label>
           <small v-else>Enter 发送 · Shift + Enter 换行</small>
           <button
             v-if="busy && latest"
             type="button"
             class="chat-stop"
+            :disabled="!!latest.trace.stop"
             @click="chat.stop(latest)"
           >
-            <VideoPause />停止生成
+            <VideoPause />{{ latest.trace.stop ? "正在停止…" : "停止生成" }}
           </button>
           <button
             v-else
@@ -176,6 +242,11 @@ onMounted(() => {
         </div>
       </form>
     </div>
+    <ChatTurnInspector
+      :turn="inspected"
+      :ordinal="inspectedIndex + 1"
+      :previous="previous"
+    />
   </section>
 </template>
 
@@ -194,9 +265,15 @@ onMounted(() => {
 .chat-notice p {
   margin: 0 0 8px;
 }
+:global(.chat-mock-root) {
+  --rv-topbar-height: 0px;
+  max-width: 1440px;
+  margin-inline: auto;
+  padding: 24px;
+}
 .chat-workspace {
   display: grid;
-  grid-template-columns: minmax(166px, 225px) minmax(0, 1fr);
+  grid-template-columns: minmax(147px, 172px) minmax(0, 1fr) minmax(245px, 290px);
   height: calc(100dvh - var(--rv-topbar-height) - 48px);
   min-height: 430px;
   overflow: hidden;
@@ -206,6 +283,7 @@ onMounted(() => {
   cursor: pointer;
 }
 .chat-workspace button:focus-visible,
+.chat-workspace select:focus-visible,
 .chat-workspace textarea:focus-visible {
   outline: 2px solid var(--rv-primary);
   outline-offset: 2px;
@@ -225,10 +303,10 @@ onMounted(() => {
 .chat-library-heading,
 .chat-detail-heading {
   display: flex;
-  min-height: 64px;
+  min-height: 58px;
   align-items: center;
   gap: 9px;
-  padding: 0 16px;
+  padding: 0 12px;
   border-bottom: 1px solid var(--rv-border);
 }
 .chat-library-heading {
@@ -240,13 +318,39 @@ onMounted(() => {
   font-size: 16px;
   font-weight: 650;
 }
-.chat-detail-heading h1 {
+.chat-heading-text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.chat-heading-text small {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.chat-detail-heading svg {
   color: var(--rv-text-secondary);
+  font-size: 11px;
+}
+.chat-model-select {
+  margin-inline-start: auto;
+  max-width: 48%;
+  padding: 4px 8px;
+  border: 1px solid var(--rv-border-strong);
+  border-radius: 6px;
+  color: var(--rv-text);
+  background: var(--rv-surface);
+  font: inherit;
+  font-size: 12px;
+}
+.chat-mock-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--rv-text-secondary);
+  font-size: 12px;
+}
+.chat-mock-controls .chat-model-select {
+  max-width: none;
+  margin-inline-start: 0;
 }
 .chat-new,
 .chat-thread,
@@ -319,88 +423,106 @@ onMounted(() => {
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
-  padding: 22px clamp(14px, 4vw, 62px);
+  padding: 14px;
 }
 .chat-empty {
   height: 100%;
   display: grid;
   place-content: center;
-  justify-items: center;
-  gap: 14px;
-}
-.chat-empty-icon,
-.chat-avatar {
-  display: grid;
-  place-items: center;
-  background: var(--rv-primary-soft);
-  color: var(--rv-primary);
-}
-.chat-empty-icon {
-  width: 54px;
-  height: 54px;
-  border-radius: 16px;
-}
-.chat-empty-icon svg {
-  width: 26px;
-  height: 26px;
+  color: var(--rv-text-secondary);
 }
 .chat-empty h2 {
   margin: 0;
-  font-size: 21px;
+  font-size: 15px;
   font-weight: 600;
 }
 .chat-turn {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  margin-bottom: 24px;
-}
-.chat-user,
-.chat-answer {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  font-size: 15px;
-  line-height: 1.65;
-}
-.chat-user {
-  align-self: flex-end;
-  max-width: 85%;
-  background: var(--rv-primary-soft);
-  padding: 9px 14px;
-  border-radius: 14px 14px 4px 14px;
-}
-.chat-response {
-  display: flex;
-  gap: 10px;
-}
-.chat-avatar {
-  width: 30px;
-  height: 30px;
-  flex: none;
+  margin-bottom: 12px;
+  border: 1px solid var(--rv-border);
   border-radius: 9px;
 }
-.chat-response-body {
-  min-width: 0;
+.chat-turn-inspected {
+  border-color: var(--rv-primary);
 }
-.chat-author {
+.chat-turn-head {
   display: flex;
-  gap: 10px;
+  flex-wrap: wrap;
   align-items: center;
-  min-height: 28px;
-  font-size: 13px;
+  gap: 6px 9px;
+  width: 100%;
+  padding: 9px 11px;
+  border: 0;
+  border-radius: 8px 8px 0 0;
+  text-align: left;
+  color: var(--rv-text);
+  background: var(--rv-bg);
 }
-.chat-status {
+.chat-turn-head:hover,
+.chat-turn-inspected .chat-turn-head {
+  background: var(--rv-primary-soft);
+}
+.chat-turn-number {
+  color: var(--rv-primary);
+  font-weight: 650;
+}
+.chat-turn-duration {
+  margin-inline-start: auto;
+  color: var(--rv-text-secondary);
+  font-size: 11px;
+}
+.chat-turn-content {
+  display: grid;
+  gap: 9px;
+  padding: 10px 11px;
+}
+.chat-payload {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr);
+  align-items: baseline;
+  gap: 0 5px;
+}
+.chat-payload > span {
   color: var(--rv-text-secondary);
   font-size: 12px;
+}
+.chat-payload > .chat-execution {
+  grid-column: 2;
+}
+.chat-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  line-height: 1.55;
+}
+.chat-text:empty {
+  display: none;
+}
+.chat-execution {
+  color: var(--rv-text-secondary);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.chat-status {
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: var(--rv-surface);
+  color: var(--rv-text-secondary);
+  font-size: 11px;
+  white-space: nowrap;
 }
 .chat-status.streaming {
   color: var(--rv-primary);
 }
+.chat-status.complete {
+  background: var(--rv-success-soft);
+  color: color-mix(in srgb, var(--rv-success) 54%, var(--rv-text));
+}
 .chat-status.incomplete {
-  color: var(--el-color-warning-dark-2);
+  background: var(--rv-warning-soft);
+  color: color-mix(in srgb, var(--rv-warning) 50%, var(--rv-text));
 }
 .chat-composer {
-  margin: 6px clamp(12px, 3vw, 42px) 18px;
+  margin: 6px 14px 14px;
   padding: 11px 13px;
   border: 1px solid var(--rv-border-strong);
   border-radius: 13px;
@@ -443,7 +565,8 @@ onMounted(() => {
   background: var(--rv-primary);
   color: white;
 }
-.chat-send:disabled {
+.chat-send:disabled,
+.chat-stop:disabled {
   opacity: 0.5;
   cursor: default;
 }
@@ -452,12 +575,31 @@ onMounted(() => {
   color: var(--rv-text);
   border: 1px solid var(--rv-border-strong);
 }
+@media (max-width: 1060px) {
+  .chat-workspace {
+    grid-template-columns: 150px minmax(0, 1fr);
+    height: auto;
+  }
+  .chat-detail {
+    height: min(60dvh, 590px);
+    min-height: 340px;
+  }
+  .chat-workspace :deep(.chat-inspector) {
+    grid-column: 1 / -1;
+    max-height: 250px;
+    border-left: 0;
+    border-top: 1px solid var(--rv-border);
+  }
+}
 @media (max-width: 760px) {
+  :global(.chat-mock-root) {
+    padding: 12px;
+  }
   .chat-workspace {
     display: flex;
     flex-direction: column;
     min-height: 480px;
-    height: calc(100dvh - var(--rv-topbar-height) - 24px);
+    height: auto;
   }
   .chat-library {
     border: 0;
@@ -484,7 +626,7 @@ onMounted(() => {
     padding: 0 12px 7px;
   }
   .chat-detail {
-    flex: 1;
+    flex: none;
   }
   .chat-detail-heading {
     min-height: 44px;

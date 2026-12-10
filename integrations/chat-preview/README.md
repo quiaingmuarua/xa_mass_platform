@@ -1,6 +1,97 @@
-# Console Chat browser acceptance
+# Chat Reference Workload proof
 
-This caller opens the real Preview in Chromium, sends turns through two independent Java Workers
+The Chat Provider lane consumes the verified Scenario Preview ZIP. One HTTP/SSE run uses two
+controlled upstreams to observe model-qualified Worker selection, cross-Worker conversation history,
+and cancellation while another turn continues. The same HTTP stream verifies Worker binding and
+Provider evidence for HTTP 503, an upstream EOF after partial output, a turn that ends before
+binding and a connection failure. A second run requires the pinned 0.6B Provider to
+emit text and `[DONE]`, then uses prompt counters to confirm that a scheduled Chat turn performed
+inference. The runner checks a `complete` event against the delivered UTF-8 text and the applicable
+Worker ID. A `deadline` or `upstream_failed` event after observed inference is recorded as incomplete.
+
+The Redis command witness starts before Preview startup. Its transient Lua control and final
+ordered fence check the observation of the synthetic Chat input and test credential. The
+summary contains the model image ID, observed trace stages, terminal verdict, counts and timings. In CI it
+is uploaded with the receipt for the verified Preview ZIP. Each run cleans its private
+processes, containers and temporary Redis scope.
+
+## Local Provider
+
+From the repository root, build and start the same pinned test image for local use.
+
+```shell
+docker build -t xa-mass/chat-provider:local integrations/chat-preview
+docker run --rm -p 127.0.0.1:8080:8080 xa-mass/chat-provider:local
+```
+
+Once `GET http://127.0.0.1:8080/health` returns `ok`, point the Preview launcher to
+`http://127.0.0.1:8080/v1/chat/completions` with model `qwen3-0.6b`. See
+[Preview Chat configuration](../../distribution/server/PREVIEW.md#console-chat) for the JSON file and
+`--chat-upstream-config` option.
+
+To run the HTTP/SSE proof, use the verified extracted Preview as `--root`. For source runs,
+stage a Preview with `:distribution:server:verifyPreviewArchive` and pass `--root distribution/server`.
+The proof runner starts its own Provider from the local image.
+
+```shell
+python -m pip install -r distribution/server/requirements-preview.txt
+python integrations/chat-preview/run_provider_proof.py --root <preview-root> --provider-image xa-mass/chat-provider:local --output integrations/chat-preview/build/provider
+```
+
+## Local Providers
+
+Start the two fixed workload Providers from the repository root.
+
+```shell
+docker compose -f integrations/chat-preview/compose.yaml up -d --build
+```
+
+The 0.6B image serves two slots on host port 8080. The 1.7B image serves one slot on port 8081.
+Check `/health` on both loopback addresses and start Preview with the
+[reference configuration](../../distribution/server/PREVIEW.md#console-chat).
+
+## Two-model HTTP/SSE runs
+
+Run the controlled check and the real dual-Provider workload against an extracted verified Preview.
+The runner owns separate disposable Providers and Redis for each run. Use the images from the
+Compose build above for the real run.
+
+```shell
+python integrations/chat-preview/run_provider_proof.py --root <preview-root> --reference-fixture --output integrations/chat-preview/build/fixture
+python integrations/chat-preview/run_provider_proof.py --root <preview-root> --provider-image xa-mass/chat-provider:qwen3-0.6b --secondary-provider-image xa-mass/chat-provider:qwen3-1.7b --output integrations/chat-preview/build/reference
+```
+
+The real run records cold start, warmed idle memory, stream timing, exact-model inference, observed
+overlap on the shared Provider, and the effect of stopping that Provider while the Workers remain
+connected. Read `summary.json` for the measured terminal states and whether overlap was observed.
+The current five-second execution window bounds each turn.
+
+## Release Preview attachment
+
+A complete manual Proof builds and runs both pinned Providers with the verified
+Preview Worker classpath. The Chat Provider job retains the versioned companion
+directory as an Actions artifact. Its manifest identifies the Preview and Chat
+producer attempts, every file checksum and both loaded Docker image IDs.
+The Release workflow continues to promote the existing distribution archives.
+Follow the [release activation contract](../../distribution/server/RELEASE-4.18.md)
+for using the Chat companion alongside the published Runtime.
+
+## Browser checks
+
+Open `/chat` in the built-in browser against a Preview configured with both real Providers.
+
+1. Send a short Chinese turn and observe the first visible text and terminal state. Compare a
+   `complete` event's `workerId` with the Preview's `run.json`.
+2. Pause that Worker through the existing scheduling controls, send a follow-up in the same
+   conversation, and compare the answer and second receipt with the first turn. Restore the paused Worker.
+3. Select Qwen3 1.7B in the same conversation and send the next turn. Check that its displayed
+   model and Worker match the 1.7B execution and that the conversation history is still present.
+4. While a turn is generating, select **停止生成**. Observe the visible prefix, the Provider
+   becoming idle at `/metrics`, and the next turn. Record any deadline with its observed outcome.
+
+## Optional Fake browser diagnostic
+
+The older local diagnostic opens Preview in Chromium, sends turns through two independent Java Workers
 and checks the credentials and context actually received by the fake HTTP model. It holds the first
 reply, switches conversations before releasing it, and verifies the returned Worker ID and output
 digest. It then pauses the first Worker and checks that the second answers the follow-up with the
@@ -16,11 +107,10 @@ python -m playwright install chromium
 python integrations/chat-preview/run_browser.py --output integrations/chat-preview/build/source
 ```
 
-The candidate producer uses `--smoke` on its staging directory for a gated browser turn.
-For the full ZIP proof, pass `--root <extracted-preview-root>` and a separate output directory.
+For the diagnostic on a ZIP, pass `--root <extracted-preview-root>` and a separate output directory.
 Each invocation owns its Runtime, upstream, Workers, browser and an isolated Redis instance.
 Use a local `redis-server` executable or pass `--redis-image redis:7.4.10` to start a disposable
-loopback-only container. CI uses the shared, verified Preview candidate and the container option.
+loopback-only container.
 
 Command observation starts before Preview startup. A Lua script creates and immediately deletes
 a positive-control value assembled from two fragments. Successful observation of the inner write

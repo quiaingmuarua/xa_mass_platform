@@ -1,5 +1,6 @@
 package com.xa.mass.shortsse;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.xa.mass.kernel.delivery.ResultContextCodec;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -7,8 +8,10 @@ import java.security.NoSuchAlgorithmException;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -50,6 +53,10 @@ public final class ShortSseSessions implements ExecutionStreamIngress, AutoClose
         reservations.add(session);
         calls.put(session.callId, session);
         tokens.put(session.token, session);
+        if (privateInput != null) {
+            session.traceStages = new HashSet<>();
+            session.trace("admitted", null, null, null);
+        }
     }
 
     @Override
@@ -66,6 +73,7 @@ public final class ShortSseSessions implements ExecutionStreamIngress, AutoClose
         session.control = control;
         session.workerId = workerId;
         session.deadline = Math.min(session.deadline, System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(remainingMillis));
+        session.trace("worker_bound", null, null, null);
         return session;
     }
 
@@ -104,7 +112,10 @@ public final class ShortSseSessions implements ExecutionStreamIngress, AutoClose
         active.forEach(session -> session.failed("shutdown"));
     }
 
-    record Data(long seq, String data, int charge) {}
+    sealed interface Frame permits Data, Trace {}
+    record Data(long seq, String data, int charge) implements Frame {}
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    record Trace(String stage, long atMs, String workerId, String provider, Integer status, String cause) implements Frame {}
     record Receipt(String streamId, long lastSeq, long bytes, String sha256) {}
     record Completion(long lastSeq, long bytes, String sha256, String workerId) {}
     private static final Runnable NOTHING = () -> {};
@@ -115,13 +126,15 @@ public final class ShortSseSessions implements ExecutionStreamIngress, AutoClose
         final String taskId;
         final String messageId = UUID.randomUUID().toString();
         final String token = UUID.randomUUID().toString();
-        private final ArrayDeque<Data> pending = new ArrayDeque<>();
+        private final ArrayDeque<Frame> pending = new ArrayDeque<>();
         private final MessageDigest digest;
-        private long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        private final long started = System.nanoTime();
+        private long deadline = started + TimeUnit.SECONDS.toNanos(10);
         private long sequence, bytes, charge, writing, written;
+        private Set<String> traceStages;
         private Control control;
         private String workerId, failure;
-        private boolean finished;
+        private boolean finished, interruptedWrite;
         private Receipt receipt;
         private String sealedDigest;
 
@@ -156,6 +169,25 @@ public final class ShortSseSessions implements ExecutionStreamIngress, AutoClose
         }
 
         boolean expired() { return System.nanoTime() - deadline >= 0; }
+
+        @Override
+        public void workerTrace(String stage, String provider, Integer status, String cause) {
+            synchronized (ShortSseSessions.this) {
+                if (!finished && !expired() && sealedDigest == null && control != null) {
+                    trace(stage, provider, status, cause);
+                }
+            }
+        }
+
+        /** One bounded slot per Chat milestone, independent of the text buffer and receipt. */
+        private void trace(String stage, String provider, Integer status, String cause) {
+            if (traceStages == null || traceStages.contains("worker_failure")
+                    || (stage.equals("upstream_started") && traceStages.contains("upstream_response"))
+                    || !traceStages.add(stage)) return;
+            pending.addLast(new Trace(stage, TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started),
+                    workerId, provider, status, cause));
+            ShortSseSessions.this.notifyAll();
+        }
 
         @Override
         public void data(long seq, String data) {
@@ -205,20 +237,24 @@ public final class ShortSseSessions implements ExecutionStreamIngress, AutoClose
         }
 
         /** Counts the frame as pending until the HTTP write has actually flushed. */
-        Data next() throws InterruptedException {
+        Frame next() throws InterruptedException {
             synchronized (ShortSseSessions.this) {
                 while (!finished && pending.isEmpty() && !allWritten()) ShortSseSessions.this.wait();
-                Data next = finished ? null : pending.pollFirst();
-                if (next != null) writing = next.charge();
+                Frame next = pending.pollFirst();
+                if (next instanceof Data data) writing = data.charge();
                 return next;
             }
         }
 
-        void wrote(Data delivered) {
+        void wrote(Data delivered, boolean flushed) {
             synchronized (ShortSseSessions.this) {
                 releaseWriteLocked();
-                if (finished) return;
-                written = delivered.seq();
+                if (interruptedWrite) {
+                    // Clear the cancellation signal for this write before flushing diagnostics and the terminal.
+                    Thread.interrupted();
+                    interruptedWrite = false;
+                }
+                if (flushed && !finished) written = delivered.seq();
             }
         }
 
@@ -274,7 +310,8 @@ public final class ShortSseSessions implements ExecutionStreamIngress, AutoClose
             calls.remove(callId, this);
             tokens.remove(token, this);
             privateInput = null;
-            pending.clear();
+            // The writer can still report observed milestones before an error. Discard undelivered text.
+            pending.removeIf(Data.class::isInstance);
             // A blocked write retains its frame until the writer actually exits.
             queued -= charge - writing;
             charge = writing;
@@ -284,7 +321,10 @@ public final class ShortSseSessions implements ExecutionStreamIngress, AutoClose
             return () -> {
                 // The servlet executor may reuse a writer thread once the response returns.
                 synchronized (ShortSseSessions.this) {
-                    if (reason != null && writer != null && writer != Thread.currentThread()) writer.interrupt();
+                    if (reason != null && writing != 0 && writer != null && writer != Thread.currentThread()) {
+                        interruptedWrite = true;
+                        writer.interrupt();
+                    }
                 }
                 if (bound != null) {
                     if (reason == null) bound.detach();

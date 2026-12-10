@@ -1,0 +1,15 @@
+[Unit]
+Description=XA Mass Chat reference Worker %i
+Wants=xa-mass-chat-providers.service
+After=xa-mass.service xa-mass-chat-providers.service
+PartOf=xa-mass.service
+
+[Service]
+Type=simple
+User=xa-mass
+Group=xa-mass
+RuntimeDirectory=xa-mass-chat-%i
+RuntimeDirectoryMode=0750
+ExecStart=/usr/bin/python3 @CHAT_ROOT@/start-worker.py %i @CHAT_CONFIG@ /run/xa-mass-chat-%i/ready.json
+Restart=always
+RestartSec=3s

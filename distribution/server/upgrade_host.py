@@ -23,8 +23,11 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import platform
 import re
+import secrets
 import shutil
+import socket
 import sqlite3
 import subprocess
 import sys
@@ -33,6 +36,8 @@ import time
 import urllib.error
 import urllib.request
 import zipfile
+
+import chat_reference
 
 
 TAG_RE = re.compile(r"^v([0-9]+\.[0-9]+\.[0-9]+)$")
@@ -51,6 +56,8 @@ class HostPaths:
     service_name: str = "xa-mass.service"
     nginx_service: str = "nginx.service"
     readiness_url: str = "http://127.0.0.1:18182/actuator/health/readiness"
+    systemd_dir: Path = Path("/etc/systemd/system")
+    run_dir: Path = Path("/run")
 
     @property
     def release_json(self) -> Path:
@@ -375,6 +382,189 @@ def cmd_preflight(paths: HostPaths) -> dict:
     return summary
 
 
+@dataclass(frozen=True)
+class ChatInstallation:
+    paths: HostPaths
+    bundle: Path
+    manifest: dict
+    ingress: dict
+    groups: dict
+    password_file: Path
+
+    @property
+    def config(self) -> Path:
+        return self.paths.etc_dir / "chat-reference"
+
+    @property
+    def drop_in(self) -> Path:
+        return self.paths.systemd_dir / f"{self.paths.service_name}.d" / chat_reference.SYSTEMD[-1]
+
+    def files(self) -> tuple[Path, ...]:
+        return (
+            self.paths.etc_dir / "worker-groups.json",
+            self.paths.ingress_deployment_json, self.password_file,
+            self.config / "gateway.json", self.config / "host.json",
+            *(self.config / f"{alias}.json" for alias in chat_reference.ALIASES),
+            *(self.paths.systemd_dir / name for name in chat_reference.SYSTEMD[:-1]),
+            self.drop_in,
+        )
+
+
+def plan_chat(paths: HostPaths, args: argparse.Namespace, runtime_manifest: dict) -> ChatInstallation | None:
+    prior = chat_reference.read_json(paths.deployment_json) if paths.deployment_json.is_file() else {}
+    already_active = bool(prior.get("chatReference"))
+    bundle = args.chat_reference_bundle
+    if bundle is None:
+        if already_active:
+            raise ValueError("The active Chat workload requires a matching bundle for this Runtime upgrade")
+        return None
+    if args.skip_ingress:
+        raise ValueError("Chat upgrade must validate and apply the Worker ingress")
+    manifest = chat_reference.verify(bundle, runtime_manifest["version"], runtime_manifest["gitCommit"])
+    producer_attempt = args.chat_producer_attempt or args.proof_attempt
+    if ((args.proof_run_id, producer_attempt) != (manifest["proof"]["runId"], manifest["proof"]["producerAttempt"])
+            or args.proof_attempt is None or producer_attempt > args.proof_attempt):
+        raise ValueError("Chat bundle Proof run or producer attempt differs from the release")
+    if platform.machine().lower() not in ("x86_64", "amd64"):
+        raise ValueError("Chat Provider images require an amd64 host")
+    run_cmd(["docker", "info", "--format", "{{.ServerVersion}}"])
+    run_cmd(["docker", "compose", "version", "--short"])
+    if not already_active:
+        for port, _, _ in chat_reference.MODELS.values():
+            with socket.socket() as tester:
+                tester.bind(("127.0.0.1", port))
+    worker_groups = paths.etc_dir / "worker-groups.json"
+    groups = chat_reference.read_json(worker_groups) if worker_groups.exists() else {}
+    chat_group = {"attributes": {}, "eventCodes": ["extension.worker.chat.turn"]}
+    if chat_reference.GROUP in groups and groups[chat_reference.GROUP] != chat_group:
+        raise ValueError("Existing chat-workers declaration differs from the reference workload")
+    groups[chat_reference.GROUP] = chat_group
+    ingress = chat_reference.read_json(paths.ingress_deployment_json)
+    if chat_reference.GROUP == ingress.get("provider_group"):
+        raise ValueError("chat-workers requires the trusted Worker gateway realm")
+    ingress["worker_groups"] = sorted(set(ingress["worker_groups"]) | {chat_reference.GROUP})
+    password_file = Path(ingress["worker_password_file"])
+    if not password_file.is_absolute() or not password_file.is_file():
+        raise ValueError("Trusted Worker password file is unavailable")
+    return ChatInstallation(paths, bundle, manifest, ingress, groups, password_file)
+
+
+def snapshot_files(files: tuple[Path, ...], directory: Path) -> list[tuple[Path, Path | None]]:
+    directory.mkdir(mode=0o700)
+    snapshots = []
+    for index, path in enumerate(files):
+        if path.is_file():
+            snapshot = directory / str(index)
+            shutil.copyfile(path, snapshot)
+            preserve_file_metadata(path, snapshot)
+        else:
+            snapshot = None
+        snapshots.append((path, snapshot))
+    return snapshots
+
+
+def restore_files(snapshots: list[tuple[Path, Path | None]]) -> None:
+    for path, snapshot in snapshots:
+        if snapshot is None:
+            path.unlink(missing_ok=True)
+        else:
+            with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as target:
+                temporary = Path(target.name)
+            try:
+                shutil.copyfile(snapshot, temporary)
+                preserve_file_metadata(snapshot, temporary)
+                os.replace(temporary, path)
+            finally:
+                temporary.unlink(missing_ok=True)
+
+
+def switch_current(paths: HostPaths, target: Path) -> None:
+    temporary = paths.opt_dir / f".current.tmp.{os.getpid()}"
+    temporary.unlink(missing_ok=True)
+    try:
+        os.symlink(target, temporary)
+        os.replace(temporary, paths.current_link)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def load_chat_images(chat: ChatInstallation, extracted_root: Path) -> None:
+    destination = extracted_root / "chat-reference"
+    shutil.copytree(chat.bundle, destination)
+    installed = chat_reference.verify(destination, chat.manifest["version"], chat.manifest["gitCommit"])
+    if installed != chat.manifest:
+        raise ValueError("Chat bundle changed while staging")
+    run_cmd(["docker", "load", "-i", str(destination / "images.tar.gz")])
+    for model, expected in installed["images"].items():
+        if chat_reference.image_identity(chat_reference.image_tag(installed["version"], model)) != expected:
+            raise ValueError(f"Loaded Chat Provider image differs for {model}")
+    run_cmd(["docker", "compose", "-f", str(destination / "compose.json"), "config", "--quiet"])
+
+
+def install_chat_configuration(chat: ChatInstallation) -> None:
+    paths, config = chat.paths, chat.config
+    config.mkdir(mode=0o750, exist_ok=True)
+    atomic_write_text(paths.etc_dir / "worker-groups.json", json.dumps(chat.groups, indent=2) + "\n")
+    atomic_write_text(paths.ingress_deployment_json, json.dumps(chat.ingress, indent=2) + "\n")
+
+    gateway = config / "gateway.json"
+    key_id = "xa-mass-chat-reference"
+    password_text = chat.password_file.read_text(encoding="utf-8")
+    has_entry = any(line.partition(":")[0] == key_id for line in password_text.splitlines())
+    if gateway.is_file() != has_entry:
+        raise ValueError("Chat Worker gateway credential is incomplete")
+    if not has_entry:
+        secret = secrets.token_urlsafe(32)
+        hashed = subprocess.run(["openssl", "passwd", "-6", "-stdin"],
+                                input=secret + "\n", text=True, capture_output=True, check=True).stdout.strip()
+        atomic_write_text(chat.password_file, password_text.rstrip("\n") + f"\n{key_id}:{hashed}\n")
+        atomic_write_text(gateway, json.dumps({"keyId": key_id, "secret": secret}) + "\n", mode=0o640)
+
+    port = chat.ingress.get("https_port", 443)
+    authority = chat.ingress["worker_host"] + (f":{port}" if port != 443 else "")
+    atomic_write_text(config / "host.json", json.dumps({
+        "gateway": "https://" + authority,
+        "runtimeReadiness": paths.readiness_url,
+    }) + "\n", mode=0o640)
+    for alias, model in chat_reference.ALIASES.items():
+        port, _, provider = chat_reference.MODELS[model]
+        atomic_write_text(config / f"{alias}.json", json.dumps({
+            "endpoint": f"http://127.0.0.1:{port}/v1/chat/completions", "model": model,
+            "providerId": provider, "apiKey": "local", "gatewayCredentialFile": "gateway.json",
+        }) + "\n", mode=0o640)
+    shutil.chown(config, owner="root", group="xa-mass")
+    for path in (gateway, config / "host.json", *(config / f"{alias}.json" for alias in chat_reference.ALIASES)):
+        shutil.chown(path, owner="root", group="xa-mass")
+
+    chat_root = paths.current_link / "chat-reference"
+    for name in chat_reference.SYSTEMD:
+        destination = chat.drop_in if name == chat_reference.SYSTEMD[-1] else paths.systemd_dir / name
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        unit = (chat_root / "systemd" / name).read_text(encoding="utf-8")
+        atomic_write_text(destination, unit.replace("@CHAT_ROOT@", str(chat_root))
+                          .replace("@CHAT_CONFIG@", str(config)), mode=0o644)
+    run_cmd(["systemctl", "daemon-reload"])
+
+
+def wait_for_chat(chat: ChatInstallation, timeout: int) -> dict:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        try:
+            workers = {alias: chat_reference.read_json(
+                chat.paths.run_dir / f"xa-mass-chat-{alias}/ready.json")["workerId"]
+                for alias in chat_reference.ALIASES}
+            for port, _, _ in chat_reference.MODELS.values():
+                with urllib.request.urlopen(f"http://127.0.0.1:{port}/health", timeout=2) as response:
+                    if json.load(response)["status"] != "ok":
+                        raise ValueError("Chat Provider is warming up")
+            if all(workers.values()) and len(set(workers.values())) == len(workers):
+                return workers
+        except (OSError, ValueError, KeyError):
+            pass
+        time.sleep(1)
+    raise RuntimeError("Chat Providers and three distinct Workers did not become ready")
+
+
 def cmd_upgrade(paths: HostPaths, args: argparse.Namespace) -> dict:
     open_ops = find_open_operations(paths.operations_log)
     if open_ops:
@@ -393,10 +583,15 @@ def cmd_upgrade(paths: HostPaths, args: argparse.Namespace) -> dict:
         raise FileNotFoundError(f"Active Batch Checks configuration is missing: {batch_config}")
 
     manifest = verify_archive(args.zip, args.tag, args.sha256)
+    chat = plan_chat(paths, args, manifest)
     version = manifest["version"]
     release_dir = paths.releases_dir / args.tag
     extracted_root = release_dir / f"xa-mass-server-runtime-{version}"
     jar_path = extracted_root / manifest["serverJar"]
+
+    previous_target = paths.current_link.resolve() if paths.current_link.is_symlink() else None
+    if chat and (previous_target is None or not previous_target.is_dir()):
+        raise ValueError("Chat upgrade requires an existing Runtime recovery target")
 
     if release_dir.exists() and not args.dry_run:
         raise RuntimeError(f"Target release directory already exists (refusing overwrite): {release_dir}")
@@ -412,7 +607,11 @@ def cmd_upgrade(paths: HostPaths, args: argparse.Namespace) -> dict:
         staged_nginx_text: str | None = None
         if not args.skip_ingress:
             staged_nginx = stage_dir / "nginx.conf"
-            staged_nginx_text = render_nginx_from_archive(staged_root, paths.ingress_deployment_json, staged_nginx)
+            ingress_file = paths.ingress_deployment_json
+            if chat:
+                ingress_file = stage_dir / "chat-ingress.json"
+                chat_reference.write_json(ingress_file, chat.ingress)
+            staged_nginx_text = render_nginx_from_archive(staged_root, ingress_file, staged_nginx)
             old_nginx_text = paths.nginx_conf.read_text(encoding="utf-8") if paths.nginx_conf.is_file() else ""
             nginx_diff = unified_diff_text(
                 old_nginx_text,
@@ -439,6 +638,9 @@ def cmd_upgrade(paths: HostPaths, args: argparse.Namespace) -> dict:
                 "ingressChanged": bool(nginx_diff),
                 "nginxDiffLines": len(nginx_diff.splitlines()),
             }
+            if chat:
+                result["chatReference"] = chat.manifest["proof"]
+                result["chatImages"] = chat.manifest["images"]
             if nginx_diff:
                 sys.stderr.write(nginx_diff + "\n")
             print(json.dumps(result, indent=2, ensure_ascii=False))
@@ -453,20 +655,34 @@ def cmd_upgrade(paths: HostPaths, args: argparse.Namespace) -> dict:
         f"Retained-scope Runtime upgrade to {args.tag} ({manifest['gitCommit'][:9]}): {args.reason}",
         args.actor,
     )
+    snapshots = []
+    switched = False
+    owns_installation = False
     try:
         # 1. Create recovery point (configs + WAL-safe SQLite backups)
         backup_host_files(paths, backup_dir, batch_config)
+        if chat:
+            snapshots = snapshot_files((*chat.files(), paths.start_runtime, paths.nginx_conf,
+                                        paths.release_json, paths.deployment_json), backup_dir / "chat-rollback")
 
         # 2. Extract immutable archive into /opt/xa-mass/releases/<tag>/
         release_dir.mkdir(parents=True, exist_ok=False)
+        owns_installation = True
         with zipfile.ZipFile(args.zip) as archive:
             archive.extractall(release_dir)
+
+        if chat:
+            load_chat_images(chat, extracted_root)
 
         # 3. Render & validate Nginx config from the new archive before touching running services
         nginx_sha256: str | None = None
         if not args.skip_ingress:
             rendered_tmp = backup_dir / "rendered-nginx.conf"
-            staged_nginx_text = render_nginx_from_archive(extracted_root, paths.ingress_deployment_json, rendered_tmp)
+            ingress_file = paths.ingress_deployment_json
+            if chat:
+                ingress_file = backup_dir / "render-input.json"
+                chat_reference.write_json(ingress_file, chat.ingress)
+            staged_nginx_text = render_nginx_from_archive(extracted_root, ingress_file, rendered_tmp)
             if not args.skip_nginx_test:
                 test_proc = run_cmd(["/usr/sbin/nginx", "-t", "-c", str(rendered_tmp), "-g", "user www-data;"])
                 if "warn" in test_proc.stderr.lower():
@@ -474,12 +690,12 @@ def cmd_upgrade(paths: HostPaths, args: argparse.Namespace) -> dict:
             nginx_sha256 = sha256_file(rendered_tmp)
 
         # 4. Stop Runtime -> switch symlink & start-runtime -> update Nginx -> start Runtime
+        switched = True
         run_cmd(["systemctl", "stop", paths.service_name])
-        tmp_link = paths.opt_dir / f".current.tmp.{os.getpid()}"
-        tmp_link.unlink(missing_ok=True)
-        os.symlink(extracted_root, tmp_link)
-        os.replace(tmp_link, paths.current_link)
+        switch_current(paths, extracted_root)
         atomic_write_text(paths.start_runtime, new_start_content, mode=0o755)
+        if chat:
+            install_chat_configuration(chat)
 
         if staged_nginx_text is not None:
             atomic_write_text(paths.nginx_conf, staged_nginx_text, mode=0o644)
@@ -488,6 +704,7 @@ def cmd_upgrade(paths: HostPaths, args: argparse.Namespace) -> dict:
 
         run_cmd(["systemctl", "start", paths.service_name])
         wait_for_readiness(paths.readiness_url, timeout_seconds=args.readiness_timeout)
+        chat_workers = wait_for_chat(chat, args.readiness_timeout) if chat else None
         pid_proc = run_cmd(["systemctl", "show", "-p", "MainPID", "--value", paths.service_name])
         runtime_pid = pid_proc.stdout.strip()
 
@@ -516,6 +733,12 @@ def cmd_upgrade(paths: HostPaths, args: argparse.Namespace) -> dict:
             proof_attempt=args.proof_attempt,
             proof_job_count=args.proof_job_count,
         )
+        if chat:
+            updated_deployment["chatReference"] = {
+                "manifestSha256": chat_reference.digest(extracted_root / "chat-reference/manifest.json"),
+                "proof": chat.manifest["proof"], "images": chat.manifest["images"],
+                "workers": chat_workers, "publicAcceptance": "pending",
+            }
         atomic_write_text(paths.release_json, json.dumps(release_record, indent=2) + "\n")
         atomic_write_text(paths.deployment_json, json.dumps(updated_deployment, indent=2) + "\n")
 
@@ -541,14 +764,32 @@ def cmd_upgrade(paths: HostPaths, args: argparse.Namespace) -> dict:
         }
         print(json.dumps(result, indent=2, ensure_ascii=False))
         return result
-    except Exception as exc:
-        append_operation_log(
-            paths.operations_log,
-            "failed",
-            op_id,
-            f"Upgrade to {args.tag} failed (backup retained at {backup_dir}): {exc}",
-            args.actor,
-        )
+    except (Exception, KeyboardInterrupt) as exc:
+        detail = f"Upgrade to {args.tag} failed (backup retained at {backup_dir}): {exc}"
+        if chat:
+            try:
+                if switched:
+                    run_cmd(["systemctl", "stop", paths.service_name])
+                    # A partially started Compose unit may not run its ExecStop on failure.
+                    providers = run_cmd(["docker", "compose", "--project-name", "xa-mass-chat-reference",
+                                         "-f", str(extracted_root / "chat-reference/compose.json"), "stop"], check=False)
+                    restore_files(snapshots)
+                    switch_current(paths, previous_target)
+                    run_cmd(["systemctl", "daemon-reload"])
+                    run_cmd(["systemctl", "reload", paths.nginx_service])
+                    run_cmd(["systemctl", "start", paths.service_name])
+                    wait_for_readiness(paths.readiness_url, timeout_seconds=args.readiness_timeout)
+                    if providers.returncode:
+                        raise RuntimeError("Previous Runtime restored; Chat Provider shutdown requires verification")
+                if owns_installation:
+                    release_dir.rename(paths.releases_dir / f".failed-{op_id}")
+                if switched:
+                    detail += "; previous Runtime and configuration restored"
+            except Exception as rollback_error:
+                append_operation_log(paths.operations_log, "attention", op_id,
+                                     f"{detail}; rollback requires operator recovery: {rollback_error}", args.actor)
+                raise RuntimeError("Chat upgrade failed and rollback requires operator recovery") from rollback_error
+        append_operation_log(paths.operations_log, "failed", op_id, detail, args.actor)
         raise
 
 
@@ -588,6 +829,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--nginx-conf", type=Path, default=Path("/etc/nginx/nginx.conf"))
     parser.add_argument("--ingress-config", type=Path, default=Path("/etc/xa-mass/ingress/deployment.json"))
     parser.add_argument("--backup-parent", type=Path, default=Path("/var/tmp"))
+    parser.add_argument("--systemd-dir", type=Path, default=Path("/etc/systemd/system"))
     sub = parser.add_subparsers(dest="command", required=True)
 
     sub.add_parser("preflight", help="Check operations.log lock, active release, and SQLite quick_check")
@@ -606,6 +848,8 @@ def build_parser() -> argparse.ArgumentParser:
     up.add_argument("--actor", default="antigravity")
     up.add_argument("--reason", required=True)
     up.add_argument("--readiness-timeout", type=int, default=60)
+    up.add_argument("--chat-reference-bundle", type=Path, help="Verified companion directory from the release Proof")
+    up.add_argument("--chat-producer-attempt", type=int, help="Original Chat Provider attempt if carried through a rerun")
     up.add_argument("--dry-run", action="store_true", help="Validate ZIP, manifest, and Nginx diff without mutating host")
     up.add_argument("--skip-ingress", action="store_true", help="Skip Nginx re-rendering (not recommended for API changes)")
     up.add_argument("--skip-nginx-test", action="store_true", help="Skip /usr/sbin/nginx -t (test harness only)")
@@ -625,6 +869,7 @@ def main(argv: list[str] | None = None) -> int:
         nginx_conf=args.nginx_conf,
         ingress_deployment_json=args.ingress_config,
         backup_parent=args.backup_parent,
+        systemd_dir=args.systemd_dir,
     )
     if args.command == "preflight":
         cmd_preflight(paths)

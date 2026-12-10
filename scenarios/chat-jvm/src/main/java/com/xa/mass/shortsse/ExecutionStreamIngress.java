@@ -21,6 +21,8 @@ public interface ExecutionStreamIngress {
         default java.util.Map<String, Object> takePrivateInput() { return null; }
         /** Verify the data-derived receipt before a Chat Report can enter the persistent result lane. */
         default boolean sealReceipt(long lastSeq, long bytes, String sha256) { return false; }
+        /** Observe an allowlisted milestone from the bound Chat connection. */
+        default void workerTrace(String stage, String provider, Integer status, String cause) {}
         void data(long seq, String data);
         void failed(String reason);
     }

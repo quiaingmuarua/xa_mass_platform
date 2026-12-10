@@ -59,7 +59,7 @@ class Upstream(BaseHTTPRequestHandler):
                 raise ValueError()
             body = json.loads(self.rfile.read(length))
             messages = body["messages"]
-            if (body.get("model") != "preview-chat" or body.get("stream") is not True
+            if (body.get("model") != self.server.model or body.get("stream") is not True
                     or not isinstance(messages, list) or not 1 <= len(messages) <= 17
                     or not all(isinstance(m, dict) and m.get("role") in ("user", "assistant")
                                and isinstance(m.get("content"), str) for m in messages)
@@ -133,6 +133,7 @@ def main():
     config = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
     with ThreadingHTTPServer(("127.0.0.1", 0), Upstream) as server:
         server.keys = config["keys"]
+        server.model = config.get("model", "preview-chat")
         server.probe = Path(config["probe"]) if "probe" in config else None
         server.counts, server.lock = {}, threading.Lock()
         atomic_json(Path(sys.argv[2]), {"port": server.server_port})

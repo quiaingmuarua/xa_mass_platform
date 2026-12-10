@@ -25,6 +25,7 @@ EXPECTED_LANES = {
     "frontend",
     "runtime_distribution",
     "independent_consumer",
+    "chat_provider",
     "product_coexistence",
     "sms_reception_preview",
 }

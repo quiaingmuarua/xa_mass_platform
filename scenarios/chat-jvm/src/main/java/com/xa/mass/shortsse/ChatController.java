@@ -14,6 +14,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.springframework.http.MediaType;
@@ -25,7 +26,7 @@ import tools.jackson.databind.ObjectMapper;
 @RestController
 @RequestMapping("/api/v1/chat")
 public final class ChatController {
-    public record Catalog(boolean enabled) {}
+    public record Catalog(boolean enabled, List<String> models, String defaultModel) {}
     public record AdmissionError(String reason) {}
 
     @ExceptionHandler(ResponseStatusException.class)
@@ -61,15 +62,16 @@ public final class ChatController {
     @GetMapping("/catalog")
     public Catalog catalog(@Parameter(hidden = true) TaskCaller caller) {
         authorize(caller);
-        return new Catalog(true);
+        var models = channel.models();
+        return new Catalog(true, models, models.getFirst());
     }
 
     @Operation(summary = "Stream one plain-text Chat turn",
-            description = "Submit once using a fresh turn UUID. data events carry seq and data. A complete event carries the verified lastSeq, bytes, sha256 and workerId. An error event or EOF before complete means the answer is incomplete. Chat text is held in memory for delivery to the selected Worker.",
+            description = "Submit once using a fresh turn UUID. trace events carry stage and server-relative atMs, with workerId, provider, status or cause when observed. Trace stages are admitted, worker_bound, upstream_started, upstream_response and worker_failure. data events carry seq and data. A complete event carries the verified lastSeq, bytes, sha256 and workerId. An error event or EOF before complete means the answer is incomplete. Chat text is held in memory for delivery to the selected Worker.",
             requestBody = @io.swagger.v3.oas.annotations.parameters.RequestBody(required = true,
                     content = @Content(mediaType = "application/json", schema = @Schema(implementation = ChatTurnRequest.class))))
     @ApiResponse(responseCode = "200", description = "SSE stream", content = @Content(mediaType = "text/event-stream", schema = @Schema(type = "string")))
-    @ApiResponse(responseCode = "400", description = "Invalid turn or messages", content = @Content(mediaType = "application/json", schema = @Schema(ref = "#/components/schemas/ApiErrorResponse")))
+    @ApiResponse(responseCode = "400", description = "Invalid turn, model or messages", content = @Content(mediaType = "application/json", schema = @Schema(ref = "#/components/schemas/ApiErrorResponse")))
     @ApiResponse(responseCode = "403", description = "Chat access denied", content = @Content(mediaType = "application/json", schema = @Schema(ref = "#/components/schemas/ApiErrorResponse")))
     @ApiResponse(responseCode = "409", description = "Turn ID already active", content = @Content(mediaType = "application/json", schema = @Schema(implementation = AdmissionError.class)))
     @ApiResponse(responseCode = "429", description = "Stream capacity reached", content = @Content(mediaType = "application/json", schema = @Schema(implementation = AdmissionError.class)))
@@ -85,8 +87,9 @@ public final class ChatController {
         try { input = ChatTurnRequest.parse(mapper.readTree(body)); }
         catch (tools.jackson.core.JacksonException invalid) { throw ChatTurnRequest.invalid(); }
         var messages = input.checkedMessages();
+        var selector = channel.selector(input.model());
         var session = streams.submit(channel.service, ChatChannel.PROJECT, caller.identityKey(), turnId,
-                channel.taskId(), ChatChannel.EVENT, Map.of(), Map.of("messages", messages),
+                channel.taskId(), ChatChannel.EVENT, selector, Map.of(), Map.of("messages", messages),
                 id -> response.setHeader("X-XA-Message-Id", id));
         responseWriter.write(session, response);
     }

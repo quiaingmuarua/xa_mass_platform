@@ -135,6 +135,8 @@ class ProofSelectionContractTest(unittest.TestCase):
              {"android_emulator", "independent_consumer"}, {"android_apk", "candidate_distributions"}),
             ("distribution/server/staging_runtime_proof.py", {"runtime_distribution"}, {"candidate_distributions"}),
             ("scenarios/sms-reception-jvm/run_acceptance.py", {"sms_reception_preview"}, {"candidate_preview"}),
+            ("integrations/chat-preview/Dockerfile", {"chat_provider"}, {"candidate_preview"}),
+            ("frontend/src/chat/ChatPage.vue", {"frontend"}, set()),
             ("distribution/server/staging-canary.properties", {"jvm_contracts"}, set()),
             ("distribution/worker-sdk/build.gradle", {"android_consumer", "independent_consumer"},
              {"android_apk", "candidate_distributions"}),

@@ -16,6 +16,7 @@ dependencies {
     implementation project(':transport:worker-delivery-contract')
     workerImplementation project(':transport:java-worker')
     workerImplementation 'com.squareup.okhttp3:okhttp:5.3.0'
+    testImplementation sourceSets.worker.runtimeClasspath
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }

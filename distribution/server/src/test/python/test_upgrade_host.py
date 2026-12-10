@@ -15,6 +15,7 @@ import unittest
 import zipfile
 
 DISTRIBUTION_SERVER = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(DISTRIBUTION_SERVER))
 
 
 def _load_module():

@@ -99,7 +99,7 @@ export default defineConfig(({ mode }) => {
       port: 5173,
       strictPort: true,
       watch: { ignored: developmentWatchExcludes() },
-      proxy: proxyFor(proxyTarget, true)
+      proxy: mode === "chat-mock" ? undefined : proxyFor(proxyTarget, true)
     },
     preview: {
       host: "127.0.0.1",

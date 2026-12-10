@@ -2,13 +2,10 @@
 from __future__ import annotations
 
 import argparse
-from contextlib import contextmanager
 import hashlib
-import importlib.util
 import json
 from pathlib import Path
 import secrets
-import socket
 import tempfile
 import time
 import traceback
@@ -16,6 +13,7 @@ from urllib.parse import urlsplit
 
 from playwright.sync_api import expect, sync_playwright
 
+from preview_runtime import preview
 from redis_witness import RedisWitness, isolated_redis
 
 REPO = Path(__file__).resolve().parents[2]
@@ -38,44 +36,6 @@ def eventually(read, diagnosis, timeout=12):
             return value
         time.sleep(.025)
     raise AssertionError(diagnosis)
-
-
-def independent_ports():
-    # The Preview derives the Simulator control port from the HTTP port plus four.
-    for _ in range(16):
-        with socket.socket() as server, socket.socket() as adapter, socket.socket() as host:
-            server.bind(("127.0.0.1", 0))
-            port = server.getsockname()[1]
-            if port > 65531:
-                continue
-            try:
-                host.bind(("127.0.0.1", port + 4))
-            except OSError:
-                continue
-            adapter.bind(("127.0.0.1", 0))
-            return port, adapter.getsockname()[1]
-    raise RuntimeError("No available Preview port set")
-
-
-@contextmanager
-def preview(root, workspace, url, controls):
-    spec = importlib.util.spec_from_file_location("chat_acceptance_launcher", root / "run_preview.py")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    port, adapter = independent_ports()
-    args = module.parse_local_arguments([
-        "--work-dir", str(workspace), "--java-count", "demo-sim=1", "--java-count", "app-a-sim=1",
-        "--java-count", "app-b-sim=1", "--server-port", str(port), "--adapter-port", str(adapter),
-        "--redis-url", url], preview=True)
-    settings = module.resolve(args, product=root)
-    settings["chat_proof_dir"] = controls
-    run = module.LocalRun(settings, output=workspace / "run")
-    try:
-        run.preflight()
-        run.start()
-        yield module, run
-    finally:
-        run.close()
 
 
 class BrowserChat:
@@ -311,7 +271,7 @@ def main():
             controls.mkdir(mode=0o700)
             with isolated_redis(work, args.redis_image) as (client, url):
                 with RedisWitness(client, markers, result["redis"]) as observer:
-                    with preview(args.root.resolve(), work, url, controls) as (module, run), sync_playwright() as pw:
+                    with preview(args.root.resolve(), work, url, controls=controls) as (module, run), sync_playwright() as pw:
                         credentials = {a: json.loads((run.output / "chat-private" / (a + ".json")).read_text())["apiKey"]
                                        for a in ("alpha", "beta")}
                         require(len(set(credentials.values())) == 2 and

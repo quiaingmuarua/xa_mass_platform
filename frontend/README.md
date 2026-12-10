@@ -435,15 +435,21 @@ late preparation/call responses stay attached to their original operation.
 ## Chat conversations
 
 Open `/chat` from the Scenarios navigation when Chat is enabled and the current login has
-both `chat.use` and access to the `chat` Project. Preview uses the real Chat HTTP API,
-a scheduled Worker and a local fake model upstream. The standalone Mock Console has no
-Chat upstream.
+both `chat.use` and access to the `chat` Project. Preview uses the real Chat HTTP API and
+a scheduled Worker. Preview can run the controlled single-model fixture or the
+[local reference Providers](../distribution/server/PREVIEW.md#console-chat). Choose a model in
+the conversation header. Select a turn to inspect its request identifiers, received HTTP status,
+Server-observed Worker binding, Provider status and Worker failure cause. The inspector shows
+the first visible increment, delivered bytes, client duration, terminal state and verified
+completion receipt. Stages without evidence are shown as unobserved. The inspector can also show
+the most recent successful turn for the same model in that conversation.
 
 Choose **新建会话** to start with an empty conversation. Switching conversations or
 visiting another Console page preserves the messages, drafts and running replies of this
 login in the current tab's memory. Refreshing, closing the tab or logging out clears them.
-Each conversation admits one generation at a time. **停止生成** keeps the displayed
-prefix in the conversation. Follow-up requests include only complete exchanges from
+Each conversation admits one generation at a time. **停止生成** keeps the displayed prefix
+and waits for the original stream's terminal event within a bounded client window. A turn
+that completed before cancellation retains its receipt. Follow-up requests include only complete exchanges from
 that conversation, up to eight preceding pairs and 32 KiB of UTF-8 message content
 including the current input. A new input is limited to 4 KiB.
 
@@ -451,6 +457,18 @@ The browser sends plain text with a per-turn UUID. It accepts only contiguous da
 events and a completion receipt consistent with the delivered sequence and byte count.
 The Server checks the receipt digest against the Worker's execution. Missing completion
 or an error event leaves the visible reply incomplete.
+
+To work on the Chat Debugger using a browser-only fixture, run from `frontend`.
+
+```shell
+pnpm dev:chat
+```
+
+Open `/chat-mock.html` on port `18509`. Choose a simulated outcome and send a request.
+The fixture can complete a stream, return an upstream HTTP 503, disconnect after early data,
+or expire while waiting for dispatch. Stop works during a simulated stream. The mock entry
+uses this same Chat page with a browser-local data source, including simulated dispatch and
+upstream observations.
 
 ## Batch Checks Task workspace
 

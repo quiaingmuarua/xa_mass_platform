@@ -296,12 +296,27 @@ physical effects. State and permission edge cases remain Android Host tests.
 - **Required evidence:** checker plus [checker unit tests](../../.github/scripts/test_check_docs.py), VitePress production build and documentation output checks. Current Owner Markdown supplies the site; build identity, internal references and excluded historical/tool content are checked. Semantic agreement still needs Owner/caller and assertion review.
 - **Nonclaims:** implementation behavior, Runtime state, successful Worker execution or a fresh passing result from any behavioral proof.
 
-## product_coexistence
+## chat_provider
 
-The [Chat browser proof](../../integrations/chat-preview/README.md) drives Chromium against the verified
-Preview. It observes the first chunk before upstream release, checks two browser conversations and
-continues one on a different authenticated Worker. A private Redis command observer checks transient
-and retained traffic for synthetic prompt, reply, error and credential markers.
+- **Primary Owner** is the [Chat Scenario](../../scenarios/chat-jvm/README.md#verification).
+- **Required evidence.** Both HTTP/SSE runs consume the same verified Preview candidate. The
+  controlled two-model run observes all three Workers' admitted model properties, exact Worker
+  selection, cross-Worker history, an independent 1.7B turn during 0.6B contention and isolated
+  Stop. The Chat SSE trace identifies the bound Worker, Provider status or observed failure
+  cause for HTTP 503, truncated upstream output and a refused connection. The proof also
+  checks a terminal turn with both selected Workers paused and no binding. The single real
+  0.6B run observes upstream text and `[DONE]`, then requires an admitted
+  Chat turn to advance the Provider's prompt token counter and leave the Provider idle. A
+  `complete` receipt must match the observed text and the expected Preview Worker identity. The
+  isolated Redis command witness checks synthetic input and test credentials.
+- **Scope.** The summary records the observed stage and terminal outcome under the current short
+  execution window. A deadline after observed real inference is recorded as incomplete. The
+  [manual two-model run and built-in browser checks](../../integrations/chat-preview/README.md)
+  cover independently running Providers, real inference overlap where observed, an upstream
+  outage, and Console interactions. The generic short-stream contract lives in
+  [Runtime Boundary](#runtime_boundary).
+
+## product_coexistence
 
 Product Coexistence and SMS Reception Preview consume the same verified Preview
 ZIP when selected together in Proof CI. Each records its own receipt for the

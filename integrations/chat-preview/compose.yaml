@@ -1,0 +1,15 @@
+services:
+  provider-0-6b:
+    image: xa-mass/chat-provider:qwen3-0.6b
+    build:
+      context: .
+      target: qwen3-0.6b
+    ports:
+      - "127.0.0.1:8080:8080"
+  provider-1-7b:
+    image: xa-mass/chat-provider:qwen3-1.7b
+    build:
+      context: .
+      target: qwen3-1.7b
+    ports:
+      - "127.0.0.1:8081:8080"

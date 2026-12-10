@@ -1,0 +1,11 @@
+[Unit]
+Description=XA Mass Chat reference Providers
+Requires=docker.service
+After=docker.service
+PartOf=xa-mass.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/docker compose --project-name xa-mass-chat-reference -f @CHAT_ROOT@/compose.json up -d --no-build --pull never
+ExecStop=/usr/bin/docker compose --project-name xa-mass-chat-reference -f @CHAT_ROOT@/compose.json stop
