@@ -1,6 +1,8 @@
 """Chat companion identity and recovery at the host upgrade boundary."""
 import argparse
+import os
 from pathlib import Path
+from stat import S_IMODE
 import subprocess
 import tempfile
 import unittest
@@ -36,6 +38,25 @@ class ChatUpgradeTest(unittest.TestCase):
         (self.companion / "worker/lib/xa-mass-chat-worker.jar").write_bytes(b"different")
         with self.assertRaisesRegex(ValueError, "SHA256 mismatch"):
             bundle.verify(self.companion, self.version, self.commit)
+
+    def test_private_transfer_installs_worker_readable_files_and_verifies_images(self):
+        paths = self.paths()
+        chat = mod.ChatInstallation(paths, self.companion, self.manifest, {}, {}, self.root / "worker.json")
+        extracted = self.root / "extracted"
+        extracted.mkdir()
+        self.companion.chmod(0o700)
+        (self.companion / "start-worker.py").chmod(0o600)
+        with patch.object(mod, "run_cmd") as commands, patch.object(mod.shutil, "chown") as chown, \
+                patch.object(bundle, "image_identity", return_value="sha256:" + "c" * 64):
+            mod.load_chat_images(chat, extracted)
+        installed = extracted / "chat-reference"
+        chown.assert_any_call(installed, owner="root", group="xa-mass")
+        chown.assert_any_call(installed / "start-worker.py", owner="root", group="xa-mass")
+        if os.name == "posix":
+            self.assertEqual(0o750, S_IMODE(installed.stat().st_mode))
+            self.assertEqual(0o640, S_IMODE((installed / "start-worker.py").stat().st_mode))
+        self.assertEqual("load", commands.call_args_list[0].args[0][1])
+        self.assertEqual("config", commands.call_args.args[0][-2])
 
     def test_managed_units_share_one_provider_project_and_restore_previous_files(self):
         paths = self.paths()

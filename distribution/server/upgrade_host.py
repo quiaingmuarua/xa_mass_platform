@@ -503,6 +503,11 @@ def load_chat_images(chat: ChatInstallation, extracted_root: Path) -> None:
     installed = chat_reference.verify(destination, chat.manifest["version"], chat.manifest["gitCommit"])
     if installed != chat.manifest:
         raise ValueError("Chat bundle changed while staging")
+    # Artifact transfer may use root-only modes. Grant the systemd Worker account
+    # read and traversal access on the installed companion explicitly.
+    for path in (destination, *destination.rglob("*")):
+        shutil.chown(path, owner="root", group="xa-mass")
+        path.chmod(0o750 if path.is_dir() else 0o640)
     run_cmd(["docker", "load", "-i", str(destination / "images.tar.gz")])
     for model, expected in installed["images"].items():
         if chat_reference.image_identity(chat_reference.image_tag(installed["version"], model)) != expected:
