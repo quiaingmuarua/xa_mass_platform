@@ -20,6 +20,7 @@ GROUP = "chat-workers"
 RUNTIME_OVERRIDES = {
     "xa": {"mass": {
         "scenarios": {"chat": {"enabled": True, "reference-workload": True}},
+        "users": {"role-permission-grants-json": '{"admin":["chat.use"]}'},
         "worker-assembly": {"target-pools": {
             "pools": {"chat-model-target": {
                 "function-name": "worker.chat.model",

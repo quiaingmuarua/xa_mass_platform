@@ -32,11 +32,14 @@ An upgrade of a host with Chat enabled takes the companion for the new Release.
 
 ## Public acceptance
 
-Run `verify_upgrade.py` with the recorded commit and expected standing
-Groups. Run one bounded acceptance of the existing workload. Open the
+Run `verify_upgrade.py` with the expected standing Groups. Check the
+observed commit against the operation record. Run one bounded acceptance of
+the existing workload. Open the
 management host's `/chat` with a Preview account authorized for `chat.use`
-and the `chat` Project. Check Chinese streaming on both models, same-session
-model switching, same-model continuation after pausing one Worker, and Stop.
+and the `chat` Project. The companion's Runtime drop-in adds
+`chat.use` to the staging `admin` role at startup, including hosts that
+imported their role catalog before Chat. Check Chinese streaming on both
+models, same-session model switching, same-model continuation after pausing one Worker, and Stop.
 Restore any paused Worker. Check the matching Worker, Provider, prefix and
 SSE terminal through the external HTTPS path.
 
