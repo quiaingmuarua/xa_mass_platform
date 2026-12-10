@@ -15,6 +15,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.Executors;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -216,6 +217,31 @@ class UserDirectoryTest {
             state.update(admin, "1001", new UserDirectory.UpdateUser("A", "operator", List.of("messages")));
             promoted.requirePermission("users.manage");
             assertThatThrownBy(() -> state.authenticate(devKey("1001")).requirePermission("users.manage")).isInstanceOf(ServerException.class);
+        }
+    }
+
+    @Test void deploymentRoleGrantsApplyToAdmissionAndMeWithoutPersistingTheGrant() throws Exception {
+        Path file = temp.resolve("legacy-users.json");
+        try (var input = new ClassPathResource("users/development-directory.json").getInputStream()) {
+            Files.writeString(file, new String(input.readAllBytes(), StandardCharsets.UTF_8)
+                    .replace("\"chat.use\", ", ""));
+        }
+        try (var state = new UserDirectory(projects(), new FileUserDirectoryStore(MAPPER, file),
+                Map.of("admin", List.of("chat.use")))) {
+            var admin = state.authenticate(devKey("1000"));
+            admin.requirePermission("chat.use");
+            admin.requirePermission("users.manage");
+            assertThatThrownBy(() -> state.authenticate(devKey("1001")).requirePermission("chat.use"))
+                    .isInstanceOf(ServerException.class);
+            client(state).perform(get("/api/v1/me").header("Authorization", bearer("1000")))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.role.permissions").value(org.hamcrest.Matchers.hasItem("chat.use")));
+            state.update(admin, "1001", new UserDirectory.UpdateUser("Changed", "operator", List.of("messages")));
+        }
+        try (var reopened = new UserDirectory(MAPPER, file, projects())) {
+            assertThatThrownBy(() -> reopened.authenticate(devKey("1000")).requirePermission("chat.use"))
+                    .isInstanceOf(ServerException.class);
+            assertThat(reopened.users()).extracting(UserDirectory.UserView::displayName).contains("Changed");
         }
     }
 

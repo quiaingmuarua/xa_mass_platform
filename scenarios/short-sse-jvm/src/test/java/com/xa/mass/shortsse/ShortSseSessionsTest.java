@@ -26,10 +26,10 @@ class ShortSseSessionsTest {
         session.receive(new ShortSseSessions.Receipt(session.token, 1, encoded.length, sha));
         assertThat(session.complete()).isNull();
         session.data(1, content);
-        var data = session.next();
+        var data = (ShortSseSessions.Data) session.next();
         assertThat(session.complete()).isNull();
         assertThat(sessions.snapshot().get("queuedBytes")).isGreaterThanOrEqualTo((long) encoded.length);
-        session.wrote(data);
+        session.wrote(data, true);
         assertThat(session.complete()).isEqualTo(new ShortSseSessions.Completion(1, encoded.length, sha, "w"));
         verify(control).detach();
         verify(control, never()).run();

@@ -110,6 +110,50 @@ def port(value, name):
     return value
 
 
+CHAT_REFERENCE_MODELS = ("qwen3-0.6b", "qwen3-1.7b")
+
+
+def read_chat_config(path, option):
+    try:
+        return file_object(path)
+    except (OSError, ValueError):
+        raise ValueError(f"{option} requires a readable JSON object with unique keys") from None
+
+
+def validate_chat_upstream(config, option):
+    fields = ("endpoint", "model", "apiKey")
+    if not isinstance(config, dict) or set(config) != set(fields):
+        raise ValueError(f"{option} requires endpoint, model and apiKey for each upstream")
+    for field in fields:
+        literal(config[field], f"Chat upstream {field}")
+    match = re.fullmatch(r"http://127\.0\.0\.1:([0-9]{1,5})/v1/chat/completions", config["endpoint"])
+    if match is None:
+        raise ValueError("Chat upstream endpoint must be http://127.0.0.1:<port>/v1/chat/completions")
+    return port(int(match[1]), "Chat upstream port")
+
+
+def load_chat_upstream(path):
+    option = "--chat-upstream-config"
+    config = read_chat_config(path, option)
+    validate_chat_upstream(config, option)
+    return config
+
+
+def load_chat_reference(path):
+    option = "--chat-reference-config"
+    models = read_chat_config(path, option)
+    if set(models) != set(CHAT_REFERENCE_MODELS):
+        raise ValueError(f"{option} requires qwen3-0.6b and qwen3-1.7b")
+    ports = set()
+    for model, upstream in models.items():
+        ports.add(validate_chat_upstream(upstream, option))
+        if upstream["model"] != model:
+            raise ValueError("Chat reference model must match its configuration key")
+    if len(ports) != len(models):
+        raise ValueError("Chat reference Providers require distinct loopback ports")
+    return models
+
+
 def parse_arguments(arguments=None, *, preview=False):
     parser = argparse.ArgumentParser(
         description="Start one local Server/Adapter with optional Java and Android Workers.",
@@ -119,6 +163,11 @@ def parse_arguments(arguments=None, *, preview=False):
     parser.add_argument("--profile", choices=tuple(PROFILES), default="preview")
     for name in ("runtime-config", "groups", "work-dir", "java-config"):
         parser.add_argument("--" + name, type=Path)
+    chat = parser.add_mutually_exclusive_group()
+    chat.add_argument("--chat-upstream-config", type=Path,
+                      help="Use a separately started loopback Chat Provider for Preview Workers")
+    chat.add_argument("--chat-reference-config", type=Path,
+                      help="Run the two-model Chat reference workload with separate loopback Providers")
     for name in ("server-port", "adapter-port"):
         parser.add_argument("--" + name, type=int)
     parser.add_argument("--redis-url")
@@ -264,6 +313,15 @@ def resolve(args, *, product=PRODUCT):
         raise ValueError("--java-count requires Java configuration")
     chat_workers = (args.profile == "preview" and not args.no_java_workers
                     and at(mass, "scenarios", "chat", "enabled", default=True) is True)
+    chat_upstream, chat_reference = None, None
+    if args.chat_upstream_config is not None:
+        if not chat_workers:
+            raise ValueError("--chat-upstream-config requires enabled Preview Chat Workers")
+        chat_upstream = load_chat_upstream(args.chat_upstream_config)
+    if args.chat_reference_config is not None:
+        if not chat_workers:
+            raise ValueError("--chat-reference-config requires enabled Preview Chat Workers")
+        chat_reference = load_chat_reference(args.chat_reference_config)
     if (java_config or chat_workers or args.android_count) and adapter_port is None:
         raise ValueError("Workers require a configured default WebSocket Adapter")
     ports = [server_port] + ([adapter_port] if adapter_port else []) + ([java_config["controlPort"]] if java_config else [])
@@ -274,7 +332,8 @@ def resolve(args, *, product=PRODUCT):
                 adapter_port=adapter_port, adapter=adapter_id, redis_url=redis_url, scope=scope,
                 temporary_scope=temporary_scope, work=work, java_config=java_config, java_file=java_file,
                 android_count=args.android_count, android_device=args.android_device, product=product, source=source,
-                chat_workers=chat_workers, captured_runtime=True)
+                chat_workers=chat_workers, chat_upstream=chat_upstream, chat_reference=chat_reference,
+                captured_runtime=True)
 
 
 def check_ports(ports):
@@ -482,8 +541,9 @@ class LocalRun(Processes):
         if s.get("chat_workers"):
             self.chat_lib = stage / "chat-worker"
             shutil.copytree(source_root / "chat-worker/lib", self.chat_lib)
-            self.chat_fake = stage / "chat_upstream.py"
-            shutil.copy2(self.root / "chat_upstream.py", self.chat_fake)
+            if s.get("chat_upstream") is None:
+                self.chat_fake = stage / "chat_upstream.py"
+                shutil.copy2(self.root / "chat_upstream.py", self.chat_fake)
         if s["runtime_config"] and s.get("captured_runtime"):
             self.frozen_runtime = self.output / "runtime.yaml"
             self.frozen_runtime.write_text(yaml.safe_dump(s["runtime"], allow_unicode=True, sort_keys=False), encoding="utf-8")
@@ -492,7 +552,8 @@ class LocalRun(Processes):
         if s.get("chat_workers"):
             self.artifacts["chatWorkerClasspath"] = [
                 {"file": p.name, "sha256": digest(p)} for p in sorted(self.chat_lib.glob("*.jar"))]
-            self.artifacts["chatUpstreamSha256"] = digest(self.chat_fake)
+            if s.get("chat_upstream") is None:
+                self.artifacts["chatUpstreamSha256"] = digest(self.chat_fake)
         frontend_hash = hashlib.sha256()
         for asset in sorted(p for p in self.frontend.rglob("*") if p.is_file()):
             frontend_hash.update(asset.relative_to(self.frontend).as_posix().encode() + b"\0")
@@ -527,6 +588,9 @@ class LocalRun(Processes):
             raise ValueError("External Task history database must be absolute")
         if s["profile"] == "preview" and at(mass, "scenarios", "batch-checks", "configuration", "path") is None:
             command.append("--xa.mass.scenarios.batch-checks.configuration.path=" + str(self.batch_checks_config))
+        if s["profile"] == "preview":
+            reference = "true" if s.get("chat_reference") else "false"
+            command.append("--xa.mass.scenarios.chat.reference-workload=" + reference)
         return command
 
     def start(self):
@@ -556,7 +620,6 @@ class LocalRun(Processes):
         return self
 
     def start_chat_workers(self):
-        # Only the fixed local fake receives these per-run credentials. Child arguments contain paths.
         private = self.output / "chat-private"
         private.mkdir(mode=0o700)
         self.chat_private = private
@@ -567,18 +630,31 @@ class LocalRun(Processes):
                 json.dump(values, stream)
             return path
 
-        keys = {alias: "xa_chat_fixture_" + secrets.token_urlsafe(32) for alias in ("alpha", "beta")}
-        upstream = {"keys": keys}
-        if probe := self.settings.get("chat_proof_dir"):
-            upstream["probe"] = str(Path(probe).resolve())
-        address = private / "upstream-ready.json"
-        self.launch("chat-upstream", [sys.executable, str(self.chat_fake),
-                    str(write_config("upstream.json", upstream)), str(address)], dict(self.environment))
-        self.wait_for(address.is_file, 15, "Chat upstream")
-        endpoint = f"http://127.0.0.1:{file_object(address)['port']}/v1/chat/completions"
+        aliases = ("alpha", "beta")
+        external = self.settings.get("chat_upstream")
+        reference = self.settings.get("chat_reference")
+        if reference is not None:
+            small, large = (reference[model] for model in CHAT_REFERENCE_MODELS)
+            small, large = dict(small, providerId="provider-a"), dict(large, providerId="provider-b")
+            configs = {"alpha": small, "beta": small, "gamma": large}
+        elif external is not None:
+            configs = dict.fromkeys(aliases, dict(external, providerId="preview-local"))
+        else:
+            keys = {alias: "xa_chat_fixture_" + secrets.token_urlsafe(32) for alias in aliases}
+            upstream = {"keys": keys}
+            if probe := self.settings.get("chat_proof_dir"):
+                upstream["probe"] = str(Path(probe).resolve())
+            address = private / "upstream-ready.json"
+            self.launch("chat-upstream", [sys.executable, str(self.chat_fake),
+                        str(write_config("upstream.json", upstream)), str(address)], dict(self.environment))
+            self.wait_for(address.is_file, 15, "Chat upstream")
+            endpoint = f"http://127.0.0.1:{file_object(address)['port']}/v1/chat/completions"
+            configs = {alias: {"endpoint": endpoint, "model": "preview-chat", "apiKey": key, "providerId": "preview-fixture"}
+                       for alias, key in keys.items()}
+
         ready = {}
-        for alias, key in keys.items():
-            config = write_config(alias + ".json", {"endpoint": endpoint, "model": "preview-chat", "apiKey": key})
+        for alias, values in configs.items():
+            config = write_config(alias + ".json", values)
             ready[alias] = private / (alias + "-ready.json")
             self.launch("chat-" + alias, [shutil.which("java"), "-XX:ActiveProcessorCount=2", "-Xmx128m",
                         "-cp", str(self.chat_lib / "*"), "com.xa.mass.worker.javase.ChatWorker",

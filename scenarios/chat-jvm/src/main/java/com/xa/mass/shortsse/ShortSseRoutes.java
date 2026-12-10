@@ -17,6 +17,10 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /** Short-lived execution routes for the optional in-process Scenario receiver. */
 final class ShortSseRoutes implements VerifiedRouteExtension {
+    private static final String TRACE_EVENT = "platform.worker.stream.trace";
+    private static final Set<String> PROVIDERS = Set.of("preview-fixture", "preview-local", "provider-a", "provider-b");
+    private static final Set<String> UPSTREAM_CAUSES = Set.of("connect_failed", "http_status", "invalid_sse",
+            "upstream_eof", "upstream_timeout", "upstream_io", "worker_cancelled", "execution_deadline", "worker_delivery", "worker_execution");
     private final ExecutionStreamIngress ingress;
     private final String event;
     private final ResultContextCodec contexts = new ResultContextCodec();
@@ -53,6 +57,14 @@ final class ShortSseRoutes implements VerifiedRouteExtension {
     @Override
     public boolean receive(Route route, DeliveryReport report) {
         Attempt attempt = active.get(report.forward());
+        if (report.messageType().equals(TRACE_EVENT)) {
+            if (!event.equals(ChatChannel.EVENT)) return false;
+            if (report.dst() == SERVER && attempt != null && attempt.route == route && route.current()
+                    && route.workerId().equals(report.sourceId())) {
+                observeUpstream(report, attempt);
+            }
+            return true;
+        }
         boolean streamData = report.dst() == SERVER && report.messageType().equals("platform.worker.stream.data");
         if (attempt == null) {
             // A late terminal Report still carries the original Command context. Never forward
@@ -91,6 +103,41 @@ final class ShortSseRoutes implements VerifiedRouteExtension {
             attempt.binding.failed("invalid-stream-frame");
         }
         return true;
+    }
+
+    private static void observeUpstream(DeliveryReport report, Attempt attempt) {
+        if (!report.diagnosticCode().isEmpty() || report.payload().length() > 512) return;
+        try {
+            var payload = Jsons.parseObject(report.payload());
+            if (!attempt.streamId.equals(payload.get("streamId")) || !(payload.get("stage") instanceof String stage)
+                    || !report.payload().equals(Jsons.toJson(payload))) return;
+            String provider = null;
+            if (payload.containsKey("provider")) {
+                if (!(payload.get("provider") instanceof String alias) || !PROVIDERS.contains(alias)) return;
+                provider = alias;
+            }
+            int baseFields = provider == null ? 2 : 3;
+            switch (stage) {
+                case "upstream_started" -> {
+                    if (payload.size() == baseFields) attempt.binding.workerTrace(stage, provider, null, null);
+                }
+                case "upstream_response" -> {
+                    if (payload.size() == baseFields + 1 && payload.get("status") instanceof Long status
+                            && status >= 100 && status <= 599) {
+                        attempt.binding.workerTrace(stage, provider, status.intValue(), null);
+                    }
+                }
+                case "worker_failure" -> {
+                    if (payload.size() == baseFields + 1 && payload.get("cause") instanceof String cause
+                            && UPSTREAM_CAUSES.contains(cause)) {
+                        attempt.binding.workerTrace(stage, provider, null, cause);
+                    }
+                }
+                default -> { }
+            }
+        } catch (IllegalArgumentException malformed) {
+            // Diagnostics do not change the valid data and terminal paths.
+        }
     }
 
     /** Only this exact data-free terminal representation may enter ordinary TASK evidence. */

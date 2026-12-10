@@ -104,7 +104,7 @@ and data requiring explicit cleanup.
 ## Console Chat
 
 Open `/chat` with a Preview account granted the `chat` Project and `chat.use`.
-The launcher starts one loopback HTTP completions service on an ephemeral port.
+By default the launcher starts one loopback fake HTTP completions service on an ephemeral port.
 It creates a distinct random bearer key for each Java Chat Worker (alpha and
 beta) and passes the fixed endpoint, model and key through private per-run
 configuration files. The fake model checks the actual key on each request and
@@ -113,12 +113,52 @@ ask it to remember a color and then ask which color you named. The browser
 keeps the conversation in tab memory. The [Chat Scenario](../../scenarios/chat-jvm/README.md)
 owns the message, stream and cancellation contract.
 
-`run.json` records the two aliases and actual Worker IDs in `chatWorkers`.
-Readiness checks both verified WebSocket routes. Normal shutdown and partial
+`run.json` records the aliases and actual Worker IDs in `chatWorkers`.
+Readiness checks the verified WebSocket routes. Normal shutdown and partial
 startup cleanup stop the Chat processes and remove their private files.
+Preview gives its private Worker configurations diagnostic Provider IDs. The bundled
+fixture uses `preview-fixture`, the single external configuration uses `preview-local`,
+and the reference configuration uses `provider-a` and `provider-b`. The Chat stream can
+show these IDs alongside the actual Worker and upstream status.
 `--no-java-workers` runs the Server without the Simulator and Chat Workers.
 Setting `xa.mass.scenarios.chat.enabled=false` in the Runtime YAML disables
 the Chat scenario and its Preview workers.
+
+To exercise real inference, start a loopback Provider such as the
+[Qwen3 test image](../../integrations/chat-preview/README.md#local-provider). Save its coordinates
+in a private JSON file and pass `--chat-upstream-config <file>` to `run_local_runtime.py` in the
+checkout or `run_preview.py` in the extracted Preview. Both Java Chat Workers use that configuration.
+
+```json
+{"endpoint":"http://127.0.0.1:8080/v1/chat/completions","model":"qwen3-0.6b","apiKey":"local"}
+```
+
+The explicit file requires enabled Preview Chat Workers and a loopback HTTP completions address.
+The launcher manages the Worker processes and private copies of the configuration. The caller owns
+the external Provider and the original configuration file. A local Provider with authentication
+disabled accepts the nonempty development placeholder in this example.
+
+For the two-model Reference Workload, start the [Compose Providers](../../integrations/chat-preview/README.md#local-providers)
+and pass `--chat-reference-config <file>` in place of the single Provider argument. Save the same
+upstream fields under the two fixed model IDs in a private file.
+
+```json
+{
+  "qwen3-0.6b": {"endpoint":"http://127.0.0.1:8080/v1/chat/completions","model":"qwen3-0.6b","apiKey":"local"},
+  "qwen3-1.7b": {"endpoint":"http://127.0.0.1:8081/v1/chat/completions","model":"qwen3-1.7b","apiKey":"local"}
+}
+```
+
+```powershell
+python run_local_runtime.py --chat-reference-config .\chat-reference.json
+# From an extracted Preview
+python run_preview.py --chat-reference-config .\chat-reference.json
+```
+
+`alpha` and `beta` share the 0.6B configuration. `gamma` uses the 1.7B endpoint. The preview
+default temporary scope keeps this workload independent. When preserving data across runs, use
+a scope dedicated to the two-model profile so its Channel and the single-model Channel draw
+from independent scheduling state.
 
 ## Archive delivery
 

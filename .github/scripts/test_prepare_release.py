@@ -57,7 +57,7 @@ class ReleasePromotionTest(unittest.TestCase):
 
     def test_archive_producer_and_real_consumer_are_release_requirements(self):
         for name in ("Candidate Distribution Archives", "Android APK Assembly",
-                     "Candidate Preview Archive", "Independent Runtime Consumer"):
+                     "Candidate Preview Archive", "Chat Provider", "Independent Runtime Consumer"):
             with self.subTest(name=name), self.assertRaises(ValueError):
                 release.validate_run(self.run, [job for job in self.jobs if job["name"] != name],
                                      self.commit, self.repository)
@@ -119,6 +119,18 @@ class ReleasePromotionTest(unittest.TestCase):
         with patch.object(release, "api", return_value=run), patch.object(release, "paged", side_effect=[[run], jobs, older]):
             with self.assertRaisesRegex(ValueError, "xa-mass-server-runtime-2"):
                 release.find_run(self.repository, self.commit)
+
+    def test_find_run_requires_chat_bundle_from_its_producer(self):
+        run = dict(self.run, id=17, run_attempt=1, run_started_at="2026-12-09T04:08:43Z")
+        artifacts = [dict(name=f"xa-mass-{component}-1", expired=False) for component in release.COMPONENTS]
+        with patch.object(release, "api", return_value=run), patch.object(release, "paged", side_effect=[[run], self.jobs, artifacts]):
+            with self.assertRaisesRegex(ValueError, "xa-mass-chat-reference-deploy-1"):
+                release.find_run(self.repository, self.commit)
+        artifacts.append(dict(name="xa-mass-chat-reference-deploy-1", expired=False))
+        with patch.object(release, "api", return_value=run), patch.object(release, "paged", side_effect=[[run], self.jobs, artifacts]):
+            selected, published = release.find_run(self.repository, self.commit)
+        self.assertEqual(1, selected["chat_producer_attempt"])
+        self.assertEqual(3, len(published))
 
     def test_archive_version_sha_and_schema_are_verified(self):
         with tempfile.TemporaryDirectory() as directory:

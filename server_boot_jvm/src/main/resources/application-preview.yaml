@@ -88,6 +88,13 @@ xa:
               window-millis: 60000
               max-count: 10
             cooldown-until-property: batchCheckCooldownUntil
+          chat-model-target:
+            function-name: worker.chat.model
+            dimensions:
+              - name: model
+                source: worker
+                property-key: chat.model
+                required: true
         groups:
           app-a-sim:
             pools:
@@ -95,6 +102,9 @@ xa:
           app-b-sim:
             pools:
               batch-check-target: {}
+          chat-workers:
+            pools:
+              chat-model-target: {}
       feedback-projections:
         groups:
           app-a-sim:

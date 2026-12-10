@@ -144,8 +144,9 @@ deployments. [Boot](server_boot_jvm/README.md#platform-and-preview) owns their
 shared Preview assembly, and [Coexistence](integrations/scenario-coexistence/README.md)
 owns the shared-Worker business proof. [Console Chat](scenarios/chat-jvm/README.md)
 keeps conversations in browser memory and streams each turn through a scheduled Worker.
-The [Chat browser proof](integrations/chat-preview/README.md) verifies context on a different Worker
-and observes Redis commands throughout the run. The independent
+The [Chat Reference Workload proof](integrations/chat-preview/README.md) exercises model matching,
+real local inference and cancellation through the verified Preview. The same page describes local
+browser checks. The independent
 [Worker Simulator](worker_simulator_jvm/README.md) and
 [Android Host](xa-android/README.md) exercise real Worker SDK capabilities and lifecycle.
 

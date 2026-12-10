@@ -2,7 +2,9 @@ package com.xa.mass.worker.javase;
 
 import com.xa.mass.transport.client.WorkerTransportType;
 import com.xa.mass.worker.error.WorkerErrorCode;
+import com.xa.mass.worker.execution.WorkerManagementEventDefinitions;
 import com.xa.mass.worker.runtime.WorkerControlPreparation;
+import com.xa.mass.worker.runtime.WorkerGatewayCredential;
 import com.xa.mass.workerdelivery.json.Jsons;
 import com.xa.mass.workerdelivery.protocol.WorkerDeliveryCodec;
 import com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.DeliveryCommand;
@@ -16,6 +18,8 @@ import okhttp3.WebSocket;
 import okhttp3.WebSocketListener;
 
 import java.io.IOException;
+import java.io.InterruptedIOException;
+import java.net.ConnectException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -24,6 +28,7 @@ import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.time.Duration;
 import java.util.HexFormat;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.CountDownLatch;
@@ -34,11 +39,14 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import static com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.*;
 import static com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.DeliveryEndpoint.*;
 
-/** A source-only Host on one physical socket. Restarting prepares the same client key afresh. */
+/** A Worker Host on one physical socket. Restarting prepares the same client key afresh. */
 final class StreamingWorker extends WebSocketListener {
     private static final System.Logger LOG = System.getLogger(StreamingWorker.class.getName());
     interface Upstream {
         String event();
+        default Map<String, String> properties() { return Map.of(); }
+        default String providerId() { return null; }
+        default WorkerGatewayCredential gatewayCredential() { return null; }
         Request request(Map<String, Object> payload, String streamId) throws IOException;
         void read(Response response, SseDataReader.Sink sink) throws IOException;
     }
@@ -49,21 +57,27 @@ final class StreamingWorker extends WebSocketListener {
     private final Upstream upstream;
     private final String workerId;
     private final String clientKey;
+    private final Map<String, String> properties;
     private final Path readyFile;
     private final CountDownLatch disconnected = new CountDownLatch(1);
     private final ThreadPoolExecutor handlers = new ThreadPoolExecutor(1, 1, 0, TimeUnit.SECONDS,
             new ArrayBlockingQueue<>(1), Thread.ofPlatform().name("short-sse-handler").factory());
     private Attempt active;
 
-    private StreamingWorker(OkHttpClient http, Upstream upstream, String workerId, String clientKey, Path readyFile) {
+    private StreamingWorker(OkHttpClient http, Upstream upstream, String workerId, String clientKey, Path readyFile,
+                            Map<String, String> properties) {
         this.http = http;
         this.upstream = upstream;
         this.workerId = workerId;
         this.clientKey = clientKey;
         this.readyFile = readyFile;
+        this.properties = properties;
     }
 
     static void run(URI runtime, String group, String clientKey, Path readyFile, Upstream upstream) throws Exception {
+        var declared = new LinkedHashMap<>(upstream.properties());
+        declared.put("label", clientKey);
+        var properties = JavaWorkerProperties.completeProvider(clientKey, () -> declared).loadProperties();
         // No HTTP replay or redirect may open a second upstream request for the same attempt.
         var http = new OkHttpClient.Builder().retryOnConnectionFailure(false)
                 .followRedirects(false).followSslRedirects(false)
@@ -75,14 +89,15 @@ final class StreamingWorker extends WebSocketListener {
                     }
                     return chain.proceed(chain.request());
                 }).build();
+        var credential = upstream.gatewayCredential();
         try (var preparation = new WorkerControlPreparation(group, WorkerTransportType.WEBSOCKET,
-                JavaWorkerProperties.completeProvider(clientKey, () -> Map.of("label", clientKey)),
-                new JavaOkHttpWorkerControlClient(http, runtime), Duration.ofSeconds(5))) {
+                () -> properties,
+                new JavaOkHttpWorkerControlClient(http, runtime, credential), Duration.ofSeconds(5))) {
             var admission = preparation.prepare();
             if (admission.preparedWorker() == null) throw new IllegalStateException("Worker admission in cooldown");
-            var worker = new StreamingWorker(http, upstream, admission.workerId(), clientKey, readyFile);
-            var socket = http.newWebSocket(new Request.Builder()
-                    .url(admission.preparedWorker().endpointUri().toString()).build(), worker);
+            var request = socketRequest(runtime, admission.preparedWorker().endpointUri(), credential);
+            var worker = new StreamingWorker(http, upstream, admission.workerId(), clientKey, readyFile, properties);
+            var socket = http.newWebSocket(request, worker);
             try {
                 worker.disconnected.await();
             } finally {
@@ -95,6 +110,15 @@ final class StreamingWorker extends WebSocketListener {
             http.connectionPool().evictAll();
             http.dispatcher().executorService().shutdownNow();
         }
+    }
+
+    static Request socketRequest(URI runtime, URI endpoint, WorkerGatewayCredential credential) {
+        var request = new Request.Builder().url(endpoint.toString());
+        if (credential != null) {
+            credential.validateEndpointUri(runtime, endpoint);
+            request.header("Authorization", credential.authorizationHeader());
+        }
+        return request.build();
     }
 
     @Override
@@ -129,6 +153,10 @@ final class StreamingWorker extends WebSocketListener {
             } else if (command.src() == ADAPTER && command.messageType().equals(WORKER_CONNECTION_CLOSE_EVENT_CODE)) {
                 socket.cancel();
                 stop();
+            } else if (command.src() == ADAPTER
+                    && command.messageType().equals(WorkerManagementEventDefinitions.PROPERTIES_SNAPSHOT_EVENT)) {
+                send(socket, DeliveryReport.create(WORKER, workerId, ADAPTER, WORKER_PROPERTIES_REPLACED,
+                        "", Jsons.toJson(properties), ""));
             } else if (command.src() == TASK && command.messageType().equals(upstream.event())) {
                 startAttempt(socket, command);
             }
@@ -157,11 +185,13 @@ final class StreamingWorker extends WebSocketListener {
     }
 
     private void execute(WebSocket socket, Attempt attempt) {
+        trace(socket, attempt, "upstream_started", null, null);
         try (Response response = attempt.upstream.execute()) {
+            trace(socket, attempt, "upstream_response", response.code(), null);
             MediaType type = response.body().contentType();
-            if (response.code() != 200 || type == null || !type.type().equals("text")
-                    || !type.subtype().equals("event-stream")) {
-                throw new IOException("Expected upstream SSE response");
+            if (response.code() != 200) throw new StreamFailure("http_status");
+            if (type == null || !type.type().equals("text") || !type.subtype().equals("event-stream")) {
+                throw new StreamFailure("invalid_sse");
             }
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
             upstream.read(response, data -> {
@@ -188,12 +218,49 @@ final class StreamingWorker extends WebSocketListener {
                 if (active == attempt) {
                     active = null;
                     try {
+                        trace(socket, attempt, "worker_failure", null, traceCause(ex));
                         failed(socket, attempt.command);
                     } catch (IOException failure) {
                         socket.cancel();
                     }
                 }
             }
+        }
+    }
+
+    private void trace(WebSocket socket, Attempt attempt, String stage, Integer status, String cause) {
+        if (!ChatWorker.EVENT.equals(upstream.event()) || socket.queueSize() >= MAX_SOCKET_QUEUE_BYTES / 2) return;
+        var payload = new LinkedHashMap<String, Object>();
+        payload.put("streamId", attempt.id);
+        payload.put("stage", stage);
+        String provider = upstream.providerId();
+        if (provider != null) payload.put("provider", provider);
+        if (status != null) payload.put("status", status);
+        if (cause != null) payload.put("cause", cause);
+        try {
+            send(socket, DeliveryReport.create(WORKER, workerId, SERVER, "platform.worker.stream.trace", "",
+                    Jsons.toJson(payload), attempt.command.forward()));
+        } catch (IOException ignored) {
+            // Losing diagnostic evidence is independent of delivery and terminal reporting.
+        }
+    }
+
+    private static String traceCause(Exception failure) {
+        return switch (failure) {
+            case StreamFailure known -> known.cause;
+            case ConnectException ignored -> "connect_failed";
+            case InterruptedIOException ignored -> "upstream_timeout";
+            case IOException ignored -> "upstream_io";
+            default -> "worker_execution";
+        };
+    }
+
+    static final class StreamFailure extends IOException {
+        private final String cause;
+
+        StreamFailure(String cause) {
+            super(cause);
+            this.cause = cause;
         }
     }
 
@@ -205,7 +272,7 @@ final class StreamingWorker extends WebSocketListener {
     private void send(WebSocket socket, DeliveryReport report) throws IOException {
         String encoded = codec.encodeDeliveryReport(report);
         if (socket.queueSize() + encoded.getBytes(StandardCharsets.UTF_8).length > MAX_SOCKET_QUEUE_BYTES
-                || !socket.send(encoded)) throw new IOException("Worker socket queue unavailable");
+                || !socket.send(encoded)) throw new StreamFailure("worker_delivery");
     }
 
     private synchronized void stop() {
@@ -240,9 +307,9 @@ final class StreamingWorker extends WebSocketListener {
         }
 
         void checkDeadline() throws IOException {
-            if (upstream.isCanceled() || System.currentTimeMillis() >= command.executeBeforeMillis() - RESULT_RESERVE_MILLIS) {
-                throw new IOException("Short SSE attempt ended");
-            }
+            if (System.currentTimeMillis() >= command.executeBeforeMillis() - RESULT_RESERVE_MILLIS)
+                throw new StreamFailure("execution_deadline");
+            if (upstream.isCanceled()) throw new StreamFailure("worker_cancelled");
         }
     }
 }

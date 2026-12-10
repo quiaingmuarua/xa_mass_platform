@@ -18,7 +18,7 @@ concurrency:
 env:
   XA_MASS_PYTHON_EXECUTABLE: python3
   XA_MASS_REDIS_EPHEMERAL: "true"
-  XA_MASS_DISTRIBUTION_VERSION: "4.17.0"
+  XA_MASS_DISTRIBUTION_VERSION: "4.18.0"
 
 jobs:
   changes:
@@ -38,6 +38,7 @@ jobs:
       candidate_distributions: ${{ steps.jobs.outputs.candidate_distributions }}
       candidate_preview: ${{ steps.jobs.outputs.candidate_preview }}
       android_apk: ${{ steps.jobs.outputs.android_apk }}
+      chat_provider: ${{ steps.filter.outputs.chat_provider }}
       product_coexistence: ${{ steps.filter.outputs.product_coexistence }}
       sms_reception_preview: ${{ steps.filter.outputs.sms_reception_preview }}
     steps:
@@ -789,18 +790,102 @@ jobs:
         id: preview
         uses: ./.github/actions/prepare-preview
 
-      - name: Exercise the staged Chat page in Chromium
-        if: needs.changes.outputs.product_coexistence == 'true' || github.event_name == 'workflow_dispatch'
+  chat-provider:
+    name: Chat Provider
+    needs: [changes, candidate-preview]
+    if: needs.changes.outputs.chat_provider == 'true' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: ./.github/actions/setup-jvm
+        with:
+          gradle: 'false'
+      - uses: actions/setup-python@v7.0.0
+        with:
+          python-version: '3.13'
+      - name: Consume the selected Preview
+        uses: ./.github/actions/consume-preview
+        with:
+          artifact_name: ${{ needs.candidate-preview.outputs.artifact_name }}
+          artifact_attempt: ${{ needs.candidate-preview.outputs.artifact_attempt }}
+          commit: ${{ needs.candidate-preview.outputs.commit }}
+          sha256: ${{ needs.candidate-preview.outputs.sha256 }}
+          receipt: integrations/chat-preview/build/ci-provider/archive.json
+      - name: Verify the HTTP/SSE proof parser
         run: |
-          python -m pip install -r integrations/chat-preview/requirements.txt
-          python -m playwright install --with-deps chromium
-          python integrations/chat-preview/run_browser.py --smoke --redis-image redis:7.4.10 --output integrations/chat-preview/build/ci-source
-      - name: Upload safe Chat smoke verdict
+          python -m pip install -r distribution/server/requirements-preview.txt
+          python -m unittest discover -s integrations/chat-preview -p test_provider_proof.py
+      - name: Exercise the two-model Matching and Stop contract
+        run: >-
+          python integrations/chat-preview/run_provider_proof.py
+          --root distribution/server/build/preview/ci-unpacked/xa-mass-scenario-preview-0.1.0-preview
+          --reference-fixture
+          --output integrations/chat-preview/build/ci-provider/reference
+      - name: Cache the pinned Chat Provider image
+        uses: actions/cache@v6.1.0
+        id: image-cache
+        with:
+          path: ${{ runner.temp }}/xa-mass-chat-provider.tar
+          key: chat-provider-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('integrations/chat-preview/Dockerfile') }}
+      - name: Load or build the real Provider image
+        env:
+          CACHE_HIT: ${{ steps.image-cache.outputs.cache-hit }}
+        run: |
+          archive="$RUNNER_TEMP/xa-mass-chat-provider.tar"
+          if [[ "$CACHE_HIT" == 'true' ]]; then
+            docker load --input "$archive"
+          else
+            docker build --tag xa-mass/chat-provider:ci integrations/chat-preview
+            docker save --output "$archive" xa-mass/chat-provider:ci
+          fi
+      - name: Exercise a scheduled Chat turn over HTTP/SSE
+        run: >-
+          python integrations/chat-preview/run_provider_proof.py
+          --root distribution/server/build/preview/ci-unpacked/xa-mass-scenario-preview-0.1.0-preview
+          --provider-image xa-mass/chat-provider:ci
+          --output integrations/chat-preview/build/ci-provider
+      - name: Build the pinned 1.7B image for the GCP attachment
+        if: github.event_name == 'workflow_dispatch'
+        run: docker build --target qwen3-1.7b --tag xa-mass/chat-provider:release-1.7b integrations/chat-preview
+      - name: Observe both real Providers on the verified Preview
+        if: github.event_name == 'workflow_dispatch'
+        run: >-
+          python integrations/chat-preview/run_provider_proof.py
+          --root distribution/server/build/preview/ci-unpacked/xa-mass-scenario-preview-0.1.0-preview
+          --provider-image xa-mass/chat-provider:ci
+          --secondary-provider-image xa-mass/chat-provider:release-1.7b
+          --output integrations/chat-preview/build/ci-provider/dual
+      - name: Verify the Chat deployment and rollback contracts
+        run: python3 -m unittest discover -s distribution/server/src/test/python -p 'test_*upgrade_host.py' -v
+      - name: Assemble the versioned Chat companion directory
+        if: github.event_name == 'workflow_dispatch'
+        run: >-
+          python3 distribution/server/chat_reference.py
+          --preview distribution/server/build/preview/ci-unpacked/xa-mass-scenario-preview-0.1.0-preview
+          --preview-receipt integrations/chat-preview/build/ci-provider/archive.json
+          --commit "$GITHUB_SHA" --run-id "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT"
+          --version "$XA_MASS_DISTRIBUTION_VERSION" --image-small xa-mass/chat-provider:ci
+          --image-large xa-mass/chat-provider:release-1.7b --output build/chat-reference-deploy
+      - name: Retain the verified Chat deployment attachment
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: xa-mass-chat-reference-deploy-${{ github.run_attempt }}
+          path: build/chat-reference-deploy
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 30
+      - name: Upload safe Chat Provider evidence
         if: always()
         uses: actions/upload-artifact@v7.0.1
         with:
-          name: chat-preview-source-${{ github.run_attempt }}
-          path: integrations/chat-preview/build/ci-source/summary.json
+          name: chat-provider-proof-${{ github.run_attempt }}
+          path: |
+            integrations/chat-preview/build/ci-provider/archive.json
+            integrations/chat-preview/build/ci-provider/summary.json
+            integrations/chat-preview/build/ci-provider/reference/summary.json
+            integrations/chat-preview/build/ci-provider/dual/summary.json
           if-no-files-found: ignore
           retention-days: 7
 
@@ -847,6 +932,7 @@ jobs:
       - runtime-distribution
       - independent-consumer
       - candidate-preview
+      - chat-provider
       - product-coexistence
       - sms-reception-preview
       - docs-contract
@@ -879,6 +965,8 @@ jobs:
       INDEPENDENT_CONSUMER_RESULT: ${{ needs.independent-consumer.result }}
       CANDIDATE_PREVIEW_SELECTED: ${{ needs.changes.outputs.candidate_preview }}
       CANDIDATE_PREVIEW_RESULT: ${{ needs.candidate-preview.result }}
+      CHAT_PROVIDER_SELECTED: ${{ needs.changes.outputs.chat_provider }}
+      CHAT_PROVIDER_RESULT: ${{ needs.chat-provider.result }}
       PRODUCT_COEXISTENCE_SELECTED: ${{ needs.changes.outputs.product_coexistence }}
       PRODUCT_COEXISTENCE_RESULT: ${{ needs.product-coexistence.result }}
       SMS_RECEPTION_PREVIEW_SELECTED: ${{ needs.changes.outputs.sms_reception_preview }}
@@ -938,6 +1026,8 @@ jobs:
             "Independent Runtime Consumer" "$INDEPENDENT_CONSUMER_SELECTED" "$INDEPENDENT_CONSUMER_RESULT"
           check_lane \
             "Candidate Preview Archive" "$CANDIDATE_PREVIEW_SELECTED" "$CANDIDATE_PREVIEW_RESULT"
+          check_lane \
+            "Chat Provider" "$CHAT_PROVIDER_SELECTED" "$CHAT_PROVIDER_RESULT"
           check_lane \
             "Product Coexistence" "$PRODUCT_COEXISTENCE_SELECTED" "$PRODUCT_COEXISTENCE_RESULT"
           check_lane \

@@ -1,0 +1,85 @@
+from email.message import Message
+import hashlib
+import io
+import json
+import time
+import unittest
+
+from run_provider_proof import ProofFailure, check_chat_stream, check_provider_stream
+
+
+class Stream(io.BytesIO):
+    status = 200
+
+    def __init__(self, *frames):
+        super().__init__("\n\n".join((*frames, "")).encode("utf-8") + b"\n")
+        self.headers = Message()
+        self.headers["Content-Type"] = "text/event-stream"
+        self.headers["X-XA-Message-Id"] = "proof-item"
+
+
+def chat_frame(event, payload):
+    return f"event: {event}\ndata: {json.dumps(payload, ensure_ascii=False)}"
+
+
+ADMITTED = chat_frame("trace", {"stage": "admitted", "atMs": 1})
+BOUND = chat_frame("trace", {"stage": "worker_bound", "atMs": 2, "workerId": "preview-worker"})
+
+
+def verified_chat(*frames):
+    return check_chat_stream(Stream(ADMITTED, BOUND, *frames), {"preview-worker"}, time.monotonic(),
+                             provider_id="provider-a")
+
+
+class ProviderProofTest(unittest.TestCase):
+    def test_provider_stream_requires_both_text_and_a_terminal_marker(self):
+        delta = 'data: {"choices":[{"delta":{"content":"hello"}}]}'
+        self.assertEqual(1, check_provider_stream(Stream(": ping", delta, "data: [DONE]")))
+        for stream in (Stream(delta), Stream("data: [DONE]")):
+            with self.subTest(stream=stream.getvalue()), self.assertRaisesRegex(ProofFailure, "text and DONE"):
+                check_provider_stream(stream)
+
+    def test_chat_completion_checks_utf8_bytes_sha256_and_preview_worker(self):
+        data = chat_frame("data", {"seq": 1, "data": "你好"})
+        content = "你好".encode("utf-8")
+        receipt = {"lastSeq": 1, "bytes": len(content), "sha256": hashlib.sha256(content).hexdigest(),
+                   "workerId": "preview-worker"}
+        verdict = verified_chat(data, chat_frame("complete", receipt))
+        self.assertEqual(("complete", 1, 6, "preview-worker"),
+                         (verdict["outcome"], verdict["chunks"], verdict["bytes"], verdict["workerId"]))
+        for field, bad_value in (("lastSeq", 2), ("bytes", 2), ("sha256", "0" * 64), ("workerId", "other-worker")):
+            with self.subTest(field=field), self.assertRaisesRegex(ProofFailure, "receipt disagrees"):
+                verified_chat(data, chat_frame("complete", dict(receipt, **{field: bad_value})))
+
+    def test_chat_distinguishes_observed_incomplete_turn_from_bad_stream(self):
+        data = chat_frame("data", {"seq": 1, "data": "prefix"})
+        for reason in ("deadline", "upstream_failed"):
+            with self.subTest(reason=reason):
+                verdict = verified_chat(data, chat_frame("error", {"reason": reason}))
+                self.assertEqual(("incomplete", reason, 1), (verdict["outcome"], verdict["reason"], verdict["chunks"]))
+        with self.assertRaisesRegex(ProofFailure, "without a terminal event"):
+            verified_chat(data)
+        with self.assertRaisesRegex(ProofFailure, "out of sequence"):
+            verified_chat(chat_frame("data", {"seq": 3, "data": "prefix"}))
+        with self.assertRaisesRegex(ProofFailure, "unexpected event or failure"):
+            verified_chat(data, chat_frame("error", {"reason": "receipt"}))
+
+    def test_chat_failure_trace_keeps_status_without_counting_it_as_content(self):
+        response = {"stage": "upstream_response", "atMs": 20, "workerId": "preview-worker",
+                    "provider": "provider-a", "status": 503}
+        failure = {"stage": "worker_failure", "atMs": 20, "workerId": "preview-worker",
+                   "provider": "provider-a", "cause": "http_status"}
+        terminal = chat_frame("error", {"reason": "upstream_failed"})
+        result = verified_chat(chat_frame("trace", response), chat_frame("trace", failure), terminal)
+        self.assertEqual((0, 503, "http_status"),
+                         (result["chunks"], result["trace"]["upstream_response"]["status"],
+                          result["trace"]["worker_failure"]["cause"]))
+        for field, bad_value in (("provider", "provider-b"), ("workerId", "other-worker")):
+            with self.subTest(field=field), self.assertRaisesRegex(ProofFailure, "different Worker or Provider"):
+                verified_chat(chat_frame("trace", dict(response, **{field: bad_value})), terminal)
+        with self.assertRaisesRegex(ProofFailure, "malformed or duplicate"):
+            verified_chat(chat_frame("trace", dict(response, streamId="private-token")), terminal)
+
+
+if __name__ == "__main__":
+    unittest.main()

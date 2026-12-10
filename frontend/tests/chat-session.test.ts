@@ -1,25 +1,49 @@
 import { describe, expect, it, vi } from "vitest";
-import { createChatSession, contextFor, type Turn } from "@/chat/session";
-import type { ChatSource, Message } from "@/chat/source";
+import { createChatSession, contextFor } from "@/chat/session";
+import {
+  ChatStreamError,
+  utf8Bytes,
+  type ChatSource,
+  type Message
+} from "@/chat/source";
 
-function fixture() {
+function fixture(autoAdmit = true) {
+  const models = ["qwen3-0.6b", "qwen3-1.7b"];
   const runs: {
+    model: string;
     messages: Message[];
     signal: AbortSignal;
+    admit: () => void;
     append: (text: string) => void;
     finish: () => void;
-    fail: () => void;
+    fail: (reason?: string) => void;
   }[] = [];
   const source: ChatSource = {
-    available: async () => true,
-    stream: (_id, messages, signal, append) =>
+    catalog: async () => ({ models, defaultModel: models[0]! }),
+    stream: (id, model, messages, signal, observe) =>
       new Promise((resolve, reject) => {
+        const admit = () =>
+          observe({ type: "http", status: 200, messageId: "item-" + id });
+        if (autoAdmit) admit();
+        let seq = 0;
+        let bytes = 0;
         runs.push({
+          model,
           messages,
           signal,
-          append,
-          finish: resolve,
-          fail: () => reject(new Error())
+          admit,
+          append(text) {
+            bytes += utf8Bytes(text);
+            observe({ type: "data", seq: ++seq, text });
+          },
+          finish: () =>
+            resolve({
+              workerId: "worker-receipt",
+              lastSeq: seq,
+              bytes,
+              sha256: "a".repeat(64)
+            }),
+          fail: (reason = "upstream_failed") => reject(new ChatStreamError(reason))
         });
       }),
     cancel: vi.fn(async () => {})
@@ -35,6 +59,8 @@ describe("browser-memory conversations", () => {
     const a = session.current.value;
     a.draft = "blue";
     const first = session.send();
+    a.model = "qwen3-1.7b";
+    expect(a.turns[0]?.model).toBe("qwen3-0.6b");
     a.draft = "next blue question";
     // One call per conversation, even when a second draft is ready.
     await session.send();
@@ -58,6 +84,15 @@ describe("browser-memory conversations", () => {
     session.selected.value = a.id;
     expect(session.current.value.draft).toBe("next blue question");
     const next = session.send();
+    expect(runs.map((run) => run.model)).toEqual([
+      "qwen3-0.6b",
+      "qwen3-0.6b",
+      "qwen3-1.7b"
+    ]);
+    expect(a.turns[0]?.trace.receipt?.workerId).toBe("worker-receipt");
+    expect(session.inspected.value?.id).toBe(a.turns[1]?.id);
+    session.inspect(a.turns[0]!);
+    expect(session.inspected.value?.trace.receivedBytes).toBe(5);
     expect(runs[2]!.messages).toEqual([
       { role: "user", content: "blue" },
       { role: "assistant", content: "blue." },
@@ -78,12 +113,18 @@ describe("browser-memory conversations", () => {
     const stopped = conversation.turns[0]!;
     session.stop(stopped);
     session.stop(stopped);
-    runs[0]!.append("late data");
-    runs[0]!.finish();
+    expect(stopped.status).toBe("streaming");
+    runs[0]!.fail("cancelled");
     await first;
-    expect(runs[0]!.signal.aborted).toBe(true);
+    expect(runs[0]!.signal.aborted).toBe(false);
     expect(source.cancel).toHaveBeenCalledExactlyOnceWith(stopped.id);
-    expect(stopped).toMatchObject({ reply: "prefix", status: "stopped" });
+    expect(stopped).toMatchObject({
+      reply: "prefix",
+      status: "stopped",
+      reason: "cancelled"
+    });
+    expect(stopped.trace.stop?.confirmation).toBe("acknowledged");
+    expect(stopped.trace.receivedBytes).toBe(6);
 
     conversation.draft = "again";
     const second = session.send();
@@ -92,9 +133,51 @@ describe("browser-memory conversations", () => {
     runs[1]!.fail();
     await second;
     expect(conversation.turns[1]?.status).toBe("incomplete");
+    expect(conversation.turns[1]?.reason).toBe("upstream_failed");
+    expect(conversation.turns[1]?.trace.http?.messageId).toMatch(/^item-/);
     expect(contextFor(conversation.turns, "another")).toEqual([
       { role: "user", content: "another" }
     ]);
+  });
+
+  it("defers an immediate Stop until admission and preserves a completed receipt if Stop loses the race", async () => {
+    const { session, runs, source } = fixture(false);
+    await session.load();
+    session.current.value.draft = "one turn";
+    const reply = session.send();
+    const turn = session.current.value.turns[0]!;
+    session.stop(turn);
+    expect(source.cancel).not.toHaveBeenCalled();
+    expect(turn.trace.stop?.confirmation).toBe("waiting");
+    runs[0]!.admit();
+    expect(source.cancel).toHaveBeenCalledExactlyOnceWith(turn.id);
+    runs[0]!.append("finished");
+    runs[0]!.finish();
+    await reply;
+    expect(turn).toMatchObject({ reply: "finished", status: "complete" });
+    expect(turn.trace.stop?.confirmation).toBe("acknowledged");
+  });
+
+  it("records an unconfirmed terminal when Stop gets a response and the stream stays open", async () => {
+    const { session, runs, source } = fixture();
+    vi.useFakeTimers();
+    try {
+      await session.load();
+      session.current.value.draft = "wait for Stop";
+      const reply = session.send();
+      const turn = session.current.value.turns[0]!;
+      session.stop(turn);
+      await vi.advanceTimersByTimeAsync(6000);
+      expect(turn.trace.stop?.confirmation).toBe("acknowledged");
+      expect(runs[0]!.signal.aborted).toBe(true);
+      expect(turn).toMatchObject({ status: "incomplete", reason: "stop_unconfirmed" });
+      expect(source.cancel).toHaveBeenCalledExactlyOnceWith(turn.id);
+      runs[0]!.fail("cancelled");
+      await reply;
+      expect(turn.reason).toBe("stop_unconfirmed");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("disposes all active calls and ignores stale chunks after logout, including from a previous conversation", async () => {
@@ -118,12 +201,14 @@ describe("browser-memory conversations", () => {
   });
 
   it("trims oldest complete pairs by count and UTF-8 size without splitting a turn", () => {
-    const turns: Turn[] = Array.from({ length: 10 }, (_, i) => ({
-      id: String(i),
-      prompt: "p" + i,
-      reply: "a" + i,
-      status: "complete"
-    }));
+    const turns: Parameters<typeof contextFor>[0] = Array.from(
+      { length: 10 },
+      (_, i) => ({
+        prompt: "p" + i,
+        reply: "a" + i,
+        status: "complete"
+      })
+    );
     const limited = contextFor(turns, "current");
     expect(limited).toHaveLength(17);
     expect(limited[0]?.content).toBe("p2");

@@ -3,12 +3,32 @@
   "cases": [
     {
       "path": "integrations/chat-preview/run_browser.py",
-      "lanes": ["product_coexistence"],
-      "reason": "The real Chromium conversation, Worker identity and Redis privacy witness consume the candidate Preview."
+      "lanes": [],
+      "reason": "The controlled Chromium diagnostic is available during development."
+    },
+    {
+      "path": "integrations/chat-preview/Dockerfile",
+      "lanes": ["chat_provider"],
+      "reason": "The pinned real inference image is exercised against the verified Preview."
+    },
+    {
+      "path": "integrations/chat-preview/run_provider_proof.py",
+      "lanes": ["chat_provider"],
+      "reason": "The HTTP/SSE proof exercises same-group model matching, cancellation and actual Provider inference."
+    },
+    {
+      "path": "distribution/server/chat_upstream.py",
+      "lanes": ["chat_provider", "product_coexistence", "runtime_distribution", "sms_reception_preview"],
+      "reason": "The two-model HTTP/SSE contract uses the Preview's controlled completions fixture."
+    },
+    {
+      "path": "frontend/src/chat/ChatPage.vue",
+      "lanes": ["frontend"],
+      "reason": "Chat page changes select the Frontend checks and use browser interaction during development."
     },
     {
       "path": "scenarios/chat-jvm/build.gradle",
-      "lanes": ["jvm_contracts", "runtime_boundary", "product_coexistence"],
+      "lanes": ["chat_provider", "jvm_contracts", "runtime_boundary"],
       "reason": "Chat assembly and the shared short-stream execution path are exercised by JVM, Runtime and Preview checks."
     },
     {
@@ -553,6 +573,7 @@
       "path": "run_local_runtime.py",
       "lanes": [
         "android_emulator",
+        "chat_provider",
         "frontend",
         "jvm_contracts",
         "product_coexistence",
@@ -574,6 +595,7 @@
     {
       "path": ".github/workflows/proof-ci.yml",
       "lanes": [
+        "chat_provider",
         "jvm_contracts",
         "redis_owner",
         "runtime_boundary",
@@ -592,6 +614,7 @@
     {
       "path": ".github/proof-paths.yml",
       "lanes": [
+        "chat_provider",
         "jvm_contracts",
         "redis_owner",
         "runtime_boundary",
@@ -610,6 +633,7 @@
     {
       "path": "distribution/server/build.gradle",
       "lanes": [
+        "chat_provider",
         "jvm_contracts",
         "redis_owner",
         "runtime_boundary",
@@ -766,10 +790,9 @@
     {
       "path": "frontend/src/layouts/ConsoleLayout.vue",
       "lanes": [
-        "frontend",
-        "product_coexistence"
+        "frontend"
       ],
-      "reason": "The shared login and navigation shell participates in the real Chat browser lifecycle."
+      "reason": "Frontend checks cover the shared login and navigation shell."
     },
     {
       "path": "server_boot_jvm/src/main/java/com/xa/mass/serverboot/ConsoleFrontendConfiguration.java",
@@ -817,6 +840,7 @@
       "path": "server_boot_jvm/src/main/java/com/xa/mass/serverboot/PreviewConfiguration.java",
       "lanes": [
         "android_emulator",
+        "chat_provider",
         "jvm_contracts",
         "product_coexistence",
         "redis_owner",
@@ -847,6 +871,7 @@
     {
       "path": "distribution/server/run_preview.py",
       "lanes": [
+        "chat_provider",
         "product_coexistence",
         "sms_reception_preview"
       ],
@@ -855,6 +880,7 @@
     {
       "path": "server_boot_jvm/src/main/resources/application-preview.yaml",
       "lanes": [
+        "chat_provider",
         "runtime_distribution",
         "product_coexistence",
         "sms_reception_preview"
@@ -907,6 +933,7 @@
     {
       "path": "server_boot_jvm/src/main/java/com/xa/mass/serverboot/ServerBootConfiguration.java",
       "lanes": [
+        "chat_provider",
         "jvm_contracts",
         "redis_owner",
         "runtime_boundary",
@@ -964,6 +991,7 @@
     {
       "path": "distribution/server/requirements-preview.txt",
       "lanes": [
+        "chat_provider",
         "product_coexistence",
         "runtime_distribution",
         "sms_reception_preview"
@@ -1525,6 +1553,7 @@
       "path": "distribution/archive_tools.py",
       "lanes": [
         "android_consumer",
+        "chat_provider",
         "runtime_distribution",
         "independent_consumer",
         "product_coexistence",
@@ -1580,6 +1609,7 @@
       "path": "distribution/server/local_runtime.py",
       "lanes": [
         "android_emulator",
+        "chat_provider",
         "product_coexistence",
         "runtime_distribution",
         "sms_reception_preview"
@@ -1647,6 +1677,7 @@
     {
       "path": ".github/actions/prepare-preview/action.yml",
       "lanes": [
+        "chat_provider",
         "product_coexistence",
         "sms_reception_preview"
       ],
@@ -1655,6 +1686,7 @@
     {
       "path": ".github/actions/consume-preview/action.yml",
       "lanes": [
+        "chat_provider",
         "product_coexistence",
         "sms_reception_preview"
       ],
@@ -1663,6 +1695,7 @@
     {
       "path": "distribution/preview_candidate.py",
       "lanes": [
+        "chat_provider",
         "product_coexistence",
         "sms_reception_preview"
       ],

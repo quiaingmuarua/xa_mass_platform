@@ -24,6 +24,7 @@ import java.util.Base64;
 import java.util.Collections;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -36,6 +37,7 @@ import org.springframework.core.io.ClassPathResource;
 import org.springframework.core.io.Resource;
 import org.springframework.core.io.ResourceLoader;
 import org.springframework.stereotype.Service;
+import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 
 /**
@@ -58,6 +60,7 @@ public final class UserDirectory implements AutoCloseable {
 
     private final ProjectDirectory projects;
     private final UserDirectoryStore store;
+    private final Map<String, Role> effectiveRoles;
     private volatile Snapshot snapshot;
     private boolean closed;
 
@@ -66,7 +69,16 @@ public final class UserDirectory implements AutoCloseable {
             @Value("${xa.mass.users.seed:}") String seed,
             @Value("${xa.mass.users.require-configured-seed:false}") boolean requireConfiguredSeed,
             ProjectDirectory projects,
-            @Autowired(required = false) @Nullable ControlPlaneDatabase controlPlane) throws IOException {
+            @Autowired(required = false) @Nullable ControlPlaneDatabase controlPlane,
+            @Value("${xa.mass.users.role-permission-grants-json:}") String deploymentGrants) throws IOException {
+        this(projects, selectStore(mapper, resources, seed, requireConfiguredSeed, controlPlane),
+                deploymentGrants.isBlank() ? Map.of()
+                        : mapper.readValue(deploymentGrants, new TypeReference<Map<String, List<String>>>() {}));
+    }
+
+    public UserDirectory(ObjectMapper mapper, ResourceLoader resources, String seed,
+            boolean requireConfiguredSeed, ProjectDirectory projects, @Nullable ControlPlaneDatabase controlPlane)
+            throws IOException {
         this(projects, selectStore(mapper, resources, seed, requireConfiguredSeed, controlPlane));
     }
 
@@ -94,6 +106,11 @@ public final class UserDirectory implements AutoCloseable {
 
     /** Package-local primary constructor used by public factories and persistence fault proofs. */
     UserDirectory(ProjectDirectory projects, UserDirectoryStore store) throws IOException {
+        this(projects, store, Map.of());
+    }
+
+    UserDirectory(ProjectDirectory projects, UserDirectoryStore store, Map<String, List<String>> deploymentGrants)
+            throws IOException {
         this.projects = Objects.requireNonNull(projects, "projects");
         this.store = Objects.requireNonNull(store, "store");
         try {
@@ -104,6 +121,7 @@ public final class UserDirectory implements AutoCloseable {
                 return toSeed(validated.roles().values(), validated.users().values());
             });
             this.snapshot = Objects.requireNonNull(loaded[0], "User directory store did not return a validated seed");
+            this.effectiveRoles = applyDeploymentGrants(this.snapshot.roles(), deploymentGrants);
         } catch (IOException | RuntimeException | Error failure) {
             try {
                 store.close();
@@ -114,8 +132,29 @@ public final class UserDirectory implements AutoCloseable {
         }
     }
 
+    private static Map<String, Role> applyDeploymentGrants(Map<String, Role> roles,
+            Map<String, List<String>> grants) {
+        if (grants == null) {
+            throw new IllegalArgumentException("Deployment role permission grants require a JSON object");
+        }
+        var effective = new LinkedHashMap<>(roles);
+        for (var entry : grants.entrySet()) {
+            var role = roles.get(entry.getKey());
+            var additions = entry.getValue();
+            if (role == null || additions == null || additions.stream()
+                    .anyMatch(permission -> permission == null || !permission.matches("[a-z][a-z0-9.-]{0,79}"))) {
+                throw new IllegalArgumentException("Invalid deployment role permission grant");
+            }
+            var permissions = new LinkedHashSet<>(role.permissions());
+            permissions.addAll(additions);
+            effective.put(role.id(), new Role(role.id(), role.label(), List.copyOf(permissions),
+                    role.taskScope(), role.projectScope(), role.home()));
+        }
+        return Collections.unmodifiableMap(effective);
+    }
+
     public synchronized List<Role> roles() {
-        return List.copyOf(snapshot.roles().values());
+        return List.copyOf(effectiveRoles.values());
     }
 
     public synchronized List<UserView> users() {
@@ -137,7 +176,7 @@ public final class UserDirectory implements AutoCloseable {
         if (entry == null) {
             return null;
         }
-        return TaskCaller.fromDirectory(entry.user(), snapshot.roles().get(entry.user().role()));
+        return TaskCaller.fromDirectory(entry.user(), effectiveRoles.get(entry.user().role()));
     }
 
     /** One request's immutable identity and grants, resolved from its access key under the same gate as writes. */
@@ -150,7 +189,7 @@ public final class UserDirectory implements AutoCloseable {
             throw unauthenticated();
         }
         var entry = snapshot.users().get(userId);
-        return TaskCaller.fromDirectory(entry.user(), snapshot.roles().get(entry.user().role()));
+        return TaskCaller.fromDirectory(entry.user(), effectiveRoles.get(entry.user().role()));
     }
 
     /** The authenticated caller's current directory record and role grants. */
@@ -160,7 +199,7 @@ public final class UserDirectory implements AutoCloseable {
             throw unauthenticated();
         }
         var user = entry.user();
-        return new CurrentUser(user.userId(), user.displayName(), snapshot.roles().get(user.role()), user.projectIds(),
+        return new CurrentUser(user.userId(), user.displayName(), effectiveRoles.get(user.role()), user.projectIds(),
                 user.workerProvider());
     }
 

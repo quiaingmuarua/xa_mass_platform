@@ -18,7 +18,7 @@ def prerequisites(lanes: set[str]) -> dict[str, bool]:
     return {
         "android_apk": apk,
         "candidate_distributions": apk or bool(lanes & {"independent_consumer", "runtime_distribution"}),
-        "candidate_preview": bool(lanes & {"product_coexistence", "sms_reception_preview"}),
+        "candidate_preview": bool(lanes & {"chat_provider", "product_coexistence", "sms_reception_preview"}),
     }
 
 

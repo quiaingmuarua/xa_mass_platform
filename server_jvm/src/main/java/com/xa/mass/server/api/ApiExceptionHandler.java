@@ -7,6 +7,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolationException;
 import java.util.Objects;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -30,7 +31,7 @@ public final class ApiExceptionHandler {
     ) {
         HttpStatus status = statusFor(error.errorCode());
         recordError(error.errorCode(), status.value());
-        var response = ResponseEntity.status(status);
+        var response = ResponseEntity.status(status).contentType(MediaType.APPLICATION_JSON);
         if (error.errorCode() == ServerErrorCode.UNAUTHENTICATED) response.header("WWW-Authenticate", "Bearer");
         return response.body(
                 new ApiErrorResponse(
@@ -53,7 +54,7 @@ public final class ApiExceptionHandler {
             HttpServletRequest request
     ) {
         recordError(ServerErrorCode.MALFORMED_REQUEST, HttpStatus.BAD_REQUEST.value());
-        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST).contentType(MediaType.APPLICATION_JSON).body(
                 new ApiErrorResponse(
                         ServerErrorCode.MALFORMED_REQUEST.code(),
                         ServerErrorCode.MALFORMED_REQUEST.defaultMessage(),
