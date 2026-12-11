@@ -58,8 +58,10 @@ def installed_proof(a, installed, manifest):
                         await_ready(base)
                         cid=subprocess.check_output(["docker","compose","-p","xa-mass-llm","-f","/opt/xa-mass-llm-worker/compose.json",
                                                      "ps","-q",k],text=True).strip()
-                        image=subprocess.check_output(["docker","inspect","--format","{{.Image}}",cid],text=True).strip()
-                        kit.need(image==kit.loaded(manifest["images"][k]),"Running container did not use verified archive")
+                        container, = json.loads(subprocess.check_output(["docker","inspect",cid]))
+                        im=manifest["images"][k]
+                        kit.need(container["Config"]["Image"]==im["tag"],"Wrong Provider reference on running container")
+                        image=kit.loaded(im, container["Image"])
                         proof["providers"][model]={"imageId":image};containers[model]=cid
                     def connected():
                         status = subprocess.run(["sudo","-n","cat","/run/xa-mass-llm-worker/status.json"],capture_output=True)

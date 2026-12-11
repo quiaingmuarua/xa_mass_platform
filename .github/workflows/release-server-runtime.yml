@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   release:
-    name: Promote verified ZIPs to Draft
+    name: Promote verified release assets to Draft
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -34,4 +34,4 @@ jobs:
           --commit "$(git rev-parse HEAD)"
       - name: Summarize draft
         run: |
-          echo "Draft prepared from the complete manual Proof ZIPs; publish after consumer acceptance." >> "$GITHUB_STEP_SUMMARY"
+          echo "Draft assembled from the exact assets exercised by complete manual Proof." >> "$GITHUB_STEP_SUMMARY"

@@ -133,6 +133,22 @@ class ReleasePromotionTest(unittest.TestCase):
         self.assertEqual(1, selected["chat_producer_attempt"])
         self.assertEqual(3, len(published))
 
+    def test_standalone_release_consumes_the_original_export_and_preview_attempts(self):
+        version = "4.19.0"
+        run = dict(id=24, chat_producer_attempt=2, chat_consumer_attempt=3, preview_producer_attempt=1)
+        names = [release.chat.host_name(version), *(release.chat.image_name(version, model)
+                 for model, _, _ in release.chat.MODELS.values())]
+        evidence = dict(passed=True, version=version, gitCommit=self.commit, files={n: "f"*64 for n in names},
+                        proof=dict(runId=24, producerAttempt=2, previewAttempt=1))
+        def download(*args):
+            self.assertIn("xa-mass-chat-release-proof-3", args)
+            (Path(args[-1])/"release-proof.json").write_text(json.dumps(evidence))
+        with patch.object(release, "gh", side_effect=download):
+            self.assertEqual(evidence, release.chat_evidence(self.repository, run, version, self.commit))
+            evidence["proof"]["producerAttempt"] = 3
+            with self.assertRaisesRegex(ValueError, "original attempts"):
+                release.chat_evidence(self.repository, run, version, self.commit)
+
     def test_archive_version_sha_and_schema_are_verified(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "runtime.zip"

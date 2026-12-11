@@ -727,13 +727,14 @@ describes how standalone manual scenarios obtain their inputs.
 
 The [Release validator](.github/scripts/prepare_release.py) selects the latest
 manual Proof CI run in the same repository for the release SHA. Its current
-attempt must cover all 18 required top-level job names, including Chat Provider and both candidate
-archive producers and Independent Runtime Consumer. Every job returned for that
+attempt must include Chat Provider, Chat Release Consumer, both candidate archive producers,
+Independent Runtime Consumer and the other required jobs. Every job returned for that
 attempt must have completed successfully. After a partial rerun the validator
-traces Candidate Distribution Archives to the attempt that produced the ZIPs.
+traces each producer and the independent Chat release consumer to their original attempts.
 The [tag workflow](.github/workflows/release-server-runtime.yml) prepares a
-Draft Release with those exact Runtime, Worker SDK and Worker Simulator ZIPs
-and their three SHA256 files. Publication follows consumer acceptance.
+Draft Release with those exact Runtime, Worker SDK, Worker Simulator and LLM Worker Host ZIPs,
+the two fixed Provider image archives and a SHA256 sidecar for each asset. Publication follows
+consumer acceptance. Installing the Worker on a separate machine uses only the Host ZIP and the two images.
 
 CI does not retry failed proofs. Evidence artifacts contain IDs, relation sets,
 counts, state timelines and process logs, never full Worker payloads,

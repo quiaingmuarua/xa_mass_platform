@@ -32,9 +32,10 @@ def command(*args):
     return subprocess.run(args, check=True)
 
 
-def loaded_image(image):
+def loaded_image(image, reference=None):
     """A containerd image index and a classic Docker image ID can name the same imported config."""
-    item, = json.loads(subprocess.check_output(["docker", "image", "inspect", image["tag"]]))
+    reference = reference or image["tag"]
+    item, = json.loads(subprocess.check_output(["docker", "image", "inspect", reference]))
     if (item["Os"], item["Architecture"]) != ("linux", "amd64"):
         raise ValueError("Loaded Provider is not linux/amd64")
     local = item["Id"]
@@ -45,7 +46,7 @@ def loaded_image(image):
         return local
     # Some engines rewrite the index on import. Read the config actually attached to the local tag.
     with tempfile.TemporaryFile() as exported:
-        subprocess.run(["docker", "image", "save", image["tag"]], stdout=exported, check=True)
+        subprocess.run(["docker", "image", "save", reference], stdout=exported, check=True)
         exported.seek(0)
         with tarfile.open(fileobj=exported, mode="r:") as image_tar:
             manifest, = json.load(image_tar.extractfile("manifest.json"))
