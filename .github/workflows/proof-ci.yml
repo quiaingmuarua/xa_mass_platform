@@ -18,7 +18,7 @@ concurrency:
 env:
   XA_MASS_PYTHON_EXECUTABLE: python3
   XA_MASS_REDIS_EPHEMERAL: "true"
-  XA_MASS_DISTRIBUTION_VERSION: "4.18.0"
+  XA_MASS_DISTRIBUTION_VERSION: "4.19.0"
 
 jobs:
   changes:
@@ -792,6 +792,8 @@ jobs:
 
   chat-provider:
     name: Chat Provider
+    outputs:
+      release_attempt: ${{ steps.release.outputs.attempt }}
     needs: [changes, candidate-preview]
     if: needs.changes.outputs.chat_provider == 'true' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
@@ -816,6 +818,7 @@ jobs:
         run: |
           python -m pip install -r distribution/server/requirements-preview.txt
           python -m unittest discover -s integrations/chat-preview -p test_provider_proof.py
+          python -m unittest discover -s distribution/server/src/test/python -p test_chat_host_release.py -v
           sudo apt-get update -qq
           sudo apt-get install -y nginx openssl
           python integrations/chat-preview/candidate_host.py \
@@ -851,18 +854,9 @@ jobs:
           --root distribution/server/build/preview/ci-unpacked/xa-mass-scenario-preview-0.1.0-preview
           --provider-image xa-mass/chat-provider:ci
           --output integrations/chat-preview/build/ci-provider
-      - name: Build the pinned 1.7B image for the GCP attachment
+      - name: Build the pinned 1.7B image for the release archives
         if: github.event_name == 'workflow_dispatch'
         run: docker build --target qwen3-1.7b --tag xa-mass/chat-provider:release-1.7b integrations/chat-preview
-      - name: Observe both real Providers on the verified Preview
-        if: github.event_name == 'workflow_dispatch'
-        run: >-
-          python integrations/chat-preview/run_provider_proof.py
-          --root distribution/server/build/preview/ci-unpacked/xa-mass-scenario-preview-0.1.0-preview
-          --provider-image xa-mass/chat-provider:ci
-          --secondary-provider-image xa-mass/chat-provider:release-1.7b
-          --candidate-host build/chat-host-candidate
-          --output integrations/chat-preview/build/ci-provider/dual
       - name: Retain the exercised standalone Host
         uses: actions/upload-artifact@v7.0.1
         with:
@@ -872,7 +866,7 @@ jobs:
           retention-days: 14
       - name: Verify the Chat deployment and rollback contracts
         run: python3 -m unittest discover -s distribution/server/src/test/python -p 'test_*upgrade_host.py' -v
-      - name: Assemble the versioned Chat companion directory
+      - name: Retain the existing optional co-located deployment
         if: github.event_name == 'workflow_dispatch'
         run: >-
           python3 distribution/server/chat_reference.py
@@ -881,12 +875,29 @@ jobs:
           --commit "$GITHUB_SHA" --run-id "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT"
           --version "$XA_MASS_DISTRIBUTION_VERSION" --image-small xa-mass/chat-provider:ci
           --image-large xa-mass/chat-provider:release-1.7b --output build/chat-reference-deploy
-      - name: Retain the verified Chat deployment attachment
+      - uses: actions/upload-artifact@v7.0.1
         if: github.event_name == 'workflow_dispatch'
-        uses: actions/upload-artifact@v7.0.1
         with:
           name: xa-mass-chat-reference-deploy-${{ github.run_attempt }}
           path: build/chat-reference-deploy
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 30
+      - name: Assemble the immutable Host and two independent image archives
+        id: release
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          python3 distribution/server/chat_host_release.py --candidate build/chat-host-candidate \
+            --commit "$GITHUB_SHA" --run-id "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT" \
+            --version "$XA_MASS_DISTRIBUTION_VERSION" --image-small xa-mass/chat-provider:ci \
+            --image-large xa-mass/chat-provider:release-1.7b --output build/chat-release-assets
+          echo "attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+      - name: Retain versioned Chat assets for the fresh runner and Draft
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: xa-mass-chat-release-${{ github.run_attempt }}
+          path: build/chat-release-assets
           compression-level: 0
           if-no-files-found: error
           retention-days: 30
@@ -899,9 +910,52 @@ jobs:
             integrations/chat-preview/build/ci-provider/archive.json
             integrations/chat-preview/build/ci-provider/summary.json
             integrations/chat-preview/build/ci-provider/reference/summary.json
-            integrations/chat-preview/build/ci-provider/dual/summary.json
           if-no-files-found: ignore
           retention-days: 7
+
+  chat-release-consumer:
+    name: Chat Release Consumer
+    needs: [candidate-preview, chat-provider]
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: ./.github/actions/setup-jvm
+        with:
+          gradle: 'false'
+      - uses: actions/setup-python@v7.0.0
+        with:
+          python-version: '3.13'
+      - uses: ./.github/actions/consume-preview
+        with:
+          artifact_name: ${{ needs.candidate-preview.outputs.artifact_name }}
+          artifact_attempt: ${{ needs.candidate-preview.outputs.artifact_attempt }}
+          commit: ${{ needs.candidate-preview.outputs.commit }}
+          sha256: ${{ needs.candidate-preview.outputs.sha256 }}
+          receipt: build/chat-release-preview.json
+      - uses: actions/download-artifact@v8.0.0
+        with:
+          name: xa-mass-chat-release-${{ needs.chat-provider.outputs.release_attempt }}
+          path: build/chat-release-assets
+      - name: Verify archived images and execute the released Host over TLS
+        env:
+          PRODUCER_ATTEMPT: ${{ needs.chat-provider.outputs.release_attempt }}
+        run: |
+          python -m pip install -r distribution/server/requirements-preview.txt
+          sudo apt-get update -qq && sudo apt-get install -y nginx openssl
+          python integrations/chat-preview/consume_release.py --assets build/chat-release-assets \
+            --root distribution/server/build/preview/ci-unpacked/xa-mass-scenario-preview-0.1.0-preview \
+            --receipt build/chat-release-preview.json --version "$XA_MASS_DISTRIBUTION_VERSION" \
+            --commit "$GITHUB_SHA" --run-id "$GITHUB_RUN_ID" --producer-attempt "$PRODUCER_ATTEMPT" --output build/chat-release-consumer
+      - uses: actions/upload-artifact@v7.0.1
+        with:
+          name: xa-mass-chat-release-proof-${{ github.run_attempt }}
+          path: |
+            build/chat-release-consumer/release-proof.json
+            build/chat-release-consumer/dual/summary.json
+          if-no-files-found: error
+          retention-days: 30
 
   product-coexistence:
     name: Product Coexistence
@@ -947,6 +1001,7 @@ jobs:
       - independent-consumer
       - candidate-preview
       - chat-provider
+      - chat-release-consumer
       - product-coexistence
       - sms-reception-preview
       - docs-contract
@@ -981,6 +1036,7 @@ jobs:
       CANDIDATE_PREVIEW_RESULT: ${{ needs.candidate-preview.result }}
       CHAT_PROVIDER_SELECTED: ${{ needs.changes.outputs.chat_provider }}
       CHAT_PROVIDER_RESULT: ${{ needs.chat-provider.result }}
+      CHAT_RELEASE_RESULT: ${{ needs.chat-release-consumer.result }}
       PRODUCT_COEXISTENCE_SELECTED: ${{ needs.changes.outputs.product_coexistence }}
       PRODUCT_COEXISTENCE_RESULT: ${{ needs.product-coexistence.result }}
       SMS_RECEPTION_PREVIEW_SELECTED: ${{ needs.changes.outputs.sms_reception_preview }}
@@ -1042,6 +1098,7 @@ jobs:
             "Candidate Preview Archive" "$CANDIDATE_PREVIEW_SELECTED" "$CANDIDATE_PREVIEW_RESULT"
           check_lane \
             "Chat Provider" "$CHAT_PROVIDER_SELECTED" "$CHAT_PROVIDER_RESULT"
+          check_lane "Chat Release Consumer" "false" "$CHAT_RELEASE_RESULT"
           check_lane \
             "Product Coexistence" "$PRODUCT_COEXISTENCE_SELECTED" "$PRODUCT_COEXISTENCE_RESULT"
           check_lane \

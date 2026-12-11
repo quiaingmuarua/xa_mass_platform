@@ -124,13 +124,30 @@ class ReleasePromotionTest(unittest.TestCase):
         run = dict(self.run, id=17, run_attempt=1, run_started_at="2026-12-09T04:08:43Z")
         artifacts = [dict(name=f"xa-mass-{component}-1", expired=False) for component in release.COMPONENTS]
         with patch.object(release, "api", return_value=run), patch.object(release, "paged", side_effect=[[run], self.jobs, artifacts]):
-            with self.assertRaisesRegex(ValueError, "xa-mass-chat-reference-deploy-1"):
+            with self.assertRaisesRegex(ValueError, "xa-mass-chat-release-1"):
                 release.find_run(self.repository, self.commit)
-        artifacts.append(dict(name="xa-mass-chat-reference-deploy-1", expired=False))
+        artifacts.extend(dict(name=n,expired=False) for n in ("xa-mass-chat-release-1","xa-mass-chat-release-proof-1",
+                                                              "xa-mass-scenario-preview-1","xa-mass-chat-reference-deploy-1"))
         with patch.object(release, "api", return_value=run), patch.object(release, "paged", side_effect=[[run], self.jobs, artifacts]):
             selected, published = release.find_run(self.repository, self.commit)
         self.assertEqual(1, selected["chat_producer_attempt"])
         self.assertEqual(3, len(published))
+
+    def test_standalone_release_consumes_the_original_export_and_preview_attempts(self):
+        version = "4.19.0"
+        run = dict(id=24, chat_producer_attempt=2, chat_consumer_attempt=3, preview_producer_attempt=1)
+        names = [release.chat.host_name(version), *(release.chat.image_name(version, model)
+                 for model, _, _ in release.chat.MODELS.values())]
+        evidence = dict(passed=True, version=version, gitCommit=self.commit, files={n: "f"*64 for n in names},
+                        proof=dict(runId=24, producerAttempt=2, previewAttempt=1))
+        def download(*args):
+            self.assertIn("xa-mass-chat-release-proof-3", args)
+            (Path(args[-1])/"release-proof.json").write_text(json.dumps(evidence))
+        with patch.object(release, "gh", side_effect=download):
+            self.assertEqual(evidence, release.chat_evidence(self.repository, run, version, self.commit))
+            evidence["proof"]["producerAttempt"] = 3
+            with self.assertRaisesRegex(ValueError, "original attempts"):
+                release.chat_evidence(self.repository, run, version, self.commit)
 
     def test_archive_version_sha_and_schema_are_verified(self):
         with tempfile.TemporaryDirectory() as directory:

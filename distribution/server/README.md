@@ -4,7 +4,8 @@ This module owns Runtime and Scenario Preview ZIP delivery, frontend and
 documentation-site builds, diagnostic dictionaries, Preview process assembly
 and archive verification.
 
-The [4.18 release contract](RELEASE-4.18.md) covers the optional Chat Reference Workload.
+The [4.19 release contract](RELEASE-4.19.md) covers independent installation on a Worker machine.
+The [4.18 release contract](RELEASE-4.18.md) describes the existing co-located workload.
 The current Preview also produces a standalone [Chat Host candidate](../../integrations/chat-preview/README.md#standalone-candidate)
 from its verified ZIP. The released 4.18 installation retains its existing startup contract.
 Earlier contracts cover [4.17 public cutover](RELEASE-4.17.md), [4.16](RELEASE-4.16.md) and [4.15](RELEASE-4.15.md),
@@ -14,7 +15,8 @@ Earlier contracts cover [4.17 public cutover](RELEASE-4.17.md), [4.16](RELEASE-4
 [4.9](RELEASE-4.9.md),
 [4.8](RELEASE-4.8.md),
 [4.7](RELEASE-4.7.md), [4.6](RELEASE-4.6.md), [4.5](RELEASE-4.5.md), [4.4](RELEASE-4.4.md) and older release records. Current mechanisms remain in their Owners.
-A Release publishes three components: the Runtime, the Worker SDK and the Worker Simulator kit.
+The Release publishes the Runtime, Worker SDK, Worker Simulator and standalone Chat Host
+with two fixed reference Provider images.
 Use the [Release Preview guide](../../doc/guide/operations/deploy.md#release-preview)
 for GCP's role, deployment cadence and environment handoff rather than inferring
 a permanent compatibility obligation from one release's upgrade procedure.
@@ -226,7 +228,7 @@ against source and extracted Runtime, identified explicitly as a test capability
 
 For an already running consumer, building this repository does not replace its
 locked installation. A local candidate ZIP is acceptance output, not a published
-Release. Formal delivery separately follows the [target release contract](RELEASE-4.18.md):
+Release. Formal delivery separately follows the [target release contract](RELEASE-4.19.md):
 publish immutable artifacts, update the consumer's exact version/commit/checksums,
 resolve into a separate installation, and switch deliberately. Apply the target
 release's configuration and data instructions; when it requires a fresh Redis scope,

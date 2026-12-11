@@ -304,6 +304,10 @@ physical effects. State and permission edge cases remain Android Host tests.
   The controlled run checks legacy registrations, restart with a removed status file, one Provider
   starting late and one replica disconnecting. Evidence includes the exercised JAR digest, admitted
   model properties, verified Worker IDs and observed terminals.
+- **Release delivery.** Complete manual Proof packages the exact candidate Host JAR with the
+  single-machine installer. Chat Release Consumer downloads both image archives onto a fresh
+  runner and runs the same dual model workload. Its small receipt identifies the hashes promoted
+  to the [Host release](../../distribution/server/RELEASE-4.19.md).
 - **Required evidence.** Both HTTP/SSE runs consume the same verified Preview candidate. The
   controlled two-model run observes all three Workers' admitted model properties, exact Worker
   selection, cross-Worker history, an independent 1.7B turn during 0.6B contention and isolated

@@ -90,13 +90,20 @@ upstream requests. Recovery requires a completed turn on each expected replica. 
 available candidates or any bound execution still has to satisfy its full receipt contract.
 The complete manual lane runs both real models through the same installed bytes.
 
+## Released Host
+
+Install the [standalone Host release](../../distribution/server/RELEASE-4.19.md) on the Worker machine.
+The `Chat Release Consumer` loads both published-format image archives on a fresh runner and
+uses the JAR from the Host ZIP for the two real model runs. The consumer's proof binds the
+asset hashes to the verified Preview, commit and original producing attempt.
+
 ## Release Preview attachment
 
 A complete manual Proof builds and runs both pinned Providers with the verified
 Preview Host JAR. The Chat Provider job retains the versioned companion
 directory as an Actions artifact. Its manifest identifies the Preview and Chat
 producer attempts, every file checksum and both loaded Docker image IDs.
-The Release workflow continues to promote the existing distribution archives.
+The co-located attachment is separate from the standalone installation.
 Follow the [release activation contract](../../distribution/server/RELEASE-4.18.md)
 for using the Chat companion alongside the published Runtime.
 
