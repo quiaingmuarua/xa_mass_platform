@@ -23,14 +23,14 @@ def installed_proof(a, installed, manifest):
     unit = Path("/etc/systemd/system") / service
     cfg = Path("/etc/xa-mass-llm-worker")
     dropin = unit.with_name(service + ".d")
-    kit.need(not unit.exists() and not cfg.exists() and not dropin.exists() and
-             not Path("/opt/xa-mass-llm-worker").exists(), "Installation proof requires a clean machine")
     admin = lambda *args: subprocess.run(["sudo", "-n", *map(str, args)], check=True)
     creds = ("proof-worker", secrets.token_hex(25))
     marker = "release-chat-" + secrets.token_hex(12)
     proof = {"passed": False, "redis": {}, "providers": {}, "stage": "install"}
-    out = a.output / "dual"; out.mkdir()
+    out = a.output / "dual"
     try:
+        kit.need(not unit.exists() and not cfg.exists() and not dropin.exists() and
+                 not Path("/opt/xa-mass-llm-worker").exists(), "Installation proof requires a clean machine")
         with tempfile.TemporaryDirectory(prefix="chat-release-install-") as tmp:
             work = Path(tmp)
             with isolated_redis(work, "redis:7.4.10") as (redis, url), RedisWitness(redis, {
@@ -91,13 +91,17 @@ def installed_proof(a, installed, manifest):
 
 
 def consume(a):
+    a.output.mkdir(parents=True, exist_ok=False)
+    diagnostics = a.output / "dual"
+    diagnostics.mkdir()
+    # Input checks may fail before the installer can record its own stage.
+    (diagnostics / "summary.json").write_bytes(kit.encoded({"passed": False, "stage": "verify-release-assets"}) + b"\n")
     archive=a.assets/kit.host_name(a.version)
     m=kit.inspect_kit(archive,a.version,a.commit)
     source=json.loads(a.receipt.read_text())
     kit.need(source["passed"] and source["gitCommit"]==a.commit and
              (source["producerAttempt"],source["archiveSha256"])==(m["proof"]["previewAttempt"],m["proof"]["previewSha256"])
              and (a.run_id,a.producer_attempt)==(m["proof"]["runId"],m["proof"]["producerAttempt"]), "Preview or Producer differs")
-    a.output.mkdir(parents=True,exist_ok=False)
     with zipfile.ZipFile(archive) as z:z.extractall(a.output)
     installed=a.output/archive.stem
     for n in ("llm-worker.jar","worker.example.json"):

@@ -5,15 +5,40 @@ import json
 from pathlib import Path
 import tempfile
 import time
+from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 import zipfile
 
+import consume_release
 from run_provider_proof import ProofFailure, check_chat_stream, check_provider_stream
 from candidate_host import digest as file_digest, stage
 from local_providers import compose_environment
 
 
 class HostArtifactTest(unittest.TestCase):
+    def test_bad_release_archive_leaves_only_a_safe_stage(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            args = SimpleNamespace(assets=root, output=root / "out", version="4.19.0", commit="a" * 40)
+            (root / consume_release.kit.host_name(args.version)).write_bytes(b"synthetic-private-input")
+            with self.assertRaises(zipfile.BadZipFile):
+                consume_release.consume(args)
+            self.assertEqual({"passed": False, "stage": "verify-release-assets"},
+                             json.loads((args.output / "dual/summary.json").read_text()))
+            self.assertFalse((args.output / "release-proof.json").exists())
+
+    def test_install_precondition_failure_retains_diagnostics_without_exception_text(self):
+        with tempfile.TemporaryDirectory() as temp:
+            out = Path(temp)
+            (out / "dual").mkdir()
+            with patch.object(consume_release.kit, "need", side_effect=ValueError("synthetic-private-input")):
+                with self.assertRaises(ValueError):
+                    consume_release.installed_proof(SimpleNamespace(output=out), out, {})
+            summary = json.loads((out / "dual/summary.json").read_text())
+            self.assertEqual({"passed": False, "stage": "install", "providers": {}, "redis": {}}, summary)
+            self.assertFalse((out / "release-proof.json").exists())
+
     def test_compose_uses_only_ports_and_slots_from_host_config(self):
         config = json.loads(Path(__file__).with_name("worker.example.json").read_text())
         config["providers"]["provider-a"].update(maxParallel=1, apiKeys="private")

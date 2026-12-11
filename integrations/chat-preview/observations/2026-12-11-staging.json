@@ -1,0 +1,63 @@
+{
+  "observedAt": "2026-12-11T07:36:12.621306+00:00",
+  "workload": "Synthetic Chat turns through the staging HTTPS/SSE API",
+  "callerRole": "staging administrator",
+  "runtime": {
+    "publicApi": "https://staging.xamass.net",
+    "release": "v4.18.0",
+    "commit": "4cf563ea2b21fbb34b2a8b8df0cdb3238311a2b0",
+    "archiveSha256": "7cae8a9dfb42b60722375eb6638227e0b93fb08e62423ba5590f52eed7e194ea"
+  },
+  "workerHost": {
+    "instanceName": "test-mmccuu2",
+    "workerGateway": "https://workers-staging.xamass.net",
+    "release": "v4.19.0",
+    "commit": "d09bb03ac9a03b3edccc10cfcd04d64229d08dbb",
+    "archiveSha256": "36c71aa4e97a057d6826f8f1e1ad6893c0d7a4dde0b3fb7b967fe97066dc13c0",
+    "jarSha256": "53e2348fca936108785aa43576909bd30fbd1ebb93bca420ef0480643cd678d7"
+  },
+  "releaseProofUrl": "https://github.com/quiaingmuarua/xa_mass_platform/actions/runs/48730422749",
+  "models": {
+    "qwen3-0.6b": {
+      "provider": "provider-a",
+      "providerArchiveSha256": "aa8409c8f3554dcfc4c3712a02a341540b633bcc7bec2f6d3d473f8fa5d46a3b",
+      "runningImageId": "sha256:8485269a881c211d8c3c784a79823199843aeb9ed1e1a8ad7f6b25950279c60c",
+      "connectedMatchingWorkerIdSha256": [
+        "8bb5f270754011a2aeb88f25b2b8529d26a334bba82b46f4bfc3c4ecc5976bc6",
+        "4f4c01a6ccdff6e72064ef9d83d98d4587711e6045431ae119cd4e797514569d"
+      ],
+      "turn": {
+        "workerIdSha256": "8bb5f270754011a2aeb88f25b2b8529d26a334bba82b46f4bfc3c4ecc5976bc6",
+        "terminal": "complete",
+        "receiptVerified": true,
+        "upstreamStatus": 200,
+        "chunks": 12,
+        "bytes": 66,
+        "firstDataMillis": 250,
+        "elapsedMillis": 573
+      },
+      "providerPromptTokensDelta": 27,
+      "returnedIdle": true
+    },
+    "qwen3-1.7b": {
+      "provider": "provider-b",
+      "providerArchiveSha256": "5e6d106791704411912c09f494bd2c21134f378a44a61e1da4615f29fcebad9f",
+      "runningImageId": "sha256:9232372e188df556d8b5e1c52416512c709551c98b3431561b63d1ffd2acb75f",
+      "connectedMatchingWorkerIdSha256": [
+        "4bdef17c308ad329c0d7cb490baf68d67ed6231f9e33dfbca6a3bf5ce4e16256"
+      ],
+      "turn": {
+        "workerIdSha256": "4bdef17c308ad329c0d7cb490baf68d67ed6231f9e33dfbca6a3bf5ce4e16256",
+        "terminal": "complete",
+        "receiptVerified": true,
+        "upstreamStatus": 200,
+        "chunks": 2,
+        "bytes": 9,
+        "firstDataMillis": 554,
+        "elapsedMillis": 719
+      },
+      "providerPromptTokensDelta": 26,
+      "returnedIdle": true
+    }
+  }
+}

@@ -158,8 +158,11 @@ python run_local_runtime.py --chat-reference-config .\chat-reference.json
 python run_preview.py --chat-reference-config .\chat-reference.json
 ```
 
-`alpha` and `beta` share the 0.6B configuration. `gamma` uses the 1.7B endpoint. The preview
-default temporary scope keeps this workload independent. When preserving data across runs, use
+`alpha` and `beta` share the 0.6B configuration. `gamma` uses the 1.7B endpoint. With
+`--chat-reference-config`, the Preview launcher waits up to 30 seconds for all three Worker
+connections during startup. The [independent Host](../../scenarios/chat-jvm/README.md#standalone-worker-host)
+waits for each Provider separately, so a healthy Provider can serve while the other starts.
+The default temporary Preview scope keeps this workload independent. When preserving data across runs, use
 a scope dedicated to the two-model profile so its Channel and the single-model Channel draw
 from independent scheduling state.
 

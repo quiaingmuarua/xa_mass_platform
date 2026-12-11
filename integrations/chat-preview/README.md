@@ -96,6 +96,11 @@ Install the [standalone Host release](../../distribution/server/RELEASE-4.19.md)
 The `Chat Release Consumer` loads both published-format image archives on a fresh runner and
 uses the JAR from the Host ZIP for the two real model runs. The consumer's proof binds the
 asset hashes to the verified Preview, commit and original producing attempt.
+Successful runs publish `xa-mass-chat-release-proof-<attempt>` for promotion.
+If the consumer fails after starting, look for its safe stage and observations in
+`xa-mass-chat-release-diagnostics-<attempt>`. Its only file is `summary.json`.
+Promotion requires the successful consumer receipt. Setup failures before the
+consumer starts remain in the job log.
 
 ## Release Preview attachment
 
