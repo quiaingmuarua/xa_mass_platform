@@ -6,7 +6,6 @@ import {
   Document,
   FolderOpened,
   Link,
-  Message,
   ChatDotRound,
   ChatLineRound,
   Tickets,

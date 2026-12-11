@@ -114,12 +114,17 @@ describe("ConsoleLayout scenario discovery", () => {
 
   it("leaves a retired Project without a menu or a catalog request", async () => {
     const requests: string[] = [];
-    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
-      requests.push(String(input));
-      return new Response("{}", { status: 404 });
-    }));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        requests.push(String(input));
+        return new Response("{}", { status: 404 });
+      })
+    );
     await mountLayout(["sms", "messages"]);
-    await vi.waitFor(() => expect(requests.some((u) => u.includes("/messages/catalog"))).toBe(true));
+    await vi.waitFor(() =>
+      expect(requests.some((u) => u.includes("/messages/catalog"))).toBe(true)
+    );
     expect(requests.some((u) => u.includes("/sms/catalog"))).toBe(false);
     expect(document.querySelector('a[href="/sms"]')).toBeNull();
   });
