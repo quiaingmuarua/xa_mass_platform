@@ -12,6 +12,8 @@ import time
 import urllib.parse
 import uuid
 
+import yaml
+
 REPO = Path(__file__).resolve().parents[2]
 CALLER = {"Authorization": "Bearer xak_dev_1000"}
 
@@ -26,6 +28,7 @@ def main():
     parser.add_argument("--root", type=Path, default=REPO / "distribution/server")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--port", type=int, default=18730)
+    parser.add_argument("--redis-url", help="Use the specified Redis for the isolated proof scope")
     parser.add_argument("--items", type=int, default=10000)
     parser.add_argument("--workers", type=int, default=200)
     args = parser.parse_args()
@@ -40,10 +43,14 @@ def main():
         def launch(self, name, command, env):
             if name == "server":
                 env = dict(env)
-                env["SPRING_APPLICATION_JSON"] = json.dumps({"xa.mass.task-rpc.result-idle-ttl": "15s"})
+                config = yaml.safe_load(Path(self.settings["runtime_config"]).read_text(encoding="utf-8"))
+                projects = config["xa"]["mass"].get("project-assembly", {}).get("projects", [])
+                env["SPRING_APPLICATION_JSON"] = json.dumps({"xa.mass.task-rpc.result-idle-ttl": "15s",
+                    "xa.mass.project-assembly.projects": [*projects, {"project-id": "rpc-result-proof",
+                        "targeted-bindings": [{"worker-group-ids": ["demo-sim"], "functions": ["workerId"]}]}]})
             super().launch(name, command, env)
 
-    run = RpcPreview(args.workers, args.port, root=args.root, output=output / "private",
+    run = RpcPreview(args.workers, args.port, redis_url=args.redis_url, root=args.root, output=output / "private",
                      sandbox_root=output / "private/data/scenario-workers", app_count=0)
     report = {"passed": False, "items": args.items, "workers": args.workers,
               "claim": "Result HASH reclamation, not Item cleanup, reliable delivery or a throughput SLA"}
@@ -67,7 +74,7 @@ def main():
             workers = preview.all_pages(run.host, "/lab/v1/messages/inventory")
             require(len(workers) == args.workers, "Unexpected proof Worker inventory")
             group = workers[0]["workerGroupId"]
-            task = http("/api/v1/tasks/rpc", {"projectId": "sms", "workerGroupId": group, "refill": []})["taskId"]
+            task = http("/api/v1/tasks/rpc", {"projectId": "rpc-result-proof", "workerGroupId": group, "refill": []})["taskId"]
             result_key = "xa_mass:" + run.scope + ":task:" + task + ":results"
 
             def monitor_results():
