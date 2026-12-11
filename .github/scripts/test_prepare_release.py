@@ -124,9 +124,10 @@ class ReleasePromotionTest(unittest.TestCase):
         run = dict(self.run, id=17, run_attempt=1, run_started_at="2026-12-09T04:08:43Z")
         artifacts = [dict(name=f"xa-mass-{component}-1", expired=False) for component in release.COMPONENTS]
         with patch.object(release, "api", return_value=run), patch.object(release, "paged", side_effect=[[run], self.jobs, artifacts]):
-            with self.assertRaisesRegex(ValueError, "xa-mass-chat-reference-deploy-1"):
+            with self.assertRaisesRegex(ValueError, "xa-mass-chat-release-1"):
                 release.find_run(self.repository, self.commit)
-        artifacts.append(dict(name="xa-mass-chat-reference-deploy-1", expired=False))
+        artifacts.extend(dict(name=n,expired=False) for n in ("xa-mass-chat-release-1","xa-mass-chat-release-proof-1",
+                                                              "xa-mass-scenario-preview-1","xa-mass-chat-reference-deploy-1"))
         with patch.object(release, "api", return_value=run), patch.object(release, "paged", side_effect=[[run], self.jobs, artifacts]):
             selected, published = release.find_run(self.repository, self.commit)
         self.assertEqual(1, selected["chat_producer_attempt"])

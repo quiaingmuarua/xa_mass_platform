@@ -17,12 +17,14 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from distribution.archive_tools import verify_runtime, verify_sdk, verify_simulator
+sys.path.insert(0, str(ROOT / "distribution/server"))
+import chat_host_release as chat
 REQUIRED_JOBS = {
     "Select proof lanes", "Docs Contract", "JVM Contracts", "Redis Owner",
     "Runtime Boundary", "Worker Dynamic Matching",
     "Android Host", "Android APK Assembly", "Android Worker Proof", "Frontend",
     "Runtime And Worker SDK Distribution", "Candidate Distribution Archives", "Product Coexistence",
-    "Candidate Preview Archive", "Chat Provider", "Independent Runtime Consumer", "SMS Reception Preview", "Proof Gate",
+    "Candidate Preview Archive", "Chat Provider", "Chat Release Consumer", "Independent Runtime Consumer", "SMS Reception Preview", "Proof Gate",
 }
 COMPONENTS = ("server-runtime", "worker-sdk", "worker-simulator")
 
@@ -173,8 +175,14 @@ def find_run(repository: str, commit: str) -> tuple[dict, list[str]]:
     attempt = candidate_artifact_attempt(repository, run, jobs)
     runtime_artifacts = validate_artifacts(artifacts, attempt)
     chat_attempt = candidate_artifact_attempt(repository, run, jobs, "Chat Provider")
+    consumer_attempt = candidate_artifact_attempt(repository, run, jobs, "Chat Release Consumer")
+    preview_attempt = candidate_artifact_attempt(repository, run, jobs, "Candidate Preview Archive")
+    require_artifact(artifacts, f"xa-mass-chat-release-{chat_attempt}")
     require_artifact(artifacts, f"xa-mass-chat-reference-deploy-{chat_attempt}")
+    require_artifact(artifacts, f"xa-mass-chat-release-proof-{consumer_attempt}")
+    require_artifact(artifacts, f"xa-mass-scenario-preview-{preview_attempt}")
     return dict(run, chat_producer_attempt=chat_attempt, runtime_producer_attempt=attempt,
+                chat_consumer_attempt=consumer_attempt, preview_producer_attempt=preview_attempt,
                 proof_job_count=len(jobs)), runtime_artifacts
 
 
@@ -185,6 +193,47 @@ def verify_tag(repository: str, tag: str, commit: str) -> None:
     require(obj["type"] == "commit" and obj["sha"] == commit, "Tag does not point to release commit")
     comparison = api(f"repos/{repository}/compare/{commit}...main")
     require(comparison["status"] in {"identical", "ahead"}, "Release commit does not belong to main")
+
+
+def chat_evidence(repository, run, version, commit):
+    with tempfile.TemporaryDirectory(prefix="chat-release-evidence-") as tmp:
+        gh("run","download",str(run["id"]),"--repo",repository,"--name",
+           f"xa-mass-chat-release-proof-{run['chat_consumer_attempt']}","--dir",tmp)
+        evidence=json.loads((Path(tmp)/"release-proof.json").read_text())
+    proof=evidence["proof"]
+    expected={chat.host_name(version),*(chat.image_name(version,m) for m,_,_ in chat.MODELS.values())}
+    require(evidence["passed"] is True and evidence["version"]==version and evidence["gitCommit"]==commit and
+            (proof["runId"],proof["producerAttempt"],proof["previewAttempt"])==
+            (run["id"],run["chat_producer_attempt"],run["preview_producer_attempt"]) and
+            set(evidence["files"])==expected and all(re.fullmatch(r"[a-f0-9]{64}",h) for h in evidence["files"].values()),
+            "Release Chat consumer proof differs from selected assets or original attempts")
+    return evidence
+
+
+def standalone_host_release(version):
+    return tuple(map(int, version.split("."))) >= (4, 19, 0)
+
+
+def promote_host(repository, run, version, commit, output):
+    evidence = chat_evidence(repository, run, version, commit)
+    assets = []
+    with tempfile.TemporaryDirectory(prefix="chat-assets-", dir=output) as tmp:
+        gh("run", "download", str(run["id"]), "--repo", repository, "--name",
+           f"xa-mass-chat-release-{run['chat_producer_attempt']}", "--dir", tmp)
+        for name, h in evidence["files"].items():
+            p = Path(tmp) / name
+            require(p.is_file() and p.stat().st_size < chat.LIMIT and digest(p) == h and
+                    (Path(tmp) / (name + ".sha256")).read_text().strip() == f"{h}  {name}", "Chat Release archive differs")
+            dest = output / name
+            if dest.exists():
+                verify_existing_asset(p, dest)
+            else:
+                shutil.move(str(p), dest)
+            assets.append(dest)
+    hm = chat.inspect_kit(output / chat.host_name(version), version, commit)
+    require(hm["proof"] == evidence["proof"] and hm["sha256"]["llm-worker.jar"] == evidence["jarSha256"] and
+            all(evidence["files"][i["asset"]] == i["sha256"] for i in hm["images"].values()), "Draft differs from exercised Host")
+    return assets
 
 
 def prepare(repository: str, tag: str, commit: str, output: Path) -> None:
@@ -217,6 +266,8 @@ def prepare(repository: str, tag: str, commit: str, output: Path) -> None:
     verify_runtime(archives[0], version)
     verify_sdk(archives[1], version)
     verify_simulator(archives[2], version)
+    if standalone_host_release(version):
+        archives.extend(promote_host(repository, run, version, commit, output))
     assets = [*archives, *(checksum(path) for path in archives)]
 
     release = next((candidate for candidate in paged(f"repos/{repository}/releases", None)
@@ -277,6 +328,8 @@ def check_preflight(repository: str, tag: str, commit: str) -> dict:
     run = {}
     try:
         run, _ = find_run(repository, commit)
+        if standalone_host_release(version):
+            chat_evidence(repository,run,version,commit)
         proof_run_id = int(run["id"])
     except ValueError as missing:
         proof_status = str(missing)
@@ -292,6 +345,8 @@ def check_preflight(repository: str, tag: str, commit: str) -> dict:
         "manualProofJobCount": run.get("proof_job_count"),
         "runtimeProducerAttempt": run.get("runtime_producer_attempt"),
         "chatProducerAttempt": run.get("chat_producer_attempt"),
+        "previewProducerAttempt": run.get("preview_producer_attempt"),
+        "chatConsumerAttempt": run.get("chat_consumer_attempt"),
         "manualProofStatus": proof_status,
         "readyToTag": proof_run_id is not None,
     }

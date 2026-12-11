@@ -17,7 +17,7 @@ jobs:
   release:
     name: Promote verified ZIPs to Draft
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 60
     env:
       GH_TOKEN: ${{ github.token }}
     steps:

@@ -17,6 +17,11 @@
       "reason": "The standalone Host is extracted from the verified Preview and exercises its trusted Worker entrance."
     },
     {
+      "path": "integrations/chat-preview/consume_release.py",
+      "lanes": ["chat_provider"],
+      "reason": "The release consumer verifies and executes the independently installable Host and Provider assets."
+    },
+    {
       "path": "integrations/chat-preview/run_provider_proof.py",
       "lanes": ["chat_provider"],
       "reason": "The HTTP/SSE proof exercises same-group model matching, cancellation and actual Provider inference."

@@ -1,0 +1,20 @@
+[Unit]
+Description=XA Mass standalone reference Chat Worker Host
+Wants=network-online.target docker.service
+After=network-online.target docker.service
+
+[Service]
+User=xa-mass-llm
+Group=xa-mass-llm
+RuntimeDirectory=xa-mass-llm-worker
+RuntimeDirectoryMode=0750
+WorkingDirectory=/opt/xa-mass-llm-worker
+ExecStart=/usr/bin/java -XX:ActiveProcessorCount=4 -Xmx256m -jar /opt/xa-mass-llm-worker/llm-worker.jar --config /etc/xa-mass-llm-worker/worker.json
+Restart=on-failure
+RestartSec=3s
+NoNewPrivileges=true
+PrivateTmp=true
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
