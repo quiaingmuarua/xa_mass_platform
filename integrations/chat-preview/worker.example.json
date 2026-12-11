@@ -1,0 +1,17 @@
+{
+  "hostKey": "chat-reference-local",
+  "runtimeApiBaseUrl": "http://127.0.0.1:18500",
+  "statusFile": "worker-status.json",
+  "providers": {
+    "provider-a": {
+      "model": "qwen3-0.6b",
+      "endpoint": "http://127.0.0.1:8080/v1/chat/completions",
+      "maxParallel": 2
+    },
+    "provider-b": {
+      "model": "qwen3-1.7b",
+      "endpoint": "http://127.0.0.1:8081/v1/chat/completions",
+      "maxParallel": 1
+    }
+  }
+}

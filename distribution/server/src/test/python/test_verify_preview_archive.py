@@ -52,7 +52,7 @@ class PreviewArchiveTest(unittest.TestCase):
     def archive(self, *, embedded=False, extra=None, missing_configuration=None,
                 dependency_configuration=None, scenario_configuration=None,
                 host_test_configuration=False, different_external_configuration=False,
-                includes_h2=False, missing_seed=False):
+                includes_h2=False, missing_seed=False, private_host=False):
         jar = io.BytesIO()
         with zipfile.ZipFile(jar, "w") as bundle:
             bundle.writestr("BOOT-INF/classes/Application.class", b"server")
@@ -87,13 +87,20 @@ class PreviewArchiveTest(unittest.TestCase):
         files["worker-simulator/lib/xa-mass-worker-simulator-test.jar"] = b"host"
         for name in ("lab", "sms", "messages", "products"):
             files["worker-simulator/config/" + name + ".json"] = b"{}"
-        files["chat-worker/lib/xa-mass-chat-test-worker.jar"] = library({"com/xa/mass/worker/javase/ChatWorker.class": b"chat"})
+        files["chat-worker/llm-worker.jar"] = library({
+            "com/xa/mass/worker/javase/ChatWorker.class": b"chat", "okhttp3/OkHttpClient.class": b"http",
+            "com/xa/mass/worker/javase/ChatWorkerHost.class": b"host",
+            "META-INF/MANIFEST.MF": b"Main-Class: com.xa.mass.worker.javase.ChatWorkerHost\n"})
+        example = json.loads((Path(__file__).resolve().parents[5] / "integrations/chat-preview/worker.example.json").read_text())
+        if private_host:
+            example["providers"]["provider-a"]["apiKeys"] = "synthetic"
+        files["chat-worker/worker.example.json"] = json.dumps(example).encode()
         files["lib/server.jar"] = jar.getvalue()
         for asset in self.frontend.rglob("*"):
             if asset.is_file():
                 files["frontend/dist/" + asset.relative_to(self.frontend).as_posix()] = asset.read_bytes()
         files["preview-manifest.json"] = json.dumps({
-            "scenarios": ["sms", "messages", "batch-checks", "chat"], "processModel": ["server", "host", "chat-upstream", "chat-alpha", "chat-beta"], "gitCommit": "a" * 40,
+            "scenarios": ["sms", "messages", "batch-checks", "chat"], "processModel": ["server", "host", "chat-upstream", "chat-host"], "gitCommit": "a" * 40,
             "sha256": {name: hashlib.sha256(data).hexdigest() for name, data in files.items()}
         }).encode()
         with zipfile.ZipFile(path, "w") as bundle:
@@ -162,6 +169,8 @@ class PreviewArchiveTest(unittest.TestCase):
             verify(archive, self.frontend)
 
     def test_rejects_private_chat_inputs_in_package(self):
+        with self.assertRaisesRegex(ValueError, "credential-free"):
+            verify(self.archive(private_host=True), self.frontend)
         with self.assertRaisesRegex(ValueError, "Unexpected or unverified Chat Worker"):
             verify(self.archive(extra="xa-mass-scenario-preview-0.1.0-preview/chat-worker/alpha.json"), self.frontend)
 

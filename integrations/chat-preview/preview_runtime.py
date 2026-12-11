@@ -1,6 +1,7 @@
 """Own a real source or packaged Preview for one Chat proof."""
 from contextlib import contextmanager
 import importlib.util
+import json
 import socket
 
 
@@ -22,16 +23,19 @@ def independent_ports():
 
 
 @contextmanager
-def preview(root, workspace, url, *, controls=None, upstream_config=None, reference_config=None):
+def preview(root, workspace, url, *, controls=None, upstream_config=None, reference_config=None, gateway=None):
     spec = importlib.util.spec_from_file_location("chat_acceptance_launcher", root / "run_preview.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    port, adapter = independent_ports()
-    arguments = [
-        "--work-dir", str(workspace), "--java-count", "demo-sim=1", "--java-count", "app-a-sim=1",
-        "--java-count", "app-b-sim=1", "--server-port", str(port), "--adapter-port", str(adapter),
-        "--redis-url", url,
-    ]
+    port, adapter = independent_ports() if gateway is None else (gateway.config.runtime_port, gateway.config.adapter_port)
+    arguments = ["--work-dir", str(workspace), "--server-port", str(port), "--adapter-port", str(adapter), "--redis-url", url]
+    if gateway is None:
+        arguments.extend(("--java-count", "demo-sim=1", "--java-count", "app-a-sim=1", "--java-count", "app-b-sim=1"))
+    else:
+        runtime = workspace / "external-runtime.yaml"
+        runtime.write_text(json.dumps({"xa.mass.scenarios.chat.reference-workload": True,
+                "xa.mass.worker-endpoints.endpoints.products-websocket.public-uri": gateway.websocket_url}), encoding="utf-8")
+        arguments.extend(("--no-java-workers", "--runtime-config", str(runtime)))
     if upstream_config is not None:
         arguments.extend(("--chat-upstream-config", str(upstream_config)))
     if reference_config is not None:

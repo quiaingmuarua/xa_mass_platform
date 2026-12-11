@@ -299,6 +299,11 @@ physical effects. State and permission edge cases remain Android Host tests.
 ## chat_provider
 
 - **Primary Owner** is the [Chat Scenario](../../scenarios/chat-jvm/README.md#verification).
+- **Standalone Host.** The controlled run and the complete manual dual-model run start the candidate
+  JAR independently through a loopback HTTPS/WSS gateway. The Runtime has no managed Chat Workers.
+  The controlled run checks legacy registrations, restart with a removed status file, one Provider
+  starting late and one replica disconnecting. Evidence includes the exercised JAR digest, admitted
+  model properties, verified Worker IDs and observed terminals.
 - **Required evidence.** Both HTTP/SSE runs consume the same verified Preview candidate. The
   controlled two-model run observes all three Workers' admitted model properties, exact Worker
   selection, cross-Worker history, an independent 1.7B turn during 0.6B contention and isolated

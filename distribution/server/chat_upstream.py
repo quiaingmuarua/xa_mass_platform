@@ -43,6 +43,20 @@ class Upstream(BaseHTTPRequestHandler):
     def log_message(self, *_):
         pass
 
+    def do_GET(self):
+        if self.path != "/health":
+            self.send_error(404)
+            return
+        if self.server.probe and (self.server.probe / "hold-health").exists():
+            self.send_error(503)
+            return
+        body = b'{"status":"ok"}'
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
     def do_POST(self):
         if self.path != "/v1/chat/completions":
             self.send_error(404)

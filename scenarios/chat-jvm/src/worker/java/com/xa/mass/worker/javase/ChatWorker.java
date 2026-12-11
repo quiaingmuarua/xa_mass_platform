@@ -19,7 +19,7 @@ import okhttp3.Response;
 /** Chat Worker Host. The private model credentials never enter Worker registration or a Task. */
 public final class ChatWorker implements StreamingWorker.Upstream {
     static final String EVENT = "extension.worker.chat.turn";
-    private static final Set<String> PROVIDERS = Set.of("preview-fixture", "preview-local", "provider-a", "provider-b");
+    static final Set<String> PROVIDERS = Set.of("preview-fixture", "preview-local", "provider-a", "provider-b");
     private final URI endpoint;
     private final String model;
     private final String key;
@@ -27,23 +27,32 @@ public final class ChatWorker implements StreamingWorker.Upstream {
     private final WorkerGatewayCredential gatewayCredential;
 
     ChatWorker(Path config, Map<String, Object> settings) {
-        this.endpoint = URI.create(required(settings, "endpoint"));
-        if (!"http".equals(endpoint.getScheme()) || !"127.0.0.1".equals(endpoint.getHost())
-                || endpoint.getUserInfo() != null || endpoint.getFragment() != null || endpoint.getQuery() != null
-                || !"/v1/chat/completions".equals(endpoint.getPath())) {
-            throw new IllegalArgumentException("Expected the local Chat completions endpoint");
-        }
-        model = required(settings, "model");
-        key = required(settings, "apiKey");
-        providerId = settings.containsKey("providerId") ? required(settings, "providerId") : null;
+        this(endpoint(required(settings, "endpoint")), required(settings, "model"), required(settings, "apiKey"),
+                settings.containsKey("providerId") ? required(settings, "providerId") : null,
+                settings.containsKey("gatewayCredentialFile")
+                        ? readGatewayCredential(config, required(settings, "gatewayCredentialFile")) : null);
+    }
+
+    ChatWorker(URI endpoint, String model, String key, String providerId, WorkerGatewayCredential credential) {
+        this.endpoint = endpoint;
+        this.model = model;
+        this.key = key;
+        this.providerId = providerId;
+        this.gatewayCredential = credential;
         if (providerId != null && !PROVIDERS.contains(providerId)) {
             throw new IllegalArgumentException("Invalid Chat Provider identifier");
         }
-        gatewayCredential = settings.containsKey("gatewayCredentialFile")
-                ? readGatewayCredential(config, required(settings, "gatewayCredentialFile")) : null;
     }
 
-    private static WorkerGatewayCredential readGatewayCredential(Path config, String configuredPath) {
+    static URI endpoint(String value) {
+        if (!value.matches("http://127\\.0\\.0\\.1:[0-9]{1,5}/v1/chat/completions"))
+            throw new IllegalArgumentException("Expected the loopback Chat completions endpoint");
+        var uri = URI.create(value);
+        if (uri.getPort() < 1 || uri.getPort() > 65535) throw new IllegalArgumentException("Invalid Provider port");
+        return uri;
+    }
+
+    static WorkerGatewayCredential readGatewayCredential(Path config, String configuredPath) {
         try {
             Path file = config.toAbsolutePath().getParent().resolve(configuredPath).normalize();
             if (!Files.isRegularFile(file)) throw new IOException();
@@ -53,7 +62,7 @@ public final class ChatWorker implements StreamingWorker.Upstream {
             }
             if (bytes.length > 65_536) throw new IOException();
             String json = StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString();
-            var fields = Jsons.parseObject(json);
+            var fields = ChatHostConfig.object(json);
             if (!fields.keySet().equals(Set.of("keyId", "secret"))) throw new IllegalArgumentException();
             return WorkerGatewayCredential.of(required(fields, "keyId"), required(fields, "secret"));
         } catch (IOException | RuntimeException invalid) {
@@ -86,8 +95,9 @@ public final class ChatWorker implements StreamingWorker.Upstream {
             throw new IOException("Missing bound chat input");
         }
         String body = Jsons.toJson(Map.of("model", model, "stream", true, "messages", messages));
-        return new Request.Builder().url(endpoint.toString()).header("Authorization", "Bearer " + key)
-                .header("Accept", "text/event-stream").header("X-Stream-Id", streamId)
+        var request = new Request.Builder().url(endpoint.toString());
+        if (key != null) request.header("Authorization", "Bearer " + key);
+        return request.header("Accept", "text/event-stream").header("X-Stream-Id", streamId)
                 .post(RequestBody.create(body, MediaType.get("application/json; charset=utf-8"))).build();
     }
 

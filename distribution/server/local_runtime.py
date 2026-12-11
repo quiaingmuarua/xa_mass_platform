@@ -539,9 +539,9 @@ class LocalRun(Processes):
             self.host_lib = stage / "host"
             shutil.copytree(host, self.host_lib)
         if s.get("chat_workers"):
-            self.chat_lib = stage / "chat-worker"
-            shutil.copytree(source_root / "chat-worker/lib", self.chat_lib)
-            if s.get("chat_upstream") is None:
+            self.chat_jar = stage / "llm-worker.jar"
+            shutil.copy2(source_root / "chat-worker/llm-worker.jar", self.chat_jar)
+            if not s.get("chat_upstream") and not s.get("chat_reference"):
                 self.chat_fake = stage / "chat_upstream.py"
                 shutil.copy2(self.root / "chat_upstream.py", self.chat_fake)
         if s["runtime_config"] and s.get("captured_runtime"):
@@ -550,9 +550,8 @@ class LocalRun(Processes):
         self.artifacts = {"server": {"file": self.server_jar.name, "sha256": digest(self.server_jar)},
                           "hostClasspath": [{"file": p.name, "sha256": digest(p)} for p in sorted(self.host_lib.glob("*.jar"))] if s["java_config"] else []}
         if s.get("chat_workers"):
-            self.artifacts["chatWorkerClasspath"] = [
-                {"file": p.name, "sha256": digest(p)} for p in sorted(self.chat_lib.glob("*.jar"))]
-            if s.get("chat_upstream") is None:
+            self.artifacts["chatWorkerJar"] = {"file": self.chat_jar.name, "sha256": digest(self.chat_jar)}
+            if not s.get("chat_upstream") and not s.get("chat_reference"):
                 self.artifacts["chatUpstreamSha256"] = digest(self.chat_fake)
         frontend_hash = hashlib.sha256()
         for asset in sorted(p for p in self.frontend.rglob("*") if p.is_file()):
@@ -576,11 +575,15 @@ class LocalRun(Processes):
             command.append("--spring.config.additional-location=" + getattr(self, "frozen_runtime", s["runtime_config"]).as_uri())
         if s["groups"] is not None:
             command.append("--xa.mass.worker-assembly.group-config-json=" + json.dumps(s["groups"], separators=(",", ":")))
+        mass = at(s["runtime"], "xa", "mass", default={})
+        external = s["profile"] == "preview" and not (s["java_config"] or s["chat_workers"] or s["android_count"])
         if s["adapter_port"] is not None:
+            public = f"ws://127.0.0.1:{s['adapter_port']}/api/v1/worker-delivery/websocket"
+            if external:
+                public = at(mass, "worker-endpoints", "endpoints", self.adapter, "public-uri", default=public)
             command += [f"--xa.mass.worker-delivery.adapter.instances.{self.adapter}.listen-port={s['adapter_port']}",
                         f"--xa.mass.worker-delivery.adapter.instances.{self.adapter}.listen-host=127.0.0.1",
-                        f"--xa.mass.worker-endpoints.endpoints.{self.adapter}.public-uri=ws://127.0.0.1:{s['adapter_port']}/api/v1/worker-delivery/websocket"]
-        mass = at(s["runtime"], "xa", "mass", default={})
+                        f"--xa.mass.worker-endpoints.endpoints.{self.adapter}.public-uri={public}"]
         database = at(mass, "task-retention", "database-path")
         if database is None:
             command.append("--xa.mass.task-retention.database-path=" + str(self.task_history))
@@ -589,7 +592,8 @@ class LocalRun(Processes):
         if s["profile"] == "preview" and at(mass, "scenarios", "batch-checks", "configuration", "path") is None:
             command.append("--xa.mass.scenarios.batch-checks.configuration.path=" + str(self.batch_checks_config))
         if s["profile"] == "preview":
-            reference = "true" if s.get("chat_reference") else "false"
+            reference = "true" if s.get("chat_reference") or (external and
+                at(mass, "scenarios", "chat", "reference-workload") is True) else "false"
             command.append("--xa.mass.scenarios.chat.reference-workload=" + reference)
         return command
 
@@ -631,14 +635,19 @@ class LocalRun(Processes):
             return path
 
         aliases = ("alpha", "beta")
+        def provider(values, names, health):
+            return {"endpoint": values["endpoint"], "model": values["model"], "apiKeys": values["apiKey"],
+                    "maxParallel": len(names), "awaitHealth": health,
+                    "clientWorkerKeys": ["preview-chat-" + alias for alias in names]}
         external = self.settings.get("chat_upstream")
         reference = self.settings.get("chat_reference")
         if reference is not None:
             small, large = (reference[model] for model in CHAT_REFERENCE_MODELS)
-            small, large = dict(small, providerId="provider-a"), dict(large, providerId="provider-b")
-            configs = {"alpha": small, "beta": small, "gamma": large}
+            providers = {"provider-a": provider(small, aliases, True),
+                         "provider-b": provider(large, ("gamma",), True)}
+            aliases = (*aliases, "gamma")
         elif external is not None:
-            configs = dict.fromkeys(aliases, dict(external, providerId="preview-local"))
+            providers = {"preview-local": provider(external, aliases, False)}
         else:
             keys = {alias: "xa_chat_fixture_" + secrets.token_urlsafe(32) for alias in aliases}
             upstream = {"keys": keys}
@@ -649,21 +658,20 @@ class LocalRun(Processes):
                         str(write_config("upstream.json", upstream)), str(address)], dict(self.environment))
             self.wait_for(address.is_file, 15, "Chat upstream")
             endpoint = f"http://127.0.0.1:{file_object(address)['port']}/v1/chat/completions"
-            configs = {alias: {"endpoint": endpoint, "model": "preview-chat", "apiKey": key, "providerId": "preview-fixture"}
-                       for alias, key in keys.items()}
-
-        ready = {}
-        for alias, values in configs.items():
-            config = write_config(alias + ".json", values)
-            ready[alias] = private / (alias + "-ready.json")
-            self.launch("chat-" + alias, [shutil.which("java"), "-XX:ActiveProcessorCount=2", "-Xmx128m",
-                        "-cp", str(self.chat_lib / "*"), "com.xa.mass.worker.javase.ChatWorker",
-                        self.url, "preview-chat-" + alias, str(config), str(ready[alias])], dict(self.environment))
+            providers = {"preview-fixture": provider({"endpoint": endpoint, "model": "preview-chat",
+                         "apiKey": [keys[alias] for alias in aliases]}, aliases, True)}
+        status = private / "worker-status.json"
+        config = write_config("worker.json", {"hostKey": "preview-chat", "runtimeApiBaseUrl": self.url,
+                              "statusFile": status.name, "providers": providers})
+        self.launch("chat-host", [shutil.which("java"), "-XX:ActiveProcessorCount=2", "-Xmx128m",
+                    "-jar", str(self.chat_jar), "--config", str(config)], dict(self.environment))
 
         def connected():
-            if not all(p.is_file() for p in ready.values()):
+            if not status.is_file():
                 return False
-            workers = {alias: file_object(path)["workerId"] for alias, path in ready.items()}
+            rows = {row["clientWorkerKey"]: row["workerId"] for row in file_object(status)["replicas"]
+                    if row["state"] == "socket_open" and row["workerId"]}
+            workers = {alias: rows["preview-chat-" + alias] for alias in aliases}
             if len(set(workers.values())) != len(workers) or not self.network_connected(list(workers.values())):
                 return False
             self.chat_workers = workers

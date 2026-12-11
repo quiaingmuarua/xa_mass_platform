@@ -12,6 +12,11 @@
       "reason": "The pinned real inference image is exercised against the verified Preview."
     },
     {
+      "path": "integrations/chat-preview/candidate_host.py",
+      "lanes": ["chat_provider"],
+      "reason": "The standalone Host is extracted from the verified Preview and exercises its trusted Worker entrance."
+    },
+    {
       "path": "integrations/chat-preview/run_provider_proof.py",
       "lanes": ["chat_provider"],
       "reason": "The HTTP/SSE proof exercises same-group model matching, cancellation and actual Provider inference."
@@ -1669,10 +1674,11 @@
     {
       "path": "distribution/server/staging_ingress/gateway.py",
       "lanes": [
+        "chat_provider",
         "runtime_distribution",
         "independent_consumer"
       ],
-      "reason": "The public TLS fixture is used by the trusted Simulator and by the independent Java consumer."
+      "reason": "The trusted TLS fixture serves the standalone Chat Host, Simulator and independent Java consumer."
     },
     {
       "path": ".github/actions/prepare-preview/action.yml",

@@ -2,10 +2,44 @@ from email.message import Message
 import hashlib
 import io
 import json
+from pathlib import Path
+import tempfile
 import time
 import unittest
+import zipfile
 
 from run_provider_proof import ProofFailure, check_chat_stream, check_provider_stream
+from candidate_host import digest as file_digest, stage
+from local_providers import compose_environment
+
+
+class HostArtifactTest(unittest.TestCase):
+    def test_compose_uses_only_ports_and_slots_from_host_config(self):
+        config = json.loads(Path(__file__).with_name("worker.example.json").read_text())
+        config["providers"]["provider-a"].update(maxParallel=1, apiKeys="private")
+        self.assertEqual({"CHAT_SMALL_PORT": "8080", "CHAT_SMALL_SLOTS": "1",
+                         "CHAT_LARGE_PORT": "8081", "CHAT_LARGE_SLOTS": "1"}, compose_environment(config))
+
+    def test_candidate_copies_verified_bytes_and_checks_both_hashes(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            archive = root / "preview.zip"
+            files = {"llm-worker.jar": b"candidate", "worker.example.json": b"{}"}
+            hashes = {"chat-worker/" + name: hashlib.sha256(value).hexdigest() for name, value in files.items()}
+            with zipfile.ZipFile(archive, "w") as bundle:
+                prefix = "xa-mass-scenario-preview-0.1.0-preview/"
+                bundle.writestr(prefix + "preview-manifest.json", json.dumps({"gitCommit": "a"*40, "sha256": hashes}))
+                for name, value in files.items():
+                    bundle.writestr(prefix + "chat-worker/" + name, value)
+            receipt = root / "archive.json"
+            receipt.write_text(json.dumps({"passed": True, "gitCommit": "a"*40, "archiveSha256": file_digest(archive), "producerAttempt": 2}))
+            stage(archive, receipt, root / "candidate")
+            for name, value in files.items():
+                self.assertEqual(value, (root / "candidate" / name).read_bytes())
+            with archive.open("ab") as stream:
+                stream.write(b"tampered")
+            with self.assertRaisesRegex(ValueError, "identity"):
+                stage(archive, receipt, root / "reject")
 
 
 class Stream(io.BytesIO):
@@ -61,7 +95,7 @@ class ProviderProofTest(unittest.TestCase):
             verified_chat(data)
         with self.assertRaisesRegex(ProofFailure, "out of sequence"):
             verified_chat(chat_frame("data", {"seq": 3, "data": "prefix"}))
-        with self.assertRaisesRegex(ProofFailure, "unexpected event or failure"):
+        with self.assertRaisesRegex(ProofFailure, "Unexpected Chat terminal other"):
             verified_chat(data, chat_frame("error", {"reason": "receipt"}))
 
     def test_chat_failure_trace_keeps_status_without_counting_it_as_content(self):

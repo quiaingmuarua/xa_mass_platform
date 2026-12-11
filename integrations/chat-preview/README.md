@@ -43,10 +43,12 @@ python integrations/chat-preview/run_provider_proof.py --root <preview-root> --p
 Start the two fixed workload Providers from the repository root.
 
 ```shell
-docker compose -f integrations/chat-preview/compose.yaml up -d --build
+python integrations/chat-preview/local_providers.py up
 ```
 
-The 0.6B image serves two slots on host port 8080. The 1.7B image serves one slot on port 8081.
+The helper reads the Host's `worker.example.json` by default. Use `--config worker.json` before
+`up` or `down` to use your private Host configuration. Compose receives only ports and slot
+counts. The default 0.6B image serves two slots on host port 8080. The 1.7B image serves one slot on port 8081.
 Check `/health` on both loopback addresses and start Preview with the
 [reference configuration](../../distribution/server/PREVIEW.md#console-chat).
 
@@ -66,10 +68,32 @@ overlap on the shared Provider, and the effect of stopping that Provider while t
 connected. Read `summary.json` for the measured terminal states and whether overlap was observed.
 The current five-second execution window bounds each turn.
 
+### Standalone candidate
+
+The Chat Provider job extracts `llm-worker.jar` and its example from the verified Preview. Its
+`xa-mass-chat-host-candidate-<attempt>` artifact includes SHA-256 checksums and the source
+Preview identity. Use the consumed Preview receipt and a fresh destination, then pass that
+directory to either two-model run.
+
+```shell
+python integrations/chat-preview/candidate_host.py --archive <preview.zip> --receipt <archive.json> --output <candidate-dir>
+python integrations/chat-preview/run_provider_proof.py --root <preview-root> --reference-fixture --candidate-host <candidate-dir> --output <proof-dir>
+```
+
+The candidate runs on Java 21 behind a private Nginx TLS fixture. Only the Server starts in
+Preview. The controlled run exercises legacy key continuity, independent readiness, Host restart
+after deleting the status file, and one replica's disconnect, upstream cancellation and recovery.
+After a restart, connection, a due Worker and a model bucket can become visible at different times.
+During that recovery phase the runner records candidate counts and distinct newly admitted turns
+to wake the idle RPC Task. A pre-binding miss carries its actual terminal and must have zero
+upstream requests. Recovery requires a completed turn on each expected replica. A turn with
+available candidates or any bound execution still has to satisfy its full receipt contract.
+The complete manual lane runs both real models through the same installed bytes.
+
 ## Release Preview attachment
 
 A complete manual Proof builds and runs both pinned Providers with the verified
-Preview Worker classpath. The Chat Provider job retains the versioned companion
+Preview Host JAR. The Chat Provider job retains the versioned companion
 directory as an Actions artifact. Its manifest identifies the Preview and Chat
 producer attempts, every file checksum and both loaded Docker image IDs.
 The Release workflow continues to promote the existing distribution archives.

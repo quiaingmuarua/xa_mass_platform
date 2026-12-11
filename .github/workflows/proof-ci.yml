@@ -816,11 +816,17 @@ jobs:
         run: |
           python -m pip install -r distribution/server/requirements-preview.txt
           python -m unittest discover -s integrations/chat-preview -p test_provider_proof.py
+          sudo apt-get update -qq
+          sudo apt-get install -y nginx openssl
+          python integrations/chat-preview/candidate_host.py \
+            --archive build/ci-preview-input/xa-mass-scenario-preview-0.1.0-preview.zip \
+            --receipt integrations/chat-preview/build/ci-provider/archive.json --output build/chat-host-candidate
       - name: Exercise the two-model Matching and Stop contract
         run: >-
           python integrations/chat-preview/run_provider_proof.py
           --root distribution/server/build/preview/ci-unpacked/xa-mass-scenario-preview-0.1.0-preview
           --reference-fixture
+          --candidate-host build/chat-host-candidate
           --output integrations/chat-preview/build/ci-provider/reference
       - name: Cache the pinned Chat Provider image
         uses: actions/cache@v6.1.0
@@ -855,7 +861,15 @@ jobs:
           --root distribution/server/build/preview/ci-unpacked/xa-mass-scenario-preview-0.1.0-preview
           --provider-image xa-mass/chat-provider:ci
           --secondary-provider-image xa-mass/chat-provider:release-1.7b
+          --candidate-host build/chat-host-candidate
           --output integrations/chat-preview/build/ci-provider/dual
+      - name: Retain the exercised standalone Host
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: xa-mass-chat-host-candidate-${{ github.run_attempt }}
+          path: build/chat-host-candidate
+          if-no-files-found: error
+          retention-days: 14
       - name: Verify the Chat deployment and rollback contracts
         run: python3 -m unittest discover -s distribution/server/src/test/python -p 'test_*upgrade_host.py' -v
       - name: Assemble the versioned Chat companion directory

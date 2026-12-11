@@ -126,10 +126,11 @@ def build(args: argparse.Namespace) -> dict:
     out = args.output
     lib = out / "worker/lib"
     lib.mkdir(parents=True)
-    for jar in sorted((args.preview / "chat-worker/lib").glob("*.jar")):
-        if digest(jar) != preview["sha256"][f"chat-worker/lib/{jar.name}"]:
-            raise ValueError(f"Chat Worker differs from verified Preview: {jar.name}")
-        shutil.copyfile(jar, lib / jar.name)
+    jar = args.preview / "chat-worker/llm-worker.jar"
+    if digest(jar) != preview["sha256"]["chat-worker/llm-worker.jar"]:
+        raise ValueError("Chat Worker differs from verified Preview")
+    # The deployed 4.18 systemd template consumes its original classpath and main.
+    shutil.copyfile(jar, lib / "xa-mass-chat-worker.jar")
     here = Path(__file__).resolve().parent
     assets = here / "chat_reference_assets"
     shutil.copytree(assets / "systemd", out / "systemd")

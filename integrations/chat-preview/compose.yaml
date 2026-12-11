@@ -5,11 +5,15 @@ services:
       context: .
       target: qwen3-0.6b
     ports:
-      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:${CHAT_SMALL_PORT:?use local_providers.py}:8080"
+    environment:
+      LLAMA_ARG_N_PARALLEL: "${CHAT_SMALL_SLOTS:?use local_providers.py}"
   provider-1-7b:
     image: xa-mass/chat-provider:qwen3-1.7b
     build:
       context: .
       target: qwen3-1.7b
     ports:
-      - "127.0.0.1:8081:8080"
+      - "127.0.0.1:${CHAT_LARGE_PORT:?use local_providers.py}:8080"
+    environment:
+      LLAMA_ARG_N_PARALLEL: "${CHAT_LARGE_SLOTS:?use local_providers.py}"
