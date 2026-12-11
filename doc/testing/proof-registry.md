@@ -307,7 +307,8 @@ physical effects. State and permission edge cases remain Android Host tests.
 - **Release delivery.** Complete manual Proof packages the exact candidate Host JAR with the
   single-machine installer. Chat Release Consumer downloads both image archives onto a fresh
   runner and runs the same dual model workload. Its small receipt identifies the hashes promoted
-  to the [Host release](../../distribution/server/RELEASE-4.19.md).
+  to the [Host release](../../distribution/server/RELEASE-4.19.md). Failed runs can retain a
+  separate [diagnostic summary](../../integrations/chat-preview/README.md#released-host) for investigation.
 - **Required evidence.** Both HTTP/SSE runs consume the same verified Preview candidate. The
   controlled two-model run observes all three Workers' admitted model properties, exact Worker
   selection, cross-Worker history, an independent 1.7B turn during 0.6B contention and isolated

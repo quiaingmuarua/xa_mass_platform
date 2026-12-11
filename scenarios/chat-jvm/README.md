@@ -11,10 +11,14 @@ the [Preview launcher](../../distribution/server/PREVIEW.md#console-chat). Both 
 same incremental HTTP protocol. Workers read credentials from private per-run files.
 The base and Consumer configurations leave `xa.mass.scenarios.chat.enabled` off by default.
 
-For the opt-in release installation, `gatewayCredentialFile` in a private Worker
-configuration names a credential file relative to it. The Host uses the trusted
-Basic credential with the existing HTTPS/WSS same-authority validation. See the
-[release activation contract](../../distribution/server/RELEASE-4.18.md).
+For a separate Worker machine, follow the [4.19 standalone Host installation](../../distribution/server/RELEASE-4.19.md).
+The Host connects to an existing Chat-enabled Runtime using its trusted Worker
+Basic credential for HTTPS Prepare and same-authority WSS. A Console user's
+access key grants access to the Chat API according to that user's permissions.
+A local or CI Host connected to staging can receive staging turns. The PR
+proof uses an isolated candidate Runtime and its own gateway credential.
+The [4.18 co-located installation](../../distribution/server/RELEASE-4.18.md)
+covers maintenance of Workers and Providers installed alongside that Runtime.
 
 ## Standalone Worker Host
 
@@ -32,7 +36,8 @@ Provider. Each replica uses the transport's bounded reconnect policy, honors exp
 cooldown and prepares again after closing its old connection. Disconnect cancels the old attempt.
 A Host process failure disconnects all its replicas.
 
-Keep `hostKey`, Provider IDs and replica order across restarts. Registration keys default to
+Give each concurrently connected Host its own `hostKey` within the Runtime scope and Group.
+Keep that key, Provider IDs and replica order across restarts. Registration keys default to
 `<hostKey>/<providerId>/<ordinal>`, starting at one. Preview supplies its existing per-replica
 `clientWorkerKeys` to preserve registered IDs. Runtime returns the ID and current endpoint at
 every Prepare. The atomic `statusFile` records each key, model, ID and local connection state.

@@ -951,7 +951,9 @@ jobs:
             --root distribution/server/build/preview/ci-unpacked/xa-mass-scenario-preview-0.1.0-preview \
             --receipt build/chat-release-preview.json --version "$XA_MASS_DISTRIBUTION_VERSION" \
             --commit "$GITHUB_SHA" --run-id "$GITHUB_RUN_ID" --producer-attempt "$PRODUCER_ATTEMPT" --output build/chat-release-consumer
-      - uses: actions/upload-artifact@v7.0.1
+      - name: Retain the verified Chat release receipt
+        if: success()
+        uses: actions/upload-artifact@v7.0.1
         with:
           name: xa-mass-chat-release-proof-${{ github.run_attempt }}
           path: |
@@ -959,6 +961,14 @@ jobs:
             build/chat-release-consumer/dual/summary.json
           if-no-files-found: error
           retention-days: 30
+      - name: Retain safe Chat release diagnostics on failure
+        if: failure() && hashFiles('build/chat-release-consumer/dual/summary.json') != ''
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: xa-mass-chat-release-diagnostics-${{ github.run_attempt }}
+          path: build/chat-release-consumer/dual/summary.json
+          if-no-files-found: error
+          retention-days: 7
 
   product-coexistence:
     name: Product Coexistence

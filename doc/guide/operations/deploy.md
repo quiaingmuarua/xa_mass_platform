@@ -47,11 +47,17 @@ GitHub CI 负责构建与 proof，主机消费已发布制品，不构建源码�
 | GCP `/etc/xa-mass/release.json` | 已安装 Runtime 版本、完整提交、来源与制品指纹 |
 | GCP `/etc/xa-mass/deployment.json` | 配置坐标与指纹、变更组件来源、已完成／待补验收 |
 | GCP `/etc/xa-mass/OPERATIONS.txt`、`operations.log` | 服务与日志入口、凭据位置、实际操作约定、是否有未结束操作 |
+| GCP 独立 Chat Worker（Compute Engine 实例 `test-mmccuu2`） | `/opt/xa-mass-llm-worker/manifest.json` 记录安装制品，`/etc/xa-mass-llm-worker/worker.json` 保留 Host 配置，`/run/xa-mass-llm-worker/status.json` 给出当前三个副本的身份和连接状态 |
 | Ali `/var/log/xa-mass-consumer/OPERATIONS.txt`、`operations.log` | 常驻 Host 安装、服务、当前问题和操作记录 |
 | Ali `/var/lib/xa-mass-performance/runs/<RunID>/` | 原 campaign 的私有收据、进程与结果，供接回同一 Run |
 
 本地 `build/deployments` 只是副本，不能成为新 checkout 的唯一交接来源。
 仓库不复制完整线上状态或凭据。读取运维说明不需要读取或输出其中指向的秘密文件。
+
+**Chat 的两台 GCP 各自独立运维。** Release Preview 提供 Console、Chat API、Matching、Pacer 和受信 Worker 入口。外置机运行 `xa-mass-llm-worker.service` 和两个回环 Qwen3 Provider，
+主动向 `workers-staging.xamass.net` 发起 HTTPS Prepare 和 WSS 连接。[安装或更新外置 Host](../../../distribution/server/RELEASE-4.19.md) 无须升级 Preview 或停用原有 Worker。
+核对派发时，先从外置 Host 的状态文件读取 Worker ID，再与 Runtime 核验的连接、Matching 模型属性和该轮 Chat 回执比对。
+[2026-12-11 公网验收记录](../../../integrations/chat-preview/observations/2026-12-11-staging.json) 保留了当次 Runtime 4.18.0 与 Host 4.19.0 的制品指纹及两个模型的实际终态。记录中的 Worker ID 使用其 UUID 文本的 SHA-256（UTF-8，无换行）。
 
 ### 四种版本分别核对
 
