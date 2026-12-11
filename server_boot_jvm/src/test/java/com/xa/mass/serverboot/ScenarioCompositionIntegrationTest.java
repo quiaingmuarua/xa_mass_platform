@@ -115,7 +115,6 @@ class ScenarioCompositionIntegrationTest {
                 assertThat(group).isNotNull();
                 if (messages) assertThat(context.getBean(MessageTaskService.class).catalog().get("applications").toString())
                         .contains("workerGroupId=demo-sim");
-                var directory = context.getBean(com.xa.mass.server.project.ProjectDirectory.class);
                 var tasks = context.getBean(com.xa.mass.server.project.ProjectTaskQueryService.class);
                 assertThat(tasks.list(CALLER, "messages", 100, null).tasks()).isEmpty();
                 for (String project : List.of("batch-checks", "messages")) {
@@ -127,6 +126,11 @@ class ScenarioCompositionIntegrationTest {
                     assertThat(listResponse.body()).contains("\"projectId\":\"" + project + "\"", "\"truncated\":false");
                     assertThat(listResponse.body()).contains("\"tasks\":[]");
                 }
+                var rpc = context.getBean(com.xa.mass.server.task.call.TaskRpcPreparationService.class);
+                String id = rpc.ensureRawChannel(CALLER, new com.xa.mass.server.api.v1.contract.task.TaskRpcPrepareRequest(
+                        "messages", "demo-sim", null, Map.of(), List.of())).taskId();
+                assertThat(get(client, base, "/api/v1/projects/messages/tasks/" + id).statusCode()).isEqualTo(200);
+                assertThat(get(client, base, "/api/v1/projects/batch-checks/tasks/" + id).statusCode()).isEqualTo(400);
             } else assertThat(group).isNull();
             assertThat(get(client, base, "/api/v1/sms/catalog").statusCode()).isEqualTo(404);
             assertThat(get(client, base, "/api/v1/messages/catalog").statusCode()).isEqualTo(messages ? 200 : 404);

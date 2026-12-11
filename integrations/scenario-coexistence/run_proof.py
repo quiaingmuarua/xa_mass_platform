@@ -3,18 +3,15 @@ from __future__ import annotations
 
 import argparse
 from functools import partial
-from concurrent.futures import ThreadPoolExecutor
 from collections import Counter
 import hashlib
 import importlib.util
 import json
 from pathlib import Path
 import sys
-import threading
 import time
 import struct
 import psutil
-import traceback
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -234,20 +231,6 @@ def release_delivered(run, message):
     response = http(run.host, "/lab/v1/messages/receipts:release", {"receiptIds": [delivered_id(run, message)]})
     require(response == {"offered": 1, "queued": 1}, "Delivered callback was not queued")
     return started
-
-
-def callback_observed(run, message, receipt_id, accepted):
-    def completed():
-        receipt = next(r for r in lab_message(run, message)["receipts"] if r["receiptId"] == receipt_id)
-        return receipt if receipt["attempts"] else None
-    receipt = wait(run, completed, 5, "business callback completion")
-    if accepted:
-        require(receipt["reportAccepted"] is True and receipt["httpStatus"] == 200 and receipt["failure"] is None,
-                "Callback transport or Reporter acceptance failed")
-    else:
-        require(receipt["httpStatus"] == 404 and receipt["reportAccepted"] is None,
-                "Old association was not explicitly rejected by the Worker callback route")
-    return receipt
 
 
 def functional(run):
@@ -534,12 +517,6 @@ def lifecycle(run, worker_id=None):
     return {"passed": True, "workers": 12, "workerId": worker_id, "beforeRestartMessageId": rows[0]["id"],
             "afterRestartMessageId": fresh_rows[0]["id"], "reporterRebound": False, "oldObservationReleased": True,
             "oldResultRetained": True, "newRunCheckpoint": checkpoint}
-
-
-def percentiles(values):
-    import math
-    values = sorted(values)
-    return {"count": len(values), **{f"p{p}": values[math.ceil(len(values) * p / 100) - 1] if values else None for p in (50, 95, 99)}}
 
 
 def message_identity(task, recipient):

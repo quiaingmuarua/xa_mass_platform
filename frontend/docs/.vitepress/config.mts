@@ -148,7 +148,6 @@ export default defineConfig({
         items: [
           { text: "批量检查", link: page("usage/batch-checks") },
           { text: "Messages", link: page("usage/messages") },
-          { text: "SMS（Preview）", link: page("usage/sms") },
           { text: "原始任务与定向调试", link: page("usage/workbench") }
         ]
       },

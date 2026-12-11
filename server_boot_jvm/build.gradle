@@ -38,7 +38,7 @@ tasks.named('test') {
     mustRunAfter 'exportOpenApiSnapshot'
 }
 def compositionFrontend = providers.gradleProperty('xaMassPreviewFrontend')
-tasks.withType(Test).matching { it.name in ['scenarioCompositionIntegrationTest'] }.configureEach {
+tasks.withType(Test).matching { it.name == 'scenarioCompositionIntegrationTest' }.configureEach {
     if (compositionFrontend.isPresent()) {
         systemProperty 'xa.mass.test.frontend', rootProject.file(compositionFrontend.get()).absolutePath
     } else {
