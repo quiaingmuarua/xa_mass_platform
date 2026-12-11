@@ -340,9 +340,9 @@ tasks.register('stagePreviewHost', Sync) {
 tasks.register('stagePreviewChat', Sync) {
     def chat = project(':scenarios:chat-jvm')
     dependsOn chat.tasks.named('chatWorkerJar')
-    into previewDirectory.map { it.dir('chat-worker/lib') }
+    into previewDirectory.map { it.dir('chat-worker') }
     from(chat.tasks.named('chatWorkerJar'))
-    from(chat.configurations.workerRuntimeClasspath)
+    from(rootProject.file('integrations/chat-preview/worker.example.json'))
 }
 
 tasks.register('previewManifest') {
@@ -367,7 +367,7 @@ tasks.register('previewManifest') {
         fileTree(previewDirectory.get().dir('config').asFile).files.each { files['config/' + it.name] = hash(it) }
         def manifest = [version: previewVersion, platformVersion: runtimeVersion,
                 gitCommit: gitCommit.get(), includesWorktree: true, scenarios: ['sms', 'messages', 'batch-checks', 'chat'],
-                processModel: ['server', 'host', 'chat-upstream', 'chat-alpha', 'chat-beta'], sha256: files.sort()]
+                processModel: ['server', 'host', 'chat-upstream', 'chat-host'], sha256: files.sort()]
         output.get().asFile.text = JsonOutput.prettyPrint(JsonOutput.toJson(manifest)) + '\n'
     }
 }

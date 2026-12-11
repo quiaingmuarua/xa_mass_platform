@@ -605,7 +605,7 @@ def verify_preview(archive, frontend):
         if not required <= files.keys():
             raise ValueError("Incomplete Preview entrypoints")
         manifest = json.loads(files["preview-manifest.json"])
-        if manifest["scenarios"] != ["sms", "messages", "batch-checks", "chat"] or manifest["processModel"] != ["server", "host", "chat-upstream", "chat-alpha", "chat-beta"]:
+        if manifest["scenarios"] != ["sms", "messages", "batch-checks", "chat"] or manifest["processModel"] != ["server", "host", "chat-upstream", "chat-host"]:
             raise ValueError("Wrong default composition")
         if len(manifest["gitCommit"]) != 40:
             raise ValueError("Missing build identity")
@@ -631,16 +631,15 @@ def verify_preview(archive, frontend):
             raise ValueError("Expected one Server JAR")
         if not any(name.startswith("worker-simulator/lib/xa-mass-worker-simulator-") for name in files):
             raise ValueError("Missing actual Worker Simulator")
-        chat_jars = [name for name in files if re.fullmatch(r"chat-worker/lib/xa-mass-chat-.+-worker\.jar", name)]
-        if len(chat_jars) != 1:
-            raise ValueError("Missing Chat Worker artifact")
-        with zipfile.ZipFile(io.BytesIO(files[chat_jars[0]])) as worker:
-            if "com/xa/mass/worker/javase/ChatWorker.class" not in worker.namelist():
-                raise ValueError("Missing Chat Worker entrypoint")
         chat_inputs = {name for name in files if name.startswith("chat-worker/")} | {"chat_upstream.py"}
-        if not chat_inputs <= manifest["sha256"].keys() or any(
-                not re.fullmatch(r"chat-worker/lib/[^/]+\.jar", name) for name in chat_inputs - {"chat_upstream.py"}):
+        if chat_inputs != {"chat-worker/llm-worker.jar", "chat-worker/worker.example.json", "chat_upstream.py"} or not chat_inputs <= manifest["sha256"].keys():
             raise ValueError("Unexpected or unverified Chat Worker input")
+        with zipfile.ZipFile(io.BytesIO(files["chat-worker/llm-worker.jar"])) as worker:
+            main = "com.xa.mass.worker.javase.ChatWorkerHost"
+            if (not {main.replace(".", "/") + ".class", "com/xa/mass/worker/javase/ChatWorker.class",
+                     "okhttp3/OkHttpClient.class"} <= set(worker.namelist()) or
+                    ("Main-Class: " + main) not in worker.read("META-INF/MANIFEST.MF").decode().splitlines()):
+                raise ValueError("Missing executable Chat Worker, dependencies or deployed entrypoint")
         if any({"node_modules", "private", "chat-private"} & set(PurePosixPath(name).parts)
                 or "data/batch-checks/" in name
                 or name.endswith((".jsonl", "package.json", "gradlew", "build.gradle", ".log", ".mv.db", ".trace.db", ".lock", ".tmp")) for name in files):

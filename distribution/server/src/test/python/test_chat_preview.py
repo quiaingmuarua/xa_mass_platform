@@ -19,6 +19,12 @@ spec.loader.exec_module(fake)
 
 
 class ChatLauncherTest(unittest.TestCase):
+    @staticmethod
+    def snapshot(path, config):
+        replicas = [{"clientWorkerKey": key, "workerId": "id-" + key, "state": "socket_open"}
+                    for p in config["providers"].values() for key in p["clientWorkerKeys"]]
+        (path.parent / config["statusFile"]).write_text(json.dumps({"replicas": replicas}), encoding="utf-8")
+
     @classmethod
     def setUpClass(cls):
         launcher = importlib.util.spec_from_file_location("chat_test_launcher", SRC / "local_runtime.py")
@@ -34,7 +40,7 @@ class ChatLauncherTest(unittest.TestCase):
             self.assertFalse(settings["chat_workers"])
             run = local.LocalRun(dict(settings, chat_workers=True), output=work / "run")
             run.output.mkdir()
-            run.chat_lib, run.chat_fake = work, SRC / "chat_upstream.py"
+            run.chat_jar, run.chat_fake = work / "llm-worker.jar", SRC / "chat_upstream.py"
             def launch(name, args, env):
                 if name == "chat-upstream":
                     upstream = json.loads(Path(args[-2]).read_text())
@@ -42,10 +48,12 @@ class ChatLauncherTest(unittest.TestCase):
                     self.assertNotIn(upstream["keys"]["alpha"], str(args) + str(env))
                     Path(args[-1]).write_text('{"port": 12345}', encoding="utf-8")
                     return
-                self.assertEqual("chat-alpha", name)
-                config = json.loads(Path(args[-2]).read_text())
-                self.assertEqual(config["providerId"], "preview-fixture")
-                self.assertNotIn(config["apiKey"], str(args) + str(env))
+                self.assertEqual("chat-host", name)
+                config = json.loads(Path(args[-1]).read_text())["providers"]["preview-fixture"]
+                self.assertEqual(["preview-chat-alpha", "preview-chat-beta"], config["clientWorkerKeys"])
+                self.assertEqual(2, len(set(config["apiKeys"])))
+                for key in config["apiKeys"]:
+                    self.assertNotIn(key, str(args) + str(env))
                 raise RuntimeError("fixture launch failure")
             with patch.object(run, "launch", side_effect=launch):
                 with self.assertRaisesRegex(RuntimeError, "fixture launch failure"):
@@ -66,30 +74,34 @@ class ChatLauncherTest(unittest.TestCase):
                 args = local.parse_arguments(["--work-dir", str(work), "--chat-upstream-config", str(source)], preview=True)
                 run = local.LocalRun(local.resolve(args, product=SRC), output=work / "run")
                 run.output.mkdir()
-                run.chat_lib = work
+                run.chat_jar = work / "llm-worker.jar"
                 launched = []
 
                 def launch(name, command, env):
                     launched.append(name)
-                    private = Path(command[-2])
+                    self.assertEqual(["-jar", str(run.chat_jar), "--config"], command[-4:-1])
+                    private = Path(command[-1])
                     self.assertEqual(run.output / "chat-private", private.parent)
-                    self.assertEqual(dict(config, providerId="preview-local"), json.loads(private.read_text(encoding="utf-8")))
+                    host = json.loads(private.read_text(encoding="utf-8"))
+                    self.assertEqual({"endpoint": config["endpoint"], "model": config["model"], "apiKeys": config["apiKey"],
+                                      "clientWorkerKeys": ["preview-chat-alpha", "preview-chat-beta"], "maxParallel": 2,
+                                      "awaitHealth": False}, host["providers"]["preview-local"])
                     self.assertNotIn(config["apiKey"], str(command) + str(env))
-                    if fail and name == "chat-beta":
-                        raise RuntimeError("second Worker launch failed")
-                    Path(command[-1]).write_text(json.dumps({"workerId": name}), encoding="utf-8")
+                    if fail:
+                        raise RuntimeError("Host launch failed")
+                    self.snapshot(private, host)
 
                 with patch.object(run, "launch", side_effect=launch), patch.object(run, "network_connected", return_value=True):
                     try:
                         if fail:
-                            with self.assertRaisesRegex(RuntimeError, "second Worker launch failed"):
+                            with self.assertRaisesRegex(RuntimeError, "Host launch failed"):
                                 run.start_chat_workers()
                         else:
                             run.start_chat_workers()
-                            self.assertEqual({"alpha": "chat-alpha", "beta": "chat-beta"}, run.chat_workers)
+                            self.assertEqual({"alpha": "id-preview-chat-alpha", "beta": "id-preview-chat-beta"}, run.chat_workers)
                     finally:
                         run.close()
-                self.assertEqual(["chat-alpha", "chat-beta"], launched)
+                self.assertEqual(["chat-host"], launched)
                 self.assertFalse(run.chat_private.exists())
                 self.assertEqual(config, json.loads(source.read_text(encoding="utf-8")))
 
@@ -104,7 +116,7 @@ class ChatLauncherTest(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, "requires enabled Preview Chat Workers"):
                         local.resolve(args, product=SRC)
 
-    def test_reference_topology_uses_three_private_files_and_distinct_provider_endpoints(self):
+    def test_reference_topology_uses_one_host_and_distinct_provider_endpoints(self):
         local = self.local
         with tempfile.TemporaryDirectory() as temp:
             work = Path(temp)
@@ -121,22 +133,25 @@ class ChatLauncherTest(unittest.TestCase):
             run = local.LocalRun(local.resolve(local.parse_arguments(flags, preview=True), product=SRC),
                                  output=work / "run")
             run.output.mkdir()
-            run.chat_lib = work
+            run.chat_jar = work / "llm-worker.jar"
             launched = {}
 
             def launch(name, args, env):
-                private = Path(args[-2])
+                private = Path(args[-1])
                 self.assertEqual(run.output / "chat-private", private.parent)
                 launched[name] = json.loads(private.read_text(encoding="utf-8"))
-                self.assertNotIn(launched[name]["apiKey"], str(args) + str(env))
-                Path(args[-1]).write_text(json.dumps({"workerId": name}), encoding="utf-8")
+                for p in launched[name]["providers"].values():
+                    self.assertNotIn(p["apiKeys"], str(args) + str(env))
+                self.snapshot(private, launched[name])
 
             try:
                 with patch.object(run, "launch", side_effect=launch), patch.object(run, "network_connected", return_value=True):
                     run.start_chat_workers()
-                small = dict(models["qwen3-0.6b"], providerId="provider-a")
-                large = dict(models["qwen3-1.7b"], providerId="provider-b")
-                self.assertEqual({"chat-alpha": small, "chat-beta": small, "chat-gamma": large}, launched)
+                self.assertEqual({"chat-host"}, set(launched))
+                for id_, model, aliases in (("provider-a", "qwen3-0.6b", ["alpha", "beta"]), ("provider-b", "qwen3-1.7b", ["gamma"])):
+                    self.assertEqual({"endpoint": models[model]["endpoint"], "model": model, "apiKeys": models[model]["apiKey"],
+                                      "maxParallel": len(aliases), "awaitHealth": True,
+                                      "clientWorkerKeys": ["preview-chat-" + a for a in aliases]}, launched["chat-host"]["providers"][id_])
             finally:
                 run.close()
             self.assertFalse(run.chat_private.exists())

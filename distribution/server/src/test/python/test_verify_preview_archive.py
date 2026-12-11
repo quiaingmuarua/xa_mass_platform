@@ -87,13 +87,17 @@ class PreviewArchiveTest(unittest.TestCase):
         files["worker-simulator/lib/xa-mass-worker-simulator-test.jar"] = b"host"
         for name in ("lab", "sms", "messages", "products"):
             files["worker-simulator/config/" + name + ".json"] = b"{}"
-        files["chat-worker/lib/xa-mass-chat-test-worker.jar"] = library({"com/xa/mass/worker/javase/ChatWorker.class": b"chat"})
+        files["chat-worker/llm-worker.jar"] = library({
+            "com/xa/mass/worker/javase/ChatWorker.class": b"chat", "okhttp3/OkHttpClient.class": b"http",
+            "com/xa/mass/worker/javase/ChatWorkerHost.class": b"host",
+            "META-INF/MANIFEST.MF": b"Main-Class: com.xa.mass.worker.javase.ChatWorkerHost\n"})
+        files["chat-worker/worker.example.json"] = b"{}"
         files["lib/server.jar"] = jar.getvalue()
         for asset in self.frontend.rglob("*"):
             if asset.is_file():
                 files["frontend/dist/" + asset.relative_to(self.frontend).as_posix()] = asset.read_bytes()
         files["preview-manifest.json"] = json.dumps({
-            "scenarios": ["sms", "messages", "batch-checks", "chat"], "processModel": ["server", "host", "chat-upstream", "chat-alpha", "chat-beta"], "gitCommit": "a" * 40,
+            "scenarios": ["sms", "messages", "batch-checks", "chat"], "processModel": ["server", "host", "chat-upstream", "chat-host"], "gitCommit": "a" * 40,
             "sha256": {name: hashlib.sha256(data).hexdigest() for name, data in files.items()}
         }).encode()
         with zipfile.ZipFile(path, "w") as bundle:

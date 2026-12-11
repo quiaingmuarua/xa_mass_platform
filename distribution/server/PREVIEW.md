@@ -107,7 +107,7 @@ Open `/chat` with a Preview account granted the `chat` Project and `chat.use`.
 By default the launcher starts one loopback fake HTTP completions service on an ephemeral port.
 It creates a distinct random bearer key for each Java Chat Worker (alpha and
 beta) and passes the fixed endpoint, model and key through private per-run
-configuration files. The fake model checks the actual key on each request and
+Host configuration. The fake model checks the actual key on each request and
 streams a deterministic reply using only that turn's messages. For example,
 ask it to remember a color and then ask which color you named. The browser
 keeps the conversation in tab memory. The [Chat Scenario](../../scenarios/chat-jvm/README.md)
@@ -116,11 +116,14 @@ owns the message, stream and cancellation contract.
 `run.json` records the aliases and actual Worker IDs in `chatWorkers`.
 Readiness checks the verified WebSocket routes. Normal shutdown and partial
 startup cleanup stop the Chat processes and remove their private files.
-Preview gives its private Worker configurations diagnostic Provider IDs. The bundled
+Preview gives each Provider a diagnostic ID in its private Host configuration. The bundled
 fixture uses `preview-fixture`, the single external configuration uses `preview-local`,
 and the reference configuration uses `provider-a` and `provider-b`. The Chat stream can
 show these IDs alongside the actual Worker and upstream status.
-`--no-java-workers` runs the Server without the Simulator and Chat Workers.
+`--no-java-workers` runs the Server without the Simulator and Chat Workers. For standalone
+dual-model use, set `xa.mass.scenarios.chat.reference-workload=true` in `--runtime-config` and
+start the [Host](../../scenarios/chat-jvm/README.md#standalone-worker-host) yourself. A workerless
+Preview honors the explicitly configured public WebSocket URI while binding locally.
 Setting `xa.mass.scenarios.chat.enabled=false` in the Runtime YAML disables
 the Chat scenario and its Preview workers.
 
@@ -134,7 +137,7 @@ checkout or `run_preview.py` in the extracted Preview. Both Java Chat Workers us
 ```
 
 The explicit file requires enabled Preview Chat Workers and a loopback HTTP completions address.
-The launcher manages the Worker processes and private copies of the configuration. The caller owns
+The launcher manages one Worker Host process and its private configuration. The caller owns
 the external Provider and the original configuration file. A local Provider with authentication
 disabled accepts the nonempty development placeholder in this example.
 
@@ -168,8 +171,8 @@ from independent scheduling state.
 ```
 
 The ZIP contains the Server JAR, Host classpath in `worker-simulator/lib`, the
-four Simulator examples in `worker-simulator/config`, the Chat Worker classpath in
-`chat-worker/lib`, the fake `chat_upstream.py`, unified frontend with
+four Simulator examples in `worker-simulator/config`, the executable `chat-worker/llm-worker.jar`
+and its credential-free `worker.example.json`, the fake `chat_upstream.py`, unified frontend with
 `/docs/`, configuration, Python entry and requirements. The output is
 `distribution/server/build/distributions/xa-mass-scenario-preview-0.1.0-preview.zip`.
 After extraction, run from its root:

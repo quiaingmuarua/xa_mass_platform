@@ -5,7 +5,7 @@ and 1.7B workloads. The execution evidence gives a future independent LLM Gatewa
 resource selection, stream finality and Stop. Gateway API and routing policy belong to that project.
 
 Open **Chat** at `/chat` after logging in to the [shared Scenario Preview](../../distribution/server/PREVIEW.md).
-Preview starts independent Java Workers and defaults to a local fake HTTP model upstream with
+Preview starts one Java Host with independent Worker connections and defaults to a local fake HTTP model upstream with
 per-Worker credentials. To use a separately started local Provider, pass `--chat-upstream-config` to
 the [Preview launcher](../../distribution/server/PREVIEW.md#console-chat). Both upstreams use the
 same incremental HTTP protocol. Workers read credentials from private per-run files.
@@ -15,6 +15,30 @@ For the opt-in release installation, `gatewayCredentialFile` in a private Worker
 configuration names a credential file relative to it. The Host uses the trusted
 Basic credential with the existing HTTPS/WSS same-authority validation. See the
 [release activation contract](../../distribution/server/RELEASE-4.18.md).
+
+## Standalone Worker Host
+
+Run `java -jar llm-worker.jar --config worker.json` on Java 21. Start from the
+[two-Provider example](../../integrations/chat-preview/worker.example.json). Each replica opens one
+connection and admits one upstream attempt at a time. Set `maxParallel` to the number of slots
+dedicated to the Provider. The local Compose helper reads these counts from the same file.
+Provider endpoints use `http://127.0.0.1:<port>/v1/chat/completions` on the Host machine.
+
+Each Provider independently waits for its first healthy `/health` response. Set `awaitHealth` to
+`false` for a caller-managed endpoint without that API. A later outage affects turns on that
+Provider. Each replica uses the transport's bounded reconnect policy, honors explicit Runtime
+cooldown and prepares again after closing its old connection. Disconnect cancels the old attempt.
+A Host process failure disconnects all its replicas.
+
+Keep `hostKey`, Provider IDs and replica order across restarts. Registration keys default to
+`<hostKey>/<providerId>/<ordinal>`, starting at one. Preview supplies its existing per-replica
+`clientWorkerKeys` to preserve registered IDs. Runtime returns the ID and current endpoint at
+every Prepare. The atomic `statusFile` records each key, model, ID and local connection state.
+`socket_open` precedes verified Runtime admission. Removing this file leaves identity intact.
+File paths resolve relative to the configuration. Keep that directory private. `apiKeys` can be
+one bearer string or one string per replica in order. Omit it to send no Provider Authorization
+header. A remote Runtime requires `gatewayCredentialFile`. Its Basic credential stays on the
+same HTTPS/WSS authority. Keep both kinds of credentials outside evidence.
 
 ## Conversations and turns
 

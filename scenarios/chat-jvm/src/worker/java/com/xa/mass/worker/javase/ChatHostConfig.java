@@ -1,0 +1,116 @@
+package com.xa.mass.worker.javase;
+
+import com.google.gson.Strictness;
+import com.google.gson.stream.JsonReader;
+import com.google.gson.stream.JsonToken;
+import com.xa.mass.worker.runtime.WorkerGatewayCredential;
+import com.xa.mass.workerdelivery.json.Jsons;
+import java.io.IOException;
+import java.io.StringReader;
+import java.net.URI;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.*;
+
+/** Captured before networking. Secrets are only installed in the upstream client. */
+record ChatHostConfig(String hostKey, URI runtime, Path status, List<Replica> replicas) {
+    record Replica(String provider, int ordinal, String model, String clientKey, URI health, ChatWorker upstream) {}
+
+    static ChatHostConfig read(Path file) throws IOException {
+        file = file.toAbsolutePath().normalize();
+        var config = object(Files.readString(file));
+        fields(config, "hostKey", "runtimeApiBaseUrl", "statusFile", "gatewayCredentialFile", "providers");
+        String host = text(config.get("hostKey"));
+        if (host.contains("/")) throw invalid("hostKey");
+        URI runtime;
+        try { runtime = URI.create(text(config.get("runtimeApiBaseUrl"))); }
+        catch (IllegalArgumentException ignored) { throw invalid("runtimeApiBaseUrl"); }
+        var status = file.resolveSibling(text(config.get("statusFile"))).normalize();
+        if (sameFile(file, status) || Files.isDirectory(status)) throw invalid("statusFile");
+        WorkerGatewayCredential credential = null;
+        if (config.containsKey("gatewayCredentialFile")) {
+            var path = text(config.get("gatewayCredentialFile"));
+            if (sameFile(file.resolveSibling(path).normalize(), status)) throw invalid("statusFile");
+            credential = ChatWorker.readGatewayCredential(file, path);
+            credential.validateRuntimeUri(runtime);
+        } else if (!"http".equals(runtime.getScheme())
+                || !Set.of("127.0.0.1", "localhost", "[::1]").contains(Objects.toString(runtime.getHost(), ""))) {
+            throw invalid("non-loopback Runtime requires a trusted HTTPS gateway");
+        }
+        if (runtime.getUserInfo() != null || runtime.getQuery() != null || runtime.getFragment() != null
+                || !Set.of("", "/").contains(runtime.getPath()) || runtime.getPort() == 0 || runtime.getPort() > 65535)
+            throw invalid("runtimeApiBaseUrl");
+        if (!(config.get("providers") instanceof Map<?, ?> providers) || providers.isEmpty()) throw invalid("providers");
+        var replicas = new ArrayList<Replica>();
+        var keys = new HashSet<String>();
+        var ports = new HashSet<Integer>();
+        for (var entry : providers.entrySet()) {
+            String id = text(entry.getKey());
+            if (!ChatWorker.PROVIDERS.contains(id) || !(entry.getValue() instanceof Map<?, ?> p)) throw invalid("provider");
+            fields(p, "endpoint", "model", "maxParallel", "awaitHealth", "apiKeys", "clientWorkerKeys");
+            URI endpoint = ChatWorker.endpoint(text(p.get("endpoint")));
+            if (!ports.add(endpoint.getPort())) throw invalid("duplicate Provider endpoint");
+            var model = text(p.get("model"));
+            if (("provider-a".equals(id) && !"qwen3-0.6b".equals(model))
+                    || ("provider-b".equals(id) && !"qwen3-1.7b".equals(model))) throw invalid("reference model");
+            if (!(p.get("maxParallel") instanceof Long n) || n < 1 || n > Integer.MAX_VALUE) throw invalid("maxParallel");
+            int count = n.intValue();
+            if (p.containsKey("awaitHealth") && !(p.get("awaitHealth") instanceof Boolean)) throw invalid("awaitHealth");
+            URI health = Boolean.FALSE.equals(p.get("awaitHealth")) ? null : endpoint.resolve("/health");
+            for (int i = 0; i < count; i++) {
+                String key = p.containsKey("clientWorkerKeys") ? indexed(p.get("clientWorkerKeys"), i, count)
+                        : host + "/" + id + "/" + (i + 1);
+                if (!keys.add(key)) throw invalid("duplicate clientWorkerKey");
+                String secret = null;
+                if (p.containsKey("apiKeys")) {
+                    secret = p.get("apiKeys") instanceof String shared ? text(shared) : indexed(p.get("apiKeys"), i, count);
+                    if (!secret.chars().allMatch(c -> c >= 32 && c <= 126)) throw invalid("Provider credential");
+                }
+                replicas.add(new Replica(id, i + 1, model, key, health, new ChatWorker(endpoint, model, secret, id, credential)));
+            }
+        }
+        return new ChatHostConfig(host, runtime, status, List.copyOf(replicas));
+    }
+
+    private static boolean sameFile(Path a, Path b) throws IOException {
+        return a.equals(b) || (Files.exists(a) && Files.exists(b) && Files.isSameFile(a, b));
+    }
+    private static String indexed(Object value, int index, int count) {
+        if (!(value instanceof List<?> list) || list.size() != count) throw invalid("replica list length");
+        return text(list.get(index));
+    }
+    private static String text(Object value) {
+        if (!(value instanceof String s) || s.isBlank() || s.chars().anyMatch(Character::isISOControl)) throw invalid("string");
+        return s;
+    }
+    private static void fields(Map<?, ?> input, String... names) {
+        if (!Set.of(names).containsAll(input.keySet())) throw invalid("unknown field");
+    }
+    private static IllegalArgumentException invalid(String field) {
+        return new IllegalArgumentException("Invalid Chat Host configuration: " + field);
+    }
+    static Map<String, Object> object(String source) {
+        // Protocol JSON permits duplicate names. A private configuration may never silently replace a credential or replica.
+        try (var reader = new JsonReader(new StringReader(source))) {
+            reader.setStrictness(Strictness.STRICT);
+            checkKeys(reader);
+            if (reader.peek() != JsonToken.END_DOCUMENT) throw invalid("JSON");
+            return Jsons.parseObject(source);
+        } catch (IOException | RuntimeException error) { throw invalid("JSON"); }
+    }
+    private static void checkKeys(JsonReader reader) throws IOException {
+        if (reader.peek() == JsonToken.BEGIN_OBJECT) {
+            reader.beginObject();
+            var names = new HashSet<String>();
+            while (reader.hasNext()) {
+                if (!names.add(reader.nextName())) throw invalid("duplicate field");
+                checkKeys(reader);
+            }
+            reader.endObject();
+        } else if (reader.peek() == JsonToken.BEGIN_ARRAY) {
+            reader.beginArray();
+            while (reader.hasNext()) checkKeys(reader);
+            reader.endArray();
+        } else reader.skipValue();
+    }
+}

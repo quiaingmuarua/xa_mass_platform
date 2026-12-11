@@ -19,6 +19,8 @@ import urllib.request
 import uuid
 
 from preview_runtime import preview
+from preview_runtime import independent_ports
+from candidate_host import CandidateHost, trusted_gateway, digest as file_digest
 from redis_witness import RedisWitness, free_port, isolated_redis
 
 MODEL = "qwen3-0.6b"
@@ -373,15 +375,32 @@ def controlled_provider(root, work, model, key):
 
 
 @contextmanager
-def reference_preview(args, work, roots, keys, marker, result):
+def reference_preview(args, work, roots, keys, marker, result, controls=None):
     config = work / "reference.json"
     config.write_text(json.dumps({model: {"endpoint": base + COMPLETIONS, "model": model, "apiKey": keys[model]}
                                   for model, base in roots.items()}), encoding="utf-8")
     result["stage"] = "preview-start"
     with isolated_redis(work, args.redis_image) as (client, url):
         markers = {"input": marker, "credential0": keys[MODEL], "credential1": keys[LARGE_MODEL]}
+        credential = ("chat-proof", secrets.token_hex(24))
+        if args.candidate_host:
+            markers["gatewayCredential"] = credential[1]
         with RedisWitness(client, markers, result["redis"]):
-            with preview(args.root.resolve(), work, url, reference_config=config) as (module, run):
+            with ExitStack() as processes:
+                gateway = processes.enter_context(trusted_gateway(work, independent_ports(), credential)) if args.candidate_host else None
+                module, run = processes.enter_context(preview(args.root.resolve(), work, url,
+                    reference_config=None if gateway else config, gateway=gateway))
+                if gateway:
+                    require(set(run.processes) == {"server"} and not run.chat_workers,
+                            "Candidate Runtime must have no managed Workers")
+                    candidate = CandidateHost(work, args.candidate_host, gateway, credential, roots, keys, module, run)
+                    processes.callback(candidate.stop)
+                    result["hostJarSha256"] = file_digest(candidate.jar)
+                    if controls is not None:
+                        candidate_lifecycle(candidate, controls, marker, result)
+                    else:
+                        candidate.start_host(preserve=False)
+                        candidate.connected()
                 result.update(serverSha256=run.artifacts["server"]["sha256"],
                               frontendSha256=run.artifacts["frontendSha256"], stage="worker-properties")
                 chat = ReferenceChat(module, run)
@@ -392,6 +411,67 @@ def reference_preview(args, work, roots, keys, marker, result):
                 yield chat
                 result["stage"] = "cleanup"
         require(client.dbsize() == 0, "Private Redis retained keys after Preview cleanup")
+
+
+def exercise_replicas(chat, marker):
+    small = chat.turn(MODEL, [user_message(marker + " small")], failures=())
+    with chat.pause(small["workerId"]):
+        other = chat.turn(MODEL, [user_message(marker + " other")], failures=())
+    large = chat.turn(LARGE_MODEL, [user_message(marker + " large")], failures=())
+    require(len({small["workerId"], other["workerId"], large["workerId"]}) == 3, "One replica did not resume execution")
+    return [small, other, large]
+
+
+def candidate_lifecycle(host, controls, marker, result):
+    run, module = host.run, host.module
+    result["stage"] = "legacy-registration"
+    old = host.legacy()
+    host.stop_and_observe(old)
+    result["stage"] = "independent-readiness"
+    held = controls[MODEL].work / "hold-health"
+    held.touch()
+    try:
+        host.start_host(preserve=True)
+        host.connected(("gamma",))
+        require(all(not run.network_connected([old[name]]) for name in ("alpha", "beta")),
+                "A replica registered before its Provider was ready")
+        result["independentReady"] = ReferenceChat(module, run).turn(LARGE_MODEL, [user_message(marker + " B ready")], failures=())
+    finally:
+        held.unlink(missing_ok=True)
+    require(host.connected() == old, "Preview registration keys did not preserve all old Worker IDs")
+    result["stage"] = "host-restart"
+    host.stop_and_observe(old)
+    host.start_host(preserve=True)
+    require(host.connected() == old, "Deleting the status file changed a Worker ID")
+    chat = ReferenceChat(module, run)
+    chat.await_properties()
+    result["restartedReplicas"] = exercise_replicas(chat, marker + " restarted")
+    host.stop_and_observe(old)
+    host.start_host(preserve=False)
+    current = host.connected()
+    require(set(current.values()).isdisjoint(old.values()), "Independent registration unexpectedly adopted old identities")
+    chat = ReferenceChat(module, run)
+    chat.await_properties()
+    result["stage"] = "replica-disconnect"
+    prompt = marker + " disconnected"
+    large = controls[LARGE_MODEL]
+    large.plan(prompt, holdAfterFirst=True)
+    with ThreadPoolExecutor() as pool:
+        first = Event()
+        turn = pool.submit(chat.turn, LARGE_MODEL, [user_message(prompt)], first_data=first,
+                           failures=("worker-disconnected", "execution", "deadline"))
+        require(first.wait(8), "Disconnect case did not reach the intended Worker")
+        path = "/api/v1/worker-groups/chat-workers/workers/" + current["gamma"] + "/connection-control"
+        revision = module.http(run.url, path)["revision"]
+        module.http(run.url, path, {"requestId": str(uuid.uuid4()), "expectedRevision": revision,
+                    "cooldownUntilMillis": int(time.time() * 1000) + 2500, "reason": "reference proof"}, method="PUT")
+        run.wait_for(lambda: not run.network_connected([current["gamma"]]), 5, "controlled replica disconnect")
+        result["unaffectedReplica"] = chat.turn(MODEL, [user_message(marker + " during disconnect")], failures=())
+        result["disconnectedTurn"] = turn.result()
+    large.await_state(prompt, "cancelled")
+    require(host.connected() == current, "Re-Prepare after cooldown changed a Worker ID")
+    result["reconnectedReplica"] = chat.turn(LARGE_MODEL, [user_message(marker + " after disconnect")], failures=())
+    require(large.receipt(prompt).get("requests") == 1, "Disconnected upstream request was replayed")
 
 
 def fixture_contention(chat, small, large, marker, result):
@@ -544,7 +624,7 @@ def run_reference(args, result):
             roots, controls = {}, {}
             for model in keys:
                 roots[model], controls[model] = stack.enter_context(controlled_provider(root, work / model, model, keys[model]))
-            with reference_preview(args, work, roots, keys, marker, result) as chat:
+            with reference_preview(args, work, roots, keys, marker, result, controls) as chat:
                 fixture_cases(chat, controls[MODEL], controls[LARGE_MODEL], marker, result)
         else:
             roots, containers = {}, {}
@@ -574,6 +654,7 @@ def run_reference(args, result):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, required=True, help="Source staging product or verified extracted Preview")
+    parser.add_argument("--candidate-host", type=Path, help="Exercise the extracted Host kit through the local trusted gateway")
     parser.add_argument("--provider-image", help="Locally built 0.6B Chat Provider image")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--reference-fixture", action="store_true", help="Run deterministic double-model HTTP/SSE checks")
@@ -583,6 +664,8 @@ def main():
     args = parser.parse_args()
     if args.reference_fixture == bool(args.provider_image):
         parser.error("Specify --provider-image or --reference-fixture")
+    if args.candidate_host and not (args.reference_fixture or args.secondary_provider_image):
+        parser.error("Require a two-model reference workload for the standalone candidate")
     args.output.mkdir(parents=True, exist_ok=True)
     result = {"stage": "setup", "passed": False, "redis": {}}
     try:
