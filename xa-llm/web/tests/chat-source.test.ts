@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { afterEach, expect, it, vi } from "vitest";
 import { chatApi } from "@/chat/source";
-import { OPERATOR_A, devKey } from "./identity-fixture";
+import { OPERATOR_A, devKey } from "../../../frontend/tests/identity-fixture";
 
 afterEach(() => vi.unstubAllGlobals());
 const key = "round-1";

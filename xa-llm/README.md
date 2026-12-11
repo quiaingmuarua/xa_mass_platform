@@ -1,29 +1,89 @@
-# Chat Reference Workload
+# XA LLM · Chat Reference Workload
 
 Chat exercises XA Mass Matching, scheduling, streaming and cancellation against fixed Qwen3 0.6B
 and 1.7B workloads. The execution evidence gives a future independent LLM Gateway a reference for
 resource selection, stream finality and Stop. Gateway API and routing policy belong to that project.
 
-Open **Chat** at `/chat` after logging in to the [shared Scenario Preview](../../distribution/server/PREVIEW.md).
+## Start here
+
+| To change | Source |
+| --- | --- |
+| Turn API, catalog, model selection and stream sessions | [chat-api](chat-api/src/main/java/com/xa/mass/shortsse/ChatController.java) |
+| JVM Host, replica lifecycle and model calls | [worker-host](worker-host/src/main/java/com/xa/mass/worker/javase/ChatWorkerHost.java), [Host packaging](worker-host/packaging/chat_host_release.py) |
+| Console Chat, conversations and the turn inspector | [web](web/src/ChatPage.vue) |
+| Pinned Qwen3 images, Compose and the controlled Fake | [providers](providers/compose.yaml) |
+| HTTP/SSE verification, diagnostics and dated receipts | [acceptance](acceptance/README.md), [public Worker observation](acceptance/observations/2026-12-11-staging.json) |
+
+Both Java source trees still belong to the root Gradle project `:scenarios:chat-jvm`.
+The Console builds the UI with its existing pnpm installation. Boot enables Chat,
+Matching supplies candidates, Pacer schedules and Kernel claims the execution.
+Distribution packages the Preview and the release artifacts.
+
+## Run both real models locally
+
+From this directory on Linux or WSL2, use Java 21 (including `keytool`), Python 3.11+,
+Docker, Nginx and OpenSSL. To build a Preview in this checkout, also use the
+[repository's frontend toolchain](../frontend/README.md). These commands start an
+isolated Runtime and a separate candidate Host with three Workers. They need no
+staging address or credential. Only the runner's own containers participate in
+the Provider outage check.
+
+```sh
+mkdir -p build
+python3 -m venv build/venv
+. build/venv/bin/activate
+python -m pip install -r ../distribution/server/requirements-preview.txt
+../gradlew -p .. :distribution:server:verifyPreviewArchive
+
+archive="../distribution/server/build/distributions/xa-mass-scenario-preview-0.1.0-preview.zip"
+receipt="../distribution/server/build/preview/archive-verification.json"
+work=$(mktemp -d "$PWD/build/candidate.XXXXXX")
+python acceptance/candidate_host.py --archive "$archive" --receipt "$receipt" --output "$work/host"
+python -m zipfile -e "$archive" "$work/preview"
+preview="$work/preview/xa-mass-scenario-preview-0.1.0-preview"
+
+docker build --target qwen3-0.6b -t xa-mass/chat-provider:qwen3-0.6b providers
+docker build --target qwen3-1.7b -t xa-mass/chat-provider:qwen3-1.7b providers
+python acceptance/run_provider_proof.py --root "$preview" --candidate-host "$work/host" \
+  --provider-image xa-mass/chat-provider:qwen3-0.6b \
+  --secondary-provider-image xa-mass/chat-provider:qwen3-1.7b --output build/reference
+```
+
+If using a CI candidate, skip the Gradle step and set `archive` and `receipt` to the ZIP
+and `archive-verification.json` from the same Candidate Preview Archive artifact.
+The extraction checks its digest and commit. The Runtime runs without managed Chat Workers.
+
+Read `build/reference/summary.json`. Under `turns`, each model has its own
+`trace.worker_bound.workerId`, `outcome` and `providerPromptTokens`. Compare the ID to
+`modelByWorkerId` and the JAR digest to `hostJarSha256`. A completed turn has verified
+sequence, UTF-8 byte count and SHA-256. For an incomplete turn inspect its `reason` and trace.
+`stage` and `failure` locate a failed check; `realConcurrency.outcome` records whether
+overlap was observed. The five-second window is an observation condition.
+The [quick single-model run, controlled Fake and browser walkthrough](acceptance/README.md)
+remain available.
+
+## Interactive Preview
+
+Open **Chat** at `/chat` after logging in to the [shared Scenario Preview](../distribution/server/PREVIEW.md).
 Preview starts one Java Host with independent Worker connections and defaults to a local fake HTTP model upstream with
 per-Worker credentials. To use a separately started local Provider, pass `--chat-upstream-config` to
-the [Preview launcher](../../distribution/server/PREVIEW.md#console-chat). Both upstreams use the
+the [Preview launcher](../distribution/server/PREVIEW.md#console-chat). Both upstreams use the
 same incremental HTTP protocol. Workers read credentials from private per-run files.
 The base and Consumer configurations leave `xa.mass.scenarios.chat.enabled` off by default.
 
-For a separate Worker machine, follow the [4.19 standalone Host installation](../../distribution/server/RELEASE-4.19.md).
+For a separate Worker machine, follow the [4.19 standalone Host installation](../distribution/server/RELEASE-4.19.md).
 The Host connects to an existing Chat-enabled Runtime using its trusted Worker
 Basic credential for HTTPS Prepare and same-authority WSS. A Console user's
 access key grants access to the Chat API according to that user's permissions.
 A local or CI Host connected to staging can receive staging turns. The PR
 proof uses an isolated candidate Runtime and its own gateway credential.
-The [4.18 co-located installation](../../distribution/server/RELEASE-4.18.md)
+The [4.18 co-located installation](../distribution/server/RELEASE-4.18.md)
 covers maintenance of Workers and Providers installed alongside that Runtime.
 
 ## Standalone Worker Host
 
 Run `java -jar llm-worker.jar --config worker.json` on Java 21. Start from the
-[two-Provider example](../../integrations/chat-preview/worker.example.json). Each replica opens one
+[two-Provider example](worker-host/worker.example.json). Each replica opens one
 connection and admits one upstream attempt at a time. Set `maxParallel` to the number of slots
 dedicated to the Provider. The local Compose helper reads these counts from the same file.
 Host configuration uses the Java Simulator's maximum of 15,000 inventory entries as a guard
@@ -89,7 +149,7 @@ SERVER replies, including late replies with damaged correlation.
 The Server compares the bound token, sequence, UTF-8 byte count and SHA256 before acknowledging the
 complete response. Neither chat text nor the upstream credential is a Redis input, result, or log field.
 The current dispatch lease is five seconds from scheduling. Preview exercises bounded short
-responses and explicit interruption through the [short SSE proof](../short-sse-jvm/README.md).
+responses and explicit interruption through the [short SSE proof](../scenarios/short-sse-jvm/README.md).
 An unavailable upstream ends the affected live turn. Automatic fallback is deferred until the
 execution contract accounts for attempt fencing, output already delivered and upstream cleanup.
 
@@ -122,9 +182,9 @@ for subsequent work have independent witnesses in the Provider proof.
 ## Verification
 
 The frontend covers model selection, the logged-in conversation store and incremental response
-handling. The [Chat Provider proof](../../doc/testing/proof-registry.md#chat_provider) drives the
+handling. The [Chat Provider proof](../doc/testing/proof-registry.md#chat_provider) drives the
 verified Preview over HTTP/SSE with controlled matching and real local inference runs. Its isolated
 Redis command witness checks the synthetic input marker and test credentials. Use the
-[development walkthrough](../../integrations/chat-preview/README.md#browser-checks) for conversation
+[development walkthrough](acceptance/README.md#browser-checks) for conversation
 switching, cross-Worker continuation and Stop. The six deterministic transport and lifecycle cases
-run in [Runtime Boundary](../../doc/testing/proof-registry.md#runtime_boundary).
+run in [Runtime Boundary](../doc/testing/proof-registry.md#runtime_boundary).

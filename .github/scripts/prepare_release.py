@@ -17,7 +17,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from distribution.archive_tools import verify_runtime, verify_sdk, verify_simulator
-sys.path.insert(0, str(ROOT / "distribution/server"))
+sys.path.insert(0, str(ROOT / "xa-llm/worker-host/packaging"))
 import chat_host_release as chat
 REQUIRED_JOBS = {
     "Select proof lanes", "Docs Contract", "JVM Contracts", "Redis Owner",

@@ -298,7 +298,7 @@ physical effects. State and permission edge cases remain Android Host tests.
 
 ## chat_provider
 
-- **Primary Owner** is the [Chat Scenario](../../scenarios/chat-jvm/README.md#verification).
+- **Primary Owner** is the [Chat Scenario](../../xa-llm/README.md#verification).
 - **Standalone Host.** The controlled run and the complete manual dual-model run start the candidate
   JAR independently through a loopback HTTPS/WSS gateway. The Runtime has no managed Chat Workers.
   The controlled run checks legacy registrations, restart with a removed status file, one Provider
@@ -308,7 +308,7 @@ physical effects. State and permission edge cases remain Android Host tests.
   single-machine installer. Chat Release Consumer downloads both image archives onto a fresh
   runner and runs the same dual model workload. Its small receipt identifies the hashes promoted
   to the [Host release](../../distribution/server/RELEASE-4.19.md). Failed runs can retain a
-  separate [diagnostic summary](../../integrations/chat-preview/README.md#released-host) for investigation.
+  separate [diagnostic summary](../../xa-llm/acceptance/README.md#released-host) for investigation.
 - **Required evidence.** Both HTTP/SSE runs consume the same verified Preview candidate. The
   controlled two-model run observes all three Workers' admitted model properties, exact Worker
   selection, cross-Worker history, an independent 1.7B turn during 0.6B contention and isolated
@@ -321,7 +321,7 @@ physical effects. State and permission edge cases remain Android Host tests.
   isolated Redis command witness checks synthetic input and test credentials.
 - **Scope.** The summary records the observed stage and terminal outcome under the current short
   execution window. A deadline after observed real inference is recorded as incomplete. The
-  [manual two-model run and built-in browser checks](../../integrations/chat-preview/README.md)
+  [manual two-model run and built-in browser checks](../../xa-llm/acceptance/README.md)
   cover independently running Providers, real inference overlap where observed, an upstream
   outage, and Console interactions. The generic short-stream contract lives in
   [Runtime Boundary](#runtime_boundary).

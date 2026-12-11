@@ -28,7 +28,7 @@ def compose_environment(config):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--config", type=Path, default=HERE / "worker.example.json")
+    parser.add_argument("--config", type=Path, default=HERE.parent / "worker-host/worker.example.json")
     parser.add_argument("action", choices=("up", "down", "config"))
     args = parser.parse_args()
     env = compose_environment(json.loads(args.config.read_text(encoding="utf-8")))

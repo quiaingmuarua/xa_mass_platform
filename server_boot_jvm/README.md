@@ -43,7 +43,7 @@ be disabled explicitly. It never imports SMS. Missing enabled-business configura
 fails startup instead of borrowing Preview bindings. `preview` imports [SMS Reception](../scenarios/sms-reception-jvm/README.md),
 [Message Campaigns](../scenarios/message-campaigns-jvm/README.md),
 [Batch Checks](../scenarios/batch-checks-jvm/README.md) and
-[Console Chat](../scenarios/chat-jvm/README.md). Chat is selected by
+[Console Chat](../xa-llm/README.md). Chat is selected by
 `xa.mass.scenarios.chat.enabled`, on in Preview and off in the base and Consumer
 configurations. Its programmatic Project owns turn submission and requires the
 Chat event and the Group's enabled Pool and query function. Preview delivery

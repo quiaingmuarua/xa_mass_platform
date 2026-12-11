@@ -1,3 +1,4 @@
+name: chat-preview
 services:
   provider-0-6b:
     image: xa-mass/chat-provider:qwen3-0.6b

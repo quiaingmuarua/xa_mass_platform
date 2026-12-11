@@ -813,30 +813,30 @@ jobs:
           artifact_attempt: ${{ needs.candidate-preview.outputs.artifact_attempt }}
           commit: ${{ needs.candidate-preview.outputs.commit }}
           sha256: ${{ needs.candidate-preview.outputs.sha256 }}
-          receipt: integrations/chat-preview/build/ci-provider/archive.json
+          receipt: xa-llm/build/ci-provider/archive.json
       - name: Verify the HTTP/SSE proof parser
         run: |
           python -m pip install -r distribution/server/requirements-preview.txt
-          python -m unittest discover -s integrations/chat-preview -p test_provider_proof.py
-          python -m unittest discover -s distribution/server/src/test/python -p test_chat_host_release.py -v
+          python -m unittest discover -s xa-llm/acceptance -p test_provider_proof.py
+          python -m unittest discover -s xa-llm/worker-host/packaging/tests -p test_chat_host_release.py -v
           sudo apt-get update -qq
           sudo apt-get install -y nginx openssl
-          python integrations/chat-preview/candidate_host.py \
+          python xa-llm/acceptance/candidate_host.py \
             --archive build/ci-preview-input/xa-mass-scenario-preview-0.1.0-preview.zip \
-            --receipt integrations/chat-preview/build/ci-provider/archive.json --output build/chat-host-candidate
+            --receipt xa-llm/build/ci-provider/archive.json --output build/chat-host-candidate
       - name: Exercise the two-model Matching and Stop contract
         run: >-
-          python integrations/chat-preview/run_provider_proof.py
+          python xa-llm/acceptance/run_provider_proof.py
           --root distribution/server/build/preview/ci-unpacked/xa-mass-scenario-preview-0.1.0-preview
           --reference-fixture
           --candidate-host build/chat-host-candidate
-          --output integrations/chat-preview/build/ci-provider/reference
+          --output xa-llm/build/ci-provider/reference
       - name: Cache the pinned Chat Provider image
         uses: actions/cache@v6.1.0
         id: image-cache
         with:
           path: ${{ runner.temp }}/xa-mass-chat-provider.tar
-          key: chat-provider-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('integrations/chat-preview/Dockerfile') }}
+          key: chat-provider-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('xa-llm/providers/Dockerfile') }}
       - name: Load or build the real Provider image
         env:
           CACHE_HIT: ${{ steps.image-cache.outputs.cache-hit }}
@@ -845,18 +845,18 @@ jobs:
           if [[ "$CACHE_HIT" == 'true' ]]; then
             docker load --input "$archive"
           else
-            docker build --tag xa-mass/chat-provider:ci integrations/chat-preview
+            docker build --tag xa-mass/chat-provider:ci xa-llm/providers
             docker save --output "$archive" xa-mass/chat-provider:ci
           fi
       - name: Exercise a scheduled Chat turn over HTTP/SSE
         run: >-
-          python integrations/chat-preview/run_provider_proof.py
+          python xa-llm/acceptance/run_provider_proof.py
           --root distribution/server/build/preview/ci-unpacked/xa-mass-scenario-preview-0.1.0-preview
           --provider-image xa-mass/chat-provider:ci
-          --output integrations/chat-preview/build/ci-provider
+          --output xa-llm/build/ci-provider
       - name: Build the pinned 1.7B image for the release archives
         if: github.event_name == 'workflow_dispatch'
-        run: docker build --target qwen3-1.7b --tag xa-mass/chat-provider:release-1.7b integrations/chat-preview
+        run: docker build --target qwen3-1.7b --tag xa-mass/chat-provider:release-1.7b xa-llm/providers
       - name: Retain the exercised standalone Host
         uses: actions/upload-artifact@v7.0.1
         with:
@@ -871,7 +871,7 @@ jobs:
         run: >-
           python3 distribution/server/chat_reference.py
           --preview distribution/server/build/preview/ci-unpacked/xa-mass-scenario-preview-0.1.0-preview
-          --preview-receipt integrations/chat-preview/build/ci-provider/archive.json
+          --preview-receipt xa-llm/build/ci-provider/archive.json
           --commit "$GITHUB_SHA" --run-id "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT"
           --version "$XA_MASS_DISTRIBUTION_VERSION" --image-small xa-mass/chat-provider:ci
           --image-large xa-mass/chat-provider:release-1.7b --output build/chat-reference-deploy
@@ -887,7 +887,7 @@ jobs:
         id: release
         if: github.event_name == 'workflow_dispatch'
         run: |
-          python3 distribution/server/chat_host_release.py --candidate build/chat-host-candidate \
+          python3 xa-llm/worker-host/packaging/chat_host_release.py --candidate build/chat-host-candidate \
             --commit "$GITHUB_SHA" --run-id "$GITHUB_RUN_ID" --attempt "$GITHUB_RUN_ATTEMPT" \
             --version "$XA_MASS_DISTRIBUTION_VERSION" --image-small xa-mass/chat-provider:ci \
             --image-large xa-mass/chat-provider:release-1.7b --output build/chat-release-assets
@@ -907,9 +907,9 @@ jobs:
         with:
           name: chat-provider-proof-${{ github.run_attempt }}
           path: |
-            integrations/chat-preview/build/ci-provider/archive.json
-            integrations/chat-preview/build/ci-provider/summary.json
-            integrations/chat-preview/build/ci-provider/reference/summary.json
+            xa-llm/build/ci-provider/archive.json
+            xa-llm/build/ci-provider/summary.json
+            xa-llm/build/ci-provider/reference/summary.json
           if-no-files-found: ignore
           retention-days: 7
 
@@ -947,7 +947,7 @@ jobs:
           # The installed systemd unit uses /usr/bin/java outside the Actions PATH.
           sudo update-alternatives --install /usr/bin/java java "$JAVA_HOME/bin/java" 2100
           sudo update-alternatives --set java "$JAVA_HOME/bin/java"
-          python integrations/chat-preview/consume_release.py --assets build/chat-release-assets \
+          python xa-llm/acceptance/consume_release.py --assets build/chat-release-assets \
             --root distribution/server/build/preview/ci-unpacked/xa-mass-scenario-preview-0.1.0-preview \
             --receipt build/chat-release-preview.json --version "$XA_MASS_DISTRIBUTION_VERSION" \
             --commit "$GITHUB_SHA" --run-id "$GITHUB_RUN_ID" --producer-attempt "$PRODUCER_ATTEMPT" --output build/chat-release-consumer

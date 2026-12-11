@@ -91,7 +91,7 @@ class PreviewArchiveTest(unittest.TestCase):
             "com/xa/mass/worker/javase/ChatWorker.class": b"chat", "okhttp3/OkHttpClient.class": b"http",
             "com/xa/mass/worker/javase/ChatWorkerHost.class": b"host",
             "META-INF/MANIFEST.MF": b"Main-Class: com.xa.mass.worker.javase.ChatWorkerHost\n"})
-        example = json.loads((Path(__file__).resolve().parents[5] / "integrations/chat-preview/worker.example.json").read_text())
+        example = json.loads((Path(__file__).resolve().parents[5] / "xa-llm/worker-host/worker.example.json").read_text())
         if private_host:
             example["providers"]["provider-a"]["apiKeys"] = "synthetic"
         files["chat-worker/worker.example.json"] = json.dumps(example).encode()

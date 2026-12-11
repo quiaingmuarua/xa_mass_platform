@@ -5,7 +5,11 @@ base { archivesName.set('xa-mass-chat') }
 java { toolchain { languageVersion = JavaLanguageVersion.of(21) } }
 tasks.withType(JavaCompile).configureEach { options.compilerArgs.add('-parameters') }
 
-sourceSets { worker }
+sourceSets {
+    main.java.setSrcDirs(['chat-api/src/main/java'])
+    worker { java.setSrcDirs(['worker-host/src/main/java']) }
+    test.java.setSrcDirs(['chat-api/src/test/java', 'worker-host/src/test/java'])
+}
 dependencies {
     implementation platform(SpringBootPlugin.BOM_COORDINATES)
     implementation 'org.springframework.boot:spring-boot-starter-webmvc'

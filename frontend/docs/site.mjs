@@ -165,6 +165,7 @@ export function isDocsBuildInput(name) {
   return (
     isPublishedDocument(normalized) ||
     normalized.startsWith("frontend/") ||
+    normalized.startsWith("xa-llm/web/") ||
     normalized.startsWith("doc/guide/") ||
     normalized === ".gitignore"
   );

@@ -543,7 +543,7 @@ class LocalRun(Processes):
             shutil.copy2(source_root / "chat-worker/llm-worker.jar", self.chat_jar)
             if not s.get("chat_upstream") and not s.get("chat_reference"):
                 self.chat_fake = stage / "chat_upstream.py"
-                shutil.copy2(self.root / "chat_upstream.py", self.chat_fake)
+                shutil.copy2(source_root / "chat_upstream.py", self.chat_fake)
         if s["runtime_config"] and s.get("captured_runtime"):
             self.frozen_runtime = self.output / "runtime.yaml"
             self.frozen_runtime.write_text(yaml.safe_dump(s["runtime"], allow_unicode=True, sort_keys=False), encoding="utf-8")

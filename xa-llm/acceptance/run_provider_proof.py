@@ -378,7 +378,8 @@ def controlled_provider(root, work, model, key):
     config, ready = work / "upstream.json", work / "ready.json"
     settings = {"model": model, "keys": {model: key}, "probe": str(work)}
     config.write_text(json.dumps(settings), encoding="utf-8")
-    process = subprocess.Popen([sys.executable, str(root / "chat_upstream.py"), str(config), str(ready)],
+    product = root / "build/preview" if (root / "build.gradle").is_file() else root
+    process = subprocess.Popen([sys.executable, str(product / "chat_upstream.py"), str(config), str(ready)],
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     control = ControlledProvider(work, process)
     try:

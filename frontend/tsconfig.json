@@ -16,9 +16,21 @@
     "types": ["vite/client", "vitest/globals", "node"],
     "baseUrl": ".",
     "paths": {
-      "@/*": ["src/*"]
+      "@/chat/*": ["../xa-llm/web/src/*"],
+      "@/*": ["src/*"],
+      "vue": ["node_modules/vue"],
+      "@element-plus/icons-vue": ["node_modules/@element-plus/icons-vue"],
+      "vitest": ["node_modules/vitest"]
     }
   },
-  "include": ["src/**/*.ts", "src/**/*.vue", "tests/**/*.ts", "vite.config.ts"],
+  "include": [
+    "src/**/*.ts",
+    "src/**/*.vue",
+    "tests/**/*.ts",
+    "../xa-llm/web/src/**/*.ts",
+    "../xa-llm/web/src/**/*.vue",
+    "../xa-llm/web/tests/**/*.ts",
+    "vite.config.ts"
+  ],
   "exclude": ["dist", "node_modules"]
 }

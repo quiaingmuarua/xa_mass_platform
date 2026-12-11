@@ -18,7 +18,7 @@
     "docs:dev": "vitepress dev docs",
     "docs:build": "node docs/build.mjs",
     "docs:check": "node --test docs/tests/*.test.mjs && node docs/check.mjs",
-    "lint": "eslint . --max-warnings 0 && prettier --check .",
+    "lint": "eslint . --max-warnings 0 && prettier --config .prettierrc.json --check . ../xa-llm/web && cd .. && eslint --config frontend/eslint.config.js --max-warnings 0 xa-llm/web",
     "typecheck": "vue-tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
