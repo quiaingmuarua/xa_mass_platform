@@ -73,6 +73,10 @@ public final class ChatWorkerHost {
                     end = new StreamingWorker.End(0, null);
                 }
                 if (end.cooldownUntilMillis() != null) {
+                    if (end.openedNanos() >= policy.stableConnectionDuration().toNanos()) {
+                        attempts.close();
+                        attempts = new TextMessageReconnectState(policy);
+                    }
                     observer.state(null, "cooldown");
                     Thread.sleep(Math.max(0, end.cooldownUntilMillis() - System.currentTimeMillis()));
                     continue;

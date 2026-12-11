@@ -7,6 +7,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import time
 import zipfile
 
 
@@ -68,6 +69,7 @@ class CandidateHost:
         self.java = [shutil.which("java"), "-XX:ActiveProcessorCount=2", "-Xmx128m",
                      f"-Djavax.net.ssl.trustStore={trust}", "-Djavax.net.ssl.trustStorePassword=changeit"]
         self.processes = []
+        self.scheduling = []
 
     def write(self, name, data):
         path = self.dir / name
@@ -81,9 +83,15 @@ class CandidateHost:
         self.processes.append(child)
 
     def stop(self):
+        failures = []
         for child in self.processes:
-            self.module.local_runtime.stop_process(child)
-        self.processes.clear()
+            try:
+                self.module.local_runtime.stop_process(child)
+            except (OSError, subprocess.TimeoutExpired) as error:
+                failures.append(type(error).__name__)
+        self.processes = [p for p in self.processes if p.poll() is None]
+        if failures or self.processes:
+            raise RuntimeError("Could not stop all owned Chat processes")
 
     def wait(self, predicate, description):
         def alive():
@@ -94,13 +102,19 @@ class CandidateHost:
 
     def legacy(self):
         ready = {}
+        lib = self.dir.parent / "legacy-attachment/worker/lib"
+        lib.mkdir(parents=True)
+        deployed = lib / "xa-mass-chat-worker.jar"
+        shutil.copyfile(self.jar, deployed)
+        if digest(deployed) != digest(self.jar):
+            raise RuntimeError("Legacy attachment did not retain the candidate JAR")
         for id_, names in self.aliases.items():
             p = self.config["providers"][id_]
             for alias in names:
                 path = self.write(alias + ".json", dict(endpoint=p["endpoint"], model=p["model"], apiKey=p["apiKeys"],
                                   providerId=id_, gatewayCredentialFile="gateway.json"))
                 ready[alias] = self.dir / (alias + "-ready.json")
-                self.start("-cp", self.jar, "com.xa.mass.worker.javase.ChatWorker", self.config["runtimeApiBaseUrl"],
+                self.start("-cp", lib / "*", "com.xa.mass.worker.javase.ChatWorker", self.config["runtimeApiBaseUrl"],
                            "preview-chat-" + alias, path, ready[alias])
         def connected():
             ids = {k: json.loads(v.read_text())["workerId"] for k, v in ready.items()}
@@ -137,12 +151,28 @@ class CandidateHost:
                 self.run.chat_workers.update(ids)
                 return True
         self.wait(observed, "verified candidate Worker routes")
+        # Connection and Matching Properties can arrive before a preserved recovery
+        # hold becomes due. Observe the Owner projection before sending a new proof turn.
+        wanted = [self.run.chat_workers[a] for a in aliases]
+        observation = {"workers": wanted}
+        self.scheduling.append(observation)
+        began = time.monotonic()
+        def due():
+            states = self.module.http(self.run.url, "/api/v1/runtime-view/worker-groups/chat-workers/workers:scheduling-observe",
+                                      wanted)["statesByWorkerId"]
+            observation.setdefault("firstStates", states)
+            observation["elapsedMillis"] = round((time.monotonic() - began) * 1000)
+            return all(states.get(worker) == "hot-score-overdue" for worker in wanted)
+        self.wait(due, "reconnected Workers to become due for new execution")
         return dict(self.run.chat_workers)
 
     def stop_and_observe(self, ids):
         self.stop()
         self.run.wait_for(lambda: all(not self.run.network_connected([w]) for w in ids.values()), 20,
                           "every previous Worker route to close")
+        # Same Server clock as pool sample admittedAt; an old sample cannot prove new supply.
+        self.run.chat_pool_epoch = self.module.http(self.run.url, "/api/v1/runtime-view/worker-groups/chat-workers/pools:observe",
+                                                    {"poolName": "chat-model-target"})["observedAt"]
         self.status.unlink(missing_ok=True)
 
 

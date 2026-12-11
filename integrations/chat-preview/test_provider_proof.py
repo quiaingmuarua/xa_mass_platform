@@ -95,7 +95,7 @@ class ProviderProofTest(unittest.TestCase):
             verified_chat(data)
         with self.assertRaisesRegex(ProofFailure, "out of sequence"):
             verified_chat(chat_frame("data", {"seq": 3, "data": "prefix"}))
-        with self.assertRaisesRegex(ProofFailure, "unexpected event or failure"):
+        with self.assertRaisesRegex(ProofFailure, "Unexpected Chat terminal other"):
             verified_chat(data, chat_frame("error", {"reason": "receipt"}))
 
     def test_chat_failure_trace_keeps_status_without_counting_it_as_content(self):

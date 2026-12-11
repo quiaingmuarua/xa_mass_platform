@@ -81,7 +81,8 @@ final class StreamingWorker extends WebSocketListener {
         End end = runOnce(runtime, group, clientKey, upstream, (id, phase) -> {
             if ("socket_open".equals(phase)) atomicJson(readyFile, Map.of("workerId", id, "clientKey", clientKey));
         });
-        if (end.cooldownUntilMillis() != null) throw new IllegalStateException("Worker admission in cooldown");
+        if (end.cooldownUntilMillis() != null && end.openedNanos() == 0)
+            throw new IllegalStateException("Worker admission in cooldown");
     }
 
     static void atomicJson(Path file, Map<String, ?> value) throws IOException {
@@ -155,6 +156,7 @@ final class StreamingWorker extends WebSocketListener {
             LOG.log(System.Logger.Level.WARNING, "Worker identity/ready publication failed ({0})",
                     ex.getClass().getSimpleName());
             socket.cancel();
+            stop();
         }
     }
 

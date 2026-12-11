@@ -634,6 +634,11 @@ def verify_preview(archive, frontend):
         chat_inputs = {name for name in files if name.startswith("chat-worker/")} | {"chat_upstream.py"}
         if chat_inputs != {"chat-worker/llm-worker.jar", "chat-worker/worker.example.json", "chat_upstream.py"} or not chat_inputs <= manifest["sha256"].keys():
             raise ValueError("Unexpected or unverified Chat Worker input")
+        sample = json.loads(files["chat-worker/worker.example.json"])
+        if (set(sample) != {"hostKey", "runtimeApiBaseUrl", "statusFile", "providers"}
+                or set(sample["providers"]) != {"provider-a", "provider-b"}
+                or any(set(p) != {"model", "endpoint", "maxParallel"} for p in sample["providers"].values())):
+            raise ValueError("Expected a credential-free reference Host example")
         with zipfile.ZipFile(io.BytesIO(files["chat-worker/llm-worker.jar"])) as worker:
             main = "com.xa.mass.worker.javase.ChatWorkerHost"
             if (not {main.replace(".", "/") + ".class", "com/xa/mass/worker/javase/ChatWorker.class",

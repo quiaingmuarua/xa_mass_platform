@@ -46,6 +46,7 @@ class ChatWorkerHostTest {
     @Test void invalidInputFailsBeforeStatusOrNetwork() {
         var base = config(Map.of("provider-a",small()));
         for (String bad : List.of(base.replace("\"maxParallel\":2","\"maxParallel\":0"),
+                base.replace("\"maxParallel\":2","\"maxParallel\":2147483647"),
                 base.replace("\"maxParallel\":2","\"maxParallel\":2,\"maxParallel\":1"),
                 base.replace("\"maxParallel\":2","\"maxParallel\":2,\"clientWorkerKeys\":[\"a\",\"a\"]"),
                 base.replace("\"maxParallel\":2","\"maxParallel\":2,\"apiKeys\":[\"never-echo\"]"),
@@ -70,5 +71,14 @@ class ChatWorkerHostTest {
         assertEquals(4,calls.get());
         assertTrue(states.contains("cooldown"));
         assertEquals("exhausted",states.getLast());
+    }
+
+    @Test void aStableSocketClosedForCooldownRestoresTheUnstableAttemptBudget() throws Exception {
+        var calls = new AtomicInteger();
+        var policy = TextMessageReconnectPolicy.of(2, Duration.ofMillis(1), Duration.ofMillis(10));
+        ChatWorkerHost.supervise(observer -> calls.incrementAndGet() == 2
+                ? new StreamingWorker.End(20_000_000, System.currentTimeMillis())
+                : new StreamingWorker.End(0, null), (id, state) -> {}, policy);
+        assertEquals(4, calls.get());
     }
 }

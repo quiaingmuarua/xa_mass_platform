@@ -2,8 +2,8 @@
 
 Status: current shared scenario launch and archive owner.
 
-The default Preview launches the Runtime, the Worker Simulator, two independent
-Java Chat Workers and a loopback fake model. [Boot](../../server_boot_jvm/README.md#platform-and-preview) owns its
+The default Preview launches the Runtime, the Worker Simulator, one Java Chat Host
+with two logical Workers, and a loopback fake model. [Boot](../../server_boot_jvm/README.md#platform-and-preview) owns its
 profile and Scenario composition. This document owns Preview paths, source/ZIP
 delivery and cleanup; [local composition](README.md#source-launch) owns shared
 argument resolution and process lifecycle. The

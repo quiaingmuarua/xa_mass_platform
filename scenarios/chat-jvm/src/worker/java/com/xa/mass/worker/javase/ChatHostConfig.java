@@ -14,6 +14,8 @@ import java.util.*;
 
 /** Captured before networking. Secrets are only installed in the upstream client. */
 record ChatHostConfig(String hostKey, URI runtime, Path status, List<Replica> replicas) {
+    // Same inventory ceiling as the Java Simulator. Validate before expanding replica objects.
+    static final int MAX_REPLICAS = 15_000;
     record Replica(String provider, int ordinal, String model, String clientKey, URI health, ChatWorker upstream) {}
 
     static ChatHostConfig read(Path file) throws IOException {
@@ -53,7 +55,8 @@ record ChatHostConfig(String hostKey, URI runtime, Path status, List<Replica> re
             var model = text(p.get("model"));
             if (("provider-a".equals(id) && !"qwen3-0.6b".equals(model))
                     || ("provider-b".equals(id) && !"qwen3-1.7b".equals(model))) throw invalid("reference model");
-            if (!(p.get("maxParallel") instanceof Long n) || n < 1 || n > Integer.MAX_VALUE) throw invalid("maxParallel");
+            if (!(p.get("maxParallel") instanceof Long n) || n < 1 || n > MAX_REPLICAS - replicas.size())
+                throw invalid("maxParallel");
             int count = n.intValue();
             if (p.containsKey("awaitHealth") && !(p.get("awaitHealth") instanceof Boolean)) throw invalid("awaitHealth");
             URI health = Boolean.FALSE.equals(p.get("awaitHealth")) ? null : endpoint.resolve("/health");

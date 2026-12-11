@@ -22,6 +22,8 @@ Run `java -jar llm-worker.jar --config worker.json` on Java 21. Start from the
 [two-Provider example](../../integrations/chat-preview/worker.example.json). Each replica opens one
 connection and admits one upstream attempt at a time. Set `maxParallel` to the number of slots
 dedicated to the Provider. The local Compose helper reads these counts from the same file.
+Host configuration uses the Java Simulator's maximum of 15,000 inventory entries as a guard
+before expanding replica lists. The exercised reference topology contains three replicas.
 Provider endpoints use `http://127.0.0.1:<port>/v1/chat/completions` on the Host machine.
 
 Each Provider independently waits for its first healthy `/health` response. Set `awaitHealth` to

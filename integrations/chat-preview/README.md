@@ -83,12 +83,17 @@ python integrations/chat-preview/run_provider_proof.py --root <preview-root> --r
 The candidate runs on Java 21 behind a private Nginx TLS fixture. Only the Server starts in
 Preview. The controlled run exercises legacy key continuity, independent readiness, Host restart
 after deleting the status file, and one replica's disconnect, upstream cancellation and recovery.
+After a restart, connection, a due Worker and a model bucket can become visible at different times.
+During that recovery phase the runner records candidate counts and distinct newly admitted turns
+to wake the idle RPC Task. A pre-binding miss carries its actual terminal and must have zero
+upstream requests. Recovery requires a completed turn on each expected replica. A turn with
+available candidates or any bound execution still has to satisfy its full receipt contract.
 The complete manual lane runs both real models through the same installed bytes.
 
 ## Release Preview attachment
 
 A complete manual Proof builds and runs both pinned Providers with the verified
-Preview Worker classpath. The Chat Provider job retains the versioned companion
+Preview Host JAR. The Chat Provider job retains the versioned companion
 directory as an Actions artifact. Its manifest identifies the Preview and Chat
 producer attempts, every file checksum and both loaded Docker image IDs.
 The Release workflow continues to promote the existing distribution archives.
