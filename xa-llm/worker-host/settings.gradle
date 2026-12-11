@@ -1,0 +1,23 @@
+import groovy.json.JsonSlurper
+
+rootProject.name = 'llm-worker-host'
+def sdk = file(providers.gradleProperty('xaMassSdkRoot').get())
+def version = providers.gradleProperty('xaMassVersion').get()
+def commit = providers.gradleProperty('xaMassCommit').get()
+def manifest = new JsonSlurper().parse(new File(sdk, 'manifest.json'))
+if (manifest.schemaVersion != 2 || manifest.repository != 'repository' ||
+        manifest.version != version || manifest.gitCommit != commit) {
+    throw new GradleException('Worker SDK manifest differs from the selected candidate')
+}
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        exclusiveContent {
+            forRepository { maven { name = 'selectedWorkerSdk'; url = uri(new File(sdk, 'repository')) } }
+            filter { includeGroup 'com.xa.mass' }
+        }
+        def mirror = System.getenv('MAVEN_CENTRAL_MIRROR_URL')?.trim()
+        if (mirror) maven { url = uri(mirror) }
+        mavenCentral()
+    }
+}

@@ -38,9 +38,13 @@ def stage(archive, receipt, dest):
         "sha256": hashes}, indent=2) + "\n", encoding="utf-8")
 
 
-def trusted_gateway(work, ports, credential):
-    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "distribution/server"))
+def trusted_gateway(work, ports, credential, fixture):
+    if not (fixture / "staging_ingress/gateway.py").is_file():
+        raise ValueError("Missing staging ingress fixture")
+    sys.path.insert(0, str(fixture.resolve()))
     from staging_ingress.gateway import Gateway
+    if Path(sys.modules[Gateway.__module__].__file__).resolve() != (fixture / "staging_ingress/gateway.py").resolve():
+        raise ValueError("Gateway was not loaded from the selected fixture")
     return Gateway(work / "gateway", *ports, worker_groups=("chat-workers",), legacy_credentials=(credential,))
 
 

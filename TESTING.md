@@ -720,7 +720,8 @@ Consumer and Android Worker Proof, along with Candidate Distribution Archives
 and Android APK Assembly to supply their inputs.
 
 When Proof CI selects Chat Provider, Product Coexistence or SMS Reception Preview, Candidate
-Preview Archive produces one ZIP. Each selected consumer verifies its commit
+Preview Archive consumes that run's candidate Worker SDK, builds the XA LLM Host outside
+the platform checkout, and packages the verified JAR unchanged. Each selected consumer verifies its commit
 and SHA256 before launching its own environment. A consumer-only rerun uses
 the successful producer's artifact attempt. The [Product Coexistence entry](doc/testing/proof-registry.md#product_coexistence)
 describes how standalone manual scenarios obtain their inputs.

@@ -3,7 +3,6 @@ package com.xa.mass.worker.javase;
 import com.xa.mass.transport.client.WorkerTransportType;
 import com.xa.mass.worker.error.WorkerErrorCode;
 import com.xa.mass.worker.execution.WorkerManagementEventDefinitions;
-import com.xa.mass.worker.runtime.WorkerControlPreparation;
 import com.xa.mass.worker.runtime.WorkerGatewayCredential;
 import com.xa.mass.workerdelivery.json.Jsons;
 import com.xa.mass.workerdelivery.protocol.WorkerDeliveryCodec;
@@ -98,7 +97,6 @@ final class StreamingWorker extends WebSocketListener {
     static End runOnce(URI runtime, String group, String clientKey, Upstream upstream, Observer observer) throws Exception {
         var declared = new LinkedHashMap<>(upstream.properties());
         declared.put("label", clientKey);
-        var properties = JavaWorkerProperties.completeProvider(clientKey, () -> declared).loadProperties();
         // No HTTP replay or redirect may open a second upstream request for the same attempt.
         var http = new OkHttpClient.Builder().retryOnConnectionFailure(false)
                 .followRedirects(false).followSslRedirects(false)
@@ -111,14 +109,13 @@ final class StreamingWorker extends WebSocketListener {
                     return chain.proceed(chain.request());
                 }).build();
         var credential = upstream.gatewayCredential();
-        try (var preparation = new WorkerControlPreparation(group, WorkerTransportType.WEBSOCKET,
-                () -> properties,
-                new JavaOkHttpWorkerControlClient(http, runtime, credential), Duration.ofSeconds(5))) {
+        try (var preparation = JavaWorker.openPreparation(runtime, group, clientKey, declared,
+                WorkerTransportType.WEBSOCKET, Duration.ofSeconds(5), credential)) {
             var admission = preparation.prepare();
             observer.state(admission.workerId(), admission.preparedWorker() == null ? "cooldown" : "prepared");
             if (admission.preparedWorker() == null) return new End(0, admission.cooldownUntilMillis());
             var request = socketRequest(runtime, admission.preparedWorker().endpointUri(), credential);
-            var worker = new StreamingWorker(http, upstream, admission.workerId(), observer, properties);
+            var worker = new StreamingWorker(http, upstream, admission.workerId(), observer, preparation.properties());
             var socket = http.newWebSocket(request, worker);
             try {
                 worker.disconnected.await();

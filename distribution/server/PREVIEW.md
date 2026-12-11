@@ -212,8 +212,10 @@ Scenario configuration, lock files or temporary state.
 Business runners remain in the checkout. `--build` uses source staging;
 `--root <extracted-directory>` loads only the packaged launcher, HTTP client and
 artifacts, without checkout fallback or ZIP-local builds. When Proof CI selects
-Product Coexistence or SMS Reception Preview, **Candidate Preview Archive**
-builds and verifies one ZIP for that run. Each selected product downloads its
+Chat Provider, Product Coexistence or SMS Reception Preview, **Candidate Preview Archive**
+builds and verifies one ZIP for that run. It takes the independently built XA LLM Host from
+the same run's SDK consumer and records both producer identities. Source staging delegates to
+the same Host recipe with the platform Java SDK project. Each selected product downloads its
 producer's artifact, checks its SHA256 and manifest commit, and extracts its
 own copy. Its Actions summary and artifact receipt identify the ZIP and
 producer attempt. Re-running a consumer reuses the successful producer's
