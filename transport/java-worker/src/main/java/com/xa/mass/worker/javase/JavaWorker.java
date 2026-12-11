@@ -40,11 +40,7 @@ public final class JavaWorker implements WorkerLifecycle {
         var properties = JavaWorkerProperties.complete(requireNonBlank(clientWorkerKey, "clientWorkerKey"),
                 declaredProperties);
         var transport = requireTextMessageTransportType(transportType);
-        if (credential != null) {
-            credential.validateRuntimeUri(runtime);
-            if (transport != WorkerTransportType.WEBSOCKET)
-                throw new IllegalArgumentException("Gateway credentials require WEBSOCKET transport");
-        }
+        validateGateway(runtime, transport, credential);
         var http = new OkHttpClient.Builder().retryOnConnectionFailure(false)
                 .followRedirects(false).followSslRedirects(false).build();
         try {
@@ -158,12 +154,7 @@ public final class JavaWorker implements WorkerLifecycle {
                 options,
                 "options"
         );
-        if (resolvedOptions.gatewayCredential() != null) {
-            resolvedOptions.gatewayCredential().validateRuntimeUri(resolvedRuntimeApiBaseUrl);
-            if (resolvedTransportType != WorkerTransportType.WEBSOCKET) {
-                throw new IllegalArgumentException("Gateway credentials require WEBSOCKET transport");
-            }
-        }
+        validateGateway(resolvedRuntimeApiBaseUrl, resolvedTransportType, resolvedOptions.gatewayCredential());
 
         JavaWorkerPlatform platform =
                 JavaWorkerPlatform.standalone(resolvedWorkerGroupId);
@@ -238,6 +229,13 @@ public final class JavaWorker implements WorkerLifecycle {
             );
         }
         return value;
+    }
+
+    private static void validateGateway(URI runtime, WorkerTransportType transport, WorkerGatewayCredential credential) {
+        if (credential == null) return;
+        credential.validateRuntimeUri(runtime);
+        if (transport != WorkerTransportType.WEBSOCKET)
+            throw new IllegalArgumentException("Gateway credentials require WEBSOCKET transport");
     }
 
     private static WorkerTransportType requireTextMessageTransportType(

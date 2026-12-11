@@ -24,8 +24,14 @@ tasks.named('test') {
     useJUnitPlatform()
     dependsOn ':scenarios:chat-jvm:worker-host:test'
 }
-tasks.register('chatWorkerJar', Sync) {
+tasks.register('chatWorkerJar') {
     dependsOn ':scenarios:chat-jvm:worker-host:jar'
-    from(project('worker-host').layout.buildDirectory.file('libs/llm-worker.jar'))
-    into layout.buildDirectory.dir('chat-host')
+    def built = project('worker-host').layout.buildDirectory.file('libs/llm-worker.jar')
+    def originalPath = layout.buildDirectory.file('libs/llm-worker.jar')
+    inputs.file(built)
+    outputs.file(originalPath)
+    doLast {
+        java.nio.file.Files.copy(built.get().asFile.toPath(), originalPath.get().asFile.toPath(),
+                java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+    }
 }

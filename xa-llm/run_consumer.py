@@ -138,21 +138,32 @@ def preview_identity(archive, receipt):
 
 def verify(args):
     work = args.work_dir.resolve()
+    output = work / "reference"
+    output.mkdir(parents=True, exist_ok=True)
+    summary = output / "summary.json"
+    write(summary, {"passed": False, "stage": "verify-build"})
     build = validate_build(work)
+    inputs = {"sdk": build["sdk"], "sdkJars": build["sdkJars"]}
+    write(summary, dict(inputs, passed=False, stage="verify-preview"))
     runtime = preview_identity(args.preview_zip, read(args.preview_receipt))
+    inputs["preview"] = runtime
+    write(summary, dict(inputs, passed=False, stage="unpack-preview"))
     with tempfile.TemporaryDirectory(prefix="host-verify-", dir=work) as temporary:
         root = unpack(args.preview_zip, PREVIEW, Path(temporary) / "inputs")
-        output = work / "reference"
         command = [sys.executable, str(APP / "acceptance/run_provider_proof.py"), "--root", str(root),
                    "--candidate-host", str(work / "host"), "--gateway-fixture", str(work / "gateway"),
                    "--provider-image", args.provider_image, "--secondary-provider-image", args.secondary_provider_image,
                    "--output", str(output)]
-        subprocess.run(command, check=True)
-        proof = read(output / "summary.json")
-        require(proof.get("passed") is True and proof["hostJarSha256"] == build["sha256"][JAR],
-                "Executed Host differs from the independent build")
-        proof.update(sdk=build["sdk"], sdkJars=build["sdkJars"], preview=runtime)
-        write(output / "summary.json", proof)
+        write(summary, dict(inputs, passed=False, stage="start-runner"))
+        result = subprocess.run(command)
+        proof = read(summary)
+        if result.returncode or not proof.get("passed") or proof.get("hostJarSha256") != build["sha256"][JAR]:
+            if proof.get("passed"):
+                proof.update(stage="verify-executed-host", failure="Executed Host differs from build receipt")
+            proof["passed"] = False
+        write(summary, dict(proof, **inputs))
+        result.check_returncode()
+        require(proof["passed"] is True, "Host proof failed at " + proof["stage"])
         print(f"Verified dispatch evidence: {output / 'summary.json'}")
 
 

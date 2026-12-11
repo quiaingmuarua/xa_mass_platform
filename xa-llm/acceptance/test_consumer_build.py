@@ -5,7 +5,7 @@ import sys
 import tempfile
 import unittest
 import zipfile
-from unittest.mock import patch
+from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import run_consumer as c
@@ -78,3 +78,11 @@ class ConsumerBuildTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             c.unpack(archive, "root", self.work / "out")
         self.assertFalse((self.work / "out/escape").exists())
+
+    def test_bad_build_cannot_leave_a_passing_verify_receipt(self):
+        output = self.work / "reference"
+        output.mkdir()
+        c.write(output / "summary.json", dict(passed=True))
+        with self.assertRaises(FileNotFoundError):
+            c.verify(SimpleNamespace(work_dir=self.work))
+        self.assertEqual({"passed": False, "stage": "verify-build"}, c.read(output / "summary.json"))

@@ -48,7 +48,7 @@ jobs:
         if: github.event_name == 'workflow_dispatch' && github.workflow == 'SMS Reception Preview' && !inputs.artifact_name
         uses: ./.github/actions/prepare-preview
         with:
-          standalone_sdk_version: '4.19.0'
+          standalone_sdk_version: '0.0.0'
         id: standalone
       - name: Consume the selected Preview
         id: archive

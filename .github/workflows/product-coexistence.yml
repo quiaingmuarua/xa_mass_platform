@@ -50,7 +50,7 @@ jobs:
         if: github.event_name == 'workflow_dispatch' && github.workflow == 'Product Coexistence' && !inputs.artifact_name && (inputs.scenario != 'load-1k' && inputs.scenario != 'messages-send-100k')
         uses: ./.github/actions/prepare-preview
         with:
-          standalone_sdk_version: '4.19.0'
+          standalone_sdk_version: '0.0.0'
         id: standalone
       - name: Consume the selected Preview
         if: (inputs.scenario != 'load-1k' && inputs.scenario != 'messages-send-100k')
