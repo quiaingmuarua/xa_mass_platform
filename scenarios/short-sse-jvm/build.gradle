@@ -6,7 +6,7 @@ java { toolchain { languageVersion = JavaLanguageVersion.of(21) } }
 tasks.withType(JavaCompile).configureEach { options.compilerArgs.add('-parameters') }
 
 // The Worker and the fault-injection harness are only on the source proof classpaths.
-sourceSets { worker { java.srcDir rootProject.file('scenarios/chat-jvm/src/worker/java') } }
+sourceSets { worker { java.srcDir rootProject.file('xa-llm/worker-host/src/main/java') } }
 dependencies {
     implementation platform(SpringBootPlugin.BOM_COORDINATES)
     implementation 'org.springframework.boot:spring-boot-starter-webmvc'

@@ -3,6 +3,7 @@ import hashlib
 import io
 import json
 from pathlib import Path
+import sys
 import tempfile
 import time
 from types import SimpleNamespace
@@ -13,6 +14,7 @@ import zipfile
 import consume_release
 from run_provider_proof import ProofFailure, check_chat_stream, check_provider_stream
 from candidate_host import digest as file_digest, stage
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "providers"))
 from local_providers import compose_environment
 
 
@@ -40,7 +42,7 @@ class HostArtifactTest(unittest.TestCase):
             self.assertFalse((out / "release-proof.json").exists())
 
     def test_compose_uses_only_ports_and_slots_from_host_config(self):
-        config = json.loads(Path(__file__).with_name("worker.example.json").read_text())
+        config = json.loads((Path(__file__).resolve().parents[1] / "worker-host/worker.example.json").read_text())
         config["providers"]["provider-a"].update(maxParallel=1, apiKeys="private")
         self.assertEqual({"CHAT_SMALL_PORT": "8080", "CHAT_SMALL_SLOTS": "1",
                          "CHAT_LARGE_PORT": "8081", "CHAT_LARGE_SLOTS": "1"}, compose_environment(config))

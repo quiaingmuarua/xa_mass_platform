@@ -48,7 +48,7 @@ and [Boot page mappings](../../server_boot_jvm/README.md#pages-and-configuration
 for serving configuration. Business contracts remain in
 [SMS](../../scenarios/sms-reception-jvm/README.md),
 [Messages](../../scenarios/message-campaigns-jvm/README.md),
-[Batch Checks](../../scenarios/batch-checks-jvm/README.md) and [Chat](../../scenarios/chat-jvm/README.md).
+[Batch Checks](../../scenarios/batch-checks-jvm/README.md) and [Chat](../../xa-llm/README.md).
 
 ## Inventory and process lifecycle
 
@@ -110,7 +110,7 @@ beta) and passes the fixed endpoint, model and key through private per-run
 Host configuration. The fake model checks the actual key on each request and
 streams a deterministic reply using only that turn's messages. For example,
 ask it to remember a color and then ask which color you named. The browser
-keeps the conversation in tab memory. The [Chat Scenario](../../scenarios/chat-jvm/README.md)
+keeps the conversation in tab memory. The [Chat Scenario](../../xa-llm/README.md)
 owns the message, stream and cancellation contract.
 
 `run.json` records the aliases and actual Worker IDs in `chatWorkers`.
@@ -122,13 +122,13 @@ and the reference configuration uses `provider-a` and `provider-b`. The Chat str
 show these IDs alongside the actual Worker and upstream status.
 `--no-java-workers` runs the Server without the Simulator and Chat Workers. For standalone
 dual-model use, set `xa.mass.scenarios.chat.reference-workload=true` in `--runtime-config` and
-start the [Host](../../scenarios/chat-jvm/README.md#standalone-worker-host) yourself. A workerless
+start the [Host](../../xa-llm/README.md#standalone-worker-host) yourself. A workerless
 Preview honors the explicitly configured public WebSocket URI while binding locally.
 Setting `xa.mass.scenarios.chat.enabled=false` in the Runtime YAML disables
 the Chat scenario and its Preview workers.
 
 To exercise real inference, start a loopback Provider such as the
-[Qwen3 test image](../../integrations/chat-preview/README.md#local-provider). Save its coordinates
+[Qwen3 test image](../../xa-llm/acceptance/README.md#local-provider). Save its coordinates
 in a private JSON file and pass `--chat-upstream-config <file>` to `run_local_runtime.py` in the
 checkout or `run_preview.py` in the extracted Preview. Both Java Chat Workers use that configuration.
 
@@ -141,7 +141,7 @@ The launcher manages one Worker Host process and its private configuration. The 
 the external Provider and the original configuration file. A local Provider with authentication
 disabled accepts the nonempty development placeholder in this example.
 
-For the two-model Reference Workload, start the [Compose Providers](../../integrations/chat-preview/README.md#local-providers)
+For the two-model Reference Workload, start the [Compose Providers](../../xa-llm/acceptance/README.md#local-providers)
 and pass `--chat-reference-config <file>` in place of the single Provider argument. Save the same
 upstream fields under the two fixed model IDs in a private file.
 
@@ -160,7 +160,7 @@ python run_preview.py --chat-reference-config .\chat-reference.json
 
 `alpha` and `beta` share the 0.6B configuration. `gamma` uses the 1.7B endpoint. With
 `--chat-reference-config`, the Preview launcher waits up to 30 seconds for all three Worker
-connections during startup. The [independent Host](../../scenarios/chat-jvm/README.md#standalone-worker-host)
+connections during startup. The [independent Host](../../xa-llm/README.md#standalone-worker-host)
 waits for each Provider separately, so a healthy Provider can serve while the other starts.
 The default temporary Preview scope keeps this workload independent. When preserving data across runs, use
 a scope dedicated to the two-model profile so its Channel and the single-model Channel draw

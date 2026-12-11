@@ -126,6 +126,7 @@ tasks.register('buildFrontend', Exec) {
         include 'src/**', 'public/**', 'docs/**', 'index.html', '*.json', '*.ts', '*.js'
         exclude 'node_modules/**', 'dist/**', 'coverage/**'
     })
+    inputs.files(rootProject.fileTree('xa-llm/web/src'))
     inputs.files(fileTree(repositoryRoot) {
         include '**/*.md', 'doc/guide/assets/**'
         exclude '.git/**', '**/node_modules/**', '**/build/**', '**/.gradle/**',
@@ -307,6 +308,7 @@ tasks.named('assemble') {
 // Preview is a second delivery variant of the same executable, with its own version.
 def previewVersion = '0.1.0-preview'
 def previewDirectory = layout.buildDirectory.dir('preview')
+def chatUpstream = rootProject.file('xa-llm/providers/chat_upstream.py')
 
 tasks.register('stagePreviewConfiguration', Sync) {
     into previewDirectory.map { it.dir('config') }
@@ -339,10 +341,19 @@ tasks.register('stagePreviewHost', Sync) {
 
 tasks.register('stagePreviewChat', Sync) {
     def chat = project(':scenarios:chat-jvm')
-    dependsOn chat.tasks.named('chatWorkerJar')
+    dependsOn chat.tasks.named('chatWorkerJar'), 'stagePreviewChatUpstream'
     into previewDirectory.map { it.dir('chat-worker') }
     from(chat.tasks.named('chatWorkerJar'))
-    from(rootProject.file('integrations/chat-preview/worker.example.json'))
+    from(rootProject.file('xa-llm/worker-host/worker.example.json'))
+}
+
+tasks.register('stagePreviewChatUpstream') {
+    inputs.file(chatUpstream)
+    def staged = previewDirectory.map { it.file('chat_upstream.py') }
+    outputs.file(staged)
+    doLast {
+        project.copy { from chatUpstream; into staged.get().asFile.parentFile }
+    }
 }
 
 tasks.register('previewManifest') {
@@ -360,7 +371,7 @@ tasks.register('previewManifest') {
         fileTree(frontend).files.each { files['frontend/dist/' + frontend.toPath().relativize(it.toPath()).toString().replace('\\', '/')] = hash(it) }
         def chat = previewDirectory.get().dir('chat-worker').asFile
         fileTree(chat).files.each { files['chat-worker/' + chat.toPath().relativize(it.toPath()).toString().replace('\\', '/')] = hash(it) }
-        files['chat_upstream.py'] = hash(file('chat_upstream.py'))
+        files['chat_upstream.py'] = hash(previewDirectory.get().file('chat_upstream.py').asFile)
         files['run_preview.py'] = hash(file('run_preview.py'))
         files['local_runtime.py'] = hash(file('local_runtime.py'))
         files['requirements.txt'] = hash(file('requirements-preview.txt'))
@@ -381,7 +392,8 @@ tasks.register('previewZip', Zip) {
     preserveFileTimestamps = false
     reproducibleFileOrder = true
     into("xa-mass-scenario-preview-${previewVersion}") {
-        from('run_preview.py', 'chat_upstream.py')
+        from('run_preview.py')
+        from(previewDirectory.map { it.file('chat_upstream.py') })
         from('local_runtime.py')
         from('requirements-preview.txt') { rename { 'requirements.txt' } }
         from('PREVIEW.md') { rename { 'README.md' } }
@@ -401,7 +413,7 @@ tasks.register('previewLauncherTest', Exec) {
     description = 'Tests the common Preview launcher, root CLI and archive contract.'
     dependsOn tasks.named('sourceLauncherTest')
     workingDir repositoryRoot
-    inputs.files('run_preview.py', 'chat_upstream.py', 'local_runtime.py', 'src/test/python/test_chat_preview.py', 'src/test/python/test_run_preview.py',
+    inputs.files('run_preview.py', chatUpstream, 'local_runtime.py', 'src/test/python/test_chat_preview.py', 'src/test/python/test_run_preview.py',
             'src/test/python/test_verify_preview_archive.py',
             rootProject.file('distribution/archive_tools.py'))
     commandLine(pythonExecutable.get(), '-m', 'unittest', 'discover', '-s',

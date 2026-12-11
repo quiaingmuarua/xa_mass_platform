@@ -6,7 +6,7 @@ and archive verification.
 
 The [4.19 release contract](RELEASE-4.19.md) covers independent installation on a Worker machine.
 The [4.18 release contract](RELEASE-4.18.md) describes the existing co-located workload.
-The current Preview also produces a standalone [Chat Host candidate](../../integrations/chat-preview/README.md#standalone-candidate)
+The current Preview also produces a standalone [Chat Host candidate](../../xa-llm/acceptance/README.md#standalone-candidate)
 from its verified ZIP. The released 4.18 installation retains its existing startup contract.
 Earlier contracts cover [4.17 public cutover](RELEASE-4.17.md), [4.16](RELEASE-4.16.md) and [4.15](RELEASE-4.15.md),
 [4.14](RELEASE-4.14.md), [4.13](RELEASE-4.13.md),

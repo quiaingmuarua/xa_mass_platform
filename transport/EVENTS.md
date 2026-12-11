@@ -232,7 +232,7 @@ define their input, output, semantics, and evolution. Transport only validates
 the Definition shape, assembles the immutable Worker Handler map, and performs
 exact full-name dispatch.
 
-The [Chat Reference Workload](../scenarios/chat-jvm/README.md#turn-evidence) owns
+The [Chat Reference Workload](../xa-llm/README.md#turn-evidence) owns
 `platform.worker.stream.trace`, a bounded `WORKER -> SERVER` observation on its
 verified WebSocket route. The bound Chat receiver consumes it alongside stream
 data and correlates it with the original Command. Ordinary TASK Reports carry

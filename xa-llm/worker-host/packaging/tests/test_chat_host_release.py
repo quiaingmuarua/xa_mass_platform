@@ -10,8 +10,8 @@ import unittest
 from unittest.mock import patch
 import zipfile
 
-SERVER = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(SERVER))
+PACKAGING = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(PACKAGING))
 import chat_host_release as release
 from chat_host_assets import install
 
@@ -28,7 +28,7 @@ def docker_save(path):
 
 class StandaloneReleaseTest(unittest.TestCase):
     def test_host_joins_existing_runtime_and_keeps_its_registration_keys(self):
-        sample=json.loads((SERVER.parents[1]/"integrations/chat-preview/worker.example.json").read_text())
+        sample=json.loads((PACKAGING.parent / "worker.example.json").read_text())
         c=install.configuration(sample,None,"https://workers.example","external-a")
         self.assertEqual(c["hostKey"],"external-a")
         self.assertEqual(c["providers"],sample["providers"])
@@ -43,7 +43,7 @@ class StandaloneReleaseTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             work=Path(d); c=work/"candidate"; c.mkdir()
             (c/"llm-worker.jar").write_bytes(b"tested-bytes")
-            sample=SERVER.parents[1]/"integrations/chat-preview/worker.example.json"
+            sample=PACKAGING.parent / "worker.example.json"
             (c/"worker.example.json").write_bytes(sample.read_bytes())
             commit="a"*40
             (c/"manifest.json").write_bytes(release.encoded({"gitCommit":commit,"producerAttempt":2,"previewSha256":"b"*64,

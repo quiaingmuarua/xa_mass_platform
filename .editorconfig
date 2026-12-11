@@ -21,3 +21,7 @@ end_of_line = crlf
 [*.{java,xml,yml,yaml,json,html,js,ts,css}]
 indent_style = space
 indent_size = 4
+
+[xa-llm/web/**]
+indent_style = space
+indent_size = 2

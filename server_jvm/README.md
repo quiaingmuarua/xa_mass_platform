@@ -236,7 +236,7 @@ Rejections use `400/18001` (`403/12013` for denied permission). Self-edit is for
 - Consuming probe threads wake immediately on Pacer's best-effort `ResultObservation` (after TASK success or Dispatch-terminal failure; fallback probe intervals `50/100/250ms`). Before each Redis take, the Registry captures active waiters and acquires their fair completion gates in registration order outside its monitor: timeout first leaves the Result in Redis for a later consumer; take first delivers obtained entries before timeout marks the remainder `not_observed`. An in-flight take may delay that waiter's timeout callback until Redis returns/fails, while unrelated admissions/wakeups/timeouts never block on it; no new take starts for an already-expired waiter.
 - Accepted submission returns `200` with per-ID `succeeded | failed | not_observed` (timeout, observation saturation or shutdown mark only unresolved IDs `not_observed`, never `429`). A Dispatch-terminal failure completes its waiter without a payload; duplicate `messageId`s within one request use the latest Item and return one entry; empty takes never retract prior content. Call remains at-least-once: if submission returns `503`, retain original `messageId`s and check `results:take`.
 
-[Console Chat](../scenarios/chat-jvm/README.md) submits one Item under its exclusive
+[Console Chat](../xa-llm/README.md) submits one Item under its exclusive
 Project service identity after checking the human caller's permission and Project.
 Its Item and mailbox carry a single-use reference. The verified physical route binds
 Task, Item and Worker before attaching the in-memory conversation to the outgoing

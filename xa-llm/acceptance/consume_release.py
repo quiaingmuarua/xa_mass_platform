@@ -9,7 +9,7 @@ import tempfile
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0,str(ROOT/"distribution/server"))
+sys.path.insert(0,str(ROOT / "xa-llm/worker-host/packaging"))
 import chat_host_release as kit
 from candidate_host import trusted_gateway
 from preview_runtime import independent_ports, preview

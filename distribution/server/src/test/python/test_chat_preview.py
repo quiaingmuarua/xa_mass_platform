@@ -13,12 +13,37 @@ import urllib.request
 from http.server import ThreadingHTTPServer
 
 SRC = Path(__file__).resolve().parents[3]
-spec = importlib.util.spec_from_file_location("test_preview_chat_peer", SRC / "chat_upstream.py")
+FAKE = SRC.parents[1] / "xa-llm/providers/chat_upstream.py"
+spec = importlib.util.spec_from_file_location("test_preview_chat_peer", FAKE)
 fake = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(fake)
 
 
 class ChatLauncherTest(unittest.TestCase):
+    def test_fake_is_taken_from_the_selected_product_only(self):
+        for source in (False, True):
+            with self.subTest(source=source), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                product = root / "product"
+                staged = product / "build/preview" if source else product
+                lib = staged / ("server" if source else "lib")
+                lib.mkdir(parents=True)
+                (lib / "xa-mass-server-jvm-test.jar").touch()
+                (staged / "frontend/dist").mkdir(parents=True)
+                (staged / "chat-worker").mkdir()
+                (staged / "chat-worker/llm-worker.jar").touch()
+                settings = dict(product=product, source=source, java_config=None,
+                                chat_workers=True, runtime_config=None)
+                run = object.__new__(self.local.LocalRun)
+                run.root, run.settings, run.android = product, settings, None
+                run.output = root / "missing"
+                with self.assertRaises(FileNotFoundError):
+                    run.stage()
+                (staged / "chat_upstream.py").write_bytes(b"this product's fake")
+                run.output = root / "present"
+                run.stage()
+                self.assertEqual(run.chat_fake.read_bytes(), b"this product's fake")
+
     @staticmethod
     def snapshot(path, config):
         replicas = [{"clientWorkerKey": key, "workerId": "id-" + key, "state": "socket_open"}
@@ -40,7 +65,7 @@ class ChatLauncherTest(unittest.TestCase):
             self.assertFalse(settings["chat_workers"])
             run = local.LocalRun(dict(settings, chat_workers=True), output=work / "run")
             run.output.mkdir()
-            run.chat_jar, run.chat_fake = work / "llm-worker.jar", SRC / "chat_upstream.py"
+            run.chat_jar, run.chat_fake = work / "llm-worker.jar", FAKE
             def launch(name, args, env):
                 if name == "chat-upstream":
                     upstream = json.loads(Path(args[-2]).read_text())

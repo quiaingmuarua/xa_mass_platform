@@ -2,44 +2,59 @@
   "schemaVersion": 1,
   "cases": [
     {
-      "path": "integrations/chat-preview/run_browser.py",
+      "path": "xa-llm/acceptance/run_browser.py",
       "lanes": [],
       "reason": "The controlled Chromium diagnostic is available during development."
     },
     {
-      "path": "integrations/chat-preview/Dockerfile",
+      "path": "xa-llm/providers/Dockerfile",
       "lanes": ["chat_provider"],
       "reason": "The pinned real inference image is exercised against the verified Preview."
     },
     {
-      "path": "integrations/chat-preview/candidate_host.py",
+      "path": "xa-llm/acceptance/candidate_host.py",
       "lanes": ["chat_provider"],
       "reason": "The standalone Host is extracted from the verified Preview and exercises its trusted Worker entrance."
     },
     {
-      "path": "integrations/chat-preview/consume_release.py",
+      "path": "xa-llm/acceptance/consume_release.py",
       "lanes": ["chat_provider"],
       "reason": "The release consumer verifies and executes the independently installable Host and Provider assets."
     },
     {
-      "path": "integrations/chat-preview/run_provider_proof.py",
+      "path": "xa-llm/acceptance/run_provider_proof.py",
       "lanes": ["chat_provider"],
       "reason": "The HTTP/SSE proof exercises same-group model matching, cancellation and actual Provider inference."
     },
     {
-      "path": "distribution/server/chat_upstream.py",
+      "path": "xa-llm/providers/chat_upstream.py",
       "lanes": ["chat_provider", "product_coexistence", "runtime_distribution", "sms_reception_preview"],
       "reason": "The two-model HTTP/SSE contract uses the Preview's controlled completions fixture."
     },
     {
-      "path": "frontend/src/chat/ChatPage.vue",
+      "path": "xa-llm/web/src/ChatPage.vue",
       "lanes": ["frontend"],
       "reason": "Chat page changes select the Frontend checks and use browser interaction during development."
     },
     {
-      "path": "scenarios/chat-jvm/build.gradle",
+      "path": "xa-llm/build.gradle",
       "lanes": ["chat_provider", "jvm_contracts", "runtime_boundary"],
       "reason": "Chat assembly and the shared short-stream execution path are exercised by JVM, Runtime and Preview checks."
+    },
+    {
+      "path": "xa-llm/chat-api/src/main/java/com/xa/mass/shortsse/ChatController.java",
+      "lanes": ["chat_provider", "jvm_contracts", "runtime_boundary"],
+      "reason": "Chat admission and streaming still ship in the same JVM module."
+    },
+    {
+      "path": "xa-llm/worker-host/src/main/java/com/xa/mass/worker/javase/StreamingWorker.java",
+      "lanes": ["chat_provider", "jvm_contracts", "runtime_boundary"],
+      "reason": "Both the real Host and the Short SSE workload consume the same streaming Worker source."
+    },
+    {
+      "path": "xa-llm/worker-host/packaging/chat_host_release.py",
+      "lanes": ["chat_provider", "product_coexistence", "runtime_distribution", "sms_reception_preview"],
+      "reason": "The standalone Host producer preserves its distribution and candidate consumers."
     },
     {
       "path": "scenarios/short-sse-jvm/src/test/python/acceptance.py",

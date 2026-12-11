@@ -7,6 +7,7 @@ import { docsDeliveryPlugin } from "./docs/delivery";
 import { developmentWatchExcludes } from "./docs/site.mjs";
 
 const diagnosticCodesPath = "/reference/platform-diagnostic-codes.json";
+const chatWeb = fileURLToPath(new URL("../xa-llm/web/", import.meta.url));
 const diagnosticCodesFile = fileURLToPath(
   new URL(
     "../distribution/server/build/generated/reference/" +
@@ -91,13 +92,16 @@ export default defineConfig(({ mode }) => {
     plugins: [vue(), platformDiagnosticCodesPlugin(), docsDeliveryPlugin()],
     resolve: {
       alias: {
+        "@/chat": fileURLToPath(new URL("../xa-llm/web/src", import.meta.url)),
         "@": fileURLToPath(new URL("./src", import.meta.url))
-      }
+      },
+      dedupe: ["vue", "@element-plus/icons-vue", "vitest"]
     },
     server: {
       host: "127.0.0.1",
       port: 5173,
       strictPort: true,
+      fs: { allow: [fileURLToPath(new URL(".", import.meta.url)), chatWeb] },
       watch: { ignored: developmentWatchExcludes() },
       proxy: mode === "chat-mock" ? undefined : proxyFor(proxyTarget, true)
     },
@@ -123,7 +127,7 @@ export default defineConfig(({ mode }) => {
     test: {
       server: { deps: { inline: ["element-plus"] } },
       environment: "jsdom",
-      include: ["tests/**/*.test.ts"],
+      include: ["tests/**/*.test.ts", "../xa-llm/web/tests/**/*.test.ts"],
       setupFiles: ["./tests/setup.ts"],
       coverage: {
         provider: "v8",

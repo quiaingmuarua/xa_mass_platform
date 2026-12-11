@@ -20,7 +20,7 @@ processes, containers and temporary Redis scope.
 From the repository root, build and start the same pinned test image for local use.
 
 ```shell
-docker build -t xa-mass/chat-provider:local integrations/chat-preview
+docker build -t xa-mass/chat-provider:local xa-llm/providers
 docker run --rm -p 127.0.0.1:8080:8080 xa-mass/chat-provider:local
 ```
 
@@ -35,7 +35,7 @@ The proof runner starts its own Provider from the local image.
 
 ```shell
 python -m pip install -r distribution/server/requirements-preview.txt
-python integrations/chat-preview/run_provider_proof.py --root <preview-root> --provider-image xa-mass/chat-provider:local --output integrations/chat-preview/build/provider
+python xa-llm/acceptance/run_provider_proof.py --root <preview-root> --provider-image xa-mass/chat-provider:local --output xa-llm/build/provider
 ```
 
 ## Local Providers
@@ -43,7 +43,7 @@ python integrations/chat-preview/run_provider_proof.py --root <preview-root> --p
 Start the two fixed workload Providers from the repository root.
 
 ```shell
-python integrations/chat-preview/local_providers.py up
+python xa-llm/providers/local_providers.py up
 ```
 
 The helper reads the Host's `worker.example.json` by default. Use `--config worker.json` before
@@ -59,8 +59,8 @@ The runner owns separate disposable Providers and Redis for each run. Use the im
 Compose build above for the real run.
 
 ```shell
-python integrations/chat-preview/run_provider_proof.py --root <preview-root> --reference-fixture --output integrations/chat-preview/build/fixture
-python integrations/chat-preview/run_provider_proof.py --root <preview-root> --provider-image xa-mass/chat-provider:qwen3-0.6b --secondary-provider-image xa-mass/chat-provider:qwen3-1.7b --output integrations/chat-preview/build/reference
+python xa-llm/acceptance/run_provider_proof.py --root <preview-root> --reference-fixture --output xa-llm/build/fixture
+python xa-llm/acceptance/run_provider_proof.py --root <preview-root> --provider-image xa-mass/chat-provider:qwen3-0.6b --secondary-provider-image xa-mass/chat-provider:qwen3-1.7b --output xa-llm/build/reference
 ```
 
 The real run records cold start, warmed idle memory, stream timing, exact-model inference, observed
@@ -76,8 +76,8 @@ Preview identity. Use the consumed Preview receipt and a fresh destination, then
 directory to either two-model run.
 
 ```shell
-python integrations/chat-preview/candidate_host.py --archive <preview.zip> --receipt <archive.json> --output <candidate-dir>
-python integrations/chat-preview/run_provider_proof.py --root <preview-root> --reference-fixture --candidate-host <candidate-dir> --output <proof-dir>
+python xa-llm/acceptance/candidate_host.py --archive <preview.zip> --receipt <archive.json> --output <candidate-dir>
+python xa-llm/acceptance/run_provider_proof.py --root <preview-root> --reference-fixture --candidate-host <candidate-dir> --output <proof-dir>
 ```
 
 The candidate runs on Java 21 behind a private Nginx TLS fixture. Only the Server starts in
@@ -138,9 +138,9 @@ From the repository root, prepare the source staging and browser dependencies:
 
 ```shell
 ./gradlew :distribution:server:verifyPreviewArchive
-python -m pip install -r integrations/chat-preview/requirements.txt
+python -m pip install -r xa-llm/acceptance/requirements.txt
 python -m playwright install chromium
-python integrations/chat-preview/run_browser.py --output integrations/chat-preview/build/source
+python xa-llm/acceptance/run_browser.py --output xa-llm/build/source
 ```
 
 For the diagnostic on a ZIP, pass `--root <extracted-preview-root>` and a separate output directory.

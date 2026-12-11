@@ -140,7 +140,7 @@ physical-Server policy, not Worker execution threads or per-Worker resources.
 
 ## Connection Protocol
 
-[Chat](../../scenarios/chat-jvm/README.md) and the source-only short SSE workload
+[Chat](../../xa-llm/README.md) and the source-only short SSE workload
 install a local `VerifiedRouteExtension` on their WebSocket Adapter. Each verified
 physical connection has its own route handle. The existing Server verification
 supplies the Group from the registered Worker descriptor for that connection.
