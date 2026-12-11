@@ -9,7 +9,7 @@ Status: current repository proof-lane registry entrypoint.
 | An Owner's validation, storage operation, API contract or user interface | JVM Contracts, Redis Owner, Android Host, Frontend and Docs Contract own their respective checks. |
 | Execution across scheduling and delivery Owners | [Runtime Boundary](doc/testing/proof-registry.md#runtime_boundary) follows real Tasks across the assembled system. [Worker Dynamic Matching](integrations/worker-dynamic-matching/README.md) changes live eligibility and verifies execution and Host identity after restart. |
 | A developer's ability to extend a running platform using the published SDK | [Independent Runtime Consumer](doc/testing/proof-registry.md#independent_consumer) starts with two Provider Workers already online. The same RPC preparation goes from denied to admitted after the Project binding changes. The Consumer reconciles each invoice with the selected Worker's receipt and takes a delayed result by its original message ID. |
-| A delivered product or Android application | Product Coexistence and SMS Reception Preview run their own business assertions on one verified Preview ZIP. Android APK Assembly builds the external app; [Android Worker Proof](integrations/android-worker-proof/README.md) exercises it on the Emulator. |
+| A delivered product or Android application | Product Coexistence runs its business assertions on one verified Preview ZIP. Android APK Assembly builds the external app; [Android Worker Proof](integrations/android-worker-proof/README.md) exercises it on the Emulator. |
 | Behavior under load, faults or prolonged execution | [Loaded Recovery](integrations/worker-loaded-recovery/README.md), [Convergence Health](integrations/worker-convergence-health/README.md), the 1k Dynamic Matching run and Scenario Nightly cover recovery, perturbation and retention. Worker Call Performance measures trends, A/B comparisons and explicitly selected external workloads. |
 | The deployed service | Public Runtime Acceptance checks standing-fleet RPC and Batch Checks hourly. Nightly, a fresh runner supplies Java and Android Workers, executes invoices and completes two routed Tasks across one App outage. |
 
@@ -51,32 +51,12 @@ nested platform/Scenario libraries, and absence of test configuration. Moving
 configuration ownership retains the original proof-path selections.
 
 Consumer defaults enable Batch Checks and Messages with required external inputs;
-SMS remains Preview-only. Composition proof covers zero-Worker readiness and
+Composition proof covers zero-Worker readiness and
 catalog/import availability, followed by real Worker execution and restart retention.
 Single-business fixtures explicitly disable the other business; raw/Android RPC,
 gateway and platform fixtures disable both. Keep their original isolation assertions
 instead of loading extra businesses. The packaged `examples/consumer-business`
 inputs remain external examples, never automatically loaded configuration.
-
-Business workloads retain their scenario assertions while platform regressions
-belong to the owning proof. Select the dedicated SMS Preview workflow for SMS
-composition, console and source/fresh-ZIP delivery changes; its claims and limits
-are registered under [SMS Preview](doc/testing/proof-registry.md#sms_reception_preview).
-The [SMS Owner](scenarios/sms-reception-jvm/README.md#检查与验收) owns the complete
-workload and observation bounds. Launcher and archive tests belong to Distribution.
-SMS Preview is called by Proof CI for selected changes and by complete manual
-Proof; its required result participates in Proof Gate and Release promotion.
-The standalone SMS workflow remains manually callable without a second PR trigger.
-The larger product workload remains explicit/manual, outside ordinary Proof Gate.
-SMS is a Preview capability; CI regression checks do not imply public deployment
-or real-device readiness.
-
-```powershell
-python -m pip install -r distribution/server/requirements-preview.txt
-python scenarios/sms-reception-jvm/run_acceptance.py --build --scenario functional
-python scenarios/sms-reception-jvm/run_acceptance.py --scenario lifecycle
-python scenarios/sms-reception-jvm/run_acceptance.py --scenario concurrency
-```
 
 [Batch Checks](scenarios/batch-checks-jvm/README.md#装配与证明) uses the existing finite
 scenario lane for composition, allocation projection and assignment-window changes.
@@ -96,23 +76,20 @@ raw execution and CSV in each world.
 
 [Scenario Coexistence](integrations/scenario-coexistence/README.md) runs `functional`
 and `pool-selection` against the freshly extracted Preview ZIP. In `functional`,
-the Worker that serves both SMS and Messages is stopped and restarted in the same
+the Worker that executes the independent probe and sends Messages is stopped and restarted in the same
 Preview. Its earlier result and the new run's delivery are checked together.
 Use `--scenario lifecycle` to isolate that phase locally. Pool selection has its
-own three-Group fixture. The larger dual
-workload is explicit/manual:
+own three-Group fixture. The larger Messages workload is manual:
 
 ```powershell
 python integrations/scenario-coexistence/run_proof.py --build --scenario functional
 python integrations/scenario-coexistence/run_proof.py --scenario pool-selection --port 18560
-python integrations/scenario-coexistence/run_proof.py --scenario load-1k
 python integrations/scenario-coexistence/run_proof.py --scenario messages-send-100k
 ```
 
 Install `distribution/server/requirements-preview.txt`; use `--root` with a fresh
 extracted Preview to exercise its packaged launcher. The dedicated
-`.github/workflows/product-coexistence.yml` also accepts `scenario=load-1k` or
-`scenario=messages-send-100k` through workflow_dispatch. The latter separately
+`.github/workflows/product-coexistence.yml` also accepts `scenario=messages-send-100k` through workflow_dispatch. That workload
 proves 105,000 actual sends without waiting for receipts. CI uploads only safe
 summary/manifest evidence and bounded process-resource samples.
 
@@ -128,8 +105,7 @@ resource sampling) and `batch-checks-retention`
 Changes to the retention runner select its local SQLite evidence test in JVM Contracts.
 The [RPC Result memory workload](integrations/scenario-coexistence/README.md#rpc-result-memory-proof)
 in the same directory runs manually.
-SMS + Messages `load-1k` remains an explicit manual `workflow_dispatch` option
-on `.github/workflows/product-coexistence.yml`.
+
 
 PR changes to the Distribution Canary Java sources, tests or
 `distribution/server/staging-canary.properties` select JVM Contracts.
@@ -326,7 +302,7 @@ these correctness claims and add no heavy ordinary CI lane.
 | Frontend | `pnpm lint`, `typecheck`, `test`, `build`, `build:demo` | Node, pnpm |
 | Runtime Distribution | Runtime ZIP launch and served assets, configured supply, trusted ingress and Simulator kit execution | Redis, Java 21, Nginx |
 | Independent Runtime Consumer | Run the [external application](integrations/independent-runtime/consumer/README.md) from the candidate SDK against the matching Runtime ZIP | Redis, Java 21, Nginx, Gradle wrapper |
-| Scenario Coexistence | Run the shared SMS/Messages workflow through Worker restart, three-Group Pool selection and Batch Checks against one extracted Preview ZIP. The local shared workflow is `python integrations/scenario-coexistence/run_proof.py --build --scenario functional`. Explicit `--scenario messages-send-100k` verifies 105000 sends across 51 Tasks without receipts. | Redis 7, Java 21, Python, Node for build |
+| Scenario Coexistence | Run the shared Worker and Messages workflow through Worker restart, three-Group Pool selection and Batch Checks against one extracted Preview ZIP. The local shared workflow is `python integrations/scenario-coexistence/run_proof.py --build --scenario functional`. Explicit `--scenario messages-send-100k` verifies 105000 sends across 51 Tasks without receipts. | Redis 7, Java 21, Python, Node for build |
 | Docs Contract | `python .github/scripts/check_docs.py`, then `pnpm --dir frontend docs:build` and `pnpm --dir frontend docs:check` | Python, Node, pnpm |
 
 The exact JVM module build list and Android assembly commands are maintained in
@@ -357,7 +333,7 @@ Read the affected implementation and proof assertions when changing mechanism
 descriptions; use their existing lanes when behavior also changes.
 
 Building the unified console or either UI archive requires Node 22 and Corepack.
-The Server JAR no longer builds or embeds SMS frontend assets. Composition proof
+Composition proof
 builds the console explicitly and tests both profile states against that output.
 
 Worker one-shot runners support Python 3.11 or newer. Install their small
@@ -719,7 +695,7 @@ changing the invoice example's `NightlyWorker.java` selects Independent Runtime
 Consumer and Android Worker Proof, along with Candidate Distribution Archives
 and Android APK Assembly to supply their inputs.
 
-When Proof CI selects Chat Provider, Product Coexistence or SMS Reception Preview, Candidate
+When Proof CI selects Chat Provider or Product Coexistence, Candidate
 Preview Archive produces one ZIP. Each selected consumer verifies its commit
 and SHA256 before launching its own environment. A consumer-only rerun uses
 the successful producer's artifact attempt. The [Product Coexistence entry](doc/testing/proof-registry.md#product_coexistence)
@@ -807,10 +783,7 @@ cross-queue ordering, reliable replay or an atomic Facts/Score transaction.
 | Consolidated | Convergence and Loaded Recovery share process primitives; each owns its workload and fault sequence |
 | Retained | Candidate production, external APK assembly, Runtime Distribution and Android Emulator are separate stages |
 
-The retired SMS refill experiment's scripts and dedicated tests are available at
-the [fixed source revision](https://github.com/quiaingmuarua/xa_mass_platform/tree/fa27697b09c0d47d8b15f200d96b7a905165e5b2/scenarios/sms-reception-jvm).
-Its retained baseline records are historical evidence; current SMS verification
-uses the [Scenario Owner](scenarios/sms-reception-jvm/README.md#检查与验收).
+The [dated pre-retirement measurements](https://github.com/quiaingmuarua/xa_mass_platform/tree/fb5b56462be40dfe54237c4493fbefa059365560/scenarios/sms-reception-jvm/baselines) remain available with the source that recorded them. Current candidate recycling belongs to Pacer and Redis Owner.
 
 The archive checker rejects unsafe Runtime member paths, duplicate names and
 symlinks before inspecting payloads. Consumer identity/hash verification stays

@@ -2,7 +2,6 @@ package com.xa.mass.serverboot;
 
 import com.xa.mass.scenario.batchchecks.BatchCheckTaskService;
 import com.xa.mass.scenario.messages.MessageTaskService;
-import com.xa.mass.scenario.sms.SmsReceptionService;
 import com.xa.mass.server.project.ProjectDirectory;
 import com.xa.mass.workerdelivery.json.Jsons;
 import com.xa.mass.workermatching.QualifiedCountryDefinition;
@@ -37,7 +36,6 @@ class MessagesConsumerIntegrationTest {
         try (var context = start(true, "valid")) {
             assertThat(context.getBeansOfType(MessageTaskService.class)).hasSize(1);
             assertThat(context.getBeansOfType(BatchCheckTaskService.class)).isEmpty();
-            assertThat(context.getBeansOfType(SmsReceptionService.class)).isEmpty();
             assertThat(context.getBeansOfType(QualifiedCountryDefinition.class)).hasSize(1);
             assertThat(context.getBean(ProjectDirectory.class).projects()).containsOnlyKeys("messages");
             assertThat(context.getBean(ProjectDirectory.class).require("messages").workerGroupIds()).containsExactly(GROUP);

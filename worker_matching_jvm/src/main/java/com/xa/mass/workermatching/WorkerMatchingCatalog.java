@@ -17,7 +17,6 @@ public interface WorkerMatchingCatalog extends WorkerMatching {
         BUILTIN,
         FIXED_WINDOW,
         QUALIFIED_COUNTRY,
-        PARTITIONED_LEASE,
         TARGET_POOL,
         QUALITY
     }

@@ -70,12 +70,12 @@ class ProjectWorkerRequirementsValidatorTest {
     }
 
     @Test void projectsCanShareAnExistingGroupWithExtraCapabilitiesAndOnlyOneRead() {
-        var other = new ProjectWorkerRequirements("sms", Map.of("shared", new ProjectWorkerRequirements.Resources(Set.of("listen"), Set.of(), Set.of())));
+        var other = new ProjectWorkerRequirements("example", Map.of("shared", new ProjectWorkerRequirements.Resources(Set.of("listen"), Set.of(), Set.of())));
         when(workers.getWorkerGroupDescriptors(List.of("shared"))).thenReturn(Map.of("shared",
                 new WorkerGroupDescriptor("shared", Map.of("host", "retained"), Set.of("send", "listen", "extra"))));
         var validator = new ProjectWorkerRequirementsValidator(directory(
                 ProjectDefinition.pooled("messages", List.of(ProjectDefinition.PoolBinding.forGroups("delivery", List.of("shared"))), null),
-                ProjectDefinition.targeted("sms", List.of("shared"), null)), workers, bindings(new MatchingProperties(Map.of())),
+                ProjectDefinition.targeted("example", List.of("shared"), null)), workers, bindings(new MatchingProperties(Map.of())),
                 catalog(available()), List.of(REQUIRED, other));
         verifyNoInteractions(workers);
         validator.validate();

@@ -141,8 +141,6 @@ function formatPoolKind(kind: WorkerPoolSummaryEntry["poolKind"]): string {
       return "质量阈值";
     case "qualified_country":
       return "国家资质";
-    case "partitioned_lease":
-      return "分区租约";
     default:
       return "内置 Pool";
   }
@@ -160,8 +158,6 @@ function poolKindTagType(
       return "success";
     case "qualified_country":
       return "success";
-    case "partitioned_lease":
-      return "primary";
     default:
       return "info";
   }
@@ -217,8 +213,6 @@ function formatDirectoryType(type: string): string {
       return "多维组合 (TARGET)";
     case "QUALIFIED_COUNTRY":
       return "国家资质";
-    case "PARTITIONED_LEASE":
-      return "分区租约";
     default:
       return "内置 Pool";
   }
@@ -227,7 +221,6 @@ function formatDirectoryType(type: string): string {
 function directoryTypeTag(type: string): "primary" | "success" | "warning" | "info" {
   switch (type.toUpperCase()) {
     case "TARGET":
-    case "PARTITIONED_LEASE":
       return "primary";
     case "WINDOW":
       return "warning";

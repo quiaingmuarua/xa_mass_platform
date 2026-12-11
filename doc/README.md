@@ -78,6 +78,6 @@ layer is maintained.
 | Runtime API and executable | [Server](../server_jvm/README.md), [Boot profiles and assembly](../server_boot_jvm/README.md) |
 | Delivery and Worker SDKs | [Transport index](../transport/README.md), [Event Catalog](../transport/EVENTS.md) |
 | Worker Hosts | [Simulator](../worker_simulator_jvm/README.md), [Android](../xa-android/README.md) |
-| Business scenarios | [SMS](../scenarios/sms-reception-jvm/README.md), [Messages](../scenarios/message-campaigns-jvm/README.md), [Batch Checks](../scenarios/batch-checks-jvm/README.md) |
+| Business scenarios | [Messages](../scenarios/message-campaigns-jvm/README.md), [Batch Checks](../scenarios/batch-checks-jvm/README.md) |
 | UI and delivery | [Frontend](../frontend/README.md), [Runtime distribution](../distribution/server/README.md), [Preview launch](../distribution/server/PREVIEW.md) |
 | Integration evidence | [Proof Registry](testing/proof-registry.md) links every lane to its responsible Integration/Scenario document. |

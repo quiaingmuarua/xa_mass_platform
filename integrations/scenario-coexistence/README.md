@@ -2,13 +2,13 @@
 
 Status: current shared business integration proof owner.
 
-This proof witnesses [SMS](../../scenarios/sms-reception-jvm/README.md) and
+This proof exercises
 [Messages](../../scenarios/message-campaigns-jvm/README.md) on the same real Server,
 Redis scope, Adapter and Workers. Python owns two independent JVMs and a unique
 `test_products_*` scope. Its fixture authenticates as the built-in administrator `1000` with its public development key `xak_dev_1000`. It calls product APIs,
 common Project Task/count APIs, public Runtime APIs and Host business inputs. Only real `message.send` execution creates a simulated recipient record.
 It never constructs Reports, calls Worker methods or reads Redis owner storage.
-Single SMS and message receipts use the stable Worker coordinate `:inputs` API.
+Message receipts use the stable Worker coordinate `:inputs` API.
 The runner retains fixture identity-to-coordinate addresses, not a second business
 router; the Host validates the selected Sender/Sim before any input side effect.
 The runner materializes the exact product population through shared proof inventory
@@ -94,8 +94,7 @@ Recipient receipts can be held and released newest-first, older-stage-last or
 duplicated using existing receipt IDs. Continuous replies retain latest content.
 An actual repeated Worker execution returns the original message and retains its
 first Reporter. That duplicate runs in a separate finite generic Task with no
-Pool supply; the proof does not derive a Task from SMS countries or submit
-message sends into SMS's managed Task. Worker stop/start releases full local observations and cannot
+Pool supply. Worker stop/start releases full local observations and cannot
 transfer the old Reporter; retained Runtime Results remain while the new run works.
 An additional message runs automatic read and two replies through actual HTTP.
 Their text is identical, so the oracle waits for the latest reply operation ID,
@@ -130,10 +129,7 @@ automatic delivery is observed. A seventh Task imports ordinary text: API preser
 it exactly, but the explicitly selected lab-json Worker rejects it, yielding one failed Item, zero sent/delivered
 counts and no Lab message. It is not a throughput or large-input proof.
 
-No SMS request or RPC Item is created in this world. SMS explicitly prepares one
-shared RPC Task, which must remain running-initial before and after the workload.
-Messages and Batch Checks must contain no long-lived RPC Task. These checks preserve
-the premise that no hidden task supplies competing Country/window refill demand.
+No long-running RPC Task is provisioned in either finite business Project.
 
 This separation makes the resource premise explicit: the ordinary query witness
 has only Messaging Pool demand. A generation enters at most one Pool; a finite
@@ -141,13 +137,13 @@ population already admitted elsewhere need not become available within the send
 window. The proof makes no cross-Pool fairness, starvation-freedom under insufficient
 supply or fixed-throughput claim. It does not prewarm stock, change Properties,
 restore Pool sharing or retry mutations to construct a preferred supply state.
-The restart phase targets the Worker already observed receiving SMS and sending
+The restart phase targets the Worker already observed sending
 Messages. It stops and starts that replica in the existing Host. The runner checks
 release of its local message and held receipt, rejection of old-message actions,
 retention of the old Runtime SENT Result and delivery of a fresh Item on the
 same Worker ID. `summary.lifecycle` records the two Item IDs, the Worker ID and
 the new delivery checkpoint. The standalone `lifecycle` command first obtains
-its own SMS Worker and reports the same fields at the root of its summary.
+a Worker from the Messages inventory and reports the same fields at the root of its summary.
 
 `scenarioCompositionIntegrationTest` complements the process runner: platform/preview assembly asserts one resource set, API/Group/lifecycle gating and exact Console
 forwards. Its fault fixtures use real Server services/Redis for an append whose
@@ -157,49 +153,6 @@ Reporter capacity and run short real retention windows, prove Task completion
 without receipts and reuse capacity without restarting the Worker. They verify no approval or
 resubmission after uncertainty, and no regression after late execution evidence.
 Focused product/Host tests own input, capacity, publication and local conflict rules.
-
-## Fixed 1,000 Worker workload
-
-CN/US/GB = 700/200/100. SMS offers 25 acquisitions/second for 60 seconds (1,500),
-while Messages creates twelve 1,000-recipient campaigns at five-second intervals.
-Finite SMS input runs at 300/second for at most 135 seconds. Every actually sent
-message receives automatic delivery from HTTP acceptance, then read and two replies
-through the Host recipient API. There are still four committed receipt facts per
-message; manual request latency now measures three actions. This protocol change
-makes that latency sample incomparable with the old four-manual-action workload;
-this slice makes no new load-performance claim.
-The generators are bounded; persistent per-thread HTTP connections avoid measuring
-ephemeral-port exhaustion as product performance. Mutations have no automatic retry.
-The fixture uses the existing hold/release control for automatic delivery and manual
-receipts. The 24 recipient workers each commit the three manual actions. One
-generator-local admission gate reserves room below 32 outstanding callbacks before
-releasing a message's four original receipts exactly once. Completion uses the
-smaller of HTTP success and Reporter admission counters. Input workers do not wait
-for every other producer to reach a simultaneous empty queue; final convergence
-still requires all callbacks admitted. Each receipt takes its own HTTP request and
-original Reporter path.
-Pacing uses compact Host callback counters; the final oracle independently checks
-every receipt's one HTTP attempt and Reporter acceptance, plus complete Results.
-This bounds outstanding callbacks,
-not only short-lived mutation requests, and prevents a fast sender from turning
-this complete-receipt fixture into a queue-overflow test. A dropped callback still
-fails the proof; all four facts, latest Results and associations remain mandatory.
-Queue-overflow loss is proved separately by the focused Host tests. This pacing
-change makes recipient action latency incomparable with older generator runs.
-
-After scheduled producers stop, convergence allows at most 120 seconds. All 1,500
-SMS applications must establish, then agree with Host received/expired records;
-an expired valid window is not fabricated SMS success. All 12,000 messages must be
-sent and match their latest replies and associations; channel identities must be
-unique. Evidence reports actual rates, percentile latency, quantity observations,
-errors, fingerprints and two JVM resource peaks. This fixed fixture proves neither
-capacity limits, per-Task fairness, nor reliable receipt delivery under failure.
-An early producer/recipient failure retains its safe stage, exception type and
-accepted count instead of only a generic load-aborted assertion. The first failure
-also prints call-site names and elapsed time, never request or response bodies;
-diagnostics do not retry the failed mutation or relax the final oracle.
-Failure summaries also retain the last observed callback/held-receipt counters,
-without extra observation requests or receipt content.
 
 ## Explicit Messages sending workload
 
@@ -236,7 +189,6 @@ unbounded throughput, soak or improvement over another version.
 python integrations/scenario-coexistence/run_proof.py --build --scenario functional
 python integrations/scenario-coexistence/run_proof.py --scenario pool-selection --port 18560
 python integrations/scenario-coexistence/run_proof.py --scenario lifecycle --port 18540
-python integrations/scenario-coexistence/run_proof.py --scenario load-1k --port 18560
 python integrations/scenario-coexistence/run_proof.py --scenario messages-send-100k --port 18700
 python integrations/scenario-coexistence/run_proof.py --scenario functional --root <extracted-preview-root> --port 18580
 python integrations/scenario-coexistence/run_proof.py --scenario pool-selection --root <extracted-preview-root> --port 18600
@@ -266,7 +218,7 @@ After common preparation succeeds, one proof failure does not skip
 the others; ZIP execution additionally requires successful archive validation.
 Cancellation stops further execution and any required failure still fails the job,
 whose ordinary 20-minute limit is unchanged. The existing workflow accepts explicit
-`workflow_dispatch` with scenario=load-1k or messages-send-100k; the latter has a
+`workflow_dispatch` with scenario=messages-send-100k; it has a
 40-minute job budget including preparation. Ordinary CI selects neither workload.
 The product receipt `archive.json` records its SHA256, commit and producer
 attempt. Artifacts contain safe summary.json, archive fingerprints and the sending workload
@@ -320,9 +272,3 @@ provide lifecycle state. The retired Campaign cache, asynchronous
 submission queue and Messages metrics API are not proof inputs. The existing
 three manual actions plus automatic delivered still require four committed receipt
 facts per message. Boot also restarts Server and reads the same saved Task and reply.
-
-The combined 1k workload retains its 12,000 Messages sends/receipts and offers SMS
-at 25 acquisitions/sec for 60 seconds (1,500 leases), within the three-app number
-window premise. Its external client reads SMS Results by the returned messageIds;
-there is no backend SMS history API. This is separate from the 30/sec, 180-second
-SMS-only fixture. Latest SMS content is compared after the finite windows finish.

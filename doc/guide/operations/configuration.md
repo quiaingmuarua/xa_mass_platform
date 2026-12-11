@@ -21,13 +21,13 @@ Status: current configuration ownership guide.
 | 用户、角色、Project 授权与访问密钥 | [Server 用户目录](../../../server_jvm/README.md#user-directory-and-access-keys) | 配置 `xa.mass.control-plane.database-path` 时持久化于独立控制面 SQLite（空库首次从 `xa.mass.users.seed` 导入，请求鉴权全内存快照读）；未配置时由 `xa.mass.users.seed` 文件锁持久化；consumer 首次启动必须显式配置 seed |
 | 用户积分 | [Server 账户](../../../server_jvm/README.md#user-credit-accounts) | Server 自有 Redis 账本；与用户目录分开 |
 | Task 历史数据库路径和保留时间 | [Server retention](../../../server_jvm/README.md#finite-task-retention) | 配置由 Boot 提供；Runtime 与历史分别到期，保存与清理由 Server/Kernel 分工完成 |
-| RPC Result 空闲过期 | [Boot RPC Result 配置](../../../server_boot_jvm/README.md#rpc-result-and-sms-cache-configuration) | 实际 RPC Result 写入刷新整个 HASH 的 TTL；不回收 Item 或 Task |
+| RPC Result 空闲过期 | [Boot RPC Result 配置](../../../server_boot_jvm/README.md#rpc-result-configuration) | 实际 RPC Result 写入刷新整个 HASH 的 TTL；不回收 Item 或 Task |
 | RPC 终态 Item 回收 | [Boot 可选回收配置](../../../server_boot_jvm/README.md#rpc-terminal-item-retention-configuration) | 默认关闭；与父级 retention 一同启用后才维护，不因安装或升级而启用 |
 
 consumer 默认启用 Batch Checks 和 Messages，但不自动提供应用、检查项、Group 或 Pool。
 使用[两业务组合样例](../../../distribution/server/src/main/dist/examples/consumer-business/README.md)准备有效外部配置。
 只用一个业务时关闭另一个；纯平台 consumer 显式将两项 `enabled` 设为 `false`。
-缺配置时启动失败，不会自动套用 Preview 演示数据。SMS 继续仅由 Preview 装配。
+缺配置时启动失败，不会自动套用 Preview 演示数据。
 
 ## 用户密钥与 Worker 凭据
 

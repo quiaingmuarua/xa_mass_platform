@@ -134,10 +134,9 @@ explain independent finality, failure windows and later observations.
 
 ## Active Surfaces
 
-[SMS Reception](scenarios/sms-reception-jvm/README.md),
 [Message Campaigns](scenarios/message-campaigns-jvm/README.md) and
 [Batch Checks](scenarios/batch-checks-jvm/README.md) validate realistic business
-workloads: number leases/latest SMS results, message delivery/later receipts, and
+workloads: message delivery/later receipts, and
 one-shot lookups with assignment-window observations. Each owns its business
 state and assertions; these validation surfaces do not commit to separate product
 deployments. [Boot](server_boot_jvm/README.md#platform-and-preview) owns their
@@ -172,7 +171,7 @@ For local work, `python run_local_runtime.py` starts the business Preview;
 `--profile default` starts the plain platform and `--profile consumer` selects
 Server/Adapter with Batch Checks and Messages enabled by default. Consumer deployments
 supply their business configuration and resources; they start no Worker process.
-SMS retains the Preview assembly. The linked delivery documents own the complete
+The linked delivery documents own the complete
 build, configuration and launch procedures.
 
 The [public UI demo](https://frontend-kylerrun-s-projects.vercel.app) uses Mock

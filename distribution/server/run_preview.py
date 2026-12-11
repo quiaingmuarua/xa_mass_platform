@@ -82,7 +82,7 @@ class Preview(LocalRun):
         self.count, self.app_count, self.seed = count, app_count, seed
         self.message_content_mode, self.message_settings = message_content_mode, message_settings
         self.server_overrides = {"xa.mass.scenarios.chat.enabled": False, **(server_overrides or {})}
-        self.scenarios, self.lab = ("sms", "messages", "batch-checks"), "/lab/v1/sms"
+        self.scenarios = ("messages", "batch-checks")
         source = (root / "build.gradle").is_file()
         configuration = root / ("build/preview/config" if source else "config") / "application-preview.yaml"
         settings = dict(profile="preview", product=root, source=source, work=inventory.parent.parent,

@@ -23,7 +23,7 @@ Server 与 Worker Host 独立运行；Redis 由环境提供，Runtime 不会启�
 
 | 形态 | 用途 | 操作前提 |
 | --- | --- | --- |
-| `consumer` profile | Batch Checks／Messages 与外部 Host | 两业务默认启用，需有效外部业务及资源配置；不装配 SMS，不自动启动 Worker |
+| `consumer` profile | Batch Checks／Messages 与外部 Host | 两业务默认启用，需有效外部业务及资源配置；不自动启动 Worker |
 | `default` profile | 普通平台 | 不预置 Adapter、Group 或业务 Worker |
 | `preview` profile | 三场景本地体验 | 源码启动器可管理 Server、Adapter 和 Java Simulator |
 | Release Preview | 按 Release 推进的长期真实环境 | 是环境用途，不是 profile；消费发布 Runtime 与外部 Worker，不要求 Preview ZIP |
@@ -145,6 +145,10 @@ Runtime 用户目录决定角色、Project 授权与 Provider 资格。可信常
 
 GCP `/docs/` 随安装制品发布。更新仓库或主机外置说明不会更新包内网页，文档随下次正常 Release 交付。
 
+### 从含 SMS Reception 的 Preview 升级
+
+从外置配置移除 `sms` Project、`sms-reception` Pool、`worker.sms.available`、相应 refill 目标、`extension.worker.sms.number.lease`、`xa.mass.sms` 缓存配置，以及网关和 Simulator 的收码入口。保留其他业务的 `demo-sim` Group 和 Worker 身份。停止旧 Runtime 后再在同一 scope 启动新版本，每个 scope 同时只运行一个 Pacer。已提交的号码请求不迁移、不重放。历史服务自有 Task 不转为 raw；升级不清理 Redis、SQLite、用户目录或 Worker 文件。已发布版本沿用各自的安装合同。
+
 ### RPC 终态数据保留
 
 包含此能力的版本默认关闭 RPC 子开关；启用需同时开启既有 retention 总开关。
@@ -152,7 +156,7 @@ GCP `/docs/` 随安装制品发布。更新仓库或主机外置说明不会更�
 [Server RPC retention](../../../server_jvm/README.md#rpc-terminal-item-retention)。
 
 默认时间配置为终态 1h 后释放输入、24h 后清理输入／Result／Score，包含尚未消费的 Result。
-只处理有合法 raw 归属、OPEN 且观察为 parked 的 RPC Task；ACTIVE、有限 Task、SMS 和其他 scope 不适用。
+只处理有合法 raw 归属、OPEN 且观察为 parked 的 RPC Task；ACTIVE、有限 Task、服务自有 RPC 和其他 scope 不适用。
 维护受预算与空闲机会限制，不是到点立即删除，也不生成 SQLite 历史。
 旧调用过期后不自动重放，新业务使用新 messageId；停用只停止未来删除，不能恢复数据。
 观察扫描、匹配、删除、跳过与错误，以及实际内存，不以 key 数或 RSS 必须归零判断通过。

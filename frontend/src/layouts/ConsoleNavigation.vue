@@ -13,7 +13,6 @@ import {
   User
 } from "@element-plus/icons-vue";
 import { chatSessionKey } from "@/chat/session";
-import { useSmsAvailability } from "@/sms/availability";
 import { useMessageAvailability } from "@/message-campaigns/availability";
 import { useBatchChecks } from "@/batch-checks/context";
 import { consoleIdentity } from "@/console-identity";
@@ -23,8 +22,6 @@ const allowed = (permission: Permission) =>
 const emit = defineEmits<{ navigate: [] }>();
 const route = useRoute();
 const chat = inject(chatSessionKey, undefined);
-const sms = useSmsAvailability();
-const smsEnabled = computed(() => sms.state.value.status === "enabled");
 const messages = useMessageAvailability();
 const batchChecks = useBatchChecks();
 const batchChecksEnabled = computed(() => batchChecks.state.value.status === "enabled");
@@ -63,7 +60,6 @@ const messagesEnabled = computed(() =>
     <template
       v-if="
         (allowed('chat.use') && chat?.availability.value === 'enabled') ||
-        (allowed('sms.use') && smsEnabled) ||
         (allowed('messages.use') && messagesEnabled) ||
         (allowed('batch-checks.tasks') && batchChecksEnabled)
       "
@@ -77,15 +73,6 @@ const messagesEnabled = computed(() =>
         to="/chat"
       >
         <el-icon><ChatLineRound /></el-icon><span>Chat</span>
-      </router-link>
-      <router-link
-        v-if="allowed('sms.use') && smsEnabled"
-        class="runtime-navigation__link"
-        :class="{ 'router-link-active': route.path.startsWith('/sms') }"
-        :aria-current="route.path.startsWith('/sms') ? 'page' : undefined"
-        to="/sms"
-      >
-        <el-icon><Message /></el-icon><span>SMS</span>
       </router-link>
       <router-link
         v-if="allowed('messages.use') && messagesEnabled"
@@ -160,14 +147,6 @@ const messagesEnabled = computed(() =>
   >
     <p>Chat 可用性未确认</p>
     <el-button size="small" @click="chat.load(true)">重试 Chat 可用性</el-button>
-  </div>
-  <div
-    v-if="allowed('sms.use') && sms.state.value.status === 'unavailable'"
-    class="runtime-sidebar__note"
-    role="status"
-  >
-    <p>SMS 可用性未确认</p>
-    <el-button size="small" @click="sms.load(true)">重试 SMS 可用性</el-button>
   </div>
   <div
     v-if="allowed('messages.use') && messages.state.value.status === 'unavailable'"

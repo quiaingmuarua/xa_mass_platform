@@ -156,8 +156,8 @@ Rejections use `400/18001` (`403/12013` for denied permission). Self-edit is for
   - Persists immutable active and prior start snapshots in `xa_mass:<scope>:server:task-credit-start:<Task-ID digest>` before attempting the debit; the account receipt remains authoritative for financial outcome.
   - Modules declaring an `exclusiveInputOwner` (e.g. [Batch Checks](../scenarios/batch-checks-jvm/README.md)) supply `FiniteTaskApprovalAdmission` at startup to validate and confirm payment under `OperationGuard.taskMutation` before Kernel approval. Reads never replay unknown debit/approval outcomes—explicit continuation with the original `requestId` reconciles the debit then attempts approval. Paid/unconfirmed starts block further imports; closure requires a known debit outcome and never refunds; final Task purge removes the start HASH while preserving account history.
 - **Task access & stats**:
-  - Role `projectScope` and `taskScope` govern Task access (`admin` sees all; `operator` sees assigned Projects and own `userId`; unattributed pure-Kernel observations are admin-only); `runtime.view` gates global Runtime Task preview. Catalogs stay discovery for any authenticated caller. Internal assembly paths may use a Project-scoped service caller (e.g. [SMS](../scenarios/sms-reception-jvm/README.md)).
-  - Server stamps immutable creator and `server.inputOwner` (`raw`, `messages`, `batch-checks`, `sms`); public `metadata.userId` and `server.*` fields are rejected. Raw append and Item Call write only `raw`-owned Tasks even for admin.
+  - Role `projectScope` and `taskScope` govern Task access (`admin` sees all; `operator` sees assigned Projects and own `userId`; unattributed pure-Kernel observations are admin-only); `runtime.view` gates global Runtime Task preview. Catalogs stay discovery for any authenticated caller. Internal assembly paths may use a Project-scoped service caller (e.g. [Chat](../xa-llm/README.md)).
+  - Server stamps immutable creator and `server.inputOwner` (`raw`, `messages`, `batch-checks`); public `metadata.userId` and `server.*` fields are rejected. Raw append and Item Call write only `raw`-owned Tasks even for admin.
   - `POST /api/v1/projects/{projectId}/tasks:stats` validates Project membership and access for 1..100 Task IDs before reading bounded Item Score `{total, countsByTag}` maps (independent read-time observations).
 
 ### Projects and explicit RPC Tasks
@@ -176,7 +176,7 @@ Rejections use `400/18001` (`403/12013` for denied permission). Self-edit is for
   - External `POST /api/v1/tasks/rpc` (`ensureRawChannel`, administrator-only) enforces single-Pool homogeneity (all `refill` entries must share one `poolName` → `poolKey = "pool:<poolName>"`, or `[]` → `poolKey = "none"`; mixed-pool `refill` is rejected with `400`), checks Project Pool authorization (`requirePool`) for pooled channels or Targeted scheduling authorization (`requireTargetedAccess`) for empty `refill: []` channels, reserves one active Redis slot `(projectId, ownerUserId, workerGroupId, poolKey)` in `TaskRpcChannelRegistry` (`xa_mass:<scope>:server:rpc-channel:<sha256>`), mints `rpc-<32-hex>`, and creates & approves a `PARK_WHEN_IDLE` Task (priority `0`, `maxRetryTimes=3`). Explicit `refill` (max 100, `[]` = empty, `null` = invalid) is normalized by Matching and replaces host Group defaults; omission resolves `xa.mass.task-rpc.refill-by-worker-group`. Identical normalized config returns the existing `taskId`; conflicting config on the same 4-tuple slot is rejected with `400/12006`.
   - At Item Call admission (`TaskCallSubmissionService`), Server enforces zero-Redis-I/O Project authorization (`requirePool` for pooled selectors, `requireTargetedFunction` for non-pool selectors) plus supply-consumption consistency against `descriptor.refill()` and `WorkerMatchingCatalog.capabilities(groupId)` / `targetPoolMeta(poolName)`: cross-Pool queries are rejected with `400`; empty-`refill` channels accept only authorized non-pool selectors (e.g. `workerId`); restricted `TargetPool` channels unconditionally forbid `workerId` bypass and require each Item's normalized query dimensions to be covered by at least one `RefillTarget` on the channel (`{}` covers all valid dimensions, otherwise every constrained dimension in a refill entry must be present in the query with subset values). Non-TargetPool channels (e.g. `any`) allow `workerId` targeted queries only when the Project also authorizes `workerId` under `targetedBindings` on that Group.
   - The Registry generates an in-memory candidate ID and slot key before reservation. Server constructs the complete Descriptor, including stamped attribution and channel metadata, before the first persistent slot write; invalid input cannot reserve an unreachable channel. The single-active slot is a raw management policy, not a Kernel/Group invariant, cumulative resource quota or Scenario channel identity.
-  - In-process Project Scenarios (SMS and Chat) use JVM-only `prepareServiceChannel(serviceCaller, inputOwner, taskId, request)` requiring `caller.isService()`.
+  - In-process Project Scenarios (such as Chat) use JVM-only `prepareServiceChannel(serviceCaller, inputOwner, taskId, request)` requiring `caller.isService()`.
   - Serializes per Task via `OperationGuard.taskMutation`. Separate Owner commits: slot reservation → Kernel creation → Server directory confirmation → Kernel approval (subject to the 100 `RUNNING`+parked soft limit, which can leave a re-preparable `PRE_REVIEW` Task). Only confirmed approval returns `200 {taskId}`; `503` retains the reserved slot for explicit retry.
   - A matching current raw slot can resume Kernel creation when the Descriptor is missing, the Project directory has no member, and Score is absent or `PRE_REVIEW`. Other Score bands, an existing directory member or an uncertain read remain unavailable. Service channels without this persistent raw claim do not repair Score-only identities. Existing Descriptors still require stored ownership and complete configuration equality before directory confirmation and approval.
 
@@ -245,7 +245,7 @@ receipt or a fixed failure for that Chat turn.
 
 ### RPC Result consumption and idle reclamation
 
-- `POST /api/v1/tasks/{taskId}/results:take` atomically consumes 1..1000 `messageId`s from a raw RPC Task (SMS calls the same service with its scoped service caller); `results:load` stays non-consuming.
+- `POST /api/v1/tasks/{taskId}/results:take` atomically consumes 1..1000 `messageId`s from a raw RPC Task; `results:load` stays non-consuming.
 - `xa.mass.task-rpc.result-idle-ttl` (default `7d`) is refreshed only by actual RPC Result writes and expires the whole Result HASH when idle (not a per-field TTL or Item/Task cleanup).
 - A committed `take` may precede response loss; `not_observed` does not distinguish pending, consumed or expired. No ACK, replay or automatic resubmission exists.
 
@@ -264,7 +264,7 @@ receipt or a fixed failure for that Chat turn.
 ### Task-backed Messages reads
 
 - Scenarios call Server application services directly (`TaskCreationService`, `TaskLifecycleService`, `ProjectTaskQueryService`, `TaskDataService`, `TaskRpcCallService`) using standard DTOs—never Controllers, Redis providers, Pacer policy or mirrored contracts.
-- Scenarios own no HTTP waiters, Direct Call registries or Redis clients; business tag interpretation, pricing, local caches and CSV projections stay in their respective Owners ([Messages](../scenarios/message-campaigns-jvm/README.md), [Batch Checks](../scenarios/batch-checks-jvm/README.md), [SMS](../scenarios/sms-reception-jvm/README.md)).
+- Scenarios own no HTTP waiters, Direct Call registries or Redis clients; business tag interpretation, pricing, local caches and CSV projections stay in their respective Owners ([Messages](../scenarios/message-campaigns-jvm/README.md), [Batch Checks](../scenarios/batch-checks-jvm/README.md)).
 
 ## Worker Preparation and Properties
 
@@ -402,11 +402,6 @@ Only `assembly` selects providers and imports `KernelPacerRuntime` ([application
 - Controllers and services depend only on `kernel_jvm` and `worker_matching_jvm` interfaces; `assembly.redis` owns connection and health only.
 - `assembly.matching` registers one `MatchingComposition` lifecycle Bean exposing `WorkerMatchingCatalog` and `WorkerProperties` (with independent destruction disabled and one lazy Redis connection closed idempotently on shutdown; see [Matching Owner](../worker_matching_jvm/README.md#fixed-resource-composition)).
 
-### Stored Result Lease Projections
-
-- Scenarios may contribute immutable `TaskLeaseProjection` Beans (`taskId`, `projectId`, `group`, `pool`, pure `Result -> coordinate/deadline` function). Server owns one bounded queue (`256` notices, drain `16`, per-operation bound `1000`) and Matching writer, exposing `TaskLeaseProjectionAccess` (`acceptResults` + metrics) to authorized Project service callers.
-- Fed both by Pacer's non-blocking `ResultObservation` (non-destructive read) and explicit `acceptResults` calls (projected to coordinates/deadlines before enqueueing, never queueing full business payloads). Repeated facts keep the greater deadline; queue/read/write failures are lossy and counted without blocking callers. Starts before Scenario admission and stops before platform resources (5s join); empty composition starts no thread.
-
 ### Worker And Scenario Assembly
 
 - Startup sequence: Pacer & observation consumer → create-only configured WorkerGroups (`ServerWorkerGroupInitializer` skips already-registered Runtime descriptors) → `ProjectWorkerRequirementsValidator` → Adapter ingress → Scenarios. Shutdown reverses order within bounded deadlines and never clears the Redis scope; failed initialization tears down created resources.
@@ -417,7 +412,7 @@ Only `assembly` selects providers and imports `KernelPacerRuntime` ([application
     instances restored from the control-plane directory. Startup feedback event
     declarations still come from the host's Worker Group bindings.
   - `FiniteTaskApprovalAdmission`: optional approval pre-check/billing hook bound by `exclusiveInputOwner`.
-  - Matching Pool/function definitions (e.g. `QualifiedCountryDefinition`, partitioned lease pools): resolved with host window bindings before `MatchingComposition` creation.
+  - Matching Pool/function definitions (e.g. `QualifiedCountryDefinition`, TargetPool declarations): resolved with host window bindings before `MatchingComposition` creation.
 - Server never manages Worker processes (owned by [Simulator Host](../worker_simulator_jvm/README.md)); [Boot](../server_boot_jvm/README.md#platform-and-preview) owns profile/scenario wiring and [Distribution](../distribution/server/README.md) owns packaging.
 
 ### Named Window Pool And Feedback Bindings

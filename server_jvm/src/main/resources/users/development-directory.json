@@ -3,7 +3,7 @@
     {
       "id": "admin",
       "label": "管理员",
-      "permissions": ["console.view", "chat.use", "users.manage", "credits.view", "credits.manage", "tasks.retention.manage", "runtime.view", "messages.use", "sms.use", "batch-checks.tasks", "batch-checks.configuration", "batch-checks.diagnostics", "reference.view", "demo.control"],
+      "permissions": ["console.view", "chat.use", "users.manage", "credits.view", "credits.manage", "tasks.retention.manage", "runtime.view", "messages.use", "batch-checks.tasks", "batch-checks.configuration", "batch-checks.diagnostics", "reference.view", "demo.control"],
       "taskScope": "all",
       "projectScope": "all",
       "home": "/runtime/workers"

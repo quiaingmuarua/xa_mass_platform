@@ -24,7 +24,7 @@ import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
-/** Loopback-only HTTP control for the finite Lab and SMS scenarios. */
+/** Loopback-only HTTP control for the Worker Lab. */
 final class WorkerSimulatorControlServer implements AutoCloseable {
 
     static final int DEFAULT_PORT = 18086;
@@ -37,7 +37,6 @@ final class WorkerSimulatorControlServer implements AutoCloseable {
     private static final int MAX_REQUEST_BYTES = 64 * 1024;
     private static final int MAX_STOP_BATCH_SIZE = 100;
     private static final int CONTROL_THREADS = 8;
-    private static final String SMS_PATH = "/lab/v1/sms/";
 
     private final WorkerSimulator workers;
     private final WorkerSimulatorScheduledStops scheduledStops;
@@ -58,7 +57,6 @@ final class WorkerSimulatorControlServer implements AutoCloseable {
         this.scheduledStops = Objects.requireNonNull(scheduledStops, "scheduledStops");
         this.server = Objects.requireNonNull(server, "server");
         this.consoleHtml = new String(Objects.requireNonNull(consoleHtml, "consoleHtml"), StandardCharsets.UTF_8)
-                .replace("__SMS__", Boolean.toString(workers.isSms()))
                 .replace("__MESSAGES__", Boolean.toString(workers.hasMessages())).getBytes(StandardCharsets.UTF_8);
         AtomicInteger threadSequence = new AtomicInteger();
         executor = new ThreadPoolExecutor(CONTROL_THREADS, CONTROL_THREADS, 0, TimeUnit.SECONDS,
@@ -74,9 +72,6 @@ final class WorkerSimulatorControlServer implements AutoCloseable {
         try {
             server.setExecutor(executor);
             server.createContext(LAB_PATH, this::handleConsole);
-            if (workers.isSms()) {
-                server.createContext(SMS_PATH, this::handleSms);
-            }
             if (workers.hasMessages()) server.createContext("/lab/v1/messages/", this::handleMessages);
             server.createContext(WORKERS_PATH, this::handle);
             server.createContext("/lab/v1/execution-witnesses", this::handleWitnesses);
@@ -136,65 +131,6 @@ final class WorkerSimulatorControlServer implements AutoCloseable {
         );
     }
 
-    private void handleSms(HttpExchange exchange) throws IOException {
-        try {
-            String path = exchange.getRequestURI().getRawPath().substring(SMS_PATH.length());
-            String method = exchange.getRequestMethod();
-            var sms = workers.smsScenario();
-            Map<String, String> query = new LinkedHashMap<>();
-            String rawQuery = exchange.getRequestURI().getRawQuery();
-            if (rawQuery != null) {
-                for (String pair : rawQuery.split("&")) {
-                    String[] parts = pair.split("=", -1);
-                    if (parts.length != 2 || !Set.of("offset", "limit").contains(parts[0])
-                            || query.putIfAbsent(parts[0], parts[1]) != null)
-                        throw new IllegalArgumentException("Invalid SMS page query");
-                }
-                if (!method.equals("GET") || !(path.equals("inventory") || path.equals("records")))
-                    throw new IllegalArgumentException("Query parameters are not supported here");
-            }
-            Map<String, ?> response;
-            if (path.startsWith("workers/")) {
-                requireMethod(exchange, "POST");
-                String[] coordinate = path.substring("workers/".length()).split("/", -1);
-                if (coordinate.length != 2) throw new IllegalArgumentException("Expected Group and replica key");
-                int action = coordinate[1].lastIndexOf(':');
-                if (action < 1) throw new IllegalArgumentException("Expected start or stop action");
-                String group = decodeSegment(coordinate[0]);
-                String key = decodeSegment(coordinate[1].substring(0, action));
-                switch (coordinate[1].substring(action + 1)) {
-                    case "start" -> workers.startWorker(group, key);
-                    case "stop" -> workers.stopWorker(group, key);
-                    default -> throw new IllegalArgumentException("Expected start or stop action");
-                }
-                respondJson(exchange, 202, Map.of("acceptedCount", 1));
-                return;
-            }
-            response = switch (method + " " + path) {
-                case "GET health" -> workers.smsHealth();
-                case "GET inventory" -> sms.registry.inventory(Integer.parseInt(query.getOrDefault("offset", "0")),
-                        Integer.parseInt(query.getOrDefault("limit", "100")));
-                case "GET records" -> sms.registry.records(Integer.parseInt(query.getOrDefault("offset", "0")),
-                        Integer.parseInt(query.getOrDefault("limit", "100")));
-                case "GET metrics" -> sms.metrics();
-                case "POST traffic/start" -> sms.startTraffic(readSmsBody(exchange));
-                case "POST traffic/stop" -> sms.stopTraffic();
-                default -> null;
-            };
-            if (response == null) respondError(exchange, 404, "route_not_found", "Unknown SMS route");
-            else respondJson(exchange, 200, response);
-        } catch (WorkerSimulator.UnknownWorkerException error) {
-            respondError(exchange, 404, "worker_not_found", error.getMessage());
-        } catch (IllegalArgumentException error) {
-            respondError(exchange, 400, "invalid_request", error.getMessage());
-        } catch (ResponseSentException ignored) {
-            // Response already sent.
-        } catch (IllegalStateException error) {
-            respondError(exchange, 409, "sms_conflict", error.getMessage());
-        } catch (RuntimeException error) {
-            respondError(exchange, 500, "sms_unavailable", "SMS operation failed");
-        } finally { exchange.close(); }
-    }
 
     private void handleMessages(HttpExchange exchange) throws IOException {
         try {
@@ -232,7 +168,7 @@ final class WorkerSimulatorControlServer implements AutoCloseable {
                         throw new IllegalArgumentException("Expected messageIds");
                     yield messages.lab().acceptances(ids.stream().map(String.class::cast).toList());
                 }
-                case "GET health" -> workers.smsHealth();
+                case "GET health" -> workers.messageHealth();
                 case "GET inventory" -> messages.worker().inventory(Integer.parseInt(query.getOrDefault("offset", "0")), Integer.parseInt(query.getOrDefault("limit", "100")));
                 case "GET records" -> messages.lab().page(null, null, Integer.parseInt(query.getOrDefault("offset", "0")), Integer.parseInt(query.getOrDefault("limit", "100")));
                 case "GET metrics" -> messages.metrics();
@@ -271,11 +207,6 @@ final class WorkerSimulatorControlServer implements AutoCloseable {
         return Jsons.parseObject(new String(bytes, StandardCharsets.UTF_8));
     }
 
-    private static Map<String, Object> readSmsBody(HttpExchange exchange) throws IOException {
-        byte[] bytes = exchange.getRequestBody().readNBytes(8193);
-        if (bytes.length > 8192) throw new IllegalArgumentException("Request too large");
-        return Jsons.parseObject(new String(bytes, StandardCharsets.UTF_8));
-    }
 
     @Override
     public void close() {
@@ -549,7 +480,6 @@ final class WorkerSimulatorControlServer implements AutoCloseable {
                 }
                 int limit = switch (name) {
                     case "properties.update", "properties.replace" -> MAX_REQUEST_BYTES;
-                    case "sms.receive" -> 8192;
                     default -> 1_000_000;
                 };
                 if (bytes.length > limit) throw new IllegalArgumentException("Device input request too large");

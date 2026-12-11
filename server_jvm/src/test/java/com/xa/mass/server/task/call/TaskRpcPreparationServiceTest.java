@@ -54,7 +54,7 @@ import org.mockito.ArgumentCaptor;
 class TaskRpcPreparationServiceTest {
     private static final TaskCaller ADMIN = TaskCallers.caller("proof", "admin");
     private static final TaskCaller OPERATOR = TaskCallers.caller("alice", "operator", "test-project");
-    private static final TaskCaller SERVICE = TaskCaller.forProjectService(ProjectDefinition.targeted("sms", List.of("phone-tools"), null));
+    private static final TaskCaller SERVICE = TaskCaller.forProjectService(ProjectDefinition.targeted("example", List.of("phone-tools"), null));
 
     private WorkerMatchingCatalog matching;
     private WorkerResourceCatalog workerCatalog;
@@ -276,11 +276,11 @@ class TaskRpcPreparationServiceTest {
 
     @Test
     void serviceChannelDoesNotRepairAnUnclaimedScoreOnlyIdentity() {
-        scoreStates.put("project-rpc-sms", observedBand(TaskScoreBand.PRE_REVIEW));
-        var smsService = newService(defaultProperties(Map.of()), new ProjectDirectory(new ProjectAssemblyProperties(List.of()),
-                List.of(ProjectDefinition.targeted("sms", List.of("phone-tools"), "sms"))));
-        assertError(() -> smsService.prepareServiceChannel(SERVICE, "sms", "project-rpc-sms",
-                        new TaskRpcPrepareRequest("sms", "phone-tools", null, Map.of(), null)),
+        scoreStates.put("project-rpc-example", observedBand(TaskScoreBand.PRE_REVIEW));
+        var exampleService = newService(defaultProperties(Map.of()), new ProjectDirectory(new ProjectAssemblyProperties(List.of()),
+                List.of(ProjectDefinition.targeted("example", List.of("phone-tools"), "example"))));
+        assertError(() -> exampleService.prepareServiceChannel(SERVICE, "example", "project-rpc-example",
+                        new TaskRpcPrepareRequest("example", "phone-tools", null, Map.of(), null)),
                 ServerErrorCode.TASK_CALL_REGISTRATION_UNAVAILABLE, "taskRpc.prepare");
         org.mockito.Mockito.verifyNoInteractions(taskRuntime, taskLifecycle);
     }
@@ -311,13 +311,13 @@ class TaskRpcPreparationServiceTest {
         assertThatThrownBy(() -> request.metadata().clear()).isInstanceOf(UnsupportedOperationException.class);
 
         // Service channel rejects non-service callers and succeeds for Project service callers.
-        assertError(() -> service.prepareServiceChannel(ADMIN, "sms", "project-rpc-sms", new TaskRpcPrepareRequest("sms", "phone-tools", null, Map.of(), null)),
+        assertError(() -> service.prepareServiceChannel(ADMIN, "example", "project-rpc-example", new TaskRpcPrepareRequest("example", "phone-tools", null, Map.of(), null)),
                 ServerErrorCode.TASK_ACCESS_DENIED, "taskRpc.prepare");
-        var smsService = newService(defaultProperties(Map.of()), new ProjectDirectory(new ProjectAssemblyProperties(List.of()),
-                List.of(ProjectDefinition.targeted("sms", List.of("phone-tools"), "sms"))));
-        var smsChannel = smsService.prepareServiceChannel(SERVICE, "sms", "project-rpc-sms",
-                new TaskRpcPrepareRequest("sms", "phone-tools", null, Map.of(), null));
-        assertThat(smsChannel.taskId()).isEqualTo("project-rpc-sms");
+        var exampleService = newService(defaultProperties(Map.of()), new ProjectDirectory(new ProjectAssemblyProperties(List.of()),
+                List.of(ProjectDefinition.targeted("example", List.of("phone-tools"), "example"))));
+        var exampleChannel = exampleService.prepareServiceChannel(SERVICE, "example", "project-rpc-example",
+                new TaskRpcPrepareRequest("example", "phone-tools", null, Map.of(), null));
+        assertThat(exampleChannel.taskId()).isEqualTo("project-rpc-example");
     }
 
     @Test

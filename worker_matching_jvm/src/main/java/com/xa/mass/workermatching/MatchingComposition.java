@@ -10,12 +10,10 @@ import com.xa.mass.workermatching.pool.CandidateBudget;
 import com.xa.mass.workermatching.pool.PoolQualificationMetrics;
 import com.xa.mass.workermatching.pool.WorkerCandidatePool;
 import com.xa.mass.workermatching.storage.FactsIndexStore;
-import com.xa.mass.workermatching.storage.RedisPlatformLeaseState;
 import io.lettuce.core.RedisClient;
 import java.util.*;
 import java.util.function.BiFunction;
 import java.util.function.LongSupplier;
-import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
 
 /** Fixed and dynamically registered Pool wiring; resource construction precedes Pacer callers. */
@@ -25,7 +23,6 @@ public final class MatchingComposition implements AutoCloseable {
 
     private final FactsIndexStore storage;
     private final NetworkEvidenceTimestamps networkEvidenceTimestamps;
-    private final PlatformLeaseState platformLeases;
     private final LongSupplier clock;
     private final CandidateBudget budget = new CandidateBudget();
     private final Set<String> globalFunctions = Set.of(GLOBAL_IDENTITY_FUNCTION);
@@ -38,7 +35,6 @@ public final class MatchingComposition implements AutoCloseable {
     private final Map<String, String> staticDependencies;
     private final Map<String, MatchingGroup> staticGroups;
     private final Map<String, QueryFunction> staticDirectFunctions;
-    private final Map<String, Supplier<Object>> leaseMetricSuppliers;
 
     // Synchronized dynamic Pool registrations & live assembled instances (reused across snapshot swaps).
     private final Map<String, PoolRegistration> dynamicRegistrations = new LinkedHashMap<>();
@@ -56,20 +52,13 @@ public final class MatchingComposition implements AutoCloseable {
         void onQualificationPoolRemoved(String poolName);
     }
 
-    public MatchingComposition(FactsIndexStore storage, Map<String, MatchingGroup> groups, LongSupplier clock,
-            Collection<FixedWindowPoolDefinition> definitions,
-            Collection<QualifiedCountryDefinition> qualifiedDefinitions,
-            Collection<PartitionedLeasePoolDefinition> leaseDefinitions) {
-        this(storage, groups, clock, definitions, qualifiedDefinitions, leaseDefinitions, List.of());
-    }
 
     public MatchingComposition(FactsIndexStore storage, Map<String, MatchingGroup> groups, LongSupplier clock,
             Collection<FixedWindowPoolDefinition> definitions,
             Collection<QualifiedCountryDefinition> qualifiedDefinitions,
-            Collection<PartitionedLeasePoolDefinition> leaseDefinitions,
             Collection<TargetPoolDefinition> targetPoolDefinitions) {
         this(storage, groups, clock, PoolRegistrations.standard(
-                definitions, qualifiedDefinitions, leaseDefinitions, targetPoolDefinitions));
+                definitions, qualifiedDefinitions, targetPoolDefinitions));
     }
 
     public MatchingComposition(FactsIndexStore storage, Map<String, MatchingGroup> groups, LongSupplier clock,
@@ -84,7 +73,6 @@ public final class MatchingComposition implements AutoCloseable {
             var poolNames = new HashSet<String>();
             var functionNames = new HashSet<>(Set.of(GLOBAL_IDENTITY_FUNCTION, DIRECT_PHONE_FUNCTION));
             var dependencies = new HashMap<String, String>();
-            var leasePoolNames = new HashSet<String>();
 
             for (var registration : captured) {
                 Objects.requireNonNull(registration, "registration");
@@ -114,14 +102,10 @@ public final class MatchingComposition implements AutoCloseable {
                     }
                 });
                 registration.validateGroups(this.staticGroups);
-                if (registration.usesPlatformLease()) {
-                    leasePoolNames.add(poolName);
-                }
             }
 
             var enabledPools = new HashSet<String>();
             var enabledFunctions = new HashSet<String>();
-            var leaseResources = new HashMap<String, Set<String>>();
             this.staticGroups.forEach((group, config) -> {
                 for (String name : config.pools()) {
                     if (!poolNames.contains(name)) throw new IllegalArgumentException("Unknown Pool: " + name);
@@ -135,13 +119,8 @@ public final class MatchingComposition implements AutoCloseable {
                 }
                 enabledPools.addAll(config.pools());
                 enabledFunctions.addAll(config.functions());
-                var resources = new HashSet<>(config.pools());
-                resources.retainAll(leasePoolNames);
-                leaseResources.put(group, resources);
             });
 
-            var leaseStore = new RedisPlatformLeaseState(storage::commands, storage.keyspace(), leaseResources);
-            this.platformLeases = leaseStore;
 
             var propertyIndexes = new HashMap<String, PropertyIndex>();
             this.assemblyContext = new PoolAssemblyContext() {
@@ -152,7 +131,6 @@ public final class MatchingComposition implements AutoCloseable {
                 @Override public BiFunction<String, List<String>, Map<String, WorkerProperties.WorkerFacts>> factsSnapshotReader() {
                     return MatchingComposition.this.storage::readFactsSnapshot;
                 }
-                @Override public PlatformLeaseState platformLeases() { return leaseStore; }
                 @Override public PropertyIndex propertyIndex(String propertyName) {
                     requireNonBlank(propertyName, "propertyName");
                     synchronized (propertyIndexes) {
@@ -169,7 +147,6 @@ public final class MatchingComposition implements AutoCloseable {
                     .toList();
 
             var directFunctions = new LinkedHashMap<String, QueryFunction>();
-            var leaseMetricsMap = new LinkedHashMap<String, Supplier<Object>>();
             directFunctions.put(GLOBAL_IDENTITY_FUNCTION, new IdentityQueryFunction());
             var enabledFunctionsView = Set.copyOf(enabledFunctions);
 
@@ -180,9 +157,6 @@ public final class MatchingComposition implements AutoCloseable {
                     var assembled = assembleChecked(registration, pool);
                     livePools.put(poolName, pool);
                     liveAssembled.put(poolName, assembled);
-                    if (assembled.leaseMetrics() != null) {
-                        leaseMetricsMap.put(poolName, assembled.leaseMetrics());
-                    }
                 }
                 var declaredCompanions = registration.companionFunctionPropertyIndexes().keySet();
                 var enabledCompanions = new HashSet<String>();
@@ -215,7 +189,6 @@ public final class MatchingComposition implements AutoCloseable {
             this.staticFunctionNames = Set.copyOf(functionNames);
             this.staticDependencies = Map.copyOf(dependencies);
             this.staticDirectFunctions = Map.copyOf(directFunctions);
-            this.leaseMetricSuppliers = Map.copyOf(leaseMetricsMap);
 
             CatalogSnapshot initial = buildSnapshotLocked();
             this.catalog = new DefaultWorkerMatchingCatalog(budget, this.clock, initial,
@@ -223,7 +196,6 @@ public final class MatchingComposition implements AutoCloseable {
                         pools().values().forEach(pool -> pool.clearGroup(group));
                         storage.deleteGroup(group);
                         this.networkEvidenceTimestamps.deleteGroup(group);
-                        leaseStore.deleteGroup(group);
                     },
                     (group, workerId) -> {
                         pools().values().forEach(pool -> pool.removeWorker(group, workerId));
@@ -334,9 +306,6 @@ public final class MatchingComposition implements AutoCloseable {
         Objects.requireNonNull(registration, "registration");
         String poolName = requireNonBlank(registration.poolName(), "poolName");
         Objects.requireNonNull(registration.kind(), "kind");
-        if (registration.usesPlatformLease()) {
-            throw new IllegalArgumentException("Dynamic Pool cannot use PlatformLeaseState: " + poolName);
-        }
         var companions = Objects.requireNonNull(registration.companionFunctionPropertyIndexes(),
                 "companionFunctionPropertyIndexes");
         if (!companions.isEmpty()) {
@@ -522,14 +491,7 @@ public final class MatchingComposition implements AutoCloseable {
     }
 
     public WorkerProperties properties() { return storage; }
-    public PlatformLeaseState platformLeases() { return platformLeases; }
 
-    public Map<String, Object> leaseMetrics() {
-        var result = new LinkedHashMap<String, Object>();
-        leaseMetricSuppliers.forEach((name, supplier) -> result.put(name, supplier.get()));
-        result.put("inventory", budget.diagnostics());
-        return Collections.unmodifiableMap(result);
-    }
 
     public Map<String, PoolQualificationMetrics> qualificationMetrics() { return catalog.snapshot().qualificationMetrics(); }
 
@@ -543,20 +505,13 @@ public final class MatchingComposition implements AutoCloseable {
         storage.close();
     }
 
-    public static MatchingComposition create(RedisClient client, RedisKeyspace keyspace,
-            Map<String, MatchingGroup> groups, Collection<FixedWindowPoolDefinition> definitions,
-            Collection<QualifiedCountryDefinition> qualifiedDefinitions,
-            Collection<PartitionedLeasePoolDefinition> leaseDefinitions) {
-        return create(client, keyspace, groups, definitions, qualifiedDefinitions, leaseDefinitions, List.of());
-    }
 
     public static MatchingComposition create(RedisClient client, RedisKeyspace keyspace,
             Map<String, MatchingGroup> groups, Collection<FixedWindowPoolDefinition> definitions,
             Collection<QualifiedCountryDefinition> qualifiedDefinitions,
-            Collection<PartitionedLeasePoolDefinition> leaseDefinitions,
             Collection<TargetPoolDefinition> targetPoolDefinitions) {
         return create(client, keyspace, groups, PoolRegistrations.standard(
-                definitions, qualifiedDefinitions, leaseDefinitions, targetPoolDefinitions));
+                definitions, qualifiedDefinitions, targetPoolDefinitions));
     }
 
     public static MatchingComposition create(RedisClient client, RedisKeyspace keyspace,

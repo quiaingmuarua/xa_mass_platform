@@ -3,7 +3,7 @@
 This is an explicitly loaded Android digest example, not a production default.
 The `consumer` profile enables Batch Checks and Messages by default, requiring
 external configuration. This checks-only sample explicitly disables Messages.
-The profile provides no Group bindings, and SMS retains the Preview assembly.
+The profile provides no Group bindings.
 No Simulator is started. The Android App must install and expose the existing
 digest Handler; Group registration alone does not prove that it can execute.
 

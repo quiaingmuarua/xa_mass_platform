@@ -28,7 +28,7 @@
     },
     {
       "path": "xa-llm/providers/chat_upstream.py",
-      "lanes": ["chat_provider", "product_coexistence", "runtime_distribution", "sms_reception_preview"],
+      "lanes": ["chat_provider", "product_coexistence", "runtime_distribution"],
       "reason": "The two-model HTTP/SSE contract uses the Preview's controlled completions fixture."
     },
     {
@@ -53,7 +53,7 @@
     },
     {
       "path": "xa-llm/worker-host/packaging/chat_host_release.py",
-      "lanes": ["chat_provider", "product_coexistence", "runtime_distribution", "sms_reception_preview"],
+      "lanes": ["chat_provider", "product_coexistence", "runtime_distribution"],
       "reason": "The standalone Host producer preserves its distribution and candidate consumers."
     },
     {
@@ -105,8 +105,7 @@
         "android_emulator",
         "runtime_distribution",
         "independent_consumer",
-        "product_coexistence",
-        "sms_reception_preview"
+        "product_coexistence"
       ],
       "reason": "The shared JVM and Gradle composite action powers every JVM, Android, distribution and scenario Proof lane."
     },
@@ -118,8 +117,7 @@
         "frontend",
         "runtime_distribution",
         "independent_consumer",
-        "product_coexistence",
-        "sms_reception_preview"
+        "product_coexistence"
       ],
       "reason": "Frontend, Docs Contract and both candidate producers use the Node/pnpm toolchain."
     },
@@ -145,8 +143,7 @@
       "lanes": [
         "frontend",
         "runtime_distribution",
-        "product_coexistence",
-        "sms_reception_preview"
+        "product_coexistence"
       ],
       "reason": "The published page mapping feeds frontend, Runtime and Preview documentation delivery."
     },
@@ -209,8 +206,7 @@
         "worker_dynamic_matching",
         "android_emulator",
         "runtime_distribution",
-        "product_coexistence",
-        "sms_reception_preview"
+        "product_coexistence"
       ],
       "reason": "Default-off Dispatch observation stays in its Owner and preserves all existing path-selected scheduling and delivery claims."
     },
@@ -287,8 +283,7 @@
         "android_emulator",
         "runtime_distribution",
         "worker_dynamic_matching",
-        "product_coexistence",
-        "sms_reception_preview"
+        "product_coexistence"
       ],
       "reason": "Kernel Worker registration and Binding now own the persistent identity/address boundary consumed by Java and Android Worker proofs."
     },
@@ -302,8 +297,7 @@
         "android_emulator",
         "runtime_distribution",
         "independent_consumer",
-        "product_coexistence",
-        "sms_reception_preview"
+        "product_coexistence"
       ],
       "reason": "The Endpoint directory replaces Server Binding address configuration for Java and Android Prepare."
     },
@@ -317,8 +311,7 @@
         "android_emulator",
         "runtime_distribution",
         "independent_consumer",
-        "product_coexistence",
-        "sms_reception_preview"
+        "product_coexistence"
       ],
       "reason": "Prepare orchestrates identity, Kernel registration and actual Endpoint resolution for Java and Android Workers."
     },
@@ -331,8 +324,7 @@
         "android_emulator",
         "runtime_distribution",
         "worker_dynamic_matching",
-        "product_coexistence",
-        "sms_reception_preview"
+        "product_coexistence"
       ],
       "reason": "Pacer policy reaches convergence, the Android runtime route and packaged runtime."
     },
@@ -341,8 +333,7 @@
       "lanes": [
         "jvm_contracts",
         "redis_owner",
-        "runtime_boundary",
-        "sms_reception_preview"
+        "runtime_boundary"
       ],
       "reason": "Pacer test-only changes stay on deterministic JVM and Owner contract lanes."
     },
@@ -355,8 +346,7 @@
         "android_emulator",
         "runtime_distribution",
         "worker_dynamic_matching",
-        "product_coexistence",
-        "sms_reception_preview"
+        "product_coexistence"
       ],
       "reason": "Worker Matching production behavior owns Rule and Properties interpretation used by every Server-backed Worker scheduling proof."
     },
@@ -369,8 +359,7 @@
         "android_emulator",
         "runtime_distribution",
         "worker_dynamic_matching",
-        "product_coexistence",
-        "sms_reception_preview"
+        "product_coexistence"
       ],
       "reason": "Independent phone membership and bounded lookup affect all Server-backed Worker execution paths."
     },
@@ -383,8 +372,7 @@
         "android_emulator",
         "runtime_distribution",
         "worker_dynamic_matching",
-        "product_coexistence",
-        "sms_reception_preview"
+        "product_coexistence"
       ],
       "reason": "Identity and Phone executors retain the Matching production proof selection without adding a new lane."
     },
@@ -393,8 +381,7 @@
       "lanes": [
         "jvm_contracts",
         "redis_owner",
-        "runtime_boundary",
-        "sms_reception_preview"
+        "runtime_boundary"
       ],
       "reason": "Matching test-only changes stay on deterministic owner, Redis and runtime contract lanes."
     },
@@ -408,8 +395,7 @@
         "android_emulator",
         "runtime_distribution",
         "independent_consumer",
-        "product_coexistence",
-        "sms_reception_preview"
+        "product_coexistence"
       ],
       "reason": "Worker Core production behavior reaches deterministic Java and Android proofs plus both Worker system claims."
     },
@@ -419,8 +405,7 @@
         "jvm_contracts",
         "runtime_boundary",
         "android_host",
-        "product_coexistence",
-        "sms_reception_preview"
+        "product_coexistence"
       ],
       "reason": "Core test changes stay on deterministic contract consumers and do not rerun production Worker worlds."
     },
@@ -433,8 +418,7 @@
         "android_emulator",
         "runtime_distribution",
         "independent_consumer",
-        "product_coexistence",
-        "sms_reception_preview"
+        "product_coexistence"
       ],
       "reason": "Adapter route production changes reach boundary, Worker correctness, convergence and deployed runtime proofs."
     },
@@ -443,16 +427,14 @@
       "lanes": [
         "android_host",
         "android_emulator",
-        "runtime_distribution",
-        "sms_reception_preview"
+        "runtime_distribution"
       ],
       "reason": "Android production assembly requires deterministic, emulator and packaged SDK proofs."
     },
     {
       "path": "transport/android-worker/src/test/java/com/xa/mass/worker/android/AndroidWorkerTest.java",
       "lanes": [
-        "android_host",
-        "sms_reception_preview"
+        "android_host"
       ],
       "reason": "Android test-only changes stay on the deterministic Android Host lane."
     },
@@ -471,10 +453,9 @@
         "jvm_contracts",
         "worker_dynamic_matching",
         "runtime_distribution",
-        "product_coexistence",
-        "sms_reception_preview"
+        "product_coexistence"
       ],
-      "reason": "Dynamic Matching, Product Coexistence and SMS Preview materialize their inventories with this helper. Runtime Distribution packages it in the Simulator kit."
+      "reason": "Dynamic Matching and Product Coexistence materialize their inventories with this helper. Runtime Distribution packages it in the Simulator kit."
     },
     {
       "path": "integrations/worker-convergence-health/src/main/java/com/xa/mass/integration/workerlab/WorkerStateConvergenceMain.java",
@@ -515,8 +496,7 @@
         "worker_dynamic_matching",
         "runtime_distribution",
         "independent_consumer",
-        "product_coexistence",
-        "sms_reception_preview"
+        "product_coexistence"
       ],
       "reason": "Generic Server error handling reaches Server-wide proofs but does not re-prove the Worker correctness primary claim."
     },
@@ -529,8 +509,7 @@
         "android_emulator",
         "runtime_distribution",
         "worker_dynamic_matching",
-        "product_coexistence",
-        "sms_reception_preview"
+        "product_coexistence"
       ],
       "reason": "Pacer assembly reaches convergence and runtime boundaries, not the fixed Worker correctness claim."
     },
@@ -544,8 +523,7 @@
         "android_emulator",
         "runtime_distribution",
         "independent_consumer",
-        "product_coexistence",
-        "sms_reception_preview"
+        "product_coexistence"
       ],
       "reason": "Worker Prepare is a production boundary consumed by ordinary, batched, Android and convergence Worker worlds."
     },
@@ -559,8 +537,7 @@
         "android_emulator",
         "runtime_distribution",
         "independent_consumer",
-        "product_coexistence",
-        "sms_reception_preview"
+        "product_coexistence"
       ],
       "reason": "The Task Result response contract is strictly consumed by Worker correctness, convergence and the Android emulator proof."
     },
@@ -602,8 +579,7 @@
         "frontend",
         "jvm_contracts",
         "product_coexistence",
-        "runtime_boundary",
-        "sms_reception_preview"
+        "runtime_boundary"
       ],
       "reason": "Unified local composition selects source, Android and existing scenario delivery witnesses."
     },
@@ -631,8 +607,7 @@
         "frontend",
         "runtime_distribution",
         "independent_consumer",
-        "product_coexistence",
-        "sms_reception_preview"
+        "product_coexistence"
       ],
       "reason": "Workflow changes re-prove the complete required gate."
     },
@@ -650,8 +625,7 @@
         "frontend",
         "runtime_distribution",
         "independent_consumer",
-        "product_coexistence",
-        "sms_reception_preview"
+        "product_coexistence"
       ],
       "reason": "Selection-contract changes re-prove the complete required gate."
     },
@@ -666,8 +640,7 @@
         "android_emulator",
         "runtime_distribution",
         "independent_consumer",
-        "product_coexistence",
-        "sms_reception_preview"
+        "product_coexistence"
       ],
       "reason": "The shared distribution build consumes the Boot executable for Runtime and Preview and retains its existing host proof coverage."
     },
@@ -697,8 +670,7 @@
       "lanes": [
         "jvm_contracts",
         "worker_dynamic_matching",
-        "product_coexistence",
-        "sms_reception_preview"
+        "product_coexistence"
       ],
       "reason": "Lab live Properties enters the running Host through HTTP and must retain downstream process proofs."
     },
@@ -707,8 +679,7 @@
       "lanes": [
         "jvm_contracts",
         "worker_dynamic_matching",
-        "product_coexistence",
-        "sms_reception_preview"
+        "product_coexistence"
       ],
       "reason": "Host persistence and SDK publication belong to the live Properties integration closure."
     },
@@ -721,8 +692,7 @@
         "android_emulator",
         "runtime_distribution",
         "independent_consumer",
-        "product_coexistence",
-        "sms_reception_preview"
+        "product_coexistence"
       ],
       "reason": "Current verified Channel admission and Properties cache publication require the live Properties proof."
     },
@@ -734,8 +704,7 @@
         "runtime_boundary",
         "runtime_distribution",
         "worker_dynamic_matching",
-        "product_coexistence",
-        "sms_reception_preview"
+        "product_coexistence"
       ],
       "reason": "Server admission of dynamic Properties must select Worker Dynamic Matching through worker/resource."
     },
@@ -752,8 +721,7 @@
       "lanes": [
         "jvm_contracts",
         "worker_dynamic_matching",
-        "product_coexistence",
-        "sms_reception_preview"
+        "product_coexistence"
       ],
       "reason": "Dynamic matching crosses this production or proof entry."
     },
@@ -765,8 +733,7 @@
         "worker_dynamic_matching",
         "runtime_distribution",
         "independent_consumer",
-        "product_coexistence",
-        "sms_reception_preview"
+        "product_coexistence"
       ],
       "reason": "Independent Java applications compile and execute against the published SDK module."
     },
@@ -778,8 +745,7 @@
         "runtime_boundary",
         "worker_dynamic_matching",
         "runtime_distribution",
-        "product_coexistence",
-        "sms_reception_preview"
+        "product_coexistence"
       ],
       "reason": "Dynamic matching crosses this production or proof entry."
     },
@@ -793,24 +759,9 @@
         "android_emulator",
         "runtime_distribution",
         "independent_consumer",
-        "product_coexistence",
-        "sms_reception_preview"
+        "product_coexistence"
       ],
       "reason": "The sole executable composes the platform; its production assembly inherits the existing host proof lanes."
-    },
-    {
-      "path": "frontend/src/sms/SmsPage.vue",
-      "lanes": [
-        "frontend"
-      ],
-      "reason": "SMS Console UI source is verified by typecheck, lint, unit tests and Vite build in the Frontend lane; backend SMS preview acceptance does not execute browser UI."
-    },
-    {
-      "path": "frontend/src/sms/availability.ts",
-      "lanes": [
-        "frontend"
-      ],
-      "reason": "Catalog admission and Demo isolation belong to the unified Frontend proof."
     },
     {
       "path": "frontend/src/layouts/ConsoleLayout.vue",
@@ -828,8 +779,7 @@
         "worker_dynamic_matching",
         "android_emulator",
         "runtime_distribution",
-        "product_coexistence",
-        "sms_reception_preview"
+        "product_coexistence"
       ],
       "reason": "The executable owns finite Console page forwards in enabled and ordinary instances."
     },
@@ -856,33 +806,16 @@
         "android_emulator",
         "jvm_contracts",
         "product_coexistence",
-        "runtime_distribution",
-        "sms_reception_preview"
+        "runtime_distribution"
       ],
       "reason": "Finite campaign submission and continuous product observation require application contracts, archive composition and real shared Worker proof."
-    },
-    {
-      "path": "server_boot_jvm/src/main/java/com/xa/mass/serverboot/PreviewConfiguration.java",
-      "lanes": [
-        "android_emulator",
-        "chat_provider",
-        "jvm_contracts",
-        "product_coexistence",
-        "redis_owner",
-        "runtime_boundary",
-        "runtime_distribution",
-        "worker_dynamic_matching",
-        "sms_reception_preview"
-      ],
-      "reason": "The preview configuration declares the shared demo Group and two App Groups and enables all scenarios on one platform."
     },
     {
       "path": "worker_simulator_jvm/src/main/java/com/xa/mass/workersimulator/messaging/MessageScenario.java",
       "lanes": [
         "jvm_contracts",
         "product_coexistence",
-        "worker_dynamic_matching",
-        "sms_reception_preview"
+        "worker_dynamic_matching"
       ],
       "reason": "Real send deduplication and recipient actions require Host tests and product process witnesses."
     },
@@ -897,8 +830,7 @@
       "path": "distribution/server/run_preview.py",
       "lanes": [
         "chat_provider",
-        "product_coexistence",
-        "sms_reception_preview"
+        "product_coexistence"
       ],
       "reason": "Two-process source and ZIP assembly belong to the coexistence proof."
     },
@@ -907,8 +839,7 @@
       "lanes": [
         "chat_provider",
         "runtime_distribution",
-        "product_coexistence",
-        "sms_reception_preview"
+        "product_coexistence"
       ],
       "reason": "The executable owns the fixed preview profile; both archives consume its canonical configuration."
     },
@@ -950,8 +881,7 @@
       "lanes": [
         "jvm_contracts",
         "worker_dynamic_matching",
-        "product_coexistence",
-        "sms_reception_preview"
+        "product_coexistence"
       ],
       "reason": "Complete Simulator configurations replace main-resource defaults without reducing their selected proof set."
     },
@@ -966,8 +896,7 @@
         "android_emulator",
         "runtime_distribution",
         "independent_consumer",
-        "product_coexistence",
-        "sms_reception_preview"
+        "product_coexistence"
       ],
       "reason": "The sole executable composes the platform; its production assembly inherits the existing host proof lanes."
     },
@@ -981,8 +910,7 @@
         "android_emulator",
         "runtime_distribution",
         "independent_consumer",
-        "product_coexistence",
-        "sms_reception_preview"
+        "product_coexistence"
       ],
       "reason": "Executable-owned deployment configuration retains every proof selected before its move out of the Server library."
     },
@@ -1008,8 +936,7 @@
         "android_emulator",
         "runtime_distribution",
         "independent_consumer",
-        "product_coexistence",
-        "sms_reception_preview"
+        "product_coexistence"
       ],
       "reason": "The packaged consumer profile now supplies the real Android archive-consumption proof in addition to Runtime configuration contracts."
     },
@@ -1018,24 +945,21 @@
       "lanes": [
         "chat_provider",
         "product_coexistence",
-        "runtime_distribution",
-        "sms_reception_preview"
+        "runtime_distribution"
       ],
       "reason": "Shared local launcher dependencies are used by Preview and Runtime distribution checks."
     },
     {
       "path": "distribution/server/src/test/python/test_run_preview.py",
       "lanes": [
-        "product_coexistence",
-        "sms_reception_preview"
+        "product_coexistence"
       ],
       "reason": "Preview-only prerequisites and acceptance retain their scenario proof ownership after distribution consolidation."
     },
     {
       "path": "distribution/server/src/test/python/test_verify_preview_archive.py",
       "lanes": [
-        "product_coexistence",
-        "sms_reception_preview"
+        "product_coexistence"
       ],
       "reason": "Preview-only prerequisites and acceptance retain their scenario proof ownership after distribution consolidation."
     },
@@ -1048,8 +972,7 @@
         "android_emulator",
         "runtime_distribution",
         "worker_dynamic_matching",
-        "product_coexistence",
-        "sms_reception_preview"
+        "product_coexistence"
       ],
       "reason": "Rule-owned qualification, original Pacer fences and destructive local take require Owner fence/command proofs plus real Worker, dynamic facts and convergence proofs."
     },
@@ -1062,8 +985,7 @@
         "worker_dynamic_matching",
         "android_emulator",
         "runtime_distribution",
-        "product_coexistence",
-        "sms_reception_preview"
+        "product_coexistence"
       ],
       "reason": "Refill acquisition preserves opaque HOT and exact fence authority across Pacer and real Worker proofs."
     },
@@ -1076,8 +998,7 @@
         "worker_dynamic_matching",
         "android_emulator",
         "runtime_distribution",
-        "product_coexistence",
-        "sms_reception_preview"
+        "product_coexistence"
       ],
       "reason": "Task descriptors now own Rule names and targets; preserve the previous configuration-contract proof coverage."
     },
@@ -1091,8 +1012,7 @@
         "android_emulator",
         "runtime_distribution",
         "independent_consumer",
-        "product_coexistence",
-        "sms_reception_preview"
+        "product_coexistence"
       ],
       "reason": "Moved Matching data contract preserves the original Matching production proof selection."
     },
@@ -1106,8 +1026,7 @@
         "android_emulator",
         "runtime_distribution",
         "independent_consumer",
-        "product_coexistence",
-        "sms_reception_preview"
+        "product_coexistence"
       ],
       "reason": "Item query envelope preserves the existing shared contract proof coverage."
     },
@@ -1119,8 +1038,7 @@
         "redis_owner",
         "runtime_boundary",
         "runtime_distribution",
-        "worker_dynamic_matching",
-        "sms_reception_preview"
+        "worker_dynamic_matching"
       ],
       "reason": "Candidate handoff changes remain covered by existing bounded Matching, Score and runtime proofs."
     },
@@ -1133,8 +1051,7 @@
         "redis_owner",
         "runtime_boundary",
         "runtime_distribution",
-        "worker_dynamic_matching",
-        "sms_reception_preview"
+        "worker_dynamic_matching"
       ],
       "reason": "Renaming the routed candidate preserves the existing Dispatch proof selection, including Android and distribution."
     },
@@ -1143,8 +1060,7 @@
       "lanes": [
         "jvm_contracts",
         "redis_owner",
-        "runtime_boundary",
-        "sms_reception_preview"
+        "runtime_boundary"
       ],
       "reason": "The zero-expectation Rule is a Runtime Boundary fixture only, not a production Rule or profile."
     },
@@ -1158,8 +1074,7 @@
         "android_emulator",
         "runtime_distribution",
         "independent_consumer",
-        "product_coexistence",
-        "sms_reception_preview"
+        "product_coexistence"
       ],
       "reason": "Pool resource, supply policy and consumer composition retain the existing Matching proof lanes."
     },
@@ -1172,8 +1087,7 @@
         "android_emulator",
         "runtime_distribution",
         "worker_dynamic_matching",
-        "product_coexistence",
-        "sms_reception_preview"
+        "product_coexistence"
       ],
       "reason": "Pool resource, supply policy and consumer composition retain the existing Matching proof lanes."
     },
@@ -1186,8 +1100,7 @@
         "android_emulator",
         "runtime_distribution",
         "worker_dynamic_matching",
-        "product_coexistence",
-        "sms_reception_preview"
+        "product_coexistence"
       ],
       "reason": "Pool resource, supply policy and consumer composition retain the existing Matching proof lanes."
     },
@@ -1200,8 +1113,7 @@
         "android_emulator",
         "runtime_distribution",
         "worker_dynamic_matching",
-        "product_coexistence",
-        "sms_reception_preview"
+        "product_coexistence"
       ],
       "reason": "Explicit Any supply and Country Facts/bucket admission retain existing Owner, real Worker and scenario proof selection."
     },
@@ -1214,8 +1126,7 @@
         "android_emulator",
         "runtime_distribution",
         "worker_dynamic_matching",
-        "product_coexistence",
-        "sms_reception_preview"
+        "product_coexistence"
       ],
       "reason": "Explicit Any supply and Country Facts/bucket admission retain existing Owner, real Worker and scenario proof selection."
     },
@@ -1228,8 +1139,7 @@
         "android_emulator",
         "runtime_distribution",
         "worker_dynamic_matching",
-        "product_coexistence",
-        "sms_reception_preview"
+        "product_coexistence"
       ],
       "reason": "Matching resource ownership retains the existing production proof selection."
     },
@@ -1242,8 +1152,7 @@
         "android_emulator",
         "runtime_distribution",
         "worker_dynamic_matching",
-        "product_coexistence",
-        "sms_reception_preview"
+        "product_coexistence"
       ],
       "reason": "Matching resource ownership retains the existing production proof selection."
     },
@@ -1256,8 +1165,7 @@
         "android_emulator",
         "runtime_distribution",
         "worker_dynamic_matching",
-        "product_coexistence",
-        "sms_reception_preview"
+        "product_coexistence"
       ],
       "reason": "Independent network observation persistence inherits the existing Matching path coverage without adding a proof lane."
     },
@@ -1270,8 +1178,7 @@
         "android_emulator",
         "runtime_distribution",
         "worker_dynamic_matching",
-        "product_coexistence",
-        "sms_reception_preview"
+        "product_coexistence"
       ],
       "reason": "Qualified Direct Phone lookup separates directed Messages from Pool stock while retaining Kernel execution admission."
     },
@@ -1284,8 +1191,7 @@
         "android_emulator",
         "runtime_distribution",
         "worker_dynamic_matching",
-        "product_coexistence",
-        "sms_reception_preview"
+        "product_coexistence"
       ],
       "reason": "Messaging Pool and Direct Phone share fixed Facts qualification without adding a state Owner."
     },
@@ -1298,8 +1204,7 @@
         "android_emulator",
         "runtime_distribution",
         "worker_dynamic_matching",
-        "product_coexistence",
-        "sms_reception_preview"
+        "product_coexistence"
       ],
       "reason": "Matching resource ownership retains the existing production proof selection."
     },
@@ -1312,8 +1217,7 @@
         "android_emulator",
         "runtime_distribution",
         "worker_dynamic_matching",
-        "product_coexistence",
-        "sms_reception_preview"
+        "product_coexistence"
       ],
       "reason": "Matching resource ownership retains the existing production proof selection."
     },
@@ -1326,8 +1230,7 @@
         "android_emulator",
         "runtime_distribution",
         "worker_dynamic_matching",
-        "product_coexistence",
-        "sms_reception_preview"
+        "product_coexistence"
       ],
       "reason": "Matching resource ownership retains the existing production proof selection."
     },
@@ -1340,8 +1243,7 @@
         "android_emulator",
         "runtime_distribution",
         "worker_dynamic_matching",
-        "product_coexistence",
-        "sms_reception_preview"
+        "product_coexistence"
       ],
       "reason": "Matching resource ownership retains the existing production proof selection."
     },
@@ -1354,8 +1256,7 @@
         "android_emulator",
         "runtime_distribution",
         "worker_dynamic_matching",
-        "product_coexistence",
-        "sms_reception_preview"
+        "product_coexistence"
       ],
       "reason": "Matching resource ownership retains the existing production proof selection."
     },
@@ -1364,8 +1265,7 @@
       "lanes": [
         "jvm_contracts",
         "redis_owner",
-        "runtime_boundary",
-        "sms_reception_preview"
+        "runtime_boundary"
       ],
       "reason": "Resource assembly and Redis behavior tests retain the existing contract lanes."
     },
@@ -1374,8 +1274,7 @@
       "lanes": [
         "jvm_contracts",
         "redis_owner",
-        "runtime_boundary",
-        "sms_reception_preview"
+        "runtime_boundary"
       ],
       "reason": "Resource assembly and Redis behavior tests retain the existing contract lanes."
     },
@@ -1388,8 +1287,7 @@
         "android_emulator",
         "runtime_distribution",
         "worker_dynamic_matching",
-        "product_coexistence",
-        "sms_reception_preview"
+        "product_coexistence"
       ],
       "reason": "Direct strategy admission and batched execution retain all Matching production proof lanes."
     },
@@ -1402,8 +1300,7 @@
         "android_emulator",
         "runtime_distribution",
         "worker_dynamic_matching",
-        "product_coexistence",
-        "sms_reception_preview"
+        "product_coexistence"
       ],
       "reason": "Properties, query coordination and refill separation retain all existing Matching proof lanes."
     },
@@ -1416,8 +1313,7 @@
         "android_emulator",
         "runtime_distribution",
         "worker_dynamic_matching",
-        "product_coexistence",
-        "sms_reception_preview"
+        "product_coexistence"
       ],
       "reason": "Properties, query coordination and refill separation retain all existing Matching proof lanes."
     },
@@ -1430,8 +1326,7 @@
         "android_emulator",
         "runtime_distribution",
         "worker_dynamic_matching",
-        "product_coexistence",
-        "sms_reception_preview"
+        "product_coexistence"
       ],
       "reason": "Properties, query coordination and refill separation retain all existing Matching proof lanes."
     },
@@ -1444,8 +1339,7 @@
         "worker_dynamic_matching",
         "android_emulator",
         "runtime_distribution",
-        "product_coexistence",
-        "sms_reception_preview"
+        "product_coexistence"
       ],
       "reason": "Allocation observation handoff retains Server proof selection and existing platform and scenario lifecycle lanes."
     },
@@ -1458,8 +1352,7 @@
         "worker_dynamic_matching",
         "android_emulator",
         "runtime_distribution",
-        "product_coexistence",
-        "sms_reception_preview"
+        "product_coexistence"
       ],
       "reason": "Fixed internal observation functions retain the receiver's existing Server and scenario proof lanes."
     },
@@ -1472,8 +1365,7 @@
         "worker_dynamic_matching",
         "android_emulator",
         "runtime_distribution",
-        "product_coexistence",
-        "sms_reception_preview"
+        "product_coexistence"
       ],
       "reason": "Moved Properties projection effects keep the former receiver's proof coverage and lifecycle boundaries."
     },
@@ -1485,8 +1377,7 @@
         "runtime_boundary",
         "worker_dynamic_matching",
         "runtime_distribution",
-        "product_coexistence",
-        "sms_reception_preview"
+        "product_coexistence"
       ],
       "reason": "The passive projection contract retains Server selection without adding a new proof lane."
     },
@@ -1498,8 +1389,7 @@
         "runtime_boundary",
         "worker_dynamic_matching",
         "runtime_distribution",
-        "product_coexistence",
-        "sms_reception_preview"
+        "product_coexistence"
       ],
       "reason": "Host-owned window arithmetic follows Server projection proof coverage while retaining the existing business witness."
     },
@@ -1512,8 +1402,7 @@
         "android_emulator",
         "runtime_distribution",
         "worker_dynamic_matching",
-        "product_coexistence",
-        "sms_reception_preview"
+        "product_coexistence"
       ],
       "reason": "Shared Pool consumption and declared fixed-window rules retain Matching and scenario proof selection."
     },
@@ -1526,8 +1415,7 @@
         "worker_dynamic_matching",
         "android_emulator",
         "runtime_distribution",
-        "product_coexistence",
-        "sms_reception_preview"
+        "product_coexistence"
       ],
       "reason": "Assignment ceiling admission and demand-driven supply retain the existing scheduling, Matching and delivery proof selection."
     },
@@ -1581,8 +1469,7 @@
         "chat_provider",
         "runtime_distribution",
         "independent_consumer",
-        "product_coexistence",
-        "sms_reception_preview"
+        "product_coexistence"
       ],
       "reason": "Distribution owns one component verifier; candidate and Preview consumers retain their independent checks."
     },
@@ -1636,8 +1523,7 @@
         "android_emulator",
         "chat_provider",
         "product_coexistence",
-        "runtime_distribution",
-        "sms_reception_preview"
+        "runtime_distribution"
       ],
       "reason": "Shared coordinates, lifecycle and quantity configuration serve source and packaged Preview launch."
     },
@@ -1649,25 +1535,6 @@
         "android_host"
       ],
       "reason": "Checked APK preparation and owned ADB lifecycle serve local Android instances."
-    },
-    {
-      "path": ".github/workflows/sms-reception-preview.yml",
-      "lanes": [
-        "sms_reception_preview"
-      ],
-      "reason": "The existing SMS workflow is reusable and manually callable; Proof CI alone selects it for PRs and includes its real outcome in the required Gate."
-    },
-    {
-      "path": "scenarios/sms-reception-jvm/run_acceptance.py",
-      "lanes": [
-        "sms_reception_preview"
-      ],
-      "reason": "The SMS acceptance runner retains its source functional/lifecycle and extracted-Preview oracle; SMS is required in selected and complete manual Proof."
-    },
-    {
-      "path": "scenarios/sms-reception-jvm/README.md",
-      "lanes": [],
-      "reason": "SMS Owner prose is checked by the always-running Docs Contract without executing the SMS workload."
     },
     {
       "path": ".github/scripts/test_run_local_runtime.py",
@@ -1704,8 +1571,7 @@
       "path": ".github/actions/prepare-preview/action.yml",
       "lanes": [
         "chat_provider",
-        "product_coexistence",
-        "sms_reception_preview"
+        "product_coexistence"
       ],
       "reason": "Both isolated product runs consume the same validated Preview build."
     },
@@ -1713,8 +1579,7 @@
       "path": ".github/actions/consume-preview/action.yml",
       "lanes": [
         "chat_provider",
-        "product_coexistence",
-        "sms_reception_preview"
+        "product_coexistence"
       ],
       "reason": "Both product reports validate and identify their supplied Preview."
     },
@@ -1722,8 +1587,7 @@
       "path": "distribution/preview_candidate.py",
       "lanes": [
         "chat_provider",
-        "product_coexistence",
-        "sms_reception_preview"
+        "product_coexistence"
       ],
       "reason": "Preview artifact identity is consumed by both products."
     },
@@ -1745,8 +1609,7 @@
         "android_emulator",
         "runtime_distribution",
         "independent_consumer",
-        "product_coexistence",
-        "sms_reception_preview"
+        "product_coexistence"
       ],
       "reason": "Worker entry admission affects the external Provider, trusted Hosts and existing clients."
     }

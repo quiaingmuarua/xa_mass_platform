@@ -9,7 +9,7 @@ import java.util.function.LongSupplier;
 
 /**
  * Controlled capability facade passed to {@link PoolRegistration} during startup assembly.
- * Exposes only bounded read-only facts readers, the shared clock, approved lease state,
+ * Exposes only bounded read-only facts readers, the shared clock,
  * and shared exact property indexes—never write ports, raw Redis access, or private budgets.
  */
 public interface PoolAssemblyContext {
@@ -19,7 +19,6 @@ public interface PoolAssemblyContext {
 
     BiFunction<String, List<String>, Map<String, WorkerFacts>> factsSnapshotReader();
 
-    PlatformLeaseState platformLeases();
 
     PropertyIndex propertyIndex(String propertyName);
 }

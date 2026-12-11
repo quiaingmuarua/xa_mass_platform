@@ -4,7 +4,6 @@ import com.xa.mass.kernel.pacer.KernelPacerRuntime;
 import com.xa.mass.server.assembly.pacer.WorkerObservationMetrics;
 import com.xa.mass.server.delivery.directcall.DirectCallRegistry;
 import com.xa.mass.server.task.call.TaskRpcWaitRegistry;
-import com.xa.mass.server.task.observation.TaskLeaseProjectionService;
 import com.xa.mass.workermatching.MatchingComposition;
 import com.xa.mass.workermatching.pool.PoolQualificationMetrics;
 import io.micrometer.core.instrument.FunctionCounter;
@@ -153,41 +152,4 @@ final class RuntimeMetricsBinder {
                 .getId();
     }
 
-    static void bindLeaseProjections(MeterRegistry registry, TaskLeaseProjectionService leaseProjections) {
-        FunctionCounter.builder(
-                        "xa.mass.lease_projection.items",
-                        leaseProjections,
-                        TaskLeaseProjectionService::acceptedCount
-                )
-                .description("Stored-Result lease projection items by outcome")
-                .tag("outcome", "accepted")
-                .register(registry);
-        FunctionCounter.builder(
-                        "xa.mass.lease_projection.items",
-                        leaseProjections,
-                        TaskLeaseProjectionService::droppedCount
-                )
-                .description("Stored-Result lease projection items by outcome")
-                .tag("outcome", "dropped")
-                .register(registry);
-        FunctionCounter.builder(
-                        "xa.mass.lease_projection.items",
-                        leaseProjections,
-                        TaskLeaseProjectionService::failureCount
-                )
-                .description("Stored-Result lease projection items by outcome")
-                .tag("outcome", "failures")
-                .register(registry);
-        FunctionCounter.builder(
-                        "xa.mass.lease_projection.items",
-                        leaseProjections,
-                        TaskLeaseProjectionService::recordedCount
-                )
-                .description("Stored-Result lease projection items by outcome")
-                .tag("outcome", "recorded")
-                .register(registry);
-        Gauge.builder("xa.mass.lease_projection.queue.size", leaseProjections, TaskLeaseProjectionService::queueBatchCount)
-                .description("Current queued batch count in TaskLeaseProjectionService")
-                .register(registry);
-    }
 }

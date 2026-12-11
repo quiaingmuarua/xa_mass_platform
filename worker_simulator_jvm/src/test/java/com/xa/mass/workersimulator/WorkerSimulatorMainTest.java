@@ -36,7 +36,7 @@ class WorkerSimulatorMainTest {
                 .containsExactly("scenario-phone-number-workers", "scenario-string-utils-workers");
         assertThat(config.startupPlan().startAll()).isTrue();
         assertThat(config.workerGroups()).extracting(WorkerSimulatorGroupConfig::count).containsExactly(50, 50);
-        for (String name : new String[]{"lab", "sms", "messages", "products"}) {
+        for (String name : new String[]{"lab", "messages", "products"}) {
             WorkerSimulatorConfig loaded = WorkerSimulatorConfig.load(Path.of("config/" + name + ".json"));
             try (WorkerSimulator ignored = WorkerSimulator.create(loaded)) {
                 assertThat(loaded.workerGroups()).isNotEmpty();

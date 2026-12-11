@@ -37,11 +37,6 @@ async function mountLayout(projectIds: string[], initialPath = "/runtime/tasks")
         component: { render: () => h("div", "tasks") }
       },
       {
-        path: "/sms",
-        meta: { section: "Scenarios", title: "SMS" },
-        component: { render: () => h("div", "sms") }
-      },
-      {
         path: "/messages",
         meta: { section: "Scenarios", title: "Messages" },
         component: { render: () => h("div", "messages") }
@@ -117,30 +112,15 @@ describe("ConsoleLayout scenario discovery", () => {
     expect(requested.some((u) => u.includes("/sms/catalog"))).toBe(false);
   });
 
-  it("probes /api/v1/sms/catalog when the Project directory includes sms", async () => {
-    const requested: string[] = [];
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: RequestInfo | URL) => {
-        const url = String(input);
-        requested.push(url);
-        if (url.includes("/sms/catalog")) {
-          return new Response(
-            JSON.stringify({
-              runId: "r1",
-              version: "0.1.0-preview",
-              applications: [
-                { id: "A", name: "A", templates: [{ id: "A-1", priority: 100 }] }
-              ]
-            })
-          );
-        }
-        return new Response("not found", { status: 404 });
-      })
-    );
-    await mountLayout(["scenario-workers", "sms"]);
-    await vi.waitFor(() =>
-      expect(requested.some((u) => u.includes("/sms/catalog"))).toBe(true)
-    );
+  it("leaves a retired Project without a menu or a catalog request", async () => {
+    const requests: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      requests.push(String(input));
+      return new Response("{}", { status: 404 });
+    }));
+    await mountLayout(["sms", "messages"]);
+    await vi.waitFor(() => expect(requests.some((u) => u.includes("/messages/catalog"))).toBe(true));
+    expect(requests.some((u) => u.includes("/sms/catalog"))).toBe(false);
+    expect(document.querySelector('a[href="/sms"]')).toBeNull();
   });
 });

@@ -2,7 +2,6 @@ import { createRouter, createWebHistory, type RouteRecordRaw } from "vue-router"
 import ConsoleSessionProvider from "@/layouts/ConsoleSessionProvider.vue";
 import { installConsoleAccess } from "./access";
 
-const smsPage = () => import("@/sms/SmsPage.vue");
 const messagesPage = () => import("@/message-campaigns/MessagePage.vue");
 const batchChecksPage = () => import("@/batch-checks/BatchCheckPage.vue");
 export const consoleRoutes: RouteRecordRaw[] = [
@@ -70,11 +69,6 @@ export const consoleRoutes: RouteRecordRaw[] = [
         component: () => import("@/chat/ChatPage.vue"),
         meta: { section: "Scenarios", title: "Chat", permission: "chat.use" }
       },
-      ...["sms", "sms/metrics"].map((path) => ({
-        path,
-        component: smsPage,
-        meta: { section: "Scenarios", title: "SMS", permission: "sms.use" as const }
-      })),
       ...["messages", "messages/tasks/:taskId"].map((path) => ({
         path,
         component: messagesPage,

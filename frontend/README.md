@@ -31,7 +31,7 @@ can create and manage its own Messages and Batch Checks Tasks in assigned Projec
 including their existing import, approval, closure and result operations. Both
 built-in operators have `messages` and `batch-checks`. Admin has all Projects; user
 management choices come from the common Project directory. Project assignment
-does not grant a role's missing operations: SMS, Runtime (Workers and Tasks), Reference,
+does not grant a role's missing operations: Runtime (Workers and Tasks), Reference,
 configuration, user management and Mock demonstration controls remain admin-only.
 Route metadata, navigation and
 operation controls consume the same permission policy; Catalog availability is a
@@ -207,8 +207,6 @@ Routes:
 /storage/tasks
 /api-reference
 /reference/error-codes
-/sms
-/sms/metrics
 /messages
 /messages/tasks/:taskId
 /batch-checks
@@ -235,7 +233,7 @@ for a custom output directory, including Distribution staging. There is one
 frontend dependency graph. The console owns navigation and page layout. Runtime and the task workbench share
 a console-session provider for their directory, call history and drafts, while
 each surface owns independent read snapshots and request generations. Invalid
-Runtime configuration blocks only Runtime/workbench pages; SMS and Reference
+Runtime configuration blocks only Runtime/workbench pages; Messages and Reference
 remain independent of that configuration. No background reads are started by
 the session provider.
 
@@ -278,32 +276,6 @@ Its publication step maintains its own `frontend/vercel.json` with
 independent. The application `ignoreCommand` cannot handle that branch because its
 application files are absent. See the
 [performance report publication](../integrations/worker-call-performance/README.md#trend-and-ab).
-
-## SMS business pages
-
-`src/sms/` owns `/sms` and `/sms/metrics` under the shared Console. The
-[SMS Owner](../scenarios/sms-reception-jvm/README.md) owns API and reception semantics.
-One validated catalog observation controls enablement; failure/retry and public Mock
-Demo gating stay independent of Runtime configuration. Theme uses the shared preference.
-
-The workbench calls `numbers:lease`, shows phoneNumber/messageId/leaseUntil and reads
-`messages/{messageId}`. The selected reception refreshes every second while active,
-including after its first SMS; manual ID lookup/refresh remains available afterwards.
-`NOT_OBSERVED` is not failure, and expiry retains the last SMS. At most 100 records
-are kept in browser session storage; a Server run change does not discard their IDs.
-There is no server-side order list, cancellation UI or call to the Host API.
-
-Queries merge new content by business revision, retaining higher revisions. When
-Server returns `NOT_OBSERVED`, the UI labels any retained value as a previous browser
-observation. The Server SMS cache is bounded process-local retention; it does not
-guarantee history across restarts or instances. Login, 403 and late-response isolation
-remain in force.
-
-Navigation retains local selection; leaving the workspace aborts requests and stops
-polling without resubmitting. Public Mock Demo hides the entry, makes no SMS requests
-and explains direct visits; a platform-only Server serves the shared page with the
-scenario unavailable. Metrics report acquisition/query observations and bounded lease
-projection counters rather than scanning all business orders.
 
 ## Messages business pages
 
@@ -474,7 +446,7 @@ upstream observations.
 
 The Batch Checks workbench (technical module and route: batch-checks) is the first business Task workflow sample. It keeps
 the existing Console theme/navigation and does not change the Tasks, Messages
-or SMS workspaces. Its Catalog probe independently controls availability:
+or Chat workspaces. Its Catalog probe independently controls availability:
 an initial 404 means disabled; transient errors allow explicit retry.
 
 The desktop workspace provides unified top navigation tabs: **当前任务** (`/batch-checks`),

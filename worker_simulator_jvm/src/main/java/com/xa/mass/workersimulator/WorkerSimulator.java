@@ -6,8 +6,6 @@ import com.xa.mass.worker.javase.JavaWorkerManager;
 import com.xa.mass.worker.runtime.WorkerConnectionOptions;
 import com.xa.mass.worker.runtime.WorkerGatewayCredential;
 import com.xa.mass.worker.runtime.WorkerLifecycle;
-import com.xa.mass.workersimulator.sms.SmsScenario;
-import com.xa.mass.workersimulator.sms.SmsReceptionRegistry;
 import com.xa.mass.workersimulator.messaging.MessageScenario;
 import com.xa.mass.workersimulator.messaging.MessageProtocol;
 import com.xa.mass.workersimulator.messaging.MessageSettings;
@@ -38,7 +36,6 @@ public final class WorkerSimulator implements AutoCloseable {
     private final long seed;
     private final List<GroupAssembly> groups;
     private final WorkerSimulatorLab lab;
-    private final SmsScenario sms;
     private final MessageScenario messages;
     private final WorkerSimulatorCommandCheckpoints commandCheckpoints;
     private final WorkerSimulatorExecutionWitnesses executionWitnesses;
@@ -80,7 +77,6 @@ public final class WorkerSimulator implements AutoCloseable {
                 )
         );
         lab = new WorkerSimulatorLab(sandboxRoot);
-        sms = configs.stream().anyMatch(WorkerSimulator::usesSms) ? new SmsScenario() : null;
         messages = configs.stream().anyMatch(WorkerSimulator::usesMessages) ? new MessageScenario(seed, messageSettings, configs.stream().filter(WorkerSimulator::usesMessages)
                 .collect(java.util.stream.Collectors.toUnmodifiableMap(WorkerSimulatorGroupConfig::workerGroupId, WorkerSimulatorGroupConfig::messageContentMode))) : null;
         this.groupManagerFactory = groupManagerFactory == null ? this::createManager : groupManagerFactory;
@@ -103,21 +99,16 @@ public final class WorkerSimulator implements AutoCloseable {
         }
     }
 
-    boolean isSms() { return sms != null; }
-    boolean hasMessages() { return messages != null; }
-    MessageScenario messageScenario() { return Objects.requireNonNull(messages, "Messages not enabled"); }
-
-    SmsScenario smsScenario() {
-        if (sms == null) throw new IllegalStateException("SMS scenario is not enabled");
-        return sms;
-    }
-
-    synchronized Map<String, Object> smsHealth() {
+    synchronized Map<String, Object> messageHealth() {
         ensureControllable();
         long prepared = managedGroups.stream().flatMap(group -> group.manager().snapshots().values().stream())
                 .filter(snapshot -> snapshot.workerId() != null).count();
         return Map.of("started", started, "prepared", prepared, "numbers", initialWorkerCount);
     }
+    boolean hasMessages() { return messages != null; }
+    MessageScenario messageScenario() { return Objects.requireNonNull(messages, "Messages not enabled"); }
+
+
 
     public synchronized void start() {
         start(WorkerSimulatorStartupPlan.defaults());
@@ -150,14 +141,11 @@ public final class WorkerSimulator implements AutoCloseable {
                 initialWorkerCount = initialWorkers.size();
             }
             started = true;
-            if (sms != null) sms.start();
         } catch (RuntimeException failure) {
             closed = true;
             commandCheckpoints.close();
-            if (sms != null) sms.close();
             if (messages != null) messages.close();
             RuntimeException closeFailure = closeManagers(null);
-            if (sms != null) sms.awaitClosed();
             if (closeFailure != null) {
                 failure.addSuppressed(closeFailure);
             }
@@ -180,10 +168,8 @@ public final class WorkerSimulator implements AutoCloseable {
         }
         closed = true;
         commandCheckpoints.close();
-        if (sms != null) sms.close();
         if (messages != null) messages.close();
         RuntimeException failure = closeManagers(null);
-        if (sms != null) sms.awaitClosed();
         if (failure != null) {
             throw failure;
         }
@@ -228,7 +214,6 @@ public final class WorkerSimulator implements AutoCloseable {
                 group = requireManagedGroup(workerGroupId);
                 replica = requireReplica(group, labWorkerKey);
                 applyProperties(group, replica, replica.stateFile().readProperties(), false);
-                if (replica.sim != null) sms.registry.beginStart(replica.sim);
                 if (replica.sender != null) messages.worker().start(replica.sender);
             }
             try {
@@ -237,13 +222,8 @@ public final class WorkerSimulator implements AutoCloseable {
                 stopBusiness(replica);
                 throw failure;
             } finally {
-                try {
-                    if ((replica.sim != null && !sms.registry.startStillRequested(replica.sim))
-                            || (replica.sender != null && !messages.worker().startStillRequested(replica.sender))) {
-                        group.manager().stop(replica.replicaKey());
-                    }
-                } finally {
-                    if (replica.sim != null) sms.registry.endStart(replica.sim);
+                if (replica.sender != null && !messages.worker().startStillRequested(replica.sender)) {
+                    group.manager().stop(replica.replicaKey());
                 }
             }
         } finally {
@@ -297,7 +277,6 @@ public final class WorkerSimulator implements AutoCloseable {
     }
 
     private void stopBusiness(PreparedReplica replica) {
-        if (replica.sim != null) sms.registry.stop(replica.sim);
         if (replica.sender != null) messages.stop(replica.sender);
     }
 
@@ -328,9 +307,6 @@ public final class WorkerSimulator implements AutoCloseable {
         replace.remove("labInventoryKey");
         replace.remove("labInventoryLine");
         inputs.add(inputDescription("properties.replace", "替换属性", Map.copyOf(replace)));
-        if (replica.sim != null) {
-            inputs.add(inputDescription("sms.receive", "收到短信", Map.of("text", "[A] 123456")));
-        }
         if (replica.sender != null) {
             inputs.add(inputDescription("message.read", "消息已读", Map.of("messageId", "")));
             inputs.add(inputDescription("message.reply", "消息回复", Map.of("messageId", "", "text", "")));
@@ -356,13 +332,6 @@ public final class WorkerSimulator implements AutoCloseable {
             case "properties.update", "properties.replace" -> Map.of("persisted", true, "sendAccepted",
                     publishProperties(workerGroupId, labWorkerKey, WorkerDeliveryCodec.copyWorkerProperties(payload),
                             eventName.equals("properties.replace")));
-            case "sms.receive" -> {
-                if (replica.sim == null) throw new IllegalArgumentException("Worker has no SMS capability");
-                requireInputFields(payload, Set.of("text"), Set.of("smsId", "phone"));
-                String id = optionalInputId(payload, "smsId");
-                String phone = payload.containsKey("phone") ? SmsReceptionRegistry.string(payload, "phone") : null;
-                yield sms.registry.receive(replica.sim, phone, id, inputText(payload, "text", 1024));
-            }
             case "message.read", "message.reply" -> {
                 if (replica.sender == null) throw new IllegalArgumentException("Worker has no Messages capability");
                 boolean reply = eventName.equals("message.reply");
@@ -468,11 +437,11 @@ public final class WorkerSimulator implements AutoCloseable {
     /** Called under the inventory gate, never from a Handler or business gate. */
     private void applyProperties(ManagedGroup group, PreparedReplica replica,
             Map<String, String> replacement, boolean persist) {
-        if (usesNumbers(group.preparedGroup().group().config())) {
+        if (usesMessages(group.preparedGroup().group().config())) {
             validateNumberProperties(replacement);
             String phone = replacement.get("phone");
             for (ManagedGroup other : managedGroups) {
-                if (!usesNumbers(other.preparedGroup().group().config())) continue;
+                if (!usesMessages(other.preparedGroup().group().config())) continue;
                 for (PreparedReplica candidate : other.preparedGroup().replicas()) {
                     if (candidate != replica && phone.equals(candidate.properties().get("phone")))
                         throw new IllegalArgumentException("Phone is already assigned to another Worker");
@@ -480,9 +449,7 @@ public final class WorkerSimulator implements AutoCloseable {
             }
         }
         if (persist) replica.stateFile().persist(replacement);
-        Runnable install = () -> replica.stateFile().install(replacement);
-        if (replica.sim != null) sms.registry.updateProperties(replica.sim, replacement, install);
-        else install.run();
+        replica.stateFile().install(replacement);
     }
 
     private static void validateNumberProperties(Map<String, String> properties) {
@@ -584,7 +551,7 @@ public final class WorkerSimulator implements AutoCloseable {
         for (WorkerSimulatorLab.DiscoveredGroup group : world) {
             for (WorkerSimulatorStateFile worker : group.workers()) {
                 coordinates.add(new WorkerSimulatorCoordinate(group.config().workerGroupId(), worker.labWorkerKey()));
-                if (usesNumbers(group.config())) {
+                if (usesMessages(group.config())) {
                     validateNumberProperties(worker.workerProperties());
                     if (!phones.add(worker.workerProperties().get("phone"))) {
                         throw new IllegalArgumentException("Duplicate inventory phone");
@@ -801,14 +768,6 @@ public final class WorkerSimulator implements AutoCloseable {
                 extensions.add(com.xa.mass.workersimulator.batchchecks.AppRegistrationCheck.definition(
                         config.workerGroupId(), () -> managerReference.get().snapshot(replica.replicaKey()).workerId()));
             }
-            if (usesSms(config)) {
-                replica.sim = sms.registry.addSim(config.workerGroupId(), replica.replicaKey(), replica::properties,
-                        () -> managerReference.get().snapshot(replica.replicaKey()).workerId(),
-                        () -> managerReference.get().snapshot(replica.replicaKey()).state().name(),
-                        () -> managerReference.get().desiredRunning(replica.replicaKey()));
-                extensions.addAll(sms.definitions(replica.sim).stream()
-                        .filter(definition -> config.events().contains(definition.eventName())).toList());
-            }
             if (usesMessages(config)) {
                 replica.sender = messages.worker().addSender(config.workerGroupId(), replica.replicaKey(), replica::properties,
                         () -> managerReference.get().snapshot(replica.replicaKey()).workerId(),
@@ -957,7 +916,7 @@ public final class WorkerSimulator implements AutoCloseable {
                     new ArrayList<>();
             for (String eventCode : config.events()) {
                 if (Set.of(com.xa.mass.workersimulator.batchchecks.AppRegistrationCheck.EVENT,
-                        WorkerSimulatorExecutionWitnesses.EVENT, SmsScenario.LEASE_EVENT,
+                        WorkerSimulatorExecutionWitnesses.EVENT,
                         MessageProtocol.SEND_EVENT).contains(eventCode)) {
                     continue; // This finite capability is bound to each actual replica at construction.
                 }
@@ -985,13 +944,9 @@ public final class WorkerSimulator implements AutoCloseable {
         return executionWitnesses.read(after, limit);
     }
 
-    private static boolean usesSms(WorkerSimulatorGroupConfig config) {
-        return config.events().contains(SmsScenario.LEASE_EVENT);
-    }
     private static boolean usesMessages(WorkerSimulatorGroupConfig config) {
         return config.events().contains(MessageProtocol.SEND_EVENT);
     }
-    private static boolean usesNumbers(WorkerSimulatorGroupConfig config) { return usesSms(config) || usesMessages(config); }
 
     @FunctionalInterface
     interface GroupManagerFactory {
@@ -1011,7 +966,6 @@ public final class WorkerSimulator implements AutoCloseable {
     static final class PreparedReplica {
         private final String replicaKey;
         private final WorkerSimulatorStateFile stateFile;
-        SmsReceptionRegistry.Sim sim;
         MessageWorkerEndpoint.Sender sender;
         PreparedReplica(String replicaKey, WorkerSimulatorStateFile stateFile) {
             this.replicaKey = replicaKey; this.stateFile = stateFile;

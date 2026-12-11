@@ -132,7 +132,7 @@ public final class TaskRpcPreparationService {
     }
 
     /**
-     * In-process Project Scenario RPC channel preparation (e.g. SMS). Requires a trusted service caller
+     * In-process Project Scenario RPC channel preparation (e.g. Chat). Requires a trusted service caller
      * constructed by Server assembly; never exposed over HTTP.
      */
     public TaskCreateResponse prepareServiceChannel(

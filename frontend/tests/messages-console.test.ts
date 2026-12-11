@@ -93,7 +93,6 @@ function installApi() {
   let created: Record<string, unknown> | undefined;
   const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = String(input);
-    if (path.startsWith("/api/v1/sms/")) return new Response("{}", { status: 503 });
     let value: unknown;
     if (path.endsWith("/catalog")) value = catalog;
     else if (init?.method === "POST" && path.endsWith("/tasks")) {

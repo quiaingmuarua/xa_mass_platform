@@ -2,8 +2,7 @@
 
 The `consumer` profile enables Batch Checks and Messages by default. This example
 supplies their external configuration without repeating either `enabled: true`.
-It starts no Worker process and includes no SMS or window policy. SMS retains its
-Preview-only assembly.
+It starts no Worker process and configures no window policy.
 
 ## Prepare the inputs
 
@@ -117,4 +116,4 @@ For Messages-only, disable only `batch-checks`; for Batch Checks-only, disable o
 `messages`. Disabled businesses need no missing configuration filled in. Enabled
 businesses reject missing configuration or resource dependencies instead of
 falling back to Preview data. This change adds no empty-business setup state,
-SMS switch, new profile or compatibility alias.
+new profile or compatibility alias.

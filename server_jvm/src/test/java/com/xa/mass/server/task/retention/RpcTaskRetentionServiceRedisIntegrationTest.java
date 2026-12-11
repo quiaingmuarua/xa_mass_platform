@@ -151,22 +151,22 @@ class RpcTaskRetentionServiceRedisIntegrationTest {
         assertThat(items.getItemScoreStates("rpc", List.of("active")).get("active")).isEqualTo(inputScore.get("active"));
     }
 
-    @Test void consumerOwnershipAndServerAttributionExcludeSmsFiniteAndMalformedTasks() {
-        var sms = new java.util.LinkedHashMap<>(raw()); sms.put(TaskCaller.INPUT_OWNER, "sms");
+    @Test void consumerOwnershipAndServerAttributionExcludeExampleFiniteAndMalformedTasks() {
+        var example = new java.util.LinkedHashMap<>(raw()); example.put(TaskCaller.INPUT_OWNER, "example");
         var malformed = new java.util.LinkedHashMap<>(raw()); malformed.put(TaskAttribution.CREATED, "corrupt");
         create("raw", TaskIdleDisposition.PARK_WHEN_IDLE, raw());
-        create("sms", TaskIdleDisposition.PARK_WHEN_IDLE, sms);
+        create("example", TaskIdleDisposition.PARK_WHEN_IDLE, example);
         create("finite", TaskIdleDisposition.CLOSE_WHEN_IDLE, raw());
         create("unattributed", TaskIdleDisposition.PARK_WHEN_IDLE, Map.of(TaskCaller.INPUT_OWNER, TaskCaller.RAW_INPUT));
         create("malformed", TaskIdleDisposition.PARK_WHEN_IDLE, malformed);
         create("busy", TaskIdleDisposition.PARK_WHEN_IDLE, raw());
-        for (String id : List.of("raw", "sms", "finite", "unattributed", "malformed", "busy")) {
+        for (String id : List.of("raw", "example", "finite", "unattributed", "malformed", "busy")) {
             terminal(id, "old", Duration.ofHours(25).toMillis());
             if (!id.equals("busy")) park(id);
         }
         maintenance(true).runOnce();
         assertThat(items.getItemScoreStates("raw", List.of("old")).get("old")).isNull();
-        for (String id : List.of("sms", "finite", "unattributed", "malformed", "busy")) {
+        for (String id : List.of("example", "finite", "unattributed", "malformed", "busy")) {
             assertThat(runtime.loadTaskItems(id, List.of("old")).get("old")).isNotNull();
             assertThat(runtime.loadTaskItemResults(id, List.of("old")).get("old")).isNotNull();
             assertThat(items.getItemScoreStates(id, List.of("old")).get("old")).isNotNull();

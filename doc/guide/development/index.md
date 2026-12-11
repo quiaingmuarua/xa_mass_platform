@@ -75,9 +75,9 @@ GCP 环境维护使用上面的专项路线，不要求先通读完整调度主�
 维护从 [RpcTaskItemRetention](../../../server_jvm/src/main/java/com/xa/mass/server/task/retention/RpcTaskItemRetention.java)进入。
 [消费 Redis 断言](../../../server_jvm/src/test/java/com/xa/mass/server/assembly/kernel/RpcResultConsumptionRedisIntegrationTest.java)
 检查竞争 take、写刷新 TTL 及执行资源不变；[回收 Redis 断言](../../../server_jvm/src/test/java/com/xa/mass/server/task/retention/RpcTaskRetentionServiceRedisIntegrationTest.java)
-检查默认关闭、两阶段清理及排除 SMS/有限任务。涉及响应丢失再追
+检查默认关闭、两阶段清理及排除服务自有 RPC／有限任务。涉及响应丢失再追
 [消费交接断言](../../../server_jvm/src/test/java/com/xa/mass/server/task/call/TaskRpcConsumptionHandoffTest.java)；
-仅改说明时不扩展成有限历史迁移或 SMS 缓存改造。
+仅改说明时不扩展成有限历史迁移。
 
 ### Worker 连接冷却
 

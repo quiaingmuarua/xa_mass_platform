@@ -130,7 +130,6 @@ function scenarioRoute(owner: string | null): { path: string; label: string } | 
   if (owner === "batch-checks") return { path: "/batch-checks", label: "前往批量检查" };
   if (owner === "message-campaigns" || owner === "messages")
     return { path: "/messages", label: "前往 Messages" };
-  if (owner === "sms") return { path: "/sms", label: "前往 SMS" };
   return null;
 }
 

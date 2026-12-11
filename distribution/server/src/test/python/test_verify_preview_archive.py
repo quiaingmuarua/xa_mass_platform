@@ -34,7 +34,7 @@ class PreviewArchiveTest(unittest.TestCase):
         (self.frontend / "static/js").mkdir(parents=True)
         (self.frontend / "index.html").write_text("console", encoding="utf-8")
         (self.frontend / "static/js/ChatPage-one.js").write_text("chat", encoding="utf-8")
-        (self.frontend / "static/js/SmsPage-one.js").write_text("sms", encoding="utf-8")
+        (self.frontend / "static/js/TaskPage-one.js").write_text("task", encoding="utf-8")
         (self.frontend / "static/js/MessagePage-one.js").write_text("messages", encoding="utf-8")
         (self.frontend / "reference").mkdir()
         (self.frontend / "reference/platform-diagnostic-codes.json").write_text(
@@ -85,7 +85,7 @@ class PreviewArchiveTest(unittest.TestCase):
         files["config/application-preview.yaml"] = (b"different" if different_external_configuration
                 else CONFIGURATIONS["application-preview.yaml"])
         files["worker-simulator/lib/xa-mass-worker-simulator-test.jar"] = b"host"
-        for name in ("lab", "sms", "messages", "products"):
+        for name in ("lab", "messages", "products"):
             files["worker-simulator/config/" + name + ".json"] = b"{}"
         files["chat-worker/llm-worker.jar"] = library({
             "com/xa/mass/worker/javase/ChatWorker.class": b"chat", "okhttp3/OkHttpClient.class": b"http",
@@ -100,7 +100,7 @@ class PreviewArchiveTest(unittest.TestCase):
             if asset.is_file():
                 files["frontend/dist/" + asset.relative_to(self.frontend).as_posix()] = asset.read_bytes()
         files["preview-manifest.json"] = json.dumps({
-            "scenarios": ["sms", "messages", "batch-checks", "chat"], "processModel": ["server", "host", "chat-upstream", "chat-host"], "gitCommit": "a" * 40,
+            "scenarios": ["messages", "batch-checks", "chat"], "processModel": ["server", "host", "chat-upstream", "chat-host"], "gitCommit": "a" * 40,
             "sha256": {name: hashlib.sha256(data).hexdigest() for name, data in files.items()}
         }).encode()
         with zipfile.ZipFile(path, "w") as bundle:
@@ -164,7 +164,7 @@ class PreviewArchiveTest(unittest.TestCase):
 
     def test_rejects_stale_frontend(self):
         archive = self.archive()
-        (self.frontend / "static/js/SmsPage-one.js").write_text("changed", encoding="utf-8")
+        (self.frontend / "static/js/TaskPage-one.js").write_text("changed", encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "current unified frontend"):
             verify(archive, self.frontend)
 
@@ -194,6 +194,11 @@ class PreviewArchiveTest(unittest.TestCase):
     def test_rejects_embedded_independent_frontend(self):
         with self.assertRaisesRegex(ValueError, "separate frontend"):
             verify(self.archive(embedded=True), self.frontend)
+
+    def test_rejects_retired_provider_config_and_console_page(self):
+        for entry in ("worker-simulator/config/sms.json", "frontend/dist/static/js/SmsPage-old.js"):
+            with self.subTest(entry=entry), self.assertRaises(ValueError):
+                verify(self.archive(extra="xa-mass-scenario-preview-0.1.0-preview/" + entry), self.frontend)
 
     def test_rejects_paths_outside_extracted_root(self):
         with self.assertRaisesRegex(ValueError, "Unsafe"):

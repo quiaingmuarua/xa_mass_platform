@@ -32,7 +32,6 @@ XA Mass 将一批工作交给 Java 或 Android Worker 执行，记录进度、�
 | 导入号码或文本、报价、批准扣费、导出分类 CSV | [Batch Checks](usage/batch-checks.md) 或 [Java SDK 示例](../../examples/runtime-client/README.md#batch-checks-on-local-preview) | 已启用 Scenario，检查配置、用户积分、Group 资源和实际 Handler |
 | 发送消息并查看送达、已读和回复 | [Messages](usage/messages.md) | 已启用 Scenario，应用已绑定 Group，接收端具备相应能力 |
 | 在浏览器内新建、切换纯文本对话并停止生成 | [Console Chat](../../xa-llm/README.md) | Preview 启用 Chat，登录用户具有 `chat.use` 和 `chat` Project 访问权。刷新或登出会清空对话 |
-| 取号并用原 `messageId` 读取最新短信 | [SMS Reception](usage/sms.md) | Preview 场景，演示短信由 Host 输入 |
 
 `consumer` 默认启用 Batch Checks 和 Messages，需提供外部业务与资源配置；Worker 独立接入。
 `preview` 提供三个场景和 Java Simulator，公开 Mock 只模拟页面。演示中的注册查询、短信、

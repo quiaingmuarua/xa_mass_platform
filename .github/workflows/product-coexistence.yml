@@ -21,7 +21,7 @@ on:
         description: Fixed acceptance workload
         type: choice
         default: small
-        options: [small, load-1k, messages-send-100k]
+        options: [small, messages-send-100k]
 
 permissions:
   contents: read
@@ -47,11 +47,11 @@ jobs:
         with:
           python-version: '3.13'
       - name: Build the Preview for a standalone manual run
-        if: github.event_name == 'workflow_dispatch' && github.workflow == 'Product Coexistence' && !inputs.artifact_name && (inputs.scenario != 'load-1k' && inputs.scenario != 'messages-send-100k')
+        if: github.event_name == 'workflow_dispatch' && github.workflow == 'Product Coexistence' && !inputs.artifact_name && inputs.scenario != 'messages-send-100k'
         uses: ./.github/actions/prepare-preview
         id: standalone
       - name: Consume the selected Preview
-        if: (inputs.scenario != 'load-1k' && inputs.scenario != 'messages-send-100k')
+        if: inputs.scenario != 'messages-send-100k'
         id: archive
         uses: ./.github/actions/consume-preview
         with:
@@ -70,7 +70,7 @@ jobs:
           SCENARIO: ${{ inputs.scenario }}
         run: |
           targets=(:scenarios:batch-checks-jvm:stageFunctionalProof :server_boot_jvm:scenarioCompositionIntegrationTest)
-          if [[ "$SCENARIO" == load-1k || "$SCENARIO" == messages-send-100k ]]; then
+          if [[ "$SCENARIO" == messages-send-100k ]]; then
             targets+=(:distribution:server:stagePreviewServer :distribution:server:stagePreviewHost :distribution:server:stagePreviewFrontend)
           else
             targets+=(-PxaMassPreviewFrontend=distribution/server/build/preview/ci-unpacked/xa-mass-scenario-preview-0.1.0-preview/frontend/dist)
@@ -78,9 +78,6 @@ jobs:
           ./gradlew "${targets[@]}" --console=plain
           python -m unittest discover -s integrations/scenario-coexistence -p 'test_run_proof.py'
           python -m unittest discover -s scenarios/batch-checks-jvm -p 'test_*.py'
-      - name: Explicit 1000 Worker combined acceptance
-        if: inputs.scenario == 'load-1k'
-        run: python integrations/scenario-coexistence/run_proof.py --scenario load-1k --port 18560 --output integrations/scenario-coexistence/build/ci-1k
       - name: Explicit 100000 recipient sending acceptance
         if: inputs.scenario == 'messages-send-100k'
         run: python integrations/scenario-coexistence/run_proof.py --scenario messages-send-100k --port 18560 --output integrations/scenario-coexistence/build/ci-send-100k
@@ -99,7 +96,6 @@ jobs:
         with:
           name: product-coexistence-proof-${{ github.run_attempt }}
           path: |
-            integrations/scenario-coexistence/build/ci-1k/summary.json
             integrations/scenario-coexistence/build/ci-send-100k/summary.json
             integrations/scenario-coexistence/build/ci-send-100k/process-resources.jsonl
             integrations/scenario-coexistence/build/ci-zip-functional/summary.json

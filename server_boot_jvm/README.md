@@ -39,8 +39,8 @@ repeat that Project in host YAML. Preview's built-in Groups remain demonstration
 
 The base/default profile loads no business Scenario Controllers or jobs. `consumer`
 loads Messages and Batch Checks using required external configuration; either can
-be disabled explicitly. It never imports SMS. Missing enabled-business configuration
-fails startup instead of borrowing Preview bindings. `preview` imports [SMS Reception](../scenarios/sms-reception-jvm/README.md),
+be disabled explicitly. Missing enabled-business configuration
+fails startup instead of borrowing Preview bindings. `preview` enables
 [Message Campaigns](../scenarios/message-campaigns-jvm/README.md),
 [Batch Checks](../scenarios/batch-checks-jvm/README.md) and
 [Console Chat](../xa-llm/README.md). Chat is selected by
@@ -60,12 +60,11 @@ Preview's host configuration and enabled module declarations form this topology:
 | Project | Groups | Declared events and Matching resources |
 | --- | --- | --- |
 | `chat` | `chat-workers` | `extension.worker.chat.turn` with the `any` Pool and `worker.any` |
-| `sms` | `demo-sim` | `sms-reception` Pool and unpooled `workerId` / `worker.phone` selectors |
 | `messages` | `demo-sim`, `app-a-sim`, `app-b-sim` | `extension.worker.message.send`; Group-isolated Messaging Pool and `worker.messaging.available` |
 | `batch-checks` | `app-a-sim`, `app-b-sim`, `demo-sim`, derived from checks | App A/B registration uses `batch-check-target` and `worker.batch-check.target`; Demo carrier, prime and MD5 checks use `any` and `worker.any` |
 
 The Host enables several Pools on `demo-sim`. Each Project can use only its authorized
-bindings there. The SMS service uses partitioned SMS supply; the Demo Batch Checks use Any.
+bindings there. The Demo Batch Checks use Any.
 Messages contributes the existing
 `QualifiedCountryDefinition`; Worker qualification remains `messaging.enabled="true"`
 and the two-letter `country` field. Its Phone function declaration is retained by
@@ -73,7 +72,7 @@ that basic contract but `worker.messaging.phone` is not enabled in Preview.
 `xa.mass.scenarios.messages.applications` explicitly binds ordered application IDs,
 labels and Groups. One module-owned Project and its batched resource requirement
 use those same Groups. There is no default application or old single Group alias.
-The shared String Bean remains for SMS. New API creation requires an application;
+New API creation requires an application;
 only Messaging Pool selection is used. Simulator App Workers install both Messages
 and Batch Checks, with explicit nonoverlapping phone ranges and country Properties.
 
@@ -99,8 +98,7 @@ when the Project authorizes that unpooled Targeted function for the Group;
 Messages API creation no longer exposes directed sending. Matching owns the
 [query and index contracts](../worker_matching_jvm/README.md#identity-and-phone-query-functions).
 Server initializes host Groups and validates module dependencies before Adapter
-startup. Project bindings create no Tasks. SMS prepares one shared RPC Task during
-its own initialization. Chat prepares its service-owned RPC channel on the first authorized turn.
+startup. Project bindings create no Tasks. Chat prepares its service-owned RPC channel on the first authorized turn.
 Messages and Batch Checks create finite business Tasks, and
 the Runtime Tasks workbench prepares raw RPC channels through Server, which assigns
 their Task IDs. Scenarios consume the current Project snapshot. Registering and
@@ -121,7 +119,7 @@ committed snapshot and checks the Chat response schemas.
 
 ## Pages and configuration
 
-Boot forwards `/chat`, `/sms`, `/sms/metrics`, `/messages`,
+Boot forwards `/chat`, `/messages`,
 `/messages/tasks/{taskId}`, `/batch-checks` and `/batch-checks/tasks/{taskId}`
 to the shared Console, including trailing slashes, in platform and preview
 instances. Server's generic page controller also forwards `/runtime/tasks` and `/storage/tasks`,
@@ -168,7 +166,7 @@ Leaving it empty keeps Provider admission disabled. Use a loopback Adapter behin
 | --- | --- | --- |
 | Default | `application.yaml` | Server 18082, Redis `redis://localhost:6379/15`, scope `profile_default`, DEFAULT Pacer, no Adapter or Group seeds, built-in development users |
 | `consumer` | `application-consumer.yaml` over the base | Server 18182, `runtime-websocket` Adapter 18183, scope `profile_consumer`, DEFAULT, Batch Checks and Messages enabled; no Group seeds; requires user and enabled-business configuration |
-| `preview` | `application-preview.yaml` over the base | Server 18500, `products-websocket` Adapter 18503, required `XA_MASS_REDIS_SCOPE`, DEFAULT, SMS, Messages, Batch Checks and Chat, built-in development users |
+| `preview` | `application-preview.yaml` over the base | Server 18500, `products-websocket` Adapter 18503, required `XA_MASS_REDIS_SCOPE`, DEFAULT, Messages, Batch Checks and Chat, built-in development users |
 
 The built-in development users carry public access keys (`xak_dev_<userId>`) and are
 for local runs only. `consumer` sets `xa.mass.users.require-configured-seed`, so an
@@ -254,7 +252,7 @@ for repository-independent deployment.
 ```powershell
 .\gradlew.bat :server_boot_jvm:bootJar
 .\gradlew.bat :server_boot_jvm:test
-.\gradlew.bat :server_boot_jvm:smsCompositionIntegrationTest :server_boot_jvm:scenarioCompositionIntegrationTest
+.\gradlew.bat :server_boot_jvm:scenarioCompositionIntegrationTest
 ```
 
 The two composition tests build their frontend locally by default. Product CI
@@ -299,9 +297,9 @@ xa:
   mass:
     project-assembly:
       projects:
-        - project-id: sms
+        - project-id: example
           pool-bindings:
-            - pool-name: sms-reception
+            - pool-name: any
               worker-group-ids: [demo-sim]
           targeted-bindings:
             - worker-group-ids: [demo-sim]
@@ -311,7 +309,7 @@ xa:
 List overlays replace configuration-owned Projects only. Module `ProjectDefinition`
 Beans contribute additional Projects through the same immutable directory; duplicate
 IDs across either source fail even when their Group lists match. Preview therefore
-keeps SMS in the list and declares Messages, Batch Checks and Chat through their modules. Existing
+declares Messages, Batch Checks and Chat through their modules. Existing
 external configurations must remove the `messages` and `batch-checks` list entries and explicitly set
 `xa.mass.scenarios.messages.applications`; neither the old single Group path nor
 the shared String Bean is a fallback.
@@ -351,24 +349,9 @@ Reporter admission, and short Host windows release capacity without Worker resta
 The default ten-minute windows and explicit lab-json mode belong to the Simulator
 Host configuration, not Boot YAML, Kernel Item retention or Messages input versions.
 
-SMS's managed Task declares `sms-reception` targets for A/B/C × CN/US/GB, each
-with watermark 100, and uses `worker.sms.available`. Country remains enabled for
-explicit generic Task supply. The Scenario contributes its passive partitioned lease
-resource and stored-Result projection; host configuration owns enabling both Pool and
-function and admitting the `extension.worker.sms.number.lease` event.
+## RPC Result configuration
 
-## RPC Result and SMS cache configuration
-
-RPC Results use `xa.mass.task-rpc.result-idle-ttl=7d`, a positive duration passed
-to the Kernel provider. It is renewed only by actual RPC Result writes and does
-not expire finite Task results. SMS Preview supplies
-`xa.mass.sms.result-cache.maximum-size=10000` and
-`xa.mass.sms.result-cache.expire-after-write=10m`; the SMS module validates and
-owns this process-local Caffeine cache. Reads and unchanged revisions do not
-renew the cache lifetime. Restart discards consumed SMS cache entries; unread
-Redis Results retain their existing expiration. No TTL backfill or old-result
-migration is performed. Upgrade scope requirements belong to the target Release
-contract; these configuration defaults do not require a fresh scope for each upgrade.
+`xa.mass.task-rpc.result-idle-ttl` defaults to 7d. Only actual RPC Result writes refresh the HASH lifetime. Finite Task Results use their own retention policy. There is no TTL backfill.
 
 ## Finite Task retention configuration
 

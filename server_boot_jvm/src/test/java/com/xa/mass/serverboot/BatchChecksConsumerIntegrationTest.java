@@ -2,7 +2,6 @@ package com.xa.mass.serverboot;
 
 import com.xa.mass.scenario.batchchecks.BatchCheckTaskService;
 import com.xa.mass.scenario.messages.MessageTaskService;
-import com.xa.mass.scenario.sms.SmsReceptionService;
 import com.xa.mass.server.project.ProjectDirectory;
 import com.xa.mass.workerdelivery.json.Jsons;
 import io.lettuce.core.*;
@@ -27,7 +26,6 @@ class BatchChecksConsumerIntegrationTest {
     @Test void explicitlyDisabledConsumerDoesNotOpenItsStore() throws Exception {
         try (var context = start(false, "valid")) {
             assertThat(context.getBeansOfType(BatchCheckTaskService.class)).isEmpty();
-            assertThat(context.getBeansOfType(SmsReceptionService.class)).isEmpty();
             assertThat(context.getBeansOfType(MessageTaskService.class)).isEmpty();
             assertThat(context.getBean(ProjectDirectory.class).projects()).isEmpty();
             assertThat(directory.resolve("data/configuration.json")).doesNotExist();
@@ -37,7 +35,6 @@ class BatchChecksConsumerIntegrationTest {
     @Test void consumerEnablesOneScenarioWithArbitraryConfiguredGroupAndCheckNames() throws Exception {
         try (var context = start(true, "valid")) {
             assertThat(context.getBeansOfType(BatchCheckTaskService.class)).hasSize(1);
-            assertThat(context.getBeansOfType(SmsReceptionService.class)).isEmpty();
             assertThat(context.getBeansOfType(MessageTaskService.class)).isEmpty();
             assertThat(context.getBean(ProjectDirectory.class).projects()).containsOnlyKeys("batch-checks");
             assertThat(context.getBean(ProjectDirectory.class).require("batch-checks").workerGroupIds()).containsExactly(GROUP);

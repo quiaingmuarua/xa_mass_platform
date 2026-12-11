@@ -46,7 +46,6 @@ the Host is `http://127.0.0.1:18504/lab`. Use the
 [Frontend](../../frontend/README.md#access-key-login-and-access) for page behavior,
 and [Boot page mappings](../../server_boot_jvm/README.md#pages-and-configuration)
 for serving configuration. Business contracts remain in
-[SMS](../../scenarios/sms-reception-jvm/README.md),
 [Messages](../../scenarios/message-campaigns-jvm/README.md),
 [Batch Checks](../../scenarios/batch-checks-jvm/README.md) and [Chat](../../xa-llm/README.md).
 
@@ -90,8 +89,7 @@ Scenario proofs use Python `Preview` with their own pre-materialized inventory,
 explicit coordinate plans and Adapter +3 / Host +4 fixture offsets. They share
 `LocalRun` staging, readiness and cleanup without converting proof counts or fault
 timing into the public quantity interface. Each proof owns its exact fixture and
-reuses its private inventory/configuration paths for restart. The SMS and
-coexistence fixtures explicitly enable their own workloads. Chat runs in its
+reuses its private inventory/configuration paths for restart. The coexistence fixtures explicitly enable their own workloads. Chat runs in its
 separate Preview acceptance.
 
 Ctrl+C stops only owned processes. A child exit ends the run without automatic
@@ -212,7 +210,7 @@ Scenario configuration, lock files or temporary state.
 Business runners remain in the checkout. `--build` uses source staging;
 `--root <extracted-directory>` loads only the packaged launcher, HTTP client and
 artifacts, without checkout fallback or ZIP-local builds. When Proof CI selects
-Product Coexistence or SMS Reception Preview, **Candidate Preview Archive**
+Product Coexistence or Chat Provider, **Candidate Preview Archive**
 builds and verifies one ZIP for that run. Each selected product downloads its
 producer's artifact, checks its SHA256 and manifest commit, and extracts its
 own copy. Its Actions summary and artifact receipt identify the ZIP and
@@ -223,13 +221,12 @@ evidence are not packaged. Private process metadata/logs live beneath `build/run
 CI publishes bounded safe summaries. The private Server access log records only
 HTTP method, path and status for independent Prepare counts.
 
-[SMS acceptance](../../scenarios/sms-reception-jvm/README.md#检查与验收),
 [Scenario Coexistence](../../integrations/scenario-coexistence/README.md) and
 [Batch Checks](../../scenarios/batch-checks-jvm/README.md#装配与证明) own their workloads,
 fixtures and assertions. [TESTING](../../TESTING.md) owns proof selection/commands.
 Run launcher tests with `:distribution:server:previewLauncherTest`, including the
 root entry tests; the archive verifier is `python -m distribution.archive_tools preview`.
-SMS Preview and Scenario Coexistence run these delivery checks before their
+Chat Provider and Scenario Coexistence run these delivery checks before their
 independent business proofs.
 
 ## Task result history
