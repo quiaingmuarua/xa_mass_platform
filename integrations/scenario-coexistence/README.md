@@ -2,15 +2,14 @@
 
 Status: current shared business integration proof owner.
 
-This proof exercises
-[Messages](../../scenarios/message-campaigns-jvm/README.md) on the same real Server,
-Redis scope, Adapter and Workers. Python owns two independent JVMs and a unique
+This proof runs [Messages](../../scenarios/message-campaigns-jvm/README.md) and a generic finite Task on the same
+Worker, then checks the recipient receipt. Python owns the Server and Host JVMs and a unique
 `test_products_*` scope. Its fixture authenticates as the built-in administrator `1000` with its public development key `xak_dev_1000`. It calls product APIs,
 common Project Task/count APIs, public Runtime APIs and Host business inputs. Only real `message.send` execution creates a simulated recipient record.
 It never constructs Reports, calls Worker methods or reads Redis owner storage.
 Message receipts use the stable Worker coordinate `:inputs` API.
 The runner retains fixture identity-to-coordinate addresses, not a second business
-router; the Host validates the selected Sender/Sim before any input side effect.
+router. The Host validates the selected sender before applying an input.
 The runner materializes the exact product population through shared proof inventory
 support before launching Preview: country quotas, phone order and file coordinates
 remain fixed. Interactive Preview instead uses count/seed random initialization.
