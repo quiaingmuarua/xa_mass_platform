@@ -944,6 +944,9 @@ jobs:
         run: |
           python -m pip install -r distribution/server/requirements-preview.txt
           sudo apt-get update -qq && sudo apt-get install -y nginx openssl
+          # The installed systemd unit uses /usr/bin/java outside the Actions PATH.
+          sudo update-alternatives --install /usr/bin/java java "$JAVA_HOME/bin/java" 2100
+          sudo update-alternatives --set java "$JAVA_HOME/bin/java"
           python integrations/chat-preview/consume_release.py --assets build/chat-release-assets \
             --root distribution/server/build/preview/ci-unpacked/xa-mass-scenario-preview-0.1.0-preview \
             --receipt build/chat-release-preview.json --version "$XA_MASS_DISTRIBUTION_VERSION" \
