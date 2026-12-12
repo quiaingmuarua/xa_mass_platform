@@ -2,6 +2,16 @@
   "schemaVersion": 1,
   "cases": [
     {
+      "path": "xa-llm/client/src/xa_llm/client.py",
+      "lanes": ["chat_provider"],
+      "reason": "The installed Python client consumes the selected Preview and verifies the streamed turn."
+    },
+    {
+      "path": "xa-llm/client/README.md",
+      "lanes": [],
+      "reason": "Client usage documentation stays on Docs Contract."
+    },
+    {
       "path": "xa-llm/run_consumer.py",
       "lanes": ["chat_provider"],
       "reason": "Chat Provider consumes the independently compiled Host and its SDK provenance."

@@ -432,6 +432,8 @@ independent_consumer:
   - '.github/actions/setup-node-pnpm/**'
   - '!**/*.md'
 chat_provider:
+  - 'xa-llm/client/**'
+  - 'xa-llm/acceptance/client_install.py'
   - 'xa-llm/run_consumer.py'
   - 'xa-llm/acceptance/test_consumer_build.py'
   - 'xa-llm/worker-host/build.gradle'

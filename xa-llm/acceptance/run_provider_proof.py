@@ -22,11 +22,11 @@ import uuid
 from preview_runtime import preview
 from preview_runtime import independent_ports
 from candidate_host import CandidateHost, trusted_gateway, digest as file_digest
+from client_install import cli, installed_client
 from redis_witness import RedisWitness, free_port, isolated_redis
 
 MODEL = "qwen3-0.6b"
 LARGE_MODEL = "qwen3-1.7b"
-TURN_PATH = "/api/v1/chat/turns/"
 COMPLETIONS = "/v1/chat/completions"
 HTTP = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 METRICS = (b"llamacpp:prompt_tokens_total", b"llamacpp:requests_processing", b"llamacpp:requests_deferred")
@@ -183,17 +183,16 @@ def check_trace(value, trace, worker_ids, provider_id):
     trace[stage] = value
 
 
-def check_chat_stream(response, worker_ids, started, *, provider_id, first_data=None,
+def check_chat_events(events, worker_ids, started, *, provider_id, first_data=None,
                       failure_reasons=("deadline", "upstream_failed")):
-    require(bool(response.headers.get("X-XA-Message-Id")), "Chat did not return its admitted message ID")
+    # Recompute the digest and compare actual assignments to independently observed supply.
     chunks, size = 0, 0
     first_data_ms = None
     digest = hashlib.sha256()
     terminal = None
     trace = {}
-    for event, frame in frames(response):
+    for event, value in events:
         require(terminal is None, "Chat sent an event after its terminal frame")
-        value = json.loads(frame)
         require(isinstance(value, dict), "Chat event body must be an object")
         if event == "trace":
             check_trace(value, trace, worker_ids, provider_id)
@@ -235,6 +234,36 @@ def check_chat_stream(response, worker_ids, started, *, provider_id, first_data=
                 elapsedMillis=round((time.monotonic() - started) * 1000), trace=trace)
 
 
+def rejected(status, operation):
+    from xa_llm import AdmissionError
+    try:
+        operation()
+    except AdmissionError as failure:
+        require(failure.status == status and not failure.message_id_present, "Unexpected consumer admission status")
+        return
+    raise ProofFailure("Unauthorized consumer operation succeeded")
+
+
+def prepare_consumers(module, run, witness, *, check_grants=False):
+    from xa_llm import Client
+
+    def issue(user, projects):
+        module.http(run.url, "/api/v1/users", {"userId": user, "displayName": user,
+                    "role": "operator", "projectIds": projects})
+        key = module.http(run.url, f"/api/v1/users/{user}/access-key", method="POST")["accessKey"]
+        witness.add_credentials({user: key})
+        return key
+
+    key = issue("consumer", ["chat"])
+    run.consumer = Client(run.url, key)
+    if check_grants:
+        run.peer = Client(run.url, issue("peer", ["chat"]))
+        rejected(401, Client(run.url, "invalid-" + secrets.token_hex(16)).models)
+        rejected(403, Client(run.url, issue("denied", [])).models)
+        require(run.peer.models().enabled, "Peer cannot access Chat")
+    return key
+
+
 def run_proof(args, result):
     marker = "chat-proof-" + secrets.token_hex(16)
     key = "chat-provider-" + secrets.token_hex(16)
@@ -254,17 +283,34 @@ def run_proof(args, result):
                               encoding="utf-8")
             result["stage"] = "preview-start"
             with isolated_redis(work, args.redis_image) as (client, url):
-                with RedisWitness(client, {"input": marker, "credential": key}, result["redis"]):
-                    with preview(args.root.resolve(), work, url, upstream_config=config) as (module, run):
+                with RedisWitness(client, {"input": marker, "credential": key}, result["redis"]) as witness:
+                    with preview(args.root.resolve(), work, url, upstream_config=config, client_proof=True) as (module, run):
                         worker_ids = set(run.chat_workers.values())
                         require(len(worker_ids) == 2 and "chat-upstream" not in run.processes,
                                 "Preview did not start two Workers on the external Provider")
                         result["stage"] = "chat-turn"
+                        consumer = prepare_consumers(module, run, witness)
+                        listing = cli(args.scripts, run.url, consumer, "models")
+                        require(listing.returncode == 0 and "preview-chat (default)" in listing.stdout,
+                                "Installed CLI did not discover the default model")
                         started = time.monotonic()
-                        turn = {"messages": [{"role": "user", "content": f"请用一句中文欢迎我。编号 {marker}。"}]}
-                        with request(f"{run.url}/api/v1/chat/turns/{uuid.uuid4()}", turn,
-                                     module.local_runtime.DEVELOPMENT_ADMIN_KEY, 25) as response:
-                            result["chat"] = check_chat_stream(response, worker_ids, started, provider_id="preview-local")
+                        reply = cli(args.scripts, run.url, consumer, "infer", "--json",
+                                    prompt=f"请用一句中文欢迎我。编号 {marker}。")
+                        rows = [json.loads(row) for row in reply.stdout.splitlines()]
+                        require(rows and len({row["messageId"] for row in rows}) == 1 and rows[0]["messageId"]
+                                and len({row["turnId"] for row in rows}) == 1, "CLI lost turn correlation")
+                        times = {k: rows[-1][k] for k in ("elapsedMillis", "firstDataMillis")}
+                        def records():
+                            for row in rows:
+                                for field in ("turnId", "messageId", "elapsedMillis", "firstDataMillis"):
+                                    row.pop(field, None)
+                                yield row.pop("type"), row
+                        result["chat"] = check_chat_events(records(), worker_ids, started, provider_id="preview-local")
+                        # The subprocess has already exited. Only the CLI measured first data live.
+                        result["chat"].update(times)
+                        require(reply.returncode == (0 if result["chat"]["outcome"] == "complete" else 3),
+                                "CLI exit status disagrees with the original stream")
+                        result["serverSha256"] = run.artifacts["server"]["sha256"]
                         prompt_tokens = await_idle(base) - baseline
                         require(prompt_tokens > 0, "No real Provider work was observed for the Chat turn")
                         require(result["chat"]["trace"].get("worker_bound", {}).get("workerId") in worker_ids,
@@ -283,7 +329,7 @@ def user_message(text):
 class ReferenceChat:
     def __init__(self, module, run):
         self.module, self.run = module, run
-        self.key = module.local_runtime.DEVELOPMENT_ADMIN_KEY
+        self.client = run.consumer
         workers = run.chat_workers
         require(set(workers) == {"alpha", "beta", "gamma"} and len(set(workers.values())) == 3,
                 "Expected three distinct reference Worker identities")
@@ -310,23 +356,22 @@ class ReferenceChat:
                 if r["ready"] and not r["expiredPending"] and r["bucketKey"] == json.dumps([model])
                 and (epoch is None or datetime.fromisoformat(r["admittedAt"]) >= datetime.fromisoformat(epoch))}
 
-    def turn(self, model, messages, *, turn_id=None, admitted=None, first_data=None,
-             failures=("deadline", "upstream_failed", "execution")):
+    def turn(self, model, messages, **options):
+        return self.consume(model, self.client.infer(messages, model), **options)
+
+    def consume(self, model, turn, *, admitted=None, first_data=None,
+                failures=("deadline", "upstream_failed", "execution")):
         started = time.monotonic()
-        with request(self.run.url + TURN_PATH + str(turn_id or uuid.uuid4()),
-                     {"model": model, "messages": messages}, self.key, 25) as response:
+        with turn:
+            require(bool(turn.message_id), "Pending turn was not admitted")
             if admitted is not None:
-                require(bool(response.headers.get("X-XA-Message-Id")), "Pending turn was not admitted")
                 admitted.set()
             provider_id = "provider-a" if model == MODEL else "provider-b"
-            return check_chat_stream(response, self.worker_ids[model], started, provider_id=provider_id,
-                                     first_data=first_data, failure_reasons=failures)
-
-    def cancel(self, turn_id):
-        cancel = urllib.request.Request(self.run.url + TURN_PATH + str(turn_id), method="DELETE",
-                                       headers={"Authorization": "Bearer " + self.key})
-        with HTTP.open(cancel, timeout=3) as response:
-            require(response.status == 204, "Chat did not acknowledge Stop")
+            checked = check_chat_events(((e.type, e.payload) for e in turn), self.worker_ids[model], started,
+                                        provider_id=provider_id, first_data=first_data, failure_reasons=failures)
+            require(checked["outcome"] == turn.result.outcome and checked.get("reason") == turn.result.reason,
+                    "Consumer verdict disagrees with checked events")
+            return checked
 
     @contextmanager
     def pause(self, worker):
@@ -406,12 +451,13 @@ def reference_preview(args, work, roots, keys, marker, result, controls=None, *,
         if args.candidate_host:
             markers["gatewayCredential"] = credential[1]
         witness = result.setdefault(witness_name, {})
-        with RedisWitness(client, markers, witness):
+        with RedisWitness(client, markers, witness) as monitor:
             with ExitStack() as processes:
                 gateway = processes.enter_context(trusted_gateway(work, independent_ports(), credential,
                                                   args.gateway_fixture)) if args.candidate_host else None
                 module, run = processes.enter_context(preview(args.root.resolve(), work, url,
-                    reference_config=None if gateway else config, gateway=gateway))
+                    reference_config=None if gateway else config, gateway=gateway, client_proof=True))
+                prepare_consumers(module, run, monitor, check_grants=args.reference_fixture and witness_name == "redis")
                 if gateway:
                     require(set(run.processes) == {"server"} and not run.chat_workers,
                             "Candidate Runtime must have no managed Workers")
@@ -429,8 +475,8 @@ def reference_preview(args, work, roots, keys, marker, result, controls=None, *,
                 chat = ReferenceChat(module, run)
                 chat.host = candidate if gateway else None
                 result["modelByWorkerId"] = chat.await_properties()
-                catalog = module.http(run.url, "/api/v1/chat/catalog")
-                require(catalog == {"enabled": True, "models": [MODEL, LARGE_MODEL], "defaultModel": MODEL},
+                catalog = chat.client.models()
+                require(catalog.enabled and catalog.models == (MODEL, LARGE_MODEL) and catalog.default_model == MODEL,
                         "Preview did not expose the reference model catalog")
                 yield chat
                 result["stage"] = "cleanup"
@@ -532,26 +578,29 @@ def fixture_contention(chat, small, large, marker, result):
     held, other, waiting, independent = (marker + " " + label for label in ("held", "other", "waiting", "independent"))
     for prompt in (held, other):
         small.plan(prompt, holdAfterFirst=True, reply="正在生成。")
-    held_id, waiting_id = uuid.uuid4(), uuid.uuid4()
+    active = chat.client.infer([user_message(held)], MODEL)
+    pending = chat.client.infer([user_message(waiting)], MODEL)
     admitted, independent_data = Event(), Event()
     with ThreadPoolExecutor(max_workers=4) as pool:
-        a = pool.submit(chat.turn, MODEL, [user_message(held)], turn_id=held_id, failures=("cancelled",))
+        a = pool.submit(chat.consume, MODEL, active, failures=("cancelled",))
         b = pool.submit(chat.turn, MODEL, [user_message(other)], failures=())
         small.await_state(held, "first")
         small.await_state(other, "first")
-        c = pool.submit(chat.turn, MODEL, [user_message(waiting)], turn_id=waiting_id, admitted=admitted,
+        c = pool.submit(chat.consume, MODEL, pending, admitted=admitted,
                         failures=("cancelled",))
         require(admitted.wait(timeout=3), "Contending turn did not enter Chat")
         d = pool.submit(chat.turn, LARGE_MODEL, [user_message(independent)], first_data=independent_data, failures=())
         require(independent_data.wait(timeout=8) and all(small.receipt(prompt).get("state") == "first"
                 for prompt in (held, other)), "The independent 1.7B turn did not stream during 0.6B contention")
-        chat.cancel(waiting_id)
+        rejected(403, lambda: chat.run.peer.cancel(active.turn_id))
+        result["authorization"] = {"invalidKey": 401, "missingProject": 403, "peerStop": 403, "role": "operator"}
+        chat.client.cancel(pending.turn_id)
         waiting_result = c.result()
         require(waiting_result.get("reason") == "cancelled" and waiting_result["chunks"] == 0
                 and set(waiting_result["trace"]) == {"admitted"}
                 and not small.receipt(waiting) and not large.receipt(waiting),
                 "Contending 0.6B turn ran before a 0.6B Worker became available")
-        chat.cancel(held_id)
+        active.cancel()
         small.await_state(held, "cancelled")
         small.release(other)
         stopped, unaffected, separate = a.result(), b.result(), d.result()
@@ -583,14 +632,7 @@ def fixture_cases(chat, small, large, marker, result):
             "Model switch lost its conversation history")
     require(not any((large.receipt(initial), large.receipt(follow), small.receipt(switched))),
             "Provider observed a request for the other model")
-    try:
-        with request(chat.run.url + TURN_PATH + str(uuid.uuid4()),
-                     {"model": "unknown-model", "messages": [user_message(marker + " unknown")]}, chat.key, 5):
-            raise ProofFailure("Chat accepted an unknown model")
-    except urllib.error.HTTPError as error:
-        with error:
-            require(error.code == 400 and not error.headers.get("X-XA-Message-Id"),
-                    "Unknown model did not fail before admission")
+    rejected(400, lambda: chat.turn("unknown-model", [user_message(marker + " unknown")]))
     result["matching"] = {"initial": first, "followUp": second, "modelSwitch": third, "unknownModelStatus": 400}
 
     result["stage"] = "failure-trace"
@@ -719,6 +761,7 @@ def run_reference(args, result):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, required=True, help="Source staging product or verified extracted Preview")
+    parser.add_argument("--client-wheel", type=Path, help="Install a prebuilt XA LLM wheel (default: build locally)")
     parser.add_argument("--candidate-host", type=Path, help="Exercise the extracted Host kit through the local trusted gateway")
     parser.add_argument("--gateway-fixture", type=Path, default=Path(__file__).resolve().parents[2] / "distribution/server",
                         help="Directory containing staging_ingress (defaults to the source Preview fixture)")
@@ -736,10 +779,12 @@ def main():
     args.output.mkdir(parents=True, exist_ok=True)
     result = {"stage": "setup", "passed": False, "redis": {}}
     try:
-        if args.reference_fixture or args.secondary_provider_image:
-            run_reference(args, result)
-        else:
-            run_proof(args, result)
+        result["stage"] = "install-client"
+        with installed_client(args.client_wheel, result) as args.scripts:
+            if args.reference_fixture or args.secondary_provider_image:
+                run_reference(args, result)
+            else:
+                run_proof(args, result)
     except Exception as error:
         # Exceptions from HTTP, Docker and Preview may contain request details.
         result["failure"] = str(error) if isinstance(error, ProofFailure) else type(error).__name__

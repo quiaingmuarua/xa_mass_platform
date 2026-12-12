@@ -14,7 +14,8 @@ import chat_host_release as kit
 from candidate_host import trusted_gateway
 from preview_runtime import independent_ports, preview
 from redis_witness import RedisWitness, isolated_redis
-from run_provider_proof import ReferenceChat, await_ready, live_cases
+from run_provider_proof import ReferenceChat, await_ready, live_cases, prepare_consumers
+from client_install import installed_client
 
 
 def installed_proof(a, installed, manifest):
@@ -33,10 +34,13 @@ def installed_proof(a, installed, manifest):
                  not Path("/opt/xa-mass-llm-worker").exists(), "Installation proof requires a clean machine")
         with tempfile.TemporaryDirectory(prefix="chat-release-install-") as tmp:
             work = Path(tmp)
-            with isolated_redis(work, "redis:7.4.10") as (redis, url), RedisWitness(redis, {
-                    "input": marker, "gatewayCredential": creds[1]}, proof["redis"]), trusted_gateway(
-                    work, independent_ports(), creds, a.gateway_fixture) as gate, preview(a.root.resolve(), work, url, gateway=gate) as (module, run):
+            with installed_client(a.client_wheel, proof), isolated_redis(work, "redis:7.4.10") as (redis, url), RedisWitness(redis, {
+                    "input": marker, "gatewayCredential": creds[1]}, proof["redis"]) as monitor, trusted_gateway(
+                    work, independent_ports(), creds, a.gateway_fixture) as gate, preview(
+                    a.root.resolve(), work, url, gateway=gate, client_proof=True) as (module, run):
                 kit.need(set(run.processes) == {"server"}, "Unexpected Preview-managed Worker")
+                prepare_consumers(module, run, monitor)
+                proof["serverSha256"] = run.artifacts["server"]["sha256"]
                 trust = work / "trust.p12"
                 subprocess.run(["keytool","-importcert","-noprompt","-alias","fixture","-file",str(gate.ca_file),
                                 "-keystore",str(trust),"-storepass","changeit"],check=True,capture_output=True)
@@ -122,7 +126,7 @@ def consume(a):
 
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
-    for k in ("assets","output","root","receipt","gateway-fixture"):p.add_argument("--"+k,type=Path,required=True)
+    for k in ("assets","output","root","receipt","gateway-fixture","client-wheel"):p.add_argument("--"+k,type=Path,required=True)
     for k in ("version","commit"):p.add_argument("--"+k,required=True)
     for k in ("producer-attempt","run-id"):p.add_argument("--"+k,type=int,required=True)
     consume(p.parse_args())

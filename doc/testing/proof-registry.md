@@ -304,6 +304,12 @@ physical effects. State and permission edge cases remain Android Host tests.
 
 ## chat_provider
 
+- **Application consumer.** Build one [XA LLM wheel](../../xa-llm/client/README.md) and run its tests
+  in a fresh environment. Exercise the CLI against the single real model and the installed Python
+  API against both controlled models. Check invalid credentials, denied Project access and cross-user
+  Stop. Proof fixtures independently verify Worker binding, provider work, history, cancellation and
+  response integrity. Complete manual Proof reuses the producer's exact wheel for both real models.
+  Summaries include its version and SHA-256. The catalog lists configured models only.
 - **Primary Owner** is the [Chat Scenario](../../xa-llm/README.md#verification).
 - **SDK and Preview identity.** Candidate Preview builds the [application Host](../../xa-llm/README.md#run-both-real-models-locally)
   outside the checkout using the selected candidate SDK. The producer and both Chat consumers

@@ -154,6 +154,8 @@ def verify(args):
                    "--candidate-host", str(work / "host"), "--gateway-fixture", str(work / "gateway"),
                    "--provider-image", args.provider_image, "--secondary-provider-image", args.secondary_provider_image,
                    "--output", str(output)]
+        if args.client_wheel is not None:
+            command.extend(["--client-wheel", str(args.client_wheel.resolve())])
         write(summary, dict(inputs, passed=False, stage="start-runner"))
         result = subprocess.run(command)
         proof = read(summary)
@@ -178,6 +180,7 @@ def main():
     make.add_argument("--candidate", required=True, type=Path)
     check.add_argument("--preview-zip", required=True, type=Path)
     check.add_argument("--preview-receipt", required=True, type=Path)
+    check.add_argument("--client-wheel", type=Path, help="Reuse this wheel instead of building the local client")
     check.add_argument("--provider-image", default="xa-mass/chat-provider:qwen3-0.6b")
     check.add_argument("--secondary-provider-image", default="xa-mass/chat-provider:qwen3-1.7b")
     args = parser.parse_args()
