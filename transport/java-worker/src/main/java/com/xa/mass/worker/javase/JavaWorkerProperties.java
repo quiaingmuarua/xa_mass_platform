@@ -38,7 +38,7 @@ final class JavaWorkerProperties {
         return () -> WorkerDeliveryCodec.copyWorkerProperties(supplied.loadProperties());
     }
 
-    private static Map<String, String> complete(
+    static Map<String, String> complete(
             String clientWorkerKey,
             Map<?, ?> supplied
     ) {

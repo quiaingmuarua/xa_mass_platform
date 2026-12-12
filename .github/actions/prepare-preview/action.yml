@@ -1,5 +1,15 @@
 name: Prepare Preview archive
 description: Build and verify the Preview once and publish its exact bytes for this run.
+inputs:
+  sdk_attempt:
+    description: Original candidate SDK producer attempt
+    required: false
+  sdk_sha256:
+    description: Original SDK archive digest
+    required: false
+  standalone_sdk_version:
+    description: Build this SDK version in a standalone product workflow without a distribution producer
+    required: false
 outputs:
   artifact_name:
     description: Name of the verified archive artifact
@@ -16,14 +26,61 @@ outputs:
 runs:
   using: composite
   steps:
+    - name: Build the SDK input for a standalone manual product run
+      if: inputs.standalone_sdk_version != ''
+      id: standalone
+      shell: bash
+      env:
+        VERSION: ${{ inputs.standalone_sdk_version }}
+      run: |
+        [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+        ./gradlew :distribution:worker-sdk:distZip -PxaMassVersion="$VERSION" --console=plain
+        mkdir -p build/preview-sdk
+        sdk="xa-mass-worker-sdk-$VERSION.zip"
+        cp "distribution/worker-sdk/build/distributions/$sdk" build/preview-sdk/
+        sha=$(sha256sum "build/preview-sdk/$sdk" | cut -d' ' -f1)
+        jq -n --arg v "$VERSION" --arg c "$GITHUB_SHA" --arg name "$sdk" --arg sha "$sha" \
+          '{version:$v,gitCommit:$c,archives:{sdk:{name:$name,sha256:$sha}}}' > build/preview-sdk/candidate.json
+        echo "sha256=$sha" >> "$GITHUB_OUTPUT"
+    - uses: actions/download-artifact@v8.0.0
+      if: inputs.standalone_sdk_version == ''
+      with:
+        name: xa-mass-worker-sdk-${{ inputs.sdk_attempt }}
+        path: build/preview-sdk
+    - uses: actions/download-artifact@v8.0.0
+      if: inputs.standalone_sdk_version == ''
+      with:
+        name: distribution-candidate-${{ inputs.sdk_attempt }}
+        path: build/preview-sdk
+    - name: Build the application outside the platform checkout
+      shell: bash
+      env:
+        SDK_SHA256: ${{ inputs.sdk_sha256 || steps.standalone.outputs.sha256 }}
+        VERSION: ${{ inputs.standalone_sdk_version || env.XA_MASS_DISTRIBUTION_VERSION }}
+      run: |
+        input="$PWD/build/preview-sdk"
+        app=$(mktemp -d)
+        git archive HEAD xa-llm | tar -x -C "$app"
+        sdk="$input/xa-mass-worker-sdk-$VERSION.zip"
+        jq -e --arg sha "$SDK_SHA256" --arg commit "$GITHUB_SHA" --arg v "$VERSION" \
+          '.archives.sdk.sha256 == $sha and .gitCommit == $commit and .version == $v' "$input/candidate.json"
+        python "$app/xa-llm/run_consumer.py" build-host --sdk-zip "$sdk" --candidate "$input/candidate.json" \
+          --work-dir "$RUNNER_TEMP/xa-llm-build"
     - name: Verify the launcher and build the candidate Preview
       shell: bash
       run: |
         python -m pip install -r distribution/server/requirements-preview.txt
-        ./gradlew :distribution:server:previewLauncherTest :distribution:server:verifyPreviewArchive --console=plain
+        built="$RUNNER_TEMP/xa-llm-build"
+        ./gradlew :distribution:server:previewLauncherTest :distribution:server:verifyPreviewArchive --console=plain \
+          -PxaLlmCandidateJar="$built/host/llm-worker.jar" \
+          -PxaLlmCandidateSha256="$(jq -er '.sha256["llm-worker.jar"]' "$built/build-host.json")"
     - name: Stage the verified Preview and its receipt
       id: identity
       shell: bash
+      env:
+        SDK_ATTEMPT: ${{ inputs.sdk_attempt || github.run_attempt }}
+        SDK_SHA256: ${{ inputs.sdk_sha256 || steps.standalone.outputs.sha256 }}
+        VERSION: ${{ inputs.standalone_sdk_version || env.XA_MASS_DISTRIBUTION_VERSION }}
       run: |
         source_dir=distribution/server/build
         receipt="$source_dir/preview/archive-verification.json"
@@ -31,6 +88,9 @@ runs:
         mkdir -p build/ci-preview-candidate
         cp "$source_dir/distributions/xa-mass-scenario-preview-0.1.0-preview.zip" build/ci-preview-candidate/
         cp "$receipt" build/ci-preview-candidate/archive-verification.json
+        python .github/scripts/preview_host_origin.py --build "$RUNNER_TEMP/xa-llm-build" \
+          --input build/ci-preview-candidate --receipt build/ci-preview-candidate/archive-verification.json \
+          --commit "$GITHUB_SHA" --version "$VERSION" --sdk-attempt "$SDK_ATTEMPT" --sdk-sha256 "$SDK_SHA256"
         echo "sha256=$sha" >> "$GITHUB_OUTPUT"
     - uses: actions/upload-artifact@v7.0.1
       with:

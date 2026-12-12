@@ -35,7 +35,7 @@ def installed_proof(a, installed, manifest):
             work = Path(tmp)
             with isolated_redis(work, "redis:7.4.10") as (redis, url), RedisWitness(redis, {
                     "input": marker, "gatewayCredential": creds[1]}, proof["redis"]), trusted_gateway(
-                    work, independent_ports(), creds) as gate, preview(a.root.resolve(), work, url, gateway=gate) as (module, run):
+                    work, independent_ports(), creds, a.gateway_fixture) as gate, preview(a.root.resolve(), work, url, gateway=gate) as (module, run):
                 kit.need(set(run.processes) == {"server"}, "Unexpected Preview-managed Worker")
                 trust = work / "trust.p12"
                 subprocess.run(["keytool","-importcert","-noprompt","-alias","fixture","-file",str(gate.ca_file),
@@ -116,13 +116,13 @@ def consume(a):
     proof=installed_proof(a,installed,m)
     ids={k:proof["providers"][model]["imageId"] for k,(model,_,_) in kit.MODELS.items()}
     result=dict(passed=True,gitCommit=a.commit,version=a.version,files=hashes,proof=m["proof"],
-                jarSha256=proof["hostJarSha256"],images=ids)
+                jarSha256=proof["hostJarSha256"],images=ids,hostBuild=source["hostBuild"])
     (a.output/"release-proof.json").write_bytes(kit.encoded(result)+b"\n")
 
 
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
-    for k in ("assets","output","root","receipt"):p.add_argument("--"+k,type=Path,required=True)
+    for k in ("assets","output","root","receipt","gateway-fixture"):p.add_argument("--"+k,type=Path,required=True)
     for k in ("version","commit"):p.add_argument("--"+k,required=True)
     for k in ("producer-attempt","run-id"):p.add_argument("--"+k,type=int,required=True)
     consume(p.parse_args())

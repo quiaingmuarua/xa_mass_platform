@@ -341,9 +341,21 @@ tasks.register('stagePreviewHost', Sync) {
 
 tasks.register('stagePreviewChat', Sync) {
     def chat = project(':scenarios:chat-jvm')
-    dependsOn chat.tasks.named('chatWorkerJar'), 'stagePreviewChatUpstream'
+    def candidate = providers.gradleProperty('xaLlmCandidateJar')
+    dependsOn 'stagePreviewChatUpstream'
+    if (candidate.isPresent()) {
+        def jar = file(candidate.get())
+        def expected = providers.gradleProperty('xaLlmCandidateSha256').get()
+        inputs.property('candidateSha256', expected)
+        from(jar) { rename { 'llm-worker.jar' } }
+        doFirst {
+            if (!jar.isFile() || java.security.MessageDigest.getInstance('SHA-256').digest(jar.bytes).encodeHex().toString() != expected)
+                throw new GradleException('Candidate Host JAR is missing or differs from its build receipt')
+        }
+    } else {
+        from(chat.tasks.named('chatWorkerJar'))
+    }
     into previewDirectory.map { it.dir('chat-worker') }
-    from(chat.tasks.named('chatWorkerJar'))
     from(rootProject.file('xa-llm/worker-host/worker.example.json'))
 }
 

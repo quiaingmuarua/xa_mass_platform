@@ -47,6 +47,15 @@ is not runtime Handler registration and cannot override management events.
 
 ## Worker Assembly
 
+A Java 21 consumer that owns its delivery connection can use
+`JavaWorker.openPreparation(runtime, group, clientKey, declaredProperties, transport, timeout, credential)`.
+Use the returned object in try-with-resources. Its `properties()` contains an immutable complete
+snapshot including the reserved registration key, suitable for reporting on the verified connection.
+`prepare()` returns the existing prepared endpoint or cooldown result. Closing cancels outstanding
+Prepare calls and releases their HTTP resources. The caller owns any subsequent endpoint connection.
+Optional gateway credentials require HTTPS and a same-origin WSS endpoint. This entry is available
+in candidate SDKs built from this change. The published v4.19.0 SDK retains its original API.
+
 ```java
 JavaWorker worker = JavaWorker.create(
         URI.create("http://127.0.0.1:18082"),
