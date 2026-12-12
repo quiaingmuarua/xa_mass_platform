@@ -4,7 +4,7 @@ The consumer is the [installed Python package](../client/README.md). Pass `--cli
 to select a wheel or let the local runner build one with pip. Each run installs it in
 a fresh virtual environment. The single-model case uses the CLI from a temporary directory
 with only that environment on PATH. Dual-model cases use its Python API. Proof setup issues
-temporary operator keys in the isolated Preview. The controlled case checks invalid keys,
+temporary operator keys in the isolated Runtime. The controlled case checks invalid keys,
 missing Project grants and an attempted Stop by another authorized user. Administrative
 calls are reserved for setup, resource observation and fault injection.
 
@@ -22,7 +22,7 @@ emit text and `[DONE]`, then uses prompt counters to confirm that a scheduled Ch
 inference. The runner checks a `complete` event against the delivered UTF-8 text and the applicable
 Worker ID. A `deadline` or `upstream_failed` event after observed inference is recorded as incomplete.
 
-The Redis command witness starts before Preview startup. Its transient Lua control and final
+The Redis command witness starts before each Runtime. Its transient Lua control and final
 ordered fence check the observation of the synthetic Chat input and test credential. The
 summary contains the installed client identity, model image ID, observed trace stages, terminal verdict, counts and timings. In CI it
 is uploaded with the receipt for the verified Preview ZIP. Each run cleans its private
@@ -119,13 +119,34 @@ upstream requests. Recovery requires a completed turn on each expected replica. 
 available candidates or any bound execution still has to satisfy its full receipt contract.
 The complete manual lane runs both real models through the same installed bytes.
 
+## Standard Runtime deployment
+
+The [independent application command](../README.md#run-both-real-models-locally)
+uses the standard Runtime ZIP. PR coverage adds `standard/summary.json` beside the
+existing Preview proofs. The shared Runtime starts with a private users file,
+consumer-business inputs and the packaged XA LLM overlay. It uses the ZIP's
+Nginx renderer. Verify `zeroWorkers`, `sharedIdentity`, the two existing catalogs,
+and `otherGroupIsolated`. A separate Basic Worker advertises the same model property
+in the business Group while all Chat turns must bind to the Provider Group.
+
+The controlled run stops the Host before inference, checks the other applications
+and restarts it without the status file. Compare `originalWorkerIds` to the three
+`matching` receipts. The `recovery` times record observations since Host restart
+in milliseconds for verified connections, visible properties and the first binding.
+They do not measure recovery under repeated restarts of an active pool.
+`contention.prefixBeforeStop` requires a prefix at the HTTPS client while the
+upstream is still held. Preview keeps its separate disconnect and key rotation proofs.
+
 ## Released Host
 
-Install the [standalone Host release](../../distribution/server/RELEASE-4.19.md) on the Worker machine.
+Use the [two-machine deployment guide](../deployment/README.md) for a Provider-capable kit.
+The original [4.19 release](../../distribution/server/RELEASE-4.19.md) used Basic.
 The `Chat Release Consumer` loads both published-format image archives on a fresh runner and
 installs the JAR with `--provider-access-key-file`. It verifies the private file permissions,
 the Host's `authenticationMode` and real dispatch to both models. The consumer's proof binds the
-asset hashes to the verified Preview, commit and original producing attempt.
+asset hashes to the standard Runtime, SDK, client wheel and verified Preview Host,
+including the commit and each original producing attempt. Only the standard
+Runtime ZIP supplies the executing Server.
 Successful runs publish `xa-mass-chat-release-proof-<attempt>` for promotion.
 If the consumer fails after starting, look for its safe stage and observations in
 `xa-mass-chat-release-diagnostics-<attempt>`. Its only file is `summary.json`.

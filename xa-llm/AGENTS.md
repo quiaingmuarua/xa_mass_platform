@@ -14,6 +14,12 @@ Python 客户端与 CLI 归 [client](client/README.md)，图形调试入口归 w
 
 供给端归 [worker-host](README.md#standalone-worker-host)。Host 用固定 Provider Key 加入部署指定的唯一供给组，受信 Basic 部署单独保留。一个组只使用一种远程准入方式。身份由 Runtime 按 scope、Group、Provider 用户和注册键确认。轮换同一用户的 Key 不更换身份，跨用户或跨认证方式不承接旧 ID。不改写 Redis 身份映射。
 
+## 两端部署
+
+[部署输入和两端操作](deployment/README.md)由应用维护，Distribution 将其原样装入标准 Runtime ZIP。平台机用 consumer 配置增量启用应用，Boot 装配同一 JVM，Console 共用原登录和授权。资源机独立安装 Host 并主动连接平台 Worker 入口。应用负责模型与资源语义，平台管理用户、授权和网关，资源机保管注册凭据、模型地址及上游密钥。任何一端都不远程管理另一端进程。
+
+部署验收从标准 ZIP 启动，保留 Preview 的开发回归。核对两类制品时分开记录 Runtime 的 Server JAR 来源和 Preview 的候选 Host 来源。首次绑定、连接和属性可见是三个独立观测点。生产环境变更需要单独授权。
+
 ## 从故障找到 Owner
 
 - 选错模型，先对照 Chat 请求、模型查询和 Worker 实际声明。只有通用资源查询表达不了需求时，才把具体用例交给 Matching Owner。

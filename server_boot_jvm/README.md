@@ -49,6 +49,12 @@ configurations. Its programmatic Project owns turn submission and requires the
 Chat event and the Group's enabled Pool and query function. Preview delivery
 starts the independently configured Chat Workers and the local fake upstream.
 
+The [XA LLM deployment overlay](../xa-llm/deployment/README.md) explicitly enables
+Chat and its model TargetPool on the consumer profile. It uses the shared
+`runtime-websocket` Adapter and the same Console and user directory as the
+other Projects. No external Host is needed for Boot readiness. Registration
+and dispatch are exercised separately through the standard Runtime archive.
+
 The [combined consumer example](../distribution/server/src/main/dist/examples/consumer-business/README.md)
 supplies both businesses without repeating their enabled defaults. Existing raw
 consumer deployments must explicitly set both switches to `false`; single-business

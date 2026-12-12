@@ -631,8 +631,10 @@ correctness or a performance improvement; retain each claim's own evidence.
 
 The [Chat Provider proof](xa-llm/acceptance/README.md) exercises the verified Preview ZIP
 over HTTP/SSE. CI covers controlled two-model Matching, cross-Worker context, contention and Stop,
-and a scheduled turn on a pinned real Qwen3 0.6B Provider. The manual two-model run checks both real
-Providers and stop-one isolation. The runner checks completion receipts and records actual
+and a scheduled turn on a pinned real Qwen3 0.6B Provider. Chat Provider also boots the standard
+Runtime ZIP with the shared business and XA LLM inputs. Its controlled test checks Group isolation
+and Host restart over the two TLS origins. The manual two-model run uses the same standard Runtime
+candidate and a fresh systemd installation to check both real Providers and stop-one isolation. The runner checks completion receipts and records actual
 incomplete outcomes. Its isolated Redis witness checks synthetic inputs and test credentials.
 Browser interaction is a developer check. Use the [short SSE proof](#internal-short-sse-scenario)
 for the generic transport and lifecycle assertions.

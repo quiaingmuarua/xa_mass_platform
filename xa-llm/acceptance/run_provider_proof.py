@@ -24,6 +24,8 @@ from preview_runtime import independent_ports
 from candidate_host import CandidateHost, worker_gateway, digest as file_digest
 from client_install import cli, installed_client
 from redis_witness import RedisWitness, free_port, isolated_redis
+from archives import runtime_inputs, verified_runtime
+from standard_runtime import standard_runtime, other_business_worker
 
 MODEL = "qwen3-0.6b"
 LARGE_MODEL = "qwen3-1.7b"
@@ -346,6 +348,7 @@ class ReferenceChat:
     def __init__(self, module, run):
         self.module, self.run = module, run
         self.client = run.consumer
+        self.recovery = None
         workers = run.chat_workers
         require(set(workers) == {"alpha", "beta", "gamma"} and len(set(workers.values())) == 3,
                 "Expected three distinct reference Worker identities")
@@ -383,7 +386,15 @@ class ReferenceChat:
             if admitted is not None:
                 admitted.set()
             provider_id = "provider-a" if model == MODEL else "provider-b"
-            checked = check_chat_events(((e.type, e.payload) for e in turn), self.worker_ids[model], started,
+
+            def events():
+                for e in turn:
+                    if self.recovery and e.type == "trace" and e.payload["stage"] == "worker_bound":
+                        origin, times = self.recovery
+                        times.setdefault("firstBindingMillis", round((time.monotonic() - origin) * 1000))
+                    yield e.type, e.payload
+
+            checked = check_chat_events(events(), self.worker_ids[model], started,
                                         provider_id=provider_id, first_data=first_data, failure_reasons=failures)
             require(checked["outcome"] == turn.result.outcome and checked.get("reason") == turn.result.reason,
                     "Consumer verdict disagrees with checked events")
@@ -452,6 +463,57 @@ def controlled_provider(root, work, model, key):
         yield f"http://127.0.0.1:{port}", control
     finally:
         control.stop()
+
+
+@contextmanager
+def deployed_application(args, work, markers, result, runtime):
+    with standard_runtime(args, work, markers, result, runtime) as (api, run, witness, gate, basic):
+        consumer = prepare_consumers(api, run, witness, check_grants=True)
+        run.check_access(consumer, result)
+        supplier = prepare_supplier(api, run, witness)
+        result["authenticationMode"] = "provider"
+        yield api, run, gate, supplier, basic
+        run.check_businesses()
+        result["stage"] = "cleanup"
+
+
+@contextmanager
+def standard_host(args, work, roots, keys, marker, result, runtime):
+    markers = {"input": marker, "credential0": keys[MODEL], "credential1": keys[LARGE_MODEL]}
+    with deployed_application(args, work, markers, result, runtime) as (api, run, gate, supplier, basic), ExitStack() as stack:
+        result["stage"] = "standalone-host"
+        host = CandidateHost(work, args.candidate_host, gate, supplier, roots, keys, api, run)
+        result["hostJarSha256"] = file_digest(host.jar)
+        result["schedulingAfterConnect"] = [host.scheduling]
+        stack.callback(host.stop)
+        if args.reference_fixture:
+            stack.enter_context(other_business_worker(host, gate, basic))
+        host.start_host(preserve=False)
+        ids = host.connected()
+        chat = ReferenceChat(api, run)
+        result["modelByWorkerId"] = chat.await_properties()
+        if args.reference_fixture:
+            result["stage"] = "independent-restart"
+            host.stop_and_observe(ids)
+            run.check_businesses()
+            require(chat.client.models().enabled, "Host stop disabled the application")
+            result["originalWorkerIds"] = ids
+            times = result["recovery"] = {}
+            start = time.monotonic()
+
+            def observe_recovery():
+                times["connectedMillis"] = round((time.monotonic() - start) * 1000)
+                require(chat.await_properties() == result["modelByWorkerId"], "Restart changed model properties")
+                times["propertiesMillis"] = round((time.monotonic() - start) * 1000)
+
+            host.start_host(preserve=False)
+            require(host.connected(on_connected=observe_recovery) == ids, "Restart changed identities")
+            chat.recovery = (start, times)
+        yield chat
+        if args.reference_fixture:
+            executed = {item["workerId"] for item in result["matching"].values() if isinstance(item, dict)}
+            require(executed == set(ids.values()), "Wrong Worker cohort after restart")
+            result["otherGroupIsolated"] = True
 
 
 @contextmanager
@@ -668,12 +730,14 @@ def fixture_contention(chat, small, large, marker, result):
         small.plan(prompt, holdAfterFirst=True, reply="正在生成。")
     active = chat.client.infer([user_message(held)], MODEL)
     pending = chat.client.infer([user_message(waiting)], MODEL)
-    admitted, independent_data = Event(), Event()
+    admitted, independent_data, visible = Event(), Event(), Event()
     with ThreadPoolExecutor(max_workers=4) as pool:
-        a = pool.submit(chat.consume, MODEL, active, failures=("cancelled",))
+        a = pool.submit(chat.consume, MODEL, active, failures=("cancelled",), first_data=visible)
         b = pool.submit(chat.turn, MODEL, [user_message(other)], failures=())
         small.await_state(held, "first")
         small.await_state(other, "first")
+        require(visible.wait(timeout=3) and not a.done() and small.receipt(held).get("state") == "first",
+                "The client did not receive streamed text while the upstream was held")
         c = pool.submit(chat.consume, MODEL, pending, admitted=admitted,
                         failures=("cancelled",))
         require(admitted.wait(timeout=3), "Contending turn did not enter Chat")
@@ -695,7 +759,7 @@ def fixture_contention(chat, small, large, marker, result):
         require(stopped.get("reason") == "cancelled" and stopped["chunks"] > 0,
                 "Stop did not terminate the exact in-flight stream")
         require(small.receipt(other).get("state") == "completed", "Stop affected the other 0.6B stream")
-    result["contention"] = {"waiting": waiting_result, "stopped": stopped, "unaffected": unaffected,
+    result["contention"] = {"prefixBeforeStop": True, "waiting": waiting_result, "stopped": stopped, "unaffected": unaffected,
                             "independent": separate, "independentDataDuringContention": True}
 
 
@@ -804,11 +868,21 @@ def run_reference(args, result):
     keys = {model: "chat-provider-" + secrets.token_hex(16) for model in (MODEL, LARGE_MODEL)}
     with tempfile.TemporaryDirectory(prefix="xa-chat-reference-") as directory, ExitStack() as stack:
         work = Path(directory)
-        root = args.root.resolve()
+        runtime = None
+        if args.runtime_zip:
+            result["stage"] = "verify-runtime"
+            runtime = verified_runtime(args, work / "runtime")
+        root = args.root.resolve() if args.root else Path(__file__).resolve().parents[1] / "providers"
         if args.reference_fixture:
             roots, controls = {}, {}
             for model in keys:
                 roots[model], controls[model] = stack.enter_context(controlled_provider(root, work / model, model, keys[model]))
+            if runtime:
+                with standard_host(args, work, roots, keys, marker, result, runtime) as chat:
+                    fixture_cases(chat, controls[MODEL], controls[LARGE_MODEL], marker, result)
+                    require("firstBindingMillis" in result["recovery"], "No post-restart binding")
+                result.update(stage="complete", passed=True)
+                return
             if args.candidate_host:
                 # Identity migration exercises a persistent set of three old registrations.
                 # The independently installed Host starts in a fresh scope with its own keys.
@@ -852,14 +926,19 @@ def run_reference(args, result):
                 memory = docker("stats", "--no-stream", "--format", "{{.MemUsage}}", container).split(" / ", 1)[0]
                 result["providers"][model] = {"imageId": image_id, "coldStartMillis": cold_start,
                                               "warmupChunks": chunks, "idleMemory": memory, "slots": slots}
-            with reference_preview(args, work, roots, keys, marker, result) as chat:
+            assembly = (standard_host(args, work, roots, keys, marker, result, runtime) if runtime else
+                        reference_preview(args, work, roots, keys, marker, result))
+            with assembly as chat:
                 live_cases(chat, roots, containers, marker, result)
     result.update(stage="complete", passed=True)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--root", type=Path, required=True, help="Source staging product or verified extracted Preview")
+    parser.add_argument("--root", type=Path, help="Source staging product or verified extracted Preview")
+    runtime_inputs(parser, required=False)
+    parser.add_argument("--commit")
+    parser.add_argument("--version")
     parser.add_argument("--client-wheel", type=Path, help="Install a prebuilt XA LLM wheel (default: build locally)")
     parser.add_argument("--candidate-host", type=Path, help="Exercise the extracted Host kit through the local trusted gateway")
     parser.add_argument("--gateway-fixture", type=Path, default=Path(__file__).resolve().parents[2] / "distribution/server",
@@ -871,6 +950,10 @@ def main():
     parser.add_argument("--redis-image", default="redis:7.4.10")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
+    if bool(args.root) == bool(args.runtime_zip) or bool(args.candidate) != bool(args.runtime_zip):
+        parser.error("Specify a Preview --root or a --runtime-zip and --candidate pair")
+    if args.runtime_zip and not args.candidate_host:
+        parser.error("Standard Runtime requires the independent Host")
     if args.reference_fixture == bool(args.provider_image):
         parser.error("Specify --provider-image or --reference-fixture")
     if args.candidate_host and not (args.reference_fixture or args.secondary_provider_image):

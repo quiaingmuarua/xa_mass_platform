@@ -328,12 +328,21 @@ physical effects. State and permission edge cases remain Android Host tests.
   The controlled run checks legacy registrations, restart with a removed status file, one Provider
   starting late and one replica disconnecting. Evidence includes the exercised JAR digest, admitted
   model properties, verified Worker IDs and observed terminals.
+- **Standard deployment.** [Shared consumer proof](../../xa-llm/acceptance/README.md#standard-runtime-deployment)
+  boots the verified Runtime ZIP with its packaged examples, ingress and Console.
+  Require both existing business catalogs, zero initial Chat Workers, shared user
+  access and denied cross-origin operations. A live Basic Worker in the other Group
+  advertises the same model. All three original Provider IDs must serve fresh requests
+  after Host restart. Observe connection, properties and first binding separately,
+  then require a visible HTTPS prefix before Stop and an unaffected peer.
 - **Release delivery.** Complete manual Proof packages the exact candidate Host JAR with the
   single-machine installer. Chat Release Consumer downloads both image archives onto a fresh
-  runner and runs the same dual model workload. Its small receipt identifies the hashes promoted
+  runner and runs the dual model workload against the standard consumer Runtime.
+  Bind the Runtime ZIP and Server JAR, SDK, Preview Host, installed wheel and two images
+  to their original producers. Its small receipt identifies the hashes promoted
   to the [Host release](../../distribution/server/RELEASE-4.19.md). Failed runs can retain a
   separate [diagnostic summary](../../xa-llm/acceptance/README.md#released-host) for investigation.
-- **Required evidence.** Both HTTP/SSE runs consume the same verified Preview candidate. The
+- **Required evidence.** The two Preview regressions consume the same verified Preview candidate. The
   controlled two-model run observes all three Workers' admitted model properties, exact Worker
   selection, cross-Worker history, an independent 1.7B turn during 0.6B contention and isolated
   Stop. The Chat SSE trace identifies the bound Worker, Provider status or observed failure

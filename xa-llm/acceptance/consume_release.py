@@ -11,10 +11,8 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(ROOT / "xa-llm/worker-host/packaging"))
 import chat_host_release as kit
-from candidate_host import worker_gateway
-from preview_runtime import independent_ports, preview
-from redis_witness import RedisWitness, isolated_redis
-from run_provider_proof import ReferenceChat, await_ready, live_cases, prepare_consumers, prepare_supplier
+from archives import runtime_inputs, verified_runtime
+from run_provider_proof import ReferenceChat, await_ready, live_cases, deployed_application
 from client_install import installed_client
 
 
@@ -33,14 +31,11 @@ def installed_proof(a, installed, manifest):
                  not Path("/opt/xa-mass-llm-worker").exists(), "Installation proof requires a clean machine")
         with tempfile.TemporaryDirectory(prefix="chat-release-install-") as tmp:
             work = Path(tmp)
-            with installed_client(a.client_wheel, proof), isolated_redis(work, "redis:7.4.10") as (redis, url), RedisWitness(redis, {
-                    "input": marker}, proof["redis"]) as monitor, worker_gateway(
-                    work, independent_ports(), a.gateway_fixture) as gate, preview(
-                    a.root.resolve(), work, url, gateway=gate, client_proof=True) as (module, run):
-                kit.need(set(run.processes) == {"server"}, "Unexpected Preview-managed Worker")
-                prepare_consumers(module, run, monitor)
-                supplier = prepare_supplier(module, run, monitor)
-                proof["serverSha256"] = run.artifacts["server"]["sha256"]
+            proof["stage"] = "verify-runtime"
+            runtime = verified_runtime(a, work / "runtime")
+            with installed_client(a.client_wheel, proof), deployed_application(
+                    a, work, {"input": marker}, proof, runtime) as (module, run, gate, supplier, _):
+                proof["stage"] = "install"
                 trust = work / "trust.p12"
                 subprocess.run(["keytool","-importcert","-noprompt","-alias","fixture","-file",str(gate.ca_file),
                                 "-keystore",str(trust),"-storepass","changeit"],check=True,capture_output=True)
@@ -123,7 +118,7 @@ def consume(a):
     with zipfile.ZipFile(archive) as z:z.extractall(a.output)
     installed=a.output/archive.stem
     for n in ("llm-worker.jar","worker.example.json"):
-        kit.need(kit.file_hash(a.root/"chat-worker"/n)==m["sha256"][n],"Host and consumed Preview bytes differ")
+        kit.need(kit.file_hash(a.preview_root/"chat-worker"/n)==m["sha256"][n],"Host and consumed Preview bytes differ")
     hashes={archive.name:kit.file_hash(archive)}; ids={}
     for key,im in m["images"].items():
         path=a.assets/im["asset"]
@@ -132,15 +127,19 @@ def consume(a):
                  "Release proof must load into a fresh store")
         hashes[path.name]=im["sha256"]
     proof=installed_proof(a,installed,m)
+    kit.need(proof["runtime"]["producerAttempt"] == source["hostBuild"]["sdkProducerAttempt"],
+             "Runtime and SDK came from different candidate producers")
     ids={k:proof["providers"][model]["imageId"] for k,(model,_,_) in kit.MODELS.items()}
     result=dict(passed=True,gitCommit=a.commit,version=a.version,files=hashes,proof=m["proof"],
-                jarSha256=proof["hostJarSha256"],images=ids,hostBuild=source["hostBuild"])
+                jarSha256=proof["hostJarSha256"],images=ids,hostBuild=source["hostBuild"],
+                runtime=proof["runtime"],client=dict(proof["client"],producerAttempt=a.producer_attempt))
     (a.output/"release-proof.json").write_bytes(kit.encoded(result)+b"\n")
 
 
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
-    for k in ("assets","output","root","receipt","gateway-fixture","client-wheel"):p.add_argument("--"+k,type=Path,required=True)
+    runtime_inputs(p)
+    for k in ("assets","output","preview-root","receipt","gateway-fixture","client-wheel"):p.add_argument("--"+k,type=Path,required=True)
     for k in ("version","commit"):p.add_argument("--"+k,required=True)
     for k in ("producer-attempt","run-id"):p.add_argument("--"+k,type=int,required=True)
     consume(p.parse_args())

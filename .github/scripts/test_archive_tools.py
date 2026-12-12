@@ -49,6 +49,8 @@ class ArchiveToolsTest(unittest.TestCase):
                for name in tools.BATCH_CHECK_EXAMPLES},
             **{"examples/messages/" + name: ("{}" if name.endswith(".json") else "fixture")
                for name in tools.MESSAGES_EXAMPLES},
+            **{"examples/xa-llm/" + name: ("{}" if name.endswith(".json") else "fixture")
+               for name in tools.LLM_EXAMPLES},
             **{"examples/consumer-business/" + name: ("{}" if name.endswith(".json") else "fixture")
                for name in tools.CONSUMER_BUSINESS_EXAMPLES},
             **{"examples/staging-ingress/" + name: ("{}" if name.endswith(".json") else "fixture")
@@ -222,6 +224,7 @@ class ArchiveToolsTest(unittest.TestCase):
         original = self.runtime_files()
         for directory, examples in (("batch-checks", tools.BATCH_CHECK_EXAMPLES), ("messages", tools.MESSAGES_EXAMPLES),
                                     ("consumer-business", tools.CONSUMER_BUSINESS_EXAMPLES),
+                                    ("xa-llm", tools.LLM_EXAMPLES),
                                     ("staging-ingress", tools.STAGING_INGRESS_EXAMPLES)):
             for name in examples:
                 with self.subTest(missing=directory + "/" + name):
@@ -239,6 +242,8 @@ class ArchiveToolsTest(unittest.TestCase):
                 tools.verify_runtime(self.archive("server-runtime", {**original, "examples/consumer-business/" + filename: "{}"}), self.version)
         with self.assertRaisesRegex(ValueError, "application configuration"):
             tools.verify_runtime(self.archive("server-runtime", {**original, "examples/consumer-business/application.yaml": "fixture"}), self.version)
+        with self.assertRaisesRegex(ValueError, "runtime data"):
+            tools.verify_runtime(self.archive("server-runtime", {**original, "examples/xa-llm/provider.key": "private"}), self.version)
         for filename in ("run.py", "examples/staging-ingress/extra.py", "examples/staging-ingress/staging_ingress/proof.py"):
             with self.subTest(unexpected_python=filename), self.assertRaisesRegex(ValueError, "Python production"):
                 tools.verify_runtime(self.archive("server-runtime", {**original, filename: "fixture"}), self.version)
