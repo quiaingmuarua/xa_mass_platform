@@ -181,7 +181,7 @@ class ProofAssertionsTest(unittest.TestCase):
 
 
 class PoolSelectionTest(unittest.TestCase):
-    def fixture(self, us_country="US", sms_rpc_state="running-initial", pool="messaging", wrong_group=False):
+    def fixture(self, us_country="US", unexpected_rpc=False, pool="messaging", wrong_group=False):
         workers = {f"{app}-{country}-{i}": {"workerId": f"{app}-{country}-{i}", "workerGroupId": app + "-sim", "country": country}
                    for app in ("demo", "app-a", "app-b") for country in ("CN", "US", "GB") for i in range(4)}
         run = SimpleNamespace(url="server", host="host", input_workers_by_id=workers, check=lambda: None)
@@ -192,14 +192,13 @@ class PoolSelectionTest(unittest.TestCase):
             requests.append((path, body))
             if path == "/api/v1/messages/catalog":
                 return {"applications": applications}
-            if path in ("/api/v1/projects/sms", "/api/v1/projects/messages", "/api/v1/projects/batch-checks"):
+            if path in ("/api/v1/projects/messages", "/api/v1/projects/batch-checks"):
                 project = path.rsplit("/", 1)[-1]
-                apps = applications[:1] if project == "sms" else applications
-                return {"workerGroupIds": [app["workerGroupId"] for app in apps]}
-            if path in tuple(f"/api/v1/projects/{project}/tasks?limit=100" for project in ("sms", "messages", "batch-checks")):
+                return {"workerGroupIds": [app["workerGroupId"] for app in applications]}
+            if path in tuple(f"/api/v1/projects/{project}/tasks?limit=100" for project in ("messages", "batch-checks")):
                 project = path.split("/")[4]
-                rows = [{"taskId": "sms-shared", "scoreBand": sms_rpc_state,
-                         "task": {"idleDisposition": "PARK_WHEN_IDLE", "workerGroupId": "demo-sim"}}] if project == "sms" else []
+                rows = [{"taskId": "unexpected-rpc", "scoreBand": "running-initial",
+                         "task": {"idleDisposition": "PARK_WHEN_IDLE", "workerGroupId": "demo-sim"}}] if unexpected_rpc else []
                 return {"truncated": False, "tasks": rows + (list(tasks.values()) if project == "messages" else [])}
             if path == "/api/v1/messages/tasks" and body is not None:
                 identity = body["requestId"]
@@ -238,11 +237,10 @@ class PoolSelectionTest(unittest.TestCase):
                 patch.object(proof, "upload_recipients", side_effect=lambda base, task, recipients: http(base, f"/api/v1/messages/tasks/{task}/recipients:import", recipients)), \
                 patch.object(proof, "campaign_messages", side_effect=lambda run, value: messages[value["taskId"]]), \
                 patch.object(proof, "lab_message", side_effect=lambda run, message: dict(message)), \
-                patch.object(proof, "all_pages", return_value=[]), \
-                patch.object(proof, "sms_create", side_effect=AssertionError("Pool proof created SMS demand")):
+                patch.object(proof, "all_pages", return_value=[]):
             return proof.pool_selection(run)
 
-    def test_all_applications_keep_real_group_country_oracles_without_sms_or_phone(self):
+    def test_all_applications_keep_real_group_country_oracles_without_targeted_phone(self):
         run, http, messages, requests = self.fixture()
         result = self.execute(run, http, messages)
         self.assertTrue(result["passed"])
@@ -270,9 +268,9 @@ class PoolSelectionTest(unittest.TestCase):
         with self.assertRaisesRegex(AssertionError, "crossed application Group"):
             self.execute(run, http, messages)
 
-    def test_active_sms_rpc_task_rejects_fixture_before_submission(self):
-        run, http, messages, requests = self.fixture(sms_rpc_state="running")
-        with self.assertRaisesRegex(AssertionError, "SMS RPC Task became active"):
+    def test_finite_project_rpc_task_rejects_fixture_before_submission(self):
+        run, http, messages, requests = self.fixture(unexpected_rpc=True)
+        with self.assertRaisesRegex(AssertionError, "long-lived RPC Task"):
             self.execute(run, http, messages)
         self.assertFalse(messages)
         self.assertTrue(all(body is None for _, body in requests))

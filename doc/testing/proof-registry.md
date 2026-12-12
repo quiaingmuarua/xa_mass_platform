@@ -131,6 +131,8 @@ archive/expiry proof and SMS business claims remain separate.
 
 ## runtime_boundary
 
+A Java Worker retains its original Reporter while a Server process exits and a replacement starts on the same Redis scope. A fresh direct echo verifies the new connection before the Worker produces its next observation. The original Task/Item receives it with one Handler execution.
+
 The [internal short SSE Scenario](../../scenarios/short-sse-jvm/README.md) runs six named
 source acceptance cases against an isolated Runtime, Redis, WebSocket Worker and controlled upstream.
 The independent HTTP caller verifies first-event delivery while the Handler is still running,
@@ -348,8 +350,8 @@ finite scenario within this lane.
 | --- | --- |
 | Documentation delivery | The shared-products `functional` scenario checks the documentation entry, first-task page and local assets against the freshly extracted Preview ZIP (and local source runs). It compares the served bytes and build identity and requires 404 for missing resources. |
 | Consumer business defaults | Consumer loads Batch Checks and Messages from valid external configuration without explicit enable overrides. Zero-Worker startup permits Catalog and finite input operations without creating Worker processes or implicit business Tasks; later Java Workers exercise both business paths and retained configuration/data. SMS is not assembled. Single-business and raw consumer fixtures explicitly disable unused businesses and retain their original isolation assertions. |
-| Shared business execution | SMS and Messages capability share actual Workers through explicit generic Task/workerId controls with empty supply. Product Messages creates application-bound Tasks using Messaging Pool only; three-Group US/ANY execution proves actual application/Group/country relationships while only the explicitly prepared shared SMS RPC Task remains INITIAL and Messages/Batch Checks have no preprovisioned RPC Tasks. Text Workers confirm sends without automatic receipts; explicitly configured lab-json fixtures retain strict JSON rejection. No competing-supply fairness claim is made. |
-| Later observations and uncertainty | Receipts remain correlated after Task completion/closure and duplicate or reordered feedback. The same Worker that served SMS and Messages loses its held receipt on stop. After restart, the old Task retains its result, old recipient actions are rejected, and a fresh send on that Worker reaches DELIVERED. Partial real append leaves submission uncertain without approval/recreation. A delayed execution Result cannot erase a newer recipient reply. |
+| Shared business execution | A generic finite probe and a held Messages receipt share an inventory-selected Worker. The Host records which replica completed the probe. Product Messages creates application-bound Tasks using Messaging Pool only; three-Group US/ANY execution proves actual application/Group/country relationships while Messages/Batch Checks have no preprovisioned RPC Tasks. Text Workers confirm sends without automatic receipts; explicitly configured lab-json fixtures retain strict JSON rejection. No competing-supply fairness claim is made. |
+| Later observations and uncertainty | Receipts remain correlated after Task completion/closure and duplicate or reordered feedback. The same Worker loses its held receipt on stop. After restart, the old Task retains its result, old recipient actions are rejected, and a fresh send on that Worker reaches DELIVERED. Partial real append leaves submission uncertain without approval/recreation. A delayed execution Result cannot erase a newer recipient reply. |
 | Bounded optional observations | Reporter/observation/held/callback capacity does not gate confirmed sending. Short-window HTTP/Worker fixtures prove expiration and continued work; this does not extend Item retention or create reliable receipts. |
 | Explicit Messages sending | Optional messages-send-100k workload verifies 105000 messages and 51 Tasks through independent receiver acceptance fingerprints, complete Results and Item states, without receipts. It is separate from 100000-recipient import and the 12000-message mixed receipt workload. |
 | Batch Checks execution | Python starts the source or extracted Preview and invokes the external Java harness. The harness calls the Runtime SDK, correlates Workers across App A/B registration and independently recomputes hashes and delays. Demo executes carrier, uint32-prime and MD5-prefix capabilities via Any. Fixed carrier vectors, a sieve with boundary cases and JDK message digests check raw Results, Item states, bounded previews and the complete CSV. [Boot integration proof](../../server_boot_jvm/src/test/java/com/xa/mass/serverboot/BatchChecksIntegrationTest.java) covers custom protocol/configuration activation, witnessed failures, late success, creator access and carrier/text verdicts and CSV through finite archival. |
@@ -400,8 +402,7 @@ exclusivity or reliable reports. These claims do not certify real SMS devices.
 
 The external `integrations/worker_proof_support/platform-runtime.yaml` is a
 test fixture shared by existing Worker proofs and Runtime archive acceptance.
-Preview separately declares the `sms` Project used by its raw RPC Result
-consumption proof, with explicit bindings to `demo-sim`. Business and platform
+The raw RPC Result memory fixture declares its own targeted Project bound to `demo-sim`. Business and platform
 proofs are assembled independently.
 
 ## RPC Result consumption and SMS snapshot cache

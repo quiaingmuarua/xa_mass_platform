@@ -264,14 +264,12 @@ def sms_wait(run, listener, state):
 def functional(run):
     run.phase_deadline = time.monotonic() + 180
     begin_stage(run, "shared-supply-preconditions")
-    sms_catalog = http(run.url, "/api/v1/sms/catalog")
     messages_catalog = http(run.url, "/api/v1/messages/catalog")
-    require(set(sms_catalog["countries"]) == {"CN", "US", "GB"}
-            and {c["workerGroupId"] for c in messages_catalog["applications"] if c["id"] == "demo"} == {"demo-sim"}, "Unexpected shared product configuration")
+    require({c["workerGroupId"] for c in messages_catalog["applications"] if c["id"] == "demo"} == {"demo-sim"},
+            "Unexpected Messages Group")
     inventory = all_pages(run.host, "/lab/v1/messages/inventory")
     require(len(inventory) == 12, "Expected 12 shared Workers")
-    listener = sms_wait(run, sms_create(run), "WAITING")
-    require(run.input_workers_by_id[listener["workerId"]]["workerGroupId"] == "demo-sim", "SMS used another Group")
+    worker_id = next(w["workerId"] for w in inventory if w["workerGroupId"] == "demo-sim" and w["country"] == "CN")
     begin_stage(run, "application-create-identity")
     request = {"appId": "demo", "requestId": "identity", "name": "identity", "recipientCountry": "CN", "body": "{}"}
     created = http(run.url, "/api/v1/messages/tasks", request)
@@ -284,10 +282,25 @@ def functional(run):
     http(run.url, f'/api/v1/tasks/{created["taskId"]}/close', {})
     begin_stage(run, "shared-worker-control-send")
     http(run.host, "/lab/v1/messages/receipts:hold", {"enabled": True})
-    created, _ = directed_control_task(run, listener["workerId"])
+    created, _ = directed_control_task(run, worker_id)
     value, rows = sent(run, created)
-    require(all(m["workerId"] == listener["workerId"] for m in rows), "Targeted campaign did not execute on SMS Worker")
-    require(http(run.url, "/api/v1/sms/messages/" + listener["messageId"])["status"] == "WAITING", "Campaign stopped SMS listening")
+    require(all(m["workerId"] == worker_id for m in rows), "Targeted campaign did not execute on the selected Worker")
+    # Keep the recipient callback held while a separate finite Task runs on the same replica.
+    probe = str(uuid.uuid4())
+    task = http(run.url, "/api/v1/tasks", {"requestId": probe, "projectId": "messages",
+                "workerGroupId": "demo-sim", "refill": []})["taskId"]
+    item = {"messageId": probe, "eventCode": "extension.worker.lab.execution-witness",
+            "payload": {"probeToken": probe, "delayMillis": 0},
+            "workerSelector": {"executorName": "workerId", "input": worker_id}}
+    require(http(run.url, f"/api/v1/tasks/{task}/items", [item])[probe]["status"] == "applied", "Probe append failed")
+    http(run.url, f"/api/v1/tasks/{task}/approve", {"expectedItemCount": 1})
+    wait(run, lambda: http(run.url, f"/api/v1/tasks/{task}/results:load", [probe])[probe]["status"] == "succeeded",
+         30, "independent Task execution")
+    records = http(run.host, "/lab/v1/execution-witnesses?after=0&limit=100")["records"]
+    record = [r for r in records if r["probeToken"] == probe and r["state"] == "COMPLETED"]
+    require(len(record) == 1 and record[0]["labWorkerKey"] == run.input_workers_by_id[worker_id]["replicaKey"]
+            and record[0]["workerGroupId"] == "demo-sim", "Probe executed on a different replica")
+    require(all(m["status"] == "SENT" for m in campaign_messages(run, value)), "Held receipt advanced during probe")
     begin_stage(run, "terminal-sent-export")
     wait(run, lambda: task_state(run, value["taskId"]) == "terminal", 30, "finite Task automatic completion")
     initial_export = export_results(run, value["taskId"])
@@ -336,7 +349,7 @@ def functional(run):
     _, duplicate = action(run, rows[0], "reply", "second", "duplicate-reply")
     require(duplicate["unchanged"] and not duplicate["callbackQueued"], "Reply operation was replayed")
     begin_stage(run, "duplicate-execution-association")
-    # A separate finite control Task executes the duplicate; SMS owns no country Tasks.
+    # A separate finite control Task executes the duplicate.
     task = http(run.url, "/api/v1/tasks", {"requestId": "duplicate-execution-control", "projectId": "messages", "workerGroupId": target["workerGroupId"],
         "name": "duplicate-execution-control", "refill": []})["taskId"]
     payload = {k: rows[0][k] for k in ("campaignId", "messageId", "country", "recipientId", "body")}
@@ -352,17 +365,9 @@ def functional(run):
     began, receipt = action(run, rows[0], "reply", "after-duplicate")
     require(receipt["callbackQueued"], "Original message callback was not queued")
     checkpoints.append(observe_receipt(run, value, rows[0], "REPLIED", began, "after-duplicate"))
-    begin_stage(run, "shared-worker-sms-reception")
-    target = run.input_workers_by_id[listener["workerId"]]
-    input_path = "/lab/v1/workers/" + urllib.parse.quote(target["workerGroupId"], safe="") + "/" + urllib.parse.quote(target["replicaKey"], safe="") + ":inputs"
-    injected = http(run.host, input_path, {"eventName": "sms.receive", "payload": {
-        "phone": listener["phoneNumber"], "text": "[A] 123456", "smsId": "shared-input"}})
-    require(injected["status"] == "MATCHED", "Same Worker SMS did not match")
-    received = sms_wait(run, listener, "RECEIVED")
-    require(received["workerId"] == rows[0]["workerId"], "Cross-product identity mismatch")
     begin_stage(run, "closed-task-send")
     http(run.host, "/lab/v1/messages/receipts:hold", {"enabled": True})
-    closed, _ = directed_control_task(run, listener["workerId"], "closed-batch", 1)
+    closed, _ = directed_control_task(run, worker_id, "closed-batch", 1)
     closed, closed_rows = sent(run, closed)
     http(run.url, f'/api/v1/tasks/{closed["taskId"]}/close', {})
     wait(run, lambda: task_state(run, closed["taskId"]) == "terminal", 10, "explicit Task close")
@@ -376,7 +381,7 @@ def functional(run):
         checkpoints.append(observe_receipt(run, closed, closed_rows[0], status, began, text))
         require(task_state(run, closed["taskId"]) == "terminal", "Receipt reopened closed Task")
     begin_stage(run, "automatic-send-and-receipts")
-    automatic, _ = directed_control_task(run, listener["workerId"], "automatic", 1, instructions={
+    automatic, _ = directed_control_task(run, worker_id, "automatic", 1, instructions={
         "receipts_status": ["read", "replied", "replied"], "delayMs": 200, "probability": 0, "text": "auto"})
     automatic, automatic_rows = sent(run, automatic)
     message = automatic_rows[0]
@@ -397,15 +402,15 @@ def functional(run):
     newest = export_results(run, value["taskId"])
     require(json.loads(newest[rows[0]["id"]])["reply"] == "after-export" and export_results(run, value["taskId"]) == newest,
             "Repeated export did not retain the latest reply")
-    return {"passed": True, "workers": 12, "sharedWorkerId": listener["workerId"], "smsReceived": True,
+    return {"passed": True, "workers": 12, "sharedWorkerId": worker_id, "independentTaskOnSameWorker": True,
             "messages": 4, "automaticHttpReceipts": 4, "checkpoints": checkpoints, "requestIdempotency": True, "duplicateExecution": True,
             "repeatedLatestResultExport": True,
             "reorderedAndDuplicateReceipts": True, "completedAndClosedTasksRemainTerminal": True,
             "hostMetrics": http(run.host, "/lab/v1/messages/metrics")}
 
 
-def require_only_sms_rpc_initial(run):
-    for project, expected in (("sms", {"demo-sim"}), ("messages", {"demo-sim", "app-a-sim", "app-b-sim"}),
+def require_no_finite_project_rpc(run):
+    for project, expected in (("messages", {"demo-sim", "app-a-sim", "app-b-sim"}),
                               ("batch-checks", {"demo-sim", "app-a-sim", "app-b-sim"})):
         directory = http(run.url, f"/api/v1/projects/{project}")
         require(set(directory["workerGroupIds"]) == expected, "Unexpected Project bindings in Pool fixture")
@@ -414,11 +419,7 @@ def require_only_sms_rpc_initial(run):
         rows = page["tasks"]
         require(all(row.get("task") for row in rows), "Pool fixture Task descriptor missing")
         parked = [row for row in rows if row["task"]["idleDisposition"] == "PARK_WHEN_IDLE"]
-        if project == "sms":
-            require(len(rows) == len(parked) == 1 and parked[0]["task"]["workerGroupId"] == "demo-sim"
-                    and parked[0]["scoreBand"] == "running-initial", "SMS RPC Task became active in Pool-only fixture")
-        else:
-            require(not parked, "Finite Scenario unexpectedly prepared a long-lived RPC Task")
+        require(not parked, "Finite Scenario unexpectedly prepared a long-lived RPC Task")
 
 
 def require_messaging_supply(run, value, country, app="demo"):
@@ -440,7 +441,7 @@ def pool_selection(run):
     for group in ("demo-sim", "app-a-sim", "app-b-sim"):
         require(Counter(w["country"] for w in run.input_workers_by_id.values() if w["workerGroupId"] == group)
                 == {"CN": 4, "US": 4, "GB": 4}, "Expected four Workers per country and Group in Pool fixture")
-    require_only_sms_rpc_initial(run)
+    require_no_finite_project_rpc(run)
     catalog = http(run.url, "/api/v1/messages/catalog")
     require([(app["id"], app["workerGroupId"]) for app in catalog["applications"]]
             == [(app, app + "-sim") for app in ("demo", "app-a", "app-b")], "Wrong application Catalog")
@@ -487,9 +488,9 @@ def pool_selection(run):
     require(not any(row["campaignId"] == value["taskId"] for row in all_pages(run.host, "/lab/v1/messages/records")),
             "Lab accepted ordinary text")
     begin_stage(run, "pool-supply-isolation")
-    require_only_sms_rpc_initial(run)
+    require_no_finite_project_rpc(run)
     return {"passed": True, "workers": 36, "messages": 12, "rejectedContents": 1,
-            "applications": 3, "applicationGroupIsolation": True, "onlySmsRpcPrepared": True, "smsRpcRemainsInitial": True,
+            "applications": 3, "applicationGroupIsolation": True, "finiteProjectsHaveNoRpcTasks": True,
             "independentRecipientAndSenderCountries": True, "anyMessagingSend": True}
 
 
@@ -497,9 +498,9 @@ def lifecycle(run, worker_id=None):
     begin_stage(run, "lifecycle-supply-preconditions")
     if worker_id is None:
         run.phase_deadline = time.monotonic() + 180
-        worker_id = sms_wait(run, sms_create(run), "WAITING")["workerId"]
+        worker_id = next(w for w, row in run.input_workers_by_id.items() if row["workerGroupId"] == "demo-sim")
     target = run.input_workers_by_id[worker_id]
-    require(target["workerGroupId"] == "demo-sim", "SMS used another Group")
+    require(target["workerGroupId"] == "demo-sim", "Expected a demo-sim Worker")
     begin_stage(run, "lifecycle-old-run-send")
     http(run.host, "/lab/v1/messages/receipts:hold", {"enabled": True})
     value, _ = directed_control_task(run, worker_id, "old-run", 1)
@@ -1003,7 +1004,15 @@ def main():
             world[app + "-sim"] = tuple({**properties, "application": app, "phone": str(int(properties["phone"]) + offset)}
                                          for properties in world["demo-sim"][:app_count])
     materialize_inventory(sandbox_root, world)
-    run = preview.Preview(sum(counts), args.port, root=args.root, output=output / "private", sandbox_root=sandbox_root, app_count=app_count,
+    class ProductPreview(preview.Preview):
+        def launch(self, name, command, env):
+            if name == "host" and args.scenario == "functional":
+                config = json.loads(self.worker_config_path.read_text(encoding="utf-8"))
+                config["workerGroups"]["demo-sim"]["events"].append("extension.worker.lab.execution-witness")
+                self.worker_config_path.write_text(json.dumps(config), encoding="utf-8")
+            super().launch(name, command, env)
+
+    run = ProductPreview(sum(counts), args.port, root=args.root, output=output / "private", sandbox_root=sandbox_root, app_count=app_count,
                           message_content_mode="text" if args.scenario == "messages-send-100k" else "lab-json", redis_url=args.redis_url)
     result = execute_scenario(run, args.scenario, output)
     (output / "summary.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
