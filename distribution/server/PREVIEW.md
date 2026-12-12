@@ -101,7 +101,7 @@ and data requiring explicit cleanup.
 
 ## Console Chat
 
-Open `/chat` with a Preview account granted the `chat` Project and `chat.use`.
+Open [XA LLM](../../xa-llm/README.md#console-workspace) at `/llm` with a Preview account granted the `chat` Project and `chat.use`. Select **Chat** or use the existing `/chat` link.
 By default the launcher starts one loopback fake HTTP completions service on an ephemeral port.
 It creates a distinct random bearer key for each Java Chat Worker (alpha and
 beta) and passes the fixed endpoint, model and key through private per-run

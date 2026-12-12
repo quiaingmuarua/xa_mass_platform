@@ -16,8 +16,10 @@
     "types": ["vite/client", "vitest/globals", "node"],
     "baseUrl": ".",
     "paths": {
-      "@/chat/*": ["../xa-llm/web/src/*"],
+      "@/llm/*": ["../xa-llm/web/src/*"],
       "@/*": ["src/*"],
+      "vue-router": ["node_modules/vue-router"],
+      "zod": ["node_modules/zod"],
       "vue": ["node_modules/vue"],
       "@element-plus/icons-vue": ["node_modules/@element-plus/icons-vue"],
       "vitest": ["node_modules/vitest"]

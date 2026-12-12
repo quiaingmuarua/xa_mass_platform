@@ -45,7 +45,7 @@ class ChatTurnContractTest {
         var input = ChatTurnRequest.parse(mapper.readTree("""
                 {"model":"qwen3-1.7b","messages":[{"role":"user","content":"问"}]}
                 """));
-        var reference = new ChatChannel(null, new ChatScenarioConfiguration(true).chatProject(), true);
+        var reference = new ChatChannel(null, new ChatScenarioConfiguration(true).chatProject(), ChatResources.forMode(true));
         assertThat(input.checkedMessages()).containsExactly(Map.of("role", "user", "content", "问"));
         assertThat(reference.selector(input.model()).executorName()).isEqualTo("worker.chat.model");
         assertThat(reference.selector(input.model()).input()).isEqualTo(Map.of("model", List.of("qwen3-1.7b")));
@@ -54,6 +54,31 @@ class ChatTurnContractTest {
         assertThatThrownBy(() -> ChatTurnRequest.parse(mapper.readTree("""
                 {"model":null,"messages":[{"role":"user","content":"问"}]}
                 """))).isInstanceOf(ServerException.class);
+    }
+
+    @Test void configurationIsTheActualSelectorAndRefillDeclarationWithoutOpeningARpcTask() {
+        for (boolean reference : List.of(true, false)) {
+            var resources = ChatResources.forMode(reference);
+            var channel = new ChatChannel(null, new ChatScenarioConfiguration(reference).chatProject(), resources);
+            var api = new ChatController(channel, null, null, tools.jackson.databind.json.JsonMapper.builder().build());
+            var observer = caller("observer", List.of("chat.use", "runtime.view"), List.of("chat"));
+            assertThat(api.configuration(observer)).isSameAs(resources);
+            assertThat(api.catalog(observer).models()).isEqualTo(resources.models().stream().map(ChatResources.Model::modelId).toList());
+            assertThat(resources.poolName()).isEqualTo(reference ? "chat-model-target" : "any");
+            assertThat(resources.channelId()).isEqualTo(reference ? "project-rpc-chat-workers-model" : "project-rpc-chat-workers");
+            assertThat(resources.refill().stream().map(r -> r.count()).toList())
+                    .isEqualTo(reference ? List.of(2, 1) : List.of(16));
+            for (var model : resources.models()) {
+                var query = channel.selector(model.modelId());
+                assertThat(query.input()).isEqualTo(model.target());
+                assertThat(query.executorName()).isEqualTo(model.queryFunction());
+            }
+            for (var denied : List.of(caller("operator", List.of("chat.use"), List.of("chat")),
+                    caller("missing", List.of("runtime.view"), List.of("chat")),
+                    caller("other", List.of("runtime.view", "chat.use"), List.of("demo")))) {
+                assertThatThrownBy(() -> api.configuration(denied)).isInstanceOf(ServerException.class);
+            }
+        }
     }
 
     @Test void requiresExactJsonTextFieldsForEveryMessage() {
@@ -70,7 +95,7 @@ class ChatTurnContractTest {
     @Test void accessRequiresBothPermissionAndProjectAndCancelRequiresTheSameHttpOwner() {
         var mapper = tools.jackson.databind.json.JsonMapper.builder().build();
         try (var sessions = new ShortSseSessions()) {
-            var channel = new ChatChannel(null, new ChatScenarioConfiguration(false).chatProject(), false);
+            var channel = new ChatChannel(null, new ChatScenarioConfiguration(false).chatProject(), ChatResources.forMode(false));
             var controller = new ChatController(channel, null, sessions, mapper);
             var owner = caller("alice", List.of("chat.use"), List.of("chat"));
             var peer = caller("bob", List.of("chat.use"), List.of("chat"));

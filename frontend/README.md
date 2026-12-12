@@ -404,10 +404,19 @@ reconciliation; ending a raw attempt allocates a new requestId. New reads use th
 current identity, old list/detail snapshots are invalidated on identity change, and
 late preparation/call responses stay attached to their original operation.
 
+## XA LLM workspace
+
+**Scenarios → XA LLM** opens `/llm` with the existing Console identity and
+requires `chat.use` and Project `chat`. The [application](../xa-llm/README.md#console-workspace)
+owns the horizontal navigation and all four views. The default resource view
+offers the model catalog and links to Chat. Only users with additional
+`runtime.view` see Worker observations and the scheduling and configuration
+tabs. Restricted deep links return consumers to the catalog without loading
+management data. The Console owns routing, login and logout.
+
 ## Chat conversations
 
-Open `/chat` from the Scenarios navigation when Chat is enabled and the current login has
-both `chat.use` and access to the `chat` Project. Preview uses the real Chat HTTP API and
+Select **Chat** or follow `/chat` to `/llm?view=chat`. Preview uses the real Chat HTTP API and
 a scheduled Worker. Preview can run the controlled single-model fixture or the
 [local reference Providers](../distribution/server/PREVIEW.md#console-chat). Choose a model in
 the conversation header. Select a turn to inspect its request identifiers, received HTTP status,

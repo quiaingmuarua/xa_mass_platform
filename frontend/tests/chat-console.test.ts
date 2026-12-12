@@ -21,6 +21,8 @@ it("keeps the HTTP Chat entry out of the standalone Mock Console", async () => {
   installConsoleAccess(router);
   await router.push("/chat");
   expect(router.currentRoute.value.path).toBe("/runtime/workers");
+  await router.push("/llm?view=scheduling");
+  expect(router.currentRoute.value.path).toBe("/runtime/workers");
   await router.push("/?view=credits");
   const host = document.createElement("div");
   document.body.append(host);
@@ -28,7 +30,7 @@ it("keeps the HTTP Chat entry out of the standalone Mock Console", async () => {
   try {
     app.mount(host);
     await vi.waitFor(() => expect(host.querySelector("nav")).not.toBeNull());
-    expect(host.querySelector('nav a[href="/chat"]')).toBeNull();
+    expect(host.querySelector('nav a[href="/llm"]')).toBeNull();
     expect(fetcher.mock.calls.some(([url]) => String(url).includes("/v1/chat"))).toBe(
       false
     );
@@ -39,4 +41,20 @@ it("keeps the HTTP Chat entry out of the standalone Mock Console", async () => {
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
   }
+});
+
+it("keeps the legacy Chat link and mounts one XA LLM application", async () => {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: consoleRoutes
+  });
+  await router.push("/chat");
+  expect(router.currentRoute.value.fullPath).toBe("/llm?view=chat");
+  expect(router.currentRoute.value.meta).toMatchObject({
+    title: "XA LLM",
+    permission: "chat.use"
+  });
+  await router.push("/llm");
+  expect(router.currentRoute.value.name).toBe("llm");
+  expect(router.resolve("/llm/extra").name).toBe("not-found");
 });

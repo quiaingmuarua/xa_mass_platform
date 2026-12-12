@@ -66,6 +66,17 @@ public final class ChatController {
         return new Catalog(true, models, models.getFirst());
     }
 
+    @Operation(summary = "Inspect the active XA LLM resource declaration",
+            description = "Requires chat.use, the chat Project and runtime.view. Does not prepare a Task or sample Workers.")
+    @ApiResponse(responseCode = "200", description = "Configured selection and refill targets")
+    @ApiResponse(responseCode = "403", description = "Resource inspection denied", content = @Content(mediaType = "application/json", schema = @Schema(ref = "#/components/schemas/ApiErrorResponse")))
+    @GetMapping("/configuration")
+    public ChatResources configuration(@Parameter(hidden = true) TaskCaller caller) {
+        authorize(caller);
+        caller.requirePermission("runtime.view");
+        return channel.resources;
+    }
+
     @Operation(summary = "Stream one plain-text Chat turn",
             description = "Submit once using a fresh turn UUID. trace events carry stage and server-relative atMs, with workerId, provider, status or cause when observed. Trace stages are admitted, worker_bound, upstream_started, upstream_response and worker_failure. data events carry seq and data. A complete event carries the verified lastSeq, bytes, sha256 and workerId. An error event or EOF before complete means the answer is incomplete. Chat text is held in memory for delivery to the selected Worker.",
             requestBody = @io.swagger.v3.oas.annotations.parameters.RequestBody(required = true,

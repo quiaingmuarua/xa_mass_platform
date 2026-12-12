@@ -16,6 +16,7 @@ class OpenApiSnapshotTest {
         JsonNode paths = JsonMapper.builder().build().readTree(generated).path("paths");
         var catalog = paths.path("/api/v1/chat/catalog").path("get");
         var turn = paths.path("/api/v1/chat/turns/{turnId}");
+        assertChatResponses(paths.path("/api/v1/chat/configuration").path("get"), Set.of("200", "401", "403"));
         assertChatResponses(catalog, Set.of("200", "401", "403"));
         assertChatResponses(turn.path("post"), Set.of("200", "400", "401", "403", "409", "429", "503"));
         assertChatResponses(turn.path("delete"), Set.of("204", "401", "403"));

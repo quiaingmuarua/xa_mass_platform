@@ -1,0 +1,513 @@
+.llm {
+  --llm-tabs-height: 70px;
+  color: var(--rv-text);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-width: 0;
+}
+.llm :is(h1, h2, dl, dd) {
+  margin: 0;
+}
+.llm h1 {
+  font-size: 22px;
+  letter-spacing: -0.4px;
+}
+.llm h2 {
+  font-size: 16px;
+}
+.llm :is(a, button, select):focus-visible {
+  outline: 2px solid var(--rv-primary);
+  outline-offset: 3px;
+}
+.llm a,
+.llm .llm-text {
+  color: var(--rv-primary);
+  text-decoration: none;
+  font-weight: 500;
+}
+.llm a:hover,
+.llm .llm-text:hover {
+  text-decoration: underline;
+}
+.llm-tabs,
+.llm-heading,
+.llm-section,
+.llm-foot,
+.llm-tools,
+.llm-tools a,
+.llm-inline,
+.llm-button,
+.llm-warning,
+.llm-toggle,
+.llm .model-name,
+.llm-metrics > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.llm .llm-tabs {
+  height: 52px;
+  gap: 26px;
+  border-bottom: 1px solid var(--rv-border-strong);
+  overflow-x: auto;
+}
+.llm-tabs a {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+  height: 100%;
+  color: var(--rv-text-secondary);
+  border-bottom: 3px solid transparent;
+  padding: 2px 4px 0;
+}
+.llm-tabs a.selected,
+.llm-tabs a:hover {
+  color: var(--rv-primary);
+  text-decoration: none;
+}
+.llm-tabs a.selected {
+  border-color: var(--rv-primary);
+  font-weight: 650;
+}
+.llm
+  :is(.llm-tools, .llm-button, .llm-inline, .llm-warning, .llm-tabs, .llm-toggle)
+  svg {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+}
+.llm-heading,
+.llm-section,
+.llm-foot {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.llm-tools,
+.llm-muted,
+.llm-foot,
+.llm small,
+.llm-columns,
+.llm dt {
+  font-size: 13px;
+  color: var(--rv-text-secondary);
+}
+.llm .llm-tools {
+  gap: 16px;
+}
+.llm :is(.llm-button, .llm-toggle, .llm-text) {
+  cursor: pointer;
+  border: none;
+  background: none;
+  padding: 0;
+  color: inherit;
+}
+.llm .llm-text {
+  font-size: 13px;
+  color: var(--rv-primary);
+}
+.llm .llm-button,
+.llm select {
+  border-radius: 8px;
+  min-height: 34px;
+  padding: 0 13px;
+  border: 1px solid var(--rv-border-strong);
+  font: inherit;
+  background: var(--rv-surface-raised);
+  color: var(--rv-text);
+}
+.llm .llm-button:hover,
+.llm select:hover {
+  color: var(--rv-primary);
+  border-color: var(--rv-primary);
+}
+.llm .llm-button:disabled {
+  cursor: wait;
+  opacity: 0.65;
+}
+.llm .primary-action {
+  color: var(--rv-primary);
+  background: var(--rv-primary-soft);
+  border-color: transparent;
+  font-weight: 600;
+}
+.llm .llm-panel {
+  background: var(--rv-surface);
+  border: 1px solid var(--rv-border);
+  border-radius: 14px;
+  box-shadow: var(--rv-shadow);
+  overflow: hidden;
+}
+.llm-notice {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 24px;
+}
+.llm .llm-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  padding: 21px 0;
+}
+.llm-metrics > div {
+  padding: 0 clamp(16px, 2.5vw, 40px);
+  gap: 16px;
+}
+.llm-metrics > div + div {
+  border-left: 1px solid var(--rv-border);
+}
+.llm-metrics i {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: var(--rv-primary-soft);
+  color: var(--rv-primary);
+}
+.llm-metrics i.mint {
+  background: var(--rv-success-soft);
+  color: var(--rv-success);
+}
+.llm-metrics i.amber {
+  background: var(--rv-warning-soft);
+  color: var(--rv-warning);
+}
+.llm-metrics svg {
+  width: 23px;
+  height: 23px;
+}
+.llm-metrics span {
+  font-size: 13px;
+  color: var(--rv-text-secondary);
+}
+.llm-metrics strong {
+  display: block;
+  margin-top: 5px;
+  color: var(--rv-text);
+  font-size: 26px;
+  line-height: 1.13;
+}
+.llm-metrics strong small {
+  font-size: 16px;
+  font-weight: 500;
+}
+.llm-warning {
+  background: var(--rv-warning-soft);
+  padding: 13px 18px;
+  border: 1px solid color-mix(in srgb, var(--rv-warning) 28%, transparent);
+  border-radius: 10px;
+  flex-wrap: wrap;
+}
+.llm-warning svg {
+  color: var(--rv-warning);
+  width: 19px;
+}
+.llm-warning a {
+  margin-left: auto;
+  white-space: nowrap;
+}
+.llm .model-grid {
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(0, 2fr) 1fr 0.8fr 0.8fr 145px;
+  gap: 12px;
+  padding: 0 22px;
+}
+.llm .consumer .model-grid {
+  grid-template-columns: 1fr auto;
+}
+.llm .model-grid > :last-child {
+  justify-self: end;
+}
+.llm .llm-columns,
+.llm-table th {
+  height: 44px;
+  background: color-mix(in srgb, var(--rv-bg) 74%, var(--rv-surface));
+  font-weight: 500;
+}
+.llm .model-row {
+  min-height: 72px;
+}
+.llm-models article,
+.llm .model-detail,
+.llm .llm-foot {
+  border-top: 1px solid var(--rv-border);
+}
+.llm .model-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  gap: 10px;
+}
+.llm .model-name strong {
+  font-size: 15px;
+  font-weight: 650;
+}
+.llm .model-name .llm-badge {
+  margin-left: 8px;
+  vertical-align: middle;
+}
+.llm .llm-toggle {
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  flex-shrink: 0;
+  border-radius: 6px;
+  color: var(--rv-text-secondary);
+}
+.llm .llm-toggle:hover {
+  color: var(--rv-primary);
+  background: var(--rv-primary-soft);
+}
+.llm-dot {
+  display: inline-block;
+  margin-right: 7px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--rv-success);
+  vertical-align: middle;
+}
+.llm .model-detail {
+  margin: 0 18px 18px;
+  border: 1px solid var(--rv-border);
+  border-radius: 10px;
+  overflow: hidden;
+}
+.llm .model-detail a.llm-inline {
+  padding: 12px 16px;
+  justify-content: flex-end;
+  font-size: 13px;
+  border-top: 1px solid var(--rv-border);
+}
+.llm .llm-scroll {
+  overflow-x: auto;
+}
+.llm-table {
+  width: 100%;
+  border-spacing: 0;
+  font-size: 13px;
+  text-align: left;
+}
+.llm-table :is(td, th) {
+  padding: 12px 16px;
+  vertical-align: middle;
+}
+.llm-table th {
+  white-space: nowrap;
+  color: var(--rv-text-secondary);
+}
+.llm-table td {
+  border-top: 1px solid var(--rv-border);
+}
+.llm-table td:first-child {
+  min-width: 220px;
+  max-width: 370px;
+  overflow-wrap: anywhere;
+}
+.llm-table small,
+.llm-table .llm-id {
+  display: block;
+  font-size: 12px;
+  margin-top: 4px;
+}
+.llm .llm-id {
+  font-family: Consolas, monospace;
+  line-height: 1.5;
+}
+.llm .llm-badge {
+  display: inline-flex;
+  align-items: center;
+  font-size: 12px;
+  line-height: 20px;
+  padding: 1px 8px;
+  white-space: nowrap;
+  border-radius: 6px;
+  color: var(--rv-text-secondary);
+  background: var(--rv-bg);
+  font-weight: 500;
+}
+.llm .llm-badge.primary {
+  color: var(--rv-primary);
+  background: var(--rv-primary-soft);
+}
+.llm .llm-badge.success {
+  color: color-mix(in srgb, var(--rv-success) 65%, var(--rv-text));
+  background: var(--rv-success-soft);
+}
+.llm .llm-badge.warning,
+.llm .llm-badge.danger {
+  color: color-mix(in srgb, var(--rv-warning) 65%, var(--rv-text));
+  background: var(--rv-warning-soft);
+}
+.llm .llm-foot {
+  padding: 14px 20px;
+  line-height: 1.6;
+}
+.llm .llm-empty {
+  text-align: center;
+  padding: 32px 14px;
+  color: var(--rv-text-secondary);
+}
+.llm-section {
+  min-height: 60px;
+  padding: 12px 22px;
+  border-bottom: 1px solid var(--rv-border);
+}
+.llm .llm-facts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 22px;
+  padding: 20px 22px;
+}
+.llm dd {
+  overflow-wrap: anywhere;
+  font-weight: 600;
+  padding-top: 6px;
+}
+.llm .llm-check {
+  display: grid;
+  grid-template-columns: minmax(94px, 22%) 1fr auto;
+  gap: 12px;
+  padding: 13px 22px;
+  align-items: center;
+}
+.llm-check + .llm-check {
+  border-top: 1px solid var(--rv-border);
+}
+.llm-check > span:first-child {
+  color: var(--rv-text-secondary);
+}
+.llm-check code {
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+@media (max-width: 1080px) {
+  .llm .model-grid {
+    grid-template-columns: minmax(0, 2fr) 1fr 0.75fr 0.75fr auto;
+    gap: 8px;
+    padding: 0 16px;
+  }
+  .llm .llm-tools {
+    gap: 10px;
+  }
+  .llm .model-detail {
+    margin: 0 12px 12px;
+  }
+  .llm-metrics > div {
+    padding: 0 16px;
+    gap: 10px;
+  }
+}
+@media (max-width: 820px) {
+  .llm {
+    gap: 12px;
+  }
+  .llm .llm-tabs {
+    gap: 18px;
+  }
+  .llm-tabs a {
+    font-size: 13px;
+    gap: 4px;
+  }
+  .llm .llm-metrics {
+    padding: 16px 0;
+  }
+  .llm-metrics > div {
+    padding: 0 12px;
+  }
+  .llm-metrics i {
+    display: none;
+  }
+  .llm-metrics strong {
+    font-size: 22px;
+  }
+  .llm .llm-facts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding: 16px;
+    gap: 14px;
+  }
+  .llm .llm-columns {
+    display: none;
+  }
+  .llm .model-row {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    padding: 16px;
+    gap: 14px 8px;
+  }
+  .llm .model-name {
+    grid-column: 1 / -1;
+    grid-row: 1;
+    padding-right: 135px;
+    gap: 4px;
+  }
+  .llm .model-row .llm-tools {
+    grid-column: 1 / -1;
+    grid-row: 1;
+  }
+  .llm .model-stat {
+    grid-row: 2;
+  }
+  .llm .model-stat::before {
+    content: attr(data-label);
+    margin-right: 8px;
+    font-size: 12px;
+    color: var(--rv-text-secondary);
+  }
+  .llm-table :is(td, th) {
+    padding: 10px;
+  }
+  .llm-table td:first-child {
+    min-width: 176px;
+  }
+  .llm .llm-foot,
+  .llm .llm-section {
+    padding: 13px 15px;
+  }
+  .llm .llm-check {
+    grid-template-columns: 1fr auto;
+    padding: 12px 15px;
+    gap: 6px;
+  }
+  .llm-check code {
+    grid-column: 1/-1;
+    grid-row: 2;
+  }
+}
+@media (max-width: 500px) {
+  .llm .llm-tabs {
+    justify-content: space-between;
+    gap: 4px;
+    height: 44px;
+  }
+  .llm .llm-tabs svg,
+  .llm .model-row .llm-text,
+  .llm .model-row .llm-button svg {
+    display: none;
+  }
+  .llm h1 {
+    font-size: 18px;
+  }
+  .llm .model-name {
+    padding-right: 62px;
+  }
+  .llm .model-name strong {
+    font-size: 14px;
+  }
+  .llm .model-name .llm-badge {
+    margin: 2px 0 2px 6px;
+  }
+  .llm .model-row {
+    padding: 12px;
+    gap: 10px;
+  }
+  .llm .llm-metrics span {
+    font-size: 12px;
+  }
+  .llm .llm-metrics > div {
+    padding: 0 8px;
+  }
+}

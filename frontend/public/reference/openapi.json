@@ -149,6 +149,32 @@
         },
         "type" : "object"
       },
+      "ChatResources" : {
+        "properties" : {
+          "eventCode" : {
+            "type" : "string"
+          },
+          "mode" : {
+            "type" : "string"
+          },
+          "models" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Model"
+            },
+            "type" : "array"
+          },
+          "poolName" : {
+            "type" : "string"
+          },
+          "projectId" : {
+            "type" : "string"
+          },
+          "workerGroupId" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "ChatTurnRequest" : {
         "description" : "Current user input preceded by up to eight completed user/assistant pairs. The combined text limit is 32 KiB of UTF-8.",
         "properties" : {
@@ -617,6 +643,30 @@
           "role" : {
             "enum" : [ "user", "assistant" ],
             "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "Model" : {
+        "properties" : {
+          "modelId" : {
+            "type" : "string"
+          },
+          "queryFunction" : {
+            "type" : "string"
+          },
+          "refillCount" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "target" : {
+            "additionalProperties" : {
+              "items" : {
+                "type" : "string"
+              },
+              "type" : "array"
+            },
+            "type" : "object"
           }
         },
         "type" : "object"
@@ -2530,6 +2580,49 @@
           "accessKey" : [ ]
         } ],
         "summary" : "Read Chat availability",
+        "tags" : [ "Tasks" ]
+      }
+    },
+    "/api/v1/chat/configuration" : {
+      "get" : {
+        "description" : "Requires chat.use, the chat Project and runtime.view. Does not prepare a Task or sample Workers.",
+        "operationId" : "configuration",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ChatResources"
+                }
+              }
+            },
+            "description" : "Configured selection and refill targets"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          }
+        },
+        "security" : [ {
+          "accessKey" : [ ]
+        } ],
+        "summary" : "Inspect the active XA LLM resource declaration",
         "tags" : [ "Tasks" ]
       }
     },

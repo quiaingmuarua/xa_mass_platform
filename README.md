@@ -141,7 +141,7 @@ one-shot lookups with assignment-window observations. Each owns its business
 state and assertions; these validation surfaces do not commit to separate product
 deployments. [Boot](server_boot_jvm/README.md#platform-and-preview) owns their
 shared Preview assembly, and [Coexistence](integrations/scenario-coexistence/README.md)
-owns the shared-Worker business proof. [Console Chat](xa-llm/README.md)
+owns the shared-Worker business proof. [XA LLM](xa-llm/README.md)
 keeps conversations in browser memory and streams each turn through a scheduled Worker.
 The [Chat Reference Workload proof](xa-llm/acceptance/README.md) exercises model matching,
 real local inference and cancellation through the verified Preview. The same page describes local

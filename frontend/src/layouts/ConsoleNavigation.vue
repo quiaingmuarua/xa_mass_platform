@@ -7,11 +7,11 @@ import {
   FolderOpened,
   Link,
   ChatDotRound,
-  ChatLineRound,
+  Cpu,
   Tickets,
   User
 } from "@element-plus/icons-vue";
-import { chatSessionKey } from "@/chat/session";
+import { chatSessionKey } from "@/llm/chat/session";
 import { useMessageAvailability } from "@/message-campaigns/availability";
 import { useBatchChecks } from "@/batch-checks/context";
 import { consoleIdentity } from "@/console-identity";
@@ -69,9 +69,9 @@ const messagesEnabled = computed(() =>
       <router-link
         v-if="allowed('chat.use') && chat?.availability.value === 'enabled'"
         class="runtime-navigation__link"
-        to="/chat"
+        to="/llm"
       >
-        <el-icon><ChatLineRound /></el-icon><span>Chat</span>
+        <el-icon><Cpu /></el-icon><span>XA LLM</span>
       </router-link>
       <router-link
         v-if="allowed('messages.use') && messagesEnabled"
@@ -144,8 +144,8 @@ const messagesEnabled = computed(() =>
     class="runtime-sidebar__note"
     role="status"
   >
-    <p>Chat 可用性未确认</p>
-    <el-button size="small" @click="chat.load(true)">重试 Chat 可用性</el-button>
+    <p>XA LLM 可用性未确认</p>
+    <el-button size="small" @click="chat.load(true)">重试 XA LLM 可用性</el-button>
   </div>
   <div
     v-if="allowed('messages.use') && messages.state.value.status === 'unavailable'"

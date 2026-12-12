@@ -275,6 +275,9 @@ physical effects. State and permission edge cases remain Android Host tests.
 ## frontend
 
 - **Primary Owner:** [Frontend](../../frontend/README.md).
+- **XA LLM.** [Workspace tests](../../xa-llm/web/tests/workspace.test.ts) cover role-scoped reads,
+  model selection, bounded samples, missing and stale observations, and binding comparisons.
+  Console tests cover the previous Chat link and login-scoped streams.
 - **Boundary:** Runtime projections, Project-scoped RPC/finite Task workbench, static API Reference, access-key login/logout and key issuance, centralized role policy and login-scoped Task observations and operations. Credit account tests cover shared-directory Mock admission, manual adjustments, original-request reconciliation, pagination and late-response isolation; browser acceptance uses Mock then real Server/Redis.
 - **Required evidence:** Owner lint, type, test and build checks; a successful build alone does not replace the other checks.
 - **Nonclaims:** browser compatibility, visual regression, or protection of a key stored in the tab against hostile scripts.
@@ -330,6 +333,8 @@ physical effects. State and permission edge cases remain Android Host tests.
   model properties, verified Worker IDs and observed terminals.
 - **Standard deployment.** [Shared consumer proof](../../xa-llm/acceptance/README.md#standard-runtime-deployment)
   boots the verified Runtime ZIP with its packaged examples, ingress and Console.
+  Check the Console's XA LLM routes and `configurationReadOnly` before the first turn.
+  The declaration requires Chat and Runtime observation access and leaves the RPC Task absent.
   Require both existing business catalogs, zero initial Chat Workers, shared user
   access and denied cross-origin operations. A live Basic Worker in the other Group
   advertises the same model. All three original Provider IDs must serve fresh requests

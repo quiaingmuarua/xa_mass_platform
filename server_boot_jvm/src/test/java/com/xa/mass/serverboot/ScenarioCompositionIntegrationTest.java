@@ -135,6 +135,12 @@ class ScenarioCompositionIntegrationTest {
             assertThat(get(client, base, "/api/v1/sms/catalog").statusCode()).isEqualTo(404);
             assertThat(get(client, base, "/api/v1/messages/catalog").statusCode()).isEqualTo(messages ? 200 : 404);
             assertThat(get(client, base, "/api/v1/batch-checks/catalog").statusCode()).isEqualTo(preview ? 200 : 404);
+            var config = get(client, base, "/api/v1/chat/configuration");
+            assertThat(config.statusCode()).isEqualTo(preview ? 200 : 404);
+            if (preview) {
+                assertThat(config.body()).contains(chatReference ? "worker.chat.model" : "worker.any")
+                        .contains(chatReference ? "chat-model-target" : "preview-chat");
+            }
             var chatCatalog = get(client, base, "/api/v1/chat/catalog");
             assertThat(chatCatalog.statusCode()).isEqualTo(preview ? 200 : 404);
             if (preview) {
@@ -150,14 +156,14 @@ class ScenarioCompositionIntegrationTest {
             String index = get(client, base, "/").body();
             assertThat(index).contains("/static/js/");
             DocumentationDelivery.verify(client, base);
-            for (String page : List.of("/chat", "/chat/", "/messages", "/messages/",
+            for (String page : List.of("/llm", "/llm/", "/llm?view=chat", "/chat", "/chat/", "/messages", "/messages/",
                     "/messages/tasks/example", "/messages/tasks/example/", "/batch-checks", "/batch-checks/",
                     "/batch-checks/tasks/example", "/batch-checks/tasks/example/")) {
                 var response = get(client, base, page);
                 assertThat(response.statusCode()).as(page).isEqualTo(200);
                 assertThat(response.body()).isEqualTo(index);
             }
-            for (String unknown : List.of("/chat/unknown", "/api/v1/chat/unknown", "/messages/unknown", "/messages/assets/missing.js", "/messages/campaigns/id/extra",
+            for (String unknown : List.of("/llm/unknown", "/chat/unknown", "/api/v1/chat/unknown", "/messages/unknown", "/messages/assets/missing.js", "/messages/campaigns/id/extra",
                     "/api/v1/messages/unknown", "/api/v1/sms/unknown", "/static/missing.js",
                     "/batch-checks/unknown", "/batch-checks/tasks/example/extra", "/batch-checks/assets/missing.js", "/api/v1/batch-checks/unknown"))
                 assertThat(get(client, base, unknown).statusCode()).as(unknown).isEqualTo(404);

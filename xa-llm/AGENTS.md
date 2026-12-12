@@ -1,6 +1,6 @@
 # XA LLM 应用协作约定
 
-本约定适用于 `xa-llm/`，继承[仓库根协作约定](../AGENTS.md)。XA LLM 是消费 XA Mass 执行能力的模型资源调度应用。Chat 是首个业务入口，双 Qwen3 是当前参考资源。构建、运行和证据入口见[应用 README](README.md)。
+本约定适用于 `xa-llm/`，继承[仓库根协作约定](../AGENTS.md)。XA LLM 是消费 XA Mass 执行能力的模型资源调度应用。工作台从模型资源进入，Chat 是交互式消费与单轮诊断入口，双 Qwen3 是当前参考资源。构建、运行和证据入口见[应用 README](README.md)。
 
 ## 应用可以决定什么
 
@@ -11,6 +11,8 @@
 Server 和 Transport 支持流式执行。Server 负责已授权执行与路由的关联，Transport 沿已核验连接交付命令、增量、取消和终态证据。消息角色、历史、模型 ID 的含义和模型 Provider 的响应格式都由应用解释。Boot 同进程装配 Chat API 不改变这条边界。Matching 对通用属性和查询给出候选，Pacer 调度，Kernel 决定精确领取。
 
 Python 客户端与 CLI 归 [client](client/README.md)，图形调试入口归 web。两者使用同一套 Chat HTTP/SSE 合同。消费者只需 Runtime 地址和获授权的用户 Key。Worker 注册凭据和模型上游凭据留在供给端。客户端不依赖平台源码、管理接口或验收夹具。
+
+[工作台](README.md#console-workspace)的横向导航、模型归类、调度观测和只读配置归应用。Console 负责挂载、登录和页面授权。普通消费路径只读模型目录和本人的流，管理观测额外要求 `runtime.view`。复用平台已有的有界样本和状态接口，不在浏览器推算容量、资格或失败原因。配置和候选观测不能触发执行或创建 RPC Task。
 
 供给端归 [worker-host](README.md#standalone-worker-host)。Host 用固定 Provider Key 加入部署指定的唯一供给组，受信 Basic 部署单独保留。一个组只使用一种远程准入方式。身份由 Runtime 按 scope、Group、Provider 用户和注册键确认。轮换同一用户的 Key 不更换身份，跨用户或跨认证方式不承接旧 ID。不改写 Redis 身份映射。
 

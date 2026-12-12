@@ -274,7 +274,7 @@ onMounted(() => {
 .chat-workspace {
   display: grid;
   grid-template-columns: minmax(147px, 172px) minmax(0, 1fr) minmax(245px, 290px);
-  height: calc(100dvh - var(--rv-topbar-height) - 48px);
+  height: calc(100dvh - var(--rv-topbar-height) - 48px - var(--llm-tabs-height, 0px));
   min-height: 430px;
   overflow: hidden;
 }

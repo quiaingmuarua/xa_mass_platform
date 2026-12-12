@@ -216,7 +216,8 @@ def browser_workload(page, module, run, controls, markers, result, smoke):
     result["stage"] = "lifecycle"
     # Ordinary SPA navigation preserves login-instance memory.
     page.locator('a[href="/batch-checks"]').first.click()
-    page.locator('a[href="/chat"]').first.click()
+    page.get_by_role("link", name="XA LLM", exact=True).first.click()
+    page.get_by_role("link", name="Chat", exact=True).first.click()
     expect(chat.history.first).to_have_text(a)
     storage = page.evaluate("() => [localStorage, sessionStorage].map(s => Object.values(s).join(' ')).join(' ')")
     require(all(m not in storage for m in markers.values()), "Chat content found in persistent browser storage")

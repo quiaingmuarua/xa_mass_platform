@@ -125,7 +125,10 @@ The [independent application command](../README.md#run-both-real-models-locally)
 uses the standard Runtime ZIP. PR coverage adds `standard/summary.json` beside the
 existing Preview proofs. The shared Runtime starts with a private users file,
 consumer-business inputs and the packaged XA LLM overlay. It uses the ZIP's
-Nginx renderer. Verify `zeroWorkers`, `sharedIdentity`, the two existing catalogs,
+Nginx renderer. Check `configurationReadOnly` for read access to the exact two-model
+declaration before the first turn, denied consumer access and no RPC Task.
+The Console gateway serves `/llm`, tab URLs and the previous `/chat` entry.
+Verify `zeroWorkers`, `sharedIdentity`, the two existing catalogs,
 and `otherGroupIsolated`. A separate Basic Worker advertises the same model property
 in the business Group while all Chat turns must bind to the Provider Group.
 
@@ -165,7 +168,11 @@ for using the Chat companion alongside the published Runtime.
 
 ## Browser checks
 
-Open `/chat` in the built-in browser against a Preview configured with both real Providers.
+Open `/llm` in the built-in browser against a Preview configured with both real Providers.
+Check the [workspace](../README.md#console-workspace) with and without `runtime.view`.
+Inspect model samples, the Pool before and after a turn, and the read-only bindings.
+Choose a model, switch tabs during a turn and check the original stream on return.
+Verify `/chat` still opens the Chat tab.
 
 1. Send a short Chinese turn and observe the first visible text and terminal state. Compare a
    `complete` event's `workerId` with the Preview's `run.json`.
