@@ -2,6 +2,11 @@
   "schemaVersion": 1,
   "cases": [
     {
+      "path": "xa-llm/run_consumer.py",
+      "lanes": ["chat_provider"],
+      "reason": "Chat Provider consumes the independently compiled Host and its SDK provenance."
+    },
+    {
       "path": "xa-llm/acceptance/run_browser.py",
       "lanes": [],
       "reason": "The controlled Chromium diagnostic is available during development."
@@ -388,6 +393,7 @@
     {
       "path": "transport/worker-core/src/main/java/com/xa/mass/worker/runtime/WorkerRunController.java",
       "lanes": [
+        "chat_provider",
         "jvm_contracts",
         "runtime_boundary",
         "worker_dynamic_matching",
@@ -728,6 +734,7 @@
     {
       "path": "transport/java-worker/src/main/java/com/xa/mass/worker/javase/JavaWorkerManager.java",
       "lanes": [
+        "chat_provider",
         "jvm_contracts",
         "runtime_boundary",
         "worker_dynamic_matching",
@@ -1553,10 +1560,11 @@
     {
       "path": "distribution/worker-sdk/build.gradle",
       "lanes": [
+        "chat_provider",
         "android_consumer",
         "independent_consumer"
       ],
-      "reason": "Changes to the shared SDK ZIP need both Android APK and Java consumer checks."
+      "reason": "The Android, independent Runtime and XA LLM consumers verify the shared SDK."
     },
     {
       "path": "distribution/server/staging_ingress/gateway.py",

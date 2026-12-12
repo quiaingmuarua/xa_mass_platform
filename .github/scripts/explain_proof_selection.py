@@ -15,10 +15,11 @@ from check_proof_selection import EXPECTED_LANES, ROOT, lane_matches, load_filte
 
 def prerequisites(lanes: set[str]) -> dict[str, bool]:
     apk = bool(lanes & {"android_consumer", "android_emulator"})
+    preview = bool(lanes & {"chat_provider", "product_coexistence"})
     return {
         "android_apk": apk,
-        "candidate_distributions": apk or bool(lanes & {"independent_consumer", "runtime_distribution"}),
-        "candidate_preview": bool(lanes & {"chat_provider", "product_coexistence"}),
+        "candidate_distributions": apk or preview or bool(lanes & {"independent_consumer", "runtime_distribution"}),
+        "candidate_preview": preview,
     }
 
 

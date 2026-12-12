@@ -305,6 +305,10 @@ physical effects. State and permission edge cases remain Android Host tests.
 ## chat_provider
 
 - **Primary Owner** is the [Chat Scenario](../../xa-llm/README.md#verification).
+- **SDK and Preview identity.** Candidate Preview builds the [application Host](../../xa-llm/README.md#run-both-real-models-locally)
+  outside the checkout using the selected candidate SDK. The producer and both Chat consumers
+  check its original SDK attempt and ZIP digest, the packaged Host JAR digest and the gateway fixture.
+  The application build receipt also records the three resolved SDK JARs.
 - **Standalone Host.** The controlled run and the complete manual dual-model run start the candidate
   JAR independently through a loopback HTTPS/WSS gateway. The Runtime has no managed Chat Workers.
   The controlled run checks legacy registrations, restart with a removed status file, one Provider

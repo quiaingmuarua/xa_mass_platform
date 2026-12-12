@@ -768,7 +768,7 @@ jobs:
 
   candidate-preview:
     name: Candidate Preview Archive
-    needs: changes
+    needs: [changes, candidate-distributions]
     if: needs.changes.outputs.candidate_preview == 'true' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -777,6 +777,8 @@ jobs:
       artifact_attempt: ${{ steps.preview.outputs.artifact_attempt }}
       commit: ${{ steps.preview.outputs.commit }}
       sha256: ${{ steps.preview.outputs.sha256 }}
+      sdk_attempt: ${{ needs.candidate-distributions.outputs.artifact_attempt }}
+      sdk_sha256: ${{ needs.candidate-distributions.outputs.sdk_sha256 }}
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: ./.github/actions/setup-jvm
@@ -787,6 +789,9 @@ jobs:
       - name: Build and verify the shared Preview ZIP
         id: preview
         uses: ./.github/actions/prepare-preview
+        with:
+          sdk_attempt: ${{ needs.candidate-distributions.outputs.artifact_attempt }}
+          sdk_sha256: ${{ needs.candidate-distributions.outputs.sdk_sha256 }}
 
   chat-provider:
     name: Chat Provider
@@ -816,6 +821,10 @@ jobs:
         run: |
           python -m pip install -r distribution/server/requirements-preview.txt
           python -m unittest discover -s xa-llm/acceptance -p test_provider_proof.py
+          python -m unittest discover -s xa-llm/acceptance -p test_consumer_build.py
+          python .github/scripts/preview_host_origin.py --input build/ci-preview-input --receipt xa-llm/build/ci-provider/archive.json \
+            --commit "$GITHUB_SHA" --version "$XA_MASS_DISTRIBUTION_VERSION" \
+            --sdk-attempt "${{ needs.candidate-preview.outputs.sdk_attempt }}" --sdk-sha256 "${{ needs.candidate-preview.outputs.sdk_sha256 }}"
           python -m unittest discover -s xa-llm/worker-host/packaging/tests -p test_chat_host_release.py -v
           sudo apt-get update -qq
           sudo apt-get install -y nginx openssl
@@ -828,6 +837,7 @@ jobs:
           --root distribution/server/build/preview/ci-unpacked/xa-mass-scenario-preview-0.1.0-preview
           --reference-fixture
           --candidate-host build/chat-host-candidate
+          --gateway-fixture build/ci-preview-input/gateway
           --output xa-llm/build/ci-provider/reference
       - name: Cache the pinned Chat Provider image
         uses: actions/cache@v6.1.0
@@ -945,7 +955,11 @@ jobs:
           # The installed systemd unit uses /usr/bin/java outside the Actions PATH.
           sudo update-alternatives --install /usr/bin/java java "$JAVA_HOME/bin/java" 2100
           sudo update-alternatives --set java "$JAVA_HOME/bin/java"
+          python .github/scripts/preview_host_origin.py --input build/ci-preview-input --receipt build/chat-release-preview.json \
+            --commit "$GITHUB_SHA" --version "$XA_MASS_DISTRIBUTION_VERSION" \
+            --sdk-attempt "${{ needs.candidate-preview.outputs.sdk_attempt }}" --sdk-sha256 "${{ needs.candidate-preview.outputs.sdk_sha256 }}"
           python xa-llm/acceptance/consume_release.py --assets build/chat-release-assets \
+            --gateway-fixture build/ci-preview-input/gateway \
             --root distribution/server/build/preview/ci-unpacked/xa-mass-scenario-preview-0.1.0-preview \
             --receipt build/chat-release-preview.json --version "$XA_MASS_DISTRIBUTION_VERSION" \
             --commit "$GITHUB_SHA" --run-id "$GITHUB_RUN_ID" --producer-attempt "$PRODUCER_ATTEMPT" --output build/chat-release-consumer

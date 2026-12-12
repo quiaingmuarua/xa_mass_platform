@@ -1,8 +1,11 @@
-# XA LLM · Chat Reference Workload
+# XA LLM · Model resource scheduling
 
-Chat exercises XA Mass Matching, scheduling, streaming and cancellation against fixed Qwen3 0.6B
-and 1.7B workloads. The execution evidence gives a future independent LLM Gateway a reference for
-resource selection, stream finality and Stop. Gateway API and routing policy belong to that project.
+XA LLM lets a caller request a model, use a matching Worker and see which
+resource actually executed the turn and how its stream ended. Chat is the first
+application interface. Two fixed Qwen3 Providers make shared capacity, model
+matching and cancellation observable. The same application serves as a reference
+workload for XA Mass and a future independent LLM Gateway. See the
+[application change contract](AGENTS.md) for ownership and fault triage.
 
 ## Start here
 
@@ -14,46 +17,51 @@ resource selection, stream finality and Stop. Gateway API and routing policy bel
 | Pinned Qwen3 images, Compose and the controlled Fake | [providers](providers/compose.yaml) |
 | HTTP/SSE verification, diagnostics and dated receipts | [acceptance](acceptance/README.md), [public Worker observation](acceptance/observations/2026-12-11-staging.json) |
 
-Both Java source trees still belong to the root Gradle project `:scenarios:chat-jvm`.
-The Console builds the UI with its existing pnpm installation. Boot enables Chat,
+The application owns its [Java 21 Host build](worker-host/build.gradle). In the platform checkout
+`:scenarios:chat-jvm` builds the API and delegates `chatWorkerJar` to that same Host recipe
+using the source Java SDK. The Console builds the UI with its existing pnpm installation. Boot enables Chat,
 Matching supplies candidates, Pacer schedules and Kernel claims the execution.
 Distribution packages the Preview and the release artifacts.
 
 ## Run both real models locally
 
-From this directory on Linux or WSL2, use Java 21 (including `keytool`), Python 3.11+,
-Docker, Nginx and OpenSSL. To build a Preview in this checkout, also use the
-[repository's frontend toolchain](../frontend/README.md). These commands start an
-isolated Runtime and a separate candidate Host with three Workers. They need no
-staging address or credential. Only the runner's own containers participate in
-the Provider outage check.
+Start from this directory, including in a copy outside the platform checkout. Select a candidate
+Worker SDK ZIP and its `candidate.json` from the same Candidate Distribution Archives producer.
+Set `SDK_ZIP` and `CANDIDATE` to those paths. The SDK must supply `JavaWorker.openPreparation`.
+The published v4.19.0 SDK predates that API. Building takes Python 3.11+, Java 21, the Gradle
+wrapper shipped in the selected SDK and ordinary third-party Maven dependencies.
 
 ```sh
-mkdir -p build
-python3 -m venv build/venv
-. build/venv/bin/activate
-python -m pip install -r ../distribution/server/requirements-preview.txt
-../gradlew -p .. :distribution:server:verifyPreviewArchive
-
-archive="../distribution/server/build/distributions/xa-mass-scenario-preview-0.1.0-preview.zip"
-receipt="../distribution/server/build/preview/archive-verification.json"
-work=$(mktemp -d "$PWD/build/candidate.XXXXXX")
-python acceptance/candidate_host.py --archive "$archive" --receipt "$receipt" --output "$work/host"
-python -m zipfile -e "$archive" "$work/preview"
-preview="$work/preview/xa-mass-scenario-preview-0.1.0-preview"
-
-docker build --target qwen3-0.6b -t xa-mass/chat-provider:qwen3-0.6b providers
-docker build --target qwen3-1.7b -t xa-mass/chat-provider:qwen3-1.7b providers
-python acceptance/run_provider_proof.py --root "$preview" --candidate-host "$work/host" \
-  --provider-image xa-mass/chat-provider:qwen3-0.6b \
-  --secondary-provider-image xa-mass/chat-provider:qwen3-1.7b --output build/reference
+python run_consumer.py build-host --sdk-zip "$SDK_ZIP" --candidate "$CANDIDATE" --work-dir build/consumer
 ```
 
-If using a CI candidate, skip the Gradle step and set `archive` and `receipt` to the ZIP
-and `archive-verification.json` from the same Candidate Preview Archive artifact.
-The extraction checks its digest and commit. The Runtime runs without managed Chat Workers.
+This runs the Host tests. `build/consumer/host/llm-worker.jar` can be copied and run
+with Java 21. `build/consumer/build-host.json` identifies the SDK commit and ZIP digest,
+the three resolved XA Mass JARs, the gateway fixture and the built Host. No Android SDK,
+platform checkout, Runtime, Redis or Docker is needed for this step.
 
-Read `build/reference/summary.json`. Under `turns`, each model has its own
+For dispatch verification on Linux or WSL2, also install Docker, Nginx and OpenSSL. Set
+`PREVIEW_ZIP` and `PREVIEW_RECEIPT` to the ZIP and `archive-verification.json` from the selected
+Candidate Preview Archive. Application development can select a different Runtime commit.
+Release Proof pins both producers to its selected commit and original artifact attempts.
+
+```sh
+python3 -m venv build/venv
+. build/venv/bin/activate
+unzip -p "$PREVIEW_ZIP" '*/requirements.txt' > build/preview-requirements.txt
+python -m pip install -r build/preview-requirements.txt
+docker build --target qwen3-0.6b -t xa-mass/chat-provider:qwen3-0.6b providers
+docker build --target qwen3-1.7b -t xa-mass/chat-provider:qwen3-1.7b providers
+python run_consumer.py verify-host --work-dir build/consumer \
+  --preview-zip "$PREVIEW_ZIP" --preview-receipt "$PREVIEW_RECEIPT"
+```
+
+The packaged Preview starts an isolated Runtime with its own Chat Workers disabled. The runner
+starts the built Host with three replicas through the verified SDK's loopback HTTPS/WSS gateway.
+It owns the two model containers, Redis scope and temporary credentials used for this run.
+
+Read `build/consumer/reference/summary.json`. The `sdk` and `preview` fields identify both
+inputs independently. Under `turns`, each model has its own
 `trace.worker_bound.workerId`, `outcome` and `providerPromptTokens`. Compare the ID to
 `modelByWorkerId` and the JAR digest to `hostJarSha256`. A completed turn has verified
 sequence, UTF-8 byte count and SHA-256. For an incomplete turn inspect its `reason` and trace.

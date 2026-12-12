@@ -3,14 +3,20 @@ package com.xa.mass.worker.javase;
 import com.xa.mass.transport.client.WorkerTransportType;
 import com.xa.mass.worker.execution.WorkerEventDefinition;
 import com.xa.mass.worker.runtime.WorkerConnectionOptions;
+import com.xa.mass.worker.runtime.WorkerControlPreparation;
+import com.xa.mass.worker.runtime.WorkerGatewayCredential;
+import com.xa.mass.worker.runtime.WorkerPreparation;
+import com.xa.mass.worker.runtime.WorkerPreparationResult;
 import com.xa.mass.worker.runtime.WorkerLifecycle;
 import com.xa.mass.worker.runtime.WorkerPropertiesProvider;
 import com.xa.mass.worker.runtime.WorkerRunController;
 import java.net.URI;
+import java.time.Duration;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Map;
 import java.util.Objects;
+import okhttp3.OkHttpClient;
 
 public final class JavaWorker implements WorkerLifecycle {
 
@@ -23,6 +29,54 @@ public final class JavaWorker implements WorkerLifecycle {
     ) {
         this.worker = worker;
         this.platform = platform;
+    }
+
+    /** Opens control-plane preparation for a host that owns its own delivery connection. */
+    public static Preparation openPreparation(URI runtimeApiBaseUrl, String workerGroupId,
+            String clientWorkerKey, Map<String, String> declaredProperties, WorkerTransportType transportType,
+            Duration timeout, WorkerGatewayCredential credential) {
+        URI runtime = requireRuntimeApiBaseUrl(runtimeApiBaseUrl);
+        String group = requireNonBlank(workerGroupId, "workerGroupId");
+        var properties = JavaWorkerProperties.complete(requireNonBlank(clientWorkerKey, "clientWorkerKey"),
+                declaredProperties);
+        var transport = requireTextMessageTransportType(transportType);
+        validateGateway(runtime, transport, credential);
+        var http = new OkHttpClient.Builder().retryOnConnectionFailure(false)
+                .followRedirects(false).followSslRedirects(false).build();
+        try {
+            var control = new WorkerControlPreparation(group, transport, () -> properties,
+                    new JavaOkHttpWorkerControlClient(http, runtime, credential), timeout);
+            return new Preparation(properties, control, http);
+        } catch (RuntimeException | Error failure) {
+            closePreparationHttp(http);
+            throw failure;
+        }
+    }
+
+    /** Owns only Prepare requests. Its immutable snapshot can also be reported on the host's connection. */
+    public static final class Preparation implements WorkerPreparation {
+        private final Map<String, String> properties;
+        private final WorkerControlPreparation control;
+        private final OkHttpClient http;
+
+        private Preparation(Map<String, String> properties, WorkerControlPreparation control, OkHttpClient http) {
+            this.properties = properties;
+            this.control = control;
+            this.http = http;
+        }
+
+        public Map<String, String> properties() { return properties; }
+
+        @Override public WorkerPreparationResult prepare() throws Exception { return control.prepare(); }
+
+        @Override public void close() {
+            try { control.close(); } finally { closePreparationHttp(http); }
+        }
+    }
+
+    private static void closePreparationHttp(OkHttpClient http) {
+        http.connectionPool().evictAll();
+        http.dispatcher().executorService().shutdown();
     }
 
     public static JavaWorker create(
@@ -100,12 +154,7 @@ public final class JavaWorker implements WorkerLifecycle {
                 options,
                 "options"
         );
-        if (resolvedOptions.gatewayCredential() != null) {
-            resolvedOptions.gatewayCredential().validateRuntimeUri(resolvedRuntimeApiBaseUrl);
-            if (resolvedTransportType != WorkerTransportType.WEBSOCKET) {
-                throw new IllegalArgumentException("Gateway credentials require WEBSOCKET transport");
-            }
-        }
+        validateGateway(resolvedRuntimeApiBaseUrl, resolvedTransportType, resolvedOptions.gatewayCredential());
 
         JavaWorkerPlatform platform =
                 JavaWorkerPlatform.standalone(resolvedWorkerGroupId);
@@ -180,6 +229,13 @@ public final class JavaWorker implements WorkerLifecycle {
             );
         }
         return value;
+    }
+
+    private static void validateGateway(URI runtime, WorkerTransportType transport, WorkerGatewayCredential credential) {
+        if (credential == null) return;
+        credential.validateRuntimeUri(runtime);
+        if (transport != WorkerTransportType.WEBSOCKET)
+            throw new IllegalArgumentException("Gateway credentials require WEBSOCKET transport");
     }
 
     private static WorkerTransportType requireTextMessageTransportType(

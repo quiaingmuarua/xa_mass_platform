@@ -408,7 +408,8 @@ def reference_preview(args, work, roots, keys, marker, result, controls=None, *,
         witness = result.setdefault(witness_name, {})
         with RedisWitness(client, markers, witness):
             with ExitStack() as processes:
-                gateway = processes.enter_context(trusted_gateway(work, independent_ports(), credential)) if args.candidate_host else None
+                gateway = processes.enter_context(trusted_gateway(work, independent_ports(), credential,
+                                                  args.gateway_fixture)) if args.candidate_host else None
                 module, run = processes.enter_context(preview(args.root.resolve(), work, url,
                     reference_config=None if gateway else config, gateway=gateway))
                 if gateway:
@@ -719,6 +720,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, required=True, help="Source staging product or verified extracted Preview")
     parser.add_argument("--candidate-host", type=Path, help="Exercise the extracted Host kit through the local trusted gateway")
+    parser.add_argument("--gateway-fixture", type=Path, default=Path(__file__).resolve().parents[2] / "distribution/server",
+                        help="Directory containing staging_ingress (defaults to the source Preview fixture)")
     parser.add_argument("--provider-image", help="Locally built 0.6B Chat Provider image")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--reference-fixture", action="store_true", help="Run deterministic double-model HTTP/SSE checks")

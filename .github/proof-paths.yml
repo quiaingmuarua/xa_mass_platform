@@ -1,4 +1,6 @@
 jvm_contracts:
+  - 'xa-llm/worker-host/build.gradle'
+  - 'xa-llm/worker-host/settings.gradle'
   - 'xa-llm/build.gradle'
   - 'xa-llm/chat-api/src/**'
   - 'xa-llm/worker-host/src/**'
@@ -430,6 +432,16 @@ independent_consumer:
   - '.github/actions/setup-node-pnpm/**'
   - '!**/*.md'
 chat_provider:
+  - 'xa-llm/run_consumer.py'
+  - 'xa-llm/acceptance/test_consumer_build.py'
+  - 'xa-llm/worker-host/build.gradle'
+  - 'xa-llm/worker-host/settings.gradle'
+  - 'transport/java-worker/src/main/**'
+  - 'transport/java-worker/build.gradle'
+  - 'transport/worker-core/src/main/**'
+  - 'transport/worker-delivery-contract/src/main/**'
+  - 'distribution/worker-sdk/build.gradle'
+  - '.github/scripts/preview_host_origin.py'
   - 'xa-llm/build.gradle'
   - 'xa-llm/chat-api/src/**'
   - 'xa-llm/worker-host/src/**'

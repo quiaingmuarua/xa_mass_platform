@@ -49,6 +49,8 @@ jobs:
       - name: Build the Preview for a standalone manual run
         if: github.event_name == 'workflow_dispatch' && github.workflow == 'Product Coexistence' && !inputs.artifact_name && inputs.scenario != 'messages-send-100k'
         uses: ./.github/actions/prepare-preview
+        with:
+          standalone_sdk_version: '0.0.0'
         id: standalone
       - name: Consume the selected Preview
         if: inputs.scenario != 'messages-send-100k'

@@ -70,6 +70,10 @@ The current five-second execution window bounds each turn.
 
 ### Standalone candidate
 
+For application development, follow the [independent Host build and dual-model run](../README.md#run-both-real-models-locally).
+The procedure below checks the platform's packaged copy. CI also passes the gateway fixture
+extracted from its selected SDK and compares the packaged JAR with the independent build receipt.
+
 The Chat Provider job extracts `llm-worker.jar` and its example from the verified Preview. Its
 `xa-mass-chat-host-candidate-<attempt>` artifact includes SHA-256 checksums and the source
 Preview identity. Use the consumed Preview receipt and a fresh destination, then pass that

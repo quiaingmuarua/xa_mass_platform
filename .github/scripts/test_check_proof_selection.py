@@ -112,11 +112,14 @@ class ProofSelectionContractTest(unittest.TestCase):
             ("integrations/independent-runtime/consumer/worker/src/main/java/nightly/NightlyWorker.java",
              {"android_emulator", "independent_consumer"}, {"android_apk", "candidate_distributions"}),
             ("distribution/server/staging_runtime_proof.py", {"runtime_distribution"}, {"candidate_distributions"}),
-            ("xa-llm/providers/Dockerfile", {"chat_provider"}, {"candidate_preview"}),
+            ("integrations/scenario-coexistence/run_proof.py", {"product_coexistence"}, {"candidate_preview", "candidate_distributions"}),
+            ("xa-llm/providers/Dockerfile", {"chat_provider"}, {"candidate_preview", "candidate_distributions"}),
+            ("xa-llm/run_consumer.py", {"chat_provider"}, {"candidate_preview", "candidate_distributions"}),
             ("xa-llm/web/src/ChatPage.vue", {"frontend"}, set()),
             ("distribution/server/staging-canary.properties", {"jvm_contracts"}, set()),
-            ("distribution/worker-sdk/build.gradle", {"android_consumer", "independent_consumer"},
-             {"android_apk", "candidate_distributions"}),
+            ("distribution/worker-sdk/build.gradle", {"android_consumer", "independent_consumer", "chat_provider"},
+             {"android_apk", "candidate_distributions", "candidate_preview"}),
+            ("xa-llm/AGENTS.md", set(), set()),
             ("TESTING.md", set(), set()),
         ]
         for path, lanes, producers in examples:

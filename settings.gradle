@@ -51,3 +51,4 @@ include ':scenarios:batch-checks-jvm'
 include ':scenarios:short-sse-jvm'
 include ':scenarios:chat-jvm'
 project(':scenarios:chat-jvm').projectDir = file('xa-llm')
+include ':scenarios:chat-jvm:worker-host'
