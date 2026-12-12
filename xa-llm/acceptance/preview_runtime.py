@@ -23,19 +23,26 @@ def independent_ports():
 
 
 @contextmanager
-def preview(root, workspace, url, *, controls=None, upstream_config=None, reference_config=None, gateway=None):
+def preview(root, workspace, url, *, controls=None, upstream_config=None, reference_config=None, gateway=None,
+            client_proof=False):
     spec = importlib.util.spec_from_file_location("chat_acceptance_launcher", root / "run_preview.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     port, adapter = independent_ports() if gateway is None else (gateway.config.runtime_port, gateway.config.adapter_port)
     arguments = ["--work-dir", str(workspace), "--server-port", str(port), "--adapter-port", str(adapter), "--redis-url", url]
+    runtime = workspace / "external-runtime.yaml"
+    config = {}
+    if client_proof:
+        config["xa.mass.control-plane.database-path"] = str((workspace / "control-plane.sqlite").resolve())
     if gateway is None:
         arguments.extend(("--java-count", "demo-sim=1", "--java-count", "app-a-sim=1", "--java-count", "app-b-sim=1"))
     else:
-        runtime = workspace / "external-runtime.yaml"
-        runtime.write_text(json.dumps({"xa.mass.scenarios.chat.reference-workload": True,
-                "xa.mass.worker-endpoints.endpoints.products-websocket.public-uri": gateway.websocket_url}), encoding="utf-8")
-        arguments.extend(("--no-java-workers", "--runtime-config", str(runtime)))
+        config.update({"xa.mass.scenarios.chat.reference-workload": True,
+                       "xa.mass.worker-endpoints.endpoints.products-websocket.public-uri": gateway.websocket_url})
+        arguments.append("--no-java-workers")
+    if config:
+        runtime.write_text(json.dumps(config), encoding="utf-8")
+        arguments.extend(("--runtime-config", str(runtime)))
     if upstream_config is not None:
         arguments.extend(("--chat-upstream-config", str(upstream_config)))
     if reference_config is not None:

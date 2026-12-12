@@ -1,5 +1,18 @@
 # Chat Reference Workload proof
 
+The consumer is the [installed Python package](../client/README.md). Pass `--client-wheel`
+to select a wheel or let the local runner build one with pip. Each run installs it in
+a fresh virtual environment. The single-model case uses the CLI from a temporary directory
+with only that environment on PATH. Dual-model cases use its Python API. Proof setup issues
+temporary operator keys in the isolated Preview. The controlled case checks invalid keys,
+missing Project grants and an attempted Stop by another authorized user. Administrative
+calls are reserved for setup, resource observation and fault injection.
+
+CI builds the wheel once in Chat Provider. The complete manual Chat Release Consumer downloads
+it from the original producer attempt and checks its digest before installation. Compare the
+`client.version` and `client.wheelSha256` fields in each summary. The wheel is a CI artifact.
+It is excluded from Host release assets.
+
 The Chat Provider lane consumes the verified Scenario Preview ZIP. One HTTP/SSE run uses two
 controlled upstreams to observe model-qualified Worker selection, cross-Worker conversation history,
 and cancellation while another turn continues. The same HTTP stream verifies Worker binding and
@@ -11,7 +24,7 @@ Worker ID. A `deadline` or `upstream_failed` event after observed inference is r
 
 The Redis command witness starts before Preview startup. Its transient Lua control and final
 ordered fence check the observation of the synthetic Chat input and test credential. The
-summary contains the model image ID, observed trace stages, terminal verdict, counts and timings. In CI it
+summary contains the installed client identity, model image ID, observed trace stages, terminal verdict, counts and timings. In CI it
 is uploaded with the receipt for the verified Preview ZIP. Each run cleans its private
 processes, containers and temporary Redis scope.
 

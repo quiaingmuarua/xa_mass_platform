@@ -797,6 +797,7 @@ jobs:
     name: Chat Provider
     outputs:
       release_attempt: ${{ steps.release.outputs.attempt }}
+      client_sha256: ${{ steps.client.outputs.sha256 }}
     needs: [changes, candidate-preview]
     if: needs.changes.outputs.chat_provider == 'true' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
@@ -817,6 +818,25 @@ jobs:
           commit: ${{ needs.candidate-preview.outputs.commit }}
           sha256: ${{ needs.candidate-preview.outputs.sha256 }}
           receipt: xa-llm/build/ci-provider/archive.json
+      - name: Build one client wheel and test its isolated installation
+        id: client
+        run: |
+          python -m pip wheel --no-deps ./xa-llm/client -w build/xa-llm-wheel
+          wheel=(build/xa-llm-wheel/xa_llm-*.whl)
+          [[ ${#wheel[@]} == 1 ]]
+          echo "sha256=$(sha256sum "${wheel[0]}" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          checkout="$PWD"
+          work=$(mktemp -d)
+          python -m venv "$work/venv"
+          "$work/venv/bin/python" -I -m pip install --no-index --no-deps "${wheel[0]}"
+          cd "$work"
+          PATH="$work/venv/bin" python -I -m unittest discover -s "$checkout/xa-llm/client/tests" -v
+      - uses: actions/upload-artifact@v7.0.1
+        with:
+          name: xa-llm-client-${{ github.run_attempt }}
+          path: build/xa-llm-wheel/*.whl
+          if-no-files-found: error
+          retention-days: 14
       - name: Verify the HTTP/SSE proof parser
         run: |
           python -m pip install -r distribution/server/requirements-preview.txt
@@ -836,6 +856,7 @@ jobs:
           python xa-llm/acceptance/run_provider_proof.py
           --root distribution/server/build/preview/ci-unpacked/xa-mass-scenario-preview-0.1.0-preview
           --reference-fixture
+          --client-wheel build/xa-llm-wheel/xa_llm-*.whl
           --candidate-host build/chat-host-candidate
           --gateway-fixture build/ci-preview-input/gateway
           --output xa-llm/build/ci-provider/reference
@@ -861,6 +882,7 @@ jobs:
           python xa-llm/acceptance/run_provider_proof.py
           --root distribution/server/build/preview/ci-unpacked/xa-mass-scenario-preview-0.1.0-preview
           --provider-image xa-mass/chat-provider:ci
+          --client-wheel build/xa-llm-wheel/xa_llm-*.whl
           --output xa-llm/build/ci-provider
       - name: Build the pinned 1.7B image for the release archives
         if: github.event_name == 'workflow_dispatch'
@@ -946,10 +968,17 @@ jobs:
         with:
           name: xa-mass-chat-release-${{ needs.chat-provider.outputs.release_attempt }}
           path: build/chat-release-assets
+      - uses: actions/download-artifact@v8.0.0
+        with:
+          name: xa-llm-client-${{ needs.chat-provider.outputs.release_attempt }}
+          path: build/xa-llm-wheel
       - name: Verify archived images and execute the released Host over TLS
         env:
           PRODUCER_ATTEMPT: ${{ needs.chat-provider.outputs.release_attempt }}
+          CLIENT_SHA256: ${{ needs.chat-provider.outputs.client_sha256 }}
         run: |
+          wheel=(build/xa-llm-wheel/xa_llm-*.whl)
+          [[ ${#wheel[@]} == 1 && "$(sha256sum "${wheel[0]}" | cut -d' ' -f1)" == "$CLIENT_SHA256" ]]
           python -m pip install -r distribution/server/requirements-preview.txt
           sudo apt-get update -qq && sudo apt-get install -y nginx openssl
           # The installed systemd unit uses /usr/bin/java outside the Actions PATH.
@@ -959,6 +988,7 @@ jobs:
             --commit "$GITHUB_SHA" --version "$XA_MASS_DISTRIBUTION_VERSION" \
             --sdk-attempt "${{ needs.candidate-preview.outputs.sdk_attempt }}" --sdk-sha256 "${{ needs.candidate-preview.outputs.sdk_sha256 }}"
           python xa-llm/acceptance/consume_release.py --assets build/chat-release-assets \
+            --client-wheel "${wheel[0]}" \
             --gateway-fixture build/ci-preview-input/gateway \
             --root distribution/server/build/preview/ci-unpacked/xa-mass-scenario-preview-0.1.0-preview \
             --receipt build/chat-release-preview.json --version "$XA_MASS_DISTRIBUTION_VERSION" \

@@ -9,8 +9,15 @@ workload for XA Mass and a future independent LLM Gateway. See the
 
 ## Start here
 
+To use an existing Chat-enabled Runtime, install the [Python client and CLI](client/README.md)
+from this directory with `python -m pip install ./client`. Set `XA_MASS_BASE_URL` and
+`XA_MASS_API_KEY` for a caller with `chat.use` and access to the `chat` Project.
+Use `xa-llm models` and `xa-llm infer --prompt "你好" --trace`. Only the Runtime address
+and consumer key are needed. Chat in the Console remains the interactive debugger.
+
 | To change | Source |
 | --- | --- |
+| Python application calls, command line, SSE and receipt validation | [client](client/README.md) |
 | Turn API, catalog, model selection and stream sessions | [chat-api](chat-api/src/main/java/com/xa/mass/shortsse/ChatController.java) |
 | JVM Host, replica lifecycle and model calls | [worker-host](worker-host/src/main/java/com/xa/mass/worker/javase/ChatWorkerHost.java), [Host packaging](worker-host/packaging/chat_host_release.py) |
 | Console Chat, conversations and the turn inspector | [web](web/src/ChatPage.vue) |
@@ -40,7 +47,8 @@ with Java 21. `build/consumer/build-host.json` identifies the SDK commit and ZIP
 the three resolved XA Mass JARs, the gateway fixture and the built Host. No Android SDK,
 platform checkout, Runtime, Redis or Docker is needed for this step.
 
-For dispatch verification on Linux or WSL2, also install Docker, Nginx and OpenSSL. Set
+For dispatch verification on Linux or WSL2, also install Docker, Nginx and OpenSSL.
+Use a Python installation with pip and venv. Set
 `PREVIEW_ZIP` and `PREVIEW_RECEIPT` to the ZIP and `archive-verification.json` from the selected
 Candidate Preview Archive. Application development can select a different Runtime commit.
 Release Proof pins both producers to its selected commit and original artifact attempts.
@@ -50,9 +58,11 @@ python3 -m venv build/venv
 . build/venv/bin/activate
 unzip -p "$PREVIEW_ZIP" '*/requirements.txt' > build/preview-requirements.txt
 python -m pip install -r build/preview-requirements.txt
+python -m pip wheel --no-deps ./client -w build/dist
 docker build --target qwen3-0.6b -t xa-mass/chat-provider:qwen3-0.6b providers
 docker build --target qwen3-1.7b -t xa-mass/chat-provider:qwen3-1.7b providers
 python run_consumer.py verify-host --work-dir build/consumer \
+  --client-wheel build/dist/xa_llm-*.whl \
   --preview-zip "$PREVIEW_ZIP" --preview-receipt "$PREVIEW_RECEIPT"
 ```
 
@@ -60,7 +70,8 @@ The packaged Preview starts an isolated Runtime with its own Chat Workers disabl
 starts the built Host with three replicas through the verified SDK's loopback HTTPS/WSS gateway.
 It owns the two model containers, Redis scope and temporary credentials used for this run.
 
-Read `build/consumer/reference/summary.json`. The `sdk` and `preview` fields identify both
+Read `build/consumer/reference/summary.json`. The `client` field records the Python versioned
+wheel and SHA-256. The `sdk` and `preview` fields identify both
 inputs independently. Under `turns`, each model has its own
 `trace.worker_bound.workerId`, `outcome` and `providerPromptTokens`. Compare the ID to
 `modelByWorkerId` and the JAR digest to `hostJarSha256`. A completed turn has verified

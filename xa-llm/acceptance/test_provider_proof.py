@@ -12,7 +12,7 @@ from unittest.mock import patch
 import zipfile
 
 import consume_release
-from run_provider_proof import ProofFailure, check_chat_stream, check_provider_stream
+from run_provider_proof import ProofFailure, check_chat_events, check_provider_stream, frames as sse_frames
 from candidate_host import digest as file_digest, stage
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "providers"))
 from local_providers import compose_environment
@@ -88,8 +88,8 @@ BOUND = chat_frame("trace", {"stage": "worker_bound", "atMs": 2, "workerId": "pr
 
 
 def verified_chat(*frames):
-    return check_chat_stream(Stream(ADMITTED, BOUND, *frames), {"preview-worker"}, time.monotonic(),
-                             provider_id="provider-a")
+    events = ((kind, json.loads(raw)) for kind, raw in sse_frames(Stream(ADMITTED, BOUND, *frames)))
+    return check_chat_events(events, {"preview-worker"}, time.monotonic(), provider_id="provider-a")
 
 
 class ProviderProofTest(unittest.TestCase):
