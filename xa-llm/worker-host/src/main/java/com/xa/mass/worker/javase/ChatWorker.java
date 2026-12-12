@@ -31,6 +31,8 @@ public final class ChatWorker implements StreamingWorker.Upstream {
                 settings.containsKey("providerId") ? required(settings, "providerId") : null,
                 settings.containsKey("gatewayCredentialFile")
                         ? readGatewayCredential(config, required(settings, "gatewayCredentialFile")) : null);
+        if (settings.containsKey("providerAccessKeyFile"))
+            throw new IllegalArgumentException("Provider access requires the --config Host entry");
     }
 
     ChatWorker(URI endpoint, String model, String key, String providerId, WorkerGatewayCredential credential) {

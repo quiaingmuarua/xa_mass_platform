@@ -97,7 +97,8 @@ class Gateway(AbstractContextManager):
     def _certificates(self) -> None:
         self._openssl("req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2",
                       "-subj", "/CN=XA Mass ingress proof CA", "-keyout", str(self.directory / "ca.key"),
-                      "-out", str(self.ca_file), "-addext", "basicConstraints=critical,CA:TRUE")
+                      "-out", str(self.ca_file), "-addext", "basicConstraints=critical,CA:TRUE",
+                      "-addext", "keyUsage=critical,keyCertSign,cRLSign")
         self._openssl("req", "-new", "-newkey", "rsa:2048", "-nodes", "-subj", "/CN=localhost",
                       "-keyout", str(self.directory / "server.key"), "-out", str(self.directory / "server.csr"))
         extensions = self.directory / "server.ext"

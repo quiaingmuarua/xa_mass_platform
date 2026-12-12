@@ -2,6 +2,11 @@
   "schemaVersion": 1,
   "cases": [
     {
+      "path": "xa-llm/acceptance/ProviderOwnerCheck.java",
+      "lanes": ["chat_provider"],
+      "reason": "The approved Provider identity on WSS must own the particular Worker it identifies."
+    },
+    {
       "path": "xa-llm/client/src/xa_llm/client.py",
       "lanes": ["chat_provider"],
       "reason": "The installed Python client consumes the selected Preview and verifies the streamed turn."
@@ -319,6 +324,7 @@
     {
       "path": "server_jvm/src/main/java/com/xa/mass/server/worker/preparation/WorkerPreparationService.java",
       "lanes": [
+        "chat_provider",
         "jvm_contracts",
         "redis_owner",
         "runtime_boundary",
@@ -920,6 +926,7 @@
     {
       "path": "server_boot_jvm/src/main/resources/application.yaml",
       "lanes": [
+        "chat_provider",
         "jvm_contracts",
         "redis_owner",
         "runtime_boundary",
@@ -1620,6 +1627,7 @@
     {
       "path": "server_jvm/src/main/java/com/xa/mass/server/worker/preparation/WorkerProviderAdmission.java",
       "lanes": [
+        "chat_provider",
         "jvm_contracts",
         "redis_owner",
         "runtime_boundary",

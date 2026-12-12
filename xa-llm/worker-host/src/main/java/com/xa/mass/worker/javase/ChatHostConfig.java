@@ -3,6 +3,7 @@ package com.xa.mass.worker.javase;
 import com.google.gson.Strictness;
 import com.google.gson.stream.JsonReader;
 import com.google.gson.stream.JsonToken;
+import com.xa.mass.worker.runtime.WorkerConnectionOptions;
 import com.xa.mass.worker.runtime.WorkerGatewayCredential;
 import com.xa.mass.workerdelivery.json.Jsons;
 import java.io.IOException;
@@ -12,8 +13,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
 
-/** Captured before networking. Secrets are only installed in the upstream client. */
-record ChatHostConfig(String hostKey, URI runtime, Path status, List<Replica> replicas) {
+/** Capture one Runtime identity before expanding replicas. Model credentials stay upstream-local. */
+record ChatHostConfig(String hostKey, URI runtime, Path status, String authenticationMode, List<Replica> replicas) {
     // Same inventory ceiling as the Java Simulator. Validate before expanding replica objects.
     static final int MAX_REPLICAS = 15_000;
     record Replica(String provider, int ordinal, String model, String clientKey, URI health, ChatWorker upstream) {}
@@ -21,7 +22,8 @@ record ChatHostConfig(String hostKey, URI runtime, Path status, List<Replica> re
     static ChatHostConfig read(Path file) throws IOException {
         file = file.toAbsolutePath().normalize();
         var config = object(Files.readString(file));
-        fields(config, "hostKey", "runtimeApiBaseUrl", "statusFile", "gatewayCredentialFile", "providers");
+        fields(config, "hostKey", "runtimeApiBaseUrl", "statusFile", "gatewayCredentialFile",
+                "providerAccessKeyFile", "providers");
         String host = text(config.get("hostKey"));
         if (host.contains("/")) throw invalid("hostKey");
         URI runtime;
@@ -30,10 +32,14 @@ record ChatHostConfig(String hostKey, URI runtime, Path status, List<Replica> re
         var status = file.resolveSibling(text(config.get("statusFile"))).normalize();
         if (sameFile(file, status) || Files.isDirectory(status)) throw invalid("statusFile");
         WorkerGatewayCredential credential = null;
-        if (config.containsKey("gatewayCredentialFile")) {
-            var path = text(config.get("gatewayCredentialFile"));
-            if (sameFile(file.resolveSibling(path).normalize(), status)) throw invalid("statusFile");
-            credential = ChatWorker.readGatewayCredential(file, path);
+        boolean basic = config.containsKey("gatewayCredentialFile");
+        boolean provider = config.containsKey("providerAccessKeyFile");
+        if (basic && provider) throw invalid("conflicting Runtime credentials");
+        if (basic || provider) {
+            var path = text(config.get(basic ? "gatewayCredentialFile" : "providerAccessKeyFile"));
+            Path source = file.resolveSibling(path).normalize();
+            if (sameFile(source, status) || sameFile(source, file)) throw invalid("credential path conflict");
+            credential = basic ? ChatWorker.readGatewayCredential(file, path) : providerCredential(source);
             credential.validateRuntimeUri(runtime);
         } else if (!"http".equals(runtime.getScheme())
                 || !Set.of("127.0.0.1", "localhost", "[::1]").contains(Objects.toString(runtime.getHost(), ""))) {
@@ -72,7 +78,18 @@ record ChatHostConfig(String hostKey, URI runtime, Path status, List<Replica> re
                 replicas.add(new Replica(id, i + 1, model, key, health, new ChatWorker(endpoint, model, secret, id, credential)));
             }
         }
-        return new ChatHostConfig(host, runtime, status, List.copyOf(replicas));
+        return new ChatHostConfig(host, runtime, status, provider ? "provider" : basic ? "basic" : "local",
+                List.copyOf(replicas));
+    }
+
+    private static WorkerGatewayCredential providerCredential(Path source) {
+        try {
+            if (!Files.isRegularFile(source) || Files.size(source) > 134) throw invalid("providerAccessKeyFile");
+            String key = Files.readString(source).replaceFirst("\\r?\\n\\z", "");
+            return WorkerConnectionOptions.defaults().withProviderAccessKey(key).gatewayCredential();
+        } catch (IOException | RuntimeException failure) {
+            throw invalid("providerAccessKeyFile");
+        }
     }
 
     private static boolean sameFile(Path a, Path b) throws IOException {

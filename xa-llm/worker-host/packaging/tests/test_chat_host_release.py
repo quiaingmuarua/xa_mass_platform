@@ -27,6 +27,53 @@ def docker_save(path):
 
 
 class StandaloneReleaseTest(unittest.TestCase):
+    def test_first_install_and_rotation_preserve_mode_and_identity(self):
+        sample = json.loads((PACKAGING.parent / "worker.example.json").read_text())
+        with tempfile.TemporaryDirectory() as tmp, patch.object(install, "ETC", Path(tmp)):
+            root = Path(tmp)
+            key = root / "external.key"
+            key.write_bytes(b"xak_initial_key\r\n")
+            basic = root / "external.json"
+            basic.write_text('{"keyId":"fixture","secret":"private"}')
+            for provider, options, dest in [(True, {"provider_file": key}, "provider.key"),
+                                            (False, {"basic_file": basic}, "gateway.json")]:
+                config = install.configuration(sample, None, "https://workers.example", "host-a", provider=provider)
+                self.assertEqual(config["providers"], sample["providers"])
+                with self.assertRaises(ValueError):
+                    install.runtime_credential(config, first=True)
+                path, data = install.runtime_credential(config, first=True, **options)
+                self.assertEqual(path, root / dest)
+                path.write_bytes(data)
+                self.assertEqual(install.runtime_credential(config, first=False), (path, data))
+                self.assertIs(install.configuration(sample, config, None, None), config)
+                wrong = {"basic_file": basic} if provider else {"provider_file": key}
+                with self.assertRaisesRegex(ValueError, "switch"):
+                    install.runtime_credential(config, first=False, **wrong)
+                if provider:
+                    key.write_bytes(b"xak_replacement")
+                    self.assertEqual(install.runtime_credential(config, first=False, provider_file=key),
+                                     (path, key.read_bytes()))
+                    self.assertEqual(config["providerAccessKeyFile"], "provider.key")
+                self.assertNotIn("xak_", json.dumps(config))
+                self.assertNotIn("private", json.dumps(config))
+
+    def test_bad_provider_credentials_and_destinations_are_rejected_before_install(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(install, "ETC", Path(tmp)):
+            key = Path(tmp) / "input"
+            config = dict(providerAccessKeyFile="provider.key", statusFile="status.json")
+            for bad in (b"", b"secret", b"xak_secret_one\nxak_secret_two", b"xak_secret_one ",
+                        b"xak_secret_one\n\n", b"\xff", b"xak_" + b"a" * 129):
+                key.write_bytes(bad)
+                with self.assertRaisesRegex(ValueError, "^Invalid Worker credential file$"):
+                    install.runtime_credential(config, first=True, provider_file=key)
+            key.write_bytes(b"xak_valid_key")
+            for name in ("worker.json", "..", "../key", "/key", "status.json"):
+                with self.assertRaises(ValueError):
+                    install.runtime_credential(dict(config, providerAccessKeyFile=name), first=False, provider_file=key)
+            with self.assertRaisesRegex(ValueError, "combine"):
+                install.runtime_credential(dict(config, gatewayCredentialFile="gateway.json"), first=False)
+            self.assertFalse((Path(tmp) / "provider.key").exists())
+
     def test_host_joins_existing_runtime_and_keeps_its_registration_keys(self):
         sample=json.loads((PACKAGING.parent / "worker.example.json").read_text())
         c=install.configuration(sample,None,"https://workers.example","external-a")
@@ -65,7 +112,7 @@ class StandaloneReleaseTest(unittest.TestCase):
                 release.inspect_kit(out/release.host_name(args.version),args.version,"e"*40)
             with zipfile.ZipFile(out/release.host_name(args.version)) as z:
                 self.assertTrue(any(n.endswith("/install.py") for n in z.namelist()))
-                self.assertFalse(any("upgrade_host" in n or "gateway.json" in n for n in z.namelist()))
+                self.assertFalse(any("upgrade_host" in n or "gateway.json" in n or "provider.key" in n for n in z.namelist()))
 
     def test_engine_identity_is_compared_by_type(self):
         desc={"configDigest":"sha256:"+("1"*64),"manifestDigest":"sha256:"+("2"*64),

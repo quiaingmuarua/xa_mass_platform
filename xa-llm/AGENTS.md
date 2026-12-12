@@ -12,10 +12,13 @@ Server 和 Transport 支持流式执行。Server 负责已授权执行与路由�
 
 Python 客户端与 CLI 归 [client](client/README.md)，图形调试入口归 web。两者使用同一套 Chat HTTP/SSE 合同。消费者只需 Runtime 地址和获授权的用户 Key。Worker 注册凭据和模型上游凭据留在供给端。客户端不依赖平台源码、管理接口或验收夹具。
 
+供给端归 [worker-host](README.md#standalone-worker-host)。Host 用固定 Provider Key 加入部署指定的唯一供给组，受信 Basic 部署单独保留。一个组只使用一种远程准入方式。身份由 Runtime 按 scope、Group、Provider 用户和注册键确认。轮换同一用户的 Key 不更换身份，跨用户或跨认证方式不承接旧 ID。不改写 Redis 身份映射。
+
 ## 从故障找到 Owner
 
 - 选错模型，先对照 Chat 请求、模型查询和 Worker 实际声明。只有通用资源查询表达不了需求时，才把具体用例交给 Matching Owner。
 - Stop 已送达正确 Worker，上游仍在生成，查 Host 取消的是哪一次模型请求。取消送到错误连接，沿 Server 的执行绑定与 Transport 的投递查。
 - 用户看到的流终态有疑问，先区分 DELETE 应答、原始流终态和本地读取错误。客户端保留已收到的前缀，不重放结果未知的请求。验收要用实际安装的 wheel，并独立核对服务端与 Provider 证据。
+- 资源未接入时，依次核对 Host 认证模式、供给组配置、Prepare、WSS 身份核验、Matching 属性。用户 Key、注册 Key 和模型上游凭据不能互相替代，禁止失败后自动切到另一种认证模式。
 - 核对实际派发时，用本轮回执的 Worker ID、Runtime 核验的模型属性及对应 Provider 的推理计数相互印证。进程启动或本地 socket 打开只能说明其中一步。
 - 修改应用时先走对应的本地验收。独立构建使用选定的 SDK 制品，平台可以用候选 SDK 运行同一应用。公共契约确有缺口时，用失败用例说明需要哪个 Owner 提供什么能力。

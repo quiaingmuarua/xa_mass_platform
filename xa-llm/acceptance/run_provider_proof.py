@@ -21,7 +21,7 @@ import uuid
 
 from preview_runtime import preview
 from preview_runtime import independent_ports
-from candidate_host import CandidateHost, trusted_gateway, digest as file_digest
+from candidate_host import CandidateHost, worker_gateway, digest as file_digest
 from client_install import cli, installed_client
 from redis_witness import RedisWitness, free_port, isolated_redis
 
@@ -244,23 +244,39 @@ def rejected(status, operation):
     raise ProofFailure("Unauthorized consumer operation succeeded")
 
 
+def issue_key(module, run, witness, user, *, rotated=False):
+    key = module.http(run.url, f"/api/v1/users/{user}/access-key", method="POST")["accessKey"]
+    witness.add_credentials({user + ("Rotated" if rotated else ""): key})
+    return key
+
+
+def create_user(module, run, witness, user, *, supply=False, projects=()):
+    module.http(run.url, "/api/v1/users", {"userId": user, "displayName": "llm-" + user, "role": "operator",
+                "projectIds": list(projects), "workerProvider": supply})
+    return issue_key(module, run, witness, user)
+
+
 def prepare_consumers(module, run, witness, *, check_grants=False):
     from xa_llm import Client
-
-    def issue(user, projects):
-        module.http(run.url, "/api/v1/users", {"userId": user, "displayName": user,
-                    "role": "operator", "projectIds": projects})
-        key = module.http(run.url, f"/api/v1/users/{user}/access-key", method="POST")["accessKey"]
-        witness.add_credentials({user: key})
-        return key
-
-    key = issue("consumer", ["chat"])
+    key = create_user(module, run, witness, "consumer", projects=["chat"])
     run.consumer = Client(run.url, key)
     if check_grants:
-        run.peer = Client(run.url, issue("peer", ["chat"]))
+        run.peer = Client(run.url, create_user(module, run, witness, "peer", projects=["chat"]))
         rejected(401, Client(run.url, "invalid-" + secrets.token_hex(16)).models)
-        rejected(403, Client(run.url, issue("denied", [])).models)
+        rejected(403, Client(run.url, create_user(module, run, witness, "denied")).models)
         require(run.peer.models().enabled, "Peer cannot access Chat")
+    return key
+
+
+def prepare_supplier(module, run, monitor):
+    from xa_llm import Client
+    key = create_user(module, run, monitor, "provider", supply=True)
+    supplier = Client(run.url, key)
+    rejected(403, supplier.models)
+    def forbidden_turn():
+        with supplier.infer([user_message("denied")], MODEL):
+            raise ProofFailure("Supply-only user submitted a turn")
+    rejected(403, forbidden_turn)
     return key
 
 
@@ -270,7 +286,7 @@ def run_proof(args, result):
     with tempfile.TemporaryDirectory(prefix="xa-chat-provider-") as directory:
         work = Path(directory)
         with provider(args.provider_image) as (base, image_id, _):
-            result.update(imageId=image_id, stage="provider-ready")
+            result.update(imageId=image_id, stage="provider-ready", authenticationMode="local")
             await_ready(base)
             result["stage"] = "provider-stream"
             warmup = [{"role": "user", "content": "用一句中文打招呼。"}]
@@ -439,7 +455,7 @@ def controlled_provider(root, work, model, key):
 
 
 @contextmanager
-def reference_preview(args, work, roots, keys, marker, result, controls=None, *, witness_name="redis"):
+def reference_preview(args, work, roots, keys, marker, result, *, witness_name="redis", basic_controls=None):
     work.mkdir(exist_ok=True)
     config = work / "reference.json"
     config.write_text(json.dumps({model: {"endpoint": base + COMPLETIONS, "model": model, "apiKey": keys[model]}
@@ -447,26 +463,31 @@ def reference_preview(args, work, roots, keys, marker, result, controls=None, *,
     result["stage"] = "preview-start"
     with isolated_redis(work, args.redis_image) as (client, url):
         markers = {"input": marker, "credential0": keys[MODEL], "credential1": keys[LARGE_MODEL]}
-        credential = ("chat-proof", secrets.token_hex(24))
-        if args.candidate_host:
-            markers["gatewayCredential"] = credential[1]
+        basic = ("chat-proof", secrets.token_hex(24)) if basic_controls is not None else None
+        if basic:
+            markers["gatewayCredential"] = basic[1]
         witness = result.setdefault(witness_name, {})
         with RedisWitness(client, markers, witness) as monitor:
             with ExitStack() as processes:
-                gateway = processes.enter_context(trusted_gateway(work, independent_ports(), credential,
-                                                  args.gateway_fixture)) if args.candidate_host else None
+                gateway = processes.enter_context(worker_gateway(work, independent_ports(), args.gateway_fixture,
+                                                  basic=basic)) if args.candidate_host else None
                 module, run = processes.enter_context(preview(args.root.resolve(), work, url,
                     reference_config=None if gateway else config, gateway=gateway, client_proof=True))
-                prepare_consumers(module, run, monitor, check_grants=args.reference_fixture and witness_name == "redis")
+                consumer_key = prepare_consumers(module, run, monitor,
+                                                 check_grants=args.reference_fixture and witness_name == "redis")
+                result["authenticationMode"] = "local"
                 if gateway:
                     require(set(run.processes) == {"server"} and not run.chat_workers,
                             "Candidate Runtime must have no managed Workers")
+                    credential = basic or prepare_supplier(module, run, monitor)
                     candidate = CandidateHost(work, args.candidate_host, gateway, credential, roots, keys, module, run)
                     processes.callback(candidate.stop)
+                    result["authenticationMode"] = candidate.mode
                     result["hostJarSha256"] = file_digest(candidate.jar)
                     result.setdefault("schedulingAfterConnect", []).append(candidate.scheduling)
-                    if controls is not None:
-                        candidate_lifecycle(candidate, controls, marker, result)
+                    if basic_controls is not None:
+                        candidate_lifecycle(candidate, basic_controls, marker, result)
+                        result["legacyAuthenticationMode"] = candidate.mode
                     else:
                         candidate.start_host(preserve=False)
                         candidate.connected()
@@ -474,6 +495,8 @@ def reference_preview(args, work, roots, keys, marker, result, controls=None, *,
                               frontendSha256=run.artifacts["frontendSha256"], stage="worker-properties")
                 chat = ReferenceChat(module, run)
                 chat.host = candidate if gateway else None
+                if gateway and not basic:
+                    chat.provider_access = (gateway, monitor, consumer_key, credential)
                 result["modelByWorkerId"] = chat.await_properties()
                 catalog = chat.client.models()
                 require(catalog.enabled and catalog.models == (MODEL, LARGE_MODEL) and catalog.default_model == MODEL,
@@ -537,6 +560,72 @@ def candidate_lifecycle(host, controls, marker, result):
     chat.await_properties()
     observations = result["recoveryTurns"] = []
     result["restartedReplicas"] = exercise_replicas(chat, controls, marker + " restarted", observations)
+
+
+def provider_lifecycle(chat, controls, marker, result):
+    """Probe only the throwaway users and loopback TLS gateway owned by this proof."""
+    host, module, run = chat.host, chat.module, chat.run
+    gateway, monitor, consumer, original = chat.provider_access
+    ids = dict(run.chat_workers)
+    registration = host.config["hostKey"] + "/provider-a/1"
+
+    def prepare(key, expected, client_key=registration):
+        body = json.dumps({"transportType": "WEBSOCKET", "workerProperties": {
+            "clientWorkerKey": client_key, "label": client_key, "chat.model": MODEL}})
+        status, raw, _ = gateway.request("127.0.0.1", "POST", "/api/v1/worker-groups/chat-workers/workers:prepare",
+                                         key, headers={"Content-Type": "application/json"}, body=body)
+        require(status == expected, f"Unexpected Provider Prepare status {status} (expected {expected})")
+        if expected == 200:
+            admission = json.loads(raw)
+            require(admission["status"] == "prepared" and admission["endpointUri"] == gateway.websocket_url,
+                    "Unexpected Provider endpoint")
+            return admission["workerId"]
+
+    def deny(key, expected):
+        prepare(key, expected)
+        status, channel = gateway.websocket(key)
+        if channel:
+            channel.close()
+        require(status == expected, f"Unexpected Provider WSS status {status} (expected {expected})")
+
+    def restart(label):
+        host.start_host(preserve=False)
+        require(host.connected() == ids, "Provider restart changed registered Worker IDs")
+        chat.await_properties()
+        history = []
+        completed = exercise_replicas(chat, controls, marker + " " + label, history)
+        return {"workerIds": [t["workerId"] for t in completed], "turns": history}
+
+    result["stage"] = "provider-admission"
+    host.stop_and_observe(ids)
+    deny(consumer, 403)
+    deny("xak_" + secrets.token_urlsafe(32), 401)
+    require(prepare(original, 200) == ids["alpha"], "Provider registration did not resolve the Host Worker")
+    require(prepare(original, 200, "another-host/provider-a/1") not in ids.values(),
+            "Distinct Host registration reused a Worker")
+    peer = create_user(module, run, monitor, "supply2", supply=True)
+    require(prepare(peer, 200) not in ids.values(), "Provider user namespace did not isolate registration")
+    probe = Path(__file__).with_name("ProviderOwnerCheck.java").resolve()
+    denied = subprocess.run([*host.java, "-cp", str(host.jar), str(probe), gateway.worker_url, gateway.websocket_url,
+                             ids["alpha"]], input=peer, text=True, cwd=host.dir, capture_output=True, timeout=35)
+    require(denied.returncode == 0 and not run.network_connected([ids["alpha"]]),
+            "Foreign Provider identity was not rejected on WSS")
+    module.http(run.url, "/api/v1/users/supply2/access-key", method="DELETE")
+    deny(peer, 401)
+    proof = result["providerAccess"] = {"consumerRejected": True, "supplyOnly": True, "ownerIsolated": True,
+                                        "revokedRejected": True, "originalWorkerIds": ids}
+    result["stage"] = "provider-restart"
+    proof["afterRestart"] = restart("provider restart")
+    host.stop_and_observe(ids)
+    result["stage"] = "provider-key-rotation"
+    replacement = issue_key(module, run, monitor, "provider", rotated=True)
+    require(replacement != original, "Provider key did not rotate")
+    deny(original, 401)
+    host.write_key(replacement)
+    proof["afterRotation"] = restart("provider rotation")
+    for key in (consumer, original, peer, replacement):
+        require(key not in host.log.read_text(errors="replace") and key not in host.status.read_text()
+                and key not in json.dumps(result), "Private access key appeared in Host diagnostics")
 
 
 def candidate_disconnect(chat, controls, marker, result):
@@ -724,11 +813,12 @@ def run_reference(args, result):
             if args.candidate_host:
                 # Identity migration exercises a persistent set of three old registrations.
                 # The independently installed Host starts in a fresh scope with its own keys.
-                with reference_preview(args, work / "lifecycle", roots, keys, marker, result, controls,
+                with reference_preview(args, work / "lifecycle", roots, keys, marker, result, basic_controls=controls,
                                        witness_name="lifecycleRedis"):
                     pass
                 with reference_preview(args, work / "disconnect", roots, keys, marker, result,
                                        witness_name="disconnectRedis") as chat:
+                    provider_lifecycle(chat, controls, marker, result)
                     candidate_disconnect(chat, controls, marker, result)
             with reference_preview(args, work / "steady", roots, keys, marker, result) as chat:
                 result["independentWorkerIds"] = dict(chat.run.chat_workers)

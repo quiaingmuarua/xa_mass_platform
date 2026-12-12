@@ -97,7 +97,15 @@ python xa-llm/acceptance/candidate_host.py --archive <preview.zip> --receipt <ar
 python xa-llm/acceptance/run_provider_proof.py --root <preview-root> --reference-fixture --candidate-host <candidate-dir> --output <proof-dir>
 ```
 
-The candidate runs on Java 21 behind a private Nginx TLS fixture. Only the Server starts in
+The candidate runs on Java 21 behind a private Nginx TLS fixture. Use a JDK for the
+controlled ownership probe. The legacy four-argument entry and registration handoff
+use a dedicated Basic gateway and their own Redis scope. The other candidate runs
+set the sole Provider Group to `chat-workers` in both Runtime and ingress. The proof
+issues a separate supply-only user key through the fixture administrator. It verifies
+Prepare and WSS rejection of unauthorized and rotated keys, checks foreign Worker
+ownership, removes the local status file, restarts the Host, then rotates the same
+user's key and exercises all three IDs again. Compare `providerAccess.originalWorkerIds`
+with `afterRestart` and `afterRotation`. Only the Server starts in
 Preview. The controlled run exercises legacy key continuity, independent readiness, Host restart
 after deleting the status file, and one replica's disconnect, upstream cancellation and recovery.
 After a restart, connection, a due Worker and a model bucket can become visible at different times.
@@ -111,7 +119,8 @@ The complete manual lane runs both real models through the same installed bytes.
 
 Install the [standalone Host release](../../distribution/server/RELEASE-4.19.md) on the Worker machine.
 The `Chat Release Consumer` loads both published-format image archives on a fresh runner and
-uses the JAR from the Host ZIP for the two real model runs. The consumer's proof binds the
+installs the JAR with `--provider-access-key-file`. It verifies the private file permissions,
+the Host's `authenticationMode` and real dispatch to both models. The consumer's proof binds the
 asset hashes to the verified Preview, commit and original producing attempt.
 Successful runs publish `xa-mass-chat-release-proof-<attempt>` for promotion.
 If the consumer fails after starting, look for its safe stage and observations in

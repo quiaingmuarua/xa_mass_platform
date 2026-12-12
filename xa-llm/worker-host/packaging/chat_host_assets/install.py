@@ -72,7 +72,7 @@ def put(path, data, mode=0o644, gid=-1):
             tmp.unlink(missing_ok=True)
 
 
-def configuration(sample, existing, runtime, host_key):
+def configuration(sample, existing, runtime, host_key, *, provider=False):
     if existing is not None:
         if (runtime and runtime != existing["runtimeApiBaseUrl"]) or (host_key and host_key != existing["hostKey"]):
             raise ValueError("Existing worker.json has a different identity or Runtime")
@@ -80,8 +80,45 @@ def configuration(sample, existing, runtime, host_key):
     uri = urlsplit(runtime or "")
     if uri.scheme != "https" or not uri.hostname or uri.path not in ("","/") or uri.username or uri.password or uri.query or uri.fragment:
         raise ValueError("Supply --runtime with the trusted HTTPS Worker gateway on first install")
-    return dict(sample, hostKey=host_key or socket.gethostname().split(".")[0], runtimeApiBaseUrl=runtime,
-                gatewayCredentialFile="gateway.json", statusFile=STATUS)
+    config = dict(sample, hostKey=host_key or socket.gethostname().split(".")[0], runtimeApiBaseUrl=runtime,
+                  statusFile=STATUS)
+    if provider:
+        config["providerAccessKeyFile"] = "provider.key"
+    else:
+        config["gatewayCredentialFile"] = "gateway.json"
+    return config
+
+
+def runtime_credential(config, *, first, basic_file=None, provider_file=None):
+    basic = "gatewayCredentialFile" in config
+    provider = "providerAccessKeyFile" in config
+    if basic == provider or (basic and provider_file is not None) or (provider and basic_file is not None):
+        raise ValueError("Cannot combine or switch Worker authentication modes")
+    source = provider_file if provider else basic_file
+    if first and source is None:
+        raise ValueError("Supply a Provider key file or Basic gateway file on first install")
+    name = config["providerAccessKeyFile" if provider else "gatewayCredentialFile"]
+    if not isinstance(name, str) or not name or Path(name).name != name or name in (".", "..", "worker.json"):
+        raise ValueError("Expected a private credential next to worker.json")
+    target = ETC / name
+    if target.is_symlink() or target.resolve() == (ETC / config["statusFile"]).resolve():
+        raise ValueError("Unsafe Worker credential destination")
+    source = source or target
+    try:
+        if not source.is_file() or source.stat().st_size > (134 if provider else 65536):
+            raise ValueError()
+        data = source.read_bytes()
+        if provider:
+            if not re.fullmatch(rb"xak_[a-zA-Z0-9_-]{8,128}(?:\r?\n)?", data):
+                raise ValueError()
+        else:
+            fields = json.loads(data.decode("utf-8"))
+            if (not isinstance(fields, dict) or set(fields) != {"keyId", "secret"}
+                    or not all(isinstance(v, str) and v.strip() for v in fields.values())):
+                raise ValueError()
+    except (OSError, ValueError):
+        raise ValueError("Invalid Worker credential file") from None
+    return target, data
 
 
 def install(args):
@@ -106,15 +143,11 @@ def install(args):
     command("docker","info","--format","{{.ServerVersion}}"); command("docker","compose","version")
     cfg_file = ETC / "worker.json"
     example = raw(HERE/"worker.example.json")
-    config = configuration(example, raw(cfg_file) if cfg_file.exists() else None,
-                           args.runtime, args.host_key)
-    cred = Path(config["gatewayCredentialFile"])
-    if cred.is_absolute() or len(cred.parts)!=1:
-        raise ValueError("The managed installation expects a gateway credential next to worker.json")
-    source = args.gateway_credential_file or ETC / cred
-    credential = raw(source)
-    if set(credential) != {"keyId","secret"} or not all(isinstance(v,str) and v.strip() for v in credential.values()):
-        raise ValueError("Invalid gateway credential file")
+    first = not cfg_file.exists()
+    config = configuration(example, None if first else raw(cfg_file), args.runtime, args.host_key,
+                           provider=args.provider_access_key_file is not None)
+    cred, credential = runtime_credential(config, first=first, basic_file=args.gateway_credential_file,
+                                          provider_file=args.provider_access_key_file)
     compose = raw(HERE/"compose.json")
     for id_, service in compose["services"].items():
         p = config["providers"][id_]; uri = urlsplit(p["endpoint"])
@@ -132,12 +165,9 @@ def install(args):
     gid = grp.getgrnam(USER).gr_gid
     OPT.mkdir(mode=0o755,parents=True,exist_ok=True); ETC.mkdir(mode=0o750,parents=True,exist_ok=True)
     os.chown(ETC,0,gid); os.chmod(ETC,0o750)
-    if not cfg_file.exists():
+    if first:
         put(cfg_file,(json.dumps(config,indent=2)+"\n").encode(),0o640,gid)
-    if source.resolve()!=(ETC/cred).resolve():
-        put(ETC/cred,(json.dumps(credential)+"\n").encode(),0o640,gid)
-    else:
-        os.chown(source,0,gid); os.chmod(source,0o640)
+    put(cred,credential,0o640,gid)
     put(OPT/"llm-worker.jar",(HERE/"llm-worker.jar").read_bytes())
     put(OPT/"compose.json",(json.dumps(compose,indent=2)+"\n").encode())
     put(OPT/"manifest.json",(HERE/"manifest.json").read_bytes())
@@ -151,6 +181,8 @@ if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--runtime",help="Trusted HTTPS Worker gateway (first install)")
     parser.add_argument("--host-key",help="Stable registration prefix (defaults to this machine's hostname)")
-    parser.add_argument("--gateway-credential-file",type=Path,help="Private Basic gateway JSON (first install)")
+    identity = parser.add_mutually_exclusive_group()
+    identity.add_argument("--gateway-credential-file",type=Path,help="Private Basic gateway JSON")
+    identity.add_argument("--provider-access-key-file",type=Path,help="Private file containing one Provider access key")
     parser.add_argument("--assets",type=Path,help="Directory of the two Release image archives (defaults to the ZIP's parent)")
     install(parser.parse_args())

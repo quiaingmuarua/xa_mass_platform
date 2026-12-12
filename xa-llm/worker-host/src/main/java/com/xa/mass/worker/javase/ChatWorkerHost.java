@@ -139,7 +139,8 @@ public final class ChatWorkerHost {
             write();
         }
         private void write() throws IOException {
-            StreamingWorker.atomicJson(config.status(), Map.of("hostKey", config.hostKey(), "replicas", replicas.values()));
+            StreamingWorker.atomicJson(config.status(), Map.of("hostKey", config.hostKey(),
+                    "authenticationMode", config.authenticationMode(), "replicas", replicas.values()));
         }
     }
 }

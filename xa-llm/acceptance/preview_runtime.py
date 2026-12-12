@@ -39,6 +39,8 @@ def preview(root, workspace, url, *, controls=None, upstream_config=None, refere
     else:
         config.update({"xa.mass.scenarios.chat.reference-workload": True,
                        "xa.mass.worker-endpoints.endpoints.products-websocket.public-uri": gateway.websocket_url})
+        if gateway.config.provider_group:
+            config["xa.mass.worker-provider.group-id"] = gateway.config.provider_group
         arguments.append("--no-java-workers")
     if config:
         runtime.write_text(json.dumps(config), encoding="utf-8")

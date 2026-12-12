@@ -4,6 +4,7 @@ import com.xa.mass.transport.client.TextMessageReconnectPolicy;
 import com.xa.mass.workerdelivery.json.Jsons;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -25,6 +26,64 @@ class ChatWorkerHostTest {
         Path config = directory.resolve("worker.json");
         Files.writeString(config, text);
         return ChatHostConfig.read(config);
+    }
+
+    private Map<String, Object> remote() {
+        return new HashMap<>(Map.of("runtimeApiBaseUrl", "https://worker.example", "statusFile", "status.json",
+                "hostKey", "test-host", "providers", Map.of("provider-a", small()), "providerAccessKeyFile", "provider.key"));
+    }
+
+    @Test void providerKeyIsCapturedOnceAndOnlyUsedForRuntimeConnections() throws Exception {
+        var source = directory.resolve("provider.key");
+        var payload = Map.<String,Object>of("messages",List.of(Map.of("role","user","content","hi")));
+        String key = "xak_provider_fixture";
+        for (String ending : List.of("", "\n", "\r\n")) {
+            Files.writeString(source, key + ending);
+            var config = read(Jsons.toJson(remote()));
+            assertEquals("provider", config.authenticationMode());
+            Files.writeString(source, "xak_replacement");
+            for (var replica : config.replicas()) {
+                var upstream = replica.upstream();
+                var credential = upstream.gatewayCredential();
+                var request = StreamingWorker.socketRequest(config.runtime(), URI.create("wss://worker.example/ws"), credential);
+                assertEquals("Bearer " + key, request.header("Authorization"));
+                assertThrows(IllegalArgumentException.class, () -> StreamingWorker.socketRequest(config.runtime(),
+                        URI.create("wss://worker.example:9443/ws"), credential));
+                assertNull(upstream.request(payload, "turn").header("Authorization"));
+                assertFalse(upstream.properties().toString().contains(key));
+                assertFalse(config.toString().contains(key));
+            }
+        }
+        var config = remote();
+        var provider = small();
+        provider.put("apiKeys", "model-only");
+        config.put("providers", Map.of("provider-a", provider));
+        var upstream = read(Jsons.toJson(config)).replicas().getFirst().upstream();
+        assertEquals("Bearer model-only", upstream.request(payload, "turn").header("Authorization"));
+        assertEquals("Bearer xak_replacement", upstream.gatewayCredential().authorizationHeader());
+    }
+
+    @Test void rejectsBadFilesAndNeverDowngradesProviderMode() throws Exception {
+        var source = directory.resolve("provider.key");
+        assertThrows(IllegalArgumentException.class, () -> read(Jsons.toJson(remote())));
+        for (String bad : List.of("", "not-an-access-key", "xak_secret_123\nxak_secret_222",
+                " xak_secret_123", "xak_secret_123\n\n", "xak_secret_123 ", "xak_" + "a".repeat(129))) {
+            Files.writeString(source, bad);
+            var failure = assertThrows(IllegalArgumentException.class, () -> read(Jsons.toJson(remote())));
+            assertFalse(failure.toString().contains("secret"));
+            assertNull(failure.getCause());
+        }
+        Files.write(source, new byte[]{(byte) 0xff});
+        assertThrows(IllegalArgumentException.class, () -> read(Jsons.toJson(remote())));
+        Files.writeString(source, "xak_secret_123");
+        for (var invalid : Map.of("gatewayCredentialFile", "other.json", "statusFile", "./provider.key",
+                "runtimeApiBaseUrl", "http://127.0.0.1:18500").entrySet()) {
+            var config = remote();
+            config.put(invalid.getKey(), invalid.getValue());
+            assertThrows(IllegalArgumentException.class, () -> read(Jsons.toJson(config)));
+        }
+        assertEquals("xak_secret_123", Files.readString(source));
+        assertFalse(Files.exists(directory.resolve("status.json")));
     }
     @Test void identitiesAndCredentialHeadersArePerReplica() throws Exception {
         var p = small();
