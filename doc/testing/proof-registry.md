@@ -127,11 +127,15 @@ Result policy with reclaimed RPC data.
 These are additions to existing Redis Owner/Runtime Boundary claims, not a new
 proof lane. They do not establish a hard deletion deadline, infinite-ID
 idempotency, continuously active RPC capacity or an applied GCP cleanup. Finite
-archive/expiry proof and SMS business claims remain separate.
+archive/expiry proof remains independent.
 
 ## runtime_boundary
 
-A Java Worker retains its original Reporter while a Server process exits and a replacement starts on the same Redis scope. A fresh direct echo verifies the new connection before the Worker produces its next observation. The original Task/Item receives it with one Handler execution.
+A Java Worker retains its original Reporter while a Server process exits and a replacement starts on the same Redis scope.
+Before shutdown, `results:load` confirms that the first observation was stored without consuming it.
+The replacement Server returns that exact payload on `results:take` and `not_observed` on the next take.
+A fresh direct echo verifies the new connection before the original Reporter publishes a new observation
+to the same Task and Item. The Handler runs only once across both observations.
 
 The [internal short SSE Scenario](../../scenarios/short-sse-jvm/README.md) runs six named
 source acceptance cases against an isolated Runtime, Redis, WebSocket Worker and controlled upstream.
@@ -334,13 +338,7 @@ physical effects. State and permission edge cases remain Android Host tests.
 
 ## product_coexistence
 
-Product Coexistence and SMS Reception Preview consume the same verified Preview
-ZIP when selected together in Proof CI. Each records its own receipt for the
-producer commit, attempt, artifact name and SHA256, then runs in an isolated
-environment. A standalone manual Product Coexistence `small` run or SMS Reception
-Preview run builds and consumes its own Preview ZIP. The manual Product Coexistence
-`load-1k` and `messages-send-100k` scenarios stage the Preview Server, Host and
-frontend directly from source.
+Product Coexistence consumes the verified Preview ZIP, checks its producer commit, attempt and digest, and launches an isolated Runtime. Its manual small run builds a candidate locally. The manual Messages sending workload stages the product from source.
 
 **Primary Owner:** [Scenario Coexistence](../../integrations/scenario-coexistence/README.md).
 [Batch Checks](../../scenarios/batch-checks-jvm/README.md#装配与证明) owns its additional
@@ -349,7 +347,7 @@ finite scenario within this lane.
 | Proven boundary | Conditions that distinguish the claim |
 | --- | --- |
 | Documentation delivery | The shared-products `functional` scenario checks the documentation entry, first-task page and local assets against the freshly extracted Preview ZIP (and local source runs). It compares the served bytes and build identity and requires 404 for missing resources. |
-| Consumer business defaults | Consumer loads Batch Checks and Messages from valid external configuration without explicit enable overrides. Zero-Worker startup permits Catalog and finite input operations without creating Worker processes or implicit business Tasks; later Java Workers exercise both business paths and retained configuration/data. SMS is not assembled. Single-business and raw consumer fixtures explicitly disable unused businesses and retain their original isolation assertions. |
+| Consumer business defaults | Consumer loads Batch Checks and Messages from valid external configuration without explicit enable overrides. Zero-Worker startup permits Catalog and finite input operations without creating Worker processes or implicit business Tasks; later Java Workers exercise both business paths and retained configuration/data. Single-business and raw consumer fixtures explicitly disable unused businesses and retain their original isolation assertions. |
 | Shared business execution | A generic finite probe and a held Messages receipt share an inventory-selected Worker. The Host records which replica completed the probe. Product Messages creates application-bound Tasks using Messaging Pool only; three-Group US/ANY execution proves actual application/Group/country relationships while Messages/Batch Checks have no preprovisioned RPC Tasks. Text Workers confirm sends without automatic receipts; explicitly configured lab-json fixtures retain strict JSON rejection. No competing-supply fairness claim is made. |
 | Later observations and uncertainty | Receipts remain correlated after Task completion/closure and duplicate or reordered feedback. The same Worker loses its held receipt on stop. After restart, the old Task retains its result, old recipient actions are rejected, and a fresh send on that Worker reaches DELIVERED. Partial real append leaves submission uncertain without approval/recreation. A delayed execution Result cannot erase a newer recipient reply. |
 | Bounded optional observations | Reporter/observation/held/callback capacity does not gate confirmed sending. Short-window HTTP/Worker fixtures prove expiration and continued work; this does not extend Item retention or create reliable receipts. |
@@ -375,29 +373,6 @@ cross-Pool fairness, starvation freedom under insufficient supply, reliable
 projection counts or strict quotas. Batch Checks additionally makes no exact
 distribution, fixed-executor or single-execution claim.
 
-## sms_reception_preview
-
-Full-candidate short recycling has separate Matching/Pacer focused witnesses and
-`FullCandidateRecycleIntegrationTest` real-Redis composition. They cover cross-Pool
-admission subtraction, bounded lossy hints, original-fence recycling and preserving
-newer execution/generation state, including actual Redis command and mutation
-bounds across eleven Groups. A functional pass alone does not establish latency
-improvement or platform capacity; dated experiment evidence is linked by the
-[SMS Owner](../../scenarios/sms-reception-jvm/README.md#检查与验收).
-
-The named Redis Owner proof covers independent lease coordinates and monotonic
-absolute deadlines. Focused Matching tests cover shared views, deferred availability,
-capacity replacement and bounded refill. The Owner's optional sustained workload
-observes duplicate allocations and lost observations without promising strict
-exclusivity or reliable reports. These claims do not certify real SMS devices.
-
-- **Primary Owner:** [SMS Reception acceptance](../../scenarios/sms-reception-jvm/README.md#检查与验收).
-- **CI routing:** Proof CI selects the existing reusable SMS workflow for affected changes, requires its result in Proof Gate and includes it in complete manual Proof. Release promotion requires its success at the same commit. Standalone manual execution remains available; there is no independent duplicate PR trigger. These Preview regression claims do not require or imply SMS deployment to GCP.
-- **Boundary:** shared console enablement/navigation and business tab/polling state remain independent of Runtime truth; real number acquisition, time-qualified app/country stock and latest original-Item SMS Results traverse the functional/lifecycle sequences, including Server restart and Worker run isolation.
-- **Required delivery witness:** APIs, Groups and jobs remain profile-owned; Distribution serves unified assets and rejects embedded SMS assets. The SMS oracle submits SMS-only work through a freshly extracted Preview's packaged launcher, with Preview scenarios enabled and App Workers excluded, without build tools or checkout-launcher fallback.
-- **Evidence:** SMS owns business assertions; [Distribution](../../distribution/server/PREVIEW.md) owns archive/launch lifecycle; [Frontend](../../frontend/README.md#sms-business-pages) owns page behavior. [TESTING](../../TESTING.md) selects the workflow and separate larger acceptance workload.
-- **Nonclaims:** Real-device SMS, authentication, restoring Worker associations/history after a new run, reliable observation delivery, strict lease exclusivity or platform capacity guarantees.
-
 ## Platform proof configuration
 
 The external `integrations/worker_proof_support/platform-runtime.yaml` is a
@@ -405,28 +380,19 @@ test fixture shared by existing Worker proofs and Runtime archive acceptance.
 The raw RPC Result memory fixture declares its own targeted Project bound to `demo-sim`. Business and platform
 proofs are assembled independently.
 
-## RPC Result consumption and SMS snapshot cache
+## RPC Result consumption
 
 `RpcResultConsumptionRedisIntegrationTest` proves bounded atomic take, concurrent
 consumers/writers, complete-batch corruption rejection, RPC-only write-refreshed
 idle expiration and preservation of Item/Task resources. Focused Call tests prove
 submit-only IDs are not consumed by mixed batches. Access and Runtime Boundary
 proofs cover the consuming HTTP route and original-ID receipts without execution
-resubmission. `SmsResultCacheTest` uses controllable Ticker/Clock for revision
-merging, no read/duplicate renewal, capacity/expiry, failure and restart limits.
-The projection proof covers already taken content without another Redis read and
-retains the existing bounded lossy queue. SMS source/ZIP acceptance preserves
-actual HTTP receipts, proves consumed-cache loss on restart, unclaimed Result
-retention, continued original Reporter updates and persistent Matching deadlines.
-No per-result age bound, durable delivery, cache recovery or cross-instance SMS
-cache consistency is claimed. Finite archival proofs remain independent.
+resubmission.
 
 The explicit [RPC Result memory proof](../../integrations/scenario-coexistence/README.md#rpc-result-memory-proof)
 uses 10,000 HTTP calls through real Workers in a new scope, records Result HASH
 fields/bytes, HTTP batch latency and Redis PING latency, then verifies short-test
-idle expiry and subsequent writes on the same Task. SMS functional evidence also
-records Result HASH memory, cache size and query latency. These are fixed-workload
-observations, not platform capacity or RSS-release guarantees.
+idle expiry and subsequent writes on the same Task. The fixed workload establishes no platform capacity or RSS-release guarantee.
 
 ## Local runtime composition witness
 

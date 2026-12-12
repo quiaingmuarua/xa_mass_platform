@@ -601,11 +601,11 @@ def verify_preview(archive, frontend):
         if any(is_application_configuration(name) and name != "config/application-preview.yaml" for name in files):
             raise ValueError("Preview contains unexpected external application configuration")
         required = {"run_preview.py", "local_runtime.py", "chat_upstream.py", "requirements.txt", "README.md", "preview-manifest.json", "config/application-preview.yaml"}
-        required.update("worker-simulator/config/" + name + ".json" for name in ("lab", "sms", "messages", "products"))
+        required.update("worker-simulator/config/" + name + ".json" for name in ("lab", "messages", "products"))
         if not required <= files.keys():
             raise ValueError("Incomplete Preview entrypoints")
         manifest = json.loads(files["preview-manifest.json"])
-        if manifest["scenarios"] != ["sms", "messages", "batch-checks", "chat"] or manifest["processModel"] != ["server", "host", "chat-upstream", "chat-host"]:
+        if manifest["scenarios"] != ["messages", "batch-checks", "chat"] or manifest["processModel"] != ["server", "host", "chat-upstream", "chat-host"]:
             raise ValueError("Wrong default composition")
         if len(manifest["gitCommit"]) != 40:
             raise ValueError("Missing build identity")
@@ -623,7 +623,7 @@ def verify_preview(archive, frontend):
         actual.pop(dictionary)
         if "index.html" not in expected or actual != expected:
             raise ValueError("Preview does not contain the current unified frontend")
-        for component in ("SmsPage-", "MessagePage-", "ChatPage-"):
+        for component in ("MessagePage-", "ChatPage-"):
             if not any(name.startswith("static/js/" + component) for name in actual):
                 raise ValueError("Missing lazy product page")
         jars = [name for name in files if name.startswith("lib/") and name.endswith(".jar")]
@@ -654,7 +654,7 @@ def verify_preview(archive, frontend):
             if jar.read("BOOT-INF/classes/application-preview.yaml") != files["config/application-preview.yaml"]:
                 raise ValueError("External preview configuration differs from the packaged host configuration")
             entries = jar.namelist()
-            if any("sms-frontend/" in name or "worker-simulator" in name for name in entries):
+            if any("sms-frontend/" in name or "worker-simulator" in name or "sms-reception" in name for name in entries):
                 raise ValueError("Server embeds a separate frontend or Worker Simulator")
             if not any(re.fullmatch(r"BOOT-INF/lib/xa-mass-chat-.+\.jar", name) for name in entries):
                 raise ValueError("Chat backend absent")
@@ -668,6 +668,11 @@ def verify_preview(archive, frontend):
             with zipfile.ZipFile(io.BytesIO(jar.read(scenario))) as module:
                 if "batch-checks/preview-configuration.json" not in module.namelist():
                     raise ValueError("Batch Checks configuration seed absent")
+        if set(name for name in files if name.startswith("worker-simulator/config/")) != {
+                name for name in required if name.startswith("worker-simulator/config/")}:
+            raise ValueError("Unexpected Preview Simulator configuration")
+        if any(PurePosixPath(name).name.startswith("SmsPage-") for name in files):
+            raise ValueError("Preview contains retired SMS page")
     return {"passed": True, "archiveSha256": hashlib.sha256(archive.read_bytes()).hexdigest(),
             "fingerprintedFiles": len(manifest["sha256"]), "unifiedFrontendFiles": len(actual),
             "gitCommit": manifest["gitCommit"], "scenarios": manifest["scenarios"]}

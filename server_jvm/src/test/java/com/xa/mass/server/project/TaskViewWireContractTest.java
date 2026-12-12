@@ -12,7 +12,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class TaskViewWireContractTest {
     @Test void frontendFixtureIsTheCompleteSerializedServerDescriptor() throws Exception {
         var mapper = JsonMapper.builder().build();
-        var task = new TaskView("task-fixture", "sms", "demo-sim", "CLOSE_WHEN_IDLE", List.of(),
+        var task = new TaskView("task-fixture", "fixture", "demo-sim", "CLOSE_WHEN_IDLE", List.of(),
                 Map.of("priority", "50", "maxRetryTimes", "3"), "Wire fixture", Map.of("source", "contract-fixture"));
         var fixture = Path.of(System.getProperty("xa.mass.repository.root"))
                 .resolve("frontend/tests/fixtures/server-task-view.json");

@@ -9,7 +9,6 @@ export type Permission =
   | "runtime.view"
   | "chat.use"
   | "messages.use"
-  | "sms.use"
   | "batch-checks.tasks"
   | "batch-checks.configuration"
   | "batch-checks.diagnostics"
@@ -50,8 +49,7 @@ const permissionProjects: Partial<Record<Permission, string>> = {
   "messages.use": "messages",
   "batch-checks.tasks": "batch-checks",
   "batch-checks.configuration": "batch-checks",
-  "batch-checks.diagnostics": "batch-checks",
-  "sms.use": "sms"
+  "batch-checks.diagnostics": "batch-checks"
 };
 export const projectEntrypoints = [
   {
@@ -60,8 +58,7 @@ export const projectEntrypoints = [
     path: "/batch-checks"
   },
   { projectId: "messages", permission: "messages.use", path: "/messages" },
-  { projectId: "chat", permission: "chat.use", path: "/chat" },
-  { projectId: "sms", permission: "sms.use", path: "/sms" }
+  { projectId: "chat", permission: "chat.use", path: "/chat" }
 ] as const;
 
 export function projectScope(subject: AccessSubject): "all" | "assigned" {

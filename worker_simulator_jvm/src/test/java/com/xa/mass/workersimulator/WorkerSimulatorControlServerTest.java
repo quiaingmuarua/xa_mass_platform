@@ -628,7 +628,7 @@ class WorkerSimulatorControlServerTest {
         for (String body : List.of("{}", "[]", "{\"eventName\":null,\"payload\":{}}",
                 "{\"eventName\":\"properties.update\",\"payload\":null}",
                 "{\"eventName\":\"properties.update\",\"payload\":{},\"forward\":\"x\"}",
-                "{\"eventName\":\"sms.receive\",\"payload\":{\"text\":\"x\"}}",
+                "{\"eventName\":\"uninstalled.input\",\"payload\":{\"text\":\"x\"}}",
                 "{\"eventName\":\"message.read\",\"payload\":{\"messageId\":\"x\"}}",
                 "{\"eventName\":\"platform.worker.properties.updated\",\"payload\":{}}")) {
             assertThat(request("POST", workerPath() + ":inputs", body).statusCode()).isEqualTo(400);

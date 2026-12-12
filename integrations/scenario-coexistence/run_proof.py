@@ -3,18 +3,15 @@ from __future__ import annotations
 
 import argparse
 from functools import partial
-from concurrent.futures import ThreadPoolExecutor
 from collections import Counter
 import hashlib
 import importlib.util
 import json
 from pathlib import Path
 import sys
-import threading
 import time
 import struct
 import psutil
-import traceback
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -217,7 +214,6 @@ def action(run, message, name, text=None, request=None):
     return started, response
 
 
-
 def lab_message(run, message):
     target = run.input_workers_by_id[message["workerId"]]
     path = "/lab/v1/workers/" + urllib.parse.quote(target["workerGroupId"], safe="") + "/" + urllib.parse.quote(target["replicaKey"], safe="")
@@ -235,30 +231,6 @@ def release_delivered(run, message):
     response = http(run.host, "/lab/v1/messages/receipts:release", {"receiptIds": [delivered_id(run, message)]})
     require(response == {"offered": 1, "queued": 1}, "Delivered callback was not queued")
     return started
-
-
-def callback_observed(run, message, receipt_id, accepted):
-    def completed():
-        receipt = next(r for r in lab_message(run, message)["receipts"] if r["receiptId"] == receipt_id)
-        return receipt if receipt["attempts"] else None
-    receipt = wait(run, completed, 5, "business callback completion")
-    if accepted:
-        require(receipt["reportAccepted"] is True and receipt["httpStatus"] == 200 and receipt["failure"] is None,
-                "Callback transport or Reporter acceptance failed")
-    else:
-        require(receipt["httpStatus"] == 404 and receipt["reportAccepted"] is None,
-                "Old association was not explicitly rejected by the Worker callback route")
-    return receipt
-
-
-def sms_create(run, country="CN", application="A"):
-    return http(run.url, "/api/v1/sms/numbers:lease", {"country": country,
-                "applicationId": application, "leaseSeconds": 60}, timeout=6)
-
-
-def sms_wait(run, listener, state):
-    return wait(run, lambda: (v if (v := http(run.url, "/api/v1/sms/messages/" + listener["messageId"]))["status"] == state else None),
-                20, "SMS " + state)
 
 
 def functional(run):
@@ -547,222 +519,6 @@ def lifecycle(run, worker_id=None):
             "oldResultRetained": True, "newRunCheckpoint": checkpoint}
 
 
-def percentiles(values):
-    import math
-    values = sorted(values)
-    return {"count": len(values), **{f"p{p}": values[math.ceil(len(values) * p / 100) - 1] if values else None for p in (50, 95, 99)}}
-
-
-def load_callbacks_drained(run):
-    metrics = http(run.host, "/lab/v1/messages/metrics")
-    retain_callback_counts(run, metrics)
-    require(metrics["callbackFailed"] == metrics["droppedReceipts"] == 0, "Load callback was dropped or failed")
-    return metrics["callbackQueued"] == metrics["httpSucceeded"] == metrics["reportAccepted"]
-
-
-def load_callback_capacity(run):
-    metrics = http(run.host, "/lab/v1/messages/metrics")
-    retain_callback_counts(run, metrics)
-    require(metrics["callbackFailed"] == metrics["droppedReceipts"] == 0, "Load callback was dropped or failed")
-    completed = min(metrics["httpSucceeded"], metrics["reportAccepted"])
-    return metrics["callbackQueued"] - completed + 4 <= 32
-
-
-def retain_callback_counts(run, metrics):
-    # Retain only already-observed counters if the original proof fails; no extra reads or retries.
-    run.load_callback_metrics = {key: metrics[key] for key in (
-        "held", "callbackQueued", "httpSucceeded", "reportAccepted", "callbackFailed", "droppedReceipts"
-    ) if key in metrics}
-
-
-def load_recipient_actions(run, message, stop, record_latency):
-    # Use the existing hold/release control to bound outstanding callbacks, including
-    # automatic delivery. Each committed receipt is released exactly once.
-    target = {"id": message["messageId"], "workerId": message["workerId"]}
-    receipts = [message["receipts"][0]["receiptId"]]
-    for name, text in [("read", None), ("reply", "first reply"), ("reply", "latest reply")]:
-        if stop.is_set():
-            return
-        began, result = action(run, target, name, text, request=message["messageId"] + "-" + str(text))
-        require(result["held"] and not result["unchanged"], "Load action did not retain its receipt")
-        record_latency((time.monotonic() - began) * 1000)
-        receipts.append(result["receiptId"])
-    # Only admission is serialized; ongoing inputs need not reach global emptiness.
-    with run.callback_release_lock:
-        wait(run, lambda: load_callback_capacity(run), 5, "bounded load callback capacity")
-        require(http(run.host, "/lab/v1/messages/receipts:release", {"receiptIds": receipts})
-                == {"offered": 4, "queued": 4}, "Load callbacks were not queued")
-
-
-def load_1k(run):
-    total, rate, seconds = 12_000, 200, 60
-    inventory = all_pages(run.host, "/lab/v1/messages/inventory")
-    require(Counter(w["country"] for w in inventory) == {"CN": 700, "US": 200, "GB": 100}, "Wrong 1k fixture")
-    accepted, campaigns, errors, latencies, lag, action_latencies = [], [], [], [], [], []
-    lock, stop, permits = threading.Lock(), threading.Event(), threading.BoundedSemaphore(512)
-    run.callback_release_lock = threading.Lock()
-    receipts_scheduled = set()
-    peak = {"hostActiveSms": 0}
-    http(run.host, "/lab/v1/messages/receipts:hold", {"enabled": True})
-    http(run.host, "/lab/v1/sms/traffic/start", {"ratePerSecond": 300, "durationSeconds": 135})
-    start = time.monotonic()
-    run.phase_deadline = start + 180
-
-    def failure(error, source):
-        # Keep safe stage/type diagnostics when the workload aborts before its final summary.
-        kind = source + ":" + type(error).__name__
-        if isinstance(error, urllib.error.HTTPError):
-            kind += ":" + str(error.code)
-        elif isinstance(error, AssertionError):
-            kind += ":" + str(error)  # Only proof-authored assertions, never remote bodies.
-        with lock:
-            first = kind not in errors
-            errors.append(kind)
-        if first:
-            frames = "/".join(frame.name for frame in traceback.extract_tb(error.__traceback__)[-5:])
-            print("1k input failure: " + kind + " at " + frames
-                  + ", elapsedSeconds=" + str(round(time.monotonic() - start, 3)), flush=True)
-
-    def submit_sms(index):
-        began = time.monotonic()
-        try:
-            country = "CN" if index % 10 < 7 else "US" if index % 10 < 9 else "GB"
-            result = sms_create(run, country, ("A", "B", "C")[index % 3])
-            with lock:
-                accepted.append(result); latencies.append((time.monotonic() - began) * 1000)
-                lag.append(max(0, began - start - index / (rate / 8)))
-        except Exception as error:
-            failure(error, "sms.submit")
-        finally:
-            permits.release()
-
-    def send_campaigns():
-        for index in range(12):
-            if stop.wait(max(0, start + index * 5 - time.monotonic())):
-                return
-            try:
-                value, _ = campaign(run, f"load-campaign-{index}", 1000, ("CN", "US", "GB")[index % 3])
-                with lock:
-                    campaigns.append(value)
-            except Exception as error:
-                failure(error, "campaign.submit"); return
-
-    def recipient_actions(message):
-        try:
-            def recorded(latency):
-                with lock:
-                    action_latencies.append(latency)
-            load_recipient_actions(run, message, stop, recorded)
-        except Exception as error:
-            failure(error, "message.receipt")
-
-    def recipients():
-        # Pages only discover channel records that real Worker execution has created.
-        offset = 0
-        with ThreadPoolExecutor(max_workers=24) as pool:
-            pending = set()
-            while not stop.is_set():
-                try:
-                    page = http(run.host, f"/lab/v1/messages/records?offset={offset}&limit=1000")
-                    for message in page["items"]:
-                        while len(pending) >= 256 and not stop.is_set():
-                            pending = {f for f in pending if not f.done()}
-                            time.sleep(.005)
-                        if stop.is_set():
-                            return
-                        require(message["messageId"] not in receipts_scheduled, "Duplicate channel delivery")
-                        receipts_scheduled.add(message["messageId"])
-                        pending.add(pool.submit(recipient_actions, message))
-                    offset += len(page["items"])
-                    pending = {f for f in pending if not f.done()}
-                    if offset == total and not pending:
-                        return
-                except Exception as error:
-                    failure(error, "message.discovery"); return
-                stop.wait(.1)
-
-    campaign_thread = threading.Thread(target=send_campaigns, name="campaign-input")
-    recipient_thread = threading.Thread(target=recipients, name="recipient-input")
-    campaign_thread.start(); recipient_thread.start()
-    try:
-        with ThreadPoolExecutor(max_workers=96) as pool:
-            for index in range(total // 8):
-                delay = start + index / (rate / 8) - time.monotonic()
-                if delay > 0:
-                    time.sleep(delay)
-                require(permits.acquire(blocking=False), "Load generator exceeded bounded admission")
-                pool.submit(submit_sms, index)
-                if index % 200 == 0:
-                    run.check()
-                if index and index % 2000 == 0:
-                    print(f"1k offered SMS {index}/{total}; campaigns {len(campaigns)}/12; receipt messages {len(receipts_scheduled)}", flush=True)
-        offered_seconds = time.monotonic() - start
-        campaign_thread.join(timeout=5)
-        require(not campaign_thread.is_alive() and len(campaigns) == 12, "Campaign schedule incomplete")
-        require(len(accepted) == total // 8 and not errors,
-                "Load submissions or receipts failed: accepted=" + str(len(accepted))
-                + ", errors=" + json.dumps(dict(Counter(errors)), sort_keys=True))
-        require(offered_seconds <= seconds + 3 and max(lag, default=0) < 1, "SMS offered rate fell below fixture")
-        run.phase_deadline = time.monotonic() + 120
-
-        def converged():
-            require(not errors, "Recipient flow failed")
-            messages = message_counts(run)
-            peak["hostActiveSms"] = max(peak["hostActiveSms"], http(run.host, "/lab/v1/sms/metrics")["host"]["activeAssociations"])
-            active_sms = http(run.host, "/lab/v1/sms/metrics")["host"]["activeAssociations"]
-            run.load_progress = {"acceptedSms": len(accepted), "campaigns": len(campaigns),
-                "sent": sum(task.get("sendTotal", 0) for task in messages.values()),
-                "replied": sum(task.get("repliedCount", 0) for task in messages.values()),
-                "activeSms": active_sms, "receiptMessages": len(receipts_scheduled),
-                "manualActions": len(action_latencies), "errors": dict(Counter(errors))}
-            return run.load_progress["replied"] == total and active_sms == 0
-        wait(run, converged, 120, "1k complete business observations")
-        wait(run, lambda: len(action_latencies) == total * 3, 120, "all manual recipient actions complete")
-        wait(run, lambda: load_callbacks_drained(run), 120, "all callbacks fully admitted")
-        http(run.host, "/lab/v1/sms/traffic/stop", {})
-        require(len(action_latencies) == total * 3 and len(receipts_scheduled) == total, "Not every message got all recipient actions")
-        channel = all_pages(run.host, "/lab/v1/messages/records")
-        actual = {m["messageId"]: m for m in channel}
-        require(len(channel) == len(actual) == total, "Channel delivery identities differ")
-        require(all(len(m["receipts"]) == 4 and m["receipts"][0]["status"] == "DELIVERED" for m in channel),
-                "Expected actual delivery plus read and two reply facts for every message")
-        require(all(r["attempts"] == 1 and r["reportAccepted"] is True and r["httpStatus"] == 200
-                    for m in channel for r in m["receipts"]), "A receipt was lost, rejected or replayed")
-        compared = []
-        for value in campaigns:
-            def latest_observed():
-                rows = campaign_messages(run, value)
-                return rows if len(rows) == value["expectedCount"] and all(message.get("replyRequestId") == actual[message["id"]].get("replyRequestId")
-                    and message.get("observedAtMillis") == actual[message["id"]].get("observedAtMillis") for message in rows) else None
-            for message in wait(run, latest_observed, 120, "latest reply projection"):
-                expected = actual[message["id"]]
-                for key in ("campaignId", "recipientId", "country", "body", "workerId", "phone", "status", "reply", "replyRequestId", "observedAtMillis"):
-                    require(message.get(key) == expected.get(key), "Messages association or latest reply mismatch")
-                compared.append(message["id"])
-        require(len(set(compared)) == total, "Message projection missing identities")
-        host_sms = all_pages(run.host, "/lab/v1/sms/records")
-        product_sms = {r["messageId"]: http(run.url, "/api/v1/sms/messages/" + r["messageId"]) for r in accepted}
-        require(len(host_sms) == len(product_sms) == total // 8, "SMS record count mismatch")
-        for record in host_sms:
-            observed = product_sms[record["messageId"]]
-            require(not observed["leaseActive"] and record["workerId"] == observed["workerId"], "SMS identity or state mismatch")
-            if record["status"] == "RECEIVED":
-                require(record["smsId"] == observed["sms"]["smsId"], "SMS payload association mismatch")
-        return {"passed": True, "workers": 1000, "countryCounts": [700, 200, 100], "smsAccepted": total // 8, "smsRequestsPerSecond": rate / 8,
-                "campaigns": 12, "messagesSentAndReplied": total, "recipientActions": len(action_latencies),
-                "targetRequestsPerSecond": rate / 8, "targetSeconds": seconds, "actualSubmissionSeconds": offered_seconds,
-                "actualRequestRate": len(accepted) / offered_seconds, "maximumGeneratorLagSeconds": max(lag),
-                "httpErrors": dict(Counter(errors)), "requestLatencyMillis": percentiles(latencies),
-                "recipientActionLatencyMillis": percentiles(action_latencies), "backlogPeaks": peak,
-                "messagesIdentityDigest": hashlib.sha256(json.dumps(sorted(compared)).encode()).hexdigest(),
-                "messageCounts": [{key: task.get(key) for key in ("sendTotal", "sentCount", "deliveredCount", "readCount", "repliedCount", "failedCount")}
-                    for task in message_counts(run).values()], "smsMetrics": http(run.url, "/api/v1/sms/metrics"),
-                "hostMessageMetrics": http(run.host, "/lab/v1/messages/metrics"), "claim": "fixed combined load, no capacity or fairness claim"}
-    finally:
-        stop.set()
-        campaign_thread.join(timeout=5); recipient_thread.join(timeout=10)
-
-
 def message_identity(task, recipient):
     return "message-" + tuple_digest("messages/v2/message", task, recipient)
 
@@ -929,7 +685,7 @@ def messages_send_100k(run):
 def execute_scenario(run, scenario, output):
     result = {"passed": False}
     started = time.monotonic()
-    small = scenario not in ("load-1k", "messages-send-100k")
+    small = scenario != "messages-send-100k"
     if small:
         begin_stage(run, "startup")
     try:
@@ -943,7 +699,7 @@ def execute_scenario(run, scenario, output):
             run.input_workers_by_id = {worker["workerId"]: worker
                                        for worker in all_pages(run.host, "/lab/v1/messages/inventory")}
             action = {"functional": functional, "pool-selection": pool_selection,
-                      "lifecycle": lifecycle, "load-1k": load_1k, "messages-send-100k": messages_send_100k}[scenario]
+                      "lifecycle": lifecycle, "messages-send-100k": messages_send_100k}[scenario]
             result.update(action(run))
             if scenario == "functional":
                 result["lifecycle"] = lifecycle(run, result["sharedWorkerId"])
@@ -960,10 +716,6 @@ def execute_scenario(run, scenario, output):
         (output / "private" / "failure.txt").write_text(str(error), encoding="utf-8")
         if hasattr(run, "sending_progress"):
             result["sendingProgress"] = run.sending_progress
-        if hasattr(run, "load_progress"):
-            result["loadProgress"] = run.load_progress
-        if hasattr(run, "load_callback_metrics"):
-            result["loadCallbackMetrics"] = run.load_callback_metrics
     if small:
         result["completedStages"] = run.completed_stages
         if run.current_stage is not None:
@@ -978,7 +730,7 @@ def execute_scenario(run, scenario, output):
 def main():
     global preview, http, all_pages
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--scenario", choices=["functional", "pool-selection", "lifecycle", "load-1k", "messages-send-100k"], default="functional")
+    parser.add_argument("--scenario", choices=["functional", "pool-selection", "lifecycle", "messages-send-100k"], default="functional")
     parser.add_argument("--build", action="store_true")
     parser.add_argument("--root", type=Path, default=PREVIEW)
     parser.add_argument("--output", type=Path)
@@ -994,7 +746,7 @@ def main():
     http, all_pages = partial(preview.http, headers=TASK_CALLER_HEADERS), preview.all_pages
     output = (args.output or Path(__file__).parent / "build" / args.scenario).resolve()
     output.mkdir(parents=True, exist_ok=True)
-    counts = (400, 0, 0) if args.scenario == "messages-send-100k" else (700, 200, 100) if args.scenario == "load-1k" else (4, 4, 4)
+    counts = (400, 0, 0) if args.scenario == "messages-send-100k" else (4, 4, 4)
     sandbox_root = output / "private" / ("inventory-" + uuid.uuid4().hex) / "data" / "scenario-workers"
     world = message_send_worker_world() if args.scenario == "messages-send-100k" else product_worker_world(counts)
     app_count = 300 if args.scenario == "messages-send-100k" else 0

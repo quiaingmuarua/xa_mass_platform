@@ -6,7 +6,7 @@ type Availability =
   | { status: "enabled"; catalog: Catalog }
   | { status: "unavailable"; message: string };
 
-/** Messages has its own bounded observation; SMS availability cannot gate it. */
+/** Bounded catalog observation for the Messages pages. */
 export function createMessageAvailability(demo: boolean) {
   const state = shallowRef<Availability>({ status: demo ? "demo" : "loading" });
   let active: AbortController | undefined;

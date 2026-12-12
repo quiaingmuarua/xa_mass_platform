@@ -40,7 +40,6 @@ jobs:
       android_apk: ${{ steps.jobs.outputs.android_apk }}
       chat_provider: ${{ steps.filter.outputs.chat_provider }}
       product_coexistence: ${{ steps.filter.outputs.product_coexistence }}
-      sms_reception_preview: ${{ steps.filter.outputs.sms_reception_preview }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -119,7 +118,6 @@ jobs:
           :worker_simulator_jvm:installDist
           :server_jvm:build
           :server_boot_jvm:build
-          :scenarios:sms-reception-jvm:build
           :scenarios:message-campaigns-jvm:build
           :scenarios:batch-checks-jvm:build
           :scenarios:chat-jvm:build
@@ -997,18 +995,6 @@ jobs:
       commit: ${{ needs.candidate-preview.outputs.commit }}
       sha256: ${{ needs.candidate-preview.outputs.sha256 }}
 
-  sms-reception-preview:
-    name: SMS Reception Preview
-    needs: [changes, candidate-preview]
-    if: >-
-      needs.changes.outputs.sms_reception_preview == 'true' ||
-      github.event_name == 'workflow_dispatch'
-    uses: ./.github/workflows/sms-reception-preview.yml
-    with:
-      artifact_name: ${{ needs.candidate-preview.outputs.artifact_name }}
-      artifact_attempt: ${{ needs.candidate-preview.outputs.artifact_attempt }}
-      commit: ${{ needs.candidate-preview.outputs.commit }}
-      sha256: ${{ needs.candidate-preview.outputs.sha256 }}
 
   proof-gate:
     name: Proof Gate
@@ -1030,7 +1016,6 @@ jobs:
       - chat-provider
       - chat-release-consumer
       - product-coexistence
-      - sms-reception-preview
       - docs-contract
     runs-on: ubuntu-24.04
     timeout-minutes: 2
@@ -1066,8 +1051,6 @@ jobs:
       CHAT_RELEASE_RESULT: ${{ needs.chat-release-consumer.result }}
       PRODUCT_COEXISTENCE_SELECTED: ${{ needs.changes.outputs.product_coexistence }}
       PRODUCT_COEXISTENCE_RESULT: ${{ needs.product-coexistence.result }}
-      SMS_RECEPTION_PREVIEW_SELECTED: ${{ needs.changes.outputs.sms_reception_preview }}
-      SMS_RECEPTION_PREVIEW_RESULT: ${{ needs.sms-reception-preview.result }}
       DOCS_RESULT: ${{ needs.docs-contract.result }}
     steps:
       - name: Require every selected proof lane
@@ -1128,8 +1111,6 @@ jobs:
           check_lane "Chat Release Consumer" "false" "$CHAT_RELEASE_RESULT"
           check_lane \
             "Product Coexistence" "$PRODUCT_COEXISTENCE_SELECTED" "$PRODUCT_COEXISTENCE_RESULT"
-          check_lane \
-            "SMS Reception Preview" "$SMS_RECEPTION_PREVIEW_SELECTED" "$SMS_RECEPTION_PREVIEW_RESULT"
           check_lane \
             "Docs Contract" "true" "$DOCS_RESULT"
 

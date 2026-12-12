@@ -71,9 +71,6 @@ class PoolStrategyContractTest {
                 ),
                 "tckCooldownUntil"
         );
-        var leaseDef = new PartitionedLeasePoolDefinition(
-                "tck-lease", "tck.lease", "phone", "country", Set.of("appA")
-        );
         var qualifiedDef = new QualifiedCountryDefinition(
                 "tck-qualified", "tck.qualified", "tck.qualified.phone",
                 "tck.enabled", "yes", "country"
@@ -143,19 +140,6 @@ class PoolStrategyContractTest {
                         new WorkerQuery(targetDef.functionName(), Map.of("unknownDim", List.of("CN"))),
                         Map.of("country", "CN"),
                         Map.of("tckAt", NOW, "tckCount", 1, "tckCooldownUntil", NOW - 1_000L)
-                ),
-                new PoolContractFixture(
-                        "partitioned-lease",
-                        PoolRegistrations.partitionedLease(leaseDef),
-                        leaseDef.functionName(),
-                        true,
-                        new RefillTarget(leaseDef.poolName(),
-                                new EligibilityQuery(Map.of("partition", List.of("appA"), "worker.country", List.of("CN"))), 5),
-                        new EligibilityQuery(Map.of("partition", List.of("unknownApp"), "worker.country", List.of("CN"))),
-                        new WorkerQuery(leaseDef.functionName(), Map.of("partition", "appA", "country", "CN")),
-                        new WorkerQuery(leaseDef.functionName(), Map.of("partition", "unknownApp", "country", "CN")),
-                        Map.of("phone", "+8613800000001", "country", "CN"),
-                        Map.of()
                 ),
                 new PoolContractFixture(
                         "qualified-country",

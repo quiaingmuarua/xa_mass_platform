@@ -4,7 +4,6 @@ import com.xa.mass.transport.client.TextMessageReconnectPolicy;
 import com.xa.mass.worker.execution.WorkerEventDefinition;
 import com.xa.mass.workersimulator.messaging.MessageProtocol;
 import com.xa.mass.workersimulator.messaging.MessageContentMode;
-import com.xa.mass.workersimulator.sms.SmsScenario;
 import java.math.BigDecimal;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
@@ -186,7 +185,7 @@ record WorkerSimulatorGroupConfig(
         if (group.equals("scenario-string-utils-workers")) {
             events.add(WorkerSimulatorLabEvents.CHECKPOINT_EVENT_CODE);
         } else if (group.equals("demo-sim")) {
-            events.addAll(List.of(SmsScenario.LEASE_EVENT, MessageProtocol.SEND_EVENT));
+            events.add(MessageProtocol.SEND_EVENT);
         } else {
             throw new IllegalArgumentException("WorkerGroup has no default events; configure events explicitly");
         }

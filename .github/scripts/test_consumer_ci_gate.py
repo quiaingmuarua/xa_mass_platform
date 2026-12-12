@@ -58,18 +58,18 @@ class ConsumerProofGateTest(unittest.TestCase):
         self.assertNotEqual(0, self.run_gate(manual=True, INDEPENDENT_CONSUMER_RESULT="skipped"))
         self.assertNotEqual(0, self.run_gate(manual=True, CANDIDATE_PREVIEW_RESULT="skipped"))
 
-    def test_sms_selection_and_complete_manual_proof_require_success(self):
+    def test_product_selection_and_complete_manual_proof_require_success(self):
         selected = dict(CANDIDATE_PREVIEW_SELECTED="true", CANDIDATE_PREVIEW_RESULT="success",
-                        SMS_RECEPTION_PREVIEW_SELECTED="true", SMS_RECEPTION_PREVIEW_RESULT="success")
+                        PRODUCT_COEXISTENCE_SELECTED="true", PRODUCT_COEXISTENCE_RESULT="success")
         self.assertEqual(0, self.run_gate(**selected))
         for outcome in ("failure", "cancelled", "skipped", ""):
             with self.subTest(outcome=outcome):
-                for key in ("SMS_RECEPTION_PREVIEW_RESULT", "CANDIDATE_PREVIEW_RESULT"):
+                for key in ("PRODUCT_COEXISTENCE_RESULT", "CANDIDATE_PREVIEW_RESULT"):
                     self.assertNotEqual(0, self.run_gate(**dict(selected, **{key: outcome})))
                 self.assertNotEqual(0, self.run_gate(manual=True,
-                                                   SMS_RECEPTION_PREVIEW_RESULT=outcome))
-        self.assertEqual(0, self.run_gate(SMS_RECEPTION_PREVIEW_RESULT="skipped"))
-        self.assertNotEqual(0, self.run_gate(SMS_RECEPTION_PREVIEW_RESULT="success"))
+                                                   PRODUCT_COEXISTENCE_RESULT=outcome))
+        self.assertEqual(0, self.run_gate(PRODUCT_COEXISTENCE_RESULT="skipped"))
+        self.assertNotEqual(0, self.run_gate(PRODUCT_COEXISTENCE_RESULT="success"))
 
 
 class AndroidConsumerCredentialBuildTest(unittest.TestCase):

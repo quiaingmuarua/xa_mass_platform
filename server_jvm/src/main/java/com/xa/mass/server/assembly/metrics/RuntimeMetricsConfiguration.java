@@ -6,7 +6,6 @@ import com.xa.mass.server.api.ApiExceptionHandler;
 import com.xa.mass.server.assembly.pacer.WorkerObservationMetrics;
 import com.xa.mass.server.delivery.directcall.DirectCallRegistry;
 import com.xa.mass.server.task.call.TaskRpcWaitRegistry;
-import com.xa.mass.server.task.observation.TaskLeaseProjectionService;
 import com.xa.mass.workermatching.MatchingComposition;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.springframework.beans.factory.SmartInitializingSingleton;
@@ -47,8 +46,6 @@ public class RuntimeMetricsConfiguration {
             });
             context.getBeanProvider(WorkerObservationMetrics.class)
                     .ifAvailable(metrics -> RuntimeMetricsBinder.bindWorkerObservations(registry, metrics));
-            context.getBeanProvider(TaskLeaseProjectionService.class)
-                    .ifAvailable(projections -> RuntimeMetricsBinder.bindLeaseProjections(registry, projections));
             context.getBeanProvider(MatchingComposition.class)
                     .ifAvailable(matching -> RuntimeMetricsBinder.bindMatchingQualification(registry, matching));
         };

@@ -136,7 +136,7 @@ class UserDirectoryTest {
             var user = state.create(admin, new UserDirectory.User("userc", "C", "operator", granted));
             granted.add("batch-checks");
             assertThat(user.projectIds()).containsExactly("messages");
-            assertThatThrownBy(() -> user.projectIds().add("sms")).isInstanceOf(UnsupportedOperationException.class);
+            assertThatThrownBy(() -> user.projectIds().add("example")).isInstanceOf(UnsupportedOperationException.class);
         }
         var readOnly = builtIn();
         client(readOnly).perform(post("/api/v1/users/1001/access-key").header("Authorization", bearer("1000")))

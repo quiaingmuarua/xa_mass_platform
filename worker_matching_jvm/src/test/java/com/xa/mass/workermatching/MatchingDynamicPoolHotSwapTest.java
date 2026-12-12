@@ -129,10 +129,6 @@ class MatchingDynamicPoolHotSwapTest {
                     PoolRegistrations.any("alt-any", "worker.any"), Set.of("g1")));
             assertThrows(IllegalArgumentException.class, () -> composition.registerDynamicPool(
                     PoolRegistrations.any("alt-phone", "worker.phone"), Set.of("g1")));
-            // PlatformLease and companion property-index pools are forbidden dynamically.
-            var leaseDef = new PartitionedLeasePoolDefinition("dyn-lease", "pool.dyn-lease", "phone", "country", Set.of("A"));
-            assertThrows(IllegalArgumentException.class, () -> composition.registerDynamicPool(
-                    PoolRegistrations.partitionedLease(leaseDef), Set.of("g1")));
             var qualDef = new QualifiedCountryDefinition("dyn-qual", "pool.dyn-qual", "pool.dyn-qual.phone", "k", "v", "country");
             assertThrows(IllegalArgumentException.class, () -> composition.registerDynamicPool(
                     PoolRegistrations.qualifiedCountry(qualDef), Set.of("g1")));

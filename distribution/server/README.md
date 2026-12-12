@@ -51,11 +51,11 @@ another maintained YAML default.
 
 `run_local_runtime.py` owns one local Server/Adapter and its optional Java and
 Android Workers. Install `distribution/server/requirements-preview.txt` once.
-The default `preview` keeps the five Batch Checks capabilities, SMS and Messages,
+The default `preview` keeps the five Batch Checks capabilities, Chat and Messages,
 60 Demo Workers and 20 Workers in each App Group. `consumer` starts Server/Adapter
 with Batch Checks and Messages enabled, requiring external business and resource
 configuration; it starts no Worker by default. `default` starts the plain platform.
-SMS keeps the Preview assembly. Selecting a profile never installs Worker Handlers.
+Selecting a profile never installs Worker Handlers.
 
 > **Data retention warning:** the default Preview command below uses a temporary
 > Redis scope. Normal shutdown deletes its Tasks, Results, credit balances and
@@ -175,7 +175,7 @@ The [combined example](src/main/dist/examples/consumer-business/README.md) suppl
 both businesses, Group registration and a check seed from one packaged source.
 Missing enabled-business configuration fails startup; no Preview fallback is used.
 Existing raw consumer deployments must explicitly disable both businesses before
-upgrading. Single-business deployments disable the other one. SMS remains Preview-only.
+upgrading. Single-business deployments disable the other one.
 
 Messages-only deployments use external Runtime YAML and Group JSON and explicitly
 disable Batch Checks.

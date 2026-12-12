@@ -87,8 +87,7 @@ export const poolKindSchema = z.enum([
   "fixed_window",
   "target_pool",
   "quality",
-  "qualified_country",
-  "partitioned_lease"
+  "qualified_country"
 ]);
 
 export const workerPoolSummaryEntrySchema = z.strictObject({

@@ -29,7 +29,6 @@ REQUIRED_DOCS = {
     "worker_matching_jvm/README.md": "Status: current",
     "server_jvm/README.md": "Status: current",
     "server_boot_jvm/README.md": "Status: current",
-    "scenarios/sms-reception-jvm/README.md": "Status: current",
     "scenarios/message-campaigns-jvm/README.md": "Status: current",
     "scenarios/batch-checks-jvm/README.md": "Status: current",
     "transport/README.md": "Status: repository-local",
@@ -46,7 +45,7 @@ REQUIRED_ROOT_LINKS = {
 }
 REQUIRED_GUIDE_LINKS = {
     "quick-start.md", "first-task.md", "architecture.md", "verification.md", "capabilities.md",
-    "usage/batch-checks.md", "usage/messages.md", "usage/sms.md", "usage/workbench.md",
+    "usage/batch-checks.md", "usage/messages.md", "usage/workbench.md",
     "operations/deploy.md", "operations/configuration.md", "operations/troubleshooting.md",
     "development/index.md", "development/walkthrough.md",
 }

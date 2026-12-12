@@ -86,11 +86,11 @@ class RpcTaskItemRetentionTest {
 
     @Test void onlyOpenAttributedRawParkedRpcTasksAreRead() {
         var malformed = new LinkedHashMap<>(raw()); malformed.put(TaskAttribution.CREATED, "broken");
-        var sms = new LinkedHashMap<>(raw()); sms.put(TaskCaller.INPUT_OWNER, "sms");
+        var example = new LinkedHashMap<>(raw()); example.put(TaskCaller.INPUT_OWNER, "example");
         var descriptors = new ArrayList<Map<String, TaskDescriptor>>();
         descriptors.add(Map.of());
         descriptors.add(Map.of("rpc", descriptor("rpc", TaskIdleDisposition.CLOSE_WHEN_IDLE, raw())));
-        descriptors.add(Map.of("rpc", descriptor("rpc", TaskIdleDisposition.PARK_WHEN_IDLE, sms)));
+        descriptors.add(Map.of("rpc", descriptor("rpc", TaskIdleDisposition.PARK_WHEN_IDLE, example)));
         descriptors.add(Map.of("rpc", descriptor("rpc", TaskIdleDisposition.PARK_WHEN_IDLE, malformed)));
         descriptors.add(Map.of("rpc", descriptor("rpc", TaskIdleDisposition.PARK_WHEN_IDLE, Map.of(TaskCaller.INPUT_OWNER, TaskCaller.RAW_INPUT))));
         for (var view : descriptors) {

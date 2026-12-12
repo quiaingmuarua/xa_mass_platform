@@ -9,39 +9,7 @@ import run_proof as proof
 
 
 class ProofAssertionsTest(unittest.TestCase):
-    def test_load_actions_admit_bounded_callbacks_and_never_replay_a_rejected_action(self):
-        message = {"messageId": "m", "workerId": "w", "receipts": [{"receiptId": "delivered"}]}
-        events, latencies = [], []
-        def observed(*args):
-            events.append("observed")
-        def action(run, target, name, text, request):
-            events.append(name)
-            return proof.time.monotonic(), {"held": True, "unchanged": False, "receiptId": request}
-        run = SimpleNamespace(host="host", callback_release_lock=proof.threading.Lock())
-        with patch.object(proof, "wait", side_effect=observed), patch.object(proof, "action", side_effect=action), \
-                patch.object(proof, "http", return_value={"offered": 4, "queued": 4}) as release:
-            proof.load_recipient_actions(run, message, proof.threading.Event(), latencies.append)
-            release.assert_called_once_with("host", "/lab/v1/messages/receipts:release",
-                    {"receiptIds": ["delivered", "m-None", "m-first reply", "m-latest reply"]})
-        self.assertEqual(["read", "reply", "reply", "observed"], events)
-        self.assertEqual(3, len(latencies))
-        with patch.object(proof, "wait"), patch.object(proof, "http", return_value={"offered": 1, "queued": 1}), \
-                patch.object(proof, "action", return_value=(0, {"held": False})) as mutation:
-            with self.assertRaisesRegex(AssertionError, "retain its receipt"):
-                proof.load_recipient_actions(run, message, proof.threading.Event(), latencies.append)
-            mutation.assert_called_once()
 
-    def test_load_pacing_waits_for_reporter_admission_and_never_tolerates_loss(self):
-        metrics = {"callbackFailed": 0, "droppedReceipts": 0, "callbackQueued": 2, "httpSucceeded": 2, "reportAccepted": 1}
-        run = SimpleNamespace(host="host")
-        with patch.object(proof, "http", return_value=metrics):
-            self.assertFalse(proof.load_callbacks_drained(run))
-            metrics["reportAccepted"] = 2
-            self.assertTrue(proof.load_callbacks_drained(SimpleNamespace(host="host")))
-            metrics["droppedReceipts"] = 1
-            with self.assertRaisesRegex(AssertionError, "dropped or failed"):
-                proof.load_callbacks_drained(run)
-            self.assertEqual(1, run.load_callback_metrics["droppedReceipts"])
 
     def test_large_sending_world_has_exact_group_counts_and_independent_phone_ranges(self):
         world = proof.message_send_worker_world()
@@ -50,14 +18,6 @@ class ProofAssertionsTest(unittest.TestCase):
         self.assertEqual(1000, len({row["phone"] for row in rows}))
         self.assertTrue(all(row["country"] == "CN" and row["messaging.enabled"] == "true" for row in rows))
 
-    def test_callback_capacity_does_not_require_a_global_empty_instant(self):
-        metrics = {"callbackFailed": 0, "droppedReceipts": 0, "callbackQueued": 100,
-                   "httpSucceeded": 80, "reportAccepted": 80}
-        with patch.object(proof, "http", return_value=metrics):
-            self.assertTrue(proof.load_callback_capacity(SimpleNamespace(host="host")))
-            self.assertFalse(proof.load_callbacks_drained(SimpleNamespace(host="host")))
-            metrics["reportAccepted"] = 70
-            self.assertFalse(proof.load_callback_capacity(SimpleNamespace(host="host")))
 
     def test_sending_read_can_retry_timeout_but_mutations_are_never_replayed(self):
         run = SimpleNamespace(check=lambda: None, phase_deadline=proof.time.monotonic() + 1)
@@ -394,7 +354,7 @@ class ScenarioSummaryTest(unittest.TestCase):
         self.assertEqual("Docs mismatch", failure)
 
     def test_other_scenarios_run_their_workload_independently(self):
-        for scenario in ("pool-selection", "lifecycle", "load-1k", "messages-send-100k"):
+        for scenario in ("pool-selection", "lifecycle", "messages-send-100k"):
             with self.subTest(scenario=scenario):
                 result, failure = self.execute(scenario, lambda run: {"passed": True, "business": scenario})
                 self.assertTrue(result["passed"])

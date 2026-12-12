@@ -24,7 +24,6 @@ export const developmentRoles: readonly RoleDefinition[] = [
       "tasks.retention.manage",
       "runtime.view",
       "messages.use",
-      "sms.use",
       "batch-checks.tasks",
       "batch-checks.configuration",
       "batch-checks.diagnostics",

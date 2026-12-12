@@ -24,7 +24,7 @@ REQUIRED_JOBS = {
     "Runtime Boundary", "Worker Dynamic Matching",
     "Android Host", "Android APK Assembly", "Android Worker Proof", "Frontend",
     "Runtime And Worker SDK Distribution", "Candidate Distribution Archives", "Product Coexistence",
-    "Candidate Preview Archive", "Chat Provider", "Chat Release Consumer", "Independent Runtime Consumer", "SMS Reception Preview", "Proof Gate",
+    "Candidate Preview Archive", "Chat Provider", "Chat Release Consumer", "Independent Runtime Consumer", "Proof Gate",
 }
 COMPONENTS = ("server-runtime", "worker-sdk", "worker-simulator")
 

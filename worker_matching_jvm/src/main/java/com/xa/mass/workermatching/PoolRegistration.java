@@ -6,7 +6,6 @@ import com.xa.mass.workermatching.pool.WorkerCandidatePool;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -40,10 +39,6 @@ public interface PoolRegistration {
         return ORDER_SELECTIVE;
     }
 
-    /** Whether this Pool participates in per-Group {@link PlatformLeaseState} storage and purge. */
-    default boolean usesPlatformLease() {
-        return false;
-    }
 
     /** Optional startup validation against all configured MatchingGroups. */
     default void validateGroups(Map<String, MatchingGroup> groups) {}
@@ -69,7 +64,6 @@ public interface PoolRegistration {
             Map<String, QueryFunction> poolFunctions,
             @Nullable TargetPoolMeta targetPoolMeta,
             @Nullable PoolQualificationMetrics qualificationMetrics,
-            @Nullable Supplier<Object> leaseMetrics,
             @Nullable QualityThreshold qualityThreshold
     ) {
         public AssembledPool {
@@ -78,17 +72,8 @@ public interface PoolRegistration {
         }
 
         public AssembledPool(PoolRefillPolicy policy, Map<String, QueryFunction> poolFunctions) {
-            this(policy, poolFunctions, null, null, null, null);
+            this(policy, poolFunctions, null, null, null);
         }
 
-        public AssembledPool(
-                PoolRefillPolicy policy,
-                Map<String, QueryFunction> poolFunctions,
-                @Nullable TargetPoolMeta targetPoolMeta,
-                @Nullable PoolQualificationMetrics qualificationMetrics,
-                @Nullable Supplier<Object> leaseMetrics
-        ) {
-            this(policy, poolFunctions, targetPoolMeta, qualificationMetrics, leaseMetrics, null);
-        }
     }
 }

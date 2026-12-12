@@ -62,8 +62,6 @@ ADMIN_OPERATIONS = (
     ("GET", "/api/v1/worker-groups/{workerGroupId}/workers/{workerId}/connection-control"),
     ("PUT", "/api/v1/worker-groups/{workerGroupId}/workers/{workerId}/connection-control"),
     ("POST", "/api/v1/worker-delivery/endpoint-managers/{endpointManagerId}/direct-calls"),
-    ("GET", "/api/v1/sms/catalog"), ("GET", "/api/v1/sms/metrics"),
-    ("GET", "/api/v1/sms/messages/{messageId}"), ("POST", "/api/v1/sms/numbers:lease"),
     ("GET", "/api/v1/messages/catalog"), ("POST", "/api/v1/messages/tasks"),
     ("POST", "/api/v1/messages/tasks/{taskId}/recipients:import"),
     ("GET", "/api/v1/messages/tasks/{taskId}/results"),
@@ -81,7 +79,7 @@ _SEGMENT = "[A-Za-z0-9_.:-]+"
 ADMIN_PAGE_PATTERNS = (
     r"^(GET|HEAD):/(?:index\.html)?$",
     r"^(GET|HEAD):/(?:runtime/(?:projects|workers|tasks)|storage/tasks|api-reference|reference/error-codes)/?$",
-    rf"^(GET|HEAD):/(?:chat|sms(?:/metrics)?|messages(?:/tasks/{_SEGMENT})?|batch-checks(?:/tasks/{_SEGMENT})?)/?$",
+    rf"^(GET|HEAD):/(?:chat|messages(?:/tasks/{_SEGMENT})?|batch-checks(?:/tasks/{_SEGMENT})?)/?$",
     # Vite emits static/js, static/css and static/<extension>; VitePress owns docs/assets.
     r"^(GET|HEAD):/(?:static|assets|docs|reference)/[A-Za-z0-9_./-]*$",
     r"^(GET|HEAD):/(?:favicon\.ico|favicon\.svg|logo\.svg|robots\.txt)$",

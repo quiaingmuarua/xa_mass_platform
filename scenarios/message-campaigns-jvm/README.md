@@ -49,9 +49,9 @@ Worker message.send → 发送通道确认受理 → SENT 执行结果 → Item 
 
 Boot 用 `xa.mass.scenarios.messages.enabled` 选择本模块；consumer 和 Preview 默认开启，
 default profile 保持关闭。consumer 必须提供外部 Runtime YAML 的 applications／
-Matching 启用及独立 Group JSON；不依赖 Preview、SMS、Batch Checks 或 Simulator。
+Matching 启用及独立 Group JSON；不依赖 Preview、Batch Checks 或 Simulator。
 consumer 默认还启用 Batch Checks；只装配 Messages 时显式设置 `batch-checks.enabled: false`。
-关闭 Messages 时没有业务服务、Project、资源需求或资格声明。SMS 不参与 consumer 装配。
+关闭 Messages 时没有业务服务、Project、资源需求或资格声明。
 源码和 ZIP 入口见 [Android 本地消息部署](../../distribution/server/src/main/dist/examples/messages/README.md)。
 
 `MessageWorkerSupply` 集中 Project、发送事件、Pool、查询名称和 Worker 资格字段。
@@ -210,12 +210,12 @@ python integrations/scenario-coexistence/run_proof.py --build --scenario functio
 `functional` 会在同一套 Preview 中继续验证共享 Worker 重启后的回执隔离。单独排查这个阶段时可运行 `python integrations/scenario-coexistence/run_proof.py --scenario lifecycle`。
 
 [Scenario Coexistence](../../integrations/scenario-coexistence/README.md) 验证三应用实际 Pool Worker 的跨国/ANY 与 Group 隔离、
-显式 JSON 模式的输入拒绝、文本无回执完成、终态后连续回执、共享 SMS、旧 run 隔离及打包执行。
+显式 JSON 模式的输入拒绝、文本无回执完成、终态后连续回执、与普通任务共享 Worker、旧 run 隔离及打包执行。
 同 Worker/原 Reporter 定点证据使用通用 Task/workerId，业务创建不再提供定向入口。超过 100 个结果使用已知 Item ID 经
 results:load 核对，不恢复 UI 分页。固定 1000 Worker 负载保持显式选择，不作本片性能宣称。
 Redis Owner 证明展示字段 create-only、创建时间不刷新和数量命令预算；Boot 证明真实部分
 追加未确认、迟到执行结果及 Server 重启后直接读取配置和最新回复。
-额外的 Messages-only Boot 装配证明不加载 SMS/Batch Checks API，真实发送完成后仍可送达、
+额外的 Messages-only Boot 装配证明不加载 Batch Checks API，真实发送完成后仍可送达、
 已读及连续回复；外部 Group 绑定不生成 RPC Task，重启保留已创建有限任务的身份与创建时间。缺失 Group、
 事件或 Matching 依赖使启动失败，Project Task 不会被创建，已完成的 Group 注册不回滚。
 
@@ -225,7 +225,7 @@ Server 将模块声明的 `messages` Project 与宿主 Project 合入当前目�
 [Server 的目录持久化规则](../../server_jvm/README.md#projects-and-explicit-rpc-tasks)。
 场景不直接创建资源，所有新消息任务使用 projectId=messages。重复 Project 声明包括相同
 内容均拒绝启动。现有外部配置应删除 `messages` Project 列表项，并设置显式 applications 绑定；
-SMS 的现有装配不迁移。Project／Group／managed refill 不变时无需迁移或清理业务数据，
+Project／Group／managed refill 不变时无需迁移或清理业务数据，
 读取也不会补写。改变 Group 是新的资源关联，不会自动搬迁既有 Task 或结果。
 
 十万号码导入用例不证明发送。现有 Product Coexistence runner 的 `messages-send-100k`

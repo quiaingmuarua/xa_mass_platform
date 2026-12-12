@@ -6,10 +6,8 @@ import com.xa.mass.server.task.TaskDataService;
 import com.xa.mass.server.task.TaskLifecycleService;
 import com.xa.mass.server.task.call.TaskCallSubmissionService;
 import com.xa.mass.server.project.ProjectDirectory;
-import com.xa.mass.scenario.sms.SmsReceptionService;
 import com.xa.mass.scenario.messages.MessageTaskService;
 import com.xa.mass.scenario.batchchecks.BatchCheckTaskService;
-import com.xa.mass.serverboot.PreviewConfiguration;
 import com.xa.mass.workerdelivery.adapter.application.WorkerDeliveryAdapterManager;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -28,7 +26,6 @@ class ScenarioLifecycleTest {
     @ValueSource(ints = {-1, 0, 1, 2, 3, 4})
     void allScenariosStopBeforePlatformIncludingPartialStartupFailure(int failedRegistration) {
         var registrations = mock(ProjectDirectory.class);
-        var preparations = mock(com.xa.mass.server.task.call.TaskRpcPreparationService.class);
         var submissions = mock(TaskCallSubmissionService.class);
         var results = mock(TaskDataService.class);
         var creation = mock(TaskCreationService.class);
@@ -55,21 +52,18 @@ class ScenarioLifecycleTest {
                     "batch-checks-storage", com.xa.mass.serverboot.BatchCheckConfigurationFixture.properties(10)));
             context.getBeanFactory().addBeanPostProcessor(new BeanPostProcessor() {
                 @Override public Object postProcessAfterInitialization(Object bean, String name) {
-                    if (bean instanceof SmsReceptionService || bean instanceof MessageTaskService || bean instanceof BatchCheckTaskService)
+                    if (bean instanceof MessageTaskService || bean instanceof BatchCheckTaskService)
                         scenarios.add((SmartLifecycle) bean);
                     return bean;
                 }
             });
             context.registerBean(ProjectDirectory.class, () -> registrations);
-            context.registerBean(com.xa.mass.server.task.call.TaskRpcPreparationService.class, () -> preparations);
             context.registerBean(com.xa.mass.server.project.ProjectTaskQueryService.class,
                     () -> mock(com.xa.mass.server.project.ProjectTaskQueryService.class));
             context.registerBean(TaskCallSubmissionService.class, () -> submissions);
             context.registerBean(TaskDataService.class, () -> results);
             context.registerBean(com.xa.mass.server.task.call.TaskRpcCallService.class,
                     () -> mock(com.xa.mass.server.task.call.TaskRpcCallService.class));
-            context.registerBean(com.xa.mass.server.task.observation.TaskLeaseProjectionService.class,
-                    () -> mock(com.xa.mass.server.task.observation.TaskLeaseProjectionService.class));
             context.registerBean(TaskCreationService.class, () -> creation);
             context.registerBean(TaskLifecycleService.class, () -> lifecycle);
             context.registerBean(com.xa.mass.server.task.credit.TaskCreditService.class,
@@ -85,7 +79,7 @@ class ScenarioLifecycleTest {
                     definition -> definition.setDestroyMethodName("stop"));
             context.getEnvironment().getPropertySources().addFirst(new org.springframework.core.env.MapPropertySource(
                     "batch-checks-enabled", java.util.Map.of("xa.mass.scenarios.batch-checks.enabled", true)));
-            context.register(PreviewConfiguration.class, com.xa.mass.serverboot.BatchChecksConfiguration.class,
+            context.register(com.xa.mass.serverboot.BatchChecksConfiguration.class,
                     com.xa.mass.serverboot.MessagesConfiguration.class);
             doAnswer(call -> { events.add("platform-start"); return null; }).when(adapters).start();
             when(results.loadTaskItemResults(org.mockito.ArgumentMatchers.eq(CALLER), anyString(), anyList())).thenReturn(java.util.Map.of());
@@ -99,36 +93,24 @@ class ScenarioLifecycleTest {
             };
             doAnswer(call -> { observe.accept(call.getArgument(0), call.getArgument(1)); return null; })
                     .when(registrations).requireWorkerGroup(anyString(), anyString());
-            when(preparations.prepareServiceChannel(org.mockito.ArgumentMatchers.eq(com.xa.mass.server.task.access.TaskCaller.forProjectService(new com.xa.mass.server.project.ProjectDefinition(
-                    "sms",
-                    java.util.List.of(com.xa.mass.server.project.ProjectDefinition.PoolBinding.forGroups("sms-reception", java.util.List.of("demo-sim"))),
-                    java.util.List.of(com.xa.mass.server.project.ProjectDefinition.TargetedBinding.of(java.util.List.of("demo-sim"), java.util.List.of("workerId", "worker.phone"))),
-                    null))), org.mockito.ArgumentMatchers.eq("sms"), anyString(), any())).thenAnswer(call -> {
-                var request = call.<com.xa.mass.server.api.v1.contract.task.TaskRpcPrepareRequest>getArgument(3);
-                observe.accept(request.projectId(), request.workerGroupId());
-                return new com.xa.mass.server.api.v1.contract.task.TaskCreateResponse(call.getArgument(2));
-            });
             doAnswer(call -> {
-                assertThat(scenarios).hasSize(3).allSatisfy(scenario -> assertThat(scenario.isRunning()).isFalse());
+                assertThat(scenarios).hasSize(2).allSatisfy(scenario -> assertThat(scenario.isRunning()).isFalse());
                 events.add("platform-close");
                 return null;
             }).when(adapters).close();
             if (failedRegistration == -1) {
                 assertThatThrownBy(context::refresh).hasRootCauseMessage("dependency unavailable");
-                assertThat(scenarios).hasSize(3).allSatisfy(scenario -> assertThat(scenario.isRunning()).isFalse());
+                assertThat(scenarios).hasSize(2).allSatisfy(scenario -> assertThat(scenario.isRunning()).isFalse());
             } else if (failedRegistration != 0) {
                 assertThatThrownBy(context::refresh).hasRootCauseMessage("registration unavailable");
             } else {
                 context.refresh();
-                assertThat(scenarios).hasSize(3).allSatisfy(scenario -> {
+                assertThat(scenarios).hasSize(2).allSatisfy(scenario -> {
                     assertThat(scenario.isRunning()).isTrue();
                     assertThat(scenario.getPhase()).isGreaterThan(platform.getPhase());
                 });
                 context.close();
-                assertThatThrownBy(() -> ((SmsReceptionService) scenarios.stream()
-                        .filter(SmsReceptionService.class::isInstance).findFirst().orElseThrow()).lease(CALLER, java.util.Map.of(
-                                "applicationId", "A", "country", "CN", "leaseSeconds", 60)))
-                        .isInstanceOf(SmsReceptionService.ProductError.class);
+                assertThat(scenarios).allSatisfy(scenario -> assertThat(scenario.isRunning()).isFalse());
             }
         }
         if (failedRegistration == -1) {
@@ -139,7 +121,7 @@ class ScenarioLifecycleTest {
         }
         assertThat(events.getFirst()).isEqualTo("platform-start");
         assertThat(events.getLast()).isEqualTo("platform-close");
-        assertThat(registrationCount).hasValue(failedRegistration == 0 ? 5 : failedRegistration);
+        assertThat(registrationCount).hasValue(failedRegistration == 0 ? 4 : failedRegistration);
         verify(adapters).close();
         verify(verifier).close();
     }

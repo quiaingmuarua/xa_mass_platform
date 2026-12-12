@@ -27,7 +27,6 @@
         "extension.worker.integer.uint32-prime",
         "extension.worker.string.sha1",
         "extension.worker.string.base64.encode",
-        "extension.worker.sms.number.lease",
         "extension.worker.message.send"
       ],
       "count": 60,

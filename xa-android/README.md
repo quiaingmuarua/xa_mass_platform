@@ -172,7 +172,7 @@ to the explicit task's scope. No browser or Computer Use gate is added.
 ## Batch Checks through an Android Pool
 
 The same verified consumer can run Batch Checks without Preview,
-SMS, Messages or a Simulator. Its checks-only Runtime YAML explicitly disables
+Messages or a Simulator. Its checks-only Runtime YAML explicitly disables
 Messages; consumer otherwise enables both businesses. Use a new candidate containing the independent
 composition and `string-digest-md5-prefix-v1`; published 3.0.0 predates this feature.
 Never modify an extracted JAR to add it.
@@ -236,7 +236,7 @@ For Messages, use the same verified consumer arguments with
 `--runtime-config ./config/messages-runtime.yaml --groups ./config/worker-groups.json`
 and a fresh scope. The [Messages deployment guide](../distribution/server/src/main/dist/examples/messages/README.md)
 also covers source startup and direct ZIP execution. It enables only Messages
-and the Messaging Pool; no Simulator, Batch Checks or SMS module is required.
+and the Messaging Pool; no Simulator or Batch Checks module is required.
 The [Android inbox and notification](worker-demo/README.md#local-message-interaction)
 provide local acceptance, READ and REPLIED through the original run. These are
 simulated messages, not physical SMS delivery. The same sample files are packaged

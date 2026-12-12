@@ -27,7 +27,6 @@ EXPECTED_LANES = {
     "independent_consumer",
     "chat_provider",
     "product_coexistence",
-    "sms_reception_preview",
 }
 LANE = re.compile(r"^([a-z][a-z0-9_]*):$")
 RULE = re.compile(r"^  - '([^']+)'$")

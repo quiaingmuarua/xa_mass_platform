@@ -2,7 +2,6 @@ package com.xa.mass.workermatching;
 
 import com.xa.mass.workermatching.functions.CountryQueryFunction;
 import com.xa.mass.workermatching.functions.EmptyInputPoolQueryFunction;
-import com.xa.mass.workermatching.functions.PartitionedLeaseQueryFunction;
 import com.xa.mass.workermatching.functions.ProofFactsQueryFunction;
 import com.xa.mass.workermatching.functions.QualifiedCountryPhoneQueryFunction;
 import com.xa.mass.workermatching.functions.QualifiedCountryQueryFunction;
@@ -12,7 +11,6 @@ import com.xa.mass.workermatching.pool.WorkerCandidatePool;
 import com.xa.mass.workermatching.refill.AnyPoolPolicy;
 import com.xa.mass.workermatching.refill.CountryPoolPolicy;
 import com.xa.mass.workermatching.refill.FixedWindowPoolPolicy;
-import com.xa.mass.workermatching.refill.PartitionedLeasePoolPolicy;
 import com.xa.mass.workermatching.refill.ProofFactsPoolPolicy;
 import com.xa.mass.workermatching.refill.QualifiedCountryPoolPolicy;
 import com.xa.mass.workermatching.refill.QualityPoolPolicy;
@@ -32,7 +30,6 @@ public final class PoolRegistrations {
     static final int ORDER_FIXED_WINDOW = 30;
     static final int ORDER_QUALITY = 35;
     static final int ORDER_TARGET_POOL = PoolRegistration.ORDER_SELECTIVE;
-    static final int ORDER_PARTITIONED_LEASE = 50;
     static final int ORDER_ANY = PoolRegistration.ORDER_FALLBACK;
     static final int ORDER_QUALIFIED_COUNTRY = 70;
 
@@ -145,7 +142,6 @@ public final class PoolRegistrations {
                         Map.of(definition.functionName(), new EmptyInputPoolQueryFunction(pool)),
                         null,
                         metrics,
-                        null,
                         definition.threshold()
                 );
             }
@@ -192,28 +188,6 @@ public final class PoolRegistrations {
         };
     }
 
-    public static PoolRegistration partitionedLease(PartitionedLeasePoolDefinition definition) {
-        Objects.requireNonNull(definition, "definition");
-        return new PoolRegistration() {
-            @Override public String poolName() { return definition.poolName(); }
-            @Override public WorkerMatchingCatalog.PoolKind kind() { return WorkerMatchingCatalog.PoolKind.PARTITIONED_LEASE; }
-            @Override public Set<String> poolFunctionNames() { return Set.of(definition.functionName()); }
-            @Override public int refillOrder() { return ORDER_PARTITIONED_LEASE; }
-            @Override public boolean usesPlatformLease() { return true; }
-
-            @Override public AssembledPool assemble(WorkerCandidatePool pool, PoolAssemblyContext context) {
-                var policy = new PartitionedLeasePoolPolicy(
-                        pool, context.workerFactsReader(), context.platformLeases(), definition, context.clock());
-                return new AssembledPool(
-                        policy,
-                        Map.of(definition.functionName(), new PartitionedLeaseQueryFunction(pool, definition)),
-                        null,
-                        null,
-                        policy::metrics
-                );
-            }
-        };
-    }
 
     public static PoolRegistration qualifiedCountry(QualifiedCountryDefinition definition) {
         Objects.requireNonNull(definition, "definition");
@@ -243,17 +217,15 @@ public final class PoolRegistrations {
         };
     }
 
-    /** Combines built-in Pools and all four standard declaration families into one registration list. */
+    /** Combines built-in Pools and the standard declaration families into one registration list. */
     public static List<PoolRegistration> standard(
             Collection<FixedWindowPoolDefinition> fixedWindows,
             Collection<QualifiedCountryDefinition> qualifiedCountries,
-            Collection<PartitionedLeasePoolDefinition> partitionedLeases,
             Collection<TargetPoolDefinition> targetPools) {
         var result = new ArrayList<PoolRegistration>();
         result.addAll(builtins());
         for (var definition : List.copyOf(fixedWindows)) result.add(fixedWindow(definition));
         for (var definition : List.copyOf(qualifiedCountries)) result.add(qualifiedCountry(definition));
-        for (var definition : List.copyOf(partitionedLeases)) result.add(partitionedLease(definition));
         for (var definition : List.copyOf(targetPools)) result.add(targetPool(definition));
         return List.copyOf(result);
     }

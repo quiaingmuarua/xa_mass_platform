@@ -73,28 +73,6 @@ class ProofSelectionContractTest(unittest.TestCase):
     def test_current_repository_contract_is_closed(self) -> None:
         self.assertEqual([], proof_selection.validate())
 
-    def test_sms_has_one_pr_orchestrator_and_preserves_existing_manual_proof(self) -> None:
-        workflow = proof_selection.WORKFLOW_FILE.read_text(encoding="utf-8")
-        sms = (proof_selection.ROOT / ".github/workflows/sms-reception-preview.yml").read_text(encoding="utf-8")
-        triggers = sms.split("permissions:", 1)[0]
-        self.assertIn("  workflow_call:", triggers)
-        self.assertIn("  workflow_dispatch:", triggers)
-        self.assertNotIn("  pull_request:", triggers)
-        self.assertIn("group: sms-reception-${{ github.workflow }}-${{ github.ref }}", sms)
-        call = "uses: ./.github/workflows/sms-reception-preview.yml"
-        self.assertEqual(1, workflow.count(call))
-        job = re.search(r"(?ms)^  sms-reception-preview:\n(.*?)(?=^  [a-z]|\Z)", workflow)
-        self.assertIsNotNone(job)
-        for contract in ("name: SMS Reception Preview", "needs: [changes, candidate-preview]", call,
-                         "needs.changes.outputs.sms_reception_preview == 'true'",
-                         "github.event_name == 'workflow_dispatch'"):
-            self.assertIn(contract, job.group(1))
-        gate = workflow.split("  proof-gate:", 1)[1]
-        self.assertIn("      - sms-reception-preview\n", gate)
-        for command in (":server_boot_jvm:smsCompositionIntegrationTest",
-                        "run_acceptance.py --scenario functional --port 18440 --root",
-                        "run_acceptance.py --scenario lifecycle --port 18420 --root"):
-            self.assertIn(command, sms)
 
     def test_public_acceptance_routes_each_cron_to_one_workload(self):
         workflows = proof_selection.ROOT / ".github/workflows"
@@ -134,7 +112,7 @@ class ProofSelectionContractTest(unittest.TestCase):
             ("integrations/independent-runtime/consumer/worker/src/main/java/nightly/NightlyWorker.java",
              {"android_emulator", "independent_consumer"}, {"android_apk", "candidate_distributions"}),
             ("distribution/server/staging_runtime_proof.py", {"runtime_distribution"}, {"candidate_distributions"}),
-            ("scenarios/sms-reception-jvm/run_acceptance.py", {"sms_reception_preview"}, {"candidate_preview", "candidate_distributions"}),
+            ("integrations/scenario-coexistence/run_proof.py", {"product_coexistence"}, {"candidate_preview", "candidate_distributions"}),
             ("xa-llm/providers/Dockerfile", {"chat_provider"}, {"candidate_preview", "candidate_distributions"}),
             ("xa-llm/run_consumer.py", {"chat_provider"}, {"candidate_preview", "candidate_distributions"}),
             ("xa-llm/web/src/ChatPage.vue", {"frontend"}, set()),
@@ -157,7 +135,7 @@ class ProofSelectionContractTest(unittest.TestCase):
         ]
         with patch("explain_proof_selection.changed_paths", return_value=paths), patch("builtins.print") as output:
             explain("origin/main")
-        output.assert_any_call("selectedLanes=jvm_contracts,product_coexistence,runtime_distribution,sms_reception_preview")
+        output.assert_any_call("selectedLanes=jvm_contracts,product_coexistence,runtime_distribution")
         output.assert_any_call("candidate_distributions=selected")
         output.assert_any_call("candidate_preview=selected")
         output.assert_any_call("android_apk=skipped")

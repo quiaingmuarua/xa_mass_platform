@@ -9,7 +9,6 @@ import ConsoleNavigation from "./ConsoleNavigation.vue";
 import ConfigErrorView from "@/views/ConfigErrorView.vue";
 import type { RuntimeViewerConfigError } from "@/runtime-viewer/types";
 
-import { createSmsAvailability, smsAvailabilityKey } from "@/sms/availability";
 import {
   createMessageAvailability,
   messageAvailabilityKey
@@ -31,8 +30,6 @@ const batchChecks = createBatchCheckContext(
   demo ? mock!.batchChecks : new ApiBatchCheckTaskSource()
 );
 provide(batchCheckContextKey, batchChecks);
-const sms = createSmsAvailability(demo);
-provide(smsAvailabilityKey, sms);
 const messages = createMessageAvailability(demo);
 provide(messageAvailabilityKey, messages);
 provide(
@@ -52,7 +49,6 @@ const taskSession = inject(taskSessionKey, undefined);
 onMounted(() => {
   const probeAll = () => {
     if (canUseConsole(identity, "chat.use")) void chat?.load();
-    if (canUseConsole(identity, "sms.use")) void sms.load();
     if (canUseConsole(identity, "messages.use")) void messages.load();
     if (canUseConsole(identity, "batch-checks.tasks")) void batchChecks.load();
   };
@@ -72,10 +68,6 @@ onMounted(() => {
       (declared.has("chat") || route.path === "/chat")
     )
       void chat?.load();
-    if (canUseConsole(identity, "sms.use")) {
-      if (declared.has("sms") || route.path.startsWith("/sms")) void sms.load();
-      else sms.markDisabled();
-    }
     if (canUseConsole(identity, "messages.use")) {
       if (declared.has("messages") || route.path.startsWith("/messages"))
         void messages.load();
@@ -89,7 +81,6 @@ onMounted(() => {
   });
 });
 onBeforeUnmount(() => {
-  sms.dispose();
   messages.dispose();
   batchChecks.dispose();
 });

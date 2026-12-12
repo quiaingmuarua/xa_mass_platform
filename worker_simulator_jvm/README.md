@@ -1,7 +1,7 @@
 # XA Mass Worker Simulator JVM
 
 `worker_simulator_jvm` is a finite Java 21 device and business simulator using
-the real Java Worker SDK. Lab, [SMS](../scenarios/sms-reception-jvm/README.md) and
+the real Java Worker SDK. Lab and
 [Messages](../scenarios/message-campaigns-jvm/README.md) compose capabilities on the
 same file inventory, Properties, Managers and controls; scenario is a use case,
 not a separate kind of Worker.
@@ -21,7 +21,7 @@ The module owns the checked-in phone-number and string-utility
 `WorkerEventDefinition` extensions. A configured WorkerGroup selects one
 immutable extension list through its local `events`; every discovered
 Worker in that group shares the same stateless or thread-safe Handler instances.
-SMS/Messages reporting Handlers capture their stable replica binding and read its
+Messages reporting Handlers capture their stable replica binding and read its
 current immutable Properties. The common Manager installs per-replica Definitions
 alongside shared tools and selected checkpoint/witness capabilities.
 The WorkerGroup catalog projection remains a separate Server-owned value and
@@ -142,7 +142,7 @@ or unknown names. Empty `events` uses a finite local Group binding:
 | --- | --- | --- |
 | `scenario-phone-number-workers` | E.164, country and original-carrier tools | `runtime=java`, `capability=libphonenumber`, `region=local`, sequential `labSlot` from 1, `convergenceSlot=A` |
 | `scenario-string-utils-workers` | String tools and command checkpoint | Same Lab fields, with `capability=string-utils` |
-| `demo-sim` | SMS, Messages, shared string tools, original carrier and uint32 primality | `runtime=java`, sequential `phone` from 861700000001, seeded equal-weight `country=CN/US/GB`, `operator=Preview SIM`, `simulated=true`, `messaging.enabled=true` |
+| `demo-sim` | Messages, shared string tools, original carrier and uint32 primality | `runtime=java`, sequential `phone` from 861700000001, seeded equal-weight `country=CN/US/GB`, `operator=Preview SIM`, `simulated=true`, `messaging.enabled=true` |
 
 Other Groups must specify extensions and a template explicitly (an empty template
 is legal if the selected capabilities require no Properties). Group defaults are
@@ -151,10 +151,10 @@ Messages is actually selected by the effective events. An explicit template rema
 untouched, including any capability Properties the caller chooses. Delay, fail and execution-witness
 remain explicit choices. SDK platform events remain installed independently.
 Server `eventCodes` is catalog metadata, never the source of live Handlers.
-SMS/Messages Owners and console panels are created from installed capabilities,
+Messages controls and console panels are created from installed capabilities,
 not from a runtime scenario or product mode.
 
-The checked-in [Lab](config/lab.json), [SMS](config/sms.json),
+The checked-in [Lab](config/lab.json),
 [Messages](config/messages.json) and [combined products](config/products.json)
 files are standalone examples, not preset loaders. Lab is a minimal Group-only
 configuration and initializes two Groups of 50 Workers. The combined products example explicitly installs original-carrier on Demo; App A/B retain registration and message capabilities. This uses the existing libphonenumber
@@ -256,7 +256,7 @@ normal negative answers. Invalid input returns `valid=false,error=INVALID_UINT32
 no isPrime. Deterministic long trial division bounds the divisor by value/divisor;
 there is no probable-prime result, network, cache or extra thread.
 
-Preview Demo installs this event and original-carrier alongside existing MD5, SMS and
+Preview Demo installs this event and original-carrier alongside existing MD5 and
 Messages. Its new Any enablement is explicit host configuration, not a Matching rule.
 App A/B retain registration and Messages. Worker count/seed/CLI behavior is unchanged.
 
@@ -294,11 +294,11 @@ Shutdown revokes Worker admission/associations before stopping that tick, cleari
 Lab records and closing callback/network resources. Group modes are captured from
 the existing startup configuration; no registration service or new configuration
 format is introduced. Host routes call the actual Worker/Lab component, with no
-old aggregate forwarding API. SMS/common Host input validation does not depend on
+old aggregate forwarding API. Common Host input validation does not depend on
 Messages helpers.
 
 `config/messages.json` selects message senders; `config/products.json` installs
-SMS and Messages on Demo and Messages/Batch Checks on App A/B. All senders expose
+Messages on Demo and Messages/Batch Checks on App A/B. All senders expose
 explicit phone, country and messaging.enabled Properties. Group/Pool selection
 stays with Matching and Kernel. The Host never chooses replacement Workers.
 Use the [shared launcher](../distribution/server/PREVIEW.md).
@@ -425,36 +425,6 @@ observation; expired/stopped/untracked messages return unavailable. Local record
 pages mark trackingAvailable and the Lab UI disables actions for summaries.
 DIRECT_CALL still has only its synchronous Result; it cannot manufacture a TASK
 Reporter. Public proof artifacts and ordinary logs exclude message/reply bodies.
-
-## SMS Scenario
-
-SMS installs `extension.worker.sms.number.lease` and uses the shared raw
-`sms.receive` device input. `SmsReceptionRegistry` owns active messageId associations,
-finite template matching, recent diagnostics/dedup and original SDK Reporters.
-The Handler returns the number and absolute leaseUntil promptly; subsequent matches
-report tag 9 on that same Item and retain the association until expiry. Same-millisecond
-matches use increasing report ordering times while retaining real receive time.
-
-A number supports multiple app associations. Matching owns platform admission and
-persistent app lease state; the Host only establishes the selected local association.
-Expiry uses a bounded due queue (512 per 100ms tick), not a full-number scan. Expiry,
-stop and phone changes discard the Reporter without publishing an empty final result.
-Publication remains outside the number gate. A new SDK run cannot inherit a Reporter;
-reconnect within the same run retains it.
-
-Active associations are capped at 50,000 overall and 64 per number. Finished snapshots
-are FIFO-bounded to 50,000 and recent SMS IDs to 100,000; reaching retained-history
-capacity evicts old history, not new active work. Only retained duplicates are
-suppressed; conflicting retained SMS IDs fail. Metrics separate active associations,
-retained records, actual lease Handler executions, matches and report acceptance.
-
-The `/lab/v1/sms/inventory`, `/records`, `/metrics` and finite `/traffic/start` and
-`/traffic/stop` APIs remain Host diagnostics/stimuli. Records carry messageId,
-phoneNumber, leaseUntil and the latest SMS identity; trackingStatus describes local
-expiry/interruption separately. They are not a result source for the product API.
-Raw input never manufactures a platform Report or mutates Redis directly. See
-[the SMS business contract](../scenarios/sms-reception-jvm/README.md#持续收码与-worker-生命周期)
-for API and template semantics, and its [proof entry](../scenarios/sms-reception-jvm/README.md#检查与验收).
 
 ## Actual Execution Witness
 
@@ -663,36 +633,27 @@ or DeliveryReport names and not callable Worker Handlers.
 | --- | --- |
 | `properties.update` | String KV Map; persist merged Properties and publish the supplied keys |
 | `properties.replace` | String KV Map; persist replacement of mutable Properties and publish the full snapshot |
-| `sms.receive` | `{text,smsId?,phone?}`; receive on the selected SIM; text at most 1024 characters |
 | `message.read` | `{messageId}`; acts on an actually received message |
 | `message.reply` | `{messageId,text,requestId?}`; delivery required; text at most 4096 characters |
 | `message.receipt` | Internal HTTP callback: callbackId, receiptId and full snapshot; original association required |
 
-Omitted SMS/reply IDs are generated once and returned; explicit IDs support
+Omitted reply IDs are generated once and returned; explicit IDs support
 repeat-input proofs. IDs are bounded to 128 characters. Requests retain their
-existing bounds: Properties 64 KiB, SMS 8 KiB, Messages 1,000,000 bytes. Unknown
+existing bounds: Properties 64 KiB, Messages 1,000,000 bytes. Unknown
 inputs, unavailable capabilities and malformed payloads are rejected, without
 raw protocol fallback. Unknown Workers/messages return 404, invalid input 400,
 and business-state conflicts 409. There is no shared RUNNING prerequisite:
-Properties publication requires a running Worker; SMS and historical Messages
+Properties publication requires a running Worker; historical Messages
 retain their own admission rules.
 
-The Host dispatches once to the existing Properties, SMS or Messages Owner.
+The Host dispatches once to the existing Properties or Messages Owner.
 Scenario code chooses timing; the device Owner admits and commits input; the
 real SDK/retained Reporter produces upstream evidence outside state gates.
 The input router owns no queue or retry. Messages owns the bounded HTTP callback
 queue above. A successful HTTP response is a local result, not a platform ACK.
-SMS retains MATCHED/IGNORED/DUPLICATE; manual Messages returns
+Manual Messages returns
 persisted/unchanged/held/receiptId/callbackQueued. SERVER Direct Call records have no later
 TASK Reporter: local receipt simulation cannot manufacture TRACKED publication.
-
-SMS uses the selected Sim rather than looking up another Worker by phone. An
-explicit phone is checked against that Sim's current address inside its gate,
-before dedup or matching; an old address is rejected without side effects.
-Messages likewise checks message ownership against the selected Sender inside
-its existing gate. `:messages` pages that Sender's retained records (offset >= 0,
-limit 1..1000), using the existing Worker stop index instead of scanning every
-retained Host record. It adds no independent index or record copy.
 
 Properties input automatically retains `labInventoryKey/labInventoryLine` from
 the physical coordinate. Explicit values must match; `clientWorkerKey` is
@@ -723,15 +684,10 @@ country. Validation and number conflicts are checked before atomic file replacem
 Only a successful write installs the snapshot/address update; file I/O never holds
 a business gate and SDK/Reporter calls never hold the inventory gate.
 
-A phone change withdraws the old SMS address, locally ends its reception associations as
-`INTERRUPTED` and clears Reporters before exposing the new address. It never emits
-a synthetic ending Report or carries an old address alias. Previously admitted
-input rechecks the original SIM binding before matching. Country changes affect
-new admission, not existing business records. Historical Messages keep their
+Historical Messages keep their
 original phone/country and run-bound Reporter and can still receive receipts.
 Duplicate commands return their original records before current-Properties checks.
-Start/stop uses stable replica bindings, and finite traffic chooses stable devices
-then reads their current address. No property change re-Prepares or stops a Worker.
+Start/stop uses stable replica bindings. No property change re-Prepares or stops a Worker.
 
 The collection-level stop endpoint accepts `1..100` unique existing Worker
 coordinates. It validates the complete request before issuing any stop and
@@ -776,7 +732,7 @@ The device input panel loads descriptions and examples from the Host, keeps
 inventory coordinates read-only, and selects receipts from the chosen Worker's
 paged messages rather than guessing its latest message. Local input/results and
 HTTP errors are held only in the current browser page, capped at 20 operations.
-SMS and Messages shortcuts use the same panel logic; records, metrics, finite
+Messages shortcuts use the same panel logic; records, metrics, finite
 traffic and receipt hold/release retain their separate purposes. The superseded
 Worker Properties mutation and product single-input routes are removed, not aliases.
 The loopback server uses the shared eight-thread executor with 128 waiting tasks. A slow

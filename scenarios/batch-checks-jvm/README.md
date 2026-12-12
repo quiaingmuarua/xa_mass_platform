@@ -91,7 +91,7 @@ operator 默认自己的范围；显式查询其他 userId 返回 403。admin �
 不回填历史归属或提供旧请求兼容。JSON 文件只保存配置。
 
 请求先通过 Server 的 Bearer 访问密钥认证，再使用用户目录产生的不可变 TaskCaller 做操作授权。
-相同授权检查覆盖共同 Task API、Messages 和业务结果；全局 Runtime Task 预览及 SMS 操作要求 admin。
+相同授权检查覆盖共同 Task API、Messages 和业务结果；全局 Runtime Task 预览操作要求 admin。
 业务模块统一消费 Server 准入后的调用方，不另建身份目录、认证 Filter 或 ThreadLocal。
 Server 在每次请求入口解析当前 userId/role 和 Project 授权；配置操作使用 `batch-checks.configuration` 权限。权限变更影响后续请求，已准入操作保留原快照。前端刷新或重新登录应用新目录；自动化证明使用显式用户 seed，重启证明复用该 seed，不依赖临时用户。
 
@@ -159,7 +159,7 @@ Runtime Item Score 和任务目录默认 7 天清理，历史默认从首次终�
 Boot 通过严格绑定的 `xa.mass.scenarios.batch-checks.enabled` 独立装配。
 Preview 和 consumer 默认开启；consumer 必须提供外部配置，default profile 保持关闭。
 consumer 默认还启用 Messages；只使用 Batch Checks 时显式设置 `messages.enabled: false`。
-SMS 不参与 consumer 装配。关闭 Batch Checks 时不打开
+关闭 Batch Checks 时不打开
 配置文件或锁；开启必须明确提供 configuration.path/seed，不回退 Preview 种子。
 
 独立部署使用[三份外部输入](../../distribution/server/README.md#external-consumer-workbench-deployment)：宿主 YAML、Group 注册 JSON 和本模块配置 JSON。
@@ -445,7 +445,7 @@ Boot 分组证明用同一份 23 个 text 种子验证配置 10/1 分别产生 3
 python scenarios/batch-checks-jvm/run_nightly.py --build --port 18660
 ```
 
-同一 Nightly workflow 亦并行运行 10k/100k 有限归档证明（`integrations/scenario-coexistence/run_retention_proof.py`）；SMS + Messages 共存的 `load-1k` 仍由 `product-coexistence.yml` 显式手动触发维护。该 Nightly 验收建立真实规模下的业务闭环、属性/窗口观测与资源基线，不宣称生产吞吐 SLA、跨 Worker 均匀分配、严格配额或单次物理执行。
+同一 Nightly workflow 亦并行运行 10k/100k 有限归档证明（`integrations/scenario-coexistence/run_retention_proof.py`）。
 
 ## 可选 Pool 基准
 

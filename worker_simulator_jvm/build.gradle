@@ -41,7 +41,7 @@ distributions {
     main {
         contents {
             from('config') {
-                include 'lab.json', 'sms.json', 'messages.json', 'products.json'
+                include 'lab.json', 'messages.json', 'products.json'
                 into 'config'
             }
         }

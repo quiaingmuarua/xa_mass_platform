@@ -1,7 +1,5 @@
 package com.xa.mass.serverboot;
 
-import com.xa.mass.scenario.sms.SmsScenarioConfiguration;
-import com.xa.mass.scenario.sms.SmsReceptionService;
 import com.xa.mass.scenario.messages.MessageCampaignsScenarioConfiguration;
 import com.xa.mass.scenario.messages.MessageTaskService;
 import com.xa.mass.scenario.batchchecks.BatchCheckTaskService;
@@ -33,7 +31,7 @@ class ScenarioCompositionIntegrationTest {
     private static final com.xa.mass.server.task.access.TaskCaller CALLER = com.xa.mass.server.testing.TaskCallers.caller("proof", "admin");
     @ParameterizedTest @CsvSource({"false,false", "true,false", "true,true"}) @Timeout(90)
     void platformAndPreviewShareOnePlatform(boolean preview, boolean chatReference) throws Exception {
-        boolean sms = preview, messages = preview;
+        boolean messages = preview;
         String scope = "test_products_" + UUID.randomUUID().toString().replace("-", "");
         String redisUrl = System.getenv().getOrDefault("XA_MASS_REDIS_URL", "redis://127.0.0.1:6379/15");
         int port = port(), adapter = port();
@@ -64,7 +62,7 @@ class ScenarioCompositionIntegrationTest {
             assertThat(directoryHttp.statusCode()).isEqualTo(200);
             if (preview) {
                 assertThat(directoryHttp.body())
-                        .contains("\"projectId\":\"sms\"", "\"projectId\":\"messages\"", "\"projectId\":\"batch-checks\"", "\"projectId\":\"chat\"")
+                        .contains("\"projectId\":\"messages\"", "\"projectId\":\"batch-checks\"", "\"projectId\":\"chat\"")
                         .doesNotContain("\"projectId\":\"default\"");
                 var capabilityHttp = get(client, base, "/api/v1/projects/batch-checks/worker-groups");
                 assertThat(capabilityHttp.statusCode()).isEqualTo(200);
@@ -72,7 +70,6 @@ class ScenarioCompositionIntegrationTest {
                         .contains("demo-sim", "app-a-sim", "app-b-sim", "worker.batch-check.target", "worker.any")
                         .doesNotContain("worker.country", "workerId");
             } else assertThat(directoryHttp.body()).isEqualTo("[]");
-            assertThat(context.getBeansOfType(SmsReceptionService.class)).hasSize(sms ? 1 : 0);
             assertThat(context.getBeansOfType(MessageTaskService.class)).hasSize(messages ? 1 : 0);
             assertThat(context.getBeansOfType(BatchCheckTaskService.class)).hasSize(preview ? 1 : 0);
             assertThat(context.getBeansOfType(WorkerPropertyProjection.class)).isEmpty();
@@ -85,7 +82,7 @@ class ScenarioCompositionIntegrationTest {
             assertThat(context.getBeansOfType(com.xa.mass.server.project.ProjectWorkerRequirements.class)).hasSize(preview ? 3 : 0);
             if (preview) {
                 assertThat(context.getBean(com.xa.mass.server.project.ProjectAssemblyProperties.class).projects())
-                        .extracting(com.xa.mass.server.project.ProjectDefinition::projectId).containsExactly("sms");
+                        .isEmpty();
                 assertThat(context.getBeansOfType(com.xa.mass.server.project.ProjectDefinition.class).values())
                         .extracting(com.xa.mass.server.project.ProjectDefinition::projectId).containsExactlyInAnyOrder("messages", "batch-checks", "chat");
                 var chat = context.getBean(com.xa.mass.server.project.ProjectDirectory.class).require("chat");
@@ -112,38 +109,30 @@ class ScenarioCompositionIntegrationTest {
             }
             assertThat(context.getBean(com.xa.mass.server.delivery.adapter.ServerWorkerDeliveryAdapterProperties.class)
                     .instances()).hasSize(preview ? 1 : 0);
-            if (sms) assertThat(context.getBean(SmsReceptionService.class).isRunning()).isTrue();
             if (messages) assertThat(context.getBean(MessageTaskService.class).isRunning()).isTrue();
             var group = context.getBean(WorkerResourceCatalog.class).getWorkerGroupDescriptors(List.of("demo-sim")).get("demo-sim");
-            if (sms || messages) {
+            if (messages) {
                 assertThat(group).isNotNull();
-                if (sms) assertThat(context.getBean(SmsReceptionService.class).catalog().get("countries").toString())
-                        .contains("CN", "US", "GB");
                 if (messages) assertThat(context.getBean(MessageTaskService.class).catalog().get("applications").toString())
                         .contains("workerGroupId=demo-sim");
-                var directory = context.getBean(com.xa.mass.server.project.ProjectDirectory.class);
                 var tasks = context.getBean(com.xa.mass.server.project.ProjectTaskQueryService.class);
-                assertThat(tasks.list(CALLER, "sms", 100, null).tasks()).hasSize(1);
                 assertThat(tasks.list(CALLER, "messages", 100, null).tasks()).isEmpty();
-                for (String project : List.of("sms", "messages")) {
+                for (String project : List.of("batch-checks", "messages")) {
                     var projectResponse = get(client, base, "/api/v1/projects/" + project);
                     assertThat(projectResponse.statusCode()).isEqualTo(200);
                     assertThat(projectResponse.body()).contains("workerGroupIds", "demo-sim").doesNotContain("managedTaskIds");
                     var listResponse = get(client, base, "/api/v1/projects/" + project + "/tasks?limit=1");
                     assertThat(listResponse.statusCode()).isEqualTo(200);
                     assertThat(listResponse.body()).contains("\"projectId\":\"" + project + "\"", "\"truncated\":false");
-                    if (project.equals("sms")) assertThat(listResponse.body()).contains("PARK_WHEN_IDLE");
-                    else assertThat(listResponse.body()).contains("\"tasks\":[]");
+                    assertThat(listResponse.body()).contains("\"tasks\":[]");
                 }
-                if (sms) {
-                    var rpc = context.getBean(com.xa.mass.server.task.call.TaskRpcPreparationService.class);
-                    String id = rpc.ensureRawChannel(CALLER, new com.xa.mass.server.api.v1.contract.task.TaskRpcPrepareRequest(
-                            "sms", "demo-sim", null, Map.of(), null)).taskId();
-                    assertThat(get(client, base, "/api/v1/projects/sms/tasks/" + id).statusCode()).isEqualTo(200);
-                    assertThat(get(client, base, "/api/v1/projects/messages/tasks/" + id).statusCode()).isEqualTo(400);
-                }
+                var rpc = context.getBean(com.xa.mass.server.task.call.TaskRpcPreparationService.class);
+                String id = rpc.ensureRawChannel(CALLER, new com.xa.mass.server.api.v1.contract.task.TaskRpcPrepareRequest(
+                        "messages", "demo-sim", null, Map.of(), List.of())).taskId();
+                assertThat(get(client, base, "/api/v1/projects/messages/tasks/" + id).statusCode()).isEqualTo(200);
+                assertThat(get(client, base, "/api/v1/projects/batch-checks/tasks/" + id).statusCode()).isEqualTo(400);
             } else assertThat(group).isNull();
-            assertThat(get(client, base, "/api/v1/sms/catalog").statusCode()).isEqualTo(sms ? 200 : 404);
+            assertThat(get(client, base, "/api/v1/sms/catalog").statusCode()).isEqualTo(404);
             assertThat(get(client, base, "/api/v1/messages/catalog").statusCode()).isEqualTo(messages ? 200 : 404);
             assertThat(get(client, base, "/api/v1/batch-checks/catalog").statusCode()).isEqualTo(preview ? 200 : 404);
             var chatCatalog = get(client, base, "/api/v1/chat/catalog");
@@ -154,14 +143,14 @@ class ScenarioCompositionIntegrationTest {
                         .containsEntry("defaultModel", chatReference ? "qwen3-0.6b" : "preview-chat");
             }
             String openapi = get(client, base, "/v3/api-docs").body();
-            assertThat(openapi.contains("/api/v1/sms/catalog")).isEqualTo(preview);
+            assertThat(openapi).doesNotContain("/api/v1/sms/");
             assertThat(openapi.contains("/api/v1/messages/catalog")).isEqualTo(preview);
             assertThat(openapi.contains("/api/v1/batch-checks/catalog")).isEqualTo(preview);
             assertThat(openapi.contains("/api/v1/chat/turns/{turnId}")).isEqualTo(preview);
             String index = get(client, base, "/").body();
             assertThat(index).contains("/static/js/");
             DocumentationDelivery.verify(client, base);
-            for (String page : List.of("/chat", "/chat/", "/sms", "/sms/", "/sms/metrics", "/messages", "/messages/",
+            for (String page : List.of("/chat", "/chat/", "/messages", "/messages/",
                     "/messages/tasks/example", "/messages/tasks/example/", "/batch-checks", "/batch-checks/",
                     "/batch-checks/tasks/example", "/batch-checks/tasks/example/")) {
                 var response = get(client, base, page);

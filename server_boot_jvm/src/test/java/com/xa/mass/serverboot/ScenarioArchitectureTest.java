@@ -59,11 +59,6 @@ class ScenarioArchitectureTest {
                         "operation.OperationGuard", "operation.OperationAlreadyRunningException", "task.result.TaskResultsExportService", "api.v1.contract.ActionOutcome", "api.v1.contract.task.TaskItemResultResponse", "api.v1.contract.task.TaskCreateRequest",
                         "api.v1.contract.task.TaskCreateResponse", "api.v1.contract.task.TaskItemRequest",
                         "api.v1.contract.task.TaskItemResultStatus"),
-                "sms-reception-jvm", Set.of("task.access.TaskCaller", "task.call.TaskRpcPreparationService", "api.v1.contract.task.TaskRpcPrepareRequest",
-                        "task.call.TaskRpcCallService", "task.TaskDataService", "task.observation.TaskLeaseProjection",
-                        "task.observation.TaskLeaseProjectionAccess", "api.v1.contract.task.TaskRpcCallRequest",
-                        "api.v1.contract.task.TaskItemRequest", "api.v1.contract.task.TaskItemResultResponse",
-                        "api.v1.contract.task.TaskItemResultStatus"),
                 "message-campaigns-jvm", Set.of("task.access.TaskCaller", "project.ProjectDirectory",
                         "project.ProjectDefinition", "project.ProjectWorkerRequirements", "operation.OperationGuard", "error.ServerException", "api.v1.contract.ActionOutcome",
                         "project.ProjectTaskQueryService", "task.TaskCreationUnconfirmedException",
@@ -77,7 +72,7 @@ class ScenarioArchitectureTest {
                     .contains("id 'java-library'", "implementation project(':server_jvm')")
                     .doesNotContain("id 'org.springframework.boot'", "project(':server_boot_jvm')",
                             "project(':distribution:", "project(':scenarios:");
-            if (Set.of("message-campaigns-jvm", "sms-reception-jvm").contains(module.getKey()))
+            if ("message-campaigns-jvm".equals(module.getKey()))
                 assertThat(Files.readString(directory.resolve("build.gradle")))
                         .contains("implementation project(':worker_matching_jvm')");
             if (module.getKey().equals("batch-checks-jvm"))
@@ -89,9 +84,6 @@ class ScenarioArchitectureTest {
                     String checked = switch (module.getKey()) {
                         case "batch-checks-jvm" -> source.replace("com.xa.mass.kernel.task.TaskRuntime.TaskDescriptor", "public-readonly-task-descriptor");
                         case "message-campaigns-jvm" -> source.replaceAll("com\\.xa\\.mass\\.workermatching\\.QualifiedCountryDefinition\\b", "public-qualified-country-contract");
-                        case "sms-reception-jvm" -> source
-                                .replace("com.xa.mass.workermatching.PartitionedLeasePoolDefinition", "public-lease-definition-contract")
-                                .replace("com.xa.mass.workermatching.PlatformLeaseState.Coordinate", "public-lease-coordinate-value");
                         default -> source;
                     };
                     assertThat(checked.replace("com.xa.mass.kernel.assignment.RefillTarget", "public-refill-target-contract")

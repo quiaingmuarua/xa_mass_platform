@@ -65,7 +65,7 @@ class TaskAccessTest {
         when(catalog.loadTaskAllocationDescriptors(anyList())).thenReturn(Map.of("t", other));
         assertThatThrownBy(() -> data.takeTaskItemResults(caller, "raw", "t", List.of("m")))
                 .isInstanceOfSatisfying(ServerException.class, error -> assertThat(error.errorCode()).isEqualTo(ServerErrorCode.TASK_ACCESS_DENIED));
-        for (String input : List.of("raw", "sms")) {
+        for (String input : List.of("raw", "example")) {
             when(catalog.loadTaskAllocationDescriptors(anyList())).thenReturn(Map.of("t", task("t", "1001", input)));
             assertThatThrownBy(() -> data.takeTaskItemResults(caller, "raw", "t", List.of("m")))
                     .isInstanceOfSatisfying(ServerException.class, error -> assertThat(error.errorCode()).isEqualTo(ServerErrorCode.TASK_OPERATION_NOT_SUPPORTED));
@@ -136,19 +136,19 @@ class TaskAccessTest {
                 com.xa.mass.server.task.directory.TaskRpcChannelRegistry.METADATA_KEY, slotKey)));
         var rawRpc = new TaskRuntime.TaskDescriptor("rpc-1", "g", TaskRuntime.TaskIdleDisposition.PARK_WHEN_IDLE,
                 Map.of("priority", "0", "maxRetryTimes", "3"), List.of(), null, rawMeta);
-        var smsMeta = new java.util.LinkedHashMap<>(new TaskAttribution("p", 1L, "1001").stamp(Map.of(TaskCaller.INPUT_OWNER, "sms")));
-        var smsRpc = new TaskRuntime.TaskDescriptor("sms-1", "g", TaskRuntime.TaskIdleDisposition.PARK_WHEN_IDLE,
-                Map.of("priority", "0", "maxRetryTimes", "3"), List.of(), null, smsMeta);
+        var exampleMeta = new java.util.LinkedHashMap<>(new TaskAttribution("p", 1L, "1001").stamp(Map.of(TaskCaller.INPUT_OWNER, "example")));
+        var exampleRpc = new TaskRuntime.TaskDescriptor("example-1", "g", TaskRuntime.TaskIdleDisposition.PARK_WHEN_IDLE,
+                Map.of("priority", "0", "maxRetryTimes", "3"), List.of(), null, exampleMeta);
         when(catalog.loadTaskAllocationDescriptors(List.of("rpc-1"))).thenReturn(Map.of("rpc-1", rawRpc));
-        when(catalog.loadTaskAllocationDescriptors(List.of("sms-1"))).thenReturn(Map.of("sms-1", smsRpc));
+        when(catalog.loadTaskAllocationDescriptors(List.of("example-1"))).thenReturn(Map.of("example-1", exampleRpc));
         when(runtime.loadTaskDataStates(List.of("rpc-1"))).thenReturn(Map.of("rpc-1", new TaskRuntime.TaskDataState(TaskRuntime.TaskDataPhase.OPEN, null)));
-        when(runtime.loadTaskDataStates(List.of("sms-1"))).thenReturn(Map.of("sms-1", new TaskRuntime.TaskDataState(TaskRuntime.TaskDataPhase.OPEN, null)));
+        when(runtime.loadTaskDataStates(List.of("example-1"))).thenReturn(Map.of("example-1", new TaskRuntime.TaskDataState(TaskRuntime.TaskDataPhase.OPEN, null)));
 
         // Non-admin operator cannot close even their own raw RPC Task.
         assertThatThrownBy(() -> lifecycle.close(caller, "rpc-1")).isInstanceOfSatisfying(ServerException.class,
                 error -> assertThat(error.errorCode()).isEqualTo(ServerErrorCode.TASK_ACCESS_DENIED));
         // Scenario-owned RPC Tasks cannot be closed via HTTP even by admin.
-        assertThatThrownBy(() -> lifecycle.close(admin, "sms-1")).isInstanceOfSatisfying(ServerException.class,
+        assertThatThrownBy(() -> lifecycle.close(admin, "example-1")).isInstanceOfSatisfying(ServerException.class,
                 error -> assertThat(error.errorCode()).isEqualTo(ServerErrorCode.TASK_OPERATION_NOT_SUPPORTED));
         // Approve stays strictly finite-only.
         assertThatThrownBy(() -> lifecycle.approve(admin, "rpc-1", 1, null)).isInstanceOfSatisfying(ServerException.class,

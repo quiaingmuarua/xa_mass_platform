@@ -363,7 +363,6 @@ describe("console login and shared task access", () => {
         "/?view=users",
         "/runtime/tasks",
         "/storage/tasks",
-        "/sms",
         "/api-reference",
         "/batch-checks?view=configuration"
       ]) {
@@ -371,7 +370,7 @@ describe("console login and shared task access", () => {
         await settle();
         expect(router.currentRoute.value.fullPath).toBe("/batch-checks");
       }
-      for (const path of ["/?view=users", "/runtime/tasks", "/storage/tasks", "/sms"])
+      for (const path of ["/?view=users", "/runtime/tasks", "/storage/tasks"])
         expect(document.querySelector(`a[href="${path}"]`)).toBeNull();
       expect(document.querySelector('[aria-label="切换开发身份"]')).toBeNull();
       expect(configuration).not.toHaveBeenCalled();

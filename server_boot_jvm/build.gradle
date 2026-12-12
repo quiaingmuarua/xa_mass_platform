@@ -15,7 +15,6 @@ dependencies {
     implementation 'io.micrometer:micrometer-registry-prometheus'
     implementation project(':server_jvm')
     implementation project(':scenarios:chat-jvm')
-    implementation project(':scenarios:sms-reception-jvm')
     implementation project(':scenarios:message-campaigns-jvm')
     implementation project(':scenarios:batch-checks-jvm')
     testImplementation testFixtures(project(':server_jvm'))
@@ -34,12 +33,12 @@ tasks.withType(Test).configureEach {
     systemProperty 'xa.mass.repository.root', rootProject.projectDir.absolutePath
 }
 tasks.named('test') {
-    useJUnitPlatform { excludeTags 'sms-composition', 'scenario-composition' }
+    useJUnitPlatform { excludeTags 'scenario-composition' }
     inputs.file(rootProject.file('frontend/public/reference/openapi.json'))
     mustRunAfter 'exportOpenApiSnapshot'
 }
 def compositionFrontend = providers.gradleProperty('xaMassPreviewFrontend')
-tasks.withType(Test).matching { it.name in ['scenarioCompositionIntegrationTest', 'smsCompositionIntegrationTest'] }.configureEach {
+tasks.withType(Test).matching { it.name == 'scenarioCompositionIntegrationTest' }.configureEach {
     if (compositionFrontend.isPresent()) {
         systemProperty 'xa.mass.test.frontend', rootProject.file(compositionFrontend.get()).absolutePath
     } else {
@@ -57,19 +56,6 @@ tasks.register('scenarioCompositionIntegrationTest', Test) {
     afterSuite { descriptor, result ->
         if (descriptor.parent == null && (result.testCount == 0 || result.skippedTestCount != 0)) {
             throw new GradleException('Scenario composition must execute without skipped tests')
-        }
-    }
-}
-tasks.register('smsCompositionIntegrationTest', Test) {
-    group = 'verification'
-    description = 'Proves one Server context, profile isolation and the real SMS Worker path.'
-    testClassesDirs = sourceSets.test.output.classesDirs
-    classpath = sourceSets.test.runtimeClasspath
-    useJUnitPlatform { includeTags 'sms-composition' }
-    outputs.upToDateWhen { false }
-    afterSuite { descriptor, result ->
-        if (descriptor.parent == null && (result.testCount == 0 || result.skippedTestCount != 0)) {
-            throw new GradleException('SMS composition proof must execute without skipped tests')
         }
     }
 }

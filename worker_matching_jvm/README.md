@@ -22,7 +22,7 @@ four caller paths:
 `WorkerMatchingCatalog` extends the three-operation Pacer port with query/supply
 normalization, explicit Group/Worker Runtime purge (`purgeWorkerGroup`, `purgeWorker`)
 for admin-driven resource removal (cleaning Facts, Platform Properties, property indexes,
-evidence timestamps, lease state and in-memory Pool entries while releasing `CandidateBudget`),
+evidence timestamps and in-memory Pool entries while releasing `CandidateBudget`),
 and pure read-only bounded Pool observation (`observePoolInventory`, `observePool`).
 Inventory observation reads the current Catalog snapshot, process-local capacity,
 stock and per-Group qualification counters. Entries include enabled query names,
@@ -193,15 +193,6 @@ any Pool before returning. A later Pool failure still propagates without a resul
 earlier admissions remain, and Pacer receives no new short-recycle hints.
 Ordinary Pool maintenance marks only qualified, selected offers refused by actual
 storage capacity. Budget truncation, ineligibility and page omissions are not full.
-Partitioned lease Pools additionally report capacity short-circuits: when the
-selected targets or the resource are full, the skipped input needs no extra Facts
-or lease read. When other targets need stock, already-read country facts identify
-full countries; a missing or unvisited target is not evidence of fullness.
-After lease qualification, only ready views refused by storage produce this hint;
-future-only views do not. A deferral is evidence of the local reason for skipping,
-not certification that the Worker meets unexamined business rules. Pacer owns the
-[bounded short recycle](../kernel_pacer_jvm/doc/dispatch/assignment-dispatch-scheduling.md#full-candidate-recycling).
-
 This isolates each generation in the production supply path, not every cached
 Worker identity for all time. A new generation can enter another Pool while an
 old entry remains until take or TTL expiry. Direct functions find identities
@@ -281,7 +272,6 @@ limits and entry/expiry/capacity checks retain their independent owners.
 | ANY function (built-in `worker.any` or a named instance function) | `{}` consumes unconditional stock |
 | Fixed-window or QUALITY function | `{}` consumes its own admission-qualified stock |
 | TARGET function | `{}` or an object mapping declared dimension names to nonempty lists of strings |
-| Partitioned-lease function | Object with one `partition` string and one `country` string |
 | `worker.country` | `{}` or a nonempty country list such as `["CN","US"]` |
 | Declared qualified-country Pool function | `{}` or an object with optional `country` list; consumes its own qualified Pool stock |
 | Declared qualified-country Phone function | Object with required nonblank `phone` and optional `country` list; qualified Direct lookup |
@@ -292,59 +282,13 @@ limits and entry/expiry/capacity checks retain their independent owners.
 Country selectors accept uppercase two-letter codes. Messages Tasks declare
 `messaging` supply and select `worker.messaging.available` with `{}` or the
 requested sender country. The qualified Phone function remains available to
-callers whose Group enables it and whose Project authorizes it. SMS number
-acquisition selects one app partition and country from its partitioned-lease Pool.
+callers whose Group enables it and whose Project authorizes it.
 The retired default function and ID-list
 choice have no aliases or replacement multi-ID function.
 
 ```json
 {"workerSelector":{"executorName":"worker.messaging.available","input":{"country":["CN"]}}}
 ```
-
-### Partitioned Lease Pools
-
-`PartitionedLeasePoolDefinition` contributes immutable Pool/function names, subject
-and country property names, and a finite partition set. Composition validates names
-and Group enablement, constructs storage and stock, and registers one fixed query
-function. Input is `{partition: "A", country: "CN"}`; refill targets use
-`{"partition":["A"],"worker.country":["CN"]}`. Both coordinates are required and
-singular. Scenario callbacks never implement qualification or stock maintenance.
-
-`RedisPlatformLeaseState` shares Matching's existing connection and owns
-`xa_mass:<scope>:matching:lease:<base64url(group)>:<base64url(pool)>` ZSETs. Members
-are the dot-separated, unpadded base64url encoding of subject, partition and Worker
-ID. Score is the absolute deadline. Read/record accept at most 1,000 coordinates;
-ZMSCORE only reads requested members, and ZADD GT records greater deadlines while
-inserting missing members. Expired members remain until a future maintenance change;
-qualification compares deadline with the current time. No reservation, WorkerScore
-mutation or full-set scan occurs. Failed operations propagate without repair.
-
-The partitioned policy reads Facts only for caller-offered identities and skips
-full app/country targets. It groups offered rows by country, rotates shortage
-targets, and stops after 1,000 coordinate checks per refill. Fallible Facts and lease
-reads finish before local admission. Deficits count live local references; they do
-not reserve numbers or promise exclusive leases. Consumption performs no Redis read.
-
-`WorkerCandidatePool.offerSharedBatch` admits a generation into bounded bucket
-views. Every view consumes CandidateBudget capacity. Poll or TTL expiry removes
-all views of that entry in the same local gate; independent ordinary entries keep
-their original occurrence semantics. Bucket FIFO among available entries and opaque fences remain. A shared view retains
-the observed lease deadline as its local availableAt; future views are not consumable
-or counted as full. When the deadline passes they become usable from that same
-snapshot, without a Facts/Redis read or a new candidate generation. This prevents a
-short lease from waiting for the Pacer's 30-second aged-candidate recycle merely
-because another app already holds a view. Ready admissions precede future ones;
-future views can be replaced/reclaimed under capacity pressure. They share the
-existing 60-second admission TTL and reference budgets. This changes only Matching's
-new resource maintenance, not Kernel execution leasing or Pacer supply policy.
-The coordinator receives unique admitted Worker IDs, while physical reference
-cost is accounted by the Pool. A generation still enters at most one Pool per
-supply batch. There is no Worker-wide app materialization or cross-Pool registry.
-
-The memory Pool starts empty after process restart. Stored deadlines are independent
-and remain readable. Normal Pacer supply refills it; there is no Matching timer,
-startup scan, state replay or new Kernel operation. Diagnostics distinguish checked
-coordinates, captured references and actual resident references, including replaced deferred hints.
 
 ### Fixed Window Pools
 
@@ -498,8 +442,7 @@ Proof, fixed-window, TARGET and QUALITY policies receive the atomic Worker/Platf
 Qualified-country refill and Phone lookup share one pure eligibility instance per
 declaration. Proof refill and query share the complete tuple codec and bucket matching.
 Any, country, qualified-country, proof and fixed-window policies use PoolMaintenance
-for validation, qualification, budgeting and grouped offers. QUALITY, TARGET and
-partitioned-lease policies implement their own bounded refill operations.
+for validation, qualification, budgeting and grouped offers. QUALITY and TARGET implement their own bounded refill operations.
 Country counts its complete target set from one bucket-count snapshot.
 
 `FactsIndexStore` receives immutable Group-to-property-name sets. Worker replacement
@@ -525,7 +468,6 @@ Pool/Identity Catalog tests construct their resources without a Redis Store.
 | Declared Quality Pool (`QualityPoolDefinition`) | Reads an atomic Worker/Platform snapshot and compares a numeric Platform Property against an inclusive minimum and optional inclusive maximum. Qualified candidates enter one `"qualified"` bucket. Per-Group counters distinguish threshold rejection and malformed data. |
 | Declared TargetPool (`TargetPoolDefinition`) | One atomic Worker/Platform snapshot and one clock sample per refill; multi-attribute `TupleBuckets` (`worker` or `platform` dimensions with partial `IN` queries), optional fixed-window limit, optional `QualityThreshold`, and optional cooldown (`<= 60s` remaining admitted as `deferred` via `offerSharedBatch(availableAt)`, `> 60s` skipped as `skippedLongCooldown`); lock-free `PoolQualificationMetrics` tracks per-Group evaluation and rejection reasons |
 | `country` | Valid Worker country Facts and local country buckets |
-| Declared partitioned-lease Pool | Offered Worker Facts and stored lease deadlines for declared partition/country targets. See [Partitioned Lease Pools](#partitioned-lease-pools). |
 | Declared qualified-country Pool | Exact Worker property qualification and country buckets; empty or country-only targets |
 | `proof-facts` | complete proof tuple buckets with rule-owned partial matching |
 
@@ -538,7 +480,7 @@ implicit Pool stock or managed supply is created.
 
 The stable rotation order is determined canonically by `(PoolRegistration.refillOrder(), poolName)`:
 `proof-facts` (`10`), `country` (`20`), name-sorted fixed-window Pools (`30`), name-sorted quality Pools (`35`),
-name-sorted TargetPools (`40`), name-sorted partitioned-lease Pools (`50`), name-sorted ANY Pools (`60`), then name-sorted
+name-sorted TargetPools (`40`), name-sorted ANY Pools (`60`), then name-sorted
 qualified-country Pools (`70`).
 This retains the existing Messages position. Existing rotation, shared capacity and one-Pool-per-candidate
 generation admission remain unchanged; no fairness or throughput claim is added.
@@ -561,7 +503,7 @@ Dynamic Pool Instance hot-swap boundaries
   Close clears all resident stock and releases its budget, including offers from old
   snapshots admitted before close. Offers reaching the Pool after close admit nothing.
 - Dynamic registrations are restricted to pure in-memory stock + read-only Facts/PlatformProperties:
-  `usesPlatformLease()` and `companionFunctionPropertyIndexes()` are rejected dynamically, and startup Pool
+  Registrations with `companionFunctionPropertyIndexes()` are rejected dynamically, and startup Pool
   or reserved direct function names cannot be overwritten or deleted.
 
 Every Pool strategy sits along four orthogonal axes:
@@ -775,10 +717,7 @@ xa:
 
 The YAML example sets a Group default for RPC preparation. The JSON string preserves
 an explicit empty target through Boot binding. A missing target fails validation.
-[Preview](../server_boot_jvm/src/main/resources/application-preview.yaml) configures
-`sms-reception` supply by app partition and country. SMS number-acquisition Items
-query `worker.sms.available` with the selected pair. Messages creates finite Tasks
-with its own `messaging` supply for the selected app Group.
+[Preview](../server_boot_jvm/src/main/resources/application-preview.yaml) configures the available Groups. Messages creates finite Tasks with `messaging` supply for its selected app Group.
 Phone Index depends on Group resource composition, never Task demand.
 
 ## Inventory and Refill Bounds
@@ -922,7 +861,6 @@ autonomous source take, index repair scan, lease registry or per-Task publicatio
 - Each Group needing fresh supply: one mark=0 due-head Lua, one exact candidateize
   Lua for a nonempty head, then one HMGET for Country/qualified-country or one EVAL_RO
   (two HMGETs) for Proof, fixed-window, TARGET or QUALITY, when the policy needs qualification.
-  Partitioned-lease qualification reads Worker Facts and checks the selected lease coordinates.
   A full-stock
   deficit suppresses normal Pacer supply. If a batch is supplied anyway, it still
   qualifies before capacity refusal; no resident-identity pre-read skips that work.

@@ -4,7 +4,6 @@ import com.xa.mass.server.assembly.redis.XaMassRedisProperties;
 import com.xa.mass.workermatching.MatchingComposition;
 import com.xa.mass.workermatching.FixedWindowPoolDefinition;
 import com.xa.mass.workermatching.QualifiedCountryDefinition;
-import com.xa.mass.workermatching.PartitionedLeasePoolDefinition;
 import com.xa.mass.workermatching.TargetPoolDefinition;
 import java.util.ArrayList;
 import java.util.List;
@@ -30,11 +29,10 @@ public class WorkerMatchingConfiguration {
 
     @Bean(destroyMethod="close")
     MatchingComposition matchingComposition(RedisClient client, XaMassRedisProperties redis, WorkerGroupBindings bindings,
-            List<QualifiedCountryDefinition> qualifiedDefinitions,
-            List<PartitionedLeasePoolDefinition> leaseDefinitions) {
+            List<QualifiedCountryDefinition> qualifiedDefinitions) {
         try {
             return MatchingComposition.create(client, redis.keyspace(), bindings.matchingGroups(),
-                    bindings.definitions(), qualifiedDefinitions, leaseDefinitions, bindings.targetPoolDefinitions());
+                    bindings.definitions(), qualifiedDefinitions, bindings.targetPoolDefinitions());
         } catch (IllegalArgumentException invalid) {
             throw new IllegalArgumentException("operation=workerBindings.assemble xa.mass.worker-assembly.fixed-window / "
                     + "xa.mass.worker-assembly.target-pools / xa.mass.worker-matching: " + invalid.getMessage(), invalid);

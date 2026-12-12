@@ -757,7 +757,7 @@ it("known Task debug rejects finite, foreign-Project and scenario-owned Tasks wi
       ...row("rpc-1", "g1", true),
       task: {
         ...row("rpc-1", "g1", true).task!,
-        metadata: { "server.inputOwner": "sms" }
+        metadata: { "server.inputOwner": "fixture" }
       }
     }
   ]) {
@@ -1167,21 +1167,21 @@ it("shows RPC terminal retention timeline and lets admin immediately purge a clo
   );
 
   // Internal Scenario-owned terminal RPC channel must NOT expose immediate purge.
-  const smsTerminal: ProjectTask = {
+  const serviceTerminal: ProjectTask = {
     ...closedRpc,
-    taskId: "project-rpc-sms-1",
+    taskId: "project-rpc-fixture-1",
     task: {
       ...closedRpc.task!,
-      taskId: "project-rpc-sms-1",
-      metadata: { "server.inputOwner": "sms" }
+      taskId: "project-rpc-fixture-1",
+      metadata: { "server.inputOwner": "fixture" }
     }
   };
-  vi.mocked(f.source.task).mockResolvedValue(smsTerminal);
+  vi.mocked(f.source.task).mockResolvedValue(serviceTerminal);
   await f.router.push(
-    "/runtime/tasks?project=scenario-workers&tab=rpc&taskId=project-rpc-sms-1"
+    "/runtime/tasks?project=scenario-workers&tab=rpc&taskId=project-rpc-fixture-1"
   );
   await vi.waitFor(() =>
-    expect(f.session.rpc.detail.value.value?.taskId).toBe("project-rpc-sms-1")
+    expect(f.session.rpc.detail.value.value?.taskId).toBe("project-rpc-fixture-1")
   );
   await nextTick();
   expect(button("立即清理 Redis")).toBeUndefined();

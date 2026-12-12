@@ -124,12 +124,12 @@ class ProjectDirectoryTest {
                 .withBean(ProjectDefinition.class, () -> ProjectDefinition.pooled(
                         "messages", List.of(PoolBinding.forGroups("messaging", List.of("demo-sim"))), null))
                 .withInitializer(context -> context.getEnvironment().getPropertySources().addLast(new MapPropertySource("host", Map.of(
-                        "xa.mass.project-assembly.projects[0].project-id", "sms",
-                        "xa.mass.project-assembly.projects[0].pool-bindings[0].pool-name", "sms-reception",
+                        "xa.mass.project-assembly.projects[0].project-id", "example",
+                        "xa.mass.project-assembly.projects[0].pool-bindings[0].pool-name", "example-pool",
                         "xa.mass.project-assembly.projects[0].pool-bindings[0].worker-group-ids[0]", "demo-sim"))));
         runner.run(context -> {
             assertThat(context).hasNotFailed();
-            assertThat(context.getBean(ProjectDirectory.class).projects()).containsOnlyKeys("sms", "messages");
+            assertThat(context.getBean(ProjectDirectory.class).projects()).containsOnlyKeys("example", "messages");
         });
         runner.withPropertyValues(
                 "xa.mass.project-assembly.projects[0].project-id=replacement",
@@ -159,8 +159,8 @@ class ProjectDirectoryTest {
         assertThat(module.projects()).isEqualTo(yaml.projects());
         assertThat(module.require("messages").workerGroupIds()).containsExactly("demo-sim");
         var combined = new ProjectDirectory(new ProjectAssemblyProperties(List.of(
-                ProjectDefinition.targeted("sms", List.of("demo-sim"), null))), List.of(messages));
-        assertThat(combined.projects()).containsOnlyKeys("sms", "messages");
+                ProjectDefinition.targeted("example", List.of("demo-sim"), null))), List.of(messages));
+        assertThat(combined.projects()).containsOnlyKeys("example", "messages");
         assertThatThrownBy(() -> new ProjectDirectory(new ProjectAssemblyProperties(List.of(messages)), List.of(messages)))
                 .hasMessageContaining("Duplicate Project ID").hasMessageContaining("messages");
         assertThatThrownBy(() -> new ProjectDirectory(new ProjectAssemblyProperties(List.of()), List.of(messages, messages)))

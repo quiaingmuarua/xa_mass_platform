@@ -222,7 +222,7 @@ class PreviewLifecycleTest(unittest.TestCase):
                     self.assertEqual(60, group["count"])
                     self.assertFalse(group["newEnvironment"])
                     self.assertEqual({"$choice": ["CN", "US", "GB"]}, group["propertiesTemplate"]["country"])
-                    self.assertEqual(True, "extension.worker.sms.number.lease" in group["events"])
+                    self.assertNotIn("extension.worker.sms.number.lease", group["events"])
                     self.assertEqual(True, "extension.worker.message.send" in group["events"])
                     self.assertIn("extension.worker.phonenumber.original-carrier", group["events"])
                     self.assertIn("extension.worker.integer.uint32-prime", group["events"])
@@ -274,12 +274,12 @@ class PreviewLifecycleTest(unittest.TestCase):
         with patch("run_preview.http", side_effect=[
             {"total": 3, "items": ["a", "b"]}, {"total": 3, "items": ["c"]}
         ]) as request:
-            self.assertEqual(["a", "b", "c"], all_pages("host", "/lab/v1/sms/inventory"))
-            self.assertEqual([call("host", "/lab/v1/sms/inventory?offset=0&limit=1000"),
-                              call("host", "/lab/v1/sms/inventory?offset=2&limit=1000")], request.call_args_list)
+            self.assertEqual(["a", "b", "c"], all_pages("host", "/lab/v1/messages/inventory"))
+            self.assertEqual([call("host", "/lab/v1/messages/inventory?offset=0&limit=1000"),
+                              call("host", "/lab/v1/messages/inventory?offset=2&limit=1000")], request.call_args_list)
         with patch("run_preview.http", return_value={"total": 1, "items": []}):
             with self.assertRaisesRegex(RuntimeError, "Pagination"):
-                all_pages("host", "/lab/v1/sms/inventory")
+                all_pages("host", "/lab/v1/messages/inventory")
 
     def test_port_conflict_starts_no_jvm_and_does_not_close_occupied_socket(self):
         with socket.socket() as occupied, tempfile.TemporaryDirectory() as output:

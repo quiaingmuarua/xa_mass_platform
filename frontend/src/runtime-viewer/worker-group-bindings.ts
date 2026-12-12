@@ -198,7 +198,6 @@ export function mockWorkerGroupBindings(workerGroupId: string): WorkerGroupBindi
               "extension.worker.phonenumber.original-carrier",
               "extension.worker.phonenumber.original-carrier.batch",
               "extension.worker.integer.uint32-prime",
-              "extension.worker.sms.number.lease",
               "extension.worker.message.send"
             ]
           }

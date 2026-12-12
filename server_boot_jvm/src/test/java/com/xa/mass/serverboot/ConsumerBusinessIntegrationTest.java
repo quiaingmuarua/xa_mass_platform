@@ -4,10 +4,7 @@ import com.xa.mass.kernel.score.TaskScoreBandCore;
 import com.xa.mass.kernel.worker.WorkerResourceCatalog;
 import com.xa.mass.scenario.batchchecks.BatchCheckTaskService;
 import com.xa.mass.scenario.messages.MessageTaskService;
-import com.xa.mass.scenario.sms.SmsReceptionService;
 import com.xa.mass.server.project.ProjectDirectory;
-import com.xa.mass.server.task.observation.TaskLeaseProjection;
-import com.xa.mass.server.task.observation.TaskLeaseProjectionService;
 import com.xa.mass.transport.client.WorkerTransportType;
 import com.xa.mass.worker.execution.WorkerEventDefinition;
 import com.xa.mass.worker.execution.WorkerEventParameterResolvers;
@@ -211,9 +208,6 @@ class ConsumerBusinessIntegrationTest {
         return server;
     }
     private void assertNoSms(ConfigurableApplicationContext server) throws Exception {
-        assertThat(server.getBeansOfType(SmsReceptionService.class)).isEmpty();
-        assertThat(server.getBeansOfType(TaskLeaseProjection.class)).isEmpty();
-        assertThat(server.getBean(TaskLeaseProjectionService.class).enabled()).isFalse();
         assertThat(server.getBean(ProjectDirectory.class).projects()).doesNotContainKey("sms");
         assertThat(send("GET", "/api/v1/sms/catalog", null, "application/json").statusCode()).isEqualTo(404);
     }
