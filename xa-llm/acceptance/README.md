@@ -103,11 +103,15 @@ use a dedicated Basic gateway and their own Redis scope. The other candidate run
 set the sole Provider Group to `chat-workers` in both Runtime and ingress. The proof
 issues a separate supply-only user key through the fixture administrator. It verifies
 Prepare and WSS rejection of unauthorized and rotated keys, checks foreign Worker
-ownership, removes the local status file, restarts the Host, then rotates the same
-user's key and exercises all three IDs again. Compare `providerAccess.originalWorkerIds`
-with `afterRestart` and `afterRotation`. Only the Server starts in
-Preview. The controlled run exercises legacy key continuity, independent readiness, Host restart
-after deleting the status file, and one replica's disconnect, upstream cancellation and recovery.
+ownership and exercises the three original IDs after a key rotation. The same-key
+restart uses the other controlled Runtime. Both stop the Host, delete its status
+file and reconnect before the first model request in that scope, so neither
+transition inherits stock from earlier inference. In `providerAccess.afterRotation`
+and `providerAccess.afterRestart`, compare `originalWorkerIds` to the IDs that
+actually executed fresh turns (`workerIds`) within each scope. The rotation receipts
+are in `afterRotation.turns` and the restart receipts are in `matching`.
+Only the Server starts in Preview. The controlled run also exercises legacy key continuity,
+independent readiness, and one replica's disconnect, upstream cancellation and recovery.
 After a restart, connection, a due Worker and a model bucket can become visible at different times.
 During that recovery phase the runner records candidate counts and distinct newly admitted turns
 to wake the idle RPC Task. A pre-binding miss carries its actual terminal and must have zero

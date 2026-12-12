@@ -562,6 +562,13 @@ def candidate_lifecycle(host, controls, marker, result):
     result["restartedReplicas"] = exercise_replicas(chat, controls, marker + " restarted", observations)
 
 
+def restart_provider(chat, ids):
+    chat.host.start_host(preserve=False)
+    require(chat.host.connected() == ids, "Provider restart changed registered Worker IDs")
+    chat.await_properties()
+    return {"originalWorkerIds": ids}
+
+
 def provider_lifecycle(chat, controls, marker, result):
     """Probe only the throwaway users and loopback TLS gateway owned by this proof."""
     host, module, run = chat.host, chat.module, chat.run
@@ -588,14 +595,6 @@ def provider_lifecycle(chat, controls, marker, result):
             channel.close()
         require(status == expected, f"Unexpected Provider WSS status {status} (expected {expected})")
 
-    def restart(label):
-        host.start_host(preserve=False)
-        require(host.connected() == ids, "Provider restart changed registered Worker IDs")
-        chat.await_properties()
-        history = []
-        completed = exercise_replicas(chat, controls, marker + " " + label, history)
-        return {"workerIds": [t["workerId"] for t in completed], "turns": history}
-
     result["stage"] = "provider-admission"
     host.stop_and_observe(ids)
     deny(consumer, 403)
@@ -613,16 +612,16 @@ def provider_lifecycle(chat, controls, marker, result):
     module.http(run.url, "/api/v1/users/supply2/access-key", method="DELETE")
     deny(peer, 401)
     proof = result["providerAccess"] = {"consumerRejected": True, "supplyOnly": True, "ownerIsolated": True,
-                                        "revokedRejected": True, "originalWorkerIds": ids}
-    result["stage"] = "provider-restart"
-    proof["afterRestart"] = restart("provider restart")
-    host.stop_and_observe(ids)
+                                        "revokedRejected": True}
     result["stage"] = "provider-key-rotation"
     replacement = issue_key(module, run, monitor, "provider", rotated=True)
     require(replacement != original, "Provider key did not rotate")
     deny(original, 401)
     host.write_key(replacement)
-    proof["afterRotation"] = restart("provider rotation")
+    rotation = proof["afterRotation"] = restart_provider(chat, ids)
+    history = rotation["turns"] = []
+    completed = exercise_replicas(chat, controls, marker + " provider rotation", history)
+    rotation["workerIds"] = [t["workerId"] for t in completed]
     for key in (consumer, original, peer, replacement):
         require(key not in host.log.read_text(errors="replace") and key not in host.status.read_text()
                 and key not in json.dumps(result), "Private access key appeared in Host diagnostics")
@@ -821,8 +820,18 @@ def run_reference(args, result):
                     provider_lifecycle(chat, controls, marker, result)
                     candidate_disconnect(chat, controls, marker, result)
             with reference_preview(args, work / "steady", roots, keys, marker, result) as chat:
+                # One transition per scope, before the first request primes the model pools.
+                if args.candidate_host:
+                    result["stage"] = "provider-restart"
+                    original = dict(chat.run.chat_workers)
+                    chat.host.stop_and_observe(original)
+                    restart = result["providerAccess"]["afterRestart"] = restart_provider(chat, original)
                 result["independentWorkerIds"] = dict(chat.run.chat_workers)
                 fixture_cases(chat, controls[MODEL], controls[LARGE_MODEL], marker, result)
+                if args.candidate_host:
+                    executed = [result["matching"][k]["workerId"] for k in ("initial", "followUp", "modelSwitch")]
+                    require(set(executed) == set(original.values()), "Restart did not exercise all original Workers")
+                    restart["workerIds"] = executed
         else:
             roots, containers = {}, {}
             result["providers"] = {}

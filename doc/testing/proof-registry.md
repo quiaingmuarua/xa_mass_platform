@@ -307,8 +307,9 @@ physical effects. State and permission edge cases remain Android Host tests.
 - **Worker admission.** The standalone Host uses a supply-only XA Mass user in an isolated
   `chat-workers` Provider Group. Verify HTTPS Prepare and same-origin WSS, denied Consumer
   registration, denied model use by the supplier, rejection of foreign Worker ownership, and
-  revocation on new connections. Require three original IDs to execute after a status-free
-  restart and another restart with the same user's rotated key. Basic migration uses a separate
+  revocation on new connections. Exercise a restart without the status file and a restart with
+  the same user's rotated key in separate scopes. Each must serve fresh requests on all three
+  original IDs in that scope. Basic migration uses a separate
   gateway and scope. Manual Proof checks Provider-mode installation and private key permissions.
 
 - **Application consumer.** Build one [XA LLM wheel](../../xa-llm/client/README.md) and run its tests
