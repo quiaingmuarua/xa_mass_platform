@@ -65,9 +65,14 @@ export const consoleRoutes: RouteRecordRaw[] = [
       },
       {
         path: "chat",
-        name: "chat",
-        component: () => import("@/chat/ChatPage.vue"),
-        meta: { section: "Scenarios", title: "Chat", permission: "chat.use" }
+        redirect: { path: "/llm", query: { view: "chat" } },
+        meta: { permission: "chat.use" }
+      },
+      {
+        path: "llm",
+        name: "llm",
+        component: () => import("@/llm/LlmWorkspace.vue"),
+        meta: { section: "Scenarios", title: "XA LLM", permission: "chat.use" }
       },
       ...["messages", "messages/tasks/:taskId"].map((path) => ({
         path,

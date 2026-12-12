@@ -58,7 +58,7 @@ export const projectEntrypoints = [
     path: "/batch-checks"
   },
   { projectId: "messages", permission: "messages.use", path: "/messages" },
-  { projectId: "chat", permission: "chat.use", path: "/chat" }
+  { projectId: "chat", permission: "chat.use", path: "/llm" }
 ] as const;
 
 export function projectScope(subject: AccessSubject): "all" | "assigned" {
@@ -79,7 +79,8 @@ export function canUseConsole(
   );
 }
 export function consoleHome(subject: ProjectAccessSubject): string {
-  const preferred = roles[subject.role].home;
+  const home = roles[subject.role].home;
+  const preferred = home === "/chat" || home === "/chat/" ? "/llm" : home;
   const binding = projectEntrypoints.find((entry) => entry.path === preferred);
   if (!binding || canUseConsole(subject, binding.permission)) return preferred;
   return (

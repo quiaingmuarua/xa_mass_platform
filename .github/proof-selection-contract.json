@@ -67,9 +67,9 @@
       "reason": "The two-model HTTP/SSE contract uses the Preview's controlled completions fixture."
     },
     {
-      "path": "xa-llm/web/src/ChatPage.vue",
+      "path": "xa-llm/web/src/LlmWorkspace.vue",
       "lanes": ["frontend"],
-      "reason": "Chat page changes select the Frontend checks and use browser interaction during development."
+      "reason": "XA LLM workspace changes select Frontend. Browser interaction stays in development."
     },
     {
       "path": "xa-llm/build.gradle",
@@ -811,6 +811,7 @@
     {
       "path": "server_boot_jvm/src/main/java/com/xa/mass/serverboot/ConsoleFrontendConfiguration.java",
       "lanes": [
+        "chat_provider",
         "jvm_contracts",
         "redis_owner",
         "runtime_boundary",

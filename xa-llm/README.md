@@ -24,7 +24,8 @@ Provider key and local inference endpoints. It requires no Consumer key.
 | Python application calls, command line, SSE and receipt validation | [client](client/README.md) |
 | Turn API, catalog, model selection and stream sessions | [chat-api](chat-api/src/main/java/com/xa/mass/shortsse/ChatController.java) |
 | JVM Host, replica lifecycle and model calls | [worker-host](worker-host/src/main/java/com/xa/mass/worker/javase/ChatWorkerHost.java), [Host packaging](worker-host/packaging/chat_host_release.py) |
-| Console Chat, conversations and the turn inspector | [web](web/src/ChatPage.vue) |
+| Workspace, resource and scheduling views, read-only configuration | [web](web/src/LlmWorkspace.vue) |
+| Conversations and the turn inspector | [Chat](web/src/chat/ChatPage.vue) |
 | Pinned Qwen3 images, Compose and the controlled Fake | [providers](providers/compose.yaml) |
 | HTTP/SSE verification, diagnostics and dated receipts | [acceptance](acceptance/README.md), [public Worker observation](acceptance/observations/2026-12-11-staging.json) |
 
@@ -99,7 +100,8 @@ remain available.
 
 ## Interactive Preview
 
-Open **Chat** at `/chat` after logging in to the [shared Scenario Preview](../distribution/server/PREVIEW.md).
+Open **Scenarios → XA LLM** at `/llm` after logging in to the [shared Scenario Preview](../distribution/server/PREVIEW.md).
+Use **Chat** to exercise the selected model. The old `/chat` link opens this tab.
 Preview starts one Java Host with independent Worker connections and defaults to a local fake HTTP model upstream with
 per-Worker credentials. To use a separately started local Provider, pass `--chat-upstream-config` to
 the [Preview launcher](../distribution/server/PREVIEW.md#console-chat). Both upstreams use the
@@ -113,6 +115,35 @@ for a kit that includes it. A local or CI Host connected to staging can receive
 staging turns. PR proofs use private Runtime instances.
 The [4.18 co-located installation](../distribution/server/RELEASE-4.18.md)
 covers maintenance of Workers and Providers installed alongside that Runtime.
+
+## Console workspace
+
+The Console supplies the signed-in caller. Access requires `chat.use` and Project
+`chat`. The workspace owns its tabs. `/llm` opens **模型资源** and
+`/llm?view=chat` opens **Chat**. Consumers see the catalog and can choose a
+model for their next turn. Leaving Chat keeps the current stream, conversation
+and draft within the signed-in browser tab. Per-turn diagnostics stay in Chat.
+The Python client and Chat use the same catalog and turn API.
+
+With additional `runtime.view` access, the workspace reads
+`GET /api/v1/chat/configuration` and existing Runtime projections. This endpoint
+returns the [declaration](chat-api/src/main/java/com/xa/mass/shortsse/ChatResources.java)
+used by the channel and model selector. It does not create a Task, open a
+channel, request a refill or expose Host credentials or upstream addresses.
+
+| View | What a refresh establishes |
+| --- | --- |
+| 模型资源 | A bounded sample of up to 100 Workers from the declared Group. Reference mode groups by the actual `chat.model`. Unmapped declarations stay separate. Single mode uses the Group with no model filter. Adapter Network and Kernel Scheduling are separate observations. |
+| 调度观测 · `?view=scheduling` | The selected model's query, target and refill count, matched to an observed Pool bucket by its dimensions. Ready, Deferred and Expired Pending describe candidates in this process. The request bounds both buckets and samples at 50. Multiple entries may name one Worker. |
+| 配置观测 · `?view=configuration` | Read-only comparison of the declaration with the catalog, Project, Group, event, enabled Pool, query and required model dimension. Follow the links to inspect the platform bindings. |
+
+A configured model with no connected Workers remains in the catalog. Check
+the Group sample and connection timestamps first. If connections exist, check
+model declarations and bindings before inspecting the Pool. The first turn
+creates the RPC channel lazily. A missing bucket can therefore be normal.
+Unavailable or missing observations remain unknown. Neither connection counts
+nor refill targets establish free capacity. Confirm an actual dispatch in
+the turn receipt and independent Provider evidence.
 
 ## Standalone Worker Host
 

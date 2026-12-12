@@ -1,11 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
-import { createChatSession, contextFor } from "@/chat/session";
+import { createChatSession, contextFor } from "@/llm/chat/session";
 import {
   ChatStreamError,
   utf8Bytes,
   type ChatSource,
   type Message
-} from "@/chat/source";
+} from "@/llm/chat/source";
 
 function fixture(autoAdmit = true) {
   const models = ["qwen3-0.6b", "qwen3-1.7b"];

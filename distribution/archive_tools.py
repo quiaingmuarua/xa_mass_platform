@@ -625,7 +625,7 @@ def verify_preview(archive, frontend):
         actual.pop(dictionary)
         if "index.html" not in expected or actual != expected:
             raise ValueError("Preview does not contain the current unified frontend")
-        for component in ("MessagePage-", "ChatPage-"):
+        for component in ("MessagePage-", "LlmWorkspace-"):
             if not any(name.startswith("static/js/" + component) for name in actual):
                 raise ValueError("Missing lazy product page")
         jars = [name for name in files if name.startswith("lib/") and name.endswith(".jar")]

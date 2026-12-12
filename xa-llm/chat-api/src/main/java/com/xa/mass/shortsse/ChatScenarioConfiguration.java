@@ -17,25 +17,23 @@ import tools.jackson.databind.ObjectMapper;
 
 @Configuration(proxyBeanMethods = false)
 public class ChatScenarioConfiguration {
-    private final boolean referenceWorkload;
+    private final ChatResources resources;
 
     ChatScenarioConfiguration(@Value("${xa.mass.scenarios.chat.reference-workload:false}") boolean referenceWorkload) {
-        this.referenceWorkload = referenceWorkload;
+        this.resources = ChatResources.forMode(referenceWorkload);
     }
 
     @Bean ProjectDefinition chatProject() {
         return new ProjectDefinition(ChatChannel.PROJECT,
-                List.of(ProjectDefinition.PoolBinding.forGroups(pool(), List.of(ChatChannel.GROUP))),
+                List.of(ProjectDefinition.PoolBinding.forGroups(resources.poolName(), List.of(ChatChannel.GROUP))),
                 List.of(), ChatChannel.PROJECT);
     }
 
     @Bean ProjectWorkerRequirements chatWorkerRequirements() {
         return new ProjectWorkerRequirements(ChatChannel.PROJECT, Map.of(ChatChannel.GROUP,
-                new ProjectWorkerRequirements.Resources(Set.of(ChatChannel.EVENT), Set.of(pool()),
-                        Set.of(referenceWorkload ? ChatChannel.MODEL_QUERY : "worker.any"))));
+                new ProjectWorkerRequirements.Resources(Set.of(ChatChannel.EVENT), Set.of(resources.poolName()),
+                        resources.models().stream().map(ChatResources.Model::queryFunction).collect(java.util.stream.Collectors.toSet()))));
     }
-
-    private String pool() { return referenceWorkload ? ChatChannel.MODEL_POOL : "any"; }
 
     @Bean ShortSseSessions chatStreamSessions() { return new ShortSseSessions(); }
 
@@ -46,7 +44,7 @@ public class ChatScenarioConfiguration {
     @Bean ChatController chatController(@Qualifier("chatProject") ProjectDefinition project,
             TaskRpcPreparationService preparations, TaskCallSubmissionService submissions, TaskDataService taskData,
             ShortSseSessions sessions, ObjectMapper mapper) {
-        return new ChatController(new ChatChannel(preparations, project, referenceWorkload),
+        return new ChatController(new ChatChannel(preparations, project, resources),
                 new ShortSseService(sessions, submissions, taskData, mapper), sessions, mapper);
     }
 }

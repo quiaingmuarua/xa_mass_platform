@@ -464,6 +464,7 @@ chat_provider:
   - 'xa-llm/chat-api/src/**'
   - 'xa-llm/worker-host/src/**'
   - 'server_boot_jvm/src/main/java/com/xa/mass/serverboot/ChatConfiguration.java'
+  - 'server_boot_jvm/src/main/java/com/xa/mass/serverboot/ConsoleFrontendConfiguration.java'
   - 'server_boot_jvm/src/main/java/com/xa/mass/serverboot/ServerBootConfiguration.java'
   - 'server_boot_jvm/src/main/resources/application-preview.yaml'
   - 'server_boot_jvm/build.gradle'

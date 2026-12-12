@@ -87,7 +87,7 @@ test("root Markdown changes build the site; missing deployment baseline never sk
   assert.equal(isDocsBuildInput("worker_matching_jvm/README.md"), true);
   assert.equal(isDocsBuildInput("doc/guide/first-task.md"), true);
   assert.equal(isDocsBuildInput("frontend/docs/.vitepress/config.mts"), true);
-  assert.equal(isDocsBuildInput("xa-llm/web/src/ChatPage.vue"), true);
+  assert.equal(isDocsBuildInput("xa-llm/web/src/LlmWorkspace.vue"), true);
   assert.equal(isDocsBuildInput("xa-llm/providers/Dockerfile"), false);
   assert.equal(isDocsBuildInput("doc/archive/old.md"), false);
   assert.equal(isDocsBuildInput(".agents/skills/test/SKILL.md"), false);
@@ -143,7 +143,10 @@ test("Vercel ignore command observes a committed Markdown-only change outside fr
     const implementationCommit = commit("Change only unrelated implementation");
     assert.equal(skip(documentationCommit).status, 0);
     await mkdir(path.join(fixture, "xa-llm/web/src"), { recursive: true });
-    await writeFile(path.join(fixture, "xa-llm/web/src/ChatPage.vue"), "<template/>");
+    await writeFile(
+      path.join(fixture, "xa-llm/web/src/LlmWorkspace.vue"),
+      "<template/>"
+    );
     const chatCommit = commit("Change only the Chat UI");
     assert.equal(skip(implementationCommit).status, 1);
     await mkdir(path.join(fixture, "doc/archive"), { recursive: true });

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import ChatSessionProvider from "@/chat/ChatSessionProvider.vue";
+import ChatSessionProvider from "@/llm/chat/ChatSessionProvider.vue";
 import zhCn from "element-plus/es/locale/lang/zh-cn";
 import { onMounted, provide } from "vue";
 import { consoleIdentity, consoleUserSource } from "@/console-identity";

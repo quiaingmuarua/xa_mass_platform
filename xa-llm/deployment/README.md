@@ -71,7 +71,8 @@ Redis URL through `XA_MASS_REDIS_URL`. Run one Pacer per scope. The Runtime
 starts even when the Host is offline. Sign in through the existing Console.
 Give the consumer `chat.use` and Project `chat`. Grant the supply user
 `workerProvider` without Project grants. Issue separate keys using XA Mass.
-Use the Console origin for `/chat`, `/api/v1/me` and `/api/v1/chat/**`.
+Use the Console origin for `/llm`, `/chat`, `/api/v1/me` and `/api/v1/chat/**`.
+Open `/llm` for model resources. The [observation views](../README.md#console-workspace) additionally require `runtime.view`.
 The configured model catalog alone cannot establish current capacity.
 
 ## Resource machine

@@ -13,7 +13,7 @@ import {
   createMessageAvailability,
   messageAvailabilityKey
 } from "@/message-campaigns/availability";
-import { chatSessionKey } from "@/chat/session";
+import { chatSessionKey } from "@/llm/chat/session";
 import { useThemeStore } from "@/stores/theme";
 import { messageTaskSourceKey } from "@/message-campaigns/task-source";
 import { ApiMessageTaskSource } from "@/message-campaigns/api-task-source";
@@ -65,7 +65,7 @@ onMounted(() => {
     const declared = new Set(projects.map((item) => item.projectId));
     if (
       canUseConsole(identity, "chat.use") &&
-      (declared.has("chat") || route.path === "/chat")
+      (declared.has("chat") || route.name === "llm")
     )
       void chat?.load();
     if (canUseConsole(identity, "messages.use")) {
@@ -161,7 +161,7 @@ onMounted(() => theme.apply());
     </el-drawer>
 
     <div class="runtime-stage">
-      <header class="runtime-topbar">
+      <header class="runtime-topbar" :class="{ 'llm-topbar': route.name === 'llm' }">
         <el-button
           circle
           class="console-menu-toggle"
@@ -244,6 +244,28 @@ onMounted(() => theme.apply());
   .el-button.console-menu-toggle {
     display: inline-flex;
     margin-right: 10px;
+  }
+  .llm-topbar .runtime-mobile-brand {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+  .llm-topbar .runtime-topbar__actions {
+    margin-left: auto;
+    padding-left: 12px;
+    min-width: 0;
+  }
+  .llm-topbar .console-current-user {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: 13px;
+  }
+  .llm-topbar .source-badge {
+    display: none;
+  }
+}
+@media (max-width: 500px) {
+  .llm-topbar .runtime-mobile-brand strong {
+    display: none;
   }
 }
 </style>

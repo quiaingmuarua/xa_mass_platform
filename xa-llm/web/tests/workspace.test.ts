@@ -1,0 +1,380 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { createApp, nextTick } from "vue";
+import { createMemoryHistory, createRouter } from "vue-router";
+import { runtimeViewerConfigKey } from "@/runtime-context";
+import { consoleIdentity } from "@/console-identity";
+import { chatSessionKey, createChatSession } from "@/llm/chat/session";
+import type { ChatSource } from "@/llm/chat/source";
+import Workspace from "@/llm/LlmWorkspace.vue";
+import {
+  alignment,
+  configurationSchema,
+  createObservations,
+  modelBucket,
+  observationSource,
+  resourceGroups,
+  type Configuration
+} from "@/llm/shared/observations";
+import type { WorkerGroupBindings } from "@/runtime-viewer/worker-group-bindings";
+import type { WorkerPoolObserveResponse } from "@/runtime-viewer/worker-pool-observation";
+
+import type { WorkerView } from "@/runtime-viewer/types";
+
+vi.mock(import("@/llm/shared/observations"), async (importOriginal) => ({
+  ...(await importOriginal()),
+  observationSource: vi.fn()
+}));
+
+const group = "chat-workers";
+const models = ["small", "large"];
+const catalog = { models, defaultModel: "small" };
+const config: Configuration = {
+  projectId: "chat",
+  workerGroupId: group,
+  eventCode: "turn",
+  mode: "reference",
+  poolName: "target",
+  models: models.map((modelId, i) => ({
+    modelId,
+    queryFunction: "worker.model",
+    target: { model: [modelId] },
+    refillCount: 2 - i
+  }))
+};
+const now = "2026-12-12T20:00:00Z";
+const rows = Array.from({ length: 6 }, (_, i) => ({
+  workerId: "w" + i,
+  workerGroupId: group,
+  endpointManagerId: "endpoint",
+  workerProperties: {
+    "chat.model": i % 3 === 2 ? "large" : "small",
+    clientWorkerKey: "key-" + i
+  },
+  platformProperties: {}
+}));
+const sample = {
+  workerGroupId: group,
+  sampleLimit: 100,
+  sampledCount: 6,
+  returnedCount: 6,
+  unreadableCount: 0,
+  generatedAt: now,
+  workers: rows
+};
+const bindings: WorkerGroupBindings = {
+  workerGroupId: group,
+  workerGroup: { workerGroupId: group, eventCodes: ["turn"], attributes: {} },
+  projects: [{ projectId: "chat" }],
+  matching: {
+    pools: ["target"],
+    functions: [{ name: "worker.model", poolName: "target" }]
+  },
+  targetPools: [
+    {
+      poolName: "target",
+      functionName: "worker.model",
+      fixedWindow: null,
+      cooldownUntilProperty: null,
+      dimensions: [
+        { name: "model", source: "worker", propertyKey: "chat.model", required: true }
+      ]
+    }
+  ],
+  fixedWindowPools: [],
+  feedbackProjections: [],
+  readAt: now
+};
+const candidate = {
+  bucketKey: "opaque",
+  workerId: "w1",
+  admittedAt: now,
+  ready: true,
+  expiredPending: false,
+  availableAt: null,
+  ttlRemainingMillis: 352
+};
+const pool: WorkerPoolObserveResponse = {
+  poolKind: "target_pool",
+  queryFunctions: ["worker.model"],
+  fixedWindow: null,
+  targetPool: null,
+  candidateTtlMillis: 60000,
+  summary: {
+    bucketCount: 1,
+    totalEntries: 2,
+    readyEntries: 1,
+    deferredEntries: 0,
+    expiredPendingEntries: 1,
+    remainingCapacity: 98
+  },
+  qualification: {
+    evaluated: 2,
+    admittedReady: 2,
+    admittedDeferred: 0,
+    skippedMissingDimension: 0,
+    skippedWindowLimit: 0,
+    skippedQualityThreshold: 0,
+    skippedLongCooldown: 0,
+    skippedMalformed: 0,
+    capacityRefused: 0
+  },
+  workerGroupId: group,
+  poolName: "target",
+  observedAt: now,
+  processLocal: true,
+  buckets: [
+    {
+      bucketKey: "opaque",
+      dimensions: { model: "small" },
+      totalEntries: 2,
+      readyEntries: 1,
+      deferredEntries: 0,
+      expiredPendingEntries: 1
+    }
+  ],
+  samples: [
+    candidate,
+    { ...candidate, ready: false, expiredPending: true, ttlRemainingMillis: 0 }
+  ],
+  bucketsTruncated: false,
+  samplesTruncated: true
+};
+function source() {
+  return {
+    configuration: vi.fn(async () => config),
+    preview: vi.fn(async () => sample),
+    bindings: vi.fn(async () => bindings),
+    pool: vi.fn(async () => pool),
+    network: vi.fn(async () =>
+      rows.map((row, i) => ({
+        ...row,
+        state: i < 3 ? ("connected" as const) : ("unknown" as const),
+        readAt: now
+      }))
+    ),
+    scheduling: vi.fn(async () =>
+      rows.map((row, i) => ({
+        ...row,
+        state: i < 3 ? ("hot-score-overdue" as const) : ("recovery" as const),
+        readAt: now
+      }))
+    )
+  };
+}
+
+describe("XA LLM model observations", () => {
+  it("groups a bounded cohort by declared model and separates unassigned rows", () => {
+    const extra: WorkerView[] = [
+      { ...rows[0], workerProperties: {} },
+      { ...rows[0], workerProperties: { "chat.model": "retired" } }
+    ];
+    const result = resourceGroups(models, "reference", [...rows, ...extra]);
+    expect(result.groups.get("small")).toHaveLength(4);
+    expect(result.groups.get("large")).toHaveLength(2);
+    expect(result.other).toEqual(extra);
+    expect(
+      resourceGroups(["preview-chat"], "single", rows).groups.get("preview-chat")
+    ).toHaveLength(6);
+  });
+  it("matches opaque bucket identities via dimensions and checks actual bindings", () => {
+    expect(modelBucket(pool, config.models[0])?.bucketKey).toBe("opaque");
+    expect(modelBucket(pool, config.models[1])).toBeUndefined();
+    expect(alignment(config, models, bindings).every((c) => c.ok)).toBe(true);
+    expect(
+      alignment(config, models).find((c) => c.label === "模型维度")?.ok
+    ).toBeUndefined();
+    const broken = { ...bindings, workerGroup: null, targetPools: [] };
+    expect(
+      alignment(config, models, broken)
+        .filter((c) => !c.ok)
+        .map((c) => c.label)
+    ).toEqual(["Worker Group", "执行事件", "模型维度"]);
+    const single: Configuration = {
+      ...config,
+      mode: "single",
+      poolName: "any",
+      models: [
+        {
+          modelId: "preview-chat",
+          queryFunction: "worker.any",
+          target: {},
+          refillCount: 16
+        }
+      ]
+    };
+    expect(
+      alignment(single, ["preview-chat"], {
+        ...bindings,
+        targetPools: [],
+        matching: {
+          pools: ["any"],
+          functions: [{ name: "worker.any", poolName: "any" }]
+        }
+      }).every((c) => c.ok)
+    ).toBe(true);
+    expect(
+      configurationSchema.safeParse({
+        ...config,
+        models: [config.models[0], config.models[0]]
+      }).success
+    ).toBe(false);
+  });
+  it("isolates failed axes and suppresses late and disposed reads", async () => {
+    const api = source();
+    const observed = createObservations(api);
+    let finish!: (v: Configuration) => void;
+    api.configuration.mockImplementationOnce(
+      () =>
+        new Promise((r) => {
+          finish = r;
+        })
+    );
+    const old = observed.refresh("configuration");
+    api.network.mockRejectedValueOnce(new Error());
+    await observed.refresh("resources");
+    finish(config);
+    await old;
+    expect(api.bindings).not.toHaveBeenCalled();
+    expect(api.pool).not.toHaveBeenCalled();
+    expect(observed.state.value.network).toBeUndefined();
+    expect(observed.state.value.errors).toEqual(["Adapter 连接"]);
+    expect(observed.state.value.scheduling?.size).toBe(6);
+    const pending = observed.refresh("scheduling");
+    observed.clear();
+    await pending;
+    expect(observed.state.value).toEqual({ loading: false, errors: [] });
+  });
+});
+
+let release: (() => void) | undefined;
+afterEach(() => {
+  release?.();
+  release = undefined;
+  vi.restoreAllMocks();
+});
+async function mount(
+  view: string,
+  admin = true,
+  api = source(),
+  stream: ChatSource["stream"] = vi.fn()
+) {
+  const host = document.createElement("div");
+  const session = createChatSession({
+    catalog: async () => catalog,
+    stream,
+    cancel: vi.fn()
+  });
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: "/llm", component: Workspace },
+      { path: "/runtime/workers", component: {} }
+    ]
+  });
+  vi.spyOn(consoleIdentity, "requireCurrent").mockReturnValue({
+    userId: "alice",
+    displayName: "Alice",
+    role: "operator",
+    projectIds: ["chat"],
+    access: {
+      id: "operator",
+      label: "Operator",
+      taskScope: "own",
+      projectScope: "assigned",
+      home: "/llm",
+      permissions: admin ? ["chat.use", "runtime.view"] : ["chat.use"]
+    }
+  });
+  vi.spyOn(consoleIdentity, "requireCaller").mockReturnValue({
+    userId: "alice",
+    role: "operator"
+  });
+  vi.mocked(observationSource).mockReturnValue(api);
+  await router.push("/llm" + view);
+  const app = createApp(Workspace).use(router);
+  app.provide(chatSessionKey, session);
+  app.provide(runtimeViewerConfigKey, { mode: "api", apiBaseUrl: "/api" });
+  app.mount(host);
+  release = () => {
+    app.unmount();
+    session.dispose();
+  };
+  await vi.waitFor(() =>
+    expect(host.querySelector(".llm-heading, .chat-workspace")).not.toBeNull()
+  );
+  return { host, api, router, session };
+}
+it("serves four independent tabs, keeps duplicate candidates and reads configuration lazily", async () => {
+  const { host, api, router } = await mount("");
+  await vi.waitFor(() => expect(host.textContent).toContain("Connected"));
+  expect(host.querySelectorAll("nav a")).toHaveLength(4);
+  expect(host.querySelectorAll(".model-detail tbody tr")).toHaveLength(4);
+  expect(host.textContent).toContain("Unknown");
+  expect(host.textContent).toContain("Recovery");
+  expect(api.pool).not.toHaveBeenCalled();
+  await router.push("/llm?view=scheduling");
+  await vi.waitFor(() => expect(host.textContent).toContain("opaque"));
+  expect(host.querySelectorAll("tbody tr")).toHaveLength(2);
+  expect(host.textContent).toContain("已截断");
+  expect(api.bindings).not.toHaveBeenCalled();
+  await router.push("/llm?view=configuration");
+  await vi.waitFor(() => expect(host.textContent).toContain("一致"));
+  expect(api.preview).toHaveBeenCalledTimes(2);
+  expect(host.textContent).toContain("chat.model");
+});
+it("makes a missing network response different from zero connected Workers", async () => {
+  const api = source();
+  api.network.mockResolvedValueOnce(
+    rows.map((row) => ({ ...row, state: "unknown", readAt: now }))
+  );
+  const { host } = await mount("", true, api);
+  await vi.waitFor(() => expect(host.textContent).toContain("未观测到已连接"));
+  api.network.mockRejectedValueOnce(new Error());
+  host.querySelector<HTMLButtonElement>(".llm-heading button")!.click();
+  await vi.waitFor(() => expect(host.textContent).toContain("暂时不可用"));
+  expect(host.textContent).not.toContain("未观测到已连接");
+  api.preview.mockResolvedValueOnce({
+    ...sample,
+    workers: [],
+    returnedCount: 0,
+    sampledCount: 0
+  });
+  host.querySelector<HTMLButtonElement>(".llm-heading button")!.click();
+  await vi.waitFor(() => expect(host.textContent).toContain("未返回可读"));
+  expect(api.network).toHaveBeenCalledTimes(2);
+  expect(host.querySelectorAll(".primary-action")).toHaveLength(2);
+});
+it("limits consumers to catalog and Chat, retaining a live stream and draft while switching tabs", async () => {
+  let finish!: () => void;
+  const { host, router, session, api } = await mount(
+    "?view=configuration",
+    false,
+    source(),
+    async (_id, model, _msg, signal, event) => {
+      expect(model).toBe("large");
+      event({ type: "data", seq: 1, text: "前缀" });
+      await new Promise<void>((resolve) => {
+        finish = resolve;
+      });
+      expect(signal.aborted).toBe(false);
+      return { workerId: "w2", lastSeq: 1, bytes: 6, sha256: "a".repeat(64) };
+    }
+  );
+  expect(router.currentRoute.value.fullPath).toBe("/llm");
+  expect(host.querySelectorAll("nav a")).toHaveLength(2);
+  session.current.value.draft = "测试";
+  host.querySelectorAll<HTMLButtonElement>(".primary-action")[1].click();
+  await vi.waitFor(() => expect(router.currentRoute.value.query.view).toBe("chat"));
+  expect(session.current.value.draft).toBe("测试");
+  const pending = session.send();
+  await nextTick();
+  await router.push("/llm");
+  expect(session.current.value.turns[0].status).toBe("streaming");
+  await router.push("/llm?view=chat");
+  expect(host.textContent).toContain("前缀");
+  finish();
+  await pending;
+  expect(session.current.value.turns[0].status).toBe("complete");
+  expect(api.configuration).not.toHaveBeenCalled();
+  expect(api.preview).not.toHaveBeenCalled();
+});

@@ -308,6 +308,11 @@ def run_proof(args, result):
                                 "Preview did not start two Workers on the external Provider")
                         result["stage"] = "chat-turn"
                         consumer = prepare_consumers(module, run, witness)
+                        declaration = module.http(run.url, "/api/v1/chat/configuration")
+                        require(declaration["mode"] == "single" and declaration["poolName"] == "any" and
+                                declaration["models"] == [dict(modelId="preview-chat", queryFunction="worker.any",
+                                                               target={}, refillCount=16)],
+                                "Single-model Preview declaration differs from the Any Pool contract")
                         listing = cli(args.scripts, run.url, consumer, "models")
                         require(listing.returncode == 0 and "preview-chat (default)" in listing.stdout,
                                 "Installed CLI did not discover the default model")

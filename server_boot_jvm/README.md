@@ -105,6 +105,7 @@ Messages API creation no longer exposes directed sending. Matching owns the
 [query and index contracts](../worker_matching_jvm/README.md#identity-and-phone-query-functions).
 Server initializes host Groups and validates module dependencies before Adapter
 startup. Project bindings create no Tasks. Chat prepares its service-owned RPC channel on the first authorized turn.
+The [XA LLM workspace](../xa-llm/README.md#console-workspace) reads the configured model targets before any turn via `GET /api/v1/chat/configuration` with Chat access and `runtime.view`.
 Messages and Batch Checks create finite business Tasks, and
 the Runtime Tasks workbench prepares raw RPC channels through Server, which assigns
 their Task IDs. Scenarios consume the current Project snapshot. Registering and
@@ -125,7 +126,7 @@ committed snapshot and checks the Chat response schemas.
 
 ## Pages and configuration
 
-Boot forwards `/chat`, `/messages`,
+Boot forwards `/llm`, the previous `/chat` entry, `/messages`,
 `/messages/tasks/{taskId}`, `/batch-checks` and `/batch-checks/tasks/{taskId}`
 to the shared Console, including trailing slashes, in platform and preview
 instances. Server's generic page controller also forwards `/runtime/tasks` and `/storage/tasks`,

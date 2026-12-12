@@ -166,6 +166,18 @@ class StandardRuntime:
         require(me["userId"] == "consumer" and me["role"]["id"] == "operator" and
                 me["projectIds"] == ["chat"] and not me["workerProvider"], "Unexpected consumer identity")
         self.management.http(self.url, "/api/v1/worker-groups", key=key, expected=403)
+        path = "/api/v1/chat/configuration"
+        self.management.http(self.url, path, key=key, expected=403)
+        require(gate.request("localhost", "GET", path)[0] == 401
+                and gate.request("127.0.0.1", "GET", path, key)[0] == 404
+                and gate.request("localhost", "POST", path, key, body="{}")[0] == 404,
+                "Configuration read escaped its permission or ingress boundary")
+        declaration = self.management.http(self.url, path)
+        require(declaration == dict(projectId="chat", workerGroupId="chat-workers",
+                    eventCode="extension.worker.chat.turn", mode="reference", poolName="chat-model-target",
+                    models=[dict(modelId=model, queryFunction="worker.chat.model", target={"model": [model]},
+                                 refillCount=count) for model, count in (("qwen3-0.6b", 2), ("qwen3-1.7b", 1))]),
+                "Unexpected XA LLM application declaration")
         catalog = self.consumer.models()
         require(catalog.enabled and catalog.models == ("qwen3-0.6b", "qwen3-1.7b")
                 and catalog.default_model == catalog.models[0], "Missing model catalog before Worker startup")
@@ -173,7 +185,9 @@ class StandardRuntime:
                 gate.request("127.0.0.1", "GET", "/api/v1/chat/catalog", key)[0] == 404 and
                 gate.request("localhost", "POST", "/api/v1/worker-groups/chat-workers/workers:prepare",
                              key, body="{}")[0] == 404, "Ingress did not separate machine and application routes")
-        proof["sharedIdentity"] = True
+        tasks = self.management.http(self.url, "/api/v1/projects/chat/tasks")
+        require(not tasks["tasks"] and not tasks["truncated"], "Observing XA LLM created a Task")
+        proof.update(sharedIdentity=True, configurationReadOnly=True)
 
 
 @contextmanager
@@ -206,12 +220,17 @@ def standard_runtime(args, work, markers, proof, runtime):
                     run = StandardRuntime(process, api, env)
                     run.wait_for(run.ready, 90, "consumer readiness")
                     proof["stage"] = "zero-supply"
-                    status, page, _ = gate.request("localhost", "GET", "/chat")
-                    require(status == 200 and page == (root / "frontend/dist/index.html").read_bytes(),
-                            "Console did not serve the packaged Chat page")
+                    index = (root / "frontend/dist/index.html").read_bytes()
+                    for path in ("/llm", "/llm/", "/llm?view=configuration", "/llm?view=scheduling",
+                                 "/llm?view=chat", "/chat", "/chat/"):
+                        status, page, _ = gate.request("localhost", "GET", path)
+                        require(status == 200 and page == index, "Missing packaged XA LLM page")
+                    require(gate.request("localhost", "GET", "/llm/unknown")[0] == 404
+                            and gate.request("127.0.0.1", "GET", "/llm")[0] == 404,
+                            "Unexpected XA LLM page exposure")
                     run.check_businesses()
                     require(not run.workers("chat-workers"), "Unexpected managed model Worker")
-                    proof.update(zeroWorkers=True, frontendSha256=hashlib.sha256(page).hexdigest())
+                    proof.update(zeroWorkers=True, frontendSha256=hashlib.sha256(index).hexdigest())
                     yield api, run, witness, gate, basic
                     require(process.poll() is None, "Runtime exited before cleanup")
                 finally:

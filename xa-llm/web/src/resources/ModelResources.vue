@@ -1,0 +1,229 @@
+<script setup lang="ts">
+import { computed, ref } from "vue";
+import {
+  ArrowDown,
+  ArrowRight,
+  Box,
+  ChatLineRound,
+  Connection,
+  Link,
+  Refresh,
+  Warning
+} from "@element-plus/icons-vue";
+import type { ChatCatalog } from "../chat/source";
+import type { WorkerView } from "@/runtime-viewer/types";
+import {
+  bindingsRoute,
+  resourceGroups,
+  workerRoute,
+  type Observation
+} from "../shared/observations";
+import WorkerState from "../shared/WorkerState.vue";
+
+const props = defineProps<{ catalog: ChatCatalog; data?: Observation }>();
+defineEmits<{ use: [model: string] }>();
+const open = ref<string | null>(props.catalog.defaultModel);
+const sample = computed(() => props.data?.sample);
+const group = computed(() => props.data?.config?.workerGroupId);
+const cohort = computed(() =>
+  props.data?.config && sample.value
+    ? resourceGroups(props.catalog.models, props.data.config.mode, sample.value.workers)
+    : undefined
+);
+const count = (rows: WorkerView[] | undefined, axis: "network" | "scheduling") => {
+  const source = props.data?.[axis];
+  if (!rows || !source) return undefined;
+  return rows.filter(
+    (r) =>
+      source.get(r.workerId)?.state === (axis === "network" ? "connected" : "recovery")
+  ).length;
+};
+const connected = computed(() => count(sample.value?.workers, "network"));
+const recovery = computed(() => count(sample.value?.workers, "scheduling"));
+const groups = computed(() => {
+  const models = props.catalog.models.map((id) => ({
+    id,
+    rows: cohort.value?.groups.get(id),
+    other: false
+  }));
+  if (cohort.value?.other.length)
+    models.push({ id: "", rows: cohort.value.other, other: true });
+  return models;
+});
+function label(row: WorkerView, key: string) {
+  const value = row.workerProperties[key];
+  return typeof value === "string" && value ? value : "—";
+}
+</script>
+
+<template>
+  <section v-if="data" class="llm-metrics llm-panel" aria-label="模型资源概览">
+    <div>
+      <i><Box /></i
+      ><span
+        >已配置模型<strong>{{ catalog.models.length }}</strong></span
+      >
+    </div>
+    <div>
+      <i class="mint"><Connection /></i
+      ><span
+        >样本已连接<strong
+          >{{ connected ?? "—"
+          }}<small v-if="sample"> / {{ sample.returnedCount }}</small></strong
+        ></span
+      >
+    </div>
+    <div>
+      <i class="amber"><Refresh /></i
+      ><span
+        >样本恢复中<strong>{{ recovery ?? "—" }}</strong></span
+      >
+    </div>
+  </section>
+  <div
+    v-if="data && sample && (!sample.returnedCount || connected === 0)"
+    class="llm-warning"
+    role="status"
+  >
+    <Warning />
+    <span
+      >{{
+        sample.returnedCount
+          ? "本次样本中未观测到已连接的 Worker。"
+          : "本次采样未返回可读的 Worker 记录。"
+      }}模型目录仍可访问。</span
+    >
+    <router-link :to="{ path: '/llm', query: { view: 'scheduling' } }"
+      >查看调度观测 →</router-link
+    >
+  </div>
+  <section
+    class="llm-panel llm-models"
+    :class="{ consumer: !data }"
+    aria-label="模型目录"
+  >
+    <div class="model-grid llm-columns">
+      <span>模型</span>
+      <template v-if="data"
+        ><span>Worker 样本</span><span>已连接</span><span>恢复中</span></template
+      >
+      <span>操作</span>
+    </div>
+    <article v-for="item in groups" :key="item.id">
+      <div class="model-grid model-row">
+        <div class="model-name">
+          <button
+            v-if="data"
+            class="llm-toggle"
+            :aria-expanded="open === item.id"
+            :aria-label="(open === item.id ? '收起' : '展开') + (item.id || '其他声明')"
+            @click="open = open === item.id ? null : item.id"
+          >
+            <component :is="open === item.id ? ArrowDown : ArrowRight" />
+          </button>
+          <div>
+            <strong>{{ item.id || "未映射的声明" }}</strong>
+            <span v-if="item.id === catalog.defaultModel" class="llm-badge primary"
+              >默认</span
+            >
+          </div>
+        </div>
+        <template v-if="data">
+          <span class="model-stat" data-label="样本">{{
+            item.rows?.length ?? "—"
+          }}</span>
+          <span class="model-stat" data-label="已连接">
+            <b v-if="count(item.rows, 'network')" class="llm-dot"></b
+            >{{ count(item.rows, "network") ?? "—" }}
+          </span>
+          <span class="model-stat" data-label="恢复中">{{
+            count(item.rows, "scheduling") ?? "—"
+          }}</span>
+        </template>
+        <div class="llm-tools">
+          <button
+            v-if="data"
+            class="llm-text"
+            :aria-expanded="open === item.id"
+            @click="open = open === item.id ? null : item.id"
+          >
+            {{ open === item.id ? "收起" : "详情" }}
+          </button>
+          <button
+            v-if="!item.other"
+            class="llm-button primary-action"
+            @click="$emit('use', item.id)"
+          >
+            <ChatLineRound />使用
+          </button>
+        </div>
+      </div>
+      <div v-if="data && open === item.id" class="model-detail">
+        <div v-if="!item.rows?.length" class="llm-empty">
+          {{
+            !item.rows
+              ? data.loading
+                ? "正在读取资源…"
+                : "资源未观测"
+              : "本次样本中没有对应的 Worker"
+          }}
+        </div>
+        <div v-else class="llm-scroll">
+          <table class="llm-table">
+            <thead>
+              <tr>
+                <th>注册键 / Worker ID</th>
+                <th>Endpoint Manager</th>
+                <th>Adapter Network</th>
+                <th>Kernel Scheduling</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="row in item.rows" :key="row.workerId">
+                <td>
+                  <code>{{ label(row, "clientWorkerKey") }}</code>
+                  <router-link
+                    class="llm-id"
+                    :to="workerRoute(row.workerGroupId, row.workerId)"
+                    >{{ row.workerId }}</router-link
+                  >
+                  <small v-if="item.other || data.config?.mode === 'single'"
+                    >chat.model · {{ label(row, "chat.model") }}</small
+                  >
+                </td>
+                <td>{{ row.endpointManagerId }}</td>
+                <td>
+                  <WorkerState :worker-id="row.workerId" :data="data" axis="network" />
+                </td>
+                <td>
+                  <WorkerState
+                    :worker-id="row.workerId"
+                    :data="data"
+                    axis="scheduling"
+                  />
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <router-link
+          v-if="item.id"
+          class="llm-inline"
+          :to="{ path: '/llm', query: { view: 'scheduling', model: item.id } }"
+          >查看此模型的候选资源 <ArrowRight
+        /></router-link>
+      </div>
+    </article>
+    <footer v-if="data" class="llm-foot">
+      <span v-if="sample"
+        >本次采样 {{ sample.sampledCount }} 条，返回
+        {{ sample.returnedCount }} 条，不可读 {{ sample.unreadableCount }} 条。上限
+        {{ sample.sampleLimit }}，连接数不代表空闲槽位。</span
+      >
+      <div v-if="group" class="llm-tools">
+        <router-link :to="workerRoute(group)"><Link />Worker Runtime</router-link>
+        <router-link :to="bindingsRoute(group)">资源绑定 ↗</router-link>
+      </div>
+    </footer>
+  </section>
+</template>
