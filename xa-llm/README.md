@@ -15,6 +15,10 @@ from this directory with `python -m pip install ./client`. Set `XA_MASS_BASE_URL
 Use `xa-llm models` and `xa-llm infer --prompt "你好" --trace`. Only the Runtime address
 and consumer key are needed. Chat in the Console remains the interactive debugger.
 
+To supply model resources, use Java 21 and `java -jar llm-worker.jar --config worker.json`.
+The [Host setup](#standalone-worker-host) describes the Worker gateway address, private
+Provider key and local inference endpoints. It requires no Consumer key.
+
 | To change | Source |
 | --- | --- |
 | Python application calls, command line, SSE and receipt validation | [client](client/README.md) |
@@ -90,19 +94,44 @@ the [Preview launcher](../distribution/server/PREVIEW.md#console-chat). Both ups
 same incremental HTTP protocol. Workers read credentials from private per-run files.
 The base and Consumer configurations leave `xa.mass.scenarios.chat.enabled` off by default.
 
-For a separate Worker machine, follow the [4.19 standalone Host installation](../distribution/server/RELEASE-4.19.md).
-The Host connects to an existing Chat-enabled Runtime using its trusted Worker
-Basic credential for HTTPS Prepare and same-authority WSS. A Console user's
-access key grants access to the Chat API according to that user's permissions.
-A local or CI Host connected to staging can receive staging turns. The PR
-proof uses an isolated candidate Runtime and its own gateway credential.
+The [4.19 standalone Host installation](../distribution/server/RELEASE-4.19.md)
+uses a trusted Basic Worker gateway. Provider access requires a Host built with the
+new configuration option. Use the [current installer instructions](worker-host/packaging/chat_host_assets/README.md)
+for a kit that includes it. A local or CI Host connected to staging can receive
+staging turns. PR proofs use private Runtime instances.
 The [4.18 co-located installation](../distribution/server/RELEASE-4.18.md)
 covers maintenance of Workers and Providers installed alongside that Runtime.
 
 ## Standalone Worker Host
 
 Run `java -jar llm-worker.jar --config worker.json` on Java 21. Start from the
-[two-Provider example](worker-host/worker.example.json). Each replica opens one
+[two-Provider example](worker-host/worker.example.json). Keep its `providers` object,
+choose a stable unique `hostKey` and configure one Runtime access mode.
+
+| Mode in the status snapshot | Host configuration | Runtime |
+| --- | --- | --- |
+| `local` | Omit both credential fields | Loopback HTTP Preview |
+| `basic` | `gatewayCredentialFile` points to the private Basic JSON | Trusted HTTPS Worker gateway |
+| `provider` | `providerAccessKeyFile` points to a private UTF-8 text file with one XA Mass key, optionally ending in LF or CRLF | HTTPS Worker gateway with Provider admission |
+
+For Provider mode set `runtimeApiBaseUrl` to the Worker origin (for example
+`https://workers.example.com`) and `providerAccessKeyFile` to `./provider.key`.
+An administrator grants the supply user `workerProvider=true` with no Project
+grants and issues an access key. The consumer separately needs `chat.use` and
+the `chat` Project. Example display names are `llm-provider` and `llm-consumer`
+with valid user IDs `provider` and `consumer`.
+
+In a dedicated Chat deployment set Runtime `xa.mass.worker-provider.group-id`
+and ingress `provider_group` to `chat-workers`. Exclude that Group from the Basic
+`worker_groups` list. This deployment supports a single Provider Group. Keep
+other deployments' existing Group and credentials intact. See the
+[Server admission contract](../server_jvm/README.md#external-worker-providers) and
+[Worker ingress](../distribution/server/src/main/dist/examples/staging-ingress/README.md).
+Both remote modes authenticate HTTPS Prepare and each same-origin WSS connection.
+The Host reads the credential once at startup. Replace the file and restart after
+rotating the key. Revocation applies to new requests and physical connections.
+
+Each replica opens one
 connection and admits one upstream attempt at a time. Set `maxParallel` to the number of slots
 dedicated to the Provider. The local Compose helper reads these counts from the same file.
 Host configuration uses the Java Simulator's maximum of 15,000 inventory entries as a guard
@@ -123,8 +152,11 @@ every Prepare. The atomic `statusFile` records each key, model, ID and local con
 `socket_open` precedes verified Runtime admission. Removing this file leaves identity intact.
 File paths resolve relative to the configuration. Keep that directory private. `apiKeys` can be
 one bearer string or one string per replica in order. Omit it to send no Provider Authorization
-header. A remote Runtime requires `gatewayCredentialFile`. Its Basic credential stays on the
-same HTTPS/WSS authority. Keep both kinds of credentials outside evidence.
+header. These model keys never authenticate Worker registration. Separate machines can
+share a supply user with distinct Host keys. Use separate users for independent revocation.
+Within a scope and Group, a Provider user's registration keys preserve IDs across restarts
+and key rotation. Another user or a change from Basic to Provider uses a separate identity
+namespace. No historical Worker records are rewritten.
 
 ## Conversations and turns
 

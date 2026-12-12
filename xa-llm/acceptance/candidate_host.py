@@ -38,14 +38,16 @@ def stage(archive, receipt, dest):
         "sha256": hashes}, indent=2) + "\n", encoding="utf-8")
 
 
-def trusted_gateway(work, ports, credential, fixture):
+def worker_gateway(work, ports, fixture, *, basic=None):
     if not (fixture / "staging_ingress/gateway.py").is_file():
         raise ValueError("Missing staging ingress fixture")
     sys.path.insert(0, str(fixture.resolve()))
     from staging_ingress.gateway import Gateway
     if Path(sys.modules[Gateway.__module__].__file__).resolve() != (fixture / "staging_ingress/gateway.py").resolve():
         raise ValueError("Gateway was not loaded from the selected fixture")
-    return Gateway(work / "gateway", *ports, worker_groups=("chat-workers",), legacy_credentials=(credential,))
+    if basic is not None:
+        return Gateway(work / "gateway", *ports, worker_groups=("chat-workers",), legacy_credentials=(basic,))
+    return Gateway(work / "gateway", *ports, worker_groups=("demo-sim",), provider_group="chat-workers")
 
 
 class CandidateHost:
@@ -62,9 +64,16 @@ class CandidateHost:
             if digest(self.dir / name) != identity["sha256"][name]:
                 raise ValueError("Installed Host differs from candidate")
         self.config = json.loads((self.dir / "worker.example.json").read_text())
-        self.config.update(hostKey="standalone-proof", runtimeApiBaseUrl=gateway.worker_url, gatewayCredentialFile="gateway.json")
+        self.config.update(hostKey="standalone-proof", runtimeApiBaseUrl=gateway.worker_url)
         self.status = self.dir / self.config["statusFile"]
-        self.write("gateway.json", {"keyId": credential[0], "secret": credential[1]})
+        if gateway.config.provider_group:
+            self.mode = "provider"
+            self.config["providerAccessKeyFile"] = "provider.key"
+            self.write_key(credential)
+        else:
+            self.mode = "basic"
+            self.config["gatewayCredentialFile"] = "gateway.json"
+            self.write("gateway.json", {"keyId": credential[0], "secret": credential[1]})
         for id_, p in self.config["providers"].items():
             p.update(endpoint=roots[p["model"]] + "/v1/chat/completions", apiKeys=secrets[p["model"]])
         trust = self.dir / "fixture.p12"
@@ -74,6 +83,12 @@ class CandidateHost:
                      f"-Djavax.net.ssl.trustStore={trust}", "-Djavax.net.ssl.trustStorePassword=changeit"]
         self.processes = []
         self.scheduling = []
+        self.log = self.dir / "host.log"
+
+    def write_key(self, key):
+        path = self.dir / "provider.key"
+        with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as file:
+            file.write(key + "\n")
 
     def write(self, name, data):
         path = self.dir / name
@@ -82,8 +97,9 @@ class CandidateHost:
         return path
 
     def start(self, *args):
-        child = subprocess.Popen([*self.java, *map(str, args)], cwd=self.dir, env=self.run.environment,
-                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        with self.log.open("ab") as log:
+            child = subprocess.Popen([*self.java, *map(str, args)], cwd=self.dir, env=self.run.environment,
+                                     stdout=log, stderr=subprocess.STDOUT)
         self.processes.append(child)
 
     def stop(self):
@@ -139,7 +155,10 @@ class CandidateHost:
 
     def connected(self, aliases=("alpha", "beta", "gamma")):
         def observed():
-            rows = json.loads(self.status.read_text())["replicas"]
+            snapshot = json.loads(self.status.read_text())
+            if snapshot.get("authenticationMode") != self.mode or snapshot["hostKey"] != self.config["hostKey"]:
+                raise RuntimeError("Candidate reported unexpected Host identity")
+            rows = snapshot["replicas"]
             ids = {}
             for r in rows:
                 alias = self.aliases[r["provider"]][r["ordinal"] - 1]

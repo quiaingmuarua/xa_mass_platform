@@ -11,10 +11,10 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(ROOT / "xa-llm/worker-host/packaging"))
 import chat_host_release as kit
-from candidate_host import trusted_gateway
+from candidate_host import worker_gateway
 from preview_runtime import independent_ports, preview
 from redis_witness import RedisWitness, isolated_redis
-from run_provider_proof import ReferenceChat, await_ready, live_cases, prepare_consumers
+from run_provider_proof import ReferenceChat, await_ready, live_cases, prepare_consumers, prepare_supplier
 from client_install import installed_client
 
 
@@ -25,7 +25,6 @@ def installed_proof(a, installed, manifest):
     cfg = Path("/etc/xa-mass-llm-worker")
     dropin = unit.with_name(service + ".d")
     admin = lambda *args: subprocess.run(["sudo", "-n", *map(str, args)], check=True)
-    creds = ("proof-worker", secrets.token_hex(25))
     marker = "release-chat-" + secrets.token_hex(12)
     proof = {"passed": False, "redis": {}, "providers": {}, "stage": "install"}
     out = a.output / "dual"
@@ -35,11 +34,12 @@ def installed_proof(a, installed, manifest):
         with tempfile.TemporaryDirectory(prefix="chat-release-install-") as tmp:
             work = Path(tmp)
             with installed_client(a.client_wheel, proof), isolated_redis(work, "redis:7.4.10") as (redis, url), RedisWitness(redis, {
-                    "input": marker, "gatewayCredential": creds[1]}, proof["redis"]) as monitor, trusted_gateway(
-                    work, independent_ports(), creds, a.gateway_fixture) as gate, preview(
+                    "input": marker}, proof["redis"]) as monitor, worker_gateway(
+                    work, independent_ports(), a.gateway_fixture) as gate, preview(
                     a.root.resolve(), work, url, gateway=gate, client_proof=True) as (module, run):
                 kit.need(set(run.processes) == {"server"}, "Unexpected Preview-managed Worker")
                 prepare_consumers(module, run, monitor)
+                supplier = prepare_supplier(module, run, monitor)
                 proof["serverSha256"] = run.artifacts["server"]["sha256"]
                 trust = work / "trust.p12"
                 subprocess.run(["keytool","-importcert","-noprompt","-alias","fixture","-file",str(gate.ca_file),
@@ -49,11 +49,22 @@ def installed_proof(a, installed, manifest):
                 env=work/"tls.conf"
                 env.write_text(f'[Service]\nEnvironment="JAVA_TOOL_OPTIONS=-Djavax.net.ssl.trustStore={dropin}/trust.p12 -Djavax.net.ssl.trustStorePassword=changeit"\n')
                 admin("install","-m","644",env,dropin/"tls.conf")
-                credential=work/"key.json"; credential.write_bytes(kit.encoded(dict(keyId=creds[0],secret=creds[1])))
+                credential=work/"provider.key"; credential.write_text(supplier + "\n", encoding="utf-8")
                 credential.chmod(0o600)
                 try:
                     admin("/usr/bin/python3",installed/"install.py","--assets",a.assets.resolve(),"--runtime",gate.worker_url,
-                          "--host-key","standalone-release","--gateway-credential-file",credential)
+                          "--host-key","standalone-release","--provider-access-key-file",credential)
+                    def private_read(path):
+                        return subprocess.check_output(["sudo", "-n", "cat", path])
+                    saved = private_read(cfg / "worker.json")
+                    config = json.loads(saved)
+                    kit.need(config.get("providerAccessKeyFile") == "provider.key" and
+                             supplier.encode() not in saved and "gatewayCredentialFile" not in config,
+                             "Installer did not isolate the Provider key")
+                    mode = subprocess.check_output(["sudo", "-n", "stat", "-c", "%a:%U:%G", cfg / "provider.key"],
+                                                   text=True).strip()
+                    kit.need(mode == "640:root:xa-mass-llm" and private_read(cfg / "provider.key") == credential.read_bytes(),
+                             "Installed Provider credential or permissions differ")
                     proof["hostJarSha256"]=kit.file_hash(Path("/opt/xa-mass-llm-worker/llm-worker.jar"))
                     kit.need(proof["hostJarSha256"]==manifest["sha256"]["llm-worker.jar"], "Installer changed Host bytes")
                     roots,containers={},{}
@@ -72,6 +83,8 @@ def installed_proof(a, installed, manifest):
                         if status.returncode:
                             return False
                         snapshot=json.loads(status.stdout)
+                        kit.need(snapshot.get("authenticationMode") == "provider" and supplier.encode() not in status.stdout,
+                                 "Installed Host did not use private Provider authentication")
                         names={"provider-a":("alpha","beta"),"provider-b":("gamma",)}
                         ids={names[r["provider"]][r["ordinal"]-1]:r["workerId"] for r in snapshot["replicas"]
                              if r["state"]=="socket_open" and r["workerId"]}
@@ -79,6 +92,7 @@ def installed_proof(a, installed, manifest):
                             run.chat_workers=ids
                             return True
                     run.wait_for(connected,60,"installed Host's three verified connections")
+                    proof["authenticationMode"] = "provider"
                     chat=ReferenceChat(module,run)
                     proof["modelByWorkerId"]=chat.await_properties()
                     live_cases(chat,roots,containers,marker,proof)
@@ -87,7 +101,7 @@ def installed_proof(a, installed, manifest):
                         admin("systemctl","disable","--now",service)
                     compose=Path("/opt/xa-mass-llm-worker/compose.json")
                     if compose.is_file(): admin("docker","compose","-p","xa-mass-llm","-f",compose,"down")
-                    if cfg.exists(): admin("rm","-f",cfg/"gateway.json")
+                    if cfg.exists(): admin("rm","-f",cfg/"provider.key")
         proof.update(passed=True,stage="complete")
     finally:
         (out/"summary.json").write_bytes(kit.encoded(proof)+b"\n")
