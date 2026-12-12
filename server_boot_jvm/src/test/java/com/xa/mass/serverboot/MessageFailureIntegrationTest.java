@@ -160,7 +160,7 @@ class MessageFailureIntegrationTest {
         Fixture(boolean failure) throws Exception {
             this.failure = failure;
             int port = port(), adapter = port(); base = URI.create("http://127.0.0.1:" + port);
-            var classes = new ArrayList<Class<?>>(List.of(ServerBootConfiguration.class, SmsCompositionIntegrationTest.BlockTaskHttp.class));
+            var classes = new ArrayList<Class<?>>(List.of(ServerBootConfiguration.class, BlockTaskHttp.class));
             if (failure) classes.add(UncertainAppend.class);
             var app = new SpringApplication(classes.toArray(Class<?>[]::new)); app.setRegisterShutdownHook(false);
             application = app;

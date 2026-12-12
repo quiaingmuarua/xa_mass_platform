@@ -106,3 +106,11 @@ registerStrictIntegrationTest(
         'Runs the Java-owned Runtime boundary with Redis and supervised Pacers.',
         'runtime-boundary'
 )
+tasks.named('runtimeBoundaryIntegrationTest') {
+    doFirst {
+        // A forked Server must not inherit the JUnit worker's bootstrap-only classpath.
+        def args = new File(temporaryDir, 'boundary-server.args')
+        args.text = '-cp\n"' + sourceSets.test.runtimeClasspath.asPath.replace('\\', '/') + '"\n'
+        systemProperty 'xa.test.serverArgs', args.absolutePath
+    }
+}

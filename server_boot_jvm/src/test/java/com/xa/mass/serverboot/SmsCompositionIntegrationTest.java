@@ -21,8 +21,6 @@ import com.xa.mass.workerdelivery.json.Jsons;
 import io.lettuce.core.RedisClient;
 import io.lettuce.core.ScanArgs;
 import io.lettuce.core.ScanCursor;
-import jakarta.servlet.http.HttpServletRequest;
-import jakarta.servlet.http.HttpServletResponse;
 import java.net.ServerSocket;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -38,9 +36,6 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.springframework.boot.SpringApplication;
-import org.springframework.boot.web.servlet.FilterRegistrationBean;
-import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Configuration;
 import static org.assertj.core.api.Assertions.assertThat;
 
 @Tag("sms-composition")
@@ -194,20 +189,6 @@ class SmsCompositionIntegrationTest {
             } while (!cursor.isFinished());
         } finally {
             client.shutdown(Duration.ZERO, Duration.ofSeconds(6));
-        }
-    }
-    @Configuration(proxyBeanMethods = false)
-    static class BlockTaskHttp {
-        @Bean FilterRegistrationBean<jakarta.servlet.Filter> blockedTaskRoutes() {
-            var registration = new FilterRegistrationBean<jakarta.servlet.Filter>();
-            registration.setFilter((request, response, chain) -> {
-                String path = ((HttpServletRequest) request).getRequestURI();
-                if (path.startsWith("/api/v1/tasks/") && (path.endsWith("/items:call") || path.endsWith("/results:load") || path.endsWith("/results:take"))) {
-                    ((HttpServletResponse) response).setStatus(503);
-                    response.getWriter().write("{}");
-                } else chain.doFilter(request, response);
-            });
-            return registration;
         }
     }
 }

@@ -61,7 +61,7 @@ python integrations/scenario-coexistence/run_retention_proof.py --port 18720
 ## Small functional, Pool selection and lifecycle worlds
 
 The `functional` workload follows one of 12 Demo Workers (four per country)
-from shared SMS/Messages execution through a Worker restart. The focused
+from a shared generic Task and Messages execution through a Worker restart. The focused
 `lifecycle` command can exercise just the restart phase locally. Neither uses App
 Workers. The `pool-selection` world has the same deterministic 12-Worker
 population in each of Demo, App A and App B, with nonoverlapping phone ranges.
@@ -76,15 +76,9 @@ while App A/B retain registration checks. The Pool fixture asserts those exact
 bindings without preparing RPC Tasks for the finite-only scenario.
 
 Functional first checks the Messages application's empty creation identity and
-conflict response, then closes that empty Task. SMS uses its partitioned lease Pool and returns number plus messageId. The
-same-Worker/Reporter witness uses a generic finite Task with an explicit workerId
-selector targeting the actual SMS Worker, not a Messages senderPhone parameter.
-The Task has no Pool supply and has raw input ownership. Its known Item IDs are
-observed through the common Result API; ordinary Messages Tasks use the business
-result view plus common Project state/counts. It is a Runtime-directed mechanism fixture.
-Kernel
-still requires due HOT for execution. Both execute on the same Worker and the SMS
-listener subsequently receives input. The finite Task must automatically become
+conflict response, then closes that empty Task. The runner selects a demo Worker from its inventory and targets its ID through a finite control Task.
+While the receipt is held, an independent Task executes the Lab witness on that replica.
+The probe token, Host inventory key and completed Result identify the execution. The finite Task must automatically become
 terminal before releasing the automatically generated delivered receipt (hold is
 enabled before send), then before manual read/reply; another Task is explicitly
 closed first. Lab already records DELIVERED while the platform retains SENT during hold.

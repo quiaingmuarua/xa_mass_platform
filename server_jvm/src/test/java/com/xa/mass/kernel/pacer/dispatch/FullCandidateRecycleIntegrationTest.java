@@ -5,6 +5,7 @@ import com.xa.mass.kernel.score.redis.RedisWorkerScoreCore;
 import com.xa.mass.kernel.task.TaskRuntime.*;
 import com.xa.mass.server.testsupport.RedisTestScope;
 import com.xa.mass.workermatching.*;
+import com.xa.mass.workermatching.buckets.TupleBuckets;
 import com.xa.mass.workermatching.storage.FactsIndexStore;
 import io.lettuce.core.RedisClient;
 import java.util.*;
@@ -78,11 +79,12 @@ class FullCandidateRecycleIntegrationTest {
         var client = RedisClient.create(REDIS_URL);
         var clock = new AtomicLong(System.currentTimeMillis());
         var nanos = new AtomicLong();
-        var declaration = new PartitionedLeasePoolDefinition("leases", "lease.available", "phone", "country", Set.of("A"));
+        var declaration = new TargetPoolDefinition("regions", "region.target", List.of(
+                new TupleBuckets.Dimension("country", TupleBuckets.Source.WORKER, "country", true)), null, null);
         try (var connection = client.connect(); var scores = new RedisWorkerScoreCore(client, scope.keyspace(), clock::get);
                 var matching = new MatchingComposition(new FactsIndexStore(client, scope.keyspace(), Map.of()),
-                        Map.of("g", new MatchingGroup(Set.of("leases"), Set.of("lease.available"))), clock::get,
-                        List.of(), List.of(), List.of(declaration))) {
+                        Map.of("g", new MatchingGroup(Set.of("regions"), Set.of("region.target"))), clock::get,
+                        List.of(PoolRegistrations.targetPool(declaration)))) {
             var redis = connection.sync();
             try {
                 var targets = List.of(target("CN"), target("US"));
@@ -110,7 +112,7 @@ class FullCandidateRecycleIntegrationTest {
                     clock.addAndGet(100);
                     protectedFence = scores.candidateizeObservedHotScores("g", Map.of("a-full", protectedFence)).get("a-full").score();
                 }
-                var cn = new WorkerQuery("lease.available", Map.of("partition", "A", "country", "CN"));
+                var cn = new WorkerQuery("region.target", Map.of("country", List.of("CN")));
                 assertThat(matching.catalog().take("g", Map.of("item", cn)).get("item").workerId()).isEqualTo("resident");
                 clock.addAndGet(9000); nanos.set(TimeUnit.SECONDS.toNanos(9));
                 policy.refill(List.of("g"), tasks, hints);
@@ -131,6 +133,6 @@ class FullCandidateRecycleIntegrationTest {
         } finally { client.shutdown(); }
     }
     private static RefillTarget target(String country) {
-        return new RefillTarget("leases", new EligibilityQuery(Map.of("partition", List.of("A"), "worker.country", List.of(country))), 1);
+        return new RefillTarget("regions", new EligibilityQuery(Map.of("country", List.of(country))), 1);
     }
 }
