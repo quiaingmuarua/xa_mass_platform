@@ -4,11 +4,14 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 import zipfile
 from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import run_consumer as c
+from archives import verified_runtime
+from standard_runtime import merge_groups
 
 
 class ConsumerBuildTest(unittest.TestCase):
@@ -86,3 +89,60 @@ class ConsumerBuildTest(unittest.TestCase):
         with self.assertRaises(FileNotFoundError):
             c.verify(SimpleNamespace(work_dir=self.work))
         self.assertEqual({"passed": False, "stage": "verify-build"}, c.read(output / "summary.json"))
+
+    def test_verify_host_requires_exactly_one_matching_archive_receipt_pair(self):
+        for extra in ([], ["--runtime-zip", "r"], ["--preview-zip", "p", "--candidate", "c"],
+                      ["--runtime-zip", "r", "--candidate", "c", "--preview-receipt", "p"],
+                      ["--runtime-zip", "r", "--preview-zip", "p", "--candidate", "c"]):
+            with self.subTest(args=extra), patch.object(sys, "argv", ["consumer", "verify-host", "--work-dir",
+                    str(self.work), *extra]), patch.object(sys, "stderr"), self.assertRaises(SystemExit) as ex:
+                c.main()
+            self.assertEqual(2, ex.exception.code)
+
+    def test_standard_input_checks_commit_archive_jar_and_required_examples(self):
+        archive = self.work / "runtime.zip"
+        receipt = self.work / "candidate.json"
+        jar = f"lib/xa-mass-server-jvm-{self.version}.jar"
+        manifest = dict(version=self.version, gitCommit=self.commit, serverJar=jar,
+                        schemaVersion=6, springProfiles=["consumer"])
+        import hashlib
+        def package(omit=False):
+            with zipfile.ZipFile(archive, "w") as z:
+                root = "xa-mass-server-runtime-" + self.version + "/"
+                z.writestr(root + "manifest.json", json.dumps(manifest))
+                z.writestr(root + jar, "server")
+                for name in ["frontend/dist/index.html", "examples/staging-ingress/staging_ingress/__main__.py",
+                             "examples/consumer-business/batch-checks-configuration.json",
+                             "examples/consumer-business/runtime.yaml", "examples/consumer-business/worker-groups.json",
+                             "examples/xa-llm/runtime.yaml", "examples/xa-llm/worker-groups.json"]:
+                    if not (omit and name.endswith("xa-llm/runtime.yaml")):
+                        z.writestr(root + name, "input")
+            return dict(version=self.version, gitCommit=self.commit,
+                        serverJarSha256=hashlib.sha256(b"server").hexdigest(),
+                        archives={"runtime": {"sha256": c.digest(archive)}})
+
+        good = package()
+        args = SimpleNamespace(runtime_zip=archive, candidate=receipt)
+        c.write(receipt, good)
+        root, path, actual = verified_runtime(args, self.work / "valid")
+        self.assertEqual(root / jar, path)
+        self.assertEqual(good["serverJarSha256"], actual["serverJarSha256"])
+        for field, value in [("gitCommit", "a"*39+"b"), ("archives", {"runtime": {"sha256":"c"*64}}),
+                             ("serverJarSha256", "b"*64), ("version", "4.19.0")]:
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                c.write(receipt, dict(good, **{field:value}))
+                verified_runtime(args, self.work / field)
+        c.write(receipt, package(omit=True))
+        with self.assertRaisesRegex(ValueError, "deployment input"):
+            verified_runtime(args, self.work / "missing")
+
+    def test_group_merge_preserves_both_and_fails_closed_on_duplicates(self):
+        a, b = self.work / "a.json", self.work / "b.json"
+        c.write(a, {"business": {"attributes": {"x": 1}}})
+        c.write(b, {"chat-workers": {}})
+        self.assertEqual({"business": {"attributes": {"x": 1}}, "chat-workers": {}}, merge_groups(a, b))
+        with self.assertRaisesRegex(ValueError, "Conflicting"):
+            merge_groups(a, a)
+        b.write_text('{"chat-workers":{}, "chat-workers":{}}')
+        with self.assertRaisesRegex(ValueError, "Duplicate"):
+            merge_groups(a, b)

@@ -290,6 +290,7 @@ frontend:
   - '.github/actions/setup-node-pnpm/**'
   - '!**/*.md'
 runtime_distribution:
+  - 'xa-llm/deployment/**'
   - '!distribution/server/src/stagingCanary/**'
   - '!distribution/server/src/stagingCanaryTest/**'
   - '!distribution/server/staging-canary.properties'
@@ -432,6 +433,13 @@ independent_consumer:
   - '.github/actions/setup-node-pnpm/**'
   - '!**/*.md'
 chat_provider:
+  - 'xa-llm/deployment/**'
+  - 'xa-llm/acceptance/archives.py'
+  - 'xa-llm/acceptance/standard_runtime.py'
+  - 'xa-llm/acceptance/BusinessWorker.java'
+  - 'distribution/server/src/main/dist/examples/consumer-business/**'
+  - 'distribution/server/staging_ingress/__main__.py'
+  - 'server_boot_jvm/src/main/resources/application-consumer.yaml'
   - 'xa-llm/acceptance/ProviderOwnerCheck.java'
   - 'server_jvm/src/main/java/com/xa/mass/server/worker/preparation/WorkerProviderAdmission.java'
   - 'server_jvm/src/main/java/com/xa/mass/server/worker/preparation/WorkerPreparationService.java'

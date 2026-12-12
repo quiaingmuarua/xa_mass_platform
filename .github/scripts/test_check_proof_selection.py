@@ -113,6 +113,9 @@ class ProofSelectionContractTest(unittest.TestCase):
              {"android_emulator", "independent_consumer"}, {"android_apk", "candidate_distributions"}),
             ("distribution/server/staging_runtime_proof.py", {"runtime_distribution"}, {"candidate_distributions"}),
             ("integrations/scenario-coexistence/run_proof.py", {"product_coexistence"}, {"candidate_preview", "candidate_distributions"}),
+            ("xa-llm/deployment/worker-groups.json", {"chat_provider", "runtime_distribution"},
+             {"candidate_preview", "candidate_distributions"}),
+            ("xa-llm/acceptance/BusinessWorker.java", {"chat_provider"}, {"candidate_preview", "candidate_distributions"}),
             ("xa-llm/providers/Dockerfile", {"chat_provider"}, {"candidate_preview", "candidate_distributions"}),
             ("xa-llm/run_consumer.py", {"chat_provider"}, {"candidate_preview", "candidate_distributions"}),
             ("xa-llm/acceptance/ProviderOwnerCheck.java", {"chat_provider"}, {"candidate_preview", "candidate_distributions"}),
@@ -143,7 +146,7 @@ class ProofSelectionContractTest(unittest.TestCase):
         ]
         with patch("explain_proof_selection.changed_paths", return_value=paths), patch("builtins.print") as output:
             explain("origin/main")
-        output.assert_any_call("selectedLanes=jvm_contracts,product_coexistence,runtime_distribution")
+        output.assert_any_call("selectedLanes=chat_provider,jvm_contracts,product_coexistence,runtime_distribution")
         output.assert_any_call("candidate_distributions=selected")
         output.assert_any_call("candidate_preview=selected")
         output.assert_any_call("android_apk=skipped")

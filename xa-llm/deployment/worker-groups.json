@@ -1,0 +1,6 @@
+{
+  "chat-workers": {
+    "attributes": {},
+    "eventCodes": ["extension.worker.chat.turn"]
+  }
+}

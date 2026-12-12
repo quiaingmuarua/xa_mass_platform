@@ -2,6 +2,21 @@
   "schemaVersion": 1,
   "cases": [
     {
+      "path": "xa-llm/deployment/runtime.yaml",
+      "lanes": ["chat_provider", "runtime_distribution"],
+      "reason": "The consumer Runtime packages the model overlay and the Host proof exercises it."
+    },
+    {
+      "path": "xa-llm/deployment/README.md",
+      "lanes": [],
+      "reason": "Deployment instructions stay on Docs Contract."
+    },
+    {
+      "path": "xa-llm/acceptance/standard_runtime.py",
+      "lanes": ["chat_provider"],
+      "reason": "Standalone admission must use the supplied Runtime without Preview."
+    },
+    {
       "path": "xa-llm/acceptance/ProviderOwnerCheck.java",
       "lanes": ["chat_provider"],
       "reason": "The approved Provider identity on WSS must own the particular Worker it identifies."
@@ -953,6 +968,7 @@
     {
       "path": "server_boot_jvm/src/main/resources/application-consumer.yaml",
       "lanes": [
+        "chat_provider",
         "jvm_contracts",
         "redis_owner",
         "runtime_boundary",
@@ -962,7 +978,7 @@
         "independent_consumer",
         "product_coexistence"
       ],
-      "reason": "The packaged consumer profile now supplies the real Android archive-consumption proof in addition to Runtime configuration contracts."
+      "reason": "The consumer profile supplies the shared XA LLM deployment, Android archive and Runtime configuration proofs."
     },
     {
       "path": "distribution/server/requirements-preview.txt",

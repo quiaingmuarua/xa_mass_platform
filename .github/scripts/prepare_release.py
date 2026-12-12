@@ -181,6 +181,8 @@ def find_run(repository: str, commit: str) -> tuple[dict, list[str]]:
     require_artifact(artifacts, f"xa-mass-chat-reference-deploy-{chat_attempt}")
     require_artifact(artifacts, f"xa-mass-chat-release-proof-{consumer_attempt}")
     require_artifact(artifacts, f"xa-mass-scenario-preview-{preview_attempt}")
+    require_artifact(artifacts, f"distribution-candidate-{attempt}")
+    require_artifact(artifacts, f"xa-llm-client-{chat_attempt}")
     return dict(run, chat_producer_attempt=chat_attempt, runtime_producer_attempt=attempt,
                 chat_consumer_attempt=consumer_attempt, preview_producer_attempt=preview_attempt,
                 proof_job_count=len(jobs)), runtime_artifacts
@@ -200,6 +202,25 @@ def chat_evidence(repository, run, version, commit):
         gh("run","download",str(run["id"]),"--repo",repository,"--name",
            f"xa-mass-chat-release-proof-{run['chat_consumer_attempt']}","--dir",tmp)
         evidence=json.loads((Path(tmp)/"release-proof.json").read_text())
+        for artifact in (f"distribution-candidate-{run['runtime_producer_attempt']}",
+                         f"xa-llm-client-{run['chat_producer_attempt']}"):
+            gh("run","download",str(run["id"]),"--repo",repository,"--name",artifact,"--dir",tmp)
+        candidate = json.loads((Path(tmp) / "candidate.json").read_text())
+        wheels = list(Path(tmp).glob("xa_llm-*.whl"))
+        client = evidence.get("client", {})
+        require(len(wheels) == 1 and client.get("wheelSha256") == digest(wheels[0])
+                and client.get("producerAttempt") == run["chat_producer_attempt"],
+                "Installed client differs from the original Chat producer")
+    runtime, host = evidence.get("runtime", {}), evidence.get("hostBuild", {})
+    require(runtime.get("producerAttempt") == host.get("sdkProducerAttempt") == run["runtime_producer_attempt"]
+            and runtime.get("version") == candidate["version"] == version
+            and runtime.get("gitCommit") == candidate["gitCommit"] == commit
+            and runtime.get("serverJarSha256") == candidate["serverJarSha256"]
+            and runtime.get("archiveSha256") == candidate["archives"]["runtime"]["sha256"]
+            and host.get("sdk") == dict(version=version, gitCommit=commit,
+                                        archiveSha256=candidate["archives"]["sdk"]["sha256"])
+            and host.get("sha256", {}).get("llm-worker.jar") == evidence["jarSha256"],
+            "Deployed Runtime or SDK differs from the candidate distribution")
     proof=evidence["proof"]
     expected={chat.host_name(version),*(chat.image_name(version,m) for m,_,_ in chat.MODELS.values())}
     require(evidence["passed"] is True and evidence["version"]==version and evidence["gitCommit"]==commit and
@@ -214,8 +235,11 @@ def standalone_host_release(version):
     return tuple(map(int, version.split("."))) >= (4, 19, 0)
 
 
-def promote_host(repository, run, version, commit, output):
+def promote_host(repository, run, version, commit, output, runtime, sdk):
     evidence = chat_evidence(repository, run, version, commit)
+    require(digest(runtime) == evidence["runtime"]["archiveSha256"]
+            and digest(sdk) == evidence["hostBuild"]["sdk"]["archiveSha256"],
+            "Promoted Runtime or SDK differs from installed Chat evidence")
     assets = []
     with tempfile.TemporaryDirectory(prefix="chat-assets-", dir=output) as tmp:
         gh("run", "download", str(run["id"]), "--repo", repository, "--name",
@@ -267,7 +291,7 @@ def prepare(repository: str, tag: str, commit: str, output: Path) -> None:
     verify_sdk(archives[1], version)
     verify_simulator(archives[2], version)
     if standalone_host_release(version):
-        archives.extend(promote_host(repository, run, version, commit, output))
+        archives.extend(promote_host(repository, run, version, commit, output, archives[0], archives[1]))
     assets = [*archives, *(checksum(path) for path in archives)]
 
     release = next((candidate for candidate in paged(f"repos/{repository}/releases", None)

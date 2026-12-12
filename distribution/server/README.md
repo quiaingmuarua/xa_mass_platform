@@ -170,6 +170,12 @@ default and has no private-key override; see the source-launch limitation above.
 
 ## External consumer workbench deployment
 
+The [XA LLM overlay](../../xa-llm/deployment/README.md) is delivered under
+`examples/xa-llm`. Combine it with the existing consumer-business inputs
+to enable Chat in the same JVM. The standard archive supplies no managed
+model resources. Use the independently installed Host on a resource machine.
+The verified Preview remains the source of the Host JAR for candidate packaging.
+
 Consumer enables Batch Checks and Messages by default, without starting Workers.
 The [combined example](src/main/dist/examples/consumer-business/README.md) supplies
 both businesses, Group registration and a check seed from one packaged source.

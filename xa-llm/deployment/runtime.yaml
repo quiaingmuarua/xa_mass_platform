@@ -1,0 +1,28 @@
+# Apply after the deployment's consumer configuration. Keep the existing Basic
+# groups separate from this deployment's single Provider group.
+xa:
+  mass:
+    scenarios:
+      chat:
+        enabled: true
+        reference-workload: true
+    worker-provider:
+      group-id: chat-workers
+    worker-endpoints:
+      endpoints:
+        runtime-websocket:
+          public-uri: ${XA_LLM_WORKER_WSS}
+    worker-assembly:
+      target-pools:
+        pools:
+          chat-model-target:
+            function-name: worker.chat.model
+            dimensions:
+              - name: model
+                source: worker
+                property-key: chat.model
+                required: true
+        groups:
+          chat-workers:
+            pools:
+              chat-model-target: {}

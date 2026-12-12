@@ -1,0 +1,230 @@
+"""Run the standard ZIP, shared business inputs and packaged ingress in an isolated scope."""
+from contextlib import contextmanager
+from dataclasses import asdict
+from pathlib import Path
+import hashlib
+import http.client
+import json
+import os
+import secrets
+import shutil
+import subprocess
+import sys
+import time
+
+from archives import require
+from candidate_host import stop_process, worker_gateway
+from preview_runtime import independent_ports
+from redis_witness import isolated_redis, RedisWitness
+
+
+def merge_groups(*paths):
+    def unique(pairs):
+        result = {}
+        for key, value in pairs:
+            require(key not in result, "Duplicate group configuration key")
+            result[key] = value
+        return result
+
+    groups = {}
+    for path in paths:
+        extra = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique)
+        require(isinstance(extra, dict) and not groups.keys() & extra.keys(), "Conflicting Worker Groups")
+        groups.update(extra)
+    return groups
+
+
+def configure(root, work, admin_key):
+    base = root / "examples/consumer-business"
+    llm = root / "examples/xa-llm"
+    groups = merge_groups(base / "worker-groups.json", llm / "worker-groups.json")
+    require(set(groups) == {"example-workers", "chat-workers"}, "Missing shared business Group")
+    inputs = work / "inputs"
+    inputs.mkdir()
+    (work / "data/batch-checks").mkdir(parents=True)
+    shutil.copyfile(base / "batch-checks-configuration.json", inputs / "batch-checks-configuration.json")
+    runtime = inputs / "runtime.yaml"
+    runtime.write_text((base / "runtime.yaml").read_text(encoding="utf-8").replace(
+        "/replace/with/absolute", str(work)), encoding="utf-8")
+    overlay = inputs / "llm.yaml"
+    shutil.copyfile(llm / "runtime.yaml", overlay)
+    # The test directory has one private bootstrap administrator and no development keys.
+    roles = [
+        dict(id="admin", label="Admin", taskScope="all", projectScope="all", home="/runtime/workers",
+             permissions=["console.view", "runtime.view", "users.manage", "messages.use",
+                          "batch-checks.tasks", "batch-checks.configuration", "chat.use"]),
+        dict(id="operator", label="Operator", taskScope="own", projectScope="assigned", home="/chat",
+             permissions=["console.view", "chat.use"]),
+    ]
+    admin = dict(userId="root1", displayName="Fixture administrator", role="admin", projectIds=[],
+                 accessKeySha256=hashlib.sha256(admin_key.encode()).hexdigest())
+    users = work / "users.json"
+    users.write_text(json.dumps(dict(roles=roles, users=[admin])), encoding="utf-8")
+    users.chmod(0o600)
+    return [f"--spring.config.additional-location={runtime.as_uri()},{overlay.as_uri()}",
+            "--xa.mass.worker-assembly.group-config-json=" + json.dumps(groups),
+            "--xa.mass.task-retention.database-path=" + str(work / "data/task-history.sqlite")]
+
+
+def render_ingress(gate, root, environment):
+    package = root / "examples/staging-ingress"
+    deployment = gate.directory / "deployment.json"
+    deployment.write_text(json.dumps(asdict(gate.config)), encoding="utf-8")
+    gate.configuration.unlink()  # Never fall back to the SDK fixture's initial rendering.
+    subprocess.run([sys.executable, "-B", "-m", "staging_ingress", "render", "--config", str(deployment),
+                    "--output", str(gate.configuration)], cwd=package, env=environment,
+                   capture_output=True, check=True, timeout=20)
+
+
+class Management:
+    def __init__(self, gate, key):
+        self.gate = gate
+        self.key = key
+
+    def http(self, base, path, body=None, *, method=None, key=None, expected=200):
+        require(base == self.gate.admin_url, "Unexpected management origin")
+        status, data, _ = self.gate.request("localhost", method or ("GET" if body is None else "POST"), path,
+                                            self.key if key is None else key, headers={"Content-Type": "application/json"},
+                                            body=None if body is None else json.dumps(body))
+        require(status == expected, f"Management request {path} returned HTTP {status}")
+        return json.loads(data) if data else None
+
+
+@contextmanager
+def other_business_worker(host, gate, credential):
+    source = Path(__file__).with_name("BusinessWorker.java").resolve()
+    with subprocess.Popen([*host.java, "-cp", str(host.jar), str(source), gate.worker_url],
+                          stdin=subprocess.PIPE, text=True, cwd=host.dir, env=host.run.environment) as child:
+        try:
+            child.stdin.write("\n".join(credential) + "\n")
+            child.stdin.flush()
+
+            def connected():
+                require(child.poll() is None, "Shared business Worker exited")
+                rows = host.run.workers("example-workers")
+                return (len(rows) == 1 and rows[0]["workerProperties"].get("chat.model") == "qwen3-0.6b"
+                        and host.run.network_connected([rows[0]["workerId"]]))
+            host.run.wait_for(connected, 35, "independent business Group")
+            yield
+            require(connected(), "Business Worker lost its separate binding")
+        finally:
+            child.stdin.close()
+            try:
+                child.wait(timeout=10)
+            finally:
+                stop_process(child)
+
+
+class StandardRuntime:
+    def __init__(self, process, management, environment):
+        self.process, self.management, self.environment = process, management, environment
+        self.url = management.gate.admin_url
+        self.chat_workers = {}
+
+    def wait_for(self, predicate, seconds, description):
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            require(self.process.poll() is None, "Packaged Runtime exited before " + description)
+            try:
+                if predicate():
+                    return
+            except (FileNotFoundError, ConnectionError):
+                pass
+            time.sleep(.2)
+        raise TimeoutError("Timeout waiting for " + description)
+
+    def ready(self):
+        conn = http.client.HTTPConnection("127.0.0.1", self.management.gate.config.runtime_port, timeout=3)
+        try:
+            conn.request("GET", "/actuator/health/readiness")
+            response = conn.getresponse()
+            return response.status == 200 and json.loads(response.read())["status"] == "UP"
+        finally:
+            conn.close()
+
+    def network_connected(self, ids):
+        rows = self.management.http(self.url, "/api/v1/runtime-view/endpoint-managers/runtime-websocket/"
+                                    "workers:network-observe", ids)["statesByWorkerId"]
+        return bool(ids) and all(rows.get(i) == "connected" for i in ids)
+
+    def workers(self, group):
+        return self.management.http(self.url, f"/api/v1/runtime-view/worker-groups/{group}/workers:preview", 16)["workers"]
+
+    def check_businesses(self):
+        for project, identity in (("messages", "example-messages"), ("batch-checks", "example-md5-prefix")):
+            catalog = self.management.http(self.url, f"/api/v1/{project}/catalog")
+            require(identity in json.dumps(catalog), "Missing shared business configuration for " + project)
+        for group, projects, pools in (("example-workers", {"messages", "batch-checks"}, {"any", "messaging"}),
+                                       ("chat-workers", {"chat"}, {"chat-model-target"})):
+            binding = self.management.http(self.url, f"/api/v1/runtime-view/worker-groups/{group}/bindings")
+            require({p["projectId"] for p in binding["projects"]} == projects and
+                    set(binding["matching"]["pools"]) == pools, "Unexpected shared Group binding for " + group)
+
+    def check_access(self, key, proof):
+        gate = self.management.gate
+        me = self.management.http(self.url, "/api/v1/me", key=key)
+        require(me["userId"] == "consumer" and me["role"]["id"] == "operator" and
+                me["projectIds"] == ["chat"] and not me["workerProvider"], "Unexpected consumer identity")
+        self.management.http(self.url, "/api/v1/worker-groups", key=key, expected=403)
+        catalog = self.consumer.models()
+        require(catalog.enabled and catalog.models == ("qwen3-0.6b", "qwen3-1.7b")
+                and catalog.default_model == catalog.models[0], "Missing model catalog before Worker startup")
+        require(gate.request("localhost", "GET", "/api/v1/chat/catalog")[0] == 401 and
+                gate.request("127.0.0.1", "GET", "/api/v1/chat/catalog", key)[0] == 404 and
+                gate.request("localhost", "POST", "/api/v1/worker-groups/chat-workers/workers:prepare",
+                             key, body="{}")[0] == 404, "Ingress did not separate machine and application routes")
+        proof["sharedIdentity"] = True
+
+
+@contextmanager
+def standard_runtime(args, work, markers, proof, runtime):
+    root, jar, identity = runtime
+    proof.update(runtime=identity, serverSha256=identity["serverJarSha256"], stage="configure-runtime")
+    admin_key = "xak_" + secrets.token_urlsafe(32)
+    basic = ("example", secrets.token_hex(24))
+    settings = configure(root, work, admin_key)
+    env = {k: os.environ[k] for k in ("PATH", "JAVA_HOME", "LANG", "HOME") if k in os.environ}
+    gate = worker_gateway(work, independent_ports(), args.gateway_fixture, trusted_group="example-workers",
+                          trusted_credentials=(basic,))
+    render_ingress(gate, root, env)
+    scope = "test_llm_" + secrets.token_hex(10)
+    with isolated_redis(work, getattr(args, "redis_image", "redis:7.4.10")) as (redis, url), gate:
+        with RedisWitness(redis, dict(markers, administrator=admin_key, trusted=basic[1]), proof["redis"]) as witness:
+            command = ["java", "-XX:ActiveProcessorCount=2", "-Xmx768m", "-jar", str(jar),
+                       "--spring.profiles.active=consumer", *settings, "--server.address=127.0.0.1",
+                       f"--server.port={gate.config.runtime_port}",
+                       "--spring.web.resources.static-locations=" + (root / "frontend/dist").as_uri() + "/"]
+            server_env = dict(env, XA_MASS_REDIS_URL=url, XA_MASS_REDIS_SCOPE=scope,
+                              XA_MASS_ADAPTER_PORT=str(gate.config.adapter_port), XA_LLM_WORKER_WSS=gate.websocket_url)
+            proof["stage"] = "consumer-start"
+            with (work / "server.log").open("wb") as log:
+                process = subprocess.Popen(command, cwd=work, env=server_env, stdout=log, stderr=subprocess.STDOUT)
+                prior_ca = os.environ.get("SSL_CERT_FILE")
+                try:
+                    os.environ["SSL_CERT_FILE"] = str(gate.ca_file)
+                    api = Management(gate, admin_key)
+                    run = StandardRuntime(process, api, env)
+                    run.wait_for(run.ready, 90, "consumer readiness")
+                    proof["stage"] = "zero-supply"
+                    status, page, _ = gate.request("localhost", "GET", "/chat")
+                    require(status == 200 and page == (root / "frontend/dist/index.html").read_bytes(),
+                            "Console did not serve the packaged Chat page")
+                    run.check_businesses()
+                    require(not run.workers("chat-workers"), "Unexpected managed model Worker")
+                    proof.update(zeroWorkers=True, frontendSha256=hashlib.sha256(page).hexdigest())
+                    yield api, run, witness, gate, basic
+                    require(process.poll() is None, "Runtime exited before cleanup")
+                finally:
+                    if prior_ca is None:
+                        os.environ.pop("SSL_CERT_FILE", None)
+                    else:
+                        os.environ["SSL_CERT_FILE"] = prior_ca
+                    stop_process(process)
+                    cursor = 0
+                    while True:
+                        cursor, keys = redis.scan(cursor, match=f"xa_mass:{scope}:*", count=500)
+                        if keys:
+                            redis.unlink(*keys)
+                        if cursor == 0:
+                            break
+        require(redis.dbsize() == 0, "Private Runtime Redis retained data")

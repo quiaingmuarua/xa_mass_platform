@@ -34,6 +34,15 @@ using the source Java SDK. The Console builds the UI with its existing pnpm inst
 Matching supplies candidates, Pacer schedules and Kernel claims the execution.
 Distribution packages the Preview and the release artifacts.
 
+## Deploy on two machines
+
+Follow [the shared Runtime and resource Host guide](deployment/README.md), also shipped
+at `examples/xa-llm` in the standard Runtime ZIP. The platform runs the Chat API in its
+existing JVM with Messages and Batch Checks. The Web UI shares the Console login and
+Project checks. The independent Host connects to the Server for Prepare and the Adapter
+for WSS. Only the resource machine needs the model containers or the Host installation.
+The Runtime can serve its application catalogs before that machine comes online.
+
 ## Run both real models locally
 
 Start from this directory, including in a copy outside the platform checkout. Select a candidate
@@ -52,30 +61,33 @@ the three resolved XA Mass JARs, the gateway fixture and the built Host. No Andr
 platform checkout, Runtime, Redis or Docker is needed for this step.
 
 For dispatch verification on Linux or WSL2, also install Docker, Nginx and OpenSSL.
-Use a Python installation with pip and venv. Set
-`PREVIEW_ZIP` and `PREVIEW_RECEIPT` to the ZIP and `archive-verification.json` from the selected
-Candidate Preview Archive. Application development can select a different Runtime commit.
-Release Proof pins both producers to its selected commit and original artifact attempts.
+Use Python 3.11+ with pip and venv. Set `RUNTIME_ZIP` to the standard Server archive
+and `RUNTIME_CANDIDATE` to the matching distribution `candidate.json` (the same as
+`CANDIDATE` when using one build). Production deployment inputs come from this ZIP.
+Local development can choose a Runtime built at a different commit from the SDK.
+Release Proof requires the same commit and original artifact producers.
 
 ```sh
 python3 -m venv build/venv
 . build/venv/bin/activate
-unzip -p "$PREVIEW_ZIP" '*/requirements.txt' > build/preview-requirements.txt
-python -m pip install -r build/preview-requirements.txt
+python -m pip install 'redis>=5,<8' 'psutil>=6,<8' 'PyYAML==6.0.3'
 python -m pip wheel --no-deps ./client -w build/dist
 docker build --target qwen3-0.6b -t xa-mass/chat-provider:qwen3-0.6b providers
 docker build --target qwen3-1.7b -t xa-mass/chat-provider:qwen3-1.7b providers
 python run_consumer.py verify-host --work-dir build/consumer \
   --client-wheel build/dist/xa_llm-*.whl \
-  --preview-zip "$PREVIEW_ZIP" --preview-receipt "$PREVIEW_RECEIPT"
+  --runtime-zip "$RUNTIME_ZIP" --candidate "$RUNTIME_CANDIDATE"
 ```
 
-The packaged Preview starts an isolated Runtime with its own Chat Workers disabled. The runner
-starts the built Host with three replicas through the verified SDK's loopback HTTPS/WSS gateway.
-It owns the two model containers, Redis scope and temporary credentials used for this run.
+The runner uses private accounts, isolated Redis, the packaged ingress renderer and
+the SDK's local TLS fixture. It observes the shared Console before connecting the
+three replicas. The Python client uses management HTTPS. The Host uses the separate
+Worker origin. For Preview regression replace the last line with
+`--preview-zip "$PREVIEW_ZIP" --preview-receipt "$PREVIEW_RECEIPT"` from the
+Candidate Preview Archive (`archive-verification.json`). Supply exactly one pair.
 
 Read `build/consumer/reference/summary.json`. The `client` field records the Python versioned
-wheel and SHA-256. The `sdk` and `preview` fields identify both
+wheel and SHA-256. The `sdk` and `runtime` (or `preview`) fields identify both
 inputs independently. Under `turns`, each model has its own
 `trace.worker_bound.workerId`, `outcome` and `providerPromptTokens`. Compare the ID to
 `modelByWorkerId` and the JAR digest to `hostJarSha256`. A completed turn has verified
@@ -234,7 +246,7 @@ for subsequent work have independent witnesses in the Provider proof.
 
 The frontend covers model selection, the logged-in conversation store and incremental response
 handling. The [Chat Provider proof](../doc/testing/proof-registry.md#chat_provider) drives the
-verified Preview over HTTP/SSE with controlled matching and real local inference runs. Its isolated
+verified Preview and standard Runtime ZIP over HTTP/SSE with controlled matching and real inference. Its isolated
 Redis command witness checks the synthetic input marker and test credentials. Use the
 [development walkthrough](acceptance/README.md#browser-checks) for conversation
 switching, cross-Worker continuation and Stop. The six deterministic transport and lifecycle cases

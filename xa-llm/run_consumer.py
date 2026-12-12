@@ -1,4 +1,4 @@
-"""Build the XA LLM Host with a selected Worker SDK, or exercise that build against a selected Preview."""
+"""Build the XA LLM Host with a selected Worker SDK, or exercise that build against a standard Runtime or Preview."""
 import argparse
 import hashlib
 import json
@@ -6,11 +6,12 @@ import os
 from pathlib import Path
 import re
 import shutil
-import stat
 import subprocess
 import sys
 import tempfile
 import zipfile
+
+from acceptance.archives import digest, read, require, unpack
 
 APP = Path(__file__).resolve().parent
 JAR = "llm-worker.jar"
@@ -19,20 +20,6 @@ MODULES = ("xa-mass-java-worker", "xa-mass-worker-core", "xa-mass-worker-deliver
 FIXTURE = "examples/independent-runtime"
 GATEWAY = tuple(f"staging_ingress/{name}.py" for name in ("__init__", "gateway", "renderer"))
 PREVIEW = "xa-mass-scenario-preview-0.1.0-preview"
-
-
-def require(condition, reason):
-    if not condition:
-        raise ValueError(reason)
-
-
-def digest(path):
-    with path.open("rb") as data:
-        return hashlib.file_digest(data, "sha256").hexdigest()
-
-
-def read(path):
-    return json.loads(path.read_text(encoding="utf-8"))
 
 
 def write(path, obj):
@@ -45,22 +32,6 @@ def sdk_identity(candidate):
     require(re.fullmatch(r"\d+\.\d+\.\d+", version) and re.fullmatch(r"[0-9a-f]{40}", commit)
             and re.fullmatch(r"[0-9a-f]{64}", sha), "Invalid candidate SDK identity")
     return {"version": version, "gitCommit": commit, "archiveSha256": sha}
-
-
-def unpack(archive, root, dest):
-    # A fresh directory with one known root also prevents old repository metadata shadowing the SDK.
-    dest.mkdir()
-    seen = set()
-    with zipfile.ZipFile(archive) as bundle:
-        for entry in bundle.infolist():
-            name = entry.filename.rstrip("/")
-            parts = name.split("/")
-            require(parts[0] == root and not ({"", ".", ".."} & set(parts)) and "\\" not in name
-                    and ":" not in name and not stat.S_ISLNK(entry.external_attr >> 16)
-                    and name.casefold() not in seen, "Unexpected or duplicate ZIP path")
-            seen.add(name.casefold())
-            bundle.extract(entry, dest)
-    return dest / root
 
 
 def module_path(name, version):
@@ -144,13 +115,16 @@ def verify(args):
     write(summary, {"passed": False, "stage": "verify-build"})
     build = validate_build(work)
     inputs = {"sdk": build["sdk"], "sdkJars": build["sdkJars"]}
-    write(summary, dict(inputs, passed=False, stage="verify-preview"))
-    runtime = preview_identity(args.preview_zip, read(args.preview_receipt))
-    inputs["preview"] = runtime
-    write(summary, dict(inputs, passed=False, stage="unpack-preview"))
     with tempfile.TemporaryDirectory(prefix="host-verify-", dir=work) as temporary:
-        root = unpack(args.preview_zip, PREVIEW, Path(temporary) / "inputs")
-        command = [sys.executable, str(APP / "acceptance/run_provider_proof.py"), "--root", str(root),
+        if args.runtime_zip:
+            source = ["--runtime-zip", str(args.runtime_zip.resolve()), "--candidate", str(args.candidate.resolve())]
+        else:
+            write(summary, dict(inputs, passed=False, stage="verify-preview"))
+            inputs["preview"] = preview_identity(args.preview_zip, read(args.preview_receipt))
+            write(summary, dict(inputs, passed=False, stage="unpack-preview"))
+            root = unpack(args.preview_zip, PREVIEW, Path(temporary) / "inputs")
+            source = ["--root", str(root)]
+        command = [sys.executable, str(APP / "acceptance/run_provider_proof.py"), *source,
                    "--candidate-host", str(work / "host"), "--gateway-fixture", str(work / "gateway"),
                    "--provider-image", args.provider_image, "--secondary-provider-image", args.secondary_provider_image,
                    "--output", str(output)]
@@ -178,12 +152,18 @@ def main():
         sub.add_argument("--work-dir", required=True, type=Path)
     make.add_argument("--sdk-zip", required=True, type=Path)
     make.add_argument("--candidate", required=True, type=Path)
-    check.add_argument("--preview-zip", required=True, type=Path)
-    check.add_argument("--preview-receipt", required=True, type=Path)
+    runtime = check.add_mutually_exclusive_group(required=True)
+    runtime.add_argument("--preview-zip", type=Path)
+    runtime.add_argument("--runtime-zip", type=Path)
+    check.add_argument("--preview-receipt", type=Path)
+    check.add_argument("--candidate", type=Path)
     check.add_argument("--client-wheel", type=Path, help="Reuse this wheel instead of building the local client")
     check.add_argument("--provider-image", default="xa-mass/chat-provider:qwen3-0.6b")
     check.add_argument("--secondary-provider-image", default="xa-mass/chat-provider:qwen3-1.7b")
     args = parser.parse_args()
+    if args.action == "verify-host" and (bool(args.runtime_zip) != bool(args.candidate)
+                                        or bool(args.preview_zip) != bool(args.preview_receipt)):
+        parser.error("Pair --runtime-zip with --candidate or --preview-zip with --preview-receipt")
     (build if args.action == "build-host" else verify)(args)
 
 

@@ -130,7 +130,8 @@ class ReleasePromotionTest(unittest.TestCase):
         with patch.object(release, "api", return_value=run), patch.object(release, "paged", side_effect=[[run], self.jobs, artifacts]):
             with self.assertRaisesRegex(ValueError, "xa-mass-chat-release-proof-1"):
                 release.find_run(self.repository, self.commit)
-        artifacts.append(dict(name="xa-mass-chat-release-proof-1", expired=False))
+        artifacts.extend(dict(name=name, expired=False) for name in (
+            "xa-mass-chat-release-proof-1", "distribution-candidate-1", "xa-llm-client-1"))
         with patch.object(release, "api", return_value=run), patch.object(release, "paged", side_effect=[[run], self.jobs, artifacts]):
             selected, published = release.find_run(self.repository, self.commit)
         self.assertEqual(1, selected["chat_producer_attempt"])
@@ -138,16 +139,36 @@ class ReleasePromotionTest(unittest.TestCase):
 
     def test_standalone_release_consumes_the_original_export_and_preview_attempts(self):
         version = "4.19.0"
-        run = dict(id=24, chat_producer_attempt=2, chat_consumer_attempt=3, preview_producer_attempt=1)
+        run = dict(id=24, chat_producer_attempt=2, chat_consumer_attempt=3, preview_producer_attempt=1, runtime_producer_attempt=1)
         names = [release.chat.host_name(version), *(release.chat.image_name(version, model)
                  for model, _, _ in release.chat.MODELS.values())]
         evidence = dict(passed=True, version=version, gitCommit=self.commit, files={n: "f"*64 for n in names},
                         proof=dict(runId=24, producerAttempt=2, previewAttempt=1))
+        import hashlib
+        candidate = dict(version=version, gitCommit=self.commit, serverJarSha256="b"*64,
+                         archives={"runtime": {"sha256": "c"*64}, "sdk": {"sha256": "d"*64}})
+        evidence.update(runtime=dict(producerAttempt=1, version=version, gitCommit=self.commit,
+                                     serverJarSha256="b"*64, archiveSha256="c"*64),
+                        client=dict(producerAttempt=2, wheelSha256=hashlib.sha256(b"wheel").hexdigest()),
+                        jarSha256="e"*64, hostBuild=dict(sdkProducerAttempt=1, sha256={"llm-worker.jar":"e"*64},
+                            sdk=dict(version=version, gitCommit=self.commit, archiveSha256="d"*64)))
         def download(*args):
-            self.assertIn("xa-mass-chat-release-proof-3", args)
-            (Path(args[-1])/"release-proof.json").write_text(json.dumps(evidence))
+            name = args[args.index("--name")+1]
+            dest = Path(args[-1])
+            if name == "distribution-candidate-1":
+                (dest/"candidate.json").write_text(json.dumps(candidate))
+            elif name == "xa-llm-client-2":
+                (dest/"xa_llm-0.1.0-py3-none-any.whl").write_bytes(b"wheel")
+            else:
+                self.assertEqual(name, "xa-mass-chat-release-proof-3")
+                (dest/"release-proof.json").write_text(json.dumps(evidence))
         with patch.object(release, "gh", side_effect=download):
             self.assertEqual(evidence, release.chat_evidence(self.repository, run, version, self.commit))
+            for field, key in (("runtime", "producerAttempt"), ("runtime", "archiveSha256"),
+                               ("hostBuild", "sdkProducerAttempt"), ("client", "wheelSha256")):
+                with self.subTest(field=field, key=key), patch.dict(evidence[field], {key: "wrong"}):
+                    with self.assertRaises(ValueError):
+                        release.chat_evidence(self.repository, run, version, self.commit)
             evidence["proof"]["producerAttempt"] = 3
             with self.assertRaisesRegex(ValueError, "original attempts"):
                 release.chat_evidence(self.repository, run, version, self.commit)

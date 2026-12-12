@@ -38,7 +38,7 @@ def stage(archive, receipt, dest):
         "sha256": hashes}, indent=2) + "\n", encoding="utf-8")
 
 
-def worker_gateway(work, ports, fixture, *, basic=None):
+def worker_gateway(work, ports, fixture, *, basic=None, trusted_group="demo-sim", trusted_credentials=()):
     if not (fixture / "staging_ingress/gateway.py").is_file():
         raise ValueError("Missing staging ingress fixture")
     sys.path.insert(0, str(fixture.resolve()))
@@ -47,7 +47,18 @@ def worker_gateway(work, ports, fixture, *, basic=None):
         raise ValueError("Gateway was not loaded from the selected fixture")
     if basic is not None:
         return Gateway(work / "gateway", *ports, worker_groups=("chat-workers",), legacy_credentials=(basic,))
-    return Gateway(work / "gateway", *ports, worker_groups=("demo-sim",), provider_group="chat-workers")
+    return Gateway(work / "gateway", *ports, worker_groups=(trusted_group,), provider_group="chat-workers",
+                   legacy_credentials=trusted_credentials)
+
+
+def stop_process(process):
+    if process.poll() is None:
+        process.terminate()
+        try:
+            process.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait(timeout=5)
 
 
 class CandidateHost:
@@ -106,7 +117,7 @@ class CandidateHost:
         failures = []
         for child in self.processes:
             try:
-                self.module.local_runtime.stop_process(child)
+                stop_process(child)
             except (OSError, subprocess.TimeoutExpired) as error:
                 failures.append(type(error).__name__)
         self.processes = [p for p in self.processes if p.poll() is None]
@@ -153,7 +164,7 @@ class CandidateHost:
                 p.pop("clientWorkerKeys", None)
         self.start("-jar", self.jar, "--config", self.write("worker.json", self.config))
 
-    def connected(self, aliases=("alpha", "beta", "gamma")):
+    def connected(self, aliases=("alpha", "beta", "gamma"), *, on_connected=None):
         def observed():
             snapshot = json.loads(self.status.read_text())
             if snapshot.get("authenticationMode") != self.mode or snapshot["hostKey"] != self.config["hostKey"]:
@@ -174,6 +185,8 @@ class CandidateHost:
                 self.run.chat_workers.update(ids)
                 return True
         self.wait(observed, "verified candidate Worker routes")
+        if on_connected:
+            on_connected()
         # Connection and Matching Properties can arrive before a preserved recovery
         # hold becomes due. Observe the Owner projection before sending a new proof turn.
         wanted = [self.run.chat_workers[a] for a in aliases]
