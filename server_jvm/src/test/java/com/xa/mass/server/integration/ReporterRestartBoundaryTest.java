@@ -42,7 +42,7 @@ class ReporterRestartBoundaryTest {
 
     public static void main(String[] args) { SpringApplication.run(ServerTestConfiguration.class, args); }
 
-    @Test void originalReporterPublishesNewObservationAfterActualServerRestart() throws Exception {
+    @Test void restartPreservesUnclaimedResultAndOriginalReporterCanPublishAgain() throws Exception {
         var redis = RedisClient.create(REDIS_URL);
         try (var connection = redis.connect(); var client = HttpClient.newHttpClient()) {
             http = client;
@@ -76,14 +76,23 @@ class ReporterRestartBoundaryTest {
                     assertThat(call.path(item).path("opaqueResultPayload").asText()).isEqualTo("initial");
                     var original = handle.get();
                     assertThat(original).isNotNull();
+                    String before = UUID.randomUUID().toString();
+                    long reportedAt = System.currentTimeMillis();
+                    assertThat(original.report(9, reportedAt, before)).isTrue();
+                    // Wait for a committed Result without consuming it or leaving a pending call.
+                    until(() -> before.equals(result(task, item, "load").path("opaqueResultPayload").asText()));
                     stopServer();
                     startServer(socket, "replacement");
                     assertThat(server.pid()).isNotEqualTo(originalPid);
+                    var retained = result(task, item, "take");
+                    assertThat(retained.path("status").asText()).isEqualTo("succeeded");
+                    assertThat(retained.path("opaqueResultPayload").asText()).isEqualTo(before);
+                    assertThat(result(task, item, "take").path("status").asText()).isEqualTo("not_observed");
+
                     awaitRoute(id);
                     String observation = UUID.randomUUID().toString();
-                    assertThat(original.report(9, System.currentTimeMillis(), observation)).isTrue();
-                    until(() -> observation.equals(request("tasks/" + task + "/results:load", List.of(item))
-                            .path(item).path("opaqueResultPayload").asText()));
+                    assertThat(original.report(9, Math.max(reportedAt + 1, System.currentTimeMillis()), observation)).isTrue();
+                    until(() -> observation.equals(result(task, item, "load").path("opaqueResultPayload").asText()));
                     assertThat(worker.snapshot().workerId()).isEqualTo(id);
                     assertThat(count.get()).isOne();
                 }
@@ -91,6 +100,10 @@ class ReporterRestartBoundaryTest {
                 try { stopServer(); } finally { scope.cleanup(connection.sync()); }
             }
         } finally { redis.shutdown(); }
+    }
+
+    private JsonNode result(String task, String item, String operation) throws Exception {
+        return request("tasks/" + task + "/results:" + operation, List.of(item)).path(item);
     }
 
     private void awaitRoute(String id) throws Exception {

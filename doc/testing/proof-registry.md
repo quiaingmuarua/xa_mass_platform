@@ -131,7 +131,11 @@ archive/expiry proof remains independent.
 
 ## runtime_boundary
 
-A Java Worker retains its original Reporter while a Server process exits and a replacement starts on the same Redis scope. A fresh direct echo verifies the new connection before the Worker produces its next observation. The original Task/Item receives it with one Handler execution.
+A Java Worker retains its original Reporter while a Server process exits and a replacement starts on the same Redis scope.
+Before shutdown, `results:load` confirms that the first observation was stored without consuming it.
+The replacement Server returns that exact payload on `results:take` and `not_observed` on the next take.
+A fresh direct echo verifies the new connection before the original Reporter publishes a new observation
+to the same Task and Item. The Handler runs only once across both observations.
 
 The [internal short SSE Scenario](../../scenarios/short-sse-jvm/README.md) runs six named
 source acceptance cases against an isolated Runtime, Redis, WebSocket Worker and controlled upstream.
