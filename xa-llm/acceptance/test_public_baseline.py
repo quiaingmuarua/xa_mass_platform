@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "client/src"))
 from xa_llm import Client, ProtocolError
-from public_baseline import A, B, ProofFailure, digest, measure, parse_metrics, summarize, verify_activity
+from public_baseline import A, B, ProofFailure, digest, measure, parse_metrics, read_metrics, summarize, verify_activity
 
 
 def response(worker="a", checksum=None, terminal="complete"):
@@ -31,6 +31,17 @@ def response(worker="a", checksum=None, terminal="complete"):
 
 
 class PublicBaselineTest(unittest.TestCase):
+    def test_metrics_never_reuse_an_expired_http_socket(self):
+        with patch("public_baseline.http.client.HTTPConnection") as connect:
+            for i in (1, 2):
+                stream = io.BytesIO(b"llamacpp:prompt_tokens_total 42\nllamacpp:requests_processing 0\n"
+                                    b"llamacpp:requests_deferred 0\n")
+                stream.status = 200
+                connect.return_value.getresponse.return_value = stream
+                self.assertEqual(read_metrics(8080), (42, 0, 0))
+                self.assertEqual(connect.call_count, i)
+                self.assertEqual(connect.return_value.close.call_count, i)
+
     def execute(self, row, stream, stop=False):
         client = Client("https://example.invalid", "fixture-key")
         with patch.object(client, "_request", side_effect=[nullcontext(stream), nullcontext(None)]) as calls:
