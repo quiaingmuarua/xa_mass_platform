@@ -100,6 +100,37 @@ class AssignmentPacersTest {
     }
 
     @Test
+    void oneRoundUsesTheAssignedGroupLeaseOrTheOriginalDefault() {
+        var scores = mock(TaskItemScoreBandCore.class);
+        var tasks = mock(TaskRuntime.class);
+        var dispatcher = mock(TaskAssignmentDispatcher.class);
+        var selection = mock(WorkerCandidateSelectionPolicy.class);
+        var first = due("task-1", TaskIdleDisposition.PARK_WHEN_IDLE, 10);
+        var second = new ObservedTask(new TaskDescriptor("task-2", "other",
+                TaskIdleDisposition.PARK_WHEN_IDLE, first.descriptor().config(),
+                first.descriptor().refill(), null, Map.of()), 777_777_777L);
+        var item = item("message", List.of());
+        for (var task : List.of(first, second)) {
+            when(scores.acquireItemScoreCandidates(task.taskId(), 100)).thenReturn(
+                    Map.of("message", new TaskItemScoreObservation(101L, 1)));
+            when(tasks.loadTaskItems(task.taskId(), List.of("message"))).thenReturn(Map.of("message", item));
+        }
+        var policy = new TaskDispatchPolicy(mock(TaskScoreBandCore.class), scores, tasks, dispatcher,
+                mock(TaskIdleSettlement.class), selection, 100, 5, () -> 1000L,
+                Map.of("group-1", java.time.Duration.ofSeconds(60)), ignored -> {});
+        policy.dispatchTasks(List.of(first, second));
+        verify(dispatcher).dispatch(eq(first), any(), eq(61000L));
+        verify(dispatcher).dispatch(eq(second), any(), eq(6000L));
+        for (var lease : List.of(java.time.Duration.ZERO, java.time.Duration.ofNanos(10),
+                java.time.Duration.ofSeconds(Long.MAX_VALUE))) {
+            org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                    () -> new TaskDispatchPolicy(mock(TaskScoreBandCore.class), scores, tasks, dispatcher,
+                            mock(TaskIdleSettlement.class), selection, 100, 5, () -> 1000L,
+                            Map.of("group-1", lease), ignored -> {}));
+        }
+    }
+
+    @Test
     void failedResultWriteStillPrecedesFinalScorePromotion() {
         TaskScoreBandCore taskScores = mock(TaskScoreBandCore.class);
         TaskItemScoreBandCore itemScores = mock(TaskItemScoreBandCore.class);
@@ -155,7 +186,7 @@ class AssignmentPacersTest {
         List<com.xa.mass.kernel.pacer.KernelPacerRuntime.ResultObservation> notices = new java.util.ArrayList<>();
         var policy = new TaskDispatchPolicy(mock(TaskScoreBandCore.class), itemScores, taskRuntime,
                 mock(TaskAssignmentDispatcher.class), mock(TaskIdleSettlement.class),
-                mock(WorkerCandidateSelectionPolicy.class), 100, 5, () -> 1_000L, notice -> {
+                mock(WorkerCandidateSelectionPolicy.class), 100, 5, () -> 1_000L, Map.of(), notice -> {
                     notices.add(notice);
                     throw new IllegalStateException("notice consumer failed");
                 });

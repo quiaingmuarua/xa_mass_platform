@@ -831,6 +831,7 @@ jobs:
       - name: Build one client wheel and test its isolated installation
         id: client
         run: |
+          python -m pip install anthropic==2.20.0
           python -m pip wheel --no-deps ./xa-llm/client -w build/xa-llm-wheel
           wheel=(build/xa-llm-wheel/xa_llm-*.whl)
           [[ ${#wheel[@]} == 1 ]]
@@ -883,6 +884,7 @@ jobs:
           --client-wheel build/xa-llm-wheel/xa_llm-*.whl
           --candidate-host build/chat-host-candidate
           --gateway-fixture build/ci-preview-input/gateway
+          --messages-fixture
           --output xa-llm/build/ci-provider/standard
       - name: Cache the pinned Chat Provider image
         uses: actions/cache@v6.1.0

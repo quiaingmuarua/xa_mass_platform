@@ -523,6 +523,7 @@ def deployed_application(args, work, markers, result, runtime):
     with standard_runtime(args, work, markers, result, runtime) as (api, run, witness, gate, basic):
         consumer = prepare_consumers(api, run, witness, check_grants=True)
         run.check_access(consumer, result)
+        run.consumer_key = consumer
         supplier = prepare_supplier(api, run, witness)
         result["authenticationMode"] = "provider"
         yield api, run, gate, supplier, basic
@@ -533,6 +534,11 @@ def deployed_application(args, work, markers, result, runtime):
 @contextmanager
 def standard_host(args, work, roots, keys, marker, result, runtime):
     markers = {"input": marker, "credential0": keys[MODEL], "credential1": keys[LARGE_MODEL]}
+    if args.messages_fixture or args.messages_go_key_file:
+        from messages_proof import messages_proof
+        result["groupLeaseMillis"] = 60000
+        markers["messagesCredential"] = (args.messages_go_key_file.read_text().strip()
+                                         if args.messages_go_key_file else secrets.token_hex(28))
     with deployed_application(args, work, markers, result, runtime) as (api, run, gate, supplier, basic), ExitStack() as stack:
         result["stage"] = "standalone-host"
         host = CandidateHost(work, args.candidate_host, gate, supplier, roots, keys, api, run)
@@ -563,7 +569,13 @@ def standard_host(args, work, roots, keys, marker, result, runtime):
             host.start_host(preserve=False)
             require(host.connected(on_connected=observe_recovery) == ids, "Restart changed identities")
             chat.recovery = (start, times)
+        if args.messages_go_key_file:
+            result["stage"] = "messages-go"
+            messages_proof(work, run, host, gate, markers, result, args.messages_go_key_file)
         yield chat
+        if args.messages_fixture:
+            result["stage"] = "messages-fixture"
+            messages_proof(work, run, host, gate, markers, result, None)
         if args.reference_fixture:
             executed = {item["workerId"] for item in result["matching"].values() if isinstance(item, dict)}
             require(executed == set(ids.values()), "Wrong Worker cohort after restart")
@@ -1143,6 +1155,21 @@ def fixture_cases(chat, small, large, marker, result):
     require(chat.run.network_connected(list(chat.run.chat_workers.values()))
             and (not original or (current[0] == original[0] and current[1] <= original[1])),
             "Single-replica recovery replaced a connection")
+    if result.get("groupLeaseMillis"):
+        # Contention deliberately cancels an admitted, still-unbound Item. Dispatch can
+        # claim it after capacity returns. Without a delivered Command there is no
+        # terminal receipt. Wait for that hold before requiring BOTH small replicas.
+        workers = sorted(chat.worker_ids[MODEL])
+        wait = result["afterContention"] = {}
+        start = time.monotonic()
+        def both_due():
+            states = chat.module.http(chat.run.url,
+                "/api/v1/runtime-view/worker-groups/chat-workers/workers:scheduling-observe",
+                workers)["statesByWorkerId"]
+            wait.setdefault("firstStates", states)
+            return all(states.get(w) == "hot-score-overdue" for w in workers)
+        chat.run.wait_for(both_due, 70, "both reference slots after unbound cancellation")
+        wait["elapsedMillis"] = round(1000 * (time.monotonic() - start))
     result["stage"] = "exact-model-and-history"
     initial, follow, switched = (marker + " " + label for label in ("first", "follow", "switch"))
     answer = "已记下蓝色。"
@@ -1342,9 +1369,16 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--reference-fixture", action="store_true", help="Run deterministic double-model HTTP/SSE checks")
     mode.add_argument("--secondary-provider-image", help="Run the reference workload with this 1.7B Provider image")
+    parser.add_argument("--messages-fixture", action="store_true")
+    parser.add_argument("--messages-go-key-file", type=Path, help="Personal Go only, requires Use balance off")
+    parser.add_argument("--go-balance-off", action="store_true", help="Confirm Go Use balance is disabled")
     parser.add_argument("--redis-image", default="redis:7.4.10")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
+    if args.messages_fixture and not (args.runtime_zip and args.reference_fixture):
+        parser.error("Messages fixture requires controlled standard Runtime")
+    if args.messages_go_key_file and not (args.runtime_zip and args.secondary_provider_image and args.go_balance_off):
+        parser.error("Live Go requires standard Runtime, both images and confirmed --go-balance-off")
     if bool(args.root) == bool(args.runtime_zip) or bool(args.candidate) != bool(args.runtime_zip):
         parser.error("Specify a Preview --root or a --runtime-zip and --candidate pair")
     if args.runtime_zip and not args.candidate_host:

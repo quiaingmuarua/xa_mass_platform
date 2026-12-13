@@ -4,7 +4,7 @@ XA LLM lets a caller request a model, use a matching Worker and see which
 resource actually executed the turn and how its stream ended. Chat is the first
 application interface. Two fixed Qwen3 Providers make shared capacity, model
 matching and cancellation observable. The same application serves as a reference
-workload for XA Mass and a future independent LLM Gateway. See the
+workload for XA Mass and exposes a [native Messages Gateway](#native-messages-gateway). See the
 [application change contract](AGENTS.md) for ownership and fault triage.
 
 ## Start here
@@ -101,6 +101,50 @@ Compare the requested and measured waits with the bound Worker, Provider counter
 overlap was observed. The five-second window is an observation condition.
 The [quick single-model run, controlled Fake and browser walkthrough](acceptance/README.md)
 remain available.
+
+## Native Messages Gateway
+
+Enable the [deployment overlay](deployment/README.md#native-messages) and use the official
+Anthropic Python SDK or Claude Code. The two keys on the Host stay separate from this
+caller’s XA Mass Bearer key. The caller needs `chat.use` and Project `chat`.
+
+```sh
+export ANTHROPIC_BASE_URL=https://runtime.example.com/api/v1/llm
+export ANTHROPIC_AUTH_TOKEN="$XA_MASS_API_KEY"
+export ANTHROPIC_MODEL=claude-haiku-5-5
+export ANTHROPIC_DEFAULT_HAIKU_MODEL="$ANTHROPIC_MODEL"
+export ANTHROPIC_DEFAULT_SONNET_MODEL="$ANTHROPIC_MODEL"
+export ANTHROPIC_DEFAULT_OPUS_MODEL="$ANTHROPIC_MODEL"
+claude
+```
+
+```python
+import anthropic, os
+client = anthropic.Anthropic(base_url=os.environ["ANTHROPIC_BASE_URL"],
+                             auth_token=os.environ["ANTHROPIC_AUTH_TOKEN"], max_retries=0)
+with client.messages.stream(model=os.environ["ANTHROPIC_MODEL"], max_tokens=256,
+        messages=[{"role": "user", "content": "Review this Python function: def add(a,b): return a-b"}]) as stream:
+    for text in stream.text_stream:
+        print(text, end="", flush=True)
+```
+
+Run in a clean client environment without other account keys. Clients append `/v1/messages`
+to the base URL. A Messages request creates one Item on a separate service-owned Channel.
+Each tool result starts a new request. Only the client runs local tools. The application
+keeps system instructions, tool definitions, content blocks and generation options in the
+original JSON. Only after verified binding does the Host receive it. Messages uses the
+existing streaming Handler and receipt even for a single JSON reply. The first ordered
+fragment carries HTTP status and optional request ID. Subsequent fragments carry UTF-8.
+The writer verifies the receipt before sending JSON or the final SSE message_stop.
+Upstream HTTP errors retain their status with a sanitized error. A broken committed stream
+ends with a Messages error when writable. No automatic retries or fallback are made by XA LLM.
+
+The input limit is 256 KiB. Each pending SSE record or JSON response is bounded to 1 Mi
+UTF-16 code units in addition to the transport queue bounds. Use `X-XA-Message-Id` and
+`X-XA-Worker-Id` to correlate a call with the verified route and receipt diagnostics.
+The application waits up to five seconds to bind and then follows the Command deadline.
+Failure before a binding does not imply the model ran. Retain the existing
+[consumer disconnect contract](#data-path-and-execution).
 
 ## Interactive Preview
 
@@ -271,7 +315,7 @@ before deploying this receiver. The verified Chat Group rejects unmatched TASK a
 SERVER replies, including late replies with damaged correlation.
 The Server compares the bound token, sequence, UTF-8 byte count and SHA256 before acknowledging the
 complete response. Neither chat text nor the upstream credential is a Redis input, result, or log field.
-The current dispatch lease is five seconds from scheduling. Preview exercises bounded short
+The default dispatch lease is five seconds from scheduling. Gateway deployments can override it for the entire Group. Preview exercises bounded short
 responses and explicit interruption through the [short SSE proof](../scenarios/short-sse-jvm/README.md).
 An unavailable upstream ends the affected live turn. Automatic fallback is deferred until the
 execution contract accounts for attempt fencing, output already delivered and upstream cleanup.

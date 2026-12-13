@@ -18,7 +18,7 @@ record ChatHostConfig(String hostKey, URI runtime, Path status, String authentic
                       WorkerGatewayCredential credential, List<Replica> replicas) {
     // Same inventory ceiling as the Java Simulator. Validate before expanding replica objects.
     static final int MAX_REPLICAS = 15_000;
-    record Replica(String provider, int ordinal, String model, String clientKey, URI health, ChatProviderClient upstream) {}
+    record Replica(String provider, int ordinal, String model, String clientKey, URI health, ModelProvider upstream) {}
 
     static ChatHostConfig read(Path file) throws IOException {
         file = file.toAbsolutePath().normalize();
@@ -33,6 +33,7 @@ record ChatHostConfig(String hostKey, URI runtime, Path status, String authentic
         var status = file.resolveSibling(text(config.get("statusFile"))).normalize();
         if (sameFile(file, status) || Files.isDirectory(status)) throw invalid("statusFile");
         WorkerGatewayCredential credential = null;
+        Path runtimeSecret = null;
         boolean basic = config.containsKey("gatewayCredentialFile");
         boolean provider = config.containsKey("providerAccessKeyFile");
         if (basic && provider) throw invalid("conflicting Runtime credentials");
@@ -40,6 +41,7 @@ record ChatHostConfig(String hostKey, URI runtime, Path status, String authentic
             var path = text(config.get(basic ? "gatewayCredentialFile" : "providerAccessKeyFile"));
             Path source = file.resolveSibling(path).normalize();
             if (sameFile(source, status) || sameFile(source, file)) throw invalid("credential path conflict");
+            runtimeSecret = source;
             credential = basic ? ChatWorker.readGatewayCredential(file, path) : providerCredential(source);
         }
         validateRuntime(runtime, credential);
@@ -49,18 +51,35 @@ record ChatHostConfig(String hostKey, URI runtime, Path status, String authentic
         var ports = new HashSet<Integer>();
         for (var entry : providers.entrySet()) {
             String id = text(entry.getKey());
-            if (!ChatWorker.PROVIDERS.contains(id) || !(entry.getValue() instanceof Map<?, ?> p)) throw invalid("provider");
-            fields(p, "endpoint", "model", "maxParallel", "awaitHealth", "apiKeys", "clientWorkerKeys");
-            URI endpoint = ChatWorker.endpoint(text(p.get("endpoint")));
-            if (!ports.add(endpoint.getPort())) throw invalid("duplicate Provider endpoint");
+            if (!(entry.getValue() instanceof Map<?, ?> p)) throw invalid("provider");
             var model = text(p.get("model"));
-            if (("provider-a".equals(id) && !"qwen3-0.6b".equals(model))
-                    || ("provider-b".equals(id) && !"qwen3-1.7b".equals(model))) throw invalid("reference model");
+            boolean messages = "anthropic-messages".equals(p.get("protocol"));
+            MessagesProvider nativeProvider = null;
+            URI endpoint;
+            if (messages) {
+                fields(p, "protocol", "endpoint", "model", "maxParallel", "apiKeyFile", "authentication");
+                if (!id.matches("[a-zA-Z0-9_-]{1,64}") || !model.matches("[a-zA-Z0-9_.-]{1,128}")
+                        || Set.of("qwen3-0.6b", "qwen3-1.7b", "preview-chat").contains(model)) throw invalid("Messages provider");
+                var path = file.resolveSibling(text(p.get("apiKeyFile"))).normalize();
+                if (sameFile(file, path) || sameFile(status, path) || runtimeSecret != null && sameFile(runtimeSecret, path)
+                        || !Files.isRegularFile(path) || Files.size(path) > 4096) throw invalid("apiKeyFile");
+                String token = Files.readString(path).replaceFirst("\\r?\\n\\z", "");
+                if (token.isEmpty() || !token.chars().allMatch(c -> c > 32 && c < 127)) throw invalid("apiKeyFile");
+                endpoint = URI.create(text(p.get("endpoint")));
+                nativeProvider = new MessagesProvider(id, model, endpoint, text(p.get("authentication")), token);
+            } else {
+                if (!ChatWorker.PROVIDERS.contains(id)) throw invalid("provider");
+                fields(p, "endpoint", "model", "maxParallel", "awaitHealth", "apiKeys", "clientWorkerKeys");
+                endpoint = ChatWorker.endpoint(text(p.get("endpoint")));
+                if (!ports.add(endpoint.getPort())) throw invalid("duplicate Provider endpoint");
+                if (("provider-a".equals(id) && !"qwen3-0.6b".equals(model))
+                        || ("provider-b".equals(id) && !"qwen3-1.7b".equals(model))) throw invalid("reference model");
+            }
             if (!(p.get("maxParallel") instanceof Long n) || n < 1 || n > MAX_REPLICAS - replicas.size())
                 throw invalid("maxParallel");
             int count = n.intValue();
             if (p.containsKey("awaitHealth") && !(p.get("awaitHealth") instanceof Boolean)) throw invalid("awaitHealth");
-            URI health = Boolean.FALSE.equals(p.get("awaitHealth")) ? null : endpoint.resolve("/health");
+            URI health = messages || Boolean.FALSE.equals(p.get("awaitHealth")) ? null : endpoint.resolve("/health");
             for (int i = 0; i < count; i++) {
                 String key = p.containsKey("clientWorkerKeys") ? indexed(p.get("clientWorkerKeys"), i, count)
                         : host + "/" + id + "/" + (i + 1);
@@ -70,7 +89,8 @@ record ChatHostConfig(String hostKey, URI runtime, Path status, String authentic
                     secret = p.get("apiKeys") instanceof String shared ? text(shared) : indexed(p.get("apiKeys"), i, count);
                     if (!secret.chars().allMatch(c -> c >= 32 && c <= 126)) throw invalid("Provider credential");
                 }
-                replicas.add(new Replica(id, i + 1, model, key, health, new ChatProviderClient(endpoint, model, secret, id)));
+                replicas.add(new Replica(id, i + 1, model, key, health,
+                        messages ? nativeProvider : new ChatProviderClient(endpoint, model, secret, id)));
             }
         }
         return new ChatHostConfig(host, runtime, status, provider ? "provider" : basic ? "basic" : "local",

@@ -3,20 +3,20 @@ package com.xa.mass.worker.javase;
 import com.xa.mass.workerdelivery.json.Jsons;
 import java.io.IOException;
 import java.net.URI;
-import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import okhttp3.ConnectionPool;
-import okio.BufferedSink;
 import okhttp3.MediaType;
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
-import okhttp3.RequestBody;
 import okhttp3.Response;
 
 /** One model endpoint and replica key. HTTP resources are shared per Provider. */
-final class ChatProviderClient {
+final class ChatProviderClient implements ModelProvider {
+    @Override public String model() { return model; }
+    @Override public String providerId() { return providerId; }
+
     private final URI endpoint;
     final String model;
     private final String key;
@@ -51,26 +51,18 @@ final class ChatProviderClient {
         StreamFailure(String cause) { super(cause); this.cause = cause; }
     }
 
-    Request request(Map<String, Object> payload, String streamId) throws IOException {
+    @Override public Request request(Map<String, Object> payload, String streamId) throws IOException {
         if (!(payload.get("messages") instanceof List<?> messages) || messages.isEmpty()) {
             throw new IOException("Missing bound chat input");
         }
         String body = Jsons.toJson(Map.of("model", model, "stream", true, "messages", messages));
         var request = new Request.Builder().url(endpoint.toString());
-        // One-shot bodies suppress even HTTP status follow-ups and preserve the original 503 response.
-        byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
-        var once = new RequestBody() {
-            @Override public boolean isOneShot() { return true; }
-            @Override public MediaType contentType() { return MediaType.get("application/json; charset=utf-8"); }
-            @Override public long contentLength() { return bytes.length; }
-            @Override public void writeTo(BufferedSink sink) throws IOException { sink.write(bytes); }
-        };
         if (key != null) request.header("Authorization", "Bearer " + key);
         return request.header("Accept", "text/event-stream").header("X-Stream-Id", streamId)
-                .post(once).build();
+                .post(ModelProvider.once(body)).build();
     }
 
-    void read(Response response, SseDataReader.Sink sink) throws IOException {
+    @Override public void read(Response response, SseDataReader.Sink sink) throws IOException {
         if (response.code() != 200) throw new StreamFailure("http_status");
         MediaType type = response.body().contentType();
         if (type == null || !type.type().equals("text") || !type.subtype().equals("event-stream")) {

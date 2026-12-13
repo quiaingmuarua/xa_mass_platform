@@ -336,6 +336,9 @@ offline. The staging workload runs manually with explicit deployment authorizati
   original IDs in that scope. Basic migration uses a separate
   gateway and scope. Manual Proof checks Provider-mode installation and private key permissions.
 
+- **Native Messages.** The controlled [packaged application](../../xa-llm/acceptance/README.md#native-messages)
+  also exercises the official Anthropic client, a fourth independent Worker,
+  a long stream, tools and cancellation. External subscription use is manual only.
 - **Application consumer.** Build one [XA LLM wheel](../../xa-llm/client/README.md) and run its tests
   in a fresh environment. Exercise the CLI against the single real model and the installed Python
   API against both controlled models. Check invalid credentials, denied Project access and cross-user

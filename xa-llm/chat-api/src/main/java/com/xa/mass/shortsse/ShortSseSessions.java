@@ -50,6 +50,8 @@ public final class ShortSseSessions implements ExecutionStreamIngress, AutoClose
         if (calls.containsKey(session.callId)) throw new ResponseStatusException(HttpStatus.CONFLICT);
         if (reservations.size() >= MAX_CALLS) throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS);
         session.privateInput = privateInput;
+        session.messages = privateInput != null && privateInput.containsKey("messagesBody");
+        if (session.messages) session.deadline = session.started + TimeUnit.SECONDS.toNanos(5);
         reservations.add(session);
         calls.put(session.callId, session);
         tokens.put(session.token, session);
@@ -72,7 +74,8 @@ public final class ShortSseSessions implements ExecutionStreamIngress, AutoClose
         // Adapter holds the exact physical channel and opaque forward for this binding.
         session.control = control;
         session.workerId = workerId;
-        session.deadline = Math.min(session.deadline, System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(remainingMillis));
+        long executionDeadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(remainingMillis);
+        session.deadline = session.messages ? executionDeadline : Math.min(session.deadline, executionDeadline);
         session.trace("worker_bound", null, null, null);
         return session;
     }
@@ -134,7 +137,7 @@ public final class ShortSseSessions implements ExecutionStreamIngress, AutoClose
         private Set<String> traceStages;
         private Control control;
         private String workerId, failure;
-        private boolean finished, interruptedWrite;
+        private boolean messages, finished, interruptedWrite;
         private Receipt receipt;
         private String sealedDigest;
 

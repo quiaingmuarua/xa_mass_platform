@@ -78,6 +78,7 @@ public class KernelPacerConfiguration {
                 properties.preset(),
                 properties.shutdownTimeout(),
                 properties.assignmentBatchLimit(),
+                properties.executionLeaseByGroup(),
                 TaskItemOutcomeProperties.FAILED_TAG,
                 TaskItemOutcomeProperties.SUCCEEDED_TAG,
                 taskEvidence,

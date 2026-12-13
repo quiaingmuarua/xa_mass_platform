@@ -21,14 +21,14 @@ public final class ChatWorker {
     static final Set<String> PROVIDERS = Set.of("preview-fixture", "preview-local", "provider-a", "provider-b");
 
     static JavaWorker create(URI runtime, String key, WorkerGatewayCredential credential,
-                             ChatProviderClient provider, OkHttpClient http) {
+                             ModelProvider provider, OkHttpClient http) {
         var handler = new ChatStreamingHandler(provider, http);
         var stream = WorkerStreamDefinition.extension("chat.turn", WorkerEventParameterResolvers.jsonMap(),
                 handler::execute);
         var options = WorkerConnectionOptions.of(Duration.ofSeconds(5), TextMessageReconnectPolicy.defaults());
         if (credential != null) options = options.withGatewayCredential(credential);
         return JavaWorker.createStreaming(runtime, "chat-workers", key,
-                () -> Map.of("chat.model", provider.model, "label", key), stream, options);
+                () -> Map.of("chat.model", provider.model(), "label", key), stream, options);
     }
 
     static URI endpoint(String value) {

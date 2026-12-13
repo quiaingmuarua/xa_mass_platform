@@ -26,7 +26,7 @@ Java Server
 
 ## Production Configuration
 
-Spring binds the finite lifecycle envelope and one instance assignment ceiling:
+Spring binds the finite lifecycle envelope, instance assignment ceiling and fixed Group lease durations.
 
 ```yaml
 xa.mass.kernel-pacer:
@@ -34,15 +34,21 @@ xa.mass.kernel-pacer:
   preset: DEFAULT
   shutdown-timeout: 5s
   assignment-batch-limit: 100
+  execution-lease-by-group: {}
 ```
 
 `kernel_pacer_jvm` owns the checked presets and interprets all policy values.
-Server passes the selected preset and assignment ceiling to
+Server passes the selected preset, assignment ceiling and immutable Group lease map to
 `KernelPacerRuntime.assemble(...)`; Pacer validates the ceiling in `1..1000`
 and interprets it as described under [Dispatch Convergence](#dispatch-convergence).
 Server does not inspect lane policy. Internal lane intervals and capacities
 remain preset-owned, with no production Pacer JSON, dynamic lane registry or
 per-field Server override for those policies.
+
+The optional `execution-lease-by-group` maps exact Worker Group IDs to positive whole-millisecond
+durations such as `60s`. Dispatch validates these at assembly. Unlisted Groups keep five
+seconds. This setting changes the lost-evidence recovery delay for **every** Task using the
+Group. It does not change RPC waiting, Item expiry or the shutdown timeout.
 
 Every preset consumes Network Evidence. Runtime samples one immutable millisecond
 activation floor and supplies it to the event Mechanism for bounded CONNECTED
