@@ -256,13 +256,18 @@ offers `preview-chat` and uses its existing service-owned RPC Task and `any` Poo
 Redis stores ordinary scheduling identities and a one-turn opaque reference. The Server reserves
 bounded memory for the request, authorizes submission, and transfers the messages only to a
 WebSocket Command copy after checking the admitted Task, Item, Worker and current physical route.
-An expired or reconnected Worker cannot claim the same turn again. Cancellation and deadline
-release references to the input and stop the Worker upstream request.
+An expired or reconnected Worker cannot claim the same turn again. Stop and a detected
+HTTP write failure release the live consumer and request upstream cancellation on
+the original connection. A silent HTTP disconnect may only be detected on a later write.
 
 Text deltas travel on the live connection. Before a terminal Worker Report enters the TASK evidence
 lane, the Adapter checks the receipt's exact fields, digest and length against received
-events. A fixed failure code and empty result ends the live turn immediately and follows
-the ordinary execution failure path. The verified Chat Group rejects unmatched TASK and
+events. A data-free failure ends a live turn and follows the ordinary execution
+failure path even if the reader has already left. The [verified Adapter route](../transport/netty-adapter/README.md#connection-protocol)
+retains just the delivery correlation for that decision. Detached consumers cannot verify
+new success receipts or accept additional output. Missing evidence leaves the original
+hold to expire. Follow the [streaming SDK upgrade order](../transport/worker-delivery-contract/README.md#streaming-task)
+before deploying this receiver. The verified Chat Group rejects unmatched TASK and
 SERVER replies, including late replies with damaged correlation.
 The Server compares the bound token, sequence, UTF-8 byte count and SHA256 before acknowledging the
 complete response. Neither chat text nor the upstream credential is a Redis input, result, or log field.

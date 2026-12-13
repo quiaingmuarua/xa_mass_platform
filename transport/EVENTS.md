@@ -236,7 +236,9 @@ For [streaming TASK delivery](worker-delivery-contract/README.md#streaming-task)
 `platform.worker.stream.data` carries ordered WORKER → SERVER text on the
 bound physical connection. `worker.stream.cancel` is an ADAPTER → WORKER
 Command matching that connection, the original forward and stream ID.
-The ordinary command success or failure Report returns to TASK.
+The ordinary command success or failure Report returns to TASK. Cancellation
+requests Handler termination and carries no release authority. The original
+execution reports its terminal after exit, independently of the live reader.
 
 `platform.worker.stream.trace` is a bounded `WORKER -> SERVER` observation on
 the verified WebSocket route. The SDK owns correlation and the serialized budget.

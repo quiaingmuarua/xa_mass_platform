@@ -156,7 +156,10 @@ write data or a terminal onto the replacement socket.
 The independent HTTP caller verifies first-event delivery while the Handler is still running,
 framing and call isolation, authorization and single binding, bounded slow writes and cancellation,
 disconnect and receipt integrity, and deadline cleanup. Each case records its stage, safe counts
-and cleanup verdict. This proof covers the existing short execution window.
+and cleanup verdict. The single-replica case delays Handler exit after Stop or
+HTTP writer loss, requires the same Worker to serve fresh data before the old
+deadline, then drops an ordinary terminal to verify natural expiry instead.
+This proof covers the existing short execution window.
 
 Worker cooldown traverses administrator HTTP, persisted control, live Adapter
 revocation, mixed Prepare outcomes, explicit release and a recovered finite Any
@@ -395,6 +398,10 @@ offline. The staging workload runs manually with explicit deployment authorizati
   per model with immediate controls and 5.5, 6.5, 8 and 11 second waits. Require the
   correct Worker binding, work on only the selected Provider and intact delivery.
   Preserve the failing sample and any observed Worker failure cause.
+- **Single-replica recovery.** [Controlled gamma turns](../../xa-llm/acceptance/README.md#single-replica-recovery)
+  check fresh binding and output on the same Worker after Stop, HTTP disconnect,
+  normal completion, refusal and truncation. The installed dual-model run observes
+  one Stop race, Provider idle and independent real work on the next turn.
 - **Scope.** The summary records the observed stage and terminal outcome under the current short
   execution window. A deadline after observed real inference is recorded as incomplete. The
   [manual two-model run and built-in browser checks](../../xa-llm/acceptance/README.md)

@@ -4,6 +4,8 @@ import static com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.Deliver
 import static com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.DeliveryEndpoint.SERVER;
 import static com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.DeliveryEndpoint.TASK;
 import static com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.DeliveryEndpoint.WORKER;
+import static com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.WORKER_COMMAND_FAILED;
+import static com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.WORKER_COMMAND_SUCCEEDED;
 
 import com.xa.mass.workerdelivery.adapter.application.VerifiedRouteExtension;
 import com.xa.mass.workerdelivery.json.Jsons;
@@ -24,7 +26,8 @@ final class ShortSseRoutes implements VerifiedRouteExtension {
     private final ExecutionStreamIngress ingress;
     private final String event;
     private final ResultContextCodec contexts = new ResultContextCodec();
-    private final Map<String, Attempt> active = new ConcurrentHashMap<>();
+    // Only live consumers. The physical Route independently owns terminal correlation.
+    private final Map<String, Attempt> consumers = new ConcurrentHashMap<>();
 
     ShortSseRoutes(ExecutionStreamIngress ingress) {
         this(ingress, ShortSseService.EVENT);
@@ -56,10 +59,20 @@ final class ShortSseRoutes implements VerifiedRouteExtension {
 
     @Override
     public boolean receive(Route route, DeliveryReport report) {
-        Attempt attempt = active.get(report.forward());
+        Attempt attempt = consumers.get(report.forward());
+        if (attempt != null && (attempt.route != route || !route.current())) return true;
+        // The same data-free failure is valid with or without an HTTP reader.
+        if (WORKER_COMMAND_FAILED.equals(report.messageType()) && report.payload().equals("null")
+                && report.diagnosticCode().equals("3303") && route.acceptTerminal(report)) {
+            if (attempt != null) {
+                attempt.detach();
+                attempt.binding.failed("upstream_failed");
+            }
+            return false;
+        }
         if (report.messageType().equals(TRACE_EVENT)) {
             if (!event.equals(ChatChannel.EVENT)) return false;
-            if (report.dst() == SERVER && attempt != null && attempt.route == route && route.current()
+            if (report.dst() == SERVER && attempt != null
                     && route.workerId().equals(report.sourceId())) {
                 observeUpstream(report, attempt);
             }
@@ -67,25 +80,20 @@ final class ShortSseRoutes implements VerifiedRouteExtension {
         }
         boolean streamData = report.dst() == SERVER && report.messageType().equals("platform.worker.stream.data");
         if (attempt == null) {
-            // A late terminal Report still carries the original Command context. Never forward
-            // its payload to TASK storage once the associated Chat turn has been detached.
+            // A detached consumer cannot verify any more text or success receipts.
             if (streamData) return true;
-            if (!event.equals(ChatChannel.EVENT)) return false;
             // An unbound reply from a dedicated Chat Host must fail closed even if its forward is
             // missing, damaged, or replaced. Group identity came from the authenticated Binding.
-            if (ChatChannel.GROUP.equals(route.verifiedGroupId())) return true;
+            if (event.equals(ChatChannel.EVENT) && ChatChannel.GROUP.equals(route.verifiedGroupId())) return true;
             return report.dst() == TASK && contexts.isExecutionEvent(report.forward(), event);
         }
-        if (attempt.route != route || !route.current()) return true;
         // The ordinary Result still follows the TASK path, fenced to this execution's connection.
         if (!streamData) {
-            if (!event.equals(ChatChannel.EVENT)) return false;
-            if (report.dst() == TASK && safeTerminal(report, attempt)) {
-                if (report.messageType().equals("platform.worker.command.failed")) {
-                    // The live turn ends immediately while the ordinary failure evidence still
-                    // reaches Pacer, which owns the Worker lease and Item retry decision.
-                    attempt.binding.failed("upstream_failed");
-                }
+            // The raw Short SSE proof verifies its receipt in the result reader.
+            if (report.dst() == TASK && WORKER_COMMAND_SUCCEEDED.equals(report.messageType())
+                    && (!event.equals(ChatChannel.EVENT) || safeReceipt(report, attempt))
+                    && route.acceptTerminal(report)) {
+                attempt.detach();
                 return false;
             }
             attempt.binding.failed("invalid-worker-receipt");
@@ -141,11 +149,8 @@ final class ShortSseRoutes implements VerifiedRouteExtension {
     }
 
     /** Only this exact data-free terminal representation may enter ordinary TASK evidence. */
-    private static boolean safeTerminal(DeliveryReport report, Attempt attempt) {
-        if (report.messageType().equals("platform.worker.command.failed"))
-            return report.diagnosticCode().equals("3303") && report.payload().equals("null");
-        if (!report.messageType().equals("platform.worker.command.succeeded") || !report.diagnosticCode().isEmpty()
-                || report.payload().length() > 512) return false;
+    private static boolean safeReceipt(DeliveryReport report, Attempt attempt) {
+        if (!report.diagnosticCode().isEmpty() || report.payload().length() > 512) return false;
         try {
             var receipt = Jsons.parseObject(report.payload());
             return receipt.keySet().equals(Set.of("streamId", "lastSeq", "bytes", "sha256"))
@@ -164,7 +169,7 @@ final class ShortSseRoutes implements VerifiedRouteExtension {
     @Override
     public void disconnected(Route route) {
         // Active entries are bounded by Server admission. A reconnect always gets a distinct Route.
-        for (Attempt attempt : active.values()) {
+        for (Attempt attempt : consumers.values()) {
             if (attempt.route == route) attempt.disconnected();
         }
     }
@@ -188,7 +193,7 @@ final class ShortSseRoutes implements VerifiedRouteExtension {
         synchronized boolean start(ExecutionStreamIngress.Binding receiver, DeliveryCommand command) {
             binding = receiver;
             if (closed || System.currentTimeMillis() >= deadline || !route.current()
-                    || active.putIfAbsent(forward, this) != null) return false;
+                    || consumers.putIfAbsent(forward, this) != null) return false;
             if (event.equals(ChatChannel.EVENT)) {
                 var privateInput = receiver.takePrivateInput();
                 if (privateInput == null) return false;
@@ -223,7 +228,7 @@ final class ShortSseRoutes implements VerifiedRouteExtension {
         @Override
         public synchronized void detach() {
             closed = true;
-            active.remove(forward, this);
+            consumers.remove(forward, this);
         }
     }
 }

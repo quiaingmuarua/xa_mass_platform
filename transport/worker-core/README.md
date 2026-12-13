@@ -172,7 +172,12 @@ cancel, deadline, failure or connection loss requests the registered abort
 action once on the injected executor. Registration after cancellation during
 the same Handler still observes the request. The Handler must arrange to exit
 on cancellation. Its slot remains occupied until it exits, even after reconnect
-or explicit restart. A failed terminal send ends the attempt without replay.
+or explicit restart. An admitted invocation reports failure only at exit,
+including when cancellation suppressed entry. Rejection before admission can
+fail immediately. The exit path serializes its one terminal attempt with slot
+handoff and sends only on the original current connection before the deadline.
+It never waits for an asynchronous abort callback to finish. A failed terminal
+send ends the attempt without replay.
 Core owns no network resources, Handler threads or scheduler.
 
 `WorkerStreamExecution.tryTrace(fields)` sends an optional application

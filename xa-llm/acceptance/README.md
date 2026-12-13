@@ -28,6 +28,23 @@ summary contains the installed client identity, model image ID, observed trace s
 is uploaded with the receipt for the verified Preview ZIP. Each run cleans its private
 processes, containers and temporary Redis scope.
 
+## Single-replica recovery
+
+Read `executionRecovery` in the controlled and dual-model summaries. The only
+eligible 1.7B Worker is gamma. Each controlled case immediately submits a new
+turn after explicit Stop, HTTP reader departure, completion, HTTP 503 or truncated
+output. A four-second bound from original submission to fresh binding separates
+this experiment from the usual five-second expiry. Verify the same Worker,
+independent output and one upstream request per turn. A closed reader cannot
+observe a terminal. The [Short SSE test](../../scenarios/short-sse-jvm/README.md)
+separately gates Handler exit and compares against the actual Command deadline.
+
+The real-model case cancels once on first data and records the actual terminal,
+observed Provider idle, counter deltas and next binding. `completion_won` means
+the original turn completed before cancellation took effect. The timing fields
+are measured from the first submission on the caller's monotonic clock. Observed
+upstream closure or idle includes sampling latency and does not timestamp a lease release.
+
 ## Provider HTTP connections
 
 The Host contacts a loopback HTTP endpoint per inference. Its [Handler tests](../worker-host/src/test/java/com/xa/mass/worker/javase/ChatStreamingHandlerTest.java)

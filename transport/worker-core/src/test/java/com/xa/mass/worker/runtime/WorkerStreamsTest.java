@@ -115,11 +115,33 @@ class WorkerStreamsTest {
             cancel(connection, "a", "ctx");
             assertTrue(execution.isCancelled());
             assertThrows(IOException.class, () -> execution.emit("late"));
+            assertFalse(execution.tryTrace(Map.of("stage", "late")));
+            assertTrue(frames.isEmpty(), "Cancellation is not a terminal while the Handler is running");
         });
         pending.remove().run();
         pending.remove().run();
         assertTrue(pending.isEmpty());
         assertEquals(1, aborts.get());
+        onlyFailure();
+    }
+
+    @Test void cancelledBeforeStartNeverEntersTheHandlerOrReleasesTheSlotTwice() {
+        start((ignored, execution) -> fail("Cancelled before Handler entry"));
+        cancel(connection, "a", "ctx");
+        assertTrue(frames.isEmpty());
+        pending.remove().run();
+        cancel(connection, "a", "ctx");
+        onlyFailure();
+    }
+
+    @Test void aThrowingAbortDoesNotProduceAnExtraTerminal() {
+        start((ignored, execution) -> {
+            execution.onCancel(() -> { throw new IllegalStateException("private"); });
+            cancel(connection, "a", "ctx");
+            pending.remove().run();
+            assertTrue(frames.isEmpty());
+        });
+        pending.remove().run();
         onlyFailure();
     }
 

@@ -20,6 +20,8 @@ public final class ShortSseWorker {
     public static void main(String[] args) throws Exception {
         if (args.length != 5) throw new IllegalArgumentException("Expected runtime, group, client key, upstream and ready file");
         var origin = URI.create(args[3]);
+        Path ready = Path.of(args[4]).toAbsolutePath();
+        Path control = ready.getParent();
         if (!"http".equals(origin.getScheme()) || origin.getHost() == null || origin.getUserInfo() != null
                 || origin.getQuery() != null || origin.getFragment() != null
                 || !(origin.getPath().isEmpty() || origin.getPath().equals("/"))) {
@@ -33,6 +35,8 @@ public final class ShortSseWorker {
                     return chain.proceed(chain.request());
                 }).build();
         var proxy = WorkerStreamDefinition.extension("sse.proxy", ShortSseWorker::source, (source, execution) -> {
+            boolean gated = source.equals("cancel") || source.equals("lostexit") || source.equals("writerlost");
+            if (gated) Files.writeString(control.resolve(source + ".deadline"), Long.toString(execution.deadlineMillis()));
             var request = new Request.Builder().url(origin.resolve("/events/" + source).toString())
                     .tag(AtomicBoolean.class, new AtomicBoolean())
                     .header("Accept", "text/event-stream").header("X-Stream-Id", execution.streamId()).build();
@@ -43,6 +47,12 @@ public final class ShortSseWorker {
                 if (response.code() != 200 || type == null || !"text".equals(type.type())
                         || !"event-stream".equals(type.subtype())) throw new IOException("Invalid fixture response");
                 SseDataReader.read(response.body().byteStream(), execution::emit);
+            } finally {
+                if (gated && execution.isCancelled()) {
+                    Files.createFile(control.resolve(source + ".aborted"));
+                    while (!Files.exists(control.resolve(source + ".exit"))
+                            && System.currentTimeMillis() < execution.deadlineMillis()) Thread.sleep(5);
+                }
             }
         });
         try (var worker = JavaWorker.createStreaming(URI.create(args[0]), args[1], args[2],
@@ -59,7 +69,6 @@ public final class ShortSseWorker {
                 }
             });
             // The independent caller verifies Runtime HOT state before submitting work.
-            Path ready = Path.of(args[4]).toAbsolutePath();
             String value = Jsons.toJson(Map.of("workerId", prepared.get(), "clientKey", args[2]));
             Path staged = Files.createTempFile(ready.getParent(), "worker-", ".tmp");
             try {

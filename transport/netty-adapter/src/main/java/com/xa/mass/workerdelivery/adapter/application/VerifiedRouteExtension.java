@@ -2,6 +2,9 @@ package com.xa.mass.workerdelivery.adapter.application;
 
 import com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.DeliveryCommand;
 import com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.DeliveryReport;
+import static com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.DeliveryEndpoint.*;
+import static com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.WORKER_COMMAND_FAILED;
+import static com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.WORKER_COMMAND_SUCCEEDED;
 
 /** Optional local consumer on a verified WebSocket route. Callbacks must not block on remote I/O. */
 public interface VerifiedRouteExtension {
@@ -14,13 +17,49 @@ public interface VerifiedRouteExtension {
 
     void disconnected(Route route);
 
-    /** Stable for one physical connection, including when its Worker establishes a replacement. */
-    interface Route {
-        String workerId();
+    /**
+     * One verified physical connection. Only extension-delivered TASKs use this slot.
+     * Retain the original opaque correlation, never the wire input or a consumer.
+     */
+    abstract class Route {
+        private String forward;
+        private long deadline;
+
+        public abstract String workerId();
         /** From the same Server verification of this physical connection. */
-        String verifiedGroupId();
-        boolean current();
-        boolean send(DeliveryCommand command);
-        void close();
+        public abstract String verifiedGroupId();
+        public abstract boolean current();
+        protected abstract boolean write(DeliveryCommand command);
+        public abstract void close();
+
+        private boolean live() {
+            if (forward != null && (System.currentTimeMillis() >= deadline || !current())) forward = null;
+            return forward != null;
+        }
+
+        /** A late control cannot affect the next delivery or close an already completed route. */
+        public final synchronized boolean send(DeliveryCommand command) {
+            if (command.dst() != WORKER || command.forward().isEmpty()) return false;
+            if (command.src() == ADAPTER) {
+                return !live() || !forward.equals(command.forward()) || write(command);
+            }
+            if (command.src() != TASK || live() || !current()
+                    || System.currentTimeMillis() >= command.executeBeforeMillis()) return false;
+            forward = command.forward();
+            deadline = command.executeBeforeMillis();
+            if (write(command)) return true;
+            forward = null;
+            return false;
+        }
+
+        /** Call only after the extension has checked the payload contract. Consume at most once. */
+        public final synchronized boolean acceptTerminal(DeliveryReport report) {
+            if (!live() || report.src() != WORKER || report.dst() != TASK
+                    || !workerId().equals(report.sourceId()) || !forward.equals(report.forward())
+                    || !(WORKER_COMMAND_FAILED.equals(report.messageType())
+                    || WORKER_COMMAND_SUCCEEDED.equals(report.messageType()))) return false;
+            forward = null;
+            return true;
+        }
     }
 }

@@ -65,6 +65,25 @@ class ShortSseRoutesTest {
         assertThat(cancel.forward()).isEqualTo(command.forward());
         assertThat(routes.receive(original, data)).isTrue();
         assertThat(receiver.data).isEmpty();
+        var failure = DeliveryReport.fromCommand(command, WORKER, "worker-1", "platform.worker.command.failed",
+                "3303", "null");
+        assertThat(routes.receive(original, failure)).isFalse();
+        assertThat(receiver.failures).isEmpty();
+    }
+
+    @Test
+    void aLateCancelCannotTargetAnExecutionThatReplacedAnExpiredHold() throws InterruptedException {
+        long expiry = System.currentTimeMillis() + 250;
+        var old = DeliveryCommand.create(TASK, WORKER, command.messageType(), expiry, command.payload(), "previous");
+        assertThat(routes.deliver(original, old)).isEqualTo(SENT);
+        Thread.sleep(260);
+        var late = DeliveryReport.fromCommand(old, WORKER, "worker-1", "platform.worker.command.failed", "3303", "null");
+        assertThat(original.acceptTerminal(late)).isFalse();
+        assertThat(original.send(command)).isTrue();
+        receiver.control.run();
+        assertThat(original.writes).containsExactly(old, command);
+        assertThat(original.acceptTerminal(late)).isFalse();
+        assertThat(original.acceptTerminal(result)).isTrue();
     }
 
     private static DeliveryCommand command(String forward) {
@@ -85,7 +104,7 @@ class ShortSseRoutesTest {
         @Override public void failed(String reason) { failures.add(reason); }
     }
 
-    private static final class Route implements VerifiedRouteExtension.Route {
+    private static final class Route extends VerifiedRouteExtension.Route {
         final List<DeliveryCommand> writes = new ArrayList<>();
         final String workerId;
         boolean current = true;
@@ -93,7 +112,7 @@ class ShortSseRoutesTest {
         @Override public String verifiedGroupId() { return "short-sse-workers"; }
         @Override public String workerId() { return workerId; }
         @Override public boolean current() { return current; }
-        @Override public boolean send(DeliveryCommand command) { return writes.add(command); }
+        @Override protected boolean write(DeliveryCommand command) { return writes.add(command); }
         @Override public void close() { current = false; }
     }
 }

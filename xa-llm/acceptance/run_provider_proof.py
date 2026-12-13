@@ -429,7 +429,7 @@ class ReferenceChat:
     def turn(self, model, messages, **options):
         return self.consume(model, self.client.infer(messages, model), **options)
 
-    def consume(self, model, turn, *, admitted=None, first_data=None,
+    def consume(self, model, turn, *, admitted=None, first_data=None, observe=None,
                 failures=("deadline", "upstream_failed", "execution")):
         started = time.monotonic()
         with turn:
@@ -440,6 +440,8 @@ class ReferenceChat:
 
             def events():
                 for e in turn:
+                    if observe is not None:
+                        observe(e)
                     if self.recovery and e.type == "trace" and e.payload["stage"] == "worker_bound":
                         origin, times = self.recovery
                         times.setdefault("firstBindingMillis", round((time.monotonic() - origin) * 1000))
@@ -542,6 +544,7 @@ def standard_host(args, work, roots, keys, marker, result, runtime):
         host.start_host(preserve=False)
         ids = host.connected()
         chat = ReferenceChat(api, run)
+        chat.host = host
         result["modelByWorkerId"] = chat.await_properties()
         if args.reference_fixture:
             result["stage"] = "independent-restart"
@@ -1020,9 +1023,126 @@ def fixture_contention(chat, small, large, marker, result):
                             "independent": separate, "independentDataDuringContention": True}
 
 
+def host_connections(chat):
+    """Only the candidate process. Prepare may still have idle HTTPS connections at this origin."""
+    if not chat.host:
+        return None
+    import psutil
+    from urllib.parse import urlsplit
+    origin = urlsplit(chat.host.config["runtimeApiBaseUrl"])
+    process, = chat.host.processes
+    ports = {c.laddr.port for c in psutil.Process(process.pid).net_connections(kind="tcp")
+             if c.status == psutil.CONN_ESTABLISHED and c.raddr.port == origin.port}
+    require(len(ports) >= 3, "Missing original Host connections")
+    return process.pid, ports
+
+
+def recovery_pair(chat, marker, case, row, *, control=None, roots=None):
+    """One original call and one independent call on the sole eligible replica."""
+    real = control is None
+    gamma, = chat.worker_ids[LARGE_MODEL]
+    row["workerId"] = gamma
+    prompt = f"{marker} {case} 请逐行列举一百个城市。"
+    following = f"{uuid.uuid4().hex[:12]} {marker} {case} 请只回答一个字：好。"
+    if real:
+        tokens = {m: await_idle(endpoint) for m, endpoint in roots.items()}
+    else:
+        small, large = control
+        large.plan(prompt, reply=marker + " 原轮前缀", holdAfterFirst=case in ("stop", "disconnect"),
+                   continueWriting=case == "disconnect", truncate=case == "truncated",
+                   **({"error": marker} if case == "http503" else {}))
+        large.plan(following, reply="新的执行。")
+
+    turn = chat.client.infer([user_message(prompt)], LARGE_MODEL)
+    start = time.monotonic()
+
+    def elapsed():
+        return round((time.monotonic() - start) * 1000)
+
+    def observe(event):
+        if event.type == "data" and "firstDataMillis" not in row:
+            row["firstDataMillis"] = elapsed()
+            if case == "stop":
+                row["cancelRequestedMillis"] = elapsed()
+                turn.cancel()
+        if event.type in ("error", "complete"):
+            row["consumerTerminalMillis"] = elapsed()
+
+    def bound(event):
+        if event.type == "trace" and event.payload["stage"] == "worker_bound":
+            row["nextBindingMillis"] = elapsed()
+
+    if case == "disconnect":
+        # Closing the installed client's response does not send DELETE.
+        with turn:
+            for event in turn:
+                observe(event)
+                if event.type == "trace" and event.payload["stage"] == "worker_bound":
+                    row["bound"] = event.payload["workerId"] == gamma
+                if event.type == "data":
+                    break
+        row["clientDisconnectMillis"] = elapsed()
+        require(row.get("bound") and "firstDataMillis" in row and "consumerTerminalMillis" not in row,
+                "Client did not disconnect after a bound prefix")
+    else:
+        first = chat.consume(LARGE_MODEL, turn, observe=observe, failures=("cancelled", "deadline", "upstream_failed"))
+        row["terminal"] = first.get("reason", first["outcome"])
+        require(first["trace"].get("worker_bound", {}).get("workerId") == gamma, "Original turn missed gamma")
+        if real:
+            row["original"] = first
+            row["stopOutcome"] = ("completion_won" if first["outcome"] == "complete" else first["reason"])
+        else:
+            expected = {"normal": "complete", "stop": "cancelled"}.get(case, "upstream_failed")
+            require(row["terminal"] == expected and bool(first["chunks"]) == (case != "http503"),
+                    "Unexpected controlled terminal or prefix")
+
+    if real:
+        after = await_idle(roots[LARGE_MODEL])
+        row.update(providerIdleMillis=elapsed(), providerPromptTokens=after - tokens[LARGE_MODEL])
+        require(row["providerPromptTokens"] > 0, "No real inference on the stop turn")
+    next_turn = chat.client.infer([user_message(following)], LARGE_MODEL)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        future = pool.submit(chat.consume, LARGE_MODEL, next_turn, observe=bound,
+                             failures=("deadline", "upstream_failed") if real else ())
+        if not real:
+            state = {"normal": "completed", "http503": "error", "truncated": "truncated"}.get(case, "cancelled")
+            receipt = large.await_state(prompt, state)
+            row["originalRequests"] = receipt["requests"]
+            if state == "cancelled":
+                row["upstreamClosedMillis"] = elapsed()
+            if case == "stop":
+                row["peerTerminal"] = chat.turn(MODEL, [user_message(marker + " peer")], failures=())["outcome"]
+        second = future.result()
+    row["nextTerminal"] = second.get("reason", second["outcome"])
+    row["sameWorker"] = second["trace"].get("worker_bound", {}).get("workerId") == gamma
+    require(row["sameWorker"] and "nextBindingMillis" in row, "Follow-up turn missed gamma")
+    if real:
+        row["next"] = second
+        row["nextPromptTokens"] = await_idle(roots[LARGE_MODEL]) - after
+        require(row["nextPromptTokens"] > 0 and await_idle(roots[MODEL]) == tokens[MODEL],
+                "Missing or misrouted real inference after Stop")
+    else:
+        require(row["nextBindingMillis"] < 4000, "Single replica did not rebind within four seconds")
+        fresh = large.await_state(following, "completed")
+        require(large.receipt(prompt)["requests"] == fresh["requests"] == 1
+                and receipt["streamId"] != fresh["streamId"] and next_turn.result.text == "新的执行。"
+                and not small.receipt(prompt) and not small.receipt(following),
+                "Misrouted, repeated or contaminated execution after recovery")
+
+
 def fixture_cases(chat, small, large, marker, result):
     # Establish contention before the deliberate pause/resume operations in the Matching cases.
     fixture_contention(chat, small, large, marker, result)
+    result["stage"] = "single-replica-recovery"
+    original = host_connections(chat)
+    recovery = result["executionRecovery"] = {}
+    for case in ("stop", "disconnect", "normal", "http503", "truncated"):
+        recovery[case] = {}
+        recovery_pair(chat, marker, case, recovery[case], control=(small, large))
+    current = host_connections(chat)
+    require(chat.run.network_connected(list(chat.run.chat_workers.values()))
+            and (not original or (current[0] == original[0] and current[1] <= original[1])),
+            "Single-replica recovery replaced a connection")
     result["stage"] = "exact-model-and-history"
     initial, follow, switched = (marker + " " + label for label in ("first", "follow", "switch"))
     answer = "已记下蓝色。"
@@ -1099,6 +1219,9 @@ def live_cases(chat, roots, containers, marker, result):
         provider_idle_gaps(result, roots, model, chat.worker_ids[model], marker,
                            lambda prompt: chat.turn(model, [user_message(prompt)]))
 
+    result["stage"] = "real-single-replica-recovery"
+    result["executionRecovery"] = {"stop": {}}
+    recovery_pair(chat, marker, "stop", result["executionRecovery"]["stop"], roots=roots)
     result["stage"] = "provider-outage"
     docker("stop", "--time", "2", containers[MODEL])
     require(chat.run.network_connected(list(chat.run.chat_workers.values())),

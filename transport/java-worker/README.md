@@ -60,8 +60,10 @@ try (var worker = JavaWorker.createStreaming(runtime, group, clientKey,
 The Handler runs on a virtual thread. For a blocking call, register
 `execution.onCancel(call::cancel)` before starting I/O and honor
 `execution.isCancelled()`. The SDK supplies `streamId()` and the original
-`deadlineMillis()`. Returning normally seals the UTF-8 receipt. Throw on
-upstream failure. The SDK submits one terminal outcome on the original route.
+`deadlineMillis()`. Returning normally while live seals the UTF-8 receipt.
+Throw on upstream failure. Cancellation immediately withdraws output and asks
+the Handler to stop. Return only after relinquishing the work owned by that
+invocation. The SDK attempts one terminal outcome at exit on the original route.
 A disconnect withdraws send access and requests local cancellation. Reconnect admits
 fresh work once the prior Handler exits. The Host keeps its ordinary Prepare,
 gateway credentials, Properties, cooldown and close APIs.

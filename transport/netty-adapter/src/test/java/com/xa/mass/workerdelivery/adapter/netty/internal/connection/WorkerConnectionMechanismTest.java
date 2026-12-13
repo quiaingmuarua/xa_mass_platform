@@ -1291,6 +1291,44 @@ class WorkerConnectionMechanismTest {
     }
 
     @Test
+    void trackedDeliveryAdmitsOneOriginalTerminalAndNeverConsumesTheNextHold() {
+        var extension = new VerifiedRouteExtension() {
+            @Override public Dispatch deliver(Route route, DeliveryCommand command) {
+                return route.send(command) ? Dispatch.SENT : Dispatch.REJECTED;
+            }
+            @Override public boolean receive(Route route, DeliveryReport report) {
+                return !route.acceptTerminal(report);
+            }
+            @Override public void disconnected(Route route) {}
+        };
+        Fixture fixture = new Fixture(10, new WorkerRouteRegistry(Duration.ofMinutes(10), 100), extension);
+        EmbeddedChannel original = fixture.verified("worker-1");
+        long until = System.currentTimeMillis() + 5000;
+        var first = DeliveryCommand.create(TASK, WORKER, "example", until, "{}", "one");
+        var second = DeliveryCommand.create(TASK, WORKER, "example", until, "{}", "two");
+        var failure = DeliveryReport.fromCommand(first, WORKER, "worker-1", "platform.worker.command.failed", "3303", "null");
+        String encoded = fixture.codec.encodeDeliveryReport(failure);
+        try {
+            fixture.network.nextWriteAttempt = TextWriteAttempt.RETRY_LATER;
+            assertThat(fixture.mechanism.deliver("worker-1", first)).isEqualTo(DeliveryAttempt.UNKNOWN);
+            original.writeInbound(encoded);
+            assertThat(fixture.reportQueues.get(TASK)).isEmpty();
+            assertThat(fixture.mechanism.deliver("worker-1", first)).isEqualTo(DeliveryAttempt.STARTED);
+            assertThat(fixture.mechanism.deliver("worker-1", second)).isEqualTo(DeliveryAttempt.UNKNOWN);
+            original.writeInbound(fixture.taskResult("worker-1")); // Unrelated Forward.
+            original.writeInbound(encoded);
+            assertThat(fixture.mechanism.deliver("worker-1", second)).isEqualTo(DeliveryAttempt.STARTED);
+            original.writeInbound(encoded);
+            var success = DeliveryReport.fromCommand(second, WORKER, "worker-1", "platform.worker.command.succeeded", "", "{}");
+            original.writeInbound(fixture.codec.encodeDeliveryReport(success));
+            original.writeInbound(fixture.codec.encodeDeliveryReport(success));
+            assertThat(fixture.reportQueues.get(TASK)).containsExactly(failure, success);
+        } finally {
+            original.finishAndReleaseAll();
+        }
+    }
+
+    @Test
     void optionalExtensionUsesTheSameVerifiedPhysicalRouteForCommandAndReport() {
         var seen = new ArrayList<VerifiedRouteExtension.Route>();
         var received = new ArrayList<VerifiedRouteExtension.Route>();
