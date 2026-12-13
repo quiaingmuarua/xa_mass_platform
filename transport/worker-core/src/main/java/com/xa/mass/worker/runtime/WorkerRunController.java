@@ -42,6 +42,7 @@ public final class WorkerRunController implements WorkerLifecycle {
     private StopReason stopReason;
     private Long cooldownUntilMillis;
     private String cooledWorkerId;
+    private ConnectionState endedConnection = ConnectionState.UNOBSERVED;
 
     public WorkerRunController(
             WorkerPreparation preparation,
@@ -88,6 +89,7 @@ public final class WorkerRunController implements WorkerLifecycle {
                 return;
             }
             phase = Phase.PREPARING;
+            endedConnection = ConnectionState.UNOBSERVED;
             discardPreparedResult = false;
             this.preparedWorker = null;
             activeTransport = null;
@@ -162,7 +164,8 @@ public final class WorkerRunController implements WorkerLifecycle {
                             : preparedWorker.endpointUri(),
                     diagnosticMessage,
                     stopReason,
-                    cooldownUntilMillis
+                    cooldownUntilMillis,
+                    activeTransport == null ? endedConnection : activeTransport.connectionState()
             );
         }
     }
@@ -196,6 +199,7 @@ public final class WorkerRunController implements WorkerLifecycle {
                 return;
             }
             phase = Phase.CLOSED;
+            endedConnection = ConnectionState.UNOBSERVED;
             discardPreparedResult = false;
             transport = activeTransport;
             activeTransport = null;
@@ -247,10 +251,18 @@ public final class WorkerRunController implements WorkerLifecycle {
             }
             PreparedWorker prepared = result.preparedWorker();
 
-            transport = transportFactory.create(
-                    prepared,
-                    this::transportTerminated
-            );
+            transport = transportFactory.create(prepared, new TextMessageWorkerTransport.Listener() {
+                @Override public void onTerminated(TextMessageWorkerTransport source, Throwable failure) {
+                    transportTerminated(source, failure);
+                }
+
+                @Override public void onConnectionChanged(TextMessageWorkerTransport source) {
+                    synchronized (stateLock) {
+                        if (activeTransport != source) return;
+                    }
+                    publish();
+                }
+            });
             installed = installTransport(prepared, transport);
             if (!installed) {
                 return;
@@ -372,6 +384,9 @@ public final class WorkerRunController implements WorkerLifecycle {
                                 : transport.adapterClose() != null ? StopReason.TERMINATED : StopReason.UNAVAILABLE,
                         until);
                 if (until != null) cooledWorkerId = workerId;
+                if (transport.connectionState() == ConnectionState.EXHAUSTED) {
+                    endedConnection = ConnectionState.EXHAUSTED;
+                }
             }
         }
         if (current) {
@@ -386,6 +401,7 @@ public final class WorkerRunController implements WorkerLifecycle {
 
     private void transitionStoppedLocked(String message, StopReason reason, Long untilMillis) {
         phase = Phase.STOPPED;
+        endedConnection = ConnectionState.UNOBSERVED;
         discardPreparedResult = false;
         preparedWorker = null;
         diagnosticMessage = message;

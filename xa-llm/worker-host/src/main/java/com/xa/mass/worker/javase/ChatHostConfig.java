@@ -14,10 +14,11 @@ import java.nio.file.Path;
 import java.util.*;
 
 /** Capture one Runtime identity before expanding replicas. Model credentials stay upstream-local. */
-record ChatHostConfig(String hostKey, URI runtime, Path status, String authenticationMode, List<Replica> replicas) {
+record ChatHostConfig(String hostKey, URI runtime, Path status, String authenticationMode,
+                      WorkerGatewayCredential credential, List<Replica> replicas) {
     // Same inventory ceiling as the Java Simulator. Validate before expanding replica objects.
     static final int MAX_REPLICAS = 15_000;
-    record Replica(String provider, int ordinal, String model, String clientKey, URI health, ChatWorker upstream) {}
+    record Replica(String provider, int ordinal, String model, String clientKey, URI health, ChatProviderClient upstream) {}
 
     static ChatHostConfig read(Path file) throws IOException {
         file = file.toAbsolutePath().normalize();
@@ -40,14 +41,8 @@ record ChatHostConfig(String hostKey, URI runtime, Path status, String authentic
             Path source = file.resolveSibling(path).normalize();
             if (sameFile(source, status) || sameFile(source, file)) throw invalid("credential path conflict");
             credential = basic ? ChatWorker.readGatewayCredential(file, path) : providerCredential(source);
-            credential.validateRuntimeUri(runtime);
-        } else if (!"http".equals(runtime.getScheme())
-                || !Set.of("127.0.0.1", "localhost", "[::1]").contains(Objects.toString(runtime.getHost(), ""))) {
-            throw invalid("non-loopback Runtime requires a trusted HTTPS gateway");
         }
-        if (runtime.getUserInfo() != null || runtime.getQuery() != null || runtime.getFragment() != null
-                || !Set.of("", "/").contains(runtime.getPath()) || runtime.getPort() == 0 || runtime.getPort() > 65535)
-            throw invalid("runtimeApiBaseUrl");
+        validateRuntime(runtime, credential);
         if (!(config.get("providers") instanceof Map<?, ?> providers) || providers.isEmpty()) throw invalid("providers");
         var replicas = new ArrayList<Replica>();
         var keys = new HashSet<String>();
@@ -75,11 +70,22 @@ record ChatHostConfig(String hostKey, URI runtime, Path status, String authentic
                     secret = p.get("apiKeys") instanceof String shared ? text(shared) : indexed(p.get("apiKeys"), i, count);
                     if (!secret.chars().allMatch(c -> c >= 32 && c <= 126)) throw invalid("Provider credential");
                 }
-                replicas.add(new Replica(id, i + 1, model, key, health, new ChatWorker(endpoint, model, secret, id, credential)));
+                replicas.add(new Replica(id, i + 1, model, key, health, new ChatProviderClient(endpoint, model, secret, id)));
             }
         }
         return new ChatHostConfig(host, runtime, status, provider ? "provider" : basic ? "basic" : "local",
-                List.copyOf(replicas));
+                credential, List.copyOf(replicas));
+    }
+
+    static void validateRuntime(URI runtime, WorkerGatewayCredential credential) {
+        if (credential != null) credential.validateRuntimeUri(runtime);
+        else if (!"http".equals(runtime.getScheme())
+                || !Set.of("127.0.0.1", "localhost", "[::1]").contains(Objects.toString(runtime.getHost(), ""))) {
+            throw invalid("non-loopback Runtime requires a trusted HTTPS gateway");
+        }
+        if (runtime.getUserInfo() != null || runtime.getQuery() != null || runtime.getFragment() != null
+                || !Set.of("", "/").contains(runtime.getPath()) || runtime.getPort() == 0 || runtime.getPort() > 65535)
+            throw invalid("runtimeApiBaseUrl");
     }
 
     private static WorkerGatewayCredential providerCredential(Path source) {

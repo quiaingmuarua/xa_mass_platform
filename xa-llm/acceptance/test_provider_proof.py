@@ -2,6 +2,8 @@ from email.message import Message
 import hashlib
 import io
 import json
+import socket
+from contextlib import ExitStack
 from pathlib import Path
 import sys
 import tempfile
@@ -12,10 +14,42 @@ from unittest.mock import patch
 import zipfile
 
 import consume_release
+from adapter_relay import adapter_relay
 from run_provider_proof import ProofFailure, check_chat_events, check_provider_stream, frames as sse_frames
 from candidate_host import digest as file_digest, stage
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "providers"))
 from local_providers import compose_environment
+
+
+class AdapterRelayTest(unittest.TestCase):
+    def test_cut_is_physical_and_only_affects_the_selected_connection(self):
+        with ExitStack() as resources:
+            listener = resources.enter_context(socket.socket())
+            listener.bind(("127.0.0.1", 0))
+            listener.listen()
+            listener.settimeout(3)
+            relay = resources.enter_context(adapter_relay(listener.getsockname()[1]))
+
+            def connect():
+                sender = resources.enter_context(socket.create_connection(relay.server_address, timeout=3))
+                receiver = resources.enter_context(listener.accept()[0])
+                receiver.settimeout(3)
+                sender.sendall(b"a")
+                self.assertEqual(receiver.recv(1), b"a")
+                return sender, receiver
+
+            selected, upstream = connect()
+            relay.select_only()
+            other, peer = connect()
+            connect()
+            relay.disconnect()
+            self.assertEqual(selected.recv(1), b"")
+            self.assertEqual(upstream.recv(1), b"")
+            peer.sendall(b"b")
+            self.assertEqual(other.recv(1), b"b")
+            relay.resume.set()
+            connect()
+            self.assertEqual(relay.connections, 4)
 
 
 class HostArtifactTest(unittest.TestCase):

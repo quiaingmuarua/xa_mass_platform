@@ -8,6 +8,7 @@ import static com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.WORKER_
 import static com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.WORKER_COMMAND_SUCCEEDED;
 import static com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.WORKER_STREAM_CANCEL;
 import static com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.WORKER_STREAM_DATA;
+import static com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.WORKER_STREAM_TRACE;
 
 import com.xa.mass.transport.client.TextMessageClient.Connection;
 import com.xa.mass.worker.error.WorkerErrorCode;
@@ -24,7 +25,9 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Map;
+import java.util.LinkedHashMap;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
@@ -41,6 +44,9 @@ final class WorkerStreams {
     private static final Logger LOG = Logger.getLogger(WorkerStreams.class.getName());
     private static final int MAX_DATA_BYTES = 32 * 1024;
     private static final int MAX_QUEUE_BYTES = 256 * 1024;
+    private static final int MAX_TRACE_BYTES = 512;
+    private static final Set<String> RESERVED = Set.of("streamId", "forward", "workerId", "sourceId",
+            "src", "dst", "messageType", "diagnosticCode");
     private static final int RESULT_RESERVE_MILLIS = 250;
     private final WorkerDeliveryCodec codec = new WorkerDeliveryCodec();
     private final WorkerStreamDefinition<?> definition;
@@ -188,6 +194,41 @@ final class WorkerStreams {
         private void revoke() {
             cancelled = true;
             if (abort != null) dispatchAbort(abort);
+        }
+
+        @Override public boolean tryTrace(Map<String, ?> fields) {
+            // Copy caller-owned fields before locking. No application code runs under the slot lock.
+            try {
+                if (fields == null || fields.isEmpty()) return false;
+                Map<String, Object> payload = new LinkedHashMap<>();
+                payload.put("streamId", id);
+                int budget = MAX_TRACE_BYTES;
+                for (Map.Entry<String, ?> field : fields.entrySet()) {
+                    String key = field.getKey();
+                    Object value = field.getValue();
+                    if (key == null || key.length() > budget || key.isBlank() || RESERVED.contains(key)
+                            || !StandardCharsets.UTF_8.newEncoder().canEncode(key)) return false;
+                    budget -= key.length() + 4;
+                    if (value instanceof String) {
+                        String text = (String) value;
+                        if (text.length() > budget || !StandardCharsets.UTF_8.newEncoder().canEncode(text)) return false;
+                        budget -= text.length();
+                    } else if (!(value instanceof Boolean || value instanceof Integer || value instanceof Long
+                            || value instanceof Short || value instanceof Byte
+                            || (value instanceof Double && Double.isFinite((Double) value))
+                            || (value instanceof Float && Float.isFinite((Float) value)))) return false;
+                    payload.put(key, value);
+                }
+                String json = Jsons.toJson(payload);
+                if (json.getBytes(StandardCharsets.UTF_8).length > MAX_TRACE_BYTES) return false;
+                String frame = codec.encodeDeliveryReport(DeliveryReport.create(
+                        WORKER, workerId, SERVER, WORKER_STREAM_TRACE, "", json, command.forward()));
+                synchronized (WorkerStreams.this) {
+                    return live() && connection.send(frame, MAX_QUEUE_BYTES / 2);
+                }
+            } catch (RuntimeException ignored) {
+                return false;
+            }
         }
 
         @Override public void emit(String data) throws IOException {

@@ -227,6 +227,7 @@ Correlation requires the original verified connection, the opaque nonempty
 | Event | Direction | Payload |
 | --- | --- | --- |
 | `platform.worker.stream.data` | WORKER → SERVER | `streamId`, contiguous `seq` from one, and UTF-8 `data` |
+| `platform.worker.stream.trace` | WORKER → SERVER | `streamId` and application scalar fields, best effort up to 512 UTF-8 bytes |
 | `worker.stream.cancel` | ADAPTER → WORKER | `streamId` for the original execution |
 | `platform.worker.command.succeeded` | WORKER → TASK | `streamId`, `lastSeq`, `bytes`, lowercase hex `sha256` over concatenated UTF-8 data |
 | `platform.worker.command.failed` | WORKER → TASK | `null` with diagnostic `3303` for a failed streaming execution |

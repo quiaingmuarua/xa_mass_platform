@@ -119,6 +119,14 @@ upstream requests. Recovery requires a completed turn on each expected replica. 
 available candidates or any bound execution still has to satisfy its full receipt contract.
 The complete manual lane runs both real models through the same installed bytes.
 
+In a separate Provider-key scope, `transparentReconnect` cuts one live route between the
+fixture Nginx and Adapter. The loopback relay selects the sole gamma connection while A waits
+for health. After all three replicas register, it cuts that connection only after both streams
+have delivered a prefix. New handshakes wait for local disconnect and Runtime route loss.
+Check `interrupted`, `peer`, `recovered`, `sameProcess`, three `prepares`, four `connections`
+and one `originalRequests` count. `reconnectRedis` holds the separate privacy witness.
+This proves recovery from observed connection loss. Silent idle failures need separate coverage.
+
 ## Public deployment evidence
 
 The [December 13 staging record](observations/2026-12-13-staging.json) covers the

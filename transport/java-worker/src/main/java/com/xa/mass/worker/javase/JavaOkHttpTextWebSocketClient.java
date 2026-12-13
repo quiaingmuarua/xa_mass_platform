@@ -113,6 +113,9 @@ final class JavaOkHttpTextWebSocketClient
     }
 
     @Override
+    public boolean observesConnections() { return true; }
+
+    @Override
     public void start(Listener listener) {
         Objects.requireNonNull(listener, "listener");
         ClientState running;
@@ -238,7 +241,7 @@ final class JavaOkHttpTextWebSocketClient
                 NOT_OPEN,
                 System.nanoTime()
         );
-        emit(attempt, Listener::onOpen);
+        emit(attempt, listener -> listener.onOpen(attempt));
     }
 
     private void message(ConnectionAttempt attempt, String text) {

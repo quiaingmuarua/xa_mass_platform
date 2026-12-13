@@ -119,7 +119,7 @@ class WorkerCoreArchitectureBoundaryTest {
                 "onReconnecting"
         ));
         assertEquals(
-                5,
+                6,
                 TextMessageClient.Listener.class
                         .getDeclaredMethods()
                         .length
@@ -137,6 +137,8 @@ class WorkerCoreArchitectureBoundaryTest {
                 TextMessageClient.Listener.class,
                 "onEndpointTerminated"
         ));
+        assertTrue(TextMessageClient.Listener.class.getMethod(
+                "onOpen", TextMessageClient.Connection.class).isDefault());
         assertTrue(TextMessageClient.Listener.class.getMethod(
                 "onMessage", TextMessageClient.Connection.class, String.class).isDefault());
         assertTrue(TextMessageClient.Listener.class.getMethod(
@@ -230,17 +232,10 @@ class WorkerCoreArchitectureBoundaryTest {
         ));
         assertTrue(hasMethod(WorkerLifecycle.class, "snapshot"));
         assertFalse(hasMethod(WorkerLifecycle.class, "isConnected"));
-        assertFalse(hasMethod(
-                WorkerLifecycle.Snapshot.class,
-                "connectionState"
-        ));
-        assertThrows(
-                ClassNotFoundException.class,
-                () -> Class.forName(
-                        WorkerLifecycle.class.getName()
-                                + "$ConnectionState"
-                )
-        );
+        assertTrue(hasMethod(WorkerLifecycle.Snapshot.class, "connectionState"));
+        assertEquals(WorkerLifecycle.ConnectionState.UNOBSERVED,
+                new WorkerLifecycle.Snapshot(WorkerLifecycle.State.RUNNING, null, null, null).connectionState());
+        assertFalse(hasMethod(WorkerLifecycle.class, "setConnectionState", WorkerLifecycle.ConnectionState.class));
         assertTrue(hasMethod(
                 WorkerLifecycle.class,
                 "addListener",
@@ -444,7 +439,8 @@ class WorkerCoreArchitectureBoundaryTest {
                 "resume(",
                 "supervisor",
                 "isConnected",
-                "ConnectionState",
+                "closeCurrent(",
+                "reconnectPolicy",
                 "Executors.new",
                 "new Thread(",
                 "WorkerRetryPolicy",

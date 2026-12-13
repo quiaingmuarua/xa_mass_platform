@@ -175,6 +175,13 @@ on cancellation. Its slot remains occupied until it exits, even after reconnect
 or explicit restart. A failed terminal send ends the attempt without replay.
 Core owns no network resources, Handler threads or scheduler.
 
+`WorkerStreamExecution.tryTrace(fields)` sends an optional application
+observation only on the live execution's connection. The SDK supplies the stream
+and routing identities. Applications supply small scalar fields and own the
+allowlist. Invalid fields, a payload over 512 UTF-8 bytes, a queue that would
+exceed 128 KiB or a rejected send return false. True records local acceptance
+only. Traces never increment sequence, affect the receipt or request a retry.
+
 ## Later Task Outcome Observations
 
 The existing single-argument Handler remains an ordinary RPC Handler. A Host
@@ -362,6 +369,14 @@ authoritative.
 Hosts move UI or blocking observation work to their own platform execution
 mechanism.
 
+`Snapshot.connectionState()` is a separate read-only local observation.
+Java WebSocket reports `CONNECTING` after Prepare, `OPEN` after local Identify
+submission, `DISCONNECTED` on observed physical loss and `EXHAUSTED` when
+the Endpoint retry budget ends. Exhaustion stops the Run with `UNAVAILABLE`.
+Before a connection is observed and for other Clients the default is
+`UNOBSERVED`. A replacement attempt cannot inherit the old socket's observations.
+Only Runtime verification and scheduling observations establish execution eligibility.
+
 Snapshots distinguish `COOLDOWN`, `UNAVAILABLE`, `REJECTED`, `MANUAL` and
 `TERMINATED` stop reasons without parsing diagnostics. A cooldown snapshot carries
 the known Worker ID and the Server deadline, with no Endpoint. A new accepted start
@@ -401,7 +416,7 @@ filtering, and callback admission. Their expensive infrastructure comes from
 the platform assembly; closing one Client closes only that connection.
 
 `TextMessageClient.Listener` exposes `onOpen`, `onMessage`, and
-`onEndpointTerminated`. Java WebSocket adds the connection-aware message
+`onEndpointTerminated`. Java WebSocket adds connection-aware open and message
 callback and `onDisconnected` even on transient loss. The default methods
 preserve the plain text path for other Clients. A connection handle can check
 current ownership and send bounded text only on its own socket. A Client

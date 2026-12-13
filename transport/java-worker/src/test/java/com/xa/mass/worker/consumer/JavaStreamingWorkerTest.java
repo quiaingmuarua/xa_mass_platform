@@ -91,6 +91,7 @@ class JavaStreamingWorkerTest {
         var cancelled = new CountDownLatch(1);
         var release = new CountDownLatch(1);
         var refused = new CountDownLatch(1);
+        var observed = new LinkedBlockingQueue<WorkerLifecycle.ConnectionState>();
         var executions = new AtomicInteger();
         try (var server = new MockWebServer();
              var worker = start(server, (request, execution) -> {
@@ -100,6 +101,7 @@ class JavaStreamingWorkerTest {
                      execution.onCancel(cancelled::countDown);
                      execution.emit("prefix");
                      if (!release.await(10, SECONDS)) return;
+                     if (execution.tryTrace(Map.of("stage", "late"))) throw new IOException("Stale trace");
                      try {
                          execution.emit("late");
                      } catch (IOException expected) {
@@ -110,11 +112,13 @@ class JavaStreamingWorkerTest {
                  }
              }, first, replacement)) {
             first.expect(WORKER_CONNECTION_IDENTIFY_EVENT_CODE, "");
+            worker.addListener(s -> observed.add(s.connectionState()));
             first.submit("old");
             first.expect(WORKER_STREAM_DATA, "context-old");
             first.socket.close(1000, "replace");
             assertTrue(cancelled.await(5, SECONDS));
             replacement.expect(WORKER_CONNECTION_IDENTIFY_EVENT_CODE, "");
+            assertTrue(observed.contains(WorkerLifecycle.ConnectionState.DISCONNECTED));
             replacement.submit("busy");
             replacement.expect(WORKER_COMMAND_FAILED, "context-busy");
             release.countDown();
@@ -127,6 +131,7 @@ class JavaStreamingWorkerTest {
             assertEquals(TASK, replacement.expect(WORKER_COMMAND_SUCCEEDED, "context-next").dst());
             assertEquals(2, executions.get());
             assertEquals(3, server.getRequestCount()); // One Prepare and two upgrades.
+            assertEquals(WorkerLifecycle.ConnectionState.OPEN, worker.snapshot().connectionState());
             assertTrue(first.reports.isEmpty());
             assertEquals("stable-id", worker.snapshot().workerId());
         } finally {

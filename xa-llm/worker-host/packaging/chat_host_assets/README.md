@@ -52,6 +52,10 @@ Either command starts two loopback Providers and one systemd service on this mac
 The Host registers directly with the Runtime over HTTPS/WSS. Use
 `systemctl status xa-mass-llm-worker` for the process and
 `/run/xa-mass-llm-worker/status.json` for its three replica IDs.
+In this kit the SDK reports `socket_open` after local Identify submission and `disconnected`
+during automatic reconnect. Check the Runtime for verified connections and model eligibility.
+On `rejected` check the gateway credential and Group. On `exhausted` check availability
+and restart the service after the underlying fault is resolved. Preserve registration keys.
 After downloading a later Release, run `sudo python3 install.py` in its
 extracted directory. The configuration and registration keys in
 `/etc/xa-mass-llm-worker/worker.json` are preserved.

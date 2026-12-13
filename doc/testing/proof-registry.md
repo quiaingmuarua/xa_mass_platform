@@ -334,6 +334,11 @@ physical effects. State and permission edge cases remain Android Host tests.
   The controlled run checks legacy registrations, restart with a removed status file, one Provider
   starting late and one replica disconnecting. Evidence includes the exercised JAR digest, admitted
   model properties, verified Worker IDs and observed terminals.
+- **Transparent reconnect.** With the SDK-backed Host, cut only gamma's physical route
+  in an isolated controlled run. Require a visible prefix, upstream cancellation, peer
+  completion, local and Runtime disconnect observations and a fresh execution with the
+  same Worker ID and process. Check the gateway Prepare count, relay connection count,
+  absence of replay and separate Redis witness in the [application evidence](../../xa-llm/acceptance/README.md#standalone-candidate).
 - **Standard deployment.** [Shared consumer proof](../../xa-llm/acceptance/README.md#standard-runtime-deployment)
   boots the verified Runtime ZIP with its packaged examples, ingress and Console.
   Check the Console's XA LLM routes and `configurationReadOnly` before the first turn.

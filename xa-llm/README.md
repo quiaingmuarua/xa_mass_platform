@@ -48,7 +48,9 @@ The Runtime can serve its application catalogs before that machine comes online.
 
 Start from this directory, including in a copy outside the platform checkout. Select a candidate
 Worker SDK ZIP and its `candidate.json` from the same Candidate Distribution Archives producer.
-Set `SDK_ZIP` and `CANDIDATE` to those paths. The SDK must supply `JavaWorker.openPreparation`.
+Set `SDK_ZIP` and `CANDIDATE` to those paths. Use a candidate SDK with
+`JavaWorker.createStreaming`, `WorkerStreamExecution.tryTrace` and `Snapshot.connectionState`.
+The published 4.20.0 SDK predates these additions. Verify the candidate by commit and archive digest.
 The published v4.19.0 SDK predates that API. Building takes Python 3.11+, Java 21, the Gradle
 wrapper shipped in the selected SDK and ordinary third-party Maven dependencies.
 
@@ -183,16 +185,28 @@ Provider endpoints use `http://127.0.0.1:<port>/v1/chat/completions` on the Host
 
 Each Provider independently waits for its first healthy `/health` response. Set `awaitHealth` to
 `false` for a caller-managed endpoint without that API. A later outage affects turns on that
-Provider. Each replica uses the transport's bounded reconnect policy, honors explicit Runtime
-cooldown and prepares again after closing its old connection. Disconnect cancels the old attempt.
+Provider. Each replica uses the [standard Java streaming Worker](../transport/java-worker/README.md#streaming-worker).
+Transient loss cancels the old attempt. The SDK reconnects to the prepared Endpoint without a
+second Prepare. Explicit cooldown schedules a fresh start after the Runtime deadline. The Host
+retries temporary Prepare failures within the default finite budget. Rejection or exhaustion
+stops that replica. No second reconnect loop runs in the Host.
 A Host process failure disconnects all its replicas.
+
+The [Chat Handler](worker-host/src/main/java/com/xa/mass/worker/javase/ChatStreamingHandler.java)
+registers the current HTTP Call's cancel action and emits text from the Provider's SSE.
+Replicas sharing a Provider share HTTP resources and keep separate one-shot calls. The SDK
+owns the physical Worker connection, the execution deadline, sequence and receipt. The
+four-argument launcher shares the same assembly. The application build checks the Host source
+boundary and verifies that its JAR embeds the SDK and Handler without the old socket implementation.
 
 Give each concurrently connected Host its own `hostKey` within the Runtime scope and Group.
 Keep that key, Provider IDs and replica order across restarts. Registration keys default to
 `<hostKey>/<providerId>/<ordinal>`, starting at one. Preview supplies its existing per-replica
 `clientWorkerKeys` to preserve registered IDs. Runtime returns the ID and current endpoint at
 every Prepare. The atomic `statusFile` records each key, model, ID and local connection state.
-`socket_open` precedes verified Runtime admission. Removing this file leaves identity intact.
+`socket_open` means the SDK locally accepted Identify on the open socket. `disconnected`
+records observed physical loss. Verify admission and model properties independently on the Runtime.
+Removing this file leaves identity intact.
 File paths resolve relative to the configuration. Keep that directory private. `apiKeys` can be
 one bearer string or one string per replica in order. Omit it to send no Provider Authorization
 header. These model keys never authenticate Worker registration. Separate machines can

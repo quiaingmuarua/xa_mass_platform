@@ -18,6 +18,8 @@ Python 客户端与 CLI 归 [client](client/README.md)，图形调试入口归 w
 
 ## 两端部署
 
+Host 通过公开的 `JavaWorker.createStreaming()` 为每个逻辑副本注册业务 Handler。SDK 负责物理连接、保活、透明重连、取消投递、执行截止和回执。Host 负责启动副本、按明确冷却截止时间重新启动、等待模型就绪和发布本地快照。上游请求只能由 Handler 发起一次，取消动作绑定同一次 HTTP Call。新增业务阶段通过 `tryTrace()` 发送受控字段，发送方和接收方都要维护业务白名单。禁止在应用内另建 Worker WebSocket 或重放结果未知的请求。
+
 [部署输入和两端操作](deployment/README.md)由应用维护，Distribution 将其原样装入标准 Runtime ZIP。平台机用 consumer 配置增量启用应用，Boot 装配同一 JVM，Console 共用原登录和授权。资源机独立安装 Host 并主动连接平台 Worker 入口。应用负责模型与资源语义，平台管理用户、授权和网关，资源机保管注册凭据、模型地址及上游密钥。任何一端都不远程管理另一端进程。
 
 部署验收从标准 ZIP 启动，保留 Preview 的开发回归。核对两类制品时分开记录 Runtime 的 Server JAR 来源和 Preview 的候选 Host 来源。首次绑定、连接和属性可见是三个独立观测点。生产环境变更需要单独授权。

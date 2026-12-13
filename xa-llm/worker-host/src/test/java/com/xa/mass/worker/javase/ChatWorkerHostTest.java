@@ -9,7 +9,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.*;
-import java.util.concurrent.atomic.AtomicInteger;
+import com.xa.mass.worker.runtime.WorkerLifecycle;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ChatWorkerHostTest {
@@ -44,13 +44,12 @@ class ChatWorkerHostTest {
             Files.writeString(source, "xak_replacement");
             for (var replica : config.replicas()) {
                 var upstream = replica.upstream();
-                var credential = upstream.gatewayCredential();
-                var request = StreamingWorker.socketRequest(config.runtime(), URI.create("wss://worker.example/ws"), credential);
-                assertEquals("Bearer " + key, request.header("Authorization"));
-                assertThrows(IllegalArgumentException.class, () -> StreamingWorker.socketRequest(config.runtime(),
-                        URI.create("wss://worker.example:9443/ws"), credential));
+                var credential = config.credential();
+                assertEquals("Bearer " + key, credential.authorizationHeader());
+                assertThrows(IllegalArgumentException.class, () -> credential.validateEndpointUri(
+                        config.runtime(), URI.create("wss://worker.example:9443/ws")));
                 assertNull(upstream.request(payload, "turn").header("Authorization"));
-                assertFalse(upstream.properties().toString().contains(key));
+                assertFalse(upstream.toString().contains(key));
                 assertFalse(config.toString().contains(key));
             }
         }
@@ -58,9 +57,10 @@ class ChatWorkerHostTest {
         var provider = small();
         provider.put("apiKeys", "model-only");
         config.put("providers", Map.of("provider-a", provider));
-        var upstream = read(Jsons.toJson(config)).replicas().getFirst().upstream();
+        var parsed = read(Jsons.toJson(config));
+        var upstream = parsed.replicas().getFirst().upstream();
         assertEquals("Bearer model-only", upstream.request(payload, "turn").header("Authorization"));
-        assertEquals("Bearer xak_replacement", upstream.gatewayCredential().authorizationHeader());
+        assertEquals("Bearer xak_replacement", parsed.credential().authorizationHeader());
     }
 
     @Test void rejectsBadFilesAndNeverDowngradesProviderMode() throws Exception {
@@ -116,28 +116,41 @@ class ChatWorkerHostTest {
         }
         assertFalse(Files.exists(directory.resolve("status.json")));
     }
-    @Test void explicitCooldownAndStableConnectionsHaveIndependentRetryAccounting() throws Exception {
-        var calls = new AtomicInteger();
+
+    @Test void cooldownHasNoPrepareRetryCostAndRejectionDoesNotLoop() throws Exception {
         var states = new ArrayList<String>();
-        long[] deadline = {0};
-        var policy = TextMessageReconnectPolicy.of(2, Duration.ofMillis(1),Duration.ofMillis(10));
-        ChatWorkerHost.supervise(observer -> switch (calls.incrementAndGet()) {
-            case 1 -> new StreamingWorker.End(0, null);
-            case 2 -> { deadline[0] = System.currentTimeMillis() + 40; yield new StreamingWorker.End(0,deadline[0]); }
-            case 3 -> { assertTrue(System.currentTimeMillis() >= deadline[0]); yield new StreamingWorker.End(20_000_000,null); }
-            default -> throw new java.io.IOException();
-        }, (id, state) -> states.add(state), policy);
-        assertEquals(4,calls.get());
+        var policy = TextMessageReconnectPolicy.of(2, Duration.ofMillis(1), Duration.ofMillis(10));
+        var worker = new Starts(WorkerLifecycle.StopReason.UNAVAILABLE, WorkerLifecycle.StopReason.COOLDOWN,
+                WorkerLifecycle.StopReason.UNAVAILABLE);
+        ChatWorkerHost.runReplica(worker, (id, state) -> states.add(state), policy);
+        assertEquals(3, worker.starts);
         assertTrue(states.contains("cooldown"));
-        assertEquals("exhausted",states.getLast());
+        assertEquals("exhausted", states.getLast());
+        var rejected = new Starts(WorkerLifecycle.StopReason.REJECTED);
+        ChatWorkerHost.runReplica(rejected, (id, state) -> states.add(state), policy);
+        assertEquals("rejected", states.getLast());
+        assertEquals(1, rejected.starts);
     }
 
-    @Test void aStableSocketClosedForCooldownRestoresTheUnstableAttemptBudget() throws Exception {
-        var calls = new AtomicInteger();
-        var policy = TextMessageReconnectPolicy.of(2, Duration.ofMillis(1), Duration.ofMillis(10));
-        ChatWorkerHost.supervise(observer -> calls.incrementAndGet() == 2
-                ? new StreamingWorker.End(20_000_000, System.currentTimeMillis())
-                : new StreamingWorker.End(0, null), (id, state) -> {}, policy);
-        assertEquals(4, calls.get());
+    private static final class Starts implements WorkerLifecycle {
+        final StopReason[] reasons;
+        int starts;
+        Listener listener;
+        Snapshot current;
+        Long until;
+
+        Starts(StopReason... reasons) { this.reasons = reasons; }
+        @Override public void start() {
+            if (until != null) assertTrue(System.currentTimeMillis() >= until);
+            StopReason reason = reasons[starts++];
+            until = reason == StopReason.COOLDOWN ? System.currentTimeMillis() + 40 : null;
+            current = new Snapshot(State.STOPPED, null, null, null, reason, until);
+            listener.onSnapshot(current);
+        }
+        @Override public Snapshot snapshot() { return current; }
+        @Override public void addListener(Listener listener) { this.listener = listener; }
+        @Override public void removeListener(Listener listener) { this.listener = null; }
+        @Override public void stop() {}
+        @Override public void close() {}
     }
 }

@@ -91,6 +91,39 @@ class WorkerRunControllerTest {
     }
 
     @Test
+    void physicalObservationFollowsOnlyTheCurrentConnectionAndRun() throws Exception {
+        var networks = new RecordingClientCreator();
+        var controller = controller(new ScriptedPreparation(0), networks);
+        controller.start();
+        var first = networks.awaitClient(0);
+        assertEquals(WorkerLifecycle.ConnectionState.CONNECTING, controller.snapshot().connectionState());
+        class Route implements TextMessageClient.Connection {
+            boolean current = true;
+            @Override public boolean current() { return current; }
+            @Override public boolean send(String message, int budget) { return current; }
+        }
+        var old = new Route();
+        first.listener.onOpen(old);
+        assertEquals(WorkerLifecycle.ConnectionState.OPEN, controller.snapshot().connectionState());
+        old.current = false;
+        first.listener.onDisconnected(old);
+        assertEquals(WorkerLifecycle.ConnectionState.DISCONNECTED, controller.snapshot().connectionState());
+        first.listener.onOpen(new Route());
+        first.listener.onDisconnected(old);
+        assertEquals(WorkerLifecycle.ConnectionState.OPEN, controller.snapshot().connectionState());
+        first.terminate();
+        assertEquals(WorkerLifecycle.ConnectionState.EXHAUSTED, controller.snapshot().connectionState());
+        assertEquals(WorkerLifecycle.State.STOPPED, controller.snapshot().state());
+        controller.start();
+        var second = networks.awaitClient(1);
+        second.listener.onOpen(new Route());
+        first.terminate();
+        assertEquals(WorkerLifecycle.ConnectionState.OPEN, controller.snapshot().connectionState());
+        controller.close();
+        assertEquals(WorkerLifecycle.ConnectionState.UNOBSERVED, controller.snapshot().connectionState());
+    }
+
+    @Test
     void startSubmitsOnePreparationAndDuplicateIsIdempotent()
             throws Exception {
         BlockingPreparation preparation = new BlockingPreparation();
@@ -636,6 +669,8 @@ class WorkerRunControllerTest {
         private FakeTextMessageClient(RuntimeException startFailure) {
             this.startFailure = startFailure;
         }
+
+        @Override public boolean observesConnections() { return true; }
 
         @Override
         public void start(Listener value) {

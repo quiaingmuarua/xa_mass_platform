@@ -82,9 +82,19 @@
       "reason": "Chat admission and streaming still ship in the same JVM module."
     },
     {
-      "path": "xa-llm/worker-host/src/main/java/com/xa/mass/worker/javase/StreamingWorker.java",
+      "path": "xa-llm/worker-host/src/main/java/com/xa/mass/worker/javase/SseDataReader.java",
       "lanes": ["chat_provider", "jvm_contracts", "runtime_boundary"],
-      "reason": "Both the real Host and the Short SSE workload consume the same streaming Worker source."
+      "reason": "The application and Short SSE fixture share the bounded literal SSE decoder."
+    },
+    {
+      "path": "xa-llm/worker-host/src/main/java/com/xa/mass/worker/javase/ChatStreamingHandler.java",
+      "lanes": ["chat_provider", "jvm_contracts", "runtime_boundary"],
+      "reason": "The application Handler consumes SDK streaming and must preserve the Runtime delivery boundary."
+    },
+    {
+      "path": "xa-llm/acceptance/adapter_relay.py",
+      "lanes": ["chat_provider"],
+      "reason": "The controlled reconnect case cuts one live physical route in the candidate Host proof."
     },
     {
       "path": "xa-llm/worker-host/packaging/chat_host_release.py",
