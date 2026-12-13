@@ -70,7 +70,7 @@ GitHub CI 负责构建与 proof，主机消费已发布制品，不构建源码�
 | 入口 renderer | `deployment.json` 最近一次入口变更的 Release／commit／SHA、生成配置指纹 | 单独更新 renderer 不应把 Runtime 重标为其版本 |
 
 按实际已生效记录选择 renderer；不要从旧安装目录或历史排查段落推定当前版本。
-由同机模型切换到外置 Basic Host 的预检、恢复点和回退见 [4.20 升级约定](../../../distribution/server/RELEASE-4.20.md#release-preview-upgrade-from-418)。
+现有外置 Basic Host 与 Runtime 的双机升级见 [4.21 升级约定](../../../distribution/server/RELEASE-4.21.md#existing-external-basic-deployment)。首次从同机模型迁到外置 Host 的历史过程见 [4.20 升级约定](../../../distribution/server/RELEASE-4.20.md#release-preview-upgrade-from-418)。
 具体兼容与数据处理采用[目标 Release 契约](../../../distribution/server/README.md#xa-mass-server-runtime-distribution)（历史版本契约见 `distribution/server/RELEASE-*.md`）。
 已结束升级和测量的摘要见[带日期的证据](../capabilities.md#external-public-closeout)，不是实时状态表。
 

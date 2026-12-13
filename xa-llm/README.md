@@ -50,8 +50,8 @@ Start from this directory, including in a copy outside the platform checkout. Se
 Worker SDK ZIP and its `candidate.json` from the same Candidate Distribution Archives producer.
 Set `SDK_ZIP` and `CANDIDATE` to those paths. Use a candidate SDK with
 `JavaWorker.createStreaming`, `WorkerStreamExecution.tryTrace` and `Snapshot.connectionState`.
-The published 4.20.0 SDK predates these additions. Verify the candidate by commit and archive digest.
-The published v4.19.0 SDK predates that API. Building takes Python 3.11+, Java 21, the Gradle
+The 4.21 SDK includes these additions. Verify the candidate by commit and archive digest.
+Building takes Python 3.11+, Java 21, the Gradle
 wrapper shipped in the selected SDK and ordinary third-party Maven dependencies.
 
 ```sh
