@@ -12,11 +12,15 @@ import com.xa.mass.worker.runtime.WorkerPropertiesProvider;
 import com.xa.mass.worker.runtime.WorkerRunController;
 
 import java.net.URI;
+import java.time.Duration;
 import java.util.Collection;
 import java.util.Objects;
 
 /** Assembles one Java Worker against a caller-owned platform. */
 final class JavaWorkerAssembly {
+
+    // Streaming handlers leave the WebSocket reader available to process Pong.
+    private static final Duration STREAM_PING_INTERVAL = Duration.ofSeconds(20);
 
     private JavaWorkerAssembly() {
     }
@@ -101,7 +105,8 @@ final class JavaWorkerAssembly {
                                 options.requestTimeout(),
                                 options.reconnectPolicy(),
                                 runtimeApiBaseUrl,
-                                options.gatewayCredential()
+                                options.gatewayCredential(),
+                                stream == null ? Duration.ZERO : STREAM_PING_INTERVAL
                         ),
                         dispatcher,
                         liveProperties,

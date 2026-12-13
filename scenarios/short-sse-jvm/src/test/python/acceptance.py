@@ -202,8 +202,14 @@ class World:
         proc = self.launch([JAVA, "-Xmx128m", "-XX:ActiveProcessorCount=2", "-cp", os.environ["SHORT_SSE_WORKER_CP"],
                 "com.xa.mass.worker.javase.ShortSseWorker", f"http://127.0.0.1:{self.port}", GROUP,
                 key, f"http://127.0.0.1:{self.origin}", str(ready)], "worker-" + key)
-        eventually(lambda: self.alive(proc) and ready.is_file(), "Worker failed to bind", 20)
-        wid = json.loads(ready.read_text())["workerId"]
+        def published_id():
+            self.alive(proc)
+            try:
+                return json.loads(ready.read_text(encoding="utf-8"))["workerId"]
+            except (FileNotFoundError, PermissionError):
+                # On Windows the atomic rename can be visible before the writer releases its handle.
+                return None
+        wid = eventually(published_id, "Worker identity was not readable", 20)
         def hot():
             states = self.api("POST", f"/api/v1/runtime-view/worker-groups/{GROUP}/workers:scheduling-observe", [wid])
             return states["statesByWorkerId"].get(wid) in ("held-hot", "hot-score-overdue")

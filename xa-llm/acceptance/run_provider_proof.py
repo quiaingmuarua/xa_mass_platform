@@ -602,8 +602,10 @@ def recovery_turn(chat, control, model, allowed, marker, observations):
         turn = chat.turn(model, [user_message(prompt)], failures=() if available else ("execution", "deadline"))
         observations.append(dict(model=model, readyCandidates=len(available), **turn))
         if turn["outcome"] == "complete":
-            require(turn["workerId"] in allowed and control.await_state(prompt, "completed")["requests"] == 1,
+            requests = control.await_state(prompt, "completed")["requests"]
+            require(turn["workerId"] in allowed and requests == 1,
                     "Recovery execution lacks its single expected upstream request or correct Worker")
+            turn["providerRequests"] = requests
             return turn
         require(set(turn["trace"]) == {"admitted"} and turn["chunks"] == 0 and not control.receipt(prompt),
                 "An in-flight recovery execution ended unexpectedly")
@@ -713,26 +715,133 @@ def provider_lifecycle(chat, controls, marker, result):
                 and key not in json.dumps(result), "Private access key appeared in Host diagnostics")
 
 
+def gateway_prepares(chat):
+    gateway, *_ = chat.provider_access
+    access = Path(gateway.config.state_directory) / "access.log"
+    return sum(b" POST /api/v1/worker-groups/chat-workers/workers:prepare " in line
+               for line in access.read_bytes().splitlines())
+
+
+def route_lost(chat, worker_id):
+    rows = json.loads(chat.host.status.read_text())["replicas"]
+    return any(r["workerId"] == worker_id and r["state"] == "disconnected" for r in rows) \
+        and not chat.run.network_connected([worker_id])
+
+
+def check_silent_loss(observation):
+    """A timeout in the relay, an explicit shutdown or an Adapter close cannot prove detection."""
+    require(observation.get("firstEndFrom") == "gateway" and observation["firstEnd"] in ("eof", "read-error"),
+            "The gateway side did not end the original tunnel")
+    received, dropped = observation["receivedBytes"], observation["droppedBytes"]
+    require(received["upstream"] > 0, "No Worker traffic during silent loss")
+    if observation["mode"] == "drop-downstream":
+        require(dropped["upstream"] == 0 and dropped["downstream"] == received["downstream"] > 0,
+                "No isolated downstream loss observed")
+    else:
+        # No Pong is expected if the Ping itself was swallowed.
+        require(observation["mode"] == "blackhole" and dropped == received,
+                "The original tunnel forwarded traffic during the blackhole")
+
+
+def connection_liveness(chat, controls, marker, mode, evidence):
+    host, run, relay = chat.host, chat.run, chat.relay
+    child, = host.processes
+    original = dict(run.chat_workers)
+    before = gateway_prepares(chat)
+    require(before == 3 and relay.connections == 3, "Expected three original physical routes and Prepares")
+    evidence.update(originalWorkerIds=original, preparesBefore=before, connectionsBefore=relay.connections)
+    started = relay.observe(mode)
+
+    def elapsed():
+        return round(1000 * (time.monotonic() - started))
+
+    def turn(model):
+        prompt = marker + " " + mode + " " + model
+        outcome = chat.turn(model, [user_message(prompt)], failures=())
+        requests = controls[model].await_state(prompt, "completed")["requests"]
+        require(requests == 1, "Expected exactly one controlled Provider request")
+        return dict(outcome, providerRequests=requests, observedAtMillis=elapsed())
+
+    try:
+        if mode == "idle":
+            # No Chat, management or readiness traffic during this window.
+            require(not relay.ended.wait(65), "Healthy idle tunnel disconnected")
+            evidence["idleMillis"] = elapsed()
+            evidence["relay"] = relay.evidence()
+            require(min(evidence["relay"]["receivedBytes"].values()) > 0,
+                    "No bidirectional traffic on the idle route")
+            require(relay.connections == 3 and run.network_connected(list(original.values())),
+                    "A healthy connection was replaced during idle")
+            evidence["turns"] = {model: turn(model) for model in (MODEL, LARGE_MODEL)}
+        else:
+            # Never submit a request to the affected Worker to trigger detection.
+            evidence["peer"] = turn(MODEL)
+            require(not relay.ended.is_set(), "Peer execution did not overlap the fault window")
+            require(relay.ended.wait(max(0, 60 - (time.monotonic() - started))),
+                    "Silent connection remained open for 60 seconds")
+            check_silent_loss(relay.evidence())
+            run.wait_for(lambda: route_lost(chat, original["gamma"]), max(0, 60 - (time.monotonic() - started)),
+                         "SDK disconnect and loss of original verified route")
+            evidence["lossObservedMillis"] = elapsed()
+            require(evidence["lossObservedMillis"] <= 60_000, "Silent disconnect exceeded detection budget")
+            run.chat_pool_epoch = chat.module.http(run.url, "/api/v1/runtime-view/worker-groups/chat-workers/pools:observe",
+                                                   {"poolName": "chat-model-target"})["observedAt"]
+            resumed = time.monotonic()
+            evidence["resumeMillis"] = elapsed()
+            relay.resume.set()
+
+            def verified():
+                evidence["verifiedMillis"] = elapsed()
+                require(time.monotonic() - resumed <= 30, "Replacement route verification exceeded 30 seconds")
+
+            require(host.connected(on_connected=verified) == original, "Recovery changed registered Worker IDs")
+            require(chat.await_properties() == evidence["modelByWorkerId"], "Recovery changed model attributes")
+            evidence["propertiesObservedMillis"] = elapsed()
+            evidence["recovered"] = recovery_turn(chat, controls[LARGE_MODEL], LARGE_MODEL, {original["gamma"]},
+                                                   marker + " " + mode, evidence.setdefault("recoveryTurns", []))
+            evidence["completedMillis"] = elapsed()
+            require(evidence["completedMillis"] - evidence["verifiedMillis"] <= 90_000,
+                    "No successful new execution within the recovery budget")
+    finally:
+        relay.resume.set()
+        evidence.setdefault("relay", relay.evidence())
+
+    after = gateway_prepares(chat)
+    evidence.update(preparesAfter=after, connectionsAfter=relay.connections,
+                    sameProcess=host.processes == [child] and child.poll() is None)
+    require(evidence["sameProcess"] and after == before, "Host restarted or submitted another Prepare")
+    require(relay.connections == (3 if mode == "idle" else 4) and relay.original_peers_intact(),
+            "Unexpected physical connection churn")
+    require(run.network_connected(list(original.values())), "Missing verified Worker after liveness case")
+    evidence["finalWorkerIds"] = dict(run.chat_workers)
+
+
+def liveness_cases(args, work, roots, keys, controls, marker, result):
+    identity = json.loads((args.candidate_host / "manifest.json").read_text(encoding="utf-8"))
+    summary = result["connectionLiveness"] = {"pingIntervalMillis": 20_000}
+    # Locally built Hosts can have an independent SDK receipt and no Preview producer.
+    for key in ("previewSha256", "gitCommit", "producerAttempt", "sdkArchiveSha256", "sdkProducerAttempt"):
+        if key in identity:
+            summary[key] = identity[key]
+    for case, mode in (("healthyIdle", "idle"), ("downstreamLoss", "drop-downstream"),
+                       ("bidirectionalLoss", "blackhole")):
+        result["stage"] = "liveness-" + mode
+        row = summary[case] = {"cleanup": False}
+        with reference_preview(args, work / mode, roots, keys, marker, row, reconnect_controls=controls) as chat:
+            require(row["hostJarSha256"] == result["hostJarSha256"] and row["serverSha256"] == result["serverSha256"],
+                    "Liveness fixture changed the candidate")
+            connection_liveness(chat, controls, marker, mode, row)
+        row.update(stage="complete", cleanup=True)
+
+
 def transparent_reconnect(chat, controls, marker, result):
     """Cut one physical route without touching the process, identity or Runtime connection control."""
     host, run, relay = chat.host, chat.run, chat.relay
-    gateway, *_ = chat.provider_access
     result["stage"] = "transparent-reconnect"
     evidence = result["transparentReconnect"] = {}
     current = dict(run.chat_workers)
     child, = host.processes
-    access = Path(gateway.config.state_directory) / "access.log"
-
-    def prepares():
-        return sum(b" POST /api/v1/worker-groups/chat-workers/workers:prepare " in line
-                   for line in access.read_bytes().splitlines())
-
-    def offline():
-        rows = json.loads(host.status.read_text())["replicas"]
-        return any(r["workerId"] == current["gamma"] and r["state"] == "disconnected" for r in rows) \
-            and not run.network_connected([current["gamma"]])
-
-    require(prepares() == 3, "Expected one Prepare per replica")
+    require(gateway_prepares(chat) == 3, "Expected one Prepare per replica")
     large, small = controls[LARGE_MODEL], controls[MODEL]
     prompt, peer = marker + " cut", marker + " peer"
     large.plan(prompt, holdAfterFirst=True)
@@ -754,7 +863,7 @@ def transparent_reconnect(chat, controls, marker, result):
             require(interrupted["outcome"] == "incomplete" and interrupted["chunks"] > 0 and
                     interrupted["trace"]["worker_bound"]["workerId"] == current["gamma"],
                     "The interrupted turn was not bound to gamma")
-            run.wait_for(offline, 5, "local disconnect and loss of the verified route")
+            run.wait_for(lambda: route_lost(chat, current["gamma"]), 5, "local disconnect and loss of the verified route")
             evidence["observedDisconnect"] = True
         finally:
             relay.resume.set()
@@ -768,7 +877,7 @@ def transparent_reconnect(chat, controls, marker, result):
                                           marker + " new", evidence.setdefault("turns", []))
     require(host.processes == [child] and child.poll() is None, "Host process changed during reconnect")
     require(large.receipt(prompt)["requests"] == 1, "Interrupted model request was replayed")
-    evidence.update(sameProcess=True, prepares=prepares(), connections=relay.connections, originalRequests=1)
+    evidence.update(sameProcess=True, prepares=gateway_prepares(chat), connections=relay.connections, originalRequests=1)
     require(evidence["prepares"] == 3 and relay.connections == 4, "Expected one replacement without another Prepare")
 
 
@@ -979,6 +1088,7 @@ def run_reference(args, result):
                 with reference_preview(args, work / "reconnect", roots, keys, marker, result,
                                        witness_name="reconnectRedis", reconnect_controls=controls) as chat:
                     transparent_reconnect(chat, controls, marker, result)
+                liveness_cases(args, work, roots, keys, controls, marker, result)
             with reference_preview(args, work / "steady", roots, keys, marker, result) as chat:
                 # One transition per scope, before the first request primes the model pools.
                 if args.candidate_host:

@@ -178,7 +178,7 @@ class JavaWorkerTcpKeepAliveTest {
         }).build();
     }
 
-    private static OkHttpClient socketHttp(TextMessageClient client) throws Exception {
+    static OkHttpClient socketHttp(TextMessageClient client) throws Exception {
         Object connector = field(client, "connector");
         for (Field captured : connector.getClass().getDeclaredFields()) {
             if (captured.getType() == OkHttpClient.class) {
@@ -189,7 +189,7 @@ class JavaWorkerTcpKeepAliveTest {
         throw new AssertionError("WebSocket connector has no OkHttp client");
     }
 
-    private static Object field(Object target, String name) throws Exception {
+    static Object field(Object target, String name) throws Exception {
         Field field = target.getClass().getDeclaredField(name);
         field.setAccessible(true);
         return field.get(target);

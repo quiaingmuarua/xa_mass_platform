@@ -33,9 +33,15 @@ def stage(archive, receipt, dest):
     for name, data in files.items():
         (dest / name).write_bytes(data)
     (dest / "SHA256SUMS").write_text("".join(f"{h}  {name}\n" for name, h in hashes.items()), encoding="ascii")
-    (dest / "manifest.json").write_text(json.dumps({"gitCommit": manifest["gitCommit"],
-        "previewSha256": verified["archiveSha256"], "producerAttempt": verified.get("producerAttempt"),
-        "sha256": hashes}, indent=2) + "\n", encoding="utf-8")
+    identity = {"gitCommit": manifest["gitCommit"], "previewSha256": verified["archiveSha256"],
+                "producerAttempt": verified.get("producerAttempt"), "sha256": hashes}
+    if "hostBuild" in verified:
+        origin = verified["hostBuild"]
+        if origin["sha256"] != hashes or origin["sdk"]["gitCommit"] != manifest["gitCommit"]:
+            raise ValueError("SDK build differs from the verified Preview Host")
+        identity["sdkArchiveSha256"] = origin["sdk"]["archiveSha256"]
+        identity["sdkProducerAttempt"] = origin["sdkProducerAttempt"]
+    (dest / "manifest.json").write_text(json.dumps(identity, indent=2) + "\n", encoding="utf-8")
 
 
 def worker_gateway(work, ports, fixture, *, basic=None, trusted_group="demo-sim", trusted_credentials=()):
