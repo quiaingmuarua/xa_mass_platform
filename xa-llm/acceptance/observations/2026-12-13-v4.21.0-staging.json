@@ -1,0 +1,4181 @@
+{
+  "observedAt": "2026-12-13T14:14:16.286379+00:00",
+  "publicAcceptance": "pending",
+  "release": "v4.21.0",
+  "commit": "49841db24e357f2deb917042a6073022e9c5cdb6",
+  "releaseId": 480452286,
+  "proof": {
+    "manualProofRunId": 49113362266,
+    "manualProofAttempt": 1,
+    "manualProofJobCount": 18,
+    "runtimeProducerAttempt": 1,
+    "chatProducerAttempt": 1,
+    "previewProducerAttempt": 1,
+    "chatConsumerAttempt": 1,
+    "manualProofStatus": "ready"
+  },
+  "draftRunId": 49116265405,
+  "runtime": {
+    "version": "4.21.0",
+    "commit": "49841db24e357f2deb917042a6073022e9c5cdb6",
+    "archiveSha256": "42e02f01b29fd5f6946dd092b2520b988c8ee9e5b5ffda22e9887d8bcfa27f92",
+    "jarSha256": "ccf79af7e854b1812245d1ad0c49a3ec9f24c81217bd26739dde9403dce85af3"
+  },
+  "host": {
+    "version": "4.21.0",
+    "commit": "49841db24e357f2deb917042a6073022e9c5cdb6",
+    "jarSha256": "0a32c17bcc740408da361236c6dd3184b6b25b5af8cd84863b844629acbe6236",
+    "images": {
+      "provider-a": "sha256:8485269a881c211d8c3c784a79823199843aeb9ed1e1a8ad7f6b25950279c60c",
+      "provider-b": "sha256:8f489d4a200d6ec6c76f6efdb837570e721f6979523dc909ed4490d44a2de0f7"
+    },
+    "socketCount": 3,
+    "models": {
+      "8bb5f270754011a2aeb88f25b2b8529d26a334bba82b46f4bfc3c4ecc5976bc6": "qwen3-0.6b",
+      "4f4c01a6ccdff6e72064ef9d83d98d4587711e6045431ae119cd4e797514569d": "qwen3-0.6b",
+      "4bdef17c308ad329c0d7cb490baf68d67ed6231f9e33dfbca6a3bf5ce4e16256": "qwen3-1.7b"
+    },
+    "authenticationMode": "basic",
+    "archiveSha256": "935fe1dfbd0555ce97f5ef628a95b697c15573f8be553b4aecdac2eb953a67ec"
+  },
+  "clientWheelSha256": "5a1a6bd61e1dbdac12132756f04a8c6c2c6cc1043a28f654209e9c4cbf68aed1",
+  "collectorCommit": "efcf01c082e169c2659e9bbd58eaa82fe576dc1f",
+  "before": {
+    "runtime": "4.20.0",
+    "host": "4.19.0",
+    "hostReportedOpen": 3,
+    "verifiedConnected": 0,
+    "hostRestartedOnce": true,
+    "turns": [
+      {
+        "case": "initial",
+        "turns": [
+          {
+            "model": "qwen3-0.6b",
+            "observedAt": "2026-12-13T12:42:36.541054+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "4f4c01a6ccdff6e72064ef9d83d98d4587711e6045431ae119cd4e797514569d",
+            "provider": "provider-a",
+            "terminal": "complete",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 140,
+              "upstream_started": 149,
+              "upstream_response": 198
+            },
+            "bindingMillis": 140,
+            "firstDataMillis": 1483,
+            "elapsedMillis": 1553,
+            "chunks": 2,
+            "bytes": 6,
+            "receiptVerified": true
+          }
+        ],
+        "peakProcessing": 0,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 32,
+          "qwen3-1.7b": 0
+        },
+        "interference": false,
+        "verifiedWork": true
+      },
+      {
+        "case": "initial",
+        "turns": [
+          {
+            "model": "qwen3-1.7b",
+            "observedAt": "2026-12-13T12:42:38.274512+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "4bdef17c308ad329c0d7cb490baf68d67ed6231f9e33dfbca6a3bf5ce4e16256",
+            "provider": "provider-b",
+            "terminal": "complete",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 140,
+              "upstream_started": 145,
+              "upstream_response": 191
+            },
+            "bindingMillis": 140,
+            "firstDataMillis": 1687,
+            "elapsedMillis": 1782,
+            "chunks": 1,
+            "bytes": 3,
+            "receiptVerified": true
+          }
+        ],
+        "peakProcessing": 0,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 0,
+          "qwen3-1.7b": 29
+        },
+        "interference": false,
+        "verifiedWork": true
+      }
+    ]
+  },
+  "startup": {
+    "originalIdsRestored": true,
+    "verifiedRoutes": 3,
+    "initialRecoveryCount": 3,
+    "initialActiveHot": 0,
+    "firstSample": {
+      "model": "qwen3-0.6b",
+      "observedAt": "2026-12-13T13:54:36.867702+00:00",
+      "stopRequested": false,
+      "admitted": true,
+      "workerIdSha256": null,
+      "provider": null,
+      "terminal": "execution",
+      "workerFailure": null,
+      "stages": {
+        "admitted": 2
+      },
+      "bindingMillis": null,
+      "firstDataMillis": null,
+      "elapsedMillis": 5702,
+      "chunks": 0,
+      "bytes": 0,
+      "receiptVerified": false
+    },
+    "postTurnMetricsFailure": "RemoteDisconnected",
+    "laterActiveHot": 3,
+    "newHostRestarts": 0
+  },
+  "main": {
+    "startedAt": "2026-12-13T13:56:36.210368+00:00",
+    "finishedAt": "2026-12-13T14:06:53.974514+00:00",
+    "idle": [
+      {
+        "case": "smallFirst",
+        "idleMillis": 65001,
+        "quiet": true,
+        "sameProcess": true,
+        "sameSockets": true
+      },
+      {
+        "case": "largeFirst",
+        "idleMillis": 65001,
+        "quiet": true,
+        "sameProcess": true,
+        "sameSockets": true
+      },
+      {
+        "case": "longIdle",
+        "idleMillis": 300001,
+        "quiet": false,
+        "sameProcess": true,
+        "sameSockets": true
+      }
+    ],
+    "batches": [
+      {
+        "case": "initial",
+        "turns": [
+          {
+            "model": "qwen3-0.6b",
+            "observedAt": "2026-12-13T13:56:41.408294+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "4f4c01a6ccdff6e72064ef9d83d98d4587711e6045431ae119cd4e797514569d",
+            "provider": "provider-a",
+            "terminal": "complete",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 293,
+              "upstream_started": 307,
+              "upstream_response": 348
+            },
+            "bindingMillis": 293,
+            "firstDataMillis": 1076,
+            "elapsedMillis": 1120,
+            "chunks": 1,
+            "bytes": 3,
+            "receiptVerified": true
+          }
+        ],
+        "peakProcessing": 0,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 30,
+          "qwen3-1.7b": 0
+        },
+        "interference": false,
+        "verifiedWork": true
+      },
+      {
+        "case": "initial",
+        "turns": [
+          {
+            "model": "qwen3-1.7b",
+            "observedAt": "2026-12-13T13:56:42.888494+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "4bdef17c308ad329c0d7cb490baf68d67ed6231f9e33dfbca6a3bf5ce4e16256",
+            "provider": "provider-b",
+            "terminal": "complete",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 166,
+              "upstream_started": 171,
+              "upstream_response": 213
+            },
+            "bindingMillis": 166,
+            "firstDataMillis": 1153,
+            "elapsedMillis": 1218,
+            "chunks": 1,
+            "bytes": 3,
+            "receiptVerified": true
+          }
+        ],
+        "peakProcessing": 0,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 0,
+          "qwen3-1.7b": 32
+        },
+        "interference": false,
+        "verifiedWork": true
+      },
+      {
+        "case": "smallFirst",
+        "turns": [
+          {
+            "model": "qwen3-0.6b",
+            "observedAt": "2026-12-13T13:57:56.067773+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "4f4c01a6ccdff6e72064ef9d83d98d4587711e6045431ae119cd4e797514569d",
+            "provider": "provider-a",
+            "terminal": "complete",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 215,
+              "upstream_started": 219,
+              "upstream_response": 260
+            },
+            "bindingMillis": 215,
+            "firstDataMillis": 1043,
+            "elapsedMillis": 1142,
+            "chunks": 2,
+            "bytes": 6,
+            "receiptVerified": true
+          }
+        ],
+        "peakProcessing": 0,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 32,
+          "qwen3-1.7b": 0
+        },
+        "interference": false,
+        "verifiedWork": true
+      },
+      {
+        "case": "smallFirst",
+        "turns": [
+          {
+            "model": "qwen3-1.7b",
+            "observedAt": "2026-12-13T13:57:57.528356+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "4bdef17c308ad329c0d7cb490baf68d67ed6231f9e33dfbca6a3bf5ce4e16256",
+            "provider": "provider-b",
+            "terminal": "complete",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 91,
+              "upstream_started": 96,
+              "upstream_response": 137
+            },
+            "bindingMillis": 91,
+            "firstDataMillis": 1034,
+            "elapsedMillis": 1140,
+            "chunks": 1,
+            "bytes": 3,
+            "receiptVerified": true
+          }
+        ],
+        "peakProcessing": 0,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 0,
+          "qwen3-1.7b": 27
+        },
+        "interference": false,
+        "verifiedWork": true
+      },
+      {
+        "case": "smallFirst",
+        "turns": [
+          {
+            "model": "qwen3-0.6b",
+            "observedAt": "2026-12-13T13:57:59.089004+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "8bb5f270754011a2aeb88f25b2b8529d26a334bba82b46f4bfc3c4ecc5976bc6",
+            "provider": "provider-a",
+            "terminal": "complete",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 45,
+              "upstream_started": 49,
+              "upstream_response": 90
+            },
+            "bindingMillis": 45,
+            "firstDataMillis": 877,
+            "elapsedMillis": 942,
+            "chunks": 2,
+            "bytes": 6,
+            "receiptVerified": true
+          }
+        ],
+        "peakProcessing": 0,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 30,
+          "qwen3-1.7b": 0
+        },
+        "interference": false,
+        "verifiedWork": true
+      },
+      {
+        "case": "smallFirst",
+        "turns": [
+          {
+            "model": "qwen3-1.7b",
+            "observedAt": "2026-12-13T13:58:00.400667+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "4bdef17c308ad329c0d7cb490baf68d67ed6231f9e33dfbca6a3bf5ce4e16256",
+            "provider": "provider-b",
+            "terminal": "complete",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 138,
+              "upstream_started": 142,
+              "upstream_response": 149
+            },
+            "bindingMillis": 138,
+            "firstDataMillis": 1105,
+            "elapsedMillis": 1182,
+            "chunks": 1,
+            "bytes": 3,
+            "receiptVerified": true
+          }
+        ],
+        "peakProcessing": 0,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 0,
+          "qwen3-1.7b": 27
+        },
+        "interference": false,
+        "verifiedWork": true
+      },
+      {
+        "case": "largeFirst",
+        "turns": [
+          {
+            "model": "qwen3-1.7b",
+            "observedAt": "2026-12-13T13:59:13.121012+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "4bdef17c308ad329c0d7cb490baf68d67ed6231f9e33dfbca6a3bf5ce4e16256",
+            "provider": "provider-b",
+            "terminal": "complete",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 264,
+              "upstream_started": 269,
+              "upstream_response": 309
+            },
+            "bindingMillis": 264,
+            "firstDataMillis": 1265,
+            "elapsedMillis": 1386,
+            "chunks": 1,
+            "bytes": 3,
+            "receiptVerified": true
+          }
+        ],
+        "peakProcessing": 0,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 0,
+          "qwen3-1.7b": 25
+        },
+        "interference": false,
+        "verifiedWork": true
+      },
+      {
+        "case": "largeFirst",
+        "turns": [
+          {
+            "model": "qwen3-0.6b",
+            "observedAt": "2026-12-13T13:59:14.829273+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "4f4c01a6ccdff6e72064ef9d83d98d4587711e6045431ae119cd4e797514569d",
+            "provider": "provider-a",
+            "terminal": "complete",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 57,
+              "upstream_started": 61,
+              "upstream_response": 103
+            },
+            "bindingMillis": 57,
+            "firstDataMillis": 822,
+            "elapsedMillis": 953,
+            "chunks": 1,
+            "bytes": 3,
+            "receiptVerified": true
+          }
+        ],
+        "peakProcessing": 0,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 30,
+          "qwen3-1.7b": 0
+        },
+        "interference": false,
+        "verifiedWork": true
+      },
+      {
+        "case": "largeFirst",
+        "turns": [
+          {
+            "model": "qwen3-1.7b",
+            "observedAt": "2026-12-13T13:59:16.220174+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "4bdef17c308ad329c0d7cb490baf68d67ed6231f9e33dfbca6a3bf5ce4e16256",
+            "provider": "provider-b",
+            "terminal": "complete",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 156,
+              "upstream_started": 160,
+              "upstream_response": 166
+            },
+            "bindingMillis": 156,
+            "firstDataMillis": 1091,
+            "elapsedMillis": 1246,
+            "chunks": 1,
+            "bytes": 3,
+            "receiptVerified": true
+          }
+        ],
+        "peakProcessing": 0,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 0,
+          "qwen3-1.7b": 30
+        },
+        "interference": false,
+        "verifiedWork": true
+      },
+      {
+        "case": "largeFirst",
+        "turns": [
+          {
+            "model": "qwen3-0.6b",
+            "observedAt": "2026-12-13T13:59:17.779699+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "8bb5f270754011a2aeb88f25b2b8529d26a334bba82b46f4bfc3c4ecc5976bc6",
+            "provider": "provider-a",
+            "terminal": "complete",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 40,
+              "upstream_started": 44,
+              "upstream_response": 85
+            },
+            "bindingMillis": 40,
+            "firstDataMillis": 782,
+            "elapsedMillis": 943,
+            "chunks": 2,
+            "bytes": 6,
+            "receiptVerified": true
+          }
+        ],
+        "peakProcessing": 0,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 28,
+          "qwen3-1.7b": 0
+        },
+        "interference": false,
+        "verifiedWork": true
+      },
+      {
+        "case": "longIdle",
+        "turns": [
+          {
+            "model": "qwen3-0.6b",
+            "observedAt": "2026-12-13T14:04:26.032809+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "8bb5f270754011a2aeb88f25b2b8529d26a334bba82b46f4bfc3c4ecc5976bc6",
+            "provider": "provider-a",
+            "terminal": "complete",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 147,
+              "upstream_started": 151,
+              "upstream_response": 193
+            },
+            "bindingMillis": 147,
+            "firstDataMillis": 993,
+            "elapsedMillis": 1076,
+            "chunks": 2,
+            "bytes": 6,
+            "receiptVerified": true
+          }
+        ],
+        "peakProcessing": 0,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 30,
+          "qwen3-1.7b": 0
+        },
+        "interference": false,
+        "verifiedWork": true
+      },
+      {
+        "case": "longIdle",
+        "turns": [
+          {
+            "model": "qwen3-1.7b",
+            "observedAt": "2026-12-13T14:04:27.602196+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "4bdef17c308ad329c0d7cb490baf68d67ed6231f9e33dfbca6a3bf5ce4e16256",
+            "provider": "provider-b",
+            "terminal": "complete",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 101,
+              "upstream_started": 105,
+              "upstream_response": 145
+            },
+            "bindingMillis": 101,
+            "firstDataMillis": 1112,
+            "elapsedMillis": 1166,
+            "chunks": 1,
+            "bytes": 3,
+            "receiptVerified": true
+          }
+        ],
+        "peakProcessing": 0,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 0,
+          "qwen3-1.7b": 30
+        },
+        "interference": false,
+        "verifiedWork": true
+      },
+      {
+        "case": "longIdle",
+        "turns": [
+          {
+            "model": "qwen3-0.6b",
+            "observedAt": "2026-12-13T14:04:29.243011+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "4f4c01a6ccdff6e72064ef9d83d98d4587711e6045431ae119cd4e797514569d",
+            "provider": "provider-a",
+            "terminal": "complete",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 62,
+              "upstream_started": 66,
+              "upstream_response": 107
+            },
+            "bindingMillis": 62,
+            "firstDataMillis": 839,
+            "elapsedMillis": 924,
+            "chunks": 1,
+            "bytes": 3,
+            "receiptVerified": true
+          }
+        ],
+        "peakProcessing": 0,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 29,
+          "qwen3-1.7b": 0
+        },
+        "interference": false,
+        "verifiedWork": true
+      },
+      {
+        "case": "longIdle",
+        "turns": [
+          {
+            "model": "qwen3-1.7b",
+            "observedAt": "2026-12-13T14:04:30.587081+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "4bdef17c308ad329c0d7cb490baf68d67ed6231f9e33dfbca6a3bf5ce4e16256",
+            "provider": "provider-b",
+            "terminal": "complete",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 122,
+              "upstream_started": 126,
+              "upstream_response": 133
+            },
+            "bindingMillis": 122,
+            "firstDataMillis": 1019,
+            "elapsedMillis": 1112,
+            "chunks": 1,
+            "bytes": 3,
+            "receiptVerified": true
+          }
+        ],
+        "peakProcessing": 0,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 0,
+          "qwen3-1.7b": 29
+        },
+        "interference": false,
+        "verifiedWork": true
+      },
+      {
+        "case": "active",
+        "turns": [
+          {
+            "model": "qwen3-0.6b",
+            "observedAt": "2026-12-13T14:04:32.176804+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "8bb5f270754011a2aeb88f25b2b8529d26a334bba82b46f4bfc3c4ecc5976bc6",
+            "provider": "provider-a",
+            "terminal": "complete",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 161,
+              "upstream_started": 165,
+              "upstream_response": 206
+            },
+            "bindingMillis": 161,
+            "firstDataMillis": 926,
+            "elapsedMillis": 1008,
+            "chunks": 2,
+            "bytes": 6,
+            "receiptVerified": true
+          }
+        ],
+        "peakProcessing": 0,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 28,
+          "qwen3-1.7b": 0
+        },
+        "interference": false,
+        "verifiedWork": true
+      },
+      {
+        "case": "active",
+        "turns": [
+          {
+            "model": "qwen3-0.6b",
+            "observedAt": "2026-12-13T14:04:33.655685+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "4f4c01a6ccdff6e72064ef9d83d98d4587711e6045431ae119cd4e797514569d",
+            "provider": "provider-a",
+            "terminal": "complete",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 102,
+              "upstream_started": 106,
+              "upstream_response": 122
+            },
+            "bindingMillis": 102,
+            "firstDataMillis": 928,
+            "elapsedMillis": 1073,
+            "chunks": 2,
+            "bytes": 6,
+            "receiptVerified": true
+          }
+        ],
+        "peakProcessing": 0,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 28,
+          "qwen3-1.7b": 0
+        },
+        "interference": false,
+        "verifiedWork": true
+      },
+      {
+        "case": "active",
+        "turns": [
+          {
+            "model": "qwen3-0.6b",
+            "observedAt": "2026-12-13T14:04:35.159196+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "8bb5f270754011a2aeb88f25b2b8529d26a334bba82b46f4bfc3c4ecc5976bc6",
+            "provider": "provider-a",
+            "terminal": "complete",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 90,
+              "upstream_started": 93,
+              "upstream_response": 100
+            },
+            "bindingMillis": 90,
+            "firstDataMillis": 842,
+            "elapsedMillis": 947,
+            "chunks": 2,
+            "bytes": 6,
+            "receiptVerified": true
+          }
+        ],
+        "peakProcessing": 0,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 30,
+          "qwen3-1.7b": 0
+        },
+        "interference": false,
+        "verifiedWork": true
+      },
+      {
+        "case": "active",
+        "turns": [
+          {
+            "model": "qwen3-0.6b",
+            "observedAt": "2026-12-13T14:04:36.538377+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "4f4c01a6ccdff6e72064ef9d83d98d4587711e6045431ae119cd4e797514569d",
+            "provider": "provider-a",
+            "terminal": "complete",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 114,
+              "upstream_started": 118,
+              "upstream_response": 132
+            },
+            "bindingMillis": 114,
+            "firstDataMillis": 903,
+            "elapsedMillis": 992,
+            "chunks": 2,
+            "bytes": 6,
+            "receiptVerified": true
+          }
+        ],
+        "peakProcessing": 0,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 28,
+          "qwen3-1.7b": 0
+        },
+        "interference": false,
+        "verifiedWork": true
+      },
+      {
+        "case": "active",
+        "turns": [
+          {
+            "model": "qwen3-0.6b",
+            "observedAt": "2026-12-13T14:04:37.973459+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "8bb5f270754011a2aeb88f25b2b8529d26a334bba82b46f4bfc3c4ecc5976bc6",
+            "provider": "provider-a",
+            "terminal": "complete",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 104,
+              "upstream_started": 108,
+              "upstream_response": 116
+            },
+            "bindingMillis": 104,
+            "firstDataMillis": 935,
+            "elapsedMillis": 1033,
+            "chunks": 1,
+            "bytes": 3,
+            "receiptVerified": true
+          }
+        ],
+        "peakProcessing": 0,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 29,
+          "qwen3-1.7b": 0
+        },
+        "interference": false,
+        "verifiedWork": true
+      },
+      {
+        "case": "active",
+        "turns": [
+          {
+            "model": "qwen3-0.6b",
+            "observedAt": "2026-12-13T14:04:39.379276+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "4f4c01a6ccdff6e72064ef9d83d98d4587711e6045431ae119cd4e797514569d",
+            "provider": "provider-a",
+            "terminal": "complete",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 114,
+              "upstream_started": 118,
+              "upstream_response": 127
+            },
+            "bindingMillis": 114,
+            "firstDataMillis": 930,
+            "elapsedMillis": 1001,
+            "chunks": 1,
+            "bytes": 3,
+            "receiptVerified": true
+          }
+        ],
+        "peakProcessing": 0,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 28,
+          "qwen3-1.7b": 0
+        },
+        "interference": false,
+        "verifiedWork": true
+      },
+      {
+        "case": "active",
+        "turns": [
+          {
+            "model": "qwen3-0.6b",
+            "observedAt": "2026-12-13T14:04:40.752596+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "8bb5f270754011a2aeb88f25b2b8529d26a334bba82b46f4bfc3c4ecc5976bc6",
+            "provider": "provider-a",
+            "terminal": "complete",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 208,
+              "upstream_started": 212,
+              "upstream_response": 225
+            },
+            "bindingMillis": 208,
+            "firstDataMillis": 997,
+            "elapsedMillis": 1066,
+            "chunks": 1,
+            "bytes": 3,
+            "receiptVerified": true
+          }
+        ],
+        "peakProcessing": 0,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 30,
+          "qwen3-1.7b": 0
+        },
+        "interference": false,
+        "verifiedWork": true
+      },
+      {
+        "case": "active",
+        "turns": [
+          {
+            "model": "qwen3-0.6b",
+            "observedAt": "2026-12-13T14:04:42.261111+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "4f4c01a6ccdff6e72064ef9d83d98d4587711e6045431ae119cd4e797514569d",
+            "provider": "provider-a",
+            "terminal": "complete",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 201,
+              "upstream_started": 205,
+              "upstream_response": 221
+            },
+            "bindingMillis": 201,
+            "firstDataMillis": 978,
+            "elapsedMillis": 1006,
+            "chunks": 1,
+            "bytes": 3,
+            "receiptVerified": true
+          }
+        ],
+        "peakProcessing": 0,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 29,
+          "qwen3-1.7b": 0
+        },
+        "interference": false,
+        "verifiedWork": true
+      },
+      {
+        "case": "active",
+        "turns": [
+          {
+            "model": "qwen3-0.6b",
+            "observedAt": "2026-12-13T14:04:43.648242+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "8bb5f270754011a2aeb88f25b2b8529d26a334bba82b46f4bfc3c4ecc5976bc6",
+            "provider": "provider-a",
+            "terminal": "complete",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 131,
+              "upstream_started": 134,
+              "upstream_response": 149
+            },
+            "bindingMillis": 131,
+            "firstDataMillis": 939,
+            "elapsedMillis": 999,
+            "chunks": 1,
+            "bytes": 3,
+            "receiptVerified": true
+          }
+        ],
+        "peakProcessing": 0,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 30,
+          "qwen3-1.7b": 0
+        },
+        "interference": false,
+        "verifiedWork": true
+      },
+      {
+        "case": "active",
+        "turns": [
+          {
+            "model": "qwen3-0.6b",
+            "observedAt": "2026-12-13T14:04:45.076020+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "4f4c01a6ccdff6e72064ef9d83d98d4587711e6045431ae119cd4e797514569d",
+            "provider": "provider-a",
+            "terminal": "complete",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 159,
+              "upstream_started": 162,
+              "upstream_response": 185
+            },
+            "bindingMillis": 159,
+            "firstDataMillis": 879,
+            "elapsedMillis": 1040,
+            "chunks": 2,
+            "bytes": 6,
+            "receiptVerified": true
+          }
+        ],
+        "peakProcessing": 0,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 27,
+          "qwen3-1.7b": 0
+        },
+        "interference": false,
+        "verifiedWork": true
+      },
+      {
+        "case": "active",
+        "turns": [
+          {
+            "model": "qwen3-0.6b",
+            "observedAt": "2026-12-13T14:04:46.503999+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "8bb5f270754011a2aeb88f25b2b8529d26a334bba82b46f4bfc3c4ecc5976bc6",
+            "provider": "provider-a",
+            "terminal": "complete",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 134,
+              "upstream_started": 138,
+              "upstream_response": 179
+            },
+            "bindingMillis": 134,
+            "firstDataMillis": 914,
+            "elapsedMillis": 1056,
+            "chunks": 2,
+            "bytes": 6,
+            "receiptVerified": true
+          }
+        ],
+        "peakProcessing": 0,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 27,
+          "qwen3-1.7b": 0
+        },
+        "interference": false,
+        "verifiedWork": true
+      },
+      {
+        "case": "active",
+        "turns": [
+          {
+            "model": "qwen3-0.6b",
+            "observedAt": "2026-12-13T14:04:47.998859+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "4f4c01a6ccdff6e72064ef9d83d98d4587711e6045431ae119cd4e797514569d",
+            "provider": "provider-a",
+            "terminal": "complete",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 181,
+              "upstream_started": 185,
+              "upstream_response": 226
+            },
+            "bindingMillis": 181,
+            "firstDataMillis": 978,
+            "elapsedMillis": 1107,
+            "chunks": 2,
+            "bytes": 6,
+            "receiptVerified": true
+          }
+        ],
+        "peakProcessing": 0,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 29,
+          "qwen3-1.7b": 0
+        },
+        "interference": false,
+        "verifiedWork": true
+      },
+      {
+        "case": "active",
+        "turns": [
+          {
+            "model": "qwen3-0.6b",
+            "observedAt": "2026-12-13T14:04:49.526185+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "8bb5f270754011a2aeb88f25b2b8529d26a334bba82b46f4bfc3c4ecc5976bc6",
+            "provider": "provider-a",
+            "terminal": "complete",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 179,
+              "upstream_started": 183,
+              "upstream_response": 195
+            },
+            "bindingMillis": 179,
+            "firstDataMillis": 1008,
+            "elapsedMillis": 1136,
+            "chunks": 2,
+            "bytes": 6,
+            "receiptVerified": true
+          }
+        ],
+        "peakProcessing": 0,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 30,
+          "qwen3-1.7b": 0
+        },
+        "interference": false,
+        "verifiedWork": true
+      },
+      {
+        "case": "active",
+        "turns": [
+          {
+            "model": "qwen3-0.6b",
+            "observedAt": "2026-12-13T14:04:51.157835+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "4f4c01a6ccdff6e72064ef9d83d98d4587711e6045431ae119cd4e797514569d",
+            "provider": "provider-a",
+            "terminal": "complete",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 103,
+              "upstream_started": 107,
+              "upstream_response": 126
+            },
+            "bindingMillis": 103,
+            "firstDataMillis": 830,
+            "elapsedMillis": 881,
+            "chunks": 1,
+            "bytes": 3,
+            "receiptVerified": true
+          }
+        ],
+        "peakProcessing": 0,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 27,
+          "qwen3-1.7b": 0
+        },
+        "interference": false,
+        "verifiedWork": true
+      },
+      {
+        "case": "active",
+        "turns": [
+          {
+            "model": "qwen3-0.6b",
+            "observedAt": "2026-12-13T14:04:52.453647+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "8bb5f270754011a2aeb88f25b2b8529d26a334bba82b46f4bfc3c4ecc5976bc6",
+            "provider": "provider-a",
+            "terminal": "complete",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 84,
+              "upstream_started": 87,
+              "upstream_response": 108
+            },
+            "bindingMillis": 84,
+            "firstDataMillis": 734,
+            "elapsedMillis": 850,
+            "chunks": 2,
+            "bytes": 6,
+            "receiptVerified": true
+          }
+        ],
+        "peakProcessing": 0,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 28,
+          "qwen3-1.7b": 0
+        },
+        "interference": false,
+        "verifiedWork": true
+      },
+      {
+        "case": "active",
+        "turns": [
+          {
+            "model": "qwen3-0.6b",
+            "observedAt": "2026-12-13T14:04:53.729041+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "4f4c01a6ccdff6e72064ef9d83d98d4587711e6045431ae119cd4e797514569d",
+            "provider": "provider-a",
+            "terminal": "complete",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 166,
+              "upstream_started": 169,
+              "upstream_response": 191
+            },
+            "bindingMillis": 166,
+            "firstDataMillis": 927,
+            "elapsedMillis": 1035,
+            "chunks": 2,
+            "bytes": 6,
+            "receiptVerified": true
+          }
+        ],
+        "peakProcessing": 0,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 28,
+          "qwen3-1.7b": 0
+        },
+        "interference": false,
+        "verifiedWork": true
+      },
+      {
+        "case": "active",
+        "turns": [
+          {
+            "model": "qwen3-0.6b",
+            "observedAt": "2026-12-13T14:04:55.133251+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "8bb5f270754011a2aeb88f25b2b8529d26a334bba82b46f4bfc3c4ecc5976bc6",
+            "provider": "provider-a",
+            "terminal": "complete",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 122,
+              "upstream_started": 126,
+              "upstream_response": 140
+            },
+            "bindingMillis": 122,
+            "firstDataMillis": 883,
+            "elapsedMillis": 966,
+            "chunks": 2,
+            "bytes": 6,
+            "receiptVerified": true
+          }
+        ],
+        "peakProcessing": 0,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 27,
+          "qwen3-1.7b": 0
+        },
+        "interference": false,
+        "verifiedWork": true
+      },
+      {
+        "case": "active",
+        "turns": [
+          {
+            "model": "qwen3-0.6b",
+            "observedAt": "2026-12-13T14:04:56.522942+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "4f4c01a6ccdff6e72064ef9d83d98d4587711e6045431ae119cd4e797514569d",
+            "provider": "provider-a",
+            "terminal": "complete",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 126,
+              "upstream_started": 129,
+              "upstream_response": 135
+            },
+            "bindingMillis": 126,
+            "firstDataMillis": 964,
+            "elapsedMillis": 1066,
+            "chunks": 2,
+            "bytes": 6,
+            "receiptVerified": true
+          }
+        ],
+        "peakProcessing": 0,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 30,
+          "qwen3-1.7b": 0
+        },
+        "interference": false,
+        "verifiedWork": true
+      },
+      {
+        "case": "active",
+        "turns": [
+          {
+            "model": "qwen3-0.6b",
+            "observedAt": "2026-12-13T14:04:57.972817+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "8bb5f270754011a2aeb88f25b2b8529d26a334bba82b46f4bfc3c4ecc5976bc6",
+            "provider": "provider-a",
+            "terminal": "complete",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 122,
+              "upstream_started": 126,
+              "upstream_response": 139
+            },
+            "bindingMillis": 122,
+            "firstDataMillis": 861,
+            "elapsedMillis": 976,
+            "chunks": 2,
+            "bytes": 6,
+            "receiptVerified": true
+          }
+        ],
+        "peakProcessing": 0,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 29,
+          "qwen3-1.7b": 0
+        },
+        "interference": false,
+        "verifiedWork": true
+      },
+      {
+        "case": "active",
+        "turns": [
+          {
+            "model": "qwen3-0.6b",
+            "observedAt": "2026-12-13T14:04:59.273552+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "4f4c01a6ccdff6e72064ef9d83d98d4587711e6045431ae119cd4e797514569d",
+            "provider": "provider-a",
+            "terminal": "complete",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 77,
+              "upstream_started": 80,
+              "upstream_response": 99
+            },
+            "bindingMillis": 77,
+            "firstDataMillis": 818,
+            "elapsedMillis": 937,
+            "chunks": 2,
+            "bytes": 6,
+            "receiptVerified": true
+          }
+        ],
+        "peakProcessing": 0,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 28,
+          "qwen3-1.7b": 0
+        },
+        "interference": false,
+        "verifiedWork": true
+      },
+      {
+        "case": "active",
+        "turns": [
+          {
+            "model": "qwen3-0.6b",
+            "observedAt": "2026-12-13T14:05:00.587743+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "8bb5f270754011a2aeb88f25b2b8529d26a334bba82b46f4bfc3c4ecc5976bc6",
+            "provider": "provider-a",
+            "terminal": "complete",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 56,
+              "upstream_started": 60,
+              "upstream_response": 73
+            },
+            "bindingMillis": 56,
+            "firstDataMillis": 783,
+            "elapsedMillis": 874,
+            "chunks": 2,
+            "bytes": 6,
+            "receiptVerified": true
+          }
+        ],
+        "peakProcessing": 0,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 29,
+          "qwen3-1.7b": 0
+        },
+        "interference": false,
+        "verifiedWork": true
+      },
+      {
+        "case": "active",
+        "turns": [
+          {
+            "model": "qwen3-0.6b",
+            "observedAt": "2026-12-13T14:05:01.833966+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "4f4c01a6ccdff6e72064ef9d83d98d4587711e6045431ae119cd4e797514569d",
+            "provider": "provider-a",
+            "terminal": "complete",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 153,
+              "upstream_started": 157,
+              "upstream_response": 172
+            },
+            "bindingMillis": 153,
+            "firstDataMillis": 978,
+            "elapsedMillis": 1061,
+            "chunks": 2,
+            "bytes": 6,
+            "receiptVerified": true
+          }
+        ],
+        "peakProcessing": 0,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 28,
+          "qwen3-1.7b": 0
+        },
+        "interference": false,
+        "verifiedWork": true
+      },
+      {
+        "case": "coldPeer",
+        "turns": [
+          {
+            "model": "qwen3-1.7b",
+            "observedAt": "2026-12-13T14:05:03.328802+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "4bdef17c308ad329c0d7cb490baf68d67ed6231f9e33dfbca6a3bf5ce4e16256",
+            "provider": "provider-b",
+            "terminal": "complete",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 83,
+              "upstream_started": 86,
+              "upstream_response": 128
+            },
+            "bindingMillis": 83,
+            "firstDataMillis": 1053,
+            "elapsedMillis": 1131,
+            "chunks": 1,
+            "bytes": 3,
+            "receiptVerified": true
+          }
+        ],
+        "peakProcessing": 0,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 0,
+          "qwen3-1.7b": 28
+        },
+        "interference": false,
+        "verifiedWork": true
+      },
+      {
+        "case": "shared",
+        "turns": [
+          {
+            "model": "qwen3-0.6b",
+            "observedAt": "2026-12-13T14:05:04.893047+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "4f4c01a6ccdff6e72064ef9d83d98d4587711e6045431ae119cd4e797514569d",
+            "provider": "provider-a",
+            "terminal": "upstream_failed",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 163,
+              "upstream_started": 166,
+              "upstream_response": 376
+            },
+            "bindingMillis": 163,
+            "firstDataMillis": 1538,
+            "elapsedMillis": 5694,
+            "chunks": 146,
+            "bytes": 638,
+            "receiptVerified": false
+          },
+          {
+            "model": "qwen3-0.6b",
+            "observedAt": "2026-12-13T14:05:04.893848+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "8bb5f270754011a2aeb88f25b2b8529d26a334bba82b46f4bfc3c4ecc5976bc6",
+            "provider": "provider-a",
+            "terminal": "upstream_failed",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 143,
+              "upstream_started": 146,
+              "upstream_response": 356
+            },
+            "bindingMillis": 143,
+            "firstDataMillis": 1534,
+            "elapsedMillis": 5669,
+            "chunks": 141,
+            "bytes": 566,
+            "receiptVerified": false
+          }
+        ],
+        "peakProcessing": 2,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 83,
+          "qwen3-1.7b": 0
+        },
+        "interference": false,
+        "verifiedWork": true,
+        "overlap": "observed"
+      },
+      {
+        "case": "mixed",
+        "turns": [
+          {
+            "model": "qwen3-0.6b",
+            "observedAt": "2026-12-13T14:05:11.291137+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "4f4c01a6ccdff6e72064ef9d83d98d4587711e6045431ae119cd4e797514569d",
+            "provider": "provider-a",
+            "terminal": "complete",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 127,
+              "upstream_started": 130,
+              "upstream_response": 231
+            },
+            "bindingMillis": 127,
+            "firstDataMillis": 1210,
+            "elapsedMillis": 5627,
+            "chunks": 234,
+            "bytes": 1043,
+            "receiptVerified": true
+          },
+          {
+            "model": "qwen3-1.7b",
+            "observedAt": "2026-12-13T14:05:11.291545+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "4bdef17c308ad329c0d7cb490baf68d67ed6231f9e33dfbca6a3bf5ce4e16256",
+            "provider": "provider-b",
+            "terminal": "upstream_failed",
+            "workerFailure": "upstream_io",
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 124,
+              "upstream_started": 128,
+              "worker_failure": 168
+            },
+            "bindingMillis": 124,
+            "firstDataMillis": null,
+            "elapsedMillis": 978,
+            "chunks": 0,
+            "bytes": 0,
+            "receiptVerified": false
+          }
+        ],
+        "peakProcessing": 1,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 42,
+          "qwen3-1.7b": 0
+        },
+        "interference": false,
+        "verifiedWork": false,
+        "overlap": "not_observed"
+      },
+      {
+        "case": "stopPeer",
+        "turns": [
+          {
+            "model": "qwen3-0.6b",
+            "observedAt": "2026-12-13T14:05:17.502150+00:00",
+            "stopRequested": true,
+            "admitted": true,
+            "stopAfterBytes": 1,
+            "stopMillis": 1217,
+            "workerIdSha256": "4f4c01a6ccdff6e72064ef9d83d98d4587711e6045431ae119cd4e797514569d",
+            "provider": "provider-a",
+            "terminal": "cancelled",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 109,
+              "upstream_started": 112,
+              "upstream_response": 139
+            },
+            "bindingMillis": 109,
+            "firstDataMillis": 1217,
+            "elapsedMillis": 1932,
+            "chunks": 33,
+            "bytes": 123,
+            "receiptVerified": false
+          },
+          {
+            "model": "qwen3-0.6b",
+            "observedAt": "2026-12-13T14:05:17.502609+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "8bb5f270754011a2aeb88f25b2b8529d26a334bba82b46f4bfc3c4ecc5976bc6",
+            "provider": "provider-a",
+            "terminal": "complete",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 26,
+              "upstream_started": 29,
+              "upstream_response": 165
+            },
+            "bindingMillis": 26,
+            "firstDataMillis": 1217,
+            "elapsedMillis": 1679,
+            "chunks": 14,
+            "bytes": 33,
+            "receiptVerified": true
+          }
+        ],
+        "peakProcessing": 2,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 70,
+          "qwen3-1.7b": 0
+        },
+        "interference": false,
+        "verifiedWork": true,
+        "overlap": "observed",
+        "batchIdleAfterStopMillis": 1165
+      },
+      {
+        "case": "stop",
+        "turns": [
+          {
+            "model": "qwen3-0.6b",
+            "observedAt": "2026-12-13T14:05:20.081562+00:00",
+            "stopRequested": true,
+            "admitted": true,
+            "stopAfterBytes": 1,
+            "stopMillis": 855,
+            "workerIdSha256": "8bb5f270754011a2aeb88f25b2b8529d26a334bba82b46f4bfc3c4ecc5976bc6",
+            "provider": "provider-a",
+            "terminal": "cancelled",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 54,
+              "upstream_started": 57,
+              "upstream_response": 96
+            },
+            "bindingMillis": 54,
+            "firstDataMillis": 855,
+            "elapsedMillis": 1535,
+            "chunks": 40,
+            "bytes": 134,
+            "receiptVerified": false
+          }
+        ],
+        "peakProcessing": 0,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 40,
+          "qwen3-1.7b": 0
+        },
+        "interference": false,
+        "verifiedWork": true,
+        "batchIdleAfterStopMillis": 913
+      },
+      {
+        "case": "afterStop",
+        "turns": [
+          {
+            "model": "qwen3-0.6b",
+            "observedAt": "2026-12-13T14:05:22.056285+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "4f4c01a6ccdff6e72064ef9d83d98d4587711e6045431ae119cd4e797514569d",
+            "provider": "provider-a",
+            "terminal": "complete",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 908,
+              "upstream_started": 911,
+              "upstream_response": 944
+            },
+            "bindingMillis": 908,
+            "firstDataMillis": 1675,
+            "elapsedMillis": 1776,
+            "chunks": 1,
+            "bytes": 3,
+            "receiptVerified": true
+          }
+        ],
+        "peakProcessing": 0,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 28,
+          "qwen3-1.7b": 0
+        },
+        "interference": false,
+        "verifiedWork": true
+      },
+      {
+        "case": "history",
+        "turns": [
+          {
+            "model": "qwen3-0.6b",
+            "observedAt": "2026-12-13T14:05:24.151127+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "4f4c01a6ccdff6e72064ef9d83d98d4587711e6045431ae119cd4e797514569d",
+            "provider": "provider-a",
+            "terminal": "complete",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 71,
+              "upstream_started": 74,
+              "upstream_response": 128
+            },
+            "bindingMillis": 71,
+            "firstDataMillis": 857,
+            "elapsedMillis": 1638,
+            "chunks": 43,
+            "bytes": 219,
+            "receiptVerified": true
+          }
+        ],
+        "peakProcessing": 0,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 27,
+          "qwen3-1.7b": 0
+        },
+        "interference": false,
+        "verifiedWork": true
+      },
+      {
+        "case": "followUp",
+        "turns": [
+          {
+            "model": "qwen3-1.7b",
+            "observedAt": "2026-12-13T14:05:26.173812+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "4bdef17c308ad329c0d7cb490baf68d67ed6231f9e33dfbca6a3bf5ce4e16256",
+            "provider": "provider-b",
+            "terminal": "complete",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 83,
+              "upstream_started": 86,
+              "upstream_response": 128
+            },
+            "bindingMillis": 83,
+            "firstDataMillis": 1673,
+            "elapsedMillis": 3099,
+            "chunks": 39,
+            "bytes": 207,
+            "receiptVerified": true
+          }
+        ],
+        "peakProcessing": 0,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 0,
+          "qwen3-1.7b": 96
+        },
+        "interference": false,
+        "verifiedWork": true
+      },
+      {
+        "case": "short",
+        "turns": [
+          {
+            "model": "qwen3-0.6b",
+            "observedAt": "2026-12-13T14:05:29.638176+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "8bb5f270754011a2aeb88f25b2b8529d26a334bba82b46f4bfc3c4ecc5976bc6",
+            "provider": "provider-a",
+            "terminal": "complete",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 132,
+              "upstream_started": 136,
+              "upstream_response": 177
+            },
+            "bindingMillis": 132,
+            "firstDataMillis": 894,
+            "elapsedMillis": 981,
+            "chunks": 1,
+            "bytes": 3,
+            "receiptVerified": true
+          }
+        ],
+        "peakProcessing": 0,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 29,
+          "qwen3-1.7b": 0
+        },
+        "interference": false,
+        "verifiedWork": true
+      },
+      {
+        "case": "short",
+        "turns": [
+          {
+            "model": "qwen3-1.7b",
+            "observedAt": "2026-12-13T14:05:31.043018+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "4bdef17c308ad329c0d7cb490baf68d67ed6231f9e33dfbca6a3bf5ce4e16256",
+            "provider": "provider-b",
+            "terminal": "complete",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 112,
+              "upstream_started": 116,
+              "upstream_response": 154
+            },
+            "bindingMillis": 112,
+            "firstDataMillis": 1047,
+            "elapsedMillis": 1169,
+            "chunks": 1,
+            "bytes": 3,
+            "receiptVerified": true
+          }
+        ],
+        "peakProcessing": 0,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 0,
+          "qwen3-1.7b": 28
+        },
+        "interference": false,
+        "verifiedWork": true
+      },
+      {
+        "case": "short",
+        "turns": [
+          {
+            "model": "qwen3-0.6b",
+            "observedAt": "2026-12-13T14:05:32.592382+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "4f4c01a6ccdff6e72064ef9d83d98d4587711e6045431ae119cd4e797514569d",
+            "provider": "provider-a",
+            "terminal": "complete",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 144,
+              "upstream_started": 147,
+              "upstream_response": 188
+            },
+            "bindingMillis": 144,
+            "firstDataMillis": 904,
+            "elapsedMillis": 946,
+            "chunks": 1,
+            "bytes": 3,
+            "receiptVerified": true
+          }
+        ],
+        "peakProcessing": 0,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 26,
+          "qwen3-1.7b": 0
+        },
+        "interference": false,
+        "verifiedWork": true
+      },
+      {
+        "case": "short",
+        "turns": [
+          {
+            "model": "qwen3-1.7b",
+            "observedAt": "2026-12-13T14:05:33.965150+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "4bdef17c308ad329c0d7cb490baf68d67ed6231f9e33dfbca6a3bf5ce4e16256",
+            "provider": "provider-b",
+            "terminal": "complete",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 107,
+              "upstream_started": 110,
+              "upstream_response": 117
+            },
+            "bindingMillis": 107,
+            "firstDataMillis": 1085,
+            "elapsedMillis": 1129,
+            "chunks": 1,
+            "bytes": 3,
+            "receiptVerified": true
+          }
+        ],
+        "peakProcessing": 0,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 0,
+          "qwen3-1.7b": 30
+        },
+        "interference": false,
+        "verifiedWork": true
+      },
+      {
+        "case": "short",
+        "turns": [
+          {
+            "model": "qwen3-0.6b",
+            "observedAt": "2026-12-13T14:05:35.564696+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "8bb5f270754011a2aeb88f25b2b8529d26a334bba82b46f4bfc3c4ecc5976bc6",
+            "provider": "provider-a",
+            "terminal": "complete",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 131,
+              "upstream_started": 134,
+              "upstream_response": 148
+            },
+            "bindingMillis": 131,
+            "firstDataMillis": 918,
+            "elapsedMillis": 1002,
+            "chunks": 1,
+            "bytes": 3,
+            "receiptVerified": true
+          }
+        ],
+        "peakProcessing": 0,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 27,
+          "qwen3-1.7b": 0
+        },
+        "interference": false,
+        "verifiedWork": true
+      },
+      {
+        "case": "short",
+        "turns": [
+          {
+            "model": "qwen3-1.7b",
+            "observedAt": "2026-12-13T14:05:37.001823+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "4bdef17c308ad329c0d7cb490baf68d67ed6231f9e33dfbca6a3bf5ce4e16256",
+            "provider": "provider-b",
+            "terminal": "complete",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 121,
+              "upstream_started": 124,
+              "upstream_response": 133
+            },
+            "bindingMillis": 121,
+            "firstDataMillis": 1090,
+            "elapsedMillis": 1233,
+            "chunks": 1,
+            "bytes": 3,
+            "receiptVerified": true
+          }
+        ],
+        "peakProcessing": 0,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 0,
+          "qwen3-1.7b": 28
+        },
+        "interference": false,
+        "verifiedWork": true
+      },
+      {
+        "case": "short",
+        "turns": [
+          {
+            "model": "qwen3-0.6b",
+            "observedAt": "2026-12-13T14:05:38.669170+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "4f4c01a6ccdff6e72064ef9d83d98d4587711e6045431ae119cd4e797514569d",
+            "provider": "provider-a",
+            "terminal": "complete",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 103,
+              "upstream_started": 106,
+              "upstream_response": 122
+            },
+            "bindingMillis": 103,
+            "firstDataMillis": 829,
+            "elapsedMillis": 932,
+            "chunks": 1,
+            "bytes": 3,
+            "receiptVerified": true
+          }
+        ],
+        "peakProcessing": 0,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 27,
+          "qwen3-1.7b": 0
+        },
+        "interference": false,
+        "verifiedWork": true
+      },
+      {
+        "case": "short",
+        "turns": [
+          {
+            "model": "qwen3-1.7b",
+            "observedAt": "2026-12-13T14:05:39.975500+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "4bdef17c308ad329c0d7cb490baf68d67ed6231f9e33dfbca6a3bf5ce4e16256",
+            "provider": "provider-b",
+            "terminal": "complete",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 34,
+              "upstream_started": 37,
+              "upstream_response": 48
+            },
+            "bindingMillis": 34,
+            "firstDataMillis": 983,
+            "elapsedMillis": 1066,
+            "chunks": 1,
+            "bytes": 3,
+            "receiptVerified": true
+          }
+        ],
+        "peakProcessing": 0,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 0,
+          "qwen3-1.7b": 29
+        },
+        "interference": false,
+        "verifiedWork": true
+      },
+      {
+        "case": "short",
+        "turns": [
+          {
+            "model": "qwen3-0.6b",
+            "observedAt": "2026-12-13T14:05:41.375553+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "8bb5f270754011a2aeb88f25b2b8529d26a334bba82b46f4bfc3c4ecc5976bc6",
+            "provider": "provider-a",
+            "terminal": "complete",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 92,
+              "upstream_started": 96,
+              "upstream_response": 101
+            },
+            "bindingMillis": 92,
+            "firstDataMillis": 839,
+            "elapsedMillis": 943,
+            "chunks": 2,
+            "bytes": 6,
+            "receiptVerified": true
+          }
+        ],
+        "peakProcessing": 0,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 29,
+          "qwen3-1.7b": 0
+        },
+        "interference": false,
+        "verifiedWork": true
+      },
+      {
+        "case": "short",
+        "turns": [
+          {
+            "model": "qwen3-1.7b",
+            "observedAt": "2026-12-13T14:05:42.638348+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "4bdef17c308ad329c0d7cb490baf68d67ed6231f9e33dfbca6a3bf5ce4e16256",
+            "provider": "provider-b",
+            "terminal": "complete",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 108,
+              "upstream_started": 111,
+              "upstream_response": 123
+            },
+            "bindingMillis": 108,
+            "firstDataMillis": 1022,
+            "elapsedMillis": 1132,
+            "chunks": 1,
+            "bytes": 3,
+            "receiptVerified": true
+          }
+        ],
+        "peakProcessing": 0,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 0,
+          "qwen3-1.7b": 28
+        },
+        "interference": false,
+        "verifiedWork": true
+      },
+      {
+        "case": "short",
+        "turns": [
+          {
+            "model": "qwen3-0.6b",
+            "observedAt": "2026-12-13T14:05:44.186292+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "4f4c01a6ccdff6e72064ef9d83d98d4587711e6045431ae119cd4e797514569d",
+            "provider": "provider-a",
+            "terminal": "complete",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 169,
+              "upstream_started": 173,
+              "upstream_response": 182
+            },
+            "bindingMillis": 169,
+            "firstDataMillis": 962,
+            "elapsedMillis": 1065,
+            "chunks": 1,
+            "bytes": 3,
+            "receiptVerified": true
+          }
+        ],
+        "peakProcessing": 0,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 30,
+          "qwen3-1.7b": 0
+        },
+        "interference": false,
+        "verifiedWork": true
+      },
+      {
+        "case": "short",
+        "turns": [
+          {
+            "model": "qwen3-1.7b",
+            "observedAt": "2026-12-13T14:05:45.579426+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "4bdef17c308ad329c0d7cb490baf68d67ed6231f9e33dfbca6a3bf5ce4e16256",
+            "provider": "provider-b",
+            "terminal": "complete",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 83,
+              "upstream_started": 86,
+              "upstream_response": 95
+            },
+            "bindingMillis": 83,
+            "firstDataMillis": 1011,
+            "elapsedMillis": 1093,
+            "chunks": 1,
+            "bytes": 3,
+            "receiptVerified": true
+          }
+        ],
+        "peakProcessing": 0,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 0,
+          "qwen3-1.7b": 29
+        },
+        "interference": false,
+        "verifiedWork": true
+      },
+      {
+        "case": "short",
+        "turns": [
+          {
+            "model": "qwen3-0.6b",
+            "observedAt": "2026-12-13T14:05:47.162461+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "8bb5f270754011a2aeb88f25b2b8529d26a334bba82b46f4bfc3c4ecc5976bc6",
+            "provider": "provider-a",
+            "terminal": "complete",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 148,
+              "upstream_started": 151,
+              "upstream_response": 193
+            },
+            "bindingMillis": 148,
+            "firstDataMillis": 895,
+            "elapsedMillis": 985,
+            "chunks": 1,
+            "bytes": 3,
+            "receiptVerified": true
+          }
+        ],
+        "peakProcessing": 0,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 29,
+          "qwen3-1.7b": 0
+        },
+        "interference": false,
+        "verifiedWork": true
+      },
+      {
+        "case": "short",
+        "turns": [
+          {
+            "model": "qwen3-1.7b",
+            "observedAt": "2026-12-13T14:05:48.579615+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "4bdef17c308ad329c0d7cb490baf68d67ed6231f9e33dfbca6a3bf5ce4e16256",
+            "provider": "provider-b",
+            "terminal": "complete",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 107,
+              "upstream_started": 110,
+              "upstream_response": 151
+            },
+            "bindingMillis": 107,
+            "firstDataMillis": 1076,
+            "elapsedMillis": 1129,
+            "chunks": 1,
+            "bytes": 3,
+            "receiptVerified": true
+          }
+        ],
+        "peakProcessing": 0,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 0,
+          "qwen3-1.7b": 30
+        },
+        "interference": false,
+        "verifiedWork": true
+      },
+      {
+        "case": "short",
+        "turns": [
+          {
+            "model": "qwen3-0.6b",
+            "observedAt": "2026-12-13T14:05:50.081194+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "4f4c01a6ccdff6e72064ef9d83d98d4587711e6045431ae119cd4e797514569d",
+            "provider": "provider-a",
+            "terminal": "complete",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 85,
+              "upstream_started": 88,
+              "upstream_response": 129
+            },
+            "bindingMillis": 85,
+            "firstDataMillis": 922,
+            "elapsedMillis": 1001,
+            "chunks": 1,
+            "bytes": 3,
+            "receiptVerified": true
+          }
+        ],
+        "peakProcessing": 0,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 28,
+          "qwen3-1.7b": 0
+        },
+        "interference": false,
+        "verifiedWork": true
+      },
+      {
+        "case": "short",
+        "turns": [
+          {
+            "model": "qwen3-1.7b",
+            "observedAt": "2026-12-13T14:05:51.509867+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "4bdef17c308ad329c0d7cb490baf68d67ed6231f9e33dfbca6a3bf5ce4e16256",
+            "provider": "provider-b",
+            "terminal": "complete",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 114,
+              "upstream_started": 117,
+              "upstream_response": 127
+            },
+            "bindingMillis": 114,
+            "firstDataMillis": 1060,
+            "elapsedMillis": 1114,
+            "chunks": 1,
+            "bytes": 3,
+            "receiptVerified": true
+          }
+        ],
+        "peakProcessing": 0,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 0,
+          "qwen3-1.7b": 29
+        },
+        "interference": false,
+        "verifiedWork": true
+      },
+      {
+        "case": "short",
+        "turns": [
+          {
+            "model": "qwen3-0.6b",
+            "observedAt": "2026-12-13T14:05:52.964881+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "8bb5f270754011a2aeb88f25b2b8529d26a334bba82b46f4bfc3c4ecc5976bc6",
+            "provider": "provider-a",
+            "terminal": "complete",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 196,
+              "upstream_started": 199,
+              "upstream_response": 209
+            },
+            "bindingMillis": 196,
+            "firstDataMillis": 966,
+            "elapsedMillis": 1006,
+            "chunks": 2,
+            "bytes": 6,
+            "receiptVerified": true
+          }
+        ],
+        "peakProcessing": 0,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 30,
+          "qwen3-1.7b": 0
+        },
+        "interference": false,
+        "verifiedWork": true
+      },
+      {
+        "case": "short",
+        "turns": [
+          {
+            "model": "qwen3-1.7b",
+            "observedAt": "2026-12-13T14:05:54.397991+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "4bdef17c308ad329c0d7cb490baf68d67ed6231f9e33dfbca6a3bf5ce4e16256",
+            "provider": "provider-b",
+            "terminal": "complete",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 51,
+              "upstream_started": 54,
+              "upstream_response": 59
+            },
+            "bindingMillis": 51,
+            "firstDataMillis": 981,
+            "elapsedMillis": 1045,
+            "chunks": 1,
+            "bytes": 3,
+            "receiptVerified": true
+          }
+        ],
+        "peakProcessing": 0,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 0,
+          "qwen3-1.7b": 30
+        },
+        "interference": false,
+        "verifiedWork": true
+      },
+      {
+        "case": "short",
+        "turns": [
+          {
+            "model": "qwen3-0.6b",
+            "observedAt": "2026-12-13T14:05:55.927473+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "4f4c01a6ccdff6e72064ef9d83d98d4587711e6045431ae119cd4e797514569d",
+            "provider": "provider-a",
+            "terminal": "complete",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 66,
+              "upstream_started": 69,
+              "upstream_response": 81
+            },
+            "bindingMillis": 66,
+            "firstDataMillis": 746,
+            "elapsedMillis": 879,
+            "chunks": 1,
+            "bytes": 3,
+            "receiptVerified": true
+          }
+        ],
+        "peakProcessing": 0,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 27,
+          "qwen3-1.7b": 0
+        },
+        "interference": false,
+        "verifiedWork": true
+      },
+      {
+        "case": "short",
+        "turns": [
+          {
+            "model": "qwen3-1.7b",
+            "observedAt": "2026-12-13T14:05:57.220630+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "4bdef17c308ad329c0d7cb490baf68d67ed6231f9e33dfbca6a3bf5ce4e16256",
+            "provider": "provider-b",
+            "terminal": "complete",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 153,
+              "upstream_started": 156,
+              "upstream_response": 167
+            },
+            "bindingMillis": 153,
+            "firstDataMillis": 1154,
+            "elapsedMillis": 1241,
+            "chunks": 1,
+            "bytes": 3,
+            "receiptVerified": true
+          }
+        ],
+        "peakProcessing": 0,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 0,
+          "qwen3-1.7b": 30
+        },
+        "interference": false,
+        "verifiedWork": true
+      },
+      {
+        "case": "short",
+        "turns": [
+          {
+            "model": "qwen3-0.6b",
+            "observedAt": "2026-12-13T14:05:58.932938+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "8bb5f270754011a2aeb88f25b2b8529d26a334bba82b46f4bfc3c4ecc5976bc6",
+            "provider": "provider-a",
+            "terminal": "complete",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 98,
+              "upstream_started": 101,
+              "upstream_response": 117
+            },
+            "bindingMillis": 98,
+            "firstDataMillis": 867,
+            "elapsedMillis": 994,
+            "chunks": 2,
+            "bytes": 6,
+            "receiptVerified": true
+          }
+        ],
+        "peakProcessing": 0,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 27,
+          "qwen3-1.7b": 0
+        },
+        "interference": false,
+        "verifiedWork": true
+      },
+      {
+        "case": "short",
+        "turns": [
+          {
+            "model": "qwen3-1.7b",
+            "observedAt": "2026-12-13T14:06:00.304205+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "4bdef17c308ad329c0d7cb490baf68d67ed6231f9e33dfbca6a3bf5ce4e16256",
+            "provider": "provider-b",
+            "terminal": "complete",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 162,
+              "upstream_started": 165,
+              "upstream_response": 176
+            },
+            "bindingMillis": 162,
+            "firstDataMillis": 1140,
+            "elapsedMillis": 1307,
+            "chunks": 1,
+            "bytes": 3,
+            "receiptVerified": true
+          }
+        ],
+        "peakProcessing": 0,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 0,
+          "qwen3-1.7b": 29
+        },
+        "interference": false,
+        "verifiedWork": true
+      },
+      {
+        "case": "short",
+        "turns": [
+          {
+            "model": "qwen3-0.6b",
+            "observedAt": "2026-12-13T14:06:01.990250+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "4f4c01a6ccdff6e72064ef9d83d98d4587711e6045431ae119cd4e797514569d",
+            "provider": "provider-a",
+            "terminal": "complete",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 66,
+              "upstream_started": 69,
+              "upstream_response": 80
+            },
+            "bindingMillis": 66,
+            "firstDataMillis": 810,
+            "elapsedMillis": 849,
+            "chunks": 1,
+            "bytes": 3,
+            "receiptVerified": true
+          }
+        ],
+        "peakProcessing": 0,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 30,
+          "qwen3-1.7b": 0
+        },
+        "interference": false,
+        "verifiedWork": true
+      },
+      {
+        "case": "short",
+        "turns": [
+          {
+            "model": "qwen3-1.7b",
+            "observedAt": "2026-12-13T14:06:03.221168+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "4bdef17c308ad329c0d7cb490baf68d67ed6231f9e33dfbca6a3bf5ce4e16256",
+            "provider": "provider-b",
+            "terminal": "complete",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 88,
+              "upstream_started": 91,
+              "upstream_response": 96
+            },
+            "bindingMillis": 88,
+            "firstDataMillis": 1006,
+            "elapsedMillis": 1095,
+            "chunks": 1,
+            "bytes": 3,
+            "receiptVerified": true
+          }
+        ],
+        "peakProcessing": 0,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 0,
+          "qwen3-1.7b": 28
+        },
+        "interference": false,
+        "verifiedWork": true
+      },
+      {
+        "case": "short",
+        "turns": [
+          {
+            "model": "qwen3-0.6b",
+            "observedAt": "2026-12-13T14:06:04.741604+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "8bb5f270754011a2aeb88f25b2b8529d26a334bba82b46f4bfc3c4ecc5976bc6",
+            "provider": "provider-a",
+            "terminal": "complete",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 177,
+              "upstream_started": 179,
+              "upstream_response": 195
+            },
+            "bindingMillis": 177,
+            "firstDataMillis": 997,
+            "elapsedMillis": 1135,
+            "chunks": 2,
+            "bytes": 6,
+            "receiptVerified": true
+          }
+        ],
+        "peakProcessing": 0,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 28,
+          "qwen3-1.7b": 0
+        },
+        "interference": false,
+        "verifiedWork": true
+      },
+      {
+        "case": "short",
+        "turns": [
+          {
+            "model": "qwen3-1.7b",
+            "observedAt": "2026-12-13T14:06:06.217153+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "4bdef17c308ad329c0d7cb490baf68d67ed6231f9e33dfbca6a3bf5ce4e16256",
+            "provider": "provider-b",
+            "terminal": "complete",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 93,
+              "upstream_started": 96,
+              "upstream_response": 105
+            },
+            "bindingMillis": 93,
+            "firstDataMillis": 942,
+            "elapsedMillis": 1033,
+            "chunks": 1,
+            "bytes": 3,
+            "receiptVerified": true
+          }
+        ],
+        "peakProcessing": 0,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 0,
+          "qwen3-1.7b": 28
+        },
+        "interference": false,
+        "verifiedWork": true
+      },
+      {
+        "case": "short",
+        "turns": [
+          {
+            "model": "qwen3-0.6b",
+            "observedAt": "2026-12-13T14:06:07.692386+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "4f4c01a6ccdff6e72064ef9d83d98d4587711e6045431ae119cd4e797514569d",
+            "provider": "provider-a",
+            "terminal": "complete",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 85,
+              "upstream_started": 88,
+              "upstream_response": 129
+            },
+            "bindingMillis": 85,
+            "firstDataMillis": 857,
+            "elapsedMillis": 887,
+            "chunks": 1,
+            "bytes": 3,
+            "receiptVerified": true
+          }
+        ],
+        "peakProcessing": 0,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 30,
+          "qwen3-1.7b": 0
+        },
+        "interference": false,
+        "verifiedWork": true
+      },
+      {
+        "case": "short",
+        "turns": [
+          {
+            "model": "qwen3-1.7b",
+            "observedAt": "2026-12-13T14:06:09.008586+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "4bdef17c308ad329c0d7cb490baf68d67ed6231f9e33dfbca6a3bf5ce4e16256",
+            "provider": "provider-b",
+            "terminal": "complete",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 102,
+              "upstream_started": 106,
+              "upstream_response": 147
+            },
+            "bindingMillis": 102,
+            "firstDataMillis": 1012,
+            "elapsedMillis": 1167,
+            "chunks": 1,
+            "bytes": 3,
+            "receiptVerified": true
+          }
+        ],
+        "peakProcessing": 0,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 0,
+          "qwen3-1.7b": 29
+        },
+        "interference": false,
+        "verifiedWork": true
+      },
+      {
+        "case": "short",
+        "turns": [
+          {
+            "model": "qwen3-0.6b",
+            "observedAt": "2026-12-13T14:06:10.610166+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "8bb5f270754011a2aeb88f25b2b8529d26a334bba82b46f4bfc3c4ecc5976bc6",
+            "provider": "provider-a",
+            "terminal": "complete",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 144,
+              "upstream_started": 146,
+              "upstream_response": 187
+            },
+            "bindingMillis": 144,
+            "firstDataMillis": 873,
+            "elapsedMillis": 1016,
+            "chunks": 2,
+            "bytes": 6,
+            "receiptVerified": true
+          }
+        ],
+        "peakProcessing": 0,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 26,
+          "qwen3-1.7b": 0
+        },
+        "interference": false,
+        "verifiedWork": true
+      },
+      {
+        "case": "short",
+        "turns": [
+          {
+            "model": "qwen3-1.7b",
+            "observedAt": "2026-12-13T14:06:12.042075+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "4bdef17c308ad329c0d7cb490baf68d67ed6231f9e33dfbca6a3bf5ce4e16256",
+            "provider": "provider-b",
+            "terminal": "complete",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 198,
+              "upstream_started": 201,
+              "upstream_response": 211
+            },
+            "bindingMillis": 198,
+            "firstDataMillis": 1202,
+            "elapsedMillis": 1328,
+            "chunks": 1,
+            "bytes": 3,
+            "receiptVerified": true
+          }
+        ],
+        "peakProcessing": 0,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 0,
+          "qwen3-1.7b": 29
+        },
+        "interference": false,
+        "verifiedWork": true
+      },
+      {
+        "case": "short",
+        "turns": [
+          {
+            "model": "qwen3-0.6b",
+            "observedAt": "2026-12-13T14:06:13.803169+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "4f4c01a6ccdff6e72064ef9d83d98d4587711e6045431ae119cd4e797514569d",
+            "provider": "provider-a",
+            "terminal": "complete",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 130,
+              "upstream_started": 133,
+              "upstream_response": 152
+            },
+            "bindingMillis": 130,
+            "firstDataMillis": 915,
+            "elapsedMillis": 1022,
+            "chunks": 1,
+            "bytes": 3,
+            "receiptVerified": true
+          }
+        ],
+        "peakProcessing": 0,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 28,
+          "qwen3-1.7b": 0
+        },
+        "interference": false,
+        "verifiedWork": true
+      },
+      {
+        "case": "short",
+        "turns": [
+          {
+            "model": "qwen3-1.7b",
+            "observedAt": "2026-12-13T14:06:15.215785+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "4bdef17c308ad329c0d7cb490baf68d67ed6231f9e33dfbca6a3bf5ce4e16256",
+            "provider": "provider-b",
+            "terminal": "complete",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 108,
+              "upstream_started": 111,
+              "upstream_response": 123
+            },
+            "bindingMillis": 108,
+            "firstDataMillis": 1052,
+            "elapsedMillis": 1177,
+            "chunks": 1,
+            "bytes": 3,
+            "receiptVerified": true
+          }
+        ],
+        "peakProcessing": 0,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 0,
+          "qwen3-1.7b": 30
+        },
+        "interference": false,
+        "verifiedWork": true
+      },
+      {
+        "case": "short",
+        "turns": [
+          {
+            "model": "qwen3-0.6b",
+            "observedAt": "2026-12-13T14:06:16.902224+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "8bb5f270754011a2aeb88f25b2b8529d26a334bba82b46f4bfc3c4ecc5976bc6",
+            "provider": "provider-a",
+            "terminal": "complete",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 72,
+              "upstream_started": 75,
+              "upstream_response": 89
+            },
+            "bindingMillis": 72,
+            "firstDataMillis": 780,
+            "elapsedMillis": 823,
+            "chunks": 1,
+            "bytes": 3,
+            "receiptVerified": true
+          }
+        ],
+        "peakProcessing": 0,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 28,
+          "qwen3-1.7b": 0
+        },
+        "interference": false,
+        "verifiedWork": true
+      },
+      {
+        "case": "short",
+        "turns": [
+          {
+            "model": "qwen3-1.7b",
+            "observedAt": "2026-12-13T14:06:18.162657+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "4bdef17c308ad329c0d7cb490baf68d67ed6231f9e33dfbca6a3bf5ce4e16256",
+            "provider": "provider-b",
+            "terminal": "complete",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 42,
+              "upstream_started": 45,
+              "upstream_response": 54
+            },
+            "bindingMillis": 42,
+            "firstDataMillis": 960,
+            "elapsedMillis": 1058,
+            "chunks": 1,
+            "bytes": 3,
+            "receiptVerified": true
+          }
+        ],
+        "peakProcessing": 0,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 0,
+          "qwen3-1.7b": 28
+        },
+        "interference": false,
+        "verifiedWork": true
+      },
+      {
+        "case": "short",
+        "turns": [
+          {
+            "model": "qwen3-0.6b",
+            "observedAt": "2026-12-13T14:06:19.726734+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "4f4c01a6ccdff6e72064ef9d83d98d4587711e6045431ae119cd4e797514569d",
+            "provider": "provider-a",
+            "terminal": "complete",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 89,
+              "upstream_started": 92,
+              "upstream_response": 102
+            },
+            "bindingMillis": 89,
+            "firstDataMillis": 874,
+            "elapsedMillis": 938,
+            "chunks": 2,
+            "bytes": 6,
+            "receiptVerified": true
+          }
+        ],
+        "peakProcessing": 0,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 30,
+          "qwen3-1.7b": 0
+        },
+        "interference": false,
+        "verifiedWork": true
+      },
+      {
+        "case": "short",
+        "turns": [
+          {
+            "model": "qwen3-1.7b",
+            "observedAt": "2026-12-13T14:06:21.031179+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "4bdef17c308ad329c0d7cb490baf68d67ed6231f9e33dfbca6a3bf5ce4e16256",
+            "provider": "provider-b",
+            "terminal": "complete",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 104,
+              "upstream_started": 108,
+              "upstream_response": 119
+            },
+            "bindingMillis": 104,
+            "firstDataMillis": 1025,
+            "elapsedMillis": 1104,
+            "chunks": 1,
+            "bytes": 3,
+            "receiptVerified": true
+          }
+        ],
+        "peakProcessing": 0,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 0,
+          "qwen3-1.7b": 28
+        },
+        "interference": false,
+        "verifiedWork": true
+      },
+      {
+        "case": "short",
+        "turns": [
+          {
+            "model": "qwen3-0.6b",
+            "observedAt": "2026-12-13T14:06:22.518022+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "8bb5f270754011a2aeb88f25b2b8529d26a334bba82b46f4bfc3c4ecc5976bc6",
+            "provider": "provider-a",
+            "terminal": "complete",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 170,
+              "upstream_started": 173,
+              "upstream_response": 192
+            },
+            "bindingMillis": 170,
+            "firstDataMillis": 907,
+            "elapsedMillis": 982,
+            "chunks": 2,
+            "bytes": 6,
+            "receiptVerified": true
+          }
+        ],
+        "peakProcessing": 0,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 25,
+          "qwen3-1.7b": 0
+        },
+        "interference": false,
+        "verifiedWork": true
+      },
+      {
+        "case": "short",
+        "turns": [
+          {
+            "model": "qwen3-1.7b",
+            "observedAt": "2026-12-13T14:06:23.984461+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "4bdef17c308ad329c0d7cb490baf68d67ed6231f9e33dfbca6a3bf5ce4e16256",
+            "provider": "provider-b",
+            "terminal": "complete",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 130,
+              "upstream_started": 133,
+              "upstream_response": 145
+            },
+            "bindingMillis": 130,
+            "firstDataMillis": 1028,
+            "elapsedMillis": 1180,
+            "chunks": 1,
+            "bytes": 3,
+            "receiptVerified": true
+          }
+        ],
+        "peakProcessing": 0,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 0,
+          "qwen3-1.7b": 30
+        },
+        "interference": false,
+        "verifiedWork": true
+      },
+      {
+        "case": "short",
+        "turns": [
+          {
+            "model": "qwen3-0.6b",
+            "observedAt": "2026-12-13T14:06:25.538149+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "4f4c01a6ccdff6e72064ef9d83d98d4587711e6045431ae119cd4e797514569d",
+            "provider": "provider-a",
+            "terminal": "complete",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 76,
+              "upstream_started": 79,
+              "upstream_response": 86
+            },
+            "bindingMillis": 76,
+            "firstDataMillis": 814,
+            "elapsedMillis": 983,
+            "chunks": 2,
+            "bytes": 6,
+            "receiptVerified": true
+          }
+        ],
+        "peakProcessing": 0,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 29,
+          "qwen3-1.7b": 0
+        },
+        "interference": false,
+        "verifiedWork": true
+      },
+      {
+        "case": "short",
+        "turns": [
+          {
+            "model": "qwen3-1.7b",
+            "observedAt": "2026-12-13T14:06:26.943095+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "4bdef17c308ad329c0d7cb490baf68d67ed6231f9e33dfbca6a3bf5ce4e16256",
+            "provider": "provider-b",
+            "terminal": "complete",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 92,
+              "upstream_started": 95,
+              "upstream_response": 137
+            },
+            "bindingMillis": 92,
+            "firstDataMillis": 1013,
+            "elapsedMillis": 1136,
+            "chunks": 1,
+            "bytes": 3,
+            "receiptVerified": true
+          }
+        ],
+        "peakProcessing": 0,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 0,
+          "qwen3-1.7b": 29
+        },
+        "interference": false,
+        "verifiedWork": true
+      },
+      {
+        "case": "long",
+        "turns": [
+          {
+            "model": "qwen3-0.6b",
+            "observedAt": "2026-12-13T14:06:28.454360+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "8bb5f270754011a2aeb88f25b2b8529d26a334bba82b46f4bfc3c4ecc5976bc6",
+            "provider": "provider-a",
+            "terminal": "upstream_failed",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 175,
+              "upstream_started": 177,
+              "upstream_response": 218
+            },
+            "bindingMillis": 175,
+            "firstDataMillis": 1017,
+            "elapsedMillis": 5508,
+            "chunks": 250,
+            "bytes": 960,
+            "receiptVerified": false
+          }
+        ],
+        "peakProcessing": 0,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 41,
+          "qwen3-1.7b": 0
+        },
+        "interference": false,
+        "verifiedWork": true
+      },
+      {
+        "case": "long",
+        "turns": [
+          {
+            "model": "qwen3-1.7b",
+            "observedAt": "2026-12-13T14:06:34.297663+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "4bdef17c308ad329c0d7cb490baf68d67ed6231f9e33dfbca6a3bf5ce4e16256",
+            "provider": "provider-b",
+            "terminal": "upstream_failed",
+            "workerFailure": "upstream_io",
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 225,
+              "upstream_started": 227,
+              "worker_failure": 228
+            },
+            "bindingMillis": 225,
+            "firstDataMillis": null,
+            "elapsedMillis": 844,
+            "chunks": 0,
+            "bytes": 0,
+            "receiptVerified": false
+          }
+        ],
+        "peakProcessing": 0,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 0,
+          "qwen3-1.7b": 0
+        },
+        "interference": false,
+        "verifiedWork": false
+      },
+      {
+        "case": "long",
+        "turns": [
+          {
+            "model": "qwen3-0.6b",
+            "observedAt": "2026-12-13T14:06:35.573094+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "4f4c01a6ccdff6e72064ef9d83d98d4587711e6045431ae119cd4e797514569d",
+            "provider": "provider-a",
+            "terminal": "complete",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 130,
+              "upstream_started": 132,
+              "upstream_response": 203
+            },
+            "bindingMillis": 130,
+            "firstDataMillis": 962,
+            "elapsedMillis": 4016,
+            "chunks": 162,
+            "bytes": 596,
+            "receiptVerified": true
+          }
+        ],
+        "peakProcessing": 0,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 42,
+          "qwen3-1.7b": 0
+        },
+        "interference": false,
+        "verifiedWork": true
+      },
+      {
+        "case": "long",
+        "turns": [
+          {
+            "model": "qwen3-1.7b",
+            "observedAt": "2026-12-13T14:06:39.960674+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "4bdef17c308ad329c0d7cb490baf68d67ed6231f9e33dfbca6a3bf5ce4e16256",
+            "provider": "provider-b",
+            "terminal": "upstream_failed",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 99,
+              "upstream_started": 101,
+              "upstream_response": 143
+            },
+            "bindingMillis": 99,
+            "firstDataMillis": 1151,
+            "elapsedMillis": 5419,
+            "chunks": 127,
+            "bytes": 557,
+            "receiptVerified": false
+          }
+        ],
+        "peakProcessing": 0,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 0,
+          "qwen3-1.7b": 42
+        },
+        "interference": false,
+        "verifiedWork": true
+      },
+      {
+        "case": "long",
+        "turns": [
+          {
+            "model": "qwen3-0.6b",
+            "observedAt": "2026-12-13T14:06:45.781969+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "8bb5f270754011a2aeb88f25b2b8529d26a334bba82b46f4bfc3c4ecc5976bc6",
+            "provider": "provider-a",
+            "terminal": "upstream_failed",
+            "workerFailure": "upstream_io",
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 138,
+              "upstream_started": 141,
+              "worker_failure": 183
+            },
+            "bindingMillis": 138,
+            "firstDataMillis": null,
+            "elapsedMillis": 806,
+            "chunks": 0,
+            "bytes": 0,
+            "receiptVerified": false
+          }
+        ],
+        "peakProcessing": 0,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 0,
+          "qwen3-1.7b": 0
+        },
+        "interference": false,
+        "verifiedWork": false
+      },
+      {
+        "case": "long",
+        "turns": [
+          {
+            "model": "qwen3-1.7b",
+            "observedAt": "2026-12-13T14:06:46.961347+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "4bdef17c308ad329c0d7cb490baf68d67ed6231f9e33dfbca6a3bf5ce4e16256",
+            "provider": "provider-b",
+            "terminal": "complete",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 25,
+              "upstream_started": 28,
+              "upstream_response": 69
+            },
+            "bindingMillis": 25,
+            "firstDataMillis": 1042,
+            "elapsedMillis": 3202,
+            "chunks": 62,
+            "bytes": 294,
+            "receiptVerified": true
+          }
+        ],
+        "peakProcessing": 0,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 0,
+          "qwen3-1.7b": 39
+        },
+        "interference": false,
+        "verifiedWork": true
+      }
+    ],
+    "turns": 93,
+    "workerBound": 93,
+    "terminalCounts": {
+      "complete": 84,
+      "upstream_failed": 7,
+      "cancelled": 2
+    },
+    "runnerPassed": false,
+    "pending": [
+      "longIdle:idle_unverified",
+      "mixed:unverified",
+      "long:unverified",
+      "long:unverified"
+    ],
+    "statistics": {
+      "short": {
+        "qwen3-0.6b": {
+          "requests": 20,
+          "admitted": 20,
+          "bound": 20,
+          "complete": 20,
+          "failures": {},
+          "admissionRate": 1.0,
+          "bindingRate": 1.0,
+          "completionRate": 1.0,
+          "bindingMillis": {
+            "n": 20,
+            "p50": 103,
+            "p95": 177,
+            "max": 196
+          },
+          "firstDataMillis": {
+            "n": 20,
+            "p50": 874,
+            "p95": 966,
+            "max": 997
+          },
+          "elapsedMillis": {
+            "n": 20,
+            "p50": 982,
+            "p95": 1065,
+            "max": 1135
+          }
+        },
+        "qwen3-1.7b": {
+          "requests": 20,
+          "admitted": 20,
+          "bound": 20,
+          "complete": 20,
+          "failures": {},
+          "admissionRate": 1.0,
+          "bindingRate": 1.0,
+          "completionRate": 1.0,
+          "bindingMillis": {
+            "n": 20,
+            "p50": 107,
+            "p95": 162,
+            "max": 198
+          },
+          "firstDataMillis": {
+            "n": 20,
+            "p50": 1025,
+            "p95": 1154,
+            "max": 1202
+          },
+          "elapsedMillis": {
+            "n": 20,
+            "p50": 1129,
+            "p95": 1307,
+            "max": 1328
+          }
+        }
+      },
+      "long": {
+        "qwen3-0.6b": {
+          "requests": 3,
+          "admitted": 3,
+          "bound": 3,
+          "complete": 1,
+          "failures": {
+            "data/upstream_failed": 1,
+            "worker_failure/upstream_failed": 1
+          },
+          "admissionRate": 1.0,
+          "bindingRate": 1.0,
+          "completionRate": 0.3333333333333333,
+          "bindingMillis": {
+            "n": 3,
+            "p50": 138,
+            "p95": 175,
+            "max": 175
+          },
+          "firstDataMillis": {
+            "n": 2,
+            "p50": 962,
+            "p95": 1017,
+            "max": 1017
+          },
+          "elapsedMillis": {
+            "n": 3,
+            "p50": 4016,
+            "p95": 5508,
+            "max": 5508
+          }
+        },
+        "qwen3-1.7b": {
+          "requests": 3,
+          "admitted": 3,
+          "bound": 3,
+          "complete": 1,
+          "failures": {
+            "worker_failure/upstream_failed": 1,
+            "data/upstream_failed": 1
+          },
+          "admissionRate": 1.0,
+          "bindingRate": 1.0,
+          "completionRate": 0.3333333333333333,
+          "bindingMillis": {
+            "n": 3,
+            "p50": 99,
+            "p95": 225,
+            "max": 225
+          },
+          "firstDataMillis": {
+            "n": 2,
+            "p50": 1042,
+            "p95": 1151,
+            "max": 1151
+          },
+          "elapsedMillis": {
+            "n": 3,
+            "p50": 3202,
+            "p95": 5419,
+            "max": 5419
+          }
+        }
+      }
+    }
+  },
+  "supplemental": {
+    "startedAt": "2026-12-13T14:08:18.674010+00:00",
+    "finishedAt": "2026-12-13T14:14:16.286379+00:00",
+    "idle": {
+      "idleMillis": 300001,
+      "quiet": true,
+      "counterChanges": {
+        "qwen3-0.6b": 0,
+        "qwen3-1.7b": 0
+      },
+      "sameProcess": true,
+      "sameSockets": true,
+      "sameIdentities": true
+    },
+    "batches": [
+      {
+        "case": "quietFiveMinutes",
+        "turns": [
+          {
+            "model": "qwen3-0.6b",
+            "observedAt": "2026-12-13T14:13:34.597683+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "4f4c01a6ccdff6e72064ef9d83d98d4587711e6045431ae119cd4e797514569d",
+            "provider": "provider-a",
+            "terminal": "complete",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 310,
+              "upstream_started": 313,
+              "upstream_response": 354
+            },
+            "bindingMillis": 310,
+            "firstDataMillis": 1149,
+            "elapsedMillis": 1241,
+            "chunks": 1,
+            "bytes": 3,
+            "receiptVerified": true
+          }
+        ],
+        "peakProcessing": 0,
+        "promptTokens": {
+          "qwen3-0.6b": 29,
+          "qwen3-1.7b": 0
+        },
+        "interference": false,
+        "verifiedWork": true
+      },
+      {
+        "case": "quietFiveMinutes",
+        "turns": [
+          {
+            "model": "qwen3-1.7b",
+            "observedAt": "2026-12-13T14:13:36.271891+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "4bdef17c308ad329c0d7cb490baf68d67ed6231f9e33dfbca6a3bf5ce4e16256",
+            "provider": "provider-b",
+            "terminal": "complete",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 88,
+              "upstream_started": 91,
+              "upstream_response": 133
+            },
+            "bindingMillis": 88,
+            "firstDataMillis": 1064,
+            "elapsedMillis": 1227,
+            "chunks": 1,
+            "bytes": 3,
+            "receiptVerified": true
+          }
+        ],
+        "peakProcessing": 0,
+        "promptTokens": {
+          "qwen3-0.6b": 0,
+          "qwen3-1.7b": 29
+        },
+        "interference": false,
+        "verifiedWork": true
+      },
+      {
+        "case": "quietFiveMinutes",
+        "turns": [
+          {
+            "model": "qwen3-0.6b",
+            "observedAt": "2026-12-13T14:13:37.916561+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "8bb5f270754011a2aeb88f25b2b8529d26a334bba82b46f4bfc3c4ecc5976bc6",
+            "provider": "provider-a",
+            "terminal": "complete",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 99,
+              "upstream_started": 102,
+              "upstream_response": 143
+            },
+            "bindingMillis": 99,
+            "firstDataMillis": 842,
+            "elapsedMillis": 944,
+            "chunks": 2,
+            "bytes": 6,
+            "receiptVerified": true
+          }
+        ],
+        "peakProcessing": 0,
+        "promptTokens": {
+          "qwen3-0.6b": 30,
+          "qwen3-1.7b": 0
+        },
+        "interference": false,
+        "verifiedWork": true
+      },
+      {
+        "case": "quietFiveMinutes",
+        "turns": [
+          {
+            "model": "qwen3-1.7b",
+            "observedAt": "2026-12-13T14:13:39.251118+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "4bdef17c308ad329c0d7cb490baf68d67ed6231f9e33dfbca6a3bf5ce4e16256",
+            "provider": "provider-b",
+            "terminal": "complete",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 64,
+              "upstream_started": 66,
+              "upstream_response": 71
+            },
+            "bindingMillis": 64,
+            "firstDataMillis": 980,
+            "elapsedMillis": 1045,
+            "chunks": 1,
+            "bytes": 3,
+            "receiptVerified": true
+          }
+        ],
+        "peakProcessing": 0,
+        "promptTokens": {
+          "qwen3-0.6b": 0,
+          "qwen3-1.7b": 29
+        },
+        "interference": false,
+        "verifiedWork": true
+      },
+      {
+        "case": "mixedIndependent",
+        "turns": [
+          {
+            "model": "qwen3-0.6b",
+            "observedAt": "2026-12-13T14:13:40.674572+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "4f4c01a6ccdff6e72064ef9d83d98d4587711e6045431ae119cd4e797514569d",
+            "provider": "provider-a",
+            "terminal": "complete",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 84,
+              "upstream_started": 87,
+              "upstream_response": 207
+            },
+            "bindingMillis": 84,
+            "firstDataMillis": 1276,
+            "elapsedMillis": 3819,
+            "chunks": 88,
+            "bytes": 408,
+            "receiptVerified": true
+          },
+          {
+            "model": "qwen3-1.7b",
+            "observedAt": "2026-12-13T14:13:40.675563+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "4bdef17c308ad329c0d7cb490baf68d67ed6231f9e33dfbca6a3bf5ce4e16256",
+            "provider": "provider-b",
+            "terminal": "complete",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 86,
+              "upstream_started": 89,
+              "upstream_response": 95
+            },
+            "bindingMillis": 86,
+            "firstDataMillis": 1568,
+            "elapsedMillis": 5453,
+            "chunks": 86,
+            "bytes": 384,
+            "receiptVerified": true
+          }
+        ],
+        "peakProcessing": 2,
+        "promptTokens": {
+          "qwen3-0.6b": 40,
+          "qwen3-1.7b": 39
+        },
+        "interference": false,
+        "verifiedWork": true,
+        "overlap": "observed"
+      },
+      {
+        "case": "singlePeerGap0",
+        "turns": [
+          {
+            "model": "qwen3-1.7b",
+            "observedAt": "2026-12-13T14:13:46.927207+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "4bdef17c308ad329c0d7cb490baf68d67ed6231f9e33dfbca6a3bf5ce4e16256",
+            "provider": "provider-b",
+            "terminal": "complete",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 83,
+              "upstream_started": 86,
+              "upstream_response": 127
+            },
+            "bindingMillis": 83,
+            "firstDataMillis": 1025,
+            "elapsedMillis": 1164,
+            "chunks": 1,
+            "bytes": 3,
+            "receiptVerified": true
+          }
+        ],
+        "peakProcessing": 0,
+        "promptTokens": {
+          "qwen3-0.6b": 0,
+          "qwen3-1.7b": 26
+        },
+        "interference": false,
+        "verifiedWork": true
+      },
+      {
+        "case": "singlePeerGap5.5",
+        "turns": [
+          {
+            "model": "qwen3-1.7b",
+            "observedAt": "2026-12-13T14:13:53.931422+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "4bdef17c308ad329c0d7cb490baf68d67ed6231f9e33dfbca6a3bf5ce4e16256",
+            "provider": "provider-b",
+            "terminal": "upstream_failed",
+            "workerFailure": "upstream_io",
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 123,
+              "upstream_started": 126,
+              "worker_failure": 127
+            },
+            "bindingMillis": 123,
+            "firstDataMillis": null,
+            "elapsedMillis": 716,
+            "chunks": 0,
+            "bytes": 0,
+            "receiptVerified": false
+          }
+        ],
+        "peakProcessing": 0,
+        "promptTokens": {
+          "qwen3-0.6b": 0,
+          "qwen3-1.7b": 0
+        },
+        "interference": false,
+        "verifiedWork": false
+      },
+      {
+        "case": "singlePeerGap0",
+        "turns": [
+          {
+            "model": "qwen3-1.7b",
+            "observedAt": "2026-12-13T14:13:55.122949+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "4bdef17c308ad329c0d7cb490baf68d67ed6231f9e33dfbca6a3bf5ce4e16256",
+            "provider": "provider-b",
+            "terminal": "complete",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 60,
+              "upstream_started": 63,
+              "upstream_response": 104
+            },
+            "bindingMillis": 60,
+            "firstDataMillis": 1100,
+            "elapsedMillis": 1195,
+            "chunks": 1,
+            "bytes": 3,
+            "receiptVerified": true
+          }
+        ],
+        "peakProcessing": 0,
+        "promptTokens": {
+          "qwen3-0.6b": 0,
+          "qwen3-1.7b": 30
+        },
+        "interference": false,
+        "verifiedWork": true
+      },
+      {
+        "case": "singlePeerGap6.5",
+        "turns": [
+          {
+            "model": "qwen3-1.7b",
+            "observedAt": "2026-12-13T14:14:03.156627+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "4bdef17c308ad329c0d7cb490baf68d67ed6231f9e33dfbca6a3bf5ce4e16256",
+            "provider": "provider-b",
+            "terminal": "upstream_failed",
+            "workerFailure": "upstream_io",
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 68,
+              "upstream_started": 71,
+              "worker_failure": 72
+            },
+            "bindingMillis": 68,
+            "firstDataMillis": null,
+            "elapsedMillis": 694,
+            "chunks": 0,
+            "bytes": 0,
+            "receiptVerified": false
+          }
+        ],
+        "peakProcessing": 0,
+        "promptTokens": {
+          "qwen3-0.6b": 0,
+          "qwen3-1.7b": 0
+        },
+        "interference": false,
+        "verifiedWork": false
+      },
+      {
+        "case": "singlePeerGap0",
+        "turns": [
+          {
+            "model": "qwen3-1.7b",
+            "observedAt": "2026-12-13T14:14:04.276353+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "4bdef17c308ad329c0d7cb490baf68d67ed6231f9e33dfbca6a3bf5ce4e16256",
+            "provider": "provider-b",
+            "terminal": "complete",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 91,
+              "upstream_started": 94,
+              "upstream_response": 135
+            },
+            "bindingMillis": 91,
+            "firstDataMillis": 1055,
+            "elapsedMillis": 1195,
+            "chunks": 1,
+            "bytes": 3,
+            "receiptVerified": true
+          }
+        ],
+        "peakProcessing": 0,
+        "promptTokens": {
+          "qwen3-0.6b": 0,
+          "qwen3-1.7b": 29
+        },
+        "interference": false,
+        "verifiedWork": true
+      },
+      {
+        "case": "singlePeerGap8",
+        "turns": [
+          {
+            "model": "qwen3-1.7b",
+            "observedAt": "2026-12-13T14:14:13.744961+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "4bdef17c308ad329c0d7cb490baf68d67ed6231f9e33dfbca6a3bf5ce4e16256",
+            "provider": "provider-b",
+            "terminal": "upstream_failed",
+            "workerFailure": "upstream_io",
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 114,
+              "upstream_started": 117,
+              "worker_failure": 158
+            },
+            "bindingMillis": 114,
+            "firstDataMillis": null,
+            "elapsedMillis": 780,
+            "chunks": 0,
+            "bytes": 0,
+            "receiptVerified": false
+          }
+        ],
+        "peakProcessing": 0,
+        "promptTokens": {
+          "qwen3-0.6b": 0,
+          "qwen3-1.7b": 0
+        },
+        "interference": false,
+        "verifiedWork": false
+      },
+      {
+        "case": "singlePeerGap0",
+        "turns": [
+          {
+            "model": "qwen3-1.7b",
+            "observedAt": "2026-12-13T14:14:14.862197+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "4bdef17c308ad329c0d7cb490baf68d67ed6231f9e33dfbca6a3bf5ce4e16256",
+            "provider": "provider-b",
+            "terminal": "complete",
+            "workerFailure": null,
+            "stages": {
+              "admitted": 0,
+              "worker_bound": 110,
+              "upstream_started": 113,
+              "upstream_response": 155
+            },
+            "bindingMillis": 110,
+            "firstDataMillis": 1103,
+            "elapsedMillis": 1205,
+            "chunks": 1,
+            "bytes": 3,
+            "receiptVerified": true
+          }
+        ],
+        "peakProcessing": 0,
+        "promptTokens": {
+          "qwen3-0.6b": 0,
+          "qwen3-1.7b": 29
+        },
+        "interference": false,
+        "verifiedWork": true
+      }
+    ],
+    "turns": 13,
+    "workerBound": 13,
+    "terminalCounts": {
+      "complete": 10,
+      "upstream_failed": 3
+    }
+  },
+  "console": {
+    "client": "Chrome",
+    "authenticatedExistingSession": true,
+    "embeddedLoginRequired": true,
+    "workspaceTabs": [
+      "resources",
+      "scheduling",
+      "configuration",
+      "chat"
+    ],
+    "sampledConnected": 3,
+    "recoveryCount": 0,
+    "bindingsAligned": true,
+    "turns": [
+      {
+        "model": "qwen3-0.6b",
+        "outcome": "complete",
+        "firstDataMillis": 440
+      },
+      {
+        "model": "qwen3-1.7b",
+        "outcome": "complete",
+        "firstDataMillis": 763,
+        "history": true
+      },
+      {
+        "model": "qwen3-1.7b",
+        "outcome": "upstream_failed",
+        "workerFailure": "upstream_io",
+        "chunks": 0
+      },
+      {
+        "model": "qwen3-1.7b",
+        "outcome": "cancelled",
+        "bytes": 144,
+        "chunks": 37,
+        "elapsedMillis": 1818
+      },
+      {
+        "model": "qwen3-1.7b",
+        "outcome": "complete",
+        "bytes": 3,
+        "firstDataMillis": 472
+      }
+    ]
+  },
+  "localProviderControl": {
+    "model": "qwen3-1.7b",
+    "jarSha256": "0a32c17bcc740408da361236c6dd3184b6b25b5af8cd84863b844629acbe6236",
+    "imageArchiveSha256": "c8a176ea2b5ec786081cc29256e5a11950face8f0dc2342aac7bbed1a343c5ef",
+    "providerLaunchCount": 13,
+    "samples": [
+      {
+        "mode": "pool",
+        "gapMillis": 0,
+        "reused": false,
+        "result": "http-200",
+        "chunks": 1
+      },
+      {
+        "mode": "pool",
+        "gapMillis": 5500,
+        "reused": true,
+        "result": "IOException/EOFException",
+        "chunks": 0
+      },
+      {
+        "mode": "pool",
+        "gapMillis": 0,
+        "reused": false,
+        "result": "http-200",
+        "chunks": 1
+      },
+      {
+        "mode": "pool",
+        "gapMillis": 6500,
+        "reused": true,
+        "result": "IOException/EOFException",
+        "chunks": 0
+      },
+      {
+        "mode": "pool",
+        "gapMillis": 0,
+        "reused": false,
+        "result": "http-200",
+        "chunks": 1
+      },
+      {
+        "mode": "pool",
+        "gapMillis": 8000,
+        "reused": true,
+        "result": "IOException/EOFException",
+        "chunks": 0
+      },
+      {
+        "mode": "pool",
+        "gapMillis": 0,
+        "reused": false,
+        "result": "http-200",
+        "chunks": 1
+      },
+      {
+        "mode": "pool",
+        "gapMillis": 11000,
+        "reused": false,
+        "result": "http-200",
+        "chunks": 1
+      },
+      {
+        "mode": "fresh",
+        "gapMillis": 0,
+        "reused": false,
+        "result": "http-200",
+        "chunks": 1
+      },
+      {
+        "mode": "fresh",
+        "gapMillis": 5500,
+        "reused": false,
+        "result": "http-200",
+        "chunks": 1
+      },
+      {
+        "mode": "fresh",
+        "gapMillis": 0,
+        "reused": false,
+        "result": "http-200",
+        "chunks": 1
+      },
+      {
+        "mode": "fresh",
+        "gapMillis": 6500,
+        "reused": false,
+        "result": "http-200",
+        "chunks": 1
+      },
+      {
+        "mode": "fresh",
+        "gapMillis": 0,
+        "reused": false,
+        "result": "http-200",
+        "chunks": 1
+      },
+      {
+        "mode": "fresh",
+        "gapMillis": 8000,
+        "reused": false,
+        "result": "http-200",
+        "chunks": 1
+      },
+      {
+        "mode": "fresh",
+        "gapMillis": 0,
+        "reused": false,
+        "result": "http-200",
+        "chunks": 1
+      },
+      {
+        "mode": "fresh",
+        "gapMillis": 11000,
+        "reused": false,
+        "result": "http-200",
+        "chunks": 1
+      }
+    ]
+  },
+  "otherChecks": {
+    "verifyUpgrade": true,
+    "finiteMd5Items": 3,
+    "messagesCatalog": true,
+    "batchChecksCatalog": true,
+    "hourlyCanaryRunId": 49118241947,
+    "rpcVerified": 300,
+    "batchVerified": 1000,
+    "persistentHot": 1000,
+    "stagingJavaHot": 200
+  },
+  "limits": [
+    "Startup was sampled separately. One unbound execution preceded a metrics read failure. No inference count is inferred for that turn.",
+    "The initial five-minute window contained unrelated Provider activity. The independent quiet sample follows it.",
+    "Per-batch token deltas cannot assign work to individual requests on a shared Provider. Pair peakProcessing is the maximum sampled sum. A single request does not sample a peak.",
+    "The stop sample measures time to observed idle including metrics latency. The paired sample includes the other request.",
+    "Local connection identity and EOF evidence isolate an upstream reuse failure. No socket-level cause is inferred for every public failure or partial reply.",
+    "Observed outcomes are sample counts, not a service guarantee. Recovery points retained for pending acceptance."
+  ]
+}
