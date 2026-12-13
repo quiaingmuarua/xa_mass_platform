@@ -125,7 +125,44 @@ for health. After all three replicas register, it cuts that connection only afte
 have delivered a prefix. New handshakes wait for local disconnect and Runtime route loss.
 Check `interrupted`, `peer`, `recovered`, `sameProcess`, three `prepares`, four `connections`
 and one `originalRequests` count. `reconnectRedis` holds the separate privacy witness.
-This proves recovery from observed connection loss. Silent idle failures need separate coverage.
+This proves recovery from an explicit physical disconnect.
+
+### Connection liveness
+
+The controlled candidate Preview run records `connectionLiveness` in
+`reference/summary.json` in CI. Each case starts a fresh Runtime and Redis
+scope behind the real TLS gateway. The byte relay selects gamma while the
+other Provider waits for health. It stores direction, byte counts and elapsed
+times only. `upstream` means gateway to Adapter, `downstream` the reverse.
+
+| Case | Required evidence |
+| --- | --- |
+| `healthyIdle` | At least 65 seconds without Chat or management calls, traffic in both directions, three original connections and a pair of concurrent first turns. Each model must complete on its first attempt and receive exactly one Provider request. |
+| `downstreamLoss` | Relay drains and discards only Adapter responses. Worker traffic continues. The gateway side ends the original connection first. |
+| `bidirectionalLoss` | The relay drains both directions and forwards neither. A swallowed Ping may produce zero response bytes. |
+
+In each loss case a 0.6B peer must complete during the fault without waiting
+for gamma. No business call is sent to gamma before detection. The relay
+keeps the original sockets open and delays new handshakes until the local
+disconnect and loss of the Runtime route are observed. The same process
+must restore gamma with three total Prepares and four total physical
+connections. Both other tunnels must survive. Verify Matching and a new
+completed 1.7B turn on the original ID, with exactly one Provider request.
+
+The CI budgets are 60 seconds from injection to observed loss, 30 seconds
+from releasing the handshake to verified routes and 90 seconds from
+verification to a fresh execution. Timestamps use the runner's monotonic
+clock relative to each case's start. Check the per-case Redis positive
+control and cleanup. This exercise uses controlled Providers and local
+ingress. It establishes no public availability or latency guarantee.
+
+Submitting both models together isolates their first post-idle dispatch from
+the effects of a preceding request. A separate [serial order observation](observations/2026-12-13-idle-order.json)
+documents a pre-binding failure on the second model in either order. That
+scheduling issue remains open. Reproduce with the same two-model topology
+by waiting 65 seconds after registration, completing one model's request,
+then submitting the other. Inspect the binding trace and the actual Provider
+request counts separately from WebSocket connectivity.
 
 ## Public deployment evidence
 

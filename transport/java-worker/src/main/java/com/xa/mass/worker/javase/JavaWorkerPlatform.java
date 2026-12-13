@@ -220,6 +220,14 @@ final class JavaWorkerPlatform implements AutoCloseable {
     TextMessageClient textClient(WorkerTransportType transportType, URI endpointUri,
                                  Duration requestTimeout, TextMessageReconnectPolicy reconnectPolicy,
                                  URI runtimeApiBaseUrl, WorkerGatewayCredential credential) {
+        return textClient(transportType, endpointUri, requestTimeout, reconnectPolicy,
+                runtimeApiBaseUrl, credential, Duration.ZERO);
+    }
+
+    TextMessageClient textClient(WorkerTransportType transportType, URI endpointUri,
+                                 Duration requestTimeout, TextMessageReconnectPolicy reconnectPolicy,
+                                 URI runtimeApiBaseUrl, WorkerGatewayCredential credential,
+                                 Duration webSocketPingInterval) {
         requireOpen();
         Objects.requireNonNull(transportType, "transportType");
         Objects.requireNonNull(endpointUri, "endpointUri");
@@ -240,6 +248,7 @@ final class JavaWorkerPlatform implements AutoCloseable {
             ).toMillis();
             OkHttpClient socketHttp = httpClient.newBuilder()
                     .socketFactory(webSocketSocketFactory)
+                    .pingInterval(webSocketPingInterval.toMillis(), TimeUnit.MILLISECONDS)
                     .connectTimeout(timeoutMillis, TimeUnit.MILLISECONDS)
                     .readTimeout(0, TimeUnit.MILLISECONDS)
                     .writeTimeout(timeoutMillis, TimeUnit.MILLISECONDS)

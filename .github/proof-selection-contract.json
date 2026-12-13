@@ -94,7 +94,7 @@
     {
       "path": "xa-llm/acceptance/adapter_relay.py",
       "lanes": ["chat_provider"],
-      "reason": "The controlled reconnect case cuts one live physical route in the candidate Host proof."
+      "reason": "The candidate Host proof exercises explicit disconnect, healthy idle and silent directional loss through this relay."
     },
     {
       "path": "xa-llm/worker-host/packaging/chat_host_release.py",
@@ -771,6 +771,12 @@
         "product_coexistence"
       ],
       "reason": "Dynamic matching crosses this production or proof entry."
+    },
+    {
+      "path": "transport/java-worker/src/main/java/com/xa/mass/worker/javase/JavaWorkerAssembly.java",
+      "lanes": ["chat_provider", "jvm_contracts", "runtime_boundary", "worker_dynamic_matching",
+                "runtime_distribution", "independent_consumer", "product_coexistence"],
+      "reason": "The Java assembly selects the WebSocket liveness policy and must exercise the real gateway and ordinary consumers."
     },
     {
       "path": "transport/java-worker/src/main/java/com/xa/mass/worker/javase/JavaWorkerManager.java",

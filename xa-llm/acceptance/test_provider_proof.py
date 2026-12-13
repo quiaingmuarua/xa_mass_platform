@@ -15,41 +15,94 @@ import zipfile
 
 import consume_release
 from adapter_relay import adapter_relay
-from run_provider_proof import ProofFailure, check_chat_events, check_provider_stream, frames as sse_frames
+from run_provider_proof import ProofFailure, check_chat_events, check_provider_stream, check_silent_loss, frames as sse_frames
 from candidate_host import digest as file_digest, stage
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "providers"))
 from local_providers import compose_environment
 
 
 class AdapterRelayTest(unittest.TestCase):
+    def routes(self):
+        resources = self.enterContext(ExitStack())
+        listener = resources.enter_context(socket.socket())
+        listener.bind(("127.0.0.1", 0))
+        listener.listen()
+        listener.settimeout(3)
+        relay = resources.enter_context(adapter_relay(listener.getsockname()[1]))
+
+        def connect():
+            sender = resources.enter_context(socket.create_connection(relay.server_address, timeout=3))
+            receiver = resources.enter_context(listener.accept()[0])
+            receiver.settimeout(3)
+            sender.sendall(b"a")
+            self.assertEqual(receiver.recv(1), b"a")
+            return sender, receiver
+
+        selected, upstream = connect()
+        relay.select_only()
+        other, peer = connect()
+        connect()
+        return relay, selected, upstream, other, peer, connect
+
     def test_cut_is_physical_and_only_affects_the_selected_connection(self):
-        with ExitStack() as resources:
-            listener = resources.enter_context(socket.socket())
-            listener.bind(("127.0.0.1", 0))
-            listener.listen()
-            listener.settimeout(3)
-            relay = resources.enter_context(adapter_relay(listener.getsockname()[1]))
+        relay, selected, upstream, other, peer, connect = self.routes()
+        relay.disconnect()
+        self.assertEqual(selected.recv(1), b"")
+        self.assertEqual(upstream.recv(1), b"")
+        peer.sendall(b"b")
+        self.assertEqual(other.recv(1), b"b")
+        relay.resume.set()
+        connect()
+        self.assertEqual(relay.connections, 4)
 
-            def connect():
-                sender = resources.enter_context(socket.create_connection(relay.server_address, timeout=3))
-                receiver = resources.enter_context(listener.accept()[0])
-                receiver.settimeout(3)
-                sender.sendall(b"a")
-                self.assertEqual(receiver.recv(1), b"a")
-                return sender, receiver
+    def test_silent_loss_drains_bytes_without_closing_either_end(self):
+        for mode in ("idle", "drop-downstream", "blackhole"):
+            with self.subTest(mode=mode):
+                relay, client, adapter, other, peer, connect = self.routes()
+                relay.observe(mode)
+                for endpoint in client, adapter:
+                    endpoint.settimeout(.35)
+                client.sendall(b"up")
+                adapter.sendall(b"down")
+                if mode == "blackhole":
+                    self.assertRaises(socket.timeout, adapter.recv, 2)
+                else:
+                    self.assertEqual(adapter.recv(2), b"up")
+                if mode != "idle":
+                    self.assertRaises(socket.timeout, client.recv, 4)
+                else:
+                    self.assertEqual(client.recv(4), b"down")
+                self.assertFalse(relay.ended.is_set())
+                peer.sendall(b"a")
+                self.assertEqual(other.recv(1), b"a")
+                self.assertEqual(relay.evidence()["receivedBytes"], {"upstream": 2, "downstream": 4})
+                self.assertEqual(relay.evidence()["droppedBytes"],
+                                 {"upstream": 2 if mode == "blackhole" else 0, "downstream": 0 if mode == "idle" else 4})
+                client.shutdown(socket.SHUT_WR)
+                self.assertTrue(relay.ended.wait(2))
+                self.assertEqual(relay.evidence()["firstEndFrom"], "gateway")
+                if mode != "idle":
+                    check_silent_loss(relay.evidence())
+                relay.resume.set()
+                connect()
+                self.assertEqual(relay.connections, 4)
 
-            selected, upstream = connect()
-            relay.select_only()
-            other, peer = connect()
-            connect()
-            relay.disconnect()
-            self.assertEqual(selected.recv(1), b"")
-            self.assertEqual(upstream.recv(1), b"")
-            peer.sendall(b"b")
-            self.assertEqual(other.recv(1), b"b")
-            relay.resume.set()
-            connect()
-            self.assertEqual(relay.connections, 4)
+    def test_adapter_close_is_distinct_from_liveness_failure(self):
+        relay, _, adapter, *_ = self.routes()
+        relay.observe("blackhole")
+        adapter.shutdown(socket.SHUT_WR)
+        self.assertTrue(relay.ended.wait(2))
+        self.assertEqual(relay.evidence()["firstEndFrom"], "adapter")
+        with self.assertRaises(ProofFailure):
+            check_silent_loss(relay.evidence())
+
+    def test_silence_needs_bytes_in_the_affected_direction(self):
+        relay, client, _, *_ = self.routes()
+        relay.observe("drop-downstream")
+        client.shutdown(socket.SHUT_WR)
+        self.assertTrue(relay.ended.wait(2))
+        with self.assertRaises(ProofFailure):
+            check_silent_loss(relay.evidence())
 
 
 class HostArtifactTest(unittest.TestCase):
@@ -95,6 +148,12 @@ class HostArtifactTest(unittest.TestCase):
             receipt = root / "archive.json"
             receipt.write_text(json.dumps({"passed": True, "gitCommit": "a"*40, "archiveSha256": file_digest(archive), "producerAttempt": 2}))
             stage(archive, receipt, root / "candidate")
+            origin = {"sha256": {n: hashes["chat-worker/" + n] for n in files}, "sdkProducerAttempt": 1,
+                      "sdk": {"archiveSha256": "b"*64, "gitCommit": "a"*40}}
+            receipt.write_text(json.dumps(dict(json.loads(receipt.read_text()), hostBuild=origin)))
+            stage(archive, receipt, root / "from-sdk")
+            identity = json.loads((root / "from-sdk/manifest.json").read_text())
+            self.assertEqual((identity["sdkArchiveSha256"], identity["sdkProducerAttempt"]), ("b"*64, 1))
             for name, value in files.items():
                 self.assertEqual(value, (root / "candidate" / name).read_bytes())
             with archive.open("ab") as stream:

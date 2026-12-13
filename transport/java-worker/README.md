@@ -228,13 +228,10 @@ system's keepalive timing remains unchanged. An option-setting failure closes
 that socket and follows the existing connection-failure path. This uses the
 exported `jdk.net` module in a standard JDK 21 runtime, without reflective JDK access.
 
-TCP probes and their ACKs are handled by the kernel, so a synchronous Handler
-does not acquire a read-progress deadline. Read/call timeouts remain zero for
-WebSocket, and no application Ping, Reporter timer, executor or public connection
-option is added. TCP loss observed by an idle reader follows the existing
-`onFailure` and bounded same-Endpoint reconnect path. Keepalive does not send
-application data or refresh an HTTP gateway's read-idle timeout; a gateway's
-normal close still uses the same reconnect path.
+TCP probes and their ACKs are handled by the kernel. WebSocket read and call
+timeouts remain zero. Ordinary Java Workers and managed replicas leave
+WebSocket Ping disabled so a synchronous Handler may occupy the reader.
+TCP probes alone do not refresh an HTTP gateway's read-idle timeout.
 
 OkHttp 5.3 uses this raw SocketFactory for direct and HTTP-proxy WS/WSS connections;
 WSS retains its original TLS wrapping, trust checks and gateway credential. Its
@@ -243,6 +240,22 @@ no equivalent recovery-time promise. A TCP peer that continues to ACK can still
 have an unhealthy application or upstream; keepalive is not application health
 evidence. Control HTTP, line-Socket, Android and reconnect budgets retain their
 existing behavior.
+
+### Streaming connection liveness
+
+`JavaWorker.createStreaming()` enables OkHttp WebSocket Ping every 20 seconds
+on its derived WS/WSS client. Streaming Handlers run off the reader, leaving
+it available for control frames. The existing TaskRunner schedules the probes.
+Prepare and model HTTP clients keep their own settings.
+
+If the previous Ping still lacks a Pong at the next interval, OkHttp reports
+a failure. Under normal scheduling this detects silent loss in roughly 20–40
+seconds, depending on the fault's timing. It carries no delivery-time guarantee.
+The existing physical attempt loses its send capability, cancels bound work
+and reconnects to the prepared Endpoint within the same retry budget. No
+Worker Delivery message, scheduling operation or Prepare is added. A Pong
+only shows that the WebSocket peer responded. Actual execution still requires
+verified admission, a suitable Worker and a new command.
 
 ## Managed Java Host
 
@@ -330,6 +343,12 @@ no Command or its current run ends normally.
 ```text
 ./gradlew :transport:java-worker:test
 ```
+
+The liveness tests compare TCP-only and Ping-enabled sockets against a stalled
+peer, observe a missing-Pong timeout, exercise cancellation and isolate one
+silent peer among 128 open sockets. The [application proof](../../xa-llm/acceptance/README.md#connection-liveness)
+uses the production interval through Nginx. The ordinary Worker regression
+keeps a synchronous reader occupied for 65 seconds.
 
 The focused test includes 128 simultaneous local WebSockets, verifies that
 their listeners and OkHttp TaskRunner execute on virtual threads, proves the

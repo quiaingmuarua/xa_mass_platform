@@ -415,6 +415,12 @@ Concrete Clients own I/O, framing, reconnect timers, physical-attempt
 filtering, and callback admission. Their expensive infrastructure comes from
 the platform assembly; closing one Client closes only that connection.
 
+The [Java streaming client](../java-worker/README.md#streaming-connection-liveness)
+uses WebSocket Ping/Pong to expose silent loss to the same disconnect path.
+Core revokes the bound execution and requests its abort action exactly as for
+other physical failures. Ping does not renew the Command deadline, Worker
+lease or scheduling eligibility.
+
 `TextMessageClient.Listener` exposes `onOpen`, `onMessage`, and
 `onEndpointTerminated`. Java WebSocket adds connection-aware open and message
 callback and `onDisconnected` even on transient loss. The default methods

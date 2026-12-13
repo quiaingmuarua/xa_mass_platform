@@ -339,6 +339,13 @@ physical effects. State and permission edge cases remain Android Host tests.
   completion, local and Runtime disconnect observations and a fresh execution with the
   same Worker ID and process. Check the gateway Prepare count, relay connection count,
   absence of replay and separate Redis witness in the [application evidence](../../xa-llm/acceptance/README.md#standalone-candidate).
+- **Streaming liveness.** [Controlled gateway cases](../../xa-llm/acceptance/README.md#connection-liveness)
+  run the candidate Host at the SDK's 20-second Ping interval. Verify 65 seconds of
+  healthy idle followed by two concurrent first turns, plus independent downstream
+  and bidirectional silent loss. Require
+  dropped bytes, gateway-side termination, verified recovery with the same ID and
+  no new Prepare, unaffected peer routes and fresh Provider work. JVM Contracts
+  separately compare TCP-only and Ping-enabled connections and check the timeout cause.
 - **Standard deployment.** [Shared consumer proof](../../xa-llm/acceptance/README.md#standard-runtime-deployment)
   boots the verified Runtime ZIP with its packaged examples, ingress and Console.
   Check the Console's XA LLM routes and `configurationReadOnly` before the first turn.

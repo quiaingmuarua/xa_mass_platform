@@ -192,6 +192,11 @@ retries temporary Prepare failures within the default finite budget. Rejection o
 stops that replica. No second reconnect loop runs in the Host.
 A Host process failure disconnects all its replicas.
 
+The streaming SDK uses a 20-second WebSocket Ping interval. This protects idle
+connections independently of the current five-second execution window.
+See [connection liveness](acceptance/README.md#connection-liveness) for the
+gateway experiment, its evidence and the limits of local connection state.
+
 The [Chat Handler](worker-host/src/main/java/com/xa/mass/worker/javase/ChatStreamingHandler.java)
 registers the current HTTP Call's cancel action and emits text from the Provider's SSE.
 Replicas sharing a Provider share HTTP resources and keep separate one-shot calls. The SDK
