@@ -1,0 +1,41 @@
+{
+  "date": "2026-12-13",
+  "baseCommit": "929fd37b6419de837d9f0ea0ee10f2a5d350b475",
+  "workload": "Local Java 21, real Redis and DEFAULT Pacer. One service RPC channel. A has two unary WebSocket Workers, B has one. Each row starts with a separate 65-second idle period.",
+  "columns": ["capability", "status", "handlerCalls", "elapsedMillis"],
+  "before": {
+    "ordinary": [["A", "SUCCEEDED", 1, 261], ["B", "FAILED", 0, 5021], ["A", "SUCCEEDED", 1, 214], ["B", "SUCCEEDED", 1, 5004]],
+    "reverseWithTestObservers": [["B", "SUCCEEDED", 1, 524], ["A", "FAILED", 0, 5122], ["B", "SUCCEEDED", 1, 184], ["A", "FAILED", 0, 5083]],
+    "reverseTraceMillisFromObserverStart": {
+      "admittedAll": 67017,
+      "recycledAll": 67087,
+      "firstStaleB": 67136,
+      "newBAcquired": 67207,
+      "fullDeferredA": [67218, 67279],
+      "staleAcquisitionA": [67525, 67589]
+    }
+  },
+  "after": {
+    "revision": "Local same-bucket fence retirement prototype on the base commit, before the selected-page guard and final test expansion.",
+    "reverseWithTestObservers": [["B", "SUCCEEDED", 1, 554], ["A", "SUCCEEDED", 1, 87], ["B", "SUCCEEDED", 1, 88], ["A", "SUCCEEDED", 1, 80]],
+    "reverseTraceMillisFromObserverStart": {
+      "firstStaleB": 66936,
+      "admittedFreshA": [66950, 67135],
+      "newBAcquired": 67114,
+      "newAAcquired": 67310
+    },
+    "dualModelPreview": {
+      "archiveSha256": "9161cd23cceb6958a7e680498d68450824bbe103757cf9edc664701e4c767c01",
+      "serverSha256": "5a4f57fd6090c7d8946c2546aa09382b2d03a9b8a804931f3d8472c22b9aaf18",
+      "hostJarSha256": "0a32c17bcc740408da361236c6dd3184b6b25b5af8cd84863b844629acbe6236",
+      "wheelSha256": "33c1ea86c58e91f232b9e8a3a13e02b44005b0f1bffbfece6d4b04670e0d6c4e",
+      "idleMillis": 65000,
+      "turns": [
+        {"model": "qwen3-0.6b", "workerId": "1f82da41-78c6-465c-aa88-e1f692917184", "providerPromptTokens": 55, "firstDataMillis": 637, "elapsedMillis": 860, "outcome": "complete"},
+        {"model": "qwen3-1.7b", "workerId": "4d7527d7-7f47-4a9a-87a7-23455e7587ff", "providerPromptTokens": 55, "firstDataMillis": 1130, "elapsedMillis": 1642, "outcome": "complete"}
+      ],
+      "peakProcessing": 2
+    }
+  },
+  "limits": "Local fault isolation, with temporary test observers on reverse runs. The candidate Proof provides separate verdicts for the final source. No public deployment or latency guarantee."
+}

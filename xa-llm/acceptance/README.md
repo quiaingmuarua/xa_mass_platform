@@ -137,7 +137,8 @@ times only. `upstream` means gateway to Adapter, `downstream` the reverse.
 
 | Case | Required evidence |
 | --- | --- |
-| `healthyIdle` | At least 65 seconds without Chat or management calls, traffic in both directions, three original connections and a pair of concurrent first turns. Each model must complete on its first attempt and receive exactly one Provider request. |
+| `healthyIdleConcurrent` | At least 65 seconds without Chat or management calls, traffic in both directions, three original connections and a pair of concurrent first turns. |
+| `healthyIdleSmallFirst`, `healthyIdleLargeFirst` | Separate Runtime, Host and Redis scopes with the same idle conditions. Alternate models four times, starting with the indicated resource. Each controlled turn must complete with the correct binding and exactly one Provider request. |
 | `downstreamLoss` | Relay drains and discards only Adapter responses. Worker traffic continues. The gateway side ends the original connection first. |
 | `bidirectionalLoss` | The relay drains both directions and forwards neither. A swallowed Ping may produce zero response bytes. |
 
@@ -156,13 +157,13 @@ clock relative to each case's start. Check the per-case Redis positive
 control and cleanup. This exercise uses controlled Providers and local
 ingress. It establishes no public availability or latency guarantee.
 
-Submitting both models together isolates their first post-idle dispatch from
-the effects of a preceding request. A separate [serial order observation](observations/2026-12-13-idle-order.json)
-documents a pre-binding failure on the second model in either order. That
-scheduling issue remains open. Reproduce with the same two-model topology
-by waiting 65 seconds after registration, completing one model's request,
-then submitting the other. Inspect the binding trace and the actual Provider
-request counts separately from WebSocket connectivity.
+The [original serial failure](observations/2026-12-13-idle-order.json) occurred
+before binding. The [local unary and dual-model observations](observations/2026-12-13-idle-dispatch.json)
+show why the concurrent control alone cannot detect that failure.
+Check each case's ordered `turns`, model, binding, terminal and `providerRequests`
+separately from connection counts. Dual real inference also starts after 65 seconds
+of idle. Both target Providers must receive work through verified bindings.
+Record actual five-second outcomes even when generation ends incomplete.
 
 ## Public deployment evidence
 

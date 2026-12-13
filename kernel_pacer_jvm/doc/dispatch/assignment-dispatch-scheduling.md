@@ -128,8 +128,10 @@ One supplied generation enters at most one Pool. Rejected identities can proceed
 to later Pools; accepted identities cannot. Pool TTL begins at actual admission
 and lasts 60 seconds. Duplicate Worker/fence offers do not extend TTL. Later
 Pool demand waits for newly candidateized generations rather than copying stock.
-Offers are independent immutable occurrences; requalification does not replace
-or remove old entries. Pool capacity and admission-time TTL remain independent.
+Offers are independent immutable occurrences. On a newly qualified same-Worker
+offer in the same TARGET bucket, [Matching](../../../worker_matching_jvm/README.md#inventory-and-refill-bounds)
+discards superseded local occurrences before testing the updated watermark.
+Pool capacity and admission-time TTL remain independent.
 Catalog admits at most 1000 supplied candidates, then counts actual
 admissions against that supplied collection. Internal maintenance has no second
 fixed candidate-count ceiling. It retains Pool rotation and

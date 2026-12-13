@@ -794,6 +794,7 @@
     {
       "path": "kernel_jvm/src/main/java/com/xa/mass/kernel/score/redis/RedisWorkerScoreCore.java",
       "lanes": [
+        "chat_provider",
         "jvm_contracts",
         "redis_owner",
         "runtime_boundary",
@@ -1023,6 +1024,7 @@
     {
       "path": "worker_matching_jvm/src/main/java/com/xa/mass/workermatching/pool/WorkerCandidatePool.java",
       "lanes": [
+        "chat_provider",
         "jvm_contracts",
         "redis_owner",
         "runtime_boundary",
@@ -1036,6 +1038,7 @@
     {
       "path": "kernel_pacer_jvm/src/main/java/com/xa/mass/kernel/pacer/dispatch/WorkerEligibilityRefillPolicy.java",
       "lanes": [
+        "chat_provider",
         "jvm_contracts",
         "redis_owner",
         "runtime_boundary",
@@ -1045,6 +1048,11 @@
         "product_coexistence"
       ],
       "reason": "Refill acquisition preserves opaque HOT and exact fence authority across Pacer and real Worker proofs."
+    },
+    {
+      "path": "worker_matching_jvm/src/main/java/com/xa/mass/workermatching/refill/TargetPoolPolicy.java",
+      "lanes": ["jvm_contracts", "redis_owner", "runtime_boundary", "worker_dynamic_matching", "android_emulator", "runtime_distribution", "product_coexistence", "independent_consumer", "chat_provider"],
+      "reason": "TARGET stock must serve both serial orders after idle through unary and streaming Workers."
     },
     {
       "path": "kernel_jvm/src/main/java/com/xa/mass/kernel/task/TaskRuntime.java",
@@ -1377,6 +1385,7 @@
     {
       "path": "worker_matching_jvm/src/main/java/com/xa/mass/workermatching/PoolRefillCoordinator.java",
       "lanes": [
+        "chat_provider",
         "jvm_contracts",
         "redis_owner",
         "runtime_boundary",

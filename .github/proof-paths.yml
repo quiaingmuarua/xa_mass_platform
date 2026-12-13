@@ -433,6 +433,12 @@ independent_consumer:
   - '.github/actions/setup-node-pnpm/**'
   - '!**/*.md'
 chat_provider:
+  - 'kernel_jvm/src/main/java/com/xa/mass/kernel/score/redis/RedisWorkerScoreCore.java'
+  - 'kernel_pacer_jvm/src/main/java/com/xa/mass/kernel/pacer/dispatch/WorkerEligibilityRefillPolicy.java'
+  - 'kernel_pacer_jvm/src/main/java/com/xa/mass/kernel/pacer/dispatch/CandidateRecycleHints.java'
+  - 'worker_matching_jvm/src/main/java/com/xa/mass/workermatching/PoolRefillCoordinator.java'
+  - 'worker_matching_jvm/src/main/java/com/xa/mass/workermatching/pool/WorkerCandidatePool.java'
+  - 'worker_matching_jvm/src/main/java/com/xa/mass/workermatching/refill/TargetPoolPolicy.java'
   - 'xa-llm/deployment/**'
   - 'xa-llm/acceptance/archives.py'
   - 'xa-llm/acceptance/standard_runtime.py'
