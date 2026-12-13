@@ -167,6 +167,41 @@ Record actual five-second outcomes even when generation ends incomplete.
 
 ## Public deployment evidence
 
+The [v4.21.0 staging baseline](observations/2026-12-13-v4.21.0-staging.json)
+covers both published machines on 2026-12-13. Public acceptance remains
+**pending**. Keep the two recovery points. The admin browser observations
+come from an authenticated Chrome session. The in-app browser required login.
+
+| Series | Observations |
+| --- | --- |
+| Startup | All three original routes were connected while all three scheduling states were still in Recovery. The first 0.6B turn ended at `execution` before binding. Its following metrics read failed on an idle HTTP socket. The runner now opens a fresh metrics connection per sample. All three Workers later reached HOT without another restart. |
+| Main run | 93/93 turns bound to the expected model. 84 complete, 2 cancelled, 7 upstream_failed. Both 65-second serial orders completed. Extra Provider activity invalidated the first five-minute quiet window. |
+| Isolated follow-up | No prompt-token changes during 300 seconds. Both socket endpoint samples, the Host PID and three verified IDs matched. All four alternating turns completed. A separate two-model pair reached two active requests and both completed. |
+| Shared capacity and Stop | The same-model concurrent pair reached two active requests. The cancellation pair also reached two, retained a prefix on the cancelled turn and completed its peer. A separate Stop and the next turn succeeded. |
+
+| Model | Short complete | First data P50 / P95 | Total P50 / P95 | Long complete |
+| --- | ---: | ---: | ---: | ---: |
+| Qwen3 0.6B | 20/20 | 874 / 966 ms | 982 / 1065 ms | 1/3 |
+| Qwen3 1.7B | 20/20 | 1025 / 1154 ms | 1129 / 1328 ms | 1/3 |
+
+Four main-run failures had a visible prefix. Three failed with `upstream_io`
+before an upstream response and without new Provider tokens. In the independent
+1.7B gap series, short requests after 5.5, 6.5 and 8 seconds all exhibited
+the latter failure. Each adjacent immediate request succeeded.
+
+To isolate the transport, a local Java 21 fixture used the published Host JAR's
+`ChatProviderClient.http()`, request and SSE reader against the released 1.7B
+loopback container with one slot. It recorded OkHttp `connectionAcquired`
+object identity and sent distinct short requests with successive delays of
+0, 5500, 0, 6500, 0, 8000, 0 and 11000 ms. The three reused connections
+failed with IOException caused by EOFException and zero chunks. Evicting idle
+connections before each call in the local control yielded eight HTTP 200 streams.
+The Provider launched 13 tasks across 16 calls. This experiment bypassed the
+scheduler. It isolates a connection reuse defect without explaining the startup
+turn or all partial replies. The deployed Host is unchanged.
+
+### Run the public baseline
+
 For an authorized Release Preview check, use a Python 3.11+ environment with
 `pip install ./client -r ../distribution/server/requirements-preview.txt` from
 `xa-llm/`. Supply the temporary consumer key through `XA_MASS_API_KEY`. The
@@ -196,7 +231,7 @@ stay outside nearest-rank percentiles. Inspect failures even when work reached
 both Providers. A successful runner exit still needs operator review of
 incomplete responses, concurrency, public UI and other business checks.
 
-The [December 13 staging record](observations/2026-12-13-staging.json) covers the
+The [earlier December 13 staging record](observations/2026-12-13-staging.json) covers the
 4.20 Runtime and the 4.19 Basic Host with its original three identities. The
 [earlier record](observations/2026-12-11-staging.json) covers the first external
 dispatch. Worker identifiers use SHA-256 of the UTF-8 UUID without a newline.
