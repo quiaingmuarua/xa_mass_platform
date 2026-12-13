@@ -58,6 +58,11 @@ A negative control drops the actual failure Report and observes expiry instead.
 Each `executionRecovery` row records caller-relative timings, including when the
 fixture observed the exit Report. The original deadline is epoch milliseconds.
 
+The sequence-gap fault can race a producer that has already completed. A late
+success after the receiver leaves is discarded. A cancelled producer may instead
+send a valid failure. The fixture records `gapReport` and waits for the sole
+Worker to be due again before starting the independent missing-tail fault.
+
 The shared dispatch deadline is five seconds **from the scheduling round**.
 The Worker uses the remaining budget for upstream I/O and shutdown. Sessions
 waiting for a bind expire after ten seconds. At most 64 calls can be active.

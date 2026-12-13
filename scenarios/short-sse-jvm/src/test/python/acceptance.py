@@ -305,12 +305,12 @@ class World:
         for source in ("cancel", "lostexit", "writerlost"):
             self.cancel_recovery(source)
 
-    def cancel_recovery(self, source):
-        def state():
-            observation = self.api("POST", f"/api/v1/runtime-view/worker-groups/{GROUP}/workers:scheduling-observe",
-                                   [self.primary])
-            return observation["statesByWorkerId"][self.primary]
+    def primary_state(self):
+        observation = self.api("POST", f"/api/v1/runtime-view/worker-groups/{GROUP}/workers:scheduling-observe",
+                               [self.primary])
+        return observation["statesByWorkerId"][self.primary]
 
+    def cancel_recovery(self, source):
         s = self.open(source)
         def elapsed():
             return round((time.monotonic() - s.opened) * 1000)
@@ -319,7 +319,7 @@ class World:
         drop = source == "lostexit"
         row = self.record.setdefault("executionRecovery", {})[source] = dict(
             workerId=self.primary, originalDeadlineMillis=deadline, firstDataMillis=self.record["firstEventMillis"][source],
-            dropExit=drop, beforeCancel=state())
+            dropExit=drop, beforeCancel=self.primary_state())
         require(row["beforeCancel"] == "held-hot", "Active Worker did not hold an execution lease")
         if source == "writerlost":
             row["clientDisconnectMillis"] = elapsed()
@@ -339,7 +339,7 @@ class World:
         observed = self.root / (source + ".observed")
         try:
             for _ in range(8):
-                require(state() == "held-hot" and not observed.exists(), "Worker released before Handler exit")
+                require(self.primary_state() == "held-hot" and not observed.exists(), "Worker released before Handler exit")
                 time.sleep(.04)
             require(time.time_ns() // 1_000_000 + 1000 < deadline, "Insufficient time for exit control")
         finally:
@@ -349,11 +349,11 @@ class World:
         row["exitReportObservedMillis"] = elapsed()
         if drop:
             while time.time_ns() // 1_000_000 < deadline - 100:
-                held = state()
+                held = self.primary_state()
                 require(held == "held-hot" or time.time_ns() // 1_000_000 >= deadline - 100,
                         "Missing evidence released the lease early")
                 time.sleep(.08)
-        eventually(lambda: state() == "hot-score-overdue", "Worker did not return to due HOT")
+        eventually(lambda: self.primary_state() == "hot-score-overdue", "Worker did not return to due HOT")
         row["dueMillis"] = elapsed()
         next_stream = self.open("after" + source)
         row["nextFirstDataMillis"] = elapsed()
@@ -389,7 +389,19 @@ class World:
             if fault == "result-first":
                 eventually(lambda: self.metrics()["receiptsObserved"] > baseline, "Final Result did not arrive first", 4)
                 (self.root / (trial.requests()[0] + ".deliver")).touch()
-            trial.end(fault == "result-first")
+            terminal = trial.end(fault == "result-first")
+            if fault != "result-first":
+                expected = {"gap": "sequence", "tail": "deadline", "digest": "receipt"}
+                require(terminal.get("reason") == expected[fault], "Unexpected terminal for " + fault)
+            if fault == "gap":
+                # Sequence rejection can race a completed producer. A detached success cannot
+                # be verified. Observe that outcome and recovery before starting a separate fault.
+                def disposition():
+                    return next((name for name in ("discarded-success", "forwarded-failure")
+                                 if (self.root / ("gap." + name)).exists()), None)
+                self.record["gapReport"] = eventually(disposition, "Invalid terminal after sequence rejection")
+                eventually(lambda: self.primary_state() == "hot-score-overdue", "No recovery after rejected sequence")
+                self.record["gapRecoveryMillis"] = round((time.monotonic() - trial.opened) * 1000)
         require(len(s.requests()) == 1, "Disconnected execution replayed upstream")
 
     def deadlineAndCleanup(self):

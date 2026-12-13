@@ -43,7 +43,8 @@ public class ProofRuntime {
             @Override public Dispatch deliver(Route route, DeliveryCommand command) {
                 if ("extension.worker.sse.proxy".equals(command.messageType())) {
                     Object source = Jsons.parseObject(command.payload()).get("source");
-                    if ("cancel".equals(source) || "lostexit".equals(source) || "writerlost".equals(source)) {
+                    if ("cancel".equals(source) || "lostexit".equals(source) || "writerlost".equals(source)
+                            || "gap".equals(source)) {
                         probe = new Probe(command.forward(), (String) source);
                     }
                 }
@@ -52,6 +53,19 @@ public class ProofRuntime {
 
             @Override public boolean receive(Route route, DeliveryReport report) {
                 Probe expected = probe;
+                if (expected != null && "gap".equals(expected.source()) && expected.forward().equals(report.forward())
+                        && report.dst() == com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.DeliveryEndpoint.TASK) {
+                    boolean dropped = routes.receive(route, report);
+                    String disposition = switch (report.messageType()) {
+                        case "platform.worker.command.succeeded" -> dropped ? "discarded-success" : "unexpected-success";
+                        case "platform.worker.command.failed" -> dropped ? "unexpected-failure" : "forwarded-failure";
+                        default -> "unexpected-event";
+                    };
+                    try {
+                        Files.createFile(control.resolve("gap." + disposition));
+                    } catch (IOException e) { throw new IllegalStateException(e); }
+                    return dropped;
+                }
                 if (expected != null && expected.forward().equals(report.forward())
                         && "platform.worker.command.failed".equals(report.messageType()) && "null".equals(report.payload())) {
                     try {
