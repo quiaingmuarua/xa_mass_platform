@@ -49,6 +49,19 @@ def snapshot(args):
     return {"runtime": runtime, "host": host}
 
 
+def read_metrics(port):
+    # The Provider may expire keep-alive while a turn or an idle window runs.
+    # Keep the SSH session, but open one loopback HTTP connection per sample.
+    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
+    try:
+        connection.request("GET", "/metrics", headers={"Connection": "close"})
+        with connection.getresponse() as response:
+            require(response.status == 200, "Provider metrics unavailable")
+            return parse_metrics(response)
+    finally:
+        connection.close()
+
+
 @contextmanager
 def metrics_tunnel(target):
     ports = {A: free_port(), B: free_port()}
@@ -57,24 +70,11 @@ def metrics_tunnel(target):
     forwards = [f"-L127.0.0.1:{port}:127.0.0.1:{remote}" for port, remote in zip(ports.values(), (8080, 8081))]
     proc = subprocess.Popen([*SSH, "-oExitOnForwardFailure=yes", "-NT", *forwards, "--", target],
                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
-    clients = {model: http.client.HTTPConnection("127.0.0.1", port, timeout=3) for model, port in ports.items()}
-
-    def read(model):
-        c = clients[model]
-        try:
-            c.request("GET", "/metrics")
-            with c.getresponse() as response:
-                require(response.status == 200, "Provider metrics unavailable")
-                return parse_metrics(response)
-        except Exception:
-            c.close()
-            raise
-
     try:
         with ThreadPoolExecutor(max_workers=2) as pool:
             def sample():
                 require(proc.poll() is None, "SSH tunnel stopped")
-                return dict(zip(clients, pool.map(read, clients)))
+                return dict(zip(ports, pool.map(read_metrics, ports.values())))
 
             deadline = time.monotonic() + 15
             while True:
@@ -87,8 +87,6 @@ def metrics_tunnel(target):
                     time.sleep(.25)
             yield sample
     finally:
-        for connection in clients.values():
-            connection.close()
         if proc.poll() is None:
             proc.terminate()
         proc.wait(timeout=10)
