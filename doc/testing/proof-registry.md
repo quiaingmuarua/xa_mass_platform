@@ -138,7 +138,10 @@ A fresh direct echo verifies the new connection before the original Reporter pub
 to the same Task and Item. The Handler runs only once across both observations.
 
 The [internal short SSE Scenario](../../scenarios/short-sse-jvm/README.md) runs six named
-source acceptance cases against an isolated Runtime, Redis, WebSocket Worker and controlled upstream.
+source acceptance cases against an isolated Runtime, Redis, standard Java streaming WebSocket Worker
+and controlled upstream. Its Worker classpath excludes the XA LLM Host. The Java SDK consumer tests
+separately keep the process alive across physical reconnect and observe that a late Handler cannot
+write data or a terminal onto the replacement socket.
 The independent HTTP caller verifies first-event delivery while the Handler is still running,
 framing and call isolation, authorization and single binding, bounded slow writes and cancellation,
 disconnect and receipt integrity, and deadline cleanup. Each case records its stage, safe counts

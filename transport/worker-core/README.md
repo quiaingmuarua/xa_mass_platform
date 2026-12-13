@@ -38,7 +38,8 @@ TextMessageWorkerTransport
   -> Adapter-directed identity DeliveryReport on every physical open
   -> strict DeliveryCommand decode
   -> direct Adapter connection-close termination
-  -> synchronous Dispatcher execution
+  -> synchronous Dispatcher for unary and management events
+  -> optional connection-bound TASK stream on the injected execution resources
   -> one-shot DeliveryReport send
   -> direct terminal callback delegated to the current Run owner
 
@@ -61,7 +62,7 @@ own that Executor and all networking threads.
 
 ## Message Path
 
-Every long-connection Command follows one synchronous path:
+Unary and management Commands follow this synchronous path.
 
 ```text
 Client protocol callback
@@ -147,6 +148,32 @@ does not make the Worker reconnect. If a Result send is not accepted, the
 Result is discarded. Long-connection Commands and Results are never queued, cached, or
 replayed. Polling retains only its existing pending-result submission behavior;
 later observations do not enter that pending execution Result.
+
+## Streaming execution
+
+[Java WebSocket Workers](../java-worker/README.md#streaming-worker) can register
+one `WorkerStreamDefinition` alongside the three built-in management events.
+The stream appears in Events Snapshot. Only a TASK Command with that exact
+name enters the stream path. A Direct Call cannot start a stream. The reader
+checks the deadline and correlation, reserves the logical Worker's single slot
+and submits the resolver and Handler to the injected executor. Management and
+cancel remain readable. Another execution while busy fails without queueing.
+
+The slot belongs to the logical Worker across runs. Each execution holds the
+original physical connection and opaque forward. Only the bound producer can
+send [stream data and its receipt](../worker-delivery-contract/README.md#streaming-task).
+One output fragment is at most 32 KiB of UTF-8. A send that would take the
+socket queue above 256 KiB fails the execution. Delivery acceptance is local.
+The receiver independently checks the actual data and correlated TASK Result.
+
+The original deadline includes 250 ms reserved for result submission. The
+platform timer revokes output even when the Handler is blocked. A matching
+cancel, deadline, failure or connection loss requests the registered abort
+action once on the injected executor. Registration after cancellation during
+the same Handler still observes the request. The Handler must arrange to exit
+on cancellation. Its slot remains occupied until it exits, even after reconnect
+or explicit restart. A failed terminal send ends the attempt without replay.
+Core owns no network resources, Handler threads or scheduler.
 
 ## Later Task Outcome Observations
 
@@ -323,7 +350,7 @@ registration. `start()` submits control work without waiting for Prepare;
 active `stop()` commits its state before Client teardown. Its observable state
 is only `STOPPED / RUNNING`; `RUNNING` includes a queued or executing
 Preparation, a discarded Prepare result waiting for that one call to return,
-Client connection and reconnect, and synchronous Handler execution. An active
+Client connection and reconnect, and unary or streaming Handler execution. An active
 stop commits `STOPPED` directly; endpoint exhaustion and Adapter close Commands
 also end the current run. The state does not assert physical connectivity,
 Adapter route verification, Kernel online truth, scheduling availability, or
@@ -373,8 +400,12 @@ Concrete Clients own I/O, framing, reconnect timers, physical-attempt
 filtering, and callback admission. Their expensive infrastructure comes from
 the platform assembly; closing one Client closes only that connection.
 
-`TextMessageClient.Listener` exposes only `onOpen`, `onMessage`, and
-`onEndpointTerminated`. A Client suppresses callbacks not yet admitted from
+`TextMessageClient.Listener` exposes `onOpen`, `onMessage`, and
+`onEndpointTerminated`. Java WebSocket adds the connection-aware message
+callback and `onDisconnected` even on transient loss. The default methods
+preserve the plain text path for other Clients. A connection handle can check
+current ownership and send bounded text only on its own socket. A Client
+suppresses callbacks not yet admitted from
 superseded physical connections. The target close contract establishes no
 callback-completion fence: admitted callbacks may finish naturally, including a
 callback that closes its own Client. Java WebSocket returns after committing

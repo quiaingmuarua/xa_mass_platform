@@ -81,6 +81,7 @@ class WorkerCoreArchitectureBoundaryTest {
         for (Class<?> type : new Class<?>[]{
                 WorkerPointClient.class,
                 TextMessageClient.class,
+                TextMessageClient.Connection.class,
                 TextMessageClient.Listener.class
         }) {
             for (Method method : type.getDeclaredMethods()) {
@@ -118,7 +119,7 @@ class WorkerCoreArchitectureBoundaryTest {
                 "onReconnecting"
         ));
         assertEquals(
-                3,
+                5,
                 TextMessageClient.Listener.class
                         .getDeclaredMethods()
                         .length
@@ -136,6 +137,12 @@ class WorkerCoreArchitectureBoundaryTest {
                 TextMessageClient.Listener.class,
                 "onEndpointTerminated"
         ));
+        assertTrue(TextMessageClient.Listener.class.getMethod(
+                "onMessage", TextMessageClient.Connection.class, String.class).isDefault());
+        assertTrue(TextMessageClient.Listener.class.getMethod(
+                "onDisconnected", TextMessageClient.Connection.class).isDefault());
+        assertTrue(hasMethod(TextMessageClient.Connection.class, "current"));
+        assertTrue(hasMethod(TextMessageClient.Connection.class, "send", String.class, int.class));
         assertThrows(
                 ClassNotFoundException.class,
                 () -> Class.forName(

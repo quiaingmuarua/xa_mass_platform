@@ -2,9 +2,12 @@ package com.xa.mass.worker.runtime;
 
 import com.xa.mass.transport.client.TextMessageClient;
 import com.xa.mass.worker.execution.WorkerCommandExecutor;
+import com.xa.mass.worker.execution.WorkerStreamDefinition;
 
 import java.net.URI;
 import java.util.Objects;
+import java.util.concurrent.Executor;
+import java.util.concurrent.ScheduledExecutorService;
 import java.util.function.Function;
 
 /**
@@ -15,12 +18,24 @@ public final class TextMessageWorkerTransportFactory {
     private final Function<URI, TextMessageClient> clientCreator;
     private final WorkerCommandExecutor commandDispatcher;
     private final WorkerPropertiesProvider propertiesProvider;
+    private final WorkerStreams streams;
 
     public TextMessageWorkerTransportFactory(
             Function<URI, TextMessageClient> clientCreator,
             WorkerCommandExecutor commandDispatcher,
             WorkerPropertiesProvider propertiesProvider
     ) {
+        this(clientCreator, commandDispatcher, propertiesProvider, null, null, null);
+    }
+
+    public TextMessageWorkerTransportFactory(
+            Function<URI, TextMessageClient> clientCreator,
+            WorkerCommandExecutor commandDispatcher,
+            WorkerPropertiesProvider propertiesProvider,
+            WorkerStreamDefinition<?> stream, Executor handlers, ScheduledExecutorService timer
+    ) {
+        // One execution slot survives replacement of a Run as well as transparent reconnect.
+        this.streams = stream == null ? null : new WorkerStreams(stream, handlers, timer);
         this.propertiesProvider = Objects.requireNonNull(propertiesProvider, "propertiesProvider");
         this.clientCreator = Objects.requireNonNull(
                 clientCreator,
@@ -47,7 +62,7 @@ public final class TextMessageWorkerTransportFactory {
                     preparedWorker.workerId(),
                     commandDispatcher,
                     propertiesProvider,
-                    listener
+                    listener, streams
             );
         } catch (RuntimeException | Error failure) {
             closeQuietly(client);

@@ -77,6 +77,25 @@ class JavaOkHttpTextWebSocketClientTest {
     }
 
     @Test
+    void boundedSenderCountsUtf8AndIsRevokedBeforeReconnect() throws Exception {
+        FakeConnection first = connector.connections.get(0);
+        first.open();
+        first.text("request");
+        var bound = listener.bound;
+        first.socket.queued = 256 * 1024 - 3;
+        assertFalse(bound.send("🙂", 256 * 1024));
+        assertTrue(bound.send("字", 256 * 1024));
+        first.fail();
+        assertFalse(bound.current());
+        await(() -> connector.connections.size() == 2);
+        FakeConnection second = connector.connections.get(1);
+        second.open();
+        assertFalse(bound.send("x", 256 * 1024));
+        assertTrue(second.socket.sent.isEmpty());
+        assertEquals(List.of("字"), first.socket.sent);
+    }
+
+    @Test
     void disconnectReconnectsAndSuppressesOldCallbacks()
             throws Exception {
         FakeConnection first = connector.connections.get(0);
@@ -530,6 +549,14 @@ class JavaOkHttpTextWebSocketClientTest {
     private static final class RecordingListener
             implements TextMessageClient.Listener {
 
+        private volatile TextMessageClient.Connection bound;
+
+        @Override
+        public void onMessage(TextMessageClient.Connection connection, String message) {
+            bound = connection;
+            onMessage(message);
+        }
+
         private final AtomicInteger opens = new AtomicInteger();
         private final AtomicInteger terminations = new AtomicInteger();
         private final List<String> messages = new CopyOnWriteArrayList<>();
@@ -615,6 +642,7 @@ class JavaOkHttpTextWebSocketClientTest {
 
         private final List<String> sent = new ArrayList<>();
         private boolean rejectNextSend;
+        private long queued;
         private boolean cancelled;
         private int closeCode = -1;
 
@@ -627,7 +655,7 @@ class JavaOkHttpTextWebSocketClientTest {
 
         @Override
         public long queueSize() {
-            return 0;
+            return queued;
         }
 
         @Override

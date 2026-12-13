@@ -2,6 +2,7 @@ package com.xa.mass.worker.javase;
 
 import com.xa.mass.transport.client.WorkerTransportType;
 import com.xa.mass.worker.execution.WorkerEventDefinition;
+import com.xa.mass.worker.execution.WorkerStreamDefinition;
 import com.xa.mass.worker.runtime.WorkerConnectionOptions;
 import com.xa.mass.worker.runtime.WorkerControlPreparation;
 import com.xa.mass.worker.runtime.WorkerGatewayCredential;
@@ -127,6 +128,25 @@ public final class JavaWorker implements WorkerLifecycle {
                     definitionExtensions,
             WorkerConnectionOptions options
     ) {
+        return create(runtimeApiBaseUrl, workerGroupId, clientWorkerKey, transportType,
+                workerProperties, definitionExtensions, null, options);
+    }
+
+    /** One TASK stream at a time plus standard management events on a Java WebSocket. */
+    public static JavaWorker createStreaming(
+            URI runtimeApiBaseUrl, String workerGroupId, String clientWorkerKey,
+            WorkerPropertiesProvider workerProperties, WorkerStreamDefinition<?> definition,
+            WorkerConnectionOptions options
+    ) {
+        return create(runtimeApiBaseUrl, workerGroupId, clientWorkerKey, WorkerTransportType.WEBSOCKET,
+                workerProperties, Collections.emptyList(), Objects.requireNonNull(definition, "definition"), options);
+    }
+
+    private static JavaWorker create(
+            URI runtimeApiBaseUrl, String workerGroupId, String clientWorkerKey, WorkerTransportType transportType,
+            WorkerPropertiesProvider workerProperties, Collection<? extends WorkerEventDefinition<?>> definitionExtensions,
+            WorkerStreamDefinition<?> stream, WorkerConnectionOptions options
+    ) {
         URI resolvedRuntimeApiBaseUrl = requireRuntimeApiBaseUrl(
                 runtimeApiBaseUrl
         );
@@ -166,6 +186,7 @@ public final class JavaWorker implements WorkerLifecycle {
                     resolvedTransportType,
                     resolvedWorkerProperties,
                     resolvedDefinitionExtensions,
+                    stream,
                     resolvedOptions,
                     platform
             );

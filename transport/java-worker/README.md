@@ -34,6 +34,42 @@ The concrete Platform, WebSocket, Control, and line-Socket Clients are
 internal. Cross-module callers use `JavaWorker` or `JavaWorkerManager`.
 `OkHttpWorkerPointClient` remains the public Polling client.
 
+## Streaming Worker
+
+Use the candidate Java 21 SDK for a WebSocket Worker with one streaming TASK
+capability. Its event name follows the same extension naming rules as unary
+Workers. The following Handler emits the request text in two pieces.
+
+```java
+var definition = WorkerStreamDefinition.extension(
+        "example.text", WorkerEventParameterResolvers.jsonMap(),
+        (input, execution) -> {
+            execution.emit("received ");
+            execution.emit((String) input.get("text"));
+        });
+try (var worker = JavaWorker.createStreaming(runtime, group, clientKey,
+        properties, definition, options)) {
+    worker.start();
+    awaitShutdown();
+}
+```
+
+The Handler runs on a virtual thread. For a blocking call, register
+`execution.onCancel(call::cancel)` before starting I/O and honor
+`execution.isCancelled()`. The SDK supplies `streamId()` and the original
+`deadlineMillis()`. Returning normally seals the UTF-8 receipt. Throw on
+upstream failure. The SDK submits one terminal outcome on the original route.
+A disconnect withdraws send access and requests local cancellation. Reconnect admits
+fresh work once the prior Handler exits. The Host keeps its ordinary Prepare,
+gateway credentials, Properties, cooldown and close APIs.
+
+See [Worker Core](../worker-core/README.md#streaming-execution) for bounds and
+[Short SSE](../../scenarios/short-sse-jvm/README.md) for a working consumer.
+The Runtime must install a matching verified receiver for this event.
+Applications own their upstream protocols and the caller-facing response.
+Unary Workers, managed replicas, Android, Polling and line Socket retain
+their existing execution paths. The deployed XA LLM Host still owns its socket.
+
 ## Replica Definitions
 
 `JavaWorkerManager.Builder.replica(key, properties, extensions)` adds an

@@ -168,7 +168,7 @@ class World:
         eventually(lambda: self.alive(peer) and ports.exists(), "No unbuffered proxy/upstream")
         self.origin, self.proxy = map(int, ports.read_text().split())
         # Reuse the Runtime's built-in role definitions with fresh test-only credentials.
-        seed = json.loads((REPO / "server_jvm/src/main/resources/users/development-directory.json").read_text())
+        seed = json.loads((REPO / "server_jvm/src/main/resources/users/development-directory.json").read_text(encoding="utf-8"))
         for user, key in zip(seed["users"], [self.admin, self.owner, self.other], strict=True):
             user["accessKeySha256"] = hashlib.sha256(key.encode()).hexdigest()
             user["projectIds"] = [PROJECT] if user["userId"] == "1001" else []

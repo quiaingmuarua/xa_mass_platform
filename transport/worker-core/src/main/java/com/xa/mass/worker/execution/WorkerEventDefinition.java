@@ -89,7 +89,7 @@ public final class WorkerEventDefinition<P> {
         );
     }
 
-    private static String requireCapabilityName(String value) {
+    static String requireCapabilityName(String value) {
         String required = requireNonBlank(value, "capabilityName");
         if (required.startsWith("platform.")
                 || required.startsWith("extension.")
