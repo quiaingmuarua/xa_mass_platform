@@ -42,6 +42,11 @@ contracts and architecture guards.
 
 ## redis_owner
 
+The [idle supply fixture](../../server_jvm/src/test/java/com/xa/mass/kernel/pacer/dispatch/IdleCandidateSupplyIntegrationTest.java)
+uses production candidate aging and a controlled clock with real Redis. Cross the
+30-second recycle and 60-second Pool boundaries in both target orders. A requalified
+Worker must remain available for exact acquisition while its old fence fails.
+
 Server's `WorkerConnectionControlStoreIntegrationTest` proves exact-record CAS,
 concurrent control writes, release revisions, last-request reconciliation, expiry
 without timer writes, corruption refusal and same-scope reopen. It does not prove
@@ -130,6 +135,12 @@ idempotency, continuously active RPC capacity or an applied GCP cleanup. Finite
 archive/expiry proof remains independent.
 
 ## runtime_boundary
+
+[Heterogeneous dispatch](../../server_jvm/src/test/java/com/xa/mass/server/integration/HeterogeneousDispatchRuntimeBoundaryTest.java)
+uses DEFAULT Pacer, three ordinary Java WebSocket Workers and one service RPC
+channel with exact 2+1 capability targets. Exercise both serial orders across
+two 65-second idle periods. Require the correct executor and exactly one Handler
+call per five-second Item, with the original IDs throughout.
 
 A Java Worker retains its original Reporter while a Server process exits and a replacement starts on the same Redis scope.
 Before shutdown, `results:load` confirms that the first observation was stored without consuming it.
@@ -341,7 +352,9 @@ physical effects. State and permission edge cases remain Android Host tests.
   absence of replay and separate Redis witness in the [application evidence](../../xa-llm/acceptance/README.md#standalone-candidate).
 - **Streaming liveness.** [Controlled gateway cases](../../xa-llm/acceptance/README.md#connection-liveness)
   run the candidate Host at the SDK's 20-second Ping interval. Verify 65 seconds of
-  healthy idle followed by two concurrent first turns, plus independent downstream
+  healthy idle in each fresh scope followed by concurrent first turns or four
+  serial turns in either model order. Require one verified receipt and one
+  Provider invocation per controlled turn. Keep independent downstream
   and bidirectional silent loss. Require
   dropped bytes, gateway-side termination, verified recovery with the same ID and
   no new Prepare, unaffected peer routes and fresh Provider work. JVM Contracts

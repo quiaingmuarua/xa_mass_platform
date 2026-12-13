@@ -3,6 +3,7 @@ package com.xa.mass.workermatching.refill;
 import static org.junit.jupiter.api.Assertions.*;
 
 import com.xa.mass.kernel.assignment.EligibilityQuery;
+import com.xa.mass.kernel.assignment.WorkerMatching.WorkerCandidate;
 import com.xa.mass.workermatching.FixedWindowPoolDefinition.WindowLimit;
 import com.xa.mass.workermatching.QualityThreshold;
 import com.xa.mass.workermatching.TargetPoolDefinition;
@@ -22,6 +23,61 @@ import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.Test;
 
 class TargetPoolPolicyTest {
+
+    @Test
+    void freshFenceReopensOnlyItsOwnBucketDuringAnotherTargetsShortage() {
+        var now = new AtomicLong(100_000L);
+        var budget = new CandidateBudget();
+        var pool = new WorkerCandidatePool(now::get, budget);
+        var def = new TargetPoolDefinition("regions", "worker.region",
+                List.of(new Dimension("country", Source.WORKER, "country", true)), null, null);
+        var facts = Map.of("a", new WorkerFacts("a", "g", Map.of("country", "CN"), Map.of()),
+                "peer", new WorkerFacts("peer", "g", Map.of("country", "CN"), Map.of()),
+                "other", new WorkerFacts("other", "g", Map.of("country", "US"), Map.of()));
+        var policy = new TargetPoolPolicy(pool, (group, ids) -> facts, now::get, def, new PoolQualificationMetrics());
+        var cn = new EligibilityQuery(Map.of("country", List.of("CN")));
+        var us = new EligibilityQuery(Map.of("country", List.of("US")));
+        var targets = Map.of(cn, 2, us, 1);
+        policy.refill("g", targets, Map.of("a", 55L, "peer", 12L), 2);
+        policy.refill("g2", targets, Map.of("a", 55L), 1);
+        now.addAndGet(59_000);
+        // Same fence cannot extend local life. A different fence need not compare greater.
+        assertEquals(List.of("peer"), policy.refill("g", targets, Map.of("peer", 12L), 1).fullDeferredWorkerIds());
+        var next = policy.refill("g", targets, Map.of("a", 41L), 1);
+        assertEquals(List.of("a"), next.admittedWorkerIds());
+        assertTrue(next.fullDeferredWorkerIds().isEmpty());
+        assertEquals(3, budget.snapshot().resident());
+        assertEquals(List.of(new WorkerCandidate("a", 55L)), pool.pollAnyBatch("g2", 1));
+        now.addAndGet(1_000);
+        assertEquals(List.of(new WorkerCandidate("a", 41L)), pool.pollAnyBatch("g", 10));
+        assertEquals(0, budget.snapshot().resident());
+        assertEquals(1, budget.snapshot().expiredUnused());
+    }
+
+    @Test
+    void onlyRequalifiedSelectedOffersCanRetireStockAndCooldownStillApplies() {
+        var now = new AtomicLong(100_000L);
+        var pool = new WorkerCandidatePool(now::get, new CandidateBudget());
+        var def = new TargetPoolDefinition("regions", "worker.region",
+                List.of(new Dimension("country", Source.WORKER, "country", true)), null, "until");
+        var facts = new LinkedHashMap<String, WorkerFacts>();
+        var policy = new TargetPoolPolicy(pool, (group, ids) -> facts, now::get, def, new PoolQualificationMetrics());
+        var cn = new EligibilityQuery(Map.of("country", List.of("CN")));
+        var us = new EligibilityQuery(Map.of("country", List.of("US")));
+        var targets = Map.of(cn, 1, us, 1);
+        facts.put("a", new WorkerFacts("a", "g", Map.of("country", "CN"), Map.of()));
+        policy.refill("g", targets, Map.of("a", 55L), 1);
+        assertTrue(policy.refill("g", Map.of(us, 1), Map.of("a", 56L), 1).admittedWorkerIds().isEmpty());
+        assertEquals(0, policy.deficits("g", targets).get(cn));
+        facts.clear();
+        assertTrue(policy.refill("g", targets, Map.of("a", 57L), 1).admittedWorkerIds().isEmpty());
+        assertEquals(0, policy.deficits("g", targets).get(cn));
+        facts.put("a", new WorkerFacts("a", "g", Map.of("country", "CN"), Map.of("until", 101_000L)));
+        assertEquals(List.of("a"), policy.refill("g", targets, Map.of("a", 58L), 1).admittedWorkerIds());
+        assertTrue(pool.pollAnyBatch("g", 1).isEmpty());
+        now.addAndGet(1000);
+        assertEquals(List.of(new WorkerCandidate("a", 58L)), pool.pollAnyBatch("g", 1));
+    }
 
     @Test
     void supportsMultiDimensionInFilteringFixedWindowCooldownDeferredAndQualificationMetrics() {

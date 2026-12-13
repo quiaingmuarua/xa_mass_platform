@@ -4,7 +4,7 @@ import com.xa.mass.kernel.assignment.WorkerMatching.WorkerCandidate;
 import java.util.*;
 import java.util.function.LongSupplier;
 
-/** Group-isolated queues of immutable candidate entries. No Worker identity or Score interpretation. */
+/** Group-isolated queues of immutable candidate entries. Fences are opaque equality tokens. */
 public final class WorkerCandidatePool {
     public static final long CANDIDATE_TTL_MILLIS = 60_000;
     public static final int MAX_OBSERVE_BUCKETS = 50;
@@ -238,6 +238,28 @@ public final class WorkerCandidatePool {
             }
         }
         budget.release(stock, removed, expiration);
+    }
+
+    /**
+     * A single-flight TARGET refill has qualified a newly supplied generation. Only
+     * visit its actual buckets, once each. Never renew an identical occurrence or
+     * remove a different Worker's stock. A concurrent destructive take wins normally.
+     */
+    public synchronized boolean discardSuperseded(String group, Map<String, Map<String, Long>> qualifiedByBucket) {
+        Stock stock = groups.get(group);
+        if (stock == null) return false;
+        var obsolete = new LinkedHashSet<Entry>();
+        qualifiedByBucket.forEach((key, fences) -> {
+            var bucket = stock.buckets.get(key);
+            if (bucket == null) return;
+            for (Entry entry : bucket.values()) {
+                Long supplied = fences.get(entry.candidate.workerId());
+                if (supplied != null && supplied != entry.candidate.expectedScore()) obsolete.add(entry);
+            }
+        });
+        for (Entry entry : obsolete) remove(stock, entry, false);
+        if (stock.buckets.isEmpty()) groups.remove(group);
+        return !obsolete.isEmpty();
     }
 
     /** Resident entry counts, including entries not yet lazily checked for age. */

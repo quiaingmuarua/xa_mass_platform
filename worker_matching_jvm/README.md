@@ -172,9 +172,18 @@ against a target of 100 need no refill and are not removed; 80 against 100 reque
 supplied, the selected target predicates decide qualification, without clipping
 admission to their counts. Qualified offers are selected within the call budget
 in offered order, then appended by bucket; actual storage capacity bounds admission. Existing target-page selection and Pool rotation are unchanged.
-An already-satisfied watermark therefore does not skip a supplied Facts batch;
-its bounded qualification read and corruption checks still apply. No supplied
-candidates means no qualification read.
+TARGET skips Facts reads when every selected target is satisfied or capacity is
+exhausted. When a different target has a deficit, its Group batch may include
+Workers for a satisfied target. The single-flight producer supplies each newly
+candidateized generation once. After qualification, TARGET visits only buckets
+covered by this page and the qualified offers. Within the same Group, Pool and
+bucket, a new offer for the same Worker with a different opaque fence proves
+that the old resident is obsolete. TARGET drops those old occurrences under the
+Pool lock and recomputes watermarks before normal admission. This bounds the
+visit to one pass over the touched buckets (at most 1000 local references).
+No extra Redis lookup, fence ordering or cross-Pool registry is involved.
+An identical fence never refreshes a resident. A take racing ahead of retirement
+still requires exact Kernel acquisition.
 The hint and later admission may observe different stock. Refill independently
 validates and works without a prior hint or Task registration. Both operations may redo
 bounded local target normalization; they retain no shared execution plan, policy
@@ -749,8 +758,9 @@ handoff is a production supply contract, not identity uniqueness enforced by sto
 TTL is a local 60-second age filter from each actual admission, independent of
 Worker generation and Pacer candidate recycling. A repeated Worker/fence creates
 another entry with its own admission time and does not renew the old entry. A new
-generation is another entry, may coexist with the old one and can be refused at
-capacity. Failed requalification leaves existing entries untouched.
+generation may coexist with the old one across Pools and can be refused at
+capacity. TARGET removes superseded occurrences only on the qualified same-bucket
+path above. Failed requalification leaves existing entries untouched.
 
 Normal operations do not perform an unconditional global expiry sweep. Counts and
 capacity reads do not expire stock. Nonempty shortage observation checks whether

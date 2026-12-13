@@ -743,7 +743,7 @@ def check_silent_loss(observation):
                 "The original tunnel forwarded traffic during the blackhole")
 
 
-def connection_liveness(chat, controls, marker, mode, evidence):
+def connection_liveness(chat, controls, marker, mode, evidence, order=()):
     host, run, relay = chat.host, chat.run, chat.relay
     child, = host.processes
     original = dict(run.chat_workers)
@@ -755,15 +755,15 @@ def connection_liveness(chat, controls, marker, mode, evidence):
     def elapsed():
         return round(1000 * (time.monotonic() - started))
 
-    def turn(model, together=None):
-        prompt = marker + " " + mode + " " + model
+    def turn(model, together=None, ordinal=0):
+        prompt = f"{marker} {mode} {ordinal} {model}"
         if together is not None:
             together.wait(timeout=5)
         outcome = chat.turn(model, [user_message(prompt)])
         control = controls[model]
         requests = (control.await_state(prompt, "completed")["requests"] if outcome["outcome"] == "complete"
                     else control.receipt(prompt).get("requests", 0))
-        return dict(outcome, providerRequests=requests, observedAtMillis=elapsed())
+        return dict(outcome, model=model, providerRequests=requests, observedAtMillis=elapsed())
 
     try:
         if mode == "idle":
@@ -775,14 +775,19 @@ def connection_liveness(chat, controls, marker, mode, evidence):
                     "No bidirectional traffic on the idle route")
             require(relay.connections == 3 and run.network_connected(list(original.values())),
                     "A healthy connection was replaced during idle")
-            # Give both models the first post-idle admission window. No warmup or retry.
-            evidence["submission"] = "parallel-first-turns"
-            together = Barrier(2)
-            with ThreadPoolExecutor(max_workers=2) as pool:
-                pending = {model: pool.submit(turn, model, together) for model in (MODEL, LARGE_MODEL)}
-                evidence["turns"] = {model: future.result() for model, future in pending.items()}
+            if order:
+                evidence["submission"] = "serial"
+                evidence["turns"] = {}
+                for i, model in enumerate(order, 1):
+                    evidence["turns"][str(i)] = turn(model, ordinal=i)
+            else:
+                evidence["submission"] = "parallel-first-turns"
+                together = Barrier(2)
+                with ThreadPoolExecutor(max_workers=2) as pool:
+                    pending = {model: pool.submit(turn, model, together) for model in (MODEL, LARGE_MODEL)}
+                    evidence["turns"] = {model: future.result() for model, future in pending.items()}
             require(all(t["outcome"] == "complete" and t["providerRequests"] == 1
-                        for t in evidence["turns"].values()), "Both first post-idle turns must complete once")
+                        for t in evidence["turns"].values()), "Each post-idle turn must complete once")
         else:
             # Never submit a request to the affected Worker to trigger detection.
             evidence["peer"] = turn(MODEL)
@@ -835,14 +840,17 @@ def liveness_cases(args, work, roots, keys, controls, marker, result):
     for key in ("previewSha256", "gitCommit", "producerAttempt", "sdkArchiveSha256", "sdkProducerAttempt"):
         if key in identity:
             summary[key] = identity[key]
-    for case, mode in (("healthyIdle", "idle"), ("downstreamLoss", "drop-downstream"),
-                       ("bidirectionalLoss", "blackhole")):
-        result["stage"] = "liveness-" + mode
+    for case, mode, order in (("healthyIdleConcurrent", "idle", ()),
+                              ("healthyIdleSmallFirst", "idle", (MODEL, LARGE_MODEL) * 2),
+                              ("healthyIdleLargeFirst", "idle", (LARGE_MODEL, MODEL) * 2),
+                              ("downstreamLoss", "drop-downstream", ()),
+                              ("bidirectionalLoss", "blackhole", ())):
+        result["stage"] = "liveness-" + case
         row = summary[case] = {"cleanup": False}
-        with reference_preview(args, work / mode, roots, keys, marker, row, reconnect_controls=controls) as chat:
+        with reference_preview(args, work / case, roots, keys, marker, row, reconnect_controls=controls) as chat:
             require(row["hostJarSha256"] == result["hostJarSha256"] and row["serverSha256"] == result["serverSha256"],
                     "Liveness fixture changed the candidate")
-            connection_liveness(chat, controls, marker, mode, row)
+            connection_liveness(chat, controls, marker + " " + case, mode, row, order)
         row.update(stage="complete", cleanup=True)
 
 
@@ -1022,6 +1030,13 @@ def fixture_cases(chat, small, large, marker, result):
 
 
 def live_cases(chat, roots, containers, marker, result):
+    # Use this Host's original connections for both real models, without warming the RPC channel.
+    result["stage"] = "real-model-idle"
+    original = dict(chat.run.chat_workers)
+    started = time.monotonic()
+    time.sleep(65)
+    result["idleMillis"] = round((time.monotonic() - started) * 1000)
+    require(chat.run.network_connected(list(original.values())), "Missing original Worker after real-model idle")
     result["stage"] = "real-model-turns"
     result["turns"] = {}
     for model, base in roots.items():
