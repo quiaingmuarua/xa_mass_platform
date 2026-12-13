@@ -167,6 +167,35 @@ Record actual five-second outcomes even when generation ends incomplete.
 
 ## Public deployment evidence
 
+For an authorized Release Preview check, use a Python 3.11+ environment with
+`pip install ./client -r ../distribution/server/requirements-preview.txt` from
+`xa-llm/`. Supply the temporary consumer key through `XA_MASS_API_KEY`. The
+fixed staging consumer uses HTTPS. SSH host aliases must have known host keys
+and access to the installed records and local metrics. The read-only observer
+uses the existing administrator credential on the Runtime machine only.
+
+```sh
+python acceptance/public_baseline.py --runtime-ssh "$RUNTIME_SSH" \
+  --host-ssh "$HOST_SSH" --output build/public-unique-run
+```
+
+Use `--smoke` for just the two initial turns. Use a new output directory every
+time. Reserve a quiet window. No activation, key issuance, remote installation
+or retry is performed. Each idle window compares the original process, connected
+IDs, TCP endpoint samples and Provider counters before and after. Equal socket
+samples cannot rule out a reconnect between observations. The full run includes
+two 65-second orders, five minutes idle, a cold peer, concurrency, Stop and
+explicit history. `summary.json` contains sanitized per-turn stages and group
+counter changes. A shared Provider's counters support only batch attribution.
+Interference on the same Provider can be invisible. Do not claim individual
+work from a contaminated sample. The Stop measurement includes the metrics
+read and, for a pair, the time for its peer to finish.
+
+Compare the 20 short and 3 long requests per model separately. Missing timings
+stay outside nearest-rank percentiles. Inspect failures even when work reached
+both Providers. A successful runner exit still needs operator review of
+incomplete responses, concurrency, public UI and other business checks.
+
 The [December 13 staging record](observations/2026-12-13-staging.json) covers the
 4.20 Runtime and the 4.19 Basic Host with its original three identities. The
 [earlier record](observations/2026-12-11-staging.json) covers the first external

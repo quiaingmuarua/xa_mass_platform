@@ -90,16 +90,20 @@ def await_ready(base):
     raise ProofFailure("Provider did not become ready")
 
 
-def provider_metrics(base):
-    with HTTP.open(base + "/metrics", timeout=2) as response:
-        values = {}
-        for line in response:
-            fields = line.split()
-            if len(fields) >= 2 and fields[0] in METRICS:
-                values[fields[0]] = float(fields[1])
+def parse_metrics(lines):
+    values = {}
+    for line in lines:
+        fields = line.split()
+        if len(fields) >= 2 and fields[0] in METRICS:
+            values[fields[0]] = float(fields[1])
     require(all(key in values and math.isfinite(values[key]) and values[key] >= 0 for key in METRICS),
             "Provider metrics are missing or invalid")
     return tuple(int(values[key]) for key in METRICS)
+
+
+def provider_metrics(base):
+    with HTTP.open(base + "/metrics", timeout=2) as response:
+        return parse_metrics(response)
 
 
 def await_idle(base):

@@ -212,6 +212,39 @@ class ChatUpgradeTest(unittest.TestCase):
         return paths, args, old
 
     @unittest.skipUnless(os.name == "posix", "Release Preview runs on Linux")
+    def test_existing_external_basic_upgrade_and_rollback_leave_host_and_users_alone(self):
+        paths, args, _ = self.external_fixture()
+        mod.cmd_upgrade(paths, args)  # Complete the historical 4.18 -> 4.20 transition first.
+        prior = bundle.read_json(paths.deployment_json)
+        prior["chatExternalHost"]["publicAcceptance"] = "passed"
+        bundle.write_json(paths.deployment_json, prior)
+        previous = paths.current_link.resolve()
+        config = {p: p.read_bytes() for p in mod.external_files(paths)[4:6]}
+        args.zip = self.root / "next.zip"
+        args.tag = "v4.21.0"
+        args.sha256 = _make_runtime_zip(args.zip, "4.21.0")
+        self.commands.reset_mock()
+        with patch.object(mod, "retire_sms_permission") as retire, patch.object(mod, "detach_chat") as detach:
+            args.dry_run = True
+            self.assertFalse(mod.cmd_upgrade(paths, args)["detachLocalServices"])
+            args.dry_run = False
+            result = mod.cmd_upgrade(paths, args)
+            detach.assert_not_called()
+            retire.assert_not_called()
+        self.assertFalse(any(c.args[0][0] in ("docker", "ssh") for c in self.commands.call_args_list))
+        for path, data in config.items():
+            self.assertEqual(path.read_bytes(), data)
+        pending = bundle.read_json(paths.deployment_json)["chatExternalHost"]
+        self.assertEqual((pending["authenticationMode"], pending["publicAcceptance"]), ("basic", "pending"))
+        args.backup_dir = Path(result["backupDirectory"])
+        args.keep_tag = args.tag
+        with self.assertRaisesRegex(ValueError, "accepted activation"):
+            mod.cmd_cleanup(paths, args)
+        mod.cmd_rollback(paths, args)
+        self.assertEqual(paths.current_link.resolve(), previous)
+        self.assertEqual(bundle.read_json(paths.deployment_json)["chatExternalHost"], prior["chatExternalHost"])
+
+    @unittest.skipUnless(os.name == "posix", "Release Preview runs on Linux")
     def test_external_dry_run_guards_and_restore_after_activation(self):
         paths, args, old = self.external_fixture()
         args.dry_run = True

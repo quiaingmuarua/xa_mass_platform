@@ -27,6 +27,23 @@ def docker_save(path):
 
 
 class StandaloneReleaseTest(unittest.TestCase):
+    def test_419_basic_reinstall_keeps_registration_coordinates_and_existing_credential(self):
+        sample = json.loads((PACKAGING.parent / "worker.example.json").read_text())
+        existing = dict(sample, hostKey="existing-host", runtimeApiBaseUrl="https://workers.example",
+                        gatewayCredentialFile="gateway.json", statusFile=install.STATUS)
+        existing["providers"]["provider-a"]["clientWorkerKeys"] = ["original-a", "original-b"]
+        before = json.dumps(existing)
+        with tempfile.TemporaryDirectory() as tmp, patch.object(install, "ETC", Path(tmp)):
+            path = Path(tmp) / "gateway.json"
+            path.write_text('{"keyId":"old","secret":"fixture"}')
+            preserved = install.configuration({}, existing, None, None)
+            self.assertEqual(install.runtime_credential(preserved, first=False), (path, path.read_bytes()))
+            self.assertEqual(json.dumps(preserved), before)
+            with self.assertRaisesRegex(ValueError, "different identity"):
+                install.configuration(sample, preserved, None, "new-host")
+            with self.assertRaisesRegex(ValueError, "switch"):
+                install.runtime_credential(preserved, first=False, provider_file=path)
+
     def test_first_install_and_rotation_preserve_mode_and_identity(self):
         sample = json.loads((PACKAGING.parent / "worker.example.json").read_text())
         with tempfile.TemporaryDirectory() as tmp, patch.object(install, "ETC", Path(tmp)):

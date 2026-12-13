@@ -36,6 +36,9 @@ internal. Cross-module callers use `JavaWorker` or `JavaWorkerManager`.
 
 ## Streaming Worker
 
+The [4.21 release](../../distribution/server/RELEASE-4.21.md) includes the streaming
+entry point, execution trace and connection observation used by the independent LLM Host.
+
 Use the candidate Java 21 SDK for a WebSocket Worker with one streaming TASK
 capability. Its event name follows the same extension naming rules as unary
 Workers. The following Handler emits the request text in two pieces.

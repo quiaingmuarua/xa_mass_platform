@@ -2,6 +2,11 @@
   "schemaVersion": 1,
   "cases": [
     {
+      "path": "xa-llm/acceptance/public_baseline.py",
+      "lanes": ["chat_provider"],
+      "reason": "Exercise public baseline evidence rules offline. CI never contacts staging."
+    },
+    {
       "path": "xa-llm/deployment/runtime.yaml",
       "lanes": ["chat_provider", "runtime_distribution"],
       "reason": "The consumer Runtime packages the model overlay and the Host proof exercises it."
