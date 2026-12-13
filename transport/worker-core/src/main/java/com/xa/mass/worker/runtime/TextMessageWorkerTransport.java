@@ -56,6 +56,7 @@ final class TextMessageWorkerTransport
     private final WorkerDeliveryCodec codec = new WorkerDeliveryCodec();
     private final WorkerCommandExecutor commandDispatcher;
     private final Listener listener;
+    private final WorkerStreams streams;
     private volatile boolean closed;
     private volatile WorkerConnectionClose adapterClose;
 
@@ -66,6 +67,14 @@ final class TextMessageWorkerTransport
             WorkerPropertiesProvider propertiesProvider,
             Listener listener
     ) {
+        this(client, workerId, commandDispatcher, propertiesProvider, listener, null);
+    }
+
+    TextMessageWorkerTransport(
+            TextMessageClient client, String workerId, WorkerCommandExecutor commandDispatcher,
+            WorkerPropertiesProvider propertiesProvider, Listener listener, WorkerStreams streams
+    ) {
+        this.streams = streams;
         this.client = Objects.requireNonNull(client, "client");
         this.workerId = requireNonBlank(workerId, "workerId");
         this.commandDispatcher = Objects.requireNonNull(
@@ -91,7 +100,18 @@ final class TextMessageWorkerTransport
 
     @Override
     public void onMessage(String message) {
+        onMessage(null, message);
+    }
+
+    @Override
+    public void onDisconnected(TextMessageClient.Connection connection) {
+        if (streams != null) streams.disconnected(connection);
+    }
+
+    @Override
+    public void onMessage(TextMessageClient.Connection connection, String message) {
         try {
+            if (streams != null && (closed || connection == null || !connection.current())) return;
             DeliveryCommand command = codec.decodeDeliveryCommand(message);
             if (command == null
                     || command.dst() != WORKER
@@ -110,6 +130,8 @@ final class TextMessageWorkerTransport
                 }
                 return;
             }
+
+            if (streams != null && streams.accept(connection, workerId, command)) return;
 
             Optional<WorkerCommandOutcome> result = Objects.requireNonNull(
                     commandDispatcher.execute(command, reporter(command)),

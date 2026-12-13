@@ -47,7 +47,18 @@ public final class WorkerManagementEventDefinitions {
         List<WorkerEventDefinition<?>> extensions = copyExtensions(
                 extensionDefinitions
         );
-        String eventsSnapshot = eventsSnapshot(extensions);
+        return assemble(provider, extensions, null);
+    }
+
+    /** Streaming uses the same management plane, with a separately dispatched business event. */
+    public static List<WorkerEventDefinition<?>> forStreaming(
+            WorkerPropertiesProvider provider, WorkerStreamDefinition<?> stream) {
+        return assemble(Objects.requireNonNull(provider), List.of(), stream.eventName());
+    }
+
+    private static List<WorkerEventDefinition<?>> assemble(
+            WorkerPropertiesProvider provider, List<WorkerEventDefinition<?>> extensions, String streamEvent) {
+        String eventsSnapshot = eventsSnapshot(extensions, streamEvent);
 
         List<WorkerEventDefinition<?>> definitions = new ArrayList<>(
                 3 + extensions.size()
@@ -108,12 +119,13 @@ public final class WorkerManagementEventDefinitions {
     }
 
     private static String eventsSnapshot(
-            List<WorkerEventDefinition<?>> extensions
+            List<WorkerEventDefinition<?>> extensions, String streamEvent
     ) {
         List<String> eventNames = new ArrayList<>(3 + extensions.size());
         eventNames.add(PROBE_EVENT);
         eventNames.add(PROPERTIES_SNAPSHOT_EVENT);
         eventNames.add(EVENTS_SNAPSHOT_EVENT);
+        if (streamEvent != null) eventNames.add(streamEvent);
         for (WorkerEventDefinition<?> extension : extensions) {
             eventNames.add(extension.eventName());
         }

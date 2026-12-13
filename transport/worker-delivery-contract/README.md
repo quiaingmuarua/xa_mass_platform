@@ -216,6 +216,26 @@ Codec validates structure without a global event allowlist.
 diagnosticCode, payload)` copies only the reply destination and opaque correlation.
 Command results retain opaque output; no result envelope is added.
 
+### Streaming TASK
+
+The optional [Java streaming execution](../worker-core/README.md#streaming-execution)
+uses the same Command and Report envelopes. A TASK extension payload carries
+a nonblank `streamId` of at most 96 characters and application fields.
+Correlation requires the original verified connection, the opaque nonempty
+`forward` and that stream ID.
+
+| Event | Direction | Payload |
+| --- | --- | --- |
+| `platform.worker.stream.data` | WORKER → SERVER | `streamId`, contiguous `seq` from one, and UTF-8 `data` |
+| `worker.stream.cancel` | ADAPTER → WORKER | `streamId` for the original execution |
+| `platform.worker.command.succeeded` | WORKER → TASK | `streamId`, `lastSeq`, `bytes`, lowercase hex `sha256` over concatenated UTF-8 data |
+| `platform.worker.command.failed` | WORKER → TASK | `null` with diagnostic `3303` for a failed streaming execution |
+
+Data is transient. A zero-fragment result has sequence and byte count zero
+and the SHA-256 of empty input. Ordinary TASK evidence and finality still
+follow their existing path. Connection replacement never transfers an
+execution. The application decides how to expose verified data to its caller.
+
 ### Coordinated Upgrade
 
 This is a direct protocol cutover. Server, Adapter, Java/Android Worker SDKs,

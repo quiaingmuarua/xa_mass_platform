@@ -6,7 +6,13 @@ java { toolchain { languageVersion = JavaLanguageVersion.of(21) } }
 tasks.withType(JavaCompile).configureEach { options.compilerArgs.add('-parameters') }
 
 // The Worker and the fault-injection harness are only on the source proof classpaths.
-sourceSets { worker { java.srcDir rootProject.file('xa-llm/worker-host/src/main/java') } }
+sourceSets {
+    worker {
+        // Share only the literal SSE decoder. The execution path must come from the SDK.
+        java.srcDir rootProject.file('xa-llm/worker-host/src/main/java')
+        java.include '**/ShortSseWorker.java', '**/SseDataReader.java'
+    }
+}
 dependencies {
     implementation platform(SpringBootPlugin.BOM_COORDINATES)
     implementation 'org.springframework.boot:spring-boot-starter-webmvc'
@@ -40,6 +46,26 @@ tasks.register('shortSseBoundaryTest', Test) {
     outputs.upToDateWhen { false }
     def passed = [] as Set
     doFirst {
+        def allowed = ['ShortSseWorker.java', 'SseDataReader.java'] as Set
+        if ((sourceSets.worker.java.files.collect { it.name } as Set) != allowed) {
+            throw new GradleException('Unexpected Short SSE Worker sources')
+        }
+        def forbidden = ['StreamingWorker', 'ChatWorkerHost', 'ChatWorker'].collect {
+            "com/xa/mass/worker/javase/${it}.class".toString()
+        }
+        sourceSets.worker.runtimeClasspath.files.each { entry ->
+            if (entry.directory) {
+                if (forbidden.any { new File(entry, it).exists() }) {
+                    throw new GradleException("Application Worker found in ${entry}")
+                }
+            } else if (entry.name.endsWith('.jar')) {
+                new java.util.zip.ZipFile(entry).withCloseable { zip ->
+                    if (forbidden.any { zip.getEntry(it) != null }) {
+                        throw new GradleException("Application Worker bundled in ${entry}")
+                    }
+                }
+            }
+        }
         environment 'SHORT_SSE_SERVER_CP', sourceSets.test.runtimeClasspath.asPath
         environment 'SHORT_SSE_WORKER_CP', sourceSets.worker.runtimeClasspath.asPath
         environment 'SHORT_SSE_JAVA', javaLauncher.get().executablePath.asFile.absolutePath

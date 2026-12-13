@@ -232,6 +232,12 @@ define their input, output, semantics, and evolution. Transport only validates
 the Definition shape, assembles the immutable Worker Handler map, and performs
 exact full-name dispatch.
 
+For [streaming TASK delivery](worker-delivery-contract/README.md#streaming-task),
+`platform.worker.stream.data` carries ordered WORKER → SERVER text on the
+bound physical connection. `worker.stream.cancel` is an ADAPTER → WORKER
+Command matching that connection, the original forward and stream ID.
+The ordinary command success or failure Report returns to TASK.
+
 The [Chat Reference Workload](../xa-llm/README.md#turn-evidence) owns
 `platform.worker.stream.trace`, a bounded `WORKER -> SERVER` observation on its
 verified WebSocket route. The bound Chat receiver consumes it alongside stream

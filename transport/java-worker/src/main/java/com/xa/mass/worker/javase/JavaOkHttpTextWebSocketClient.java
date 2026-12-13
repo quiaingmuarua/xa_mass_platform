@@ -6,6 +6,7 @@ import com.xa.mass.transport.client.TextMessageClient;
 import com.xa.mass.transport.client.TextMessageReconnectPolicy;
 
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.util.Objects;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
@@ -185,16 +186,20 @@ final class JavaOkHttpTextWebSocketClient
                 break;
             }
         }
-        closeAndCancel(attempt == null ? null : attempt.socket.get());
+        if (attempt != null) {
+            attempt.revoke();
+            closeAndCancel(attempt.socket.get());
+        }
     }
 
     private void connect() {
-        ConnectionAttempt attempt = new ConnectionAttempt();
+        ConnectionAttempt attempt;
         while (true) {
             ClientState state = currentAttempt.get();
             if (state.phase != Phase.RUNNING || state.attempt != null) {
                 return;
             }
+            attempt = new ConnectionAttempt(state.listener);
             if (currentAttempt.compareAndSet(
                     state,
                     state.withAttempt(attempt)
@@ -237,7 +242,7 @@ final class JavaOkHttpTextWebSocketClient
     }
 
     private void message(ConnectionAttempt attempt, String text) {
-        emit(attempt, listener -> listener.onMessage(text));
+        emit(attempt, listener -> listener.onMessage(attempt, text));
     }
 
     private void binary(ConnectionAttempt attempt) {
@@ -261,6 +266,7 @@ final class JavaOkHttpTextWebSocketClient
         if (!isCurrent(attempt)) {
             return;
         }
+        attempt.revoke();
         if (!closeSocket(socket, code, reason)) {
             finishAttempt(attempt);
         }
@@ -288,6 +294,7 @@ final class JavaOkHttpTextWebSocketClient
             if (!currentAttempt.compareAndSet(state, next)) {
                 continue;
             }
+            attempt.revoke();
             if (exhausted) {
                 state.listener.onEndpointTerminated();
             } else {
@@ -440,12 +447,43 @@ final class JavaOkHttpTextWebSocketClient
         }
     }
 
-    private static final class ConnectionAttempt {
+    private final class ConnectionAttempt implements Connection {
+        private final Listener listener;
+        private volatile boolean revoked;
 
         private final AtomicReference<WebSocket> socket =
                 new AtomicReference<>();
         private final AtomicLong openedAtNanos =
                 new AtomicLong(NOT_OPEN);
+
+        ConnectionAttempt(Listener listener) {
+            this.listener = listener;
+        }
+
+        @Override public boolean current() {
+            return !revoked && isCurrentOpen(this);
+        }
+
+        @Override public synchronized boolean send(String message, int maxQueuedBytes) {
+            if (!current()) return false;
+            // Never resolve the socket through the client's replaceable currentAttempt.
+            WebSocket bound = socket.get();
+            try {
+                return bound != null && bound.queueSize() + message.getBytes(StandardCharsets.UTF_8).length
+                        <= maxQueuedBytes && bound.send(message);
+            } catch (RuntimeException failure) {
+                return false;
+            }
+        }
+
+        void revoke() {
+            synchronized (this) {
+                if (revoked) return;
+                revoked = true;
+            }
+            // A producer may hold its execution lock while sending.
+            listener.onDisconnected(this);
+        }
     }
 
     @FunctionalInterface

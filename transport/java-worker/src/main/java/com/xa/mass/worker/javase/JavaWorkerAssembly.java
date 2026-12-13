@@ -3,6 +3,7 @@ package com.xa.mass.worker.javase;
 import com.xa.mass.transport.client.WorkerTransportType;
 import com.xa.mass.worker.execution.WorkerCommandDispatcher;
 import com.xa.mass.worker.execution.WorkerEventDefinition;
+import com.xa.mass.worker.execution.WorkerStreamDefinition;
 import com.xa.mass.worker.execution.WorkerManagementEventDefinitions;
 import com.xa.mass.worker.runtime.WorkerControlPreparation;
 import com.xa.mass.worker.runtime.TextMessageWorkerTransportFactory;
@@ -28,6 +29,7 @@ final class JavaWorkerAssembly {
             WorkerPropertiesProvider workerProperties,
             Collection<? extends WorkerEventDefinition<?>>
                     definitionExtensions,
+            WorkerStreamDefinition<?> stream,
             WorkerConnectionOptions options,
             JavaWorkerPlatform platform
     ) {
@@ -49,6 +51,7 @@ final class JavaWorkerAssembly {
                 liveProperties,
                 completeProperties,
                 definitionExtensions,
+                stream,
                 options,
                 platform
         );
@@ -65,18 +68,23 @@ final class JavaWorkerAssembly {
             WorkerConnectionOptions options,
             JavaWorkerPlatform platform
     ) {
+        return assembleComplete(runtimeApiBaseUrl, workerGroupId, transportType, liveProperties,
+                completeProperties, definitionExtensions, null, options, platform);
+    }
+
+    private static WorkerRunController assembleComplete(
+            URI runtimeApiBaseUrl, String workerGroupId, WorkerTransportType transportType,
+            WorkerPropertiesProvider liveProperties, WorkerPropertiesProvider completeProperties,
+            Collection<? extends WorkerEventDefinition<?>> definitionExtensions,
+            WorkerStreamDefinition<?> stream, WorkerConnectionOptions options, JavaWorkerPlatform platform
+    ) {
         Objects.requireNonNull(platform, "platform");
         Objects.requireNonNull(options, "options");
         Objects.requireNonNull(liveProperties, "workerProperties");
         Objects.requireNonNull(completeProperties, "completeProperties");
         WorkerCommandDispatcher dispatcher = WorkerCommandDispatcher.forWorker(
-                WorkerManagementEventDefinitions.assemble(
-                        liveProperties,
-                        Objects.requireNonNull(
-                                definitionExtensions,
-                                "definitionExtensions"
-                        )
-                )
+                stream == null ? WorkerManagementEventDefinitions.assemble(liveProperties, definitionExtensions)
+                        : WorkerManagementEventDefinitions.forStreaming(liveProperties, stream)
         );
         return new WorkerRunController(
                 new WorkerControlPreparation(
@@ -96,7 +104,10 @@ final class JavaWorkerAssembly {
                                 options.gatewayCredential()
                         ),
                         dispatcher,
-                        liveProperties
+                        liveProperties,
+                        stream,
+                        Thread::startVirtualThread,
+                        platform.networkScheduler()
                 ),
                 platform.controlExecutor()
         );

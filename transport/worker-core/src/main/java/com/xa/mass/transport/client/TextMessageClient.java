@@ -38,11 +38,26 @@ public interface TextMessageClient extends AutoCloseable {
     @Override
     void close();
 
+    /** A send capability for just the physical connection which admitted a Command. */
+    interface Connection {
+        boolean current();
+
+        /** Reject if stale or the encoded frame would exceed the connection's queue budget. */
+        boolean send(String message, int maxQueuedBytes);
+    }
+
     interface Listener {
 
         void onOpen();
 
         void onMessage(String message);
+
+        default void onMessage(Connection connection, String message) {
+            onMessage(message);
+        }
+
+        /** Even a transient disconnect revokes connection-bound work. */
+        default void onDisconnected(Connection connection) {}
 
         /**
          * The current endpoint will not reconnect again. This terminates the

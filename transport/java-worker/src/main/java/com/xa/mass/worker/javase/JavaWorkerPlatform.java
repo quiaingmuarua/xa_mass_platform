@@ -17,6 +17,7 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -114,12 +115,10 @@ final class JavaWorkerPlatform implements AutoCloseable {
                             daemonThreads
                     )
             );
-            network = Executors.newSingleThreadScheduledExecutor(
-                    namedThreadFactory(
-                            prefix + "-network",
-                            daemonThreads
-                    )
-            );
+            var scheduler = new ScheduledThreadPoolExecutor(1, namedThreadFactory(prefix + "-network", daemonThreads));
+            // A completed stream must not retain its cancelled deadline until the original due time.
+            scheduler.setRemoveOnCancelPolicy(true);
+            network = scheduler;
             sockets = Executors.newFixedThreadPool(
                     workerCapacity,
                     namedThreadFactory(
@@ -281,6 +280,10 @@ final class JavaWorkerPlatform implements AutoCloseable {
                 httpClient.getTaskRunner$okhttp(),
                 httpTaskBackend
         );
+    }
+
+    ScheduledExecutorService networkScheduler() {
+        return networkScheduler;
     }
 
     private void requireOpen() {

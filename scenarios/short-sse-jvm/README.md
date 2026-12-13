@@ -6,6 +6,13 @@ single local Runtime. The Java Worker lives in a separate process, prepares its
 identity and uses the real WebSocket Adapter. The proof assembly and Worker
 launcher live outside the production Boot and SDK distributions.
 
+The Worker uses [JavaWorker.createStreaming](../../transport/java-worker/README.md#streaming-worker)
+for execution, cancellation and receipts. The fixture supplies HTTP and the
+literal SSE decoder. Its Worker source set admits only those two source files.
+The boundary task rejects the XA LLM Host and its custom WebSocket implementation
+on the Worker runtime classpath. The process writes the prepared ID and the
+caller checks the Runtime scheduling state before sending a request.
+
 ## Call and execution
 
 1. An administrator registers the proof Group and its event
@@ -55,7 +62,9 @@ rejections and final receipts observed.
 
 ## Verification
 
-Run from the repository root, with real Redis available for the boundary task:
+Run from the repository root with real Redis available for the boundary task.
+Install the Python dependencies from `distribution/server/requirements-preview.txt`.
+Set `XA_MASS_PYTHON_EXECUTABLE` to the interpreter path if it differs from `python3`.
 
 ```shell
 ./gradlew :scenarios:short-sse-jvm:test
