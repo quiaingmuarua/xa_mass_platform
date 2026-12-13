@@ -1,0 +1,53 @@
+{
+  "date": "2026-12-13",
+  "workload": "Local Windows Preview, two controlled Providers, local SDK WebSockets and isolated Redis scopes. Each row is a fresh process set. No gateway relay in these four comparisons.",
+  "preview": {
+    "pr": 243,
+    "runId": 49093394963,
+    "producerAttempt": 1,
+    "head": "4a98b7718652f2e173762f7e0b21a33f64909af9",
+    "mergeRef": "0e4bfe05b7f7b80b43f22912d56a29ba43f86729",
+    "zipSha256": "06d0c22e4912cede3a717405b1e5823914408d7e4add0c0b961e79dfca3f75e6"
+  },
+  "idleSeconds": 65,
+  "method": "Issue four distinct turns per scope after idle. Only the concurrent case submits the first pair together. The warm case also completed one turn per model before idle. At each observation all three Workers had verified network routes. Incomplete turns emitted admitted only.",
+  "rows": [
+    {
+      "trial": "cold-small-first",
+      "turns": [
+        { "model": "qwen3-0.6b", "elapsedMillis": 826, "terminal": "complete", "workerBound": true, "providerRequests": 1 },
+        { "model": "qwen3-1.7b", "elapsedMillis": 5062, "terminal": "execution", "workerBound": false, "providerRequests": 0 },
+        { "model": "qwen3-0.6b", "elapsedMillis": 463, "terminal": "complete", "workerBound": true, "providerRequests": 1 },
+        { "model": "qwen3-1.7b", "elapsedMillis": 5072, "terminal": "execution", "workerBound": false, "providerRequests": 0 }
+      ]
+    },
+    {
+      "trial": "warm-small-first",
+      "turns": [
+        { "model": "qwen3-0.6b", "elapsedMillis": 462, "terminal": "complete", "workerBound": true, "providerRequests": 1 },
+        { "model": "qwen3-1.7b", "elapsedMillis": 5071, "terminal": "execution", "workerBound": false, "providerRequests": 0 },
+        { "model": "qwen3-0.6b", "elapsedMillis": 399, "terminal": "complete", "workerBound": true, "providerRequests": 1 },
+        { "model": "qwen3-1.7b", "elapsedMillis": 5112, "terminal": "execution", "workerBound": false, "providerRequests": 0 }
+      ]
+    },
+    {
+      "trial": "cold-large-first",
+      "turns": [
+        { "model": "qwen3-1.7b", "elapsedMillis": 785, "terminal": "complete", "workerBound": true, "providerRequests": 1 },
+        { "model": "qwen3-0.6b", "elapsedMillis": 5093, "terminal": "execution", "workerBound": false, "providerRequests": 0 },
+        { "model": "qwen3-1.7b", "elapsedMillis": 397, "terminal": "complete", "workerBound": true, "providerRequests": 1 },
+        { "model": "qwen3-0.6b", "elapsedMillis": 5107, "terminal": "execution", "workerBound": false, "providerRequests": 0 }
+      ]
+    },
+    {
+      "trial": "cold-concurrent",
+      "turns": [
+        { "model": "qwen3-0.6b", "elapsedMillis": 663, "terminal": "complete", "workerBound": true, "providerRequests": 1 },
+        { "model": "qwen3-1.7b", "elapsedMillis": 667, "terminal": "complete", "workerBound": true, "providerRequests": 1 },
+        { "model": "qwen3-1.7b", "elapsedMillis": 464, "terminal": "complete", "workerBound": true, "providerRequests": 1 },
+        { "model": "qwen3-0.6b", "elapsedMillis": 538, "terminal": "complete", "workerBound": true, "providerRequests": 1 }
+      ]
+    }
+  ],
+  "limit": "The observation isolates a dispatch-order symptom before binding. It does not establish a specific scheduling cause or a fix."
+}

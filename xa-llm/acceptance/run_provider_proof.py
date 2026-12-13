@@ -13,7 +13,7 @@ import secrets
 import subprocess
 import sys
 import tempfile
-from threading import Event
+from threading import Barrier, Event
 import time
 import urllib.error
 import urllib.request
@@ -755,11 +755,14 @@ def connection_liveness(chat, controls, marker, mode, evidence):
     def elapsed():
         return round(1000 * (time.monotonic() - started))
 
-    def turn(model):
+    def turn(model, together=None):
         prompt = marker + " " + mode + " " + model
-        outcome = chat.turn(model, [user_message(prompt)], failures=())
-        requests = controls[model].await_state(prompt, "completed")["requests"]
-        require(requests == 1, "Expected exactly one controlled Provider request")
+        if together is not None:
+            together.wait(timeout=5)
+        outcome = chat.turn(model, [user_message(prompt)])
+        control = controls[model]
+        requests = (control.await_state(prompt, "completed")["requests"] if outcome["outcome"] == "complete"
+                    else control.receipt(prompt).get("requests", 0))
         return dict(outcome, providerRequests=requests, observedAtMillis=elapsed())
 
     try:
@@ -772,10 +775,19 @@ def connection_liveness(chat, controls, marker, mode, evidence):
                     "No bidirectional traffic on the idle route")
             require(relay.connections == 3 and run.network_connected(list(original.values())),
                     "A healthy connection was replaced during idle")
-            evidence["turns"] = {model: turn(model) for model in (MODEL, LARGE_MODEL)}
+            # Give both models the first post-idle admission window. No warmup or retry.
+            evidence["submission"] = "parallel-first-turns"
+            together = Barrier(2)
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                pending = {model: pool.submit(turn, model, together) for model in (MODEL, LARGE_MODEL)}
+                evidence["turns"] = {model: future.result() for model, future in pending.items()}
+            require(all(t["outcome"] == "complete" and t["providerRequests"] == 1
+                        for t in evidence["turns"].values()), "Both first post-idle turns must complete once")
         else:
             # Never submit a request to the affected Worker to trigger detection.
             evidence["peer"] = turn(MODEL)
+            require(evidence["peer"]["outcome"] == "complete" and evidence["peer"]["providerRequests"] == 1,
+                    "The unaffected model must complete once during silent loss")
             require(not relay.ended.is_set(), "Peer execution did not overlap the fault window")
             require(relay.ended.wait(max(0, 60 - (time.monotonic() - started))),
                     "Silent connection remained open for 60 seconds")

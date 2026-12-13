@@ -341,7 +341,8 @@ physical effects. State and permission edge cases remain Android Host tests.
   absence of replay and separate Redis witness in the [application evidence](../../xa-llm/acceptance/README.md#standalone-candidate).
 - **Streaming liveness.** [Controlled gateway cases](../../xa-llm/acceptance/README.md#connection-liveness)
   run the candidate Host at the SDK's 20-second Ping interval. Verify 65 seconds of
-  healthy idle and independent downstream and bidirectional silent loss. Require
+  healthy idle followed by two concurrent first turns, plus independent downstream
+  and bidirectional silent loss. Require
   dropped bytes, gateway-side termination, verified recovery with the same ID and
   no new Prepare, unaffected peer routes and fresh Provider work. JVM Contracts
   separately compare TCP-only and Ping-enabled connections and check the timeout cause.
