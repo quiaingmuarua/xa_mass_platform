@@ -26,7 +26,11 @@ Run the operator from this tag with Python 3.11+, alongside `chat_reference.py`.
 Keep one operator, the current consumer profile, Redis scope and data paths.
 Check the live release and operation records, running units, actual configuration
 and authorization store. Keep the full user directory, keys, role definitions,
-Project grants, SQLite files and original Worker registration keys. Preserve
+Project grants, SQLite files and original Worker registration keys. During
+the offline v4.20.0 external cutover, remove only the obsolete `sms.use`
+permission from the stored roles. The Console validates the returned permission
+names. Keep the previous grant lists privately for rollback and guard against
+overwriting intervening permission changes. Preserve
 retention settings. Remove retired SMS inputs from active configuration if present,
 including its Project, Pool, event, queries, refill, cache and gateway entries.
 Do not replay pending SMS or convert service-owned Tasks to raw Tasks.

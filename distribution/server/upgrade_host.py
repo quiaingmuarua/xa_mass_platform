@@ -477,6 +477,37 @@ def detach_chat(paths: HostPaths) -> None:
     run_cmd(["systemctl", "daemon-reload"])
 
 
+def retire_sms_permission(paths: HostPaths, backup: Path, *, restore: bool = False) -> None:
+    """Offline 4.20 cutover only. Never replace the directory or its access keys."""
+    database = paths.var_lib_dir / "control-plane.sqlite"
+    marker = backup / "retired-grant.json"
+    if restore and not marker.is_file():
+        return
+    if not restore and not database.is_file():
+        return
+    with closing(sqlite3.connect(database.resolve().as_uri() + "?mode=rw", uri=True)) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        current = dict(db.execute("SELECT role_id, permissions_json FROM cp_roles"))
+        if restore:
+            original = chat_reference.read_json(marker)
+        else:
+            original = {role: raw for role, raw in current.items() if "sms.use" in json.loads(raw)}
+            if not original:
+                return
+            atomic_write_text(marker, json.dumps(original), 0o600)
+        for role, raw in original.items():
+            grants = json.loads(raw)
+            if not isinstance(grants, list) or not all(isinstance(p, str) for p in grants):
+                raise ValueError("Unexpected role permissions")
+            remaining = [p for p in grants if p != "sms.use"]
+            if restore and current.get(role) == raw:
+                continue
+            if restore and json.loads(current[role]) != remaining:
+                raise ValueError("Role changed after activation, reconcile before restoring")
+            db.execute("UPDATE cp_roles SET permissions_json = ? WHERE role_id = ?",
+                       (raw if restore else json.dumps(remaining, separators=(",", ":")), role))
+
+
 def external_backup(paths: HostPaths, backup: Path, tag: str) -> None:
     snapshots = snapshot_files(external_files(paths), backup / "switch")
     # The Release Preview uses a local Redis. Keep a private, checked recovery
@@ -516,6 +547,7 @@ def restore_external(paths: HostPaths, backup: Path, timeout: int) -> None:
             raise ValueError("Corrupt recovery file")
         snapshots.append((path, stored if digest else None))
     run_cmd(["systemctl", "stop", paths.service_name])
+    retire_sms_permission(paths, backup, restore=True)
     restore_files(snapshots)
     switch_current(paths, previous)
     run_cmd(["systemctl", "daemon-reload"])
@@ -849,6 +881,8 @@ def cmd_upgrade(paths: HostPaths, args: argparse.Namespace) -> dict:
         if detach:
             detach_chat(paths)
         run_cmd(["systemctl", "stop", paths.service_name])
+        if external and version == "4.20.0":
+            retire_sms_permission(paths, backup_dir)
         switch_current(paths, extracted_root)
         atomic_write_text(paths.start_runtime, new_start_content, mode=0o755)
         if chat:

@@ -1,6 +1,8 @@
 """Chat companion identity and recovery at the host upgrade boundary."""
 import argparse
 import json
+import sqlite3
+from contextlib import closing
 import os
 from pathlib import Path
 from stat import S_IMODE
@@ -121,6 +123,29 @@ class ChatUpgradeTest(unittest.TestCase):
         self.assertIn("previous Runtime and configuration restored", paths.operations_log.read_text())
         self.assertTrue(any(paths.backup_parent.iterdir()))
         self.assertFalse((paths.releases_dir / args.tag).exists())
+
+    def test_offline_sms_retirement_preserves_users_other_grants_and_safe_restore(self):
+        paths = self.paths()
+        paths.var_lib_dir.mkdir()
+        paths.backup_parent.mkdir()
+        database = paths.var_lib_dir / "control-plane.sqlite"
+        original = '["console.view", "sms.use", "messages.use"]'
+        with closing(sqlite3.connect(database)) as db:
+            db.execute("CREATE TABLE cp_roles(role_id TEXT PRIMARY KEY, permissions_json TEXT)")
+            db.execute("CREATE TABLE cp_users(user_id TEXT, access_key_sha256 TEXT)")
+            db.execute("INSERT INTO cp_users VALUES('existing', 'preserve')")
+            db.execute("INSERT INTO cp_roles VALUES('admin', ?)", (original,))
+            db.commit()
+            mod.retire_sms_permission(paths, paths.backup_parent)
+            self.assertEqual(["console.view", "messages.use"],
+                             json.loads(db.execute("SELECT permissions_json FROM cp_roles").fetchone()[0]))
+            mod.retire_sms_permission(paths, paths.backup_parent, restore=True)
+            self.assertEqual(original, db.execute("SELECT permissions_json FROM cp_roles").fetchone()[0])
+            db.execute("UPDATE cp_roles SET permissions_json='[]'")
+            db.commit()
+            with self.assertRaisesRegex(ValueError, "Role changed"):
+                mod.retire_sms_permission(paths, paths.backup_parent, restore=True)
+            self.assertEqual([("existing", "preserve")], db.execute("SELECT * FROM cp_users").fetchall())
 
     def external_fixture(self):
         paths = self.paths()
