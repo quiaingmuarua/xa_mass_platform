@@ -238,14 +238,13 @@ def atomic_write_text(path: Path, content: str, mode: int | None = None) -> None
 
 
 def render_nginx_from_archive(extracted_root: Path, ingress_config: Path, output_path: Path) -> str:
-    ingress_dir = extracted_root / "examples" / "staging-ingress"
+    ingress_dir = (extracted_root / "examples" / "staging-ingress").resolve()
     if not ingress_dir.is_dir():
         raise FileNotFoundError(f"Archive missing staging-ingress renderer: {ingress_dir}")
-    env = dict(os.environ)
-    env["PYTHONPATH"] = str(ingress_dir) + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
+    # Resolve the renderer from this verified ZIP even when invoked beside an older checkout.
     proc = subprocess.run(
-        [sys.executable, "-m", "staging_ingress", "render", "--config", str(ingress_config), "--output", str(output_path)],
-        env=env,
+        [sys.executable, "-m", "staging_ingress", "render", "--config", str(ingress_config.resolve()), "--output", str(output_path.resolve())],
+        cwd=ingress_dir,
         capture_output=True,
         text=True,
     )
@@ -409,9 +408,149 @@ class ChatInstallation:
         )
 
 
+# The old 4.18 drop-in coupled the application declaration and four local
+# services. Only the declaration survives on an external-host Runtime.
+LOCAL_CHAT = [f"xa-mass-chat-worker@{name}.service" for name in chat_reference.ALIASES]
+LOCAL_CHAT.append(chat_reference.SYSTEMD[0])
+
+
+def external_files(paths: HostPaths) -> tuple[Path, ...]:
+    drop_ins = paths.systemd_dir / f"{paths.service_name}.d"
+    return (paths.start_runtime, paths.nginx_conf, paths.release_json, paths.deployment_json,
+            paths.etc_dir / "chat-external.env", drop_ins / "60-chat-external.conf",
+            drop_ins / chat_reference.SYSTEMD[-1],
+            *(paths.systemd_dir / name for name in chat_reference.SYSTEMD[:-1]))
+
+
+def external_plan(paths: HostPaths, prior: dict) -> bool:
+    if (not paths.current_link.is_symlink() or not paths.current_link.is_dir()
+            or paths.current_link.resolve().parent.parent != paths.releases_dir.resolve()
+            or not TAG_RE.fullmatch(paths.current_link.resolve().parent.name)):
+        raise ValueError("External Host upgrade needs a recoverable current Runtime")
+    ingress = chat_reference.read_json(paths.ingress_deployment_json)
+    group = chat_reference.GROUP
+    if (group not in ingress["worker_groups"] or ingress.get("provider_group") == group or
+            "extension.worker.chat.turn" not in chat_reference.read_json(
+                paths.etc_dir / "worker-groups.json").get(group, {}).get("eventCodes", [])):
+        raise ValueError("Expected the existing Basic Chat Group and event")
+    env, external, legacy, *units = external_files(paths)[4:]
+    if prior.get("chatExternalHost"):
+        if (prior.get("chatReference") or any(p.exists() for p in (legacy, *units))
+                or not external.is_file() or not env.is_file()):
+            raise ValueError("Conflicting external Chat deployment")
+        return False
+    current = paths.current_link / "chat-reference"
+    record = prior.get("chatReference")
+    if (not record or external.exists() or env.exists()
+            or sha256_file(current / "manifest.json") != record["manifestSha256"]):
+        raise ValueError("Unverified co-located Chat installation")
+    manifest = chat_reference.read_json(current / "manifest.json")
+    for name, file in [("runtime.env", current / "runtime.env"),
+                       *((f"systemd/{p.name}", p) for p in (legacy, *units))]:
+        source = current / name
+        if (sha256_file(source) != manifest["sha256"][name] or
+                file.read_text() != source.read_text().replace("@CHAT_ROOT@", str(current))
+                .replace("@CHAT_CONFIG@", str(paths.etc_dir / "chat-reference"))):
+            raise ValueError(f"Unexpected co-located Chat file: {name}")
+    expected = "SPRING_APPLICATION_JSON='" + json.dumps(chat_reference.RUNTIME_OVERRIDES, separators=(",", ":")) + "'"
+    if (current / "runtime.env").read_text().strip() != expected:
+        raise ValueError("Review existing Chat declaration before migration")
+    return True
+
+
+def detach_chat(paths: HostPaths) -> None:
+    run_cmd(["systemctl", "stop", *LOCAL_CHAT])
+    for unit in LOCAL_CHAT:
+        if run_cmd(["systemctl", "is-active", unit], check=False).stdout.strip() != "inactive":
+            raise RuntimeError("Local Chat service did not stop")
+    if run_cmd(["ss", "-Hltn", "sport = :8080 or sport = :8081"]).stdout.strip():
+        raise RuntimeError("Local model ports still in use")
+    env, external, legacy, *units = external_files(paths)[4:]
+    declaration = json.loads(json.dumps(chat_reference.RUNTIME_OVERRIDES))
+    # Project access is still required. Existing users and role seeds are untouched.
+    declaration["xa"]["mass"]["users"]["role-permission-grants-json"] = (
+        '{"admin":["chat.use"],"operator":["chat.use"]}')
+    atomic_write_text(env, "SPRING_APPLICATION_JSON='" + json.dumps(declaration, separators=(",", ":")) + "'\n", 0o600)
+    atomic_write_text(external, f"[Service]\nEnvironmentFile={env}\n", 0o644)
+    for file in (legacy, *units):
+        file.unlink()
+    run_cmd(["systemctl", "daemon-reload"])
+
+
+def external_backup(paths: HostPaths, backup: Path, tag: str) -> None:
+    snapshots = snapshot_files(external_files(paths), backup / "switch")
+    # The Release Preview uses a local Redis. Keep a private, checked recovery
+    # point without changing persistence settings or restoring it on rollback.
+    run_cmd(["redis-cli", "--rdb", str(backup / "redis.rdb")])
+    run_cmd(["redis-check-rdb", str(backup / "redis.rdb")])
+    shutil.copytree(paths.etc_dir, backup / "etc", copy_function=shutil.copy2, symlinks=True)
+    users = paths.var_lib_dir / "users.json"
+    if users.is_file():
+        shutil.copy2(users, backup / "users.json")
+    record = dict(tag=tag, previous=str(paths.current_link.resolve()),
+                  files=[sha256_file(p) if p else None for _, p in snapshots])
+    atomic_write_text(backup / "switch.json", json.dumps(record), 0o600)
+
+
+def checked_backup(paths: HostPaths, backup: Path) -> dict:
+    if (backup.is_symlink() or backup.resolve().parent != paths.backup_parent.resolve()
+            or not re.fullmatch(r"(upgrade-|xa-mass-backup-v)\d+\.\d+\.\d+-\d{8}T\d{6}Z", backup.name)):
+        raise ValueError("Unexpected recovery directory")
+    record = chat_reference.read_json(backup / "switch.json")
+    if not TAG_RE.fullmatch(record["tag"]) or not backup.name.startswith(
+            ("upgrade-" + record["tag"][1:] + "-", "xa-mass-backup-" + record["tag"] + "-")):
+        raise ValueError("Unexpected recovery version")
+    return record
+
+
+def restore_external(paths: HostPaths, backup: Path, timeout: int) -> None:
+    record = checked_backup(paths, backup)
+    previous = Path(record["previous"])
+    if (not previous.is_dir() or previous.resolve().parent.parent != paths.releases_dir.resolve()
+            or not TAG_RE.fullmatch(previous.parent.name) or previous.parent.name == record["tag"]):
+        raise ValueError("Previous installation unavailable")
+    snapshots = []
+    for i, (path, digest) in enumerate(zip(external_files(paths), record["files"], strict=True)):
+        stored = backup / "switch" / str(i)
+        if digest and sha256_file(stored) != digest:
+            raise ValueError("Corrupt recovery file")
+        snapshots.append((path, stored if digest else None))
+    run_cmd(["systemctl", "stop", paths.service_name])
+    restore_files(snapshots)
+    switch_current(paths, previous)
+    run_cmd(["systemctl", "daemon-reload"])
+    run_cmd(["/usr/sbin/nginx", "-t", "-g", "user www-data;"])
+    run_cmd(["systemctl", "reload", paths.nginx_service])
+    run_cmd(["systemctl", "start", paths.service_name])
+    wait_for_readiness(paths.readiness_url, timeout_seconds=timeout)
+
+
+def cmd_rollback(paths: HostPaths, args: argparse.Namespace) -> None:
+    record = checked_backup(paths, args.backup_dir)
+    active = chat_reference.read_json(paths.deployment_json).get("chatExternalHost", {})
+    if (find_open_operations(paths.operations_log) or active.get("publicAcceptance") != "pending"
+            or active.get("recoveryPoint") != args.backup_dir.name
+            or not paths.current_link.resolve().is_relative_to(paths.releases_dir.resolve() / record["tag"])):
+        raise ValueError("Expected the pending external Host activation and its own recovery point")
+    op = f"rollback-{record['tag']}-{utc_compact()}"
+    append_operation_log(paths.operations_log, "start", op, "Restore previous Runtime and ingress", args.actor)
+    try:
+        restore_external(paths, args.backup_dir, args.readiness_timeout)
+    except (Exception, KeyboardInterrupt):
+        append_operation_log(paths.operations_log, "failed", op, "Rollback needs operator recovery", args.actor)
+        raise
+    append_operation_log(paths.operations_log, "done", op, "Previous Runtime ready, verify Workers", args.actor)
+
+
 def plan_chat(paths: HostPaths, args: argparse.Namespace, runtime_manifest: dict) -> ChatInstallation | None:
     prior = chat_reference.read_json(paths.deployment_json) if paths.deployment_json.is_file() else {}
     already_active = bool(prior.get("chatReference"))
+    if getattr(args, "chat_external_host", False):
+        if args.skip_ingress or args.chat_reference_bundle:
+            raise ValueError("External Host requires a separate Runtime and checked ingress")
+        return None
+    if prior.get("chatExternalHost"):
+        raise ValueError("Use --chat-external-host for the installed external Host mode")
     bundle = args.chat_reference_bundle
     if bundle is None:
         if already_active:
@@ -588,6 +727,8 @@ def cmd_upgrade(paths: HostPaths, args: argparse.Namespace) -> dict:
 
     manifest = verify_archive(args.zip, args.tag, args.sha256)
     chat = plan_chat(paths, args, manifest)
+    external = getattr(args, "chat_external_host", False)
+    detach = external and external_plan(paths, chat_reference.read_json(paths.deployment_json))
     version = manifest["version"]
     release_dir = paths.releases_dir / args.tag
     extracted_root = release_dir / f"xa-mass-server-runtime-{version}"
@@ -645,13 +786,16 @@ def cmd_upgrade(paths: HostPaths, args: argparse.Namespace) -> dict:
             if chat:
                 result["chatReference"] = chat.manifest["proof"]
                 result["chatImages"] = chat.manifest["images"]
+            if external:
+                result.update(chatMode="external", detachLocalServices=detach)
             if nginx_diff:
                 sys.stderr.write(nginx_diff + "\n")
             print(json.dumps(result, indent=2, ensure_ascii=False))
             return result
 
     op_id = f"upgrade-{version}-{utc_compact()}"
-    backup_dir = paths.backup_parent / f"xa-mass-backup-{args.tag}-{utc_compact()}"
+    backup_dir = paths.backup_parent / (f"upgrade-{version}-{utc_compact()}" if external
+                                        else f"xa-mass-backup-{args.tag}-{utc_compact()}")
     append_operation_log(
         paths.operations_log,
         "start",
@@ -665,6 +809,11 @@ def cmd_upgrade(paths: HostPaths, args: argparse.Namespace) -> dict:
     try:
         # 1. Create recovery point (configs + WAL-safe SQLite backups)
         backup_host_files(paths, backup_dir, batch_config)
+        if external:
+            external_backup(paths, backup_dir, args.tag)
+        elif previous_target and previous_target.is_dir():
+            atomic_write_text(backup_dir / "switch.json", json.dumps(
+                dict(tag=args.tag, previous=str(previous_target))), 0o600)
         if chat:
             snapshots = snapshot_files((*chat.files(), paths.start_runtime, paths.nginx_conf,
                                         paths.release_json, paths.deployment_json), backup_dir / "chat-rollback")
@@ -675,6 +824,8 @@ def cmd_upgrade(paths: HostPaths, args: argparse.Namespace) -> dict:
         with zipfile.ZipFile(args.zip) as archive:
             archive.extractall(release_dir)
 
+        if external:
+            run_cmd(["runuser", "-u", "xa-mass", "--", "test", "-r", str(jar_path)])
         if chat:
             load_chat_images(chat, extracted_root)
 
@@ -695,6 +846,8 @@ def cmd_upgrade(paths: HostPaths, args: argparse.Namespace) -> dict:
 
         # 4. Stop Runtime -> switch symlink & start-runtime -> update Nginx -> start Runtime
         switched = True
+        if detach:
+            detach_chat(paths)
         run_cmd(["systemctl", "stop", paths.service_name])
         switch_current(paths, extracted_root)
         atomic_write_text(paths.start_runtime, new_start_content, mode=0o755)
@@ -737,6 +890,14 @@ def cmd_upgrade(paths: HostPaths, args: argparse.Namespace) -> dict:
             proof_attempt=args.proof_attempt,
             proof_job_count=args.proof_job_count,
         )
+        if external:
+            updated_deployment.pop("chatReference", None)
+            updated_deployment["chatExternalHost"] = {
+                "authenticationMode": "basic", "publicAcceptance": "pending",
+                "recoveryPoint": backup_dir.name,
+            }
+            for path in (paths.start_runtime, paths.nginx_conf, *external_files(paths)[4:6]):
+                updated_deployment.setdefault("configurationSha256", {})[str(path)] = sha256_file(path)
         if chat:
             updated_deployment["chatReference"] = {
                 "manifestSha256": chat_reference.digest(extracted_root / "chat-reference/manifest.json"),
@@ -770,6 +931,17 @@ def cmd_upgrade(paths: HostPaths, args: argparse.Namespace) -> dict:
         return result
     except (Exception, KeyboardInterrupt) as exc:
         detail = f"Upgrade to {args.tag} failed (backup retained at {backup_dir}): {exc}"
+        if external:
+            try:
+                if switched:
+                    restore_external(paths, backup_dir, args.readiness_timeout)
+                    detail += "; previous Runtime and configuration restored"
+                if owns_installation:
+                    release_dir.rename(paths.releases_dir / f".failed-{op_id}")
+            except Exception as rollback_error:
+                append_operation_log(paths.operations_log, "attention", op_id,
+                                     detail + "; rollback needs operator recovery", args.actor)
+                raise RuntimeError("Runtime rollback needs operator recovery") from rollback_error
         if chat:
             try:
                 if switched:
@@ -798,30 +970,30 @@ def cmd_upgrade(paths: HostPaths, args: argparse.Namespace) -> dict:
 
 
 def cmd_cleanup(paths: HostPaths, args: argparse.Namespace) -> dict:
-    active_dir = paths.current_link.resolve()
-    removed_releases: list[str] = []
-    if paths.releases_dir.is_dir():
-        for child in sorted(paths.releases_dir.iterdir()):
-            if not child.is_dir():
-                continue
-            if child.name == args.keep_tag or active_dir.is_relative_to(child.resolve()):
-                continue
-            shutil.rmtree(child)
-            removed_releases.append(child.name)
-    removed_backup = False
-    if args.backup_dir is not None and args.backup_dir.is_dir():
-        resolved_backup = args.backup_dir.resolve()
-        if not resolved_backup.is_relative_to(paths.backup_parent.resolve()):
-            raise ValueError(f"Refusing to remove backup outside {paths.backup_parent}: {resolved_backup}")
-        shutil.rmtree(resolved_backup)
-        removed_backup = True
-    summary = {
-        "cleanedAt": utc_now(),
-        "keptTag": args.keep_tag,
-        "removedReleases": removed_releases,
-        "removedBackup": removed_backup,
-    }
-    print(json.dumps(summary, indent=2, ensure_ascii=False))
+    if (find_open_operations(paths.operations_log) or not TAG_RE.fullmatch(args.keep_tag)
+            or not paths.current_link.is_symlink() or not paths.current_link.is_dir()
+            or paths.current_link.resolve().parent != paths.releases_dir.resolve() / args.keep_tag):
+        raise ValueError("Expected the active Runtime and no open operations")
+    record = checked_backup(paths, args.backup_dir)
+    host = chat_reference.read_json(paths.deployment_json).get("chatExternalHost", {})
+    old = Path(record["previous"]).parent
+    if (record["tag"] != args.keep_tag or ("files" in record and
+            (host.get("publicAcceptance") != "passed" or host.get("recoveryPoint") != args.backup_dir.name))
+            or not TAG_RE.fullmatch(old.name) or old.name == args.keep_tag
+            or old.resolve() != paths.releases_dir.resolve() / old.name or old.is_symlink()):
+        raise ValueError("Cleanup requires accepted activation and exact retired installation")
+    op = f"cleanup-{args.keep_tag}-{utc_compact()}"
+    append_operation_log(paths.operations_log, "start", op, f"Remove {old.name} and upgrade recovery point", args.actor)
+    try:
+        if old.is_dir():
+            shutil.rmtree(old)
+        shutil.rmtree(args.backup_dir)
+    except (Exception, KeyboardInterrupt):
+        append_operation_log(paths.operations_log, "failed", op, "Check cleanup state", args.actor)
+        raise
+    append_operation_log(paths.operations_log, "done", op, "Removed retired installation and recovery point", args.actor)
+    summary = {"cleanedAt": utc_now(), "keptTag": args.keep_tag, "removedReleases": [old.name], "removedBackup": True}
+    print(json.dumps(summary))
     return summary
 
 
@@ -852,15 +1024,22 @@ def build_parser() -> argparse.ArgumentParser:
     up.add_argument("--actor", default="antigravity")
     up.add_argument("--reason", required=True)
     up.add_argument("--readiness-timeout", type=int, default=60)
-    up.add_argument("--chat-reference-bundle", type=Path, help="Verified companion directory from the release Proof")
+    mode = up.add_mutually_exclusive_group()
+    mode.add_argument("--chat-external-host", action="store_true", help="Retain Basic Chat with an independent Host")
+    mode.add_argument("--chat-reference-bundle", type=Path, help="Verified companion directory from the release Proof")
     up.add_argument("--chat-producer-attempt", type=int, help="Original Chat Provider attempt if carried through a rerun")
     up.add_argument("--dry-run", action="store_true", help="Validate ZIP, manifest, and Nginx diff without mutating host")
     up.add_argument("--skip-ingress", action="store_true", help="Skip Nginx re-rendering (not recommended for API changes)")
     up.add_argument("--skip-nginx-test", action="store_true", help="Skip /usr/sbin/nginx -t (test harness only)")
 
+    rb = sub.add_parser("rollback", help="Restore the previous Runtime while external Host acceptance is pending")
+    rb.add_argument("--backup-dir", type=Path, required=True)
+    rb.add_argument("--actor", default="codex")
+    rb.add_argument("--readiness-timeout", type=int, default=60)
     cl = sub.add_parser("cleanup", help="Remove retired release directories and temporary upgrade backup after acceptance")
     cl.add_argument("--keep-tag", required=True, help="Active release tag to retain (e.g. v4.9.0)")
-    cl.add_argument("--backup-dir", type=Path, default=None, help="Temporary backup directory under /var/tmp to delete")
+    cl.add_argument("--backup-dir", type=Path, required=True, help="Recovery point of the accepted upgrade")
+    cl.add_argument("--actor", default="codex")
     return parser
 
 
@@ -879,6 +1058,8 @@ def main(argv: list[str] | None = None) -> int:
         cmd_preflight(paths)
     elif args.command == "upgrade":
         cmd_upgrade(paths, args)
+    elif args.command == "rollback":
+        cmd_rollback(paths, args)
     elif args.command == "cleanup":
         cmd_cleanup(paths, args)
     return 0

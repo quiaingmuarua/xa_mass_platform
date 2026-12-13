@@ -55,7 +55,7 @@ GitHub CI 负责构建与 proof，主机消费已发布制品，不构建源码�
 仓库不复制完整线上状态或凭据。读取运维说明不需要读取或输出其中指向的秘密文件。
 
 **Chat 的两台 GCP 各自独立运维。** Release Preview 提供 Console、Chat API、Matching、Pacer 和受信 Worker 入口。外置机运行 `xa-mass-llm-worker.service` 和两个回环 Qwen3 Provider，
-主动向 `workers-staging.xamass.net` 发起 HTTPS Prepare 和 WSS 连接。[安装或更新外置 Host](../../../distribution/server/RELEASE-4.19.md) 无须升级 Preview 或停用原有 Worker。
+主动向 `workers-staging.xamass.net` 发起 HTTPS Prepare 和 WSS 连接。[安装或更新外置 Host](../../../xa-llm/deployment/README.md) 无须升级 Preview 或停用原有 Worker。
 核对派发时，先从外置 Host 的状态文件读取 Worker ID，再与 Runtime 核验的连接、Matching 模型属性和该轮 Chat 回执比对。
 [2026-12-11 公网验收记录](../../../xa-llm/acceptance/observations/2026-12-11-staging.json) 保留了当次 Runtime 4.18.0 与 Host 4.19.0 的制品指纹及两个模型的实际终态。记录中的 Worker ID 使用其 UUID 文本的 SHA-256（UTF-8，无换行）。
 
@@ -69,6 +69,7 @@ GitHub CI 负责构建与 proof，主机消费已发布制品，不构建源码�
 | 入口 renderer | `deployment.json` 最近一次入口变更的 Release／commit／SHA、生成配置指纹 | 单独更新 renderer 不应把 Runtime 重标为其版本 |
 
 按实际已生效记录选择 renderer；不要从旧安装目录或历史排查段落推定当前版本。
+由同机模型切换到外置 Basic Host 的预检、恢复点和回退见 [4.20 升级约定](../../../distribution/server/RELEASE-4.20.md#release-preview-upgrade-from-418)。
 具体兼容与数据处理采用[目标 Release 契约](../../../distribution/server/README.md#xa-mass-server-runtime-distribution)（历史版本契约见 `distribution/server/RELEASE-*.md`）。
 已结束升级和测量的摘要见[带日期的证据](../capabilities.md#external-public-closeout)，不是实时状态表。
 

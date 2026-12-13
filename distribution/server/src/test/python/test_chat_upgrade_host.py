@@ -1,5 +1,6 @@
 """Chat companion identity and recovery at the host upgrade boundary."""
 import argparse
+import json
 import os
 from pathlib import Path
 from stat import S_IMODE
@@ -120,6 +121,105 @@ class ChatUpgradeTest(unittest.TestCase):
         self.assertIn("previous Runtime and configuration restored", paths.operations_log.read_text())
         self.assertTrue(any(paths.backup_parent.iterdir()))
         self.assertFalse((paths.releases_dir / args.tag).exists())
+
+    def external_fixture(self):
+        paths = self.paths()
+        old = paths.releases_dir / "v4.18.0" / "runtime"
+        root = old / "chat-reference"
+        root.mkdir(parents=True)
+        (root / "systemd").mkdir()
+        (root / "runtime.env").write_text(
+            "SPRING_APPLICATION_JSON='" + json.dumps(bundle.RUNTIME_OVERRIDES, separators=(",", ":")) + "'\n")
+        for file in mod.external_files(paths)[6:]:
+            file.parent.mkdir(exist_ok=True, parents=True)
+            (root / "systemd" / file.name).write_text("@CHAT_ROOT@/runtime.env")
+            file.write_text(str(paths.current_link / "chat-reference/runtime.env"))
+        files = {p.relative_to(root).as_posix(): mod.sha256_file(p) for p in root.rglob("*") if p.is_file()}
+        bundle.write_json(root / "manifest.json", {"sha256": files})
+        bundle.write_json(paths.deployment_json, {"chatReference": {
+            "manifestSha256": mod.sha256_file(root / "manifest.json")}})
+        bundle.write_json(paths.ingress_deployment_json, {"worker_groups": ["chat-workers"], "provider_group": "others"})
+        bundle.write_json(paths.etc_dir / "worker-groups.json",
+                          {"chat-workers": {"eventCodes": ["extension.worker.chat.turn"]}})
+        paths.current_link.symlink_to(old, target_is_directory=True)
+        paths.start_runtime.write_text("exec java -jar /old.jar\n")
+        paths.nginx_conf.write_text("old\n")
+        archive = self.root / "runtime.zip"
+        h = _make_runtime_zip(archive, "4.20.0")
+        args = mod.build_parser().parse_args(["upgrade", "--tag", "v4.20.0", "--zip", str(archive),
+                "--sha256", h, "--reason", "test", "--chat-external-host", "--skip-nginx-test"])
+        def run(cmd, **kw):
+            value = "inactive" if "is-active" in cmd else "123" if "show" in cmd else ""
+            return subprocess.CompletedProcess(cmd, 0, value, "")
+        self.commands = self.enterContext(patch.object(mod, "run_cmd", side_effect=run))
+        self.ready = self.enterContext(patch.object(mod, "wait_for_readiness"))
+        return paths, args, old
+
+    @unittest.skipUnless(os.name == "posix", "Release Preview runs on Linux")
+    def test_external_dry_run_guards_and_restore_after_activation(self):
+        paths, args, old = self.external_fixture()
+        args.dry_run = True
+        self.assertTrue(mod.cmd_upgrade(paths, args)["detachLocalServices"])
+        self.commands.assert_not_called()
+        self.assertEqual(paths.current_link.resolve(), old)
+        self.assertFalse(paths.backup_parent.exists())
+        args.dry_run = False
+        result = mod.cmd_upgrade(paths, args)
+        self.assertFalse(any(c.args[0][0] in ("docker", "ssh") for c in self.commands.call_args_list))
+        self.assertIn(["systemctl", "stop", *mod.LOCAL_CHAT], [c.args[0] for c in self.commands.call_args_list])
+        env, external, *legacy = mod.external_files(paths)[4:]
+        self.assertTrue(all(not f.exists() for f in legacy))
+        self.assertNotIn("Wants=", external.read_text())
+        self.assertIn("chat-model-target", env.read_text())
+        self.assertNotIn("worker-provider", env.read_text())
+        self.assertNotIn("chatReference", bundle.read_json(paths.deployment_json))
+        args.backup_dir = Path(result["backupDirectory"])
+        args.keep_tag = args.tag
+        with self.assertRaisesRegex(ValueError, "accepted activation"):
+            mod.cmd_cleanup(paths, args)
+        mod.cmd_rollback(paths, args)
+        self.assertEqual(old, paths.current_link.resolve())
+        self.assertTrue(all(f.is_file() for f in legacy))
+        self.assertFalse(env.exists())
+        self.assertFalse(external.exists())
+        self.assertIn("chatReference", bundle.read_json(paths.deployment_json))
+        self.assertEqual("old\n", paths.nginx_conf.read_text())
+        with self.assertRaises(ValueError):
+            mod.cmd_rollback(paths, args)
+
+    @unittest.skipUnless(os.name == "posix", "Release Preview runs on Linux")
+    def test_external_failed_readiness_restores_co_located_runtime(self):
+        paths, args, old = self.external_fixture()
+        self.ready.side_effect = [RuntimeError("not ready"), None]
+        with self.assertRaisesRegex(RuntimeError, "not ready"):
+            mod.cmd_upgrade(paths, args)
+        self.assertEqual(old, paths.current_link.resolve())
+        self.assertEqual(self.ready.call_count, 2)
+        self.assertTrue(all(f.is_file() for f in mod.external_files(paths)[6:]))
+        self.assertEqual("exec java -jar /old.jar\n", paths.start_runtime.read_text())
+        self.assertIn("previous Runtime and configuration restored", paths.operations_log.read_text())
+
+    @unittest.skipUnless(os.name == "posix", "Release Preview runs on Linux")
+    def test_external_checks_origin_and_removes_only_previous_installation(self):
+        paths, args, old = self.external_fixture()
+        ingress = paths.ingress_deployment_json.read_bytes()
+        bundle.write_json(paths.ingress_deployment_json, {"worker_groups": [], "provider_group": "chat-workers"})
+        with self.assertRaisesRegex(ValueError, "Basic Chat Group"):
+            mod.cmd_upgrade(paths, args)
+        self.commands.assert_not_called()
+        paths.ingress_deployment_json.write_bytes(ingress)
+        unrelated = paths.releases_dir / "v4.17.0"
+        unrelated.mkdir()
+        args.backup_dir = Path(mod.cmd_upgrade(paths, args)["backupDirectory"])
+        args.keep_tag = args.tag
+        prior = bundle.read_json(paths.deployment_json)
+        self.assertFalse(mod.external_plan(paths, prior))
+        prior["chatExternalHost"]["publicAcceptance"] = "passed"
+        bundle.write_json(paths.deployment_json, prior)
+        mod.cmd_cleanup(paths, args)
+        self.assertFalse(old.exists())
+        self.assertFalse(args.backup_dir.exists())
+        self.assertTrue(unrelated.exists() and paths.current_link.is_dir())
 
     def paths(self):
         paths = mod.HostPaths(etc_dir=self.root / "etc", opt_dir=self.root / "opt",
