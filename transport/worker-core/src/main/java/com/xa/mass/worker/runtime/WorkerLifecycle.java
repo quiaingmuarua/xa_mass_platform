@@ -13,6 +13,9 @@ public interface WorkerLifecycle extends AutoCloseable {
         RUNNING
     }
 
+    /** Process-local observation only. OPEN does not imply verified admission or scheduling eligibility. */
+    enum ConnectionState { UNOBSERVED, CONNECTING, OPEN, DISCONNECTED, EXHAUSTED }
+
     enum StopReason { MANUAL, COOLDOWN, UNAVAILABLE, REJECTED, TERMINATED }
 
     @FunctionalInterface
@@ -54,6 +57,7 @@ public interface WorkerLifecycle extends AutoCloseable {
         private final String diagnosticMessage;
         private final StopReason stopReason;
         private final Long cooldownUntilMillis;
+        private final ConnectionState connectionState;
 
         public Snapshot(
                 State state,
@@ -66,6 +70,13 @@ public interface WorkerLifecycle extends AutoCloseable {
 
         public Snapshot(State state, String workerId, URI endpointUri, String diagnosticMessage,
                         StopReason stopReason, Long cooldownUntilMillis) {
+            this(state, workerId, endpointUri, diagnosticMessage, stopReason, cooldownUntilMillis,
+                    ConnectionState.UNOBSERVED);
+        }
+
+        Snapshot(State state, String workerId, URI endpointUri, String diagnosticMessage,
+                 StopReason stopReason, Long cooldownUntilMillis, ConnectionState connectionState) {
+            this.connectionState = Objects.requireNonNull(connectionState);
             this.state = Objects.requireNonNull(state, "state");
             this.workerId = workerId;
             this.endpointUri = endpointUri;
@@ -92,5 +103,6 @@ public interface WorkerLifecycle extends AutoCloseable {
 
         public StopReason stopReason() { return stopReason; }
         public Long cooldownUntilMillis() { return cooldownUntilMillis; }
+        public ConnectionState connectionState() { return connectionState; }
     }
 }

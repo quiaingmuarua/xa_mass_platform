@@ -17,6 +17,7 @@ public final class WorkerDeliveryProtocol {
     public static final String WORKER_COMMAND_FAILED =
             "platform.worker.command.failed";
     public static final String WORKER_STREAM_DATA = "platform.worker.stream.data";
+    public static final String WORKER_STREAM_TRACE = "platform.worker.stream.trace";
     public static final String WORKER_STREAM_CANCEL = "worker.stream.cancel";
     public static final String ADAPTER_COMMAND_SUCCEEDED =
             "platform.adapter.command.succeeded";

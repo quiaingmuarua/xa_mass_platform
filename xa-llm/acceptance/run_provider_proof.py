@@ -20,6 +20,7 @@ import urllib.request
 import uuid
 
 from preview_runtime import preview
+from adapter_relay import adapter_relay
 from preview_runtime import independent_ports
 from candidate_host import CandidateHost, worker_gateway, digest as file_digest
 from client_install import cli, installed_client
@@ -522,7 +523,8 @@ def standard_host(args, work, roots, keys, marker, result, runtime):
 
 
 @contextmanager
-def reference_preview(args, work, roots, keys, marker, result, *, witness_name="redis", basic_controls=None):
+def reference_preview(args, work, roots, keys, marker, result, *, witness_name="redis", basic_controls=None,
+                      reconnect_controls=None):
     work.mkdir(exist_ok=True)
     config = work / "reference.json"
     config.write_text(json.dumps({model: {"endpoint": base + COMPLETIONS, "model": model, "apiKey": keys[model]}
@@ -536,10 +538,16 @@ def reference_preview(args, work, roots, keys, marker, result, *, witness_name="
         witness = result.setdefault(witness_name, {})
         with RedisWitness(client, markers, witness) as monitor:
             with ExitStack() as processes:
-                gateway = processes.enter_context(worker_gateway(work, independent_ports(), args.gateway_fixture,
+                ports = independent_ports() if args.candidate_host else None
+                relay = None
+                if reconnect_controls:
+                    relay = processes.enter_context(adapter_relay(ports[1]))
+                    ports = (ports[0], relay.server_address[1])
+                gateway = processes.enter_context(worker_gateway(work, ports, args.gateway_fixture,
                                                   basic=basic)) if args.candidate_host else None
                 module, run = processes.enter_context(preview(args.root.resolve(), work, url,
-                    reference_config=None if gateway else config, gateway=gateway, client_proof=True))
+                    reference_config=None if gateway else config, gateway=gateway, client_proof=True,
+                    adapter_port=relay.adapter if relay else None))
                 consumer_key = prepare_consumers(module, run, monitor,
                                                  check_grants=args.reference_fixture and witness_name == "redis")
                 result["authenticationMode"] = "local"
@@ -556,12 +564,23 @@ def reference_preview(args, work, roots, keys, marker, result, *, witness_name="
                         candidate_lifecycle(candidate, basic_controls, marker, result)
                         result["legacyAuthenticationMode"] = candidate.mode
                     else:
-                        candidate.start_host(preserve=False)
+                        if relay:
+                            held = reconnect_controls[MODEL].work / "hold-health"
+                            held.touch()
+                            try:
+                                candidate.start_host(preserve=False)
+                                candidate.connected(("gamma",))
+                                relay.select_only()
+                            finally:
+                                held.unlink(missing_ok=True)
+                        else:
+                            candidate.start_host(preserve=False)
                         candidate.connected()
                 result.update(serverSha256=run.artifacts["server"]["sha256"],
                               frontendSha256=run.artifacts["frontendSha256"], stage="worker-properties")
                 chat = ReferenceChat(module, run)
                 chat.host = candidate if gateway else None
+                chat.relay = relay
                 if gateway and not basic:
                     chat.provider_access = (gateway, monitor, consumer_key, credential)
                 result["modelByWorkerId"] = chat.await_properties()
@@ -692,6 +711,65 @@ def provider_lifecycle(chat, controls, marker, result):
     for key in (consumer, original, peer, replacement):
         require(key not in host.log.read_text(errors="replace") and key not in host.status.read_text()
                 and key not in json.dumps(result), "Private access key appeared in Host diagnostics")
+
+
+def transparent_reconnect(chat, controls, marker, result):
+    """Cut one physical route without touching the process, identity or Runtime connection control."""
+    host, run, relay = chat.host, chat.run, chat.relay
+    gateway, *_ = chat.provider_access
+    result["stage"] = "transparent-reconnect"
+    evidence = result["transparentReconnect"] = {}
+    current = dict(run.chat_workers)
+    child, = host.processes
+    access = Path(gateway.config.state_directory) / "access.log"
+
+    def prepares():
+        return sum(b" POST /api/v1/worker-groups/chat-workers/workers:prepare " in line
+                   for line in access.read_bytes().splitlines())
+
+    def offline():
+        rows = json.loads(host.status.read_text())["replicas"]
+        return any(r["workerId"] == current["gamma"] and r["state"] == "disconnected" for r in rows) \
+            and not run.network_connected([current["gamma"]])
+
+    require(prepares() == 3, "Expected one Prepare per replica")
+    large, small = controls[LARGE_MODEL], controls[MODEL]
+    prompt, peer = marker + " cut", marker + " peer"
+    large.plan(prompt, holdAfterFirst=True)
+    small.plan(peer, holdAfterFirst=True)
+    visible, unaffected = Event(), Event()
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        cut = pool.submit(chat.turn, LARGE_MODEL, [user_message(prompt)], first_data=visible,
+                          failures=("worker-disconnected", "execution", "upstream_failed"))
+        other = pool.submit(chat.turn, MODEL, [user_message(peer)], first_data=unaffected, failures=())
+        try:
+            require(visible.wait(3) and unaffected.wait(3) and not cut.done() and not other.done(),
+                    "Expected two live streams with visible prefixes")
+            relay.disconnect()
+            large.await_state(prompt, "cancelled")
+            require(small.receipt(peer)["state"] == "first", "Peer stopped with gamma")
+            small.release(peer)
+            evidence["peer"] = other.result()
+            evidence["interrupted"] = interrupted = cut.result()
+            require(interrupted["outcome"] == "incomplete" and interrupted["chunks"] > 0 and
+                    interrupted["trace"]["worker_bound"]["workerId"] == current["gamma"],
+                    "The interrupted turn was not bound to gamma")
+            run.wait_for(offline, 5, "local disconnect and loss of the verified route")
+            evidence["observedDisconnect"] = True
+        finally:
+            relay.resume.set()
+            small.release(peer)
+            large.release(prompt)
+    run.chat_pool_epoch = chat.module.http(run.url, "/api/v1/runtime-view/worker-groups/chat-workers/pools:observe",
+                                           {"poolName": "chat-model-target"})["observedAt"]
+    require(host.connected() == current, "WebSocket recovery changed Worker identity")
+    chat.await_properties()
+    evidence["recovered"] = recovery_turn(chat, large, LARGE_MODEL, {current["gamma"]},
+                                          marker + " new", evidence.setdefault("turns", []))
+    require(host.processes == [child] and child.poll() is None, "Host process changed during reconnect")
+    require(large.receipt(prompt)["requests"] == 1, "Interrupted model request was replayed")
+    evidence.update(sameProcess=True, prepares=prepares(), connections=relay.connections, originalRequests=1)
+    require(evidence["prepares"] == 3 and relay.connections == 4, "Expected one replacement without another Prepare")
 
 
 def candidate_disconnect(chat, controls, marker, result):
@@ -898,6 +976,9 @@ def run_reference(args, result):
                                        witness_name="disconnectRedis") as chat:
                     provider_lifecycle(chat, controls, marker, result)
                     candidate_disconnect(chat, controls, marker, result)
+                with reference_preview(args, work / "reconnect", roots, keys, marker, result,
+                                       witness_name="reconnectRedis", reconnect_controls=controls) as chat:
+                    transparent_reconnect(chat, controls, marker, result)
             with reference_preview(args, work / "steady", roots, keys, marker, result) as chat:
                 # One transition per scope, before the first request primes the model pools.
                 if args.candidate_host:

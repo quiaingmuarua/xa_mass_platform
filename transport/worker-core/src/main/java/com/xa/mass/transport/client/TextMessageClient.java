@@ -27,6 +27,9 @@ public interface TextMessageClient extends AutoCloseable {
 
     void start(Listener listener);
 
+    /** True only for Clients that report individual physical attempts. */
+    default boolean observesConnections() { return false; }
+
     boolean send(String message);
 
     /**
@@ -49,6 +52,8 @@ public interface TextMessageClient extends AutoCloseable {
     interface Listener {
 
         void onOpen();
+
+        default void onOpen(Connection connection) { onOpen(); }
 
         void onMessage(String message);
 

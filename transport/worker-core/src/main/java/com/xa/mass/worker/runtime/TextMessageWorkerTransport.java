@@ -13,6 +13,7 @@ import static com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.Deliver
 
 import com.xa.mass.transport.client.TextMessageClient;
 import com.xa.mass.worker.error.WorkerErrorCode;
+import com.xa.mass.worker.runtime.WorkerLifecycle.ConnectionState;
 import com.xa.mass.worker.execution.WorkerCommandExecutor;
 import com.xa.mass.worker.execution.WorkerOutcomeReporter;
 import com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.TaskOutcomeObservation;
@@ -42,6 +43,8 @@ final class TextMessageWorkerTransport
                 TextMessageWorkerTransport transport,
                 Throwable failure
         );
+
+        default void onConnectionChanged(TextMessageWorkerTransport transport) {}
     }
 
     private static final Logger LOGGER = Logger.getLogger(
@@ -58,6 +61,8 @@ final class TextMessageWorkerTransport
     private final Listener listener;
     private final WorkerStreams streams;
     private volatile boolean closed;
+    private volatile ConnectionState connectionState;
+    private TextMessageClient.Connection opened;
     private volatile WorkerConnectionClose adapterClose;
 
     TextMessageWorkerTransport(
@@ -76,6 +81,7 @@ final class TextMessageWorkerTransport
     ) {
         this.streams = streams;
         this.client = Objects.requireNonNull(client, "client");
+        connectionState = client.observesConnections() ? ConnectionState.CONNECTING : ConnectionState.UNOBSERVED;
         this.workerId = requireNonBlank(workerId, "workerId");
         this.commandDispatcher = Objects.requireNonNull(
                 commandDispatcher,
@@ -91,10 +97,24 @@ final class TextMessageWorkerTransport
 
     @Override
     public void onOpen() {
-        Throwable failure = sendIdentity();
+        onOpen(null);
+    }
+
+    ConnectionState connectionState() { return connectionState; }
+
+    @Override
+    public void onOpen(TextMessageClient.Connection connection) {
+        Throwable failure = sendIdentity(connection);
         if (failure != null) {
-            client.closeCurrent(TextMessageClient.CloseReason.SEND_FAILURE);
+            if (connection == null || connection.current()) client.closeCurrent(TextMessageClient.CloseReason.SEND_FAILURE);
             rethrowError(failure);
+        } else if (connection != null) {
+            synchronized (this) {
+                if (closed || !connection.current()) return;
+                opened = connection;
+                connectionState = ConnectionState.OPEN;
+            }
+            listener.onConnectionChanged(this);
         }
     }
 
@@ -106,6 +126,13 @@ final class TextMessageWorkerTransport
     @Override
     public void onDisconnected(TextMessageClient.Connection connection) {
         if (streams != null) streams.disconnected(connection);
+        synchronized (this) {
+            if (closed || (opened != null && opened != connection)) return;
+            opened = null;
+            if (connectionState == ConnectionState.DISCONNECTED) return;
+            connectionState = ConnectionState.DISCONNECTED;
+        }
+        listener.onConnectionChanged(this);
     }
 
     @Override
@@ -219,7 +246,10 @@ final class TextMessageWorkerTransport
 
     @Override
     public void onEndpointTerminated() {
-        closed = true;
+        synchronized (this) {
+            closed = true;
+            if (client.observesConnections()) connectionState = ConnectionState.EXHAUSTED;
+        }
         notifyTerminated();
     }
 
@@ -264,7 +294,7 @@ final class TextMessageWorkerTransport
         closeClientQuietly();
     }
 
-    private Throwable sendIdentity() {
+    private Throwable sendIdentity(TextMessageClient.Connection connection) {
         try {
             DeliveryReport identity = DeliveryReport.create(
                     WORKER,
@@ -275,7 +305,8 @@ final class TextMessageWorkerTransport
                     "null",
                     ""
             );
-            return client.send(codec.encodeDeliveryReport(identity))
+            String frame = codec.encodeDeliveryReport(identity);
+            return (connection == null ? client.send(frame) : connection.send(frame, MAX_REPORT_BYTES))
                     ? null
                     : new IllegalStateException(
                             "Worker connection identity was not accepted"

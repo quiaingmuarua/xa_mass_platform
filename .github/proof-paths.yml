@@ -488,6 +488,7 @@ chat_provider:
   - 'distribution/server/staging_ingress/gateway.py'
   - 'distribution/server/staging_ingress/renderer.py'
   - 'xa-llm/acceptance/preview_runtime.py'
+  - 'xa-llm/acceptance/adapter_relay.py'
   - 'xa-llm/acceptance/redis_witness.py'
   - 'xa-llm/acceptance/run_provider_proof.py'
   - 'xa-llm/acceptance/test_provider_proof.py'

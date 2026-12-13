@@ -17,6 +17,19 @@ dependencies {
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 tasks.named('test') { useJUnitPlatform() }
+
+// Check application sources only. The executable JAR deliberately embeds SDK transport classes.
+tasks.register('verifyHostBoundary') {
+    inputs.files(sourceSets.main.allJava)
+    doLast {
+        sourceSets.main.allJava.each { source ->
+            if (source.getText('UTF-8') =~ /\b(StreamingWorker|WebSocketListener|newWebSocket|DeliveryCommand|DeliveryReport|WorkerDeliveryCodec|TextMessageReconnectState|openPreparation)\b/) {
+                throw new GradleException("Host must use the public Java streaming API: ${source.name}")
+            }
+        }
+    }
+}
+tasks.named('compileJava') { dependsOn 'verifyHostBoundary' }
 if (standalone) {
     def verify = tasks.register('verifySdkDependencies') {
         def repository = file(providers.gradleProperty('xaMassSdkRoot').get() + '/repository/com/xa/mass')
@@ -55,4 +68,16 @@ tasks.named('jar') {
     filesMatching(['**/*.class', 'META-INF/services/**']) { duplicatesStrategy = DuplicatesStrategy.FAIL }
     preserveFileTimestamps = false
     reproducibleFileOrder = true
+    doLast {
+        new java.util.zip.ZipFile(archiveFile.get().asFile).withCloseable { zip ->
+            def prefix = 'com/xa/mass/worker/'
+            ['javase/JavaWorker', 'execution/WorkerStreamExecution', 'execution/WorkerStreamDefinition',
+             'javase/ChatStreamingHandler', 'javase/ChatWorkerHost', 'javase/ChatWorker'].each { type ->
+                if (!zip.getEntry(prefix + type + '.class')) throw new GradleException("Missing ${type}")
+            }
+            if (zip.getEntry(prefix + 'javase/StreamingWorker.class')) {
+                throw new GradleException('Executable contains the retired Chat transport')
+            }
+        }
+    }
 }

@@ -68,7 +68,10 @@ See [Worker Core](../worker-core/README.md#streaming-execution) for bounds and
 The Runtime must install a matching verified receiver for this event.
 Applications own their upstream protocols and the caller-facing response.
 Unary Workers, managed replicas, Android, Polling and line Socket retain
-their existing execution paths. The deployed XA LLM Host still owns its socket.
+their existing execution paths. The [XA LLM Host](../../xa-llm/README.md#standalone-worker-host)
+uses this API for each replica. Applications may publish bounded diagnostics
+with `execution.tryTrace(fields)`. Inspect `worker.snapshot().connectionState()`
+for [local connection observations](../worker-core/README.md#lifecycle).
 
 ## Replica Definitions
 

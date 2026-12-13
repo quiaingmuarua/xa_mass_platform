@@ -38,14 +38,18 @@ class WorkerStreamsTest {
     private static final class Connection implements TextMessageClient.Connection {
         final List<DeliveryReport> frames = new ArrayList<>();
         boolean rejectData;
+        boolean rejectTrace;
         boolean rejectReceipt;
         boolean current = true;
 
         @Override public boolean current() { return current; }
         @Override public boolean send(String body, int limit) {
             assertTrue(current);
-            assertEquals(256 * 1024, limit);
             var report = new WorkerDeliveryCodec().decodeDeliveryReport(body);
+            if (WORKER_STREAM_TRACE.equals(report.messageType())) {
+                assertEquals(128 * 1024, limit);
+                if (rejectTrace) return false;
+            } else assertEquals(256 * 1024, limit);
             if (rejectData && WORKER_STREAM_DATA.equals(report.messageType())) return false;
             if (rejectReceipt && WORKER_COMMAND_SUCCEEDED.equals(report.messageType())) return false;
             frames.add(report);
@@ -202,5 +206,36 @@ class WorkerStreamsTest {
         assertEquals("3303", frames.get(0).diagnosticCode());
         assertEquals("null", frames.get(0).payload());
         assertEquals("ctx", frames.get(0).forward());
+    }
+
+    @Test void boundedTraceCannotForgeCorrelationOrAffectOutputAndReceipt() {
+        var handle = new AtomicReference<WorkerStreamExecution>();
+        start((ignored, execution) -> {
+            handle.set(execution);
+            assertFalse(execution.tryTrace(Map.of("streamId", "b")));
+            assertFalse(execution.tryTrace(Map.of("forward", "other")));
+            assertFalse(execution.tryTrace(Map.of("workerId", "other")));
+            assertFalse(execution.tryTrace(Map.of("nested", List.of(1))));
+            assertFalse(execution.tryTrace(Map.of("stage", "字".repeat(180))));
+            assertFalse(execution.tryTrace(Map.of("numeric", Double.NaN)));
+            assertTrue(execution.tryTrace(Map.of("stage", "starting", "count", 3)));
+            connection.rejectTrace = true;
+            assertFalse(execution.tryTrace(Map.of("stage", "retry")));
+            execution.emit("text");
+        });
+        pending.remove().run();
+        assertFalse(handle.get().tryTrace(Map.of("stage", "late")));
+        assertEquals(3, frames.size());
+        var trace = frames.get(0);
+        assertEquals(WORKER_STREAM_TRACE, trace.messageType());
+        assertEquals(SERVER, trace.dst());
+        assertEquals("worker", trace.sourceId());
+        assertEquals("ctx", trace.forward());
+        assertEquals(Map.of("streamId", "a", "stage", "starting", "count", 3L), Jsons.parseObject(trace.payload()));
+        assertEquals(1L, Jsons.parseObject(frames.get(1).payload()).get("seq"));
+        var receipt = Jsons.parseObject(frames.get(2).payload());
+        assertEquals(1L, receipt.get("lastSeq"));
+        assertEquals(4L, receipt.get("bytes"));
+        assertEquals("982d9e3eb996f559e633f4d194def3761d909f5a3b647d1a851fead67c32c9d1", receipt.get("sha256"));
     }
 }

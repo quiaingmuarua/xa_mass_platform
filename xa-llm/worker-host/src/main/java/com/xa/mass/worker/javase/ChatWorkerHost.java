@@ -1,7 +1,8 @@
 package com.xa.mass.worker.javase;
 
 import com.xa.mass.transport.client.TextMessageReconnectPolicy;
-import com.xa.mass.transport.client.TextMessageReconnectState;
+import com.xa.mass.worker.runtime.WorkerLifecycle;
+import okhttp3.OkHttpClient;
 import com.xa.mass.workerdelivery.json.Jsons;
 import java.io.IOException;
 import java.net.HttpURLConnection;
@@ -9,6 +10,8 @@ import java.net.Proxy;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 import java.util.*;
 import java.util.concurrent.*;
 
@@ -21,10 +24,12 @@ public final class ChatWorkerHost {
         var config = ChatHostConfig.read(Path.of(args[1]));
         var status = new Status(config);
         var pool = Executors.newVirtualThreadPerTaskExecutor();
+        var clients = new ConcurrentHashMap<String, OkHttpClient>();
         var shutdown = new Thread(() -> {
             pool.shutdownNow();
             try { pool.awaitTermination(8, TimeUnit.SECONDS); }
             catch (InterruptedException ex) { Thread.currentThread().interrupt(); }
+            finally { clients.values().forEach(ChatProviderClient::close); }
         }, "chat-host-stop");
         Runtime.getRuntime().addShutdownHook(shutdown);
         try (pool) {
@@ -33,15 +38,20 @@ public final class ChatWorkerHost {
             for (var replica : config.replicas()) {
                 var ready = readiness.computeIfAbsent(replica.provider(), ignored ->
                         pool.submit(() -> { awaitHealth(replica.health()); return null; }));
+                var http = clients.computeIfAbsent(replica.provider(), ignored -> ChatProviderClient.http());
                 runs.add(pool.submit(() -> {
                     try {
                         ready.get();
-                        supervise((observer) -> StreamingWorker.runOnce(config.runtime(), "chat-workers",
-                                        replica.clientKey(), replica.upstream(), observer),
-                                (id, phase) -> status.update(replica.clientKey(), id, phase),
-                                TextMessageReconnectPolicy.defaults());
+                        try (var worker = ChatWorker.create(config.runtime(), replica.clientKey(),
+                                config.credential(), replica.upstream(), http)) {
+                            runReplica(worker, (id, phase) -> status.update(replica.clientKey(), id, phase),
+                                    TextMessageReconnectPolicy.defaults());
+                        }
                     } catch (InterruptedException ex) {
                         Thread.currentThread().interrupt();
+                    } catch (Exception failure) {
+                        LOG.log(System.Logger.Level.WARNING, "Replica stopped ({0})", failure.getClass().getSimpleName());
+                        status.update(replica.clientKey(), null, "stopped");
                     } finally {
                         if (pool.isShutdown()) status.update(replica.clientKey(), null, "stopped");
                     }
@@ -51,49 +61,73 @@ public final class ChatWorkerHost {
             for (var run : runs) run.get();
             throw new IllegalStateException("All Chat replicas have stopped");
         } finally {
+            clients.values().forEach(ChatProviderClient::close);
             try { Runtime.getRuntime().removeShutdownHook(shutdown); }
             catch (IllegalStateException ignored) { /* JVM shutdown already owns cleanup. */ }
         }
     }
 
-    interface Connection { StreamingWorker.End run(StreamingWorker.Observer observer) throws Exception; }
+    @FunctionalInterface
+    interface Observer { void state(String id, String phase) throws IOException; }
 
-    static void supervise(Connection connection, StreamingWorker.Observer observer,
-                          TextMessageReconnectPolicy policy) throws Exception {
-        var attempts = new TextMessageReconnectState(policy);
+    /** The SDK alone reconnects physical attempts. This loop owns only explicit starts. */
+    static void runReplica(WorkerLifecycle worker, Observer observer,
+                           TextMessageReconnectPolicy policy) throws Exception {
+        var changed = new Semaphore(0);
+        WorkerLifecycle.Listener wake = ignored -> changed.release();
+        worker.addListener(wake);
+        int unavailable = 0;
         try {
             while (!Thread.currentThread().isInterrupted()) {
                 observer.state(null, "preparing");
-                StreamingWorker.End end;
-                try {
-                    end = connection.run(observer);
-                } catch (InterruptedException ex) { throw ex; }
-                catch (Exception ex) {
-                    LOG.log(System.Logger.Level.WARNING, "Chat replica connection failed ({0})", ex.getClass().getSimpleName());
-                    end = new StreamingWorker.End(0, null);
-                }
-                if (end.cooldownUntilMillis() != null) {
-                    if (end.openedNanos() >= policy.stableConnectionDuration().toNanos()) {
-                        attempts.close();
-                        attempts = new TextMessageReconnectState(policy);
+                worker.start();
+                WorkerLifecycle.Snapshot state;
+                while (true) {
+                    changed.acquire();
+                    changed.drainPermits();
+                    // Notifications can race. Re-read the current level off the SDK threads.
+                    state = worker.snapshot();
+                    if (state.state() == WorkerLifecycle.State.STOPPED) break;
+                    switch (state.connectionState()) {
+                        case CONNECTING -> observer.state(state.workerId(), "prepared");
+                        case OPEN -> {
+                            unavailable = 0;
+                            observer.state(state.workerId(), "socket_open");
+                        }
+                        case DISCONNECTED -> observer.state(state.workerId(), "disconnected");
+                        default -> { }
                     }
-                    observer.state(null, "cooldown");
-                    Thread.sleep(Math.max(0, end.cooldownUntilMillis() - System.currentTimeMillis()));
-                    continue;
                 }
-                long generation = attempts.beginAttempt();
-                if (end.openedNanos() > 0) {
-                    attempts.opened(generation);
-                    if (end.openedNanos() >= policy.stableConnectionDuration().toNanos()) attempts.becameStable(generation);
-                }
-                if (attempts.disconnected(generation) == TextMessageReconnectState.DisconnectAction.TERMINATE) {
-                    observer.state(null, "exhausted");
+                if (state.stopReason() == WorkerLifecycle.StopReason.COOLDOWN) {
+                    observer.state(state.workerId(), "cooldown");
+                    Thread.sleep(Math.max(0, state.cooldownUntilMillis() - System.currentTimeMillis()));
+                } else if (state.stopReason() == WorkerLifecycle.StopReason.UNAVAILABLE) {
+                    if (state.connectionState() == WorkerLifecycle.ConnectionState.EXHAUSTED
+                            || ++unavailable >= policy.maxUnstableAttempts()) {
+                        observer.state(null, "exhausted");
+                        return;
+                    }
+                    observer.state(null, "disconnected");
+                    Thread.sleep(policy.reconnectInterval().toMillis());
+                } else {
+                    observer.state(null, state.stopReason() == WorkerLifecycle.StopReason.REJECTED
+                            ? "rejected" : "stopped");
                     return;
                 }
-                observer.state(null, "disconnected");
-                Thread.sleep(policy.reconnectInterval());
             }
-        } finally { attempts.close(); }
+        } finally {
+            worker.removeListener(wake);
+        }
+    }
+
+    static void atomicJson(Path file, Map<String, ?> value) throws IOException {
+        Path staged = Files.createTempFile(file.toAbsolutePath().getParent(), "worker-state-", ".tmp");
+        try {
+            Files.writeString(staged, Jsons.toJson(value));
+            Files.move(staged, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        } finally {
+            Files.deleteIfExists(staged);
+        }
     }
 
     private static void awaitHealth(URI uri) throws InterruptedException {
@@ -139,7 +173,7 @@ public final class ChatWorkerHost {
             write();
         }
         private void write() throws IOException {
-            StreamingWorker.atomicJson(config.status(), Map.of("hostKey", config.hostKey(),
+            atomicJson(config.status(), Map.of("hostKey", config.hostKey(),
                     "authenticationMode", config.authenticationMode(), "replicas", replicas.values()));
         }
     }

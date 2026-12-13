@@ -238,9 +238,10 @@ bound physical connection. `worker.stream.cancel` is an ADAPTER → WORKER
 Command matching that connection, the original forward and stream ID.
 The ordinary command success or failure Report returns to TASK.
 
-The [Chat Reference Workload](../xa-llm/README.md#turn-evidence) owns
-`platform.worker.stream.trace`, a bounded `WORKER -> SERVER` observation on its
-verified WebSocket route. The bound Chat receiver consumes it alongside stream
+`platform.worker.stream.trace` is a bounded `WORKER -> SERVER` observation on
+the verified WebSocket route. The SDK owns correlation and the serialized budget.
+The [Chat Reference Workload](../xa-llm/README.md#turn-evidence) owns its stage
+names, Provider aliases and error vocabulary. The bound Chat receiver consumes it alongside stream
 data and correlates it with the original Command. Ordinary TASK Reports carry
 the separate execution outcome.
 

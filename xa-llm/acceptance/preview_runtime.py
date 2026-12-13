@@ -24,11 +24,13 @@ def independent_ports():
 
 @contextmanager
 def preview(root, workspace, url, *, controls=None, upstream_config=None, reference_config=None, gateway=None,
-            client_proof=False):
+            client_proof=False, adapter_port=None):
     spec = importlib.util.spec_from_file_location("chat_acceptance_launcher", root / "run_preview.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     port, adapter = independent_ports() if gateway is None else (gateway.config.runtime_port, gateway.config.adapter_port)
+    if adapter_port is not None:
+        adapter = adapter_port
     arguments = ["--work-dir", str(workspace), "--server-port", str(port), "--adapter-port", str(adapter), "--redis-url", url]
     runtime = workspace / "external-runtime.yaml"
     config = {}
