@@ -15,7 +15,8 @@ import zipfile
 
 import consume_release
 from adapter_relay import adapter_relay
-from run_provider_proof import ProofFailure, check_chat_events, check_provider_stream, check_silent_loss, frames as sse_frames
+from run_provider_proof import (ProofFailure, check_chat_events, check_provider_stream, check_silent_loss,
+                                frames as sse_frames, provider_idle_gaps)
 from candidate_host import digest as file_digest, stage
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "providers"))
 from local_providers import compose_environment
@@ -183,6 +184,56 @@ BOUND = chat_frame("trace", {"stage": "worker_bound", "atMs": 2, "workerId": "pr
 def verified_chat(*frames):
     events = ((kind, json.loads(raw)) for kind, raw in sse_frames(Stream(ADMITTED, BOUND, *frames)))
     return check_chat_events(events, {"preview-worker"}, time.monotonic(), provider_id="provider-a")
+
+
+class ProviderIdleGapsTest(unittest.TestCase):
+    def test_separate_turns_and_deltas_without_retrying_observed_deadlines(self):
+        evidence, prompts = {}, []
+        clock = 0
+
+        def sleep(seconds):
+            nonlocal clock
+            clock += seconds + .01
+
+        def invoke(prompt):
+            prompts.append(prompt)
+            return verified_chat(chat_frame("error", {"reason": "deadline"}))
+
+        counts = [value for step in range(9) for value in (step * 3, 17)]
+        with patch("run_provider_proof.await_idle", side_effect=counts), \
+                patch("run_provider_proof.time.monotonic", side_effect=lambda: clock), \
+                patch("run_provider_proof.time.sleep", side_effect=sleep):
+            provider_idle_gaps(evidence, {"a": "first", "b": "second"}, "a", {"preview-worker"},
+                               "private-input", invoke)
+        rows = evidence["providerIdleGaps"]["a"]
+        self.assertEqual([0, 5500, 0, 6500, 0, 8000, 0, 11000], [r["plannedGapMillis"] for r in rows])
+        self.assertEqual([0, 5510, 0, 6510, 0, 8010, 0, 11010], [r["actualGapMillis"] for r in rows])
+        self.assertTrue(all(r["providerPromptTokens"] == 3 and r["reason"] == "deadline" for r in rows))
+        self.assertEqual(8, len(prompts))
+        self.assertEqual(8, len(set(prompts)))
+        self.assertNotIn("private-input", json.dumps(evidence))
+
+    def test_idle_gap_failures_keep_the_failed_sample(self):
+        for cause, counts, worker, message in (
+            ("upstream_io", [0, 0, 0, 0], "preview-worker", "transport"),
+            ("upstream_eof", [0, 0, 5, 0], "preview-worker", "transport"),
+            (None, [7, 0, 7, 0], "preview-worker", "No real Provider work"),
+            (None, [7, 0, 8, 1], "preview-worker", "other Provider"),
+            (None, [0, 0, 5, 0], "wrong", "binding"),
+        ):
+            with self.subTest(cause=cause, counts=counts, worker=worker):
+                failure = {"stage": "worker_failure", "atMs": 3, "workerId": "preview-worker",
+                           "provider": "provider-a", "cause": cause}
+                frames = [chat_frame("trace", failure)] if cause else []
+                outcome = verified_chat(*frames, chat_frame("error", {"reason": "upstream_failed"}))
+                evidence = {}
+                with patch("run_provider_proof.await_idle", side_effect=counts), \
+                        self.assertRaisesRegex(ProofFailure, message):
+                    provider_idle_gaps(evidence, {"a": "first", "b": "second"}, "a", {worker}, "marker",
+                                       lambda prompt: outcome, (0,))
+                row, = evidence["providerIdleGaps"]["a"]
+                self.assertEqual("upstream_failed", row["reason"])
+                self.assertEqual(counts[2] - counts[0], row["providerPromptTokens"])
 
 
 class ProviderProofTest(unittest.TestCase):

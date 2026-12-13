@@ -18,8 +18,8 @@ controlled upstreams to observe model-qualified Worker selection, cross-Worker c
 and cancellation while another turn continues. The same HTTP stream verifies Worker binding and
 Provider evidence for HTTP 503, an upstream EOF after partial output, a turn that ends before
 binding and a connection failure. A second run requires the pinned 0.6B Provider to
-emit text and `[DONE]`, then uses prompt counters to confirm that a scheduled Chat turn performed
-inference. The runner checks a `complete` event against the delivered UTF-8 text and the applicable
+emit text and `[DONE]`, then uses prompt counters to check two scheduled CLI turns
+separated by 6.5 seconds. The runner checks a `complete` event against the delivered UTF-8 text and the applicable
 Worker ID. A `deadline` or `upstream_failed` event after observed inference is recorded as incomplete.
 
 The Redis command witness starts before each Runtime. Its transient Lua control and final
@@ -27,6 +27,28 @@ ordered fence check the observation of the synthetic Chat input and test credent
 summary contains the installed client identity, model image ID, observed trace stages, terminal verdict, counts and timings. In CI it
 is uploaded with the receipt for the verified Preview ZIP. Each run cleans its private
 processes, containers and temporary Redis scope.
+
+## Provider HTTP connections
+
+The Host contacts a loopback HTTP endpoint per inference. Its [Handler tests](../worker-host/src/test/java/com/xa/mass/worker/javase/ChatStreamingHandlerTest.java)
+check separate connections against a keep-alive server, count requests after a lost response,
+and cancel one call while a second replica on the same client finishes. These tests cover
+connection identity and absence of replay. The real Provider's prompt counter only measures work.
+
+The single-model summary retains the initial CLI turn in `chat` and the second in
+`providerIdleGaps["qwen3-0.6b"]`. The local dual-model run and Chat Release Consumer
+exercise eight additional short turns per model before stopping Provider A. They use the
+same Host and Providers throughout. The waits in milliseconds are
+`0, 5500, 0, 6500, 0, 8000, 0, 11000`. Each nonzero wait follows a control turn.
+This measures the interval after the previous turn ends and the Provider becomes idle.
+The 65-second Worker gateway idle check covers a separate connection.
+
+Read each model's `providerIdleGaps` rows in order. Compare `plannedGapMillis` and
+`actualGapMillis` with `trace.worker_bound.workerId`, observed upstream stages,
+`providerPromptTokens`, `firstDataMillis`, `elapsedMillis`, `chunks`, `bytes` and
+`outcome`. Missing work, misrouting, an observed transport or response failure,
+truncation or a bad receipt fails the check. An observed deadline after real inference
+remains incomplete. Missing optional diagnostics do not establish a failure cause.
 
 ## Local Provider
 

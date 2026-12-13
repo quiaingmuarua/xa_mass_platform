@@ -30,6 +30,7 @@ from standard_runtime import standard_runtime, other_business_worker
 
 MODEL = "qwen3-0.6b"
 LARGE_MODEL = "qwen3-1.7b"
+PROVIDER_GAPS_MS = (0, 5500, 0, 6500, 0, 8000, 0, 11000)
 COMPLETIONS = "/v1/chat/completions"
 HTTP = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 METRICS = (b"llamacpp:prompt_tokens_total", b"llamacpp:requests_processing", b"llamacpp:requests_deferred")
@@ -287,6 +288,57 @@ def prepare_supplier(module, run, monitor):
     return key
 
 
+def cli_turn(scripts, url, consumer, worker_ids, prompt):
+    started = time.monotonic()
+    reply = cli(scripts, url, consumer, "infer", "--json", prompt=prompt)
+    rows = [json.loads(row) for row in reply.stdout.splitlines()]
+    require(rows and len({row["messageId"] for row in rows}) == 1 and rows[0]["messageId"]
+            and len({row["turnId"] for row in rows}) == 1 and rows[0]["turnId"], "CLI lost turn correlation")
+    times = {k: rows[-1][k] for k in ("elapsedMillis", "firstDataMillis")}
+
+    def records():
+        for row in rows:
+            for field in ("turnId", "messageId", "elapsedMillis", "firstDataMillis"):
+                row.pop(field, None)
+            yield row.pop("type"), row
+
+    outcome = check_chat_events(records(), worker_ids, started, provider_id="preview-local")
+    # The subprocess has already exited. Only the CLI measured first data live.
+    outcome.update(times)
+    require(reply.returncode == (0 if outcome["outcome"] == "complete" else 3),
+            "CLI exit status disagrees with the original stream")
+    return outcome
+
+
+def provider_idle_gaps(result, roots, model, worker_ids, marker, invoke, gaps=PROVIDER_GAPS_MS):
+    """Observe one independent inference per gap. No model calls during the idle interval."""
+    result["stage"] = "provider-idle-gaps"
+    samples = []
+    result.setdefault("providerIdleGaps", {})[model] = samples
+    before = {name: await_idle(base) for name, base in roots.items()}
+    for gap in gaps:
+        sample = {"plannedGapMillis": gap}
+        samples.append(sample)
+        prompt = f"{uuid.uuid4().hex[:12]} {marker} 请只回答一个字：好。"
+        started = time.monotonic()
+        if gap:
+            time.sleep(gap / 1000)
+        sample["actualGapMillis"] = round((time.monotonic() - started) * 1000)
+        sample.update(invoke(prompt))
+        after = {name: await_idle(base) for name, base in roots.items()}
+        sample["providerPromptTokens"] = after[model] - before[model]
+        trace = sample["trace"]
+        require(trace.get("worker_bound", {}).get("workerId") in worker_ids,
+                "Idle-gap turn lacks a model-qualified Worker binding")
+        require(all(after[name] == before[name] for name in roots if name != model),
+                "Idle-gap turn reached the other Provider")
+        cause = trace.get("worker_failure", {}).get("cause")
+        require(cause not in ("upstream_io", "upstream_eof", "connect_failed", "invalid_sse", "http_status"),
+                "Provider transport or response failure after idle")
+        require(sample["providerPromptTokens"] > 0, "No real Provider work after idle")
+        before = after
+
+
 def run_proof(args, result):
     marker = "chat-proof-" + secrets.token_hex(16)
     key = "chat-provider-" + secrets.token_hex(16)
@@ -321,23 +373,11 @@ def run_proof(args, result):
                         listing = cli(args.scripts, run.url, consumer, "models")
                         require(listing.returncode == 0 and "preview-chat (default)" in listing.stdout,
                                 "Installed CLI did not discover the default model")
-                        started = time.monotonic()
-                        reply = cli(args.scripts, run.url, consumer, "infer", "--json",
-                                    prompt=f"请用一句中文欢迎我。编号 {marker}。")
-                        rows = [json.loads(row) for row in reply.stdout.splitlines()]
-                        require(rows and len({row["messageId"] for row in rows}) == 1 and rows[0]["messageId"]
-                                and len({row["turnId"] for row in rows}) == 1, "CLI lost turn correlation")
-                        times = {k: rows[-1][k] for k in ("elapsedMillis", "firstDataMillis")}
-                        def records():
-                            for row in rows:
-                                for field in ("turnId", "messageId", "elapsedMillis", "firstDataMillis"):
-                                    row.pop(field, None)
-                                yield row.pop("type"), row
-                        result["chat"] = check_chat_events(records(), worker_ids, started, provider_id="preview-local")
-                        # The subprocess has already exited. Only the CLI measured first data live.
-                        result["chat"].update(times)
-                        require(reply.returncode == (0 if result["chat"]["outcome"] == "complete" else 3),
-                                "CLI exit status disagrees with the original stream")
+
+                        def invoke(prompt):
+                            return cli_turn(args.scripts, run.url, consumer, worker_ids, prompt)
+
+                        result["chat"] = invoke(f"请用一句中文欢迎我。编号 {marker}。")
                         result["serverSha256"] = run.artifacts["server"]["sha256"]
                         prompt_tokens = await_idle(base) - baseline
                         require(prompt_tokens > 0, "No real Provider work was observed for the Chat turn")
@@ -345,6 +385,7 @@ def run_proof(args, result):
                                 "Real inference lacks its verified Worker binding")
                         result["chat"]["providerPromptTokens"] = prompt_tokens
                         result["hostJarSha256"] = run.artifacts["chatWorkerJar"]["sha256"]
+                        provider_idle_gaps(result, {MODEL: base}, MODEL, worker_ids, marker, invoke, (6500,))
                         result["stage"] = "cleanup"
                 require(client.dbsize() == 0, "Private Redis retained keys after Preview cleanup")
     result.update(stage="complete", passed=True)
@@ -1053,6 +1094,10 @@ def live_cases(chat, roots, containers, marker, result):
         require(all(await_idle(endpoint) == tokens[name] for name, endpoint in roots.items() if name != model),
                 "The other model's Provider unexpectedly received work")
         result["turns"][model] = outcome
+
+    for model in roots:
+        provider_idle_gaps(result, roots, model, chat.worker_ids[model], marker,
+                           lambda prompt: chat.turn(model, [user_message(prompt)]))
 
     result["stage"] = "provider-outage"
     docker("stop", "--time", "2", containers[MODEL])
