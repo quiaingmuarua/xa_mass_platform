@@ -4,7 +4,7 @@
 
 ## 应用可以决定什么
 
-应用负责表达本轮需要的模型、声明 Worker 能力、把 Provider 的实际并行槽映射到副本，并组织对话历史、解释模型上游的 SSE、呈现执行者和终态。两个副本共享一个 Provider 时，判断容量要看该 Provider 的实际槽位。界面可以围绕这些问题演进。回答质量排名、Gateway 路由和 Coding Agent 工具链需要各自明确的业务需求。
+应用负责表达本轮需要的模型、声明 Worker 能力、把 Provider 的实际并行槽映射到副本，并组织对话历史、解释模型上游的 SSE、呈现执行者和终态。两个副本共享一个 Provider 时，判断容量要看该 Provider 的实际槽位。界面可以围绕这些问题演进。原生 Messages 是面向第三方客户端的推理入口，工具由客户端执行。
 
 ## 平台与应用的分工
 
@@ -15,6 +15,10 @@ Python 客户端与 CLI 归 [client](client/README.md)，图形调试入口归 w
 [工作台](README.md#console-workspace)的横向导航、模型归类、调度观测和只读配置归应用。Console 负责挂载、登录和页面授权。普通消费路径只读模型目录和本人的流，管理观测额外要求 `runtime.view`。复用平台已有的有界样本和状态接口，不在浏览器推算容量、资格或失败原因。配置和候选观测不能触发执行或创建 RPC Task。
 
 供给端归 [worker-host](README.md#standalone-worker-host)。Host 用固定 Provider Key 加入部署指定的唯一供给组，受信 Basic 部署单独保留。一个组只使用一种远程准入方式。身份由 Runtime 按 scope、Group、Provider 用户和注册键确认。轮换同一用户的 Key 不更换身份，跨用户或跨认证方式不承接旧 ID。不改写 Redis 身份映射。
+
+## Messages Gateway
+
+官方 SDK 和 Claude Code 使用应用 Base URL 和 Consumer Key。保持 Messages 原生内容块、工具往返和事件顺序。每个请求独立调度，应用负责模型准入和 Provider HTTP 语义。复用 Chat 的私有输入与执行回执，禁止把请求正文写入 Redis 或把消费者认证转发到上游。只有收到终态证据才向客户端交付成功结束。资源供给端的上游密钥保留在 Host。真实订阅调用需单独授权并核对计费边界，CI 只用受控上游。
 
 ## 两端部署
 

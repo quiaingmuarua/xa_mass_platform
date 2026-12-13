@@ -197,6 +197,9 @@ def standard_runtime(args, work, markers, proof, runtime):
     admin_key = "xak_" + secrets.token_urlsafe(32)
     basic = ("example", secrets.token_hex(24))
     settings = configure(root, work, admin_key)
+    if getattr(args, "messages_fixture", False) or getattr(args, "messages_go_key_file", None):
+        settings += ["--xa.mass.scenarios.chat.messages.models=claude-haiku-5-5",
+                     "--xa.mass.kernel-pacer.execution-lease-by-group.chat-workers=60s"]
     env = {k: os.environ[k] for k in ("PATH", "JAVA_HOME", "LANG", "HOME") if k in os.environ}
     gate = worker_gateway(work, independent_ports(), args.gateway_fixture, trusted_group="example-workers",
                           trusted_credentials=(basic,))

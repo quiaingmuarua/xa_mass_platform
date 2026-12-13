@@ -371,3 +371,29 @@ establishes coverage of transient data. A final ordered fence closes the observa
 The summary contains stage verdicts, Worker identities and marker hit counts. Prompts, replies,
 upstream errors, credentials and raw Redis commands stay out of the artifact. This evidence covers
 the tested paths to the local fake upstream.
+
+## Native Messages
+
+Install `anthropic==2.20.0` in the runner environment. Add `--messages-fixture`
+to the standard Runtime `--reference-fixture` command. A separate JVM serving
+the Messages model shares the Group with three Qwen replicas. The fixture
+uses a local HTTPS origin and a generated token. It verifies early streaming,
+a response exceeding ten seconds, native tool round trips, a rejected model,
+a refused upstream call, premature EOF and cancellation followed by reuse.
+After cancelling an unbound queued Item, wait for both original small-model
+slots to be due before the separate pause-and-follow-up test. An undelivered
+Command has no receipt and may hold a slot until the configured lease expires.
+The first observed states and delay appear under `afterContention`.
+
+For an authorized **personal coding** run, verify Go entitlement, model
+availability and **Use balance off** in OpenCode Console. Install the Claude
+Code CLI. With the same standard Runtime and candidate Host, replace
+`--reference-fixture --messages-fixture` by
+`--provider-image xa-mass/chat-provider:qwen3-0.6b --secondary-provider-image xa-mass/chat-provider:qwen3-1.7b --messages-go-key-file /private/go.key --go-balance-off`.
+Use an owner-private file outside the checkout. Do not pass the secret itself.
+The disposable Claude Code home contains one generated source file and allows
+only the Read tool. It must return its unpredictable BUILD string with a
+successful tool result and two or more verified requests on the expected Worker.
+See `summary.json` under `messages` for the client version, Worker, model, timings
+and outcome. An external provider does not expose local inference counters.
+This operation is never scheduled by Proof CI.

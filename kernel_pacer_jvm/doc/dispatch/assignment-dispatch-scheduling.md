@@ -153,6 +153,12 @@ retain earlier consumption. Rare predicates may wait under bounded supply.
 
 ## Assignment Closure
 
+At one sampled round time Dispatch adds the Group's [fixed execution lease](../application-assembly.md#production-configuration)
+(default five seconds) using the existing Task descriptor. That absolute deadline goes to
+Worker acquisition, Item claim and Command delivery together. The Item TTL controls admission
+to a new attempt. An observed terminal can release the exact Worker early. Missing evidence,
+including a cancelled consumer whose Command could not be delivered, leaves recovery to expiry.
+
 Only package-private TaskAssignmentDispatcher creates claimed Commands:
 
 ```text

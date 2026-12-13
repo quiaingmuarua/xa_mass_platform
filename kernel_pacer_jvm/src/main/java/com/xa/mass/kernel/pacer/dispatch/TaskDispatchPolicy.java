@@ -8,6 +8,7 @@ import com.xa.mass.kernel.score.TaskScoreBandCore;
 import com.xa.mass.kernel.score.TaskScoreBandCore.TaskScoreBand;
 import com.xa.mass.kernel.task.TaskRuntime;
 import com.xa.mass.kernel.task.TaskRuntime.TaskItem;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -22,6 +23,7 @@ final class TaskDispatchPolicy {
 
     static final long ITEM_CLAIM_LEASE_MILLIS = 5_000;
 
+    private final Map<String, Long> groupLeases;
     private final TaskScoreBandCore taskScores;
     private final TaskItemScoreBandCore itemScores;
     private final TaskRuntime taskRuntime;
@@ -71,7 +73,7 @@ final class TaskDispatchPolicy {
             LongSupplier currentTimeMillis
     ) {
         this(taskScores, itemScores, taskRuntime, assignmentDispatcher, idleSettlement, candidateSelection,
-                assignmentBatchLimit, failedOutcomeTag, currentTimeMillis, ignored -> { });
+                assignmentBatchLimit, failedOutcomeTag, currentTimeMillis, Map.of(), ignored -> { });
     }
 
     TaskDispatchPolicy(
@@ -84,8 +86,19 @@ final class TaskDispatchPolicy {
             int assignmentBatchLimit,
             int failedOutcomeTag,
             LongSupplier currentTimeMillis,
+            Map<String, Duration> executionLeaseByGroup,
             Consumer<ResultObservation> resultObservations
     ) {
+        var leases = new LinkedHashMap<String, Long>();
+        executionLeaseByGroup.forEach((group, lease) -> {
+            if (group.isBlank() || lease.compareTo(Duration.ofMillis(1)) < 0
+                    || lease.compareTo(Duration.ofMillis(TaskItemScoreBandCore.MAX_TIME_MILLIS - System.currentTimeMillis())) >= 0
+                    || lease.getNano() % 1_000_000 != 0) {
+                throw new IllegalArgumentException("Invalid execution lease for Worker Group");
+            }
+            leases.put(group, lease.toMillis());
+        });
+        groupLeases = Map.copyOf(leases);
         this.resultObservations = Objects.requireNonNull(resultObservations, "resultObservations");
         this.taskScores = Objects.requireNonNull(taskScores, "taskScores");
         this.itemScores = Objects.requireNonNull(itemScores, "itemScores");
@@ -117,10 +130,6 @@ final class TaskDispatchPolicy {
     int dispatchTasks(List<ObservedTask> tasks) {
         Objects.requireNonNull(tasks, "tasks");
         long dispatchTimeMillis = currentTimeMillis.getAsLong();
-        long claimUntilMillis = Math.addExact(
-                dispatchTimeMillis,
-                ITEM_CLAIM_LEASE_MILLIS
-        );
         Set<String> roundWorkerIds = new LinkedHashSet<>();
         var servedTaskIds = new LinkedHashSet<>(recentlyServedTaskIds);
         List<ObservedTask> orderedTasks = orderForDispatch(tasks, servedTaskIds);
@@ -204,6 +213,8 @@ final class TaskDispatchPolicy {
                                 worker
                         )
                 ));
+                long claimUntilMillis = Math.addExact(dispatchTimeMillis,
+                        groupLeases.getOrDefault(task.descriptor().workerGroupId(), ITEM_CLAIM_LEASE_MILLIS));
                 int taskPublished = assignmentDispatcher.dispatch(
                         task,
                         attempts,

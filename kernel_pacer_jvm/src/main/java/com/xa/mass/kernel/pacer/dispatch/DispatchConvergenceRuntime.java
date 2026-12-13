@@ -14,6 +14,8 @@ import com.xa.mass.kernel.serviceability.WorkerServiceabilityRuntime;
 import com.xa.mass.kernel.task.TaskResourceCatalog;
 import com.xa.mass.kernel.task.TaskRuntime;
 import com.xa.mass.kernel.worker.WorkerResourceCatalog;
+import java.time.Duration;
+import java.util.Map;
 import java.util.Objects;
 import java.util.function.Consumer;
 
@@ -47,6 +49,7 @@ public final class DispatchConvergenceRuntime {
             PolicyPreset preset,
             long hotEligibilityFloorMillis,
             int assignmentBatchLimit,
+            Map<String, Duration> executionLeaseByGroup,
             int failedOutcomeTag,
             TaskScoreBandCore taskScores,
             TaskItemScoreBandCore itemScores,
@@ -112,6 +115,7 @@ public final class DispatchConvergenceRuntime {
                 assignmentBatchLimit,
                 failedOutcomeTag,
                 System::currentTimeMillis,
+                executionLeaseByGroup,
                 resultObservations
         );
         WorkerServiceabilityDispatchPolicy serviceabilityDispatch =

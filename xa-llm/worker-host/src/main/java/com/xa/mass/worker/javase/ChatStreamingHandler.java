@@ -10,12 +10,15 @@ import okhttp3.OkHttpClient;
 
 /** Only Chat knows which Provider fields may be observed. Never forward response or exception text. */
 final class ChatStreamingHandler {
-    private final ChatProviderClient provider;
+    private final ModelProvider provider;
     private final OkHttpClient http;
 
-    ChatStreamingHandler(ChatProviderClient provider, OkHttpClient http) {
+    ChatStreamingHandler(ModelProvider provider, OkHttpClient http) {
         this.provider = provider;
-        this.http = http;
+        // Messages can wait longer than OkHttp's default read timeout. The SDK cancels this
+        // exact Call at the execution deadline, including while waiting for HTTP headers.
+        this.http = provider instanceof MessagesProvider
+                ? http.newBuilder().readTimeout(java.time.Duration.ZERO).build() : http;
     }
 
     void execute(Map<String, Object> input, WorkerStreamExecution execution) throws IOException {
@@ -44,7 +47,7 @@ final class ChatStreamingHandler {
     private void trace(WorkerStreamExecution execution, String stage, Integer status, String cause) {
         var fields = new LinkedHashMap<String, Object>();
         fields.put("stage", stage);
-        if (provider.providerId != null) fields.put("provider", provider.providerId);
+        if (provider.providerId() != null) fields.put("provider", provider.providerId());
         if (status != null) fields.put("status", status);
         if (cause != null) fields.put("cause", cause);
         execution.tryTrace(fields);

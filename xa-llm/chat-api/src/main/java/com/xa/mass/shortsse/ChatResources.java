@@ -21,6 +21,18 @@ public record ChatResources(String projectId, String workerGroupId, String event
                         : List.of(new Model("preview-chat", "worker.any", Map.of(), 16)));
     }
 
+    ChatResources messages(List<String> ids, int refillCount) {
+        if (!mode.equals("reference") || refillCount < 1 || ids.isEmpty() || ids.stream().distinct().count() != ids.size())
+            throw new IllegalArgumentException("Messages requires distinct models and exact Matching");
+        for (String id : ids) {
+            if (!id.matches("[a-zA-Z0-9_.-]{1,128}") || "preview-chat".equals(id)
+                    || models.stream().anyMatch(old -> old.modelId.equals(id)))
+                throw new IllegalArgumentException("Invalid or overlapping Messages model");
+        }
+        return new ChatResources(projectId, workerGroupId, eventCode, "messages", poolName,
+                ids.stream().map(id -> Model.reference(id, refillCount)).toList());
+    }
+
     WorkerQuery selector(String requestedModel) {
         var model = requestedModel == null ? models.getFirst() : models.stream()
                 .filter(m -> m.modelId().equals(requestedModel)).findFirst().orElseThrow(ChatTurnRequest::invalid);
@@ -33,6 +45,7 @@ public record ChatResources(String projectId, String workerGroupId, String event
     }
 
     String channelId() {
+        if (mode.equals("messages")) return "project-rpc-llm-messages";
         return mode.equals("reference") ? "project-rpc-chat-workers-model" : "project-rpc-chat-workers";
     }
 }

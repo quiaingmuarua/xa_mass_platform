@@ -99,3 +99,64 @@ verified connections and model properties. Use `xa-llm infer --model qwen3-0.6b
 --prompt "Hello" --trace` with the consumer key, then repeat for 1.7B.
 Check the bound ID, stream terminal and the selected model's inference counters.
 On restart keep the same user, Host key, provider IDs and replica order.
+
+## Native Messages
+
+On a shared Runtime keep the model-targeted reference overlay above. Merge these
+additional fields into the same configuration. The default Messages model list
+is empty (endpoint disabled). The model list is comma-separated, disjoint from
+the Playground IDs. The integer refill count applies to each configured model.
+Keep this service Channel's declaration stable within a Redis scope.
+
+```yaml
+xa:
+  mass:
+    scenarios:
+      chat:
+        enabled: true
+        reference-workload: true
+        messages:
+          models: claude-haiku-5-5
+          refill-count: 1
+    kernel-pacer:
+      execution-lease-by-group:
+        chat-workers: 60s
+```
+
+The lease applies to every Worker in this Group, including Qwen. A missing
+receipt can delay reuse for the full minute. Other Groups still default to five
+seconds. Only grant Provider access to machines trusted with inference inputs.
+The Console ingress allows POST to `/api/v1/llm/v1/messages`. Configure the
+official Anthropic client with base URL `https://<console>/api/v1/llm` and an
+auth token issued to an XA Mass caller with chat.use and Project chat.
+
+Run the same candidate JAR on a separate machine with
+`java -jar llm-worker.jar --config worker.json`. Use the real Worker origin
+and keep the two single-line secrets in separate private files next to the
+configuration. No model container or upstream health endpoint is required.
+
+```json
+{
+  "hostKey": "llm-host-go-01",
+  "runtimeApiBaseUrl": "https://workers.example.com",
+  "providerAccessKeyFile": "./provider.key",
+  "statusFile": "./worker-status.json",
+  "providers": {
+    "opencode-go": {
+      "protocol": "anthropic-messages",
+      "endpoint": "https://opencode.ai/inference/go/anthropic/v1/messages",
+      "model": "claude-haiku-5-5",
+      "apiKeyFile": "./upstream.key",
+      "authentication": "bearer",
+      "maxParallel": 1
+    }
+  }
+}
+```
+
+Use `bearer` for the OpenCode Go origin or `x-api-key` for an upstream
+requiring that header. Only the Host sets it. For personal Go coding tasks,
+check current model access and disable Use balance before running. Pass the
+native Claude Code session header, or supply your coding client's own user
+agent and a stable `x-opencode-session` for the conversation. See the
+[Go subscription conditions](https://opencode.ai/docs/console/go/).

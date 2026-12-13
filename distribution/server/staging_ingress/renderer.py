@@ -65,6 +65,7 @@ ADMIN_OPERATIONS = (
     ("GET", "/api/v1/messages/catalog"), ("POST", "/api/v1/messages/tasks"),
     ("POST", "/api/v1/messages/tasks/{taskId}/recipients:import"),
     ("GET", "/api/v1/messages/tasks/{taskId}/results"),
+    ("POST", "/api/v1/llm/v1/messages"),
     ("GET", "/api/v1/chat/catalog"), ("GET", "/api/v1/chat/configuration"), ("POST", "/api/v1/chat/turns/{turnId}"),
     ("DELETE", "/api/v1/chat/turns/{turnId}"),
     ("GET", "/api/v1/batch-checks/catalog"), ("GET", "/api/v1/batch-checks/configuration"),

@@ -41,10 +41,23 @@ public class ChatScenarioConfiguration {
         return new ShortSseRoutes(sessions, ChatChannel.EVENT);
     }
 
+    @Bean ShortSseService llmExecution(ShortSseSessions sessions, TaskCallSubmissionService submissions,
+            TaskDataService taskData, ObjectMapper mapper) {
+        return new ShortSseService(sessions, submissions, taskData, mapper);
+    }
+
+    @Bean MessagesController messagesController(@Qualifier("chatProject") ProjectDefinition project,
+            @Value("${xa.mass.scenarios.chat.messages.models:}") List<String> models,
+            @Value("${xa.mass.scenarios.chat.messages.refill-count:1}") int refill,
+            TaskRpcPreparationService preparations, ShortSseService streams, ObjectMapper mapper) {
+        var channel = models.isEmpty() ? null : new ChatChannel(preparations, project, resources.messages(models, refill));
+        return new MessagesController(channel, streams, mapper);
+    }
+
     @Bean ChatController chatController(@Qualifier("chatProject") ProjectDefinition project,
-            TaskRpcPreparationService preparations, TaskCallSubmissionService submissions, TaskDataService taskData,
+            TaskRpcPreparationService preparations, ShortSseService streams,
             ShortSseSessions sessions, ObjectMapper mapper) {
         return new ChatController(new ChatChannel(preparations, project, resources),
-                new ShortSseService(sessions, submissions, taskData, mapper), sessions, mapper);
+                streams, sessions, mapper);
     }
 }

@@ -28,6 +28,33 @@ class ChatWorkerHostTest {
         return ChatHostConfig.read(config);
     }
 
+    @Test void nativeMessagesUseOnlyTheLocalCredentialAndTheSelectedModel() throws Exception {
+        Files.writeString(directory.resolve("upstream.key"), "secret-native\n");
+        var provider = new LinkedHashMap<String, Object>(Map.of("protocol", "anthropic-messages",
+                "model", "model-1", "maxParallel", 1, "endpoint", "https://provider.example/abc/v1/messages",
+                "authentication", "x-api-key", "apiKeyFile", "upstream.key"));
+        var replica = read(config(Map.of("native", provider))).replicas().getFirst();
+        assertNull(replica.health());
+        assertEquals("test-host/native/1", replica.clientKey());
+        var input = new HashMap<String, Object>();
+        input.put("headers", Map.of("Authorization", "secret-consumer", "x-api-key", "other", "anthropic-beta", "tools"));
+        input.put("messagesBody", "{\"model\":\"model-1\",\"stream\":true}");
+        input.put("beta", true);
+        var request = replica.upstream().request(input, "turn");
+        assertEquals("secret-native", request.header("x-api-key"));
+        assertNull(request.header("Authorization"));
+        assertEquals("tools", request.header("anthropic-beta"));
+        assertTrue(request.body().isOneShot());
+        assertFalse(replica.toString().contains("secret-native"));
+        input.put("messagesBody", "{\"model\":\"other\"}");
+        assertThrows(java.io.IOException.class, () -> replica.upstream().request(input, "turn"));
+        for (var url : List.of("http://other/v1/messages", "https://user@other/v1/messages",
+                "https://other/v1/messages?key=unsafe", "https://other/v1/chat/completions")) {
+            provider.put("endpoint", url);
+            assertThrows(IllegalArgumentException.class, () -> read(config(Map.of("native", provider))));
+        }
+    }
+
     private Map<String, Object> remote() {
         return new HashMap<>(Map.of("runtimeApiBaseUrl", "https://worker.example", "statusFile", "status.json",
                 "hostKey", "test-host", "providers", Map.of("provider-a", small()), "providerAccessKeyFile", "provider.key"));
