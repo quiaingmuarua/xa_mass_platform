@@ -27,7 +27,7 @@ Provider key and local inference endpoints. It requires no Consumer key.
 | Workspace, resource and scheduling views, read-only configuration | [web](web/src/LlmWorkspace.vue) |
 | Conversations and the turn inspector | [Chat](web/src/chat/ChatPage.vue) |
 | Pinned Qwen3 images, Compose and the controlled Fake | [providers](providers/compose.yaml) |
-| HTTP/SSE verification, diagnostics and dated receipts | [acceptance](acceptance/README.md), [public Worker observation](acceptance/observations/2026-12-11-staging.json) |
+| HTTP/SSE verification, diagnostics and dated receipts | [acceptance](acceptance/README.md), [v4.20 public workspace and dispatch observations](acceptance/observations/2026-12-13-staging.json) |
 
 The application owns its [Java 21 Host build](worker-host/build.gradle). In the platform checkout
 `:scenarios:chat-jvm` builds the API and delegates `chatWorkerJar` to that same Host recipe

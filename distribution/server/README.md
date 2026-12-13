@@ -378,6 +378,12 @@ WAL-safe SQLite online backups, default Nginx staging-ingress re-rendering with 
 It keeps the Chat declaration and removes the verified co-located units. Activation
 remains pending public acceptance. The recovery point supports `rollback` before
 acceptance and limits `cleanup` to the preceding installation.
+The operator shipped at the 4.20.0 tag requires every stopped unit to report
+inactive. On a 4.18 installation check for exit 143 after an explicit stop.
+Confirm the original Java PID exited and no new process is running before
+clearing that unit's failed state and repeating the dry run. The current helper
+handles this case only for the exact stopped Worker PID. Provider or unrelated
+failures still stop the switch.
 `distribution/server/verify_upgrade.py` runs read-only post-upgrade smoke
 checks (readiness, Prometheus, SQLite `quick_check`, auth/route boundaries, standing fleet
 convergence and `nginx -t`) and outputs a single JSON evidence report without echoing keys.

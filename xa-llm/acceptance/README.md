@@ -119,6 +119,16 @@ upstream requests. Recovery requires a completed turn on each expected replica. 
 available candidates or any bound execution still has to satisfy its full receipt contract.
 The complete manual lane runs both real models through the same installed bytes.
 
+## Public deployment evidence
+
+The [December 13 staging record](observations/2026-12-13-staging.json) covers the
+4.20 Runtime and the 4.19 Basic Host with its original three identities. The
+[earlier record](observations/2026-12-11-staging.json) covers the first external
+dispatch. Worker identifiers use SHA-256 of the UTF-8 UUID without a newline.
+Check both completed turns and the additional samples. An `execution` terminal
+without a Worker binding or new Provider tokens is a failed turn. The observed
+recoveries do not establish its cause or prove long-term connection health.
+
 ## Standard Runtime deployment
 
 The [independent application command](../README.md#run-both-real-models-locally)

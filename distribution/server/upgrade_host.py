@@ -458,11 +458,30 @@ def external_plan(paths: HostPaths, prior: dict) -> bool:
     return True
 
 
-def detach_chat(paths: HostPaths) -> None:
+def stop_local_chat() -> None:
+    # The 4.18 Java launchers can exit 143 on an explicit systemd stop.
+    # Require that exact process to have exited. Never clear unrelated failures.
+    workers = {
+        unit: run_cmd(["systemctl", "show", unit, "-p", "MainPID", "--value"]).stdout.strip()
+        for unit in LOCAL_CHAT if unit.startswith("xa-mass-chat-worker@")
+    }
     run_cmd(["systemctl", "stop", *LOCAL_CHAT])
     for unit in LOCAL_CHAT:
-        if run_cmd(["systemctl", "is-active", unit], check=False).stdout.strip() != "inactive":
-            raise RuntimeError("Local Chat service did not stop")
+        state = run_cmd(["systemctl", "is-active", unit], check=False).stdout.strip()
+        if state == "failed" and unit in workers and workers[unit].isdigit() and int(workers[unit]) > 0:
+            fields = ["MainPID", "ExecMainPID", "ExecMainStatus", "Result"]
+            info = run_cmd(["systemctl", "show", unit, "-p", ",".join(fields)]).stdout
+            observed = dict(line.split("=", 1) for line in info.splitlines() if "=" in line)
+            if (observed.get("MainPID") == "0" and observed.get("ExecMainPID") == workers[unit]
+                    and observed.get("ExecMainStatus") == "143" and observed.get("Result") == "exit-code"):
+                run_cmd(["systemctl", "reset-failed", unit])
+                state = run_cmd(["systemctl", "is-active", unit], check=False).stdout.strip()
+        if state != "inactive":
+            raise RuntimeError(f"Local Chat service did not stop cleanly: {unit} ({state})")
+
+
+def detach_chat(paths: HostPaths) -> None:
+    stop_local_chat()
     if run_cmd(["ss", "-Hltn", "sport = :8080 or sport = :8081"]).stdout.strip():
         raise RuntimeError("Local model ports still in use")
     env, external, legacy, *units = external_files(paths)[4:]
