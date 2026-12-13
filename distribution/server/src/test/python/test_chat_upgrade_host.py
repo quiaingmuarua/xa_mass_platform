@@ -147,6 +147,37 @@ class ChatUpgradeTest(unittest.TestCase):
                 mod.retire_sms_permission(paths, paths.backup_parent, restore=True)
             self.assertEqual([("existing", "preserve")], db.execute("SELECT * FROM cp_users").fetchall())
 
+    def test_explicit_stop_accepts_only_known_java_exit_for_the_original_pid(self):
+        worker = mod.LOCAL_CHAT[0]
+        for failed, pid, status, current, accepted in [
+            (worker, 42, 143, 0, True),
+            (worker, 42, 1, 0, False),
+            (worker, 43, 143, 0, False),
+            (worker, 42, 143, 42, False),
+            ("xa-mass-chat-providers.service", 42, 143, 0, False),
+        ]:
+            resets = []
+
+            def systemctl(cmd, **kwargs):
+                out = ""
+                if cmd[1] == "show":
+                    out = "42" if "--value" in cmd else (
+                        f"MainPID={current}\nExecMainPID={pid}\nExecMainStatus={status}\nResult=exit-code")
+                elif cmd[1] == "is-active":
+                    out = "failed" if cmd[2] == failed and not resets else "inactive"
+                elif cmd[1] == "reset-failed":
+                    resets.append(cmd[2])
+                return subprocess.CompletedProcess(cmd, 0, out, "")
+
+            with self.subTest(unit=failed, pid=pid, status=status, current=current), \
+                    patch.object(mod, "run_cmd", side_effect=systemctl):
+                if accepted:
+                    mod.stop_local_chat()
+                else:
+                    with self.assertRaisesRegex(RuntimeError, "did not stop"):
+                        mod.stop_local_chat()
+                self.assertEqual([worker] if accepted else [], resets)
+
     def external_fixture(self):
         paths = self.paths()
         old = paths.releases_dir / "v4.18.0" / "runtime"

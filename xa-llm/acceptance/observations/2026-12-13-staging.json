@@ -1,0 +1,327 @@
+{
+  "observedAt": "2026-12-13T05:49:18+00:00",
+  "workload": "Synthetic public HTTPS/SSE turns, Chrome and in-app Console checks",
+  "runtime": {
+    "publicApi": "https://staging.xamass.net",
+    "release": "v4.20.0",
+    "commit": "9e91892545c8d06ffabe3196c8fffe92382dbf39",
+    "archiveSha256": "c9e7e2b323ae80a69b48357b9e0e5f9a4337d98e083a4fabfacba5e79906646b",
+    "proofRunId": 49066885494,
+    "producerAttempt": 1,
+    "releaseId": 480117377
+  },
+  "workerHost": {
+    "release": "v4.19.0",
+    "commit": "d09bb03ac9a03b3edccc10cfcd04d64229d08dbb",
+    "jarSha256": "53e2348fca936108785aa43576909bd30fbd1ebb93bca420ef0480643cd678d7",
+    "authenticationMode": "basic",
+    "connectedMatchingWorkerIdSha256": {
+      "8bb5f270754011a2aeb88f25b2b8529d26a334bba82b46f4bfc3c4ecc5976bc6": "qwen3-0.6b",
+      "4f4c01a6ccdff6e72064ef9d83d98d4587711e6045431ae119cd4e797514569d": "qwen3-0.6b",
+      "4bdef17c308ad329c0d7cb490baf68d67ed6231f9e33dfbca6a3bf5ce4e16256": "qwen3-1.7b"
+    },
+    "images": {
+      "provider-a": "sha256:8485269a881c211d8c3c784a79823199843aeb9ed1e1a8ad7f6b25950279c60c",
+      "provider-b": "sha256:9232372e188df556d8b5e1c52416512c709551c98b3431561b63d1ffd2acb75f"
+    },
+    "manualRestartBeforeCutover": true,
+    "autoReconnectOnFinalActivation": true,
+    "sameProcessOnFinalActivation": true,
+    "unchangedConfigAndContainers": true,
+    "retiredLocalWorkerBindings": 3
+  },
+  "baseline": {
+    "runtime": "v4.18.0",
+    "initialVerifiedChatConnections": 0,
+    "workerHostReportedSocketOpen": 3,
+    "firstLargeTurn": {
+      "terminal": "execution",
+      "chunks": 0,
+      "elapsedMillis": 5657,
+      "workerBound": false,
+      "providerPromptTokensDelta": 0
+    },
+    "subsequentTurns": [
+      {
+        "model": "qwen3-0.6b",
+        "workerIdSha256": "8bb5f270754011a2aeb88f25b2b8529d26a334bba82b46f4bfc3c4ecc5976bc6",
+        "provider": "provider-a",
+        "terminal": "complete",
+        "receiptVerified": true,
+        "chunks": 2,
+        "bytes": 9,
+        "firstDataMillis": 938,
+        "elapsedMillis": 1032,
+        "stoppedAfterBytes": 0,
+        "promptTokens": {
+          "provider-a": 22,
+          "provider-b": 0
+        },
+        "idle": true,
+        "observedAt": "2026-12-13T05:33:30.845452+00:00"
+      },
+      {
+        "model": "qwen3-1.7b",
+        "workerIdSha256": "4bdef17c308ad329c0d7cb490baf68d67ed6231f9e33dfbca6a3bf5ce4e16256",
+        "provider": "provider-b",
+        "terminal": "complete",
+        "receiptVerified": true,
+        "chunks": 1,
+        "bytes": 6,
+        "firstDataMillis": 1845,
+        "elapsedMillis": 1947,
+        "stoppedAfterBytes": 0,
+        "promptTokens": {
+          "provider-a": 0,
+          "provider-b": 50
+        },
+        "idle": true,
+        "observedAt": "2026-12-13T05:33:35.329875+00:00"
+      }
+    ]
+  },
+  "activation": {
+    "firstAttempt": "rolled back after local Worker exit status 143",
+    "successfulAttempt": "checked stopped PIDs, cleared only known failed states, repeated dry-run and activation",
+    "authorizationDirectoryVerified": true,
+    "temporaryCredentialsCleared": true,
+    "retiredRoleGrant": "sms.use",
+    "noLocalModelListeners": true
+  },
+  "publicOperator": {
+    "configurationDenied": true,
+    "completedSessionAndStop": [
+      {
+        "model": "qwen3-0.6b",
+        "workerIdSha256": "4f4c01a6ccdff6e72064ef9d83d98d4587711e6045431ae119cd4e797514569d",
+        "provider": "provider-a",
+        "terminal": "complete",
+        "receiptVerified": true,
+        "chunks": 2,
+        "bytes": 9,
+        "firstDataMillis": 992,
+        "elapsedMillis": 1097,
+        "stoppedAfterBytes": 0,
+        "promptTokens": {
+          "provider-a": 23,
+          "provider-b": 0
+        },
+        "idle": true,
+        "observedAt": "2026-12-13T05:37:14.727817+00:00"
+      },
+      {
+        "model": "qwen3-1.7b",
+        "workerIdSha256": "4bdef17c308ad329c0d7cb490baf68d67ed6231f9e33dfbca6a3bf5ce4e16256",
+        "provider": "provider-b",
+        "terminal": "complete",
+        "receiptVerified": true,
+        "chunks": 2,
+        "bytes": 9,
+        "firstDataMillis": 1344,
+        "elapsedMillis": 1543,
+        "stoppedAfterBytes": 0,
+        "promptTokens": {
+          "provider-a": 0,
+          "provider-b": 49
+        },
+        "idle": true,
+        "observedAt": "2026-12-13T05:37:18.181761+00:00"
+      },
+      {
+        "model": "qwen3-1.7b",
+        "workerIdSha256": "4bdef17c308ad329c0d7cb490baf68d67ed6231f9e33dfbca6a3bf5ce4e16256",
+        "provider": "provider-b",
+        "terminal": "cancelled",
+        "receiptVerified": false,
+        "chunks": 18,
+        "bytes": 56,
+        "firstDataMillis": 1241,
+        "elapsedMillis": 1829,
+        "stoppedAfterBytes": 6,
+        "promptTokens": {
+          "provider-a": 0,
+          "provider-b": 33
+        },
+        "idle": true,
+        "observedAt": "2026-12-13T05:37:21.978370+00:00"
+      },
+      {
+        "model": "qwen3-1.7b",
+        "workerIdSha256": "4bdef17c308ad329c0d7cb490baf68d67ed6231f9e33dfbca6a3bf5ce4e16256",
+        "provider": "provider-b",
+        "terminal": "complete",
+        "receiptVerified": true,
+        "chunks": 15,
+        "bytes": 44,
+        "firstDataMillis": 2374,
+        "elapsedMillis": 2995,
+        "stoppedAfterBytes": 0,
+        "promptTokens": {
+          "provider-a": 0,
+          "provider-b": 21
+        },
+        "idle": true,
+        "observedAt": "2026-12-13T05:37:26.953120+00:00"
+      }
+    ],
+    "additionalSamples": [
+      {
+        "model": "qwen3-0.6b",
+        "workerIdSha256": "4f4c01a6ccdff6e72064ef9d83d98d4587711e6045431ae119cd4e797514569d",
+        "provider": "provider-a",
+        "terminal": "complete",
+        "receiptVerified": true,
+        "chunks": 2,
+        "bytes": 9,
+        "firstDataMillis": 1116,
+        "elapsedMillis": 1198,
+        "stoppedAfterBytes": 0,
+        "promptTokens": {
+          "provider-a": 21,
+          "provider-b": 0
+        },
+        "idle": true,
+        "observedAt": "2026-12-13T05:36:42.362473+00:00"
+      },
+      {
+        "model": "qwen3-1.7b",
+        "workerIdSha256": null,
+        "provider": null,
+        "terminal": "execution",
+        "receiptVerified": false,
+        "chunks": 0,
+        "bytes": 0,
+        "firstDataMillis": null,
+        "elapsedMillis": 5768,
+        "stoppedAfterBytes": 0,
+        "promptTokens": {
+          "provider-a": 0,
+          "provider-b": 0
+        },
+        "idle": true,
+        "observedAt": "2026-12-13T05:36:50.105294+00:00"
+      },
+      {
+        "model": "qwen3-0.6b",
+        "workerIdSha256": "4f4c01a6ccdff6e72064ef9d83d98d4587711e6045431ae119cd4e797514569d",
+        "provider": "provider-a",
+        "terminal": "complete",
+        "receiptVerified": true,
+        "chunks": 2,
+        "bytes": 9,
+        "firstDataMillis": 902,
+        "elapsedMillis": 1035,
+        "stoppedAfterBytes": 0,
+        "promptTokens": {
+          "provider-a": 24,
+          "provider-b": 0
+        },
+        "idle": true,
+        "observedAt": "2026-12-13T05:45:20.510687+00:00"
+      },
+      {
+        "model": "qwen3-1.7b",
+        "workerIdSha256": null,
+        "provider": null,
+        "terminal": "execution",
+        "receiptVerified": false,
+        "chunks": 0,
+        "bytes": 0,
+        "firstDataMillis": null,
+        "elapsedMillis": 5584,
+        "stoppedAfterBytes": 0,
+        "promptTokens": {
+          "provider-a": 0,
+          "provider-b": 0
+        },
+        "idle": true,
+        "observedAt": "2026-12-13T05:45:28.028914+00:00"
+      },
+      {
+        "model": "qwen3-1.7b",
+        "workerIdSha256": "4bdef17c308ad329c0d7cb490baf68d67ed6231f9e33dfbca6a3bf5ce4e16256",
+        "provider": "provider-b",
+        "terminal": "complete",
+        "receiptVerified": true,
+        "chunks": 1,
+        "bytes": 3,
+        "firstDataMillis": 1262,
+        "elapsedMillis": 1366,
+        "stoppedAfterBytes": 0,
+        "promptTokens": {
+          "provider-a": 0,
+          "provider-b": 22
+        },
+        "idle": true,
+        "observedAt": "2026-12-13T05:45:57.291399+00:00"
+      },
+      {
+        "model": "qwen3-0.6b",
+        "workerIdSha256": null,
+        "provider": null,
+        "terminal": "execution",
+        "receiptVerified": false,
+        "chunks": 0,
+        "bytes": 0,
+        "firstDataMillis": null,
+        "elapsedMillis": 5640,
+        "stoppedAfterBytes": 0,
+        "promptTokens": {
+          "provider-a": 0,
+          "provider-b": 0
+        },
+        "idle": true,
+        "observedAt": "2026-12-13T05:46:22.315329+00:00"
+      },
+      {
+        "model": "qwen3-0.6b",
+        "workerIdSha256": "4f4c01a6ccdff6e72064ef9d83d98d4587711e6045431ae119cd4e797514569d",
+        "provider": "provider-a",
+        "terminal": "complete",
+        "receiptVerified": true,
+        "chunks": 2,
+        "bytes": 6,
+        "firstDataMillis": 939,
+        "elapsedMillis": 1066,
+        "stoppedAfterBytes": 0,
+        "promptTokens": {
+          "provider-a": 21,
+          "provider-b": 0
+        },
+        "idle": true,
+        "observedAt": "2026-12-13T05:46:45.379167+00:00"
+      }
+    ]
+  },
+  "browser": {
+    "legacyChatRedirect": true,
+    "adminTabs": 4,
+    "consumerTabs": 2,
+    "restrictedDeepLink": "catalog",
+    "matchingBindingsAligned": true,
+    "consumerSmallTurn": "complete",
+    "chromeTurns": [
+      "complete",
+      "execution",
+      "execution",
+      "cancelled",
+      "complete"
+    ],
+    "cancelledBytes": 159,
+    "connectedAfterRetirement": 3,
+    "sampledAfterRetirement": 3
+  },
+  "otherChecks": {
+    "verifyUpgrade": true,
+    "finiteMd5Items": 3,
+    "messagesCatalog": true,
+    "batchCatalog": true,
+    "hourlyCanaryRunId": 49072959320,
+    "rpcVerified": 300,
+    "batchVerified": 1000
+  },
+  "limits": [
+    "These samples include failed turns with no Worker binding or new Provider tokens. The same terminal appeared before the upgrade. Cause unconfirmed.",
+    "The installation check covers identity continuity and actual dispatch. It does not establish idle connection longevity or a completion rate."
+  ]
+}
