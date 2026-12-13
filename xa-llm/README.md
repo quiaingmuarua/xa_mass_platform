@@ -95,6 +95,8 @@ inputs independently. Under `turns`, each model has its own
 `trace.worker_bound.workerId`, `outcome` and `providerPromptTokens`. Compare the ID to
 `modelByWorkerId` and the JAR digest to `hostJarSha256`. A completed turn has verified
 sequence, UTF-8 byte count and SHA-256. For an incomplete turn inspect its `reason` and trace.
+`providerIdleGaps` contains each model's [short-turn interval checks](acceptance/README.md#provider-http-connections).
+Compare the requested and measured waits with the bound Worker, Provider counter delta and terminal.
 `stage` and `failure` locate a failed check; `realConcurrency.outcome` records whether
 overlap was observed. The five-second window is an observation condition.
 The [quick single-model run, controlled Fake and browser walkthrough](acceptance/README.md)
@@ -199,7 +201,10 @@ gateway experiment, its evidence and the limits of local connection state.
 
 The [Chat Handler](worker-host/src/main/java/com/xa/mass/worker/javase/ChatStreamingHandler.java)
 registers the current HTTP Call's cancel action and emits text from the Provider's SSE.
-Replicas sharing a Provider share HTTP resources and keep separate one-shot calls. The SDK
+Replicas sharing a Provider use one HTTP client and separate one-shot calls. For the current
+loopback endpoints, the client keeps zero idle connections. Each inference opens a fresh
+connection so it cannot inherit a socket that expired between turns. An ambiguous submission
+is never replayed. Cancelling one call leaves concurrent calls on the same client running. The SDK
 owns the physical Worker connection, the execution deadline, sequence and receipt. The
 four-argument launcher shares the same assembly. The application build checks the Host source
 boundary and verifies that its JAR embeds the SDK and Handler without the old socket implementation.

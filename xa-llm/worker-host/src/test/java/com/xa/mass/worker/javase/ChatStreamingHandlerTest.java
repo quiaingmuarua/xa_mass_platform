@@ -11,7 +11,10 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -26,12 +29,15 @@ class ChatStreamingHandlerTest {
     private static final Map<String, Object> INPUT = Map.of("messages", List.of(Map.of("role", "user", "content", "test")));
     private final AtomicInteger requests = new AtomicInteger();
     private final OkHttpClient http = ChatProviderClient.http();
+    private final ExecutorService connections = Executors.newVirtualThreadPerTaskExecutor();
     private HttpServer server;
+    private URI url;
     private ChatStreamingHandler handler;
 
     @BeforeEach void start() throws IOException {
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-        var url = URI.create("http://127.0.0.1:" + server.getAddress().getPort() + "/v1/chat/completions");
+        server.setExecutor(connections);
+        url = URI.create("http://127.0.0.1:" + server.getAddress().getPort() + "/v1/chat/completions");
         handler = new ChatStreamingHandler(new ChatProviderClient(url, "qwen3-0.6b", "private", "provider-a"), http);
         server.start();
     }
@@ -39,6 +45,7 @@ class ChatStreamingHandlerTest {
     @AfterEach void stop() {
         ChatProviderClient.close(http);
         server.stop(0);
+        connections.shutdownNow();
     }
 
     private void respond(int status, String body) {
@@ -72,9 +79,46 @@ class ChatStreamingHandlerTest {
         assertEquals(1, requests.get());
     }
 
+    @Test void completedTurnsDoNotReuseAnIdleConnectionEvenWhenServerAllowsIt() throws Exception {
+        var peers = ConcurrentHashMap.<InetSocketAddress>newKeySet();
+        server.createContext("/", exchange -> {
+            try (exchange) {
+                requests.incrementAndGet();
+                peers.add(exchange.getRemoteAddress());
+                exchange.getRequestBody().readAllBytes();
+                exchange.getResponseHeaders().add("Connection", "keep-alive");
+                exchange.getResponseHeaders().add("Content-Type", "text/event-stream");
+                byte[] bytes = (PREFIX + DONE).getBytes(StandardCharsets.UTF_8);
+                exchange.sendResponseHeaders(200, bytes.length);
+                exchange.getResponseBody().write(bytes);
+            }
+        });
+        for (int i = 0; i < 2; i++) {
+            var execution = new Execution();
+            handler.execute(INPUT, execution);
+            assertEquals(List.of("你好"), execution.data);
+        }
+        assertEquals(2, requests.get());
+        assertEquals(2, peers.size(), "The second turn reused the first turn's HTTP connection");
+        assertEquals(0, http.connectionPool().idleConnectionCount());
+    }
+
+    @Test void connectionLostAfterSubmissionNeverReplaysTheRequest() {
+        server.createContext("/", exchange -> {
+            try (exchange) {
+                exchange.getRequestBody().readAllBytes();
+                requests.incrementAndGet();
+                // Close without response headers. The server may already have started inference.
+            }
+        });
+        assertTrue(fails("upstream_io").data.isEmpty());
+        assertEquals(1, requests.get());
+    }
+
     @Test void incompleteOutputRetainsOnlyItsPrefix() {
         respond(200, PREFIX);
         assertEquals(List.of("你好"), fails("upstream_eof").data);
+        assertEquals(1, requests.get());
     }
 
     @Test void unexpectedContentAfterDoneFails() {
@@ -106,8 +150,9 @@ class ChatStreamingHandlerTest {
         assertTrue(execution.trace.isEmpty());
     }
 
-    @Test void abortAfterFirstDeltaInterruptsBlockedProviderRead() throws Exception {
+    @Test void abortInterruptsOnlyItsOwnReadAndTheReplicaCanServeAgain() throws Exception {
         var release = new CountDownLatch(1);
+        var peer = new ChatStreamingHandler(new ChatProviderClient(url, "qwen3-0.6b", "other-private", "provider-a"), http);
         server.createContext("/", exchange -> {
             try (exchange) {
                 requests.incrementAndGet();
@@ -118,18 +163,30 @@ class ChatStreamingHandlerTest {
                 exchange.getResponseBody().flush();
                 try { release.await(8, TimeUnit.SECONDS); }
                 catch (InterruptedException ex) { Thread.currentThread().interrupt(); }
+                exchange.getResponseBody().write(DONE.getBytes(StandardCharsets.UTF_8));
             }
         });
         var execution = new Execution();
+        var other = new Execution();
         try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
             var producer = executor.submit(() -> assertThrows(IOException.class, () -> handler.execute(INPUT, execution)));
             try {
                 assertTrue(execution.first.await(4, TimeUnit.SECONDS));
+                var concurrent = executor.submit(() -> { peer.execute(INPUT, other); return null; });
+                assertTrue(other.first.await(4, TimeUnit.SECONDS));
                 execution.cancelled = true;
                 execution.abort.run();
                 producer.get(3, TimeUnit.SECONDS);
                 assertEquals(List.of("你好"), execution.data);
-                assertEquals(1, requests.get());
+                assertEquals(2, requests.get());
+                assertFalse(concurrent.isDone());
+                release.countDown();
+                concurrent.get(3, TimeUnit.SECONDS);
+                assertEquals(List.of("你好"), other.data);
+                var next = new Execution();
+                handler.execute(INPUT, next);
+                assertEquals(List.of("你好"), next.data);
+                assertEquals(3, requests.get());
             } finally {
                 release.countDown();
             }
@@ -142,7 +199,8 @@ class ChatStreamingHandlerTest {
         final CountDownLatch first = new CountDownLatch(1);
         volatile boolean cancelled;
         Runnable abort;
-        public String streamId() { return "test"; }
+        private final String id = UUID.randomUUID().toString();
+        public String streamId() { return id; }
         public long deadlineMillis() { return System.currentTimeMillis() + 5000; }
         public boolean isCancelled() { return cancelled; }
         public void emit(String text) { data.add(text); first.countDown(); }

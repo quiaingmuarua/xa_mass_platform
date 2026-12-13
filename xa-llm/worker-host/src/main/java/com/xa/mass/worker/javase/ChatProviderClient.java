@@ -6,6 +6,8 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
+import okhttp3.ConnectionPool;
 import okio.BufferedSink;
 import okhttp3.MediaType;
 import okhttp3.OkHttpClient;
@@ -31,7 +33,10 @@ final class ChatProviderClient {
     }
 
     static OkHttpClient http() {
-        return new OkHttpClient.Builder().retryOnConnectionFailure(false)
+        // The loopback server can expire idle sockets between turns. Share the client
+        // across replicas, but never reuse an idle connection for a one-shot inference.
+        return new OkHttpClient.Builder().connectionPool(new ConnectionPool(0, 1, TimeUnit.SECONDS))
+                .retryOnConnectionFailure(false)
                 .followRedirects(false).followSslRedirects(false).build();
     }
 

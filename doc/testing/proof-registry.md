@@ -385,10 +385,16 @@ offline. The staging workload runs manually with explicit deployment authorizati
   Stop. The Chat SSE trace identifies the bound Worker, Provider status or observed failure
   cause for HTTP 503, truncated upstream output and a refused connection. The proof also
   checks a terminal turn with both selected Workers paused and no binding. The single real
-  0.6B run observes upstream text and `[DONE]`, then requires an admitted
-  Chat turn to advance the Provider's prompt token counter and leave the Provider idle. A
+  0.6B run observes upstream text and `[DONE]`, then requires two CLI turns separated
+  by 6.5 seconds to each advance the Provider's prompt token counter and leave it idle. A
   `complete` receipt must match the observed text and the expected Preview Worker identity. The
   isolated Redis command witness checks synthetic input and test credentials.
+- **Provider HTTP lifecycle.** [Loopback inference checks](../../xa-llm/acceptance/README.md#provider-http-connections)
+  verify fresh connections, no replay after a lost response and cancellation isolation
+  on a shared client in the Host tests. The dual-model consumer checks eight short turns
+  per model with immediate controls and 5.5, 6.5, 8 and 11 second waits. Require the
+  correct Worker binding, work on only the selected Provider and intact delivery.
+  Preserve the failing sample and any observed Worker failure cause.
 - **Scope.** The summary records the observed stage and terminal outcome under the current short
   execution window. A deadline after observed real inference is recorded as incomplete. The
   [manual two-model run and built-in browser checks](../../xa-llm/acceptance/README.md)
