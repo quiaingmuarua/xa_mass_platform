@@ -57,7 +57,9 @@ class Stream:
         self.opened = time.monotonic()
         if block:
             (world.root / (self.id + ".block")).touch()
-        self.conn = http.client.HTTPConnection("127.0.0.1", world.proxy, timeout=15)
+        # Disconnect the actual servlet peer for the writer loss case.
+        port = world.port if source == "writerlost" else world.proxy
+        self.conn = http.client.HTTPConnection("127.0.0.1", port, timeout=15)
         world.connections.append(self.conn)
         self.conn.request("POST", ENDPOINT + "/" + self.id,
                           json.dumps({"taskId": world.task, "source": source}),
@@ -300,12 +302,70 @@ class World:
         stats = self.idle()
         require(stats["overflows"] > 0 and 16_384 <= stats["peakStreamBytes"] <= 65_536
                 and stats["peakQueuedBytes"] <= 262_144, "Bounded writer overload was not observed")
-        s = self.open("cancel")
-        for _ in range(2):
-            self.api("DELETE", ENDPOINT + "/" + s.id, key=self.owner)
-        s.end(False)
+        for source in ("cancel", "lostexit", "writerlost"):
+            self.cancel_recovery(source)
+
+    def primary_state(self):
+        observation = self.api("POST", f"/api/v1/runtime-view/worker-groups/{GROUP}/workers:scheduling-observe",
+                               [self.primary])
+        return observation["statesByWorkerId"][self.primary]
+
+    def cancel_recovery(self, source):
+        s = self.open(source)
+        def elapsed():
+            return round((time.monotonic() - s.opened) * 1000)
+
+        deadline = int((self.root / (source + ".deadline")).read_text())
+        drop = source == "lostexit"
+        row = self.record.setdefault("executionRecovery", {})[source] = dict(
+            workerId=self.primary, originalDeadlineMillis=deadline, firstDataMillis=self.record["firstEventMillis"][source],
+            dropExit=drop, beforeCancel=self.primary_state())
+        require(row["beforeCancel"] == "held-hot", "Active Worker did not hold an execution lease")
+        if source == "writerlost":
+            row["clientDisconnectMillis"] = elapsed()
+            s.conn.sock.shutdown(socket.SHUT_RDWR)
+            s.response.close()
+            s.conn.close()
+            (self.root / (source + ".nudge")).touch()
+        else:
+            row["cancelRequestedMillis"] = elapsed()
+            for _ in range(2):
+                self.api("DELETE", ENDPOINT + "/" + s.id, key=self.owner)
+            require(s.end(False).get("reason") == "cancelled", "Cancellation lacked the original terminal")
+            row["consumerTerminalMillis"] = elapsed()
         s.require_closed()
-        require(self.normal("aftercancel")["workerId"] == self.primary, "Cancelled Worker did not recover")
+        row["upstreamClosedMillis"] = elapsed()
+        eventually((self.root / (source + ".aborted")).exists, "Abort did not reach the blocked Handler", 2)
+        observed = self.root / (source + ".observed")
+        try:
+            for _ in range(8):
+                require(self.primary_state() == "held-hot" and not observed.exists(), "Worker released before Handler exit")
+                time.sleep(.04)
+            require(time.time_ns() // 1_000_000 + 1000 < deadline, "Insufficient time for exit control")
+        finally:
+            row["handlerGateOpenedMillis"] = elapsed()
+            (self.root / (source + ".exit")).touch()
+        eventually(observed.exists, "No ordinary failure on the original connection after Handler exit", 2)
+        row["exitReportObservedMillis"] = elapsed()
+        if drop:
+            while time.time_ns() // 1_000_000 < deadline - 100:
+                held = self.primary_state()
+                require(held == "held-hot" or time.time_ns() // 1_000_000 >= deadline - 100,
+                        "Missing evidence released the lease early")
+                time.sleep(.08)
+        eventually(lambda: self.primary_state() == "hot-score-overdue", "Worker did not return to due HOT")
+        row["dueMillis"] = elapsed()
+        next_stream = self.open("after" + source)
+        row["nextFirstDataMillis"] = elapsed()
+        row["beforeOriginalDeadline"] = time.time_ns() // 1_000_000 < deadline
+        next_stream.release()
+        result = next_stream.end()
+        row.update(sameWorker=result["workerId"] == self.primary, originalRequests=len(s.requests()),
+                   nextTerminal="complete")
+        require(row["sameWorker"] and row["originalRequests"] == len(next_stream.requests()) == 1,
+                "Recovery changed Worker or replayed a request")
+        require(row["beforeOriginalDeadline"] != drop, "Recovery did not distinguish release from lease expiry")
+        self.idle()
 
     def disconnectAndIntegrity(self):
         s = self.open("disconnect")
@@ -329,7 +389,19 @@ class World:
             if fault == "result-first":
                 eventually(lambda: self.metrics()["receiptsObserved"] > baseline, "Final Result did not arrive first", 4)
                 (self.root / (trial.requests()[0] + ".deliver")).touch()
-            trial.end(fault == "result-first")
+            terminal = trial.end(fault == "result-first")
+            if fault != "result-first":
+                expected = {"gap": "sequence", "tail": "deadline", "digest": "receipt"}
+                require(terminal.get("reason") == expected[fault], "Unexpected terminal for " + fault)
+            if fault == "gap":
+                # Sequence rejection can race a completed producer. A detached success cannot
+                # be verified. Observe that outcome and recovery before starting a separate fault.
+                def disposition():
+                    return next((name for name in ("discarded-success", "forwarded-failure")
+                                 if (self.root / ("gap." + name)).exists()), None)
+                self.record["gapReport"] = eventually(disposition, "Invalid terminal after sequence rejection")
+                eventually(lambda: self.primary_state() == "hot-score-overdue", "No recovery after rejected sequence")
+                self.record["gapRecoveryMillis"] = round((time.monotonic() - trial.opened) * 1000)
         require(len(s.requests()) == 1, "Disconnected execution replayed upstream")
 
     def deadlineAndCleanup(self):

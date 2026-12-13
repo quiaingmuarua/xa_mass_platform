@@ -147,6 +147,15 @@ supplies the Group from the registered Worker descriptor for that connection.
 The handle checks current ownership before writing a Command, and disconnect
 notifies the extension for that connection. The extension may consume a report
 only after the Adapter has verified the Worker identity and checked its source.
+For extension-delivered TASK Commands the route reserves one opaque forward
+and deadline before the physical write. No private Command body or consumer is
+retained there. A second live delivery cannot displace it. After payload
+validation the extension calls `Route.acceptTerminal` to match the original
+Worker, current route, TASK direction, event, forward and deadline exactly once.
+Detaching a live consumer does not erase this correlation. A late control
+cannot target the next execution. Expired state is discarded on access and
+each replacement connection gets a fresh handle. Ordinary pass-through
+Commands, Direct Calls and later Item observations do not claim this slot.
 Chat rejects unexpected TASK or SERVER result payloads from its dedicated Group
 even when their execution context is missing. Properties and connection control
 retain their existing admission path. Stream framing, buffers and admission

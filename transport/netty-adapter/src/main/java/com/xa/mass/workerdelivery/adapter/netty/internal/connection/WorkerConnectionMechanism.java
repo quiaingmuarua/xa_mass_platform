@@ -512,7 +512,7 @@ public final class WorkerConnectionMechanism {
             @Override public boolean current() {
                 return channel.isActive() && routes.isCurrentConnected(workerId, channel);
             }
-            @Override public boolean send(DeliveryCommand command) {
+            @Override protected boolean write(DeliveryCommand command) {
                 return current() && networkServer.writeText(channel, codec.encodeDeliveryCommand(command))
                         == TextWriteAttempt.STARTED;
             }

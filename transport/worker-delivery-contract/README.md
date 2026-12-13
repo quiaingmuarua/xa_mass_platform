@@ -237,6 +237,18 @@ and the SHA-256 of empty input. Ordinary TASK evidence and finality still
 follow their existing path. Connection replacement never transfers an
 execution. The application decides how to expose verified data to its caller.
 
+Cancel requests an early return. It revokes further output immediately. For an
+admitted execution the Worker attempts its ordinary terminal Report only when
+the Handler has exited or entry has been suppressed. The same data-free failure
+is valid after the live receiver leaves, subject to original route and Command
+correlation. An unverified success cannot substitute for a checked receipt.
+Missing evidence leaves recovery to the existing lease deadline.
+
+This timing guarantee requires the updated streaming SDK. Older senders can
+emit the identical failure while the Handler is still running. In a controlled
+deployment replace and verify every affected streaming Host before enabling
+the updated receiver. The wire representation alone cannot distinguish them.
+
 ### Coordinated Upgrade
 
 This is a direct protocol cutover. Server, Adapter, Java/Android Worker SDKs,

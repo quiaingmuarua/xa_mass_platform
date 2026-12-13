@@ -130,6 +130,7 @@ class ChatTurnContractTest {
             var error = DeliveryReport.fromCommand(command, WORKER, "worker", "platform.worker.command.failed", "3303", "null");
             assertThat(routes.receive(route, error)).isFalse();
             assertThat(session.failure()).isEqualTo("upstream_failed");
+            assertThat(route.writes).hasSize(1); // Terminal receipt does not send a redundant Cancel.
             assertThat(routes.receive(route, error)).isTrue();
             var ordinary = new Route("other-workers");
             for (String forward : List.of("", "damaged", "other-context")) {
@@ -147,6 +148,43 @@ class ChatTurnContractTest {
                     assertThat(routes.receive(ordinary, stray)).isFalse();
                 }
             }
+        }
+    }
+
+    @Test void afterStopOnlyTheOriginalDataFreeFailureCanContinueToTaskEvidenceOnce() {
+        try (var sessions = new ShortSseSessions()) {
+            var routes = new ShortSseRoutes(sessions, ChatChannel.EVENT);
+            var route = new Route();
+            var session = sessions.prepare(UUID.randomUUID(), "user:alice", "task");
+            sessions.register(session, Map.of("messages", List.of("private")));
+            var command = command(session);
+            assertThat(routes.deliver(route, command)).isEqualTo(SENT);
+            sessions.cancel(session.callId, "user:alice");
+            sessions.cancel(session.callId, "user:alice");
+            assertThat(route.writes).hasSize(2);
+            assertThat(session.failure()).isEqualTo("cancelled");
+            assertThat(sessions.snapshot().get("active")).isZero();
+            var failed = "platform.worker.command.failed";
+            var terminal = DeliveryReport.fromCommand(command, WORKER, "worker", failed, "3303", "null");
+            assertThat(routes.receive(new Route(), terminal)).isTrue();
+            for (var forged : List.of(
+                    DeliveryReport.create(WORKER, "worker", TASK, failed, "3303", "null", command.forward() + " "),
+                    DeliveryReport.fromCommand(command, WORKER, "other", failed, "3303", "null"),
+                    DeliveryReport.fromCommand(command, WORKER, "worker", failed, "3303", "private"),
+                    DeliveryReport.fromCommand(command, WORKER, "worker", failed, "private", "null"),
+                    DeliveryReport.fromCommand(command, WORKER, "worker", "platform.worker.command.succeeded", "", "private"))) {
+                assertThat(routes.receive(route, forged)).isTrue();
+            }
+            assertThat(routes.receive(route, terminal)).isFalse();
+            assertThat(routes.receive(route, terminal)).isTrue();
+            assertThat(session.failure()).isEqualTo("cancelled");
+            var next = sessions.prepare(UUID.randomUUID(), "user:alice", "task");
+            sessions.register(next, Map.of("messages", List.of("next")));
+            var fresh = command(next);
+            assertThat(routes.deliver(route, fresh)).isEqualTo(SENT);
+            assertThat(routes.receive(route, terminal)).isTrue();
+            assertThat(next.active()).isTrue();
+            assertThat(routes.receive(route, DeliveryReport.fromCommand(fresh, WORKER, "worker", failed, "3303", "null"))).isFalse();
         }
     }
 
@@ -295,7 +333,7 @@ class ChatTurnContractTest {
                         new ResultContextCodec.ResultContext("task", s.messageId, "worker", ChatChannel.GROUP, 3L, ChatChannel.EVENT)));
     }
 
-    private static final class Route implements VerifiedRouteExtension.Route {
+    private static final class Route extends VerifiedRouteExtension.Route {
         final List<DeliveryCommand> writes = new ArrayList<>();
         private final String group;
         Route() { this(ChatChannel.GROUP); }
@@ -303,7 +341,7 @@ class ChatTurnContractTest {
         @Override public String verifiedGroupId() { return group; }
         @Override public String workerId() { return "worker"; }
         @Override public boolean current() { return true; }
-        @Override public boolean send(DeliveryCommand cmd) { return writes.add(cmd); }
+        @Override protected boolean write(DeliveryCommand cmd) { return writes.add(cmd); }
         @Override public void close() { }
     }
 }

@@ -142,6 +142,7 @@ class JavaStreamingWorkerTest {
     @Test void readerServicesManagementAndCancellationWhileProducerIsBlocked() throws Exception {
         var peer = new Peer();
         var aborted = new CountDownLatch(1);
+        var finishHandler = new CountDownLatch(1);
         var release = new CountDownLatch(1);
         var count = new AtomicInteger();
         try (var server = new MockWebServer();
@@ -153,7 +154,7 @@ class JavaStreamingWorkerTest {
                      catch (InterruptedException ex) { Thread.currentThread().interrupt(); }
                  });
                  execution.emit("first");
-                 release.await(10, SECONDS);
+                 finishHandler.await(10, SECONDS);
              }, peer)) {
             peer.expect(WORKER_CONNECTION_IDENTIFY_EVENT_CODE, "");
             peer.submit("stream");
@@ -164,12 +165,17 @@ class JavaStreamingWorkerTest {
             peer.cancel("stream");
             peer.cancel("stream");
             assertTrue(aborted.await(5, SECONDS));
-            peer.expect(WORKER_COMMAND_FAILED, "context-stream");
+            // The reply is a reader barrier after both cancels. The Handler is still running.
             peer.send(SERVER, "platform.worker.events.snapshot", "null", "events");
             assertTrue(peer.expect(WORKER_COMMAND_SUCCEEDED, "events").payload().contains("extension.worker.sample"));
+            peer.submit("busy");
+            peer.expect(WORKER_COMMAND_FAILED, "context-busy");
+            finishHandler.countDown();
+            assertEquals("null", peer.expect(WORKER_COMMAND_FAILED, "context-stream").payload());
             assertEquals(1, count.get());
             assertEquals(WorkerLifecycle.State.RUNNING, worker.snapshot().state());
         } finally {
+            finishHandler.countDown();
             release.countDown();
         }
     }

@@ -120,10 +120,14 @@ class Upstream(BaseHTTPRequestHandler):
             if plan.get("holdAfterFirst"):
                 until = time.monotonic() + 7
                 while not (probe / f"{name}.release").exists():
-                    if time.monotonic() >= until or (select.select([self.connection], [], [], .02)[0]
-                            and not self.connection.recv(1, socket.MSG_PEEK)):
+                    if time.monotonic() >= until:
+                        observed("expired")
+                        return
+                    if select.select([self.connection], [], [], .02)[0] and not self.connection.recv(1, socket.MSG_PEEK):
                         observed("cancelled")
                         return
+                    if plan.get("continueWriting"):
+                        self.delta("…")
             else:
                 time.sleep(.12)
             if plan.get("truncate"):

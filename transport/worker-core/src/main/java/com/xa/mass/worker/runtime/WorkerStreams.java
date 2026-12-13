@@ -88,6 +88,7 @@ final class WorkerStreams {
         } catch (RuntimeException rejected) {
             execution.cancel();
             active = null;
+            failed(connection, workerId, command);
         }
         return true;
     }
@@ -188,7 +189,6 @@ final class WorkerStreams {
             if (cancelled) return;
             if (timeout != null) timeout.cancel(false);
             revoke();
-            failed(connection, workerId, command);
         }
 
         private void revoke() {
@@ -277,6 +277,9 @@ final class WorkerStreams {
                             }
                         } else {
                             cancel();
+                            // Failure can release the scheduler's hold. Only report it after
+                            // Handler exit, under the same lock as admission of the next Command.
+                            failed(connection, workerId, command);
                         }
                     } finally {
                         active = null;

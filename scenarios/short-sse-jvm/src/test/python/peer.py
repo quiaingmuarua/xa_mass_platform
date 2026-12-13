@@ -46,6 +46,10 @@ class Upstream(Handler):
             while not mark(".release").exists():
                 if time.monotonic() >= deadline:
                     raise TimeoutError("Worker left an upstream request open")
+                if source == "writerlost" and mark(".nudge").exists():
+                    # A servlet notices a departed client on a subsequent write.
+                    self.wfile.write(b"data: probe\n\n")
+                    self.wfile.flush()
                 if select.select([self.connection], [], [], 0.02)[0]:
                     if not self.connection.recv(1, socket.MSG_PEEK):
                         return
