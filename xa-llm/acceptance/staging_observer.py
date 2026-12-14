@@ -42,7 +42,9 @@ def runtime():
             connection.close()
 
     rows = observe("worker-groups/chat-workers/workers:preview", 100)["workers"]
-    connected = {}
+    if len(rows) >= 100:
+        raise ValueError("Incomplete Worker sample")
+    connected, sources = {}, {}
     for adapter in {row["endpointManagerId"] for row in rows}:
         if not re.fullmatch("[a-zA-Z0-9_-]+", adapter):
             raise ValueError("invalid adapter")
@@ -50,19 +52,24 @@ def runtime():
                  for row in rows if row["endpointManagerId"] == adapter}
         states = observe(f"endpoint-managers/{adapter}/workers:network-observe", list(peers))["statesByWorkerId"]
         connected.update({digest(w): model for w, model in peers.items() if states.get(w) == "connected"})
+        for row in rows:
+            worker = row["workerId"]
+            if row["endpointManagerId"] == adapter and states.get(worker) == "connected":
+                p = row["workerProperties"]
+                sources[digest(worker)] = [p["llm.hostKey"], p["llm.providerId"], int(p["llm.replica"])]
     manifest = release["manifest"]
     return dict(version=manifest["version"], commit=manifest["gitCommit"], archiveSha256=release["sha256"],
-                jarSha256=file_hash(Path("/opt/xa-mass/current") / manifest["serverJar"]), models=connected)
+                jarSha256=file_hash(Path("/opt/xa-mass/current") / manifest["serverJar"]), models=connected, sources=sources)
 
 
-def host():
+def host(reference=True):
     root = Path("/opt/xa-mass-llm-worker")
     manifest = json.loads((root / "manifest.json").read_text())
     jar = file_hash(root / "llm-worker.jar")
     if jar != manifest["sha256"]["llm-worker.jar"]:
         raise ValueError("Host fingerprint changed")
     images = {}
-    for provider in ("provider-a", "provider-b"):
+    for provider in (("provider-a", "provider-b") if reference else ()):
         image = command("docker", "inspect", "--format", "{{.Image}}", f"xa-mass-llm-{provider}-1")
         meta = manifest["images"][provider]
         if image not in {meta.get(k) for k in ("manifestDigest", "configDigest", "indexDigest")}:
@@ -72,12 +79,18 @@ def host():
     if pid <= 0:
         raise ValueError("Host is stopped")
     status = json.loads(Path("/run/xa-mass-llm-worker/status.json").read_text())
+    if (command("systemctl", "is-active", "xa-mass-llm-worker.service") != "active" or
+            status["authenticationMode"] != "basic" or
+            len({r["workerId"] for r in status["replicas"]}) != len(status["replicas"])):
+        raise ValueError("Unexpected Host service, authentication or duplicate Worker")
     sockets = sorted(line.split()[2] for line in command("ss", "-Htnp", "state", "established").splitlines()
                      if f"pid={pid}," in line and line.split()[3].endswith(":443"))
     return dict(version=manifest["version"], commit=manifest["gitCommit"], jarSha256=jar,
                 images=images, pid=pid, socketCount=len(sockets), socketDigest=digest(str(sockets)),
+                sources={digest(row["workerId"]): [status["hostKey"], row["provider"], row["ordinal"]]
+                         for row in status["replicas"]},
                 models={digest(row["workerId"]): row["models"] for row in status["replicas"]})
 
 
 if __name__ == "__main__":
-    print(json.dumps({"runtime": runtime, "host": host}[sys.argv[1]]()))
+    print(json.dumps({"runtime": runtime, "host": host, "lab": lambda: host(False)}[sys.argv[1]]()))

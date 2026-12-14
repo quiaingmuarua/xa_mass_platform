@@ -345,6 +345,10 @@ physical effects. State and permission edge cases remain Android Host tests.
 Unit tests check [public baseline](../../xa-llm/acceptance/README.md#public-deployment-evidence)
 receipt handling, cancellation races, missing metrics, redaction and statistics
 offline. The staging workload runs manually with explicit deployment authorization.
+The optional second Host check compares the verified connection union, replica
+coordinates and exact capabilities. Idle gaps and concurrency target only Qwen.
+A separate opt-in external stream records one attempt per selected source.
+Gateway responses alone cannot establish vendor billing or execution identity.
 
 - **Worker admission.** The standalone Host uses a supply-only XA Mass user in an isolated
   `chat-workers` Provider Group. Verify HTTPS Prepare and same-origin WSS, denied Consumer

@@ -115,6 +115,16 @@ Match the three IDs in `/run/xa-mass-llm-worker/status.json` to the Runtime's
 verified connections and model properties. Use the official Anthropic SDK to
 send one request per declared model, then compare Worker IDs and provider metrics.
 
+## Existing Basic Hosts
+
+Follow the [4.22 upgrade](../../distribution/server/RELEASE-4.22.md#upgrade-from-421)
+for the previously deployed pair. Keep the Basic Group out of provider_group.
+Give each additional trusted Host a separate Basic login. Keep a private
+`gatewayCredentialFile` containing keyId and secret next to its worker.json.
+A generic Host needs the ZIP, its checksum and Java 21. Run the offline
+check before enabling the packaged systemd unit. Check access to external
+resources and effective consumer grants before making the supply available.
+
 ## Native Messages
 
 Use `xa.mass.scenarios.llm` in the supplied overlay. The local example declares

@@ -254,7 +254,15 @@ python acceptance/public_baseline.py --runtime-ssh "$RUNTIME_SSH" \
   --host-ssh "$HOST_SSH" --output build/public-unique-run
 ```
 
-Use `--smoke` for just the two initial turns. Use a new output directory every
+Use `--smoke` for just the two initial turns. Add `--lab-ssh <host>` for
+the five-Worker deployment. The observer checks the union of the two snapshots
+against Runtime IDs, source coordinates and model properties. The main workload
+only exercises Qwen, including idle gaps of 5.5, 6.5, 8 and 11 seconds.
+With separate authorization and verified billing limits, use a new output
+directory and add `--external google-free` or `--external github-copilot` or
+both. This skips Qwen and reserves one short SDK stream per named provider
+before submission. Check prior attempt markers before any new operation.
+Never resubmit an unknown outcome. Correlate gateway logs separately. Use a new output directory every
 time. Reserve a quiet window. No activation, key issuance, remote installation
 or retry is performed. Each idle window compares the original process, connected
 IDs, TCP endpoint samples and Provider counters before and after. Equal socket

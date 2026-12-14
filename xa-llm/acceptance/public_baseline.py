@@ -23,6 +23,8 @@ from run_provider_proof import (MODEL as A, LARGE_MODEL as B, ProofFailure,
 
 URL = "https://staging.xamass.net"
 PROVIDERS = {A: "provider-a", B: "provider-b"}
+EXTERNAL = {"google-free": "google/models/gemini-3.1-flash-lite",
+            "github-copilot": "copilot/claude-haiku-4.5"}
 SSH = ["ssh", "-oBatchMode=yes", "-oStrictHostKeyChecking=yes", "-oConnectTimeout=10"]
 SHORT = "请只回答一个字：好。"
 LONG = "请用中文逐行列出一百个城市，每行包含一个城市的详细特色，持续输出。"
@@ -47,8 +49,68 @@ def snapshot(args):
     runtime = observe(args.runtime_ssh, "runtime")
     host = observe(args.host_ssh, "host")
     require(Counter(tuple(ids) for ids in host["models"].values()) == Counter({(A,): 2, (B,): 1}), "Unexpected Host topology")
-    require(runtime["models"] == host["models"], "Missing verified routes or mismatched properties")
-    return {"runtime": runtime, "host": host}
+    result = {"runtime": runtime, "host": host}
+    if args.lab_ssh:
+        result["lab"] = observe(args.lab_ssh, "lab")
+    verify_fleet(runtime, host, result.get("lab"))
+    return result
+
+
+def verify_fleet(runtime, host, lab):
+    expected = {}
+    coordinates = set()
+    for machine, providers in [(host, {"provider-a": (A, 2), "provider-b": (B, 1)}),
+                               (lab, {p: (m, 1) for p, m in EXTERNAL.items()})]:
+        if machine is None:
+            continue
+        require(all(machine[k] == runtime[k] for k in ("commit", "version")) and
+                machine["jarSha256"] == host["jarSha256"], "Different deployed builds")
+        require(set(machine["sources"]) == set(machine["models"]), "Incomplete Host snapshot")
+        names = {s[0] for s in machine["sources"].values()}
+        require(len(names) == 1 and all(names), "Invalid Host name")
+        name, = names
+        require((name == "llm-lab-magpie") == (machine is lab), "Unexpected resource machine")
+        for worker, source in machine["sources"].items():
+            _, provider, ordinal = source
+            require(worker not in expected and tuple(source) not in coordinates, "Duplicate Worker or coordinate")
+            require(provider in providers and 1 <= ordinal <= providers[provider][1] and
+                    machine["models"][worker] == [providers[provider][0]], "Unexpected capability")
+            coordinates.add(tuple(source))
+            expected[worker] = source
+        require(len(machine["sources"]) == sum(n for _, n in providers.values()), "Missing replica")
+    models = {**host["models"], **(lab["models"] if lab else {})}
+    require(runtime["sources"] == expected and runtime["models"] == models,
+            "Missing verified routes or mismatched properties")
+
+
+def external_turns(args, client, evidence):
+    # Reserve an attempt on disk before each call, including an unknown submission outcome.
+    lab = snapshot(args)["lab"]
+    evidence["lab"] = lab
+    rows = evidence["external"] = []
+    for provider in args.external:
+        model = EXTERNAL[provider]
+        eligible = {wid for wid, ids in lab["models"].items() if model in ids}
+        require(len(eligible) == 1, "Unexpected external supply")
+        row = dict(provider=provider, model=model, maxTokens=64, observedAt=now(), terminal="unknown")
+        rows.append(row)
+        with (args.output / (provider + ".submitted")).open("x") as marker:
+            marker.write(row["observedAt"])
+        try:
+            response = sdk_measure(client, model, [{"role": "user", "content": "What is 2 + 3 in Python? Reply with just the number."}],
+                                   eligible, worker_key=digest, max_tokens=64, observe_model=True,
+                                   failures=("deadline", "execution", "upstream_failed"))
+        except (anthropic.APIError, OSError) as exc:
+            row.update(error=type(exc).__name__, httpStatus=getattr(exc, "status_code", None))
+            evidence["pending"].append(provider + ":external_error")
+            continue
+        row.update({k: response.get(k) for k in ("responseModel", "httpStatus", "firstDataMillis",
+                   "elapsedMillis", "inputTokens", "outputTokens", "stopReason", "messageId")})
+        row["terminal"] = response["outcome"]
+        if response["workerId"]:
+            row["workerIdSha256"] = digest(response["workerId"])
+        if row["terminal"] != "complete" or row["responseModel"] != model:
+            evidence["pending"].append(provider + ":unconfirmed")
 
 
 def read_metrics(port):
@@ -180,6 +242,9 @@ def run(args, client, sample, evidence):
             headers={"Authorization": "Bearer " + client.auth_token}), timeout=10) as response:
         catalog = json.load(response)
     require(catalog["enabled"] and set(PROVIDERS).issubset(catalog["models"]), "Model catalog mismatch")
+    if args.lab_ssh:
+        require(set(catalog["models"]) == set(PROVIDERS) | set(EXTERNAL.values()) and
+                catalog["defaultModel"] == A, "Unexpected mixed deployment catalog")
     batches = evidence["batches"]
     problems = evidence["pending"]
 
@@ -211,7 +276,7 @@ def run(args, client, sample, evidence):
                 problems.append(f"{case}:cancel_not_observed")
             if len(order) > 1 and record["turns"][1]["terminal"] != "complete":
                 problems.append(f"{case}:peer_incomplete")
-        if case in ("followUp", "afterStop") and not first.get("complete"):
+        if (case in ("followUp", "afterStop", "immediatePeer") or case.startswith("reuseGap")) and not first.get("complete"):
             problems.append(f"{case}:incomplete")
         if first.get("complete"):
             return inputs[0] + [dict(role="assistant", content=texts[0])]
@@ -221,6 +286,10 @@ def run(args, client, sample, evidence):
         batch("initial", [model])
     if args.smoke:
         return
+    for gap in (5.5, 6.5, 8, 11):
+        time.sleep(gap)
+        batch(f"reuseGap{gap}", [B])
+        batch("immediatePeer", [B])
     for case, delay, order in (("smallFirst", 65, [A, B, A, B]), ("largeFirst", 65, [B, A, B, A]),
                                ("longIdle", 300, [A, B, A, B])):
         print("Starting", case, flush=True)
@@ -273,16 +342,25 @@ def main():
     parser.add_argument("--host-ssh", required=True)
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--smoke", action="store_true", help="Only two initial turns")
+    parser.add_argument("--lab-ssh", help="Second, independently installed Basic Host")
+    parser.add_argument("--external", action="append", choices=tuple(EXTERNAL),
+                        help="Only one authorized short stream per named Provider. Skips Qwen workload.")
     args = parser.parse_args()
+    if args.external and (args.smoke or not args.lab_ssh or len(args.external) != len(set(args.external))):
+        parser.error("Name each external provider once, with --lab-ssh and without --smoke")
     args.output.mkdir(parents=True, exist_ok=True)
     path = args.output / "summary.json"
     if path.exists():
         parser.error("Use a new output directory for each observation")
     evidence = dict(startedAt=now(), smoke=args.smoke, batches=[], idle=[], pending=[], passed=False)
     try:
-        with sdk_client(URL, os.environ.pop("XA_MASS_API_KEY")) as client, metrics_tunnel(args.host_ssh) as sample:
-            run(args, client, sample, evidence)
-        for model in PROVIDERS:
+        with sdk_client(URL, os.environ.pop("XA_MASS_API_KEY")) as client:
+            if args.external:
+                external_turns(args, client, evidence)
+            else:
+                with metrics_tunnel(args.host_ssh) as sample:
+                    run(args, client, sample, evidence)
+        for model in ([] if args.external else PROVIDERS):
             if not any(r.get("complete") and r["model"] == model
                        for b in evidence["batches"] for r in b["turns"]):
                 evidence["pending"].append(model + ":no_complete")

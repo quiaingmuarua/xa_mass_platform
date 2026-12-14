@@ -7,6 +7,8 @@ from pathlib import Path
 import sys
 from types import SimpleNamespace
 import unittest
+import tempfile
+import public_baseline as baseline
 from unittest.mock import patch
 
 from public_baseline import A, B, ProofFailure, digest, measure, parse_metrics, read_metrics, summarize, verify_activity
@@ -57,3 +59,49 @@ class PublicBaselineTest(unittest.TestCase):
         self.assertEqual(stats["completionRate"], .5)
         self.assertEqual(stats["firstDataMillis"], dict(n=1, p50=123, p95=123, max=123))
         self.assertEqual(stats["failures"]["admitted/execution"], 1)
+
+    def fleet(self):
+        def machine(name, rows):
+            return dict(version="v", commit="c", jarSha256="same", models={w: [m] for w, p, n, m in rows},
+                        sources={w: [name, p, n] for w, p, n, m in rows})
+        a = machine("reference", [("1", "provider-a", 1, A), ("2", "provider-a", 2, A),
+                                  ("3", "provider-b", 1, B)])
+        b = machine("llm-lab-magpie", [(digest(p), p, 1, m) for p, m in baseline.EXTERNAL.items()])
+        runtime = dict(version="v", commit="c", models=a["models"] | b["models"], sources=a["sources"] | b["sources"])
+        return runtime, a, b
+
+    def test_verified_union_and_coordinates(self):
+        runtime, host, lab = self.fleet()
+        baseline.verify_fleet(runtime, host, lab)
+        for faulty in ("missing", "coordinate", "duplicate", "misreported", "jar"):
+            runtime, host, lab = self.fleet()
+            if faulty == "missing":
+                runtime["models"].pop("2")
+            elif faulty == "coordinate":
+                host["sources"]["2"] = host["sources"]["1"]
+            elif faulty == "duplicate":
+                key = next(iter(lab["sources"]))
+                for k in ("sources", "models"):
+                    lab[k]["1"] = lab[k].pop(key)
+            elif faulty == "misreported":
+                runtime["sources"]["2"] = ["other", "provider-a", 2]
+            else:
+                lab["jarSha256"] = "different"
+            with self.subTest(faulty=faulty), self.assertRaises(ProofFailure):
+                baseline.verify_fleet(runtime, host, lab)
+
+    def test_external_turn_uses_one_exact_worker_and_reserves_attempt(self):
+        _, _, lab = self.fleet()
+        with tempfile.TemporaryDirectory() as tmp, patch("public_baseline.snapshot", return_value={"lab":lab}), \
+                patch("public_baseline.sdk_measure") as send:
+            provider = "google-free"
+            args = SimpleNamespace(output=Path(tmp), external=[provider])
+            send.return_value = dict(outcome="complete", responseModel="other", workerId=provider)
+            result = dict(pending=[])
+            baseline.external_turns(args, None, result)
+            self.assertTrue(result["pending"])
+            self.assertEqual(send.call_args.args[3], {digest(provider)})
+            self.assertEqual(send.call_args.kwargs["max_tokens"], 64)
+            with self.assertRaises(FileExistsError):
+                baseline.external_turns(args, None, result)
+            send.assert_called_once()
