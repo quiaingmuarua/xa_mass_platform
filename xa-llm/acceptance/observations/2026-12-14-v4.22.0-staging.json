@@ -1,0 +1,682 @@
+{
+  "date": "2026-12-14",
+  "version": "4.22.0",
+  "commit": "7c40b5993b0cef298209e34e59b27c2ad2e7737a",
+  "status": "pending",
+  "releaseId": 481342537,
+  "proof": {
+    "previewAttempt": 1,
+    "previewSha256": "026a89490536722d1bb9eb5d3a1f1de4ec3f1b952a9a7ea2b0b01ab040bd3591",
+    "producerAttempt": 1,
+    "runId": 49242685558
+  },
+  "proofAttempt": 2,
+  "runtimeZipSha256": "52aeaa1af95a6ab9cdaebfa75022fdc037b0df93a340a4b5b955a8145f26bc0d",
+  "serverJarSha256": "07136ffc6532d5580913b842738f27c99765a61576d0f0866971f464e3d3d22f",
+  "hostJarSha256": "79a3e6ec9ab33a29da6d802b600f5d04a0f4bd1e0eb7c4881d2f3b1525bada1e",
+  "qwenImages": {
+    "provider-a": "sha256:8485269a881c211d8c3c784a79823199843aeb9ed1e1a8ad7f6b25950279c60c",
+    "provider-b": "sha256:c1c7a8683cbb85c6681e14e9355a70b071ae829c079c2595f0c80725b146e362"
+  },
+  "modelsByWorkerIdSha256": {
+    "a39c046b6d35ca26d89bf46387a51c567a9a7ffb3f29cff6b5161b6da85a6f3c": [
+      "google/models/gemini-3.1-flash-lite"
+    ],
+    "8bb5f270754011a2aeb88f25b2b8529d26a334bba82b46f4bfc3c4ecc5976bc6": [
+      "qwen3-0.6b"
+    ],
+    "4bdef17c308ad329c0d7cb490baf68d67ed6231f9e33dfbca6a3bf5ce4e16256": [
+      "qwen3-1.7b"
+    ],
+    "4f4c01a6ccdff6e72064ef9d83d98d4587711e6045431ae119cd4e797514569d": [
+      "qwen3-0.6b"
+    ],
+    "eef862e99f8083784ccc304551a2c43dc382de5656c340247b219dd61234f08d": [
+      "copilot/claude-haiku-4.5"
+    ]
+  },
+  "sourcesByWorkerIdSha256": {
+    "a39c046b6d35ca26d89bf46387a51c567a9a7ffb3f29cff6b5161b6da85a6f3c": [
+      "llm-lab-magpie",
+      "google-free",
+      1
+    ],
+    "8bb5f270754011a2aeb88f25b2b8529d26a334bba82b46f4bfc3c4ecc5976bc6": [
+      "chat-reference-gcp-clone",
+      "provider-a",
+      1
+    ],
+    "4bdef17c308ad329c0d7cb490baf68d67ed6231f9e33dfbca6a3bf5ce4e16256": [
+      "chat-reference-gcp-clone",
+      "provider-b",
+      1
+    ],
+    "4f4c01a6ccdff6e72064ef9d83d98d4587711e6045431ae119cd4e797514569d": [
+      "chat-reference-gcp-clone",
+      "provider-a",
+      2
+    ],
+    "eef862e99f8083784ccc304551a2c43dc382de5656c340247b219dd61234f08d": [
+      "llm-lab-magpie",
+      "github-copilot",
+      1
+    ]
+  },
+  "initial": [
+    {
+      "model": "qwen3-0.6b",
+      "observedAt": "2026-12-14T09:21:02.166117+00:00",
+      "stopRequested": false,
+      "admitted": true,
+      "workerIdSha256": null,
+      "terminal": "deadline",
+      "httpStatus": 504,
+      "responseMillis": 5406,
+      "firstDataMillis": null,
+      "elapsedMillis": 5406,
+      "chunks": 0,
+      "bytes": 0,
+      "complete": false
+    },
+    {
+      "model": "qwen3-1.7b",
+      "observedAt": "2026-12-14T09:21:08.026380+00:00",
+      "stopRequested": false,
+      "admitted": true,
+      "workerIdSha256": null,
+      "terminal": "deadline",
+      "httpStatus": 504,
+      "responseMillis": 5078,
+      "firstDataMillis": null,
+      "elapsedMillis": 5078,
+      "chunks": 0,
+      "bytes": 0,
+      "complete": false
+    }
+  ],
+  "afterRecovery": [
+    {
+      "model": "qwen3-0.6b",
+      "observedAt": "2026-12-14T09:22:29.546878+00:00",
+      "stopRequested": false,
+      "admitted": true,
+      "workerIdSha256": "4f4c01a6ccdff6e72064ef9d83d98d4587711e6045431ae119cd4e797514569d",
+      "terminal": "complete",
+      "httpStatus": 200,
+      "responseMillis": 691,
+      "firstDataMillis": 837,
+      "elapsedMillis": 838,
+      "chunks": 2,
+      "bytes": 6,
+      "complete": true
+    },
+    {
+      "model": "qwen3-1.7b",
+      "observedAt": "2026-12-14T09:22:30.764906+00:00",
+      "stopRequested": false,
+      "admitted": true,
+      "workerIdSha256": "4bdef17c308ad329c0d7cb490baf68d67ed6231f9e33dfbca6a3bf5ce4e16256",
+      "terminal": "complete",
+      "httpStatus": 200,
+      "responseMillis": 664,
+      "firstDataMillis": 665,
+      "elapsedMillis": 772,
+      "chunks": 1,
+      "bytes": 3,
+      "complete": true
+    }
+  ],
+  "qwen": {
+    "start": "2026-12-14T09:27:08.658020+00:00",
+    "finish": "2026-12-14T09:40:12.596639+00:00",
+    "passed": true,
+    "outcomes": {
+      "complete": 108,
+      "closed": 2
+    },
+    "statistics": {
+      "short": {
+        "qwen3-0.6b": {
+          "requests": 20,
+          "admitted": 20,
+          "bound": 20,
+          "complete": 20,
+          "failures": {},
+          "admissionRate": 1.0,
+          "bindingRate": 1.0,
+          "completionRate": 1.0,
+          "responseMillis": {
+            "n": 20,
+            "p50": 440,
+            "p95": 523,
+            "max": 532
+          },
+          "firstDataMillis": {
+            "n": 20,
+            "p50": 441,
+            "p95": 524,
+            "max": 532
+          },
+          "elapsedMillis": {
+            "n": 20,
+            "p50": 528,
+            "p95": 620,
+            "max": 658
+          }
+        },
+        "qwen3-1.7b": {
+          "requests": 20,
+          "admitted": 20,
+          "bound": 20,
+          "complete": 20,
+          "failures": {},
+          "admissionRate": 1.0,
+          "bindingRate": 1.0,
+          "completionRate": 1.0,
+          "responseMillis": {
+            "n": 20,
+            "p50": 648,
+            "p95": 711,
+            "max": 722
+          },
+          "firstDataMillis": {
+            "n": 20,
+            "p50": 649,
+            "p95": 712,
+            "max": 722
+          },
+          "elapsedMillis": {
+            "n": 20,
+            "p50": 756,
+            "p95": 800,
+            "max": 823
+          }
+        }
+      },
+      "long": {
+        "qwen3-0.6b": {
+          "requests": 3,
+          "admitted": 3,
+          "bound": 3,
+          "complete": 3,
+          "failures": {},
+          "admissionRate": 1.0,
+          "bindingRate": 1.0,
+          "completionRate": 1.0,
+          "responseMillis": {
+            "n": 3,
+            "p50": 596,
+            "p95": 618,
+            "max": 618
+          },
+          "firstDataMillis": {
+            "n": 3,
+            "p50": 597,
+            "p95": 619,
+            "max": 619
+          },
+          "elapsedMillis": {
+            "n": 3,
+            "p50": 11126,
+            "p95": 21804,
+            "max": 21804
+          }
+        },
+        "qwen3-1.7b": {
+          "requests": 3,
+          "admitted": 3,
+          "bound": 3,
+          "complete": 3,
+          "failures": {},
+          "admissionRate": 1.0,
+          "bindingRate": 1.0,
+          "completionRate": 1.0,
+          "responseMillis": {
+            "n": 3,
+            "p50": 832,
+            "p95": 843,
+            "max": 843
+          },
+          "firstDataMillis": {
+            "n": 3,
+            "p50": 832,
+            "p95": 844,
+            "max": 844
+          },
+          "elapsedMillis": {
+            "n": 3,
+            "p50": 16398,
+            "p95": 40789,
+            "max": 40789
+          }
+        }
+      }
+    },
+    "idle": [
+      {
+        "case": "smallFirst",
+        "idleMillis": 65000,
+        "quiet": true,
+        "sameProcess": true,
+        "sameSockets": true
+      },
+      {
+        "case": "largeFirst",
+        "idleMillis": 65001,
+        "quiet": true,
+        "sameProcess": true,
+        "sameSockets": true
+      },
+      {
+        "case": "longIdle",
+        "idleMillis": 300001,
+        "quiet": true,
+        "sameProcess": true,
+        "sameSockets": true
+      }
+    ],
+    "samples": [
+      {
+        "case": "reuseGap5.5",
+        "turns": [
+          {
+            "model": "qwen3-1.7b",
+            "observedAt": "2026-12-14T09:27:26.011566+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "4bdef17c308ad329c0d7cb490baf68d67ed6231f9e33dfbca6a3bf5ce4e16256",
+            "terminal": "complete",
+            "httpStatus": 200,
+            "responseMillis": 586,
+            "firstDataMillis": 587,
+            "elapsedMillis": 708,
+            "chunks": 1,
+            "bytes": 3,
+            "complete": true
+          }
+        ],
+        "peakProcessing": 0,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 0,
+          "qwen3-1.7b": 29
+        },
+        "interference": false,
+        "verifiedWork": true
+      },
+      {
+        "case": "reuseGap6.5",
+        "turns": [
+          {
+            "model": "qwen3-1.7b",
+            "observedAt": "2026-12-14T09:27:34.840197+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "4bdef17c308ad329c0d7cb490baf68d67ed6231f9e33dfbca6a3bf5ce4e16256",
+            "terminal": "complete",
+            "httpStatus": 200,
+            "responseMillis": 682,
+            "firstDataMillis": 684,
+            "elapsedMillis": 862,
+            "chunks": 1,
+            "bytes": 3,
+            "complete": true
+          }
+        ],
+        "peakProcessing": 0,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 0,
+          "qwen3-1.7b": 28
+        },
+        "interference": false,
+        "verifiedWork": true
+      },
+      {
+        "case": "reuseGap8",
+        "turns": [
+          {
+            "model": "qwen3-1.7b",
+            "observedAt": "2026-12-14T09:27:45.393205+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "4bdef17c308ad329c0d7cb490baf68d67ed6231f9e33dfbca6a3bf5ce4e16256",
+            "terminal": "complete",
+            "httpStatus": 200,
+            "responseMillis": 630,
+            "firstDataMillis": 630,
+            "elapsedMillis": 735,
+            "chunks": 1,
+            "bytes": 3,
+            "complete": true
+          }
+        ],
+        "peakProcessing": 0,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 0,
+          "qwen3-1.7b": 30
+        },
+        "interference": false,
+        "verifiedWork": true
+      },
+      {
+        "case": "reuseGap11",
+        "turns": [
+          {
+            "model": "qwen3-1.7b",
+            "observedAt": "2026-12-14T09:27:58.647838+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "4bdef17c308ad329c0d7cb490baf68d67ed6231f9e33dfbca6a3bf5ce4e16256",
+            "terminal": "complete",
+            "httpStatus": 200,
+            "responseMillis": 708,
+            "firstDataMillis": 709,
+            "elapsedMillis": 856,
+            "chunks": 1,
+            "bytes": 3,
+            "complete": true
+          }
+        ],
+        "peakProcessing": 0,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 0,
+          "qwen3-1.7b": 30
+        },
+        "interference": false,
+        "verifiedWork": true
+      },
+      {
+        "case": "shared",
+        "turns": [
+          {
+            "model": "qwen3-0.6b",
+            "observedAt": "2026-12-14T09:36:36.044364+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "4f4c01a6ccdff6e72064ef9d83d98d4587711e6045431ae119cd4e797514569d",
+            "terminal": "complete",
+            "httpStatus": 200,
+            "responseMillis": 872,
+            "firstDataMillis": 877,
+            "elapsedMillis": 4877,
+            "chunks": 142,
+            "bytes": 383,
+            "complete": true
+          },
+          {
+            "model": "qwen3-0.6b",
+            "observedAt": "2026-12-14T09:36:36.047364+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "8bb5f270754011a2aeb88f25b2b8529d26a334bba82b46f4bfc3c4ecc5976bc6",
+            "terminal": "complete",
+            "httpStatus": 200,
+            "responseMillis": 871,
+            "firstDataMillis": 875,
+            "elapsedMillis": 7952,
+            "chunks": 300,
+            "bytes": 1365,
+            "complete": true
+          }
+        ],
+        "peakProcessing": 2,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 83,
+          "qwen3-1.7b": 0
+        },
+        "interference": false,
+        "verifiedWork": true,
+        "overlap": "observed"
+      },
+      {
+        "case": "mixed",
+        "turns": [
+          {
+            "model": "qwen3-0.6b",
+            "observedAt": "2026-12-14T09:36:44.745604+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "4f4c01a6ccdff6e72064ef9d83d98d4587711e6045431ae119cd4e797514569d",
+            "terminal": "complete",
+            "httpStatus": 200,
+            "responseMillis": 698,
+            "firstDataMillis": 699,
+            "elapsedMillis": 3175,
+            "chunks": 93,
+            "bytes": 314,
+            "complete": true
+          },
+          {
+            "model": "qwen3-1.7b",
+            "observedAt": "2026-12-14T09:36:44.747785+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "4bdef17c308ad329c0d7cb490baf68d67ed6231f9e33dfbca6a3bf5ce4e16256",
+            "terminal": "complete",
+            "httpStatus": 200,
+            "responseMillis": 1430,
+            "firstDataMillis": 1432,
+            "elapsedMillis": 41332,
+            "chunks": 1007,
+            "bytes": 3891,
+            "complete": true
+          }
+        ],
+        "peakProcessing": 2,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 40,
+          "qwen3-1.7b": 41
+        },
+        "interference": false,
+        "verifiedWork": true,
+        "overlap": "observed"
+      },
+      {
+        "case": "stopPeer",
+        "turns": [
+          {
+            "model": "qwen3-0.6b",
+            "observedAt": "2026-12-14T09:37:26.743706+00:00",
+            "stopRequested": true,
+            "admitted": true,
+            "workerIdSha256": "4f4c01a6ccdff6e72064ef9d83d98d4587711e6045431ae119cd4e797514569d",
+            "terminal": "closed",
+            "httpStatus": 200,
+            "responseMillis": 502,
+            "firstDataMillis": 503,
+            "elapsedMillis": 504,
+            "chunks": 1,
+            "bytes": 9,
+            "complete": false
+          },
+          {
+            "model": "qwen3-0.6b",
+            "observedAt": "2026-12-14T09:37:26.747061+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "8bb5f270754011a2aeb88f25b2b8529d26a334bba82b46f4bfc3c4ecc5976bc6",
+            "terminal": "complete",
+            "httpStatus": 200,
+            "responseMillis": 644,
+            "firstDataMillis": 645,
+            "elapsedMillis": 981,
+            "chunks": 14,
+            "bytes": 33,
+            "complete": true
+          }
+        ],
+        "peakProcessing": 2,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 74,
+          "qwen3-1.7b": 0
+        },
+        "interference": false,
+        "verifiedWork": true,
+        "overlap": "observed",
+        "batchIdleAfterStopMillis": 747
+      },
+      {
+        "case": "stop",
+        "turns": [
+          {
+            "model": "qwen3-0.6b",
+            "observedAt": "2026-12-14T09:37:28.278658+00:00",
+            "stopRequested": true,
+            "admitted": true,
+            "workerIdSha256": "4f4c01a6ccdff6e72064ef9d83d98d4587711e6045431ae119cd4e797514569d",
+            "terminal": "closed",
+            "httpStatus": 200,
+            "responseMillis": 520,
+            "firstDataMillis": 521,
+            "elapsedMillis": 522,
+            "chunks": 1,
+            "bytes": 9,
+            "complete": false
+          }
+        ],
+        "peakProcessing": 0,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 41,
+          "qwen3-1.7b": 0
+        },
+        "interference": false,
+        "verifiedWork": true,
+        "batchIdleAfterStopMillis": 132
+      },
+      {
+        "case": "afterStop",
+        "turns": [
+          {
+            "model": "qwen3-0.6b",
+            "observedAt": "2026-12-14T09:37:29.108858+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "8bb5f270754011a2aeb88f25b2b8529d26a334bba82b46f4bfc3c4ecc5976bc6",
+            "terminal": "complete",
+            "httpStatus": 200,
+            "responseMillis": 408,
+            "firstDataMillis": 409,
+            "elapsedMillis": 519,
+            "chunks": 1,
+            "bytes": 3,
+            "complete": true
+          }
+        ],
+        "peakProcessing": 0,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 29,
+          "qwen3-1.7b": 0
+        },
+        "interference": false,
+        "verifiedWork": true
+      },
+      {
+        "case": "followUp",
+        "turns": [
+          {
+            "model": "qwen3-1.7b",
+            "observedAt": "2026-12-14T09:37:31.577385+00:00",
+            "stopRequested": false,
+            "admitted": true,
+            "workerIdSha256": "4bdef17c308ad329c0d7cb490baf68d67ed6231f9e33dfbca6a3bf5ce4e16256",
+            "terminal": "complete",
+            "httpStatus": 200,
+            "responseMillis": 1713,
+            "firstDataMillis": 1714,
+            "elapsedMillis": 1879,
+            "chunks": 2,
+            "bytes": 9,
+            "complete": true
+          }
+        ],
+        "peakProcessing": 0,
+        "idleAfter": true,
+        "promptTokens": {
+          "qwen3-0.6b": 0,
+          "qwen3-1.7b": 83
+        },
+        "interference": false,
+        "verifiedWork": true
+      }
+    ]
+  },
+  "external": [
+    {
+      "provider": "google-free",
+      "model": "google/models/gemini-3.1-flash-lite",
+      "maxTokens": 64,
+      "observedAt": "2026-12-14T09:26:30.389643+00:00",
+      "terminal": "complete",
+      "responseModel": "google/models/gemini-3.1-flash-lite",
+      "httpStatus": 200,
+      "firstDataMillis": 4489,
+      "elapsedMillis": 4651,
+      "inputTokens": 17,
+      "outputTokens": 1,
+      "stopReason": "end_turn",
+      "workerIdSha256": "a39c046b6d35ca26d89bf46387a51c567a9a7ffb3f29cff6b5161b6da85a6f3c",
+      "messageIdSha256": "a7cf32d3d39d4fbaa919157954f4db935536b42bd99dcb644ddfc8d6619b2597"
+    },
+    {
+      "provider": "github-copilot",
+      "model": "copilot/claude-haiku-4.5",
+      "maxTokens": 64,
+      "observedAt": "2026-12-14T09:26:35.041795+00:00",
+      "terminal": "incomplete",
+      "responseModel": "copilot/claude-haiku-4.5",
+      "httpStatus": 200,
+      "firstDataMillis": 1743,
+      "elapsedMillis": 1815,
+      "inputTokens": 25,
+      "outputTokens": 5,
+      "stopReason": "end_turn",
+      "workerIdSha256": "eef862e99f8083784ccc304551a2c43dc382de5656c340247b219dd61234f08d",
+      "messageIdSha256": "e1967fb1bc15d94decf859e8aa4870b707f94545d716dee4bbbab0f878d86cac"
+    }
+  ],
+  "gateway": [
+    {
+      "model": "models/gemini-3.1-flash-lite",
+      "via": "google",
+      "served": "models/gemini-3.1-flash-lite",
+      "firstStatus": 503,
+      "attempts": 2,
+      "status": 200,
+      "elapsedMillis": 3621,
+      "retriedMillis": 1568
+    },
+    {
+      "model": "claude-haiku-4.5",
+      "via": "copilot",
+      "served": "claude-haiku-4-5-20251001",
+      "status": 200,
+      "stop": "end_turn",
+      "elapsedMillis": 1248
+    }
+  ],
+  "checks": {
+    "operatorStatus": [
+      403,
+      403
+    ],
+    "identityRestored": true,
+    "finite": "passed",
+    "canaryRun": 49253627231,
+    "rpcVerified": 300,
+    "batchVerified": 1000
+  },
+  "pending": [
+    "Initial two pre-binding deadlines before recovery",
+    "Copilot stream incomplete after end_turn",
+    "Browser checks stopped by user",
+    "Deployment records and recovery-point cleanup remain open"
+  ]
+}

@@ -37,6 +37,11 @@
       "reason": "Check the same tuple semantics during qualification, refill, consumption and Messages execution."
     },
     {
+      "path": "xa-llm/acceptance/run_coding_task.py",
+      "lanes": ["chat_provider"],
+      "reason": "Verify the manual coding workload controls without external accounts or inference."
+    },
+    {
       "path": "xa-llm/acceptance/public_baseline.py",
       "lanes": ["chat_provider"],
       "reason": "Exercise public baseline evidence rules offline. CI never contacts staging."

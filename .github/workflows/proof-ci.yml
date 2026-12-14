@@ -832,6 +832,7 @@ jobs:
           python -m pip install -r distribution/server/requirements-preview.txt -r xa-llm/acceptance/requirements-sdk.txt
           python -m unittest discover -s xa-llm/acceptance -p test_provider_proof.py
           python -m unittest discover -s xa-llm/acceptance -p test_public_baseline.py
+          python -m unittest discover -s xa-llm/acceptance -p test_coding_task.py
           python -m unittest discover -s xa-llm/acceptance -p test_consumer_build.py
           python .github/scripts/preview_host_origin.py --input build/ci-preview-input --receipt xa-llm/build/ci-provider/archive.json \
             --commit "$GITHUB_SHA" --version "$XA_MASS_DISTRIBUTION_VERSION" \

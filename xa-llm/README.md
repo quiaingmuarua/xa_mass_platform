@@ -9,6 +9,10 @@ workload for XA Mass and exposes a [native Messages Gateway](#native-messages-ga
 
 ## Start here
 
+For a reproducible cross-Worker tool round trip or a real code repair with
+released artifacts, start with the [isolated coding workload](acceptance/README.md#released-coding-workload).
+The default path performs local verification only.
+
 For inference use the [native Messages endpoint](#native-messages-gateway).
 The Console Playground and the official Python SDK call the same endpoint.
 Use a Consumer key with `chat.use` and access to Project `chat`.
@@ -25,7 +29,7 @@ Provider key and local inference endpoints. It requires no Consumer key.
 | Workspace, resource and scheduling views, read-only configuration | [web](web/src/LlmWorkspace.vue) |
 | Conversations and Playground diagnostics | [Chat](web/src/chat/ChatPage.vue) |
 | Pinned Qwen3 images, Compose and the controlled Fake | [providers](providers/compose.yaml) |
-| HTTP/SSE verification, diagnostics and dated receipts | [acceptance](acceptance/README.md), [v4.21 staging baseline and pending issues](acceptance/README.md#public-deployment-evidence) |
+| HTTP/SSE verification, diagnostics and dated receipts | [acceptance](acceptance/README.md), [staging baselines and pending issues](acceptance/README.md#public-deployment-evidence) |
 
 The application owns its [Java 21 Host build](worker-host/build.gradle). In the platform checkout
 `:scenarios:chat-jvm` builds the API and delegates `chatWorkerJar` to that same Host recipe

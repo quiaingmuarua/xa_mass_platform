@@ -126,6 +126,8 @@ class ProofSelectionContractTest(unittest.TestCase):
             ("xa-llm/acceptance/requirements-sdk.txt", {"chat_provider"}, {"candidate_preview", "candidate_distributions"}),
             ("xa-llm/acceptance/shared_capacity.py", {"chat_provider"}, {"candidate_preview", "candidate_distributions"}),
             ("xa-llm/acceptance/sdk_evidence.py", {"chat_provider"}, {"candidate_preview", "candidate_distributions"}),
+            ("xa-llm/acceptance/run_coding_task.py", {"chat_provider"}, {"candidate_preview", "candidate_distributions"}),
+            ("xa-llm/acceptance/coding_budget.py", {"chat_provider"}, {"candidate_preview", "candidate_distributions"}),
             ("xa-llm/acceptance/README.md", set(), set()),
             ("xa-llm/web/src/LlmWorkspace.vue", {"frontend"}, set()),
             ("xa-llm/web/src/chat/ChatPage.vue", {"frontend"}, set()),

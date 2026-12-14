@@ -200,9 +200,8 @@ def standard_runtime(args, work, markers, proof, runtime):
     settings = configure(root, work, admin_key)
     models = getattr(args, "model_targets", None)
     reference = [("qwen3-0.6b", 2), ("qwen3-1.7b", 1)]
-    if models is None and (getattr(args, "messages_fixture", False) or getattr(args, "messages_go_key_file", None)):
-        from messages_proof import FIXTURE_MODEL, MODEL
-        remote = FIXTURE_MODEL if getattr(args, "messages_fixture", False) else MODEL
+    if models is None and getattr(args, "messages_fixture", False):
+        from messages_proof import FIXTURE_MODEL as remote
         models = [*reference, (remote, 1)]
     if models is None:
         models = reference

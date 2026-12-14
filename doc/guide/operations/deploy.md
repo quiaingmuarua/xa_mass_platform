@@ -54,9 +54,12 @@ GitHub CI 负责构建与 proof，主机消费已发布制品，不构建源码�
 本地 `build/deployments` 只是副本，不能成为新 checkout 的唯一交接来源。
 仓库不复制完整线上状态或凭据。读取运维说明不需要读取或输出其中指向的秘密文件。
 
-**Chat 的两台 GCP 各自独立运维。** Release Preview 提供 Console、Chat API、Matching、Pacer 和受信 Worker 入口。外置机运行 `xa-mass-llm-worker.service` 和两个回环 Qwen3 Provider，
+**Runtime 和模型资源机各自独立运维。** Release Preview 提供 Console、XA LLM Messages API、Matching、Pacer 和受信 Worker 入口。外置机运行 `xa-mass-llm-worker.service` 和两个回环 Qwen3 Provider，
 主动向 `workers-staging.xamass.net` 发起 HTTPS Prepare 和 WSS 连接。[安装或更新外置 Host](../../../xa-llm/deployment/README.md) 无须升级 Preview 或停用原有 Worker。
 核对派发时，先从外置 Host 的状态文件读取 Worker ID，再与 Runtime 核验的连接、Matching 模型属性和该轮 Chat 回执比对。
+
+[2026-12-14 v4.22.0 公网记录](../../../xa-llm/acceptance/README.md#public-deployment-evidence) 记录了 GCP 的双 Qwen 与实验机的两个 Magpie 副本。首轮曾在绑定前超时，恢复后 Qwen 基线通过。Copilot 流终态与浏览器验收仍待核对，现场继续保留恢复点。后续独立直连验收使用临时 Host 和隔离 scope，不能覆盖公网记录。
+
 [2026-12-13 v4.21.0 公网基线](../../../xa-llm/acceptance/README.md#public-deployment-evidence) 记录了两端升级后的实测结果。三个原 ID 均恢复，两个模型共 40 次短请求全部完成。启动期出现一次绑定前失败，另有上游连接复用故障及长流未完整结束。现场保留新版和两端恢复点，验收状态为 **pending**。接手时先核对平台的 `chatExternalHost` 与资源机的 `/etc/xa-mass-llm-worker/deployment.json`，复验前不要执行清理。旧版组合见 [4.20.0 与 4.19.0 Basic Host 的记录](../../../xa-llm/acceptance/observations/2026-12-13-staging.json)。
 [2026-12-11 公网验收记录](../../../xa-llm/acceptance/observations/2026-12-11-staging.json) 保留了当次 Runtime 4.18.0 与 Host 4.19.0 的制品指纹及两个模型的实际终态。记录中的 Worker ID 使用其 UUID 文本的 SHA-256（UTF-8，无换行）。
 

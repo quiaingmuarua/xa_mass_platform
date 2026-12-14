@@ -350,6 +350,12 @@ coordinates and exact capabilities. Idle gaps and concurrency target only Qwen.
 A separate opt-in external stream records one attempt per selected source.
 Gateway responses alone cannot establish vendor billing or execution identity.
 
+The [released coding workload](../../xa-llm/acceptance/README.md#released-coding-workload)
+checks cross-Worker tool history and Claude Code file edits against independent
+tests. Chat Provider runs offline budget, fixture and evidence tests. Actual
+subscription and paid calls require a separately authorized manual run with a
+persistent admission ledger. They supply no verdict on staging or other origins.
+
 - **Worker admission.** The standalone Host uses a supply-only XA Mass user in an isolated
   `chat-workers` Provider Group. Verify HTTPS Prepare and same-origin WSS, denied Consumer
   registration, denied model use by the supplier, rejection of foreign Worker ownership, and

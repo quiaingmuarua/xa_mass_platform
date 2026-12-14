@@ -1,0 +1,22 @@
+{
+  "before": {
+    "public": false,
+    "hidden": false,
+    "hash": "0a7e8e17ceb417a9e01cda7fd961ad74a47c0d79c1f23fdb9885eefe3a529bb8"
+  },
+  "clientVersion": "2.1.346",
+  "attempts": [
+    {
+      "read": 2,
+      "edit": 1,
+      "successfulTools": 3,
+      "exit": 0,
+      "tests": {
+        "public": true,
+        "hidden": true,
+        "hash": "510cf387a401829238c3c1773f164c8963bcab05ac6edf9ef8d4e58231977eab"
+      }
+    }
+  ],
+  "repaired": true
+}

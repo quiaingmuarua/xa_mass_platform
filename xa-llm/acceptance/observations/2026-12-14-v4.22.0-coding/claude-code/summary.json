@@ -1,0 +1,68 @@
+{
+  "stage": "complete",
+  "case": "claude-code",
+  "live": true,
+  "passed": true,
+  "redis": {
+    "positiveControl": true,
+    "complete": true,
+    "observedCommands": 4114,
+    "hashWrites": 21,
+    "hitCounts": {
+      "input": 0,
+      "fixtureCredential": 0,
+      "administrator": 0,
+      "trusted": 0,
+      "consumer": 0,
+      "denied": 0,
+      "provider": 0
+    }
+  },
+  "release": "4.22.0",
+  "commit": "7c40b5993b0cef298209e34e59b27c2ad2e7737a",
+  "archives": {
+    "server-runtime": "52aeaa1af95a6ab9cdaebfa75022fdc037b0df93a340a4b5b955a8145f26bc0d",
+    "worker-sdk": "d6acf9dcff53606fa4224d7b9dec599a7a7bb7f7ac0f9a7306c49aeb3dbba683",
+    "llm-worker-host": "125743fdfadda733b08e0fcb355a8579dc9821ba9f8754fee12d8902ab70173b"
+  },
+  "hostJarSha256": "79a3e6ec9ab33a29da6d802b600f5d04a0f4bd1e0eb7c4881d2f3b1525bada1e",
+  "serverJarSha256": "07136ffc6532d5580913b842738f27c99765a61576d0f0866971f464e3d3d22f",
+  "sdk": "2.20.0",
+  "runtime": {
+    "version": "4.22.0",
+    "gitCommit": "7c40b5993b0cef298209e34e59b27c2ad2e7737a",
+    "archiveSha256": "52aeaa1af95a6ab9cdaebfa75022fdc037b0df93a340a4b5b955a8145f26bc0d",
+    "serverJarSha256": "07136ffc6532d5580913b842738f27c99765a61576d0f0866971f464e3d3d22f"
+  },
+  "serverSha256": "07136ffc6532d5580913b842738f27c99765a61576d0f0866971f464e3d3d22f",
+  "zeroWorkers": true,
+  "frontendSha256": "31496843eaba49d9079ef2037a454ddda2a51d49413754072106bce8143dd4ba",
+  "sharedIdentity": true,
+  "configurationReadOnly": true,
+  "authenticationMode": "provider",
+  "workers": {
+    "6e38d14126a512ab86117679236850b5f7b74f9790759376e3bc248e015eb90f": {
+      "models": [
+        "deepseek-flash"
+      ],
+      "provider": "deepseek-direct",
+      "ordinal": 1
+    },
+    "b320173a2a4b159fcf1ac4452819a3badc02d2b35dffd1b4a78b3f8090529d2a": {
+      "models": [
+        "deepseek-flash"
+      ],
+      "provider": "deepseek-direct",
+      "ordinal": 2
+    },
+    "297081a7019acc9ea9f9ecea111c85e682c7341261f149d68bcd881d5b798b4e": {
+      "models": [
+        "claude-haiku-5-5"
+      ],
+      "provider": "opencode-go-direct",
+      "ordinal": 1
+    }
+  },
+  "temporaryHostRemoved": true,
+  "routesRemoved": true
+}
