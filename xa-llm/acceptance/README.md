@@ -207,6 +207,37 @@ Record actual five-second outcomes even when generation ends incomplete.
 
 ## Public deployment evidence
 
+The [2026-12-14 v4.23.0 public deployment](observations/2026-12-14-v4.23.0-staging/summary.json)
+passed with the 4.23 Runtime and two independently pinned 4.22 Hosts. The
+[manual Proof](https://github.com/quiaingmuarua/xa_mass_platform/actions/runs/49289255317)
+promoted the original archives after attempt 2. Attempt 1 returned an in-stream
+error during the concurrent Qwen turns after restarting the small Provider.
+The root cause remains unknown. The repeat reached two concurrent slots. On
+staging the [Qwen cases](observations/2026-12-14-v4.23.0-staging/qwen-cases.json)
+and the summary cover 111 completions and two intentional closes. Both 65-second
+intervals and the 300-second interval retained the original reference sockets.
+
+[DeepSeek](observations/2026-12-14-v4.23.0-staging/deepseek-tools/executions.json)
+completed six submissions across two replicas, including an idle follow-up
+and parallel reviews. Its [independent tests](observations/2026-12-14-v4.23.0-staging/deepseek-tools/coding-task.json)
+passed. [Claude Code](observations/2026-12-14-v4.23.0-staging/claude-code/coding-task.json)
+read both files and edited one. The [three Go receipts](observations/2026-12-14-v4.23.0-staging/claude-code/executions.json)
+reported subscription billing. Input counts are the returned input_tokens
+field and exclude any separate cache usage. The staging guard includes receipt
+lookup in its elapsed time. No Google, Copilot or Magpie inference was requested.
+
+The shared target is an inventory watermark. In the 2026-12-14 isolated comparison,
+both precise and shared targets served all six models on eight replicas. One-second
+Redis MONITOR samples saw 154 versus 153 commands while quiet and 404 versus 402
+during a held request. These are short observations, not a capacity benchmark.
+Seven common replicas plus a late rare replica worked under competition. With
+32 ordinary candidates already stocked, the 33rd rare replica was connected
+but its request was incomplete after 5,029 ms. An Item miss does not demand
+refill. Check the expected supply distribution before expanding the fleet.
+
+The 4.23 acceptance covers its own workload. The earlier records below retain
+their original conclusions.
+
 The [2026-12-14 v4.22.0 staging observation](observations/2026-12-14-v4.22.0-staging.json)
 remains **pending**. Two first attempts expired before Worker binding. After
 recovery the two Qwen models completed a fresh pair and the full baseline
@@ -214,13 +245,11 @@ recorded 108 completions and two deliberate closes. The five verified Workers
 covered two independent Hosts. One Google submission through Magpie involved
 two upstream attempts after a 503. Copilot reported end_turn but the consumer
 did not observe complete delivery. Browser verification was interrupted.
-Keep both generations of recovery evidence and reconcile the deployment
-records before cleanup. The independent Go task cannot establish the cause
-of the Copilot failure.
+The independent Go task cannot establish the cause of the Copilot failure.
 
 The [v4.21.0 staging baseline](observations/2026-12-13-v4.21.0-staging.json)
 covers both published machines on 2026-12-13. Public acceptance remains
-**pending**. Keep the two recovery points. The admin browser observations
+**pending** for that historical run. The admin browser observations
 come from an authenticated Chrome session. The in-app browser required login.
 
 | Series | Observations |

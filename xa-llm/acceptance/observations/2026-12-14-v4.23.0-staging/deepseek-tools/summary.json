@@ -1,0 +1,34 @@
+{
+  "stage": "complete",
+  "case": "deepseek-tools",
+  "live": true,
+  "staging": true,
+  "passed": true,
+  "release": {
+    "runtime": {
+      "commit": "e0f09222af8ee998baaaf34373a915bb8558ce5a",
+      "version": "4.23.0",
+      "archiveSha256": "03bf78b5900f06ef1a95ee095916fbdd7da3e033387058c364d13ddf55a720b5",
+      "jarSha256": "160dc16df5f0b551cd0b0fb2f20c2c477d48e2b0ccbc4ed4b6459ac28fc21a7e"
+    },
+    "host": {
+      "commit": "7c40b5993b0cef298209e34e59b27c2ad2e7737a",
+      "version": "4.22.0",
+      "jarSha256": "79a3e6ec9ab33a29da6d802b600f5d04a0f4bd1e0eb7c4881d2f3b1525bada1e"
+    },
+    "hostArchiveSha256": "125743fdfadda733b08e0fcb355a8579dc9821ba9f8754fee12d8902ab70173b"
+  },
+  "workers": {
+    "d3cccfbfcb93eaf5699346e12753266297b98fcf0f8dba4b44b7df1a43b53a16": {
+      "host": "llm-lab-magpie",
+      "provider": "deepseek-direct",
+      "ordinal": 1
+    },
+    "89b0a47589ff1ba3aeb4ea18447a761c7f7350982285eabd39e0b521c84d4166": {
+      "host": "llm-lab-magpie",
+      "provider": "deepseek-direct",
+      "ordinal": 2
+    }
+  },
+  "sdk": "2.20.0"
+}

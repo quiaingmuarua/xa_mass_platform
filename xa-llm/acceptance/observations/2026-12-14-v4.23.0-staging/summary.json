@@ -1,0 +1,366 @@
+{
+  "date": "2026-12-14",
+  "status": "passed",
+  "releaseId": 481687500,
+  "tag": "v4.23.0",
+  "commit": "e0f09222af8ee998baaaf34373a915bb8558ce5a",
+  "proof": {
+    "previewAttempt": 1,
+    "previewSha256": "5f4ab82608215eec03a651e2dc2fc5ca5639bd73a54acacc57ce66e48db5fe17",
+    "producerAttempt": 1,
+    "runId": 49289255317,
+    "attempt": 2,
+    "runtimeProducerAttempt": 1,
+    "consumerAttempt": 2,
+    "jobCount": 18,
+    "verifiedReleaseAssets": 12,
+    "firstAttempt": {
+      "stage": "real-provider-concurrency",
+      "terminal": "upstream_failed",
+      "httpStatus": 200,
+      "diagnosis": "unresolved",
+      "disposition": "Same archives passed on the second consumer run."
+    }
+  },
+  "runtime": {
+    "version": "4.23.0",
+    "commit": "e0f09222af8ee998baaaf34373a915bb8558ce5a",
+    "archiveSha256": "03bf78b5900f06ef1a95ee095916fbdd7da3e033387058c364d13ddf55a720b5",
+    "jarSha256": "160dc16df5f0b551cd0b0fb2f20c2c477d48e2b0ccbc4ed4b6459ac28fc21a7e",
+    "models": {
+      "4bdef17c308ad329c0d7cb490baf68d67ed6231f9e33dfbca6a3bf5ce4e16256": [
+        "qwen3-1.7b"
+      ],
+      "8bb5f270754011a2aeb88f25b2b8529d26a334bba82b46f4bfc3c4ecc5976bc6": [
+        "qwen3-0.6b"
+      ],
+      "4f4c01a6ccdff6e72064ef9d83d98d4587711e6045431ae119cd4e797514569d": [
+        "qwen3-0.6b"
+      ],
+      "d3cccfbfcb93eaf5699346e12753266297b98fcf0f8dba4b44b7df1a43b53a16": [
+        "deepseek-flash"
+      ],
+      "ba4b570b5f898eb5123842ca2b1f5a674229513df0dfe3a79cd6d63e6644e10c": [
+        "claude-haiku-5-5"
+      ],
+      "89b0a47589ff1ba3aeb4ea18447a761c7f7350982285eabd39e0b521c84d4166": [
+        "deepseek-flash"
+      ],
+      "a39c046b6d35ca26d89bf46387a51c567a9a7ffb3f29cff6b5161b6da85a6f3c": [
+        "google/models/gemini-3.1-flash-lite"
+      ],
+      "eef862e99f8083784ccc304551a2c43dc382de5656c340247b219dd61234f08d": [
+        "copilot/claude-haiku-4.5"
+      ]
+    },
+    "sources": {
+      "4bdef17c308ad329c0d7cb490baf68d67ed6231f9e33dfbca6a3bf5ce4e16256": [
+        "chat-reference-gcp-clone",
+        "provider-b",
+        1
+      ],
+      "8bb5f270754011a2aeb88f25b2b8529d26a334bba82b46f4bfc3c4ecc5976bc6": [
+        "chat-reference-gcp-clone",
+        "provider-a",
+        1
+      ],
+      "4f4c01a6ccdff6e72064ef9d83d98d4587711e6045431ae119cd4e797514569d": [
+        "chat-reference-gcp-clone",
+        "provider-a",
+        2
+      ],
+      "d3cccfbfcb93eaf5699346e12753266297b98fcf0f8dba4b44b7df1a43b53a16": [
+        "llm-lab-magpie",
+        "deepseek-direct",
+        1
+      ],
+      "ba4b570b5f898eb5123842ca2b1f5a674229513df0dfe3a79cd6d63e6644e10c": [
+        "llm-lab-magpie",
+        "opencode-go-direct",
+        1
+      ],
+      "89b0a47589ff1ba3aeb4ea18447a761c7f7350982285eabd39e0b521c84d4166": [
+        "llm-lab-magpie",
+        "deepseek-direct",
+        2
+      ],
+      "a39c046b6d35ca26d89bf46387a51c567a9a7ffb3f29cff6b5161b6da85a6f3c": [
+        "llm-lab-magpie",
+        "google-free",
+        1
+      ],
+      "eef862e99f8083784ccc304551a2c43dc382de5656c340247b219dd61234f08d": [
+        "llm-lab-magpie",
+        "github-copilot",
+        1
+      ]
+    }
+  },
+  "workerHost": {
+    "version": "4.22.0",
+    "commit": "7c40b5993b0cef298209e34e59b27c2ad2e7737a",
+    "archiveSha256": "125743fdfadda733b08e0fcb355a8579dc9821ba9f8754fee12d8902ab70173b",
+    "jarSha256": "79a3e6ec9ab33a29da6d802b600f5d04a0f4bd1e0eb7c4881d2f3b1525bada1e",
+    "images": {
+      "provider-a": "sha256:8485269a881c211d8c3c784a79823199843aeb9ed1e1a8ad7f6b25950279c60c",
+      "provider-b": "sha256:c1c7a8683cbb85c6681e14e9355a70b071ae829c079c2595f0c80725b146e362"
+    },
+    "originalWorkersPreserved": 5,
+    "newWorkers": 3,
+    "authenticationMode": "basic"
+  },
+  "channel": {
+    "before": {
+      "project-rpc-chat-workers-model": "parked",
+      "project-rpc-llm-models": "parked",
+      "project-rpc-llm-inference": "absent"
+    },
+    "after": {
+      "project-rpc-chat-workers-model": "parked",
+      "project-rpc-llm-models": "parked",
+      "project-rpc-llm-inference": "parked"
+    },
+    "target": {},
+    "candidateCount": 32,
+    "executionLeaseMillis": 60000
+  },
+  "access": {
+    "authorizationDigestUnchanged": true,
+    "otherAdmin": {
+      "catalogCount": 4,
+      "denied": {
+        "claude-haiku-5-5": 403,
+        "deepseek-flash": 403
+      },
+      "revoked": true,
+      "grantsUnchanged": true
+    },
+    "legacyOperatorProbe": 401,
+    "catalog": {
+      "enabled": true,
+      "models": [
+        "qwen3-0.6b",
+        "qwen3-1.7b",
+        "google/models/gemini-3.1-flash-lite",
+        "copilot/claude-haiku-4.5",
+        "deepseek-flash",
+        "claude-haiku-5-5"
+      ],
+      "playgroundModels": [
+        "qwen3-0.6b",
+        "qwen3-1.7b",
+        "google/models/gemini-3.1-flash-lite",
+        "copilot/claude-haiku-4.5",
+        "deepseek-flash"
+      ],
+      "defaultModel": "qwen3-0.6b"
+    },
+    "browser": {
+      "client": "Chrome",
+      "resources": 6,
+      "connected": 8,
+      "sources": 6,
+      "schedulingTarget": 32,
+      "configurationLeaseSeconds": 60,
+      "playgroundChoices": 5,
+      "playgroundDefault": "qwen3-0.6b",
+      "codingModelVisibleInPlayground": false
+    }
+  },
+  "checks": {
+    "verifyUpgrade": true,
+    "finiteItems": 3,
+    "finite": "passed",
+    "canaryRun": 49299755496,
+    "rpcVerified": 300,
+    "batchVerified": 1000,
+    "simulatorProcessRetained": true,
+    "simulatorSockets": 1200,
+    "magpie": "healthy",
+    "magpieInferenceRequests": 0
+  },
+  "qwen": {
+    "startedAt": "2026-12-14T13:40:26.666633+00:00",
+    "finishedAt": "2026-12-14T13:53:52.156063+00:00",
+    "verifiedWorkAllBatches": true,
+    "outcomes": {
+      "complete": 111,
+      "closed": 2
+    },
+    "statistics": {
+      "short": {
+        "qwen3-0.6b": {
+          "requests": 20,
+          "admitted": 20,
+          "bound": 20,
+          "complete": 20,
+          "failures": {},
+          "admissionRate": 1.0,
+          "bindingRate": 1.0,
+          "completionRate": 1.0,
+          "responseMillis": {
+            "n": 20,
+            "p50": 422,
+            "p95": 477,
+            "max": 522
+          },
+          "firstDataMillis": {
+            "n": 20,
+            "p50": 422,
+            "p95": 478,
+            "max": 523
+          },
+          "elapsedMillis": {
+            "n": 20,
+            "p50": 506,
+            "p95": 607,
+            "max": 656
+          }
+        },
+        "qwen3-1.7b": {
+          "requests": 20,
+          "admitted": 20,
+          "bound": 20,
+          "complete": 20,
+          "failures": {},
+          "admissionRate": 1.0,
+          "bindingRate": 1.0,
+          "completionRate": 1.0,
+          "responseMillis": {
+            "n": 20,
+            "p50": 646,
+            "p95": 707,
+            "max": 728
+          },
+          "firstDataMillis": {
+            "n": 20,
+            "p50": 646,
+            "p95": 708,
+            "max": 728
+          },
+          "elapsedMillis": {
+            "n": 20,
+            "p50": 755,
+            "p95": 844,
+            "max": 860
+          }
+        }
+      },
+      "long": {
+        "qwen3-0.6b": {
+          "requests": 3,
+          "admitted": 3,
+          "bound": 3,
+          "complete": 3,
+          "failures": {},
+          "admissionRate": 1.0,
+          "bindingRate": 1.0,
+          "completionRate": 1.0,
+          "responseMillis": {
+            "n": 3,
+            "p50": 651,
+            "p95": 664,
+            "max": 664
+          },
+          "firstDataMillis": {
+            "n": 3,
+            "p50": 651,
+            "p95": 665,
+            "max": 665
+          },
+          "elapsedMillis": {
+            "n": 3,
+            "p50": 12695,
+            "p95": 22068,
+            "max": 22068
+          }
+        },
+        "qwen3-1.7b": {
+          "requests": 3,
+          "admitted": 3,
+          "bound": 3,
+          "complete": 3,
+          "failures": {},
+          "admissionRate": 1.0,
+          "bindingRate": 1.0,
+          "completionRate": 1.0,
+          "responseMillis": {
+            "n": 3,
+            "p50": 885,
+            "p95": 904,
+            "max": 904
+          },
+          "firstDataMillis": {
+            "n": 3,
+            "p50": 885,
+            "p95": 906,
+            "max": 906
+          },
+          "elapsedMillis": {
+            "n": 3,
+            "p50": 35614,
+            "p95": 39576,
+            "max": 39576
+          }
+        }
+      }
+    },
+    "idle": [
+      {
+        "case": "smallFirst",
+        "idleMillis": 65000,
+        "quiet": true,
+        "sameProcess": true,
+        "sameSockets": true
+      },
+      {
+        "case": "largeFirst",
+        "idleMillis": 65000,
+        "quiet": true,
+        "sameProcess": true,
+        "sameSockets": true
+      },
+      {
+        "case": "longIdle",
+        "idleMillis": 300000,
+        "quiet": true,
+        "sameProcess": true,
+        "sameSockets": true
+      }
+    ],
+    "pending": []
+  },
+  "coding": {
+    "deepseek-tools": {
+      "requests": 6,
+      "inputs": 1978,
+      "outputs": 973,
+      "reportedModels": [
+        "deepseek-flash"
+      ],
+      "workerCount": 2,
+      "allReceiptsVerified": true,
+      "passed": true
+    },
+    "claude-code": {
+      "requests": 3,
+      "inputs": 8,
+      "outputs": 419,
+      "reportedModels": [
+        "claude-haiku-5-5"
+      ],
+      "workerCount": 1,
+      "allReceiptsVerified": true,
+      "passed": true
+    }
+  },
+  "cleanup": {
+    "cleanedAt": "2026-12-14T13:56:44Z",
+    "keptTag": "v4.23.0",
+    "removedReleases": [
+      "v4.22.0"
+    ],
+    "removedBackup": true
+  },
+  "observedAt": "2026-12-14T13:56:28Z"
+}
