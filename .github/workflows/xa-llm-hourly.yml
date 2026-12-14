@@ -1,0 +1,105 @@
+name: XA LLM Hourly
+
+on:
+  schedule:
+    - cron: '37 * * * *'
+  workflow_dispatch:
+    inputs:
+      live:
+        description: Use this UTC hour's single staging allowance (otherwise local fixtures only)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: xa-llm-hourly
+  cancel-in-progress: false
+
+jobs:
+  evaluate:
+    if: >-
+      github.ref == 'refs/heads/main' && github.run_attempt == '1' &&
+      (github.event_name == 'workflow_dispatch' || vars.XA_LLM_HOURLY_ENABLED == 'true')
+    environment: xa-llm-hourly
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      LIVE: ${{ github.event_name == 'schedule' || inputs.live }}
+      REPORT: build/xa-llm-hourly
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7.0.0
+        with:
+          python-version: '3.13'
+      - name: Prepare isolated evaluator
+        run: |
+          python -m pip install -r xa-llm/acceptance/requirements-sdk.txt
+          docker pull "$(cd xa-llm/acceptance && python -c 'import coding_project; print(coding_project.IMAGE)')"
+      - name: Controlled evaluation
+        if: env.LIVE != 'true'
+        run: python xa-llm/acceptance/run_evaluation.py --mode controlled --output "$REPORT"
+      - name: Check the serialized hourly reservation
+        id: slot
+        if: env.LIVE == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          hour=$(($(date -u +%s) / 3600))
+          name=xa-llm-slot-$hour
+          existing=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$name" --jq .total_count)
+          [[ "$existing" =~ ^[0-9]+$ ]] || exit 1
+          if ((existing > 0)); then
+            mkdir -p "$REPORT"
+            jq -n --arg run "$GITHUB_RUN_ID" --argjson hour "$hour" \
+              '{schemaVersion:1,mode:"hourly",runId:$run,utcHour:$hour,runStatus:"skipped",
+                stage:"already_reserved",evidenceStatus:"not_run",budget:{}}' > "$REPORT/summary.json"
+            echo "UTC hour $hour already reserved. No submissions." > "$REPORT/summary.md"
+            exit 0
+          fi
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          echo "RESERVED_UTC_HOUR=$hour" >> "$GITHUB_ENV"
+          echo "$GITHUB_RUN_ID $hour" > "$RUNNER_TEMP/reservation"
+      - name: Seal the entire allowance before starting
+        if: steps.slot.outputs.name != ''
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: ${{ steps.slot.outputs.name }}
+          path: ${{ runner.temp }}/reservation
+          retention-days: 2
+          if-no-files-found: error
+      - name: Run four tasks and both reference probes
+        if: steps.slot.outputs.name != ''
+        timeout-minutes: 13
+        env:
+          XA_LLM_HOURLY_KEY: ${{ secrets.XA_LLM_HOURLY_KEY }}
+        run: python xa-llm/acceptance/run_evaluation.py --mode hourly --live --output "$REPORT"
+      - name: Publish the report even on failure
+        if: always()
+        run: |
+          mkdir -p "$REPORT"
+          if [[ ! -s "$REPORT/summary.json" || ! -s "$REPORT/summary.md" ]]; then
+            jq -n --arg sha "$GITHUB_SHA" --arg run "$GITHUB_RUN_ID" --arg attempt "$GITHUB_RUN_ATTEMPT" \
+              --arg slot "${RESERVED_UTC_HOUR:-}" --arg live "$LIVE" \
+              '{schemaVersion:1,runStatus:"failed",evidenceStatus:"incomplete",stage:"workflow",
+                callerCommit:$sha,runId:$run,attempt:$attempt,reservation:$slot,live:$live,budget:null}' > "$REPORT/summary.json"
+            echo "XA LLM evaluation interrupted. Check the reservation and workflow step." > "$REPORT/summary.md"
+          fi
+          cat "$REPORT/summary.md" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7.0.1
+        if: always()
+        with:
+          name: xa-llm-hourly-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            build/xa-llm-hourly/summary.json
+            build/xa-llm-hourly/summary.md
+            build/xa-llm-hourly/tasks.jsonl
+            build/xa-llm-hourly/executions.jsonl
+            build/xa-llm-hourly/budget.json
+          retention-days: 30
+          if-no-files-found: error

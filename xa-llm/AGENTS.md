@@ -24,7 +24,7 @@ Server 和 Transport 支持流式执行。Server 负责已授权执行与路由�
 
 ## Messages Gateway
 
-官方 SDK 和 Claude Code 使用应用 Base URL 和 Consumer Key。保持 Messages 原生内容块、工具往返和事件顺序。每个请求独立调度，应用负责模型准入和 Provider HTTP 语义。复用 Chat 的私有输入与执行回执，禁止把请求正文写入 Redis 或把消费者认证转发到上游。只有收到终态证据才向客户端交付成功结束。资源供给端的上游密钥保留在 Host。真实订阅调用需单独授权并核对计费边界，CI 只用受控上游。
+官方 SDK 和 Claude Code 使用应用 Base URL 和 Consumer Key。保持 Messages 原生内容块、工具往返和事件顺序。每个请求独立调度，应用负责模型准入和 Provider HTTP 语义。复用 Chat 的私有输入与执行回执，禁止把请求正文写入 Redis 或把消费者认证转发到上游。只有收到终态证据才向客户端交付成功结束。资源供给端的上游密钥保留在 Host。真实订阅调用需单独授权并核对计费边界，Proof CI 只用受控上游。
 
 ## 独立交付与来源
 
@@ -47,6 +47,10 @@ Host 通过公开的 `JavaWorker.createStreaming()` 为每个逻辑副本注册�
 ## 真实编码验收
 
 [隔离编码任务](acceptance/README.md#released-coding-workload)使用正式 ZIP 和独立临时 Host。DeepSeek 工具结果须跨 Worker 交付，Claude Code 修改的文件由独立测试判定。受控用例先行，真实用例仅限经授权的批次。按提交前落盘的记录计数，未确认终态也占预算，换输出目录不能重置批次。直连验收与公网 Magpie 现场分开记录。
+
+## 评估与小时报告
+
+[评估入口](acceptance/README.md#quality-and-cost)以独立判题的任务完成率和单位成功任务成本为主。缓存、延迟、实际副本和用量解释结果。受控实验才允许暂停临时 Worker。公网 Hourly 只用 llmci 自然调度，每个 UTC 小时至多 8 次 Flash 和两种 Qwen 各 1 次。预算先登记再提交，不重放。仅发布脱敏证据。不得把模型回答错误当成平台错误，也不得从缓存命中率推导调度因果关系。
 
 ## 从故障找到 Owner
 

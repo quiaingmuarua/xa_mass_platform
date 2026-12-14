@@ -97,8 +97,12 @@ def upstream(gate, token, marker, *, capacity=None, coding=None):
                             return
                         time.sleep(10.5)  # Beyond both the old lease and the old HTTP session deadline.
                 send("content_block_stop", index=0)
+                usage = dict(output_tokens=1)
+                if coding:
+                    usage.update(input_tokens=50, cache_creation_input_tokens=0,
+                                 cache_read_input_tokens=64 if len(body["messages"]) > 1 else 0)
                 send("message_delta", delta=dict(stop_reason="tool_use" if tool else "end_turn", stop_sequence=None),
-                     usage=dict(output_tokens=1))
+                     usage=usage)
                 send("message_stop")
                 if slot is not None:
                     slot.outcome = "complete"

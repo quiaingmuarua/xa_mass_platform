@@ -76,7 +76,7 @@ class Budget:
                     blocked=self.rejected, closed=True)
 
 
-def event(row, data, millis):
+def event(row, data, millis, *, evaluation=False):
     kind = data["type"]
     if kind == "message_start":
         message = data["message"]
@@ -86,8 +86,12 @@ def event(row, data, millis):
         row["inputTokens"] = message["usage"]["input_tokens"]
     if kind == "content_block_start" and data["content_block"]["type"] == "tool_use":
         name = data["content_block"]["name"]
-        check(name in ("read_test_failure", "read_source", "submit_fix", "Read", "Edit"), "Unexpected tool")
-        row["tools"].append(name)
+        if evaluation:
+            row["tools"].append(name if name in ("read_test_failure", "read_transactions", "submit_fix",
+                                                 "submit_reconciliation") else "unexpected")
+        else:
+            check(name in ("read_test_failure", "read_source", "submit_fix", "Read", "Edit"), "Unexpected tool")
+            row["tools"].append(name)
     if kind == "content_block_delta":
         delta = data["delta"]
         if row["firstDeltaMillis"] is None and any(delta.get(k) for k in ("text", "partial_json", "thinking")):
@@ -98,7 +102,13 @@ def event(row, data, millis):
         reason = data["delta"].get("stop_reason")
         check(isinstance(reason, str) and re.fullmatch("[a-z_]{1,48}", reason), "Invalid stop reason")
         row["stopReason"] = reason
-        row["outputTokens"] = data["usage"]["output_tokens"]
+        final = data.get("usage") or {}
+        row["outputTokens"] = final.get("output_tokens")
+        if "input_tokens" in final:
+            row["inputTokens"] = final["input_tokens"]
+        for key in ("cache_read_input_tokens", "cache_creation_input_tokens"):
+            if key in final:
+                row[key] = final[key]
     if kind == "message_stop":
         row["messageStop"] = True
     if kind == "error":

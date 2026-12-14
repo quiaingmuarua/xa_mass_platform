@@ -2,6 +2,16 @@
   "schemaVersion": 1,
   "cases": [
     {
+      "path": "xa-llm/acceptance/evaluation_stream.py",
+      "lanes": ["chat_provider"],
+      "reason": "Check the official SDK stream and final cache usage without subscriptions."
+    },
+    {
+      "path": ".github/workflows/xa-llm-hourly.yml",
+      "lanes": ["chat_provider"],
+      "reason": "Check deterministic task reports and budget guards without live credentials."
+    },
+    {
       "path": "xa-llm/worker-host/packaging/chat_host_assets/worker.example.json",
       "lanes": ["chat_provider", "product_coexistence", "runtime_distribution"],
       "reason": "Check the remote-only sample and the Host ZIP layout."

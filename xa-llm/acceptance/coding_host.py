@@ -80,6 +80,8 @@ def serve(work, data, live):
     (work / "runtime.key").write_text(data["supplier"])
     tokens = [data["supplier"]]
     for name, (case, count, domain, path, filename) in SUPPLY.items():
+        if data.get("flashOnly") and case != "deepseek-tools":
+            continue
         endpoint = f"https://{domain}{path}"
         if live:
             key = Path("/etc/xa-mass-llm-worker/credentials") / filename
@@ -94,7 +96,7 @@ def serve(work, data, live):
         config["providers"][name] = dict(endpoint=endpoint, models=[MODELS[case]], maxParallel=count,
                                          authentication="bearer", apiKeyFile=str(key), awaitHealth=False)
     if live:
-        check(len(set(tokens)) == 3, "Credentials must be independent")
+        check(len(set(tokens)) == 1 + len(config["providers"]), "Credentials must be independent")
         eligibility(data["case"], tokens[1 if data["case"] == "deepseek-tools" else 2])
 
     java = Path(shutil.which("java")).resolve()
@@ -119,13 +121,14 @@ def serve(work, data, live):
                     check(process.poll() is None, "Temporary JVM exited")
                     if status.exists():
                         rows = json.loads(status.read_text())["replicas"]
-                        if len(rows) == 3 and all(r["state"] == "socket_open" and r["workerId"] for r in rows):
+                        count = sum(p["maxParallel"] for p in config["providers"].values())
+                        if len(rows) == count and all(r["state"] == "socket_open" and r["workerId"] for r in rows):
                             break
                     time.sleep(.2)
                 else:
                     raise TimeoutError("Registration")
                 report(replicas=[{k: r[k] for k in ("workerId", "models", "provider", "ordinal")} for r in rows])
-                check(select.select([sys.stdin], [], [], 720)[0], "Controller timeout")
+                check(select.select([sys.stdin], [], [], 3000 if data.get("flashOnly") else 720)[0], "Controller timeout")
                 check(process.poll() is None, "Lost Host")
             finally:
                 process.terminate()
