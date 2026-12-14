@@ -1,4 +1,5 @@
 """Synthetic Messages origin in its own process. Retain counts and monotonic times only."""
+
 import asyncio
 import hashlib
 import json
@@ -12,27 +13,28 @@ for kb in (4, 128):
     PROFILES[f"context{kb}"] = dict(PROFILES["standard"], inputKiB=kb)
 for name, hz in (("low", 5), ("high", 80)):
     # 1.7s at 5Hz would give 8.5 events. Use a common 1.6s delivery interval instead.
-    PROFILES[name] = dict(PROFILES["standard"], hz=hz, size=5120//hz, count=hz*8//5)
+    PROFILES[name] = dict(PROFILES["standard"], hz=hz, size=5120 // hz, count=hz * 8 // 5)
 PROFILES["medium"] = dict(PROFILES["standard"], count=32)
 for duration in (2, 10, 30):
     for hz in (1, 20):
-        PROFILES[f"hold{duration}-{hz}"] = dict(PROFILES["standard"], durationMs=duration*1000,
-                                                firstMs=500, hz=hz)
+        PROFILES[f"hold{duration}-{hz}"] = dict(
+            PROFILES["standard"], durationMs=duration * 1000, firstMs=500, hz=hz
+        )
 clock = time.monotonic
 
 
 def count(p):
-    return p.get("count", math.ceil((p["durationMs"]-p["firstMs"])*p["hz"]/1000))
+    return p.get("count", math.ceil((p["durationMs"] - p["firstMs"]) * p["hz"] / 1000))
 
 
 def fragments(cid, p):
     """An independently checkable payload unique to both call and ordinal."""
     for i in range(count(p)):
-        raw = (hashlib.sha256(f"{cid}:{i}".encode()).hexdigest() * math.ceil(p["size"]/64))[:p["size"]]
+        raw = (hashlib.sha256(f"{cid}:{i}".encode()).hexdigest() * math.ceil(p["size"] / 64))[: p["size"]]
         if p.get("tool"):
             if i == 0:
                 raw = '{"value":"' + raw[10:]
-            if i == count(p)-1:
+            if i == count(p) - 1:
                 raw = raw[:-2] + '"}'
         yield raw
 
@@ -53,39 +55,57 @@ async def stream(writer, reader, cid, model, profile, row):
         row["events"] += 1
         row["bytes"] += len(raw)
 
-    send("message_start", message=dict(id="msg_"+cid, model=model, type="message", role="assistant",
-         content=[], stop_reason=None, stop_sequence=None, usage=dict(input_tokens=1, output_tokens=0)))
-    block = (dict(type="tool_use", name="submit", input={}, id="tool_"+cid)
-             if tool else dict(type="text", text=""))
+    send(
+        "message_start",
+        message=dict(
+            id="msg_" + cid,
+            model=model,
+            type="message",
+            role="assistant",
+            content=[],
+            stop_reason=None,
+            stop_sequence=None,
+            usage=dict(input_tokens=1, output_tokens=0),
+        ),
+    )
+    block = (
+        dict(type="tool_use", name="submit", input={}, id="tool_" + cid) if tool else dict(type="text", text="")
+    )
     send("content_block_start", index=0, content_block=block)
     await writer.drain()
     start = row["at"]
     # The Host sends the entire body and never pipelines. EOF is a consumer departure.
     departure = asyncio.create_task(reader.read(1))
     try:
+
         async def until(due):
             remaining = due - clock()
             if remaining > 0:
                 await asyncio.wait([departure], timeout=remaining)
             if departure.done():
                 raise ConnectionAbortedError()
+
         for i, piece in enumerate(fragments(cid, p)):
-            due = start + p["firstMs"]/1000 + i/p["hz"]
+            due = start + p["firstMs"] / 1000 + i / p["hz"]
             await until(due)
-            delta = (dict(type="input_json_delta", partial_json=piece) if tool else
-                     dict(type="text_delta", text=piece))
+            delta = (
+                dict(type="input_json_delta", partial_json=piece) if tool else dict(type="text_delta", text=piece)
+            )
             send("content_block_delta", index=0, delta=delta)
             sent = clock()
             row.setdefault("first", sent)
             row["last"] = sent
-            row["lag"] = max(row["lag"], sent-due)
+            row["lag"] = max(row["lag"], sent - due)
             row["deltas"] += 1
             await writer.drain()
-            row["block"] = max(row["block"], clock()-sent)
-        await until(start + p["durationMs"]/1000)
+            row["block"] = max(row["block"], clock() - sent)
+        await until(start + p["durationMs"] / 1000)
         send("content_block_stop", index=0)
-        send("message_delta", delta=dict(stop_reason="tool_use" if tool else "end_turn", stop_sequence=None),
-             usage=dict(output_tokens=count(p)))
+        send(
+            "message_delta",
+            delta=dict(stop_reason="tool_use" if tool else "end_turn", stop_sequence=None),
+            usage=dict(output_tokens=count(p)),
+        )
         send("message_stop")
         await writer.drain()
     finally:
@@ -105,8 +125,12 @@ async def serve(pipe, models, key):
             headers = (await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), 8)).decode("ascii").split("\r\n")
             fields = {k.lower(): v.strip() for k, v in (line.split(":", 1) for line in headers[1:] if line)}
             size = int(fields["content-length"])
-            if (not headers[0].startswith("POST /v1/messages ") or not 0 < size <= 262144
-                    or fields.get("authorization") != "Bearer "+key or "x-api-key" in fields):
+            if (
+                not headers[0].startswith("POST /v1/messages ")
+                or not 0 < size <= 262144
+                or fields.get("authorization") != "Bearer " + key
+                or "x-api-key" in fields
+            ):
                 raise ValueError("untrusted origin request")
             data = json.loads(await asyncio.wait_for(reader.readexactly(size), 8))
             at = clock()
@@ -115,8 +139,18 @@ async def serve(pipe, models, key):
             if model not in models or cid in rows or not data["stream"] or profile not in PROFILES:
                 raise ValueError("duplicate or incompatible execution")
             active.add(cid)
-            row = rows[cid] = dict(model=model, at=at, input=size, concurrent=len(active), bytes=0, events=0,
-                                   deltas=0, lag=0, block=0, outcome="failed")
+            row = rows[cid] = dict(
+                model=model,
+                at=at,
+                input=size,
+                concurrent=len(active),
+                bytes=0,
+                events=0,
+                deltas=0,
+                lag=0,
+                block=0,
+                outcome="failed",
+            )
             if mode == "reject":
                 writer.write(b"HTTP/1.1 429 Too Many Requests\r\nConnection: close\r\nContent-Length: 0\r\n\r\n")
                 await writer.drain()

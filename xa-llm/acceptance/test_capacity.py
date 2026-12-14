@@ -1,0 +1,182 @@
+"""Local deterministic checks only. No released or remote services required."""
+
+import asyncio
+import json
+from pathlib import Path
+from types import SimpleNamespace
+import tempfile
+import time
+import unittest
+from unittest.mock import patch
+
+from capacity import matrix, measurement, provider, publication, report, workload
+from capacity.world import child, receive
+from redis_witness import RedisWitness
+
+
+class CapacityTests(unittest.TestCase):
+    def test_stalled_consumer_closes_without_draining_the_buffer(self):
+        with child(provider.start, ["model-a"], "fixture") as (_, pipe, url):
+            async def scenario():
+                async with workload.client(url, "fixture", None, True) as sdk:
+                    row = dict(cid="stall", mode="stall", model="model-a", profile="pressure")
+                    await asyncio.wait_for(workload.call(sdk, row), 5)
+                    return row
+            with patch.object(workload, "INTERFERENCE_SECONDS", 0.2):
+                row = asyncio.run(scenario())
+            self.assertEqual(row["outcome"], "stall_close")
+            self.assertEqual(row["deltas"], 1)
+            self.assertGreaterEqual(row["close"] - row["first"], 0.19)
+
+    def test_profile_totals_and_boundaries(self):
+        for name, p in provider.PROFILES.items():
+            body = workload.payload("1" * 36, "model-b", name, "normal")
+            self.assertEqual(len(json.dumps(body, separators=(",", ":")).encode()), p["inputKiB"] * 1024)
+            self.assertLess(p["inputKiB"], 256)
+            self.assertGreater(p["durationMs"], p["firstMs"] + (provider.count(p) - 1) * 1000 / p["hz"])
+        for name in ("low", "medium", "high"):
+            p = provider.PROFILES[name]
+            self.assertEqual(8192, sum(map(len, provider.fragments("abc", p))))
+        self.assertIn("value", json.loads("".join(provider.fragments("unique", provider.PROFILES["agent"]))))
+
+    def test_isolated_endpoint_only(self):
+        with self.assertRaises(ValueError):
+            workload.client("https://example.com", "fixture", None, False)
+
+    def test_closed_open_and_shared_topologies(self):
+        cases = matrix.plan()
+        self.assertEqual(len(cases), len({c["name"] for c in cases}))
+        for case in cases:
+            self.assertEqual(case["size"], sum(n for n, _ in matrix.topology(case).values()))
+        reference, case = matrix.select(None, "arrival-64-120")
+        self.assertEqual(reference["name"], "short-64")
+        self.assertEqual(case["percent"], 120)
+        self.assertEqual(matrix.select(None, "shared-14")[0]["loads"][2]["clients"], 14)
+        self.assertEqual(sum(provider.CONFIG["mix"].values()), 100)
+
+    def test_local_origin_uses_exact_sdk_stream_and_close(self):
+        with child(provider.start, ["model-a"], "fixture") as (_, pipe, url):
+
+            async def scenario():
+                async with workload.client(url, "fixture", None, False) as sdk:
+
+                    async def request(mode):
+                        row = dict(cid=mode, mode=mode, model="model-a", profile="short")
+                        await workload.call(sdk, row)
+                        return row
+
+                    return await asyncio.gather(*(request(m) for m in ("normal", "cancel", "reject")))
+
+            rows = asyncio.run(scenario())
+            for _ in range(30):
+                pipe.send("collect")
+                data = receive(pipe, 3)
+                if isinstance(data, tuple):
+                    break
+                time.sleep(0.02)
+            origins, errors = data
+            self.assertFalse(errors)
+            self.assertEqual([r["outcome"] for r in rows], ["complete", "cancel", "http_429"])
+            self.assertEqual(origins["cancel"]["outcome"], "disconnected")
+            self.assertEqual(origins["normal"]["events"], rows[0]["events"])
+            self.assertEqual(origins["normal"]["input"], 4096)
+            self.assertGreaterEqual(origins["normal"]["first"] - origins["normal"]["at"], 0.045)
+            self.assertGreaterEqual(origins["normal"]["end"] - origins["normal"]["at"], 0.245)
+            self.assertGreaterEqual(max(x["concurrent"] for x in origins.values()), 2)
+
+    def test_open_generation_does_not_queue_beyond_cap(self):
+        async def hold(client, row):
+            row["outcome"] = "done"
+            await asyncio.sleep(0.15)
+
+        with patch.object(workload, "call", hold):
+            at = time.monotonic()
+            job = dict(start=at, end=at + 0.08, nonce="x", loads=[matrix.paced(2000)])
+            rows = asyncio.run(workload.batch(0, None, None, job))
+            self.assertEqual(32, sum(r["outcome"] == "done" for r in rows))
+            self.assertGreaterEqual(sum(r["outcome"] == "refused" for r in rows), 7)
+
+    def test_window_boundaries_and_zero_denominators(self):
+        self.assertEqual(report.percentiles([]), {"n": 0})
+        self.assertEqual(report.percentiles([0.003, 0.001, 0.002])["p50"], 2)
+        calls = [dict(at=1, end=8, concurrent=1), dict(at=5, end=10, concurrent=2)]
+        self.assertEqual(report.utilization(calls, 3, 9, 2)["busySeconds"], 9)
+        rows = [
+            dict(planned=0, outcome="complete", stop=2, events=7, bytes=2, deltas=2, cid="old"),
+            dict(planned=2, outcome="refused", cid="new", start=2.1),
+        ]
+        s = report.stats(rows, {}, 1, 3)
+        self.assertEqual((s["offered"], s["complete"], s["qps"]), (1, 0, 0.5))
+        self.assertEqual(s["generatorMs"]["p99"], 100)
+        self.assertEqual(measurement.resources([], 1, 2), {})
+
+    def test_join_requires_all_three_sources(self):
+        row = dict(
+            cid="x", mid="m", model="a", worker="w", input=4096, events=9, profile="short", outcome="complete"
+        )
+        calls = dict(
+            x=dict(model="a", provider="p", concurrent=1, input=4096, events=9, deltas=4, outcome="complete")
+        )
+        log = "Messages verified messageId=m model=a workerId=w upstreamStatus=200 bytes=100"
+
+        def verify(rows, text=log):
+            return report.reconcile(rows, calls, text, {"w": ("p", 1, ["a"])}, {"p": (1, ["a"])})["errors"]
+
+        self.assertFalse(verify([row]))
+        self.assertIn("wrongWorker", verify([dict(row, worker="other")]))
+        self.assertIn("content", verify([dict(row, outcome="corrupt")]))
+        self.assertIn("missingReceipt", verify([row], ""))
+        self.assertIn("duplicateCall", verify([row, row]))
+        self.assertIn("unmatchedUpstream", verify([]))
+        calls["x"]["concurrent"] = 2
+        self.assertIn("overlapBeyondSlots", verify([row]))
+
+    def test_timeout_and_early_monitor_close(self):
+        with self.assertRaises(TimeoutError):
+            receive(SimpleNamespace(poll=lambda _: False), 0.001)
+        summary = {}
+        witness = RedisWitness(None, {}, summary)
+        witness.monitor = object()
+        witness.thread = SimpleNamespace(is_alive=lambda: False)
+        witness.commands["HSET"] = 2
+        witness.positive.set()
+        witness.stopped.set()
+        with patch.object(witness, "_close") as close:
+            witness.finish()
+            witness.__exit__(None, None, None)
+            close.assert_called_once()
+        self.assertTrue(summary["positiveControl"] and summary["complete"])
+
+    def test_shared_supply_uses_real_intersections_including_warmup(self):
+        rows = [dict(group="B", origin=dict(provider="right", at=0, end=10)) for _ in range(4)]
+        rows.extend(
+            [
+                dict(group="C", origin=None, planned=start, start=start, end=start + 5, outcome="http_504")
+                for start in (2, 8)
+            ]
+        )
+        case = {"start": 1, "seconds": 10}
+        c = publication.contention(case, rows)["C"]
+        self.assertEqual((c["failures"], c["failuresOverlappingFullMoreThan4800ms"]), (2, 1))
+        self.assertEqual(c["allSlotsBusyWithBSeconds"], 9)
+        rows.pop(0)
+        self.assertEqual(publication.contention(case, rows)["C"]["allSlotsBusyWithBSeconds"], 0)
+
+    def test_invalid_windows_do_not_improve_reference(self):
+        group = [dict(case="x", metrics=dict(qps=1000), status="invalid")]
+        row = publication.summarize(group)["x"]
+        self.assertIsNone(row["median"]["qps"])
+        self.assertEqual(row["qpsRuns"], [1000])
+
+    def test_unfinished_or_unsealed_world_cannot_be_published(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)
+            for key, data in [
+                ("environment", {}),
+                ("worlds", [{"cleanup": False}]),
+                ("workload", dict(cases=[dict(name="x", repetitions=1)])),
+            ]:
+                (path / (key + ".json")).write_text(json.dumps(data))
+            (path / "cases.jsonl").write_text('{"case":"x"}\n')
+            with self.assertRaises(ValueError):
+                publication.publish(path)
