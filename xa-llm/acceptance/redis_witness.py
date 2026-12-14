@@ -123,12 +123,19 @@ class RedisWitness:
             self.monitor.__exit__(None, None, None)
             self.thread.join(5)
 
-    def __exit__(self, kind, error, tb):
+    def finish(self, *, require_writes=True):
+        """Seal setup evidence before taking timing samples without MONITOR."""
+        if self.monitor is None:
+            return
         self._close()
+        self.monitor = None
         self.summary.update(positiveControl=self.positive.is_set(), complete=self.stopped.is_set(),
                             observedCommands=self.commands.total(), hashWrites=self.commands["HSET"],
                             hitCounts={category: self.hits[category] for category in self.markers})
         if not self.stopped.is_set() or self.thread.is_alive() or self.error or self.hits:
             raise AssertionError("Redis privacy witness failed; inspect only the safe hit counters")
-        if kind is None and not self.commands["HSET"]:
+        if require_writes and not self.commands["HSET"]:
             raise AssertionError("Redis observer saw no Runtime hash writes")
+
+    def __exit__(self, kind, error, tb):
+        self.finish(require_writes=kind is None)

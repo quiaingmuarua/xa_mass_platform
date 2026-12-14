@@ -1,6 +1,6 @@
 """Run the standard ZIP, shared business inputs and packaged ingress in an isolated scope."""
 from contextlib import contextmanager
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 import hashlib
 import http.client
@@ -147,8 +147,8 @@ class StandardRuntime:
                                     "workers:network-observe", ids)["statesByWorkerId"]
         return bool(ids) and all(rows.get(i) == "connected" for i in ids)
 
-    def workers(self, group):
-        return self.management.http(self.url, f"/api/v1/runtime-view/worker-groups/{group}/workers:preview", 16)["workers"]
+    def workers(self, group, limit=16):
+        return self.management.http(self.url, f"/api/v1/runtime-view/worker-groups/{group}/workers:preview", limit)["workers"]
 
     def check_businesses(self):
         for project, identity in (("messages", "example-messages"), ("batch-checks", "example-md5-prefix")):
@@ -220,11 +220,17 @@ def standard_runtime(args, work, markers, proof, runtime):
     env = {k: os.environ[k] for k in ("PATH", "JAVA_HOME", "LANG", "HOME") if k in os.environ}
     gate = worker_gateway(work, independent_ports(), args.gateway_fixture, trusted_group="example-workers",
                           trusted_credentials=(basic,))
+    experiment = getattr(args, "capacity_experiment", None)
+    if experiment:
+        gate.config = replace(gate.config, **experiment.ingress)
     render_ingress(gate, root, env)
     scope = "test_llm_" + secrets.token_hex(10)
     with isolated_redis(work, getattr(args, "redis_image", "redis:7.4.10")) as (redis, url), gate:
         with RedisWitness(redis, dict(markers, administrator=admin_key, trusted=basic[1]), proof["redis"]) as witness:
-            command = ["java", "-XX:ActiveProcessorCount=2", "-Xmx768m", "-jar", str(jar),
+            if experiment:
+                experiment.witness = witness
+            flags = experiment.runtime_flags if experiment else ["-XX:ActiveProcessorCount=2", "-Xmx768m"]
+            command = ["java", *flags, "-jar", str(jar),
                        "--spring.profiles.active=consumer", *settings, "--server.address=127.0.0.1",
                        f"--server.port={gate.config.runtime_port}",
                        "--spring.web.resources.static-locations=" + (root / "frontend/dist").as_uri() + "/"]

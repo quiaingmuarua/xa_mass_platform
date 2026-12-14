@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "seed": 22001,
+  "defaults": {"repetitions":3,"warmup":30,"measure":60,"longMeasure":120,"drain":90,"recovery":120,"soak":1800},
+  "ingress": {"admin_requests_per_second":2000,"admin_request_burst":2000,"worker_requests_per_second":200,"worker_request_burst":200},
+  "profiles": {
+    "short":    {"inputKiB":4,   "firstMs":50,  "durationMs":250,   "hz":20,"size":256},
+    "standard": {"inputKiB":32,  "firstMs":300, "durationMs":2000,  "hz":20,"size":256},
+    "long":     {"inputKiB":32,  "firstMs":500, "durationMs":10000, "hz":20,"size":256},
+    "large":    {"inputKiB":240, "firstMs":300, "durationMs":2000,  "hz":20,"size":256},
+    "agent":    {"inputKiB":128, "firstMs":500, "durationMs":5000,  "hz":20,"size":256,"tool":true},
+    "pressure": {"inputKiB":4,   "firstMs":100, "durationMs":15000, "hz":80,"size":8192}
+  },
+  "mix": {"short":40,"standard":30,"long":15,"large":10,"agent":5}
+}
