@@ -296,6 +296,21 @@ upstream is still held. Preview keeps its separate disconnect and key rotation p
 
 ## Released Host
 
+The manual Chat Release Consumer first downloads only the separate
+`xa-mass-llm-worker-host-<producer-attempt>` ZIP and sidecar artifact for the
+resource machine. It checks the archived example, starts the extracted JAR in
+a clean directory and uses the existing Gateway Only and overlapping-supply cases.
+Check `standalone.json` for the offline check, source coordinates, same-ID restart,
+tool exchange and original versus reported model names. CI uses controlled
+origins for qualified model names. A separately authorized live call must track
+the actual upstream, attempt budget, reported model, execution headers and cleanup.
+Never infer vendor billing or cancellation from the client connection.
+
+Only then does the runner download the optional image archives and run
+`reference/install.py` with the same JAR. `release-proof.json` binds the
+independent receipt digest to the reference installation and Runtime identity.
+
+
 Use the [two-machine deployment guide](../deployment/README.md) for a Provider-capable kit.
 The original [4.19 release](../../distribution/server/RELEASE-4.19.md) used Basic.
 The `Chat Release Consumer` loads both published-format image archives on a fresh runner and

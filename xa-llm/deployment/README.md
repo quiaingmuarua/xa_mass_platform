@@ -1,8 +1,8 @@
 # XA LLM on a shared XA Mass Runtime
 
 Use two independently installed components. The platform runs one Server JVM with
-the Console, Messages API and Worker Adapter. A separate machine runs the Java Host
-and two loopback model containers. It connects directly to the platform Worker
+the Console, Messages API and Worker Adapter. A separate machine runs the Java Host with an existing Messages origin
+or two optional loopback model containers. It connects directly to the platform Worker
 origin for HTTPS Prepare and WSS. The model ports need no public ingress.
 
 ## Platform machine
@@ -84,6 +84,16 @@ checks the two pinned singleton sets. A standalone JAR can instead use multiple
 admitted models per upstream as described under [shared capacity](../README.md#shared-model-capacity).
 
 
+For an existing Messages gateway, download only the Host ZIP and SHA-256
+sidecar. Verify the ZIP, unpack it and follow its root README. Check the
+configuration with `java -jar llm-worker.jar --config worker.json --check`.
+A gateway on the same machine can use `http://127.0.0.1:3425/v1/messages`
+with a separate Gateway key file and `awaitHealth: false`. Use the exact
+IDs from the gateway for both the Runtime model list and the chosen Worker
+subset. The model directory alone cannot confirm inference access.
+
+### Optional Qwen reference installation
+
 Use a Host kit supporting Provider authentication and both matching image
 archives with verified checksums. The published v4.19.0 kit supports Basic only.
 From the unpacked kit on a Linux amd64 machine with Java 21, Python 3, systemd
@@ -91,7 +101,7 @@ and Docker Compose v2, set an environment-specific stable unique Host name.
 Provide a private UTF-8 file containing the supply user's key.
 
 ```sh
-sudo python3 install.py --assets ../assets --runtime https://workers.example.com \
+sudo python3 reference/install.py --assets ../assets --runtime https://workers.example.com \
   --host-key llm-host-01 --provider-access-key-file /secure/provider.key
 ```
 

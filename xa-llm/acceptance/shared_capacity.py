@@ -2,6 +2,7 @@
 from contextlib import contextmanager, ExitStack
 from dataclasses import dataclass, field
 import json
+import subprocess
 from threading import Event, Lock
 from time import monotonic
 from uuid import uuid4
@@ -70,6 +71,19 @@ def exercise_capacity(candidate, work, run, api, gate, supplier, markers, proof)
 
         def start(name):
             host = hosts[name]
+            config = host.write("worker.json", host.config)
+            summary = subprocess.run([*host.java, "-jar", host.jar, "--config", config, "--check"],
+                                     cwd=host.dir, env=run.environment, capture_output=True, timeout=12, check=True)
+            declared = json.loads(summary.stdout)
+            check(declared["hostKey"] == host.config["hostKey"] and
+                  declared["workers"] == len(host.aliases[name]) and
+                  declared["providers"][name]["models"] == host.config["providers"][name]["models"]
+                  and not host.status.exists() and all(key.encode() not in summary.stdout + summary.stderr
+                  for key in (supplier, markers[name])), "Offline check failed or exposed credentials")
+            if not run.chat_workers:
+                check(not run.workers("chat-workers") and not any(origin.calls for origin in origins.values()),
+                      "Offline validation made a registration or inference")
+                proof["offlineCheck"] = True
             host.start_host(preserve=False)
             aliases = host.aliases[name]
             connected = host.connected(aliases)
@@ -77,14 +91,23 @@ def exercise_capacity(candidate, work, run, api, gate, supplier, markers, proof)
             expected = {wid: host.config["providers"][name]["models"] for wid in ids}
 
             def projected():
-                return {r["workerId"]: json.loads(r["workerProperties"].get("chat.models", "[]"))
-                        for r in run.workers("chat-workers") if r["workerId"] in ids} == expected
+                props = {r["workerId"]: r["workerProperties"] for r in run.workers("chat-workers")}
+                for i, wid in enumerate(ids, 1):
+                    fields = props.get(wid, {})
+                    if (json.loads(fields.get("chat.models", "[]")) != expected[wid] or
+                            fields.get("llm.hostKey") != host.config["hostKey"] or
+                            fields.get("llm.providerId") != name or fields.get("llm.replica") != str(i)):
+                        return False
+                    check(host.config["providers"][name]["endpoint"] not in json.dumps(fields)
+                          and markers[name] not in json.dumps(fields), "Private Provider settings in properties")
+                return True
             host.wait(projected, "new capacity Properties")
             return ids
 
         w1, w2 = start("left")
         w3, = start("right")
         check(len({w1, w2, w3}) == len(run.workers("chat-workers")) == 3, "Incorrect shared supply")
+        proof["sourcesVerified"] = True
         proof["modelsByWorkerId"] = {w1: [A, B], w2: [A, B], w3: [B, C]}
         proof["hosts"] = {name: dict(hostKey=h.config["hostKey"], provider=name) for name, h in hosts.items()}
         sdk = stack.enter_context(client(run.url, run.consumer_key))

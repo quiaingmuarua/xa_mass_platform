@@ -162,6 +162,9 @@ onMounted(() => {
               <span v-if="turn.trace.firstDataMs !== undefined"
                 >首段 {{ turn.trace.firstDataMs }} ms</span
               >
+              <span v-if="turn.trace.responseModel"
+                >响应模型 {{ turn.trace.responseModel }}</span
+              >
               <span v-if="turn.trace.stopReason">{{ turn.trace.stopReason }}</span>
               <span v-if="turn.trace.inputTokens !== undefined"
                 >输入 {{ turn.trace.inputTokens }} tokens</span

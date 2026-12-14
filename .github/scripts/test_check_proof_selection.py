@@ -119,7 +119,7 @@ class ProofSelectionContractTest(unittest.TestCase):
             ("xa-llm/providers/Dockerfile", {"chat_provider"}, {"candidate_preview", "candidate_distributions"}),
             ("xa-llm/run_consumer.py", {"chat_provider"}, {"candidate_preview", "candidate_distributions"}),
             ("xa-llm/acceptance/ProviderOwnerCheck.java", {"chat_provider"}, {"candidate_preview", "candidate_distributions"}),
-            ("xa-llm/worker-host/packaging/chat_host_assets/install.py",
+            ("xa-llm/worker-host/packaging/chat_host_assets/reference/install.py",
              {"chat_provider", "runtime_distribution", "product_coexistence"}, {"candidate_preview", "candidate_distributions"}),
             ("xa-llm/worker-host/src/main/java/com/xa/mass/worker/javase/ChatHostConfig.java",
              {"chat_provider", "jvm_contracts", "runtime_boundary"}, {"candidate_preview", "candidate_distributions"}),

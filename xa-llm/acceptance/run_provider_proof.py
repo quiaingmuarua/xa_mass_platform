@@ -380,7 +380,7 @@ def standard_host(args, work, roots, keys, marker, result, runtime):
         result["hostJarSha256"] = file_digest(host.jar)
         result["schedulingAfterConnect"] = [host.scheduling]
         if args.messages_fixture:
-            from messages_proof import MODEL as remote_model, upstream, exercise
+            from messages_proof import FIXTURE_MODEL as remote_model, upstream, exercise
             token = markers["messagesCredential"]
             endpoint, fixture = stack.enter_context(upstream(gate, token, marker))
             (host.dir / "upstream.key").write_text(token)
@@ -1113,16 +1113,30 @@ def live_cases(chat, roots, containers, marker, result):
 
 
 def gateway_only(args, work, result, runtime):
-    from messages_proof import messages_proof
+    from messages_proof import FIXTURE_MODEL, messages_proof
     work.mkdir()
     markers = {"input": secrets.token_hex(24), "messagesCredential": secrets.token_hex(28)}
-    with deployed_application(argparse.Namespace(**vars(args), gateway_only=True), work, markers, result, runtime) as (
+    with deployed_application(argparse.Namespace(**vars(args), model_targets=[(FIXTURE_MODEL, 1)]), work, markers, result, runtime) as (
             api, run, gate, supplier, _):
         host = CandidateHost(work, args.candidate_host, gate, supplier, {}, {}, api, run)
         result["hostJarSha256"] = file_digest(host.jar)
         with messages_proof(work, run, host, gate, markers, result, None):
             require(len(run.workers("chat-workers")) == 1, "Unexpected supply in Gateway Only")
     result.update(stage="complete", passed=True)
+
+
+def shared_hosts(args, work, result, runtime):
+    from shared_capacity import A, B, C, exercise_capacity
+    result["stage"] = "shared-capacity"
+    proof = {"redis": {}}
+    shared = work / "shared"
+    shared.mkdir()
+    markers = {name: secrets.token_hex(24) for name in ("input", "left", "right")}
+    shared_args = argparse.Namespace(**vars(args), model_targets=[(A, 2), (B, 3), (C, 1)])
+    with deployed_application(shared_args, shared, markers, proof, runtime) as (api, run, gate, supplier, _):
+        exercise_capacity(args.candidate_host, shared, run, api, gate, supplier, markers, proof)
+    proof.update(stage="complete", passed=True)
+    return proof
 
 
 def run_reference(args, result):
@@ -1139,16 +1153,7 @@ def run_reference(args, result):
                 result["gatewayOnly"] = {"redis": {}}
                 gateway_only(args, work / "gateway-only", result["gatewayOnly"], runtime)
                 if args.reference_fixture:
-                    from shared_capacity import exercise_capacity
-                    result["stage"] = "shared-capacity"
-                    proof = result["sharedCapacity"] = {"redis": {}}
-                    shared = work / "shared"
-                    shared.mkdir()
-                    markers = {name: secrets.token_hex(24) for name in ("input", "left", "right")}
-                    shared_args = argparse.Namespace(**vars(args), shared_capacity=True)
-                    with deployed_application(shared_args, shared, markers, proof, runtime) as (api, run, gate, supplier, _):
-                        exercise_capacity(args.candidate_host, shared, run, api, gate, supplier, markers, proof)
-                    proof.update(stage="complete", passed=True)
+                    result["sharedCapacity"] = shared_hosts(args, work, result, runtime)
         root = args.root.resolve() if args.root else Path(__file__).resolve().parents[1] / "providers"
         if args.reference_fixture:
             roots, controls = {}, {}

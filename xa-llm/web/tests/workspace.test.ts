@@ -12,6 +12,7 @@ import {
   createObservations,
   modelBuckets,
   observationSource,
+  declaredSources,
   resourceGroups,
   type Configuration
 } from "@/llm/shared/observations";
@@ -186,6 +187,30 @@ describe("XA LLM model observations", () => {
       resourceGroups(["preview-chat"], rows).groups.get("preview-chat")
     ).toHaveLength(0);
   });
+  it("preserves full model IDs and flags conflicting source coordinates without merging IDs", () => {
+    const worker = (id: string, model: string) => ({
+      ...rows[0],
+      workerId: id,
+      workerProperties: {
+        "llm.hostKey": "lab",
+        "llm.providerId": "magpie",
+        "llm.replica": "1",
+        "chat.models": JSON.stringify([model])
+      }
+    });
+    const full = "google/models/gemini-flash-lite-latest";
+    const a = worker("first", full),
+      b = worker("second", "bad//id");
+    const groups = declaredSources([a, b, a, rows[1]]);
+    expect(groups).toHaveLength(2);
+    expect(groups[0].rows.map((r) => r.workerId)).toEqual(["first", "second"]);
+    expect(groups[0].conflict).toBe(true);
+    expect([...groups[0].models]).toEqual([full]);
+    expect(groups[1].host).toBe("来源未知");
+    for (const bad of ["a/", "/a", "a/../b", "./b", "a?b", "a#b", "a".repeat(129)]) {
+      expect(resourceGroups([bad], [worker("id", bad)]).other).toHaveLength(1);
+    }
+  });
   it("counts shared Workers once globally and includes all matching buckets", () => {
     const shared = {
       ...rows[0],
@@ -321,6 +346,14 @@ it("serves four independent tabs, keeps duplicate candidates and reads configura
   expect(host.querySelectorAll(".model-detail tbody tr")).toHaveLength(4);
   expect(host.textContent).toContain("Unknown");
   expect(host.textContent).toContain("Recovery");
+  expect(api.pool).not.toHaveBeenCalled();
+  const sourceButton = host.querySelectorAll<HTMLButtonElement>(
+    ".resource-toggle button"
+  )[1]!;
+  sourceButton.click();
+  await nextTick();
+  expect(host.textContent).toContain("来源未知");
+  expect(host.querySelectorAll(".source-group tbody tr")).toHaveLength(6);
   expect(api.pool).not.toHaveBeenCalled();
   await router.push("/llm?view=scheduling");
   await vi.waitFor(() => expect(host.textContent).toContain("opaque"));

@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(ROOT / "xa-llm/worker-host/packaging"))
 import chat_host_release as kit
 from archives import runtime_inputs, verified_runtime
-from run_provider_proof import ReferenceChat, await_ready, live_cases, deployed_application
+from run_provider_proof import ReferenceChat, await_ready, live_cases, deployed_application, gateway_only, shared_hosts
 import anthropic
 
 
@@ -47,7 +47,7 @@ def installed_proof(a, installed, manifest):
                 credential=work/"provider.key"; credential.write_text(supplier + "\n", encoding="utf-8")
                 credential.chmod(0o600)
                 try:
-                    admin("/usr/bin/python3",installed/"install.py","--assets",a.assets.resolve(),"--runtime",gate.worker_url,
+                    admin("/usr/bin/python3",installed/"reference/install.py","--assets",a.assets.resolve(),"--runtime",gate.worker_url,
                           "--host-key","standalone-release","--provider-access-key-file",credential)
                     def private_read(path):
                         return subprocess.check_output(["sudo", "-n", "cat", path])
@@ -104,33 +104,69 @@ def installed_proof(a, installed, manifest):
 
 
 def consume(a):
-    a.output.mkdir(parents=True, exist_ok=False)
+    standalone = a.phase == "standalone"
+    a.output.mkdir(parents=True, exist_ok=not standalone)
     diagnostics = a.output / "dual"
-    diagnostics.mkdir()
-    # Input checks may fail before the installer can record its own stage.
+    diagnostics.mkdir(exist_ok=not standalone)
     (diagnostics / "summary.json").write_bytes(kit.encoded({"passed": False, "stage": "verify-release-assets"}) + b"\n")
-    archive=a.assets/kit.host_name(a.version)
+    archive = a.assets / kit.host_name(a.version)
+    archive_hash = kit.file_hash(archive)
+    kit.need(archive.with_name(archive.name + ".sha256").read_text().strip() ==
+             f"{archive_hash}  {archive.name}", "Host sidecar differs")
     m=kit.inspect_kit(archive,a.version,a.commit)
     source=json.loads(a.receipt.read_text())
     kit.need(source["passed"] and source["gitCommit"]==a.commit and
              (source["producerAttempt"],source["archiveSha256"])==(m["proof"]["previewAttempt"],m["proof"]["previewSha256"])
              and (a.run_id,a.producer_attempt)==(m["proof"]["runId"],m["proof"]["producerAttempt"]), "Preview or Producer differs")
-    with zipfile.ZipFile(archive) as z:z.extractall(a.output)
-    installed=a.output/archive.stem
-    for n in ("llm-worker.jar","worker.example.json"):
-        kit.need(kit.file_hash(a.preview_root/"chat-worker"/n)==m["sha256"][n],"Host and consumed Preview bytes differ")
-    hashes={archive.name:kit.file_hash(archive)}; ids={}
+    installed = a.output / archive.stem
+    if standalone:
+        with zipfile.ZipFile(archive) as z:
+            z.extractall(a.output)
+    for n, expected in m["sha256"].items():
+        kit.need(kit.file_hash(installed / n) == expected, "Host kit changed between phases")
+    for n, target in (("llm-worker.jar", "llm-worker.jar"), ("worker.example.json", "reference/worker.example.json")):
+        kit.need(kit.file_hash(a.preview_root / "chat-worker" / n) == m["sha256"][target],
+                 "Host and consumed Preview bytes differ")
+    evidence = a.output / "standalone.json"
+    identity = dict(archiveSha256=archive_hash, jarSha256=m["sha256"]["llm-worker.jar"], proof=m["proof"],
+                    anthropicSdk=anthropic.__version__, gitCommit=a.commit, version=a.version)
+    if standalone:
+        kit.need(not any((a.assets / im["asset"]).exists() for im in m["images"].values()),
+                 "Standalone phase must precede image download")
+        proof = dict(identity, gatewayOnly={"redis": {}})
+        a.candidate_host = installed
+        a.messages_fixture = True
+        with tempfile.TemporaryDirectory(prefix="independent-host-") as tmp:
+            work = Path(tmp)
+            runtime = verified_runtime(a, work / "runtime")
+            gateway_only(a, work / "gateway", proof["gatewayOnly"], runtime)
+            proof["sharedCapacity"] = shared_hosts(a, work, proof, runtime)
+        kit.need(proof["gatewayOnly"]["hostJarSha256"] == identity["jarSha256"] and
+                 proof["sharedCapacity"]["offlineCheck"] and proof["sharedCapacity"]["sourcesVerified"],
+                 "Missing independent Host evidence")
+        proof.update(passed=True, stage="complete")
+        evidence.write_bytes(kit.encoded(proof) + b"\n")
+        return
+    independent = json.loads(evidence.read_text())
+    kit.need(independent["passed"] and all(independent[k] == v for k, v in identity.items()),
+             "Standalone consumer used another Host")
+    hashes = {archive.name: archive_hash}
     for key,im in m["images"].items():
         path=a.assets/im["asset"]
         kit.verify_image(path,im)
+        kit.need(path.with_name(path.name + ".sha256").read_text().strip() ==
+                 f"{im['sha256']}  {path.name}", "Provider sidecar differs")
         kit.need(subprocess.run(["docker","image","inspect",im["tag"]],capture_output=True).returncode!=0,
                  "Release proof must load into a fresh store")
         hashes[path.name]=im["sha256"]
     proof=installed_proof(a,installed,m)
+    kit.need(proof["runtime"] == independent["gatewayOnly"]["runtime"] == independent["sharedCapacity"]["runtime"],
+             "Runtime differs across independent and reference phases")
     kit.need(proof["runtime"]["producerAttempt"] == source["hostBuild"]["sdkProducerAttempt"],
              "Runtime and SDK came from different candidate producers")
     ids={k:proof["providers"][model]["imageId"] for k,(model,_,_) in kit.MODELS.items()}
     result=dict(passed=True,gitCommit=a.commit,version=a.version,files=hashes,proof=m["proof"],
+                standaloneSha256=kit.file_hash(evidence),
                 jarSha256=proof["hostJarSha256"],images=ids,hostBuild=source["hostBuild"],
                 runtime=proof["runtime"],anthropicSdk=anthropic.__version__)
     (a.output/"release-proof.json").write_bytes(kit.encoded(result)+b"\n")
@@ -139,6 +175,7 @@ def consume(a):
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
     runtime_inputs(p)
+    p.add_argument("--phase",choices=("standalone","reference"),required=True)
     for k in ("assets","output","preview-root","receipt","gateway-fixture"):p.add_argument("--"+k,type=Path,required=True)
     for k in ("version","commit"):p.add_argument("--"+k,required=True)
     for k in ("producer-attempt","run-id"):p.add_argument("--"+k,type=int,required=True)

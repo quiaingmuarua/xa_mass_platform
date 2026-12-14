@@ -186,7 +186,17 @@ function parseModels(value: unknown): string[] {
       !Array.isArray(ids) ||
       !ids.length ||
       ids.length > 100 ||
-      !ids.every((id) => typeof id === "string" && /^[a-zA-Z0-9_.-]{1,128}$/.test(id))
+      !ids.every(
+        (id) =>
+          typeof id === "string" &&
+          id.length <= 128 &&
+          id
+            .split("/")
+            .every(
+              (part: string) =>
+                part !== "." && part !== ".." && /^[a-zA-Z0-9_.-]+$/.test(part)
+            )
+      )
     )
       return [];
     return [...new Set<string>(ids)];
@@ -209,6 +219,54 @@ export function resourceGroups(models: string[], workers: WorkerView[]) {
     if (!ids.length || ids.some((id) => !groups.has(id))) other.push(worker);
   }
   return { groups, other, unique };
+}
+
+export function declaredSources(workers: WorkerView[]) {
+  interface Source {
+    host: string;
+    provider: string;
+    rows: WorkerView[];
+    replicas: Map<string, number>;
+    models: Set<string>;
+  }
+  const grouped = new Map<string, Source>();
+  for (const worker of new Map(workers.map((w) => [w.workerId, w])).values()) {
+    const fields = worker.workerProperties;
+    const host = fields["llm.hostKey"],
+      provider = fields["llm.providerId"],
+      ordinal = fields["llm.replica"];
+    const known =
+      typeof host === "string" &&
+      host.trim() &&
+      typeof provider === "string" &&
+      provider.trim() &&
+      typeof ordinal === "string" &&
+      /^[1-9][0-9]*$/.test(ordinal);
+    const key = known ? JSON.stringify([host, provider]) : "";
+    let source = grouped.get(key);
+    if (!source) {
+      source = {
+        host: known ? String(host) : "来源未知",
+        provider: known ? String(provider) : "",
+        rows: [],
+        replicas: new Map(),
+        models: new Set()
+      };
+      grouped.set(key, source);
+    }
+    source.rows.push(worker);
+    for (const model of workerModels(worker)) source.models.add(model);
+    if (known)
+      source.replicas.set(
+        String(ordinal),
+        (source.replicas.get(String(ordinal)) ?? 0) + 1
+      );
+  }
+  return Array.from(grouped, ([key, value]) => ({
+    key,
+    ...value,
+    conflict: Array.from(value.replicas.values()).some((n) => n > 1)
+  }));
 }
 
 export function modelBuckets(pool: WorkerPoolObserveResponse, model: Model) {

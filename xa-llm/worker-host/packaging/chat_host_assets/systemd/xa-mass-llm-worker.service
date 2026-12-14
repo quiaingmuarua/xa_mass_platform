@@ -1,7 +1,7 @@
 [Unit]
-Description=XA Mass standalone reference Chat Worker Host
-Wants=network-online.target docker.service
-After=network-online.target docker.service
+Description=XA Mass LLM Worker Host
+Wants=network-online.target
+After=network-online.target
 
 [Service]
 User=xa-mass-llm

@@ -198,14 +198,15 @@ def standard_runtime(args, work, markers, proof, runtime):
     admin_key = "xak_" + secrets.token_urlsafe(32)
     basic = ("example", secrets.token_hex(24))
     settings = configure(root, work, admin_key)
-    models = [("qwen3-0.6b", 2), ("qwen3-1.7b", 1)]
-    if getattr(args, "messages_fixture", False) or getattr(args, "messages_go_key_file", None):
-        if getattr(args, "shared_capacity", False):
-            models = [("model-a", 2), ("model-b", 3), ("model-c", 1)]
-        elif getattr(args, "gateway_only", False):
-            models = [("claude-haiku-5-5", 1)]
-        else:
-            models.append(("claude-haiku-5-5", 1))
+    models = getattr(args, "model_targets", None)
+    reference = [("qwen3-0.6b", 2), ("qwen3-1.7b", 1)]
+    if models is None and (getattr(args, "messages_fixture", False) or getattr(args, "messages_go_key_file", None)):
+        from messages_proof import FIXTURE_MODEL, MODEL
+        remote = FIXTURE_MODEL if getattr(args, "messages_fixture", False) else MODEL
+        models = [*reference, (remote, 1)]
+    if models is None:
+        models = reference
+    else:
         settings.extend(["--xa.mass.scenarios.llm.default-model=" + models[0][0],
                          "--xa.mass.kernel-pacer.execution-lease-by-group.chat-workers=60s"])
         for i, (model, count) in enumerate(models):

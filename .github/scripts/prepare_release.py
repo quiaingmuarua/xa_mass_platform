@@ -181,6 +181,7 @@ def find_run(repository: str, commit: str) -> tuple[dict, list[str]]:
     require_artifact(artifacts, f"xa-mass-chat-reference-deploy-{chat_attempt}")
     require_artifact(artifacts, f"xa-mass-chat-release-proof-{consumer_attempt}")
     require_artifact(artifacts, f"xa-mass-scenario-preview-{preview_attempt}")
+    require_artifact(artifacts, f"xa-mass-llm-worker-host-{chat_attempt}")
     require_artifact(artifacts, f"distribution-candidate-{attempt}")
     return dict(run, chat_producer_attempt=chat_attempt, runtime_producer_attempt=attempt,
                 chat_consumer_attempt=consumer_attempt, preview_producer_attempt=preview_attempt,
@@ -201,6 +202,10 @@ def chat_evidence(repository, run, version, commit):
         gh("run","download",str(run["id"]),"--repo",repository,"--name",
            f"xa-mass-chat-release-proof-{run['chat_consumer_attempt']}","--dir",tmp)
         evidence=json.loads((Path(tmp)/"release-proof.json").read_text())
+        standalone_file = Path(tmp) / "standalone.json"
+        require(standalone_file.is_file() and digest(standalone_file) == evidence.get("standaloneSha256"),
+                "Missing or changed independent Host evidence")
+        standalone = json.loads(standalone_file.read_text())
         gh("run","download",str(run["id"]),"--repo",repository,"--name",
            f"distribution-candidate-{run['runtime_producer_attempt']}","--dir",tmp)
         candidate = json.loads((Path(tmp) / "candidate.json").read_text())
@@ -222,6 +227,17 @@ def chat_evidence(repository, run, version, commit):
             (run["id"],run["chat_producer_attempt"],run["preview_producer_attempt"]) and
             set(evidence["files"])==expected and all(re.fullmatch(r"[a-f0-9]{64}",h) for h in evidence["files"].values()),
             "Release Chat consumer proof differs from selected assets or original attempts")
+    independent = standalone.get("gatewayOnly", {})
+    shared = standalone.get("sharedCapacity", {})
+    require(standalone.get("passed") is True and independent.get("passed") is True and shared.get("passed") is True
+            and shared.get("offlineCheck") is True and shared.get("sourcesVerified") is True
+            and independent.get("messages", {}).get("toolRoundTrip") is True
+            and standalone.get("gitCommit") == commit and standalone.get("version") == version
+            and standalone.get("proof") == proof and standalone.get("anthropicSdk") == evidence["anthropicSdk"]
+            and standalone.get("archiveSha256") == evidence["files"][chat.host_name(version)]
+            and standalone.get("jarSha256") == independent.get("hostJarSha256") == evidence["jarSha256"]
+            and shared.get("runtime") == independent.get("runtime") == runtime,
+            "Independent Host proof differs from reference consumption")
     return evidence
 
 
@@ -236,8 +252,9 @@ def promote_host(repository, run, version, commit, output, runtime, sdk):
             "Promoted Runtime or SDK differs from installed Chat evidence")
     assets = []
     with tempfile.TemporaryDirectory(prefix="chat-assets-", dir=output) as tmp:
-        gh("run", "download", str(run["id"]), "--repo", repository, "--name",
-           f"xa-mass-chat-release-{run['chat_producer_attempt']}", "--dir", tmp)
+        for asset in ("xa-mass-llm-worker-host", "xa-mass-chat-release"):
+            gh("run", "download", str(run["id"]), "--repo", repository, "--name",
+               f"{asset}-{run['chat_producer_attempt']}", "--dir", tmp)
         for name, h in evidence["files"].items():
             p = Path(tmp) / name
             require(p.is_file() and p.stat().st_size < chat.LIMIT and digest(p) == h and

@@ -324,6 +324,15 @@ physical effects. State and permission edge cases remain Android Host tests.
 
 ## chat_provider
 
+- **Standalone consumption.** The [release consumer](../../xa-llm/acceptance/README.md#released-host)
+  checks the Host-only ZIP and checksum before downloading Qwen images. The
+  candidate JAR must pass the offline check and report its declared Host,
+  Provider and replica. A controlled origin exercises qualified IDs and a
+  distinct reported model name. The release helper checks the independent
+  receipt hash and the same Runtime and JAR across both phases. No outside
+  inference credential is used in automation.
+
+
 - **Overlapping supply.** The [two-Host case](../../xa-llm/acceptance/README.md#shared-capacity)
   in the standard Runtime fixture uses two independent JVMs and controlled HTTPS
   origins. It checks three distinct verified Workers, model-specific dispatch,

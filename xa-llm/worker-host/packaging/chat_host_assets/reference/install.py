@@ -12,7 +12,7 @@ import tarfile
 import tempfile
 from urllib.parse import urlsplit
 
-HERE = Path(__file__).resolve().parent
+HERE = Path(__file__).resolve().parent.parent
 OPT = Path("/opt/xa-mass-llm-worker")
 ETC = Path("/etc/xa-mass-llm-worker")
 SERVICE = "xa-mass-llm-worker.service"
@@ -142,13 +142,13 @@ def install(args):
         raise ValueError("Java 21 is required")
     command("docker","info","--format","{{.ServerVersion}}"); command("docker","compose","version")
     cfg_file = ETC / "worker.json"
-    example = raw(HERE/"worker.example.json")
+    example = raw(HERE/"reference/worker.example.json")
     first = not cfg_file.exists()
     config = configuration(example, None if first else raw(cfg_file), args.runtime, args.host_key,
                            provider=args.provider_access_key_file is not None)
     cred, credential = runtime_credential(config, first=first, basic_file=args.gateway_credential_file,
                                           provider_file=args.provider_access_key_file)
-    compose = raw(HERE/"compose.json")
+    compose = raw(HERE/"reference/compose.json")
     for id_, service in compose["services"].items():
         p = config["providers"][id_]; uri = urlsplit(p["endpoint"])
         if "model" in p:

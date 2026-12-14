@@ -713,7 +713,8 @@ traces each producer and the independent Chat release consumer to their original
 The [tag workflow](.github/workflows/release-server-runtime.yml) prepares a
 Draft Release with those exact Runtime, Worker SDK, Worker Simulator and LLM Worker Host ZIPs,
 the two fixed Provider image archives and a SHA256 sidecar for each asset. Publication follows
-consumer acceptance. Installing the Worker on a separate machine uses only the Host ZIP and the two images.
+consumer acceptance. A remote-provider Host needs only the Host ZIP, checksum, private configuration
+and Java 21. The Qwen reference installation additionally consumes both images.
 
 CI does not retry failed proofs. Evidence artifacts contain IDs, relation sets,
 counts, state timelines and process logs, never full Worker payloads,
