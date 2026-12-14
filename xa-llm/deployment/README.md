@@ -1,7 +1,7 @@
 # XA LLM on a shared XA Mass Runtime
 
 Use two independently installed components. The platform runs one Server JVM with
-the Console, Chat API and Worker Adapter. A separate machine runs the Java Host
+the Console, Messages API and Worker Adapter. A separate machine runs the Java Host
 and two loopback model containers. It connects directly to the platform Worker
 origin for HTTPS Prepare and WSS. The model ports need no public ingress.
 
@@ -16,7 +16,7 @@ outside the extraction. The commands below run from the extracted Runtime root.
    paths, and supply the existing Messages and Batch Checks configuration.
    Keep the existing Redis scope, data paths and other groups on upgrades.
 2. Copy the XA LLM overlay and add the Chat group to the group initializer.
-   The overlay owns `scenarios.chat`, `chat-model-target`, the `chat-workers`
+   The overlay owns `scenarios.llm`, `chat-model-target`, the `chat-workers`
    target binding and the Provider group. Stop if your base already defines any of
    these with conflicting values. The public URI must point to the shared
    `runtime-websocket` Adapter on the same Worker origin as Prepare.
@@ -71,7 +71,7 @@ Redis URL through `XA_MASS_REDIS_URL`. Run one Pacer per scope. The Runtime
 starts even when the Host is offline. Sign in through the existing Console.
 Give the consumer `chat.use` and Project `chat`. Grant the supply user
 `workerProvider` without Project grants. Issue separate keys using XA Mass.
-Use the Console origin for `/llm`, `/chat`, `/api/v1/me` and `/api/v1/chat/**`.
+Use the Console origin for `/llm`, `/chat`, `/api/v1/me` and `/api/v1/llm/**`.
 Open `/llm` for model resources. The [observation views](../README.md#console-workspace) additionally require `runtime.view`.
 The configured model catalog alone cannot establish current capacity.
 
@@ -95,29 +95,30 @@ configuration, Qwen3 0.6B on 127.0.0.1:8080 with two slots and 1.7B on
 127.0.0.1:8081 with one. It needs no Redis access or Runtime installation.
 
 Match the three IDs in `/run/xa-mass-llm-worker/status.json` to the Runtime's
-verified connections and model properties. Use `xa-llm infer --model qwen3-0.6b
---prompt "Hello" --trace` with the consumer key, then repeat for 1.7B.
-Check the bound ID, stream terminal and the selected model's inference counters.
-On restart keep the same user, Host key, provider IDs and replica order.
+verified connections and model properties. Use the official Anthropic SDK to
+send one request per declared model, then compare Worker IDs and provider metrics.
 
 ## Native Messages
 
-On a shared Runtime keep the model-targeted reference overlay above. Merge these
-additional fields into the same configuration. The default Messages model list
-is empty (endpoint disabled). The model list is comma-separated, disjoint from
-the Playground IDs. The integer refill count applies to each configured model.
-Keep this service Channel's declaration stable within a Redis scope.
+Use `xa.mass.scenarios.llm` in the supplied overlay. The local example declares
+two Qwen models. For a Gateway without local containers replace that list entirely
+with the HTTPS models and run the JAR directly. A mixed deployment uses the union
+of the declarations. Each model appears exactly once with a refill count of 1–1000.
+The default must be in the list. Keep the RPC Channel declaration stable in a
+scope. Changing it requires explicit reassembly. Do not start a new Host against
+the previous inference protocol. Migrate existing endpoint paths explicitly and
+keep Worker keys and credential modes intact.
 
 ```yaml
 xa:
   mass:
     scenarios:
-      chat:
+      llm:
         enabled: true
-        reference-workload: true
-        messages:
-          models: claude-haiku-5-5
-          refill-count: 1
+        default-model: claude-haiku-5-5
+        models:
+          - id: claude-haiku-5-5
+            refill-count: 1
     kernel-pacer:
       execution-lease-by-group:
         chat-workers: 60s
@@ -143,7 +144,6 @@ configuration. No model container or upstream health endpoint is required.
   "statusFile": "./worker-status.json",
   "providers": {
     "opencode-go": {
-      "protocol": "anthropic-messages",
       "endpoint": "https://opencode.ai/inference/go/anthropic/v1/messages",
       "model": "claude-haiku-5-5",
       "apiKeyFile": "./upstream.key",

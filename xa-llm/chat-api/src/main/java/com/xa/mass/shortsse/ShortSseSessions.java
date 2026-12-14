@@ -1,6 +1,5 @@
 package com.xa.mass.shortsse;
 
-import com.fasterxml.jackson.annotation.JsonInclude;
 import com.xa.mass.kernel.delivery.ResultContextCodec;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -8,10 +7,8 @@ import java.security.NoSuchAlgorithmException;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -50,15 +47,11 @@ public final class ShortSseSessions implements ExecutionStreamIngress, AutoClose
         if (calls.containsKey(session.callId)) throw new ResponseStatusException(HttpStatus.CONFLICT);
         if (reservations.size() >= MAX_CALLS) throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS);
         session.privateInput = privateInput;
-        session.messages = privateInput != null && privateInput.containsKey("messagesBody");
+        session.messages = privateInput != null;
         if (session.messages) session.deadline = session.started + TimeUnit.SECONDS.toNanos(5);
         reservations.add(session);
         calls.put(session.callId, session);
         tokens.put(session.token, session);
-        if (privateInput != null) {
-            session.traceStages = new HashSet<>();
-            session.trace("admitted", null, null, null);
-        }
     }
 
     @Override
@@ -76,7 +69,6 @@ public final class ShortSseSessions implements ExecutionStreamIngress, AutoClose
         session.workerId = workerId;
         long executionDeadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(remainingMillis);
         session.deadline = session.messages ? executionDeadline : Math.min(session.deadline, executionDeadline);
-        session.trace("worker_bound", null, null, null);
         return session;
     }
 
@@ -115,10 +107,7 @@ public final class ShortSseSessions implements ExecutionStreamIngress, AutoClose
         active.forEach(session -> session.failed("shutdown"));
     }
 
-    sealed interface Frame permits Data, Trace {}
-    record Data(long seq, String data, int charge) implements Frame {}
-    @JsonInclude(JsonInclude.Include.NON_NULL)
-    record Trace(String stage, long atMs, String workerId, String provider, Integer status, String cause) implements Frame {}
+    record Data(long seq, String data, int charge) {}
     record Receipt(String streamId, long lastSeq, long bytes, String sha256) {}
     record Completion(long lastSeq, long bytes, String sha256, String workerId) {}
     private static final Runnable NOTHING = () -> {};
@@ -129,12 +118,11 @@ public final class ShortSseSessions implements ExecutionStreamIngress, AutoClose
         final String taskId;
         final String messageId = UUID.randomUUID().toString();
         final String token = UUID.randomUUID().toString();
-        private final ArrayDeque<Frame> pending = new ArrayDeque<>();
+        private final ArrayDeque<Data> pending = new ArrayDeque<>();
         private final MessageDigest digest;
         private final long started = System.nanoTime();
         private long deadline = started + TimeUnit.SECONDS.toNanos(10);
         private long sequence, bytes, charge, writing, written;
-        private Set<String> traceStages;
         private Control control;
         private String workerId, failure;
         private boolean messages, finished, interruptedWrite;
@@ -173,23 +161,8 @@ public final class ShortSseSessions implements ExecutionStreamIngress, AutoClose
 
         boolean expired() { return System.nanoTime() - deadline >= 0; }
 
-        @Override
-        public void workerTrace(String stage, String provider, Integer status, String cause) {
-            synchronized (ShortSseSessions.this) {
-                if (!finished && !expired() && sealedDigest == null && control != null) {
-                    trace(stage, provider, status, cause);
-                }
-            }
-        }
-
-        /** One bounded slot per Chat milestone, independent of the text buffer and receipt. */
-        private void trace(String stage, String provider, Integer status, String cause) {
-            if (traceStages == null || traceStages.contains("worker_failure")
-                    || (stage.equals("upstream_started") && traceStages.contains("upstream_response"))
-                    || !traceStages.add(stage)) return;
-            pending.addLast(new Trace(stage, TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started),
-                    workerId, provider, status, cause));
-            ShortSseSessions.this.notifyAll();
+        String boundWorker() {
+            synchronized (ShortSseSessions.this) { return workerId; }
         }
 
         @Override
@@ -240,11 +213,11 @@ public final class ShortSseSessions implements ExecutionStreamIngress, AutoClose
         }
 
         /** Counts the frame as pending until the HTTP write has actually flushed. */
-        Frame next() throws InterruptedException {
+        Data next() throws InterruptedException {
             synchronized (ShortSseSessions.this) {
                 while (!finished && pending.isEmpty() && !allWritten()) ShortSseSessions.this.wait();
-                Frame next = pending.pollFirst();
-                if (next instanceof Data data) writing = data.charge();
+                Data next = pending.pollFirst();
+                if (next != null) writing = next.charge();
                 return next;
             }
         }
@@ -313,8 +286,7 @@ public final class ShortSseSessions implements ExecutionStreamIngress, AutoClose
             calls.remove(callId, this);
             tokens.remove(token, this);
             privateInput = null;
-            // The writer can still report observed milestones before an error. Discard undelivered text.
-            pending.removeIf(Data.class::isInstance);
+            pending.clear();
             // A blocked write retains its frame until the writer actually exits.
             queued -= charge - writing;
             charge = writing;

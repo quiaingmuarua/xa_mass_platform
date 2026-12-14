@@ -19,7 +19,8 @@ ALIASES = {"alpha": "qwen3-0.6b", "beta": "qwen3-0.6b", "gamma": "qwen3-1.7b"}
 GROUP = "chat-workers"
 RUNTIME_OVERRIDES = {
     "xa": {"mass": {
-        "scenarios": {"chat": {"enabled": True, "reference-workload": True}},
+        "scenarios": {"llm": {"enabled": True, "default-model": "qwen3-0.6b",
+                    "models": [{"id": "qwen3-0.6b", "refill-count": 2}, {"id": "qwen3-1.7b", "refill-count": 1}]}},
         "users": {"role-permission-grants-json": '{"admin":["chat.use"]}'},
         "worker-assembly": {"target-pools": {
             "pools": {"chat-model-target": {

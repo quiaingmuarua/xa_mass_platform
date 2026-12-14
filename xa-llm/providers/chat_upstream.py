@@ -14,6 +14,7 @@ import sys
 import tempfile
 import threading
 import time
+import uuid
 
 
 def digest(text):
@@ -58,7 +59,7 @@ class Upstream(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_POST(self):
-        if self.path != "/v1/chat/completions":
+        if self.path.partition("?")[0] != "/v1/messages":
             self.send_error(404)
             return
         supplied = self.headers.get("Authorization", "").encode()
@@ -73,7 +74,7 @@ class Upstream(BaseHTTPRequestHandler):
                 raise ValueError()
             body = json.loads(self.rfile.read(length))
             messages = body["messages"]
-            if (body.get("model") != self.server.model or body.get("stream") is not True
+            if (body.get("model") != self.server.model or not isinstance(body.get("stream", False), bool)
                     or not isinstance(messages, list) or not 1 <= len(messages) <= 17
                     or not all(isinstance(m, dict) and m.get("role") in ("user", "assistant")
                                and isinstance(m.get("content"), str) for m in messages)
@@ -110,11 +111,24 @@ class Upstream(BaseHTTPRequestHandler):
             self.wfile.write(json.dumps({"error": {"message": plan["error"]}}, ensure_ascii=False).encode())
             return
         reply = plan.get("reply", answer(messages))
+        message = dict(id="msg_" + uuid.uuid4().hex, type="message", role="assistant", model=self.server.model,
+                       content=[], stop_reason=None, stop_sequence=None, usage=dict(input_tokens=1, output_tokens=0))
+        if not body.get("stream"):
+            message.update(content=[dict(type="text", text=reply)], stop_reason="end_turn")
+            message["usage"]["output_tokens"] = 1
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(json.dumps(message).encode())
+            observed("completed")
+            return
         split = max(1, len(reply) // 2)
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream; charset=utf-8")
         self.end_headers()
         try:
+            self.event("message_start", message=message)
+            self.event("content_block_start", index=0, content_block=dict(type="text", text=""))
             self.delta(reply[:split])
             observed("first")
             if plan.get("holdAfterFirst"):
@@ -127,7 +141,7 @@ class Upstream(BaseHTTPRequestHandler):
                         observed("cancelled")
                         return
                     if plan.get("continueWriting"):
-                        self.delta("…")
+                        self.event("ping")
             else:
                 time.sleep(.12)
             if plan.get("truncate"):
@@ -135,15 +149,20 @@ class Upstream(BaseHTTPRequestHandler):
                 return
             if reply[split:]:
                 self.delta(reply[split:])
-            self.wfile.write(b"data: [DONE]\n\n")
+            self.event("content_block_stop", index=0)
+            self.event("message_delta", delta=dict(stop_reason="end_turn", stop_sequence=None), usage=dict(output_tokens=1))
+            self.event("message_stop")
             self.wfile.flush()
             observed("completed")
         except (BrokenPipeError, ConnectionResetError):
             observed("cancelled")
 
     def delta(self, text):
-        payload = {"choices": [{"index": 0, "delta": {"content": text}}]}
-        self.wfile.write(("data: " + json.dumps(payload, ensure_ascii=False) + "\n\n").encode("utf-8"))
+        self.event("content_block_delta", index=0, delta=dict(type="text_delta", text=text))
+
+    def event(self, kind, **fields):
+        payload = json.dumps(dict(type=kind, **fields), ensure_ascii=False)
+        self.wfile.write(f"event: {kind}\ndata: {payload}\n\n".encode())
         self.wfile.flush()
 
 

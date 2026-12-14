@@ -37,9 +37,7 @@ const dimensions = computed(
       </div>
       <div>
         <dt>工作模式</dt>
-        <dd>
-          {{ config.mode === "reference" ? "模型精确匹配" : "单模型 · Any Pool" }}
-        </dd>
+        <dd>模型精确匹配 · Messages</dd>
       </div>
       <div>
         <dt>默认模型</dt>

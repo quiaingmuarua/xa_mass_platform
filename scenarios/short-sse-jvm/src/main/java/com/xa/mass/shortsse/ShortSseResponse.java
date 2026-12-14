@@ -36,7 +36,6 @@ final class ShortSseResponse {
         while (true) {
             try {
                 switch (session.next()) {
-                    case ShortSseSessions.Trace trace -> event(response, "trace", trace);
                     case ShortSseSessions.Data data -> {
                         boolean flushed = false;
                         try {

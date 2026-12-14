@@ -27,13 +27,15 @@ final class MessagesResponse {
     void write(ShortSseSessions.Session session, boolean streaming, String model) throws IOException {
         session.writerStarted();
         try {
+            boolean first = true;
             while (true) {
-                var frame = session.next();
-                if (frame == null) break;
-                if (frame instanceof ShortSseSessions.Trace trace && trace.stage().equals("worker_bound")) {
-                    response.setHeader("X-XA-Worker-Id", trace.workerId());
+                var data = session.next();
+                if (first) {
+                    String worker = session.boundWorker();
+                    if (worker != null) response.setHeader("X-XA-Worker-Id", worker);
+                    first = false;
                 }
-                if (!(frame instanceof ShortSseSessions.Data data)) continue;
+                if (data == null) break;
                 if (data.seq() == 1) {
                     var meta = mapper.readTree(data.data());
                     status = meta.path("status").asInt();

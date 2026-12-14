@@ -1,49 +1,28 @@
-# Chat Reference Workload proof
+# XA LLM acceptance
 
-The consumer is the [installed Python package](../client/README.md). Pass `--client-wheel`
-to select a wheel or let the local runner build one with pip. Each run installs it in
-a fresh virtual environment. The single-model case uses the CLI from a temporary directory
-with only that environment on PATH. Dual-model cases use its Python API. Proof setup issues
-temporary operator keys in the isolated Runtime. The controlled case checks invalid keys,
-missing Project grants and an attempted Stop by another authorized user. Administrative
-calls are reserved for setup, resource observation and fault injection.
-
-CI builds the wheel once in Chat Provider. The complete manual Chat Release Consumer downloads
-it from the original producer attempt and checks its digest before installation. Compare the
-`client.version` and `client.wheelSha256` fields in each summary. The wheel is a CI artifact.
-It is excluded from Host release assets.
-
-The Chat Provider lane consumes the verified Scenario Preview ZIP. One HTTP/SSE run uses two
-controlled upstreams to observe model-qualified Worker selection, cross-Worker conversation history,
-and cancellation while another turn continues. The same HTTP stream verifies Worker binding and
-Provider evidence for HTTP 503, an upstream EOF after partial output, a turn that ends before
-binding and a connection failure. A second run requires the pinned 0.6B Provider to
-emit text and `[DONE]`, then uses prompt counters to check two scheduled CLI turns
-separated by 6.5 seconds. The runner checks a `complete` event against the delivered UTF-8 text and the applicable
-Worker ID. A `deadline` or `upstream_failed` event after observed inference is recorded as incomplete.
-
-The Redis command witness starts before each Runtime. Its transient Lua control and final
-ordered fence check the observation of the synthetic Chat input and test credential. The
-summary contains the installed client identity, model image ID, observed trace stages, terminal verdict, counts and timings. In CI it
-is uploaded with the receipt for the verified Preview ZIP. Each run cleans its private
-processes, containers and temporary Redis scope.
+Install `-r xa-llm/acceptance/requirements.txt` with pip. All inference calls use
+the pinned official Anthropic SDK with automatic retries disabled. Check the
+`anthropicSdk` value and the original candidate identities in summaries.
+The reference runner exercises a controlled origin and actual local inference,
+with isolated Redis and a transient positive control for private input markers.
+It verifies model-qualified Workers against Runtime properties independently
+of the SDK. No user credentials or real external traffic are used in CI.
 
 ## Single-replica recovery
 
 Read `executionRecovery` in the controlled and dual-model summaries. The only
 eligible 1.7B Worker is gamma. Each controlled case immediately submits a new
-turn after explicit Stop, HTTP reader departure, completion, HTTP 503 or truncated
-output. A four-second bound from original submission to fresh binding separates
+request after HTTP reader departure, completion, HTTP 503 or truncated
+output. A four-second bound from original submission to the next verified response separates
 this experiment from the usual five-second expiry. Verify the same Worker,
 independent output and one upstream request per turn. A closed reader cannot
 observe a terminal. The [Short SSE test](../../scenarios/short-sse-jvm/README.md)
 separately gates Handler exit and compares against the actual Command deadline.
 
-The real-model case cancels once on first data and records the actual terminal,
-observed Provider idle, counter deltas and next binding. `completion_won` means
-the original turn completed before cancellation took effect. The timing fields
-are measured from the first submission on the caller's monotonic clock. Observed
-upstream closure or idle includes sampling latency and does not timestamp a lease release.
+The real-model case closes its SDK reader on first text and independently checks
+Provider activity, idle state and subsequent execution. A client close is recorded
+as `closed`, without inferring the unseen upstream terminal. The recorded latency
+includes observation time and does not timestamp a lease release.
 
 ## Provider HTTP connections
 
@@ -52,7 +31,7 @@ check separate connections against a keep-alive server, count requests after a l
 and cancel one call while a second replica on the same client finishes. These tests cover
 connection identity and absence of replay. The real Provider's prompt counter only measures work.
 
-The single-model summary retains the initial CLI turn in `chat` and the second in
+The single-model summary retains the initial SDK call in `chat` and the second in
 `providerIdleGaps["qwen3-0.6b"]`. The local dual-model run and Chat Release Consumer
 exercise eight additional short turns per model before stopping Provider A. They use the
 same Host and Providers throughout. The waits in milliseconds are
@@ -61,7 +40,7 @@ This measures the interval after the previous turn ends and the Provider becomes
 The 65-second Worker gateway idle check covers a separate connection.
 
 Read each model's `providerIdleGaps` rows in order. Compare `plannedGapMillis` and
-`actualGapMillis` with `trace.worker_bound.workerId`, observed upstream stages,
+`actualGapMillis` with `workerId`, `httpStatus`,
 `providerPromptTokens`, `firstDataMillis`, `elapsedMillis`, `chunks`, `bytes` and
 `outcome`. Missing work, misrouting, an observed transport or response failure,
 truncation or a bad receipt fails the check. An observed deadline after real inference
@@ -77,7 +56,7 @@ docker run --rm -p 127.0.0.1:8080:8080 xa-mass/chat-provider:local
 ```
 
 Once `GET http://127.0.0.1:8080/health` returns `ok`, point the Preview launcher to
-`http://127.0.0.1:8080/v1/chat/completions` with model `qwen3-0.6b`. See
+`http://127.0.0.1:8080/v1/messages` with model `qwen3-0.6b`. See
 [Preview Chat configuration](../../distribution/server/PREVIEW.md#console-chat) for the JSON file and
 `--chat-upstream-config` option.
 
@@ -118,7 +97,7 @@ python xa-llm/acceptance/run_provider_proof.py --root <preview-root> --provider-
 The real run records cold start, warmed idle memory, stream timing, exact-model inference, observed
 overlap on the shared Provider, and the effect of stopping that Provider while the Workers remain
 connected. Read `summary.json` for the measured terminal states and whether overlap was observed.
-The current five-second execution window bounds each turn.
+The default execution lease is five seconds. The mixed and HTTPS-only fixtures set 60 seconds for chat-workers.
 
 ### Standalone candidate
 
@@ -242,7 +221,7 @@ turn or all partial replies. The deployed Host is unchanged.
 ### Run the public baseline
 
 For an authorized Release Preview check, use a Python 3.11+ environment with
-`pip install ./client -r ../distribution/server/requirements-preview.txt` from
+`pip install -r acceptance/requirements.txt` from
 `xa-llm/`. Supply the temporary consumer key through `XA_MASS_API_KEY`. The
 fixed staging consumer uses HTTPS. SSH host aliases must have known host keys
 and access to the installed records and local metrics. The read-only observer
@@ -284,7 +263,7 @@ The [independent application command](../README.md#run-both-real-models-locally)
 uses the standard Runtime ZIP. PR coverage adds `standard/summary.json` beside the
 existing Preview proofs. The shared Runtime starts with a private users file,
 consumer-business inputs and the packaged XA LLM overlay. It uses the ZIP's
-Nginx renderer. Check `configurationReadOnly` for read access to the exact two-model
+Nginx renderer. Check `configurationReadOnly` for read access to the exact configured
 declaration before the first turn, denied consumer access and no RPC Task.
 The Console gateway serves `/llm`, tab URLs and the previous `/chat` entry.
 Verify `zeroWorkers`, `sharedIdentity`, the two existing catalogs,
@@ -294,7 +273,7 @@ in the business Group while all Chat turns must bind to the Provider Group.
 The controlled run stops the Host before inference, checks the other applications
 and restarts it without the status file. Compare `originalWorkerIds` to the three
 `matching` receipts. The `recovery` times record observations since Host restart
-in milliseconds for verified connections, visible properties and the first binding.
+in milliseconds for verified connections, visible properties and the first bound response.
 They do not measure recovery under repeated restarts of an active pool.
 `contention.prefixBeforeStop` requires a prefix at the HTTPS client while the
 upstream is still held. Preview keeps its separate disconnect and key rotation proofs.
@@ -306,7 +285,7 @@ The original [4.19 release](../../distribution/server/RELEASE-4.19.md) used Basi
 The `Chat Release Consumer` loads both published-format image archives on a fresh runner and
 installs the JAR with `--provider-access-key-file`. It verifies the private file permissions,
 the Host's `authenticationMode` and real dispatch to both models. The consumer's proof binds the
-asset hashes to the standard Runtime, SDK, client wheel and verified Preview Host,
+asset hashes to the standard Runtime, SDK, official client version and verified Preview Host,
 including the commit and each original producing attempt. Only the standard
 Runtime ZIP supplies the executing Server.
 Successful runs publish `xa-mass-chat-release-proof-<attempt>` for promotion.
@@ -331,23 +310,23 @@ Open `/llm` in the built-in browser against a Preview configured with both real 
 Check the [workspace](../README.md#console-workspace) with and without `runtime.view`.
 Inspect model samples, the Pool before and after a turn, and the read-only bindings.
 Choose a model, switch tabs during a turn and check the original stream on return.
-Verify `/chat` still opens the Chat tab.
+Verify `/chat` still opens the Playground tab.
 
-1. Send a short Chinese turn and observe the first visible text and terminal state. Compare a
-   `complete` event's `workerId` with the Preview's `run.json`.
+1. Send a short Chinese turn and observe the first visible text and terminal state. Compare the
+   displayed Worker ID with the Preview's `run.json`.
 2. Pause that Worker through the existing scheduling controls, send a follow-up in the same
    conversation, and compare the answer and second receipt with the first turn. Restore the paused Worker.
 3. Select Qwen3 1.7B in the same conversation and send the next turn. Check that its displayed
    model and Worker match the 1.7B execution and that the conversation history is still present.
-4. While a turn is generating, select **停止生成**. Observe the visible prefix, the Provider
+4. While a turn is generating, select **停止接收**. Observe the visible prefix, the Provider
    becoming idle at `/metrics`, and the next turn. Record any deadline with its observed outcome.
 
 ## Optional Fake browser diagnostic
 
-The older local diagnostic opens Preview in Chromium, sends turns through two independent Java Workers
+The optional local diagnostic opens Preview in Chromium, sends turns through two logical Java Workers
 and checks the credentials and context actually received by the fake HTTP model. It holds the first
-reply, switches conversations before releasing it, and verifies the returned Worker ID and output
-digest. It then pauses the first Worker and checks that the second answers the follow-up with the
+reply, switches conversations before releasing it, and verifies the returned Worker ID and expected
+text. It then pauses the first Worker and checks that the second answers the follow-up with the
 first conversation's history. The browser also exercises cancellation, an upstream error, an
 incomplete upstream response, route changes, refresh and logout.
 
@@ -380,10 +359,13 @@ the Messages model shares the Group with three Qwen replicas. The fixture
 uses a local HTTPS origin and a generated token. It verifies early streaming,
 a response exceeding ten seconds, native tool round trips, a rejected model,
 a refused upstream call, premature EOF and cancellation followed by reuse.
-After cancelling an unbound queued Item, wait for both original small-model
-slots to be due before the separate pause-and-follow-up test. An undelivered
-Command has no receipt and may hold a slot until the configured lease expires.
-The first observed states and delay appear under `afterContention`.
+The contending request must bind to the released slot while its peer stays in flight.
+
+To check the mixed deployment with real Qwen models use `--messages-fixture`
+with both Provider images on the standard Runtime. The remote fixture runs alone
+in a separate scope before the mixed run. Check `gatewayOnly.messages`,
+`messages`, `modelByWorkerId`, `crossWorker` and `realConcurrency`.
+The controlled Preview also checks the exact history hashes received after a pause.
 
 For an authorized **personal coding** run, verify Go entitlement, model
 availability and **Use balance off** in OpenCode Console. Install the Claude

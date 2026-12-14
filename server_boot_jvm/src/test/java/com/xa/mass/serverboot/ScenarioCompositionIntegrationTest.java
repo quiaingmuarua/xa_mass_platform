@@ -40,11 +40,15 @@ class ScenarioCompositionIntegrationTest {
         application.setRegisterShutdownHook(false);
         String profiles = preview ? "preview" : "default";
         var arguments = new ArrayList<>(List.of("--spring.profiles.active=" + profiles, "--server.port=" + port,
-                "--xa.mass.scenarios.chat.reference-workload=" + chatReference,
                 "--xa.mass.users.seed=classpath:users/proof-directory.json", "--xa.mass.redis.url=" + redisUrl, "--xa.mass.redis.scope=" + scope,
                     "--xa.mass.task-retention.database-path=" + java.nio.file.Path.of("build", "task-history-fixtures", scope + ".sqlite").toAbsolutePath(),
                 "--spring.web.resources.static-locations=" + Path.of(System.getProperty("xa.mass.test.frontend")).toUri(),
                 "--logging.level.root=ERROR"));
+        if (preview && chatReference) {
+            arguments.addAll(List.of("--xa.mass.scenarios.llm.default-model=qwen3-0.6b",
+                    "--xa.mass.scenarios.llm.models[0].id=qwen3-0.6b", "--xa.mass.scenarios.llm.models[0].refill-count=2",
+                    "--xa.mass.scenarios.llm.models[1].id=qwen3-1.7b", "--xa.mass.scenarios.llm.models[1].refill-count=1"));
+        }
         var storage = BatchCheckConfigurationFixture.properties(10);
         storage.forEach((key, value) -> {
             if (preview || key.startsWith("xa.mass.scenarios.batch-checks.")) arguments.add("--" + key + "=" + value);
@@ -135,13 +139,13 @@ class ScenarioCompositionIntegrationTest {
             assertThat(get(client, base, "/api/v1/sms/catalog").statusCode()).isEqualTo(404);
             assertThat(get(client, base, "/api/v1/messages/catalog").statusCode()).isEqualTo(messages ? 200 : 404);
             assertThat(get(client, base, "/api/v1/batch-checks/catalog").statusCode()).isEqualTo(preview ? 200 : 404);
-            var config = get(client, base, "/api/v1/chat/configuration");
+            var config = get(client, base, "/api/v1/llm/configuration");
             assertThat(config.statusCode()).isEqualTo(preview ? 200 : 404);
             if (preview) {
-                assertThat(config.body()).contains(chatReference ? "worker.chat.model" : "worker.any")
+                assertThat(config.body()).contains("worker.chat.model")
                         .contains(chatReference ? "chat-model-target" : "preview-chat");
             }
-            var chatCatalog = get(client, base, "/api/v1/chat/catalog");
+            var chatCatalog = get(client, base, "/api/v1/llm/catalog");
             assertThat(chatCatalog.statusCode()).isEqualTo(preview ? 200 : 404);
             if (preview) {
                 assertThat(com.xa.mass.workerdelivery.json.Jsons.parseObject(chatCatalog.body())).containsEntry("enabled", true)
@@ -152,7 +156,7 @@ class ScenarioCompositionIntegrationTest {
             assertThat(openapi).doesNotContain("/api/v1/sms/");
             assertThat(openapi.contains("/api/v1/messages/catalog")).isEqualTo(preview);
             assertThat(openapi.contains("/api/v1/batch-checks/catalog")).isEqualTo(preview);
-            assertThat(openapi.contains("/api/v1/chat/turns/{turnId}")).isEqualTo(preview);
+            assertThat(openapi.contains("/api/v1/llm/v1/messages")).isEqualTo(preview);
             String index = get(client, base, "/").body();
             assertThat(index).contains("/static/js/");
             DocumentationDelivery.verify(client, base);
@@ -163,7 +167,7 @@ class ScenarioCompositionIntegrationTest {
                 assertThat(response.statusCode()).as(page).isEqualTo(200);
                 assertThat(response.body()).isEqualTo(index);
             }
-            for (String unknown : List.of("/llm/unknown", "/chat/unknown", "/api/v1/chat/unknown", "/messages/unknown", "/messages/assets/missing.js", "/messages/campaigns/id/extra",
+            for (String unknown : List.of("/llm/unknown", "/chat/unknown", "/api/v1/llm/unknown", "/messages/unknown", "/messages/assets/missing.js", "/messages/campaigns/id/extra",
                     "/api/v1/messages/unknown", "/api/v1/sms/unknown", "/static/missing.js",
                     "/batch-checks/unknown", "/batch-checks/tasks/example/extra", "/batch-checks/assets/missing.js", "/api/v1/batch-checks/unknown"))
                 assertThat(get(client, base, unknown).statusCode()).as(unknown).isEqualTo(404);

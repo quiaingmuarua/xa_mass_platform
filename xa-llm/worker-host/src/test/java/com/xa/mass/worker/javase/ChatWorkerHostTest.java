@@ -16,7 +16,7 @@ class ChatWorkerHostTest {
     @TempDir Path directory;
     Map<String,Object> small() {
         return new LinkedHashMap<>(Map.of("model", "qwen3-0.6b", "maxParallel", 2,
-                "endpoint", "http://127.0.0.1:8080/v1/chat/completions"));
+                "endpoint", "http://127.0.0.1:8080/v1/messages"));
     }
     String config(Map<String,?> providers) {
         return Jsons.toJson(Map.of("runtimeApiBaseUrl","http://127.0.0.1:18500","statusFile","status.json",
@@ -30,7 +30,7 @@ class ChatWorkerHostTest {
 
     @Test void nativeMessagesUseOnlyTheLocalCredentialAndTheSelectedModel() throws Exception {
         Files.writeString(directory.resolve("upstream.key"), "secret-native\n");
-        var provider = new LinkedHashMap<String, Object>(Map.of("protocol", "anthropic-messages",
+        var provider = new LinkedHashMap<String, Object>(Map.of(
                 "model", "model-1", "maxParallel", 1, "endpoint", "https://provider.example/abc/v1/messages",
                 "authentication", "x-api-key", "apiKeyFile", "upstream.key"));
         var replica = read(config(Map.of("native", provider))).replicas().getFirst();
@@ -62,7 +62,7 @@ class ChatWorkerHostTest {
 
     @Test void providerKeyIsCapturedOnceAndOnlyUsedForRuntimeConnections() throws Exception {
         var source = directory.resolve("provider.key");
-        var payload = Map.<String,Object>of("messages",List.of(Map.of("role","user","content","hi")));
+        var payload = Map.<String,Object>of("messagesBody","{\"model\":\"qwen3-0.6b\"}", "headers",Map.of());
         String key = "xak_provider_fixture";
         for (String ending : List.of("", "\n", "\r\n")) {
             Files.writeString(source, key + ending);
@@ -114,7 +114,7 @@ class ChatWorkerHostTest {
     }
     @Test void identitiesAndCredentialHeadersArePerReplica() throws Exception {
         var p = small();
-        var payload = Map.<String,Object>of("messages",List.of(Map.of("role","user","content","hi")));
+        var payload = Map.<String,Object>of("messagesBody","{\"model\":\"qwen3-0.6b\"}", "headers",Map.of());
         var replicas = read(config(Map.of("provider-a",p))).replicas();
         assertEquals(List.of("test-host/provider-a/1", "test-host/provider-a/2"),
                 replicas.stream().map(ChatHostConfig.Replica::clientKey).toList());

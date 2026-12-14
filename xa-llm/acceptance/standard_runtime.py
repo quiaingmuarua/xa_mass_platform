@@ -166,23 +166,24 @@ class StandardRuntime:
         require(me["userId"] == "consumer" and me["role"]["id"] == "operator" and
                 me["projectIds"] == ["chat"] and not me["workerProvider"], "Unexpected consumer identity")
         self.management.http(self.url, "/api/v1/worker-groups", key=key, expected=403)
-        path = "/api/v1/chat/configuration"
+        path = "/api/v1/llm/configuration"
         self.management.http(self.url, path, key=key, expected=403)
         require(gate.request("localhost", "GET", path)[0] == 401
                 and gate.request("127.0.0.1", "GET", path, key)[0] == 404
                 and gate.request("localhost", "POST", path, key, body="{}")[0] == 404,
                 "Configuration read escaped its permission or ingress boundary")
         declaration = self.management.http(self.url, path)
+        models = self.models
         require(declaration == dict(projectId="chat", workerGroupId="chat-workers",
-                    eventCode="extension.worker.chat.turn", mode="reference", poolName="chat-model-target",
+                    eventCode="extension.worker.chat.turn", defaultModel=models[0][0], poolName="chat-model-target",
                     models=[dict(modelId=model, queryFunction="worker.chat.model", target={"model": [model]},
-                                 refillCount=count) for model, count in (("qwen3-0.6b", 2), ("qwen3-1.7b", 1))]),
+                                 refillCount=count) for model, count in models]),
                 "Unexpected XA LLM application declaration")
-        catalog = self.consumer.models()
-        require(catalog.enabled and catalog.models == ("qwen3-0.6b", "qwen3-1.7b")
-                and catalog.default_model == catalog.models[0], "Missing model catalog before Worker startup")
-        require(gate.request("localhost", "GET", "/api/v1/chat/catalog")[0] == 401 and
-                gate.request("127.0.0.1", "GET", "/api/v1/chat/catalog", key)[0] == 404 and
+        catalog = self.management.http(self.url, "/api/v1/llm/catalog", key=key)
+        require(catalog["enabled"] and catalog["models"] == [m for m, _ in models]
+                and catalog["defaultModel"] == models[0][0], "Missing configured model catalog")
+        require(gate.request("localhost", "GET", "/api/v1/llm/catalog")[0] == 401 and
+                gate.request("127.0.0.1", "GET", "/api/v1/llm/catalog", key)[0] == 404 and
                 gate.request("localhost", "POST", "/api/v1/worker-groups/chat-workers/workers:prepare",
                              key, body="{}")[0] == 404, "Ingress did not separate machine and application routes")
         tasks = self.management.http(self.url, "/api/v1/projects/chat/tasks")
@@ -197,9 +198,15 @@ def standard_runtime(args, work, markers, proof, runtime):
     admin_key = "xak_" + secrets.token_urlsafe(32)
     basic = ("example", secrets.token_hex(24))
     settings = configure(root, work, admin_key)
+    models = [("qwen3-0.6b", 2), ("qwen3-1.7b", 1)]
     if getattr(args, "messages_fixture", False) or getattr(args, "messages_go_key_file", None):
-        settings += ["--xa.mass.scenarios.chat.messages.models=claude-haiku-5-5",
-                     "--xa.mass.kernel-pacer.execution-lease-by-group.chat-workers=60s"]
+        models = [] if getattr(args, "gateway_only", False) else [("qwen3-0.6b", 2), ("qwen3-1.7b", 1)]
+        models.append(("claude-haiku-5-5", 1))
+        settings.extend(["--xa.mass.scenarios.llm.default-model=" + models[0][0],
+                         "--xa.mass.kernel-pacer.execution-lease-by-group.chat-workers=60s"])
+        for i, (model, count) in enumerate(models):
+            settings.extend([f"--xa.mass.scenarios.llm.models[{i}].id={model}",
+                             f"--xa.mass.scenarios.llm.models[{i}].refill-count={count}"])
     env = {k: os.environ[k] for k in ("PATH", "JAVA_HOME", "LANG", "HOME") if k in os.environ}
     gate = worker_gateway(work, independent_ports(), args.gateway_fixture, trusted_group="example-workers",
                           trusted_credentials=(basic,))
@@ -221,6 +228,7 @@ def standard_runtime(args, work, markers, proof, runtime):
                     os.environ["SSL_CERT_FILE"] = str(gate.ca_file)
                     api = Management(gate, admin_key)
                     run = StandardRuntime(process, api, env)
+                    run.models = models
                     run.wait_for(run.ready, 90, "consumer readiness")
                     proof["stage"] = "zero-supply"
                     index = (root / "frontend/dist/index.html").read_bytes()

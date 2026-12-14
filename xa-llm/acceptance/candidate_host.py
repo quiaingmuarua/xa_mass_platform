@@ -91,8 +91,8 @@ class CandidateHost:
             self.mode = "basic"
             self.config["gatewayCredentialFile"] = "gateway.json"
             self.write("gateway.json", {"keyId": credential[0], "secret": credential[1]})
-        for id_, p in self.config["providers"].items():
-            p.update(endpoint=roots[p["model"]] + "/v1/chat/completions", apiKeys=secrets[p["model"]])
+        for id_, p in self.config["providers"].items() if roots else ():
+            p.update(endpoint=roots[p["model"]] + "/v1/messages", apiKeys=secrets[p["model"]])
         trust = self.dir / "fixture.p12"
         subprocess.run(["keytool", "-importcert", "-noprompt", "-alias", "fixture", "-file", str(gateway.ca_file),
                         "-keystore", str(trust), "-storepass", "changeit"], check=True, capture_output=True)

@@ -1,46 +1,25 @@
 import { computed, reactive, ref, type InjectionKey } from "vue";
-import { TaskApiError } from "@/task-caller";
 import {
-  ChatStreamError,
   utf8Bytes,
   type ChatCatalog,
-  type ChatReceipt,
   type ChatSource,
-  type ChatTrace,
+  type Diagnostics,
   type Message
 } from "./source";
 
 export const turnStatusText = {
   streaming: "生成中",
   complete: "已完成",
-  stopped: "已停止",
+  stopped: "已停止接收",
   incomplete: "回复不完整"
 };
-type TurnStatus = keyof typeof turnStatusText;
-
-interface TurnTrace {
-  startedAt: number;
-  messageCount: number;
-  inputBytes: number;
-  http?: { atMs: number; status: number; messageId: string | null };
-  server: ChatTrace[];
-  firstDataMs?: number;
-  lastSeq: number;
-  receivedBytes: number;
-  elapsedMs?: number;
-  receipt?: ChatReceipt;
-  stop?: {
-    atMs: number;
-    confirmation: "waiting" | "pending" | "acknowledged" | "unconfirmed";
-  };
-}
 export interface Turn {
   id: string;
   model: string;
   prompt: string;
   reply: string;
-  status: TurnStatus;
-  trace: TurnTrace;
+  status: keyof typeof turnStatusText;
+  trace: Diagnostics;
   reason?: string;
 }
 interface Conversation {
@@ -48,16 +27,10 @@ interface Conversation {
   model: string;
   draft: string;
   turns: Turn[];
-  inspectedTurnId?: string;
 }
 const INPUT_LIMIT = 4 * 1024;
 const CONTEXT_LIMIT = 32 * 1024;
-const STOP_OBSERVATION_MS = 6000;
-interface ActiveTurn {
-  controller: AbortController;
-  started: number;
-  stopTimer?: ReturnType<typeof setTimeout>;
-}
+
 export function contextFor(
   turns: Pick<Turn, "status" | "prompt" | "reply">[],
   prompt: string
@@ -89,11 +62,7 @@ export function createChatSession(source?: ChatSource) {
   const current = computed(
     () => conversations.value.find((c) => c.id === selected.value)!
   );
-  const inspected = computed(() => {
-    const conversation = current.value;
-    return conversation?.turns.find((turn) => turn.id === conversation.inspectedTurnId);
-  });
-  const requests = new Map<Turn, ActiveTurn>();
+  const requests = new Map<string, AbortController>();
   let nextId = 0;
   let probe: AbortController | undefined;
   let disposed = false;
@@ -154,147 +123,68 @@ export function createChatSession(source?: ChatSource) {
       prompt: c.draft,
       reply: "",
       status: "streaming",
-      trace: {
-        startedAt: Date.now(),
-        messageCount: messages.length,
-        inputBytes: messages.reduce(
-          (sum, message) => sum + utf8Bytes(message.content),
-          0
-        ),
-        lastSeq: 0,
-        receivedBytes: 0,
-        server: []
-      }
+      trace: {}
     });
     c.turns.push(turn);
-    c.inspectedTurnId = turn.id;
     c.draft = "";
     const controller = new AbortController();
+    requests.set(turn.id, controller);
     const started = performance.now();
-    const active: ActiveTurn = { controller, started };
-    requests.set(turn, active);
+    const elapsed = () => Math.round(performance.now() - started);
     try {
-      const receipt = await source.stream(
-        turn.id,
+      await source.stream(
         turn.model,
         messages,
         controller.signal,
-        (event) => {
+        turn.trace,
+        (text) => {
           if (controller.signal.aborted) return;
-          const atMs = elapsed(started);
-          const trace = turn.trace;
-          switch (event.type) {
-            case "http":
-              trace.http = { atMs, status: event.status, messageId: event.messageId };
-              if (event.status === 200 && event.messageId) requestStop(turn);
-              break;
-            case "trace":
-              if (!trace.server.some((frame) => frame.stage === event.frame.stage))
-                trace.server.push(event.frame);
-              break;
-            case "data":
-              trace.firstDataMs ??= atMs;
-              trace.lastSeq = event.seq;
-              trace.receivedBytes += utf8Bytes(event.text);
-              turn.reply += event.text;
-              break;
-          }
+          turn.trace.firstDataMs ??= elapsed();
+          turn.reply += text;
         }
       );
+      if (!controller.signal.aborted) turn.status = "complete";
+    } catch (error) {
       if (!controller.signal.aborted) {
-        turn.trace.receipt = receipt;
-        turn.trace.elapsedMs = elapsed(started);
-        turn.status = "complete";
-      }
-    } catch (failure) {
-      if (!controller.signal.aborted) {
+        turn.status = "incomplete";
         turn.reason =
-          failure instanceof ChatStreamError
-            ? failure.reason
-            : failure instanceof TaskApiError
-              ? `HTTP ${failure.status}`
-              : "request_failed";
-        turn.trace.elapsedMs = elapsed(started);
-        turn.status = turn.reason === "cancelled" ? "stopped" : "incomplete";
-        if (
-          turn.status === "incomplete" &&
-          (!turn.trace.stop || turn.trace.stop.confirmation === "waiting")
-        )
-          void source.cancel(turn.id).catch(() => {});
+          error instanceof SyntaxError
+            ? "响应格式错误"
+            : error instanceof Error
+              ? error.message
+              : "连接中断";
       }
     } finally {
-      clearTimeout(active.stopTimer);
-      if (turn.trace.stop?.confirmation === "waiting")
-        turn.trace.stop.confirmation = "unconfirmed";
-      requests.delete(turn);
+      turn.trace.elapsedMs = elapsed();
+      requests.delete(turn.id);
     }
   }
-
   function stop(turn: Turn) {
-    const request = requests.get(turn);
-    if (!request || request.controller.signal.aborted || turn.trace.stop) return;
-    turn.trace.stop = { atMs: elapsed(request.started), confirmation: "waiting" };
-    request.stopTimer = setTimeout(() => {
-      if (turn.trace.stop?.confirmation === "waiting")
-        void source?.cancel(turn.id).catch(() => {});
-      turn.reason = "stop_unconfirmed";
-      turn.status = "incomplete";
-      turn.trace.elapsedMs = elapsed(request.started);
-      request.controller.abort();
-    }, STOP_OBSERVATION_MS);
-    if (turn.trace.http?.status === 200 && turn.trace.http.messageId) requestStop(turn);
+    const active = requests.get(turn.id);
+    if (!active || turn.status !== "streaming") return;
+    turn.status = "stopped";
+    active.abort();
   }
-
-  function requestStop(turn: Turn) {
-    const stop = turn.trace.stop;
-    if (stop?.confirmation !== "waiting") return;
-    stop.confirmation = "pending";
-    void source?.cancel(turn.id).then(
-      () => {
-        if (!disposed) stop.confirmation = "acknowledged";
-      },
-      () => {
-        if (!disposed) stop.confirmation = "unconfirmed";
-      }
-    );
-  }
-
-  function inspect(turn: Turn) {
-    current.value.inspectedTurnId = turn.id;
-  }
-
   function dispose() {
     disposed = true;
     probe?.abort();
-    for (const [turn, request] of requests) {
-      clearTimeout(request.stopTimer);
-      request.controller.abort();
-      const confirmation = turn.trace.stop?.confirmation;
-      if (confirmation !== "pending" && confirmation !== "acknowledged")
-        void source?.cancel(turn.id).catch(() => {});
-    }
+    for (const controller of requests.values()) controller.abort();
     requests.clear();
     conversations.value = [];
+    catalog.value = null;
   }
-
   return {
     conversations,
     catalog,
     selected,
     current,
-    inspected,
     availability,
     create,
     send,
     stop,
-    inspect,
     load,
     dispose
   };
-}
-
-function elapsed(started: number) {
-  return Math.round(performance.now() - started);
 }
 export const chatSessionKey: InjectionKey<ReturnType<typeof createChatSession>> =
   Symbol("login-chat");

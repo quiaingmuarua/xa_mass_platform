@@ -29,7 +29,7 @@ public final class ChatWorkerHost {
             pool.shutdownNow();
             try { pool.awaitTermination(8, TimeUnit.SECONDS); }
             catch (InterruptedException ex) { Thread.currentThread().interrupt(); }
-            finally { clients.values().forEach(ChatProviderClient::close); }
+            finally { clients.values().forEach(MessagesProvider::close); }
         }, "chat-host-stop");
         Runtime.getRuntime().addShutdownHook(shutdown);
         try (pool) {
@@ -38,7 +38,7 @@ public final class ChatWorkerHost {
             for (var replica : config.replicas()) {
                 var ready = readiness.computeIfAbsent(replica.provider(), ignored ->
                         pool.submit(() -> { awaitHealth(replica.health()); return null; }));
-                var http = clients.computeIfAbsent(replica.provider(), ignored -> ChatProviderClient.http());
+                var http = clients.computeIfAbsent(replica.provider(), ignored -> MessagesProvider.http());
                 runs.add(pool.submit(() -> {
                     try {
                         ready.get();
@@ -61,7 +61,7 @@ public final class ChatWorkerHost {
             for (var run : runs) run.get();
             throw new IllegalStateException("All Chat replicas have stopped");
         } finally {
-            clients.values().forEach(ChatProviderClient::close);
+            clients.values().forEach(MessagesProvider::close);
             try { Runtime.getRuntime().removeShutdownHook(shutdown); }
             catch (IllegalStateException ignored) { /* JVM shutdown already owns cleanup. */ }
         }

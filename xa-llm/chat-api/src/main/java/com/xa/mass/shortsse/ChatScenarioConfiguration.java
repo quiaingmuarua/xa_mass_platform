@@ -10,7 +10,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.springframework.beans.factory.annotation.Qualifier;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import tools.jackson.databind.ObjectMapper;
@@ -19,8 +18,8 @@ import tools.jackson.databind.ObjectMapper;
 public class ChatScenarioConfiguration {
     private final ChatResources resources;
 
-    ChatScenarioConfiguration(@Value("${xa.mass.scenarios.chat.reference-workload:false}") boolean referenceWorkload) {
-        this.resources = ChatResources.forMode(referenceWorkload);
+    ChatScenarioConfiguration(ChatResources resources) {
+        this.resources = resources;
     }
 
     @Bean ProjectDefinition chatProject() {
@@ -46,18 +45,16 @@ public class ChatScenarioConfiguration {
         return new ShortSseService(sessions, submissions, taskData, mapper);
     }
 
-    @Bean MessagesController messagesController(@Qualifier("chatProject") ProjectDefinition project,
-            @Value("${xa.mass.scenarios.chat.messages.models:}") List<String> models,
-            @Value("${xa.mass.scenarios.chat.messages.refill-count:1}") int refill,
-            TaskRpcPreparationService preparations, ShortSseService streams, ObjectMapper mapper) {
-        var channel = models.isEmpty() ? null : new ChatChannel(preparations, project, resources.messages(models, refill));
-        return new MessagesController(channel, streams, mapper);
+    @Bean ChatChannel llmChannel(@Qualifier("chatProject") ProjectDefinition project,
+            TaskRpcPreparationService preparations) {
+        return new ChatChannel(preparations, project, resources);
     }
 
-    @Bean ChatController chatController(@Qualifier("chatProject") ProjectDefinition project,
-            TaskRpcPreparationService preparations, ShortSseService streams,
-            ShortSseSessions sessions, ObjectMapper mapper) {
-        return new ChatController(new ChatChannel(preparations, project, resources),
-                streams, sessions, mapper);
+    @Bean ModelController modelController(ChatChannel channel) {
+        return new ModelController(channel);
+    }
+
+    @Bean MessagesController messagesController(ChatChannel channel, ShortSseService streams, ObjectMapper mapper) {
+        return new MessagesController(channel, streams, mapper);
     }
 }

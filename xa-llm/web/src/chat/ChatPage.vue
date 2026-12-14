@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, inject, nextTick, onMounted, ref, watch } from "vue";
 import { ChatLineRound, EditPen, Promotion, VideoPause } from "@element-plus/icons-vue";
-import ChatTurnInspector from "./ChatTurnInspector.vue";
 import type { ChatMockControls } from "./mock";
 import { chatSessionKey, INPUT_LIMIT, turnStatusText } from "./session";
 import { utf8Bytes } from "./source";
@@ -9,7 +8,7 @@ import { utf8Bytes } from "./source";
 defineProps<{ mock?: ChatMockControls }>();
 
 const chat = inject(chatSessionKey)!;
-const { current, conversations, selected, inspected, availability, catalog } = chat;
+const { current, conversations, selected, availability, catalog } = chat;
 const textarea = ref<HTMLTextAreaElement>();
 const transcript = ref<HTMLElement>();
 const latest = computed(() => current.value.turns.at(-1));
@@ -17,19 +16,6 @@ const busy = computed(() => latest.value?.status === "streaming");
 const oversized = computed(() => utf8Bytes(current.value.draft) > INPUT_LIMIT);
 const title = (prompt?: string) =>
   prompt?.trim().split("\n")[0]?.slice(0, 42) || "新会话";
-const inspectedIndex = computed(() =>
-  current.value.turns.findIndex((turn) => turn.id === inspected.value?.id)
-);
-const previous = computed(() => {
-  const turn = inspected.value;
-  if (!turn) return undefined;
-  return current.value.turns
-    .slice(0, inspectedIndex.value)
-    .reverse()
-    .find(
-      (candidate) => candidate.status === "complete" && candidate.model === turn.model
-    );
-});
 let follow = true;
 
 function scrollToLatest() {
@@ -139,15 +125,8 @@ onMounted(() => {
           v-for="(turn, index) in current.turns"
           :key="turn.id"
           class="chat-turn"
-          :class="{ 'chat-turn-inspected': turn.id === inspected?.id }"
         >
-          <button
-            type="button"
-            class="chat-turn-head"
-            :aria-label="`回合 ${index + 1}，${turn.model}，${turnStatusText[turn.status]}`"
-            :aria-pressed="turn.id === inspected?.id"
-            @click="chat.inspect(turn)"
-          >
+          <div class="chat-turn-head">
             <code class="chat-turn-number">#{{ index + 1 }}</code>
             <code class="chat-execution">{{ turn.model }}</code>
             <span
@@ -160,7 +139,7 @@ onMounted(() => {
             <code v-if="turn.trace.elapsedMs !== undefined" class="chat-turn-duration">
               {{ turn.trace.elapsedMs }} ms
             </code>
-          </button>
+          </div>
           <div class="chat-turn-content">
             <div class="chat-payload">
               <span>请求</span>
@@ -177,13 +156,23 @@ onMounted(() => {
                 {{ turn.status === "streaming" ? "等待首段" : "未收到输出" }}
               </span>
             </div>
-            <code
-              v-if="turn.trace.receipt"
-              class="chat-execution"
-              data-testid="chat-worker"
-            >
-              Worker {{ turn.trace.receipt.workerId }}
-            </code>
+            <div class="chat-execution diagnostics">
+              <span v-if="turn.trace.firstDataMs !== undefined"
+                >首段 {{ turn.trace.firstDataMs }} ms</span
+              >
+              <span v-if="turn.trace.stopReason">{{ turn.trace.stopReason }}</span>
+              <span v-if="turn.trace.inputTokens !== undefined"
+                >输入 {{ turn.trace.inputTokens }} tokens</span
+              >
+              <span v-if="turn.trace.outputTokens !== undefined"
+                >输出 {{ turn.trace.outputTokens }} tokens</span
+              >
+              <code v-if="turn.trace.workerId" data-testid="chat-worker"
+                >Worker {{ turn.trace.workerId }}</code
+              >
+              <code v-if="turn.trace.messageId">请求 {{ turn.trace.messageId }}</code>
+              <code v-if="turn.trace.requestId">上游 {{ turn.trace.requestId }}</code>
+            </div>
             <code v-if="turn.reason" class="chat-execution">{{ turn.reason }}</code>
           </div>
         </article>
@@ -226,10 +215,9 @@ onMounted(() => {
             v-if="busy && latest"
             type="button"
             class="chat-stop"
-            :disabled="!!latest.trace.stop"
             @click="chat.stop(latest)"
           >
-            <VideoPause />{{ latest.trace.stop ? "正在停止…" : "停止生成" }}
+            <VideoPause />停止接收
           </button>
           <button
             v-else
@@ -242,15 +230,16 @@ onMounted(() => {
         </div>
       </form>
     </div>
-    <ChatTurnInspector
-      :turn="inspected"
-      :ordinal="inspectedIndex + 1"
-      :previous="previous"
-    />
   </section>
 </template>
 
 <style scoped>
+.diagnostics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  overflow-wrap: anywhere;
+}
 .chat-workspace,
 .chat-notice {
   color: var(--rv-text);
@@ -273,7 +262,7 @@ onMounted(() => {
 }
 .chat-workspace {
   display: grid;
-  grid-template-columns: minmax(147px, 172px) minmax(0, 1fr) minmax(245px, 290px);
+  grid-template-columns: minmax(147px, 172px) minmax(0, 1fr);
   height: calc(100dvh - var(--rv-topbar-height) - 48px - var(--llm-tabs-height, 0px));
   min-height: 430px;
   overflow: hidden;
@@ -583,12 +572,6 @@ onMounted(() => {
   .chat-detail {
     height: min(60dvh, 590px);
     min-height: 340px;
-  }
-  .chat-workspace :deep(.chat-inspector) {
-    grid-column: 1 / -1;
-    max-height: 250px;
-    border-left: 0;
-    border-top: 1px solid var(--rv-border);
   }
 }
 @media (max-width: 760px) {

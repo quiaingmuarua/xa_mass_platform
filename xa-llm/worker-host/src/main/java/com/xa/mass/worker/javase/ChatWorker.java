@@ -18,10 +18,8 @@ import okhttp3.OkHttpClient;
 
 /** Shared SDK assembly and the original four-argument launcher. */
 public final class ChatWorker {
-    static final Set<String> PROVIDERS = Set.of("preview-fixture", "preview-local", "provider-a", "provider-b");
-
     static JavaWorker create(URI runtime, String key, WorkerGatewayCredential credential,
-                             ModelProvider provider, OkHttpClient http) {
+                             MessagesProvider provider, OkHttpClient http) {
         var handler = new ChatStreamingHandler(provider, http);
         var stream = WorkerStreamDefinition.extension("chat.turn", WorkerEventParameterResolvers.jsonMap(),
                 handler::execute);
@@ -29,14 +27,6 @@ public final class ChatWorker {
         if (credential != null) options = options.withGatewayCredential(credential);
         return JavaWorker.createStreaming(runtime, "chat-workers", key,
                 () -> Map.of("chat.model", provider.model(), "label", key), stream, options);
-    }
-
-    static URI endpoint(String value) {
-        if (!value.matches("http://127\\.0\\.0\\.1:[0-9]{1,5}/v1/chat/completions"))
-            throw new IllegalArgumentException("Expected the loopback Chat completions endpoint");
-        var uri = URI.create(value);
-        if (uri.getPort() < 1 || uri.getPort() > 65535) throw new IllegalArgumentException("Invalid Provider port");
-        return uri;
     }
 
     static WorkerGatewayCredential readGatewayCredential(Path config, String configuredPath) {
@@ -76,16 +66,16 @@ public final class ChatWorker {
                 ? readGatewayCredential(config, required(settings, "gatewayCredentialFile")) : null;
         var runtime = URI.create(args[0]);
         ChatHostConfig.validateRuntime(runtime, credential);
-        var provider = new ChatProviderClient(endpoint(required(settings, "endpoint")), required(settings, "model"),
-                required(settings, "apiKey"), settings.containsKey("providerId") ? required(settings, "providerId") : null);
-        var http = ChatProviderClient.http();
+        var provider = new MessagesProvider(required(settings, "model"),
+                URI.create(required(settings, "endpoint")), "bearer", required(settings, "apiKey"));
+        var http = MessagesProvider.http();
         try (var worker = create(runtime, args[1], credential, provider, http)) {
             ChatWorkerHost.runReplica(worker, (id, state) -> {
                 if ("socket_open".equals(state)) ChatWorkerHost.atomicJson(
                         Path.of(args[3]), Map.of("workerId", id, "clientKey", args[1]));
             }, TextMessageReconnectPolicy.defaults());
         } finally {
-            ChatProviderClient.close(http);
+            MessagesProvider.close(http);
         }
     }
 }

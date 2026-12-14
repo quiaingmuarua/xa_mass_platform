@@ -151,7 +151,7 @@ def install(args):
     compose = raw(HERE/"compose.json")
     for id_, service in compose["services"].items():
         p = config["providers"][id_]; uri = urlsplit(p["endpoint"])
-        if (uri.scheme!="http" or uri.hostname!="127.0.0.1" or not uri.port or uri.path!="/v1/chat/completions"
+        if (uri.scheme!="http" or uri.hostname!="127.0.0.1" or not uri.port or uri.path!="/v1/messages"
                 or uri.query or uri.fragment or type(p["maxParallel"]) is not int or p["maxParallel"]<=0
                 or p["model"]!=example["providers"][id_]["model"]):
             raise ValueError("Invalid reference Provider coordinates")

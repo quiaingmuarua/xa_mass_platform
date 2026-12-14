@@ -23,7 +23,8 @@ from preview_runtime import preview
 from adapter_relay import adapter_relay
 from preview_runtime import independent_ports
 from candidate_host import CandidateHost, worker_gateway, digest as file_digest
-from client_install import cli, installed_client
+import anthropic
+from sdk_evidence import client as sdk_client, measure
 from redis_witness import RedisWitness, free_port, isolated_redis
 from archives import runtime_inputs, verified_runtime
 from standard_runtime import standard_runtime, other_business_worker
@@ -31,21 +32,9 @@ from standard_runtime import standard_runtime, other_business_worker
 MODEL = "qwen3-0.6b"
 LARGE_MODEL = "qwen3-1.7b"
 PROVIDER_GAPS_MS = (0, 5500, 0, 6500, 0, 8000, 0, 11000)
-COMPLETIONS = "/v1/chat/completions"
+MESSAGES = "/v1/messages"
 HTTP = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 METRICS = (b"llamacpp:prompt_tokens_total", b"llamacpp:requests_processing", b"llamacpp:requests_deferred")
-MAX_STREAM_BYTES = 256 * 1024
-TRACE_FIELDS = {
-    "admitted": {"stage", "atMs"},
-    "worker_bound": {"stage", "atMs", "workerId"},
-    "upstream_started": {"stage", "atMs", "workerId", "provider"},
-    "upstream_response": {"stage", "atMs", "workerId", "provider", "status"},
-    "worker_failure": {"stage", "atMs", "workerId", "provider", "cause"},
-}
-TRACE_CAUSES = {"connect_failed", "http_status", "invalid_sse", "upstream_eof", "upstream_timeout",
-                "upstream_io", "worker_cancelled", "execution_deadline", "worker_delivery", "worker_execution"}
-
-
 class ProofFailure(RuntimeError):
     """The reason may be included in the proof summary."""
 
@@ -117,139 +106,27 @@ def await_idle(base):
     raise ProofFailure("Provider did not return to idle")
 
 
-def request(url, payload, key, timeout):
-    req = urllib.request.Request(url, data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
-                                 headers={"Content-Type": "application/json", "Accept": "text/event-stream",
-                                          "Authorization": "Bearer " + key})
-    return HTTP.open(req, timeout=timeout)
-
-
-def frames(response):
-    require(response.status == 200 and response.headers.get_content_type() == "text/event-stream",
-            "Expected an HTTP event stream")
-    event = "message"
-    data = []
-    remaining = MAX_STREAM_BYTES
-    while raw := response.readline(remaining + 1):
-        remaining -= len(raw)
-        require(remaining >= 0, "Event stream exceeded the proof byte budget")
-        line = raw.decode("utf-8").rstrip("\r\n")
-        if not line:
-            if data:
-                yield event, "\n".join(data)
-            event, data = "message", []
-        elif line.startswith("event:"):
-            event = line[6:].removeprefix(" ")
-        elif line.startswith("data:"):
-            data.append(line[5:].removeprefix(" "))
-    require(not data, "Event stream ended inside a frame")
-
-
-def check_provider_stream(response):
-    done = False
-    chunks = 0
-    for _, frame in frames(response):
-        require(not done, "Provider sent data after DONE")
-        if frame == "[DONE]":
-            done = True
-            continue
-        value = json.loads(frame)
-        require(isinstance(value, dict), "Provider event body must be an object")
-        choices = value.get("choices")
-        require(isinstance(choices, list) and len(choices) == 1 and isinstance(choices[0], dict),
-                "Provider returned unexpected completion choices")
-        delta = choices[0].get("delta")
-        require(isinstance(delta, dict), "Provider completion has no delta object")
-        content = delta.get("content")
-        require(content is None or isinstance(content, str), "Provider delta content must be text")
-        if content:
-            chunks += 1
-    require(done and chunks > 0, "Provider did not stream text and DONE")
-    return chunks
-
-
-def check_trace(value, trace, worker_ids, provider_id):
-    stage, at_ms = value.get("stage"), value.get("atMs")
-    require(isinstance(stage, str) and stage in TRACE_FIELDS and set(value) == TRACE_FIELDS[stage]
-            and type(at_ms) is int and at_ms >= 0 and stage not in trace,
-            "Chat returned a malformed or duplicate trace stage")
-    if trace:
-        previous = next(reversed(trace))
-        order = tuple(TRACE_FIELDS)
-        require(order.index(previous) < order.index(stage) and trace[previous]["atMs"] <= at_ms,
-                "Chat trace stages are out of order")
-    if stage == "worker_bound":
-        require(isinstance(value["workerId"], str) and value["workerId"] in worker_ids,
-                "Chat bound an unexpected Worker")
-    elif stage != "admitted":
-        require("worker_bound" in trace and value["workerId"] == trace["worker_bound"]["workerId"]
-                and value["provider"] == provider_id, "Chat trace reported a different Worker or Provider")
-    if stage == "upstream_response":
-        require(type(value["status"]) is int and 100 <= value["status"] <= 599, "Invalid Provider HTTP status")
-    if stage == "worker_failure":
-        require(isinstance(value["cause"], str) and value["cause"] in TRACE_CAUSES, "Unexpected Worker failure cause")
-    trace[stage] = value
-
-
-def check_chat_events(events, worker_ids, started, *, provider_id, first_data=None,
-                      failure_reasons=("deadline", "upstream_failed")):
-    # Recompute the digest and compare actual assignments to independently observed supply.
-    chunks, size = 0, 0
-    first_data_ms = None
-    digest = hashlib.sha256()
-    terminal = None
-    trace = {}
-    for event, value in events:
-        require(terminal is None, "Chat sent an event after its terminal frame")
-        require(isinstance(value, dict), "Chat event body must be an object")
-        if event == "trace":
-            check_trace(value, trace, worker_ids, provider_id)
-        elif event == "data":
-            seq, content = value.get("seq"), value.get("data")
-            require(type(seq) is int and seq == chunks + 1 and isinstance(content, str) and bool(content),
-                    "Chat data frame is out of sequence or empty")
-            if first_data_ms is None:
-                first_data_ms = round((time.monotonic() - started) * 1000)
-                if first_data is not None:
-                    first_data.set()
-            chunk = content.encode("utf-8")
-            chunks += 1
-            size += len(chunk)
-            digest.update(chunk)
-        elif event == "complete":
-            worker = value.get("workerId")
-            require(chunks > 0 and type(value.get("lastSeq")) is int and value["lastSeq"] == chunks
-                    and type(value.get("bytes")) is int and value["bytes"] == size
-                    and value.get("sha256") == digest.hexdigest() and isinstance(worker, str) and worker in worker_ids
-                    and worker == trace.get("worker_bound", {}).get("workerId"),
-                    "Chat completion receipt disagrees with its data or Worker")
-            terminal = {"outcome": "complete", "workerId": worker}
-        elif event == "error" and value.get("reason") in failure_reasons:
-            # The current lease can end an observed real turn. Keep the actual reason.
-            terminal = {"outcome": "incomplete", "reason": value["reason"]}
-        elif event == "error":
-            reason = value.get("reason")
-            if reason not in ("worker-disconnected", "deadline", "upstream_failed", "execution", "cancelled", "shutdown"):
-                reason = "other"
-            cause = trace.get("worker_failure", {}).get("cause")
-            raise ProofFailure(f"Unexpected Chat terminal {reason} after stages {','.join(trace)}, cause {cause}, {chunks} chunks")
-        else:
-            raise ProofFailure("Chat returned an unexpected event or failure")
-    require(terminal is not None, "Chat disconnected without a terminal event")
-    require("admitted" in trace, "Chat did not report admission")
-    require(not chunks or "worker_bound" in trace, "Chat data arrived without a verified Worker binding")
-    return dict(terminal, chunks=chunks, bytes=size, firstDataMillis=first_data_ms,
-                elapsedMillis=round((time.monotonic() - started) * 1000), trace=trace)
+def direct_probe(base, model, key):
+    with anthropic.Anthropic(base_url=base, api_key=key, max_retries=0, timeout=45) as sdk:
+        first = sdk.messages.create(model=model, messages=[user_message("请只回答蓝色")], max_tokens=16)
+        require(first.content and first.model == model and first.stop_reason, "Invalid Messages JSON")
+        history = [user_message("请只回答蓝色"), dict(role="assistant", content=first.content),
+                   user_message("刚才是什么颜色？")]
+        with sdk.messages.stream(model=model, messages=history, max_tokens=16) as stream:
+            chunks = [t for t in stream.text_stream if t]
+            final = stream.get_final_message()
+            require(chunks and final.model == model and final.stop_reason, "Missing native Messages stream")
+            return len(chunks)
 
 
 def rejected(status, operation):
-    from xa_llm import AdmissionError
     try:
         operation()
-    except AdmissionError as failure:
-        require(failure.status == status and not failure.message_id_present, "Unexpected consumer admission status")
+    except anthropic.APIStatusError as failure:
+        require(failure.status_code == status and not failure.response.headers.get("x-xa-message-id"),
+                "Unexpected consumer admission status")
         return
-    raise ProofFailure("Unauthorized consumer operation succeeded")
+    raise ProofFailure("Unauthorized operation succeeded")
 
 
 def issue_key(module, run, witness, user, *, rotated=False):
@@ -264,50 +141,32 @@ def create_user(module, run, witness, user, *, supply=False, projects=()):
     return issue_key(module, run, witness, user)
 
 
+def catalog(run):
+    if hasattr(run, "management"):
+        return run.management.http(run.url, "/api/v1/llm/catalog", key=run.consumer_key)
+    with HTTP.open(urllib.request.Request(run.url + "/api/v1/llm/catalog",
+            headers={"Authorization": "Bearer " + run.consumer_key}), timeout=10) as response:
+        return json.load(response)
+
+
+def denied_inference(run, key, status):
+    with sdk_client(run.url, key) as sdk:
+        rejected(status, lambda: sdk.messages.create(model=MODEL, max_tokens=1, messages=[user_message("denied")]))
+
+
 def prepare_consumers(module, run, witness, *, check_grants=False):
-    from xa_llm import Client
     key = create_user(module, run, witness, "consumer", projects=["chat"])
-    run.consumer = Client(run.url, key)
+    run.consumer_key = key
     if check_grants:
-        run.peer = Client(run.url, create_user(module, run, witness, "peer", projects=["chat"]))
-        rejected(401, Client(run.url, "invalid-" + secrets.token_hex(16)).models)
-        rejected(403, Client(run.url, create_user(module, run, witness, "denied")).models)
-        require(run.peer.models().enabled, "Peer cannot access Chat")
+        denied_inference(run, "invalid-" + secrets.token_hex(16), 401)
+        denied_inference(run, create_user(module, run, witness, "denied"), 403)
     return key
 
 
 def prepare_supplier(module, run, monitor):
-    from xa_llm import Client
     key = create_user(module, run, monitor, "provider", supply=True)
-    supplier = Client(run.url, key)
-    rejected(403, supplier.models)
-    def forbidden_turn():
-        with supplier.infer([user_message("denied")], MODEL):
-            raise ProofFailure("Supply-only user submitted a turn")
-    rejected(403, forbidden_turn)
+    denied_inference(run, key, 403)
     return key
-
-
-def cli_turn(scripts, url, consumer, worker_ids, prompt):
-    started = time.monotonic()
-    reply = cli(scripts, url, consumer, "infer", "--json", prompt=prompt)
-    rows = [json.loads(row) for row in reply.stdout.splitlines()]
-    require(rows and len({row["messageId"] for row in rows}) == 1 and rows[0]["messageId"]
-            and len({row["turnId"] for row in rows}) == 1 and rows[0]["turnId"], "CLI lost turn correlation")
-    times = {k: rows[-1][k] for k in ("elapsedMillis", "firstDataMillis")}
-
-    def records():
-        for row in rows:
-            for field in ("turnId", "messageId", "elapsedMillis", "firstDataMillis"):
-                row.pop(field, None)
-            yield row.pop("type"), row
-
-    outcome = check_chat_events(records(), worker_ids, started, provider_id="preview-local")
-    # The subprocess has already exited. Only the CLI measured first data live.
-    outcome.update(times)
-    require(reply.returncode == (0 if outcome["outcome"] == "complete" else 3),
-            "CLI exit status disagrees with the original stream")
-    return outcome
 
 
 def provider_idle_gaps(result, roots, model, worker_ids, marker, invoke, gaps=PROVIDER_GAPS_MS):
@@ -327,14 +186,11 @@ def provider_idle_gaps(result, roots, model, worker_ids, marker, invoke, gaps=PR
         sample.update(invoke(prompt))
         after = {name: await_idle(base) for name, base in roots.items()}
         sample["providerPromptTokens"] = after[model] - before[model]
-        trace = sample["trace"]
-        require(trace.get("worker_bound", {}).get("workerId") in worker_ids,
+        require(sample.get("workerId") in worker_ids,
                 "Idle-gap turn lacks a model-qualified Worker binding")
         require(all(after[name] == before[name] for name in roots if name != model),
                 "Idle-gap turn reached the other Provider")
-        cause = trace.get("worker_failure", {}).get("cause")
-        require(cause not in ("upstream_io", "upstream_eof", "connect_failed", "invalid_sse", "http_status"),
-                "Provider transport or response failure after idle")
+        require(sample.get("reason") in (None, "deadline"), "Provider failure after idle")
         require(sample["providerPromptTokens"] > 0, "No real Provider work after idle")
         before = after
 
@@ -348,13 +204,11 @@ def run_proof(args, result):
             result.update(imageId=image_id, stage="provider-ready", authenticationMode="local")
             await_ready(base)
             result["stage"] = "provider-stream"
-            warmup = [{"role": "user", "content": "用一句中文打招呼。"}]
-            with request(base + COMPLETIONS, {"model": MODEL, "stream": True, "messages": warmup}, key, 45) as response:
-                result["providerChunks"] = check_provider_stream(response)
+            result["providerChunks"] = direct_probe(base, MODEL, key)
             baseline = await_idle(base)
 
             config = work / "upstream.json"
-            config.write_text(json.dumps({"endpoint": base + COMPLETIONS, "model": MODEL, "apiKey": key}),
+            config.write_text(json.dumps({"endpoint": base + MESSAGES, "model": MODEL, "apiKey": key}),
                               encoding="utf-8")
             result["stage"] = "preview-start"
             with isolated_redis(work, args.redis_image) as (client, url):
@@ -365,23 +219,20 @@ def run_proof(args, result):
                                 "Preview did not start two Workers on the external Provider")
                         result["stage"] = "chat-turn"
                         consumer = prepare_consumers(module, run, witness)
-                        declaration = module.http(run.url, "/api/v1/chat/configuration")
-                        require(declaration["mode"] == "single" and declaration["poolName"] == "any" and
-                                declaration["models"] == [dict(modelId="preview-chat", queryFunction="worker.any",
-                                                               target={}, refillCount=16)],
-                                "Single-model Preview declaration differs from the Any Pool contract")
-                        listing = cli(args.scripts, run.url, consumer, "models")
-                        require(listing.returncode == 0 and "preview-chat (default)" in listing.stdout,
-                                "Installed CLI did not discover the default model")
-
+                        declaration = module.http(run.url, "/api/v1/llm/configuration")
+                        require(declaration["poolName"] == "chat-model-target"
+                                and declaration["models"] == [dict(modelId=MODEL, queryFunction="worker.chat.model",
+                                                               target={"model": [MODEL]}, refillCount=2)]
+                                and catalog(run)["defaultModel"] == MODEL, "Unexpected single-model configuration")
                         def invoke(prompt):
-                            return cli_turn(args.scripts, run.url, consumer, worker_ids, prompt)
+                            with sdk_client(run.url, consumer) as sdk:
+                                return measure(sdk, MODEL, [user_message(prompt)], worker_ids, failures=("deadline",))
 
                         result["chat"] = invoke(f"请用一句中文欢迎我。编号 {marker}。")
                         result["serverSha256"] = run.artifacts["server"]["sha256"]
                         prompt_tokens = await_idle(base) - baseline
                         require(prompt_tokens > 0, "No real Provider work was observed for the Chat turn")
-                        require(result["chat"]["trace"].get("worker_bound", {}).get("workerId") in worker_ids,
+                        require(result["chat"].get("workerId") in worker_ids,
                                 "Real inference lacks its verified Worker binding")
                         result["chat"]["providerPromptTokens"] = prompt_tokens
                         result["hostJarSha256"] = run.artifacts["chatWorkerJar"]["sha256"]
@@ -398,7 +249,6 @@ def user_message(text):
 class ReferenceChat:
     def __init__(self, module, run):
         self.module, self.run = module, run
-        self.client = run.consumer
         self.recovery = None
         workers = run.chat_workers
         require(set(workers) == {"alpha", "beta", "gamma"} and len(set(workers.values())) == 3,
@@ -426,32 +276,16 @@ class ReferenceChat:
                 if r["ready"] and not r["expiredPending"] and r["bucketKey"] == json.dumps([model])
                 and (epoch is None or datetime.fromisoformat(r["admittedAt"]) >= datetime.fromisoformat(epoch))}
 
-    def turn(self, model, messages, **options):
-        return self.consume(model, self.client.infer(messages, model), **options)
-
-    def consume(self, model, turn, *, admitted=None, first_data=None, observe=None,
-                failures=("deadline", "upstream_failed", "execution")):
-        started = time.monotonic()
-        with turn:
-            require(bool(turn.message_id), "Pending turn was not admitted")
-            if admitted is not None:
-                admitted.set()
-            provider_id = "provider-a" if model == MODEL else "provider-b"
-
-            def events():
-                for e in turn:
-                    if observe is not None:
-                        observe(e)
-                    if self.recovery and e.type == "trace" and e.payload["stage"] == "worker_bound":
-                        origin, times = self.recovery
-                        times.setdefault("firstBindingMillis", round((time.monotonic() - origin) * 1000))
-                    yield e.type, e.payload
-
-            checked = check_chat_events(events(), self.worker_ids[model], started,
-                                        provider_id=provider_id, first_data=first_data, failure_reasons=failures)
-            require(checked["outcome"] == turn.result.outcome and checked.get("reason") == turn.result.reason,
-                    "Consumer verdict disagrees with checked events")
-            return checked
+    def turn(self, model, messages, *, failures=("deadline",), on_headers=None, **options):
+        def observed(row):
+            if self.recovery and row["workerId"]:
+                origin, times = self.recovery
+                times.setdefault("firstResponseMillis", round((time.monotonic() - origin) * 1000))
+            if on_headers:
+                on_headers(row)
+        with sdk_client(self.run.url, self.run.consumer_key) as sdk:
+            return measure(sdk, model, messages, self.worker_ids.get(model, set()),
+                           failures=failures, on_headers=observed, **options)
 
     @contextmanager
     def pause(self, worker):
@@ -556,7 +390,7 @@ def standard_host(args, work, roots, keys, marker, result, runtime):
             result["stage"] = "independent-restart"
             host.stop_and_observe(ids)
             run.check_businesses()
-            require(chat.client.models().enabled, "Host stop disabled the application")
+            require(catalog(run)["enabled"], "Host stop disabled the application")
             result["originalWorkerIds"] = ids
             times = result["recovery"] = {}
             start = time.monotonic()
@@ -569,13 +403,10 @@ def standard_host(args, work, roots, keys, marker, result, runtime):
             host.start_host(preserve=False)
             require(host.connected(on_connected=observe_recovery) == ids, "Restart changed identities")
             chat.recovery = (start, times)
-        if args.messages_go_key_file:
-            result["stage"] = "messages-go"
-            messages_proof(work, run, host, gate, markers, result, args.messages_go_key_file)
+        if args.messages_go_key_file or args.messages_fixture:
+            result["stage"] = "messages-go" if args.messages_go_key_file else "messages-fixture"
+            stack.enter_context(messages_proof(work, run, host, gate, markers, result, args.messages_go_key_file))
         yield chat
-        if args.messages_fixture:
-            result["stage"] = "messages-fixture"
-            messages_proof(work, run, host, gate, markers, result, None)
         if args.reference_fixture:
             executed = {item["workerId"] for item in result["matching"].values() if isinstance(item, dict)}
             require(executed == set(ids.values()), "Wrong Worker cohort after restart")
@@ -587,7 +418,7 @@ def reference_preview(args, work, roots, keys, marker, result, *, witness_name="
                       reconnect_controls=None):
     work.mkdir(exist_ok=True)
     config = work / "reference.json"
-    config.write_text(json.dumps({model: {"endpoint": base + COMPLETIONS, "model": model, "apiKey": keys[model]}
+    config.write_text(json.dumps({model: {"endpoint": base + MESSAGES, "model": model, "apiKey": keys[model]}
                                   for model, base in roots.items()}), encoding="utf-8")
     result["stage"] = "preview-start"
     with isolated_redis(work, args.redis_image) as (client, url):
@@ -644,8 +475,8 @@ def reference_preview(args, work, roots, keys, marker, result, *, witness_name="
                 if gateway and not basic:
                     chat.provider_access = (gateway, monitor, consumer_key, credential)
                 result["modelByWorkerId"] = chat.await_properties()
-                catalog = chat.client.models()
-                require(catalog.enabled and catalog.models == (MODEL, LARGE_MODEL) and catalog.default_model == MODEL,
+                listing = catalog(run)
+                require(listing["enabled"] and listing["models"] == [MODEL, LARGE_MODEL] and listing["defaultModel"] == MODEL,
                         "Preview did not expose the reference model catalog")
                 yield chat
                 result["stage"] = "cleanup"
@@ -660,14 +491,14 @@ def recovery_turn(chat, control, model, allowed, marker, observations):
         available = allowed & chat.candidates(model)
         prompt = marker + " " + uuid.uuid4().hex
         turn = chat.turn(model, [user_message(prompt)], failures=() if available else ("execution", "deadline"))
-        observations.append(dict(model=model, readyCandidates=len(available), **turn))
+        observations.append(dict(turn, readyCandidates=len(available)))
         if turn["outcome"] == "complete":
             requests = control.await_state(prompt, "completed")["requests"]
             require(turn["workerId"] in allowed and requests == 1,
                     "Recovery execution lacks its single expected upstream request or correct Worker")
             turn["providerRequests"] = requests
             return turn
-        require(set(turn["trace"]) == {"admitted"} and turn["chunks"] == 0 and not control.receipt(prompt),
+        require(not turn.get("workerId") and turn["chunks"] == 0 and not control.receipt(prompt),
                 "An in-flight recovery execution ended unexpectedly")
         time.sleep(.1)
     raise ProofFailure("No completed execution after Worker recovery")
@@ -941,7 +772,7 @@ def transparent_reconnect(chat, controls, marker, result):
             evidence["peer"] = other.result()
             evidence["interrupted"] = interrupted = cut.result()
             require(interrupted["outcome"] == "incomplete" and interrupted["chunks"] > 0 and
-                    interrupted["trace"]["worker_bound"]["workerId"] == current["gamma"],
+                    interrupted["workerId"] == current["gamma"],
                     "The interrupted turn was not bound to gamma")
             run.wait_for(lambda: route_lost(chat, current["gamma"]), 5, "local disconnect and loss of the verified route")
             evidence["observedDisconnect"] = True
@@ -984,7 +815,7 @@ def candidate_disconnect(chat, controls, marker, result):
         result["unaffectedReplica"] = unaffected.result()
         result["disconnectedTurn"] = turn.result()
         require(result["disconnectedTurn"]["chunks"] > 0 and
-                result["disconnectedTurn"]["trace"]["worker_bound"]["workerId"] == current["gamma"],
+                result["disconnectedTurn"]["workerId"] == current["gamma"],
                 "Disconnect did not terminate the bound stream with a visible prefix")
     large.await_state(prompt, "cancelled")
     run.chat_pool_epoch = module.http(run.url, "/api/v1/runtime-view/worker-groups/chat-workers/pools:observe",
@@ -1000,37 +831,36 @@ def fixture_contention(chat, small, large, marker, result):
     held, other, waiting, independent = (marker + " " + label for label in ("held", "other", "waiting", "independent"))
     for prompt in (held, other):
         small.plan(prompt, holdAfterFirst=True, reply="正在生成。")
-    active = chat.client.infer([user_message(held)], MODEL)
-    pending = chat.client.infer([user_message(waiting)], MODEL)
-    admitted, independent_data, visible = Event(), Event(), Event()
+    small.plan(held, holdAfterFirst=True, continueWriting=True, reply="正在生成。")
+    submitted, independent_data, visible, stop = Event(), Event(), Event(), Event()
     with ThreadPoolExecutor(max_workers=4) as pool:
-        a = pool.submit(chat.consume, MODEL, active, failures=("cancelled",), first_data=visible)
+        a = pool.submit(chat.turn, MODEL, [user_message(held)], failures=(), first_data=visible, stop=lambda: stop.wait(4))
         b = pool.submit(chat.turn, MODEL, [user_message(other)], failures=())
-        small.await_state(held, "first")
-        small.await_state(other, "first")
-        require(visible.wait(timeout=3) and not a.done() and small.receipt(held).get("state") == "first",
-                "The client did not receive streamed text while the upstream was held")
-        c = pool.submit(chat.consume, MODEL, pending, admitted=admitted,
-                        failures=("cancelled",))
-        require(admitted.wait(timeout=3), "Contending turn did not enter Chat")
-        d = pool.submit(chat.turn, LARGE_MODEL, [user_message(independent)], first_data=independent_data, failures=())
-        require(independent_data.wait(timeout=8) and all(small.receipt(prompt).get("state") == "first"
-                for prompt in (held, other)), "The independent 1.7B turn did not stream during 0.6B contention")
-        rejected(403, lambda: chat.run.peer.cancel(active.turn_id))
-        result["authorization"] = {"invalidKey": 401, "missingProject": 403, "peerStop": 403, "role": "operator"}
-        chat.client.cancel(pending.turn_id)
-        waiting_result = c.result()
-        require(waiting_result.get("reason") == "cancelled" and waiting_result["chunks"] == 0
-                and set(waiting_result["trace"]) == {"admitted"}
-                and not small.receipt(waiting) and not large.receipt(waiting),
-                "Contending 0.6B turn ran before a 0.6B Worker became available")
-        active.cancel()
-        small.await_state(held, "cancelled")
-        small.release(other)
-        stopped, unaffected, separate = a.result(), b.result(), d.result()
-        require(stopped.get("reason") == "cancelled" and stopped["chunks"] > 0,
-                "Stop did not terminate the exact in-flight stream")
-        require(small.receipt(other).get("state") == "completed", "Stop affected the other 0.6B stream")
+        try:
+            small.await_state(held, "first")
+            small.await_state(other, "first")
+            require(visible.wait(3) and not a.done(), "No prefix while held")
+            c = pool.submit(chat.turn, MODEL, [user_message(waiting)], submitted=submitted, failures=())
+            require(submitted.wait(3), "No contending request")
+            d = pool.submit(chat.turn, LARGE_MODEL, [user_message(independent)], first_data=independent_data, failures=())
+            require(independent_data.wait(3) and not c.done() and not small.receipt(waiting)
+                    and not large.receipt(waiting) and not a.done() and not b.done(),
+                    "Waiting request escaped the saturated model")
+            stop.set()
+            stopped = a.result()
+            small.await_state(held, "cancelled")
+            require(stopped["outcome"] == "closed" and stopped["chunks"] > 0
+                    and small.receipt(other)["state"] == "first", "Reader departure affected the peer")
+            waiting_result = c.result()
+            require(waiting_result["workerId"] == stopped["workerId"] and not large.receipt(waiting),
+                    "Waiting request did not use released capacity")
+        finally:
+            stop.set()
+            small.release(other)
+            small.release(held)
+        unaffected, separate = b.result(), d.result()
+        require(small.receipt(other).get("state") == "completed", "Stop affected the other stream")
+    result["authorization"] = {"invalidKey": 401, "missingProject": 403, "role": "operator"}
     result["contention"] = {"prefixBeforeStop": True, "waiting": waiting_result, "stopped": stopped, "unaffected": unaffected,
                             "independent": separate, "independentDataDuringContention": True}
 
@@ -1061,61 +891,38 @@ def recovery_pair(chat, marker, case, row, *, control=None, roots=None):
     else:
         small, large = control
         large.plan(prompt, reply=marker + " 原轮前缀", holdAfterFirst=case in ("stop", "disconnect"),
-                   continueWriting=case == "disconnect", truncate=case == "truncated",
+                   continueWriting=case in ("stop", "disconnect"), truncate=case == "truncated",
                    **({"error": marker} if case == "http503" else {}))
         large.plan(following, reply="新的执行。")
 
-    turn = chat.client.infer([user_message(prompt)], LARGE_MODEL)
     start = time.monotonic()
-
     def elapsed():
         return round((time.monotonic() - start) * 1000)
 
-    def observe(event):
-        if event.type == "data" and "firstDataMillis" not in row:
-            row["firstDataMillis"] = elapsed()
-            if case == "stop":
-                row["cancelRequestedMillis"] = elapsed()
-                turn.cancel()
-        if event.type in ("error", "complete"):
-            row["consumerTerminalMillis"] = elapsed()
-
-    def bound(event):
-        if event.type == "trace" and event.payload["stage"] == "worker_bound":
-            row["nextBindingMillis"] = elapsed()
-
-    if case == "disconnect":
-        # Closing the installed client's response does not send DELETE.
-        with turn:
-            for event in turn:
-                observe(event)
-                if event.type == "trace" and event.payload["stage"] == "worker_bound":
-                    row["bound"] = event.payload["workerId"] == gamma
-                if event.type == "data":
-                    break
-        row["clientDisconnectMillis"] = elapsed()
-        require(row.get("bound") and "firstDataMillis" in row and "consumerTerminalMillis" not in row,
-                "Client did not disconnect after a bound prefix")
+    closing = case in ("stop", "disconnect")
+    first = chat.turn(LARGE_MODEL, [user_message(prompt)], stop=(lambda: True) if closing else None,
+                      max_tokens=256, failures=("deadline", "upstream_failed"))
+    row.update(firstDataMillis=first["firstDataMillis"], terminal=first.get("reason", first["outcome"]))
+    if closing:
+        row["readerClosedMillis"] = first.get("closedMillis")
+    require(first.get("workerId") == gamma, "Original request missed gamma")
+    if real:
+        row.update(original=first, stopOutcome=row["terminal"])
     else:
-        first = chat.consume(LARGE_MODEL, turn, observe=observe, failures=("cancelled", "deadline", "upstream_failed"))
-        row["terminal"] = first.get("reason", first["outcome"])
-        require(first["trace"].get("worker_bound", {}).get("workerId") == gamma, "Original turn missed gamma")
-        if real:
-            row["original"] = first
-            row["stopOutcome"] = ("completion_won" if first["outcome"] == "complete" else first["reason"])
-        else:
-            expected = {"normal": "complete", "stop": "cancelled"}.get(case, "upstream_failed")
-            require(row["terminal"] == expected and bool(first["chunks"]) == (case != "http503"),
-                    "Unexpected controlled terminal or prefix")
+        expected = {"normal": "complete", "stop": "closed", "disconnect": "closed"}.get(case, "upstream_failed")
+        require(row["terminal"] == expected and bool(first["chunks"]) == (case != "http503"),
+                "Unexpected controlled terminal or prefix")
 
     if real:
         after = await_idle(roots[LARGE_MODEL])
         row.update(providerIdleMillis=elapsed(), providerPromptTokens=after - tokens[LARGE_MODEL])
         require(row["providerPromptTokens"] > 0, "No real inference on the stop turn")
-    next_turn = chat.client.infer([user_message(following)], LARGE_MODEL)
+    def bound(response):
+        if response["workerId"] == gamma:
+            row["nextResponseMillis"] = elapsed()
     with ThreadPoolExecutor(max_workers=2) as pool:
-        future = pool.submit(chat.consume, LARGE_MODEL, next_turn, observe=bound,
-                             failures=("deadline", "upstream_failed") if real else ())
+        future = pool.submit(chat.turn, LARGE_MODEL, [user_message(following)], on_headers=bound,
+                             failures=("deadline",) if real else ())
         if not real:
             state = {"normal": "completed", "http503": "error", "truncated": "truncated"}.get(case, "cancelled")
             receipt = large.await_state(prompt, state)
@@ -1126,18 +933,18 @@ def recovery_pair(chat, marker, case, row, *, control=None, roots=None):
                 row["peerTerminal"] = chat.turn(MODEL, [user_message(marker + " peer")], failures=())["outcome"]
         second = future.result()
     row["nextTerminal"] = second.get("reason", second["outcome"])
-    row["sameWorker"] = second["trace"].get("worker_bound", {}).get("workerId") == gamma
-    require(row["sameWorker"] and "nextBindingMillis" in row, "Follow-up turn missed gamma")
+    row["sameWorker"] = second.get("workerId") == gamma
+    require(row["sameWorker"] and "nextResponseMillis" in row, "Follow-up turn missed gamma")
     if real:
         row["next"] = second
         row["nextPromptTokens"] = await_idle(roots[LARGE_MODEL]) - after
         require(row["nextPromptTokens"] > 0 and await_idle(roots[MODEL]) == tokens[MODEL],
                 "Missing or misrouted real inference after Stop")
     else:
-        require(row["nextBindingMillis"] < 4000, "Single replica did not rebind within four seconds")
+        require(row["nextResponseMillis"] < 4000, "Single replica did not rebind within four seconds")
         fresh = large.await_state(following, "completed")
         require(large.receipt(prompt)["requests"] == fresh["requests"] == 1
-                and receipt["streamId"] != fresh["streamId"] and next_turn.result.text == "新的执行。"
+                and receipt["streamId"] != fresh["streamId"] and second["textSha256"] == prompt_hash("新的执行。")
                 and not small.receipt(prompt) and not small.receipt(following),
                 "Misrouted, repeated or contaminated execution after recovery")
 
@@ -1148,28 +955,13 @@ def fixture_cases(chat, small, large, marker, result):
     result["stage"] = "single-replica-recovery"
     original = host_connections(chat)
     recovery = result["executionRecovery"] = {}
-    for case in ("stop", "disconnect", "normal", "http503", "truncated"):
+    for case in ("stop", "normal", "http503", "truncated"):
         recovery[case] = {}
         recovery_pair(chat, marker, case, recovery[case], control=(small, large))
     current = host_connections(chat)
     require(chat.run.network_connected(list(chat.run.chat_workers.values()))
             and (not original or (current[0] == original[0] and current[1] <= original[1])),
             "Single-replica recovery replaced a connection")
-    if result.get("groupLeaseMillis"):
-        # Contention deliberately cancels an admitted, still-unbound Item. Dispatch can
-        # claim it after capacity returns. Without a delivered Command there is no
-        # terminal receipt. Wait for that hold before requiring BOTH small replicas.
-        workers = sorted(chat.worker_ids[MODEL])
-        wait = result["afterContention"] = {}
-        start = time.monotonic()
-        def both_due():
-            states = chat.module.http(chat.run.url,
-                "/api/v1/runtime-view/worker-groups/chat-workers/workers:scheduling-observe",
-                workers)["statesByWorkerId"]
-            wait.setdefault("firstStates", states)
-            return all(states.get(w) == "hot-score-overdue" for w in workers)
-        chat.run.wait_for(both_due, 70, "both reference slots after unbound cancellation")
-        wait["elapsedMillis"] = round(1000 * (time.monotonic() - start))
     result["stage"] = "exact-model-and-history"
     initial, follow, switched = (marker + " " + label for label in ("first", "follow", "switch"))
     answer = "已记下蓝色。"
@@ -1182,7 +974,7 @@ def fixture_cases(chat, small, large, marker, result):
     require(small.receipt(follow).get("hashes") == list(map(prompt_hash, (initial, answer, follow))),
             "Cross-Worker continuation lost its conversation history")
     third = chat.turn(LARGE_MODEL, [*history, user_message(switched)], failures=())
-    require(all(turn["trace"].get("upstream_response", {}).get("status") == 200 for turn in (first, second, third)),
+    require(all(turn["httpStatus"] == 200 for turn in (first, second, third)),
             "A successful controlled turn lacked its Provider HTTP evidence")
     require(large.receipt(switched).get("hashes") == list(map(prompt_hash, (initial, answer, switched))),
             "Model switch lost its conversation history")
@@ -1191,38 +983,36 @@ def fixture_cases(chat, small, large, marker, result):
     rejected(400, lambda: chat.turn("unknown-model", [user_message(marker + " unknown")]))
     result["matching"] = {"initial": first, "followUp": second, "modelSwitch": third, "unknownModelStatus": 400}
 
-    result["stage"] = "failure-trace"
-    diagnostics = result["failureTrace"] = {}
+    result["stage"] = "failure-semantics"
+    diagnostics = result["failures"] = {}
     http_error, truncated, blocked = (marker + " " + label for label in ("503", "truncated", "paused"))
     small.plan(http_error, error=marker + " synthetic error body")
     small.plan(truncated, truncate=True, reply="保留这段输出。")
     failed = chat.turn(MODEL, [user_message(http_error)], failures=("upstream_failed",))
     diagnostics["http503"] = failed
-    require(failed["trace"].get("upstream_response", {}).get("status") == 503
-            and failed["trace"].get("worker_failure", {}).get("cause") == "http_status" and failed["chunks"] == 0,
-            "Chat lost the Provider HTTP 503 evidence")
+    require(failed["httpStatus"] == 503 and failed["chunks"] == 0 and small.receipt(http_error)["state"] == "error",
+            "Lost upstream rejection")
     partial = chat.turn(MODEL, [user_message(truncated)], failures=("upstream_failed",))
     diagnostics["truncated"] = partial
-    require(partial["trace"].get("upstream_response", {}).get("status") == 200
-            and partial["trace"].get("worker_failure", {}).get("cause") == "upstream_eof" and partial["chunks"] > 0,
-            "Chat lost the truncated Provider stream or its visible prefix")
+    require(partial["httpStatus"] == 200 and partial["chunks"] > 0 and small.receipt(truncated)["state"] == "truncated",
+            "Lost stream error after visible prefix")
     with ExitStack() as paused:
         for worker in sorted(chat.worker_ids[MODEL]):
             paused.enter_context(chat.pause(worker))
         unbound = chat.turn(MODEL, [user_message(blocked)], failures=("deadline", "execution"))
         diagnostics["unbound"] = unbound
-        require(set(unbound["trace"]) == {"admitted"} and not small.receipt(blocked) and not large.receipt(blocked),
+        require(not unbound.get("workerId") and not small.receipt(blocked) and not large.receipt(blocked),
                 "A turn with both selected Workers paused showed evidence of execution")
     small.stop()
     refused = chat.turn(MODEL, [user_message(marker + " Provider stopped")], failures=("upstream_failed",))
     diagnostics["connectFailed"] = refused
-    require(refused["trace"].get("worker_failure", {}).get("cause") == "connect_failed"
-            and "upstream_response" not in refused["trace"], "Chat did not distinguish connection failure from an HTTP response")
+    require(refused["httpStatus"] == 502 and refused["workerId"] in chat.worker_ids[MODEL],
+            "Expected failed upstream connection")
     diagnostics["healthy"] = chat.turn(LARGE_MODEL, [user_message(marker + " healthy Provider")], failures=())
 
 
 def live_cases(chat, roots, containers, marker, result):
-    # Use this Host's original connections for both real models, without warming the RPC channel.
+    # Preserve the original connections across an idle interval.
     result["stage"] = "real-model-idle"
     original = dict(chat.run.chat_workers)
     started = time.monotonic()
@@ -1236,7 +1026,7 @@ def live_cases(chat, roots, containers, marker, result):
         outcome = chat.turn(model, [user_message(f"请用一句中文欢迎我。编号 {marker} {model}。")])
         outcome["providerPromptTokens"] = await_idle(base) - tokens[model]
         require(outcome["providerPromptTokens"] > 0, "No real work was observed on the selected Provider")
-        require(outcome["trace"].get("worker_bound", {}).get("workerId") in chat.worker_ids[model],
+        require(outcome.get("workerId") in chat.worker_ids[model],
                 "Real inference lacks its model-qualified Worker binding")
         require(all(await_idle(endpoint) == tokens[name] for name, endpoint in roots.items() if name != model),
                 "The other model's Provider unexpectedly received work")
@@ -1246,6 +1036,20 @@ def live_cases(chat, roots, containers, marker, result):
         provider_idle_gaps(result, roots, model, chat.worker_ids[model], marker,
                            lambda prompt: chat.turn(model, [user_message(prompt)]))
 
+    result["stage"] = "real-cross-worker"
+    prompt = user_message("请只回答蓝色。 " + marker)
+    answer = []
+    baseline = {name: await_idle(endpoint) for name, endpoint in roots.items()}
+    first = chat.turn(MODEL, [prompt], on_text=answer.append, failures=(), max_tokens=16)
+    first["providerPromptTokens"] = await_idle(roots[MODEL]) - baseline[MODEL]
+    with chat.pause(first["workerId"]):
+        follow = chat.turn(MODEL, [prompt, {"role": "assistant", "content": "".join(answer)},
+                                  user_message("刚才的颜色是什么？只回答颜色。")], failures=(), max_tokens=16)
+    follow["providerPromptTokens"] = await_idle(roots[MODEL]) - baseline[MODEL] - first["providerPromptTokens"]
+    require(first["workerId"] != follow["workerId"] and first["providerPromptTokens"] > 0
+            and follow["providerPromptTokens"] > 0 and await_idle(roots[LARGE_MODEL]) == baseline[LARGE_MODEL],
+            "Follow-up lacks independent work on the other matching Worker")
+    result["crossWorker"] = {"initial": first, "followUp": follow}
     result["stage"] = "real-single-replica-recovery"
     result["executionRecovery"] = {"stop": {}}
     recovery_pair(chat, marker, "stop", result["executionRecovery"]["stop"], roots=roots)
@@ -1281,6 +1085,19 @@ def live_cases(chat, roots, containers, marker, result):
                                  "peakProcessing": peak, "turns": active_turns}
 
 
+def gateway_only(args, work, result, runtime):
+    from messages_proof import messages_proof
+    work.mkdir()
+    markers = {"input": secrets.token_hex(24), "messagesCredential": secrets.token_hex(28)}
+    with deployed_application(argparse.Namespace(**vars(args), gateway_only=True), work, markers, result, runtime) as (
+            api, run, gate, supplier, _):
+        host = CandidateHost(work, args.candidate_host, gate, supplier, {}, {}, api, run)
+        result["hostJarSha256"] = file_digest(host.jar)
+        with messages_proof(work, run, host, gate, markers, result, None):
+            require(len(run.workers("chat-workers")) == 1, "Unexpected supply in Gateway Only")
+    result.update(stage="complete", passed=True)
+
+
 def run_reference(args, result):
     marker = "chat-reference-" + secrets.token_hex(16)
     keys = {model: "chat-provider-" + secrets.token_hex(16) for model in (MODEL, LARGE_MODEL)}
@@ -1290,6 +1107,10 @@ def run_reference(args, result):
         if args.runtime_zip:
             result["stage"] = "verify-runtime"
             runtime = verified_runtime(args, work / "runtime")
+            if args.messages_fixture:
+                result["stage"] = "gateway-only"
+                result["gatewayOnly"] = {"redis": {}}
+                gateway_only(args, work / "gateway-only", result["gatewayOnly"], runtime)
         root = args.root.resolve() if args.root else Path(__file__).resolve().parents[1] / "providers"
         if args.reference_fixture:
             roots, controls = {}, {}
@@ -1298,7 +1119,7 @@ def run_reference(args, result):
             if runtime:
                 with standard_host(args, work, roots, keys, marker, result, runtime) as chat:
                     fixture_cases(chat, controls[MODEL], controls[LARGE_MODEL], marker, result)
-                    require("firstBindingMillis" in result["recovery"], "No post-restart binding")
+                    require("firstResponseMillis" in result["recovery"], "No post-restart response")
                 result.update(stage="complete", passed=True)
                 return
             if args.candidate_host:
@@ -1340,10 +1161,7 @@ def run_reference(args, result):
                 await_ready(base)
                 cold_start = round((time.monotonic() - started) * 1000)
                 result["stage"] = "provider-stream"
-                warmup = {"model": model, "stream": True, "messages": [user_message("请用一句中文打招呼。")],
-                          "max_tokens": 16}
-                with request(base + COMPLETIONS, warmup, keys[model], 45) as response:
-                    chunks = check_provider_stream(response)
+                chunks = direct_probe(base, model, keys[model])
                 await_idle(base)
                 memory = docker("stats", "--no-stream", "--format", "{{.MemUsage}}", container).split(" / ", 1)[0]
                 result["providers"][model] = {"imageId": image_id, "coldStartMillis": cold_start,
@@ -1361,7 +1179,6 @@ def main():
     runtime_inputs(parser, required=False)
     parser.add_argument("--commit")
     parser.add_argument("--version")
-    parser.add_argument("--client-wheel", type=Path, help="Install a prebuilt XA LLM wheel (default: build locally)")
     parser.add_argument("--candidate-host", type=Path, help="Exercise the extracted Host kit through the local trusted gateway")
     parser.add_argument("--gateway-fixture", type=Path, default=Path(__file__).resolve().parents[2] / "distribution/server",
                         help="Directory containing staging_ingress (defaults to the source Preview fixture)")
@@ -1375,8 +1192,8 @@ def main():
     parser.add_argument("--redis-image", default="redis:7.4.10")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    if args.messages_fixture and not (args.runtime_zip and args.reference_fixture):
-        parser.error("Messages fixture requires controlled standard Runtime")
+    if args.messages_fixture and (not args.runtime_zip or args.messages_go_key_file):
+        parser.error("Use the standard Runtime and exactly one remote origin")
     if args.messages_go_key_file and not (args.runtime_zip and args.secondary_provider_image and args.go_balance_off):
         parser.error("Live Go requires standard Runtime, both images and confirmed --go-balance-off")
     if bool(args.root) == bool(args.runtime_zip) or bool(args.candidate) != bool(args.runtime_zip):
@@ -1390,12 +1207,11 @@ def main():
     args.output.mkdir(parents=True, exist_ok=True)
     result = {"stage": "setup", "passed": False, "redis": {}}
     try:
-        result["stage"] = "install-client"
-        with installed_client(args.client_wheel, result) as args.scripts:
-            if args.reference_fixture or args.secondary_provider_image:
-                run_reference(args, result)
-            else:
-                run_proof(args, result)
+        result["anthropicSdk"] = anthropic.__version__
+        if args.reference_fixture or args.secondary_provider_image:
+            run_reference(args, result)
+        else:
+            run_proof(args, result)
     except Exception as error:
         # Exceptions from HTTP, Docker and Preview may contain request details.
         result["failure"] = str(error) if isinstance(error, ProofFailure) else type(error).__name__

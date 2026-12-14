@@ -8,7 +8,7 @@ import com.xa.mass.server.task.call.TaskRpcPreparationService;
 import java.util.List;
 import java.util.Map;
 
-/** A single service-owned RPC Task admits Chat Items; each HTTP turn keeps its actual caller. */
+/** A single service-owned RPC Task admits Messages Items; each HTTP request keeps its actual caller. */
 final class ChatChannel {
     static final String PROJECT = "chat";
     static final String GROUP = "chat-workers";
@@ -34,7 +34,7 @@ final class ChatChannel {
 
     synchronized String taskId() {
         if (taskId == null) {
-            taskId = preparations.prepareServiceChannel(service, PROJECT, resources.channelId(),
+            taskId = preparations.prepareServiceChannel(service, PROJECT, "project-rpc-llm-models",
                     new TaskRpcPrepareRequest(PROJECT, GROUP, null, Map.of(), resources.refill())).taskId();
         }
         return taskId;

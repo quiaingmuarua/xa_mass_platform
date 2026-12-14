@@ -32,7 +32,7 @@ const config: Configuration = {
   projectId: "chat",
   workerGroupId: group,
   eventCode: "turn",
-  mode: "reference",
+  defaultModel: "small",
   poolName: "target",
   models: models.map((modelId, i) => ({
     modelId,
@@ -168,13 +168,13 @@ describe("XA LLM model observations", () => {
       { ...rows[0], workerProperties: {} },
       { ...rows[0], workerProperties: { "chat.model": "retired" } }
     ];
-    const result = resourceGroups(models, "reference", [...rows, ...extra]);
+    const result = resourceGroups(models, [...rows, ...extra]);
     expect(result.groups.get("small")).toHaveLength(4);
     expect(result.groups.get("large")).toHaveLength(2);
     expect(result.other).toEqual(extra);
     expect(
-      resourceGroups(["preview-chat"], "single", rows).groups.get("preview-chat")
-    ).toHaveLength(6);
+      resourceGroups(["preview-chat"], rows).groups.get("preview-chat")
+    ).toHaveLength(0);
   });
   it("matches opaque bucket identities via dimensions and checks actual bindings", () => {
     expect(modelBucket(pool, config.models[0])?.bucketKey).toBe("opaque");
@@ -189,29 +189,6 @@ describe("XA LLM model observations", () => {
         .filter((c) => !c.ok)
         .map((c) => c.label)
     ).toEqual(["Worker Group", "执行事件", "模型维度"]);
-    const single: Configuration = {
-      ...config,
-      mode: "single",
-      poolName: "any",
-      models: [
-        {
-          modelId: "preview-chat",
-          queryFunction: "worker.any",
-          target: {},
-          refillCount: 16
-        }
-      ]
-    };
-    expect(
-      alignment(single, ["preview-chat"], {
-        ...bindings,
-        targetPools: [],
-        matching: {
-          pools: ["any"],
-          functions: [{ name: "worker.any", poolName: "any" }]
-        }
-      }).every((c) => c.ok)
-    ).toBe(true);
     expect(
       configurationSchema.safeParse({
         ...config,
@@ -261,8 +238,7 @@ async function mount(
   const host = document.createElement("div");
   const session = createChatSession({
     catalog: async () => catalog,
-    stream,
-    cancel: vi.fn()
+    stream
   });
   const router = createRouter({
     history: createMemoryHistory(),
@@ -350,14 +326,14 @@ it("limits consumers to catalog and Chat, retaining a live stream and draft whil
     "?view=configuration",
     false,
     source(),
-    async (_id, model, _msg, signal, event) => {
+    async (model, _msg, signal, trace, text) => {
       expect(model).toBe("large");
-      event({ type: "data", seq: 1, text: "前缀" });
+      text("前缀");
       await new Promise<void>((resolve) => {
         finish = resolve;
       });
       expect(signal.aborted).toBe(false);
-      return { workerId: "w2", lastSeq: 1, bytes: 6, sha256: "a".repeat(64) };
+      trace.workerId = "w2";
     }
   );
   expect(router.currentRoute.value.fullPath).toBe("/llm");

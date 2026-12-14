@@ -23,11 +23,12 @@ import WorkerState from "../shared/WorkerState.vue";
 const props = defineProps<{ catalog: ChatCatalog; data?: Observation }>();
 defineEmits<{ use: [model: string] }>();
 const open = ref<string | null>(props.catalog.defaultModel);
+const base = window.location.origin + "/api/v1/llm";
 const sample = computed(() => props.data?.sample);
 const group = computed(() => props.data?.config?.workerGroupId);
 const cohort = computed(() =>
   props.data?.config && sample.value
-    ? resourceGroups(props.catalog.models, props.data.config.mode, sample.value.workers)
+    ? resourceGroups(props.catalog.models, sample.value.workers)
     : undefined
 );
 const count = (rows: WorkerView[] | undefined, axis: "network" | "scheduling") => {
@@ -142,7 +143,6 @@ function label(row: WorkerView, key: string) {
         </template>
         <div class="llm-tools">
           <button
-            v-if="data"
             class="llm-text"
             :aria-expanded="open === item.id"
             @click="open = open === item.id ? null : item.id"
@@ -158,6 +158,27 @@ function label(row: WorkerView, key: string) {
           </button>
         </div>
       </div>
+      <details v-if="!item.other && open === item.id" class="access">
+        <summary>接入示例 · Anthropic SDK / Claude Code</summary>
+        <pre>
+export ANTHROPIC_BASE_URL="{{ base }}"
+export ANTHROPIC_AUTH_TOKEN="$XA_MASS_API_KEY"
+export ANTHROPIC_MODEL="{{ item.id }}"
+claude</pre
+        >
+        <pre>
+import anthropic, os
+client = anthropic.Anthropic(base_url=os.environ["ANTHROPIC_BASE_URL"],
+    auth_token=os.environ["ANTHROPIC_AUTH_TOKEN"])
+reply = client.messages.create(model="{{ item.id }}", max_tokens=128,
+    messages=[{"role": "user", "content": "你好"}])
+print(reply.content)</pre
+        >
+        <small
+          >仅使用获授权的消费密钥。Claude Code
+          需要上游支持工具调用并允许该客户端使用。</small
+        >
+      </details>
       <div v-if="data && open === item.id" class="model-detail">
         <div v-if="!item.rows?.length" class="llm-empty">
           {{
@@ -187,7 +208,7 @@ function label(row: WorkerView, key: string) {
                     :to="workerRoute(row.workerGroupId, row.workerId)"
                     >{{ row.workerId }}</router-link
                   >
-                  <small v-if="item.other || data.config?.mode === 'single'"
+                  <small v-if="item.other"
                     >chat.model · {{ label(row, "chat.model") }}</small
                   >
                 </td>
@@ -227,3 +248,21 @@ function label(row: WorkerView, key: string) {
     </footer>
   </section>
 </template>
+
+<style scoped>
+.access {
+  margin: 0 16px 12px;
+  font-size: 13px;
+}
+.access summary {
+  cursor: pointer;
+  color: var(--rv-primary);
+}
+.access pre {
+  overflow: auto;
+  padding: 12px;
+  background: var(--rv-surface);
+  border: 1px solid var(--rv-border);
+  border-radius: 6px;
+}
+</style>

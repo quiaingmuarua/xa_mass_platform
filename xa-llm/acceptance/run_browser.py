@@ -17,7 +17,7 @@ from preview_runtime import preview
 from redis_witness import RedisWitness, isolated_redis
 
 REPO = Path(__file__).resolve().parents[2]
-TURN_PATH = "/api/v1/chat/turns/"
+TURN_PATH = "/api/v1/llm/v1/messages"
 
 
 def require(condition, diagnosis):
@@ -52,7 +52,7 @@ class BrowserChat:
         self.page.get_by_role("textbox", name="访问密钥").fill(key)
         self.page.get_by_role("button", name="进入控制台").click()
         expect(self.composer).to_be_visible()
-        expect(self.page.get_by_role("link", name="Chat", exact=True).first).to_be_visible()
+        expect(self.page.get_by_role("link", name="Playground", exact=True).first).to_be_visible()
 
     def send(self, prompt, **control):
         if control:
@@ -62,7 +62,7 @@ class BrowserChat:
                                             urlsplit(r.url).path.startswith(TURN_PATH)) as opened:
             self.page.get_by_role("button", name="发送", exact=True).click()
         response = opened.value
-        require(response.ok and "text/event-stream" in response.headers.get("content-type", ""),
+        require(response.status == 503 if "error" in control else response.ok and "text/event-stream" in response.headers.get("content-type", ""),
                 f"Expected admitted HTTP stream, got {response.status}")
         return response
 
@@ -84,12 +84,9 @@ class BrowserChat:
         displayed = self.replies.last.text_content()
         if expected is not None:
             require(displayed == expected, "Displayed text differed from the fake upstream")
-        path = urlsplit(response.url).path
-        self.page.wait_for_function("(p) => !!window.chatProofReceipts.get(p)", arg=path)
-        result = self.page.evaluate("(p) => window.chatProofReceipts.get(p)", path)
-        require(result is not None and result["sha256"] == digest(displayed)
-                and result["bytes"] == len(displayed.encode()), "Final receipt did not match the browser's text")
-        return displayed, result["workerId"]
+        worker = response.headers.get("x-xa-worker-id")
+        require(worker and response.headers.get("x-xa-message-id"), "Missing execution binding")
+        return displayed, worker
 
     def verify_receipt(self, prompt, messages, worker_id, identities):
         actual = self.receipt(prompt, "completed")
@@ -101,30 +98,6 @@ class BrowserChat:
 
 
 def browser_workload(page, module, run, controls, markers, result, smoke):
-    # Chromium does not expose fetch event-stream bodies via Network.getResponseBody.
-    # Observe a clone of the real response without intercepting, replaying, or modifying the request.
-    page.add_init_script(r"""
-        window.chatProofReceipts = new Map();
-        const send = window.fetch.bind(window);
-        window.fetch = async (...args) => {
-          const response = await send(...args);
-          const path = new URL(response.url).pathname;
-          if (path.startsWith("/api/v1/chat/turns/") &&
-              response.headers.get("content-type")?.startsWith("text/event-stream")) {
-            response.clone().text().then(text => {
-              for (const event of text.replaceAll("\r\n", "\n").split("\n\n")) {
-                const lines = event.split("\n");
-                if (!lines.includes("event: complete")) continue;
-                const value = JSON.parse(lines.filter(line => line.startsWith("data:"))
-                    .map(line => line.slice(5).trimStart()).join("\n"));
-                window.chatProofReceipts.set(path, {workerId: value.workerId, bytes: value.bytes,
-                    lastSeq: value.lastSeq, sha256: value.sha256});
-              }
-            }).catch(() => {}); // Cancellation has no completion receipt.
-          }
-          return response;
-        };
-    """)
     chat = BrowserChat(page, run.url, controls)
     identity = json.loads((run.output / "run.json").read_text())["chatWorkers"]
     require(len(identity) == len(set(identity.values())) == 2, "Two independent ready Worker identities required")
@@ -189,10 +162,10 @@ def browser_workload(page, module, run, controls, markers, result, smoke):
 
     result["stage"] = "abort-and-upstream-failures"
     stopped = "停止这一轮 " + markers["cancelled"]
-    chat.send(stopped, holdAfterFirst=True, reply="这是会中断的回复")
+    chat.send(stopped, holdAfterFirst=True, continueWriting=True, reply="这是会中断的回复")
     expect(chat.replies.last).not_to_be_empty()
-    page.get_by_role("button", name="停止生成", exact=True).click()
-    expect(chat.status.last).to_have_text("已停止")
+    page.get_by_role("button", name="停止接收", exact=True).click()
+    expect(chat.status.last).to_have_text("已停止接收")
     chat.receipt(stopped, "cancelled")
     failed = "模拟上游错误 " + markers["failedPrompt"]
     chat.send(failed, error="provider error " + markers["upstreamError"])
@@ -217,7 +190,7 @@ def browser_workload(page, module, run, controls, markers, result, smoke):
     # Ordinary SPA navigation preserves login-instance memory.
     page.locator('a[href="/batch-checks"]').first.click()
     page.get_by_role("link", name="XA LLM", exact=True).first.click()
-    page.get_by_role("link", name="Chat", exact=True).first.click()
+    page.get_by_role("link", name="Playground", exact=True).first.click()
     expect(chat.history.first).to_have_text(a)
     storage = page.evaluate("() => [localStorage, sessionStorage].map(s => Object.values(s).join(' ')).join(' ')")
     require(all(m not in storage for m in markers.values()), "Chat content found in persistent browser storage")
@@ -225,7 +198,7 @@ def browser_workload(page, module, run, controls, markers, result, smoke):
     expect(chat.composer).to_be_visible()
     expect(chat.history).to_have_count(0)
     old = "旧用户的请求 " + markers["oldLogin"]
-    chat.send(old, holdAfterFirst=True)
+    chat.send(old, holdAfterFirst=True, continueWriting=True)
     expect(chat.replies.last).not_to_be_empty()
     page.get_by_role("button", name="退出", exact=True).click()
     chat.login("xak_dev_1000")
@@ -241,7 +214,7 @@ def browser_workload(page, module, run, controls, markers, result, smoke):
     chat.send(dropped, holdAfterFirst=True)
     expect(chat.replies.last).not_to_be_empty()
     before = chat.receipt(dropped, "first")
-    owned = run.processes["chat-" + before["alias"]]
+    owned = run.processes["chat-host"]
     owned.terminate()
     owned.wait(8)
     expect(chat.status.last).to_have_text("回复不完整", timeout=12000)

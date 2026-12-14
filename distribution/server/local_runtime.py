@@ -121,14 +121,13 @@ def read_chat_config(path, option):
 
 
 def validate_chat_upstream(config, option):
-    fields = ("endpoint", "model", "apiKey")
-    if not isinstance(config, dict) or set(config) != set(fields):
-        raise ValueError(f"{option} requires endpoint, model and apiKey for each upstream")
-    for field in fields:
+    if not isinstance(config, dict) or set(config) not in ({"endpoint", "model"}, {"endpoint", "model", "apiKey"}):
+        raise ValueError(f"{option} requires endpoint and model, with optional apiKey")
+    for field in config:
         literal(config[field], f"Chat upstream {field}")
-    match = re.fullmatch(r"http://127\.0\.0\.1:([0-9]{1,5})/v1/chat/completions", config["endpoint"])
+    match = re.fullmatch(r"http://127\.0\.0\.1:([0-9]{1,5})/v1/messages", config["endpoint"])
     if match is None:
-        raise ValueError("Chat upstream endpoint must be http://127.0.0.1:<port>/v1/chat/completions")
+        raise ValueError("Chat upstream endpoint must be http://127.0.0.1:<port>/v1/messages")
     return port(int(match[1]), "Chat upstream port")
 
 
@@ -312,7 +311,7 @@ def resolve(args, *, product=PRODUCT):
     elif args.java_count:
         raise ValueError("--java-count requires Java configuration")
     chat_workers = (args.profile == "preview" and not args.no_java_workers
-                    and at(mass, "scenarios", "chat", "enabled", default=True) is True)
+                    and at(mass, "scenarios", "llm", "enabled", default=True) is True)
     chat_upstream, chat_reference = None, None
     if args.chat_upstream_config is not None:
         if not chat_workers:
@@ -592,9 +591,14 @@ class LocalRun(Processes):
         if s["profile"] == "preview" and at(mass, "scenarios", "batch-checks", "configuration", "path") is None:
             command.append("--xa.mass.scenarios.batch-checks.configuration.path=" + str(self.batch_checks_config))
         if s["profile"] == "preview":
-            reference = "true" if s.get("chat_reference") or (external and
-                at(mass, "scenarios", "chat", "reference-workload") is True) else "false"
-            command.append("--xa.mass.scenarios.chat.reference-workload=" + reference)
+            models = ([(m, 2 if i == 0 else 1) for i, m in enumerate(CHAT_REFERENCE_MODELS)]
+                      if s.get("chat_reference") else
+                      [(s["chat_upstream"]["model"], 2)] if s.get("chat_upstream") else [])
+            if models:
+                command.append("--xa.mass.scenarios.llm.default-model=" + models[0][0])
+                for i, (model, count) in enumerate(models):
+                    command.extend([f"--xa.mass.scenarios.llm.models[{i}].id={model}",
+                                    f"--xa.mass.scenarios.llm.models[{i}].refill-count={count}"])
         return command
 
     def start(self):
@@ -636,7 +640,8 @@ class LocalRun(Processes):
 
         aliases = ("alpha", "beta")
         def provider(values, names, health):
-            return {"endpoint": values["endpoint"], "model": values["model"], "apiKeys": values["apiKey"],
+            return {"endpoint": values["endpoint"], "model": values["model"],
+                    **({"apiKeys": values["apiKey"]} if "apiKey" in values else {}),
                     "maxParallel": len(names), "awaitHealth": health,
                     "clientWorkerKeys": ["preview-chat-" + alias for alias in names]}
         external = self.settings.get("chat_upstream")
@@ -657,7 +662,7 @@ class LocalRun(Processes):
             self.launch("chat-upstream", [sys.executable, str(self.chat_fake),
                         str(write_config("upstream.json", upstream)), str(address)], dict(self.environment))
             self.wait_for(address.is_file, 15, "Chat upstream")
-            endpoint = f"http://127.0.0.1:{file_object(address)['port']}/v1/chat/completions"
+            endpoint = f"http://127.0.0.1:{file_object(address)['port']}/v1/messages"
             providers = {"preview-fixture": provider({"endpoint": endpoint, "model": "preview-chat",
                          "apiKey": [keys[alias] for alias in aliases]}, aliases, True)}
         status = private / "worker-status.json"

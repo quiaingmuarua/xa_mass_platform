@@ -31,7 +31,7 @@ it("keeps the HTTP Chat entry out of the standalone Mock Console", async () => {
     app.mount(host);
     await vi.waitFor(() => expect(host.querySelector("nav")).not.toBeNull());
     expect(host.querySelector('nav a[href="/llm"]')).toBeNull();
-    expect(fetcher.mock.calls.some(([url]) => String(url).includes("/v1/chat"))).toBe(
+    expect(fetcher.mock.calls.some(([url]) => String(url).includes("/v1/llm"))).toBe(
       false
     );
   } finally {

@@ -49,7 +49,6 @@ public final class MessagesController {
     @PostMapping(value = "/api/v1/llm/v1/messages", consumes = MediaType.APPLICATION_JSON_VALUE)
     public void messages(TaskCaller caller, HttpServletRequest request, HttpServletResponse response) throws IOException {
         var output = new MessagesResponse(response, mapper);
-        if (channel == null) { output.error(404); return; }
         try {
             caller.requirePermission("chat.use");
             caller.requireProject(ChatChannel.PROJECT);

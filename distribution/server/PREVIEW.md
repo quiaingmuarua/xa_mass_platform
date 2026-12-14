@@ -101,8 +101,8 @@ and data requiring explicit cleanup.
 
 ## Console Chat
 
-Open [XA LLM](../../xa-llm/README.md#console-workspace) at `/llm` with a Preview account granted the `chat` Project and `chat.use`. Select **Chat** or use the existing `/chat` link.
-By default the launcher starts one loopback fake HTTP completions service on an ephemeral port.
+Open [XA LLM](../../xa-llm/README.md#console-workspace) at `/llm` with a Preview account granted the `chat` Project and `chat.use`. Select **Playground** or use the existing `/chat` link.
+By default the launcher starts one loopback Messages fixture on an ephemeral port.
 It creates a distinct random bearer key for each Java Chat Worker (alpha and
 beta) and passes the fixed endpoint, model and key through private per-run
 Host configuration. The fake model checks the actual key on each request and
@@ -116,13 +116,12 @@ Readiness checks the verified WebSocket routes. Normal shutdown and partial
 startup cleanup stop the Chat processes and remove their private files.
 Preview gives each Provider a diagnostic ID in its private Host configuration. The bundled
 fixture uses `preview-fixture`, the single external configuration uses `preview-local`,
-and the reference configuration uses `provider-a` and `provider-b`. The Chat stream can
-show these IDs alongside the actual Worker and upstream status.
+and the reference configuration uses `provider-a` and `provider-b`. The Playground displays the verified Worker ID when available.
 `--no-java-workers` runs the Server without the Simulator and Chat Workers. For standalone
-dual-model use, set `xa.mass.scenarios.chat.reference-workload=true` in `--runtime-config` and
+dual-model use, set the model declarations from the XA LLM overlay in `--runtime-config` and
 start the [Host](../../xa-llm/README.md#standalone-worker-host) yourself. A workerless
 Preview honors the explicitly configured public WebSocket URI while binding locally.
-Setting `xa.mass.scenarios.chat.enabled=false` in the Runtime YAML disables
+Setting `xa.mass.scenarios.llm.enabled=false` in the Runtime YAML disables
 the Chat scenario and its Preview workers.
 
 To exercise real inference, start a loopback Provider such as the
@@ -131,13 +130,12 @@ in a private JSON file and pass `--chat-upstream-config <file>` to `run_local_ru
 checkout or `run_preview.py` in the extracted Preview. Both Java Chat Workers use that configuration.
 
 ```json
-{"endpoint":"http://127.0.0.1:8080/v1/chat/completions","model":"qwen3-0.6b","apiKey":"local"}
+{"endpoint":"http://127.0.0.1:8080/v1/messages","model":"qwen3-0.6b","apiKey":"local"}
 ```
 
-The explicit file requires enabled Preview Chat Workers and a loopback HTTP completions address.
+The explicit file requires enabled Preview Chat Workers and a loopback Messages endpoint.
 The launcher manages one Worker Host process and its private configuration. The caller owns
-the external Provider and the original configuration file. A local Provider with authentication
-disabled accepts the nonempty development placeholder in this example.
+the external Provider and the original configuration file. Omit apiKey for a local Provider without authentication.
 
 For the two-model Reference Workload, start the [Compose Providers](../../xa-llm/acceptance/README.md#local-providers)
 and pass `--chat-reference-config <file>` in place of the single Provider argument. Save the same
@@ -145,8 +143,8 @@ upstream fields under the two fixed model IDs in a private file.
 
 ```json
 {
-  "qwen3-0.6b": {"endpoint":"http://127.0.0.1:8080/v1/chat/completions","model":"qwen3-0.6b","apiKey":"local"},
-  "qwen3-1.7b": {"endpoint":"http://127.0.0.1:8081/v1/chat/completions","model":"qwen3-1.7b","apiKey":"local"}
+  "qwen3-0.6b": {"endpoint":"http://127.0.0.1:8080/v1/messages","model":"qwen3-0.6b","apiKey":"local"},
+  "qwen3-1.7b": {"endpoint":"http://127.0.0.1:8081/v1/messages","model":"qwen3-1.7b","apiKey":"local"}
 }
 ```
 

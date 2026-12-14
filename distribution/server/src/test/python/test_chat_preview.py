@@ -89,7 +89,7 @@ class ChatLauncherTest(unittest.TestCase):
 
     def test_explicit_provider_launches_only_workers_and_cleans_private_copies(self):
         local = self.local
-        config = {"endpoint": "http://127.0.0.1:8080/v1/chat/completions",
+        config = {"endpoint": "http://127.0.0.1:8080/v1/messages",
                   "model": "qwen3-0.6b", "apiKey": "private-test-marker"}
         for fail in (False, True):
             with self.subTest(partial_failure=fail), tempfile.TemporaryDirectory() as temp:
@@ -134,7 +134,7 @@ class ChatLauncherTest(unittest.TestCase):
         local = self.local
         with tempfile.TemporaryDirectory() as temp:
             runtime = Path(temp) / "runtime.yml"
-            runtime.write_text("xa.mass.scenarios.chat.enabled: false\n", encoding="utf-8")
+            runtime.write_text("xa.mass.scenarios.llm.enabled: false\n", encoding="utf-8")
             for flags in (["--profile", "consumer"], ["--no-java-workers"], ["--runtime-config", str(runtime)]):
                 with self.subTest(flags=flags):
                     args = local.parse_arguments([*flags, "--chat-upstream-config", "unused.json"])
@@ -146,7 +146,7 @@ class ChatLauncherTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             work = Path(temp)
             path = work / "reference.json"
-            models = {model: {"endpoint": f"http://127.0.0.1:{8080 + offset}/v1/chat/completions",
+            models = {model: {"endpoint": f"http://127.0.0.1:{8080 + offset}/v1/messages",
                               "model": model, "apiKey": f"synthetic-credential-{offset}"}
                       for offset, model in enumerate(local.CHAT_REFERENCE_MODELS)}
             path.write_text(json.dumps(models), encoding="utf-8")
@@ -189,8 +189,8 @@ class ChatLauncherTest(unittest.TestCase):
         local = self.local
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "upstream.json"
-            for endpoint in ("http://localhost:8080/v1/chat/completions", "http://127.0.0.1:0/v1/chat/completions",
-                             "http://127.0.0.1:8080/v1/messages", "http://127.0.0.1:8080/v1/chat/completions?secret=value"):
+            for endpoint in ("http://localhost:8080/v1/messages", "http://127.0.0.1:0/v1/messages",
+                             "http://127.0.0.1:8080/v1/chat/completions", "http://127.0.0.1:8080/v1/messages?secret=value"):
                 with self.subTest(endpoint=endpoint):
                     path.write_text(json.dumps({"endpoint": endpoint, "model": "test", "apiKey": "private-marker"}), encoding="utf-8")
                     with self.assertRaises(ValueError) as error:
@@ -216,7 +216,7 @@ class ChatUpstreamTest(unittest.TestCase):
         self.addCleanup(self.server.shutdown)
 
     def call(self, key, messages):
-        req = urllib.request.Request(f"http://127.0.0.1:{self.server.server_port}/v1/chat/completions",
+        req = urllib.request.Request(f"http://127.0.0.1:{self.server.server_port}/v1/messages",
             json.dumps({"model": "preview-chat", "stream": True, "messages": messages}).encode(),
             {"Content-Type": "application/json", "Authorization": "Bearer " + key})
         return urllib.request.urlopen(req, timeout=2)
@@ -229,7 +229,7 @@ class ChatUpstreamTest(unittest.TestCase):
         with self.call("beta-test", first + [{"role": "assistant", "content": "好的"}] + question) as result:
             response = result.read().decode()
             self.assertIn("蓝色", response)
-            self.assertIn("data: [DONE]", response)
+            self.assertIn("event: message_stop", response)
         with self.call("beta-test", question) as result:
             self.assertNotIn("蓝色", result.read().decode())
         with self.assertRaises(urllib.error.HTTPError) as denied:
