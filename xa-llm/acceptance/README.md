@@ -9,6 +9,13 @@ It verifies model-qualified Workers against Runtime properties independently
 of the SDK. Proof CI uses no live external provider. The separately enabled
 [hourly evaluation](#quality-and-cost) has its own restricted staging identity.
 
+## Streaming capacity
+
+The [local capacity experiment](capacity/README.md) checks application throughput,
+delivery cost and recovery on real release binaries with controlled origins.
+Only its deterministic fixture and reporting checks belong to Chat Provider CI.
+Its open-loop and closed-loop results are separate from Quality-Cost evaluation.
+
 ## Shared capacity
 
 The existing standard Runtime command with `--reference-fixture --messages-fixture`

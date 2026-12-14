@@ -369,6 +369,13 @@ identity. Its standing authorization covers only the scheduled allowance. Use
 transitions. Workflow success means the observation ran. It makes no assertion
 about hidden test success, cache locality or actual bills. PRs use fixtures only.
 
+The [streaming capacity experiment](../../xa-llm/acceptance/capacity/README.md)
+is local and manual. Chat Provider checks fixture timing, content, admission
+limits, window math, resource sampling and evidence joins. The manual run
+uses separate pinned Runtime and Host releases and controls generation locally.
+Check calibration, per-window validity and response attribution before comparing
+rates. The capacity ingress overrides do not describe the public deployment.
+
 - **Worker admission.** The standalone Host uses a supply-only XA Mass user in an isolated
   `chat-workers` Provider Group. Verify HTTPS Prepare and same-origin WSS, denied Consumer
   registration, denied model use by the supplier, rejection of foreign Worker ownership, and

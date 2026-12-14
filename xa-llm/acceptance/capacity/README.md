@@ -39,6 +39,13 @@ repetition. Use --help for the individual case names. An arrival-rate case
 first establishes the corresponding closed-loop reference. Diagnostic JFR
 runs are separate. Do not mix their windows into the baseline.
 
+The [first local baseline](../observations/2026-12-15-streaming-capacity/findings.md)
+includes the release and machine identities, all retained repetitions, the
+stalled-reader timeout and the separately measured recovery run. If a world
+ends early, keep its original files. The baseline option `--start-at reference`
+or `--start-at soak` starts a new, independently calibrated suffix with fresh
+output. Never pool partial windows or silently replace a failure.
+
 ## What is fixed
 
 The Runtime and each Host use ActiveProcessorCount=4 with maximum heaps

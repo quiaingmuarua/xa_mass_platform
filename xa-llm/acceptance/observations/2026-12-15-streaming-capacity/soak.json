@@ -1,0 +1,1391 @@
+{
+  "windows": [
+    {
+      "metrics": {
+        "offered": 2551,
+        "submitted": 2551,
+        "admitted": 2551,
+        "started": 2551,
+        "complete": 2551,
+        "windowCompletions": 2551,
+        "outcomes": {
+          "complete": 2551
+        },
+        "http": {
+          "200": 2551
+        },
+        "qps": 8.5033,
+        "ssePerSec": 458.63,
+        "deltasPerSec": 416.11,
+        "bodyBytesPerSec": 106525.01,
+        "encodedBytesPerSec": 160425.77,
+        "inputBytes": {
+          "n": 2551,
+          "p50": 32768,
+          "p95": 245760,
+          "p99": 245760,
+          "max": 245760
+        },
+        "generatorMs": {
+          "n": 2551,
+          "p50": 0.534,
+          "p95": 1.101,
+          "p99": 1.671,
+          "max": 3.9
+        },
+        "headerMs": {
+          "n": 2551,
+          "p50": 93.066,
+          "p95": 159.26,
+          "p99": 183.012,
+          "max": 234.739
+        },
+        "ttftMs": {
+          "n": 2551,
+          "p50": 366.446,
+          "p95": 620.031,
+          "p99": 661.345,
+          "max": 699.713
+        },
+        "e2eMs": {
+          "n": 2551,
+          "p50": 2097.045,
+          "p95": 10165.14,
+          "p99": 10208.998,
+          "max": 10267.097
+        },
+        "toProviderMs": {
+          "n": 2551,
+          "p50": 88.99,
+          "p95": 154.496,
+          "p99": 176.636,
+          "max": 230.25
+        },
+        "providerTtftMs": {
+          "n": 2551,
+          "p50": 300.463,
+          "p95": 500.942,
+          "p99": 501.184,
+          "max": 502.173
+        },
+        "firstDeliveryMs": {
+          "n": 2551,
+          "p50": 0.86,
+          "p95": 1.414,
+          "p99": 3.075,
+          "max": 88.579
+        },
+        "terminalMs": {
+          "n": 2551,
+          "p50": 45.339,
+          "p95": 91.147,
+          "p99": 107.76,
+          "max": 129.416
+        },
+        "cancelMs": {
+          "n": 0
+        },
+        "originOutcomes": {
+          "complete": 2551
+        },
+        "providerLagMs": {
+          "n": 2551,
+          "p50": 1.19,
+          "p95": 2.026,
+          "p99": 2.327,
+          "max": 2.415
+        },
+        "writeBlockedMs": {
+          "n": 2551,
+          "p50": 0.005,
+          "p95": 0.025,
+          "p99": 0.052,
+          "max": 0.224
+        }
+      },
+      "resources": {
+        "seconds": 299.2256,
+        "samples": 300,
+        "roles": {
+          "redis": {
+            "cpuCores": 0.04453,
+            "peakRssMiB": 12.5,
+            "endRssMiB": 12.37,
+            "clients": 15,
+            "usedMemory": 3702488,
+            "commands": 1276020
+          },
+          "host-primary": {
+            "cpuCores": 0.13224,
+            "peakRssMiB": 335.15,
+            "endRssMiB": 335.15,
+            "openFileDescriptors": 98,
+            "nativeThreads": 137,
+            "heapKiB": 202819.5,
+            "gcCount": 23,
+            "gcSeconds": 0.038
+          },
+          "nginx": {
+            "cpuCores": 0.04358,
+            "peakRssMiB": 13.7,
+            "endRssMiB": 13.7,
+            "openFileDescriptors": 155,
+            "nativeThreads": 1
+          },
+          "client1": {
+            "cpuCores": 0.0387,
+            "peakRssMiB": 99.3,
+            "endRssMiB": 98.74,
+            "openFileDescriptors": 17,
+            "nativeThreads": 2
+          },
+          "origin-primary": {
+            "cpuCores": 0.05267,
+            "peakRssMiB": 97.28,
+            "endRssMiB": 96.92,
+            "openFileDescriptors": 36,
+            "nativeThreads": 1
+          },
+          "client2": {
+            "cpuCores": 0.03923,
+            "peakRssMiB": 100.02,
+            "endRssMiB": 99.27,
+            "openFileDescriptors": 17,
+            "nativeThreads": 6
+          },
+          "client0": {
+            "cpuCores": 0.03907,
+            "peakRssMiB": 99.6,
+            "endRssMiB": 98.95,
+            "openFileDescriptors": 17,
+            "nativeThreads": 3
+          },
+          "client3": {
+            "cpuCores": 0.03923,
+            "peakRssMiB": 99.12,
+            "endRssMiB": 98.38,
+            "openFileDescriptors": 17,
+            "nativeThreads": 5
+          },
+          "runtime": {
+            "cpuCores": 0.43235,
+            "peakRssMiB": 490.09,
+            "endRssMiB": 469.16,
+            "openFileDescriptors": 125,
+            "nativeThreads": 87,
+            "heapKiB": 120540.8,
+            "gcCount": 130,
+            "gcSeconds": 0.478
+          }
+        },
+        "network": {
+          "tcp": {
+            "OutSegs": 2889705,
+            "RetransSegs": 23,
+            "InErrs": 0
+          },
+          "tcpExt": {
+            "ListenOverflows": 0,
+            "ListenDrops": 0,
+            "TCPLostRetransmit": 0,
+            "TCPFastRetrans": 18,
+            "TCPSlowStartRetrans": 0,
+            "TCPTimeouts": 0,
+            "TCPLossProbes": 5,
+            "TCPSpuriousRTOs": 0,
+            "TCPBacklogDrop": 0,
+            "TCPDelivered": 1970830,
+            "TCPZeroWindowDrop": 0,
+            "TCPRcvQDrop": 0
+          },
+          "softnet": {
+            "dropped": 0,
+            "timeSqueeze": 0
+          },
+          "loopback": {
+            "rxDrop": 0,
+            "txDrop": 0
+          }
+        },
+        "maxGap": 1.001965425995877,
+        "machineBusy": 0.0796,
+        "swapChanged": false,
+        "redisOps": 4264.408
+      }
+    },
+    {
+      "metrics": {
+        "offered": 2632,
+        "submitted": 2632,
+        "admitted": 2632,
+        "started": 2632,
+        "complete": 2632,
+        "windowCompletions": 2632,
+        "outcomes": {
+          "complete": 2632
+        },
+        "http": {
+          "200": 2632
+        },
+        "qps": 8.7733,
+        "ssePerSec": 456.31,
+        "deltasPerSec": 412.44,
+        "bodyBytesPerSec": 105584.64,
+        "encodedBytesPerSec": 159227.66,
+        "inputBytes": {
+          "n": 2632,
+          "p50": 32768,
+          "p95": 245760,
+          "p99": 245760,
+          "max": 245760
+        },
+        "generatorMs": {
+          "n": 2632,
+          "p50": 0.58,
+          "p95": 1.173,
+          "p99": 1.672,
+          "max": 3.203
+        },
+        "headerMs": {
+          "n": 2632,
+          "p50": 92.231,
+          "p95": 158.389,
+          "p99": 184.45,
+          "max": 238.526
+        },
+        "ttftMs": {
+          "n": 2632,
+          "p50": 363.592,
+          "p95": 613.761,
+          "p99": 651.384,
+          "max": 685.452
+        },
+        "e2eMs": {
+          "n": 2632,
+          "p50": 2099.295,
+          "p95": 10148.198,
+          "p99": 10196.064,
+          "max": 10268.204
+        },
+        "toProviderMs": {
+          "n": 2632,
+          "p50": 88.522,
+          "p95": 151.9,
+          "p99": 179.137,
+          "max": 191.476
+        },
+        "providerTtftMs": {
+          "n": 2632,
+          "p50": 300.407,
+          "p95": 500.928,
+          "p99": 501.18,
+          "max": 502.317
+        },
+        "firstDeliveryMs": {
+          "n": 2632,
+          "p50": 0.919,
+          "p95": 1.526,
+          "p99": 2.611,
+          "max": 57.267
+        },
+        "terminalMs": {
+          "n": 2632,
+          "p50": 45.875,
+          "p95": 92.107,
+          "p99": 113.649,
+          "max": 128.069
+        },
+        "cancelMs": {
+          "n": 0
+        },
+        "originOutcomes": {
+          "complete": 2632
+        },
+        "providerLagMs": {
+          "n": 2632,
+          "p50": 1.194,
+          "p95": 2.031,
+          "p99": 2.331,
+          "max": 2.579
+        },
+        "writeBlockedMs": {
+          "n": 2632,
+          "p50": 0.006,
+          "p95": 0.028,
+          "p99": 0.055,
+          "max": 0.142
+        }
+      },
+      "resources": {
+        "seconds": 298.2419,
+        "samples": 299,
+        "roles": {
+          "redis": {
+            "cpuCores": 0.0494,
+            "peakRssMiB": 13.74,
+            "endRssMiB": 13.6,
+            "clients": 15,
+            "usedMemory": 5059144,
+            "commands": 1273741
+          },
+          "host-primary": {
+            "cpuCores": 0.13888,
+            "peakRssMiB": 340.42,
+            "endRssMiB": 335.3,
+            "openFileDescriptors": 66,
+            "nativeThreads": 134,
+            "heapKiB": 202631.9,
+            "gcCount": 24,
+            "gcSeconds": 0.035
+          },
+          "nginx": {
+            "cpuCores": 0.04731,
+            "peakRssMiB": 13.7,
+            "endRssMiB": 13.7,
+            "openFileDescriptors": 125,
+            "nativeThreads": 1
+          },
+          "client1": {
+            "cpuCores": 0.04178,
+            "peakRssMiB": 100.61,
+            "endRssMiB": 100.61,
+            "openFileDescriptors": 17,
+            "nativeThreads": 2
+          },
+          "origin-primary": {
+            "cpuCores": 0.0568,
+            "peakRssMiB": 100.05,
+            "endRssMiB": 98.55,
+            "openFileDescriptors": 36,
+            "nativeThreads": 1
+          },
+          "client2": {
+            "cpuCores": 0.04218,
+            "peakRssMiB": 101.23,
+            "endRssMiB": 100.43,
+            "openFileDescriptors": 17,
+            "nativeThreads": 6
+          },
+          "client0": {
+            "cpuCores": 0.04151,
+            "peakRssMiB": 100.26,
+            "endRssMiB": 99.83,
+            "openFileDescriptors": 17,
+            "nativeThreads": 3
+          },
+          "client3": {
+            "cpuCores": 0.04231,
+            "peakRssMiB": 100.06,
+            "endRssMiB": 99.45,
+            "openFileDescriptors": 17,
+            "nativeThreads": 5
+          },
+          "runtime": {
+            "cpuCores": 0.41322,
+            "peakRssMiB": 476.71,
+            "endRssMiB": 470.81,
+            "openFileDescriptors": 125,
+            "nativeThreads": 86,
+            "heapKiB": 120505.0,
+            "gcCount": 129,
+            "gcSeconds": 0.526
+          }
+        },
+        "network": {
+          "tcp": {
+            "OutSegs": 2894336,
+            "RetransSegs": 29,
+            "InErrs": 0
+          },
+          "tcpExt": {
+            "ListenOverflows": 0,
+            "ListenDrops": 0,
+            "TCPLostRetransmit": 0,
+            "TCPFastRetrans": 20,
+            "TCPSlowStartRetrans": 0,
+            "TCPTimeouts": 0,
+            "TCPLossProbes": 9,
+            "TCPSpuriousRTOs": 0,
+            "TCPBacklogDrop": 0,
+            "TCPDelivered": 1978691,
+            "TCPZeroWindowDrop": 0,
+            "TCPRcvQDrop": 0
+          },
+          "softnet": {
+            "dropped": 0,
+            "timeSqueeze": 0
+          },
+          "loopback": {
+            "rxDrop": 0,
+            "txDrop": 0
+          }
+        },
+        "maxGap": 1.0019934400042985,
+        "machineBusy": 0.0812,
+        "swapChanged": false,
+        "redisOps": 4270.832
+      }
+    },
+    {
+      "metrics": {
+        "offered": 2576,
+        "submitted": 2576,
+        "admitted": 2576,
+        "started": 2576,
+        "complete": 2576,
+        "windowCompletions": 2576,
+        "outcomes": {
+          "complete": 2576
+        },
+        "http": {
+          "200": 2576
+        },
+        "qps": 8.5867,
+        "ssePerSec": 457.13,
+        "deltasPerSec": 414.2,
+        "bodyBytesPerSec": 106035.2,
+        "encodedBytesPerSec": 159738.31,
+        "inputBytes": {
+          "n": 2576,
+          "p50": 32768,
+          "p95": 245760,
+          "p99": 245760,
+          "max": 245760
+        },
+        "generatorMs": {
+          "n": 2576,
+          "p50": 0.596,
+          "p95": 1.157,
+          "p99": 1.695,
+          "max": 4.895
+        },
+        "headerMs": {
+          "n": 2576,
+          "p50": 93.616,
+          "p95": 165.639,
+          "p99": 188.852,
+          "max": 224.049
+        },
+        "ttftMs": {
+          "n": 2576,
+          "p50": 362.56,
+          "p95": 621.459,
+          "p99": 657.271,
+          "max": 691.101
+        },
+        "e2eMs": {
+          "n": 2576,
+          "p50": 2099.215,
+          "p95": 10158.053,
+          "p99": 10209.81,
+          "max": 10260.158
+        },
+        "toProviderMs": {
+          "n": 2576,
+          "p50": 90.368,
+          "p95": 155.891,
+          "p99": 179.954,
+          "max": 199.634
+        },
+        "providerTtftMs": {
+          "n": 2576,
+          "p50": 300.417,
+          "p95": 500.982,
+          "p99": 501.215,
+          "max": 502.315
+        },
+        "firstDeliveryMs": {
+          "n": 2576,
+          "p50": 0.945,
+          "p95": 1.446,
+          "p99": 2.38,
+          "max": 7.15
+        },
+        "terminalMs": {
+          "n": 2576,
+          "p50": 45.946,
+          "p95": 93.497,
+          "p99": 114.983,
+          "max": 133.212
+        },
+        "cancelMs": {
+          "n": 0
+        },
+        "originOutcomes": {
+          "complete": 2576
+        },
+        "providerLagMs": {
+          "n": 2576,
+          "p50": 1.197,
+          "p95": 2.096,
+          "p99": 2.327,
+          "max": 2.575
+        },
+        "writeBlockedMs": {
+          "n": 2576,
+          "p50": 0.006,
+          "p95": 0.027,
+          "p99": 0.052,
+          "max": 0.201
+        }
+      },
+      "resources": {
+        "seconds": 299.2424,
+        "samples": 300,
+        "roles": {
+          "redis": {
+            "cpuCores": 0.05103,
+            "peakRssMiB": 14.96,
+            "endRssMiB": 14.84,
+            "clients": 15,
+            "usedMemory": 6336576,
+            "commands": 1276718
+          },
+          "host-primary": {
+            "cpuCores": 0.13654,
+            "peakRssMiB": 340.39,
+            "endRssMiB": 337.14,
+            "openFileDescriptors": 66,
+            "nativeThreads": 131,
+            "heapKiB": 202579.2,
+            "gcCount": 23,
+            "gcSeconds": 0.037
+          },
+          "nginx": {
+            "cpuCores": 0.04805,
+            "peakRssMiB": 13.7,
+            "endRssMiB": 13.7,
+            "openFileDescriptors": 125,
+            "nativeThreads": 1
+          },
+          "client1": {
+            "cpuCores": 0.04281,
+            "peakRssMiB": 101.75,
+            "endRssMiB": 101.17,
+            "openFileDescriptors": 17,
+            "nativeThreads": 2
+          },
+          "origin-primary": {
+            "cpuCores": 0.05781,
+            "peakRssMiB": 102.05,
+            "endRssMiB": 100.49,
+            "openFileDescriptors": 36,
+            "nativeThreads": 1
+          },
+          "client2": {
+            "cpuCores": 0.04267,
+            "peakRssMiB": 101.08,
+            "endRssMiB": 101.08,
+            "openFileDescriptors": 17,
+            "nativeThreads": 6
+          },
+          "client0": {
+            "cpuCores": 0.04281,
+            "peakRssMiB": 101.63,
+            "endRssMiB": 101.63,
+            "openFileDescriptors": 17,
+            "nativeThreads": 3
+          },
+          "client3": {
+            "cpuCores": 0.04324,
+            "peakRssMiB": 100.91,
+            "endRssMiB": 100.82,
+            "openFileDescriptors": 17,
+            "nativeThreads": 5
+          },
+          "runtime": {
+            "cpuCores": 0.42661,
+            "peakRssMiB": 480.32,
+            "endRssMiB": 473.33,
+            "openFileDescriptors": 125,
+            "nativeThreads": 86,
+            "heapKiB": 120553.8,
+            "gcCount": 127,
+            "gcSeconds": 0.535
+          }
+        },
+        "network": {
+          "tcp": {
+            "OutSegs": 2901593,
+            "RetransSegs": 18,
+            "InErrs": 0
+          },
+          "tcpExt": {
+            "ListenOverflows": 0,
+            "ListenDrops": 0,
+            "TCPLostRetransmit": 0,
+            "TCPFastRetrans": 17,
+            "TCPSlowStartRetrans": 0,
+            "TCPTimeouts": 0,
+            "TCPLossProbes": 1,
+            "TCPSpuriousRTOs": 0,
+            "TCPBacklogDrop": 0,
+            "TCPDelivered": 1983549,
+            "TCPZeroWindowDrop": 0,
+            "TCPRcvQDrop": 0
+          },
+          "softnet": {
+            "dropped": 0,
+            "timeSqueeze": 0
+          },
+          "loopback": {
+            "rxDrop": 0,
+            "txDrop": 0
+          }
+        },
+        "maxGap": 1.0022167029965203,
+        "machineBusy": 0.081,
+        "swapChanged": false,
+        "redisOps": 4266.501
+      }
+    },
+    {
+      "metrics": {
+        "offered": 2696,
+        "submitted": 2696,
+        "admitted": 2696,
+        "started": 2696,
+        "complete": 2696,
+        "windowCompletions": 2696,
+        "outcomes": {
+          "complete": 2696
+        },
+        "http": {
+          "200": 2696
+        },
+        "qps": 8.9867,
+        "ssePerSec": 460.21,
+        "deltasPerSec": 415.27,
+        "bodyBytesPerSec": 106309.97,
+        "encodedBytesPerSec": 160456.1,
+        "inputBytes": {
+          "n": 2696,
+          "p50": 32768,
+          "p95": 245760,
+          "p99": 245760,
+          "max": 245760
+        },
+        "generatorMs": {
+          "n": 2696,
+          "p50": 0.618,
+          "p95": 1.265,
+          "p99": 1.709,
+          "max": 2.654
+        },
+        "headerMs": {
+          "n": 2696,
+          "p50": 92.573,
+          "p95": 159.893,
+          "p99": 185.008,
+          "max": 231.586
+        },
+        "ttftMs": {
+          "n": 2696,
+          "p50": 361.456,
+          "p95": 617.095,
+          "p99": 652.816,
+          "max": 706.333
+        },
+        "e2eMs": {
+          "n": 2696,
+          "p50": 2099.742,
+          "p95": 10154.624,
+          "p99": 10202.049,
+          "max": 10276.888
+        },
+        "toProviderMs": {
+          "n": 2696,
+          "p50": 89.018,
+          "p95": 153.133,
+          "p99": 176.514,
+          "max": 204.029
+        },
+        "providerTtftMs": {
+          "n": 2696,
+          "p50": 300.412,
+          "p95": 500.952,
+          "p99": 501.218,
+          "max": 552.389
+        },
+        "firstDeliveryMs": {
+          "n": 2696,
+          "p50": 0.994,
+          "p95": 1.699,
+          "p99": 2.693,
+          "max": 5.111
+        },
+        "terminalMs": {
+          "n": 2696,
+          "p50": 44.585,
+          "p95": 91.378,
+          "p99": 113.398,
+          "max": 157.373
+        },
+        "cancelMs": {
+          "n": 0
+        },
+        "originOutcomes": {
+          "complete": 2696
+        },
+        "providerLagMs": {
+          "n": 2696,
+          "p50": 1.205,
+          "p95": 2.151,
+          "p99": 2.467,
+          "max": 52.389
+        },
+        "writeBlockedMs": {
+          "n": 2696,
+          "p50": 0.006,
+          "p95": 0.035,
+          "p99": 0.062,
+          "max": 0.279
+        }
+      },
+      "resources": {
+        "seconds": 299.2497,
+        "samples": 300,
+        "roles": {
+          "redis": {
+            "cpuCores": 0.05586,
+            "peakRssMiB": 16.46,
+            "endRssMiB": 16.46,
+            "clients": 15,
+            "usedMemory": 7796048,
+            "commands": 1279925
+          },
+          "host-primary": {
+            "cpuCores": 0.14289,
+            "peakRssMiB": 337.21,
+            "endRssMiB": 337.21,
+            "openFileDescriptors": 66,
+            "nativeThreads": 131,
+            "heapKiB": 203224.4,
+            "gcCount": 24,
+            "gcSeconds": 0.042
+          },
+          "nginx": {
+            "cpuCores": 0.05186,
+            "peakRssMiB": 13.7,
+            "endRssMiB": 13.7,
+            "openFileDescriptors": 125,
+            "nativeThreads": 1
+          },
+          "client1": {
+            "cpuCores": 0.04515,
+            "peakRssMiB": 102.73,
+            "endRssMiB": 102.07,
+            "openFileDescriptors": 17,
+            "nativeThreads": 2
+          },
+          "origin-primary": {
+            "cpuCores": 0.06222,
+            "peakRssMiB": 104.8,
+            "endRssMiB": 103.18,
+            "openFileDescriptors": 36,
+            "nativeThreads": 1
+          },
+          "client2": {
+            "cpuCores": 0.04558,
+            "peakRssMiB": 102.82,
+            "endRssMiB": 102.47,
+            "openFileDescriptors": 17,
+            "nativeThreads": 6
+          },
+          "client0": {
+            "cpuCores": 0.04581,
+            "peakRssMiB": 102.52,
+            "endRssMiB": 102.3,
+            "openFileDescriptors": 17,
+            "nativeThreads": 3
+          },
+          "client3": {
+            "cpuCores": 0.04608,
+            "peakRssMiB": 102.41,
+            "endRssMiB": 101.98,
+            "openFileDescriptors": 17,
+            "nativeThreads": 5
+          },
+          "runtime": {
+            "cpuCores": 0.45146,
+            "peakRssMiB": 481.58,
+            "endRssMiB": 473.48,
+            "openFileDescriptors": 125,
+            "nativeThreads": 87,
+            "heapKiB": 120518.5,
+            "gcCount": 129,
+            "gcSeconds": 0.561
+          }
+        },
+        "network": {
+          "tcp": {
+            "OutSegs": 2917548,
+            "RetransSegs": 14,
+            "InErrs": 0
+          },
+          "tcpExt": {
+            "ListenOverflows": 0,
+            "ListenDrops": 0,
+            "TCPLostRetransmit": 0,
+            "TCPFastRetrans": 14,
+            "TCPSlowStartRetrans": 0,
+            "TCPTimeouts": 0,
+            "TCPLossProbes": 0,
+            "TCPSpuriousRTOs": 0,
+            "TCPBacklogDrop": 0,
+            "TCPDelivered": 1997068,
+            "TCPZeroWindowDrop": 0,
+            "TCPRcvQDrop": 0
+          },
+          "softnet": {
+            "dropped": 0,
+            "timeSqueeze": 0
+          },
+          "loopback": {
+            "rxDrop": 0,
+            "txDrop": 0
+          }
+        },
+        "maxGap": 1.002352237002924,
+        "machineBusy": 0.0861,
+        "swapChanged": false,
+        "redisOps": 4277.114
+      }
+    },
+    {
+      "metrics": {
+        "offered": 2630,
+        "submitted": 2630,
+        "admitted": 2630,
+        "started": 2630,
+        "complete": 2630,
+        "windowCompletions": 2630,
+        "outcomes": {
+          "complete": 2630
+        },
+        "http": {
+          "200": 2630
+        },
+        "qps": 8.7667,
+        "ssePerSec": 455.91,
+        "deltasPerSec": 412.07,
+        "bodyBytesPerSec": 105490.77,
+        "encodedBytesPerSec": 159114.01,
+        "inputBytes": {
+          "n": 2630,
+          "p50": 32768,
+          "p95": 245760,
+          "p99": 245760,
+          "max": 245760
+        },
+        "generatorMs": {
+          "n": 2630,
+          "p50": 0.663,
+          "p95": 1.43,
+          "p99": 1.952,
+          "max": 2.765
+        },
+        "headerMs": {
+          "n": 2630,
+          "p50": 92.963,
+          "p95": 159.047,
+          "p99": 183.131,
+          "max": 212.852
+        },
+        "ttftMs": {
+          "n": 2630,
+          "p50": 360.327,
+          "p95": 619.81,
+          "p99": 659.513,
+          "max": 697.763
+        },
+        "e2eMs": {
+          "n": 2630,
+          "p50": 2102.779,
+          "p95": 10152.842,
+          "p99": 10202.031,
+          "max": 10303.834
+        },
+        "toProviderMs": {
+          "n": 2630,
+          "p50": 88.996,
+          "p95": 151.938,
+          "p99": 177.4,
+          "max": 195.654
+        },
+        "providerTtftMs": {
+          "n": 2630,
+          "p50": 300.426,
+          "p95": 500.976,
+          "p99": 501.192,
+          "max": 502.266
+        },
+        "firstDeliveryMs": {
+          "n": 2630,
+          "p50": 1.043,
+          "p95": 1.819,
+          "p99": 2.974,
+          "max": 6.833
+        },
+        "terminalMs": {
+          "n": 2630,
+          "p50": 45.985,
+          "p95": 92.277,
+          "p99": 110.789,
+          "max": 133.675
+        },
+        "cancelMs": {
+          "n": 0
+        },
+        "originOutcomes": {
+          "complete": 2630
+        },
+        "providerLagMs": {
+          "n": 2630,
+          "p50": 1.227,
+          "p95": 2.03,
+          "p99": 2.338,
+          "max": 2.604
+        },
+        "writeBlockedMs": {
+          "n": 2630,
+          "p50": 0.007,
+          "p95": 0.036,
+          "p99": 0.059,
+          "max": 0.189
+        }
+      },
+      "resources": {
+        "seconds": 299.2637,
+        "samples": 300,
+        "roles": {
+          "redis": {
+            "cpuCores": 0.05892,
+            "peakRssMiB": 17.83,
+            "endRssMiB": 17.83,
+            "clients": 15,
+            "usedMemory": 9096688,
+            "commands": 1276526
+          },
+          "host-primary": {
+            "cpuCores": 0.15167,
+            "peakRssMiB": 337.32,
+            "endRssMiB": 337.26,
+            "openFileDescriptors": 66,
+            "nativeThreads": 132,
+            "heapKiB": 203145.2,
+            "gcCount": 24,
+            "gcSeconds": 0.045
+          },
+          "nginx": {
+            "cpuCores": 0.05487,
+            "peakRssMiB": 13.7,
+            "endRssMiB": 13.7,
+            "openFileDescriptors": 125,
+            "nativeThreads": 1
+          },
+          "client1": {
+            "cpuCores": 0.04818,
+            "peakRssMiB": 103.91,
+            "endRssMiB": 103.05,
+            "openFileDescriptors": 17,
+            "nativeThreads": 2
+          },
+          "origin-primary": {
+            "cpuCores": 0.06623,
+            "peakRssMiB": 106.57,
+            "endRssMiB": 106.31,
+            "openFileDescriptors": 36,
+            "nativeThreads": 1
+          },
+          "client2": {
+            "cpuCores": 0.04829,
+            "peakRssMiB": 103.93,
+            "endRssMiB": 103.56,
+            "openFileDescriptors": 17,
+            "nativeThreads": 6
+          },
+          "client0": {
+            "cpuCores": 0.04839,
+            "peakRssMiB": 103.82,
+            "endRssMiB": 103.28,
+            "openFileDescriptors": 17,
+            "nativeThreads": 3
+          },
+          "client3": {
+            "cpuCores": 0.04865,
+            "peakRssMiB": 103.73,
+            "endRssMiB": 103.12,
+            "openFileDescriptors": 17,
+            "nativeThreads": 5
+          },
+          "runtime": {
+            "cpuCores": 0.46862,
+            "peakRssMiB": 475.52,
+            "endRssMiB": 475.52,
+            "openFileDescriptors": 125,
+            "nativeThreads": 86,
+            "heapKiB": 122493.3,
+            "gcCount": 129,
+            "gcSeconds": 0.594
+          }
+        },
+        "network": {
+          "tcp": {
+            "OutSegs": 2911634,
+            "RetransSegs": 17,
+            "InErrs": 0
+          },
+          "tcpExt": {
+            "ListenOverflows": 0,
+            "ListenDrops": 0,
+            "TCPLostRetransmit": 0,
+            "TCPFastRetrans": 17,
+            "TCPSlowStartRetrans": 0,
+            "TCPTimeouts": 0,
+            "TCPLossProbes": 0,
+            "TCPSpuriousRTOs": 0,
+            "TCPBacklogDrop": 0,
+            "TCPDelivered": 1992155,
+            "TCPZeroWindowDrop": 0,
+            "TCPRcvQDrop": 0
+          },
+          "softnet": {
+            "dropped": 0,
+            "timeSqueeze": 0
+          },
+          "loopback": {
+            "rxDrop": 0,
+            "txDrop": 0
+          }
+        },
+        "maxGap": 1.0024965399934445,
+        "machineBusy": 0.0886,
+        "swapChanged": false,
+        "redisOps": 4265.555
+      }
+    },
+    {
+      "metrics": {
+        "offered": 2553,
+        "submitted": 2553,
+        "admitted": 2553,
+        "started": 2553,
+        "complete": 2553,
+        "windowCompletions": 2553,
+        "outcomes": {
+          "complete": 2553
+        },
+        "http": {
+          "200": 2553
+        },
+        "qps": 8.51,
+        "ssePerSec": 457.52,
+        "deltasPerSec": 414.97,
+        "bodyBytesPerSec": 106231.47,
+        "encodedBytesPerSec": 160022.45,
+        "inputBytes": {
+          "n": 2553,
+          "p50": 32768,
+          "p95": 245760,
+          "p99": 245760,
+          "max": 245760
+        },
+        "generatorMs": {
+          "n": 2553,
+          "p50": 0.672,
+          "p95": 1.372,
+          "p99": 2.021,
+          "max": 3.693
+        },
+        "headerMs": {
+          "n": 2553,
+          "p50": 94.767,
+          "p95": 158.448,
+          "p99": 186.883,
+          "max": 244.288
+        },
+        "ttftMs": {
+          "n": 2553,
+          "p50": 366.634,
+          "p95": 620.021,
+          "p99": 658.121,
+          "max": 699.126
+        },
+        "e2eMs": {
+          "n": 2553,
+          "p50": 2105.421,
+          "p95": 10159.343,
+          "p99": 10213.04,
+          "max": 10265.055
+        },
+        "toProviderMs": {
+          "n": 2553,
+          "p50": 91.154,
+          "p95": 152.931,
+          "p99": 174.0,
+          "max": 199.404
+        },
+        "providerTtftMs": {
+          "n": 2553,
+          "p50": 300.469,
+          "p95": 501.028,
+          "p99": 501.264,
+          "max": 502.506
+        },
+        "firstDeliveryMs": {
+          "n": 2553,
+          "p50": 1.064,
+          "p95": 1.876,
+          "p99": 3.099,
+          "max": 6.14
+        },
+        "terminalMs": {
+          "n": 2553,
+          "p50": 46.044,
+          "p95": 91.769,
+          "p99": 108.974,
+          "max": 138.264
+        },
+        "cancelMs": {
+          "n": 0
+        },
+        "originOutcomes": {
+          "complete": 2553
+        },
+        "providerLagMs": {
+          "n": 2553,
+          "p50": 1.229,
+          "p95": 2.104,
+          "p99": 2.382,
+          "max": 3.226
+        },
+        "writeBlockedMs": {
+          "n": 2553,
+          "p50": 0.007,
+          "p95": 0.039,
+          "p99": 0.069,
+          "max": 0.16
+        }
+      },
+      "resources": {
+        "seconds": 298.2633,
+        "samples": 299,
+        "roles": {
+          "redis": {
+            "cpuCores": 0.06,
+            "peakRssMiB": 19.06,
+            "endRssMiB": 19.06,
+            "clients": 15,
+            "usedMemory": 10351224,
+            "commands": 1266897
+          },
+          "host-primary": {
+            "cpuCores": 0.1549,
+            "peakRssMiB": 337.45,
+            "endRssMiB": 337.45,
+            "openFileDescriptors": 66,
+            "nativeThreads": 132,
+            "heapKiB": 203297.2,
+            "gcCount": 23,
+            "gcSeconds": 0.037
+          },
+          "nginx": {
+            "cpuCores": 0.05612,
+            "peakRssMiB": 13.7,
+            "endRssMiB": 13.7,
+            "openFileDescriptors": 126,
+            "nativeThreads": 1
+          },
+          "client1": {
+            "cpuCores": 0.04912,
+            "peakRssMiB": 104.5,
+            "endRssMiB": 104.01,
+            "openFileDescriptors": 17,
+            "nativeThreads": 2
+          },
+          "origin-primary": {
+            "cpuCores": 0.06809,
+            "peakRssMiB": 108.9,
+            "endRssMiB": 108.9,
+            "openFileDescriptors": 36,
+            "nativeThreads": 1
+          },
+          "client2": {
+            "cpuCores": 0.04902,
+            "peakRssMiB": 105.07,
+            "endRssMiB": 104.49,
+            "openFileDescriptors": 17,
+            "nativeThreads": 6
+          },
+          "client0": {
+            "cpuCores": 0.04912,
+            "peakRssMiB": 104.5,
+            "endRssMiB": 104.5,
+            "openFileDescriptors": 17,
+            "nativeThreads": 3
+          },
+          "client3": {
+            "cpuCores": 0.04959,
+            "peakRssMiB": 104.21,
+            "endRssMiB": 104.21,
+            "openFileDescriptors": 17,
+            "nativeThreads": 5
+          },
+          "runtime": {
+            "cpuCores": 0.4787,
+            "peakRssMiB": 482.86,
+            "endRssMiB": 480.07,
+            "openFileDescriptors": 125,
+            "nativeThreads": 86,
+            "heapKiB": 122310.3,
+            "gcCount": 126,
+            "gcSeconds": 0.592
+          }
+        },
+        "network": {
+          "tcp": {
+            "OutSegs": 2890123,
+            "RetransSegs": 11,
+            "InErrs": 0
+          },
+          "tcpExt": {
+            "ListenOverflows": 0,
+            "ListenDrops": 0,
+            "TCPLostRetransmit": 0,
+            "TCPFastRetrans": 11,
+            "TCPSlowStartRetrans": 0,
+            "TCPTimeouts": 0,
+            "TCPLossProbes": 0,
+            "TCPSpuriousRTOs": 0,
+            "TCPBacklogDrop": 0,
+            "TCPDelivered": 1974531,
+            "TCPZeroWindowDrop": 0,
+            "TCPRcvQDrop": 0
+          },
+          "softnet": {
+            "dropped": 0,
+            "timeSqueeze": 0
+          },
+          "loopback": {
+            "rxDrop": 0,
+            "txDrop": 0
+          }
+        },
+        "maxGap": 1.0021053290111013,
+        "machineBusy": 0.091,
+        "swapChanged": false,
+        "redisOps": 4247.579
+      }
+    }
+  ],
+  "idle": {
+    "seconds": 119.1961,
+    "samples": 120,
+    "roles": {
+      "redis": {
+        "cpuCores": 0.01645,
+        "peakRssMiB": 19.06,
+        "endRssMiB": 18.94,
+        "clients": 15,
+        "usedMemory": 10316624,
+        "commands": 15929
+      },
+      "host-primary": {
+        "cpuCores": 0.00185,
+        "peakRssMiB": 337.48,
+        "endRssMiB": 337.18,
+        "openFileDescriptors": 42,
+        "nativeThreads": 132,
+        "heapKiB": 26891.5,
+        "gcCount": 0,
+        "gcSeconds": 0.0
+      },
+      "nginx": {
+        "cpuCores": 0.00017,
+        "peakRssMiB": 13.7,
+        "endRssMiB": 13.7,
+        "openFileDescriptors": 97,
+        "nativeThreads": 1
+      },
+      "client1": {
+        "cpuCores": 0.0,
+        "peakRssMiB": 104.12,
+        "endRssMiB": 104.12,
+        "openFileDescriptors": 17,
+        "nativeThreads": 2
+      },
+      "origin-primary": {
+        "cpuCores": 0.0,
+        "peakRssMiB": 107.32,
+        "endRssMiB": 107.32,
+        "openFileDescriptors": 12,
+        "nativeThreads": 1
+      },
+      "client2": {
+        "cpuCores": 0.0,
+        "peakRssMiB": 104.5,
+        "endRssMiB": 104.5,
+        "openFileDescriptors": 17,
+        "nativeThreads": 6
+      },
+      "client0": {
+        "cpuCores": 0.0,
+        "peakRssMiB": 104.77,
+        "endRssMiB": 104.77,
+        "openFileDescriptors": 17,
+        "nativeThreads": 3
+      },
+      "client3": {
+        "cpuCores": 0.0,
+        "peakRssMiB": 104.25,
+        "endRssMiB": 104.25,
+        "openFileDescriptors": 17,
+        "nativeThreads": 5
+      },
+      "runtime": {
+        "cpuCores": 0.06502,
+        "peakRssMiB": 480.1,
+        "endRssMiB": 480.1,
+        "openFileDescriptors": 99,
+        "nativeThreads": 86,
+        "heapKiB": 121278.1,
+        "gcCount": 2,
+        "gcSeconds": 0.009
+      }
+    },
+    "network": {
+      "tcp": {
+        "OutSegs": 70096,
+        "RetransSegs": 0,
+        "InErrs": 0
+      },
+      "tcpExt": {
+        "ListenOverflows": 0,
+        "ListenDrops": 0,
+        "TCPLostRetransmit": 0,
+        "TCPFastRetrans": 0,
+        "TCPSlowStartRetrans": 0,
+        "TCPTimeouts": 0,
+        "TCPLossProbes": 0,
+        "TCPSpuriousRTOs": 0,
+        "TCPBacklogDrop": 0,
+        "TCPDelivered": 48623,
+        "TCPZeroWindowDrop": 0,
+        "TCPRcvQDrop": 0
+      },
+      "softnet": {
+        "dropped": 0,
+        "timeSqueeze": 0
+      },
+      "loopback": {
+        "rxDrop": 0,
+        "txDrop": 0
+      }
+    },
+    "maxGap": 1.0029209289932624,
+    "machineBusy": 0.0161,
+    "swapChanged": false,
+    "redisOps": 133.637
+  }
+}

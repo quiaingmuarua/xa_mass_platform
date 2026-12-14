@@ -1,0 +1,509 @@
+{
+  "includesWarmupAndDrain": true,
+  "excludesDirectAndProbes": true,
+  "counts": {
+    "offered": 327323,
+    "withMessage": 314542,
+    "provider": 311389,
+    "receipts": 311281,
+    "complete": 311281
+  },
+  "verifiedWorlds": [
+    {
+      "first": "direct-short",
+      "preflight": {
+        "positiveControl": true,
+        "complete": true,
+        "observedCommands": 3481,
+        "hashWrites": 31,
+        "hitCounts": {
+          "input": 0,
+          "primary": 0,
+          "administrator": 0,
+          "trusted": 0,
+          "consumer": 0,
+          "denied": 0,
+          "provider": 0
+        }
+      },
+      "gateway": {
+        "worker_processes": 1,
+        "worker_connections": 2048,
+        "worker_connection_limit": 100,
+        "worker_total_connection_limit": 200,
+        "worker_requests_per_second": 200,
+        "worker_request_burst": 200,
+        "admin_requests_per_second": 2000,
+        "admin_request_burst": 2000,
+        "admin_keepalive_requests": 1000,
+        "http2_max_concurrent_streams": 128
+      },
+      "topology": {
+        "primary": [
+          8,
+          [
+            "model-a"
+          ]
+        ]
+      },
+      "registrations": 8,
+      "monitorDisabled": true,
+      "cleanup": true
+    },
+    {
+      "first": "default-ingress",
+      "preflight": {
+        "positiveControl": true,
+        "complete": true,
+        "observedCommands": 2497,
+        "hashWrites": 55,
+        "hitCounts": {
+          "input": 0,
+          "primary": 0,
+          "administrator": 0,
+          "trusted": 0,
+          "consumer": 0,
+          "denied": 0,
+          "provider": 0
+        }
+      },
+      "gateway": {
+        "worker_processes": 1,
+        "worker_connections": 2048,
+        "worker_connection_limit": 100,
+        "worker_total_connection_limit": 200,
+        "worker_requests_per_second": 10,
+        "worker_request_burst": 30,
+        "admin_requests_per_second": 30,
+        "admin_request_burst": 60,
+        "admin_keepalive_requests": 1000,
+        "http2_max_concurrent_streams": 128
+      },
+      "topology": {
+        "primary": [
+          16,
+          [
+            "model-a"
+          ]
+        ]
+      },
+      "registrations": 16,
+      "monitorDisabled": true,
+      "cleanup": true
+    },
+    {
+      "first": "capacity-ingress",
+      "preflight": {
+        "positiveControl": true,
+        "complete": true,
+        "observedCommands": 2622,
+        "hashWrites": 55,
+        "hitCounts": {
+          "input": 0,
+          "primary": 0,
+          "administrator": 0,
+          "trusted": 0,
+          "consumer": 0,
+          "denied": 0,
+          "provider": 0
+        }
+      },
+      "gateway": {
+        "worker_processes": 1,
+        "worker_connections": 2048,
+        "worker_connection_limit": 100,
+        "worker_total_connection_limit": 200,
+        "worker_requests_per_second": 200,
+        "worker_request_burst": 200,
+        "admin_requests_per_second": 2000,
+        "admin_request_burst": 2000,
+        "admin_keepalive_requests": 1000,
+        "http2_max_concurrent_streams": 128
+      },
+      "topology": {
+        "primary": [
+          16,
+          [
+            "model-a"
+          ]
+        ]
+      },
+      "registrations": 16,
+      "monitorDisabled": true,
+      "cleanup": true
+    },
+    {
+      "first": "short-8",
+      "preflight": {
+        "positiveControl": true,
+        "complete": true,
+        "observedCommands": 2659,
+        "hashWrites": 30,
+        "hitCounts": {
+          "input": 0,
+          "primary": 0,
+          "administrator": 0,
+          "trusted": 0,
+          "consumer": 0,
+          "denied": 0,
+          "provider": 0
+        }
+      },
+      "gateway": {
+        "worker_processes": 1,
+        "worker_connections": 2048,
+        "worker_connection_limit": 100,
+        "worker_total_connection_limit": 200,
+        "worker_requests_per_second": 200,
+        "worker_request_burst": 200,
+        "admin_requests_per_second": 2000,
+        "admin_request_burst": 2000,
+        "admin_keepalive_requests": 1000,
+        "http2_max_concurrent_streams": 128
+      },
+      "topology": {
+        "primary": [
+          8,
+          [
+            "model-a"
+          ]
+        ]
+      },
+      "registrations": 8,
+      "monitorDisabled": true,
+      "cleanup": true
+    },
+    {
+      "first": "short-16",
+      "preflight": {
+        "positiveControl": true,
+        "complete": true,
+        "observedCommands": 2694,
+        "hashWrites": 55,
+        "hitCounts": {
+          "input": 0,
+          "primary": 0,
+          "administrator": 0,
+          "trusted": 0,
+          "consumer": 0,
+          "denied": 0,
+          "provider": 0
+        }
+      },
+      "gateway": {
+        "worker_processes": 1,
+        "worker_connections": 2048,
+        "worker_connection_limit": 100,
+        "worker_total_connection_limit": 200,
+        "worker_requests_per_second": 200,
+        "worker_request_burst": 200,
+        "admin_requests_per_second": 2000,
+        "admin_request_burst": 2000,
+        "admin_keepalive_requests": 1000,
+        "http2_max_concurrent_streams": 128
+      },
+      "topology": {
+        "primary": [
+          16,
+          [
+            "model-a"
+          ]
+        ]
+      },
+      "registrations": 16,
+      "monitorDisabled": true,
+      "cleanup": true
+    },
+    {
+      "first": "short-32",
+      "preflight": {
+        "positiveControl": true,
+        "complete": true,
+        "observedCommands": 3027,
+        "hashWrites": 105,
+        "hitCounts": {
+          "input": 0,
+          "primary": 0,
+          "administrator": 0,
+          "trusted": 0,
+          "consumer": 0,
+          "denied": 0,
+          "provider": 0
+        }
+      },
+      "gateway": {
+        "worker_processes": 1,
+        "worker_connections": 2048,
+        "worker_connection_limit": 100,
+        "worker_total_connection_limit": 200,
+        "worker_requests_per_second": 200,
+        "worker_request_burst": 200,
+        "admin_requests_per_second": 2000,
+        "admin_request_burst": 2000,
+        "admin_keepalive_requests": 1000,
+        "http2_max_concurrent_streams": 128
+      },
+      "topology": {
+        "primary": [
+          32,
+          [
+            "model-a"
+          ]
+        ]
+      },
+      "registrations": 32,
+      "monitorDisabled": true,
+      "cleanup": true
+    },
+    {
+      "first": "short-64",
+      "preflight": {
+        "positiveControl": true,
+        "complete": true,
+        "observedCommands": 4008,
+        "hashWrites": 205,
+        "hitCounts": {
+          "input": 0,
+          "primary": 0,
+          "administrator": 0,
+          "trusted": 0,
+          "consumer": 0,
+          "denied": 0,
+          "provider": 0
+        }
+      },
+      "gateway": {
+        "worker_processes": 1,
+        "worker_connections": 2048,
+        "worker_connection_limit": 100,
+        "worker_total_connection_limit": 200,
+        "worker_requests_per_second": 200,
+        "worker_request_burst": 200,
+        "admin_requests_per_second": 2000,
+        "admin_request_burst": 2000,
+        "admin_keepalive_requests": 1000,
+        "http2_max_concurrent_streams": 128
+      },
+      "topology": {
+        "primary": [
+          64,
+          [
+            "model-a"
+          ]
+        ]
+      },
+      "registrations": 64,
+      "monitorDisabled": true,
+      "cleanup": true
+    },
+    {
+      "first": "context-4",
+      "preflight": {
+        "positiveControl": true,
+        "complete": true,
+        "observedCommands": 3317,
+        "hashWrites": 105,
+        "hitCounts": {
+          "input": 0,
+          "primary": 0,
+          "administrator": 0,
+          "trusted": 0,
+          "consumer": 0,
+          "denied": 0,
+          "provider": 0
+        }
+      },
+      "gateway": {
+        "worker_processes": 1,
+        "worker_connections": 2048,
+        "worker_connection_limit": 100,
+        "worker_total_connection_limit": 200,
+        "worker_requests_per_second": 200,
+        "worker_request_burst": 200,
+        "admin_requests_per_second": 2000,
+        "admin_request_burst": 2000,
+        "admin_keepalive_requests": 1000,
+        "http2_max_concurrent_streams": 128
+      },
+      "topology": {
+        "primary": [
+          32,
+          [
+            "model-a"
+          ]
+        ]
+      },
+      "registrations": 32,
+      "monitorDisabled": true,
+      "cleanup": true
+    },
+    {
+      "first": "shared-0",
+      "preflight": {
+        "positiveControl": true,
+        "complete": true,
+        "observedCommands": 3019,
+        "hashWrites": 57,
+        "hitCounts": {
+          "input": 0,
+          "left": 0,
+          "right": 0,
+          "administrator": 0,
+          "trusted": 0,
+          "consumer": 0,
+          "denied": 0,
+          "provider": 0
+        }
+      },
+      "gateway": {
+        "worker_processes": 1,
+        "worker_connections": 2048,
+        "worker_connection_limit": 100,
+        "worker_total_connection_limit": 200,
+        "worker_requests_per_second": 200,
+        "worker_request_burst": 200,
+        "admin_requests_per_second": 2000,
+        "admin_request_burst": 2000,
+        "admin_keepalive_requests": 1000,
+        "http2_max_concurrent_streams": 128
+      },
+      "topology": {
+        "left": [
+          12,
+          [
+            "model-a",
+            "model-b"
+          ]
+        ],
+        "right": [
+          4,
+          [
+            "model-b",
+            "model-c"
+          ]
+        ]
+      },
+      "registrations": 16,
+      "monitorDisabled": true,
+      "cleanup": true
+    },
+    {
+      "first": "reference",
+      "preflight": {
+        "positiveControl": true,
+        "complete": true,
+        "observedCommands": 2432,
+        "hashWrites": 55,
+        "hitCounts": {
+          "input": 0,
+          "primary": 0,
+          "administrator": 0,
+          "trusted": 0,
+          "consumer": 0,
+          "denied": 0,
+          "provider": 0
+        }
+      },
+      "gateway": {
+        "worker_processes": 1,
+        "worker_connections": 2048,
+        "worker_connection_limit": 100,
+        "worker_total_connection_limit": 200,
+        "worker_requests_per_second": 200,
+        "worker_request_burst": 200,
+        "admin_requests_per_second": 2000,
+        "admin_request_burst": 2000,
+        "admin_keepalive_requests": 1000,
+        "http2_max_concurrent_streams": 128
+      },
+      "topology": {
+        "primary": [
+          16,
+          [
+            "model-a"
+          ]
+        ]
+      },
+      "registrations": 16,
+      "monitorDisabled": true,
+      "cleanup": true
+    },
+    {
+      "first": "soak",
+      "preflight": {
+        "positiveControl": true,
+        "complete": true,
+        "observedCommands": 2710,
+        "hashWrites": 105,
+        "hitCounts": {
+          "input": 0,
+          "primary": 0,
+          "administrator": 0,
+          "trusted": 0,
+          "consumer": 0,
+          "denied": 0,
+          "provider": 0
+        }
+      },
+      "gateway": {
+        "worker_processes": 1,
+        "worker_connections": 2048,
+        "worker_connection_limit": 100,
+        "worker_total_connection_limit": 200,
+        "worker_requests_per_second": 200,
+        "worker_request_burst": 200,
+        "admin_requests_per_second": 2000,
+        "admin_request_burst": 2000,
+        "admin_keepalive_requests": 1000,
+        "http2_max_concurrent_streams": 128
+      },
+      "topology": {
+        "primary": [
+          32,
+          [
+            "model-a"
+          ]
+        ]
+      },
+      "registrations": 32,
+      "monitorDisabled": true,
+      "cleanup": true
+    }
+  ],
+  "excluded": {
+    "stage": "stall",
+    "reason": "90s drain timeout on tiny receive window. Terminated generator processes. Reran full recovery section.",
+    "windows": [
+      {
+        "case": "reference",
+        "rep": 1,
+        "status": "measured"
+      },
+      {
+        "case": "reference",
+        "rep": 2,
+        "status": "measured"
+      },
+      {
+        "case": "reference",
+        "rep": 3,
+        "status": "measured"
+      },
+      {
+        "case": "slow",
+        "rep": 1,
+        "status": "measured"
+      },
+      {
+        "case": "slow",
+        "rep": 2,
+        "status": "measured"
+      },
+      {
+        "case": "slow",
+        "rep": 3,
+        "status": "measured"
+      }
+    ]
+  }
+}
