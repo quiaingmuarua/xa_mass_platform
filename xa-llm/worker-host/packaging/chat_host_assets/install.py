@@ -151,11 +151,13 @@ def install(args):
     compose = raw(HERE/"compose.json")
     for id_, service in compose["services"].items():
         p = config["providers"][id_]; uri = urlsplit(p["endpoint"])
+        if "model" in p:
+            raise ValueError("Update worker.json before installation: replace each model with a singleton models array")
         if "protocol" in p or uri.path != "/v1/messages":
             raise ValueError("Update worker.json to native /v1/messages endpoints and remove protocol before installation")
         if (uri.scheme!="http" or uri.hostname!="127.0.0.1" or not uri.port
                 or uri.query or uri.fragment or type(p["maxParallel"]) is not int or p["maxParallel"]<=0
-                or p["model"]!=example["providers"][id_]["model"]):
+                or p.get("models")!=example["providers"][id_]["models"]):
             raise ValueError("Invalid reference Provider coordinates")
         service["ports"]=[f"127.0.0.1:{uri.port}:8080"]
         service["environment"]["LLAMA_ARG_N_PARALLEL"]=str(p["maxParallel"])

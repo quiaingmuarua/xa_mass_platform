@@ -38,7 +38,7 @@ class ChatStreamingHandlerTest {
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.setExecutor(connections);
         url = URI.create("http://127.0.0.1:" + server.getAddress().getPort() + "/v1/messages");
-        handler = new ChatStreamingHandler(new MessagesProvider("qwen3-0.6b", url, "bearer", "private"), http);
+        handler = new ChatStreamingHandler(new MessagesProvider(List.of("qwen3-0.6b"), url, "bearer", "private"), http);
         server.start();
     }
 
@@ -132,7 +132,7 @@ class ChatStreamingHandlerTest {
 
     @Test void abortInterruptsOnlyItsOwnReadAndTheReplicaCanServeAgain() throws Exception {
         var release = new CountDownLatch(1);
-        var peer = new ChatStreamingHandler(new MessagesProvider("qwen3-0.6b", url, "bearer", "other-private"), http);
+        var peer = new ChatStreamingHandler(new MessagesProvider(List.of("qwen3-0.6b"), url, "bearer", "other-private"), http);
         server.createContext("/", exchange -> {
             try (exchange) {
                 requests.incrementAndGet();

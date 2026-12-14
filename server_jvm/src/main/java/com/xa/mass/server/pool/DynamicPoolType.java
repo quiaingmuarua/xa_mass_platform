@@ -38,7 +38,7 @@ public enum DynamicPoolType {
     private static final Set<String> TARGET_KEYS = Set.of(
             "dimensions", "fixedWindow", "cooldownUntilProperty", "quality");
     private static final Set<String> DIMENSION_KEYS = Set.of(
-            "name", "source", "propertyKey", "required");
+            "name", "source", "propertyKey", "required", "multiValue");
 
     public static DynamicPoolType parse(@Nullable String raw) {
         if (raw == null || raw.isBlank()) {
@@ -202,7 +202,10 @@ public enum DynamicPoolType {
                     }
                     required = b;
                 }
-                dimensions.add(new TupleBuckets.Dimension(name, source, propertyKey, required));
+                if (!(dimMap.getOrDefault("multiValue", false) instanceof Boolean multiValue)) {
+                    throw new IllegalArgumentException("dimensions[" + i + "].multiValue must be a boolean");
+                }
+                dimensions.add(new TupleBuckets.Dimension(name, source, propertyKey, required, multiValue));
             }
         }
         // Validate dimension uniqueness and ceiling via TupleBuckets.
@@ -316,6 +319,7 @@ public enum DynamicPoolType {
                 dm.put("source", d.source().name().toLowerCase(Locale.ROOT));
                 dm.put("propertyKey", d.propertyKey());
                 dm.put("required", d.required());
+                if (d.multiValue()) dm.put("multiValue", true);
                 dims.add(Collections.unmodifiableMap(dm));
             }
             result.put("dimensions", List.copyOf(dims));

@@ -159,7 +159,7 @@ public final class ChatWorkerHost {
             this.config = config;
             for (var r : config.replicas()) {
                 var row = new LinkedHashMap<String, Object>();
-                row.put("provider", r.provider()); row.put("ordinal", r.ordinal()); row.put("model", r.model());
+                row.put("provider", r.provider()); row.put("ordinal", r.ordinal()); row.put("models", r.upstream().models());
                 row.put("clientWorkerKey", r.clientKey()); row.put("workerId", null);
                 row.put("state", r.health() == null ? "preparing" : "awaiting_health");
                 replicas.put(r.clientKey(), row);

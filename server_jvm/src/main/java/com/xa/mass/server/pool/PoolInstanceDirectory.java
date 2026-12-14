@@ -355,7 +355,7 @@ public final class PoolInstanceDirectory {
                 var cfg = DynamicPoolType.parseTargetConfig(def.spec(), def.workerGroupIds());
                 var dimViews = cfg.dimensions().stream()
                         .map(d -> new WorkerGroupBindings.TargetPoolDimension(
-                                d.name(), d.source().name().toLowerCase(Locale.ROOT), d.propertyKey(), d.required()))
+                                d.name(), d.source().name().toLowerCase(Locale.ROOT), d.propertyKey(), d.required(), d.multiValue()))
                         .toList();
                 for (String group : def.workerGroupIds()) {
                     WorkerGroupBindings.TargetPoolWindow windowView = null;

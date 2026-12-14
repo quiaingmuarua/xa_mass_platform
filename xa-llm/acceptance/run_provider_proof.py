@@ -261,10 +261,10 @@ class ReferenceChat:
         deadline = time.monotonic() + 15
         while time.monotonic() < deadline:
             rows = self.module.http(self.run.url, route, 16)["workers"]
-            observed = {row["workerId"]: row["workerProperties"].get("chat.model")
+            observed = {row["workerId"]: json.loads(row["workerProperties"].get("chat.models", "[]"))
                         for row in rows if row["workerId"] in expected}
-            if observed == expected:
-                return observed
+            if observed == {w: [model] for w, model in expected.items()}:
+                return expected
             time.sleep(.05)
         raise ProofFailure("Matching did not observe the declared properties of all three Workers")
 
@@ -272,8 +272,9 @@ class ReferenceChat:
         route = "/api/v1/runtime-view/worker-groups/chat-workers/pools:observe"
         pool = self.module.http(self.run.url, route, {"poolName": "chat-model-target", "sampleLimit": 16})
         epoch = getattr(self.run, "chat_pool_epoch", None)
+        matching = {b["bucketKey"] for b in pool["buckets"] if model in json.loads(b["dimensions"]["model"])}
         return {r["workerId"] for r in pool["samples"]
-                if r["ready"] and not r["expiredPending"] and r["bucketKey"] == json.dumps([model])
+                if r["ready"] and not r["expiredPending"] and r["bucketKey"] in matching
                 and (epoch is None or datetime.fromisoformat(r["admittedAt"]) >= datetime.fromisoformat(epoch))}
 
     def turn(self, model, messages, *, failures=("deadline",), on_headers=None, **options):
@@ -378,6 +379,14 @@ def standard_host(args, work, roots, keys, marker, result, runtime):
         host = CandidateHost(work, args.candidate_host, gate, supplier, roots, keys, api, run)
         result["hostJarSha256"] = file_digest(host.jar)
         result["schedulingAfterConnect"] = [host.scheduling]
+        if args.messages_fixture:
+            from messages_proof import MODEL as remote_model, upstream, exercise
+            token = markers["messagesCredential"]
+            endpoint, fixture = stack.enter_context(upstream(gate, token, marker))
+            (host.dir / "upstream.key").write_text(token)
+            host.config["providers"]["messages"] = dict(endpoint=endpoint, models=[remote_model],
+                    maxParallel=1, apiKeyFile="upstream.key", authentication="bearer")
+            host.aliases = dict(host.aliases, messages=("remote",))
         stack.callback(host.stop)
         if args.reference_fixture:
             stack.enter_context(other_business_worker(host, gate, basic))
@@ -403,10 +412,28 @@ def standard_host(args, work, roots, keys, marker, result, runtime):
             host.start_host(preserve=False)
             require(host.connected(on_connected=observe_recovery) == ids, "Restart changed identities")
             chat.recovery = (start, times)
-        if args.messages_go_key_file or args.messages_fixture:
-            result["stage"] = "messages-go" if args.messages_go_key_file else "messages-fixture"
+        if args.messages_fixture:
+            result["stage"] = "mixed-host"
+            def verified_remote():
+                row = next(r for r in json.loads(host.status.read_text())["replicas"] if r["provider"] == "messages")
+                wid = row.get("workerId")
+                return (wid and wid not in ids.values() and row["state"] == "socket_open"
+                        and run.network_connected([wid]) and any(r["workerId"] == wid and
+                        json.loads(r["workerProperties"].get("chat.models", "[]")) == [remote_model]
+                        for r in run.workers("chat-workers")))
+            host.wait(verified_remote, "mixed Host remote replica")
+            remote_id = next(r["workerId"] for r in json.loads(host.status.read_text())["replicas"]
+                             if r["provider"] == "messages")
+            result["messages"] = {"stage": "registration", "live": False, "sameJvm": True}
+            exercise(work, run, gate, remote_id, marker, fixture, result["messages"])
+        elif args.messages_go_key_file:
+            result["stage"] = "messages-go"
             stack.enter_context(messages_proof(work, run, host, gate, markers, result, args.messages_go_key_file))
         yield chat
+        if args.messages_fixture:
+            require(verified_remote(), "Mixed Host lost its remote route")
+            for path in (host.log, work / "server.log"):
+                require(token not in path.read_text() and run.consumer_key not in path.read_text(), "Credential in logs")
         if args.reference_fixture:
             executed = {item["workerId"] for item in result["matching"].values() if isinstance(item, dict)}
             require(executed == set(ids.values()), "Wrong Worker cohort after restart")
@@ -557,7 +584,7 @@ def provider_lifecycle(chat, controls, marker, result):
 
     def prepare(key, expected, client_key=registration):
         body = json.dumps({"transportType": "WEBSOCKET", "workerProperties": {
-            "clientWorkerKey": client_key, "label": client_key, "chat.model": MODEL}})
+            "clientWorkerKey": client_key, "label": client_key, "chat.models": json.dumps([MODEL])}})
         status, raw, _ = gateway.request("127.0.0.1", "POST", "/api/v1/worker-groups/chat-workers/workers:prepare",
                                          key, headers={"Content-Type": "application/json"}, body=body)
         require(status == expected, f"Unexpected Provider Prepare status {status} (expected {expected})")
@@ -1111,6 +1138,17 @@ def run_reference(args, result):
                 result["stage"] = "gateway-only"
                 result["gatewayOnly"] = {"redis": {}}
                 gateway_only(args, work / "gateway-only", result["gatewayOnly"], runtime)
+                if args.reference_fixture:
+                    from shared_capacity import exercise_capacity
+                    result["stage"] = "shared-capacity"
+                    proof = result["sharedCapacity"] = {"redis": {}}
+                    shared = work / "shared"
+                    shared.mkdir()
+                    markers = {name: secrets.token_hex(24) for name in ("input", "left", "right")}
+                    shared_args = argparse.Namespace(**vars(args), shared_capacity=True)
+                    with deployed_application(shared_args, shared, markers, proof, runtime) as (api, run, gate, supplier, _):
+                        exercise_capacity(args.candidate_host, shared, run, api, gate, supplier, markers, proof)
+                    proof.update(stage="complete", passed=True)
         root = args.root.resolve() if args.root else Path(__file__).resolve().parents[1] / "providers"
         if args.reference_fixture:
             roots, controls = {}, {}

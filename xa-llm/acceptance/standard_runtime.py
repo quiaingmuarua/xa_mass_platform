@@ -102,7 +102,7 @@ def other_business_worker(host, gate, credential):
             def connected():
                 require(child.poll() is None, "Shared business Worker exited")
                 rows = host.run.workers("example-workers")
-                return (len(rows) == 1 and rows[0]["workerProperties"].get("chat.model") == "qwen3-0.6b"
+                return (len(rows) == 1 and json.loads(rows[0]["workerProperties"].get("chat.models", "[]")) == ["qwen3-0.6b"]
                         and host.run.network_connected([rows[0]["workerId"]]))
             host.run.wait_for(connected, 35, "independent business Group")
             yield
@@ -200,8 +200,12 @@ def standard_runtime(args, work, markers, proof, runtime):
     settings = configure(root, work, admin_key)
     models = [("qwen3-0.6b", 2), ("qwen3-1.7b", 1)]
     if getattr(args, "messages_fixture", False) or getattr(args, "messages_go_key_file", None):
-        models = [] if getattr(args, "gateway_only", False) else [("qwen3-0.6b", 2), ("qwen3-1.7b", 1)]
-        models.append(("claude-haiku-5-5", 1))
+        if getattr(args, "shared_capacity", False):
+            models = [("model-a", 2), ("model-b", 3), ("model-c", 1)]
+        elif getattr(args, "gateway_only", False):
+            models = [("claude-haiku-5-5", 1)]
+        else:
+            models.append(("claude-haiku-5-5", 1))
         settings.extend(["--xa.mass.scenarios.llm.default-model=" + models[0][0],
                          "--xa.mass.kernel-pacer.execution-lease-by-group.chat-workers=60s"])
         for i, (model, count) in enumerate(models):

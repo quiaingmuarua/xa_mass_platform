@@ -18,7 +18,7 @@ record ChatHostConfig(String hostKey, URI runtime, Path status, String authentic
                       WorkerGatewayCredential credential, List<Replica> replicas) {
     // Same inventory ceiling as the Java Simulator. Validate before expanding replica objects.
     static final int MAX_REPLICAS = 15_000;
-    record Replica(String provider, int ordinal, String model, String clientKey, URI health, MessagesProvider upstream) {}
+    record Replica(String provider, int ordinal, String clientKey, URI health, MessagesProvider upstream) {}
 
     static ChatHostConfig read(Path file) throws IOException {
         file = file.toAbsolutePath().normalize();
@@ -51,11 +51,12 @@ record ChatHostConfig(String hostKey, URI runtime, Path status, String authentic
         for (var entry : providers.entrySet()) {
             String id = text(entry.getKey());
             if (!(entry.getValue() instanceof Map<?, ?> p)) throw invalid("provider");
-            var model = text(p.get("model"));
+            if (p.containsKey("model")) throw invalid("replace model with a nonempty models array");
+            var models = models(p.get("models"));
             if (p.containsKey("protocol")) throw invalid("remove protocol and configure the native /v1/messages endpoint");
-            fields(p, "endpoint", "model", "maxParallel", "awaitHealth", "clientWorkerKeys",
+            fields(p, "endpoint", "models", "maxParallel", "awaitHealth", "clientWorkerKeys",
                     "apiKeys", "apiKeyFile", "authentication");
-            if (!id.matches("[a-zA-Z0-9_-]{1,64}") || !model.matches("[a-zA-Z0-9_.-]{1,128}"))
+            if (!id.matches("[a-zA-Z0-9_-]{1,64}"))
                 throw invalid("Messages provider");
             URI endpoint = URI.create(text(p.get("endpoint")));
             boolean remote = "https".equals(endpoint.getScheme());
@@ -84,12 +85,23 @@ record ChatHostConfig(String hostKey, URI runtime, Path status, String authentic
                     secret = p.get("apiKeys") instanceof String shared ? text(shared) : indexed(p.get("apiKeys"), i, count);
                     if (!secret.chars().allMatch(c -> c >= 32 && c <= 126)) throw invalid("Provider credential");
                 }
-                replicas.add(new Replica(id, i + 1, model, key, health,
-                        new MessagesProvider(model, endpoint, authentication, secret)));
+                replicas.add(new Replica(id, i + 1, key, health,
+                        new MessagesProvider(models, endpoint, authentication, secret)));
             }
         }
         return new ChatHostConfig(host, runtime, status, provider ? "provider" : basic ? "basic" : "local",
                 credential, List.copyOf(replicas));
+    }
+
+    static List<String> models(Object raw) {
+        if (!(raw instanceof List<?> list) || list.isEmpty() || list.size() > 100) throw invalid("models");
+        var unique = new TreeSet<String>();
+        for (Object item : list) {
+            if (!(item instanceof String id) || !id.matches("[a-zA-Z0-9_.-]{1,128}") || !unique.add(id)) {
+                throw invalid("models must contain distinct valid model IDs");
+            }
+        }
+        return List.copyOf(unique);
     }
 
     static void validateRuntime(URI runtime, WorkerGatewayCredential credential) {

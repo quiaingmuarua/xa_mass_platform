@@ -4,7 +4,7 @@ import { useRouter, useRoute } from "vue-router";
 import { Clock, VideoPause, CircleCheck } from "@element-plus/icons-vue";
 import {
   clock,
-  modelBucket,
+  modelBuckets,
   targetText,
   workerRoute,
   type Configuration,
@@ -21,17 +21,25 @@ const model = computed(
     props.config.models[0]!
 );
 const pool = computed(() => props.data.pool);
-const bucket = computed(() => pool.value && modelBucket(pool.value, model.value));
+const buckets = computed(() =>
+  pool.value ? modelBuckets(pool.value, model.value) : []
+);
 const stock = computed(() =>
-  Object.keys(model.value.target).length ? bucket.value : pool.value?.summary
+  buckets.value.length
+    ? buckets.value.reduce(
+        (sum, b) => ({
+          readyEntries: sum.readyEntries + b.readyEntries,
+          deferredEntries: sum.deferredEntries + b.deferredEntries,
+          expiredPendingEntries: sum.expiredPendingEntries + b.expiredPendingEntries
+        }),
+        { readyEntries: 0, deferredEntries: 0, expiredPendingEntries: 0 }
+      )
+    : undefined
 );
-const candidates = computed(() =>
-  pool.value?.samples.filter(
-    (row) =>
-      !Object.keys(model.value.target).length ||
-      row.bucketKey === bucket.value?.bucketKey
-  )
-);
+const candidates = computed(() => {
+  const keys = new Set(buckets.value.map((b) => b.bucketKey));
+  return pool.value?.samples.filter((row) => keys.has(row.bucketKey));
+});
 function choose(event: Event) {
   void router.push({
     path: "/llm",
@@ -73,7 +81,9 @@ function choose(event: Event) {
       <div>
         <dt>目标 Bucket</dt>
         <dd>
-          {{ bucket?.bucketKey ?? "未观测" }}
+          <code v-for="bucket in buckets" :key="bucket.bucketKey"
+            >{{ bucket.bucketKey }} </code
+          ><span v-if="!buckets.length">未观测</span>
         </dd>
       </div>
       <div>
@@ -93,6 +103,12 @@ function choose(event: Event) {
         >Pool 观测 ↗</router-link
       >
     </header>
+    <p v-if="pool" class="llm-foot">
+      匹配到 {{ buckets.length }} 个已观测 Bucket，库存可由多个模型共享。<span
+        v-if="pool.bucketsTruncated || pool.samplesTruncated"
+        >观测已截断，仅汇总返回的 Bucket 和样本。</span
+      >
+    </p>
     <div class="llm-metrics compact">
       <div>
         <i class="mint"><CircleCheck /></i

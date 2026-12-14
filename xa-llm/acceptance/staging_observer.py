@@ -46,7 +46,7 @@ def runtime():
     for adapter in {row["endpointManagerId"] for row in rows}:
         if not re.fullmatch("[a-zA-Z0-9_-]+", adapter):
             raise ValueError("invalid adapter")
-        peers = {row["workerId"]: row["workerProperties"].get("chat.model")
+        peers = {row["workerId"]: json.loads(row["workerProperties"].get("chat.models", "[]"))
                  for row in rows if row["endpointManagerId"] == adapter}
         states = observe(f"endpoint-managers/{adapter}/workers:network-observe", list(peers))["statesByWorkerId"]
         connected.update({digest(w): model for w, model in peers.items() if states.get(w) == "connected"})
@@ -76,7 +76,7 @@ def host():
                      if f"pid={pid}," in line and line.split()[3].endswith(":443"))
     return dict(version=manifest["version"], commit=manifest["gitCommit"], jarSha256=jar,
                 images=images, pid=pid, socketCount=len(sockets), socketDigest=digest(str(sockets)),
-                models={digest(row["workerId"]): row["model"] for row in status["replicas"]})
+                models={digest(row["workerId"]): row["models"] for row in status["replicas"]})
 
 
 if __name__ == "__main__":

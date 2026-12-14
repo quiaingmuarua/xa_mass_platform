@@ -366,6 +366,9 @@
       },
       "DimensionView" : {
         "properties" : {
+          "multiValue" : {
+            "type" : "boolean"
+          },
           "name" : {
             "type" : "string"
           },
@@ -1015,6 +1018,9 @@
       "StreamingResponseBody" : { },
       "TargetPoolDimension" : {
         "properties" : {
+          "multiValue" : {
+            "type" : "boolean"
+          },
           "name" : {
             "type" : "string"
           },

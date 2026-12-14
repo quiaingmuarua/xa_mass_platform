@@ -15,7 +15,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class ChatWorkerHostTest {
     @TempDir Path directory;
     Map<String,Object> small() {
-        return new LinkedHashMap<>(Map.of("model", "qwen3-0.6b", "maxParallel", 2,
+        return new LinkedHashMap<>(Map.of("models", List.of("qwen3-0.6b"), "maxParallel", 2,
                 "endpoint", "http://127.0.0.1:8080/v1/messages"));
     }
     String config(Map<String,?> providers) {
@@ -28,10 +28,42 @@ class ChatWorkerHostTest {
         return ChatHostConfig.read(config);
     }
 
+    @Test void capacityAndIdentityAreIndependentOfModelMembership() throws Exception {
+        var p = small();
+        var original = read(config(Map.of("a", p))).replicas();
+        p.put("models", List.of("b", "a"));
+        var shared = read(config(Map.of("a", p))).replicas();
+        assertEquals(original.stream().map(ChatHostConfig.Replica::clientKey).toList(),
+                shared.stream().map(ChatHostConfig.Replica::clientKey).toList());
+        for (var replica : shared) {
+            assertEquals(List.of("a", "b"), replica.upstream().models());
+            for (String model : List.of("a", "b", "c")) {
+                var input = Map.<String,Object>of("headers", Map.of(), "messagesBody", Jsons.toJson(Map.of("model", model)));
+                if (model.equals("c")) assertThrows(java.io.IOException.class, () -> replica.upstream().request(input, "s"));
+                else assertTrue(replica.upstream().request(input, "s").body().isOneShot());
+            }
+        }
+        p.put("models", List.of("a", "b"));
+        p.put("maxParallel", 3);
+        var expanded = read(config(Map.of("a", p))).replicas();
+        assertEquals(List.of("test-host/a/1", "test-host/a/2", "test-host/a/3"),
+                expanded.stream().map(ChatHostConfig.Replica::clientKey).toList());
+        assertEquals(shared.getFirst().upstream().models(), expanded.getLast().upstream().models());
+        for (Object bad : List.of(List.of(), "a", List.of("a","a"), List.of("bad/id"), List.of(1),
+                java.util.stream.IntStream.range(0,101).mapToObj(Integer::toString).toList())) {
+            p.put("models", bad);
+            assertThrows(IllegalArgumentException.class, () -> read(config(Map.of("a",p))));
+        }
+        p.remove("models");
+        p.put("model", "a");
+        assertTrue(assertThrows(IllegalArgumentException.class, () -> read(config(Map.of("a",p))))
+                .getMessage().contains("replace model"));
+    }
+
     @Test void nativeMessagesUseOnlyTheLocalCredentialAndTheSelectedModel() throws Exception {
         Files.writeString(directory.resolve("upstream.key"), "secret-native\n");
         var provider = new LinkedHashMap<String, Object>(Map.of(
-                "model", "model-1", "maxParallel", 1, "endpoint", "https://provider.example/abc/v1/messages",
+                "models", List.of("model-1"), "maxParallel", 1, "endpoint", "https://provider.example/abc/v1/messages",
                 "authentication", "x-api-key", "apiKeyFile", "upstream.key"));
         var replica = read(config(Map.of("native", provider))).replicas().getFirst();
         assertNull(replica.health());

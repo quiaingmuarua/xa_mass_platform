@@ -15,6 +15,7 @@ import type { WorkerView } from "@/runtime-viewer/types";
 import {
   bindingsRoute,
   resourceGroups,
+  workerModels,
   workerRoute,
   type Observation
 } from "../shared/observations";
@@ -39,8 +40,8 @@ const count = (rows: WorkerView[] | undefined, axis: "network" | "scheduling") =
       source.get(r.workerId)?.state === (axis === "network" ? "connected" : "recovery")
   ).length;
 };
-const connected = computed(() => count(sample.value?.workers, "network"));
-const recovery = computed(() => count(sample.value?.workers, "scheduling"));
+const connected = computed(() => count(cohort.value?.unique, "network"));
+const recovery = computed(() => count(cohort.value?.unique, "scheduling"));
 const groups = computed(() => {
   const models = props.catalog.models.map((id) => ({
     id,
@@ -70,7 +71,7 @@ function label(row: WorkerView, key: string) {
       ><span
         >样本已连接<strong
           >{{ connected ?? "—"
-          }}<small v-if="sample"> / {{ sample.returnedCount }}</small></strong
+          }}<small v-if="sample"> / {{ cohort?.unique.length ?? "—" }}</small></strong
         ></span
       >
     </div>
@@ -103,6 +104,12 @@ function label(row: WorkerView, key: string) {
     :class="{ consumer: !data }"
     aria-label="模型目录"
   >
+    <p v-if="data" class="llm-foot">
+      同一 Worker 可支持多个模型，各组样本数不能相加。<span
+        v-if="sample && sample.sampledCount >= sample.sampleLimit"
+        >已达采样上限，仅显示部分观测。</span
+      >
+    </p>
     <div class="model-grid llm-columns">
       <span>模型</span>
       <template v-if="data"
@@ -123,7 +130,7 @@ function label(row: WorkerView, key: string) {
             <component :is="open === item.id ? ArrowDown : ArrowRight" />
           </button>
           <div>
-            <strong>{{ item.id || "未映射的声明" }}</strong>
+            <strong>{{ item.id || "未准入或异常声明" }}</strong>
             <span v-if="item.id === catalog.defaultModel" class="llm-badge primary"
               >默认</span
             >
@@ -208,8 +215,9 @@ print(reply.content)</pre
                     :to="workerRoute(row.workerGroupId, row.workerId)"
                     >{{ row.workerId }}</router-link
                   >
-                  <small v-if="item.other"
-                    >chat.model · {{ label(row, "chat.model") }}</small
+                  <small
+                    >支持模型 ·
+                    {{ workerModels(row).join("、") || "声明缺失或格式无效" }}</small
                   >
                 </td>
                 <td>{{ row.endpointManagerId }}</td>
@@ -239,7 +247,8 @@ print(reply.content)</pre
       <span v-if="sample"
         >本次采样 {{ sample.sampledCount }} 条，返回
         {{ sample.returnedCount }} 条，不可读 {{ sample.unreadableCount }} 条。上限
-        {{ sample.sampleLimit }}，连接数不代表空闲槽位。</span
+        {{ sample.sampleLimit }}，按 Worker ID
+        去重，模型分组可重叠，连接数不代表空闲槽位。</span
       >
       <div v-if="group" class="llm-tools">
         <router-link :to="workerRoute(group)"><Link />Worker Runtime</router-link>

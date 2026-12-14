@@ -640,7 +640,7 @@ class LocalRun(Processes):
 
         aliases = ("alpha", "beta")
         def provider(values, names, health):
-            return {"endpoint": values["endpoint"], "model": values["model"],
+            return {"endpoint": values["endpoint"], "models": [values["model"]],
                     **({"apiKeys": values["apiKey"]} if "apiKey" in values else {}),
                     "maxParallel": len(names), "awaitHealth": health,
                     "clientWorkerKeys": ["preview-chat-" + alias for alias in names]}

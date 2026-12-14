@@ -124,6 +124,7 @@ class ProofSelectionContractTest(unittest.TestCase):
             ("xa-llm/worker-host/src/main/java/com/xa/mass/worker/javase/ChatHostConfig.java",
              {"chat_provider", "jvm_contracts", "runtime_boundary"}, {"candidate_preview", "candidate_distributions"}),
             ("xa-llm/acceptance/requirements-sdk.txt", {"chat_provider"}, {"candidate_preview", "candidate_distributions"}),
+            ("xa-llm/acceptance/shared_capacity.py", {"chat_provider"}, {"candidate_preview", "candidate_distributions"}),
             ("xa-llm/acceptance/sdk_evidence.py", {"chat_provider"}, {"candidate_preview", "candidate_distributions"}),
             ("xa-llm/acceptance/README.md", set(), set()),
             ("xa-llm/web/src/LlmWorkspace.vue", {"frontend"}, set()),

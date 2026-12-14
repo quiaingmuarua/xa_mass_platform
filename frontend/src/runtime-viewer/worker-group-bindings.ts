@@ -40,7 +40,8 @@ export const workerGroupBindingsSchema = z.strictObject({
           name,
           source: z.enum(["worker", "platform"]),
           propertyKey: name,
-          required: z.boolean()
+          required: z.boolean(),
+          multiValue: z.boolean().optional()
         })
       ),
       fixedWindow: z

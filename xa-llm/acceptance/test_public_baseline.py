@@ -32,7 +32,7 @@ class PublicBaselineTest(unittest.TestCase):
             return dict(workerId="worker", outcome="closed", httpStatus=200, responseMillis=12,
                         firstDataMillis=18, elapsedMillis=19, chunks=1, bytes=7)
         with patch("public_baseline.sdk_measure", side_effect=observe):
-            measure(None, {digest("worker"): A}, row, [], True)
+            measure(None, {digest("worker"): [A]}, row, [], True)
         self.assertFalse(row["complete"])
         self.assertEqual(row["terminal"], "closed")
         self.assertEqual(row["workerIdSha256"], digest("worker"))

@@ -25,8 +25,9 @@ xa:
             dimensions:
               - name: model
                 source: worker
-                property-key: chat.model
+                property-key: chat.models
                 required: true
+                multi-value: true
         groups:
           chat-workers:
             pools:

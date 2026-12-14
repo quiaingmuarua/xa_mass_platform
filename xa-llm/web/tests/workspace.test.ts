@@ -10,7 +10,7 @@ import {
   alignment,
   configurationSchema,
   createObservations,
-  modelBucket,
+  modelBuckets,
   observationSource,
   resourceGroups,
   type Configuration
@@ -47,7 +47,7 @@ const rows = Array.from({ length: 6 }, (_, i) => ({
   workerGroupId: group,
   endpointManagerId: "endpoint",
   workerProperties: {
-    "chat.model": i % 3 === 2 ? "large" : "small",
+    "chat.models": JSON.stringify([i % 3 === 2 ? "large" : "small"]),
     clientWorkerKey: "key-" + i
   },
   platformProperties: {}
@@ -76,7 +76,13 @@ const bindings: WorkerGroupBindings = {
       fixedWindow: null,
       cooldownUntilProperty: null,
       dimensions: [
-        { name: "model", source: "worker", propertyKey: "chat.model", required: true }
+        {
+          name: "model",
+          source: "worker",
+          propertyKey: "chat.models",
+          required: true,
+          multiValue: true
+        }
       ]
     }
   ],
@@ -125,7 +131,7 @@ const pool: WorkerPoolObserveResponse = {
   buckets: [
     {
       bucketKey: "opaque",
-      dimensions: { model: "small" },
+      dimensions: { model: JSON.stringify(["small"]) },
       totalEntries: 2,
       readyEntries: 1,
       deferredEntries: 0,
@@ -165,8 +171,12 @@ function source() {
 describe("XA LLM model observations", () => {
   it("groups a bounded cohort by declared model and separates unassigned rows", () => {
     const extra: WorkerView[] = [
-      { ...rows[0], workerProperties: {} },
-      { ...rows[0], workerProperties: { "chat.model": "retired" } }
+      { ...rows[0], workerId: "missing", workerProperties: {} },
+      {
+        ...rows[0],
+        workerId: "retired",
+        workerProperties: { "chat.models": JSON.stringify(["retired"]) }
+      }
     ];
     const result = resourceGroups(models, [...rows, ...extra]);
     expect(result.groups.get("small")).toHaveLength(4);
@@ -176,9 +186,33 @@ describe("XA LLM model observations", () => {
       resourceGroups(["preview-chat"], rows).groups.get("preview-chat")
     ).toHaveLength(0);
   });
+  it("counts shared Workers once globally and includes all matching buckets", () => {
+    const shared = {
+      ...rows[0],
+      workerProperties: { "chat.models": JSON.stringify(["small", "large"]) }
+    };
+    const result = resourceGroups(models, [shared, shared]);
+    expect(result.unique).toHaveLength(1);
+    expect(result.groups.get("small")).toEqual([shared]);
+    expect(result.groups.get("large")).toEqual([shared]);
+    const overlapping = {
+      ...pool,
+      buckets: [
+        ...pool.buckets,
+        {
+          ...pool.buckets[0],
+          bucketKey: "shared",
+          dimensions: { model: JSON.stringify(["large", "small"]) }
+        }
+      ]
+    };
+    expect(modelBuckets(overlapping, config.models[0]).map((b) => b.bucketKey)).toEqual(
+      ["opaque", "shared"]
+    );
+  });
   it("matches opaque bucket identities via dimensions and checks actual bindings", () => {
-    expect(modelBucket(pool, config.models[0])?.bucketKey).toBe("opaque");
-    expect(modelBucket(pool, config.models[1])).toBeUndefined();
+    expect(modelBuckets(pool, config.models[0])[0]?.bucketKey).toBe("opaque");
+    expect(modelBuckets(pool, config.models[1])).toHaveLength(0);
     expect(alignment(config, models, bindings).every((c) => c.ok)).toBe(true);
     expect(
       alignment(config, models).find((c) => c.label === "模型维度")?.ok

@@ -1,7 +1,8 @@
 package com.xa.mass.workermatching.buckets;
 
+import com.xa.mass.workermatching.RuleInputs;
 import com.xa.mass.workermatching.WorkerProperties.WorkerFacts;
-import java.util.Arrays;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -11,6 +12,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -27,7 +30,11 @@ public final class TupleBuckets {
         PLATFORM
     }
 
-    public record Dimension(String name, Source source, String propertyKey, boolean required) {
+    public record Dimension(String name, Source source, String propertyKey, boolean required, boolean multiValue) {
+        public Dimension(String name, Source source, String propertyKey, boolean required) {
+            this(name, source, propertyKey, required, false);
+        }
+
         public Dimension {
             if (name == null || name.isBlank()) {
                 throw new IllegalArgumentException("dimension name must be non-blank");
@@ -78,45 +85,59 @@ public final class TupleBuckets {
         if (dimensions.isEmpty()) {
             return SINGLE_BUCKET;
         }
-        String[] tuple = new String[dimensions.size()];
+        Object[] tuple = new Object[dimensions.size()];
         for (int i = 0; i < dimensions.size(); i++) {
             Dimension dim = dimensions.get(i);
             Map<String, Object> props = dim.source() == Source.WORKER
                     ? facts.workerProperties()
                     : facts.platformProperties();
             Object raw = props.get(dim.propertyKey());
-            String value = raw instanceof String text && !text.isBlank() ? text : null;
-            if (value == null && dim.required()) {
+            if (dim.multiValue() && props.containsKey(dim.propertyKey())) {
+                if (!(raw instanceof String text)) return null;
+                try {
+                    // A malformed present collection is never an omitted optional dimension.
+                    tuple[i] = RuleInputs.strings(JSON.readerFor(Object.class)
+                            .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS).readValue(text));
+                } catch (JacksonException | IllegalArgumentException invalid) {
+                    return null;
+                }
+            } else if (raw instanceof String text && !text.isBlank()) {
+                tuple[i] = text;
+            } else if (dim.required()) {
                 return null;
             }
-            tuple[i] = value;
         }
         return JSON.writeValueAsString(tuple);
     }
 
-    /** Decodes all current in-memory bucket keys once per call. */
-    public Map<String, List<String>> decodeKeys(Collection<String> keys) {
-        var result = new LinkedHashMap<String, List<String>>(keys.size());
-        if (dimensions.isEmpty()) {
-            for (String key : keys) {
-                if (SINGLE_BUCKET.equals(key)) {
-                    result.put(key, List.of());
-                }
-            }
-            return Collections.unmodifiableMap(result);
-        }
+    /** One immutable directory per call. Each position is empty, a singleton, or a set of members. */
+    public Map<String, List<Set<String>>> decodeKeys(Collection<String> keys) {
+        var result = new LinkedHashMap<String, List<Set<String>>>(keys.size());
         for (String key : keys) {
-            String[] values = JSON.readValue(key, String[].class);
-            if (values.length != dimensions.size()) {
-                throw new IllegalArgumentException("invalid TargetPool bucket key");
+            if (dimensions.isEmpty()) {
+                if (SINGLE_BUCKET.equals(key)) result.put(key, List.of());
+                continue;
             }
-            result.put(key, Collections.unmodifiableList(Arrays.asList(values)));
+            Object[] values = decode(key);
+            var tuple = new ArrayList<Set<String>>(values.length);
+            for (Object value : values) {
+                if (value == null) tuple.add(Set.of());
+                else if (value instanceof String text) tuple.add(Set.of(text));
+                else tuple.add(Set.copyOf(RuleInputs.strings(value)));
+            }
+            result.put(key, List.copyOf(tuple));
         }
         return Collections.unmodifiableMap(result);
     }
 
+    private Object[] decode(String key) {
+        Object[] values = JSON.readValue(key, Object[].class);
+        if (values.length != dimensions.size()) throw new IllegalArgumentException("invalid TargetPool bucket key");
+        return values;
+    }
+
     /** Evaluates multi-dimension IN conditions against decoded directory keys. */
-    public Set<String> matchingKeys(Map<String, List<String>> query, Map<String, List<String>> directory) {
+    public Set<String> matchingKeys(Map<String, List<String>> query, Map<String, List<Set<String>>> directory) {
         if (query.isEmpty()) {
             return Collections.unmodifiableSet(new LinkedHashSet<>(directory.keySet()));
         }
@@ -128,8 +149,7 @@ public final class TupleBuckets {
                 if (idx == null) {
                     throw new IllegalArgumentException("unsupported TargetPool dimension: " + condition.getKey());
                 }
-                String actual = entry.getValue().get(idx);
-                if (actual == null || !condition.getValue().contains(actual)) {
+                if (Collections.disjoint(entry.getValue().get(idx), condition.getValue())) {
                     ok = false;
                     break;
                 }
@@ -147,14 +167,12 @@ public final class TupleBuckets {
             return Map.of();
         }
         try {
-            String[] values = JSON.readValue(bucketKey, String[].class);
-            if (values.length != dimensions.size()) {
-                return Map.of();
-            }
+            Object[] values = decode(bucketKey);
             var result = new LinkedHashMap<String, String>();
             for (int i = 0; i < dimensions.size(); i++) {
                 if (values[i] != null) {
-                    result.put(dimensions.get(i).name(), values[i]);
+                    result.put(dimensions.get(i).name(), values[i] instanceof String text
+                            ? text : JSON.writeValueAsString(values[i]));
                 }
             }
             return Collections.unmodifiableMap(result);

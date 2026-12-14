@@ -12,7 +12,7 @@ public record TargetPoolMetaView(
         @Nullable String cooldownUntilProperty,
         @Nullable QualityThresholdView quality
 ) {
-    public record DimensionView(String name, String source, String propertyKey, boolean required) {}
+    public record DimensionView(String name, String source, String propertyKey, boolean required, boolean multiValue) {}
 
     public TargetPoolMetaView(
             List<DimensionView> dimensions,
@@ -36,10 +36,10 @@ public record TargetPoolMetaView(
         List<DimensionView> dims = meta != null
                 ? meta.dimensions().stream()
                         .map(d -> new DimensionView(
-                                d.name(), d.source().name().toLowerCase(Locale.ROOT), d.propertyKey(), d.required()))
+                                d.name(), d.source().name().toLowerCase(Locale.ROOT), d.propertyKey(), d.required(), d.multiValue()))
                         .toList()
                 : bindingView.dimensions().stream()
-                        .map(d -> new DimensionView(d.name(), d.source(), d.propertyKey(), d.required()))
+                        .map(d -> new DimensionView(d.name(), d.source(), d.propertyKey(), d.required(), d.multiValue()))
                         .toList();
         String cooldown = meta != null ? meta.cooldownUntilProperty() : bindingView.cooldownUntilProperty();
         WorkerGroupBindings.TargetPoolWindow window = bindingView == null ? null : bindingView.fixedWindow();

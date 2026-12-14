@@ -33,6 +33,7 @@ interface DimensionRow {
   source: "worker" | "platform";
   propertyKey: string;
   required: boolean;
+  multiValue?: boolean;
 }
 
 const POOL_TYPE_META: Record<
@@ -300,6 +301,7 @@ function buildPayload(): { payload?: CreatePoolPayload; error?: string } {
       source: "worker" | "platform";
       propertyKey: string;
       required: boolean;
+      multiValue?: boolean;
     }> = [];
     const seenDimNames = new Set<string>();
     for (let i = 0; i < dimensions.value.length; i++) {
@@ -317,7 +319,8 @@ function buildPayload(): { payload?: CreatePoolPayload; error?: string } {
         name: dName,
         source: row.source,
         propertyKey: dKey,
-        required: row.required
+        required: row.required,
+        ...(row.multiValue ? { multiValue: true } : {})
       });
     }
     if (cleanedDims.length > 0) {
@@ -650,6 +653,13 @@ function handleSubmit(): void {
               :data-testid="`pool-editor-dim-key-${idx}`"
             />
             <el-switch v-model="dim.required" active-text="必填" size="small" />
+            <el-switch
+              v-model="dim.multiValue"
+              active-text="集合"
+              size="small"
+              title="属性值为 JSON 字符串数组，与查询值有交集即匹配"
+              :data-testid="'pool-editor-multi-value-' + idx"
+            />
             <el-button
               size="small"
               type="danger"
@@ -926,7 +936,7 @@ function handleSubmit(): void {
 
 .pool-editor__dim-row {
   display: grid;
-  grid-template-columns: 1fr 112px 1fr auto auto;
+  grid-template-columns: 1fr 112px 1fr auto auto auto;
   gap: 6px;
   align-items: center;
 }

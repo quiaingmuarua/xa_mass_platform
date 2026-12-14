@@ -324,6 +324,15 @@ physical effects. State and permission edge cases remain Android Host tests.
 
 ## chat_provider
 
+- **Overlapping supply.** The [two-Host case](../../xa-llm/acceptance/README.md#shared-capacity)
+  in the standard Runtime fixture uses two independent JVMs and controlled HTTPS
+  origins. It checks three distinct verified Workers, model-specific dispatch,
+  peaks of two and one, cancellation and reuse, isolated exit and same-ID capability
+  changes. It records narrow demand waiting on a busy shared slot without imposing a
+  scheduling preference. The mixed fixture also verifies loopback and HTTPS execution
+  from one JVM. No external provider or subscription is used.
+
+
 Unit tests check [public baseline](../../xa-llm/acceptance/README.md#public-deployment-evidence)
 receipt handling, cancellation races, missing metrics, redaction and statistics
 offline. The staging workload runs manually with explicit deployment authorization.

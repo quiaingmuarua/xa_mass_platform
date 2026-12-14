@@ -50,8 +50,8 @@ class FailureCooldownProjectionTest {
                         new TargetPoolBindingsProperties.Pool(
                                 "worker.app.target",
                                 List.of(
-                                        new TargetPoolBindingsProperties.Dimension("country", "worker", "country", true),
-                                        new TargetPoolBindingsProperties.Dimension("device", "worker", "device", true)
+                                        new TargetPoolBindingsProperties.Dimension("country", "worker", "country", true, null),
+                                        new TargetPoolBindingsProperties.Dimension("device", "worker", "device", true, true)
                                 ),
                                 new TargetPoolBindingsProperties.FixedWindow("lastAt", "winCount", 60_000L, 5L),
                                 "cooldownUntil"
@@ -89,6 +89,10 @@ class FailureCooldownProjectionTest {
         assertThat(bindings.matchingGroups().get("app-a-sim").functions())
                 .containsExactlyInAnyOrder("worker.any", "worker.app.target");
         assertThat(bindings.targetPoolDefinitions()).hasSize(1);
+        var dimensions = bindings.targetPoolDefinitions().getFirst().dimensions();
+        assertThat(dimensions.getFirst().multiValue()).isFalse();
+        assertThat(dimensions.getLast().multiValue()).isTrue();
+        assertThat(bindings.group("app-a-sim").targetPools().getFirst().dimensions().getLast().multiValue()).isTrue();
         assertThat(bindings.targetPoolDefinitions().get(0).fixedWindow().limitsByGroup().get("app-a-sim").maxCount())
                 .isEqualTo(8L);
         assertThat(bindings.projections()).extracting(WorkerPropertyProjection::observationEventName)

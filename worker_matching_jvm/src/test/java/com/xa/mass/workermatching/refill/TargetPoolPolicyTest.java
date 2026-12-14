@@ -23,6 +23,56 @@ import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.Test;
 
 class TargetPoolPolicyTest {
+    @Test
+    void overlappingCapabilitiesShareOneCandidateAcrossTargets() {
+        var now = new AtomicLong(100_000L);
+        var budget = new CandidateBudget();
+        var pool = new WorkerCandidatePool(now::get, budget);
+        var def = new TargetPoolDefinition("skills", "worker.skills", List.of(
+                new Dimension("skill", Source.WORKER, "skills", true, true),
+                new Dimension("region", Source.PLATFORM, "region", false)), null, null);
+        var facts = new LinkedHashMap<String, WorkerFacts>();
+        var offered = new LinkedHashMap<String, Long>();
+        for (String value : List.of("[\"B\",\"A\",\"B\"]", "[\"A\",\"B\"]", "[\"B\",\"C\"]",
+                "[]", "null", "[null]", "[true]", "[\"A\",1]", "[\" \"]", "invalid", "[\"A\"]true",
+                "[" + "\"A\",".repeat(100) + "\"B\"]")) {
+            String id = "w" + (facts.size() + 1);
+            facts.put(id, new WorkerFacts(id, "g", Map.of("skills", value),
+                    Map.of("region", id.equals("w3") ? "west" : "east")));
+            offered.put(id, (long) facts.size());
+        }
+        var policy = new TargetPoolPolicy(pool, (group, ids) -> facts, now::get, def, new PoolQualificationMetrics());
+        var a = new EligibilityQuery(Map.of("skill", List.of("A")));
+        var b = new EligibilityQuery(Map.of("skill", List.of("B")));
+        var c = new EligibilityQuery(Map.of("skill", List.of("C")));
+        var targets = Map.of(a, 2, b, 3, c, 1);
+        assertEquals(List.of("w1", "w2", "w3"), policy.refill("g", targets, offered, 100).admittedWorkerIds());
+        assertEquals(3, budget.snapshot().resident());
+        assertEquals(2, pool.countByKey("g").size());
+        assertEquals(Map.of(a, 0, b, 0, c, 0), policy.deficits("g", targets));
+        String key = policy.buckets().encode(facts.get("w1"));
+        assertEquals(key, policy.buckets().encode(facts.get("w2")));
+        assertEquals("[\"A\",\"B\"]", policy.buckets().formatDisplay(key).get("skill"));
+        var fn = new TargetPoolQueryFunction(pool, def);
+        assertTrue(fn.apply("g", Map.of("miss", Map.of("skill", List.of("C"), "region", List.of("east")))).isEmpty());
+        assertEquals("w3", fn.apply("g", Map.of("x", Map.of("skill", List.of("B", "D"),
+                "region", List.of("west")))).get("x").workerId());
+        assertEquals(Map.of(a, 0, b, 1, c, 1), policy.deficits("g", targets));
+        assertTrue(fn.apply("g", Map.of("gone", c.query())).isEmpty());
+        assertEquals(2, fn.apply("g", Map.of("a", a.query(), "b", b.query(), "c", c.query())).size());
+        assertEquals(0, budget.snapshot().resident());
+    }
+
+    @Test
+    void onlyExplicitCollectionsInterpretJsonAndMissingOptionalDiffersFromMalformed() {
+        var scalar = new TupleBuckets(List.of(new Dimension("item", Source.WORKER, "item", true)));
+        var multi = new TupleBuckets(List.of(new Dimension("item", Source.WORKER, "item", false, true)));
+        var facts = new WorkerFacts("w", "g", Map.of("item", "[\"A\"]"), Map.of());
+        assertEquals("[\"[\\\"A\\\"]\"]", scalar.encode(facts));
+        assertEquals("[null]", multi.encode(new WorkerFacts("w", "g", Map.of(), Map.of())));
+        assertNull(multi.encode(new WorkerFacts("w", "g", Map.of("item", "bad"), Map.of())));
+    }
+
 
     @Test
     void freshFenceReopensOnlyItsOwnBucketDuringAnotherTargetsShortage() {

@@ -217,6 +217,11 @@ describe("Pool Instance Directory & PoolEditorDrawer", () => {
       .click();
     await flushUi();
     setInputValue("pool-editor-name", "cn-target");
+    document.body
+      .querySelector<HTMLElement>(
+        '[data-testid="pool-editor-multi-value-0"] .el-switch__core'
+      )!
+      .click();
     setInputValue("pool-editor-target-cooldown", "checkCooldownUntil");
     await flushUi();
     document.body
@@ -229,7 +234,13 @@ describe("Pool Instance Directory & PoolEditorDrawer", () => {
       workerGroupIds: ["g1"],
       spec: {
         dimensions: [
-          { name: "country", source: "worker", propertyKey: "country", required: true }
+          {
+            name: "country",
+            source: "worker",
+            propertyKey: "country",
+            required: true,
+            multiValue: true
+          }
         ],
         cooldownUntilProperty: "checkCooldownUntil"
       }

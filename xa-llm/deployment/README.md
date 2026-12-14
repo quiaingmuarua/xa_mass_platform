@@ -77,6 +77,13 @@ The configured model catalog alone cannot establish current capacity.
 
 ## Resource machine
 
+Pair the current overlay with a Host using `models` for every Provider. Before
+upgrading, replace each legacy `model` field with a singleton array under
+`models`. Keep Host keys and Provider IDs unchanged. The reference installer
+checks the two pinned singleton sets. A standalone JAR can instead use multiple
+admitted models per upstream as described under [shared capacity](../README.md#shared-model-capacity).
+
+
 Use a Host kit supporting Provider authentication and both matching image
 archives with verified checksums. The published v4.19.0 kit supports Basic only.
 From the unpacked kit on a Linux amd64 machine with Java 21, Python 3, systemd
@@ -145,7 +152,7 @@ configuration. No model container or upstream health endpoint is required.
   "providers": {
     "opencode-go": {
       "endpoint": "https://opencode.ai/inference/go/anthropic/v1/messages",
-      "model": "claude-haiku-5-5",
+      "models": ["claude-haiku-5-5"],
       "apiKeyFile": "./upstream.key",
       "authentication": "bearer",
       "maxParallel": 1

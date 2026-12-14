@@ -24,7 +24,7 @@ def check(ok, reason):
 
 
 @contextmanager
-def upstream(gate, token, marker):
+def upstream(gate, token, marker, *, capacity=None):
     """Only synthetic inputs. Force transport boundaries inside native events."""
     requests = []
     closed = threading.Event()
@@ -36,17 +36,24 @@ def upstream(gate, token, marker):
 
         def do_POST(self):
             body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-            if (body["model"] != MODEL or self.headers.get("Authorization") != "Bearer " + token
+            if (self.headers.get("Authorization") != "Bearer " + token
                     or self.headers.get("x-api-key") or not self.headers.get("anthropic-version")
-                    or not self.headers.get("x-opencode-session")):
+                    or (capacity is None and (body["model"] != MODEL or not self.headers.get("x-opencode-session")))):
                 self.send_error(403)
                 return
             requests.append(body)
             case = body["messages"][-1]["content"]
+            if capacity is None:
+                self.respond(body, case, None)
+            else:
+                with capacity.call(body["model"], case) as slot:
+                    self.respond(body, case, slot)
+
+        def respond(self, body, case, slot):
             if case == "reject":
                 self.send_error(429)
                 return
-            message = dict(id="msg_fixture", type="message", role="assistant", model=MODEL,
+            message = dict(id="msg_fixture", type="message", role="assistant", model=body["model"],
                            content=[], stop_reason=None, stop_sequence=None,
                            usage=dict(input_tokens=2, output_tokens=0))
             stream = body.get("stream")
@@ -75,6 +82,9 @@ def upstream(gate, token, marker):
                 else:
                     send("content_block_start", index=0, content_block=dict(type="text", text=""))
                     send("content_block_delta", index=0, delta=dict(type="text_delta", text="首段"))
+                    if slot is not None:
+                        while not slot.release.wait(.08):
+                            send("ping")
                     if case == "eof":
                         return
                     if case == "stop":
@@ -90,7 +100,11 @@ def upstream(gate, token, marker):
                 send("message_delta", delta=dict(stop_reason="tool_use" if tool else "end_turn", stop_sequence=None),
                      usage=dict(output_tokens=1))
                 send("message_stop")
+                if slot is not None:
+                    slot.outcome = "complete"
             except (BrokenPipeError, ConnectionResetError, ssl.SSLError):
+                if slot is not None:
+                    slot.outcome = "closed"
                 if case == "stop":
                     closed.set()
 
@@ -226,7 +240,7 @@ def messages_proof(work, run, host, gate, markers, result, go_key):
     with source as (endpoint, fixture):
         config = dict(hostKey="messages-proof", runtimeApiBaseUrl=gate.worker_url, statusFile="messages-status.json",
                       providerAccessKeyFile="provider.key", providers={"messages": dict(
-                          endpoint=endpoint, model=MODEL, maxParallel=1,
+                          endpoint=endpoint, models=[MODEL], maxParallel=1,
                           apiKeyFile=str(go_key.resolve()) if go_key else "upstream.key", authentication="bearer")})
         if not go_key:
             (host.dir / "upstream.key").write_text(token)
@@ -252,7 +266,7 @@ def messages_proof(work, run, host, gate, markers, result, go_key):
                     wid = state.get("workerId")
                     return (wid and state["state"] == "socket_open" and wid not in run.chat_workers.values()
                             and run.network_connected([wid]) and any(row["workerId"] == wid and
-                            row["workerProperties"].get("chat.model") == MODEL for row in run.workers("chat-workers")))
+                            json.loads(row["workerProperties"].get("chat.models", "[]")) == [MODEL] for row in run.workers("chat-workers")))
                 run.wait_for(ready, 35, "Messages model property")
                 wid = json.loads((host.dir / "messages-status.json").read_text())["replicas"][0]["workerId"]
                 exercise(work, run, gate, wid, markers["input"], fixture, proof)

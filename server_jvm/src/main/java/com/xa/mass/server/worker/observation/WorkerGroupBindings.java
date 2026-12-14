@@ -18,7 +18,7 @@ public final class WorkerGroupBindings {
     }
     public record WindowPool(String poolName, String functionName, String timestampProperty,
                              String countProperty, long windowMillis, long maxCount, Feedback feedback) {}
-    public record TargetPoolDimension(String name, String source, String propertyKey, boolean required) {}
+    public record TargetPoolDimension(String name, String source, String propertyKey, boolean required, boolean multiValue) {}
     public record TargetPoolWindow(String timestampProperty, String countProperty, long windowMillis, long maxCount) {}
     public record TargetPoolView(
             String poolName,
@@ -182,7 +182,7 @@ public final class WorkerGroupBindings {
                 }
                 pools.add(name); functions.add(pool.functionName());
                 var dimViews = pool.dimensions().stream()
-                        .map(d -> new TargetPoolDimension(d.name(), d.source(), d.propertyKey(), Boolean.TRUE.equals(d.required())))
+                        .map(d -> new TargetPoolDimension(d.name(), d.source(), d.propertyKey(), Boolean.TRUE.equals(d.required()), Boolean.TRUE.equals(d.multiValue())))
                         .toList();
                 views.add(new TargetPoolView(name, pool.functionName(), dimViews, windowView, pool.cooldownUntilProperty()));
             });
@@ -277,7 +277,7 @@ public final class WorkerGroupBindings {
                             d.name(),
                             "platform".equals(d.source()) ? TupleBuckets.Source.PLATFORM : TupleBuckets.Source.WORKER,
                             d.propertyKey(),
-                            Boolean.TRUE.equals(d.required())))
+                            Boolean.TRUE.equals(d.required()), Boolean.TRUE.equals(d.multiValue())))
                     .toList();
             TargetPoolDefinition.FixedWindowSpec fwSpec = pool.fixedWindow() == null ? null :
                     new TargetPoolDefinition.FixedWindowSpec(

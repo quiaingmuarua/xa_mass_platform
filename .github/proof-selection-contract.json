@@ -2,6 +2,16 @@
   "schemaVersion": 1,
   "cases": [
     {
+      "path": "xa-llm/acceptance/shared_capacity.py",
+      "lanes": ["chat_provider"],
+      "reason": "Two independent JVMs share three slots across overlapping capability sets."
+    },
+    {
+      "path": "worker_matching_jvm/src/main/java/com/xa/mass/workermatching/buckets/TupleBuckets.java",
+      "lanes": ["jvm_contracts", "redis_owner", "runtime_boundary", "worker_dynamic_matching", "android_emulator", "runtime_distribution", "product_coexistence", "chat_provider"],
+      "reason": "Check the same tuple semantics during qualification, refill, consumption and Messages execution."
+    },
+    {
       "path": "xa-llm/acceptance/public_baseline.py",
       "lanes": ["chat_provider"],
       "reason": "Exercise public baseline evidence rules offline. CI never contacts staging."

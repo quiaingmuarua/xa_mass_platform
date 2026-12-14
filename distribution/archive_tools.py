@@ -639,7 +639,10 @@ def verify_preview(archive, frontend):
         sample = json.loads(files["chat-worker/worker.example.json"])
         if (set(sample) != {"hostKey", "runtimeApiBaseUrl", "statusFile", "providers"}
                 or set(sample["providers"]) != {"provider-a", "provider-b"}
-                or any(set(p) != {"model", "endpoint", "maxParallel", "awaitHealth"} or p["awaitHealth"] is not True for p in sample["providers"].values())):
+                or any(set(p) != {"models", "endpoint", "maxParallel", "awaitHealth"}
+                       or not isinstance(p["models"], list) or len(p["models"]) != 1
+                       or not isinstance(p["models"][0], str) or not p["models"][0]
+                       or p["awaitHealth"] is not True for p in sample["providers"].values())):
             raise ValueError("Expected a credential-free reference Host example")
         with zipfile.ZipFile(io.BytesIO(files["chat-worker/llm-worker.jar"])) as worker:
             main = "com.xa.mass.worker.javase.ChatWorkerHost"
