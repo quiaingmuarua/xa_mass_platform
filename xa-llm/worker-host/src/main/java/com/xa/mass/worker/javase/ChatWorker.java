@@ -66,8 +66,11 @@ public final class ChatWorker {
                 ? readGatewayCredential(config, required(settings, "gatewayCredentialFile")) : null;
         var runtime = URI.create(args[0]);
         ChatHostConfig.validateRuntime(runtime, credential);
-        var provider = new MessagesProvider(required(settings, "model"),
-                URI.create(required(settings, "endpoint")), "bearer", required(settings, "apiKey"));
+        var endpoint = URI.create(required(settings, "endpoint"));
+        if ("https".equals(endpoint.getScheme())) {
+            throw new IllegalArgumentException("Remote Messages providers require --config with apiKeyFile and authentication");
+        }
+        var provider = new MessagesProvider(required(settings, "model"), endpoint, "bearer", required(settings, "apiKey"));
         var http = MessagesProvider.http();
         try (var worker = create(runtime, args[1], credential, provider, http)) {
             ChatWorkerHost.runReplica(worker, (id, state) -> {

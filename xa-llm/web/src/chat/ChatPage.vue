@@ -58,16 +58,18 @@ onMounted(() => {
 
 <template>
   <section v-if="availability !== 'enabled'" class="chat-notice" aria-live="polite">
-    <p v-if="availability === 'loading'">正在连接 Chat…</p>
-    <p v-else-if="availability === 'disabled'">当前环境未启用 Chat。</p>
+    <p v-if="availability === 'loading'">正在读取模型目录…</p>
+    <p v-else-if="availability === 'disabled'">
+      当前环境未启用 XA LLM 或缺少访问权限。
+    </p>
     <template v-else
-      ><p>无法连接 Chat。</p>
+      ><p>无法读取模型目录。</p>
       <button type="button" class="chat-new" @click="chat.load(true)">
         重新连接
       </button></template
     >
   </section>
-  <section v-else class="chat-workspace" aria-label="Chat Debugger">
+  <section v-else class="chat-workspace" aria-label="Messages Playground">
     <aside class="chat-library" aria-label="会话列表">
       <header class="chat-library-heading">
         <h2>会话</h2>
@@ -98,7 +100,7 @@ onMounted(() => {
     <div class="chat-detail">
       <header class="chat-detail-heading">
         <div class="chat-heading-text">
-          <h1>Chat Debugger</h1>
+          <h1>Messages Playground</h1>
           <small v-if="mock">Mock 数据</small>
           <small v-else-if="current.turns.length">{{
             title(current.turns[0]?.prompt)
@@ -430,9 +432,6 @@ onMounted(() => {
   border: 1px solid var(--rv-border);
   border-radius: 9px;
 }
-.chat-turn-inspected {
-  border-color: var(--rv-primary);
-}
 .chat-turn-head {
   display: flex;
   flex-wrap: wrap;
@@ -445,10 +444,6 @@ onMounted(() => {
   text-align: left;
   color: var(--rv-text);
   background: var(--rv-bg);
-}
-.chat-turn-head:hover,
-.chat-turn-inspected .chat-turn-head {
-  background: var(--rv-primary-soft);
 }
 .chat-turn-number {
   color: var(--rv-primary);

@@ -52,6 +52,7 @@ record ChatHostConfig(String hostKey, URI runtime, Path status, String authentic
             String id = text(entry.getKey());
             if (!(entry.getValue() instanceof Map<?, ?> p)) throw invalid("provider");
             var model = text(p.get("model"));
+            if (p.containsKey("protocol")) throw invalid("remove protocol and configure the native /v1/messages endpoint");
             fields(p, "endpoint", "model", "maxParallel", "awaitHealth", "clientWorkerKeys",
                     "apiKeys", "apiKeyFile", "authentication");
             if (!id.matches("[a-zA-Z0-9_-]{1,64}") || !model.matches("[a-zA-Z0-9_.-]{1,128}"))

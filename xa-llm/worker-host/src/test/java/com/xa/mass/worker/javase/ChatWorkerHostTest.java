@@ -55,6 +55,23 @@ class ChatWorkerHostTest {
         }
     }
 
+    @Test void legacyEntrypointCannotSupplyRemoteCredentialsAndOldSettingsRequireMigration() throws Exception {
+        var file = directory.resolve("legacy.json");
+        Files.writeString(file, Jsons.toJson(Map.of("endpoint", "https://provider.example/v1/messages",
+                "model", "remote-model", "apiKey", "never-echo")));
+        var error = assertThrows(IllegalArgumentException.class, () -> ChatWorker.main(
+                new String[]{"http://127.0.0.1:18500", "legacy", file.toString(), directory.resolve("ready").toString()}));
+        assertTrue(error.getMessage().contains("apiKeyFile"));
+        assertFalse(error.getMessage().contains("never-echo"));
+        var provider = small();
+        provider.put("endpoint", "http://127.0.0.1:8080/v1/chat/completions");
+        assertTrue(assertThrows(IllegalArgumentException.class, () -> read(config(Map.of("a", provider))))
+                .getMessage().contains("/v1/messages"));
+        provider.put("protocol", "messages");
+        assertTrue(assertThrows(IllegalArgumentException.class, () -> read(config(Map.of("a", provider))))
+                .getMessage().contains("remove protocol"));
+    }
+
     private Map<String, Object> remote() {
         return new HashMap<>(Map.of("runtimeApiBaseUrl", "https://worker.example", "statusFile", "status.json",
                 "hostKey", "test-host", "providers", Map.of("provider-a", small()), "providerAccessKeyFile", "provider.key"));
