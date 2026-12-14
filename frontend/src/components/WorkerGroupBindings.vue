@@ -248,7 +248,7 @@ onBeforeUnmount(bindings.dispose);
               pool.dimensions
                 .map(
                   (d) =>
-                    `${d.name} (${d.source}.${d.propertyKey}${d.required ? ", 必填" : ", 可选"})`
+                    `${d.name} (${d.source}.${d.propertyKey}${d.multiValue ? ",集合" : ""}${d.required ? ", 必填" : ", 可选"})`
                 )
                 .join(" × ") || "无维度"
             }}

@@ -15,7 +15,7 @@ class BusinessWorker {
         var input = new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8));
         var basic = WorkerGatewayCredential.of(input.readLine(), input.readLine());
         try (var worker = JavaWorker.create(URI.create(args[0]), "example-workers", "business-proof",
-                WorkerTransportType.WEBSOCKET, () -> Map.of("chat.model", "qwen3-0.6b"),
+                WorkerTransportType.WEBSOCKET, () -> Map.of("chat.models", "[\"qwen3-0.6b\"]"),
                 List.of(), WorkerConnectionOptions.defaults().withGatewayCredential(basic))) {
             worker.start();
             input.readLine();

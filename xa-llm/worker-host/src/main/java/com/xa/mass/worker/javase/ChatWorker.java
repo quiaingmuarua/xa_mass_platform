@@ -5,6 +5,7 @@ import com.xa.mass.worker.execution.WorkerEventParameterResolvers;
 import com.xa.mass.worker.execution.WorkerStreamDefinition;
 import com.xa.mass.worker.runtime.WorkerConnectionOptions;
 import com.xa.mass.worker.runtime.WorkerGatewayCredential;
+import com.xa.mass.workerdelivery.json.Jsons;
 import java.io.IOException;
 import java.net.URI;
 import java.nio.ByteBuffer;
@@ -12,6 +13,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import okhttp3.OkHttpClient;
@@ -25,8 +27,8 @@ public final class ChatWorker {
                 handler::execute);
         var options = WorkerConnectionOptions.of(Duration.ofSeconds(5), TextMessageReconnectPolicy.defaults());
         if (credential != null) options = options.withGatewayCredential(credential);
-        return JavaWorker.createStreaming(runtime, "chat-workers", key,
-                () -> Map.of("chat.model", provider.model(), "label", key), stream, options);
+        var properties = Map.of("chat.models", Jsons.toJson(provider.models()), "label", key);
+        return JavaWorker.createStreaming(runtime, "chat-workers", key, () -> properties, stream, options);
     }
 
     static WorkerGatewayCredential readGatewayCredential(Path config, String configuredPath) {
@@ -70,7 +72,8 @@ public final class ChatWorker {
         if ("https".equals(endpoint.getScheme())) {
             throw new IllegalArgumentException("Remote Messages providers require --config with apiKeyFile and authentication");
         }
-        var provider = new MessagesProvider(required(settings, "model"), endpoint, "bearer", required(settings, "apiKey"));
+        var models = ChatHostConfig.models(List.of(required(settings, "model")));
+        var provider = new MessagesProvider(models, endpoint, "bearer", required(settings, "apiKey"));
         var http = MessagesProvider.http();
         try (var worker = create(runtime, args[1], credential, provider, http)) {
             ChatWorkerHost.runReplica(worker, (id, state) -> {

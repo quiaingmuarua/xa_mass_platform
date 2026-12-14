@@ -92,7 +92,8 @@ class CandidateHost:
             self.config["gatewayCredentialFile"] = "gateway.json"
             self.write("gateway.json", {"keyId": credential[0], "secret": credential[1]})
         for id_, p in self.config["providers"].items() if roots else ():
-            p.update(endpoint=roots[p["model"]] + "/v1/messages", apiKeys=secrets[p["model"]])
+            model, = p["models"]
+            p.update(endpoint=roots[model] + "/v1/messages", apiKeys=secrets[model])
         trust = self.dir / "fixture.p12"
         subprocess.run(["keytool", "-importcert", "-noprompt", "-alias", "fixture", "-file", str(gateway.ca_file),
                         "-keystore", str(trust), "-storepass", "changeit"], check=True, capture_output=True)
@@ -148,7 +149,7 @@ class CandidateHost:
         for id_, names in self.aliases.items():
             p = self.config["providers"][id_]
             for alias in names:
-                path = self.write(alias + ".json", dict(endpoint=p["endpoint"], model=p["model"], apiKey=p["apiKeys"],
+                path = self.write(alias + ".json", dict(endpoint=p["endpoint"], model=p["models"][0], apiKey=p["apiKeys"],
                                   providerId=id_, gatewayCredentialFile="gateway.json"))
                 ready[alias] = self.dir / (alias + "-ready.json")
                 self.start("-cp", lib / "*", "com.xa.mass.worker.javase.ChatWorker", self.config["runtimeApiBaseUrl"],
@@ -182,7 +183,7 @@ class CandidateHost:
                 p = self.config["providers"][r["provider"]]
                 expected = p["clientWorkerKeys"][r["ordinal"] - 1] if "clientWorkerKeys" in p else (
                     f"{self.config['hostKey']}/{r['provider']}/{r['ordinal']}")
-                if r["clientWorkerKey"] != expected or r["model"] != p["model"]:
+                if r["clientWorkerKey"] != expected or r["models"] != p["models"]:
                     raise RuntimeError("Candidate reported unexpected replica identity")
                 if alias in aliases and r["state"] == "socket_open":
                     ids[alias] = r["workerId"]

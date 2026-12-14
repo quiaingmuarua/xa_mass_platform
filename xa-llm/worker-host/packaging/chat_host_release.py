@@ -153,7 +153,7 @@ def compose(version, providers):
     services = {}
     for key, (model, port, slots) in MODELS.items():
         p = providers[key]
-        need(p["model"] == model and p["endpoint"] == f"http://127.0.0.1:{port}/v1/messages"
+        need(p.get("models") == [model] and p["endpoint"] == f"http://127.0.0.1:{port}/v1/messages"
              and type(p["maxParallel"]) is int and p["maxParallel"] == slots, "Unexpected reference topology")
         services[key] = {"image": tag(version, model), "pull_policy": "never", "restart": "unless-stopped",
                          "ports": [f"127.0.0.1:{port}:8080"], "environment": {"LLAMA_ARG_N_PARALLEL": str(p["maxParallel"])}}
@@ -180,7 +180,7 @@ def inspect_kit(path, version, commit):
              and re.fullmatch(r"[a-f0-9]{64}", proof["previewSha256"]), "Invalid Host Proof coordinates")
         sample = json.loads(z.read(root + "worker.example.json"))
         need(set(sample) == {"hostKey","statusFile","providers","runtimeApiBaseUrl"}
-             and all(set(p) == {"model","endpoint","maxParallel","awaitHealth"} and p["awaitHealth"] is True for p in sample["providers"].values())
+             and all(set(p) == {"models","endpoint","maxParallel","awaitHealth"} and p["awaitHealth"] is True for p in sample["providers"].values())
              and json.loads(z.read(root + "compose.json")) == compose(version, sample["providers"]), "Invalid public Host example or Compose")
     return m
 

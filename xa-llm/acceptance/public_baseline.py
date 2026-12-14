@@ -46,7 +46,7 @@ def observe(target, role):
 def snapshot(args):
     runtime = observe(args.runtime_ssh, "runtime")
     host = observe(args.host_ssh, "host")
-    require(Counter(host["models"].values()) == Counter({A: 2, B: 1}), "Unexpected Host topology")
+    require(Counter(tuple(ids) for ids in host["models"].values()) == Counter({(A,): 2, (B,): 1}), "Unexpected Host topology")
     require(runtime["models"] == host["models"], "Missing verified routes or mismatched properties")
     return {"runtime": runtime, "host": host}
 
@@ -112,7 +112,7 @@ def measure(client, models, row, messages, stop):
         return True
     try:
         model = row["model"]
-        result = sdk_measure(client, model, messages, {w for w, m in models.items() if m == model},
+        result = sdk_measure(client, model, messages, {w for w, m in models.items() if model in m},
                              worker_key=digest, stop=close if stop else None, on_text=text.append,
                              failures=("deadline", "execution", "upstream_failed"), max_tokens=1024)
         worker = result["workerId"]

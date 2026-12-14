@@ -74,11 +74,12 @@ class SqlitePoolDirectoryTest {
                     "cn-target", "TARGET", null, List.of("g-dyn"),
                     Map.of(
                             "dimensions", List.of(Map.of(
-                                    "name", "country", "source", "worker", "propertyKey", "country", "required", true)),
+                                    "name", "country", "source", "worker", "propertyKey", "country", "required", true, "multiValue", true)),
                             "quality", Map.of("scoreProperty", "qualityScore", "minScore", 85),
                             "cooldownUntilProperty", "cdUntil")));
             assertThat(targetView.type()).isEqualTo("TARGET");
-            assertThat(pools.targetView("g-dyn", "cn-target")).isNotNull();
+            assertThat(pools.targetView("g-dyn", "cn-target").dimensions().getFirst().multiValue()).isTrue();
+            assertThat(composition.catalog().targetPoolMeta("cn-target").dimensions().getFirst().multiValue()).isTrue();
             assertThat(pools.poolsForWorkerGroup("g-dyn")).containsExactly("cn-target", "general-workers");
 
             // A runtime Project can immediately bind to the dynamic TARGET pool.

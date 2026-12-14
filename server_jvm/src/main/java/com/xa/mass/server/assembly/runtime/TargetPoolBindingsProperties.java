@@ -14,7 +14,7 @@ public record TargetPoolBindingsProperties(Map<String, Pool> pools, Map<String, 
         groups = copyMap(groups, "groups");
     }
 
-    public record Dimension(String name, String source, String propertyKey, @Nullable Boolean required) {
+    public record Dimension(String name, String source, String propertyKey, @Nullable Boolean required, @Nullable Boolean multiValue) {
         public Dimension {
             requireName(name, "dimension.name");
             requireName(source, "dimension.source");
@@ -25,6 +25,7 @@ public record TargetPoolBindingsProperties(Map<String, Pool> pools, Map<String, 
             source = normalizedSource;
             requireName(propertyKey, "dimension.property-key");
             required = required == null ? Boolean.TRUE : required;
+            multiValue = Boolean.TRUE.equals(multiValue);
         }
     }
 

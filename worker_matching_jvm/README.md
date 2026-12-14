@@ -729,6 +729,26 @@ an explicit empty target through Boot binding. A missing target fails validation
 [Preview](../server_boot_jvm/src/main/resources/application-preview.yaml) configures the available Groups. Messages creates finite Tasks with `messaging` supply for its selected app Group.
 Phone Index depends on Group resource composition, never Task demand.
 
+### TARGET collection dimensions
+
+Dimensions are scalar unless explicitly declared with `multi-value: true`
+(`multiValue` in a dynamic spec). A collection property is still a string in
+the Facts snapshot. Its content must encode a JSON array of 1..100 nonblank
+strings. Missing optional dimensions are absent. A malformed present collection
+disqualifies only that offer. Member order and duplicates do not affect identity.
+
+Each candidate enters one tuple bucket. A collection occupies one position as
+a sorted, unique array. Scalar encodings are unchanged. The directory decodes
+members once per call. Each constrained dimension requires at least one exact
+member in common with the query values. Dimensions combine with AND, and an
+omitted dimension has no predicate. Refill and take use the same predicate.
+
+A single entry can contribute to multiple overlapping refill targets. A take
+consumes that entry once, so adding counts across queries does not measure
+distinct stock. Neither query order nor bucket traversal reserves qualified
+Workers for narrower requests. Observation projects collection members as a
+JSON array string in the dimension map. Treat the bucket key as opaque.
+
 ## Inventory and Refill Bounds
 
 Current Pools retain candidates only in this process: at most 100 resident

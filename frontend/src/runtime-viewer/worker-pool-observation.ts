@@ -46,7 +46,8 @@ export const targetPoolDimensionSchema = z.strictObject({
   name: nonEmpty,
   source: z.enum(["worker", "platform"]),
   propertyKey: nonEmpty,
-  required: z.boolean()
+  required: z.boolean(),
+  multiValue: z.boolean().optional()
 });
 
 export const targetPoolWindowSchema = z.strictObject({
@@ -499,7 +500,8 @@ function buildMockDynamicEntry(
         name: String(d.name ?? ""),
         source: d.source === "platform" ? ("platform" as const) : ("worker" as const),
         propertyKey: String(d.propertyKey ?? ""),
-        required: Boolean(d.required)
+        required: Boolean(d.required),
+        multiValue: d.multiValue === true
       }));
     const rawFw =
       spec.fixedWindow && typeof spec.fixedWindow === "object"

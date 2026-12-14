@@ -48,6 +48,16 @@ sudo python3 install.py --runtime https://workers-staging.xamass.net \
 
 ## Inspect or upgrade
 
+Before upgrading an existing installation, edit the private `worker.json`.
+Change each Provider's old `"model": "id"` into `"models": ["id"]`. Keep
+the Host key, Provider IDs, replica counts and credentials unchanged. Pair it
+with the Runtime overlay that enables collection matching on `chat.models`.
+The bundled Compose installation requires the two singleton Qwen model lists
+in the example. For independent HTTPS origins use the JAR directly with
+`--config worker.json`. A Provider shares `maxParallel` slots across all
+its models. Adding models does not create extra slots.
+
+
 Either command starts two loopback Providers and one systemd service on this machine.
 The Host registers directly with the Runtime over HTTPS/WSS. Use
 `systemctl status xa-mass-llm-worker` for the process and

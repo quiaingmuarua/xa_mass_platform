@@ -178,24 +178,49 @@ export function workerRoute(group: string, worker?: string) {
 export function bindingsRoute(group: string) {
   return { path: "/runtime/workers", query: { view: "bindings", group } };
 }
+function parseModels(value: unknown): string[] {
+  if (typeof value !== "string") return [];
+  try {
+    const ids: unknown = JSON.parse(value);
+    if (
+      !Array.isArray(ids) ||
+      !ids.length ||
+      ids.length > 100 ||
+      !ids.every((id) => typeof id === "string" && /^[a-zA-Z0-9_.-]{1,128}$/.test(id))
+    )
+      return [];
+    return [...new Set<string>(ids)];
+  } catch {
+    return [];
+  }
+}
+
+export function workerModels(worker: WorkerView) {
+  return parseModels(worker.workerProperties["chat.models"]);
+}
+
 export function resourceGroups(models: string[], workers: WorkerView[]) {
   const groups = new Map(models.map((id) => [id, [] as WorkerView[]]));
   const other: WorkerView[] = [];
-  for (const worker of workers) {
-    const value = worker.workerProperties["chat.model"];
-    const group = typeof value === "string" ? groups.get(value) : undefined;
-    (group ?? other).push(worker);
+  const unique = [...new Map(workers.map((row) => [row.workerId, row])).values()];
+  for (const worker of unique) {
+    const ids = workerModels(worker);
+    for (const id of ids) groups.get(id)?.push(worker);
+    if (!ids.length || ids.some((id) => !groups.has(id))) other.push(worker);
   }
-  return { groups, other };
+  return { groups, other, unique };
 }
-export function modelBucket(pool: WorkerPoolObserveResponse, model: Model) {
+
+export function modelBuckets(pool: WorkerPoolObserveResponse, model: Model) {
   const target = Object.entries(model.target);
-  return pool.buckets.find(
-    (bucket) =>
-      target.length === Object.keys(bucket.dimensions).length &&
-      target.every(([key, values]) => values.includes(bucket.dimensions[key]!))
+  return pool.buckets.filter((bucket) =>
+    target.every(([key, values]) => {
+      const ids = parseModels(bucket.dimensions[key]);
+      return values.some((value) => ids.includes(value));
+    })
   );
 }
+
 export function alignment(c: Configuration, models: string[], b?: WorkerGroupBindings) {
   const target = b?.targetPools.find((p) => p.poolName === c.poolName);
   const linked = b?.matching.functions;
@@ -235,7 +260,7 @@ export function alignment(c: Configuration, models: string[], b?: WorkerGroupBin
 
     {
       label: "模型维度",
-      value: "model ← worker · chat.model（必填）",
+      value: "model ← worker · chat.models（必填集合）",
       ok:
         b &&
         !!target &&
@@ -244,7 +269,8 @@ export function alignment(c: Configuration, models: string[], b?: WorkerGroupBin
           (d) =>
             d.name === "model" &&
             d.source === "worker" &&
-            d.propertyKey === "chat.model" &&
+            d.propertyKey === "chat.models" &&
+            d.multiValue === true &&
             d.required
         )
     }

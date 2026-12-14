@@ -8,6 +8,22 @@ with isolated Redis and a transient positive control for private input markers.
 It verifies model-qualified Workers against Runtime properties independently
 of the SDK. No user credentials or real external traffic are used in CI.
 
+## Shared capacity
+
+The existing standard Runtime command with `--reference-fixture --messages-fixture`
+also runs [two independent candidate JVMs](shared_capacity.py) in a separate
+isolated scope. Check `sharedCapacity` in `standard/summary.json`. Each origin
+accepts only its own secret. The controlled streams hold their first visible
+prefix until released or disconnected. Compare `modelsByWorkerId`, `turns`,
+`peakByProvider` and `afterRestart`. The second Host removes B and adds A
+while its origin still accepts B. Its original Worker ID and the channel must
+remain unchanged. A closed stream is corroborated at the origin. The narrow
+wait is an observation of competition, with no optimal-allocation requirement.
+
+The standard mixed run uses local Providers and a controlled HTTPS origin in
+the same Host. Look for `messages.sameJvm`. The reference installation continues
+to exercise both actual singleton Qwen deployments on a fresh runner.
+
 ## Single-replica recovery
 
 Read `executionRecovery` in the controlled and dual-model summaries. The only

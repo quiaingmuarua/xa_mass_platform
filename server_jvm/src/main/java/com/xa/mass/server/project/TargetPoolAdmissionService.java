@@ -16,7 +16,7 @@ import org.springframework.stereotype.Service;
 @Service
 public class TargetPoolAdmissionService {
 
-    public record Dimension(String name, String source, String propertyKey, boolean required) {}
+    public record Dimension(String name, String source, String propertyKey, boolean required, boolean multiValue) {}
 
     public record TargetPool(String poolName, List<Dimension> dimensions) {
         public TargetPool {
@@ -57,7 +57,7 @@ public class TargetPoolAdmissionService {
                         d.name(),
                         d.source().name().toLowerCase(Locale.ROOT),
                         d.propertyKey(),
-                        d.required()))
+                        d.required(), d.multiValue()))
                 .toList();
         return Optional.of(new TargetPool(poolName, dimensions));
     }

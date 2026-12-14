@@ -6,6 +6,7 @@ import java.io.InputStreamReader;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import okhttp3.Request;
@@ -49,9 +50,10 @@ final class MessagesProvider {
 
     private static final Set<String> FORWARDED = Set.of("anthropic-version", "anthropic-beta",
             "x-claude-code-session-id", "x-opencode-session", "user-agent");
-    private final String model, endpoint, authentication, key;
+    private final List<String> models;
+    private final String endpoint, authentication, key;
 
-    MessagesProvider(String model, URI endpoint, String authentication, String key) {
+    MessagesProvider(List<String> models, URI endpoint, String authentication, String key) {
         if (endpoint.getRawPath() != null && endpoint.getRawPath().endsWith("/v1/chat/completions"))
             throw new IllegalArgumentException("Migrate the Provider endpoint to /v1/messages");
         boolean local = "http".equals(endpoint.getScheme()) && "127.0.0.1".equals(endpoint.getHost())
@@ -64,19 +66,21 @@ final class MessagesProvider {
                 || !Set.of("bearer", "x-api-key").contains(authentication)) {
             throw new IllegalArgumentException("Invalid Messages endpoint or authentication");
         }
-        this.model = model;
+        this.models = List.copyOf(models);
         this.endpoint = endpoint.toASCIIString();
         this.authentication = authentication;
         this.key = key;
     }
 
-    String model() { return model; }
+    List<String> models() { return models; }
 
     Request request(Map<String, Object> input, String streamId) throws IOException {
         if (!(input.get("messagesBody") instanceof String body)
                 || !(input.get("headers") instanceof Map<?, ?> headers)) throw new IOException("Missing Messages input");
         var payload = Jsons.parseObject(body);
-        if (!model.equals(payload.get("model"))) throw new IOException("Incorrect model binding");
+        if (!(payload.get("model") instanceof String requested) || !models.contains(requested)) {
+            throw new IOException("Incorrect model binding");
+        }
         var request = new Request.Builder().url(endpoint + (Boolean.TRUE.equals(input.get("beta")) ? "?beta=true" : ""));
         for (String name : FORWARDED) {
             if (headers.get(name) instanceof String value) request.header(name, value);

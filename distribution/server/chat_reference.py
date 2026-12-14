@@ -25,7 +25,7 @@ RUNTIME_OVERRIDES = {
         "worker-assembly": {"target-pools": {
             "pools": {"chat-model-target": {
                 "function-name": "worker.chat.model",
-                "dimensions": [{"name": "model", "source": "worker", "property-key": "chat.model", "required": True}],
+                "dimensions": [{"name": "model", "source": "worker", "property-key": "chat.models", "required": True, "multi-value": True}],
             }},
             "groups": {GROUP: {"pools": {"chat-model-target": {}}}},
         }},

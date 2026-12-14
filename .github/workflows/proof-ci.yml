@@ -850,7 +850,7 @@ jobs:
           --candidate-host build/chat-host-candidate
           --gateway-fixture build/ci-preview-input/gateway
           --output xa-llm/build/ci-provider/reference
-      - name: Prove shared consumer deployment over both TLS origins
+      - name: Prove overlapping model capacity across two Hosts and mixed origins
         run: >-
           python xa-llm/acceptance/run_provider_proof.py
           --runtime-zip build/standard-runtime/xa-mass-server-runtime-${{ env.XA_MASS_DISTRIBUTION_VERSION }}.zip

@@ -152,10 +152,31 @@ image is needed for a standalone HTTPS deployment.
 Open `/llm`. Model resources, scheduling and read-only configuration share
 `GET /api/v1/llm/catalog` and `GET /api/v1/llm/configuration`. Configuration and
 existing Runtime observation APIs require `runtime.view`. A declared model may have
-no connected Workers. The UI groups bounded samples by `chat.model` and keeps
+no connected Workers. The UI groups bounded samples by membership in `chat.models` and keeps
 unmapped Workers separate. A connection or refill target alone cannot prove free capacity.
 Ordinary consumers can read the model list and open the Playground at
 `/llm?view=chat` (also linked from `/chat`). No observation creates the RPC Task.
+
+## Shared model capacity
+
+Each Provider declares a nonempty `models` array of up to 100 distinct model IDs.
+Replace the old Host field `"model": "id"` with `"models": ["id"]` even for a
+single model. Every replica advertises the same canonical JSON array string in
+`chat.models`. The Host checks the actual request model before invoking the origin.
+The Runtime overlay enables [TARGET collection matching](../worker_matching_jvm/README.md#target-collection-dimensions)
+for the `model` dimension. Upgrade both configurations together.
+
+For example, two Workers supporting A and B plus one supporting B and C give A
+two eligible Workers, B three and C one. There are three slots in total. Refill
+targets express overlapping inventory goals. No model has a reserved share.
+Individual model rows can include the same Worker. Check the distinct sampled
+Worker count and the truncation notices before interpreting stock.
+
+Use one Provider for a shared budget. When splitting the same upstream across
+Hosts or Providers, allocate parallelism explicitly. Change the model set and
+restart the Host without changing registration coordinates. Within the existing
+catalog, this requires no Runtime or Channel reconfiguration. The Host must
+remain trusted with consumer input.
 
 ## Standalone Worker Host
 
@@ -222,7 +243,7 @@ Give each concurrently connected Host its own `hostKey` within the Runtime scope
 Keep that key, Provider IDs and replica order across restarts. Registration keys default to
 `<hostKey>/<providerId>/<ordinal>`, starting at one. Preview supplies its existing per-replica
 `clientWorkerKeys` to preserve registered IDs. Runtime returns the ID and current endpoint at
-every Prepare. The atomic `statusFile` records each key, model, ID and local connection state.
+every Prepare. The atomic `statusFile` records each key, model list, ID and local connection state.
 `socket_open` means the SDK locally accepted Identify on the open socket. `disconnected`
 records observed physical loss. Verify admission and model properties independently on the Runtime.
 Removing this file leaves identity intact.

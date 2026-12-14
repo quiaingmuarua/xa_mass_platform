@@ -108,7 +108,7 @@ class ChatLauncherTest(unittest.TestCase):
                     private = Path(command[-1])
                     self.assertEqual(run.output / "chat-private", private.parent)
                     host = json.loads(private.read_text(encoding="utf-8"))
-                    self.assertEqual({"endpoint": config["endpoint"], "model": config["model"], "apiKeys": config["apiKey"],
+                    self.assertEqual({"endpoint": config["endpoint"], "models": [config["model"]], "apiKeys": config["apiKey"],
                                       "clientWorkerKeys": ["preview-chat-alpha", "preview-chat-beta"], "maxParallel": 2,
                                       "awaitHealth": False}, host["providers"]["preview-local"])
                     self.assertNotIn(config["apiKey"], str(command) + str(env))
@@ -174,7 +174,7 @@ class ChatLauncherTest(unittest.TestCase):
                     run.start_chat_workers()
                 self.assertEqual({"chat-host"}, set(launched))
                 for id_, model, aliases in (("provider-a", "qwen3-0.6b", ["alpha", "beta"]), ("provider-b", "qwen3-1.7b", ["gamma"])):
-                    self.assertEqual({"endpoint": models[model]["endpoint"], "model": model, "apiKeys": models[model]["apiKey"],
+                    self.assertEqual({"endpoint": models[model]["endpoint"], "models": [model], "apiKeys": models[model]["apiKey"],
                                       "maxParallel": len(aliases), "awaitHealth": True,
                                       "clientWorkerKeys": ["preview-chat-" + a for a in aliases]}, launched["chat-host"]["providers"][id_])
             finally:

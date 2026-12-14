@@ -101,6 +101,11 @@ and data requiring explicit cleanup.
 
 ## Console Chat
 
+Preview flags describe individual upstream endpoints with a single `model`.
+The launcher writes one-element `models` arrays into the private Host file.
+For a Provider with shared slots across models, use the [standalone Host](../../xa-llm/README.md#shared-model-capacity).
+
+
 Open [XA LLM](../../xa-llm/README.md#console-workspace) at `/llm` with a Preview account granted the `chat` Project and `chat.use`. Select **Playground** or use the existing `/chat` link.
 By default the launcher starts one loopback Messages fixture on an ephemeral port.
 It creates a distinct random bearer key for each Java Chat Worker (alpha and
