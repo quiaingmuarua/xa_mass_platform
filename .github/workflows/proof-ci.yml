@@ -924,12 +924,21 @@ jobs:
             --version "$XA_MASS_DISTRIBUTION_VERSION" --image-small xa-mass/chat-provider:ci \
             --image-large xa-mass/chat-provider:release-1.7b --output build/chat-release-assets
           echo "attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
-      - name: Retain versioned Chat assets for the fresh runner and Draft
+      - name: Retain the independent Host kit and sidecar
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: xa-mass-llm-worker-host-${{ github.run_attempt }}
+          path: build/chat-release-assets/*.zip*
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 30
+      - name: Retain reference images for the fresh runner and Draft
         if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v7.0.1
         with:
           name: xa-mass-chat-release-${{ github.run_attempt }}
-          path: build/chat-release-assets
+          path: build/chat-release-assets/*.tar.gz*
           compression-level: 0
           if-no-files-found: error
           retention-days: 30
@@ -969,7 +978,7 @@ jobs:
           receipt: build/chat-release-preview.json
       - uses: actions/download-artifact@v8.0.0
         with:
-          name: xa-mass-chat-release-${{ needs.chat-provider.outputs.release_attempt }}
+          name: xa-mass-llm-worker-host-${{ needs.chat-provider.outputs.release_attempt }}
           path: build/chat-release-assets
       - name: Download the standard Runtime ZIP
         uses: actions/download-artifact@v8.0.0
@@ -981,7 +990,7 @@ jobs:
         with:
           name: distribution-candidate-${{ needs.candidate-distributions.outputs.artifact_attempt }}
           path: build/standard-runtime
-      - name: Verify archived images and execute the released Host over TLS
+      - name: Exercise only the standalone Host ZIP over TLS
         env:
           PRODUCER_ATTEMPT: ${{ needs.chat-provider.outputs.release_attempt }}
         run: |
@@ -993,7 +1002,25 @@ jobs:
           python .github/scripts/preview_host_origin.py --input build/ci-preview-input --receipt build/chat-release-preview.json \
             --commit "$GITHUB_SHA" --version "$XA_MASS_DISTRIBUTION_VERSION" \
             --sdk-attempt "${{ needs.candidate-preview.outputs.sdk_attempt }}" --sdk-sha256 "${{ needs.candidate-preview.outputs.sdk_sha256 }}"
-          python xa-llm/acceptance/consume_release.py --assets build/chat-release-assets \
+          python xa-llm/acceptance/consume_release.py --phase standalone --assets build/chat-release-assets \
+            --gateway-fixture build/ci-preview-input/gateway \
+            --runtime-zip build/standard-runtime/xa-mass-server-runtime-${{ env.XA_MASS_DISTRIBUTION_VERSION }}.zip \
+            --candidate build/standard-runtime/candidate.json \
+            --runtime-attempt ${{ needs.candidate-distributions.outputs.artifact_attempt }} \
+            --runtime-sha256 ${{ needs.candidate-distributions.outputs.runtime_sha256 }} \
+            --preview-root distribution/server/build/preview/ci-unpacked/xa-mass-scenario-preview-0.1.0-preview \
+            --receipt build/chat-release-preview.json --version "$XA_MASS_DISTRIBUTION_VERSION" \
+            --commit "$GITHUB_SHA" --run-id "$GITHUB_RUN_ID" --producer-attempt "$PRODUCER_ATTEMPT" --output build/chat-release-consumer
+      - name: Download the optional reference image archives
+        uses: actions/download-artifact@v8.0.0
+        with:
+          name: xa-mass-chat-release-${{ needs.chat-provider.outputs.release_attempt }}
+          path: build/chat-release-assets
+      - name: Install the same Host with the reference Qwen images
+        env:
+          PRODUCER_ATTEMPT: ${{ needs.chat-provider.outputs.release_attempt }}
+        run: |
+          python xa-llm/acceptance/consume_release.py --phase reference --assets build/chat-release-assets \
             --gateway-fixture build/ci-preview-input/gateway \
             --runtime-zip build/standard-runtime/xa-mass-server-runtime-${{ env.XA_MASS_DISTRIBUTION_VERSION }}.zip \
             --candidate build/standard-runtime/candidate.json \
@@ -1009,6 +1036,7 @@ jobs:
           name: xa-mass-chat-release-proof-${{ github.run_attempt }}
           path: |
             build/chat-release-consumer/release-proof.json
+            build/chat-release-consumer/standalone.json
             build/chat-release-consumer/dual/summary.json
           if-no-files-found: error
           retention-days: 30

@@ -1,75 +1,33 @@
-# XA Mass standalone Chat Worker Host
+# XA LLM Worker Host
 
-Download the Host ZIP, the two matching Provider archives and their SHA-256
-sidecars from the same Release onto the Worker machine. Check the sidecars
-with `sha256sum -c *.sha256`, then unzip the Host alongside the archives.
-The machine needs Java 21, Python 3, Docker Engine, Compose v2 and systemd.
+Use Java 21. Download the versioned Host ZIP and its matching SHA-256 sidecar.
+Run `sha256sum -c <zip-name>.sha256` next to the ZIP before extracting it.
+No model image or build tools are required for a remote Messages provider.
 
-From the extracted directory choose the mode configured for the target Worker
-gateway. Before the first install, set the shell variable `CHAT_HOST_KEY`
-to a stable name reserved for this Host in the target Runtime scope and Group.
-Each additional machine or concurrent CI Host needs its own name. Reusing a
-name with the same Provider IDs and replica numbers prepares the same Worker IDs.
-If the machine's short hostname is already unique and stable there, you can
-omit `--host-key` and use the installer's default.
-
-## Provider user
-
-For a dedicated deployment, the Runtime's `xa.mass.worker-provider.group-id` and
-the gateway's `provider_group` must both be `chat-workers`. Remove that Group
-from the Basic `worker_groups` list in this deployment. Only one Provider Group
-is supported. Use a user with `workerProvider=true` and no Project grants.
-Save its issued access key in a private UTF-8 text file with one key and an
-optional final newline. Keep credentials outside the downloaded kit.
+1. Copy `worker.example.json` to `worker.json` in a private directory. Choose a
+   stable Host key, the Runtime Worker HTTPS origin and a unique status path.
+2. Place the XA Mass Provider access key in `credentials/runtime.key` and the
+   upstream Messages key in `credentials/upstream.key`. Restrict both files
+   to the service user. Paths are relative to the configuration file.
+3. Set the full upstream endpoint ending in `/v1/messages`, choose `bearer` or
+   `x-api-key`, and list the exact model IDs admitted by the Runtime. For a
+   same-machine gateway use `http://127.0.0.1:3425/v1/messages` and omit
+   `awaitHealth` unless the origin serves `/health`. Distribute the available
+   concurrency across Providers. Each shares `maxParallel` slots across its models.
+4. Check the file offline and start the Host.
 
 ```sh
-sudo python3 install.py --runtime https://workers.example.com \
-  --host-key "${CHAT_HOST_KEY:?Set a unique stable Host name}" \
-  --provider-access-key-file /secure/provider.key
+java -jar llm-worker.jar --config worker.json --check
+java -jar llm-worker.jar --config worker.json
 ```
 
-The installer writes `providerAccessKeyFile` in `worker.json` and stores the key
-in `/etc/xa-mass-llm-worker/provider.key` with mode 0640, owned by root and the
-service group. Run the same command after a key rotation. The service restarts
-and prepares the same IDs with the replacement key for that user. A different
-user has a different Worker namespace, even with identical registration keys.
-Withdrawal affects new Prepare calls and physical connections.
+The check validates local inputs only. Inspect the Runtime for verified connections,
+model eligibility and execution receipts. Host and Provider labels in the Console
+are declarations. Keep the same supply user, Host key, Provider IDs and replica
+order to preserve registration coordinates across restarts.
 
-## Trusted Basic Host
-
-For existing trusted deployments use a private Basic JSON file containing
-`keyId` and `secret`. The original v4.19.0 kit supports this command.
-
-```sh
-sudo python3 install.py --runtime https://workers-staging.xamass.net \
-  --host-key "${CHAT_HOST_KEY:?Set CHAT_HOST_KEY to a unique stable name for this Host}" \
-  --gateway-credential-file /secure/gateway.json
-```
-
-## Inspect or upgrade
-
-Before upgrading an existing installation, edit the private `worker.json`.
-Change each Provider's old `"model": "id"` into `"models": ["id"]`. Keep
-the Host key, Provider IDs, replica counts and credentials unchanged. Pair it
-with the Runtime overlay that enables collection matching on `chat.models`.
-The bundled Compose installation requires the two singleton Qwen model lists
-in the example. For independent HTTPS origins use the JAR directly with
-`--config worker.json`. A Provider shares `maxParallel` slots across all
-its models. Adding models does not create extra slots.
-
-
-Either command starts two loopback Providers and one systemd service on this machine.
-The Host registers directly with the Runtime over HTTPS/WSS. Use
-`systemctl status xa-mass-llm-worker` for the process and
-`/run/xa-mass-llm-worker/status.json` for its three replica IDs.
-In this kit the SDK reports `socket_open` after local Identify submission and `disconnected`
-during automatic reconnect. Check the Runtime for verified connections and model eligibility.
-On `rejected` check the gateway credential and Group. On `exhausted` check availability
-and restart the service after the underlying fault is resolved. Preserve registration keys.
-After downloading a later Release, run `sudo python3 install.py` in its
-extracted directory. The configuration and registration keys in
-`/etc/xa-mass-llm-worker/worker.json` are preserved.
-On repeat installation you can replace the existing credential in the same mode.
-The two flags are mutually exclusive. Switching between Provider and Basic requires
-a separate identity transition and does not reuse the old Worker IDs. Model API keys
-are independent and never grant Worker access.
+For persistent Linux operation adapt the [systemd unit](systemd/xa-mass-llm-worker.service)
+to your unprivileged account and paths. Place the JAR under `/opt/xa-mass-llm-worker`,
+use a private configuration under `/etc/xa-mass-llm-worker` and set `statusFile` to
+`/run/xa-mass-llm-worker/status.json`. The optional [Qwen reference deployment](reference/README.md)
+uses this same JAR and the separately downloaded model archives.

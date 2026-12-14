@@ -26,6 +26,12 @@ Server 和 Transport 支持流式执行。Server 负责已授权执行与路由�
 
 官方 SDK 和 Claude Code 使用应用 Base URL 和 Consumer Key。保持 Messages 原生内容块、工具往返和事件顺序。每个请求独立调度，应用负责模型准入和 Provider HTTP 语义。复用 Chat 的私有输入与执行回执，禁止把请求正文写入 Redis 或把消费者认证转发到上游。只有收到终态证据才向客户端交付成功结束。资源供给端的上游密钥保留在 Host。真实订阅调用需单独授权并核对计费边界，CI 只用受控上游。
 
+## 独立交付与来源
+
+通用 Host ZIP 在 Java 21 上独立启动。根示例只含凭据文件引用，`--config worker.json --check` 仅校验本地文件，不做网络请求或写状态。双 Qwen 参考安装归包内 `reference/`，两条路径必须消费同一份已核验的 JAR。
+
+模型 ID 可以包含多个由斜线分隔的非空段。请求原名参与准入、匹配和执行，响应原名独立观测。不得根据名称差异推断模型等价。Host 的 `llm.hostKey`、`llm.providerId`、`llm.replica` 是自报来源。只用 Worker ID 去重，来源重名不能证明所有权。只读视角依赖既有 `runtime.view`，不采集上游地址、路径或凭据。
+
 ## 两端部署
 
 Host 通过公开的 `JavaWorker.createStreaming()` 为每个逻辑副本注册业务 Handler。SDK 负责物理连接、保活、透明重连、取消投递、执行截止和回执。Host 负责启动副本、按明确冷却截止时间重新启动、等待模型就绪和发布本地快照。上游请求只能由 Handler 发起一次，取消动作绑定同一次 HTTP Call。HTTP 元数据与正文使用有序数据通道，调用诊断不得污染原生 Messages 响应。禁止在应用内另建 Worker WebSocket 或重放结果未知的请求。

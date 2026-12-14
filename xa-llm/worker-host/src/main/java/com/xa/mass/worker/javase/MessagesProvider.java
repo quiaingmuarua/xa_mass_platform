@@ -73,6 +73,7 @@ final class MessagesProvider {
     }
 
     List<String> models() { return models; }
+    String authenticationMode() { return key == null ? "none" : authentication; }
 
     Request request(Map<String, Object> input, String streamId) throws IOException {
         if (!(input.get("messagesBody") instanceof String body)

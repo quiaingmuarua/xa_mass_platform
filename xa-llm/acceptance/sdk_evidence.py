@@ -45,6 +45,7 @@ def measure(sdk, model, messages, workers, *, failures=(), first_data=None, stop
                     if event.type == "message_start":
                         if started or event.message.model != model or not row["workerId"]:
                             raise AssertionError("Unexpected Messages identity")
+                        row["responseModel"] = event.message.model
                         started = True
                     elif event.type == "content_block_delta" and event.delta.type == "text_delta":
                         if not started:

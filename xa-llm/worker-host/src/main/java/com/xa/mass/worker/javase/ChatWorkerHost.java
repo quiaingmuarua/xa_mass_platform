@@ -20,8 +20,23 @@ public final class ChatWorkerHost {
     private static final System.Logger LOG = System.getLogger(ChatWorkerHost.class.getName());
 
     public static void main(String[] args) throws Exception {
-        if (args.length != 2 || !"--config".equals(args[0])) throw new IllegalArgumentException("Expected --config worker.json");
-        var config = ChatHostConfig.read(Path.of(args[1]));
+        boolean check = args.length == 3 && "--check".equals(args[2]);
+        if ((!check && args.length != 2) || !"--config".equals(args[0])) {
+            throw new IllegalArgumentException("Expected --config worker.json [--check]");
+        }
+        ChatHostConfig config;
+        try {
+            config = ChatHostConfig.read(Path.of(args[1]));
+        } catch (ChatHostConfig.InvalidSetting invalid) {
+            throw invalid;
+        } catch (IOException | RuntimeException invalid) {
+            // URI and filesystem exceptions may include user input or credential paths.
+            throw new IllegalArgumentException("Check worker.json, Runtime URL, Provider endpoints and credential files");
+        }
+        if (check) {
+            System.out.println(Jsons.toJson(config.summary()));
+            return;
+        }
         var status = new Status(config);
         var pool = Executors.newVirtualThreadPerTaskExecutor();
         var clients = new ConcurrentHashMap<String, OkHttpClient>();
@@ -43,7 +58,10 @@ public final class ChatWorkerHost {
                     try {
                         ready.get();
                         try (var worker = ChatWorker.create(config.runtime(), replica.clientKey(),
-                                config.credential(), replica.upstream(), http)) {
+                                config.credential(), replica.upstream(), http, Map.of(
+                                        "llm.hostKey", config.hostKey(),
+                                        "llm.providerId", replica.provider(),
+                                        "llm.replica", Integer.toString(replica.ordinal())))) {
                             runReplica(worker, (id, phase) -> status.update(replica.clientKey(), id, phase),
                                     TextMessageReconnectPolicy.defaults());
                         }

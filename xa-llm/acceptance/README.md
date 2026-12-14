@@ -146,7 +146,13 @@ actually executed fresh turns (`workerIds`) within each scope. The rotation rece
 are in `afterRotation.turns` and the restart receipts are in `matching`.
 Only the Server starts in Preview. The controlled run also exercises legacy key continuity,
 independent readiness, and one replica's disconnect, upstream cancellation and recovery.
-After a restart, connection, a due Worker and a model bucket can become visible at different times.
+The migration case executes a real legacy request before replacing the processes.
+The resulting RUNNING Channel supplies a serviceability root for newly declared
+source Properties. Compare `legacyReady` with `independentReady` while the other
+Provider is held. Both must complete on the same ID. This does not establish
+instant readiness if an unused Group first reconnects with changed Properties
+before any Channel exists. A connection, a due Worker and a model bucket can
+become visible at different times.
 During that recovery phase the runner records candidate counts and distinct newly admitted turns
 to wake the idle RPC Task. A pre-binding miss carries its actual terminal and must have zero
 upstream requests. Recovery requires a completed turn on each expected replica. A turn with
@@ -295,6 +301,21 @@ They do not measure recovery under repeated restarts of an active pool.
 upstream is still held. Preview keeps its separate disconnect and key rotation proofs.
 
 ## Released Host
+
+The manual Chat Release Consumer first downloads only the separate
+`xa-mass-llm-worker-host-<producer-attempt>` ZIP and sidecar artifact for the
+resource machine. It checks the archived example, starts the extracted JAR in
+a clean directory and uses the existing Gateway Only and overlapping-supply cases.
+Check `standalone.json` for the offline check, source coordinates, same-ID restart,
+tool exchange and original versus reported model names. CI uses controlled
+origins for qualified model names. A separately authorized live call must track
+the actual upstream, attempt budget, reported model, execution headers and cleanup.
+Never infer vendor billing or cancellation from the client connection.
+
+Only then does the runner download the optional image archives and run
+`reference/install.py` with the same JAR. `release-proof.json` binds the
+independent receipt digest to the reference installation and Runtime identity.
+
 
 Use the [two-machine deployment guide](../deployment/README.md) for a Provider-capable kit.
 The original [4.19 release](../../distribution/server/RELEASE-4.19.md) used Basic.

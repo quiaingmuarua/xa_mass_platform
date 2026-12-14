@@ -21,13 +21,15 @@ import okhttp3.OkHttpClient;
 /** Shared SDK assembly and the original four-argument launcher. */
 public final class ChatWorker {
     static JavaWorker create(URI runtime, String key, WorkerGatewayCredential credential,
-                             MessagesProvider provider, OkHttpClient http) {
+                             MessagesProvider provider, OkHttpClient http, Map<String, String> source) {
         var handler = new ChatStreamingHandler(provider, http);
         var stream = WorkerStreamDefinition.extension("chat.turn", WorkerEventParameterResolvers.jsonMap(),
                 handler::execute);
         var options = WorkerConnectionOptions.of(Duration.ofSeconds(5), TextMessageReconnectPolicy.defaults());
         if (credential != null) options = options.withGatewayCredential(credential);
-        var properties = Map.of("chat.models", Jsons.toJson(provider.models()), "label", key);
+        var properties = new java.util.LinkedHashMap<>(source);
+        properties.put("chat.models", Jsons.toJson(provider.models()));
+        properties.put("label", key);
         return JavaWorker.createStreaming(runtime, "chat-workers", key, () -> properties, stream, options);
     }
 
@@ -75,7 +77,7 @@ public final class ChatWorker {
         var models = ChatHostConfig.models(List.of(required(settings, "model")));
         var provider = new MessagesProvider(models, endpoint, "bearer", required(settings, "apiKey"));
         var http = MessagesProvider.http();
-        try (var worker = create(runtime, args[1], credential, provider, http)) {
+        try (var worker = create(runtime, args[1], credential, provider, http, Map.of())) {
             ChatWorkerHost.runReplica(worker, (id, state) -> {
                 if ("socket_open".equals(state)) ChatWorkerHost.atomicJson(
                         Path.of(args[3]), Map.of("workerId", id, "clientKey", args[1]));

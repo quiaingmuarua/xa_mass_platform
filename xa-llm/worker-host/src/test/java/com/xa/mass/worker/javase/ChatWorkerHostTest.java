@@ -28,6 +28,24 @@ class ChatWorkerHostTest {
         return ChatHostConfig.read(config);
     }
 
+    @Test void offlineCheckAcceptsFullNamesAndDoesNotTouchStatusOrExposePrivateSettings() throws Exception {
+        var p = small();
+        p.put("models", List.of("google/models/gemini-flash-latest", "single"));
+        p.put("awaitHealth", true);
+        p.put("apiKeys", "never-echo");
+        var config = read(config(Map.of("remote", p)));
+        var summary = Jsons.toJson(config.summary());
+        assertTrue(summary.contains("google/models/gemini-flash-latest"));
+        assertTrue(summary.contains("\"maxParallel\":2"));
+        assertFalse(summary.contains("never-echo") || summary.contains("127.0.0.1"));
+        ChatWorkerHost.main(new String[]{"--config", directory.resolve("worker.json").toString(), "--check"});
+        assertFalse(Files.exists(config.status()));
+        for (String bad : List.of("/x", "x/", "x//y", "x/.", "../x", ".", "a/../b", "x?y", "x#y",
+                "x\ny", "x\\y", "a".repeat(129))) {
+            assertThrows(IllegalArgumentException.class, () -> ChatHostConfig.models(List.of(bad)));
+        }
+    }
+
     @Test void capacityAndIdentityAreIndependentOfModelMembership() throws Exception {
         var p = small();
         var original = read(config(Map.of("a", p))).replicas();
@@ -49,7 +67,7 @@ class ChatWorkerHostTest {
         assertEquals(List.of("test-host/a/1", "test-host/a/2", "test-host/a/3"),
                 expanded.stream().map(ChatHostConfig.Replica::clientKey).toList());
         assertEquals(shared.getFirst().upstream().models(), expanded.getLast().upstream().models());
-        for (Object bad : List.of(List.of(), "a", List.of("a","a"), List.of("bad/id"), List.of(1),
+        for (Object bad : List.of(List.of(), "a", List.of("a","a"), List.of("bad//id"), List.of(1),
                 java.util.stream.IntStream.range(0,101).mapToObj(Integer::toString).toList())) {
             p.put("models", bad);
             assertThrows(IllegalArgumentException.class, () -> read(config(Map.of("a",p))));

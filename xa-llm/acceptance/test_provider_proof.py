@@ -109,8 +109,15 @@ class HostArtifactTest(unittest.TestCase):
     def test_bad_release_archive_leaves_only_a_safe_stage(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
-            args = SimpleNamespace(assets=root, output=root / "out", version="4.19.0", commit="a" * 40)
-            (root / consume_release.kit.host_name(args.version)).write_bytes(b"synthetic-private-input")
+            args = SimpleNamespace(assets=root, output=root / "out", version="4.19.0", commit="a" * 40, phase="standalone")
+            archive = root / consume_release.kit.host_name(args.version)
+            archive.write_bytes(b"synthetic-private-input")
+            sidecar = archive.with_name(archive.name + ".sha256")
+            sidecar.write_text("invalid")
+            with self.assertRaisesRegex(ValueError, "sidecar"):
+                consume_release.consume(args)
+            args.output = root / "bad-zip"
+            sidecar.write_text(f"{consume_release.kit.file_hash(archive)}  {archive.name}")
             with self.assertRaises(zipfile.BadZipFile):
                 consume_release.consume(args)
             self.assertEqual({"passed": False, "stage": "verify-release-assets"},

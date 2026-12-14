@@ -159,6 +159,13 @@ Ordinary consumers can read the model list and open the Playground at
 
 ## Shared model capacity
 
+Use exact, case-sensitive IDs up to 128 characters. Each slash-separated segment
+contains letters from the ASCII alphabet, digits, underscores, dots or hyphens.
+Empty segments, `.` and `..` are invalid. The full ID (for example
+`google/models/gemini-flash-lite-latest`) goes into the query and the original
+Messages body. A different name reported by an upstream remains visible in the
+Playground and does not establish model equivalence.
+
 Each Provider declares a nonempty `models` array of up to 100 distinct model IDs.
 Replace the old Host field `"model": "id"` with `"models": ["id"]` even for a
 single model. Every replica advertises the same canonical JSON array string in
@@ -180,9 +187,23 @@ remain trusted with consumer input.
 
 ## Standalone Worker Host
 
-Run `java -jar llm-worker.jar --config worker.json` on Java 21. Start from the
-[two-Provider example](worker-host/worker.example.json). Keep its `providers` object,
-choose a stable unique `hostKey` and configure one Runtime access mode.
+Download only the versioned Host ZIP and checksum for a Java 21 machine with
+an existing Messages origin. Follow the [kit instructions](worker-host/packaging/chat_host_assets/README.md)
+and copy the [remote example](worker-host/packaging/chat_host_assets/worker.example.json)
+to a private `worker.json`. Choose a stable unique `hostKey` and one Runtime access
+mode. Keep the [two-Provider example](worker-host/worker.example.json) for the optional
+Qwen deployment under `reference/`.
+
+```sh
+java -jar llm-worker.jar --config worker.json --check
+java -jar llm-worker.jar --config worker.json
+```
+
+The offline check prints the Host key, authentication modes, Provider IDs, models
+and slot counts. It reads local credential files without writing status or making
+network calls. In the resource tab, switch to Host / Provider to inspect declared
+source coordinates and individual Worker states. Missing coordinates stay unknown.
+Duplicate coordinates are flagged and retain each distinct Worker ID.
 
 | Mode in the status snapshot | Host configuration | Runtime |
 | --- | --- | --- |

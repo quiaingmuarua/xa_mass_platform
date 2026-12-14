@@ -2,6 +2,31 @@
   "schemaVersion": 1,
   "cases": [
     {
+      "path": "xa-llm/worker-host/packaging/chat_host_assets/worker.example.json",
+      "lanes": ["chat_provider", "product_coexistence", "runtime_distribution"],
+      "reason": "Check the remote-only sample and the Host ZIP layout."
+    },
+    {
+      "path": "xa-llm/worker-host/packaging/chat_host_assets/reference/install.py",
+      "lanes": ["chat_provider", "product_coexistence", "runtime_distribution"],
+      "reason": "Keep the optional reference installer on the same JAR."
+    },
+    {
+      "path": "xa-llm/worker-host/src/main/java/com/xa/mass/worker/javase/ChatHostConfig.java",
+      "lanes": ["jvm_contracts", "runtime_boundary", "chat_provider"],
+      "reason": "Validate qualified model IDs and the offline configuration check."
+    },
+    {
+      "path": "xa-llm/chat-api/src/main/java/com/xa/mass/shortsse/ChatResources.java",
+      "lanes": ["jvm_contracts", "runtime_boundary", "chat_provider"],
+      "reason": "Exercise the same qualified IDs at API admission and upstream dispatch."
+    },
+    {
+      "path": "xa-llm/web/src/resources/ModelResources.vue",
+      "lanes": ["frontend"],
+      "reason": "Resource origin grouping uses the existing bounded Worker view."
+    },
+    {
       "path": "xa-llm/acceptance/shared_capacity.py",
       "lanes": ["chat_provider"],
       "reason": "Two independent JVMs share three slots across overlapping capability sets."

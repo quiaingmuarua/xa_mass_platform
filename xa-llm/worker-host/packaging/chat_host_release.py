@@ -14,13 +14,13 @@ import tarfile
 import tempfile
 import zipfile
 
-from chat_host_assets.install import loaded_image as loaded
+from chat_host_assets.reference.install import loaded_image as loaded
 
 MODELS = {"provider-a": ("qwen3-0.6b", 8080, 2), "provider-b": ("qwen3-1.7b", 8081, 1)}
 OCI = "application/vnd.oci.image."
 LIMIT = 2 ** 31
-FILES = {"llm-worker.jar", "worker.example.json", "compose.json", "README.md", "install.py",
-         "systemd/xa-mass-llm-worker.service"}
+FILES = {"llm-worker.jar", "worker.example.json", "README.md", "systemd/xa-mass-llm-worker.service",
+         "reference/worker.example.json", "reference/compose.json", "reference/README.md", "reference/install.py"}
 
 
 def need(ok, message):
@@ -169,7 +169,7 @@ def inspect_kit(path, version, commit):
         need(set(z.namelist()) == expected and len(z.infolist()) == len(expected)
              and all(i.file_size < 64 * 1024 * 1024 and i.external_attr >> 28 != 10 for i in z.infolist()), "Unexpected Host ZIP contents")
         m = json.loads(z.read(root + "manifest.json"))
-        need(m["schemaVersion"] == 1 and (m["version"], m["gitCommit"]) == (version, commit)
+        need(m["schemaVersion"] == 2 and (m["version"], m["gitCommit"]) == (version, commit)
              and m["sha256"] == {n: hashlib.sha256(z.read(root + n)).hexdigest() for n in FILES}, "Host payload identity differs")
         need(set(m["images"]) == set(MODELS) and all(
             (im["asset"], im["tag"], im["platform"]) == (image_name(version, MODELS[k][0]), tag(version, MODELS[k][0]), "linux/amd64")
@@ -178,10 +178,18 @@ def inspect_kit(path, version, commit):
         proof = m["proof"]
         need(all(type(proof.get(k)) is int and proof[k] > 0 for k in ("runId", "producerAttempt", "previewAttempt"))
              and re.fullmatch(r"[a-f0-9]{64}", proof["previewSha256"]), "Invalid Host Proof coordinates")
-        sample = json.loads(z.read(root + "worker.example.json"))
+        example = json.loads(z.read(root + "worker.example.json"))
+        need(set(example) == {"hostKey","statusFile","runtimeApiBaseUrl","providerAccessKeyFile","providers"}
+             and example["providerAccessKeyFile"] == "./credentials/runtime.key"
+             and example["providers"] and all(
+                 set(p) == {"models","endpoint","authentication","apiKeyFile","maxParallel"}
+                 and p["apiKeyFile"] == "./credentials/upstream.key"
+                 and p["endpoint"].startswith("https://") and len(p["models"]) > 1
+                 for p in example["providers"].values()), "Unexpected standalone Host example")
+        sample = json.loads(z.read(root + "reference/worker.example.json"))
         need(set(sample) == {"hostKey","statusFile","providers","runtimeApiBaseUrl"}
              and all(set(p) == {"models","endpoint","maxParallel","awaitHealth"} and p["awaitHealth"] is True for p in sample["providers"].values())
-             and json.loads(z.read(root + "compose.json")) == compose(version, sample["providers"]), "Invalid public Host example or Compose")
+             and json.loads(z.read(root + "reference/compose.json")) == compose(version, sample["providers"]), "Invalid public Host example or Compose")
     return m
 
 
@@ -192,7 +200,8 @@ def build(a):
     files = {n: (a.candidate / n).read_bytes() for n in ("llm-worker.jar", "worker.example.json")}
     need(candidate["sha256"] == {n: hashlib.sha256(b).hexdigest() for n, b in files.items()}, "Rebuilt or changed candidate")
     here = Path(__file__).resolve().parent
-    files["compose.json"] = encoded(compose(a.version, json.loads(files["worker.example.json"])["providers"]))
+    files["reference/worker.example.json"] = files.pop("worker.example.json")
+    files["reference/compose.json"] = encoded(compose(a.version, json.loads(files["reference/worker.example.json"])["providers"]))
     for n in FILES - files.keys():
         src = here / "chat_host_assets" / n
         files[n] = src.read_bytes()
@@ -203,7 +212,7 @@ def build(a):
             raw = Path(tmp) / "image.tar"
             subprocess.run(["docker","image","save","--output",str(raw),source], check=True)
             images[key] = export_image(raw, a.output / image_name(a.version, model), tag(a.version, model))
-    manifest = {"schemaVersion":1, "version":a.version, "gitCommit":a.commit, "images":images,
+    manifest = {"schemaVersion":2, "version":a.version, "gitCommit":a.commit, "images":images,
                 "sha256":{n:hashlib.sha256(b).hexdigest() for n,b in files.items()},
                 "proof":{"runId":a.run_id,"producerAttempt":a.attempt,"previewAttempt":candidate["producerAttempt"],
                          "previewSha256":candidate["previewSha256"]}}

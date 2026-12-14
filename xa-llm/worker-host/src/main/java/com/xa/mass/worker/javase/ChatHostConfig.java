@@ -58,7 +58,9 @@ record ChatHostConfig(String hostKey, URI runtime, Path status, String authentic
                     "apiKeys", "apiKeyFile", "authentication");
             if (!id.matches("[a-zA-Z0-9_-]{1,64}"))
                 throw invalid("Messages provider");
-            URI endpoint = URI.create(text(p.get("endpoint")));
+            URI endpoint;
+            try { endpoint = URI.create(text(p.get("endpoint"))); }
+            catch (IllegalArgumentException invalidUri) { throw invalid("provider endpoint"); }
             boolean remote = "https".equals(endpoint.getScheme());
             if (remote && (!p.containsKey("apiKeyFile") || !p.containsKey("authentication"))
                     || p.containsKey("apiKeys") && p.containsKey("apiKeyFile")) throw invalid("credential source");
@@ -93,11 +95,22 @@ record ChatHostConfig(String hostKey, URI runtime, Path status, String authentic
                 credential, List.copyOf(replicas));
     }
 
+    // Use an explicit allowlist. Replica configuration contains private files and upstream secrets.
+    Map<String, Object> summary() {
+        var providers = new LinkedHashMap<String, Object>();
+        for (var r : replicas) {
+            providers.put(r.provider(), Map.of("models", r.upstream().models(),
+                    "authentication", r.upstream().authenticationMode(), "maxParallel", r.ordinal()));
+        }
+        return Map.of("hostKey", hostKey, "authenticationMode", authenticationMode,
+                "workers", replicas.size(), "providers", providers);
+    }
+
     static List<String> models(Object raw) {
         if (!(raw instanceof List<?> list) || list.isEmpty() || list.size() > 100) throw invalid("models");
         var unique = new TreeSet<String>();
         for (Object item : list) {
-            if (!(item instanceof String id) || !id.matches("[a-zA-Z0-9_.-]{1,128}") || !unique.add(id)) {
+            if (!(item instanceof String id) || !id.matches("(?=.{1,128}$)(?![.]{1,2}(?:/|$))[a-zA-Z0-9_.-]+(?:/(?![.]{1,2}(?:/|$))[a-zA-Z0-9_.-]+)*") || !unique.add(id)) {
                 throw invalid("models must contain distinct valid model IDs");
             }
         }
@@ -140,7 +153,11 @@ record ChatHostConfig(String hostKey, URI runtime, Path status, String authentic
         if (!Set.of(names).containsAll(input.keySet())) throw invalid("unknown field");
     }
     private static IllegalArgumentException invalid(String field) {
-        return new IllegalArgumentException("Invalid Chat Host configuration: " + field);
+        return new InvalidSetting(field);
+    }
+
+    static final class InvalidSetting extends IllegalArgumentException {
+        InvalidSetting(String field) { super("Invalid Chat Host configuration: " + field); }
     }
     static Map<String, Object> object(String source) {
         // Protocol JSON permits duplicate names. A private configuration may never silently replace a credential or replica.

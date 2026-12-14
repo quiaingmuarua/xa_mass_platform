@@ -4,7 +4,7 @@ import { OPERATOR_A, devKey } from "../../../frontend/tests/identity-fixture";
 
 afterEach(() => vi.unstubAllGlobals());
 import type { Diagnostics } from "@/llm/chat/source";
-const model = "qwen3-1.7b";
+const model = "google/models/gemini-flash-latest";
 const request = [{ role: "user" as const, content: "第一问" }];
 const event = (name: string, data: unknown) =>
   "event: " + name + "\r\ndata: " + JSON.stringify(data) + "\r\n\r\n";
@@ -28,7 +28,7 @@ function fakeResponse(chunks: Uint8Array[]) {
 
 const start = event("message_start", {
   type: "message_start",
-  message: { usage: { input_tokens: 7 } }
+  message: { model: "gemini-flash", usage: { input_tokens: 7 } }
 });
 const delta = event("content_block_delta", {
   type: "content_block_delta",
@@ -72,6 +72,7 @@ it("uses the captured Bearer and parses native SSE across UTF-8 boundaries", asy
   expect(text).toHaveBeenCalledWith("你好");
   expect(trace).toMatchObject({
     messageId: "item-1",
+    responseModel: "gemini-flash",
     workerId: "worker",
     stopReason: "end_turn",
     inputTokens: 7,

@@ -131,7 +131,7 @@ class ReleasePromotionTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "xa-mass-chat-release-proof-1"):
                 release.find_run(self.repository, self.commit)
         artifacts.extend(dict(name=name, expired=False) for name in (
-            "xa-mass-chat-release-proof-1", "distribution-candidate-1"))
+            "xa-mass-chat-release-proof-1", "distribution-candidate-1", "xa-mass-llm-worker-host-1"))
         with patch.object(release, "api", return_value=run), patch.object(release, "paged", side_effect=[[run], self.jobs, artifacts]):
             selected, published = release.find_run(self.repository, self.commit)
         self.assertEqual(1, selected["chat_producer_attempt"])
@@ -152,6 +152,11 @@ class ReleasePromotionTest(unittest.TestCase):
                         anthropicSdk="2.20.0",
                         jarSha256="e"*64, hostBuild=dict(sdkProducerAttempt=1, sha256={"llm-worker.jar":"e"*64},
                             sdk=dict(version=version, gitCommit=self.commit, archiveSha256="d"*64)))
+        standalone = dict(passed=True, version=version, gitCommit=self.commit, archiveSha256="f"*64,
+                          jarSha256="e"*64, proof=evidence["proof"], anthropicSdk="2.20.0",
+                          gatewayOnly=dict(passed=True, hostJarSha256="e"*64, runtime=evidence["runtime"],
+                                           messages=dict(toolRoundTrip=True)),
+                          sharedCapacity=dict(passed=True, offlineCheck=True, sourcesVerified=True, runtime=evidence["runtime"]))
         def download(*args):
             name = args[args.index("--name")+1]
             dest = Path(args[-1])
@@ -159,9 +164,16 @@ class ReleasePromotionTest(unittest.TestCase):
                 (dest/"candidate.json").write_text(json.dumps(candidate))
             else:
                 self.assertEqual(name, "xa-mass-chat-release-proof-3")
+                (dest/"standalone.json").write_text(json.dumps(standalone))
+                evidence["standaloneSha256"] = release.digest(dest/"standalone.json")
                 (dest/"release-proof.json").write_text(json.dumps(evidence))
         with patch.object(release, "gh", side_effect=download):
             self.assertEqual(evidence, release.chat_evidence(self.repository, run, version, self.commit))
+            for key in ("archiveSha256", "jarSha256"):
+                with patch.dict(standalone, {key: "unexpected"}), self.assertRaisesRegex(ValueError, "Independent Host"):
+                    release.chat_evidence(self.repository, run, version, self.commit)
+            with patch.dict(standalone["sharedCapacity"], offlineCheck=False), self.assertRaises(ValueError):
+                release.chat_evidence(self.repository, run, version, self.commit)
             for field, key in (("runtime", "producerAttempt"), ("runtime", "archiveSha256"),
                                ("hostBuild", "sdkProducerAttempt")):
                 with self.subTest(field=field, key=key), patch.dict(evidence[field], {key: "wrong"}):

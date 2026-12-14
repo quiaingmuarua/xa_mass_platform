@@ -12,6 +12,7 @@ export interface Diagnostics {
   workerId?: string;
   messageId?: string;
   requestId?: string;
+  responseModel?: string;
   inputTokens?: number;
   outputTokens?: number;
   stopReason?: string;
@@ -73,6 +74,8 @@ export async function readReply(
         if (event.type === "message_start") {
           if (started) throw new Error("重复的 message_start");
           started = true;
+          if (typeof event.message?.model === "string")
+            trace.responseModel = event.message.model;
           trace.inputTokens = event.message?.usage?.input_tokens;
         } else if (!started) throw new Error("缺少 message_start");
         else if (

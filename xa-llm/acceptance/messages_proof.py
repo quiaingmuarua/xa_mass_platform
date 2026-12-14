@@ -15,6 +15,7 @@ import uuid
 from candidate_host import stop_process
 
 MODEL = "claude-haiku-5-5"
+FIXTURE_MODEL = "google/models/gemini-flash-lite-latest"
 GO = "https://opencode.ai/inference/go/anthropic/v1/messages"
 
 
@@ -38,7 +39,7 @@ def upstream(gate, token, marker, *, capacity=None):
             body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             if (self.headers.get("Authorization") != "Bearer " + token
                     or self.headers.get("x-api-key") or not self.headers.get("anthropic-version")
-                    or (capacity is None and (body["model"] != MODEL or not self.headers.get("x-opencode-session")))):
+                    or (capacity is None and (body["model"] != FIXTURE_MODEL or not self.headers.get("x-opencode-session")))):
                 self.send_error(403)
                 return
             requests.append(body)
@@ -56,6 +57,8 @@ def upstream(gate, token, marker, *, capacity=None):
             message = dict(id="msg_fixture", type="message", role="assistant", model=body["model"],
                            content=[], stop_reason=None, stop_sequence=None,
                            usage=dict(input_tokens=2, output_tokens=0))
+            if case == "reported-name":
+                message["model"] = "origin-reported-name"
             stream = body.get("stream")
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream" if stream else "application/json")
@@ -155,13 +158,14 @@ def claude_code(work, gate, key, base, worker, evidence):
 
 def exercise(work, run, gate, worker, marker, fixture, evidence):
     import anthropic
+    model = FIXTURE_MODEL if fixture else MODEL
     base = run.url + "/api/v1/llm"
     key = run.consumer_key
     headers = {"user-agent": "xa-llm-personal-code-review/1.0", "x-opencode-session": str(uuid.uuid4())}
-    evidence.update(sdk=anthropic.__version__, workerId=worker, model=MODEL)
+    evidence.update(sdk=anthropic.__version__, workerId=worker, model=model)
     with anthropic.Anthropic(base_url=base, auth_token=key, default_headers=headers, max_retries=0, timeout=75) as client:
         def request(content, stream=False, **kw):
-            return dict(model=MODEL, messages=[{"role": "user", "content": content}], max_tokens=256, stream=stream, **kw)
+            return dict(model=model, messages=[{"role": "user", "content": content}], max_tokens=256, stream=stream, **kw)
 
         def verified(headers):
             check(headers.get("x-xa-worker-id") == worker and headers.get("x-xa-message-id"), "Wrong Messages Worker")
@@ -171,12 +175,12 @@ def exercise(work, run, gate, worker, marker, fixture, evidence):
         response = client.messages.with_raw_response.create(**request("Review Python 'def add(a,b): return a-b'. Return corrected code only."))
         verified(response.headers)
         message = response.parse()
-        check(message.content and message.stop_reason and message.model == MODEL, "Invalid JSON completion")
-        evidence["json"] = dict(reason=message.stop_reason, tokens=message.usage.output_tokens,
+        check(message.content and message.stop_reason and message.model == model, "Invalid JSON completion")
+        evidence["json"] = dict(responseModel=message.model, reason=message.stop_reason, tokens=message.usage.output_tokens,
                                 elapsedMillis=round(1000 * (time.monotonic() - started)))
         evidence["stage"] = "stream"
         started = time.monotonic()
-        with client.messages.stream(model=MODEL, max_tokens=256, messages=[dict(role="user", content=marker if fixture else
+        with client.messages.stream(model=model, max_tokens=256, messages=[dict(role="user", content=marker if fixture else
                 "In Python, write a one-line function that sums a list of integers. Return only code.")]) as stream:
             verified(stream.response.headers)
             first = next(stream.text_stream)
@@ -184,9 +188,9 @@ def exercise(work, run, gate, worker, marker, fixture, evidence):
             if fixture:
                 fixture[2].set()
             final = stream.get_final_message()
-        check(first and final.stop_reason and final.model == MODEL, "Invalid stream completion")
+        check(first and final.stop_reason and final.model == model, "Invalid stream completion")
         evidence["stream"] = dict(firstMillis=elapsed, elapsedMillis=round(1000 * (time.monotonic() - started)),
-                                  reason=final.stop_reason, tokens=final.usage.output_tokens)
+                                  responseModel=final.model, reason=final.stop_reason, tokens=final.usage.output_tokens)
         if not fixture:
             for item, name in ((message, "json"), (final, "stream")):
                 billing = (getattr(item.usage, "opencode", None) or {}).get("billing_source")
@@ -200,7 +204,7 @@ def exercise(work, run, gate, worker, marker, fixture, evidence):
             check(first == "首段" and evidence["stream"]["elapsedMillis"] > 10000, "Long streaming call")
             evidence["stage"] = "tools"
             tools = [dict(name="read", input_schema={"type": "object"})]
-            with client.messages.stream(model=MODEL, messages=[dict(role="user", content="tool")],
+            with client.messages.stream(model=model, messages=[dict(role="user", content="tool")],
                                        max_tokens=32, tools=tools, extra_headers={"anthropic-beta": "fixture"},
                                        extra_query={"beta": "true"}) as stream:
                 tool = stream.get_final_message()
@@ -223,24 +227,32 @@ def exercise(work, run, gate, worker, marker, fixture, evidence):
             except anthropic.APIError:
                 pass
             evidence["stage"] = "cancel"
-            with client.messages.stream(model=MODEL, messages=[dict(role="user", content="stop")], max_tokens=32) as stream:
+            with client.messages.stream(model=model, messages=[dict(role="user", content="stop")], max_tokens=32) as stream:
                 check(next(stream.text_stream) == "首段", "No prefix")
             check(closed.wait(5), "Upstream did not stop")
             verified(client.messages.with_raw_response.create(**request("again")).headers)
-            check(len(requests) == 8, "Unexpected upstream replay")
+            with client.messages.stream(model=model, max_tokens=32,
+                                        messages=[dict(role="user", content="reported-name")]) as renamed:
+                verified(renamed.response.headers)
+                returned = renamed.get_final_message()
+            check(returned.model == "origin-reported-name" and requests[-1]["model"] == model,
+                  "Gateway changed request or response model")
+            evidence["reportedName"] = dict(requested=model, response=returned.model, sameName=False)
+            check(len(requests) == 9, "Unexpected upstream replay")
             evidence.update(toolRoundTrip=True, cancelAndReuse=True, upstreamCalls=len(requests))
     evidence["stage"] = "complete"
 
 
 @contextmanager
 def messages_proof(work, run, host, gate, markers, result, go_key):
+    model = MODEL if go_key else FIXTURE_MODEL
     proof = result["messages"] = {"stage": "registration", "live": bool(go_key)}
     token = markers["messagesCredential"]
     source = nullcontext((GO, None)) if go_key else upstream(gate, token, markers["input"])
     with source as (endpoint, fixture):
         config = dict(hostKey="messages-proof", runtimeApiBaseUrl=gate.worker_url, statusFile="messages-status.json",
                       providerAccessKeyFile="provider.key", providers={"messages": dict(
-                          endpoint=endpoint, models=[MODEL], maxParallel=1,
+                          endpoint=endpoint, models=[model], maxParallel=1,
                           apiKeyFile=str(go_key.resolve()) if go_key else "upstream.key", authentication="bearer")})
         if not go_key:
             (host.dir / "upstream.key").write_text(token)
@@ -266,7 +278,7 @@ def messages_proof(work, run, host, gate, markers, result, go_key):
                     wid = state.get("workerId")
                     return (wid and state["state"] == "socket_open" and wid not in run.chat_workers.values()
                             and run.network_connected([wid]) and any(row["workerId"] == wid and
-                            json.loads(row["workerProperties"].get("chat.models", "[]")) == [MODEL] for row in run.workers("chat-workers")))
+                            json.loads(row["workerProperties"].get("chat.models", "[]")) == [model] for row in run.workers("chat-workers")))
                 run.wait_for(ready, 35, "Messages model property")
                 wid = json.loads((host.dir / "messages-status.json").read_text())["replicas"][0]["workerId"]
                 exercise(work, run, gate, wid, markers["input"], fixture, proof)

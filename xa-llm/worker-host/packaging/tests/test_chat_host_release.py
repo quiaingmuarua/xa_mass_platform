@@ -13,7 +13,7 @@ import zipfile
 PACKAGING = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PACKAGING))
 import chat_host_release as release
-from chat_host_assets import install
+from chat_host_assets.reference import install
 
 
 def docker_save(path):
@@ -128,7 +128,13 @@ class StandaloneReleaseTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,"identity"):
                 release.inspect_kit(out/release.host_name(args.version),args.version,"e"*40)
             with zipfile.ZipFile(out/release.host_name(args.version)) as z:
-                self.assertTrue(any(n.endswith("/install.py") for n in z.namelist()))
+                root = release.host_name(args.version).removesuffix(".zip") + "/"
+                self.assertIn(root+"reference/install.py", z.namelist())
+                self.assertNotIn(root+"install.py", z.namelist())
+                self.assertNotIn(b"docker.service",z.read(root+"systemd/xa-mass-llm-worker.service"))
+                self.assertEqual(z.read(root+"reference/worker.example.json"),sample.read_bytes())
+                self.assertIn("providerAccessKeyFile",json.loads(z.read(root+"worker.example.json")))
+                self.assertEqual([name for name in z.namelist() if name.endswith(".jar")], [root+"llm-worker.jar"])
                 self.assertFalse(any("upgrade_host" in n or "gateway.json" in n or "provider.key" in n for n in z.namelist()))
 
     def test_engine_identity_is_compared_by_type(self):

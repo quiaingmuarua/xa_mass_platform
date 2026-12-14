@@ -15,7 +15,7 @@ public record ChatResources(String projectId, String workerGroupId, String event
         if (declarations == null || declarations.isEmpty()) throw new IllegalArgumentException("Declare LLM models");
         var ids = new java.util.HashSet<String>();
         var models = declarations.stream().map(d -> {
-            if (d == null || d.id() == null || !d.id().matches("[a-zA-Z0-9_.-]{1,128}") || !ids.add(d.id()))
+            if (d == null || d.id() == null || !d.id().matches("(?=.{1,128}$)(?![.]{1,2}(?:/|$))[a-zA-Z0-9_.-]+(?:/(?![.]{1,2}(?:/|$))[a-zA-Z0-9_.-]+)*") || !ids.add(d.id()))
                 throw new IllegalArgumentException("Invalid or duplicate model ID");
             return new Model(d.id(), "worker.chat.model", Map.of("model", List.of(d.id())), d.refillCount());
         }).toList();

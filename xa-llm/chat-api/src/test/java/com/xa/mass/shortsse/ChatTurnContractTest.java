@@ -19,6 +19,17 @@ import static com.xa.mass.workerdelivery.adapter.application.VerifiedRouteExtens
 import static org.assertj.core.api.Assertions.*;
 
 class ChatTurnContractTest {
+    @Test void qualifiedNamesAreOpaqueModelIds() {
+        String id = "google/models/gemini-flash-latest";
+        var resources = ChatResources.declare(id, List.of(new ChatResources.Declaration(id, 1)));
+        assertThat(resources.models().getFirst().target()).isEqualTo(Map.of("model", List.of(id)));
+        for (String bad : List.of("/x", "x/", "x//y", "x/.", "../x", ".", "a/../b", "x?y",
+                "x#y", "x\ny", "x\\y", "a".repeat(129))) {
+            assertThatThrownBy(() -> ChatResources.declare(bad, List.of(new ChatResources.Declaration(bad, 1))))
+                    .isInstanceOf(IllegalArgumentException.class);
+        }
+    }
+
     @Test void catalogAndSelectionComeFromOneDeclaration() {
         var models = List.of(new ChatResources.Declaration("remote", 1),
                 new ChatResources.Declaration("local", 2));
