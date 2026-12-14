@@ -2,6 +2,16 @@
   "schemaVersion": 1,
   "cases": [
     {
+      "path": "xa-llm/acceptance/capacity/profiles.json",
+      "lanes": ["chat_provider"],
+      "reason": "Check local-only workload schedules, generation, metrics and joins. Full capacity runs stay manual."
+    },
+    {
+      "path": "xa-llm/acceptance/run_capacity.py",
+      "lanes": ["chat_provider"],
+      "reason": "Exercise the capacity runner's offline contract without starting a performance campaign."
+    },
+    {
       "path": "xa-llm/acceptance/evaluation_stream.py",
       "lanes": ["chat_provider"],
       "reason": "Check the official SDK stream and final cache usage without subscriptions."

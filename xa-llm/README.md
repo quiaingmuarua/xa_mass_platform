@@ -10,6 +10,8 @@ workload for XA Mass and exposes a [native Messages Gateway](#native-messages-ga
 [XA LLM Hourly](acceptance/README.md#quality-and-cost) reports verified task
 outcomes, standardized cost per success, token-weighted cache reads and actual
 Worker transitions. Read its JSON summary before interpreting the workflow status.
+Use the [local streaming experiment](acceptance/capacity/README.md) to compare
+execution capacity and resource cost under controlled generation times.
 
 ## Personal development session
 

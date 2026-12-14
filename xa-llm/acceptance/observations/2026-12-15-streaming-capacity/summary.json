@@ -1,0 +1,3837 @@
+{
+  "schemaVersion": 1,
+  "counts": {
+    "measured": 104,
+    "saturated": 19
+  },
+  "cases": {
+    "direct-short": {
+      "statuses": {
+        "measured": 1
+      },
+      "usable": 1,
+      "observations": 1,
+      "qpsRuns": [
+        315.75
+      ],
+      "median": {
+        "qps": 315.75,
+        "ssePerSec": 2841.75,
+        "deltasPerSec": 1263.0,
+        "bodyBytesPerSec": 323328.0,
+        "encodedBytesPerSec": 671600.25,
+        "cpuMillisPerSuccess": null,
+        "redisPerSuccess": null,
+        "redisPerProviderSecond": null,
+        "cpuMillisPerThousandEvents": null,
+        "cpuMillisPerMiB": null,
+        "ttftMs": {
+          "p50": 52.38,
+          "p95": 54.059,
+          "p99": 55.358,
+          "max": 59.116
+        },
+        "toProviderMs": {
+          "p50": 1.466,
+          "p95": 3.063,
+          "p99": 4.434,
+          "max": 8.403
+        },
+        "e2eMs": {
+          "p50": 252.443,
+          "p95": 254.185,
+          "p99": 255.626,
+          "max": 258.921
+        },
+        "firstDeliveryMs": {
+          "p50": 0.23,
+          "p95": 0.522,
+          "p99": 0.965,
+          "max": 2.26
+        },
+        "terminalMs": {
+          "p50": 0.177,
+          "p95": 0.593,
+          "p99": 1.165,
+          "max": 2.523
+        },
+        "generatorMs": {
+          "p50": 0.459,
+          "p95": 0.986,
+          "p99": 1.368,
+          "max": 3.292
+        },
+        "providerLagMs": {
+          "p50": 0.999,
+          "p95": 1.305,
+          "p99": 1.449,
+          "max": 2.132
+        },
+        "providerUtilization": {},
+        "cpuCores": {
+          "runtime": 0.12147,
+          "redis": 0.00956,
+          "nginx": 0.0
+        },
+        "redisOps": 134.515,
+        "hostCores": 0.00158,
+        "groups": {
+          "normal": {
+            "ttftP95": 54.059,
+            "providerP95": 3.063,
+            "complete": 6315,
+            "offered": 6315
+          }
+        }
+      }
+    },
+    "direct-high": {
+      "statuses": {
+        "measured": 1
+      },
+      "usable": 1,
+      "observations": 1,
+      "qpsRuns": [
+        12.0
+      ],
+      "median": {
+        "qps": 12.0,
+        "ssePerSec": 1596.0,
+        "deltasPerSec": 1536.0,
+        "bodyBytesPerSec": 98304.0,
+        "encodedBytesPerSec": 282684.0,
+        "cpuMillisPerSuccess": null,
+        "redisPerSuccess": null,
+        "redisPerProviderSecond": null,
+        "cpuMillisPerThousandEvents": null,
+        "cpuMillisPerMiB": null,
+        "ttftMs": {
+          "p50": 303.935,
+          "p95": 308.847,
+          "p99": 312.135,
+          "max": 313.459
+        },
+        "toProviderMs": {
+          "p50": 2.689,
+          "p95": 7.1,
+          "p99": 10.796,
+          "max": 12.009
+        },
+        "e2eMs": {
+          "p50": 2003.837,
+          "p95": 2008.326,
+          "p99": 2012.038,
+          "max": 2012.512
+        },
+        "firstDeliveryMs": {
+          "p50": 0.33,
+          "p95": 0.704,
+          "p99": 1.363,
+          "max": 1.374
+        },
+        "terminalMs": {
+          "p50": 0.254,
+          "p95": 1.12,
+          "p99": 1.926,
+          "max": 1.977
+        },
+        "generatorMs": {
+          "p50": 0.68,
+          "p95": 1.9,
+          "p99": 3.574,
+          "max": 4.423
+        },
+        "providerLagMs": {
+          "p50": 1.468,
+          "p95": 1.873,
+          "p99": 2.091,
+          "max": 2.263
+        },
+        "providerUtilization": {},
+        "cpuCores": {
+          "runtime": 0.08202,
+          "redis": 0.01274,
+          "nginx": 0.0
+        },
+        "redisOps": 134.117,
+        "hostCores": 0.00158,
+        "groups": {
+          "normal": {
+            "ttftP95": 308.847,
+            "providerP95": 7.1,
+            "complete": 240,
+            "offered": 240
+          }
+        }
+      }
+    },
+    "direct-large": {
+      "statuses": {
+        "measured": 1
+      },
+      "usable": 1,
+      "observations": 1,
+      "qpsRuns": [
+        12.0
+      ],
+      "median": {
+        "qps": 12.0,
+        "ssePerSec": 468.0,
+        "deltasPerSec": 408.0,
+        "bodyBytesPerSec": 104448.0,
+        "encodedBytesPerSec": 159096.0,
+        "cpuMillisPerSuccess": null,
+        "redisPerSuccess": null,
+        "redisPerProviderSecond": null,
+        "cpuMillisPerThousandEvents": null,
+        "cpuMillisPerMiB": null,
+        "ttftMs": {
+          "p50": 304.538,
+          "p95": 307.538,
+          "p99": 308.741,
+          "max": 309.575
+        },
+        "toProviderMs": {
+          "p50": 3.337,
+          "p95": 6.368,
+          "p99": 7.5,
+          "max": 7.957
+        },
+        "e2eMs": {
+          "p50": 2004.446,
+          "p95": 2007.451,
+          "p99": 2008.202,
+          "max": 2008.823
+        },
+        "firstDeliveryMs": {
+          "p50": 0.423,
+          "p95": 0.747,
+          "p99": 0.88,
+          "max": 0.969
+        },
+        "terminalMs": {
+          "p50": 0.215,
+          "p95": 1.159,
+          "p99": 2.715,
+          "max": 2.989
+        },
+        "generatorMs": {
+          "p50": 0.937,
+          "p95": 2.177,
+          "p99": 2.613,
+          "max": 3.013
+        },
+        "providerLagMs": {
+          "p50": 1.365,
+          "p95": 1.746,
+          "p99": 2.484,
+          "max": 2.686
+        },
+        "providerUtilization": {},
+        "cpuCores": {
+          "runtime": 0.09779,
+          "redis": 0.01375,
+          "nginx": 0.0
+        },
+        "redisOps": 133.644,
+        "hostCores": 0.00105,
+        "groups": {
+          "normal": {
+            "ttftP95": 307.538,
+            "providerP95": 6.368,
+            "complete": 240,
+            "offered": 240
+          }
+        }
+      }
+    },
+    "default-ingress": {
+      "statuses": {
+        "saturated": 1
+      },
+      "usable": 1,
+      "observations": 1,
+      "qpsRuns": [
+        29.9833
+      ],
+      "median": {
+        "qps": 29.9833,
+        "ssePerSec": 269.85,
+        "deltasPerSec": 119.93,
+        "bodyBytesPerSec": 30702.93,
+        "encodedBytesPerSec": 63774.55,
+        "cpuMillisPerSuccess": 20.9663,
+        "redisPerSuccess": 110.4635,
+        "redisPerProviderSecond": 439.902,
+        "cpuMillisPerThousandEvents": 2329.5905,
+        "cpuMillisPerMiB": 21469.5085,
+        "ttftMs": {
+          "p50": 128.829,
+          "p95": 184.43,
+          "p99": 195.808,
+          "max": 204.088
+        },
+        "toProviderMs": {
+          "p50": 76.973,
+          "p95": 132.578,
+          "p99": 143.339,
+          "max": 152.898
+        },
+        "e2eMs": {
+          "p50": 372.5,
+          "p95": 452.839,
+          "p99": 458.419,
+          "max": 466.662
+        },
+        "firstDeliveryMs": {
+          "p50": 0.918,
+          "p95": 1.681,
+          "p99": 2.559,
+          "max": 26.535
+        },
+        "terminalMs": {
+          "p50": 46.232,
+          "p95": 81.446,
+          "p99": 91.182,
+          "max": 97.417
+        },
+        "generatorMs": {
+          "p50": 1.303,
+          "p95": 2.31,
+          "p99": 2.719,
+          "max": 3.711
+        },
+        "providerLagMs": {
+          "p50": 1.277,
+          "p95": 2.161,
+          "p99": 2.328,
+          "max": 2.692
+        },
+        "providerUtilization": {
+          "primary": 0.47057
+        },
+        "cpuCores": {
+          "runtime": 0.52347,
+          "redis": 0.06804,
+          "nginx": 0.03404
+        },
+        "redisOps": 3312.06,
+        "hostCores": 0.10517,
+        "groups": {
+          "normal": {
+            "ttftP95": 184.43,
+            "providerP95": 132.578,
+            "complete": 1800,
+            "offered": 2880
+          }
+        }
+      }
+    },
+    "capacity-ingress": {
+      "statuses": {
+        "saturated": 1
+      },
+      "usable": 1,
+      "observations": 1,
+      "qpsRuns": [
+        36.0
+      ],
+      "median": {
+        "qps": 36.0,
+        "ssePerSec": 324.0,
+        "deltasPerSec": 144.0,
+        "bodyBytesPerSec": 36864.0,
+        "encodedBytesPerSec": 76572.0,
+        "cpuMillisPerSuccess": 23.9647,
+        "redisPerSuccess": 276.9293,
+        "redisPerProviderSecond": 1100.9692,
+        "cpuMillisPerThousandEvents": 2662.7469,
+        "cpuMillisPerMiB": 24539.8756,
+        "ttftMs": {
+          "p50": 324.488,
+          "p95": 540.113,
+          "p99": 1497.063,
+          "max": 4168.015
+        },
+        "toProviderMs": {
+          "p50": 271.812,
+          "p95": 487.97,
+          "p99": 1443.775,
+          "max": 4115.063
+        },
+        "e2eMs": {
+          "p50": 586.833,
+          "p95": 822.552,
+          "p99": 1717.664,
+          "max": 4427.743
+        },
+        "firstDeliveryMs": {
+          "p50": 1.797,
+          "p95": 4.91,
+          "p99": 6.921,
+          "max": 8.823
+        },
+        "terminalMs": {
+          "p50": 70.97,
+          "p95": 123.28,
+          "p99": 138.751,
+          "max": 145.169
+        },
+        "generatorMs": {
+          "p50": 1.407,
+          "p95": 2.496,
+          "p99": 3.09,
+          "max": 4.158
+        },
+        "providerLagMs": {
+          "p50": 1.092,
+          "p95": 1.528,
+          "p99": 1.918,
+          "max": 2.511
+        },
+        "providerUtilization": {
+          "primary": 0.56595
+        },
+        "cpuCores": {
+          "runtime": 0.73692,
+          "redis": 0.10703,
+          "nginx": 0.04673
+        },
+        "redisOps": 9969.454,
+        "hostCores": 0.12581,
+        "groups": {
+          "normal": {
+            "ttftP95": 540.113,
+            "providerP95": 487.97,
+            "complete": 2189,
+            "offered": 2880
+          }
+        }
+      }
+    },
+    "short-8": {
+      "statuses": {
+        "measured": 3
+      },
+      "usable": 3,
+      "observations": 3,
+      "qpsRuns": [
+        17.35,
+        17.4667,
+        17.6
+      ],
+      "median": {
+        "qps": 17.4667,
+        "ssePerSec": 157.2,
+        "deltasPerSec": 69.87,
+        "bodyBytesPerSec": 17885.87,
+        "encodedBytesPerSec": 37151.6,
+        "cpuMillisPerSuccess": 20.0897,
+        "redisPerSuccess": 111.4073,
+        "redisPerProviderSecond": 444.5035,
+        "cpuMillisPerThousandEvents": 2232.1883,
+        "cpuMillisPerMiB": 20571.8435,
+        "ttftMs": {
+          "p50": 181.486,
+          "p95": 261.113,
+          "p99": 301.157,
+          "max": 309.572
+        },
+        "toProviderMs": {
+          "p50": 129.491,
+          "p95": 208.704,
+          "p99": 246.708,
+          "max": 257.457
+        },
+        "e2eMs": {
+          "p50": 465.68,
+          "p95": 560.51,
+          "p99": 589.309,
+          "max": 596.985
+        },
+        "firstDeliveryMs": {
+          "p50": 1.445,
+          "p95": 2.918,
+          "p99": 3.445,
+          "max": 4.151
+        },
+        "terminalMs": {
+          "p50": 73.619,
+          "p95": 122.978,
+          "p99": 135.157,
+          "max": 143.995
+        },
+        "generatorMs": {
+          "p50": 0.834,
+          "p95": 1.829,
+          "p99": 2.744,
+          "max": 3.798
+        },
+        "providerLagMs": {
+          "p50": 1.272,
+          "p95": 1.66,
+          "p99": 2.021,
+          "max": 2.445
+        },
+        "providerUtilization": {
+          "primary": 0.54722
+        },
+        "cpuCores": {
+          "runtime": 0.28336,
+          "redis": 0.04369,
+          "nginx": 0.01997
+        },
+        "redisOps": 1948.989,
+        "hostCores": 0.06754,
+        "groups": {
+          "normal": {
+            "ttftP95": 261.113,
+            "providerP95": 208.704,
+            "complete": 3145,
+            "offered": 3145
+          }
+        },
+        "scalingEfficiency": 1.0
+      }
+    },
+    "standard-8": {
+      "statuses": {
+        "measured": 3
+      },
+      "usable": 3,
+      "observations": 3,
+      "qpsRuns": [
+        3.6,
+        3.6,
+        3.6
+      ],
+      "median": {
+        "qps": 3.6,
+        "ssePerSec": 140.4,
+        "deltasPerSec": 122.4,
+        "bodyBytesPerSec": 31334.4,
+        "encodedBytesPerSec": 47728.8,
+        "cpuMillisPerSuccess": 72.0639,
+        "redisPerSuccess": 418.9978,
+        "redisPerProviderSecond": 208.5434,
+        "cpuMillisPerThousandEvents": 1847.792,
+        "cpuMillisPerMiB": 8681.5791,
+        "ttftMs": {
+          "p50": 448.854,
+          "p95": 519.168,
+          "p99": 530.534,
+          "max": 531.529
+        },
+        "toProviderMs": {
+          "p50": 147.466,
+          "p95": 217.387,
+          "p99": 228.145,
+          "max": 229.049
+        },
+        "e2eMs": {
+          "p50": 2203.977,
+          "p95": 2292.889,
+          "p99": 2297.088,
+          "max": 2297.848
+        },
+        "firstDeliveryMs": {
+          "p50": 1.276,
+          "p95": 2.777,
+          "p99": 3.185,
+          "max": 3.64
+        },
+        "terminalMs": {
+          "p50": 65.81,
+          "p95": 129.478,
+          "p99": 142.841,
+          "max": 143.559
+        },
+        "generatorMs": {
+          "p50": 0.884,
+          "p95": 1.932,
+          "p99": 3.029,
+          "max": 4.112
+        },
+        "providerLagMs": {
+          "p50": 1.476,
+          "p95": 1.923,
+          "p99": 2.234,
+          "max": 2.493
+        },
+        "providerUtilization": {
+          "primary": 0.90321
+        },
+        "cpuCores": {
+          "runtime": 0.20206,
+          "redis": 0.03633,
+          "nginx": 0.01912
+        },
+        "redisOps": 1508.392,
+        "hostCores": 0.06279,
+        "groups": {
+          "normal": {
+            "ttftP95": 519.168,
+            "providerP95": 217.387,
+            "complete": 648,
+            "offered": 648
+          }
+        },
+        "scalingEfficiency": 1.0
+      }
+    },
+    "arrival-8-50": {
+      "statuses": {
+        "measured": 3
+      },
+      "usable": 3,
+      "observations": 3,
+      "qpsRuns": [
+        8.75,
+        8.7333,
+        8.75
+      ],
+      "median": {
+        "qps": 8.75,
+        "ssePerSec": 78.75,
+        "deltasPerSec": 35.0,
+        "bodyBytesPerSec": 8960.0,
+        "encodedBytesPerSec": 18611.25,
+        "cpuMillisPerSuccess": 29.1623,
+        "redisPerSuccess": 154.3495,
+        "redisPerProviderSecond": 615.336,
+        "cpuMillisPerThousandEvents": 3240.254,
+        "cpuMillisPerMiB": 29862.1806,
+        "ttftMs": {
+          "p50": 130.662,
+          "p95": 191.242,
+          "p99": 204.918,
+          "max": 219.331
+        },
+        "toProviderMs": {
+          "p50": 79.09,
+          "p95": 138.433,
+          "p99": 153.091,
+          "max": 167.041
+        },
+        "e2eMs": {
+          "p50": 374.927,
+          "p95": 457.075,
+          "p99": 496.315,
+          "max": 503.574
+        },
+        "firstDeliveryMs": {
+          "p50": 0.997,
+          "p95": 1.682,
+          "p99": 2.082,
+          "max": 2.451
+        },
+        "terminalMs": {
+          "p50": 46.994,
+          "p95": 85.115,
+          "p99": 98.609,
+          "max": 114.362
+        },
+        "generatorMs": {
+          "p50": 1.544,
+          "p95": 2.279,
+          "p99": 2.575,
+          "max": 3.175
+        },
+        "providerLagMs": {
+          "p50": 1.288,
+          "p95": 2.296,
+          "p99": 2.42,
+          "max": 2.555
+        },
+        "providerUtilization": {
+          "primary": 0.27408
+        },
+        "cpuCores": {
+          "runtime": 0.22181,
+          "redis": 0.0484,
+          "nginx": 0.01355
+        },
+        "redisOps": 1350.373,
+        "hostCores": 0.03488,
+        "groups": {
+          "normal": {
+            "ttftP95": 191.242,
+            "providerP95": 138.433,
+            "complete": 1572,
+            "offered": 1572
+          }
+        }
+      }
+    },
+    "arrival-8-85": {
+      "statuses": {
+        "measured": 3
+      },
+      "usable": 3,
+      "observations": 3,
+      "qpsRuns": [
+        14.8333,
+        14.8167,
+        14.85
+      ],
+      "median": {
+        "qps": 14.8333,
+        "ssePerSec": 133.5,
+        "deltasPerSec": 59.33,
+        "bodyBytesPerSec": 15189.33,
+        "encodedBytesPerSec": 31550.5,
+        "cpuMillisPerSuccess": 19.1662,
+        "redisPerSuccess": 130.3256,
+        "redisPerProviderSecond": 518.3412,
+        "cpuMillisPerThousandEvents": 2129.5838,
+        "cpuMillisPerMiB": 19626.24,
+        "ttftMs": {
+          "p50": 128.605,
+          "p95": 182.202,
+          "p99": 195.305,
+          "max": 202.92
+        },
+        "toProviderMs": {
+          "p50": 76.632,
+          "p95": 130.68,
+          "p99": 143.262,
+          "max": 151.213
+        },
+        "e2eMs": {
+          "p50": 372.605,
+          "p95": 452.465,
+          "p99": 455.63,
+          "max": 461.861
+        },
+        "firstDeliveryMs": {
+          "p50": 0.853,
+          "p95": 1.351,
+          "p99": 1.802,
+          "max": 2.643
+        },
+        "terminalMs": {
+          "p50": 45.349,
+          "p95": 81.661,
+          "p99": 88.525,
+          "max": 92.984
+        },
+        "generatorMs": {
+          "p50": 1.404,
+          "p95": 2.309,
+          "p99": 2.778,
+          "max": 3.077
+        },
+        "providerLagMs": {
+          "p50": 1.204,
+          "p95": 2.206,
+          "p99": 2.362,
+          "max": 2.441
+        },
+        "providerUtilization": {
+          "primary": 0.46621
+        },
+        "cpuCores": {
+          "runtime": 0.23948,
+          "redis": 0.0525,
+          "nginx": 0.01778
+        },
+        "redisOps": 1933.238,
+        "hostCores": 0.04589,
+        "groups": {
+          "normal": {
+            "ttftP95": 182.202,
+            "providerP95": 130.68,
+            "complete": 2673,
+            "offered": 2673
+          }
+        }
+      }
+    },
+    "arrival-8-120": {
+      "statuses": {
+        "saturated": 3
+      },
+      "usable": 3,
+      "observations": 3,
+      "qpsRuns": [
+        18.5333,
+        18.4,
+        18.2667
+      ],
+      "median": {
+        "qps": 18.4,
+        "ssePerSec": 165.6,
+        "deltasPerSec": 73.6,
+        "bodyBytesPerSec": 18841.6,
+        "encodedBytesPerSec": 39136.8,
+        "cpuMillisPerSuccess": 17.1335,
+        "redisPerSuccess": 244.6165,
+        "redisPerProviderSecond": 980.7403,
+        "cpuMillisPerThousandEvents": 1903.717,
+        "cpuMillisPerMiB": 17544.6592,
+        "ttftMs": {
+          "p50": 298.194,
+          "p95": 500.858,
+          "p99": 1560.219,
+          "max": 4640.429
+        },
+        "toProviderMs": {
+          "p50": 246.266,
+          "p95": 448.887,
+          "p99": 1507.642,
+          "max": 4587.942
+        },
+        "e2eMs": {
+          "p50": 574.595,
+          "p95": 780.92,
+          "p99": 1859.396,
+          "max": 4893.812
+        },
+        "firstDeliveryMs": {
+          "p50": 1.263,
+          "p95": 2.429,
+          "p99": 3.15,
+          "max": 3.76
+        },
+        "terminalMs": {
+          "p50": 68.89,
+          "p95": 119.479,
+          "p99": 130.144,
+          "max": 139.709
+        },
+        "generatorMs": {
+          "p50": 1.419,
+          "p95": 2.499,
+          "p99": 2.923,
+          "max": 3.286
+        },
+        "providerLagMs": {
+          "p50": 1.025,
+          "p95": 1.326,
+          "p99": 1.451,
+          "max": 1.989
+        },
+        "providerUtilization": {
+          "primary": 0.57367
+        },
+        "cpuCores": {
+          "runtime": 0.28198,
+          "redis": 0.06777,
+          "nginx": 0.01846
+        },
+        "redisOps": 4500.944,
+        "hostCores": 0.03522,
+        "groups": {
+          "normal": {
+            "ttftP95": 500.858,
+            "providerP95": 448.887,
+            "complete": 3342,
+            "offered": 3774
+          }
+        }
+      }
+    },
+    "short-16": {
+      "statuses": {
+        "measured": 3
+      },
+      "usable": 3,
+      "observations": 3,
+      "qpsRuns": [
+        35.7333,
+        35.4667,
+        35.4667
+      ],
+      "median": {
+        "qps": 35.4667,
+        "ssePerSec": 319.2,
+        "deltasPerSec": 141.87,
+        "bodyBytesPerSec": 36317.87,
+        "encodedBytesPerSec": 75437.6,
+        "cpuMillisPerSuccess": 16.6122,
+        "redisPerSuccess": 101.3499,
+        "redisPerProviderSecond": 403.811,
+        "cpuMillisPerThousandEvents": 1845.802,
+        "cpuMillisPerMiB": 17010.9097,
+        "ttftMs": {
+          "p50": 177.502,
+          "p95": 258.391,
+          "p99": 282.745,
+          "max": 306.394
+        },
+        "toProviderMs": {
+          "p50": 125.044,
+          "p95": 204.272,
+          "p99": 230.034,
+          "max": 253.992
+        },
+        "e2eMs": {
+          "p50": 459.537,
+          "p95": 556.389,
+          "p99": 588.927,
+          "max": 599.679
+        },
+        "firstDeliveryMs": {
+          "p50": 1.732,
+          "p95": 3.79,
+          "p99": 5.319,
+          "max": 7.394
+        },
+        "terminalMs": {
+          "p50": 72.802,
+          "p95": 121.13,
+          "p99": 135.555,
+          "max": 145.054
+        },
+        "generatorMs": {
+          "p50": 1.003,
+          "p95": 3.1,
+          "p99": 4.869,
+          "max": 7.725
+        },
+        "providerLagMs": {
+          "p50": 1.176,
+          "p95": 1.655,
+          "p99": 2.018,
+          "max": 2.693
+        },
+        "providerUtilization": {
+          "primary": 0.5588
+        },
+        "cpuCores": {
+          "runtime": 0.4451,
+          "redis": 0.0612,
+          "nginx": 0.04554
+        },
+        "redisOps": 3609.14,
+        "hostCores": 0.14408,
+        "groups": {
+          "normal": {
+            "ttftP95": 258.391,
+            "providerP95": 204.272,
+            "complete": 6400,
+            "offered": 6400
+          }
+        },
+        "scalingEfficiency": 1.0153
+      }
+    },
+    "standard-16": {
+      "statuses": {
+        "measured": 3
+      },
+      "usable": 3,
+      "observations": 3,
+      "qpsRuns": [
+        7.2,
+        7.2,
+        7.2
+      ],
+      "median": {
+        "qps": 7.2,
+        "ssePerSec": 280.8,
+        "deltasPerSec": 244.8,
+        "bodyBytesPerSec": 62668.8,
+        "encodedBytesPerSec": 95457.6,
+        "cpuMillisPerSuccess": 51.8167,
+        "redisPerSuccess": 382.1331,
+        "redisPerProviderSecond": 189.6092,
+        "cpuMillisPerThousandEvents": 1328.6325,
+        "cpuMillisPerMiB": 6242.3843,
+        "ttftMs": {
+          "p50": 433.644,
+          "p95": 518.397,
+          "p99": 566.943,
+          "max": 573.238
+        },
+        "toProviderMs": {
+          "p50": 131.828,
+          "p95": 216.62,
+          "p99": 265.255,
+          "max": 271.751
+        },
+        "e2eMs": {
+          "p50": 2183.088,
+          "p95": 2299.522,
+          "p99": 2323.035,
+          "max": 2328.895
+        },
+        "firstDeliveryMs": {
+          "p50": 1.134,
+          "p95": 3.105,
+          "p99": 3.771,
+          "max": 4.61
+        },
+        "terminalMs": {
+          "p50": 70.166,
+          "p95": 127.011,
+          "p99": 133.581,
+          "max": 137.486
+        },
+        "generatorMs": {
+          "p50": 1.248,
+          "p95": 3.721,
+          "p99": 5.979,
+          "max": 7.649
+        },
+        "providerLagMs": {
+          "p50": 1.369,
+          "p95": 1.847,
+          "p99": 2.46,
+          "max": 2.733
+        },
+        "providerUtilization": {
+          "primary": 0.90739
+        },
+        "cpuCores": {
+          "runtime": 0.27083,
+          "redis": 0.0433,
+          "nginx": 0.03791
+        },
+        "redisOps": 2751.358,
+        "hostCores": 0.10223,
+        "groups": {
+          "normal": {
+            "ttftP95": 518.397,
+            "providerP95": 216.62,
+            "complete": 1296,
+            "offered": 1296
+          }
+        },
+        "scalingEfficiency": 1.0
+      }
+    },
+    "short-32": {
+      "statuses": {
+        "measured": 3
+      },
+      "usable": 3,
+      "observations": 3,
+      "qpsRuns": [
+        70.4,
+        69.9333,
+        72.65
+      ],
+      "median": {
+        "qps": 70.4,
+        "ssePerSec": 633.6,
+        "deltasPerSec": 281.6,
+        "bodyBytesPerSec": 72089.6,
+        "encodedBytesPerSec": 149740.8,
+        "cpuMillisPerSuccess": 14.1788,
+        "redisPerSuccess": 96.8702,
+        "redisPerProviderSecond": 383.3627,
+        "cpuMillisPerThousandEvents": 1575.4225,
+        "cpuMillisPerMiB": 14519.0937,
+        "ttftMs": {
+          "p50": 181.811,
+          "p95": 269.402,
+          "p99": 298.137,
+          "max": 330.172
+        },
+        "toProviderMs": {
+          "p50": 128.987,
+          "p95": 214.544,
+          "p99": 243.159,
+          "max": 270.507
+        },
+        "e2eMs": {
+          "p50": 459.7,
+          "p95": 565.778,
+          "p99": 593.754,
+          "max": 622.666
+        },
+        "firstDeliveryMs": {
+          "p50": 1.879,
+          "p95": 5.95,
+          "p99": 7.662,
+          "max": 10.679
+        },
+        "terminalMs": {
+          "p50": 63.192,
+          "p95": 124.242,
+          "p99": 139.565,
+          "max": 157.068
+        },
+        "generatorMs": {
+          "p50": 0.974,
+          "p95": 3.673,
+          "p99": 5.876,
+          "max": 11.379
+        },
+        "providerLagMs": {
+          "p50": 1.175,
+          "p95": 1.97,
+          "p99": 3.095,
+          "max": 5.863
+        },
+        "providerUtilization": {
+          "primary": 0.55592
+        },
+        "cpuCores": {
+          "runtime": 0.77409,
+          "redis": 0.09078,
+          "nginx": 0.09651
+        },
+        "redisOps": 6819.761,
+        "hostCores": 0.256,
+        "groups": {
+          "normal": {
+            "ttftP95": 269.402,
+            "providerP95": 214.544,
+            "complete": 12779,
+            "offered": 12779
+          }
+        },
+        "scalingEfficiency": 1.0076
+      }
+    },
+    "standard-32": {
+      "statuses": {
+        "measured": 3
+      },
+      "usable": 3,
+      "observations": 3,
+      "qpsRuns": [
+        14.4,
+        14.4,
+        14.4
+      ],
+      "median": {
+        "qps": 14.4,
+        "ssePerSec": 561.6,
+        "deltasPerSec": 489.6,
+        "bodyBytesPerSec": 125337.6,
+        "encodedBytesPerSec": 190915.2,
+        "cpuMillisPerSuccess": 44.4667,
+        "redisPerSuccess": 365.288,
+        "redisPerProviderSecond": 180.7319,
+        "cpuMillisPerThousandEvents": 1140.1709,
+        "cpuMillisPerMiB": 5356.9255,
+        "ttftMs": {
+          "p50": 427.178,
+          "p95": 530.267,
+          "p99": 541.092,
+          "max": 550.541
+        },
+        "toProviderMs": {
+          "p50": 125.288,
+          "p95": 227.5,
+          "p99": 240.284,
+          "max": 248.768
+        },
+        "e2eMs": {
+          "p50": 2181.278,
+          "p95": 2290.952,
+          "p99": 2301.494,
+          "max": 2308.699
+        },
+        "firstDeliveryMs": {
+          "p50": 1.066,
+          "p95": 3.825,
+          "p99": 5.918,
+          "max": 8.02
+        },
+        "terminalMs": {
+          "p50": 70.525,
+          "p95": 115.864,
+          "p99": 129.179,
+          "max": 141.979
+        },
+        "generatorMs": {
+          "p50": 1.616,
+          "p95": 6.327,
+          "p99": 8.994,
+          "max": 12.489
+        },
+        "providerLagMs": {
+          "p50": 1.281,
+          "p95": 2.294,
+          "p99": 3.086,
+          "max": 3.635
+        },
+        "providerUtilization": {
+          "primary": 0.91024
+        },
+        "cpuCores": {
+          "runtime": 0.45764,
+          "redis": 0.05371,
+          "nginx": 0.06772
+        },
+        "redisOps": 5260.147,
+        "hostCores": 0.18268,
+        "groups": {
+          "normal": {
+            "ttftP95": 530.267,
+            "providerP95": 227.5,
+            "complete": 2592,
+            "offered": 2592
+          }
+        },
+        "scalingEfficiency": 1.0
+      }
+    },
+    "arrival-32-50": {
+      "statuses": {
+        "measured": 3
+      },
+      "usable": 3,
+      "observations": 3,
+      "qpsRuns": [
+        35.2,
+        35.2,
+        35.1833
+      ],
+      "median": {
+        "qps": 35.2,
+        "ssePerSec": 316.8,
+        "deltasPerSec": 140.8,
+        "bodyBytesPerSec": 36044.8,
+        "encodedBytesPerSec": 74870.4,
+        "cpuMillisPerSuccess": 12.6009,
+        "redisPerSuccess": 107.1117,
+        "redisPerProviderSecond": 426.6499,
+        "cpuMillisPerThousandEvents": 1400.0947,
+        "cpuMillisPerMiB": 12903.2727,
+        "ttftMs": {
+          "p50": 128.574,
+          "p95": 181.046,
+          "p99": 193.217,
+          "max": 202.912
+        },
+        "toProviderMs": {
+          "p50": 76.913,
+          "p95": 129.248,
+          "p99": 141.742,
+          "max": 150.161
+        },
+        "e2eMs": {
+          "p50": 370.464,
+          "p95": 451.271,
+          "p99": 453.063,
+          "max": 460.277
+        },
+        "firstDeliveryMs": {
+          "p50": 0.844,
+          "p95": 1.296,
+          "p99": 1.884,
+          "max": 3.242
+        },
+        "terminalMs": {
+          "p50": 43.027,
+          "p95": 83.115,
+          "p99": 90.127,
+          "max": 101.592
+        },
+        "generatorMs": {
+          "p50": 1.331,
+          "p95": 2.295,
+          "p99": 2.755,
+          "max": 3.647
+        },
+        "providerLagMs": {
+          "p50": 0.997,
+          "p95": 1.837,
+          "p99": 2.167,
+          "max": 2.35
+        },
+        "providerUtilization": {
+          "primary": 0.27626
+        },
+        "cpuCores": {
+          "runtime": 0.3626,
+          "redis": 0.0729,
+          "nginx": 0.03286
+        },
+        "redisOps": 3770.331,
+        "hostCores": 0.08095,
+        "groups": {
+          "normal": {
+            "ttftP95": 181.046,
+            "providerP95": 129.248,
+            "complete": 6336,
+            "offered": 6336
+          }
+        }
+      }
+    },
+    "arrival-32-85": {
+      "statuses": {
+        "measured": 3
+      },
+      "usable": 3,
+      "observations": 3,
+      "qpsRuns": [
+        59.8833,
+        59.8667,
+        59.9167
+      ],
+      "median": {
+        "qps": 59.8833,
+        "ssePerSec": 538.95,
+        "deltasPerSec": 239.53,
+        "bodyBytesPerSec": 61320.53,
+        "encodedBytesPerSec": 127371.85,
+        "cpuMillisPerSuccess": 13.1123,
+        "redisPerSuccess": 99.9938,
+        "redisPerProviderSecond": 398.6932,
+        "cpuMillisPerThousandEvents": 1456.9255,
+        "cpuMillisPerMiB": 13427.0262,
+        "ttftMs": {
+          "p50": 130.798,
+          "p95": 183.629,
+          "p99": 195.512,
+          "max": 205.065
+        },
+        "toProviderMs": {
+          "p50": 78.85,
+          "p95": 131.926,
+          "p99": 143.907,
+          "max": 153.192
+        },
+        "e2eMs": {
+          "p50": 372.124,
+          "p95": 452.731,
+          "p99": 456.054,
+          "max": 463.568
+        },
+        "firstDeliveryMs": {
+          "p50": 1.094,
+          "p95": 2.137,
+          "p99": 3.259,
+          "max": 10.154
+        },
+        "terminalMs": {
+          "p50": 44.186,
+          "p95": 81.777,
+          "p99": 89.863,
+          "max": 98.705
+        },
+        "generatorMs": {
+          "p50": 1.372,
+          "p95": 2.352,
+          "p99": 2.806,
+          "max": 3.9
+        },
+        "providerLagMs": {
+          "p50": 1.078,
+          "p95": 1.894,
+          "p99": 2.183,
+          "max": 2.493
+        },
+        "providerUtilization": {
+          "primary": 0.46937
+        },
+        "cpuCores": {
+          "runtime": 0.63017,
+          "redis": 0.11805,
+          "nginx": 0.06512
+        },
+        "redisOps": 5988.352,
+        "hostCores": 0.15504,
+        "groups": {
+          "normal": {
+            "ttftP95": 183.629,
+            "providerP95": 131.926,
+            "complete": 10770,
+            "offered": 10770
+          }
+        }
+      }
+    },
+    "arrival-32-120": {
+      "statuses": {
+        "saturated": 3
+      },
+      "usable": 3,
+      "observations": 3,
+      "qpsRuns": [
+        73.0667,
+        73.6333,
+        70.4667
+      ],
+      "median": {
+        "qps": 73.0667,
+        "ssePerSec": 657.6,
+        "deltasPerSec": 292.27,
+        "bodyBytesPerSec": 74820.27,
+        "encodedBytesPerSec": 155412.8,
+        "cpuMillisPerSuccess": 16.1678,
+        "redisPerSuccess": 142.071,
+        "redisPerProviderSecond": 561.0867,
+        "cpuMillisPerThousandEvents": 1796.4237,
+        "cpuMillisPerMiB": 16555.8417,
+        "ttftMs": {
+          "p50": 353.756,
+          "p95": 624.087,
+          "p99": 1746.088,
+          "max": 4961.865
+        },
+        "toProviderMs": {
+          "p50": 300.518,
+          "p95": 571.026,
+          "p99": 1691.753,
+          "max": 4908.061
+        },
+        "e2eMs": {
+          "p50": 620.576,
+          "p95": 910.455,
+          "p99": 2012.798,
+          "max": 5257.878
+        },
+        "firstDeliveryMs": {
+          "p50": 2.53,
+          "p95": 5.853,
+          "p99": 7.515,
+          "max": 20.072
+        },
+        "terminalMs": {
+          "p50": 60.643,
+          "p95": 115.96,
+          "p99": 130.603,
+          "max": 143.144
+        },
+        "generatorMs": {
+          "p50": 1.484,
+          "p95": 2.538,
+          "p99": 3.079,
+          "max": 54.419
+        },
+        "providerLagMs": {
+          "p50": 1.163,
+          "p95": 1.852,
+          "p99": 2.992,
+          "max": 6.69
+        },
+        "providerUtilization": {
+          "primary": 0.57816
+        },
+        "cpuCores": {
+          "runtime": 0.95662,
+          "redis": 0.16573,
+          "nginx": 0.10059
+        },
+        "redisOps": 10381.331,
+        "hostCores": 0.20982,
+        "groups": {
+          "normal": {
+            "ttftP95": 624.087,
+            "providerP95": 571.026,
+            "complete": 13043,
+            "offered": 15207
+          }
+        }
+      }
+    },
+    "short-64": {
+      "statuses": {
+        "measured": 3
+      },
+      "usable": 3,
+      "observations": 3,
+      "qpsRuns": [
+        143.7667,
+        147.5167,
+        151.1167
+      ],
+      "median": {
+        "qps": 147.5167,
+        "ssePerSec": 1327.65,
+        "deltasPerSec": 590.07,
+        "bodyBytesPerSec": 151057.07,
+        "encodedBytesPerSec": 313767.95,
+        "cpuMillisPerSuccess": 13.8296,
+        "redisPerSuccess": 93.2662,
+        "redisPerProviderSecond": 369.2999,
+        "cpuMillisPerThousandEvents": 1536.6173,
+        "cpuMillisPerMiB": 14161.465,
+        "ttftMs": {
+          "p50": 173.793,
+          "p95": 292.026,
+          "p99": 340.141,
+          "max": 453.73
+        },
+        "toProviderMs": {
+          "p50": 119.754,
+          "p95": 237.923,
+          "p99": 286.55,
+          "max": 401.292
+        },
+        "e2eMs": {
+          "p50": 424.448,
+          "p95": 550.581,
+          "p99": 595.188,
+          "max": 712.656
+        },
+        "firstDeliveryMs": {
+          "p50": 2.749,
+          "p95": 7.699,
+          "p99": 11.066,
+          "max": 19.227
+        },
+        "terminalMs": {
+          "p50": 48.803,
+          "p95": 105.477,
+          "p99": 122.536,
+          "max": 151.018
+        },
+        "generatorMs": {
+          "p50": 0.747,
+          "p95": 2.296,
+          "p99": 3.64,
+          "max": 9.454
+        },
+        "providerLagMs": {
+          "p50": 1.193,
+          "p95": 2.863,
+          "p99": 8.495,
+          "max": 51.082
+        },
+        "providerUtilization": {
+          "primary": 0.58211
+        },
+        "cpuCores": {
+          "runtime": 1.50565,
+          "redis": 0.18932,
+          "nginx": 0.20433
+        },
+        "redisOps": 13758.318,
+        "hostCores": 0.53444,
+        "groups": {
+          "normal": {
+            "ttftP95": 292.026,
+            "providerP95": 237.923,
+            "complete": 26548,
+            "offered": 26548
+          }
+        },
+        "scalingEfficiency": 1.0557
+      }
+    },
+    "standard-64": {
+      "statuses": {
+        "measured": 3
+      },
+      "usable": 3,
+      "observations": 3,
+      "qpsRuns": [
+        28.8,
+        28.8,
+        28.8
+      ],
+      "median": {
+        "qps": 28.8,
+        "ssePerSec": 1123.2,
+        "deltasPerSec": 979.2,
+        "bodyBytesPerSec": 250675.2,
+        "encodedBytesPerSec": 381830.4,
+        "cpuMillisPerSuccess": 45.4941,
+        "redisPerSuccess": 357.9743,
+        "redisPerProviderSecond": 179.1432,
+        "cpuMillisPerThousandEvents": 1166.5153,
+        "cpuMillisPerMiB": 5480.7007,
+        "ttftMs": {
+          "p50": 448.234,
+          "p95": 553.637,
+          "p99": 586.188,
+          "max": 605.382
+        },
+        "toProviderMs": {
+          "p50": 145.633,
+          "p95": 251.117,
+          "p99": 284.312,
+          "max": 303.652
+        },
+        "e2eMs": {
+          "p50": 2219.218,
+          "p95": 2299.138,
+          "p99": 2332.059,
+          "max": 2364.604
+        },
+        "firstDeliveryMs": {
+          "p50": 1.476,
+          "p95": 4.053,
+          "p99": 7.64,
+          "max": 12.159
+        },
+        "terminalMs": {
+          "p50": 61.119,
+          "p95": 124.307,
+          "p99": 134.778,
+          "max": 149.374
+        },
+        "generatorMs": {
+          "p50": 1.282,
+          "p95": 5.229,
+          "p99": 8.123,
+          "max": 13.825
+        },
+        "providerLagMs": {
+          "p50": 1.261,
+          "p95": 2.454,
+          "p99": 4.884,
+          "max": 7.498
+        },
+        "providerUtilization": {
+          "primary": 0.90044
+        },
+        "cpuCores": {
+          "runtime": 0.91104,
+          "redis": 0.09423,
+          "nginx": 0.13796
+        },
+        "redisOps": 10309.661,
+        "hostCores": 0.39994,
+        "groups": {
+          "normal": {
+            "ttftP95": 553.637,
+            "providerP95": 251.117,
+            "complete": 5184,
+            "offered": 5184
+          }
+        },
+        "scalingEfficiency": 1.0
+      }
+    },
+    "arrival-64-50": {
+      "statuses": {
+        "measured": 3
+      },
+      "usable": 3,
+      "observations": 3,
+      "qpsRuns": [
+        73.65,
+        73.7667,
+        73.8167
+      ],
+      "median": {
+        "qps": 73.7667,
+        "ssePerSec": 663.9,
+        "deltasPerSec": 295.07,
+        "bodyBytesPerSec": 75537.07,
+        "encodedBytesPerSec": 156901.7,
+        "cpuMillisPerSuccess": 11.3399,
+        "redisPerSuccess": 97.8346,
+        "redisPerProviderSecond": 389.9217,
+        "cpuMillisPerThousandEvents": 1259.9834,
+        "cpuMillisPerMiB": 11612.0071,
+        "ttftMs": {
+          "p50": 130.604,
+          "p95": 183.64,
+          "p99": 196.066,
+          "max": 208.901
+        },
+        "toProviderMs": {
+          "p50": 78.89,
+          "p95": 131.652,
+          "p99": 144.251,
+          "max": 154.677
+        },
+        "e2eMs": {
+          "p50": 373.272,
+          "p95": 453.511,
+          "p99": 457.076,
+          "max": 465.726
+        },
+        "firstDeliveryMs": {
+          "p50": 1.123,
+          "p95": 2.439,
+          "p99": 3.564,
+          "max": 6.959
+        },
+        "terminalMs": {
+          "p50": 44.356,
+          "p95": 81.506,
+          "p99": 90.007,
+          "max": 106.132
+        },
+        "generatorMs": {
+          "p50": 1.337,
+          "p95": 2.329,
+          "p99": 2.813,
+          "max": 4.008
+        },
+        "providerLagMs": {
+          "p50": 1.1,
+          "p95": 1.899,
+          "p99": 2.221,
+          "max": 2.898
+        },
+        "providerUtilization": {
+          "primary": 0.28925
+        },
+        "cpuCores": {
+          "runtime": 0.64484,
+          "redis": 0.10915,
+          "nginx": 0.07823
+        },
+        "redisOps": 7216.939,
+        "hostCores": 0.18831,
+        "groups": {
+          "normal": {
+            "ttftP95": 183.64,
+            "providerP95": 131.652,
+            "complete": 13278,
+            "offered": 13278
+          }
+        }
+      }
+    },
+    "arrival-64-85": {
+      "statuses": {
+        "measured": 3
+      },
+      "usable": 3,
+      "observations": 3,
+      "qpsRuns": [
+        125.4667,
+        125.3167,
+        125.3333
+      ],
+      "median": {
+        "qps": 125.3333,
+        "ssePerSec": 1128.0,
+        "deltasPerSec": 501.33,
+        "bodyBytesPerSec": 128341.33,
+        "encodedBytesPerSec": 266584.0,
+        "cpuMillisPerSuccess": 12.5165,
+        "redisPerSuccess": 95.1327,
+        "redisPerProviderSecond": 378.5954,
+        "cpuMillisPerThousandEvents": 1390.7279,
+        "cpuMillisPerMiB": 12816.9484,
+        "ttftMs": {
+          "p50": 134.114,
+          "p95": 187.928,
+          "p99": 199.621,
+          "max": 247.239
+        },
+        "toProviderMs": {
+          "p50": 81.53,
+          "p95": 135.109,
+          "p99": 146.655,
+          "max": 195.107
+        },
+        "e2eMs": {
+          "p50": 374.416,
+          "p95": 455.329,
+          "p99": 457.677,
+          "max": 497.421
+        },
+        "firstDeliveryMs": {
+          "p50": 1.758,
+          "p95": 3.166,
+          "p99": 4.103,
+          "max": 7.139
+        },
+        "terminalMs": {
+          "p50": 46.829,
+          "p95": 81.744,
+          "p99": 89.347,
+          "max": 106.814
+        },
+        "generatorMs": {
+          "p50": 1.424,
+          "p95": 2.39,
+          "p99": 2.857,
+          "max": 3.678
+        },
+        "providerLagMs": {
+          "p50": 1.132,
+          "p95": 1.949,
+          "p99": 3.313,
+          "max": 33.064
+        },
+        "providerUtilization": {
+          "primary": 0.49209
+        },
+        "cpuCores": {
+          "runtime": 1.21684,
+          "redis": 0.20956,
+          "nginx": 0.14444
+        },
+        "redisOps": 11923.29,
+        "hostCores": 0.35357,
+        "groups": {
+          "normal": {
+            "ttftP95": 187.928,
+            "providerP95": 135.109,
+            "complete": 22572,
+            "offered": 22572
+          }
+        }
+      }
+    },
+    "arrival-64-120": {
+      "statuses": {
+        "saturated": 3
+      },
+      "usable": 3,
+      "observations": 3,
+      "qpsRuns": [
+        148.1,
+        147.85,
+        146.6
+      ],
+      "median": {
+        "qps": 147.85,
+        "ssePerSec": 1330.65,
+        "deltasPerSec": 591.4,
+        "bodyBytesPerSec": 151398.4,
+        "encodedBytesPerSec": 314476.95,
+        "cpuMillisPerSuccess": 16.6321,
+        "redisPerSuccess": 94.9963,
+        "redisPerProviderSecond": 377.5516,
+        "cpuMillisPerThousandEvents": 1848.0141,
+        "cpuMillisPerMiB": 17031.2982,
+        "ttftMs": {
+          "p50": 141.572,
+          "p95": 204.879,
+          "p99": 283.004,
+          "max": 645.869
+        },
+        "toProviderMs": {
+          "p50": 88.045,
+          "p95": 150.39,
+          "p99": 229.238,
+          "max": 594.297
+        },
+        "e2eMs": {
+          "p50": 381.762,
+          "p95": 464.184,
+          "p99": 543.866,
+          "max": 916.298
+        },
+        "firstDeliveryMs": {
+          "p50": 2.887,
+          "p95": 5.649,
+          "p99": 7.357,
+          "max": 67.597
+        },
+        "terminalMs": {
+          "p50": 48.311,
+          "p95": 82.583,
+          "p99": 91.82,
+          "max": 115.642
+        },
+        "generatorMs": {
+          "p50": 1.597,
+          "p95": 2.586,
+          "p99": 3.214,
+          "max": 70.222
+        },
+        "providerLagMs": {
+          "p50": 1.202,
+          "p95": 2.172,
+          "p99": 4.292,
+          "max": 40.749
+        },
+        "providerUtilization": {
+          "primary": 0.58115
+        },
+        "cpuCores": {
+          "runtime": 1.91836,
+          "redis": 0.28828,
+          "nginx": 0.23565
+        },
+        "redisOps": 14043.319,
+        "hostCores": 0.5407,
+        "groups": {
+          "normal": {
+            "ttftP95": 204.879,
+            "providerP95": 150.39,
+            "complete": 26541,
+            "offered": 31863
+          }
+        }
+      }
+    },
+    "context-4": {
+      "statuses": {
+        "measured": 3
+      },
+      "usable": 3,
+      "observations": 3,
+      "qpsRuns": [
+        10.8,
+        10.8,
+        10.8
+      ],
+      "median": {
+        "qps": 10.8,
+        "ssePerSec": 421.2,
+        "deltasPerSec": 367.2,
+        "bodyBytesPerSec": 94003.2,
+        "encodedBytesPerSec": 143186.4,
+        "cpuMillisPerSuccess": 55.5241,
+        "redisPerSuccess": 368.2176,
+        "redisPerProviderSecond": 182.5521,
+        "cpuMillisPerThousandEvents": 1423.6942,
+        "cpuMillisPerMiB": 6689.0179,
+        "ttftMs": {
+          "p50": 433.47,
+          "p95": 496.087,
+          "p99": 504.705,
+          "max": 506.99
+        },
+        "toProviderMs": {
+          "p50": 130.551,
+          "p95": 193.236,
+          "p99": 201.82,
+          "max": 204.478
+        },
+        "e2eMs": {
+          "p50": 2193.085,
+          "p95": 2290.813,
+          "p99": 2311.273,
+          "max": 2319.886
+        },
+        "firstDeliveryMs": {
+          "p50": 1.531,
+          "p95": 4.167,
+          "p99": 4.911,
+          "max": 6.639
+        },
+        "terminalMs": {
+          "p50": 72.966,
+          "p95": 118.935,
+          "p99": 142.632,
+          "max": 148.215
+        },
+        "generatorMs": {
+          "p50": 1.477,
+          "p95": 4.958,
+          "p99": 7.792,
+          "max": 10.793
+        },
+        "providerLagMs": {
+          "p50": 1.579,
+          "p95": 2.606,
+          "p99": 3.258,
+          "max": 4.869
+        },
+        "providerUtilization": {
+          "primary": 0.68076
+        },
+        "cpuCores": {
+          "runtime": 0.42528,
+          "redis": 0.05109,
+          "nginx": 0.05756
+        },
+        "redisOps": 3976.75,
+        "hostCores": 0.17438,
+        "groups": {
+          "normal": {
+            "ttftP95": 496.087,
+            "providerP95": 193.236,
+            "complete": 1944,
+            "offered": 1944
+          }
+        }
+      }
+    },
+    "context-32": {
+      "statuses": {
+        "measured": 3
+      },
+      "usable": 3,
+      "observations": 3,
+      "qpsRuns": [
+        11.2,
+        10.8,
+        10.8
+      ],
+      "median": {
+        "qps": 10.8,
+        "ssePerSec": 421.2,
+        "deltasPerSec": 367.2,
+        "bodyBytesPerSec": 94003.2,
+        "encodedBytesPerSec": 143186.4,
+        "cpuMillisPerSuccess": 51.7444,
+        "redisPerSuccess": 369.8239,
+        "redisPerProviderSecond": 183.4677,
+        "cpuMillisPerThousandEvents": 1326.7806,
+        "cpuMillisPerMiB": 6233.6837,
+        "ttftMs": {
+          "p50": 429.033,
+          "p95": 493.709,
+          "p99": 515.762,
+          "max": 519.115
+        },
+        "toProviderMs": {
+          "p50": 127.216,
+          "p95": 191.567,
+          "p99": 214.181,
+          "max": 217.415
+        },
+        "e2eMs": {
+          "p50": 2182.378,
+          "p95": 2292.071,
+          "p99": 2309.417,
+          "max": 2315.187
+        },
+        "firstDeliveryMs": {
+          "p50": 1.089,
+          "p95": 3.483,
+          "p99": 5.035,
+          "max": 6.408
+        },
+        "terminalMs": {
+          "p50": 60.125,
+          "p95": 121.346,
+          "p99": 130.681,
+          "max": 140.968
+        },
+        "generatorMs": {
+          "p50": 1.527,
+          "p95": 6.111,
+          "p99": 8.691,
+          "max": 11.403
+        },
+        "providerLagMs": {
+          "p50": 1.383,
+          "p95": 2.405,
+          "p99": 3.165,
+          "max": 3.526
+        },
+        "providerUtilization": {
+          "primary": 0.68312
+        },
+        "cpuCores": {
+          "runtime": 0.39939,
+          "redis": 0.04869,
+          "nginx": 0.05654
+        },
+        "redisOps": 4011.603,
+        "hostCores": 0.16135,
+        "groups": {
+          "normal": {
+            "ttftP95": 493.709,
+            "providerP95": 191.567,
+            "complete": 1968,
+            "offered": 1968
+          }
+        }
+      }
+    },
+    "context-128": {
+      "statuses": {
+        "measured": 3
+      },
+      "usable": 3,
+      "observations": 3,
+      "qpsRuns": [
+        11.2,
+        11.2,
+        11.2
+      ],
+      "median": {
+        "qps": 11.2,
+        "ssePerSec": 436.8,
+        "deltasPerSec": 380.8,
+        "bodyBytesPerSec": 97484.8,
+        "encodedBytesPerSec": 148489.6,
+        "cpuMillisPerSuccess": 48.5795,
+        "redisPerSuccess": 363.8696,
+        "redisPerProviderSecond": 186.0315,
+        "cpuMillisPerThousandEvents": 1245.6273,
+        "cpuMillisPerMiB": 5852.3966,
+        "ttftMs": {
+          "p50": 430.552,
+          "p95": 496.732,
+          "p99": 510.301,
+          "max": 522.313
+        },
+        "toProviderMs": {
+          "p50": 128.341,
+          "p95": 195.325,
+          "p99": 208.914,
+          "max": 221.286
+        },
+        "e2eMs": {
+          "p50": 2182.463,
+          "p95": 2289.154,
+          "p99": 2308.596,
+          "max": 2317.144
+        },
+        "firstDeliveryMs": {
+          "p50": 0.916,
+          "p95": 2.791,
+          "p99": 3.697,
+          "max": 5.15
+        },
+        "terminalMs": {
+          "p50": 51.358,
+          "p95": 116.069,
+          "p99": 133.32,
+          "max": 136.595
+        },
+        "generatorMs": {
+          "p50": 1.374,
+          "p95": 4.392,
+          "p99": 8.246,
+          "max": 12.964
+        },
+        "providerLagMs": {
+          "p50": 1.211,
+          "p95": 1.617,
+          "p99": 2.359,
+          "max": 2.532
+        },
+        "providerUtilization": {
+          "primary": 0.68458
+        },
+        "cpuCores": {
+          "runtime": 0.38015,
+          "redis": 0.04462,
+          "nginx": 0.05182
+        },
+        "redisOps": 4075.339,
+        "hostCores": 0.16511,
+        "groups": {
+          "normal": {
+            "ttftP95": 496.732,
+            "providerP95": 195.325,
+            "complete": 2016,
+            "offered": 2016
+          }
+        }
+      }
+    },
+    "context-240": {
+      "statuses": {
+        "measured": 3
+      },
+      "usable": 3,
+      "observations": 3,
+      "qpsRuns": [
+        10.8,
+        10.8,
+        10.8
+      ],
+      "median": {
+        "qps": 10.8,
+        "ssePerSec": 421.2,
+        "deltasPerSec": 367.2,
+        "bodyBytesPerSec": 94003.2,
+        "encodedBytesPerSec": 143186.4,
+        "cpuMillisPerSuccess": 52.4796,
+        "redisPerSuccess": 378.1621,
+        "redisPerProviderSecond": 187.5097,
+        "cpuMillisPerThousandEvents": 1345.6315,
+        "cpuMillisPerMiB": 6322.2519,
+        "ttftMs": {
+          "p50": 446.095,
+          "p95": 506.393,
+          "p99": 538.524,
+          "max": 551.053
+        },
+        "toProviderMs": {
+          "p50": 144.193,
+          "p95": 205.163,
+          "p99": 236.906,
+          "max": 249.684
+        },
+        "e2eMs": {
+          "p50": 2192.506,
+          "p95": 2288.488,
+          "p99": 2312.513,
+          "max": 2318.91
+        },
+        "firstDeliveryMs": {
+          "p50": 0.894,
+          "p95": 1.806,
+          "p99": 3.099,
+          "max": 4.083
+        },
+        "terminalMs": {
+          "p50": 53.514,
+          "p95": 114.26,
+          "p99": 125.897,
+          "max": 139.102
+        },
+        "generatorMs": {
+          "p50": 1.837,
+          "p95": 5.74,
+          "p99": 9.145,
+          "max": 13.572
+        },
+        "providerLagMs": {
+          "p50": 1.198,
+          "p95": 1.612,
+          "p99": 2.325,
+          "max": 2.569
+        },
+        "providerUtilization": {
+          "primary": 0.68066
+        },
+        "cpuCores": {
+          "runtime": 0.39676,
+          "redis": 0.04659,
+          "nginx": 0.05605
+        },
+        "redisOps": 4084.151,
+        "hostCores": 0.17002,
+        "groups": {
+          "normal": {
+            "ttftP95": 506.393,
+            "providerP95": 205.163,
+            "complete": 1944,
+            "offered": 1944
+          }
+        }
+      }
+    },
+    "streaming-low-frequency": {
+      "statuses": {
+        "measured": 3
+      },
+      "usable": 3,
+      "observations": 3,
+      "qpsRuns": [
+        10.8,
+        10.8,
+        10.8
+      ],
+      "median": {
+        "qps": 10.8,
+        "ssePerSec": 140.4,
+        "deltasPerSec": 86.4,
+        "bodyBytesPerSec": 88473.6,
+        "encodedBytesPerSec": 105354.0,
+        "cpuMillisPerSuccess": 29.3657,
+        "redisPerSuccess": 367.1689,
+        "redisPerProviderSecond": 182.7513,
+        "cpuMillisPerThousandEvents": 2258.9031,
+        "cpuMillisPerMiB": 3758.8148,
+        "ttftMs": {
+          "p50": 442.135,
+          "p95": 504.074,
+          "p99": 526.644,
+          "max": 530.914
+        },
+        "toProviderMs": {
+          "p50": 139.764,
+          "p95": 201.866,
+          "p99": 224.848,
+          "max": 229.717
+        },
+        "e2eMs": {
+          "p50": 2194.841,
+          "p95": 2291.592,
+          "p99": 2305.981,
+          "max": 2322.536
+        },
+        "firstDeliveryMs": {
+          "p50": 1.248,
+          "p95": 4.031,
+          "p99": 5.262,
+          "max": 5.82
+        },
+        "terminalMs": {
+          "p50": 67.157,
+          "p95": 124.756,
+          "p99": 135.274,
+          "max": 140.273
+        },
+        "generatorMs": {
+          "p50": 1.61,
+          "p95": 6.331,
+          "p99": 8.79,
+          "max": 11.263
+        },
+        "providerLagMs": {
+          "p50": 1.193,
+          "p95": 1.775,
+          "p99": 2.477,
+          "max": 3.349
+        },
+        "providerUtilization": {
+          "primary": 0.67807
+        },
+        "cpuCores": {
+          "runtime": 0.25458,
+          "redis": 0.05183,
+          "nginx": 0.02302
+        },
+        "redisOps": 3965.424,
+        "hostCores": 0.06211,
+        "groups": {
+          "normal": {
+            "ttftP95": 504.074,
+            "providerP95": 201.866,
+            "complete": 1944,
+            "offered": 1944
+          }
+        }
+      }
+    },
+    "streaming-medium-frequency": {
+      "statuses": {
+        "measured": 3
+      },
+      "usable": 3,
+      "observations": 3,
+      "qpsRuns": [
+        11.2,
+        11.2,
+        10.8
+      ],
+      "median": {
+        "qps": 11.2,
+        "ssePerSec": 414.4,
+        "deltasPerSec": 358.4,
+        "bodyBytesPerSec": 91750.4,
+        "encodedBytesPerSec": 140179.2,
+        "cpuMillisPerSuccess": 42.0375,
+        "redisPerSuccess": 358.4073,
+        "redisPerProviderSecond": 182.8382,
+        "cpuMillisPerThousandEvents": 1136.1486,
+        "cpuMillisPerMiB": 5380.8,
+        "ttftMs": {
+          "p50": 418.643,
+          "p95": 484.302,
+          "p99": 491.345,
+          "max": 496.451
+        },
+        "toProviderMs": {
+          "p50": 115.455,
+          "p95": 182.804,
+          "p99": 189.967,
+          "max": 194.831
+        },
+        "e2eMs": {
+          "p50": 2181.522,
+          "p95": 2282.306,
+          "p99": 2314.063,
+          "max": 2320.21
+        },
+        "firstDeliveryMs": {
+          "p50": 1.055,
+          "p95": 3.485,
+          "p99": 4.912,
+          "max": 6.485
+        },
+        "terminalMs": {
+          "p50": 62.566,
+          "p95": 128.618,
+          "p99": 135.998,
+          "max": 143.251
+        },
+        "generatorMs": {
+          "p50": 1.419,
+          "p95": 5.552,
+          "p99": 8.929,
+          "max": 12.445
+        },
+        "providerLagMs": {
+          "p50": 1.363,
+          "p95": 2.202,
+          "p99": 2.982,
+          "max": 3.441
+        },
+        "providerUtilization": {
+          "primary": 0.68392
+        },
+        "cpuCores": {
+          "runtime": 0.32843,
+          "redis": 0.04814,
+          "nginx": 0.0518
+        },
+        "redisOps": 4012.732,
+        "hostCores": 0.13781,
+        "groups": {
+          "normal": {
+            "ttftP95": 484.302,
+            "providerP95": 182.804,
+            "complete": 1992,
+            "offered": 1992
+          }
+        }
+      }
+    },
+    "streaming-high-frequency": {
+      "statuses": {
+        "measured": 3
+      },
+      "usable": 3,
+      "observations": 3,
+      "qpsRuns": [
+        11.2,
+        11.2,
+        11.2
+      ],
+      "median": {
+        "qps": 11.2,
+        "ssePerSec": 1489.6,
+        "deltasPerSec": 1433.6,
+        "bodyBytesPerSec": 91750.4,
+        "encodedBytesPerSec": 263838.4,
+        "cpuMillisPerSuccess": 92.3393,
+        "redisPerSuccess": 361.4078,
+        "redisPerProviderSecond": 184.4684,
+        "cpuMillisPerThousandEvents": 694.2803,
+        "cpuMillisPerMiB": 11819.4286,
+        "ttftMs": {
+          "p50": 414.529,
+          "p95": 465.975,
+          "p99": 496.351,
+          "max": 502.473
+        },
+        "toProviderMs": {
+          "p50": 112.686,
+          "p95": 164.759,
+          "p99": 194.627,
+          "max": 200.601
+        },
+        "e2eMs": {
+          "p50": 2175.468,
+          "p95": 2268.725,
+          "p99": 2282.358,
+          "max": 2290.406
+        },
+        "firstDeliveryMs": {
+          "p50": 1.016,
+          "p95": 3.278,
+          "p99": 4.748,
+          "max": 6.289
+        },
+        "terminalMs": {
+          "p50": 66.732,
+          "p95": 120.81,
+          "p99": 132.873,
+          "max": 141.929
+        },
+        "generatorMs": {
+          "p50": 1.279,
+          "p95": 4.777,
+          "p99": 7.653,
+          "max": 10.818
+        },
+        "providerLagMs": {
+          "p50": 1.272,
+          "p95": 2.408,
+          "p99": 3.498,
+          "max": 4.641
+        },
+        "providerUtilization": {
+          "primary": 0.68544
+        },
+        "cpuCores": {
+          "runtime": 0.63647,
+          "redis": 0.05375,
+          "nginx": 0.14443
+        },
+        "redisOps": 4047.767,
+        "hostCores": 0.39773,
+        "groups": {
+          "normal": {
+            "ttftP95": 465.975,
+            "providerP95": 164.759,
+            "complete": 2016,
+            "offered": 2016
+          }
+        }
+      }
+    },
+    "hold-2-1": {
+      "statuses": {
+        "measured": 3
+      },
+      "usable": 3,
+      "observations": 3,
+      "qpsRuns": [
+        11.0,
+        10.9917,
+        11.0
+      ],
+      "median": {
+        "qps": 11.0,
+        "ssePerSec": 77.0,
+        "deltasPerSec": 22.0,
+        "bodyBytesPerSec": 5632.0,
+        "encodedBytesPerSec": 15235.0,
+        "cpuMillisPerSuccess": 24.181,
+        "redisPerSuccess": 360.4387,
+        "redisPerProviderSecond": 181.9559,
+        "cpuMillisPerThousandEvents": 3454.51,
+        "cpuMillisPerMiB": 49522.812,
+        "ttftMs": {
+          "p50": 632.747,
+          "p95": 691.491,
+          "p99": 709.994,
+          "max": 721.032
+        },
+        "toProviderMs": {
+          "p50": 130.625,
+          "p95": 187.838,
+          "p99": 204.164,
+          "max": 215.669
+        },
+        "e2eMs": {
+          "p50": 2189.412,
+          "p95": 2290.048,
+          "p99": 2309.296,
+          "max": 2323.066
+        },
+        "firstDeliveryMs": {
+          "p50": 1.127,
+          "p95": 3.896,
+          "p99": 5.292,
+          "max": 6.994
+        },
+        "terminalMs": {
+          "p50": 71.037,
+          "p95": 127.771,
+          "p99": 145.261,
+          "max": 159.216
+        },
+        "generatorMs": {
+          "p50": 1.592,
+          "p95": 6.113,
+          "p99": 8.997,
+          "max": 12.414
+        },
+        "providerLagMs": {
+          "p50": 0.987,
+          "p95": 1.946,
+          "p99": 2.68,
+          "max": 3.243
+        },
+        "providerUtilization": {
+          "primary": 0.68045
+        },
+        "cpuCores": {
+          "runtime": 0.22771,
+          "redis": 0.05226,
+          "nginx": 0.01472
+        },
+        "redisOps": 3961.834,
+        "hostCores": 0.03808,
+        "groups": {
+          "normal": {
+            "ttftP95": 691.491,
+            "providerP95": 187.838,
+            "complete": 3959,
+            "offered": 3959
+          }
+        }
+      }
+    },
+    "hold-2-20": {
+      "statuses": {
+        "measured": 3
+      },
+      "usable": 3,
+      "observations": 3,
+      "qpsRuns": [
+        11.0,
+        11.0,
+        10.8
+      ],
+      "median": {
+        "qps": 11.0,
+        "ssePerSec": 385.0,
+        "deltasPerSec": 330.0,
+        "bodyBytesPerSec": 84480.0,
+        "encodedBytesPerSec": 129514.0,
+        "cpuMillisPerSuccess": 42.7764,
+        "redisPerSuccess": 363.151,
+        "redisPerProviderSecond": 182.6683,
+        "cpuMillisPerThousandEvents": 1222.1818,
+        "cpuMillisPerMiB": 5840.3995,
+        "ttftMs": {
+          "p50": 629.759,
+          "p95": 685.619,
+          "p99": 709.368,
+          "max": 718.702
+        },
+        "toProviderMs": {
+          "p50": 127.498,
+          "p95": 182.86,
+          "p99": 206.199,
+          "max": 216.58
+        },
+        "e2eMs": {
+          "p50": 2185.603,
+          "p95": 2292.658,
+          "p99": 2313.024,
+          "max": 2324.819
+        },
+        "firstDeliveryMs": {
+          "p50": 1.087,
+          "p95": 3.557,
+          "p99": 5.61,
+          "max": 8.045
+        },
+        "terminalMs": {
+          "p50": 65.866,
+          "p95": 129.392,
+          "p99": 142.436,
+          "max": 146.372
+        },
+        "generatorMs": {
+          "p50": 1.647,
+          "p95": 6.288,
+          "p99": 8.677,
+          "max": 11.044
+        },
+        "providerLagMs": {
+          "p50": 1.398,
+          "p95": 2.293,
+          "p99": 2.746,
+          "max": 4.388
+        },
+        "providerUtilization": {
+          "primary": 0.68129
+        },
+        "cpuCores": {
+          "runtime": 0.32978,
+          "redis": 0.04963,
+          "nginx": 0.05196
+        },
+        "redisOps": 3989.503,
+        "hostCores": 0.13799,
+        "groups": {
+          "normal": {
+            "ttftP95": 685.619,
+            "providerP95": 182.86,
+            "complete": 3936,
+            "offered": 3936
+          }
+        }
+      }
+    },
+    "hold-10-1": {
+      "statuses": {
+        "measured": 3
+      },
+      "usable": 3,
+      "observations": 3,
+      "qpsRuns": [
+        2.4,
+        2.4,
+        2.4
+      ],
+      "median": {
+        "qps": 2.4,
+        "ssePerSec": 36.0,
+        "deltasPerSec": 24.0,
+        "bodyBytesPerSec": 6144.0,
+        "encodedBytesPerSec": 10449.6,
+        "cpuMillisPerSuccess": 82.8208,
+        "redisPerSuccess": 1547.6837,
+        "redisPerProviderSecond": 158.1468,
+        "cpuMillisPerThousandEvents": 5521.3889,
+        "cpuMillisPerMiB": 33923.4133,
+        "ttftMs": {
+          "p50": 639.762,
+          "p95": 707.659,
+          "p99": 719.578,
+          "max": 720.273
+        },
+        "toProviderMs": {
+          "p50": 138.104,
+          "p95": 205.61,
+          "p99": 217.897,
+          "max": 218.67
+        },
+        "e2eMs": {
+          "p50": 10182.491,
+          "p95": 10283.348,
+          "p99": 10296.758,
+          "max": 10302.76
+        },
+        "firstDeliveryMs": {
+          "p50": 1.008,
+          "p95": 3.132,
+          "p99": 4.376,
+          "max": 5.121
+        },
+        "terminalMs": {
+          "p50": 64.35,
+          "p95": 141.757,
+          "p99": 150.698,
+          "max": 152.121
+        },
+        "generatorMs": {
+          "p50": 1.638,
+          "p95": 6.949,
+          "p99": 9.601,
+          "max": 11.994
+        },
+        "providerLagMs": {
+          "p50": 1.277,
+          "p95": 2.298,
+          "p99": 2.766,
+          "max": 2.785
+        },
+        "providerUtilization": {
+          "primary": 0.73492
+        },
+        "cpuCores": {
+          "runtime": 0.18249,
+          "redis": 0.04638,
+          "nginx": 0.00562
+        },
+        "redisOps": 3714.441,
+        "hostCores": 0.01628,
+        "groups": {
+          "normal": {
+            "ttftP95": 707.659,
+            "providerP95": 205.61,
+            "complete": 864,
+            "offered": 864
+          }
+        }
+      }
+    },
+    "hold-10-20": {
+      "statuses": {
+        "measured": 3
+      },
+      "usable": 3,
+      "observations": 3,
+      "qpsRuns": [
+        2.4,
+        2.4,
+        2.4
+      ],
+      "median": {
+        "qps": 2.4,
+        "ssePerSec": 468.0,
+        "deltasPerSec": 456.0,
+        "bodyBytesPerSec": 116736.0,
+        "encodedBytesPerSec": 170724.0,
+        "cpuMillisPerSuccess": 187.7292,
+        "redisPerSuccess": 1574.1996,
+        "redisPerProviderSecond": 160.3337,
+        "cpuMillisPerThousandEvents": 962.7137,
+        "cpuMillisPerMiB": 4047.0456,
+        "ttftMs": {
+          "p50": 626.857,
+          "p95": 689.316,
+          "p99": 698.73,
+          "max": 722.322
+        },
+        "toProviderMs": {
+          "p50": 123.868,
+          "p95": 187.362,
+          "p99": 197.372,
+          "max": 217.546
+        },
+        "e2eMs": {
+          "p50": 10180.096,
+          "p95": 10303.625,
+          "p99": 10309.709,
+          "max": 10314.97
+        },
+        "firstDeliveryMs": {
+          "p50": 0.948,
+          "p95": 3.839,
+          "p99": 5.391,
+          "max": 6.006
+        },
+        "terminalMs": {
+          "p50": 55.005,
+          "p95": 119.207,
+          "p99": 127.868,
+          "max": 128.497
+        },
+        "generatorMs": {
+          "p50": 1.584,
+          "p95": 6.184,
+          "p99": 8.902,
+          "max": 10.04
+        },
+        "providerLagMs": {
+          "p50": 1.532,
+          "p95": 2.376,
+          "p99": 3.51,
+          "max": 3.934
+        },
+        "providerUtilization": {
+          "primary": 0.73661
+        },
+        "cpuCores": {
+          "runtime": 0.30582,
+          "redis": 0.03775,
+          "nginx": 0.0523
+        },
+        "redisOps": 3778.079,
+        "hostCores": 0.14488,
+        "groups": {
+          "normal": {
+            "ttftP95": 689.316,
+            "providerP95": 187.362,
+            "complete": 864,
+            "offered": 864
+          }
+        }
+      }
+    },
+    "hold-30-1": {
+      "statuses": {
+        "measured": 3
+      },
+      "usable": 3,
+      "observations": 3,
+      "qpsRuns": [
+        0.8,
+        0.8,
+        0.8
+      ],
+      "median": {
+        "qps": 0.8,
+        "ssePerSec": 28.0,
+        "deltasPerSec": 24.0,
+        "bodyBytesPerSec": 6144.0,
+        "encodedBytesPerSec": 9419.2,
+        "cpuMillisPerSuccess": 224.775,
+        "redisPerSuccess": 4588.9425,
+        "redisPerProviderSecond": 154.2202,
+        "cpuMillisPerThousandEvents": 6422.1429,
+        "cpuMillisPerMiB": 30689.28,
+        "ttftMs": {
+          "p50": 633.264,
+          "p95": 674.083,
+          "p99": 677.399,
+          "max": 677.399
+        },
+        "toProviderMs": {
+          "p50": 131.544,
+          "p95": 171.29,
+          "p99": 175.624,
+          "max": 175.624
+        },
+        "e2eMs": {
+          "p50": 30242.103,
+          "p95": 30274.472,
+          "p99": 30276.654,
+          "max": 30276.654
+        },
+        "firstDeliveryMs": {
+          "p50": 0.983,
+          "p95": 2.486,
+          "p99": 2.999,
+          "max": 2.999
+        },
+        "terminalMs": {
+          "p50": 99.135,
+          "p95": 121.659,
+          "p99": 134.699,
+          "max": 134.699
+        },
+        "generatorMs": {
+          "p50": 2.045,
+          "p95": 6.538,
+          "p99": 8.701,
+          "max": 8.701
+        },
+        "providerLagMs": {
+          "p50": 1.329,
+          "p95": 2.377,
+          "p99": 2.621,
+          "max": 2.621
+        },
+        "providerUtilization": {
+          "primary": 0.74465
+        },
+        "cpuCores": {
+          "runtime": 0.16883,
+          "redis": 0.04418,
+          "nginx": 0.00344
+        },
+        "redisOps": 3671.154,
+        "hostCores": 0.01099,
+        "groups": {
+          "normal": {
+            "ttftP95": 674.083,
+            "providerP95": 171.29,
+            "complete": 288,
+            "offered": 288
+          }
+        }
+      }
+    },
+    "hold-30-20": {
+      "statuses": {
+        "measured": 3
+      },
+      "usable": 3,
+      "observations": 3,
+      "qpsRuns": [
+        0.8,
+        0.8,
+        0.8
+      ],
+      "median": {
+        "qps": 0.8,
+        "ssePerSec": 476.0,
+        "deltasPerSec": 472.0,
+        "bodyBytesPerSec": 120832.0,
+        "encodedBytesPerSec": 175628.0,
+        "cpuMillisPerSuccess": 606.8375,
+        "redisPerSuccess": 4622.8912,
+        "redisPerProviderSecond": 155.2933,
+        "cpuMillisPerThousandEvents": 1019.895,
+        "cpuMillisPerMiB": 4212.8922,
+        "ttftMs": {
+          "p50": 614.308,
+          "p95": 664.0,
+          "p99": 672.509,
+          "max": 672.509
+        },
+        "toProviderMs": {
+          "p50": 112.464,
+          "p95": 162.476,
+          "p99": 171.513,
+          "max": 171.513
+        },
+        "e2eMs": {
+          "p50": 30194.852,
+          "p95": 30241.671,
+          "p99": 30244.362,
+          "max": 30244.362
+        },
+        "firstDeliveryMs": {
+          "p50": 1.349,
+          "p95": 2.711,
+          "p99": 4.29,
+          "max": 4.29
+        },
+        "terminalMs": {
+          "p50": 95.319,
+          "p95": 113.37,
+          "p99": 122.203,
+          "max": 122.203
+        },
+        "generatorMs": {
+          "p50": 1.524,
+          "p95": 7.25,
+          "p99": 9.183,
+          "max": 9.183
+        },
+        "providerLagMs": {
+          "p50": 1.937,
+          "p95": 3.559,
+          "p99": 3.702,
+          "max": 3.702
+        },
+        "providerUtilization": {
+          "primary": 0.74522
+        },
+        "cpuCores": {
+          "runtime": 0.32306,
+          "redis": 0.04236,
+          "nginx": 0.06127
+        },
+        "redisOps": 3698.313,
+        "hostCores": 0.16241,
+        "groups": {
+          "normal": {
+            "ttftP95": 664.0,
+            "providerP95": 162.476,
+            "complete": 288,
+            "offered": 288
+          }
+        }
+      }
+    },
+    "shared-0": {
+      "statuses": {
+        "measured": 3
+      },
+      "usable": 3,
+      "observations": 3,
+      "qpsRuns": [
+        6.0,
+        6.0,
+        6.0
+      ],
+      "median": {
+        "qps": 6.0,
+        "ssePerSec": 54.0,
+        "deltasPerSec": 24.0,
+        "bodyBytesPerSec": 6144.0,
+        "encodedBytesPerSec": 12762.0,
+        "cpuMillisPerSuccess": 42.785,
+        "redisPerSuccess": 162.026,
+        "redisPerProviderSecond": 644.9687,
+        "cpuMillisPerThousandEvents": 4753.8889,
+        "cpuMillisPerMiB": 43811.84,
+        "ttftMs": {
+          "p50": 145.65,
+          "p95": 214.242,
+          "p99": 231.198,
+          "max": 248.371
+        },
+        "toProviderMs": {
+          "p50": 93.444,
+          "p95": 162.162,
+          "p99": 178.778,
+          "max": 195.567
+        },
+        "e2eMs": {
+          "p50": 418.343,
+          "p95": 502.896,
+          "p99": 507.719,
+          "max": 550.856
+        },
+        "firstDeliveryMs": {
+          "p50": 1.234,
+          "p95": 2.238,
+          "p99": 2.782,
+          "max": 3.092
+        },
+        "terminalMs": {
+          "p50": 60.383,
+          "p95": 106.072,
+          "p99": 116.792,
+          "max": 127.876
+        },
+        "generatorMs": {
+          "p50": 2.181,
+          "p95": 3.514,
+          "p99": 4.181,
+          "max": 5.192
+        },
+        "providerLagMs": {
+          "p50": 1.272,
+          "p95": 1.942,
+          "p99": 2.266,
+          "max": 2.452
+        },
+        "providerUtilization": {
+          "left": 0.08374,
+          "right": 0.12553
+        },
+        "cpuCores": {
+          "runtime": 0.21566,
+          "redis": 0.0399,
+          "nginx": 0.01007
+        },
+        "redisOps": 972.156,
+        "hostCores": 0.0449,
+        "groups": {
+          "A": {
+            "ttftP95": 218.654,
+            "providerP95": 166.939,
+            "complete": 1440,
+            "offered": 1440
+          },
+          "C": {
+            "ttftP95": 197.107,
+            "providerP95": 145.562,
+            "complete": 720,
+            "offered": 720
+          }
+        }
+      }
+    },
+    "shared-8": {
+      "statuses": {
+        "saturated": 2,
+        "measured": 1
+      },
+      "usable": 3,
+      "observations": 3,
+      "qpsRuns": [
+        6.7,
+        6.5667,
+        6.8
+      ],
+      "median": {
+        "qps": 6.7,
+        "ssePerSec": 209.1,
+        "deltasPerSec": 175.6,
+        "bodyBytesPerSec": 44953.6,
+        "encodedBytesPerSec": 69457.3,
+        "cpuMillisPerSuccess": 50.7302,
+        "redisPerSuccess": 333.4021,
+        "redisPerProviderSecond": 238.7618,
+        "cpuMillisPerThousandEvents": 1602.3569,
+        "cpuMillisPerMiB": 7794.1758,
+        "ttftMs": {
+          "p50": 139.667,
+          "p95": 609.13,
+          "p99": 657.842,
+          "max": 4949.246
+        },
+        "toProviderMs": {
+          "p50": 85.463,
+          "p95": 164.941,
+          "p99": 192.188,
+          "max": 4897.717
+        },
+        "e2eMs": {
+          "p50": 382.772,
+          "p95": 10155.847,
+          "p99": 10207.419,
+          "max": 10234.957
+        },
+        "firstDeliveryMs": {
+          "p50": 1.073,
+          "p95": 2.194,
+          "p99": 2.857,
+          "max": 3.924
+        },
+        "terminalMs": {
+          "p50": 53.681,
+          "p95": 101.539,
+          "p99": 115.971,
+          "max": 127.463
+        },
+        "generatorMs": {
+          "p50": 1.571,
+          "p95": 2.859,
+          "p99": 3.363,
+          "max": 5.149
+        },
+        "providerLagMs": {
+          "p50": 1.235,
+          "p95": 2.259,
+          "p99": 2.464,
+          "max": 2.62
+        },
+        "providerUtilization": {
+          "left": 0.69894,
+          "right": 0.2505
+        },
+        "cpuCores": {
+          "runtime": 0.25675,
+          "redis": 0.04377,
+          "nginx": 0.02552
+        },
+        "redisOps": 2233.794,
+        "hostCores": 0.07825,
+        "groups": {
+          "A": {
+            "ttftP95": 213.984,
+            "providerP95": 161.732,
+            "complete": 1440,
+            "offered": 1440
+          },
+          "B": {
+            "ttftP95": 655.681,
+            "providerP95": 154.2,
+            "complete": 288,
+            "offered": 288
+          },
+          "C": {
+            "ttftP95": 215.02,
+            "providerP95": 163.474,
+            "complete": 684,
+            "offered": 720
+          }
+        }
+      }
+    },
+    "shared-14": {
+      "statuses": {
+        "saturated": 3
+      },
+      "usable": 3,
+      "observations": 3,
+      "qpsRuns": [
+        5.4583,
+        5.4,
+        5.5083
+      ],
+      "median": {
+        "qps": 5.4583,
+        "ssePerSec": 309.52,
+        "deltasPerSec": 282.23,
+        "bodyBytesPerSec": 72251.73,
+        "encodedBytesPerSec": 108221.07,
+        "cpuMillisPerSuccess": 77.213,
+        "redisPerSuccess": 828.968,
+        "redisPerProviderSecond": 309.1909,
+        "cpuMillisPerThousandEvents": 1349.3528,
+        "cpuMillisPerMiB": 6056.1248,
+        "ttftMs": {
+          "p50": 255.015,
+          "p95": 3008.16,
+          "p99": 4658.508,
+          "max": 5049.465
+        },
+        "toProviderMs": {
+          "p50": 126.105,
+          "p95": 2928.623,
+          "p99": 4605.185,
+          "max": 4997.687
+        },
+        "e2eMs": {
+          "p50": 499.014,
+          "p95": 10249.519,
+          "p99": 11167.348,
+          "max": 12434.685
+        },
+        "firstDeliveryMs": {
+          "p50": 1.067,
+          "p95": 1.858,
+          "p99": 2.517,
+          "max": 3.272
+        },
+        "terminalMs": {
+          "p50": 51.632,
+          "p95": 108.806,
+          "p99": 126.942,
+          "max": 160.193
+        },
+        "generatorMs": {
+          "p50": 1.278,
+          "p95": 2.48,
+          "p99": 3.248,
+          "max": 4.201
+        },
+        "providerLagMs": {
+          "p50": 1.208,
+          "p95": 2.294,
+          "p99": 2.449,
+          "max": 2.698
+        },
+        "providerUtilization": {
+          "left": 0.93476,
+          "right": 0.86406
+        },
+        "cpuCores": {
+          "runtime": 0.32882,
+          "redis": 0.05161,
+          "nginx": 0.03165
+        },
+        "redisOps": 4536.873,
+        "hostCores": 0.08849,
+        "groups": {
+          "A": {
+            "ttftP95": 3395.411,
+            "providerP95": 3341.882,
+            "complete": 1004,
+            "offered": 1440
+          },
+          "B": {
+            "ttftP95": 1597.242,
+            "providerP95": 1095.275,
+            "complete": 504,
+            "offered": 504
+          },
+          "C": {
+            "ttftP95": 2764.191,
+            "providerP95": 2712.432,
+            "complete": 469,
+            "offered": 720
+          }
+        }
+      }
+    },
+    "reference": {
+      "statuses": {
+        "measured": 3
+      },
+      "usable": 3,
+      "observations": 3,
+      "qpsRuns": [
+        5.4,
+        5.4,
+        5.4
+      ],
+      "median": {
+        "qps": 5.4,
+        "ssePerSec": 210.6,
+        "deltasPerSec": 183.6,
+        "bodyBytesPerSec": 47001.6,
+        "encodedBytesPerSec": 71593.2,
+        "cpuMillisPerSuccess": 68.7444,
+        "redisPerSuccess": 395.4528,
+        "redisPerProviderSecond": 195.9733,
+        "cpuMillisPerThousandEvents": 1762.6781,
+        "cpuMillisPerMiB": 8281.6837,
+        "ttftMs": {
+          "p50": 432.744,
+          "p95": 496.058,
+          "p99": 526.627,
+          "max": 528.877
+        },
+        "toProviderMs": {
+          "p50": 130.496,
+          "p95": 194.448,
+          "p99": 225.009,
+          "max": 226.18
+        },
+        "e2eMs": {
+          "p50": 2187.516,
+          "p95": 2293.713,
+          "p99": 2296.679,
+          "max": 2301.247
+        },
+        "firstDeliveryMs": {
+          "p50": 1.414,
+          "p95": 2.983,
+          "p99": 3.829,
+          "max": 4.954
+        },
+        "terminalMs": {
+          "p50": 68.964,
+          "p95": 120.228,
+          "p99": 132.747,
+          "max": 136.347
+        },
+        "generatorMs": {
+          "p50": 1.012,
+          "p95": 3.121,
+          "p99": 4.422,
+          "max": 5.548
+        },
+        "providerLagMs": {
+          "p50": 1.436,
+          "p95": 1.995,
+          "p99": 2.565,
+          "max": 2.711
+        },
+        "providerUtilization": {
+          "primary": 0.681
+        },
+        "cpuCores": {
+          "runtime": 0.27863,
+          "redis": 0.03904,
+          "nginx": 0.02895
+        },
+        "redisOps": 2135.445,
+        "hostCores": 0.09259,
+        "groups": {
+          "normal": {
+            "ttftP95": 496.058,
+            "providerP95": 194.448,
+            "complete": 972,
+            "offered": 972
+          }
+        }
+      }
+    },
+    "slow": {
+      "statuses": {
+        "measured": 3
+      },
+      "usable": 3,
+      "observations": 3,
+      "qpsRuns": [
+        5.4,
+        5.4,
+        5.4
+      ],
+      "median": {
+        "qps": 5.4,
+        "ssePerSec": 210.6,
+        "deltasPerSec": 183.6,
+        "bodyBytesPerSec": 47001.6,
+        "encodedBytesPerSec": 71593.2,
+        "cpuMillisPerSuccess": 89.6611,
+        "redisPerSuccess": 445.1613,
+        "redisPerProviderSecond": 190.6205,
+        "cpuMillisPerThousandEvents": 2299.0028,
+        "cpuMillisPerMiB": 10801.5268,
+        "ttftMs": {
+          "p50": 421.634,
+          "p95": 477.759,
+          "p99": 492.619,
+          "max": 493.738
+        },
+        "toProviderMs": {
+          "p50": 125.714,
+          "p95": 176.168,
+          "p99": 190.866,
+          "max": 196.892
+        },
+        "e2eMs": {
+          "p50": 2187.464,
+          "p95": 2287.111,
+          "p99": 2300.551,
+          "max": 2304.855
+        },
+        "firstDeliveryMs": {
+          "p50": 1.058,
+          "p95": 2.69,
+          "p99": 3.771,
+          "max": 5.078
+        },
+        "terminalMs": {
+          "p50": 75.226,
+          "p95": 132.45,
+          "p99": 135.904,
+          "max": 139.721
+        },
+        "generatorMs": {
+          "p50": 1.115,
+          "p95": 3.283,
+          "p99": 5.033,
+          "max": 6.247
+        },
+        "providerLagMs": {
+          "p50": 1.394,
+          "p95": 2.38,
+          "p99": 3.63,
+          "max": 4.793
+        },
+        "providerUtilization": {
+          "primary": 0.78813
+        },
+        "cpuCores": {
+          "runtime": 0.32944,
+          "redis": 0.03867,
+          "nginx": 0.04249
+        },
+        "redisOps": 2403.871,
+        "hostCores": 0.15473,
+        "groups": {
+          "disturbance": {
+            "ttftP95": 261.776,
+            "providerP95": 159.939,
+            "complete": 0,
+            "offered": 36
+          },
+          "normal": {
+            "ttftP95": 477.759,
+            "providerP95": 176.168,
+            "complete": 972,
+            "offered": 972
+          }
+        }
+      }
+    },
+    "stall": {
+      "statuses": {
+        "measured": 3
+      },
+      "usable": 3,
+      "observations": 3,
+      "qpsRuns": [
+        5.6,
+        5.4,
+        5.4
+      ],
+      "median": {
+        "qps": 5.4,
+        "ssePerSec": 210.6,
+        "deltasPerSec": 183.6,
+        "bodyBytesPerSec": 47001.6,
+        "encodedBytesPerSec": 71593.2,
+        "cpuMillisPerSuccess": 81.3554,
+        "redisPerSuccess": 442.3206,
+        "redisPerProviderSecond": 191.6809,
+        "cpuMillisPerThousandEvents": 2086.0348,
+        "cpuMillisPerMiB": 9800.9277,
+        "ttftMs": {
+          "p50": 432.992,
+          "p95": 494.988,
+          "p99": 521.245,
+          "max": 523.397
+        },
+        "toProviderMs": {
+          "p50": 131.916,
+          "p95": 193.712,
+          "p99": 218.087,
+          "max": 222.389
+        },
+        "e2eMs": {
+          "p50": 2183.102,
+          "p95": 2286.415,
+          "p99": 2305.311,
+          "max": 2307.287
+        },
+        "firstDeliveryMs": {
+          "p50": 1.114,
+          "p95": 2.911,
+          "p99": 3.798,
+          "max": 4.461
+        },
+        "terminalMs": {
+          "p50": 66.908,
+          "p95": 120.7,
+          "p99": 133.966,
+          "max": 136.359
+        },
+        "generatorMs": {
+          "p50": 1.003,
+          "p95": 3.011,
+          "p99": 4.721,
+          "max": 6.092
+        },
+        "providerLagMs": {
+          "p50": 1.451,
+          "p95": 2.37,
+          "p99": 3.06,
+          "max": 5.483
+        },
+        "providerUtilization": {
+          "primary": 0.78616
+        },
+        "cpuCores": {
+          "runtime": 0.30587,
+          "redis": 0.04036,
+          "nginx": 0.04385
+        },
+        "redisOps": 2411.579,
+        "hostCores": 0.1478,
+        "groups": {
+          "disturbance": {
+            "ttftP95": 248.984,
+            "providerP95": 146.566,
+            "complete": 0,
+            "offered": 36
+          },
+          "normal": {
+            "ttftP95": 494.988,
+            "providerP95": 193.712,
+            "complete": 984,
+            "offered": 984
+          }
+        }
+      }
+    },
+    "cancel": {
+      "statuses": {
+        "measured": 3
+      },
+      "usable": 3,
+      "observations": 3,
+      "qpsRuns": [
+        5.6,
+        5.4,
+        5.4
+      ],
+      "median": {
+        "qps": 5.4,
+        "ssePerSec": 210.6,
+        "deltasPerSec": 183.6,
+        "bodyBytesPerSec": 47001.6,
+        "encodedBytesPerSec": 71593.2,
+        "cpuMillisPerSuccess": 52.3556,
+        "redisPerSuccess": 397.7206,
+        "redisPerProviderSecond": 196.2534,
+        "cpuMillisPerThousandEvents": 1342.4501,
+        "cpuMillisPerMiB": 6307.3046,
+        "ttftMs": {
+          "p50": 424.377,
+          "p95": 477.532,
+          "p99": 489.656,
+          "max": 495.614
+        },
+        "toProviderMs": {
+          "p50": 123.513,
+          "p95": 177.105,
+          "p99": 189.968,
+          "max": 199.552
+        },
+        "e2eMs": {
+          "p50": 2184.683,
+          "p95": 2283.381,
+          "p99": 2292.333,
+          "max": 2294.323
+        },
+        "firstDeliveryMs": {
+          "p50": 1.067,
+          "p95": 2.792,
+          "p99": 3.753,
+          "max": 4.196
+        },
+        "terminalMs": {
+          "p50": 73.705,
+          "p95": 117.831,
+          "p99": 132.839,
+          "max": 134.106
+        },
+        "generatorMs": {
+          "p50": 1.059,
+          "p95": 3.101,
+          "p99": 4.149,
+          "max": 7.133
+        },
+        "providerLagMs": {
+          "p50": 1.39,
+          "p95": 2.055,
+          "p99": 2.465,
+          "max": 2.593
+        },
+        "providerUtilization": {
+          "primary": 0.68424
+        },
+        "cpuCores": {
+          "runtime": 0.20552,
+          "redis": 0.03655,
+          "nginx": 0.02709
+        },
+        "redisOps": 2148.454,
+        "hostCores": 0.0772,
+        "groups": {
+          "disturbance": {
+            "ttftP95": 293.424,
+            "providerP95": 189.968,
+            "complete": 0,
+            "offered": 36
+          },
+          "normal": {
+            "ttftP95": 477.532,
+            "providerP95": 175.263,
+            "complete": 984,
+            "offered": 984
+          }
+        }
+      }
+    },
+    "overload": {
+      "statuses": {
+        "saturated": 3
+      },
+      "usable": 3,
+      "observations": 3,
+      "qpsRuns": [
+        7.1333,
+        7.1333,
+        7.1333
+      ],
+      "median": {
+        "qps": 7.1333,
+        "ssePerSec": 278.2,
+        "deltasPerSec": 242.53,
+        "bodyBytesPerSec": 62088.53,
+        "encodedBytesPerSec": 94573.73,
+        "cpuMillisPerSuccess": 63.7068,
+        "redisPerSuccess": 792.4534,
+        "redisPerProviderSecond": 394.8462,
+        "cpuMillisPerThousandEvents": 1633.5011,
+        "cpuMillisPerMiB": 7674.765,
+        "ttftMs": {
+          "p50": 447.666,
+          "p95": 549.15,
+          "p99": 3953.514,
+          "max": 5232.761
+        },
+        "toProviderMs": {
+          "p50": 145.545,
+          "p95": 245.053,
+          "p99": 3650.167,
+          "max": 4930.946
+        },
+        "e2eMs": {
+          "p50": 2220.126,
+          "p95": 2343.082,
+          "p99": 5700.56,
+          "max": 6985.745
+        },
+        "firstDeliveryMs": {
+          "p50": 1.362,
+          "p95": 4.008,
+          "p99": 5.381,
+          "max": 7.586
+        },
+        "terminalMs": {
+          "p50": 71.099,
+          "p95": 130.4,
+          "p99": 137.511,
+          "max": 142.292
+        },
+        "generatorMs": {
+          "p50": 0.877,
+          "p95": 3.033,
+          "p99": 4.722,
+          "max": 10.299
+        },
+        "providerLagMs": {
+          "p50": 1.449,
+          "p95": 2.213,
+          "p99": 2.588,
+          "max": 3.459
+        },
+        "providerUtilization": {
+          "primary": 0.89478
+        },
+        "cpuCores": {
+          "runtime": 0.35863,
+          "redis": 0.05731,
+          "nginx": 0.03793
+        },
+        "redisOps": 5652.808,
+        "hostCores": 0.09686,
+        "groups": {
+          "disturbance": {
+            "ttftP95": 2295.537,
+            "providerP95": 1994.203,
+            "complete": 537,
+            "offered": 1134
+          },
+          "normal": {
+            "ttftP95": 526.175,
+            "providerP95": 224.689,
+            "complete": 803,
+            "offered": 873
+          }
+        }
+      }
+    },
+    "recovered": {
+      "statuses": {
+        "measured": 3
+      },
+      "usable": 3,
+      "observations": 3,
+      "qpsRuns": [
+        5.4,
+        5.4,
+        5.4
+      ],
+      "median": {
+        "qps": 5.4,
+        "ssePerSec": 210.6,
+        "deltasPerSec": 183.6,
+        "bodyBytesPerSec": 47001.6,
+        "encodedBytesPerSec": 71593.2,
+        "cpuMillisPerSuccess": 58.5389,
+        "redisPerSuccess": 393.6035,
+        "redisPerProviderSecond": 194.7939,
+        "cpuMillisPerThousandEvents": 1500.9972,
+        "cpuMillisPerMiB": 7052.2144,
+        "ttftMs": {
+          "p50": 428.342,
+          "p95": 499.814,
+          "p99": 515.724,
+          "max": 519.271
+        },
+        "toProviderMs": {
+          "p50": 125.318,
+          "p95": 196.033,
+          "p99": 214.052,
+          "max": 216.444
+        },
+        "e2eMs": {
+          "p50": 2183.727,
+          "p95": 2295.059,
+          "p99": 2308.239,
+          "max": 2310.383
+        },
+        "firstDeliveryMs": {
+          "p50": 1.194,
+          "p95": 3.023,
+          "p99": 3.586,
+          "max": 4.224
+        },
+        "terminalMs": {
+          "p50": 63.913,
+          "p95": 122.322,
+          "p99": 142.749,
+          "max": 144.424
+        },
+        "generatorMs": {
+          "p50": 1.087,
+          "p95": 2.787,
+          "p99": 3.69,
+          "max": 4.717
+        },
+        "providerLagMs": {
+          "p50": 1.427,
+          "p95": 1.833,
+          "p99": 2.49,
+          "max": 2.748
+        },
+        "providerUtilization": {
+          "primary": 0.6824
+        },
+        "cpuCores": {
+          "runtime": 0.23381,
+          "redis": 0.04055,
+          "nginx": 0.02979
+        },
+        "redisOps": 2125.459,
+        "hostCores": 0.0823,
+        "groups": {
+          "normal": {
+            "ttftP95": 499.814,
+            "providerP95": 196.033,
+            "complete": 972,
+            "offered": 972
+          }
+        }
+      }
+    },
+    "soak": {
+      "statuses": {
+        "measured": 1
+      },
+      "usable": 1,
+      "observations": 1,
+      "qpsRuns": [
+        8.6878
+      ],
+      "median": {
+        "qps": 8.6878,
+        "ssePerSec": 457.62,
+        "deltasPerSec": 414.18,
+        "bodyBytesPerSec": 106029.51,
+        "encodedBytesPerSec": 159830.72,
+        "cpuMillisPerSuccess": 67.6949,
+        "redisPerSuccess": 491.0,
+        "redisPerProviderSecond": 187.2116,
+        "cpuMillisPerThousandEvents": 1285.1711,
+        "cpuMillisPerMiB": 5816.197,
+        "ttftMs": {
+          "p50": 363.38,
+          "p95": 619.064,
+          "p99": 657.638,
+          "max": 706.333
+        },
+        "toProviderMs": {
+          "p50": 89.5,
+          "p95": 153.352,
+          "p99": 177.375,
+          "max": 230.25
+        },
+        "e2eMs": {
+          "p50": 2101.261,
+          "p95": 10156.131,
+          "p99": 10205.528,
+          "max": 10303.834
+        },
+        "firstDeliveryMs": {
+          "p50": 0.966,
+          "p95": 1.655,
+          "p99": 2.766,
+          "max": 88.579
+        },
+        "terminalMs": {
+          "p50": 45.683,
+          "p95": 91.984,
+          "p99": 111.777,
+          "max": 157.373
+        },
+        "generatorMs": {
+          "p50": 0.615,
+          "p95": 1.289,
+          "p99": 1.826,
+          "max": 4.895
+        },
+        "providerLagMs": {
+          "p50": 1.206,
+          "p95": 2.079,
+          "p99": 2.354,
+          "max": 52.389
+        },
+        "providerUtilization": {
+          "primary": 0.71205
+        },
+        "cpuCores": {
+          "runtime": 0.44523,
+          "redis": 0.05331,
+          "nginx": 0.0503
+        },
+        "redisOps": 4265.71,
+        "hostCores": 0.14289,
+        "groups": {
+          "normal": {
+            "ttftP95": 619.064,
+            "providerP95": 153.352,
+            "complete": 15638,
+            "offered": 15638
+          }
+        }
+      }
+    }
+  }
+}

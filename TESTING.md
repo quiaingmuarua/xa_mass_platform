@@ -13,6 +13,7 @@ Status: current repository proof-lane registry entrypoint.
 | Behavior under load, faults or prolonged execution | [Loaded Recovery](integrations/worker-loaded-recovery/README.md), [Convergence Health](integrations/worker-convergence-health/README.md), the 1k Dynamic Matching run and Scenario Nightly cover recovery, perturbation and retention. Worker Call Performance measures trends, A/B comparisons and explicitly selected external workloads. |
 | The deployed service | Public Runtime Acceptance checks standing-fleet RPC and Batch Checks hourly. Nightly, a fresh runner supplies Java and Android Workers, executes invoices and completes two routed Tasks across one App outage. |
 | Model workload outcomes | [XA LLM Hourly](xa-llm/acceptance/README.md#quality-and-cost) independently records natural dispatch, task correctness, reference cost and cache usage. Only controlled evaluation runs in Proof CI. |
+| Messages streaming capacity | [Local release-pair experiment](xa-llm/acceptance/capacity/README.md) for calibrated application-level throughput, contention and resource attribution. Select Chat Provider for deterministic fixture checks. |
 
 Proof CI selects jobs by the change. The candidate producers identify the bytes
 their consumers must use, Proof Gate checks their results, and Release promotion

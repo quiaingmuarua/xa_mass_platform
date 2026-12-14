@@ -1,0 +1,914 @@
+{
+  "config": {
+    "version": 1,
+    "seed": 22001,
+    "defaults": {
+      "repetitions": 3,
+      "warmup": 30,
+      "measure": 60,
+      "longMeasure": 120,
+      "drain": 90,
+      "recovery": 120,
+      "soak": 1800
+    },
+    "ingress": {
+      "admin_requests_per_second": 2000,
+      "admin_request_burst": 2000,
+      "worker_requests_per_second": 200,
+      "worker_request_burst": 200
+    },
+    "profiles": {
+      "short": {
+        "inputKiB": 4,
+        "firstMs": 50,
+        "durationMs": 250,
+        "hz": 20,
+        "size": 256
+      },
+      "standard": {
+        "inputKiB": 32,
+        "firstMs": 300,
+        "durationMs": 2000,
+        "hz": 20,
+        "size": 256
+      },
+      "long": {
+        "inputKiB": 32,
+        "firstMs": 500,
+        "durationMs": 10000,
+        "hz": 20,
+        "size": 256
+      },
+      "large": {
+        "inputKiB": 240,
+        "firstMs": 300,
+        "durationMs": 2000,
+        "hz": 20,
+        "size": 256
+      },
+      "agent": {
+        "inputKiB": 128,
+        "firstMs": 500,
+        "durationMs": 5000,
+        "hz": 20,
+        "size": 256,
+        "tool": true
+      },
+      "pressure": {
+        "inputKiB": 4,
+        "firstMs": 100,
+        "durationMs": 15000,
+        "hz": 80,
+        "size": 8192
+      },
+      "context4": {
+        "inputKiB": 4,
+        "firstMs": 300,
+        "durationMs": 2000,
+        "hz": 20,
+        "size": 256
+      },
+      "context128": {
+        "inputKiB": 128,
+        "firstMs": 300,
+        "durationMs": 2000,
+        "hz": 20,
+        "size": 256
+      },
+      "low": {
+        "inputKiB": 32,
+        "firstMs": 300,
+        "durationMs": 2000,
+        "hz": 5,
+        "size": 1024,
+        "count": 8
+      },
+      "high": {
+        "inputKiB": 32,
+        "firstMs": 300,
+        "durationMs": 2000,
+        "hz": 80,
+        "size": 64,
+        "count": 128
+      },
+      "medium": {
+        "inputKiB": 32,
+        "firstMs": 300,
+        "durationMs": 2000,
+        "hz": 20,
+        "size": 256,
+        "count": 32
+      },
+      "hold2-1": {
+        "inputKiB": 32,
+        "firstMs": 500,
+        "durationMs": 2000,
+        "hz": 1,
+        "size": 256
+      },
+      "hold2-20": {
+        "inputKiB": 32,
+        "firstMs": 500,
+        "durationMs": 2000,
+        "hz": 20,
+        "size": 256
+      },
+      "hold10-1": {
+        "inputKiB": 32,
+        "firstMs": 500,
+        "durationMs": 10000,
+        "hz": 1,
+        "size": 256
+      },
+      "hold10-20": {
+        "inputKiB": 32,
+        "firstMs": 500,
+        "durationMs": 10000,
+        "hz": 20,
+        "size": 256
+      },
+      "hold30-1": {
+        "inputKiB": 32,
+        "firstMs": 500,
+        "durationMs": 30000,
+        "hz": 1,
+        "size": 256
+      },
+      "hold30-20": {
+        "inputKiB": 32,
+        "firstMs": 500,
+        "durationMs": 30000,
+        "hz": 20,
+        "size": 256
+      }
+    },
+    "mix": {
+      "short": 40,
+      "standard": 30,
+      "long": 15,
+      "large": 10,
+      "agent": 5
+    }
+  },
+  "cases": [
+    {
+      "name": "direct-short",
+      "size": 8,
+      "loads": [
+        {
+          "clients": 80,
+          "profile": "short",
+          "group": "normal",
+          "model": "model-a"
+        }
+      ],
+      "seconds": 20,
+      "repetitions": 1,
+      "warmup": 5,
+      "direct": true
+    },
+    {
+      "name": "direct-high",
+      "size": 8,
+      "loads": [
+        {
+          "clients": 24,
+          "profile": "high",
+          "group": "normal",
+          "model": "model-a"
+        }
+      ],
+      "seconds": 20,
+      "repetitions": 1,
+      "warmup": 5,
+      "direct": true
+    },
+    {
+      "name": "direct-large",
+      "size": 8,
+      "loads": [
+        {
+          "clients": 24,
+          "profile": "large",
+          "group": "normal",
+          "model": "model-a"
+        }
+      ],
+      "seconds": 20,
+      "repetitions": 1,
+      "warmup": 5,
+      "direct": true
+    },
+    {
+      "name": "default-ingress",
+      "size": 16,
+      "loads": [
+        {
+          "rate": 48,
+          "group": "normal",
+          "model": "model-a",
+          "profile": "short"
+        }
+      ],
+      "seconds": 60,
+      "repetitions": 1,
+      "warmup": 30,
+      "default": true
+    },
+    {
+      "name": "capacity-ingress",
+      "size": 16,
+      "loads": [
+        {
+          "rate": 48,
+          "group": "normal",
+          "model": "model-a",
+          "profile": "short"
+        }
+      ],
+      "seconds": 60,
+      "repetitions": 1,
+      "warmup": 30
+    },
+    {
+      "name": "short-8",
+      "size": 8,
+      "loads": [
+        {
+          "clients": 8,
+          "profile": "short",
+          "group": "normal",
+          "model": "model-a"
+        }
+      ],
+      "seconds": 60,
+      "repetitions": 3,
+      "warmup": 30
+    },
+    {
+      "name": "standard-8",
+      "size": 8,
+      "loads": [
+        {
+          "clients": 8,
+          "profile": "standard",
+          "group": "normal",
+          "model": "model-a"
+        }
+      ],
+      "seconds": 60,
+      "repetitions": 3,
+      "warmup": 30
+    },
+    {
+      "name": "arrival-8-50",
+      "size": 8,
+      "loads": [],
+      "seconds": 60,
+      "repetitions": 3,
+      "warmup": 30,
+      "percent": 50
+    },
+    {
+      "name": "arrival-8-85",
+      "size": 8,
+      "loads": [],
+      "seconds": 60,
+      "repetitions": 3,
+      "warmup": 30,
+      "percent": 85
+    },
+    {
+      "name": "arrival-8-120",
+      "size": 8,
+      "loads": [],
+      "seconds": 60,
+      "repetitions": 3,
+      "warmup": 30,
+      "percent": 120
+    },
+    {
+      "name": "short-16",
+      "size": 16,
+      "loads": [
+        {
+          "clients": 16,
+          "profile": "short",
+          "group": "normal",
+          "model": "model-a"
+        }
+      ],
+      "seconds": 60,
+      "repetitions": 3,
+      "warmup": 30
+    },
+    {
+      "name": "standard-16",
+      "size": 16,
+      "loads": [
+        {
+          "clients": 16,
+          "profile": "standard",
+          "group": "normal",
+          "model": "model-a"
+        }
+      ],
+      "seconds": 60,
+      "repetitions": 3,
+      "warmup": 30
+    },
+    {
+      "name": "short-32",
+      "size": 32,
+      "loads": [
+        {
+          "clients": 32,
+          "profile": "short",
+          "group": "normal",
+          "model": "model-a"
+        }
+      ],
+      "seconds": 60,
+      "repetitions": 3,
+      "warmup": 30
+    },
+    {
+      "name": "standard-32",
+      "size": 32,
+      "loads": [
+        {
+          "clients": 32,
+          "profile": "standard",
+          "group": "normal",
+          "model": "model-a"
+        }
+      ],
+      "seconds": 60,
+      "repetitions": 3,
+      "warmup": 30
+    },
+    {
+      "name": "arrival-32-50",
+      "size": 32,
+      "loads": [],
+      "seconds": 60,
+      "repetitions": 3,
+      "warmup": 30,
+      "percent": 50
+    },
+    {
+      "name": "arrival-32-85",
+      "size": 32,
+      "loads": [],
+      "seconds": 60,
+      "repetitions": 3,
+      "warmup": 30,
+      "percent": 85
+    },
+    {
+      "name": "arrival-32-120",
+      "size": 32,
+      "loads": [],
+      "seconds": 60,
+      "repetitions": 3,
+      "warmup": 30,
+      "percent": 120
+    },
+    {
+      "name": "short-64",
+      "size": 64,
+      "loads": [
+        {
+          "clients": 64,
+          "profile": "short",
+          "group": "normal",
+          "model": "model-a"
+        }
+      ],
+      "seconds": 60,
+      "repetitions": 3,
+      "warmup": 30
+    },
+    {
+      "name": "standard-64",
+      "size": 64,
+      "loads": [
+        {
+          "clients": 64,
+          "profile": "standard",
+          "group": "normal",
+          "model": "model-a"
+        }
+      ],
+      "seconds": 60,
+      "repetitions": 3,
+      "warmup": 30
+    },
+    {
+      "name": "arrival-64-50",
+      "size": 64,
+      "loads": [],
+      "seconds": 60,
+      "repetitions": 3,
+      "warmup": 30,
+      "percent": 50
+    },
+    {
+      "name": "arrival-64-85",
+      "size": 64,
+      "loads": [],
+      "seconds": 60,
+      "repetitions": 3,
+      "warmup": 30,
+      "percent": 85
+    },
+    {
+      "name": "arrival-64-120",
+      "size": 64,
+      "loads": [],
+      "seconds": 60,
+      "repetitions": 3,
+      "warmup": 30,
+      "percent": 120
+    },
+    {
+      "name": "context-4",
+      "size": 32,
+      "loads": [
+        {
+          "clients": 24,
+          "profile": "context4",
+          "group": "normal",
+          "model": "model-a"
+        }
+      ],
+      "seconds": 60,
+      "repetitions": 3,
+      "warmup": 30
+    },
+    {
+      "name": "context-32",
+      "size": 32,
+      "loads": [
+        {
+          "clients": 24,
+          "profile": "standard",
+          "group": "normal",
+          "model": "model-a"
+        }
+      ],
+      "seconds": 60,
+      "repetitions": 3,
+      "warmup": 30
+    },
+    {
+      "name": "context-128",
+      "size": 32,
+      "loads": [
+        {
+          "clients": 24,
+          "profile": "context128",
+          "group": "normal",
+          "model": "model-a"
+        }
+      ],
+      "seconds": 60,
+      "repetitions": 3,
+      "warmup": 30
+    },
+    {
+      "name": "context-240",
+      "size": 32,
+      "loads": [
+        {
+          "clients": 24,
+          "profile": "large",
+          "group": "normal",
+          "model": "model-a"
+        }
+      ],
+      "seconds": 60,
+      "repetitions": 3,
+      "warmup": 30
+    },
+    {
+      "name": "streaming-low-frequency",
+      "size": 32,
+      "loads": [
+        {
+          "clients": 24,
+          "profile": "low",
+          "group": "normal",
+          "model": "model-a"
+        }
+      ],
+      "seconds": 60,
+      "repetitions": 3,
+      "warmup": 30
+    },
+    {
+      "name": "streaming-medium-frequency",
+      "size": 32,
+      "loads": [
+        {
+          "clients": 24,
+          "profile": "medium",
+          "group": "normal",
+          "model": "model-a"
+        }
+      ],
+      "seconds": 60,
+      "repetitions": 3,
+      "warmup": 30
+    },
+    {
+      "name": "streaming-high-frequency",
+      "size": 32,
+      "loads": [
+        {
+          "clients": 24,
+          "profile": "high",
+          "group": "normal",
+          "model": "model-a"
+        }
+      ],
+      "seconds": 60,
+      "repetitions": 3,
+      "warmup": 30
+    },
+    {
+      "name": "hold-2-1",
+      "size": 32,
+      "loads": [
+        {
+          "clients": 24,
+          "profile": "hold2-1",
+          "group": "normal",
+          "model": "model-a"
+        }
+      ],
+      "seconds": 120,
+      "repetitions": 3,
+      "warmup": 30
+    },
+    {
+      "name": "hold-2-20",
+      "size": 32,
+      "loads": [
+        {
+          "clients": 24,
+          "profile": "hold2-20",
+          "group": "normal",
+          "model": "model-a"
+        }
+      ],
+      "seconds": 120,
+      "repetitions": 3,
+      "warmup": 30
+    },
+    {
+      "name": "hold-10-1",
+      "size": 32,
+      "loads": [
+        {
+          "clients": 24,
+          "profile": "hold10-1",
+          "group": "normal",
+          "model": "model-a"
+        }
+      ],
+      "seconds": 120,
+      "repetitions": 3,
+      "warmup": 30
+    },
+    {
+      "name": "hold-10-20",
+      "size": 32,
+      "loads": [
+        {
+          "clients": 24,
+          "profile": "hold10-20",
+          "group": "normal",
+          "model": "model-a"
+        }
+      ],
+      "seconds": 120,
+      "repetitions": 3,
+      "warmup": 30
+    },
+    {
+      "name": "hold-30-1",
+      "size": 32,
+      "loads": [
+        {
+          "clients": 24,
+          "profile": "hold30-1",
+          "group": "normal",
+          "model": "model-a"
+        }
+      ],
+      "seconds": 120,
+      "repetitions": 3,
+      "warmup": 30
+    },
+    {
+      "name": "hold-30-20",
+      "size": 32,
+      "loads": [
+        {
+          "clients": 24,
+          "profile": "hold30-20",
+          "group": "normal",
+          "model": "model-a"
+        }
+      ],
+      "seconds": 120,
+      "repetitions": 3,
+      "warmup": 30
+    },
+    {
+      "name": "shared-0",
+      "size": 16,
+      "loads": [
+        {
+          "rate": 4,
+          "group": "A",
+          "model": "model-a",
+          "profile": "short"
+        },
+        {
+          "rate": 2,
+          "group": "C",
+          "model": "model-c",
+          "profile": "short"
+        },
+        {
+          "clients": 0,
+          "profile": "long",
+          "group": "B",
+          "model": "model-b"
+        }
+      ],
+      "seconds": 120,
+      "repetitions": 3,
+      "warmup": 30,
+      "mixed": true
+    },
+    {
+      "name": "shared-8",
+      "size": 16,
+      "loads": [
+        {
+          "rate": 4,
+          "group": "A",
+          "model": "model-a",
+          "profile": "short"
+        },
+        {
+          "rate": 2,
+          "group": "C",
+          "model": "model-c",
+          "profile": "short"
+        },
+        {
+          "clients": 8,
+          "profile": "long",
+          "group": "B",
+          "model": "model-b"
+        }
+      ],
+      "seconds": 120,
+      "repetitions": 3,
+      "warmup": 30,
+      "mixed": true
+    },
+    {
+      "name": "shared-14",
+      "size": 16,
+      "loads": [
+        {
+          "rate": 4,
+          "group": "A",
+          "model": "model-a",
+          "profile": "short"
+        },
+        {
+          "rate": 2,
+          "group": "C",
+          "model": "model-c",
+          "profile": "short"
+        },
+        {
+          "clients": 14,
+          "profile": "long",
+          "group": "B",
+          "model": "model-b"
+        }
+      ],
+      "seconds": 120,
+      "repetitions": 3,
+      "warmup": 30,
+      "mixed": true
+    },
+    {
+      "name": "reference",
+      "size": 16,
+      "loads": [
+        {
+          "clients": 12,
+          "profile": "standard",
+          "group": "normal",
+          "model": "model-a"
+        }
+      ],
+      "seconds": 60,
+      "repetitions": 3,
+      "warmup": 30,
+      "recovery": false
+    },
+    {
+      "name": "slow",
+      "size": 16,
+      "loads": [
+        {
+          "clients": 12,
+          "profile": "standard",
+          "group": "normal",
+          "model": "model-a"
+        },
+        {
+          "clients": 4,
+          "profile": "pressure",
+          "group": "disturbance",
+          "model": "model-a",
+          "mode": "slow",
+          "once": true,
+          "offset": 32
+        },
+        {
+          "clients": 4,
+          "profile": "pressure",
+          "group": "disturbance",
+          "model": "model-a",
+          "mode": "slow",
+          "once": true,
+          "offset": 50
+        },
+        {
+          "clients": 4,
+          "profile": "pressure",
+          "group": "disturbance",
+          "model": "model-a",
+          "mode": "slow",
+          "once": true,
+          "offset": 68
+        }
+      ],
+      "seconds": 60,
+      "repetitions": 3,
+      "warmup": 30,
+      "recovery": true
+    },
+    {
+      "name": "stall",
+      "size": 16,
+      "loads": [
+        {
+          "clients": 12,
+          "profile": "standard",
+          "group": "normal",
+          "model": "model-a"
+        },
+        {
+          "clients": 4,
+          "profile": "pressure",
+          "group": "disturbance",
+          "model": "model-a",
+          "mode": "stall",
+          "once": true,
+          "offset": 32
+        },
+        {
+          "clients": 4,
+          "profile": "pressure",
+          "group": "disturbance",
+          "model": "model-a",
+          "mode": "stall",
+          "once": true,
+          "offset": 50
+        },
+        {
+          "clients": 4,
+          "profile": "pressure",
+          "group": "disturbance",
+          "model": "model-a",
+          "mode": "stall",
+          "once": true,
+          "offset": 68
+        }
+      ],
+      "seconds": 60,
+      "repetitions": 3,
+      "warmup": 30,
+      "recovery": true
+    },
+    {
+      "name": "cancel",
+      "size": 16,
+      "loads": [
+        {
+          "clients": 12,
+          "profile": "standard",
+          "group": "normal",
+          "model": "model-a"
+        },
+        {
+          "clients": 4,
+          "profile": "pressure",
+          "group": "disturbance",
+          "model": "model-a",
+          "mode": "cancel",
+          "once": true,
+          "offset": 32
+        },
+        {
+          "clients": 4,
+          "profile": "pressure",
+          "group": "disturbance",
+          "model": "model-a",
+          "mode": "cancel",
+          "once": true,
+          "offset": 50
+        },
+        {
+          "clients": 4,
+          "profile": "pressure",
+          "group": "disturbance",
+          "model": "model-a",
+          "mode": "cancel",
+          "once": true,
+          "offset": 68
+        }
+      ],
+      "seconds": 60,
+      "repetitions": 3,
+      "warmup": 30,
+      "recovery": true
+    },
+    {
+      "name": "overload",
+      "size": 16,
+      "loads": [
+        {
+          "clients": 12,
+          "profile": "standard",
+          "group": "normal",
+          "model": "model-a"
+        },
+        {
+          "clients": 24,
+          "profile": "standard",
+          "group": "disturbance",
+          "model": "model-a",
+          "offset": 32
+        }
+      ],
+      "seconds": 60,
+      "repetitions": 3,
+      "warmup": 30,
+      "recovery": true
+    },
+    {
+      "name": "recovered",
+      "size": 16,
+      "loads": [
+        {
+          "clients": 12,
+          "profile": "standard",
+          "group": "normal",
+          "model": "model-a"
+        }
+      ],
+      "seconds": 60,
+      "repetitions": 3,
+      "warmup": 30,
+      "recovery": false
+    },
+    {
+      "name": "soak",
+      "size": 32,
+      "loads": [
+        {
+          "clients": 24,
+          "profile": "mix",
+          "group": "normal",
+          "model": "model-a"
+        }
+      ],
+      "seconds": 1800,
+      "repetitions": 1,
+      "warmup": 30
+    }
+  ],
+  "diagnostics": "off"
+}

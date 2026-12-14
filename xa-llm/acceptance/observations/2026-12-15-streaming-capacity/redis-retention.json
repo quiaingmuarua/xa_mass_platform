@@ -1,0 +1,197 @@
+{
+  "after": [
+    {
+      "complete": 64,
+      "keys": 11,
+      "used": 2380928,
+      "dataset": 1122496,
+      "domains": {
+        "worker.zset": [
+          1,
+          16,
+          1016
+        ],
+        "matching.hash": [
+          2,
+          32,
+          4936
+        ],
+        "server.zset": [
+          1,
+          1,
+          160
+        ],
+        "worker.hash": [
+          3,
+          50,
+          5800
+        ],
+        "task.item_score.zset": [
+          1,
+          64,
+          3720
+        ],
+        "task.descriptor.hash": [
+          1,
+          6,
+          803
+        ],
+        "task.items.hash": [
+          1,
+          64,
+          25264
+        ],
+        "task.zset": [
+          1,
+          1,
+          144
+        ]
+      }
+    },
+    {
+      "complete": 1120,
+      "keys": 11,
+      "used": 2934096,
+      "dataset": 1641920,
+      "domains": {
+        "worker.zset": [
+          1,
+          16,
+          1016
+        ],
+        "matching.hash": [
+          2,
+          32,
+          4936
+        ],
+        "server.zset": [
+          1,
+          1,
+          160
+        ],
+        "worker.hash": [
+          3,
+          50,
+          5800
+        ],
+        "task.item_score.zset": [
+          1,
+          1120,
+          149872
+        ],
+        "task.descriptor.hash": [
+          1,
+          6,
+          803
+        ],
+        "task.items.hash": [
+          1,
+          1120,
+          454832
+        ],
+        "task.zset": [
+          1,
+          1,
+          144
+        ]
+      }
+    },
+    {
+      "complete": 2176,
+      "keys": 11,
+      "used": 3524728,
+      "dataset": 2251056,
+      "domains": {
+        "worker.zset": [
+          1,
+          16,
+          1016
+        ],
+        "matching.hash": [
+          2,
+          32,
+          4936
+        ],
+        "server.zset": [
+          1,
+          1,
+          160
+        ],
+        "worker.hash": [
+          3,
+          50,
+          5800
+        ],
+        "task.item_score.zset": [
+          1,
+          2176,
+          307670
+        ],
+        "task.descriptor.hash": [
+          1,
+          6,
+          803
+        ],
+        "task.items.hash": [
+          1,
+          2176,
+          884912
+        ],
+        "task.zset": [
+          1,
+          1,
+          144
+        ]
+      }
+    },
+    {
+      "complete": 2176,
+      "keys": 11,
+      "used": 3356232,
+      "dataset": 2210528,
+      "domains": {
+        "worker.zset": [
+          1,
+          16,
+          1016
+        ],
+        "matching.hash": [
+          2,
+          32,
+          4936
+        ],
+        "server.zset": [
+          1,
+          1,
+          160
+        ],
+        "worker.hash": [
+          3,
+          50,
+          5800
+        ],
+        "task.item_score.zset": [
+          1,
+          2176,
+          307670
+        ],
+        "task.descriptor.hash": [
+          1,
+          6,
+          803
+        ],
+        "task.items.hash": [
+          1,
+          2176,
+          884912
+        ],
+        "task.zset": [
+          1,
+          1,
+          144
+        ]
+      }
+    }
+  ],
+  "cleaned": true
+}

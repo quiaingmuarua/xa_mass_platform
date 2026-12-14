@@ -834,6 +834,7 @@ jobs:
           python -m unittest discover -s xa-llm/acceptance -p test_public_baseline.py
           python -m unittest discover -s xa-llm/acceptance -p test_coding_task.py
           python -m unittest discover -s xa-llm/acceptance -p test_evaluation.py
+          python -m unittest discover -s xa-llm/acceptance -p test_capacity.py
           docker pull "$(cd xa-llm/acceptance && python -c 'import coding_project; print(coding_project.IMAGE)')"
           python xa-llm/acceptance/run_evaluation.py --mode controlled --output build/controlled-evaluation
           python -m unittest discover -s xa-llm/acceptance -p test_consumer_build.py
