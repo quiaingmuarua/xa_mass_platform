@@ -474,40 +474,52 @@ def llm_overlay(paths: HostPaths, prior: dict, config_file: Path) -> tuple[str, 
     previous = json.loads(raw[len(prefix):-1])
     declaration = json.loads(json.dumps(chat_reference.RUNTIME_OVERRIDES))
     mass = declaration["xa"]["mass"]
-    legacy = json.loads(json.dumps(declaration))
-    old = legacy["xa"]["mass"]
-    old["scenarios"] = {"chat": {"enabled": True, "reference-workload": True}}
-    old["users"]["role-permission-grants-json"] = '{"admin":["chat.use"],"operator":["chat.use"]}'
-    target = old["worker-assembly"]["target-pools"]["pools"]["chat-model-target"]
-    target["dimensions"] = [{"name": "model", "source": "worker", "property-key": "chat.model", "required": True}]
-    if previous != legacy:
-        raise ValueError("Review existing Chat declaration before migrating to Messages")
+    current = previous["xa"]["mass"]
+    old = current.get("scenarios", {}).get("llm", {})
+    expected = json.loads(json.dumps(mass))
+    expected["scenarios"]["llm"] = old
+    expected["kernel-pacer"] = {"execution-lease-by-group": {chat_reference.GROUP: "60s"}}
+    if (set(previous) != {"xa"} or set(previous["xa"]) != {"mass"} or
+            old.get("enabled") is not True or not old.get("models") or
+            set(old) != {"enabled", "default-model", "models"} or
+            any(set(m) != {"id", "refill-count"} for m in old["models"]) or
+            current != expected):
+        raise ValueError("Review existing 4.22 external Messages declaration before upgrade")
 
     config = chat_reference.read_json(config_file)
-    if not isinstance(config, dict) or set(config) != {"defaultModel", "models", "executionLeaseSeconds"}:
-        raise ValueError("Expected defaultModel, models and executionLeaseSeconds")
+    if not isinstance(config, dict) or set(config) != {"defaultModel", "models", "executionLeaseSeconds", "candidateCount"}:
+        raise ValueError("Expected defaultModel, models, candidateCount and executionLeaseSeconds")
+    if type(config["candidateCount"]) is not int or not 1 <= config["candidateCount"] <= 1000:
+        raise ValueError("Invalid candidateCount")
     models = config["models"]
     if not isinstance(models, list) or not 1 <= len(models) <= 100:
         raise ValueError("Expected 1 to 100 model declarations")
     ids = set()
     for model in models:
-        if not isinstance(model, dict) or set(model) != {"id", "refill-count"}:
-            raise ValueError("Expected id and refill-count for each model")
+        if not isinstance(model, dict) or "id" not in model or set(model) - {"id", "allowed-user-ids", "coding-only"}:
+            raise ValueError("Invalid model declaration")
         name = model["id"]
         if (not isinstance(name, str) or not 1 <= len(name) <= 128 or name in ids or
                 any(not re.fullmatch(r"[a-zA-Z0-9_.-]+", part) or part in (".", "..") for part in name.split("/"))):
             raise ValueError("Invalid or duplicate model ID")
-        if type(model["refill-count"]) is not int or not 1 <= model["refill-count"] <= 1000:
-            raise ValueError("Invalid refill-count")
+        allowed = model.get("allowed-user-ids", [])
+        if (not isinstance(allowed, list) or any(not isinstance(u, str) or not re.fullmatch(
+                r"[1-9a-z][0-9a-z]{3,8}", u) for u in allowed) or len(set(allowed)) != len(allowed)):
+            raise ValueError("Invalid allowed-user-ids")
+        if type(model.get("coding-only", False)) is not bool:
+            raise ValueError("Invalid coding-only")
+        # Empty JSON arrays disappear in SPRING_APPLICATION_JSON flattening. Bind an explicit empty list.
+        if model.get("allowed-user-ids") == []:
+            model["allowed-user-ids"] = ""
         ids.add(name)
     default, lease = config["defaultModel"], config["executionLeaseSeconds"]
     if not isinstance(default, str) or default not in ids:
         raise ValueError("Undeclared default model")
     if type(lease) is not int or lease != 60:
         raise ValueError("The Messages deployment requires executionLeaseSeconds=60")
-    mass["scenarios"]["llm"].update({"default-model": default, "models": models})
+    mass["scenarios"]["llm"].update({"default-model": default, "models": models, "candidate-count": config["candidateCount"]})
     mass["kernel-pacer"] = {"execution-lease-by-group": {chat_reference.GROUP: f"{lease}s"}}
-    summary = dict(authenticationMode="basic", modelCount=len(ids), defaultModel=default,
+    summary = dict(authenticationMode="basic", candidateCount=config["candidateCount"], modelCount=len(ids), defaultModel=default,
                    propertyKey="chat.models", multiValue=True, executionLeaseSeconds=lease)
     return prefix + json.dumps(declaration, separators=(",", ":")) + "'\n", summary
 
@@ -1144,7 +1156,7 @@ def build_parser() -> argparse.ArgumentParser:
     up.add_argument("--reason", required=True)
     up.add_argument("--readiness-timeout", type=int, default=60)
     mode = up.add_mutually_exclusive_group()
-    up.add_argument("--llm-config", type=Path, help="Migrate the existing 4.21 external Basic overlay to Messages")
+    up.add_argument("--llm-config", type=Path, help="Migrate the 4.22 external Basic overlay to shared LLM supply")
     mode.add_argument("--chat-external-host", action="store_true", help="Retain Basic Chat with an independent Host")
     mode.add_argument("--chat-reference-bundle", type=Path, help="Verified companion directory from the release Proof")
     up.add_argument("--chat-producer-attempt", type=int, help="Original Chat Provider attempt if carried through a rerun")

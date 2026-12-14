@@ -7,6 +7,39 @@ matching and cancellation observable. The same application serves as a reference
 workload for XA Mass and exposes a [native Messages Gateway](#native-messages-gateway). See the
 [application change contract](AGENTS.md) for ownership and fault triage.
 
+## Personal development session
+
+Query `GET /api/v1/llm/catalog` using the XA Mass bearer token. The caller's
+`models` list includes coding resources. Only `playgroundModels` are offered by the
+browser. The two lists may differ. The inspection view shows the deployment
+catalog and this caller's access, without exposing user lists. Use an authorized
+Consumer token, never the Worker or inference provider credential.
+
+For an isolated [Claude Code session](https://code.claude.com/docs/en/llm-gateway-connect)
+start a fresh PowerShell child with an existing private `XA_MASS_API_KEY` environment
+variable. Exit the child when done. Its changes do not affect the parent shell.
+Use a trusted workspace. A token carries all rights of its XA Mass account.
+
+```powershell
+# In the new pwsh -NoProfile session
+Remove-Item Env:ANTHROPIC_API_KEY, Env:CLAUDE_CODE_OAUTH_TOKEN -ErrorAction SilentlyContinue
+$env:CLAUDE_CONFIG_DIR = Join-Path $HOME ".claude-xa-llm"
+$env:ANTHROPIC_BASE_URL = "https://staging.xamass.net/api/v1/llm"
+$env:ANTHROPIC_AUTH_TOKEN = $env:XA_MASS_API_KEY
+$env:ANTHROPIC_MODEL = "claude-haiku-5-5"
+$env:ANTHROPIC_DEFAULT_HAIKU_MODEL = $env:ANTHROPIC_MODEL
+$env:ANTHROPIC_DEFAULT_SONNET_MODEL = $env:ANTHROPIC_MODEL
+$env:ANTHROPIC_DEFAULT_OPUS_MODEL = $env:ANTHROPIC_MODEL
+claude
+exit
+```
+
+Keep the coding client's own User-Agent and stable Claude Code or OpenCode session
+header. For ordinary SDK traffic use the same Base URL and bearer token with
+`model="deepseek-flash"` in the [Messages example](#native-messages-gateway).
+DeepSeek usage can be billed. The manual acceptance budget applies only to that
+run. Qwen remains the default for the reference deployment.
+
 ## Start here
 
 For a reproducible cross-Worker tool round trip or a real code repair with
@@ -126,7 +159,7 @@ with client.messages.stream(model=os.environ["ANTHROPIC_MODEL"], max_tokens=256,
 ```
 
 Run in a clean client environment without other account keys. Clients append `/v1/messages`
-to the base URL. A Messages request creates one Item on a separate service-owned Channel.
+to the base URL. A Messages request creates one Item on the shared service-owned Channel.
 Each tool result starts a new request. Only the client runs local tools. The application
 keeps system instructions, tool definitions, content blocks and generation options in the
 original JSON. Only after verified binding does the Host receive it. Messages uses the
@@ -178,8 +211,7 @@ The Runtime overlay enables [TARGET collection matching](../worker_matching_jvm/
 for the `model` dimension. Upgrade both configurations together.
 
 For example, two Workers supporting A and B plus one supporting B and C give A
-two eligible Workers, B three and C one. There are three slots in total. Refill
-targets express overlapping inventory goals. No model has a reserved share.
+two eligible Workers, B three and C one. There are three slots in total. The shared empty-target refill maintains one inventory goal. No model has a reserved share.
 Individual model rows can include the same Worker. Check the distinct sampled
 Worker count and the truncation notices before interpreting stock.
 
@@ -288,7 +320,7 @@ subsequent history, even when the next request selects a different model.
 
 ## Data path and execution
 
-One lazy service-owned RPC Channel `project-rpc-llm-models` uses exact
+One lazy service-owned RPC Channel `project-rpc-llm-inference` uses exact
 `worker.chat.model` queries in `chat-model-target`. The Group, Project, event and
 Worker keys retain their existing identity. Each Item has a one-use opaque reference.
 Only a verified physical route can receive the private input in its Command copy.

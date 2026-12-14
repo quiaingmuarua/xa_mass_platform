@@ -19,13 +19,15 @@ PATH = "/api/v1/llm/v1/messages"
 
 class Budget:
     """One exclusive run per case. Unknown outcomes are spent and seal the case."""
-    def __init__(self, directory, case):
+    def __init__(self, directory, case, *, public=False):
         self.case = case
-        self.limit = LIMITS[case]
+        self.public = public
+        self.limit = 20 if public and case == "deepseek-tools" else LIMITS[case]
+        self.parallel = 2 if public and case == "deepseek-tools" else 1
         self.lock = threading.Lock()
         self.used = set()
         self.failed = False
-        self.busy = False
+        self.busy = 0
         self.rows = []
         self.rejected = []
         directory.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -49,14 +51,14 @@ class Budget:
             check(parsed["model"] == model and parsed["stream"] is True, "Unexpected model or non-streaming call")
             check(headers.get("x-stainless-retry-count", "0") == "0", "Automatic retry")
             if self.case == "deepseek-tools":
-                check(0 < parsed["max_tokens"] <= 512 and parsed["thinking"] == {"type": "disabled"},
+                check(0 < parsed["max_tokens"] <= (2048 if self.public else 512) and parsed["thinking"] == {"type": "disabled"},
                       "DeepSeek generation limits")
             else:
                 check(headers.get("x-claude-code-session-id") and headers.get("user-agent"), "Missing CLI session")
             fingerprint = sha256(json.dumps(parsed["messages"], sort_keys=True).encode()).hexdigest()
-            check(not self.failed and not self.busy and fingerprint not in self.used and len(self.used) < self.limit,
+            check(not self.failed and self.busy < self.parallel and fingerprint not in self.used and len(self.used) < self.limit,
                   "Duplicate, concurrent, failed or exhausted request")
-            self.busy = True
+            self.busy += 1
             self.used.add(fingerprint)
             row = dict(number=len(self.used), model=model, host=HOST, inputBytes=len(body), http=None,
                        messageId=None, workerIdSha256=None, responseModel=None, inputTokens=None, outputTokens=None,
@@ -84,7 +86,7 @@ def event(row, data, millis):
         row["inputTokens"] = message["usage"]["input_tokens"]
     if kind == "content_block_start" and data["content_block"]["type"] == "tool_use":
         name = data["content_block"]["name"]
-        check(name in ("read_test_failure", "Read", "Edit"), "Unexpected tool")
+        check(name in ("read_test_failure", "read_source", "submit_fix", "Read", "Edit"), "Unexpected tool")
         row["tools"].append(name)
     if kind == "content_block_delta":
         delta = data["delta"]
@@ -109,9 +111,10 @@ def event(row, data, millis):
 
 
 @contextmanager
-def admission(gate, key, budget, workers, log, bridge=None):
+def admission(gate, key, budget, workers, log, bridge=None, *, public_key=None):
     """Keep the CLI in a networkless container. Its only socket leads to this observer."""
-    context = ssl.create_default_context(cafile=str(gate.ca_file))
+    check(bool(public_key) == budget.public, "Wrong admission mode")
+    context = ssl.create_default_context(cafile=None if public_key else str(gate.ca_file))
 
     class Guard(BaseHTTPRequestHandler):
         def log_message(self, *args):
@@ -136,11 +139,15 @@ def admission(gate, key, budget, workers, log, bridge=None):
             def ms():
                 return round((time.monotonic() - start) * 1000)
 
-            conn = http.client.HTTPSConnection("localhost", gate.config.https_port, context=context, timeout=76)
+            conn = http.client.HTTPSConnection("staging.xamass.net" if public_key else "localhost",
+                                                443 if public_key else gate.config.https_port, context=context, timeout=76)
             try:
                 headers = {n: v for n, v in self.headers.items() if n.lower() in
                            ("authorization", "content-type", "anthropic-version", "anthropic-beta",
                             "x-claude-code-session-id", "x-opencode-session", "user-agent", "accept")}
+                if public_key:
+                    headers = {k: v for k, v in headers.items() if k.lower() != "authorization"}
+                    headers["Authorization"] = "Bearer " + public_key
                 conn.request("POST", self.path, body, headers)
                 with conn.getresponse() as response:
                     row["http"] = response.status
@@ -149,8 +156,10 @@ def admission(gate, key, budget, workers, log, bridge=None):
                     if message and re.fullmatch(r"[a-f0-9-]{36}", message):
                         row["messageId"] = message
                     if worker:
-                        check(worker in workers, "Misrouted")
-                        row.update(workerIdSha256=sha256(worker.encode()).hexdigest(), **workers[worker])
+                        digest = sha256(worker.encode()).hexdigest()
+                        identity = digest if public_key else worker
+                        check(identity in workers, "Misrouted")
+                        row.update(workerIdSha256=digest, **workers[identity])
                     check(response.status == 200 and worker and row["messageId"], "Missing successful binding")
                     self.send_response(200)
                     for header in ("Content-Type", "X-XA-Message-Id", "X-XA-Worker-Id", "request-id"):
@@ -166,7 +175,8 @@ def admission(gate, key, budget, workers, log, bridge=None):
                             fields.clear()
                             if row["messageStop"]:
                                 record = f"Messages verified messageId={message} model={row['model']} workerId={worker} upstreamStatus=200"
-                                row["receiptVerified"] = record in log.read_text(encoding="utf-8")
+                                row["receiptVerified"] = (log(record) if public_key else
+                                                          record in log.read_text(encoding="utf-8"))
                                 check(row["receiptVerified"] and row["stopReason"] and row["terminal"] == "unknown",
                                       "Unconfirmed execution")
                                 row["terminal"] = "complete"
@@ -179,7 +189,7 @@ def admission(gate, key, budget, workers, log, bridge=None):
                 conn.close()
                 row["elapsedMillis"] = ms()
                 with budget.lock:
-                    budget.busy = False
+                    budget.busy -= 1
                     if row["terminal"] != "complete":
                         budget.failed = True
 

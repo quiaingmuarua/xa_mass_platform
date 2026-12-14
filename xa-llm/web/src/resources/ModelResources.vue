@@ -28,9 +28,12 @@ const open = ref<string | null>(props.catalog.defaultModel);
 const base = window.location.origin + "/api/v1/llm";
 const sample = computed(() => props.data?.sample);
 const group = computed(() => props.data?.config?.workerGroupId);
+const declared = computed(
+  () => props.data?.config?.models.map((m) => m.modelId) ?? props.catalog.models
+);
 const cohort = computed(() =>
   props.data?.config && sample.value
-    ? resourceGroups(props.catalog.models, sample.value.workers)
+    ? resourceGroups(declared.value, sample.value.workers)
     : undefined
 );
 const count = (rows: WorkerView[] | undefined, axis: "network" | "scheduling") => {
@@ -46,7 +49,7 @@ const sources = computed(() => declaredSources(cohort.value?.unique ?? []));
 const connected = computed(() => count(cohort.value?.unique, "network"));
 const recovery = computed(() => count(cohort.value?.unique, "scheduling"));
 const groups = computed(() => {
-  const models = props.catalog.models.map((id) => ({
+  const models = declared.value.map((id) => ({
     id,
     rows: cohort.value?.groups.get(id),
     other: false
@@ -66,7 +69,7 @@ function label(row: WorkerView, key: string) {
     <div>
       <i><Box /></i
       ><span
-        >已配置模型<strong>{{ catalog.models.length }}</strong></span
+        >已配置模型<strong>{{ declared.length }}</strong></span
       >
     </div>
     <div>
@@ -220,6 +223,19 @@ function label(row: WorkerView, key: string) {
             </button>
             <div>
               <strong>{{ item.id || "未准入或异常声明" }}</strong>
+              <span
+                v-if="!item.other"
+                class="llm-badge"
+                :class="catalog.models.includes(item.id) ? 'info' : 'warning'"
+              >
+                {{
+                  !catalog.models.includes(item.id)
+                    ? "未授权"
+                    : catalog.playgroundModels.includes(item.id)
+                      ? "可使用"
+                      : "仅编码客户端"
+                }}
+              </span>
               <span v-if="item.id === catalog.defaultModel" class="llm-badge primary"
                 >默认</span
               >
@@ -246,7 +262,7 @@ function label(row: WorkerView, key: string) {
               {{ open === item.id ? "收起" : "详情" }}
             </button>
             <button
-              v-if="!item.other"
+              v-if="catalog.playgroundModels.includes(item.id)"
               class="llm-button primary-action"
               @click="$emit('use', item.id)"
             >
@@ -254,7 +270,10 @@ function label(row: WorkerView, key: string) {
             </button>
           </div>
         </div>
-        <details v-if="!item.other && open === item.id" class="access">
+        <details
+          v-if="catalog.models.includes(item.id) && open === item.id"
+          class="access"
+        >
           <summary>接入示例 · Anthropic SDK / Claude Code</summary>
           <pre>
 export ANTHROPIC_BASE_URL="{{ base }}"
@@ -262,7 +281,7 @@ export ANTHROPIC_AUTH_TOKEN="$XA_MASS_API_KEY"
 export ANTHROPIC_MODEL="{{ item.id }}"
 claude</pre
           >
-          <pre>
+          <pre v-if="catalog.playgroundModels.includes(item.id)">
 import anthropic, os
 client = anthropic.Anthropic(base_url=os.environ["ANTHROPIC_BASE_URL"],
     auth_token=os.environ["ANTHROPIC_AUTH_TOKEN"])

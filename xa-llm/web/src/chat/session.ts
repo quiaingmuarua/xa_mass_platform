@@ -67,10 +67,15 @@ export function createChatSession(source?: ChatSource) {
   let probe: AbortController | undefined;
   let disposed = false;
 
+  function initialModel(c: ChatCatalog) {
+    return c.playgroundModels.includes(c.defaultModel)
+      ? c.defaultModel
+      : (c.playgroundModels[0] ?? "");
+  }
   function create() {
     const conversation = {
       id: ++nextId,
-      model: catalog.value?.defaultModel ?? "",
+      model: catalog.value ? initialModel(catalog.value) : "",
       draft: "",
       turns: []
     };
@@ -90,8 +95,8 @@ export function createChatSession(source?: ChatSource) {
         catalog.value = config;
         if (config) {
           for (const conversation of conversations.value) {
-            if (!config.models.includes(conversation.model))
-              conversation.model = config.defaultModel;
+            if (!config.playgroundModels.includes(conversation.model))
+              conversation.model = initialModel(config);
           }
         }
         availability.value = config ? "enabled" : "disabled";
@@ -110,7 +115,7 @@ export function createChatSession(source?: ChatSource) {
       !source ||
       disposed ||
       availability.value !== "enabled" ||
-      !catalog.value?.models.includes(c.model) ||
+      !catalog.value?.playgroundModels.includes(c.model) ||
       !c.draft.trim() ||
       utf8Bytes(c.draft) > INPUT_LIMIT ||
       c.turns.at(-1)?.status === "streaming"

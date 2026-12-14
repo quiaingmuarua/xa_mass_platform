@@ -6,6 +6,9 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import java.util.List;
+import java.time.Duration;
+import org.springframework.boot.context.properties.bind.DefaultValue;
+import com.xa.mass.server.assembly.pacer.KernelPacerProperties;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
@@ -16,9 +19,11 @@ import org.springframework.context.annotation.Import;
 @EnableConfigurationProperties(ChatConfiguration.Settings.class)
 public class ChatConfiguration {
     @ConfigurationProperties(prefix = "xa.mass.scenarios.llm", ignoreUnknownFields = false)
-    record Settings(boolean enabled, String defaultModel, List<ChatResources.Declaration> models) {}
+    record Settings(boolean enabled, String defaultModel, List<ChatResources.Declaration> models,
+                    @DefaultValue("32") int candidateCount) {}
 
-    @Bean ChatResources llmResources(Settings settings) {
-        return ChatResources.declare(settings.defaultModel(), settings.models());
+    @Bean ChatResources llmResources(Settings settings, KernelPacerProperties pacer) {
+        var lease = pacer.executionLeaseByGroup().getOrDefault("chat-workers", Duration.ofSeconds(5));
+        return ChatResources.declare(settings.defaultModel(), settings.models(), settings.candidateCount(), lease.toMillis());
     }
 }

@@ -222,7 +222,8 @@ def run_proof(args, result):
                         declaration = module.http(run.url, "/api/v1/llm/configuration")
                         require(declaration["poolName"] == "chat-model-target"
                                 and declaration["models"] == [dict(modelId=MODEL, queryFunction="worker.chat.model",
-                                                               target={"model": [MODEL]}, refillCount=2)]
+                                                               target={"model": [MODEL]}, allowed=True, restricted=False, codingOnly=False)]
+                                and declaration["candidateCount"] == 32
                                 and catalog(run)["defaultModel"] == MODEL, "Unexpected single-model configuration")
                         def invoke(prompt):
                             with sdk_client(run.url, consumer) as sdk:

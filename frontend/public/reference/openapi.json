@@ -137,21 +137,35 @@
               "type" : "string"
             },
             "type" : "array"
+          },
+          "playgroundModels" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
           }
         },
         "type" : "object"
       },
-      "ChatResources" : {
+      "Configuration" : {
         "properties" : {
+          "candidateCount" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
           "defaultModel" : {
             "type" : "string"
           },
           "eventCode" : {
             "type" : "string"
           },
+          "executionLeaseMillis" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
           "models" : {
             "items" : {
-              "$ref" : "#/components/schemas/Model"
+              "$ref" : "#/components/schemas/ModelView"
             },
             "type" : "array"
           },
@@ -611,17 +625,22 @@
         },
         "type" : "object"
       },
-      "Model" : {
+      "ModelView" : {
         "properties" : {
+          "allowed" : {
+            "type" : "boolean"
+          },
+          "codingOnly" : {
+            "type" : "boolean"
+          },
           "modelId" : {
             "type" : "string"
           },
           "queryFunction" : {
             "type" : "string"
           },
-          "refillCount" : {
-            "format" : "int32",
-            "type" : "integer"
+          "restricted" : {
+            "type" : "boolean"
           },
           "target" : {
             "additionalProperties" : {
@@ -2559,7 +2578,7 @@
             "content" : {
               "*/*" : {
                 "schema" : {
-                  "$ref" : "#/components/schemas/ChatResources"
+                  "$ref" : "#/components/schemas/Configuration"
                 }
               }
             },

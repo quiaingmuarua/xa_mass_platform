@@ -7,9 +7,9 @@ xa:
       llm:
         enabled: true
         default-model: preview-chat
+        candidate-count: 32
         models:
           - id: preview-chat
-            refill-count: 2
       batch-checks:
         enabled: true
         configuration:

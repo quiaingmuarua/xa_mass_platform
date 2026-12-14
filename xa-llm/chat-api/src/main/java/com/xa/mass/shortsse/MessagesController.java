@@ -36,6 +36,18 @@ public final class MessagesController {
         this.mapper = mapper;
     }
 
+    // A workload check only. Neither header confers access to a model.
+    private static boolean codingClient(HttpServletRequest request) {
+        String agent = request.getHeader("User-Agent");
+        if (agent == null || Collections.list(request.getHeaders("User-Agent")).size() != 1) return false;
+        String sessionHeader;
+        if (agent.startsWith("claude-cli/")) sessionHeader = "x-claude-code-session-id";
+        else if (agent.toLowerCase(java.util.Locale.ROOT).startsWith("opencode/")) sessionHeader = "x-opencode-session";
+        else return false;
+        var sessions = Collections.list(request.getHeaders(sessionHeader));
+        return sessions.size() == 1 && !sessions.getFirst().isBlank();
+    }
+
     @Operation(summary = "Execute native Anthropic Messages on a configured model",
             description = "Requires chat.use and the chat Project. Replies with JSON or the original Messages event stream.",
             requestBody = @io.swagger.v3.oas.annotations.parameters.RequestBody(required = true,
@@ -67,10 +79,15 @@ public final class MessagesController {
             var body = mapper.reader().with(tools.jackson.databind.DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY)
                     .with(tools.jackson.databind.DeserializationFeature.FAIL_ON_TRAILING_TOKENS).readTree(raw);
             model = body.path("model").asString("");
-            if (!channel.models().contains(model) || !body.path("messages").isArray()
+            var resource = channel.model(model);
+            if (resource == null || !body.path("messages").isArray()
                     || !body.path("max_tokens").isIntegralNumber() || body.path("max_tokens").asLong() < 1
                     || body.has("stream") && !body.path("stream").isBoolean()) {
                 output.error(400);
+                return;
+            }
+            if (!resource.allows(caller.userId()) || (resource.codingOnly() && !codingClient(request))) {
+                output.error(403);
                 return;
             }
             stream = body.path("stream").asBoolean(false);

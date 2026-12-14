@@ -1,7 +1,11 @@
 import { expect, it, vi } from "vitest";
 import { createChatSession, contextFor } from "@/llm/chat/session";
 import type { ChatSource } from "@/llm/chat/source";
-const catalog = async () => ({ models: ["a", "b"], defaultModel: "a" });
+const catalog = async () => ({
+  models: ["a", "b"],
+  playgroundModels: ["a", "b"],
+  defaultModel: "a"
+});
 it("keeps only completed history after Stop and sends the next request to the selected model", async () => {
   const calls: unknown[] = [];
   const stream: ChatSource["stream"] = async (model, history, signal, diag, text) => {
@@ -71,4 +75,23 @@ it("bounds complete pairs and preserves incomplete output only in the UI", () =>
       "next"
     )
   ).toHaveLength(17);
+});
+
+it("blocks coding-only models even if a stale conversation selects one", async () => {
+  const stream = vi.fn();
+  const session = createChatSession({
+    catalog: async () => ({
+      models: ["go", "local"],
+      playgroundModels: ["local"],
+      defaultModel: "go"
+    }),
+    stream
+  });
+  await session.load();
+  expect(session.current.value.model).toBe("local");
+  session.current.value.model = "go";
+  session.current.value.draft = "test";
+  await session.send();
+  expect(stream).not.toHaveBeenCalled();
+  session.dispose();
 });

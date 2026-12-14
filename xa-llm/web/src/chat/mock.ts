@@ -23,7 +23,11 @@ export function createChatMock() {
   };
   const source: ChatSource = {
     async catalog() {
-      return { models: ["qwen3-0.6b", "qwen3-1.7b"], defaultModel: "qwen3-0.6b" };
+      return {
+        models: ["qwen3-0.6b", "qwen3-1.7b"],
+        playgroundModels: ["qwen3-0.6b", "qwen3-1.7b"],
+        defaultModel: "qwen3-0.6b"
+      };
     },
     async stream(model, messages, signal, trace, text) {
       const scenario = active.value;

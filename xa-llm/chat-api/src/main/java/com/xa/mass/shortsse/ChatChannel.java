@@ -5,7 +5,6 @@ import com.xa.mass.server.api.v1.contract.task.TaskRpcPrepareRequest;
 import com.xa.mass.server.project.ProjectDefinition;
 import com.xa.mass.server.task.access.TaskCaller;
 import com.xa.mass.server.task.call.TaskRpcPreparationService;
-import java.util.List;
 import java.util.Map;
 
 /** A single service-owned RPC Task admits Messages Items; each HTTP request keeps its actual caller. */
@@ -24,8 +23,8 @@ final class ChatChannel {
         service = TaskCaller.forProjectService(definition);
     }
 
-    List<String> models() {
-        return resources.models().stream().map(ChatResources.Model::modelId).toList();
+    ChatResources.Model model(String id) {
+        return resources.models().stream().filter(m -> m.modelId().equals(id)).findFirst().orElse(null);
     }
 
     WorkerQuery selector(String requestedModel) {
@@ -34,7 +33,7 @@ final class ChatChannel {
 
     synchronized String taskId() {
         if (taskId == null) {
-            taskId = preparations.prepareServiceChannel(service, PROJECT, "project-rpc-llm-models",
+            taskId = preparations.prepareServiceChannel(service, PROJECT, "project-rpc-llm-inference",
                     new TaskRpcPrepareRequest(PROJECT, GROUP, null, Map.of(), resources.refill())).taskId();
         }
         return taskId;

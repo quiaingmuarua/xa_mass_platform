@@ -29,13 +29,17 @@ export const configurationSchema = z
     eventCode: name,
     defaultModel: name,
     poolName: name,
+    candidateCount: z.number().int().positive(),
+    executionLeaseMillis: z.number().int().positive(),
     models: z
       .array(
         z.strictObject({
           modelId: name,
           queryFunction: name,
           target: z.record(name, z.array(name).min(1)),
-          refillCount: z.number().int().positive()
+          allowed: z.boolean(),
+          restricted: z.boolean(),
+          codingOnly: z.boolean()
         })
       )
       .min(1)
@@ -283,7 +287,7 @@ export function alignment(c: Configuration, models: string[], b?: WorkerGroupBin
   const target = b?.targetPools.find((p) => p.poolName === c.poolName);
   const linked = b?.matching.functions;
   const queries = [...new Set(c.models.map((model) => model.queryFunction))];
-  const mapped = c.models.map((m) => m.modelId);
+  const mapped = c.models.filter((m) => m.allowed).map((m) => m.modelId);
   return [
     {
       label: "模型目录",

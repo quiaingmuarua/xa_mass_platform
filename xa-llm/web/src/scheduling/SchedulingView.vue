@@ -87,8 +87,8 @@ function choose(event: Event) {
         </dd>
       </div>
       <div>
-        <dt>Refill Target</dt>
-        <dd>{{ model.refillCount }}</dd>
+        <dt>全池共享补给目标</dt>
+        <dd>{{ config.candidateCount }}</dd>
       </div>
     </dl>
   </section>

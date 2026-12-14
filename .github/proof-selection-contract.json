@@ -42,6 +42,11 @@
       "reason": "Verify the manual coding workload controls without external accounts or inference."
     },
     {
+      "path": "xa-llm/acceptance/public_coding.py",
+      "lanes": ["chat_provider"],
+      "reason": "Check controlled coding admissions and mixed-release evidence without calling external services."
+    },
+    {
       "path": "xa-llm/acceptance/public_baseline.py",
       "lanes": ["chat_provider"],
       "reason": "Exercise public baseline evidence rules offline. CI never contacts staging."

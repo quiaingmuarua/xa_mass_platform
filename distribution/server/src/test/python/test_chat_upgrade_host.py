@@ -253,10 +253,10 @@ class ChatUpgradeTest(unittest.TestCase):
         env = mod.external_files(paths)[4]
         old = json.loads(env.read_text().split("=", 1)[1].strip().strip("'"))
         mass = old["xa"]["mass"]
-        mass["scenarios"] = {"chat": {"enabled": True, "reference-workload": True}}
-        dimension = mass["worker-assembly"]["target-pools"]["pools"]["chat-model-target"]["dimensions"][0]
-        dimension.pop("multi-value")
-        dimension["property-key"] = "chat.model"
+        mass["users"] = bundle.RUNTIME_OVERRIDES["xa"]["mass"]["users"]
+        mass["scenarios"] = {"llm": {"enabled": True, "default-model": "a",
+                                      "models": [{"id": "a", "refill-count": 1}]}}
+        mass["kernel-pacer"] = {"execution-lease-by-group": {"chat-workers": "60s"}}
         original = "SPRING_APPLICATION_JSON='" + json.dumps(old) + "'\n"
         env.write_text(original)
         args.tag = "v4.22.0"
@@ -264,7 +264,7 @@ class ChatUpgradeTest(unittest.TestCase):
         args.sha256 = _make_runtime_zip(args.zip, "4.22.0")
         args.llm_config = self.root / "models.json"
         args.dry_run = True
-        config = {"models": [{"id": "a", "refill-count": 2}, {"id": "b/c", "refill-count": 1}],
+        config = {"candidateCount": 32, "models": [{"id": "a"}, {"id": "b/c", "allowed-user-ids": ["1000"], "coding-only": True}],
                   "defaultModel": "a", "executionLeaseSeconds": 60}
         bundle.write_json(args.llm_config, config)
         with self.assertRaisesRegex(ValueError, "Unverified"):
@@ -274,7 +274,8 @@ class ChatUpgradeTest(unittest.TestCase):
         for invalid in (dict(defaultModel="absent"), dict(models=config["models"] * 2),
                         dict(executionLeaseSeconds=0), dict(other=True),
                         dict(models=[{"id": "a", "refill-count": True}]),
-                        dict(models=[{"id": "a/../b", "refill-count": 1}])):
+                        dict(candidateCount=0), dict(models=[{"id": "a", "coding-only": "no"}]),
+                        dict(models=[{"id": "a", "allowed-user-ids": ["bad"]}]), dict(models=[{"id": "a/../b"}])):
             bundle.write_json(args.llm_config, dict(config, **invalid))
             with self.assertRaises(ValueError):
                 mod.cmd_upgrade(paths, args)

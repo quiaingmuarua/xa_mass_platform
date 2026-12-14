@@ -70,6 +70,25 @@ class PublicBaselineTest(unittest.TestCase):
         runtime = dict(version="v", commit="c", models=a["models"] | b["models"], sources=a["sources"] | b["sources"])
         return runtime, a, b
 
+    def test_staging_mixed_pair_pins_each_jar_and_direct_coordinate(self):
+        runtime, host, lab = self.fleet()
+        runtime.update(version="4.23.0", commit="new", jarSha256="newjar", archiveSha256="runtime")
+        pair = dict(runtime={k: runtime[k] for k in ("version", "commit", "jarSha256", "archiveSha256")},
+                    host=dict(version="v", commit="c", jarSha256="same"))
+        for n in (1, 2):
+            for machine in (runtime, lab):
+                machine["models"]["d" + str(n)] = ["deepseek-flash"]
+                machine["sources"]["d" + str(n)] = ["llm-lab-magpie", "deepseek-direct", n]
+        baseline.verify_fleet(runtime, host, lab, pair, ["deepseek-direct"])
+        for machine in (runtime, lab, host):
+            old = machine["jarSha256"]
+            machine["jarSha256"] = "wrong"
+            with self.assertRaises(ProofFailure):
+                baseline.verify_fleet(runtime, host, lab, pair, ["deepseek-direct"])
+            machine["jarSha256"] = old
+        with self.assertRaises(ProofFailure):
+            baseline.verify_fleet(runtime, host, lab, pair, ["opencode-go-direct"])
+
     def test_verified_union_and_coordinates(self):
         runtime, host, lab = self.fleet()
         baseline.verify_fleet(runtime, host, lab)
