@@ -9,25 +9,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "client/src"))
-from xa_llm import Client, ProtocolError
 from public_baseline import A, B, ProofFailure, digest, measure, parse_metrics, read_metrics, summarize, verify_activity
-
-
-def response(worker="a", checksum=None, terminal="complete"):
-    frames = [("trace", dict(stage="admitted", atMs=2)),
-              ("trace", dict(stage="worker_bound", atMs=22, workerId=worker)),
-              ("trace", dict(stage="upstream_started", atMs=41, workerId=worker, provider="provider-a")),
-              ("data", dict(seq=1, data="秘密"))]
-    if terminal == "complete":
-        frames.append(("complete", dict(workerId=worker, lastSeq=1, bytes=6,
-                       sha256=checksum or hashlib.sha256("秘密".encode()).hexdigest())))
-    elif terminal:
-        frames.append(("error", {"reason": terminal}))
-    stream = io.BytesIO("".join(f"event: {kind}\ndata: {json.dumps(data)}\n\n" for kind, data in frames).encode())
-    stream.headers = SimpleNamespace(get_content_type=lambda: "text/event-stream")
-    stream.getheader = lambda name: "test-message"
-    return stream
 
 
 class PublicBaselineTest(unittest.TestCase):
@@ -42,34 +24,19 @@ class PublicBaselineTest(unittest.TestCase):
                 self.assertEqual(connect.call_count, i)
                 self.assertEqual(connect.return_value.close.call_count, i)
 
-    def execute(self, row, stream, stop=False):
-        client = Client("https://example.invalid", "fixture-key")
-        with patch.object(client, "_request", side_effect=[nullcontext(stream), nullcontext(None)]) as calls:
-            measure(client, {digest("a"): A}, row, [{"role":"user", "content":"private"}], stop)
-        if stop:
-            self.assertEqual([c.args[0] for c in calls.call_args_list], ["POST", "DELETE"])
-        for forbidden in ("fixture-key", "秘密", "private", '"a"'):
-            self.assertNotIn(forbidden, json.dumps(row, ensure_ascii=False))
-
-    def test_verified_binding_and_no_content(self):
+    def test_closed_reader_never_claims_a_worker_terminal(self):
         row = {"model": A}
-        self.execute(row, response())
-        self.assertEqual(row["bindingMillis"], 20)
-        self.assertTrue(row["receiptVerified"])
-        self.assertEqual(row["workerIdSha256"], digest("a"))
-
-    def test_bad_receipt_disconnect_and_wrong_executor(self):
-        for stream, error in ((response(checksum="0"*64), ProtocolError), (response(terminal=None), ProtocolError),
-                              (response(worker="unexpected"), ProofFailure)):
-            with self.assertRaises(error):
-                self.execute({"model": A}, stream)
-
-    def test_cancel_response_does_not_replace_actual_terminal(self):
-        for reason in ("complete", "cancelled", "deadline"):
-            row = {"model": A}
-            self.execute(row, response(terminal=reason), stop=True)
-            self.assertEqual(row["terminal"], reason)
-            self.assertEqual(row["stopAfterBytes"], 6)
+        def observe(*args, **kwargs):
+            kwargs["on_text"]("private")
+            self.assertTrue(kwargs["stop"]())
+            return dict(workerId="worker", outcome="closed", httpStatus=200, responseMillis=12,
+                        firstDataMillis=18, elapsedMillis=19, chunks=1, bytes=7)
+        with patch("public_baseline.sdk_measure", side_effect=observe):
+            measure(None, {digest("worker"): A}, row, [], True)
+        self.assertFalse(row["complete"])
+        self.assertEqual(row["terminal"], "closed")
+        self.assertEqual(row["workerIdSha256"], digest("worker"))
+        self.assertNotIn("private", json.dumps(row))
 
     def test_absent_and_interfering_metrics_cannot_prove_work(self):
         with self.assertRaises(ProofFailure):
@@ -83,7 +50,7 @@ class PublicBaselineTest(unittest.TestCase):
         rows = [{"model": A, "admitted": False, "terminal": "rejected"},
                 {"model": A, "admitted": True, "terminal": "execution", "stages":{"admitted":1}},
                 {"model": A, "admitted": True, "workerIdSha256":"id", "firstDataMillis":123,
-                 "receiptVerified":True, "terminal":"complete"}]
+                 "complete":True, "terminal":"complete"}]
         stats = summarize([{"case":"short","turns":rows}])["short"][A]
         self.assertEqual(stats["admissionRate"], 2/3)
         self.assertEqual(stats["bindingRate"], .5)

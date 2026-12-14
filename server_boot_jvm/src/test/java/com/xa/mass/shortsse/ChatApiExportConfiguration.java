@@ -12,7 +12,7 @@ public class ChatApiExportConfiguration {
         return new MessagesController(mock(ChatChannel.class), mock(ShortSseService.class), mapper);
     }
 
-    @Bean ChatController chatApiDocumentation(ObjectMapper mapper) {
-        return new ChatController(mock(ChatChannel.class), mock(ShortSseService.class), mock(ShortSseSessions.class), mapper);
+    @Bean ModelController modelDocumentation() {
+        return new ModelController(mock(ChatChannel.class));
     }
 }

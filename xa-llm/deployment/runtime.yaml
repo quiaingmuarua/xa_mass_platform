@@ -3,9 +3,14 @@
 xa:
   mass:
     scenarios:
-      chat:
+      llm:
         enabled: true
-        reference-workload: true
+        default-model: qwen3-0.6b
+        models:
+          - id: qwen3-0.6b
+            refill-count: 2
+          - id: qwen3-1.7b
+            refill-count: 1
     worker-provider:
       group-id: chat-workers
     worker-endpoints:

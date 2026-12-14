@@ -27,12 +27,12 @@
       "reason": "The approved Provider identity on WSS must own the particular Worker it identifies."
     },
     {
-      "path": "xa-llm/client/src/xa_llm/client.py",
+      "path": "xa-llm/acceptance/sdk_evidence.py",
       "lanes": ["chat_provider"],
-      "reason": "The installed Python client consumes the selected Preview and verifies the streamed turn."
+      "reason": "The official SDK consumes native Messages through the selected Runtime."
     },
     {
-      "path": "xa-llm/client/README.md",
+      "path": "xa-llm/acceptance/README.md",
       "lanes": [],
       "reason": "Client usage documentation stays on Docs Contract."
     },
@@ -82,14 +82,14 @@
       "reason": "Chat assembly and the shared short-stream execution path are exercised by JVM, Runtime and Preview checks."
     },
     {
-      "path": "xa-llm/chat-api/src/main/java/com/xa/mass/shortsse/ChatController.java",
+      "path": "xa-llm/chat-api/src/main/java/com/xa/mass/shortsse/MessagesController.java",
       "lanes": ["chat_provider", "jvm_contracts", "runtime_boundary"],
       "reason": "Chat admission and streaming still ship in the same JVM module."
     },
     {
-      "path": "xa-llm/worker-host/src/main/java/com/xa/mass/worker/javase/SseDataReader.java",
+      "path": "xa-llm/worker-host/src/main/java/com/xa/mass/worker/javase/MessagesProvider.java",
       "lanes": ["chat_provider", "jvm_contracts", "runtime_boundary"],
-      "reason": "The application and Short SSE fixture share the bounded literal SSE decoder."
+      "reason": "The Messages provider handles the same protocol for loopback and HTTPS origins."
     },
     {
       "path": "xa-llm/worker-host/src/main/java/com/xa/mass/worker/javase/ChatStreamingHandler.java",

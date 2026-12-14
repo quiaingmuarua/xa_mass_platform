@@ -27,7 +27,7 @@ export const configurationSchema = z
     projectId: name,
     workerGroupId: name,
     eventCode: name,
-    mode: z.enum(["single", "reference"]),
+    defaultModel: name,
     poolName: name,
     models: z
       .array(
@@ -62,7 +62,7 @@ export function observationSource(config: RuntimeViewerConfig, caller: TaskCalle
   return {
     async configuration(signal: AbortSignal) {
       const res = await fetch(
-        config.apiBaseUrl.replace(/\/$/, "") + "/v1/chat/configuration",
+        config.apiBaseUrl.replace(/\/$/, "") + "/v1/llm/configuration",
         {
           headers: callerHeaders(caller),
           signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]),
@@ -178,15 +178,11 @@ export function workerRoute(group: string, worker?: string) {
 export function bindingsRoute(group: string) {
   return { path: "/runtime/workers", query: { view: "bindings", group } };
 }
-export function resourceGroups(
-  models: string[],
-  mode: Configuration["mode"],
-  workers: WorkerView[]
-) {
+export function resourceGroups(models: string[], workers: WorkerView[]) {
   const groups = new Map(models.map((id) => [id, [] as WorkerView[]]));
   const other: WorkerView[] = [];
   for (const worker of workers) {
-    const value = mode === "single" ? models[0] : worker.workerProperties["chat.model"];
+    const value = worker.workerProperties["chat.model"];
     const group = typeof value === "string" ? groups.get(value) : undefined;
     (group ?? other).push(worker);
   }
@@ -236,24 +232,21 @@ export function alignment(c: Configuration, models: string[], b?: WorkerGroupBin
           linked.some((q) => q.name === name && q.poolName === c.poolName)
         )
     },
-    ...(c.mode === "reference"
-      ? [
-          {
-            label: "模型维度",
-            value: "model ← worker · chat.model（必填）",
-            ok:
-              b &&
-              !!target &&
-              queries.includes(target.functionName) &&
-              target.dimensions.some(
-                (d) =>
-                  d.name === "model" &&
-                  d.source === "worker" &&
-                  d.propertyKey === "chat.model" &&
-                  d.required
-              )
-          }
-        ]
-      : [])
+
+    {
+      label: "模型维度",
+      value: "model ← worker · chat.model（必填）",
+      ok:
+        b &&
+        !!target &&
+        queries.includes(target.functionName) &&
+        target.dimensions.some(
+          (d) =>
+            d.name === "model" &&
+            d.source === "worker" &&
+            d.propertyKey === "chat.model" &&
+            d.required
+        )
+    }
   ];
 }

@@ -4,8 +4,12 @@ server:
 xa:
   mass:
     scenarios:
-      chat:
+      llm:
         enabled: true
+        default-model: preview-chat
+        models:
+          - id: preview-chat
+            refill-count: 2
       batch-checks:
         enabled: true
         configuration:

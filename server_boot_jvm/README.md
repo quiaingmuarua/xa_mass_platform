@@ -44,7 +44,7 @@ fails startup instead of borrowing Preview bindings. `preview` enables
 [Message Campaigns](../scenarios/message-campaigns-jvm/README.md),
 [Batch Checks](../scenarios/batch-checks-jvm/README.md) and
 [Console Chat](../xa-llm/README.md). Chat is selected by
-`xa.mass.scenarios.chat.enabled`, on in Preview and off in the base and Consumer
+`xa.mass.scenarios.llm.enabled`, on in Preview and off in the base and Consumer
 configurations. Its programmatic Project owns turn submission and requires the
 Chat event and the Group's enabled Pool and query function. Preview delivery
 starts the independently configured Chat Workers and the local fake upstream.
@@ -65,7 +65,7 @@ Preview's host configuration and enabled module declarations form this topology:
 
 | Project | Groups | Declared events and Matching resources |
 | --- | --- | --- |
-| `chat` | `chat-workers` | `extension.worker.chat.turn` with the `any` Pool and `worker.any` |
+| `chat` | `chat-workers` | `extension.worker.chat.turn` with `chat-model-target` and `worker.chat.model` |
 | `messages` | `demo-sim`, `app-a-sim`, `app-b-sim` | `extension.worker.message.send`; Group-isolated Messaging Pool and `worker.messaging.available` |
 | `batch-checks` | `app-a-sim`, `app-b-sim`, `demo-sim`, derived from checks | App A/B registration uses `batch-check-target` and `worker.batch-check.target`; Demo carrier, prime and MD5 checks use `any` and `worker.any` |
 
@@ -105,7 +105,7 @@ Messages API creation no longer exposes directed sending. Matching owns the
 [query and index contracts](../worker_matching_jvm/README.md#identity-and-phone-query-functions).
 Server initializes host Groups and validates module dependencies before Adapter
 startup. Project bindings create no Tasks. Chat prepares its service-owned RPC channel on the first authorized turn.
-The [XA LLM workspace](../xa-llm/README.md#console-workspace) reads the configured model targets before any turn via `GET /api/v1/chat/configuration` with Chat access and `runtime.view`.
+The [XA LLM workspace](../xa-llm/README.md#console-workspace) reads the configured model targets before any turn via `GET /api/v1/llm/configuration` with Chat access and `runtime.view`.
 Messages and Batch Checks create finite business Tasks, and
 the Runtime Tasks workbench prepares raw RPC channels through Server, which assigns
 their Task IDs. Scenarios consume the current Project snapshot. Registering and
@@ -120,7 +120,7 @@ admission/submission/observation before platform resources.
 
 Boot configuration lives outside the platform's package scan. Server tests use
 their own bootstrap. Boot exports the OpenAPI reference from its platform
-assembly plus the annotated Chat HTTP controller with test collaborators.
+assembly plus the annotated XA LLM controllers with test collaborators.
 The Boot contract test compares the complete generated document with the
 committed snapshot and checks the Chat response schemas.
 

@@ -197,7 +197,7 @@ def exercise(work, run, gate, worker, marker, fixture, evidence):
             client.messages.create(**follow)
             check(requests[-1]["messages"][-1]["content"][0]["content"] == marker, "Missing tool result")
             evidence["stage"] = "errors"
-            for values, code in [(dict(request("wrong"), model="qwen3-0.6b"), 400), (request("reject"), 429)]:
+            for values, code in [(dict(request("wrong"), model="not-declared"), 400), (request("reject"), 429)]:
                 try:
                     client.messages.create(**values)
                     raise RuntimeError("Expected rejection")
@@ -218,6 +218,7 @@ def exercise(work, run, gate, worker, marker, fixture, evidence):
     evidence["stage"] = "complete"
 
 
+@contextmanager
 def messages_proof(work, run, host, gate, markers, result, go_key):
     proof = result["messages"] = {"stage": "registration", "live": bool(go_key)}
     token = markers["messagesCredential"]
@@ -225,7 +226,7 @@ def messages_proof(work, run, host, gate, markers, result, go_key):
     with source as (endpoint, fixture):
         config = dict(hostKey="messages-proof", runtimeApiBaseUrl=gate.worker_url, statusFile="messages-status.json",
                       providerAccessKeyFile="provider.key", providers={"messages": dict(
-                          endpoint=endpoint, model=MODEL, protocol="anthropic-messages", maxParallel=1,
+                          endpoint=endpoint, model=MODEL, maxParallel=1,
                           apiKeyFile=str(go_key.resolve()) if go_key else "upstream.key", authentication="bearer")})
         if not go_key:
             (host.dir / "upstream.key").write_text(token)
@@ -255,6 +256,8 @@ def messages_proof(work, run, host, gate, markers, result, go_key):
                 run.wait_for(ready, 35, "Messages model property")
                 wid = json.loads((host.dir / "messages-status.json").read_text())["replicas"][0]["workerId"]
                 exercise(work, run, gate, wid, markers["input"], fixture, proof)
+                yield
+                check(child.poll() is None and run.network_connected([wid]), "Messages Host lost its verified route")
             finally:
                 stop_process(child)
         for path in (host.log, work / "server.log"):

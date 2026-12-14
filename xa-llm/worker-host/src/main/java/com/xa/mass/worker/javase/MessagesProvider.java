@@ -9,33 +9,70 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
 import okhttp3.Request;
+import okhttp3.OkHttpClient;
+import okhttp3.RequestBody;
+import okhttp3.ConnectionPool;
+import okhttp3.MediaType;
+import java.util.concurrent.TimeUnit;
+import okio.BufferedSink;
 import okhttp3.Response;
 
 /** Only this Host knows the origin and its credential. No client-selected URLs or authentication. */
-final class MessagesProvider implements ModelProvider {
+final class MessagesProvider {
+    @FunctionalInterface
+    interface Sink { void accept(String data) throws IOException; }
+
+    static OkHttpClient http() {
+        // The loopback server can expire idle sockets between turns. Share the client
+        // across replicas, but never reuse an idle connection for a one-shot inference.
+        return new OkHttpClient.Builder().connectionPool(new ConnectionPool(0, 1, TimeUnit.SECONDS))
+                .readTimeout(java.time.Duration.ZERO).retryOnConnectionFailure(false)
+                .followRedirects(false).followSslRedirects(false).build();
+    }
+
+    static void close(OkHttpClient http) {
+        http.dispatcher().cancelAll();
+        http.connectionPool().evictAll();
+        http.dispatcher().executorService().shutdownNow();
+    }
+
+    // Suppress even HTTP status follow-ups for potentially billable requests.
+    static RequestBody once(String body) {
+        byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+        return new RequestBody() {
+            @Override public boolean isOneShot() { return true; }
+            @Override public MediaType contentType() { return MediaType.get("application/json; charset=utf-8"); }
+            @Override public long contentLength() { return bytes.length; }
+            @Override public void writeTo(BufferedSink sink) throws IOException { sink.write(bytes); }
+        };
+    }
+
     private static final Set<String> FORWARDED = Set.of("anthropic-version", "anthropic-beta",
             "x-claude-code-session-id", "x-opencode-session", "user-agent");
-    private final String provider, model, endpoint, authentication, key;
+    private final String model, endpoint, authentication, key;
 
-    MessagesProvider(String provider, String model, URI endpoint, String authentication, String key) {
-        if (!"https".equals(endpoint.getScheme()) || endpoint.getHost() == null
+    MessagesProvider(String model, URI endpoint, String authentication, String key) {
+        if (endpoint.getRawPath() != null && endpoint.getRawPath().endsWith("/v1/chat/completions"))
+            throw new IllegalArgumentException("Migrate the Provider endpoint to /v1/messages");
+        boolean local = "http".equals(endpoint.getScheme()) && "127.0.0.1".equals(endpoint.getHost())
+                && endpoint.getPort() > 0 && "/v1/messages".equals(endpoint.getRawPath());
+        if ((!local && !"https".equals(endpoint.getScheme())) || endpoint.getHost() == null
                 || endpoint.getUserInfo() != null || endpoint.getQuery() != null || endpoint.getFragment() != null
                 || endpoint.getPort() == 0 || endpoint.getPort() > 65535
                 || !endpoint.getRawPath().endsWith("/v1/messages")
+                || (!local && key == null)
                 || !Set.of("bearer", "x-api-key").contains(authentication)) {
             throw new IllegalArgumentException("Invalid Messages endpoint or authentication");
         }
-        this.provider = provider;
         this.model = model;
         this.endpoint = endpoint.toASCIIString();
         this.authentication = authentication;
         this.key = key;
     }
 
-    @Override public String model() { return model; }
-    @Override public String providerId() { return provider; }
+    String model() { return model; }
 
-    @Override public Request request(Map<String, Object> input, String streamId) throws IOException {
+    Request request(Map<String, Object> input, String streamId) throws IOException {
         if (!(input.get("messagesBody") instanceof String body)
                 || !(input.get("headers") instanceof Map<?, ?> headers)) throw new IOException("Missing Messages input");
         var payload = Jsons.parseObject(body);
@@ -44,13 +81,16 @@ final class MessagesProvider implements ModelProvider {
         for (String name : FORWARDED) {
             if (headers.get(name) instanceof String value) request.header(name, value);
         }
-        if (authentication.equals("bearer")) request.header("Authorization", "Bearer " + key);
-        else request.header("x-api-key", key);
+        if (key != null) {
+            if (authentication.equals("bearer")) request.header("Authorization", "Bearer " + key);
+            else request.header("x-api-key", key);
+        }
+        if (endpoint.startsWith("http://")) request.header("X-Stream-Id", streamId);
         return request.header("Accept", Boolean.TRUE.equals(payload.get("stream")) ? "text/event-stream" : "application/json")
-                .post(ModelProvider.once(body)).build();
+                .post(once(body)).build();
     }
 
-    @Override public void read(Response response, SseDataReader.Sink sink) throws IOException {
+    void read(Response response, Sink sink) throws IOException {
         boolean stream = "text/event-stream".equals(response.request().header("Accept"));
         var media = response.body().contentType();
         int status = response.code();

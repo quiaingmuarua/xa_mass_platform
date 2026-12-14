@@ -13,7 +13,7 @@ sys.path.insert(0,str(ROOT / "xa-llm/worker-host/packaging"))
 import chat_host_release as kit
 from archives import runtime_inputs, verified_runtime
 from run_provider_proof import ReferenceChat, await_ready, live_cases, deployed_application
-from client_install import installed_client
+import anthropic
 
 
 def installed_proof(a, installed, manifest):
@@ -33,7 +33,7 @@ def installed_proof(a, installed, manifest):
             work = Path(tmp)
             proof["stage"] = "verify-runtime"
             runtime = verified_runtime(a, work / "runtime")
-            with installed_client(a.client_wheel, proof), deployed_application(
+            with deployed_application(
                     a, work, {"input": marker}, proof, runtime) as (module, run, gate, supplier, _):
                 proof["stage"] = "install"
                 trust = work / "trust.p12"
@@ -132,14 +132,14 @@ def consume(a):
     ids={k:proof["providers"][model]["imageId"] for k,(model,_,_) in kit.MODELS.items()}
     result=dict(passed=True,gitCommit=a.commit,version=a.version,files=hashes,proof=m["proof"],
                 jarSha256=proof["hostJarSha256"],images=ids,hostBuild=source["hostBuild"],
-                runtime=proof["runtime"],client=dict(proof["client"],producerAttempt=a.producer_attempt))
+                runtime=proof["runtime"],anthropicSdk=anthropic.__version__)
     (a.output/"release-proof.json").write_bytes(kit.encoded(result)+b"\n")
 
 
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
     runtime_inputs(p)
-    for k in ("assets","output","preview-root","receipt","gateway-fixture","client-wheel"):p.add_argument("--"+k,type=Path,required=True)
+    for k in ("assets","output","preview-root","receipt","gateway-fixture"):p.add_argument("--"+k,type=Path,required=True)
     for k in ("version","commit"):p.add_argument("--"+k,required=True)
     for k in ("producer-attempt","run-id"):p.add_argument("--"+k,type=int,required=True)
     consume(p.parse_args())

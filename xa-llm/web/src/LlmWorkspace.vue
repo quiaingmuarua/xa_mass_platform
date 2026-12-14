@@ -39,7 +39,7 @@ const tabs = [
   { id: "resources", title: "模型资源", icon: Cpu },
   { id: "scheduling", title: "调度观测", icon: DataLine, restricted: true },
   { id: "configuration", title: "配置观测", icon: SetUp, restricted: true },
-  { id: "chat", title: "Chat", icon: ChatLineRound }
+  { id: "chat", title: "Playground", icon: ChatLineRound }
 ].filter((t) => !t.restricted || canObserve);
 const view = computed(
   () =>

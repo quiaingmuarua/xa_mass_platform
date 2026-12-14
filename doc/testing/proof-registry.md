@@ -339,12 +339,10 @@ offline. The staging workload runs manually with explicit deployment authorizati
 - **Native Messages.** The controlled [packaged application](../../xa-llm/acceptance/README.md#native-messages)
   also exercises the official Anthropic client, a fourth independent Worker,
   a long stream, tools and cancellation. External subscription use is manual only.
-- **Application consumer.** Build one [XA LLM wheel](../../xa-llm/client/README.md) and run its tests
-  in a fresh environment. Exercise the CLI against the single real model and the installed Python
-  API against both controlled models. Check invalid credentials, denied Project access and cross-user
-  Stop. Proof fixtures independently verify Worker binding, provider work, history, cancellation and
-  response integrity. Complete manual Proof reuses the producer's exact wheel for both real models.
-  Summaries include its version and SHA-256. The catalog lists configured models only.
+- **Application consumer.** Install the [pinned Anthropic SDK](../../xa-llm/acceptance/requirements-sdk.txt).
+  Both the standalone remote-only test and the mixed model test run through native Messages.
+  Independently verify Worker identity, provider work, complete history, cancellation isolation,
+  invalid credentials and missing Project access. The release consumer records the SDK version.
 - **Primary Owner** is the [Chat Scenario](../../xa-llm/README.md#verification).
 - **SDK and Preview identity.** Candidate Preview builds the [application Host](../../xa-llm/README.md#run-both-real-models-locally)
   outside the checkout using the selected candidate SDK. The producer and both Chat consumers
@@ -381,20 +379,20 @@ offline. The staging workload runs manually with explicit deployment authorizati
 - **Release delivery.** Complete manual Proof packages the exact candidate Host JAR with the
   single-machine installer. Chat Release Consumer downloads both image archives onto a fresh
   runner and runs the dual model workload against the standard consumer Runtime.
-  Bind the Runtime ZIP and Server JAR, SDK, Preview Host, installed wheel and two images
+  Bind the Runtime ZIP and Server JAR, SDK, Preview Host, official SDK version and two images
   to their original producers. Its small receipt identifies the hashes promoted
   to the [Host release](../../distribution/server/RELEASE-4.19.md). Failed runs can retain a
   separate [diagnostic summary](../../xa-llm/acceptance/README.md#released-host) for investigation.
 - **Required evidence.** The two Preview regressions consume the same verified Preview candidate. The
   controlled two-model run observes all three Workers' admitted model properties, exact Worker
   selection, cross-Worker history, an independent 1.7B turn during 0.6B contention and isolated
-  Stop. The Chat SSE trace identifies the bound Worker, Provider status or observed failure
-  cause for HTTP 503, truncated upstream output and a refused connection. The proof also
-  checks a terminal turn with both selected Workers paused and no binding. The single real
-  0.6B run observes upstream text and `[DONE]`, then requires two CLI turns separated
-  by 6.5 seconds to each advance the Provider's prompt token counter and leave it idle. A
-  `complete` receipt must match the observed text and the expected Preview Worker identity. The
-  isolated Redis command witness checks synthetic input and test credentials.
+  reader closure. The official client observes model, HTTP status and response
+  identity. Controlled receipts independently verify the upstream 503, truncation,
+  absence of a call while paused, closure and distinct follow-up execution.
+  Two real calls separated by 6.5 seconds must increase prompt counters and return
+  to idle. Require the expected Worker and native message_stop for a complete stream.
+  The Gateway checks the internal Worker digest before releasing that event.
+  The isolated Redis witness checks synthetic input and test credentials.
 - **Provider HTTP lifecycle.** [Loopback inference checks](../../xa-llm/acceptance/README.md#provider-http-connections)
   verify fresh connections, no replay after a lost response and cancellation isolation
   on a shared client in the Host tests. The dual-model consumer checks eight short turns
@@ -402,9 +400,9 @@ offline. The staging workload runs manually with explicit deployment authorizati
   correct Worker binding, work on only the selected Provider and intact delivery.
   Preserve the failing sample and any observed Worker failure cause.
 - **Single-replica recovery.** [Controlled gamma turns](../../xa-llm/acceptance/README.md#single-replica-recovery)
-  check fresh binding and output on the same Worker after Stop, HTTP disconnect,
+  check fresh binding and output on the same Worker after HTTP reader departure,
   normal completion, refusal and truncation. The installed dual-model run observes
-  one Stop race, Provider idle and independent real work on the next turn.
+  one reader close, Provider idle and independent real work on the next turn.
 - **Scope.** The summary records the observed stage and terminal outcome under the current short
   execution window. A deadline after observed real inference is recorded as incomplete. The
   [manual two-model run and built-in browser checks](../../xa-llm/acceptance/README.md)

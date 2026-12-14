@@ -14,17 +14,15 @@ class OpenApiSnapshotTest {
     void committedReferenceMatchesThePlatformAndChatAnnotations() throws Exception {
         String generated = OpenApiSnapshotExporter.snapshot();
         JsonNode paths = JsonMapper.builder().build().readTree(generated).path("paths");
-        var catalog = paths.path("/api/v1/chat/catalog").path("get");
-        var turn = paths.path("/api/v1/chat/turns/{turnId}");
-        assertChatResponses(paths.path("/api/v1/chat/configuration").path("get"), Set.of("200", "401", "403"));
+        var catalog = paths.path("/api/v1/llm/catalog").path("get");
+        var turn = paths.path("/api/v1/llm/v1/messages");
+        assertChatResponses(paths.path("/api/v1/llm/configuration").path("get"), Set.of("200", "401", "403"));
         assertChatResponses(catalog, Set.of("200", "401", "403"));
-        assertChatResponses(turn.path("post"), Set.of("200", "400", "401", "403", "409", "429", "503"));
-        assertChatResponses(turn.path("delete"), Set.of("204", "401", "403"));
+        assertThat(paths.has("/api/v1/chat/turns/{turnId}")).isFalse();
         assertThat(catalog.at("/responses/200/content").path("*/*").path("schema").path("$ref").asText())
                 .isEqualTo("#/components/schemas/Catalog");
         assertThat(turn.path("post").at("/responses/200/content").path("text/event-stream").path("schema").path("type").asText())
                 .isEqualTo("string");
-        assertThat(turn.path("delete").at("/responses/204").has("content")).isFalse();
 
         Path snapshot = Path.of(System.getProperty("xa.mass.repository.root"))
                 .resolve("frontend/public/reference/openapi.json");

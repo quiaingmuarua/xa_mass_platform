@@ -723,7 +723,7 @@ def install_chat_configuration(chat: ChatInstallation) -> None:
     for alias, model in chat_reference.ALIASES.items():
         port, _, provider = chat_reference.MODELS[model]
         atomic_write_text(config / f"{alias}.json", json.dumps({
-            "endpoint": f"http://127.0.0.1:{port}/v1/chat/completions", "model": model,
+            "endpoint": f"http://127.0.0.1:{port}/v1/messages", "model": model,
             "providerId": provider, "apiKey": "local", "gatewayCredentialFile": "gateway.json",
         }) + "\n", mode=0o640)
     shutil.chown(config, user="root", group="xa-mass")

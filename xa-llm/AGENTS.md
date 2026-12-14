@@ -8,9 +8,9 @@
 
 ## 平台与应用的分工
 
-Server 和 Transport 支持流式执行。Server 负责已授权执行与路由的关联，Transport 沿已核验连接交付命令、增量、取消和终态证据。消息角色、历史、模型 ID 的含义和模型 Provider 的响应格式都由应用解释。Boot 同进程装配 Chat API 不改变这条边界。Matching 对通用属性和查询给出候选，Pacer 调度，Kernel 决定精确领取。
+Server 和 Transport 支持流式执行。Server 负责已授权执行与路由的关联，Transport 沿已核验连接交付命令、增量、取消和终态证据。消息角色、历史、模型 ID 的含义和模型 Provider 的响应格式都由应用解释。Boot 同进程装配 Messages API 不改变这条边界。Matching 对通用属性和查询给出候选，Pacer 调度，Kernel 决定精确领取。
 
-Python 客户端与 CLI 归 [client](client/README.md)，图形调试入口归 web。两者使用同一套 Chat HTTP/SSE 合同。消费者只需 Runtime 地址和获授权的用户 Key。Worker 注册凭据和模型上游凭据留在供给端。客户端不依赖平台源码、管理接口或验收夹具。
+官方 Anthropic SDK、Claude Code 和 Playground 共用 Messages。模型目录和只读配置从同一份静态声明生成。保留上游和应用层的协议边界，不建设私有推理 DTO、CLI 或专属流事件。客户端关闭 HTTP 流只能确认停止接收，验收另查对应上游是否结束、同一 Worker 能否重新接单。
 
 [工作台](README.md#console-workspace)的横向导航、模型归类、调度观测和只读配置归应用。Console 负责挂载、登录和页面授权。普通消费路径只读模型目录和本人的流，管理观测额外要求 `runtime.view`。复用平台已有的有界样本和状态接口，不在浏览器推算容量、资格或失败原因。配置和候选观测不能触发执行或创建 RPC Task。
 
@@ -22,7 +22,7 @@ Python 客户端与 CLI 归 [client](client/README.md)，图形调试入口归 w
 
 ## 两端部署
 
-Host 通过公开的 `JavaWorker.createStreaming()` 为每个逻辑副本注册业务 Handler。SDK 负责物理连接、保活、透明重连、取消投递、执行截止和回执。Host 负责启动副本、按明确冷却截止时间重新启动、等待模型就绪和发布本地快照。上游请求只能由 Handler 发起一次，取消动作绑定同一次 HTTP Call。新增业务阶段通过 `tryTrace()` 发送受控字段，发送方和接收方都要维护业务白名单。禁止在应用内另建 Worker WebSocket 或重放结果未知的请求。
+Host 通过公开的 `JavaWorker.createStreaming()` 为每个逻辑副本注册业务 Handler。SDK 负责物理连接、保活、透明重连、取消投递、执行截止和回执。Host 负责启动副本、按明确冷却截止时间重新启动、等待模型就绪和发布本地快照。上游请求只能由 Handler 发起一次，取消动作绑定同一次 HTTP Call。HTTP 元数据与正文使用有序数据通道，调用诊断不得污染原生 Messages 响应。禁止在应用内另建 Worker WebSocket 或重放结果未知的请求。
 
 [部署输入和两端操作](deployment/README.md)由应用维护，Distribution 将其原样装入标准 Runtime ZIP。平台机用 consumer 配置增量启用应用，Boot 装配同一 JVM，Console 共用原登录和授权。资源机独立安装 Host 并主动连接平台 Worker 入口。应用负责模型与资源语义，平台管理用户、授权和网关，资源机保管注册凭据、模型地址及上游密钥。任何一端都不远程管理另一端进程。
 
@@ -32,7 +32,7 @@ Host 通过公开的 `JavaWorker.createStreaming()` 为每个逻辑副本注册�
 
 - 选错模型，先对照 Chat 请求、模型查询和 Worker 实际声明。只有通用资源查询表达不了需求时，才把具体用例交给 Matching Owner。
 - Stop 已送达正确 Worker，上游仍在生成，查 Host 取消的是哪一次模型请求。取消送到错误连接，沿 Server 的执行绑定与 Transport 的投递查。
-- 用户看到的流终态有疑问，先区分 DELETE 应答、原始流终态和本地读取错误。客户端保留已收到的前缀，不重放结果未知的请求。验收要用实际安装的 wheel，并独立核对服务端与 Provider 证据。
+- 用户看到的流终态有疑问，先区分本地关闭、原始流终态和读取错误。客户端保留已收到的前缀，不重放结果未知的请求。验收要用固定版本的官方 Anthropic SDK，并独立核对服务端与 Provider 证据。
 - 资源未接入时，依次核对 Host 认证模式、供给组配置、Prepare、WSS 身份核验、Matching 属性。用户 Key、注册 Key 和模型上游凭据不能互相替代，禁止失败后自动切到另一种认证模式。
 - 核对实际派发时，用本轮回执的 Worker ID、Runtime 核验的模型属性及对应 Provider 的推理计数相互印证。进程启动或本地 socket 打开只能说明其中一步。
 - 修改应用时先走对应的本地验收。独立构建使用选定的 SDK 制品，平台可以用候选 SDK 运行同一应用。公共契约确有缺口时，用失败用例说明需要哪个 Owner 提供什么能力。

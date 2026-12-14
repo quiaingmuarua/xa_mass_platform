@@ -9,11 +9,9 @@ workload for XA Mass and exposes a [native Messages Gateway](#native-messages-ga
 
 ## Start here
 
-To use an existing Chat-enabled Runtime, install the [Python client and CLI](client/README.md)
-from this directory with `python -m pip install ./client`. Set `XA_MASS_BASE_URL` and
-`XA_MASS_API_KEY` for a caller with `chat.use` and access to the `chat` Project.
-Use `xa-llm models` and `xa-llm infer --prompt "你好" --trace`. Only the Runtime address
-and consumer key are needed. Chat in the Console remains the interactive debugger.
+For inference use the [native Messages endpoint](#native-messages-gateway).
+The Console Playground and the official Python SDK call the same endpoint.
+Use a Consumer key with `chat.use` and access to Project `chat`.
 
 To supply model resources, use Java 21 and `java -jar llm-worker.jar --config worker.json`.
 The [Host setup](#standalone-worker-host) describes the Worker gateway address, private
@@ -21,11 +19,11 @@ Provider key and local inference endpoints. It requires no Consumer key.
 
 | To change | Source |
 | --- | --- |
-| Python application calls, command line, SSE and receipt validation | [client](client/README.md) |
-| Turn API, catalog, model selection and stream sessions | [chat-api](chat-api/src/main/java/com/xa/mass/shortsse/ChatController.java) |
+| SDK evidence and HTTP/SSE acceptance | [acceptance](acceptance/sdk_evidence.py) |
+| Messages API, catalog, model selection and stream sessions | [chat-api](chat-api/src/main/java/com/xa/mass/shortsse/MessagesController.java) |
 | JVM Host, replica lifecycle and model calls | [worker-host](worker-host/src/main/java/com/xa/mass/worker/javase/ChatWorkerHost.java), [Host packaging](worker-host/packaging/chat_host_release.py) |
 | Workspace, resource and scheduling views, read-only configuration | [web](web/src/LlmWorkspace.vue) |
-| Conversations and the turn inspector | [Chat](web/src/chat/ChatPage.vue) |
+| Conversations and Playground diagnostics | [Chat](web/src/chat/ChatPage.vue) |
 | Pinned Qwen3 images, Compose and the controlled Fake | [providers](providers/compose.yaml) |
 | HTTP/SSE verification, diagnostics and dated receipts | [acceptance](acceptance/README.md), [v4.21 staging baseline and pending issues](acceptance/README.md#public-deployment-evidence) |
 
@@ -38,7 +36,7 @@ Distribution packages the Preview and the release artifacts.
 ## Deploy on two machines
 
 Follow [the shared Runtime and resource Host guide](deployment/README.md), also shipped
-at `examples/xa-llm` in the standard Runtime ZIP. The platform runs the Chat API in its
+at `examples/xa-llm` in the standard Runtime ZIP. The platform runs the Messages API in its
 existing JVM with Messages and Batch Checks. The Web UI shares the Console login and
 Project checks. The independent Host connects to the Server for Prepare and the Adapter
 for WSS. Only the resource machine needs the model containers or the Host installation.
@@ -74,31 +72,26 @@ Release Proof requires the same commit and original artifact producers.
 python3 -m venv build/venv
 . build/venv/bin/activate
 python -m pip install 'redis>=5,<8' 'psutil>=6,<8' 'PyYAML==6.0.3'
-python -m pip wheel --no-deps ./client -w build/dist
+python -m pip install -r acceptance/requirements-sdk.txt
 docker build --target qwen3-0.6b -t xa-mass/chat-provider:qwen3-0.6b providers
 docker build --target qwen3-1.7b -t xa-mass/chat-provider:qwen3-1.7b providers
 python run_consumer.py verify-host --work-dir build/consumer \
-  --client-wheel build/dist/xa_llm-*.whl \
   --runtime-zip "$RUNTIME_ZIP" --candidate "$RUNTIME_CANDIDATE"
 ```
 
 The runner uses private accounts, isolated Redis, the packaged ingress renderer and
 the SDK's local TLS fixture. It observes the shared Console before connecting the
-three replicas. The Python client uses management HTTPS. The Host uses the separate
+three replicas. The official Anthropic SDK uses the Console HTTPS origin. The Host uses the separate
 Worker origin. For Preview regression replace the last line with
 `--preview-zip "$PREVIEW_ZIP" --preview-receipt "$PREVIEW_RECEIPT"` from the
 Candidate Preview Archive (`archive-verification.json`). Supply exactly one pair.
 
-Read `build/consumer/reference/summary.json`. The `client` field records the Python versioned
-wheel and SHA-256. The `sdk` and `runtime` (or `preview`) fields identify both
-inputs independently. Under `turns`, each model has its own
-`trace.worker_bound.workerId`, `outcome` and `providerPromptTokens`. Compare the ID to
-`modelByWorkerId` and the JAR digest to `hostJarSha256`. A completed turn has verified
-sequence, UTF-8 byte count and SHA-256. For an incomplete turn inspect its `reason` and trace.
-`providerIdleGaps` contains each model's [short-turn interval checks](acceptance/README.md#provider-http-connections).
-Compare the requested and measured waits with the bound Worker, Provider counter delta and terminal.
-`stage` and `failure` locate a failed check; `realConcurrency.outcome` records whether
-overlap was observed. The five-second window is an observation condition.
+Read `build/consumer/reference/summary.json`. Check `anthropicSdk`, `runtime`,
+`hostJarSha256`, `modelByWorkerId` and `turns`. Per-model records carry the HTTP
+response identity, timing, text digest and stop reason. The digest covers visible text
+only. The Gateway verifies the separate internal receipt over its ordered data before
+emitting message_stop. Compare model IDs to verified Worker properties and
+`providerPromptTokens` deltas. A client close provides no final stream verdict.
 The [quick single-model run, controlled Fake and browser walkthrough](acceptance/README.md)
 remain available.
 
@@ -148,50 +141,21 @@ Failure before a binding does not imply the model ran. Retain the existing
 
 ## Interactive Preview
 
-Open **Scenarios → XA LLM** at `/llm` after logging in to the [shared Scenario Preview](../distribution/server/PREVIEW.md).
-Use **Chat** to exercise the selected model. The old `/chat` link opens this tab.
-Preview starts one Java Host with independent Worker connections and defaults to a local fake HTTP model upstream with
-per-Worker credentials. To use a separately started local Provider, pass `--chat-upstream-config` to
-the [Preview launcher](../distribution/server/PREVIEW.md#console-chat). Both upstreams use the
-same incremental HTTP protocol. Workers read credentials from private per-run files.
-The base and Consumer configurations leave `xa.mass.scenarios.chat.enabled` off by default.
-
-The [4.19 standalone Host installation](../distribution/server/RELEASE-4.19.md)
-uses a trusted Basic Worker gateway. Provider access requires a Host built with the
-new configuration option. Use the [current installer instructions](worker-host/packaging/chat_host_assets/README.md)
-for a kit that includes it. A local or CI Host connected to staging can receive
-staging turns. PR proofs use private Runtime instances.
-The [4.18 co-located installation](../distribution/server/RELEASE-4.18.md)
-covers maintenance of Workers and Providers installed alongside that Runtime.
+Follow [Preview launch](../distribution/server/PREVIEW.md#console-chat). A default
+Preview uses a controlled Messages endpoint with the `preview-chat` model.
+Use `--chat-upstream-config` or `--chat-reference-config` for one or two local servers.
+The normal Runtime enables XA LLM via `xa.mass.scenarios.llm.enabled`. No Qwen
+image is needed for a standalone HTTPS deployment.
 
 ## Console workspace
 
-The Console supplies the signed-in caller. Access requires `chat.use` and Project
-`chat`. The workspace owns its tabs. `/llm` opens **模型资源** and
-`/llm?view=chat` opens **Chat**. Consumers see the catalog and can choose a
-model for their next turn. Leaving Chat keeps the current stream, conversation
-and draft within the signed-in browser tab. Per-turn diagnostics stay in Chat.
-The Python client and Chat use the same catalog and turn API.
-
-With additional `runtime.view` access, the workspace reads
-`GET /api/v1/chat/configuration` and existing Runtime projections. This endpoint
-returns the [declaration](chat-api/src/main/java/com/xa/mass/shortsse/ChatResources.java)
-used by the channel and model selector. It does not create a Task, open a
-channel, request a refill or expose Host credentials or upstream addresses.
-
-| View | What a refresh establishes |
-| --- | --- |
-| 模型资源 | A bounded sample of up to 100 Workers from the declared Group. Reference mode groups by the actual `chat.model`. Unmapped declarations stay separate. Single mode uses the Group with no model filter. Adapter Network and Kernel Scheduling are separate observations. |
-| 调度观测 · `?view=scheduling` | The selected model's query, target and refill count, matched to an observed Pool bucket by its dimensions. Ready, Deferred and Expired Pending describe candidates in this process. The request bounds both buckets and samples at 50. Multiple entries may name one Worker. |
-| 配置观测 · `?view=configuration` | Read-only comparison of the declaration with the catalog, Project, Group, event, enabled Pool, query and required model dimension. Follow the links to inspect the platform bindings. |
-
-A configured model with no connected Workers remains in the catalog. Check
-the Group sample and connection timestamps first. If connections exist, check
-model declarations and bindings before inspecting the Pool. The first turn
-creates the RPC channel lazily. A missing bucket can therefore be normal.
-Unavailable or missing observations remain unknown. Neither connection counts
-nor refill targets establish free capacity. Confirm an actual dispatch in
-the turn receipt and independent Provider evidence.
+Open `/llm`. Model resources, scheduling and read-only configuration share
+`GET /api/v1/llm/catalog` and `GET /api/v1/llm/configuration`. Configuration and
+existing Runtime observation APIs require `runtime.view`. A declared model may have
+no connected Workers. The UI groups bounded samples by `chat.model` and keeps
+unmapped Workers separate. A connection or refill target alone cannot prove free capacity.
+Ordinary consumers can read the model list and open the Playground at
+`/llm?view=chat` (also linked from `/chat`). No observation creates the RPC Task.
 
 ## Standalone Worker Host
 
@@ -227,10 +191,11 @@ connection and admits one upstream attempt at a time. Set `maxParallel` to the n
 dedicated to the Provider. The local Compose helper reads these counts from the same file.
 Host configuration uses the Java Simulator's maximum of 15,000 inventory entries as a guard
 before expanding replica lists. The exercised reference topology contains three replicas.
-Provider endpoints use `http://127.0.0.1:<port>/v1/chat/completions` on the Host machine.
-
-Each Provider independently waits for its first healthy `/health` response. Set `awaitHealth` to
-`false` for a caller-managed endpoint without that API. A later outage affects turns on that
+Use a loopback `http://127.0.0.1:<port>/v1/messages` or configured HTTPS endpoint.
+Uncredentialed HTTP is restricted to that loopback path. Remote models require
+`apiKeyFile` and explicit `bearer` or `x-api-key` authentication.
+Set `awaitHealth: true` to wait for a local Provider's initial health check.
+The default is false. A later outage affects requests on that
 Provider. Each replica uses the [standard Java streaming Worker](../transport/java-worker/README.md#streaming-worker).
 Transient loss cancels the old attempt. The SDK reconnects to the prepared Endpoint without a
 second Prepare. Explicit cooldown schedules a fresh start after the Runtime deadline. The Host
@@ -239,12 +204,12 @@ stops that replica. No second reconnect loop runs in the Host.
 A Host process failure disconnects all its replicas.
 
 The streaming SDK uses a 20-second WebSocket Ping interval. This protects idle
-connections independently of the current five-second execution window.
+connections independently of the configured execution window.
 See [connection liveness](acceptance/README.md#connection-liveness) for the
 gateway experiment, its evidence and the limits of local connection state.
 
 The [Chat Handler](worker-host/src/main/java/com/xa/mass/worker/javase/ChatStreamingHandler.java)
-registers the current HTTP Call's cancel action and emits text from the Provider's SSE.
+registers the current HTTP Call's cancel action and emits response metadata and the native Messages body.
 Replicas sharing a Provider use one HTTP client and separate one-shot calls. For the current
 loopback endpoints, the client keeps zero idle connections. Each inference opens a fresh
 connection so it cannot inherit a socket that expired between turns. An ambiguous submission
@@ -262,8 +227,7 @@ every Prepare. The atomic `statusFile` records each key, model, ID and local con
 records observed physical loss. Verify admission and model properties independently on the Runtime.
 Removing this file leaves identity intact.
 File paths resolve relative to the configuration. Keep that directory private. `apiKeys` can be
-one bearer string or one string per replica in order. Omit it to send no Provider Authorization
-header. These model keys never authenticate Worker registration. Separate machines can
+one bearer string or one string per replica in order. Omit it on unauthenticated loopback origins. These model keys never authenticate Worker registration. Separate machines can
 share a supply user with distinct Host keys. Use separate users for independent revocation.
 Within a scope and Group, a Provider user's registration keys preserve IDs across restarts
 and key rotation. Another user or a change from Basic to Provider uses a separate identity
@@ -271,80 +235,26 @@ namespace. No historical Worker records are rewritten.
 
 ## Conversations and turns
 
-New conversations, messages and drafts live in the current tab's logged-in Console memory.
-Switching conversations or visiting another Console page preserves their contents. Each turn
-captures the selected model. Changing the selection applies to the next turn with the same
-bounded conversation context. Refresh,
-logout or closing the tab clears them. One turn may generate at a time in each conversation.
-The next turn includes at most eight completed question/answer pairs followed by one user message.
-The UTF-8 limits are 4 KiB per user message and 32 KiB for the combined text. An incomplete or
-stopped answer stays visible and its pair is omitted from subsequent requests.
-
-The caller must have `chat.use` and access to the `chat` Project. `GET /api/v1/chat/catalog`
-reports availability, model IDs and the default model. The browser calls `POST /api/v1/chat/turns/{turnId}`
-with a fresh turn UUID, an optional `model` from the catalog, and `messages` containing only
-alternating user and assistant plain text. Omitting `model` uses the default. Invalid or unknown
-model values receive HTTP 400 before admission. The browser renders successive
-`data` events and accepts completion only after the Server has matched the final receipt.
-`DELETE /api/v1/chat/turns/{turnId}` cancels an active turn for its original caller.
-EOF and error events leave the answer incomplete.
+The Playground keeps per-login drafts and conversations in tab memory.
+Each POST carries the model, explicit bounded completed history and the current question.
+Stopping closes the reader and retains the visible prefix. Only completed pairs enter
+subsequent history, even when the next request selects a different model.
 
 ## Data path and execution
 
-The two-model workload uses the `chat-workers` Group and `chat-model-target` TargetPool. Workers
-publish `chat.model` from their startup configuration through the verified Worker Properties
-snapshot path. Chat uses one service-owned RPC Task with separate model refill targets and turns
-the requested model into an exact `worker.chat.model` query. `alpha` and `beta` share the 0.6B
-Provider. `gamma` serves 1.7B through a separate Provider. The single-model Preview profile
-offers `preview-chat` and uses its existing service-owned RPC Task and `any` Pool.
-Redis stores ordinary scheduling identities and a one-turn opaque reference. The Server reserves
-bounded memory for the request, authorizes submission, and transfers the messages only to a
-WebSocket Command copy after checking the admitted Task, Item, Worker and current physical route.
-An expired or reconnected Worker cannot claim the same turn again. Stop and a detected
-HTTP write failure release the live consumer and request upstream cancellation on
-the original connection. A silent HTTP disconnect may only be detected on a later write.
-
-Text deltas travel on the live connection. Before a terminal Worker Report enters the TASK evidence
-lane, the Adapter checks the receipt's exact fields, digest and length against received
-events. A data-free failure ends a live turn and follows the ordinary execution
-failure path even if the reader has already left. The [verified Adapter route](../transport/netty-adapter/README.md#connection-protocol)
-retains just the delivery correlation for that decision. Detached consumers cannot verify
-new success receipts or accept additional output. Missing evidence leaves the original
-hold to expire. Follow the [streaming SDK upgrade order](../transport/worker-delivery-contract/README.md#streaming-task)
-before deploying this receiver. The verified Chat Group rejects unmatched TASK and
-SERVER replies, including late replies with damaged correlation.
-The Server compares the bound token, sequence, UTF-8 byte count and SHA256 before acknowledging the
-complete response. Neither chat text nor the upstream credential is a Redis input, result, or log field.
-The default dispatch lease is five seconds from scheduling. Gateway deployments can override it for the entire Group. Preview exercises bounded short
-responses and explicit interruption through the [short SSE proof](../scenarios/short-sse-jvm/README.md).
-An unavailable upstream ends the affected live turn. Automatic fallback is deferred until the
-execution contract accounts for attempt fencing, output already delivered and upstream cleanup.
+One lazy service-owned RPC Channel `project-rpc-llm-models` uses exact
+`worker.chat.model` queries in `chat-model-target`. The Group, Project, event and
+Worker keys retain their existing identity. Each Item has a one-use opaque reference.
+Only a verified physical route can receive the private input in its Command copy.
+A detected reader departure requests cancellation. A silent disconnect may be
+observed only on a later write. A Worker terminal still uses the ordinary Report path.
+Transport evidence and consumer lifecycle follow the [streaming TASK contract](../transport/worker-delivery-contract/README.md#streaming-task).
 
 ## Turn evidence
 
-The turn POST emits bounded `trace` SSE events on the caller's stream. The `atMs` field measures
-elapsed time from Server session preparation using one Server clock. The browser measures HTTP
-arrival, the first visible data and total elapsed time from its own request start.
-
-| Stage | Evidence | Additional fields |
-| --- | --- | --- |
-| `admitted` | Server registered the authorized turn before submission. The HTTP stream opens after submission succeeds. | |
-| `worker_bound` | The Adapter matched the issued stream, Task Item and Worker on its current verified route. | `workerId` |
-| `upstream_started` | The bound Worker began its HTTP attempt. | `workerId`, `provider` when configured |
-| `upstream_response` | The Worker read upstream HTTP headers. | `workerId`, optional `provider`, numeric `status` |
-| `worker_failure` | The Worker reported an allowlisted cause such as `http_status`, `connect_failed`, `upstream_eof` or `execution_deadline`. | `workerId`, optional `provider`, `cause` |
-
-The last three stages arrive as `platform.worker.stream.trace` Reports on the original verified
-connection with the original command correlation and stream token. The Adapter consumes them
-locally, accepts only the bounded schema and one observation per stage, and can discard unusable
-diagnostics. The HTTP projection omits internal tokens, upstream URLs, response bodies and credentials.
-Trace frames share the single SSE writer. They have their own fixed slots and are outside the data
-sequence and digest. The `complete` receipt or `error` is still the stream terminal. Missing
-observations stay unknown, including the outcome of any Matching round before a route bound.
-
-The Console keeps reading after Stop long enough to observe `cancelled` or a completion that won the
-race. DELETE's `204` is a response to the stop request. The cancelled upstream and availability
-for subsequent work have independent witnesses in the Provider proof.
+Use the [Messages headers](#native-messages-gateway), response status, text timing,
+usage and native stop reason. Server receipt metadata and provider counters are
+checked separately. No prompt, response text or Key belongs in Redis or proof summaries.
 
 ## Verification
 

@@ -73,7 +73,7 @@ function choose(event: Event) {
       <div>
         <dt>目标 Bucket</dt>
         <dd>
-          {{ bucket?.bucketKey ?? (config.mode === "single" ? "整个池" : "未观测") }}
+          {{ bucket?.bucketKey ?? "未观测" }}
         </dd>
       </div>
       <div>

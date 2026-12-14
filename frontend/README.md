@@ -409,47 +409,26 @@ late preparation/call responses stay attached to their original operation.
 **Scenarios → XA LLM** opens `/llm` with the existing Console identity and
 requires `chat.use` and Project `chat`. The [application](../xa-llm/README.md#console-workspace)
 owns the horizontal navigation and all four views. The default resource view
-offers the model catalog and links to Chat. Only users with additional
+offers the model catalog and links to Playground. Only users with additional
 `runtime.view` see Worker observations and the scheduling and configuration
 tabs. Restricted deep links return consumers to the catalog without loading
 management data. The Console owns routing, login and logout.
 
 ## Chat conversations
 
-Select **Chat** or follow `/chat` to `/llm?view=chat`. Preview uses the real Chat HTTP API and
-a scheduled Worker. Preview can run the controlled single-model fixture or the
-[local reference Providers](../distribution/server/PREVIEW.md#console-chat). Choose a model in
-the conversation header. Select a turn to inspect its request identifiers, received HTTP status,
-Server-observed Worker binding, Provider status and Worker failure cause. The inspector shows
-the first visible increment, delivered bytes, client duration, terminal state and verified
-completion receipt. Stages without evidence are shown as unobserved. The inspector can also show
-the most recent successful turn for the same model in that conversation.
+Select **Playground** or follow `/chat` to `/llm?view=chat`. Requests use the Console
+identity and native Messages. Select a model in the header. The visible diagnostics
+include the request and Worker IDs when present, client timing, token counts and
+stop reason. Only a stream ending in message_stop can complete a turn.
+**停止接收** closes the reader and preserves the visible prefix. The browser cannot
+infer Worker termination after that point.
 
-Choose **新建会话** to start with an empty conversation. Switching conversations or
-visiting another Console page preserves the messages, drafts and running replies of this
-login in the current tab's memory. Refreshing, closing the tab or logging out clears them.
-Each conversation admits one generation at a time. **停止生成** keeps the displayed prefix
-and waits for the original stream's terminal event within a bounded client window. A turn
-that completed before cancellation retains its receipt. Follow-up requests include only complete exchanges from
-that conversation, up to eight preceding pairs and 32 KiB of UTF-8 message content
-including the current input. A new input is limited to 4 KiB.
-
-The browser sends plain text with a per-turn UUID. It accepts only contiguous data
-events and a completion receipt consistent with the delivered sequence and byte count.
-The Server checks the receipt digest against the Worker's execution. Missing completion
-or an error event leaves the visible reply incomplete.
-
-To work on the Chat Debugger using a browser-only fixture, run from `frontend`.
-
-```shell
-pnpm dev:chat
-```
-
-Open `/chat-mock.html` on port `18509`. Choose a simulated outcome and send a request.
-The fixture can complete a stream, return an upstream HTTP 503, disconnect after early data,
-or expire while waiting for dispatch. Stop works during a simulated stream. The mock entry
-uses this same Chat page with a browser-local data source, including simulated dispatch and
-upstream observations.
+Switching conversations or tabs preserves drafts and active requests in this login.
+Refresh and logout clear in-memory history. The Playground sends up to eight preceding
+complete pairs and 32 KiB of UTF-8 text including a new question of up to 4 KiB.
+For local UI development run `pnpm dev:chat` in `frontend` and open
+`/chat-mock.html` on port 18509. Its local Messages fixture covers completion,
+HTTP 503 and dropped streams.
 
 ## Batch Checks Task workspace
 

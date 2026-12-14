@@ -6,6 +6,9 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 import hashlib
 import http.client
+import urllib.request
+import anthropic
+from sdk_evidence import client as sdk_client, measure as sdk_measure
 import json
 import math
 import os
@@ -15,7 +18,7 @@ import sys
 import time
 from uuid import uuid4
 
-from run_provider_proof import (MODEL as A, LARGE_MODEL as B, ProofFailure, TRACE_CAUSES,
+from run_provider_proof import (MODEL as A, LARGE_MODEL as B, ProofFailure,
                                 free_port, parse_metrics, require)
 
 URL = "https://staging.xamass.net"
@@ -23,7 +26,6 @@ PROVIDERS = {A: "provider-a", B: "provider-b"}
 SSH = ["ssh", "-oBatchMode=yes", "-oStrictHostKeyChecking=yes", "-oConnectTimeout=10"]
 SHORT = "请只回答一个字：好。"
 LONG = "请用中文逐行列出一百个城市，每行包含一个城市的详细特色，持续输出。"
-TERMINALS = {"complete", "execution", "upstream_failed", "cancelled", "deadline", "shutdown", "worker-disconnected"}
 
 
 def now():
@@ -102,49 +104,27 @@ def idle(sample):
         time.sleep(.15)
 
 
-def receipt(result, model, models):
-    # Client validates framing, sequence, byte count, digest and bound identity.
-    stages = {event["stage"]: event for event in result.trace}
-    require("admitted" in stages, "Missing admission trace")
-    bound = stages.get("worker_bound")
-    worker = digest(result.worker_id) if result.worker_id else None
-    if worker or bound:
-        require(bound and bound["workerId"] == result.worker_id and models.get(worker) == model,
-                "Wrong Worker binding")
-    if result.provider is not None:
-        require(result.provider == PROVIDERS[model], "Wrong model Provider")
-    if result.outcome == "complete":
-        require(worker and result.sha256 and result.chunks and result.provider, "Incomplete success receipt")
-    cause = stages.get("worker_failure", {}).get("cause")
-    reason = result.reason or result.outcome
-    return dict(admitted=True, workerIdSha256=worker, provider=result.provider,
-                terminal=reason if reason in TERMINALS else "other",
-                workerFailure=cause if cause in TRACE_CAUSES else None,
-                stages={name: v["atMs"] for name, v in stages.items()},
-                bindingMillis=bound["atMs"] - stages["admitted"]["atMs"] if bound else None,
-                firstDataMillis=result.first_data_ms, elapsedMillis=result.elapsed_ms,
-                chunks=result.chunks, bytes=result.bytes, receiptVerified=result.outcome == "complete")
-
-
 def measure(client, models, row, messages, stop):
-    from xa_llm import AdmissionError
-    started = time.monotonic()
     row.update(observedAt=now(), stopRequested=False, admitted=False)
+    text = []
+    def close():
+        row.update(stopRequested=True, _stopAt=time.monotonic())
+        return True
     try:
-        with client.infer(messages, row["model"]) as turn:
-            row["admitted"] = True
-            for event in turn:
-                if stop and event.type == "data" and not row["stopRequested"]:
-                    row.update(stopRequested=True, _stopAt=time.monotonic(), stopAfterBytes=len(event.data.encode()),
-                               stopMillis=round(1000 * (time.monotonic() - started)))
-                    turn.cancel()
-            row.update(receipt(turn.result, row["model"], models))
-            return turn.result.text
-    except AdmissionError as error:
-        if row["admitted"]:
-            raise
-        row.update(terminal="rejected", httpStatus=error.status)
-        if error.status in (401, 403):
+        model = row["model"]
+        result = sdk_measure(client, model, messages, {w for w, m in models.items() if m == model},
+                             worker_key=digest, stop=close if stop else None, on_text=text.append,
+                             failures=("deadline", "execution", "upstream_failed"), max_tokens=1024)
+        worker = result["workerId"]
+        row.update(admitted=True, workerIdSha256=digest(worker) if worker else None,
+                   terminal=result.get("reason", result["outcome"]), httpStatus=result["httpStatus"],
+                   responseMillis=result["responseMillis"], firstDataMillis=result["firstDataMillis"],
+                   elapsedMillis=result["elapsedMillis"], chunks=result["chunks"], bytes=result["bytes"],
+                   complete=result["outcome"] == "complete")
+        return "".join(text)
+    except anthropic.APIStatusError as error:
+        row.update(terminal="rejected", httpStatus=error.status_code)
+        if error.status_code in (401, 403):
             raise ProofFailure("Consumer authentication or authorization rejected") from None
         return ""
     except Exception as error:
@@ -159,7 +139,7 @@ def verify_activity(batch, before, after):
     expected = {r["model"] for r in rows if r.get("workerIdSha256")}
     batch["interference"] = any(delta < 0 or (m not in expected and delta > 0) for m, delta in deltas.items())
     batch["verifiedWork"] = (not batch["interference"] and
-                             all(r.get("workerIdSha256") and r.get("provider") and
+                             all(r.get("workerIdSha256")  and
                                  deltas[r["model"]] > 0 for r in rows))
     if len(rows) > 1:
         batch["overlap"] = "observed" if batch["peakProcessing"] >= 2 else "not_observed"
@@ -179,25 +159,27 @@ def summarize(batches):
             rows = [r for b in batches if b["case"] == series for r in b["turns"] if r["model"] == model]
             admitted = [r for r in rows if r.get("admitted")]
             bound = sum(bool(r.get("workerIdSha256")) for r in admitted)
-            complete = sum(bool(r.get("receiptVerified")) for r in admitted)
+            complete = sum(bool(r.get("complete")) for r in admitted)
             failures = Counter()
             for r in rows:
-                if not r.get("receiptVerified"):
-                    last = ("data" if r.get("bytes") else next(reversed(r.get("stages", {})), "no_trace"))
+                if not r.get("complete"):
+                    last = ("data" if r.get("bytes") else "admitted" if r.get("admitted") else "no_admission")
                     failures[last + "/" + r.get("terminal", "unknown")] += 1
             result[series][model] = dict(requests=len(rows), admitted=len(admitted), bound=bound,
                 complete=complete, failures=failures, admissionRate=len(admitted)/len(rows) if rows else None,
                 bindingRate=bound/len(admitted) if admitted else None,
                 completionRate=complete/len(admitted) if admitted else None,
-                **{k: distribution(r.get(k) for r in rows) for k in ("bindingMillis", "firstDataMillis", "elapsedMillis")})
+                **{k: distribution(r.get(k) for r in rows) for k in ("responseMillis", "firstDataMillis", "elapsedMillis")})
     return result
 
 
 def run(args, client, sample, evidence):
     initial = evidence["installation"] = snapshot(args)
     fleet = initial["host"]["models"]
-    catalog = client.models()
-    require(catalog.enabled and set(catalog.models) == set(PROVIDERS), "Model catalog mismatch")
+    with urllib.request.urlopen(urllib.request.Request(URL + "/api/v1/llm/catalog",
+            headers={"Authorization": "Bearer " + client.auth_token}), timeout=10) as response:
+        catalog = json.load(response)
+    require(catalog["enabled"] and set(PROVIDERS).issubset(catalog["models"]), "Model catalog mismatch")
     batches = evidence["batches"]
     problems = evidence["pending"]
 
@@ -225,13 +207,13 @@ def run(args, client, sample, evidence):
         if cancel:
             if first.get("stopRequested"):
                 record["batchIdleAfterStopMillis"] = round(1000 * (time.monotonic() - first.pop("_stopAt")))
-            if first["terminal"] != "cancelled" or not first["stopRequested"] or not first.get("bytes"):
+            if first["terminal"] != "closed" or not first["stopRequested"] or not first.get("bytes"):
                 problems.append(f"{case}:cancel_not_observed")
             if len(order) > 1 and record["turns"][1]["terminal"] != "complete":
                 problems.append(f"{case}:peer_incomplete")
-        if case in ("followUp", "afterStop") and not first.get("receiptVerified"):
+        if case in ("followUp", "afterStop") and not first.get("complete"):
             problems.append(f"{case}:incomplete")
-        if first.get("receiptVerified"):
+        if first.get("complete"):
             return inputs[0] + [dict(role="assistant", content=texts[0])]
         return []
 
@@ -298,12 +280,10 @@ def main():
         parser.error("Use a new output directory for each observation")
     evidence = dict(startedAt=now(), smoke=args.smoke, batches=[], idle=[], pending=[], passed=False)
     try:
-        from xa_llm import Client
-        client = Client(URL, os.environ.pop("XA_MASS_API_KEY"))
-        with metrics_tunnel(args.host_ssh) as sample:
+        with sdk_client(URL, os.environ.pop("XA_MASS_API_KEY")) as client, metrics_tunnel(args.host_ssh) as sample:
             run(args, client, sample, evidence)
         for model in PROVIDERS:
-            if not any(r.get("receiptVerified") and r["model"] == model
+            if not any(r.get("complete") and r["model"] == model
                        for b in evidence["batches"] for r in b["turns"]):
                 evidence["pending"].append(model + ":no_complete")
         evidence["passed"] = not evidence["pending"]
