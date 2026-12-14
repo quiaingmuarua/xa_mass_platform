@@ -22,21 +22,23 @@ from messages_proof import upstream
 from run_provider_proof import deployed_application
 
 
-def release(directory, work, evidence):
-    for component, expected in host.ZIP_SHA.items():
-        name = f"xa-mass-{component}-{host.VERSION}"
+def release(directory, work, evidence, *, platform=host):
+    pins = {**platform.ZIP_SHA, "llm-worker-host": host.ZIP_SHA["llm-worker-host"]}
+    for component, expected in pins.items():
+        product = host if component == "llm-worker-host" else platform
+        name = f"xa-mass-{component}-{product.VERSION}"
         archive = directory / (name + ".zip")
         check(archives.digest(archive) == expected and
               (directory / (name + ".zip.sha256")).read_text().strip() == expected + "  " + archive.name,
               "Unverified release file")
         root = archives.unpack(archive, name, work / component)
         meta = archives.read(root / "manifest.json")
-        check((meta["version"], meta["gitCommit"]) == (host.VERSION, host.COMMIT), "Unverified manifest")
+        check((meta["version"], meta["gitCommit"]) == (product.VERSION, product.COMMIT), "Unverified manifest")
         if component == "server-runtime":
             jar = root / meta["serverJar"]
-            check(meta["schemaVersion"] == 6 and archives.digest(jar) == host.RUNTIME_JAR, "Server JAR differs")
-            runtime = root, jar, dict(version=host.VERSION, gitCommit=host.COMMIT,
-                                      archiveSha256=expected, serverJarSha256=host.RUNTIME_JAR)
+            check(meta["schemaVersion"] == 6 and archives.digest(jar) == platform.RUNTIME_JAR, "Server JAR differs")
+            runtime = root, jar, dict(version=platform.VERSION, gitCommit=platform.COMMIT,
+                                      archiveSha256=expected, serverJarSha256=platform.RUNTIME_JAR)
         elif component == "worker-sdk":
             gateway = root / "examples/independent-runtime"
             check(meta["schemaVersion"] == 2 and (gateway / "staging_ingress/gateway.py").is_file(), "SDK fixture")
@@ -45,8 +47,8 @@ def release(directory, work, evidence):
                   archives.digest(root / "llm-worker.jar") == meta["sha256"]["llm-worker.jar"] == host.HOST_JAR,
                   "Host JAR differs")
             kit = archive
-    evidence.update(release=host.VERSION, commit=host.COMMIT, archives=host.ZIP_SHA, hostJarSha256=host.HOST_JAR,
-                    serverJarSha256=host.RUNTIME_JAR, sdk=anthropic.__version__)
+    evidence.update(release=platform.VERSION, commit=platform.COMMIT, archives=pins, hostJarSha256=host.HOST_JAR,
+                    serverJarSha256=platform.RUNTIME_JAR, sdk=anthropic.__version__)
     return runtime, gateway, kit
 
 
@@ -81,12 +83,13 @@ def controlled(send, body):
     return False
 
 
-def verify_workers(rows, run):
-    expected = {(p, i): [host.MODELS[c]] for p, (c, n, *_) in host.SUPPLY.items() for i in range(1, n + 1)}
-    check(len(rows) == 3 and {(r["provider"], r["ordinal"]): r["models"] for r in rows} == expected,
+def verify_workers(rows, run, flash_only=False):
+    expected = {(p, i): [host.MODELS[c]] for p, (c, n, *_) in host.SUPPLY.items()
+                if not flash_only or c == "deepseek-tools" for i in range(1, n + 1)}
+    check(len(rows) == len(expected) and {(r["provider"], r["ordinal"]): r["models"] for r in rows} == expected,
           "Wrong coordinates")
     workers = {r["workerId"]: r for r in rows}
-    check(len(workers) == 3, "Duplicate worker IDs")
+    check(len(workers) == len(expected), "Duplicate worker IDs")
 
     def ready():
         runtime = {r["workerId"]: r["workerProperties"] for r in run.workers("chat-workers")}
@@ -125,10 +128,10 @@ def pause(run, eligible, first):
 
 
 @contextmanager
-def supply(args, gate, run, supplier, kit, evidence, key):
+def supply(args, gate, run, supplier, kit, evidence, key, *, flash_only=False, fixture=controlled):
     import select
     port = gate.config.https_port
-    data = dict(case=args.case, port=port, ca=gate.ca_file.read_text(), supplier=supplier,
+    data = dict(case=args.case, port=port, ca=gate.ca_file.read_text(), supplier=supplier, flashOnly=flash_only,
                 archive=base64.b64encode(kit.read_bytes()).decode())
     with ExitStack() as stack:
         if args.live:
@@ -139,7 +142,7 @@ def supply(args, gate, run, supplier, kit, evidence, key):
                    "-R", f"127.0.0.1:{port}:127.0.0.1:{port}", args.host_ssh,
                    """runuser -u xa-mass-llm -- python3 -B -u -c 'import sys;exec(sys.stdin.readline())'"""]
         else:
-            endpoint, _ = stack.enter_context(upstream(gate, key, None, coding=controlled))
+            endpoint, _ = stack.enter_context(upstream(gate, key, None, coding=fixture))
             data.update(fixture=endpoint, fixtureKey=key)
             cmd = [sys.executable, "-B", "-u", str(Path(host.__file__).resolve()), "--fixture"]
         bootstrap = "exec(" + repr(Path(host.__file__).read_text()) + ")\n" if args.live else ""
@@ -151,14 +154,14 @@ def supply(args, gate, run, supplier, kit, evidence, key):
             check(select.select([process.stdout], [], [], 120)[0], "Temporary Host startup timeout")
             reply = json.loads(process.stdout.readline())
             check("replicas" in reply, "Temporary Host preflight or registration failed")
-            workers = verify_workers(reply["replicas"], run)
+            workers = verify_workers(reply["replicas"], run, flash_only)
             ids = list(workers)
             wait_due(run, ids)
             evidence["workers"] = {sha256(k.encode()).hexdigest(): {a: b for a, b in r.items() if a != "workerId"}
                                    for k, r in workers.items()}
             yield {w: dict(provider=r["provider"], replica=r["ordinal"]) for w, r in workers.items()
                    if host.MODELS[args.case] in r["models"]}
-            verify_workers(reply["replicas"], run)
+            verify_workers(reply["replicas"], run, flash_only)
         finally:
             process.stdin.close()
             try:

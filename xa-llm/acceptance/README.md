@@ -6,7 +6,8 @@ the pinned official Anthropic SDK with automatic retries disabled. Check the
 The reference runner exercises a controlled origin and actual local inference,
 with isolated Redis and a transient positive control for private input markers.
 It verifies model-qualified Workers against Runtime properties independently
-of the SDK. No user credentials or real external traffic are used in CI.
+of the SDK. Proof CI uses no live external provider. The separately enabled
+[hourly evaluation](#quality-and-cost) has its own restricted staging identity.
 
 ## Shared capacity
 
@@ -570,5 +571,99 @@ allows at most 20 submissions of 2048 output tokens, two concurrent for the revi
 Go permits a single personal task with eight submissions including auxiliary and
 unknown outcomes. Local guard credentials are disposable. Production bearer and
 supplier keys do not enter the task sandbox. Never restart a case to regain budget.
-Only the deterministic checks run in CI. See `executions.json` for receipts and
+Only the deterministic checks of this coding runner run in CI. See `executions.json` for receipts and
 `coding-task.json` for the independent code verdict.
+
+## Quality and cost
+
+[XA LLM Hourly](../../.github/workflows/xa-llm-hourly.yml) uses the standard Messages
+endpoint and the pinned official SDK. Read the Step Summary or download
+`xa-llm-hourly-<run-id>-<attempt>` for 30 days. The stable entry is
+`summary.json` with schemaVersion 1. Filter by mode, benchmarkVersion, price.version,
+callerCommit and expectedDeployment. Deduplicate by utcHour and runId. Skipped
+or interrupted batches have a minimal summary and must not be counted as zero cost.
+Each run also includes summary.md and, where available, tasks.jsonl, executions.jsonl
+and budget.json. Join executions.task to tasks.id within a run. Raw prompts,
+expressions, answers, account credentials and unredacted identifiers stay out.
+
+### Run the evaluator
+
+From xa-llm on Linux with Python 3.12+, Docker and the SDK dependencies installed,
+prepare the networkless integer-expression sandbox and run the deterministic client.
+
+```sh
+docker pull "$(cd acceptance && python -c 'import coding_project; print(coding_project.IMAGE)')"
+python acceptance/run_evaluation.py --mode controlled --output build/evaluation/local
+```
+
+Adding `--release-dir` to controlled runs all 18 trials through the actual isolated
+gateway and a local disposable JVM with a controlled HTTPS origin. Use the same
+Linux dependencies as the released coding workload. Supply the official v4.23.0
+Runtime and Worker SDK ZIPs plus the v4.22.0 Host ZIP and their matching sidecars.
+Only run a real comparison with a new, explicitly approved budget and an authorized
+Lab machine. The [December comparison](observations/2026-12-14-evaluation/summary.md)
+consumed all 36 requests. Its ledger stays sealed.
+
+```sh
+python acceptance/run_evaluation.py --mode experiment --live \
+  --release-dir "$ASSETS" --host-ssh "$LAB" --budget-ledger "$PRIVATE_LEDGER" \
+  --output build/evaluation/experiment
+```
+
+Use a durable ledger file outside the output. Never replace a ledger to resume
+or replenish a run. Six cases each use all three conditions, rotating the order
+across cases. Only the isolated Host is paused between turns, with resumption on
+exit. Compare conditions.same, conditions.cross and conditions.natural separately
+from actual second-turn transitions. Each task carries its own tool result and
+case ID. All replicas use the same upstream account. Token sharing may extend
+beyond one Worker. These samples cannot establish a causal routing benefit.
+
+### Interpret a report
+
+- flash.completion counts independent successes over planned tasks. correctness
+  covers adjudicated submissions. coverage, tools, execution and taskOutcome
+  distinguish missing work, invalid tools, failed tests and broken streams.
+  Two calls read a failure or ledger then submit a bounded integer expression
+  or reconciliation. The initial coding fixture must fail. Public and hidden
+  cases are checked by the parent. No generated files are mounted into the runner.
+- flash.cost includes failed work. Per-success cost divides all known spend by
+  verified successes only when usage is complete. Unpriced or missing data and
+  zero successes leave the relevant totals null. The
+  [fixed price card](https://api-docs.deepseek.com/zh-cn/quick_start/pricing/)
+  uses peak CNY per million tokens for comparison. Real discounts, time-of-day
+  rates and supplier accounting are outside this measurement.
+- Use the [final cumulative usage](https://api-docs.deepseek.com/guides/anthropic_api/)
+  once. Cache hits divide summed reads by summed input including reads and writes.
+  Report observed counts alongside ratios. Nonzero cache writes need a new price
+  contract. knownSavingsCny prices observed reads against equivalent uncached input.
+- The isolated run checks capabilities, the two Worker identities, Redis witness
+  and Runtime verified log records. Public runs compare response headers with
+  the [deployment baseline](observations/2026-12-14-v4.23.0-staging/summary.json).
+  The 4.23 success event follows receipt verification. Hourly cannot independently
+  read Runtime logs, current Matching qualification or provider-side billing.
+  A deployment change requires rechecking the pinned association before enabling.
+
+### Operating Hourly
+
+Use the main-only GitHub Environment `xa-llm-hourly` with secret
+`XA_LLM_HOURLY_KEY` for the operator llmci, supply disabled, only chat assigned.
+The 4.23 overlay grants chat.use to admin and operator and explicitly allows
+llmci on both Qwen models and Flash only. The existing administrators retain
+their prior model access. Check all user scopes and eight connected IDs before
+and after any overlay change. The workflow has no SSH, vendor or administrator key.
+
+Dispatch on main without inputs for fixtures. Set live=true for a single public
+batch. After checking its report, set repository variable `XA_LLM_HOURLY_ENABLED`
+to true. Scheduled runs start at minute 37 UTC, subject to Actions availability.
+Set it to false to stop scheduled traffic. Revoke the dedicated key on unauthorized
+access. A manual live dispatch and a schedule share the same UTC slot.
+Serialized runs seal the slot with an artifact before any inference, refuse
+reruns and stop on hour rollover. Keep those reservation artifacts intact.
+A skipped slot is never backfilled. Each submitted request consumes a reservation,
+including unknown outcomes. No automatic retries, failover, agent sessions or
+external paid tools. Each hour permits up to eight Flash calls of at most 2048
+output tokens and one 32-token probe per Qwen. No Go or Magpie access.
+
+A successful workflow may report model errors, incomplete responses, expensive
+tasks or failed tests. Authorization, reservation, association, evidence integrity,
+sandbox or reporting failures fail the workflow. Read the individual outcomes.

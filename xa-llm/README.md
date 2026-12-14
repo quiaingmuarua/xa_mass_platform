@@ -7,6 +7,10 @@ matching and cancellation observable. The same application serves as a reference
 workload for XA Mass and exposes a [native Messages Gateway](#native-messages-gateway). See the
 [application change contract](AGENTS.md) for ownership and fault triage.
 
+[XA LLM Hourly](acceptance/README.md#quality-and-cost) reports verified task
+outcomes, standardized cost per success, token-weighted cache reads and actual
+Worker transitions. Read its JSON summary before interpreting the workflow status.
+
 ## Personal development session
 
 Query `GET /api/v1/llm/catalog` using the XA Mass bearer token. The caller's

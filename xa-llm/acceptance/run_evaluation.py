@@ -1,0 +1,234 @@
+"""Evaluate bounded two-call Messages tasks. External traffic always requires --live."""
+import argparse
+from contextlib import contextmanager, nullcontext
+import json
+import os
+from pathlib import Path
+import secrets
+import ssl
+import sys
+import tempfile
+import time
+import traceback
+
+import anthropic
+import httpx2 as httpx
+
+import coding_host
+import coding_project
+from coding_host import check
+from evaluation_report import DEPLOYMENT, FLASH, QWEN, Ledger, digest, initial, publish, utc_hour
+from evaluation_stream import StreamObserver, millis, offline_transport, scripted, validate_identity
+from evaluation_tasks import Case, CODE, schedule, valid_call
+
+
+class Platform:
+    VERSION = "4.23.0"
+    COMMIT = "e0f09222af8ee998baaaf34373a915bb8558ce5a"
+    RUNTIME_JAR = "160dc16df5f0b551cd0b0fb2f20c2c477d48e2b0ccbc4ed4b6459ac28fc21a7e"
+    ZIP_SHA = {"server-runtime": "03bf78b5900f06ef1a95ee095916fbdd7da3e033387058c364d13ddf55a720b5",
+               "worker-sdk": "904ae330b87c30f65ff7e2642664ec30397b9bcb5ac16d809ed878e708d5e52c"}
+
+
+@contextmanager
+def sdk(origin, key, *, transport=None, ca=None):
+    # An inherited API key must not accompany the caller's bearer credential.
+    check(not os.getenv("ANTHROPIC_API_KEY"), "Conflicting credentials")
+    tls = ssl.create_default_context(cafile=str(ca)) if ca else True
+    with httpx.Client(transport=transport, trust_env=False, follow_redirects=False, verify=tls, timeout=76) as http:
+        with anthropic.Anthropic(base_url=origin+"/api/v1/llm", auth_token=key, http_client=http,
+                                 max_retries=0, timeout=76) as client:
+            yield client
+
+
+def public_workers(report):
+    data = json.loads(DEPLOYMENT.read_text())
+    base = data["runtime"]
+    check(base["commit"] == Platform.COMMIT and data["workerHost"]["jarSha256"] == coding_host.HOST_JAR,
+          "Invalid deployment baseline")
+    report["expectedDeployment"] = dict(runtime=base["version"], commit=base["commit"],
+                                        host=data["workerHost"]["version"], hostJar=coding_host.HOST_JAR)
+    workers = {}
+    for wid, (host, provider, replica) in base["sources"].items():
+        model, = base["models"][wid]
+        if model in (FLASH, *QWEN):
+            workers[wid] = dict(model=model, host=host, provider=provider, replica=replica)
+    check(sorted(w["model"] for w in workers.values()) == sorted([FLASH]*2+[QWEN[0]]*2+[QWEN[1]]), "Baseline")
+    return workers
+
+
+@contextmanager
+def target(args, cases, work, report, ledger, rows, marker):
+    if args.mode == "hourly":
+        workers = public_workers(report)
+        origin = "https://staging.xamass.net"
+        key = os.environ.pop("XA_LLM_HOURLY_KEY")
+        with httpx.Client(base_url=origin + "/api/v1/", headers={"Authorization": "Bearer "+key},
+                          timeout=15, trust_env=False, follow_redirects=False) as http:
+            validate_identity(http.get("me").raise_for_status().json(), http.get("llm/catalog").raise_for_status().json(),
+                              {FLASH, *QWEN})
+            check(http.get("llm/configuration").status_code == 403, "Unexpected Runtime permission")
+        with sdk(origin, key) as client:
+            yield StreamObserver(client, workers, ledger, rows), None
+    elif not args.release_dir:
+        workers = {digest("fixture"): dict(model=FLASH, host="fixture", provider="fixture", replica=1)}
+        with sdk("https://example.invalid", "fixture", transport=offline_transport(cases)) as client:
+            yield StreamObserver(client, workers, ledger, rows, simulated=True), None
+    else:
+        from run_coding_task import release, supply, pause, wait_due
+        from run_provider_proof import deployed_application
+        evidence = report["isolation"] = dict(redis={})
+        runtime, args.gateway_fixture, kit = release(args.release_dir, work, evidence, platform=Platform)
+        args.case = "deepseek-tools"
+        args.model_targets = [(FLASH, 2)]
+        token = secrets.token_hex(24)
+        markers = dict(synthetic=marker, fixtureCredential=token)
+        with deployed_application(args, work, markers, evidence, runtime) as (_, run, gate, supplier, _):
+            with supply(args, gate, run, supplier, kit, evidence, token, flash_only=True,
+                        fixture=scripted(cases)) as registered:
+                workers = {digest(w): dict(model=FLASH, host=coding_host.HOST, **ident)
+                           for w, ident in registered.items()}
+
+                @contextmanager
+                def route(arm, first):
+                    disabled, = [w for w in registered if (digest(w) == first) == (arm == "cross")]
+                    try:
+                        with pause(run, registered, disabled):
+                            yield
+                    finally:
+                        wait_due(run, list(registered))
+
+                with sdk(f"https://localhost:{gate.config.https_port}", run.consumer_key, ca=gate.ca_file) as client:
+                    yield StreamObserver(client, workers, ledger, rows, log=work / "server.log"), route
+        check(all(k.encode() not in (work / "server.log").read_bytes() for k in (run.consumer_key, supplier, marker)),
+              "Private data in log")
+
+
+def execute(case, task, turn, observer, route, container):
+    first = task.get("firstWorker")
+    controlled = turn == 2 and case.arm != "natural" and route
+    started = time.monotonic()
+    with route(case.arm, first) if controlled else nullcontext():
+        if controlled:
+            task["prepareRouteMillis"] = millis(started)
+        message = observer.call(task["id"], turn, FLASH, case.messages, case.tools)
+    row = observer.executions[-1]
+    if row.get("workerIdSha256"):
+        if turn == 1:
+            task["firstWorker"] = row["workerIdSha256"]
+        else:
+            row["relation"] = "same" if row["workerIdSha256"] == first else "cross"
+            task["relation"] = row["relation"]
+            if controlled and row["relation"] != case.arm:
+                row["terminal"] = "evidence_invalid"
+                raise ValueError("Incorrect controlled assignment")
+    if message is None:
+        task["outcome"] = row["terminal"]
+        return
+    calls = [b for b in message.content if b.type == "tool_use"]
+    ok = (message.stop_reason == "tool_use" and row.get("toolInputVerified", False)
+          and valid_call(calls, case.tools[turn-1]))
+    if ok:
+        args = calls[0].input
+        ok = args["case_id"] == case.identifier if turn == 1 else args["report_id"] == case.ticket
+    row["validTool"] = ok
+    if not ok:
+        task["outcome"] = "invalid_tool_call"
+    elif turn == 1:
+        case.messages.extend([dict(role="assistant", content=message.content), dict(role="user", content=[
+            dict(type="tool_result", tool_use_id=calls[0].id, content=json.dumps(case.result))])])
+        task["outcome"] = "awaiting_result"
+    else:
+        task["verification"] = case.verdict(container, args)
+        task["outcome"] = ("passed" if task["verification"] == "passed"
+                           else "test_failed" if case.family == "coding" else "incorrect_answer")
+
+
+def evaluate(args, report, rows, ledger, work, hour):
+    experiment = args.mode == "experiment" or bool(args.release_dir)
+    marker = secrets.token_hex(10)
+    cases = {}
+    for i, (name, seed, arm) in enumerate(schedule(experiment, hour)):
+        identifier = f"{marker}-{i:02d}"
+        case = cases[identifier] = Case(name, seed, arm, identifier)
+        report["tasks"].append(dict(id=f"T{i+1:02d}", name=name, arm=arm, seed=seed,
+                                    family="coding" if name in CODE else "reconciliation", outcome="not_run"))
+    with coding_project.container(coding_project.IMAGE, "sleep", "3400") as container:
+        report["stage"] = "fixtures"
+        for case in cases.values():
+            case.prepare(container)
+        report["stage"] = "access"
+        with target(args, cases, work, report, ledger, rows, marker) as (observer, route):
+            if args.mode == "hourly":
+                report["stage"] = "reference"
+                for model in QWEN:
+                    observer.call(model, 1, model, [dict(role="user", content="请只回答一个字：好。")])
+            report["stage"] = "tasks"
+            pairs = list(zip(cases.values(), report["tasks"]))
+            # Controlled trials are sequential. Hourly alternates two independent histories.
+            width = 1 if experiment else 2
+            for i in range(0, len(pairs), width):
+                group = pairs[i:i+width]
+                for turn in (1, 2):
+                    for case, task in group if turn == 1 else reversed(group):
+                        if turn == 2 and task["outcome"] != "awaiting_result":
+                            continue
+                        try:
+                            execute(case, task, turn, observer, route, container)
+                        except Exception:
+                            task["outcome"] = ("evidence_invalid" if rows and rows[-1]["terminal"] == "evidence_invalid"
+                                               else "evaluation_error")
+                            raise
+            report["stage"] = "cleanup"
+    if args.mode == "controlled":
+        check(all(t["outcome"] == "passed" for t in report["tasks"]), "Fixture regression")
+    report.update(runStatus="completed", stage="complete", evidenceStatus=(
+        "partial" if any(r["terminal"] != "complete" for r in rows) else "complete"))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--mode", choices=["controlled", "experiment", "hourly"], required=True)
+    parser.add_argument("--release-dir", type=Path)
+    parser.add_argument("--host-ssh")
+    parser.add_argument("--budget-ledger", type=Path)
+    parser.add_argument("--live", action="store_true")
+    parser.add_argument("--output", type=Path, required=True)
+    args = parser.parse_args()
+    os.umask(0o077)
+    args.output.mkdir(parents=True, exist_ok=False)
+    report, rows = initial(args.mode), []
+    ledger = None
+    try:
+        hour = utc_hour()
+        report["utcHour"] = hour
+        with tempfile.TemporaryDirectory(prefix="xa-eval-") as tmp:
+            work = Path(tmp)
+            path = work / "ledger"
+            check(args.live == (args.mode != "controlled"), "Invalid live flag")
+            if args.mode == "experiment":
+                check(args.host_ssh and not args.host_ssh.startswith("-") and not os.environ.get("CI")
+                      and args.release_dir and args.budget_ledger, "Manual experiment only")
+                path = args.budget_ledger
+            if args.mode == "hourly":
+                check(os.getenv("GITHUB_REF") == "refs/heads/main" and os.getenv("GITHUB_RUN_ATTEMPT") == "1"
+                      and os.getenv("RESERVED_UTC_HOUR") == str(hour) and not args.release_dir, "No hourly reservation")
+            ledger = Ledger(path, args.mode, hour)
+            evaluate(args, report, rows, ledger, work, hour)
+    except Exception as exc:
+        report["error"] = type(exc).__name__
+        for t in report["tasks"]:
+            if t["outcome"] == "awaiting_result":
+                t["outcome"] = "evaluation_error"
+        # Do not print exception text, HTTP bodies, stack locals or private paths.
+        print([(Path(f.filename).name, f.name, f.lineno) for f in traceback.extract_tb(exc.__traceback__)[-6:]])
+    finally:
+        if ledger:
+            report["budget"] = ledger.summary()
+        publish(args.output, report, rows)
+    print(report["mode"], report["stage"], report["taskOutcome"])
+    return int(report["runStatus"] != "completed")
+
+
+if __name__ == "__main__":
+    sys.exit(main())

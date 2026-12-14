@@ -1,0 +1,149 @@
+"""Offline controls for the public evaluator. Never contact staging or any upstream."""
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+import uuid
+
+import httpx2 as httpx
+
+from evaluation_report import FLASH, QWEN, Ledger, aggregate, cache, digest, initial, publish, usage, utc_hour
+from evaluation_stream import StreamObserver, offline_transport, validate_identity
+from evaluation_tasks import ARMS, Case, CODE, SPECS, allowed, schedule
+from run_evaluation import execute, public_workers, sdk
+
+
+class EvaluationTest(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.path = self.root / "ledger"
+        self.ledger = Ledger(self.path, "hourly", utc_hour())
+
+    def test_reservations_precede_submission_and_never_reopen(self):
+        self.ledger.reserve(FLASH, "task", 1, 2048)
+        with self.assertRaises(FileExistsError):
+            Ledger(self.path, "hourly", utc_hour())
+        with self.assertRaises(ValueError):
+            self.ledger.reserve(FLASH, "task", 1, 2048)
+        with patch("evaluation_report.utc_hour", return_value=self.ledger.hour+1), self.assertRaises(ValueError):
+            self.ledger.reserve(FLASH, "task", 2, 2048)
+        for model, cap in [(FLASH, 2049), (QWEN[0], 33), ("other", 1)]:
+            with self.assertRaises(ValueError):
+                self.ledger.reserve(model, "other", 1, cap)
+        for i in range(7):
+            self.ledger.reserve(FLASH, str(i), 1, 2048)
+        for model in QWEN:
+            self.ledger.reserve(model, model, 1, 32)
+        for model in (FLASH, *QWEN):
+            with self.assertRaises(ValueError):
+                self.ledger.reserve(model, "extra", 1, 1)
+        self.assertEqual(len(self.path.read_text().splitlines()), 11)
+
+    def test_experiment_balance_and_target_sizes(self):
+        matrix = list(schedule(True, 42))
+        self.assertEqual(len(matrix)*2, 36)
+        self.assertEqual(len({tuple(r[2] for r in matrix[i:i+3]) for i in range(0, 18, 3)}), 6)
+        for arm in ARMS:
+            self.assertEqual(sum(c == arm for a, b, c in matrix), 6)
+        self.assertEqual(len(list(schedule(False, 42))), 4)
+        for name, (_, _, original, fixed) in SPECS.items():
+            self.assertTrue(allowed(fixed))
+            self.assertNotEqual(fixed, original)
+        for invalid in ["open('x')", "n.__class__", "n**k", "n\nreturn k", "'hi'", "n; k"]:
+            self.assertFalse(allowed(invalid))
+
+    def test_fixture_verification_rejects_partials_and_wrong_data(self):
+        case = Case(CODE[0], 123, "natural", "a")
+        with patch("evaluation_tasks.run_tests", return_value=[0, 0, 0]):
+            case.prepare(None)
+        self.assertEqual(case.verdict(None, {"expression": "exec('x')"}), "expression_rejected")
+        with patch("evaluation_tasks.run_tests", return_value=[1, 2, 3]):
+            self.assertEqual(case.verdict(None, {"expression": "1"}), "public_test_failed")
+        with patch("evaluation_tasks.run_tests", return_value=[-(-n//k) for n, k in case.inputs[:3]]):
+            self.assertEqual(case.verdict(None, {"expression": "1"}), "hidden_test_failed")
+        case = Case("duplicate-events", 10, "natural", "a")
+        case.prepare(None)
+        self.assertEqual(case.verdict(None, case.answer), "passed")
+        self.assertEqual(case.verdict(None, dict(case.answer, unique_events=4)), "incorrect_answer")
+
+    def test_weighted_cache_missing_cost_and_failure_spend(self):
+        tasks = [dict(id="a", outcome="passed"), dict(id="b", outcome="test_failed")]
+        a, b = [dict(model=FLASH, turn=2, terminal="complete", task=t) for t in "ab"]
+        usage(a, dict(input_tokens=10, output_tokens=10, cache_read_input_tokens=90, cache_creation_input_tokens=0))
+        usage(b, dict(input_tokens=900, output_tokens=20, cache_read_input_tokens=0, cache_creation_input_tokens=0))
+        self.assertEqual(cache([a, b])["hit"], .09)
+        cost = aggregate(tasks, [a, b])["cost"]
+        self.assertEqual(cost["perSuccessCny"], .0020636)
+        self.assertEqual(cost["failedCny"], .00196)
+        self.assertIsNone(aggregate(tasks[1:], [b])["cost"]["perSuccessCny"])
+        for incomplete in (dict(input_tokens=5), dict(input_tokens=5, cache_read_input_tokens=0,
+                                                       output_tokens=2, cache_creation_input_tokens=7)):
+            usage(b, incomplete)
+            cost = aggregate(tasks, [a, b])["cost"]
+            self.assertIsNone(cost["totalCny"])
+            self.assertEqual(cost["usageCoverage"]["numerator"], 1)
+        usage(a, {})
+        self.assertIsNone(cache([a])["hit"])
+
+    def test_least_authority(self):
+        me = dict(userId="llmci", role=dict(id="operator"), workerProvider=False, projectIds=["chat"])
+        models = [FLASH, *QWEN]
+        catalog = dict(models=models, playgroundModels=models, enabled=True)
+        validate_identity(me, catalog, set(models))
+        for change in (dict(role=dict(id="admin")), dict(userId="1000"), dict(workerProvider=True),
+                       dict(projectIds=["chat", "other"])):
+            with self.assertRaises(ValueError):
+                validate_identity({**me, **change}, catalog, set(models))
+        with self.assertRaises(ValueError):
+            validate_identity(me, dict(catalog, models=models+["other"]), set(models))
+        self.assertEqual(len(public_workers({})), 5)
+
+    def observe(self, transport):
+        client = self.enterContext(sdk("https://example.invalid", "secret", transport=transport))
+        return StreamObserver(client, {digest("w"): dict(model=FLASH)}, self.ledger, [])
+
+    def test_bad_binding_is_fatal_even_with_a_200(self):
+        observer = self.observe(httpx.MockTransport(lambda req: httpx.Response(200, headers={
+            "X-XA-Message-Id": str(uuid.uuid4()), "X-XA-Worker-Id": "unknown"})))
+        with self.assertRaises(ValueError):
+            observer.call("a", 1, FLASH, [dict(role="user", content="a")])
+        self.assertEqual(observer.executions[0]["terminal"], "evidence_invalid")
+
+    def test_missing_terminal_and_no_retry(self):
+        def broken(request):
+            return httpx.Response(200, text="", headers={"Content-type": "text/event-stream",
+                "X-XA-Message-Id": str(uuid.uuid4()), "X-XA-Worker-Id": "w"})
+        observer = self.observe(httpx.MockTransport(broken))
+        observer.call("a", 1, FLASH, [dict(role="user", content="a")])
+        self.assertEqual(observer.executions[0]["terminal"], "incomplete_stream")
+        calls = []
+        def unavailable(req):
+            calls.append(1)
+            return httpx.Response(503)
+        observer = self.observe(httpx.MockTransport(unavailable))
+        observer.call("b", 1, FLASH, [dict(role="user", content="b")])
+        self.assertEqual(calls, [1])
+        self.assertEqual(observer.executions[0]["terminal"], "binding_failed")
+
+    def test_report_is_safe_and_recomputable(self):
+        report = initial("controlled")
+        rows = []
+        case = Case("partial-refund", 10, "natural", "never-upload")
+        case.prepare(None)
+        with sdk("https://example.invalid", "never-upload", transport=offline_transport({case.identifier: case})) as client:
+            observer = StreamObserver(client, {digest("fixture"): dict(model=FLASH)}, self.ledger, rows, simulated=True)
+            task = dict(id="T", family="reconciliation", arm=case.arm, name=case.name)
+            for turn in (1, 2):
+                execute(case, task, turn, observer, None, None)
+        self.assertEqual(task["outcome"], "passed")
+        self.assertEqual(rows[1]["input_tokens"], 50)  # initial 10 not added
+        self.assertEqual(rows[1]["totalInput"], 114)
+        report.update(tasks=[task], budget=self.ledger.summary())
+        publish(self.root, report, rows)
+        for f in self.root.iterdir():
+            self.assertNotIn("never-upload", f.read_text())
+            self.assertNotIn(case.ticket, f.read_text())
+        saved = json.loads((self.root/"summary.json").read_text())
+        self.assertEqual(saved["flash"], aggregate([task], rows))
+        self.assertIn("1/1", (self.root/"summary.md").read_text())

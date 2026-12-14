@@ -1,0 +1,924 @@
+{
+  "schemaVersion": 1,
+  "benchmarkVersion": "xa-llm-v1",
+  "price": {
+    "version": "2026-12-14-peak",
+    "currency": "CNY",
+    "unit": "millionTokens",
+    "url": "https://api-docs.deepseek.com/zh-cn/quick_start/pricing/",
+    "read": 0.04,
+    "miss": 2,
+    "output": 8
+  },
+  "mode": "experiment",
+  "sdk": "2.20.0",
+  "startedAt": "2026-12-14T14:49:37.128658+00:00",
+  "callerCommit": "394a5e4e3b3b08d0033688dd5e008ae81d4dac98",
+  "runId": null,
+  "attempt": null,
+  "runStatus": "completed",
+  "stage": "complete",
+  "evidenceStatus": "complete",
+  "tasks": [
+    {
+      "id": "T01",
+      "name": "pagination",
+      "arm": "same",
+      "seed": 100,
+      "family": "coding",
+      "outcome": "passed",
+      "firstWorker": "ba45f46aa90ba2921d31efa84730ce28933e3dfeae54ef1a815cba781bc531de",
+      "prepareRouteMillis": 47,
+      "relation": "same",
+      "executions": 2,
+      "normalizedCny": 0.002882
+    },
+    {
+      "id": "T02",
+      "name": "pagination",
+      "arm": "cross",
+      "seed": 100,
+      "family": "coding",
+      "outcome": "passed",
+      "firstWorker": "ba45f46aa90ba2921d31efa84730ce28933e3dfeae54ef1a815cba781bc531de",
+      "prepareRouteMillis": 21,
+      "relation": "cross",
+      "executions": 2,
+      "normalizedCny": 0.00231624
+    },
+    {
+      "id": "T03",
+      "name": "pagination",
+      "arm": "natural",
+      "seed": 100,
+      "family": "coding",
+      "outcome": "passed",
+      "firstWorker": "fdbf13ac91dedfa1f5f094a033509b7adc5cf99a4d03176293ec798236328e83",
+      "relation": "cross",
+      "executions": 2,
+      "normalizedCny": 0.00234024
+    },
+    {
+      "id": "T04",
+      "name": "tiered-pricing",
+      "arm": "same",
+      "seed": 101,
+      "family": "coding",
+      "outcome": "passed",
+      "firstWorker": "fdbf13ac91dedfa1f5f094a033509b7adc5cf99a4d03176293ec798236328e83",
+      "prepareRouteMillis": 19,
+      "relation": "same",
+      "executions": 2,
+      "normalizedCny": 0.00241824
+    },
+    {
+      "id": "T05",
+      "name": "tiered-pricing",
+      "arm": "natural",
+      "seed": 101,
+      "family": "coding",
+      "outcome": "passed",
+      "firstWorker": "fdbf13ac91dedfa1f5f094a033509b7adc5cf99a4d03176293ec798236328e83",
+      "relation": "cross",
+      "executions": 2,
+      "normalizedCny": 0.00241824
+    },
+    {
+      "id": "T06",
+      "name": "tiered-pricing",
+      "arm": "cross",
+      "seed": 101,
+      "family": "coding",
+      "outcome": "passed",
+      "firstWorker": "fdbf13ac91dedfa1f5f094a033509b7adc5cf99a4d03176293ec798236328e83",
+      "prepareRouteMillis": 28,
+      "relation": "cross",
+      "executions": 2,
+      "normalizedCny": 0.00239424
+    },
+    {
+      "id": "T07",
+      "name": "batch-partition",
+      "arm": "cross",
+      "seed": 102,
+      "family": "coding",
+      "outcome": "test_failed",
+      "firstWorker": "ba45f46aa90ba2921d31efa84730ce28933e3dfeae54ef1a815cba781bc531de",
+      "prepareRouteMillis": 28,
+      "relation": "cross",
+      "executions": 2,
+      "normalizedCny": 0.00235224
+    },
+    {
+      "id": "T08",
+      "name": "batch-partition",
+      "arm": "same",
+      "seed": 102,
+      "family": "coding",
+      "outcome": "test_failed",
+      "firstWorker": "fdbf13ac91dedfa1f5f094a033509b7adc5cf99a4d03176293ec798236328e83",
+      "prepareRouteMillis": 8,
+      "relation": "same",
+      "executions": 2,
+      "normalizedCny": 0.00236024
+    },
+    {
+      "id": "T09",
+      "name": "batch-partition",
+      "arm": "natural",
+      "seed": 102,
+      "family": "coding",
+      "outcome": "test_failed",
+      "firstWorker": "fdbf13ac91dedfa1f5f094a033509b7adc5cf99a4d03176293ec798236328e83",
+      "relation": "cross",
+      "executions": 2,
+      "normalizedCny": 0.00234424
+    },
+    {
+      "id": "T10",
+      "name": "partial-refund",
+      "arm": "cross",
+      "seed": 103,
+      "family": "reconciliation",
+      "outcome": "passed",
+      "firstWorker": "fdbf13ac91dedfa1f5f094a033509b7adc5cf99a4d03176293ec798236328e83",
+      "prepareRouteMillis": 18,
+      "relation": "cross",
+      "executions": 2,
+      "normalizedCny": 0.00307
+    },
+    {
+      "id": "T11",
+      "name": "partial-refund",
+      "arm": "natural",
+      "seed": 103,
+      "family": "reconciliation",
+      "outcome": "passed",
+      "firstWorker": "ba45f46aa90ba2921d31efa84730ce28933e3dfeae54ef1a815cba781bc531de",
+      "relation": "cross",
+      "executions": 2,
+      "normalizedCny": 0.00256824
+    },
+    {
+      "id": "T12",
+      "name": "partial-refund",
+      "arm": "same",
+      "seed": 103,
+      "family": "reconciliation",
+      "outcome": "passed",
+      "firstWorker": "ba45f46aa90ba2921d31efa84730ce28933e3dfeae54ef1a815cba781bc531de",
+      "prepareRouteMillis": 17,
+      "relation": "same",
+      "executions": 2,
+      "normalizedCny": 0.00256824
+    },
+    {
+      "id": "T13",
+      "name": "duplicate-events",
+      "arm": "natural",
+      "seed": 104,
+      "family": "reconciliation",
+      "outcome": "passed",
+      "firstWorker": "ba45f46aa90ba2921d31efa84730ce28933e3dfeae54ef1a815cba781bc531de",
+      "relation": "cross",
+      "executions": 2,
+      "normalizedCny": 0.00260224
+    },
+    {
+      "id": "T14",
+      "name": "duplicate-events",
+      "arm": "same",
+      "seed": 104,
+      "family": "reconciliation",
+      "outcome": "passed",
+      "firstWorker": "ba45f46aa90ba2921d31efa84730ce28933e3dfeae54ef1a815cba781bc531de",
+      "prepareRouteMillis": 18,
+      "relation": "same",
+      "executions": 2,
+      "normalizedCny": 0.00260224
+    },
+    {
+      "id": "T15",
+      "name": "duplicate-events",
+      "arm": "cross",
+      "seed": 104,
+      "family": "reconciliation",
+      "outcome": "passed",
+      "firstWorker": "ba45f46aa90ba2921d31efa84730ce28933e3dfeae54ef1a815cba781bc531de",
+      "prepareRouteMillis": 27,
+      "relation": "cross",
+      "executions": 2,
+      "normalizedCny": 0.00260224
+    },
+    {
+      "id": "T16",
+      "name": "split-payment",
+      "arm": "natural",
+      "seed": 105,
+      "family": "reconciliation",
+      "outcome": "passed",
+      "firstWorker": "fdbf13ac91dedfa1f5f094a033509b7adc5cf99a4d03176293ec798236328e83",
+      "relation": "cross",
+      "executions": 2,
+      "normalizedCny": 0.00256624
+    },
+    {
+      "id": "T17",
+      "name": "split-payment",
+      "arm": "cross",
+      "seed": 105,
+      "family": "reconciliation",
+      "outcome": "passed",
+      "firstWorker": "fdbf13ac91dedfa1f5f094a033509b7adc5cf99a4d03176293ec798236328e83",
+      "prepareRouteMillis": 18,
+      "relation": "cross",
+      "executions": 2,
+      "normalizedCny": 0.00256624
+    },
+    {
+      "id": "T18",
+      "name": "split-payment",
+      "arm": "same",
+      "seed": 105,
+      "family": "reconciliation",
+      "outcome": "passed",
+      "firstWorker": "ba45f46aa90ba2921d31efa84730ce28933e3dfeae54ef1a815cba781bc531de",
+      "prepareRouteMillis": 12,
+      "relation": "same",
+      "executions": 2,
+      "normalizedCny": 0.00256624
+    }
+  ],
+  "budget": {
+    "deepseek-flash": {
+      "limit": 36,
+      "submitted": 36,
+      "remaining": 0
+    }
+  },
+  "utcHour": 499238,
+  "isolation": {
+    "redis": {
+      "positiveControl": true,
+      "complete": true,
+      "observedCommands": 19879,
+      "hashWrites": 117,
+      "hitCounts": {
+        "synthetic": 0,
+        "fixtureCredential": 0,
+        "administrator": 0,
+        "trusted": 0,
+        "consumer": 0,
+        "denied": 0,
+        "provider": 0
+      }
+    },
+    "release": "4.23.0",
+    "commit": "e0f09222af8ee998baaaf34373a915bb8558ce5a",
+    "archives": {
+      "server-runtime": "03bf78b5900f06ef1a95ee095916fbdd7da3e033387058c364d13ddf55a720b5",
+      "worker-sdk": "904ae330b87c30f65ff7e2642664ec30397b9bcb5ac16d809ed878e708d5e52c",
+      "llm-worker-host": "125743fdfadda733b08e0fcb355a8579dc9821ba9f8754fee12d8902ab70173b"
+    },
+    "hostJarSha256": "79a3e6ec9ab33a29da6d802b600f5d04a0f4bd1e0eb7c4881d2f3b1525bada1e",
+    "serverJarSha256": "160dc16df5f0b551cd0b0fb2f20c2c477d48e2b0ccbc4ed4b6459ac28fc21a7e",
+    "sdk": "2.20.0",
+    "runtime": {
+      "version": "4.23.0",
+      "gitCommit": "e0f09222af8ee998baaaf34373a915bb8558ce5a",
+      "archiveSha256": "03bf78b5900f06ef1a95ee095916fbdd7da3e033387058c364d13ddf55a720b5",
+      "serverJarSha256": "160dc16df5f0b551cd0b0fb2f20c2c477d48e2b0ccbc4ed4b6459ac28fc21a7e"
+    },
+    "serverSha256": "160dc16df5f0b551cd0b0fb2f20c2c477d48e2b0ccbc4ed4b6459ac28fc21a7e",
+    "stage": "cleanup",
+    "zeroWorkers": true,
+    "frontendSha256": "2c8f79664602490ea9d19fdbe987b21c49bdc8895a18436f3b71d404a7343514",
+    "sharedIdentity": true,
+    "configurationReadOnly": true,
+    "authenticationMode": "provider",
+    "workers": {
+      "fdbf13ac91dedfa1f5f094a033509b7adc5cf99a4d03176293ec798236328e83": {
+        "models": [
+          "deepseek-flash"
+        ],
+        "provider": "deepseek-direct",
+        "ordinal": 1
+      },
+      "ba45f46aa90ba2921d31efa84730ce28933e3dfeae54ef1a815cba781bc531de": {
+        "models": [
+          "deepseek-flash"
+        ],
+        "provider": "deepseek-direct",
+        "ordinal": 2
+      }
+    },
+    "temporaryHostRemoved": true,
+    "routesRemoved": true
+  },
+  "taskOutcome": {
+    "passed": 15,
+    "test_failed": 3
+  },
+  "flash": {
+    "completion": {
+      "numerator": 15,
+      "denominator": 18,
+      "rate": 0.833333
+    },
+    "correctness": {
+      "numerator": 15,
+      "denominator": 18,
+      "rate": 0.833333
+    },
+    "tools": {
+      "numerator": 36,
+      "denominator": 36,
+      "rate": 1.0
+    },
+    "execution": {
+      "numerator": 36,
+      "denominator": 36,
+      "rate": 1.0
+    },
+    "coverage": {
+      "numerator": 18,
+      "denominator": 18,
+      "rate": 1.0
+    },
+    "outcomes": {
+      "passed": 15,
+      "test_failed": 3
+    },
+    "cost": {
+      "knownCny": 0.04553784,
+      "totalCny": 0.04553784,
+      "failedCny": 0.00705672,
+      "perPlannedCny": 0.00252988,
+      "perSuccessCny": 0.00303586,
+      "executionsPerSuccess": 2.4,
+      "usageCoverage": {
+        "numerator": 36,
+        "denominator": 36,
+        "rate": 1.0
+      }
+    },
+    "cache": {
+      "overall": {
+        "requests": 36,
+        "observed": 36,
+        "read": 4096,
+        "totalInput": 17271,
+        "hit": 0.237161,
+        "knownSavingsCny": 0.00802816
+      },
+      "first": {
+        "requests": 18,
+        "observed": 18,
+        "read": 2048,
+        "totalInput": 7161,
+        "hit": 0.285994,
+        "knownSavingsCny": 0.00401408
+      },
+      "followUp": {
+        "requests": 18,
+        "observed": 18,
+        "read": 2048,
+        "totalInput": 10110,
+        "hit": 0.202572,
+        "knownSavingsCny": 0.00401408
+      },
+      "same": {
+        "requests": 6,
+        "observed": 6,
+        "read": 640,
+        "totalInput": 3370,
+        "hit": 0.189911,
+        "knownSavingsCny": 0.0012544
+      },
+      "cross": {
+        "requests": 12,
+        "observed": 12,
+        "read": 1408,
+        "totalInput": 6740,
+        "hit": 0.208902,
+        "knownSavingsCny": 0.00275968
+      }
+    },
+    "transitions": {
+      "same": 6,
+      "cross": 12
+    },
+    "tokens": {
+      "input_tokens": 13175,
+      "output_tokens": 2378,
+      "cache_read_input_tokens": 4096,
+      "cache_creation_input_tokens": 0
+    },
+    "workers": {
+      "deepseek-direct/2": 20,
+      "deepseek-direct/1": 16
+    }
+  },
+  "families": {
+    "coding": {
+      "completion": {
+        "numerator": 6,
+        "denominator": 9,
+        "rate": 0.666667
+      },
+      "correctness": {
+        "numerator": 6,
+        "denominator": 9,
+        "rate": 0.666667
+      },
+      "tools": {
+        "numerator": 18,
+        "denominator": 18,
+        "rate": 1.0
+      },
+      "execution": {
+        "numerator": 18,
+        "denominator": 18,
+        "rate": 1.0
+      },
+      "coverage": {
+        "numerator": 9,
+        "denominator": 9,
+        "rate": 1.0
+      },
+      "outcomes": {
+        "passed": 6,
+        "test_failed": 3
+      },
+      "cost": {
+        "knownCny": 0.02182592,
+        "totalCny": 0.02182592,
+        "failedCny": 0.00705672,
+        "perPlannedCny": 0.0024251,
+        "perSuccessCny": 0.00363765,
+        "executionsPerSuccess": 3.0,
+        "usageCoverage": {
+          "numerator": 18,
+          "denominator": 18,
+          "rate": 1.0
+        }
+      },
+      "cache": {
+        "overall": {
+          "requests": 18,
+          "observed": 18,
+          "read": 2048,
+          "totalInput": 8556,
+          "hit": 0.239364,
+          "knownSavingsCny": 0.00401408
+        },
+        "first": {
+          "requests": 9,
+          "observed": 9,
+          "read": 1024,
+          "totalInput": 3759,
+          "hit": 0.272413,
+          "knownSavingsCny": 0.00200704
+        },
+        "followUp": {
+          "requests": 9,
+          "observed": 9,
+          "read": 1024,
+          "totalInput": 4797,
+          "hit": 0.213467,
+          "knownSavingsCny": 0.00200704
+        },
+        "same": {
+          "requests": 3,
+          "observed": 3,
+          "read": 256,
+          "totalInput": 1599,
+          "hit": 0.1601,
+          "knownSavingsCny": 0.00050176
+        },
+        "cross": {
+          "requests": 6,
+          "observed": 6,
+          "read": 768,
+          "totalInput": 3198,
+          "hit": 0.24015,
+          "knownSavingsCny": 0.00150528
+        }
+      },
+      "transitions": {
+        "same": 3,
+        "cross": 6
+      },
+      "tokens": {
+        "input_tokens": 6508,
+        "output_tokens": 1091,
+        "cache_read_input_tokens": 2048,
+        "cache_creation_input_tokens": 0
+      },
+      "workers": {
+        "deepseek-direct/2": 8,
+        "deepseek-direct/1": 10
+      }
+    },
+    "reconciliation": {
+      "completion": {
+        "numerator": 9,
+        "denominator": 9,
+        "rate": 1.0
+      },
+      "correctness": {
+        "numerator": 9,
+        "denominator": 9,
+        "rate": 1.0
+      },
+      "tools": {
+        "numerator": 18,
+        "denominator": 18,
+        "rate": 1.0
+      },
+      "execution": {
+        "numerator": 18,
+        "denominator": 18,
+        "rate": 1.0
+      },
+      "coverage": {
+        "numerator": 9,
+        "denominator": 9,
+        "rate": 1.0
+      },
+      "outcomes": {
+        "passed": 9
+      },
+      "cost": {
+        "knownCny": 0.02371192,
+        "totalCny": 0.02371192,
+        "failedCny": 0,
+        "perPlannedCny": 0.00263466,
+        "perSuccessCny": 0.00263466,
+        "executionsPerSuccess": 2.0,
+        "usageCoverage": {
+          "numerator": 18,
+          "denominator": 18,
+          "rate": 1.0
+        }
+      },
+      "cache": {
+        "overall": {
+          "requests": 18,
+          "observed": 18,
+          "read": 2048,
+          "totalInput": 8715,
+          "hit": 0.234997,
+          "knownSavingsCny": 0.00401408
+        },
+        "first": {
+          "requests": 9,
+          "observed": 9,
+          "read": 1024,
+          "totalInput": 3402,
+          "hit": 0.300999,
+          "knownSavingsCny": 0.00200704
+        },
+        "followUp": {
+          "requests": 9,
+          "observed": 9,
+          "read": 1024,
+          "totalInput": 5313,
+          "hit": 0.192735,
+          "knownSavingsCny": 0.00200704
+        },
+        "same": {
+          "requests": 3,
+          "observed": 3,
+          "read": 384,
+          "totalInput": 1771,
+          "hit": 0.216827,
+          "knownSavingsCny": 0.00075264
+        },
+        "cross": {
+          "requests": 6,
+          "observed": 6,
+          "read": 640,
+          "totalInput": 3542,
+          "hit": 0.180689,
+          "knownSavingsCny": 0.0012544
+        }
+      },
+      "transitions": {
+        "cross": 6,
+        "same": 3
+      },
+      "tokens": {
+        "input_tokens": 6667,
+        "output_tokens": 1287,
+        "cache_read_input_tokens": 2048,
+        "cache_creation_input_tokens": 0
+      },
+      "workers": {
+        "deepseek-direct/1": 6,
+        "deepseek-direct/2": 12
+      }
+    }
+  },
+  "conditions": {
+    "cross": {
+      "completion": {
+        "numerator": 5,
+        "denominator": 6,
+        "rate": 0.833333
+      },
+      "correctness": {
+        "numerator": 5,
+        "denominator": 6,
+        "rate": 0.833333
+      },
+      "tools": {
+        "numerator": 12,
+        "denominator": 12,
+        "rate": 1.0
+      },
+      "execution": {
+        "numerator": 12,
+        "denominator": 12,
+        "rate": 1.0
+      },
+      "coverage": {
+        "numerator": 6,
+        "denominator": 6,
+        "rate": 1.0
+      },
+      "outcomes": {
+        "passed": 5,
+        "test_failed": 1
+      },
+      "cost": {
+        "knownCny": 0.0153012,
+        "totalCny": 0.0153012,
+        "failedCny": 0.00235224,
+        "perPlannedCny": 0.0025502,
+        "perSuccessCny": 0.00306024,
+        "executionsPerSuccess": 2.4,
+        "usageCoverage": {
+          "numerator": 12,
+          "denominator": 12,
+          "rate": 1.0
+        }
+      },
+      "cache": {
+        "overall": {
+          "requests": 12,
+          "observed": 12,
+          "read": 1280,
+          "totalInput": 5757,
+          "hit": 0.222338,
+          "knownSavingsCny": 0.0025088
+        },
+        "first": {
+          "requests": 6,
+          "observed": 6,
+          "read": 640,
+          "totalInput": 2387,
+          "hit": 0.268119,
+          "knownSavingsCny": 0.0012544
+        },
+        "followUp": {
+          "requests": 6,
+          "observed": 6,
+          "read": 640,
+          "totalInput": 3370,
+          "hit": 0.189911,
+          "knownSavingsCny": 0.0012544
+        },
+        "same": {
+          "requests": 0,
+          "observed": 0,
+          "read": 0,
+          "totalInput": 0,
+          "hit": null,
+          "knownSavingsCny": 0.0
+        },
+        "cross": {
+          "requests": 6,
+          "observed": 6,
+          "read": 640,
+          "totalInput": 3370,
+          "hit": 0.189911,
+          "knownSavingsCny": 0.0012544
+        }
+      },
+      "transitions": {
+        "cross": 6
+      },
+      "tokens": {
+        "input_tokens": 4477,
+        "output_tokens": 787,
+        "cache_read_input_tokens": 1280,
+        "cache_creation_input_tokens": 0
+      },
+      "workers": {
+        "deepseek-direct/2": 6,
+        "deepseek-direct/1": 6
+      }
+    },
+    "natural": {
+      "completion": {
+        "numerator": 5,
+        "denominator": 6,
+        "rate": 0.833333
+      },
+      "correctness": {
+        "numerator": 5,
+        "denominator": 6,
+        "rate": 0.833333
+      },
+      "tools": {
+        "numerator": 12,
+        "denominator": 12,
+        "rate": 1.0
+      },
+      "execution": {
+        "numerator": 12,
+        "denominator": 12,
+        "rate": 1.0
+      },
+      "coverage": {
+        "numerator": 6,
+        "denominator": 6,
+        "rate": 1.0
+      },
+      "outcomes": {
+        "passed": 5,
+        "test_failed": 1
+      },
+      "cost": {
+        "knownCny": 0.01483944,
+        "totalCny": 0.01483944,
+        "failedCny": 0.00234424,
+        "perPlannedCny": 0.00247324,
+        "perSuccessCny": 0.00296789,
+        "executionsPerSuccess": 2.4,
+        "usageCoverage": {
+          "numerator": 12,
+          "denominator": 12,
+          "rate": 1.0
+        }
+      },
+      "cache": {
+        "overall": {
+          "requests": 12,
+          "observed": 12,
+          "read": 1536,
+          "totalInput": 5757,
+          "hit": 0.266806,
+          "knownSavingsCny": 0.00301056
+        },
+        "first": {
+          "requests": 6,
+          "observed": 6,
+          "read": 768,
+          "totalInput": 2387,
+          "hit": 0.321743,
+          "knownSavingsCny": 0.00150528
+        },
+        "followUp": {
+          "requests": 6,
+          "observed": 6,
+          "read": 768,
+          "totalInput": 3370,
+          "hit": 0.227893,
+          "knownSavingsCny": 0.00150528
+        },
+        "same": {
+          "requests": 0,
+          "observed": 0,
+          "read": 0,
+          "totalInput": 0,
+          "hit": null,
+          "knownSavingsCny": 0.0
+        },
+        "cross": {
+          "requests": 6,
+          "observed": 6,
+          "read": 768,
+          "totalInput": 3370,
+          "hit": 0.227893,
+          "knownSavingsCny": 0.00150528
+        }
+      },
+      "transitions": {
+        "cross": 6
+      },
+      "tokens": {
+        "input_tokens": 4221,
+        "output_tokens": 792,
+        "cache_read_input_tokens": 1536,
+        "cache_creation_input_tokens": 0
+      },
+      "workers": {
+        "deepseek-direct/1": 6,
+        "deepseek-direct/2": 6
+      }
+    },
+    "same": {
+      "completion": {
+        "numerator": 5,
+        "denominator": 6,
+        "rate": 0.833333
+      },
+      "correctness": {
+        "numerator": 5,
+        "denominator": 6,
+        "rate": 0.833333
+      },
+      "tools": {
+        "numerator": 12,
+        "denominator": 12,
+        "rate": 1.0
+      },
+      "execution": {
+        "numerator": 12,
+        "denominator": 12,
+        "rate": 1.0
+      },
+      "coverage": {
+        "numerator": 6,
+        "denominator": 6,
+        "rate": 1.0
+      },
+      "outcomes": {
+        "passed": 5,
+        "test_failed": 1
+      },
+      "cost": {
+        "knownCny": 0.0153972,
+        "totalCny": 0.0153972,
+        "failedCny": 0.00236024,
+        "perPlannedCny": 0.0025662,
+        "perSuccessCny": 0.00307944,
+        "executionsPerSuccess": 2.4,
+        "usageCoverage": {
+          "numerator": 12,
+          "denominator": 12,
+          "rate": 1.0
+        }
+      },
+      "cache": {
+        "overall": {
+          "requests": 12,
+          "observed": 12,
+          "read": 1280,
+          "totalInput": 5757,
+          "hit": 0.222338,
+          "knownSavingsCny": 0.0025088
+        },
+        "first": {
+          "requests": 6,
+          "observed": 6,
+          "read": 640,
+          "totalInput": 2387,
+          "hit": 0.268119,
+          "knownSavingsCny": 0.0012544
+        },
+        "followUp": {
+          "requests": 6,
+          "observed": 6,
+          "read": 640,
+          "totalInput": 3370,
+          "hit": 0.189911,
+          "knownSavingsCny": 0.0012544
+        },
+        "same": {
+          "requests": 6,
+          "observed": 6,
+          "read": 640,
+          "totalInput": 3370,
+          "hit": 0.189911,
+          "knownSavingsCny": 0.0012544
+        },
+        "cross": {
+          "requests": 0,
+          "observed": 0,
+          "read": 0,
+          "totalInput": 0,
+          "hit": null,
+          "knownSavingsCny": 0.0
+        }
+      },
+      "transitions": {
+        "same": 6
+      },
+      "tokens": {
+        "input_tokens": 4477,
+        "output_tokens": 799,
+        "cache_read_input_tokens": 1280,
+        "cache_creation_input_tokens": 0
+      },
+      "workers": {
+        "deepseek-direct/2": 8,
+        "deepseek-direct/1": 4
+      }
+    }
+  },
+  "reference": {},
+  "finishedAt": "2026-12-14T14:50:53.885064+00:00"
+}

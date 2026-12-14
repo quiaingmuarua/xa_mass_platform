@@ -327,7 +327,7 @@ physical effects. State and permission edge cases remain Android Host tests.
 The [public development session](../../xa-llm/acceptance/README.md#public-development-session)
 uses the 4.23 Runtime with separately pinned 4.22 Hosts. CI covers the admission ledger,
 version pairing, missing routes, overlapping resources and tests for the synthetic project.
-Public coding and subscription checks stay manual. A shared inventory watermark supplies the
+The public coding session and subscription checks stay manual. A shared inventory watermark supplies the
 Channel. Each Item still requests exactly one model.
 
 - **Standalone consumption.** The [release consumer](../../xa-llm/acceptance/README.md#released-host)
@@ -358,9 +358,16 @@ Gateway responses alone cannot establish vendor billing or execution identity.
 
 The [released coding workload](../../xa-llm/acceptance/README.md#released-coding-workload)
 checks cross-Worker tool history and Claude Code file edits against independent
-tests. Chat Provider runs offline budget, fixture and evidence tests. Actual
+tests. Chat Provider runs offline budget, fixture and evidence tests. This runner's
 subscription and paid calls require a separately authorized manual run with a
 persistent admission ledger. They supply no verdict on staging or other origins.
+
+The independent [XA LLM Hourly](../../xa-llm/acceptance/README.md#quality-and-cost)
+records four two-call Flash tasks and two Qwen probes under a dedicated restricted
+identity. Its standing authorization covers only the scheduled allowance. Use
+`summary.json` for outcomes, price version, usage coverage and natural Worker
+transitions. Workflow success means the observation ran. It makes no assertion
+about hidden test success, cache locality or actual bills. PRs use fixtures only.
 
 - **Worker admission.** The standalone Host uses a supply-only XA Mass user in an isolated
   `chat-workers` Provider Group. Verify HTTPS Prepare and same-origin WSS, denied Consumer
