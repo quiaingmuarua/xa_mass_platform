@@ -1,0 +1,368 @@
+{
+  "activationDate": "2026-12-15",
+  "timezone": "Asia/Shanghai",
+  "workflow": "xa-llm-hourly.yml",
+  "head": "0200f45eab0343e297fe7646f702d98bf228d18b",
+  "runtime": "4.23.0",
+  "host": "4.22.0",
+  "access": {
+    "operatorGrantAdded": "chat.use",
+    "assignedProject": "chat",
+    "ciWorkerProvider": false,
+    "ciAllowedModels": [
+      "qwen3-0.6b",
+      "qwen3-1.7b",
+      "deepseek-flash"
+    ],
+    "ciDeniedModels": 3,
+    "configurationDenied": true,
+    "workerManagementDenied": true,
+    "existingUserAndProjectRowsUnchanged": 10,
+    "existingWorkerIdsReconnected": 8,
+    "environmentBranch": "main"
+  },
+  "runs": [
+    {
+      "event": "workflow_dispatch",
+      "runId": "49320083352",
+      "attempt": "1",
+      "utcHour": 499239,
+      "verifiedByOperatorInRuntimeLog": 10,
+      "artifactFilesSha256": {
+        "budget.json": "7a135b15e3feee0494742703db72ceec17d80d37f390ea2e3a86b7fda2db910b",
+        "executions.jsonl": "5565da19ecbc9d913c0c8b562e55e8fcd30f0e10ab0742215a1500319a160d7f",
+        "summary.json": "5977062b847fb62b072cd268e35ad8623c3e9a1ca4cf8e9bd0e624e84a651c18",
+        "summary.md": "2724a30afcdbf52a2a59cd1d897ea425a34b5efe7381e2abff02539f294932b5",
+        "tasks.jsonl": "9be2f183a6b58ba9271db3636ad04e7a117a15f1f6704701da2549688115e3b2"
+      },
+      "flash": {
+        "completion": {
+          "numerator": 3,
+          "denominator": 4,
+          "rate": 0.75
+        },
+        "correctness": {
+          "numerator": 3,
+          "denominator": 4,
+          "rate": 0.75
+        },
+        "tools": {
+          "numerator": 8,
+          "denominator": 8,
+          "rate": 1.0
+        },
+        "execution": {
+          "numerator": 8,
+          "denominator": 8,
+          "rate": 1.0
+        },
+        "coverage": {
+          "numerator": 4,
+          "denominator": 4,
+          "rate": 1.0
+        },
+        "outcomes": {
+          "passed": 3,
+          "test_failed": 1
+        },
+        "cost": {
+          "knownCny": 0.00974696,
+          "totalCny": 0.00974696,
+          "failedCny": 0.00232824,
+          "perPlannedCny": 0.00243674,
+          "perSuccessCny": 0.00324899,
+          "executionsPerSuccess": 2.666667,
+          "usageCoverage": {
+            "numerator": 8,
+            "denominator": 8,
+            "rate": 1.0
+          }
+        },
+        "cache": {
+          "overall": {
+            "requests": 8,
+            "observed": 8,
+            "read": 1024,
+            "totalInput": 3805,
+            "hit": 0.26912,
+            "knownSavingsCny": 0.00200704
+          },
+          "first": {
+            "requests": 4,
+            "observed": 4,
+            "read": 512,
+            "totalInput": 1582,
+            "hit": 0.323641,
+            "knownSavingsCny": 0.00100352
+          },
+          "followUp": {
+            "requests": 4,
+            "observed": 4,
+            "read": 512,
+            "totalInput": 2223,
+            "hit": 0.230319,
+            "knownSavingsCny": 0.00100352
+          },
+          "same": {
+            "requests": 0,
+            "observed": 0,
+            "read": 0,
+            "totalInput": 0,
+            "hit": null,
+            "knownSavingsCny": 0.0
+          },
+          "cross": {
+            "requests": 4,
+            "observed": 4,
+            "read": 512,
+            "totalInput": 2223,
+            "hit": 0.230319,
+            "knownSavingsCny": 0.00100352
+          }
+        },
+        "transitions": {
+          "cross": 4
+        },
+        "tokens": {
+          "input_tokens": 2781,
+          "output_tokens": 518,
+          "cache_read_input_tokens": 1024,
+          "cache_creation_input_tokens": 0
+        },
+        "workers": {
+          "deepseek-direct/1": 4,
+          "deepseek-direct/2": 4
+        }
+      },
+      "tasks": [
+        {
+          "id": "T01",
+          "name": "pagination",
+          "arm": "natural",
+          "seed": 100,
+          "family": "coding",
+          "outcome": "passed",
+          "firstWorker": "d3cccfbfcb93eaf5699346e12753266297b98fcf0f8dba4b44b7df1a43b53a16",
+          "relation": "cross",
+          "verification": "passed",
+          "executions": 2,
+          "normalizedCny": 0.00231624
+        },
+        {
+          "id": "T02",
+          "name": "batch-partition",
+          "arm": "natural",
+          "seed": 499239,
+          "family": "coding",
+          "outcome": "test_failed",
+          "firstWorker": "89b0a47589ff1ba3aeb4ea18447a761c7f7350982285eabd39e0b521c84d4166",
+          "relation": "cross",
+          "verification": "expression_rejected",
+          "executions": 2,
+          "normalizedCny": 0.00232824
+        },
+        {
+          "id": "T03",
+          "name": "partial-refund",
+          "arm": "natural",
+          "seed": 100,
+          "family": "reconciliation",
+          "outcome": "passed",
+          "firstWorker": "d3cccfbfcb93eaf5699346e12753266297b98fcf0f8dba4b44b7df1a43b53a16",
+          "relation": "cross",
+          "verification": "passed",
+          "executions": 2,
+          "normalizedCny": 0.00254824
+        },
+        {
+          "id": "T04",
+          "name": "split-payment",
+          "arm": "natural",
+          "seed": 499239,
+          "family": "reconciliation",
+          "outcome": "passed",
+          "firstWorker": "89b0a47589ff1ba3aeb4ea18447a761c7f7350982285eabd39e0b521c84d4166",
+          "relation": "cross",
+          "verification": "passed",
+          "executions": 2,
+          "normalizedCny": 0.00255424
+        }
+      ],
+      "reference": {
+        "qwen3-0.6b": "complete",
+        "qwen3-1.7b": "complete"
+      }
+    },
+    {
+      "event": "schedule",
+      "runId": "49344829980",
+      "attempt": "1",
+      "utcHour": 499241,
+      "verifiedByOperatorInRuntimeLog": 10,
+      "artifactFilesSha256": {
+        "budget.json": "7a135b15e3feee0494742703db72ceec17d80d37f390ea2e3a86b7fda2db910b",
+        "executions.jsonl": "117c690590919b7acd198abb581218518cd25fb6a48ce1b0f2cd75258409da1c",
+        "summary.json": "66d5f4ca36aabe5d7f647c67343dfdb71824c9b622089ac79573e979249f0918",
+        "summary.md": "a468f5a0a1dd45d4b215494fb12619679fb139440520c0eefdc2de374fac4997",
+        "tasks.jsonl": "0af7321729f466db0a776b2bd388d484397cf596527b3cee13acddcbed22d287"
+      },
+      "flash": {
+        "completion": {
+          "numerator": 3,
+          "denominator": 4,
+          "rate": 0.75
+        },
+        "correctness": {
+          "numerator": 3,
+          "denominator": 4,
+          "rate": 0.75
+        },
+        "tools": {
+          "numerator": 8,
+          "denominator": 8,
+          "rate": 1.0
+        },
+        "execution": {
+          "numerator": 8,
+          "denominator": 8,
+          "rate": 1.0
+        },
+        "coverage": {
+          "numerator": 4,
+          "denominator": 4,
+          "rate": 1.0
+        },
+        "outcomes": {
+          "passed": 3,
+          "test_failed": 1
+        },
+        "cost": {
+          "knownCny": 0.00966696,
+          "totalCny": 0.00966696,
+          "failedCny": 0.00231624,
+          "perPlannedCny": 0.00241674,
+          "perSuccessCny": 0.00322232,
+          "executionsPerSuccess": 2.666667,
+          "usageCoverage": {
+            "numerator": 8,
+            "denominator": 8,
+            "rate": 1.0
+          }
+        },
+        "cache": {
+          "overall": {
+            "requests": 8,
+            "observed": 8,
+            "read": 1024,
+            "totalInput": 3781,
+            "hit": 0.270828,
+            "knownSavingsCny": 0.00200704
+          },
+          "first": {
+            "requests": 4,
+            "observed": 4,
+            "read": 512,
+            "totalInput": 1574,
+            "hit": 0.325286,
+            "knownSavingsCny": 0.00100352
+          },
+          "followUp": {
+            "requests": 4,
+            "observed": 4,
+            "read": 512,
+            "totalInput": 2207,
+            "hit": 0.231989,
+            "knownSavingsCny": 0.00100352
+          },
+          "same": {
+            "requests": 0,
+            "observed": 0,
+            "read": 0,
+            "totalInput": 0,
+            "hit": null,
+            "knownSavingsCny": 0.0
+          },
+          "cross": {
+            "requests": 4,
+            "observed": 4,
+            "read": 512,
+            "totalInput": 2207,
+            "hit": 0.231989,
+            "knownSavingsCny": 0.00100352
+          }
+        },
+        "transitions": {
+          "cross": 4
+        },
+        "tokens": {
+          "input_tokens": 2757,
+          "output_tokens": 514,
+          "cache_read_input_tokens": 1024,
+          "cache_creation_input_tokens": 0
+        },
+        "workers": {
+          "deepseek-direct/1": 4,
+          "deepseek-direct/2": 4
+        }
+      },
+      "tasks": [
+        {
+          "id": "T01",
+          "name": "pagination",
+          "arm": "natural",
+          "seed": 100,
+          "family": "coding",
+          "outcome": "passed",
+          "firstWorker": "d3cccfbfcb93eaf5699346e12753266297b98fcf0f8dba4b44b7df1a43b53a16",
+          "relation": "cross",
+          "verification": "passed",
+          "executions": 2,
+          "normalizedCny": 0.00228024
+        },
+        {
+          "id": "T02",
+          "name": "batch-partition",
+          "arm": "natural",
+          "seed": 499241,
+          "family": "coding",
+          "outcome": "test_failed",
+          "firstWorker": "89b0a47589ff1ba3aeb4ea18447a761c7f7350982285eabd39e0b521c84d4166",
+          "relation": "cross",
+          "verification": "expression_rejected",
+          "executions": 2,
+          "normalizedCny": 0.00231624
+        },
+        {
+          "id": "T03",
+          "name": "partial-refund",
+          "arm": "natural",
+          "seed": 100,
+          "family": "reconciliation",
+          "outcome": "passed",
+          "firstWorker": "d3cccfbfcb93eaf5699346e12753266297b98fcf0f8dba4b44b7df1a43b53a16",
+          "relation": "cross",
+          "verification": "passed",
+          "executions": 2,
+          "normalizedCny": 0.00252024
+        },
+        {
+          "id": "T04",
+          "name": "split-payment",
+          "arm": "natural",
+          "seed": 499241,
+          "family": "reconciliation",
+          "outcome": "passed",
+          "firstWorker": "89b0a47589ff1ba3aeb4ea18447a761c7f7350982285eabd39e0b521c84d4166",
+          "relation": "cross",
+          "verification": "passed",
+          "executions": 2,
+          "normalizedCny": 0.00255024
+        }
+      ],
+      "reference": {
+        "qwen3-0.6b": "complete",
+        "qwen3-1.7b": "complete"
+      }
+    }
+  ]
+}

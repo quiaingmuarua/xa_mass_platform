@@ -667,3 +667,25 @@ output tokens and one 32-token probe per Qwen. No Go or Magpie access.
 A successful workflow may report model errors, incomplete responses, expensive
 tasks or failed tests. Authorization, reservation, association, evidence integrity,
 sandbox or reporting failures fail the workflow. Read the individual outcomes.
+
+### Hourly activation on 2026-12-15 (Asia/Shanghai)
+
+The [activation record](observations/2026-12-15-hourly/activation.json) covers
+the main-only environment, restricted consumer and unchanged original account
+rows. All eight Worker IDs reconnected after the configuration restart. The
+[manual batch](https://github.com/quiaingmuarua/xa_mass_platform/actions/runs/49320083352)
+and [first schedule](https://github.com/quiaingmuarua/xa_mass_platform/actions/runs/49344829980)
+each completed ten streams. An operator verified all twenty associations in the
+Runtime log separately. The first scheduled run started at 01:13 local time.
+Use the actual UTC slot when aggregating. Do not assume one sample per clock hour.
+
+Both batches completed three of four Flash tasks. The
+[scheduled report](observations/2026-12-15-hourly/summary.md) and
+[execution records](observations/2026-12-15-hourly/executions.jsonl) distinguish
+an expression outside the sandbox grammar from an execution failure.
+Neither batch observed a same-Worker follow-up. In the isolated pre-commit
+trial based on 394a5e4e3, both forced conditions recorded 640 cache reads
+per 3,370 follow-up input tokens. That trial grouped expression rejection and
+test failures under `test_failed`. It cannot identify the exact cause of the
+three unsuccessful batch-partition submissions. No additional requests were
+made to reclassify them.
