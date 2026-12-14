@@ -1,0 +1,892 @@
+[
+  {
+    "case": "initial",
+    "turns": [
+      {
+        "model": "qwen3-0.6b",
+        "observedAt": "2026-12-14T13:40:33.971855+00:00",
+        "stopRequested": false,
+        "admitted": true,
+        "workerIdSha256": "4f4c01a6ccdff6e72064ef9d83d98d4587711e6045431ae119cd4e797514569d",
+        "terminal": "complete",
+        "httpStatus": 200,
+        "responseMillis": 566,
+        "firstDataMillis": 578,
+        "elapsedMillis": 632,
+        "chunks": 1,
+        "bytes": 3,
+        "complete": true
+      }
+    ],
+    "peakProcessing": 0,
+    "idleAfter": true,
+    "promptTokens": {
+      "qwen3-0.6b": 28,
+      "qwen3-1.7b": 0
+    },
+    "interference": false,
+    "verifiedWork": true
+  },
+  {
+    "case": "initial",
+    "turns": [
+      {
+        "model": "qwen3-1.7b",
+        "observedAt": "2026-12-14T13:40:35.028975+00:00",
+        "stopRequested": false,
+        "admitted": true,
+        "workerIdSha256": "4bdef17c308ad329c0d7cb490baf68d67ed6231f9e33dfbca6a3bf5ce4e16256",
+        "terminal": "complete",
+        "httpStatus": 200,
+        "responseMillis": 629,
+        "firstDataMillis": 630,
+        "elapsedMillis": 707,
+        "chunks": 1,
+        "bytes": 3,
+        "complete": true
+      }
+    ],
+    "peakProcessing": 0,
+    "idleAfter": true,
+    "promptTokens": {
+      "qwen3-0.6b": 0,
+      "qwen3-1.7b": 27
+    },
+    "interference": false,
+    "verifiedWork": true
+  },
+  {
+    "case": "reuseGap5.5",
+    "turns": [
+      {
+        "model": "qwen3-1.7b",
+        "observedAt": "2026-12-14T13:40:41.731333+00:00",
+        "stopRequested": false,
+        "admitted": true,
+        "workerIdSha256": "4bdef17c308ad329c0d7cb490baf68d67ed6231f9e33dfbca6a3bf5ce4e16256",
+        "terminal": "complete",
+        "httpStatus": 200,
+        "responseMillis": 617,
+        "firstDataMillis": 618,
+        "elapsedMillis": 721,
+        "chunks": 1,
+        "bytes": 3,
+        "complete": true
+      }
+    ],
+    "peakProcessing": 0,
+    "idleAfter": true,
+    "promptTokens": {
+      "qwen3-0.6b": 0,
+      "qwen3-1.7b": 27
+    },
+    "interference": false,
+    "verifiedWork": true
+  },
+  {
+    "case": "immediatePeer",
+    "turns": [
+      {
+        "model": "qwen3-1.7b",
+        "observedAt": "2026-12-14T13:40:42.809769+00:00",
+        "stopRequested": false,
+        "admitted": true,
+        "workerIdSha256": "4bdef17c308ad329c0d7cb490baf68d67ed6231f9e33dfbca6a3bf5ce4e16256",
+        "terminal": "complete",
+        "httpStatus": 200,
+        "responseMillis": 622,
+        "firstDataMillis": 623,
+        "elapsedMillis": 694,
+        "chunks": 1,
+        "bytes": 3,
+        "complete": true
+      }
+    ],
+    "peakProcessing": 0,
+    "idleAfter": true,
+    "promptTokens": {
+      "qwen3-0.6b": 0,
+      "qwen3-1.7b": 29
+    },
+    "interference": false,
+    "verifiedWork": true
+  },
+  {
+    "case": "reuseGap6.5",
+    "turns": [
+      {
+        "model": "qwen3-1.7b",
+        "observedAt": "2026-12-14T13:40:50.332744+00:00",
+        "stopRequested": false,
+        "admitted": true,
+        "workerIdSha256": "4bdef17c308ad329c0d7cb490baf68d67ed6231f9e33dfbca6a3bf5ce4e16256",
+        "terminal": "complete",
+        "httpStatus": 200,
+        "responseMillis": 673,
+        "firstDataMillis": 673,
+        "elapsedMillis": 777,
+        "chunks": 1,
+        "bytes": 3,
+        "complete": true
+      }
+    ],
+    "peakProcessing": 0,
+    "idleAfter": true,
+    "promptTokens": {
+      "qwen3-0.6b": 0,
+      "qwen3-1.7b": 30
+    },
+    "interference": false,
+    "verifiedWork": true
+  },
+  {
+    "case": "immediatePeer",
+    "turns": [
+      {
+        "model": "qwen3-1.7b",
+        "observedAt": "2026-12-14T13:40:51.447356+00:00",
+        "stopRequested": false,
+        "admitted": true,
+        "workerIdSha256": "4bdef17c308ad329c0d7cb490baf68d67ed6231f9e33dfbca6a3bf5ce4e16256",
+        "terminal": "complete",
+        "httpStatus": 200,
+        "responseMillis": 678,
+        "firstDataMillis": 679,
+        "elapsedMillis": 848,
+        "chunks": 1,
+        "bytes": 3,
+        "complete": true
+      }
+    ],
+    "peakProcessing": 0,
+    "idleAfter": true,
+    "promptTokens": {
+      "qwen3-0.6b": 0,
+      "qwen3-1.7b": 28
+    },
+    "interference": false,
+    "verifiedWork": true
+  },
+  {
+    "case": "reuseGap8",
+    "turns": [
+      {
+        "model": "qwen3-1.7b",
+        "observedAt": "2026-12-14T13:41:00.575866+00:00",
+        "stopRequested": false,
+        "admitted": true,
+        "workerIdSha256": "4bdef17c308ad329c0d7cb490baf68d67ed6231f9e33dfbca6a3bf5ce4e16256",
+        "terminal": "complete",
+        "httpStatus": 200,
+        "responseMillis": 663,
+        "firstDataMillis": 664,
+        "elapsedMillis": 801,
+        "chunks": 1,
+        "bytes": 3,
+        "complete": true
+      }
+    ],
+    "peakProcessing": 0,
+    "idleAfter": true,
+    "promptTokens": {
+      "qwen3-0.6b": 0,
+      "qwen3-1.7b": 30
+    },
+    "interference": false,
+    "verifiedWork": true
+  },
+  {
+    "case": "immediatePeer",
+    "turns": [
+      {
+        "model": "qwen3-1.7b",
+        "observedAt": "2026-12-14T13:41:01.788046+00:00",
+        "stopRequested": false,
+        "admitted": true,
+        "workerIdSha256": "4bdef17c308ad329c0d7cb490baf68d67ed6231f9e33dfbca6a3bf5ce4e16256",
+        "terminal": "complete",
+        "httpStatus": 200,
+        "responseMillis": 663,
+        "firstDataMillis": 663,
+        "elapsedMillis": 745,
+        "chunks": 1,
+        "bytes": 3,
+        "complete": true
+      }
+    ],
+    "peakProcessing": 0,
+    "idleAfter": true,
+    "promptTokens": {
+      "qwen3-0.6b": 0,
+      "qwen3-1.7b": 27
+    },
+    "interference": false,
+    "verifiedWork": true
+  },
+  {
+    "case": "reuseGap11",
+    "turns": [
+      {
+        "model": "qwen3-1.7b",
+        "observedAt": "2026-12-14T13:41:13.800744+00:00",
+        "stopRequested": false,
+        "admitted": true,
+        "workerIdSha256": "4bdef17c308ad329c0d7cb490baf68d67ed6231f9e33dfbca6a3bf5ce4e16256",
+        "terminal": "complete",
+        "httpStatus": 200,
+        "responseMillis": 866,
+        "firstDataMillis": 866,
+        "elapsedMillis": 967,
+        "chunks": 1,
+        "bytes": 3,
+        "complete": true
+      }
+    ],
+    "peakProcessing": 0,
+    "idleAfter": true,
+    "promptTokens": {
+      "qwen3-0.6b": 0,
+      "qwen3-1.7b": 30
+    },
+    "interference": false,
+    "verifiedWork": true
+  },
+  {
+    "case": "immediatePeer",
+    "turns": [
+      {
+        "model": "qwen3-1.7b",
+        "observedAt": "2026-12-14T13:41:15.443487+00:00",
+        "stopRequested": false,
+        "admitted": true,
+        "workerIdSha256": "4bdef17c308ad329c0d7cb490baf68d67ed6231f9e33dfbca6a3bf5ce4e16256",
+        "terminal": "complete",
+        "httpStatus": 200,
+        "responseMillis": 779,
+        "firstDataMillis": 781,
+        "elapsedMillis": 983,
+        "chunks": 1,
+        "bytes": 3,
+        "complete": true
+      }
+    ],
+    "peakProcessing": 0,
+    "idleAfter": true,
+    "promptTokens": {
+      "qwen3-0.6b": 0,
+      "qwen3-1.7b": 28
+    },
+    "interference": false,
+    "verifiedWork": true
+  },
+  {
+    "case": "smallFirst",
+    "turns": [
+      {
+        "model": "qwen3-0.6b",
+        "observedAt": "2026-12-14T13:42:34.033861+00:00",
+        "stopRequested": false,
+        "admitted": true,
+        "workerIdSha256": "4f4c01a6ccdff6e72064ef9d83d98d4587711e6045431ae119cd4e797514569d",
+        "terminal": "complete",
+        "httpStatus": 200,
+        "responseMillis": 523,
+        "firstDataMillis": 523,
+        "elapsedMillis": 649,
+        "chunks": 1,
+        "bytes": 3,
+        "complete": true
+      }
+    ],
+    "peakProcessing": 0,
+    "idleAfter": true,
+    "promptTokens": {
+      "qwen3-0.6b": 30,
+      "qwen3-1.7b": 0
+    },
+    "interference": false,
+    "verifiedWork": true
+  },
+  {
+    "case": "smallFirst",
+    "turns": [
+      {
+        "model": "qwen3-1.7b",
+        "observedAt": "2026-12-14T13:42:35.112925+00:00",
+        "stopRequested": false,
+        "admitted": true,
+        "workerIdSha256": "4bdef17c308ad329c0d7cb490baf68d67ed6231f9e33dfbca6a3bf5ce4e16256",
+        "terminal": "complete",
+        "httpStatus": 200,
+        "responseMillis": 720,
+        "firstDataMillis": 720,
+        "elapsedMillis": 804,
+        "chunks": 1,
+        "bytes": 3,
+        "complete": true
+      }
+    ],
+    "peakProcessing": 0,
+    "idleAfter": true,
+    "promptTokens": {
+      "qwen3-0.6b": 0,
+      "qwen3-1.7b": 30
+    },
+    "interference": false,
+    "verifiedWork": true
+  },
+  {
+    "case": "smallFirst",
+    "turns": [
+      {
+        "model": "qwen3-0.6b",
+        "observedAt": "2026-12-14T13:42:36.300788+00:00",
+        "stopRequested": false,
+        "admitted": true,
+        "workerIdSha256": "8bb5f270754011a2aeb88f25b2b8529d26a334bba82b46f4bfc3c4ecc5976bc6",
+        "terminal": "complete",
+        "httpStatus": 200,
+        "responseMillis": 417,
+        "firstDataMillis": 420,
+        "elapsedMillis": 501,
+        "chunks": 1,
+        "bytes": 3,
+        "complete": true
+      }
+    ],
+    "peakProcessing": 0,
+    "idleAfter": true,
+    "promptTokens": {
+      "qwen3-0.6b": 30,
+      "qwen3-1.7b": 0
+    },
+    "interference": false,
+    "verifiedWork": true
+  },
+  {
+    "case": "smallFirst",
+    "turns": [
+      {
+        "model": "qwen3-1.7b",
+        "observedAt": "2026-12-14T13:42:37.214300+00:00",
+        "stopRequested": false,
+        "admitted": true,
+        "workerIdSha256": "4bdef17c308ad329c0d7cb490baf68d67ed6231f9e33dfbca6a3bf5ce4e16256",
+        "terminal": "complete",
+        "httpStatus": 200,
+        "responseMillis": 608,
+        "firstDataMillis": 609,
+        "elapsedMillis": 718,
+        "chunks": 1,
+        "bytes": 3,
+        "complete": true
+      }
+    ],
+    "peakProcessing": 0,
+    "idleAfter": true,
+    "promptTokens": {
+      "qwen3-0.6b": 0,
+      "qwen3-1.7b": 29
+    },
+    "interference": false,
+    "verifiedWork": true
+  },
+  {
+    "case": "largeFirst",
+    "turns": [
+      {
+        "model": "qwen3-1.7b",
+        "observedAt": "2026-12-14T13:43:54.941028+00:00",
+        "stopRequested": false,
+        "admitted": true,
+        "workerIdSha256": "4bdef17c308ad329c0d7cb490baf68d67ed6231f9e33dfbca6a3bf5ce4e16256",
+        "terminal": "complete",
+        "httpStatus": 200,
+        "responseMillis": 702,
+        "firstDataMillis": 703,
+        "elapsedMillis": 809,
+        "chunks": 1,
+        "bytes": 3,
+        "complete": true
+      }
+    ],
+    "peakProcessing": 0,
+    "idleAfter": true,
+    "promptTokens": {
+      "qwen3-0.6b": 0,
+      "qwen3-1.7b": 29
+    },
+    "interference": false,
+    "verifiedWork": true
+  },
+  {
+    "case": "largeFirst",
+    "turns": [
+      {
+        "model": "qwen3-0.6b",
+        "observedAt": "2026-12-14T13:43:56.116562+00:00",
+        "stopRequested": false,
+        "admitted": true,
+        "workerIdSha256": "4f4c01a6ccdff6e72064ef9d83d98d4587711e6045431ae119cd4e797514569d",
+        "terminal": "complete",
+        "httpStatus": 200,
+        "responseMillis": 359,
+        "firstDataMillis": 360,
+        "elapsedMillis": 459,
+        "chunks": 1,
+        "bytes": 3,
+        "complete": true
+      }
+    ],
+    "peakProcessing": 0,
+    "idleAfter": true,
+    "promptTokens": {
+      "qwen3-0.6b": 27,
+      "qwen3-1.7b": 0
+    },
+    "interference": false,
+    "verifiedWork": true
+  },
+  {
+    "case": "largeFirst",
+    "turns": [
+      {
+        "model": "qwen3-1.7b",
+        "observedAt": "2026-12-14T13:43:56.949370+00:00",
+        "stopRequested": false,
+        "admitted": true,
+        "workerIdSha256": "4bdef17c308ad329c0d7cb490baf68d67ed6231f9e33dfbca6a3bf5ce4e16256",
+        "terminal": "complete",
+        "httpStatus": 200,
+        "responseMillis": 652,
+        "firstDataMillis": 653,
+        "elapsedMillis": 817,
+        "chunks": 1,
+        "bytes": 3,
+        "complete": true
+      }
+    ],
+    "peakProcessing": 0,
+    "idleAfter": true,
+    "promptTokens": {
+      "qwen3-0.6b": 0,
+      "qwen3-1.7b": 28
+    },
+    "interference": false,
+    "verifiedWork": true
+  },
+  {
+    "case": "largeFirst",
+    "turns": [
+      {
+        "model": "qwen3-0.6b",
+        "observedAt": "2026-12-14T13:43:58.201900+00:00",
+        "stopRequested": false,
+        "admitted": true,
+        "workerIdSha256": "8bb5f270754011a2aeb88f25b2b8529d26a334bba82b46f4bfc3c4ecc5976bc6",
+        "terminal": "complete",
+        "httpStatus": 200,
+        "responseMillis": 405,
+        "firstDataMillis": 407,
+        "elapsedMillis": 502,
+        "chunks": 2,
+        "bytes": 6,
+        "complete": true
+      }
+    ],
+    "peakProcessing": 0,
+    "idleAfter": true,
+    "promptTokens": {
+      "qwen3-0.6b": 30,
+      "qwen3-1.7b": 0
+    },
+    "interference": false,
+    "verifiedWork": true
+  },
+  {
+    "case": "longIdle",
+    "turns": [
+      {
+        "model": "qwen3-0.6b",
+        "observedAt": "2026-12-14T13:49:11.365078+00:00",
+        "stopRequested": false,
+        "admitted": true,
+        "workerIdSha256": "4f4c01a6ccdff6e72064ef9d83d98d4587711e6045431ae119cd4e797514569d",
+        "terminal": "complete",
+        "httpStatus": 200,
+        "responseMillis": 444,
+        "firstDataMillis": 444,
+        "elapsedMillis": 542,
+        "chunks": 1,
+        "bytes": 3,
+        "complete": true
+      }
+    ],
+    "peakProcessing": 0,
+    "idleAfter": true,
+    "promptTokens": {
+      "qwen3-0.6b": 26,
+      "qwen3-1.7b": 0
+    },
+    "interference": false,
+    "verifiedWork": true
+  },
+  {
+    "case": "longIdle",
+    "turns": [
+      {
+        "model": "qwen3-1.7b",
+        "observedAt": "2026-12-14T13:49:12.314765+00:00",
+        "stopRequested": false,
+        "admitted": true,
+        "workerIdSha256": "4bdef17c308ad329c0d7cb490baf68d67ed6231f9e33dfbca6a3bf5ce4e16256",
+        "terminal": "complete",
+        "httpStatus": 200,
+        "responseMillis": 643,
+        "firstDataMillis": 644,
+        "elapsedMillis": 746,
+        "chunks": 1,
+        "bytes": 3,
+        "complete": true
+      }
+    ],
+    "peakProcessing": 0,
+    "idleAfter": true,
+    "promptTokens": {
+      "qwen3-0.6b": 0,
+      "qwen3-1.7b": 28
+    },
+    "interference": false,
+    "verifiedWork": true
+  },
+  {
+    "case": "longIdle",
+    "turns": [
+      {
+        "model": "qwen3-0.6b",
+        "observedAt": "2026-12-14T13:49:13.458720+00:00",
+        "stopRequested": false,
+        "admitted": true,
+        "workerIdSha256": "8bb5f270754011a2aeb88f25b2b8529d26a334bba82b46f4bfc3c4ecc5976bc6",
+        "terminal": "complete",
+        "httpStatus": 200,
+        "responseMillis": 487,
+        "firstDataMillis": 488,
+        "elapsedMillis": 563,
+        "chunks": 1,
+        "bytes": 3,
+        "complete": true
+      }
+    ],
+    "peakProcessing": 0,
+    "idleAfter": true,
+    "promptTokens": {
+      "qwen3-0.6b": 30,
+      "qwen3-1.7b": 0
+    },
+    "interference": false,
+    "verifiedWork": true
+  },
+  {
+    "case": "longIdle",
+    "turns": [
+      {
+        "model": "qwen3-1.7b",
+        "observedAt": "2026-12-14T13:49:14.331930+00:00",
+        "stopRequested": false,
+        "admitted": true,
+        "workerIdSha256": "4bdef17c308ad329c0d7cb490baf68d67ed6231f9e33dfbca6a3bf5ce4e16256",
+        "terminal": "complete",
+        "httpStatus": 200,
+        "responseMillis": 675,
+        "firstDataMillis": 676,
+        "elapsedMillis": 761,
+        "chunks": 1,
+        "bytes": 3,
+        "complete": true
+      }
+    ],
+    "peakProcessing": 0,
+    "idleAfter": true,
+    "promptTokens": {
+      "qwen3-0.6b": 0,
+      "qwen3-1.7b": 26
+    },
+    "interference": false,
+    "verifiedWork": true
+  },
+  {
+    "case": "coldPeer",
+    "turns": [
+      {
+        "model": "qwen3-1.7b",
+        "observedAt": "2026-12-14T13:49:46.746236+00:00",
+        "stopRequested": false,
+        "admitted": true,
+        "workerIdSha256": "4bdef17c308ad329c0d7cb490baf68d67ed6231f9e33dfbca6a3bf5ce4e16256",
+        "terminal": "complete",
+        "httpStatus": 200,
+        "responseMillis": 654,
+        "firstDataMillis": 655,
+        "elapsedMillis": 755,
+        "chunks": 1,
+        "bytes": 3,
+        "complete": true
+      }
+    ],
+    "peakProcessing": 0,
+    "idleAfter": true,
+    "promptTokens": {
+      "qwen3-0.6b": 0,
+      "qwen3-1.7b": 30
+    },
+    "interference": false,
+    "verifiedWork": true
+  },
+  {
+    "case": "shared",
+    "turns": [
+      {
+        "model": "qwen3-0.6b",
+        "observedAt": "2026-12-14T13:49:47.914039+00:00",
+        "stopRequested": false,
+        "admitted": true,
+        "workerIdSha256": "8bb5f270754011a2aeb88f25b2b8529d26a334bba82b46f4bfc3c4ecc5976bc6",
+        "terminal": "complete",
+        "httpStatus": 200,
+        "responseMillis": 608,
+        "firstDataMillis": 609,
+        "elapsedMillis": 6824,
+        "chunks": 220,
+        "bytes": 660,
+        "complete": true
+      },
+      {
+        "model": "qwen3-0.6b",
+        "observedAt": "2026-12-14T13:49:47.915044+00:00",
+        "stopRequested": false,
+        "admitted": true,
+        "workerIdSha256": "4f4c01a6ccdff6e72064ef9d83d98d4587711e6045431ae119cd4e797514569d",
+        "terminal": "complete",
+        "httpStatus": 200,
+        "responseMillis": 437,
+        "firstDataMillis": 438,
+        "elapsedMillis": 3324,
+        "chunks": 88,
+        "bytes": 270,
+        "complete": true
+      }
+    ],
+    "peakProcessing": 2,
+    "idleAfter": true,
+    "promptTokens": {
+      "qwen3-0.6b": 80,
+      "qwen3-1.7b": 0
+    },
+    "interference": false,
+    "verifiedWork": true,
+    "overlap": "observed"
+  },
+  {
+    "case": "mixed",
+    "turns": [
+      {
+        "model": "qwen3-0.6b",
+        "observedAt": "2026-12-14T13:49:55.496008+00:00",
+        "stopRequested": false,
+        "admitted": true,
+        "workerIdSha256": "4f4c01a6ccdff6e72064ef9d83d98d4587711e6045431ae119cd4e797514569d",
+        "terminal": "complete",
+        "httpStatus": 200,
+        "responseMillis": 571,
+        "firstDataMillis": 572,
+        "elapsedMillis": 9363,
+        "chunks": 267,
+        "bytes": 1064,
+        "complete": true
+      },
+      {
+        "model": "qwen3-1.7b",
+        "observedAt": "2026-12-14T13:49:55.497709+00:00",
+        "stopRequested": false,
+        "admitted": true,
+        "workerIdSha256": "4bdef17c308ad329c0d7cb490baf68d67ed6231f9e33dfbca6a3bf5ce4e16256",
+        "terminal": "complete",
+        "httpStatus": 200,
+        "responseMillis": 996,
+        "firstDataMillis": 997,
+        "elapsedMillis": 44814,
+        "chunks": 1024,
+        "bytes": 3709,
+        "complete": true
+      }
+    ],
+    "peakProcessing": 2,
+    "idleAfter": true,
+    "promptTokens": {
+      "qwen3-0.6b": 41,
+      "qwen3-1.7b": 40
+    },
+    "interference": false,
+    "verifiedWork": true,
+    "overlap": "observed"
+  },
+  {
+    "case": "stopPeer",
+    "turns": [
+      {
+        "model": "qwen3-0.6b",
+        "observedAt": "2026-12-14T13:50:41.022048+00:00",
+        "stopRequested": true,
+        "admitted": true,
+        "workerIdSha256": "4f4c01a6ccdff6e72064ef9d83d98d4587711e6045431ae119cd4e797514569d",
+        "terminal": "closed",
+        "httpStatus": 200,
+        "responseMillis": 627,
+        "firstDataMillis": 627,
+        "elapsedMillis": 627,
+        "chunks": 1,
+        "bytes": 6,
+        "complete": false
+      },
+      {
+        "model": "qwen3-0.6b",
+        "observedAt": "2026-12-14T13:50:41.023925+00:00",
+        "stopRequested": false,
+        "admitted": true,
+        "workerIdSha256": "8bb5f270754011a2aeb88f25b2b8529d26a334bba82b46f4bfc3c4ecc5976bc6",
+        "terminal": "complete",
+        "httpStatus": 200,
+        "responseMillis": 622,
+        "firstDataMillis": 622,
+        "elapsedMillis": 956,
+        "chunks": 14,
+        "bytes": 33,
+        "complete": true
+      }
+    ],
+    "peakProcessing": 2,
+    "idleAfter": true,
+    "promptTokens": {
+      "qwen3-0.6b": 72,
+      "qwen3-1.7b": 0
+    },
+    "interference": false,
+    "verifiedWork": true,
+    "overlap": "observed",
+    "batchIdleAfterStopMillis": 672
+  },
+  {
+    "case": "stop",
+    "turns": [
+      {
+        "model": "qwen3-0.6b",
+        "observedAt": "2026-12-14T13:50:42.589188+00:00",
+        "stopRequested": true,
+        "admitted": true,
+        "workerIdSha256": "4f4c01a6ccdff6e72064ef9d83d98d4587711e6045431ae119cd4e797514569d",
+        "terminal": "closed",
+        "httpStatus": 200,
+        "responseMillis": 423,
+        "firstDataMillis": 424,
+        "elapsedMillis": 424,
+        "chunks": 1,
+        "bytes": 1,
+        "complete": false
+      }
+    ],
+    "peakProcessing": 0,
+    "idleAfter": true,
+    "promptTokens": {
+      "qwen3-0.6b": 39,
+      "qwen3-1.7b": 0
+    },
+    "interference": false,
+    "verifiedWork": true,
+    "batchIdleAfterStopMillis": 164
+  },
+  {
+    "case": "afterStop",
+    "turns": [
+      {
+        "model": "qwen3-0.6b",
+        "observedAt": "2026-12-14T13:50:43.431630+00:00",
+        "stopRequested": false,
+        "admitted": true,
+        "workerIdSha256": "8bb5f270754011a2aeb88f25b2b8529d26a334bba82b46f4bfc3c4ecc5976bc6",
+        "terminal": "complete",
+        "httpStatus": 200,
+        "responseMillis": 383,
+        "firstDataMillis": 384,
+        "elapsedMillis": 505,
+        "chunks": 2,
+        "bytes": 6,
+        "complete": true
+      }
+    ],
+    "peakProcessing": 0,
+    "idleAfter": true,
+    "promptTokens": {
+      "qwen3-0.6b": 29,
+      "qwen3-1.7b": 0
+    },
+    "interference": false,
+    "verifiedWork": true
+  },
+  {
+    "case": "history",
+    "turns": [
+      {
+        "model": "qwen3-0.6b",
+        "observedAt": "2026-12-14T13:50:44.311567+00:00",
+        "stopRequested": false,
+        "admitted": true,
+        "workerIdSha256": "4f4c01a6ccdff6e72064ef9d83d98d4587711e6045431ae119cd4e797514569d",
+        "terminal": "complete",
+        "httpStatus": 200,
+        "responseMillis": 381,
+        "firstDataMillis": 382,
+        "elapsedMillis": 1115,
+        "chunks": 40,
+        "bytes": 180,
+        "complete": true
+      }
+    ],
+    "peakProcessing": 0,
+    "idleAfter": true,
+    "promptTokens": {
+      "qwen3-0.6b": 26,
+      "qwen3-1.7b": 0
+    },
+    "interference": false,
+    "verifiedWork": true
+  },
+  {
+    "case": "followUp",
+    "turns": [
+      {
+        "model": "qwen3-1.7b",
+        "observedAt": "2026-12-14T13:50:45.699805+00:00",
+        "stopRequested": false,
+        "admitted": true,
+        "workerIdSha256": "4bdef17c308ad329c0d7cb490baf68d67ed6231f9e33dfbca6a3bf5ce4e16256",
+        "terminal": "complete",
+        "httpStatus": 200,
+        "responseMillis": 1528,
+        "firstDataMillis": 1529,
+        "elapsedMillis": 1781,
+        "chunks": 5,
+        "bytes": 27,
+        "complete": true
+      }
+    ],
+    "peakProcessing": 0,
+    "idleAfter": true,
+    "promptTokens": {
+      "qwen3-0.6b": 0,
+      "qwen3-1.7b": 92
+    },
+    "interference": false,
+    "verifiedWork": true
+  }
+]

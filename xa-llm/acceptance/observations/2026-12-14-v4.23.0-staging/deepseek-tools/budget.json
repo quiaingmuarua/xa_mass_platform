@@ -1,0 +1,8 @@
+{
+  "case": "deepseek-tools",
+  "limit": 20,
+  "reserved": 6,
+  "remaining": 14,
+  "blocked": [],
+  "closed": true
+}

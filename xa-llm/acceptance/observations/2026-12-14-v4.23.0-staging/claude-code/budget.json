@@ -1,0 +1,8 @@
+{
+  "case": "claude-code",
+  "limit": 8,
+  "reserved": 3,
+  "remaining": 5,
+  "blocked": [],
+  "closed": true
+}

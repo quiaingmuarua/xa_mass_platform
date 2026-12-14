@@ -1,0 +1,18 @@
+{
+  "before": {
+    "public": false,
+    "hidden": false,
+    "hash": "0a7e8e17ceb417a9e01cda7fd961ad74a47c0d79c1f23fdb9885eefe3a529bb8"
+  },
+  "crossWorker": true,
+  "attempts": [
+    {
+      "public": true,
+      "hidden": true,
+      "hash": "4d0c9afd19ea16d63a832ce8cc386b86fd44d81c69c5230320b200015c00799d"
+    }
+  ],
+  "repaired": true,
+  "distinctParallelWorkers": true,
+  "idleFollowup": true
+}
