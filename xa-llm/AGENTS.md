@@ -40,6 +40,10 @@ Host 通过公开的 `JavaWorker.createStreaming()` 为每个逻辑副本注册�
 
 部署验收从标准 ZIP 启动，保留 Preview 的开发回归。核对两类制品时分开记录 Runtime 的 Server JAR 来源和 Preview 的候选 Host 来源。首次绑定、连接和属性可见是三个独立观测点。生产环境变更需要单独授权。
 
+## 真实编码验收
+
+[隔离编码任务](acceptance/README.md#released-coding-workload)使用正式 ZIP 和独立临时 Host。DeepSeek 工具结果须跨 Worker 交付，Claude Code 修改的文件由独立测试判定。受控用例先行，真实用例仅限经授权的批次。按提交前落盘的记录计数，未确认终态也占预算，换输出目录不能重置批次。直连验收与公网 Magpie 现场分开记录。
+
 ## 从故障找到 Owner
 
 - 选错模型，先对照 Chat 请求、模型查询和 Worker 实际声明。只有通用资源查询表达不了需求时，才把具体用例交给 Matching Owner。

@@ -207,6 +207,17 @@ Record actual five-second outcomes even when generation ends incomplete.
 
 ## Public deployment evidence
 
+The [2026-12-14 v4.22.0 staging observation](observations/2026-12-14-v4.22.0-staging.json)
+remains **pending**. Two first attempts expired before Worker binding. After
+recovery the two Qwen models completed a fresh pair and the full baseline
+recorded 108 completions and two deliberate closes. The five verified Workers
+covered two independent Hosts. One Google submission through Magpie involved
+two upstream attempts after a 503. Copilot reported end_turn but the consumer
+did not observe complete delivery. Browser verification was interrupted.
+Keep both generations of recovery evidence and reconcile the deployment
+records before cleanup. The independent Go task cannot establish the cause
+of the Copilot failure.
+
 The [v4.21.0 staging baseline](observations/2026-12-13-v4.21.0-staging.json)
 covers both published machines on 2026-12-13. Public acceptance remains
 **pending**. Keep the two recovery points. The admin browser observations
@@ -412,15 +423,90 @@ in a separate scope before the mixed run. Check `gatewayOnly.messages`,
 `messages`, `modelByWorkerId`, `crossWorker` and `realConcurrency`.
 The controlled Preview also checks the exact history hashes received after a pause.
 
-For an authorized **personal coding** run, verify Go entitlement, model
-availability and **Use balance off** in OpenCode Console. Install the Claude
-Code CLI. With the same standard Runtime and candidate Host, replace
-`--reference-fixture --messages-fixture` by
-`--provider-image xa-mass/chat-provider:qwen3-0.6b --secondary-provider-image xa-mass/chat-provider:qwen3-1.7b --messages-go-key-file /private/go.key --go-balance-off`.
-Use an owner-private file outside the checkout. Do not pass the secret itself.
-The disposable Claude Code home contains one generated source file and allows
-only the Read tool. It must return its unpredictable BUILD string with a
-successful tool result and two or more verified requests on the expected Worker.
-See `summary.json` under `messages` for the client version, Worker, model, timings
-and outcome. An external provider does not expose local inference counters.
-This operation is never scheduled by Proof CI.
+## Released coding workload
+
+Use [v4.22.0](https://github.com/quiaingmuarua/xa_mass_platform/releases/tag/v4.22.0).
+Download the server-runtime, worker-sdk and llm-worker-host ZIPs and their
+three SHA-256 sidecars to one directory. The runner pins the published bytes
+and commit, checks the manifests and both JARs, and takes the HTTPS/WSS
+fixture from the SDK. Candidate checks elsewhere still require their receipts.
+No Preview, Qwen images or checkout build is needed.
+
+Run from `xa-llm/` with Python 3.11+ and a new output directory for each
+run. Offline is the default and only verifies and extracts artifacts.
+
+```sh
+python -m pip install -r ../distribution/server/requirements-preview.txt -r acceptance/requirements-sdk.txt
+python acceptance/run_coding_task.py --release-dir "$RELEASE" \
+  --case deepseek-tools --output build/coding/offline
+```
+
+For active tests use Linux x86-64 with Java 21, keytool, Nginx, OpenSSL,
+Docker and an available private temporary filesystem. Use the official
+2.1.346 Linux musl binary from the npm package below. The isolated CLI and
+Python tests run in separate networkless containers. The client can reach
+only a run-local socket in front of the packaged gateway. Only generated
+files enter the project. The test oracle stays outside it.
+
+```sh
+docker pull redis:7.4.10
+docker pull python@sha256:9ef1a599f863231c3d91e941389bfdc4a2d6070557243d54df1a4e57015b960e
+npm install --prefix "$TEMP_TOOLS" --ignore-scripts --force @anthropic-ai/claude-code-linux-x64-musl@2.1.346
+CLI="$TEMP_TOOLS/node_modules/@anthropic-ai/claude-code-linux-x64-musl/claude"
+python acceptance/run_coding_task.py --release-dir "$RELEASE" --controlled \
+  --case deepseek-tools --output build/coding/controlled-tools
+python acceptance/run_coding_task.py --release-dir "$RELEASE" --controlled \
+  --case claude-code --claude "$CLI" --output build/coding/controlled-code
+```
+
+Both controlled runs start the real clients, released binaries, private Redis
+and local TLS origin. The tools case streams a forced tool call, pauses its
+Worker, sends the tool result to another replica and restores scheduling.
+The code case verifies initial failures, Read/Edit results and the final file
+against public and independent tests. A failed fix permits one correction with
+test status only. The CLI session is confined to disposable storage.
+
+### Live operation
+
+Manual only. Obtain separate consent for real usage. Confirm official DeepSeek
+charges and Go coverage with **Use balance off** before choosing live mode.
+Go is for the personal coding client only. The supply machine needs Java 21,
+Python 3.11+, an existing unprivileged `xa-mass-llm` user and private
+`deepseek.key` and `opencode-go.key` files under its
+`/etc/xa-mass-llm-worker/credentials/`. SSH uses a known trusted host with
+permission to run as that user and forward a loopback port. WSL uses ssh.exe
+when available. No provider credentials travel over SSH. A disposable trust
+store includes both public roots and the test CA. Account and model checks
+use read-only endpoints before registration.
+
+```sh
+python acceptance/run_coding_task.py --release-dir "$RELEASE" --host-ssh "$LAB" \
+  --live --budget "$RUN_LEDGER" --case deepseek-tools --output build/coding/deepseek
+python acceptance/run_coding_task.py --release-dir "$RELEASE" --host-ssh "$LAB" \
+  --live --budget "$RUN_LEDGER" --case claude-code --go-balance-off \
+  --claude "$CLI" --output build/coding/claude
+```
+
+Use one durable private ledger directory for the entire authorized batch, outside
+the run outputs and disposable project. Never replace it to retry a failure.
+Each case exclusively creates a journal and fsyncs reservations before forwarding
+any request. Interrupted or unknown results spend the reservation. The same case
+cannot restart against that ledger. A different directory is a new authorization
+boundary. DeepSeek has two submissions of at most 512 output tokens each with
+thinking disabled. Go has up to eight including auxiliary requests and correction.
+This measures ingress submissions. Provider-internal attempts cannot be counted
+here. A rejected model, retry header, repeated message history, unexpected route,
+incomplete receipt or cleanup failure prevents a pass.
+
+Inspect `summary.json` for identities, isolation and cleanup, `executions.json`
+for each request's worker digest, first delta, first text, usage and terminal,
+`coding-task.json` for test outcomes and `budget.json` for reserved capacity.
+The Redis witness checks the synthetic marker and temporary credentials. Real
+provider keys are checked against the JVM log locally on the supply machine.
+Nothing in these runs updates deployed model catalogs.
+
+[DeepSeek receipts](observations/2026-12-14-v4.22.0-coding/deepseek-tools/executions.json)
+and [the Claude Code repair](observations/2026-12-14-v4.22.0-coding/claude-code/coding-task.json)
+record the isolated 2026-12-14 run. Read the
+[Go execution receipts](observations/2026-12-14-v4.22.0-coding/claude-code/executions.json)
+separately from the staging observations.

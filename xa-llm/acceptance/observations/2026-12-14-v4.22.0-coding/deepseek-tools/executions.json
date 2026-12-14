@@ -1,0 +1,48 @@
+[
+  {
+    "number": 1,
+    "model": "deepseek-flash",
+    "host": "llm-lab-direct-acceptance",
+    "inputBytes": 555,
+    "http": 200,
+    "messageId": "331c1015-0620-400f-9a9c-0e118451274d",
+    "workerIdSha256": "2c62b894f0808bd2bc8a244c198bffc5fe5a4ba9e609786313a8da3bce558025",
+    "responseModel": "deepseek-flash",
+    "inputTokens": 313,
+    "outputTokens": 37,
+    "firstDeltaMillis": 1203,
+    "firstTextMillis": null,
+    "stopReason": "tool_use",
+    "messageStop": true,
+    "receiptVerified": true,
+    "tools": [
+      "read_test_failure"
+    ],
+    "terminal": "complete",
+    "provider": "deepseek-direct",
+    "replica": 2,
+    "elapsedMillis": 1356
+  },
+  {
+    "number": 2,
+    "model": "deepseek-flash",
+    "host": "llm-lab-direct-acceptance",
+    "inputBytes": 909,
+    "http": 200,
+    "messageId": "3df14c96-478c-4e57-827a-77cb14902d75",
+    "workerIdSha256": "980568e7e18eb99f9651397e334f804454178b1db509d5e5d3bdd507c2432872",
+    "responseModel": "deepseek-flash",
+    "inputTokens": 140,
+    "outputTokens": 464,
+    "firstDeltaMillis": 799,
+    "firstTextMillis": 799,
+    "stopReason": "end_turn",
+    "messageStop": true,
+    "receiptVerified": true,
+    "tools": [],
+    "terminal": "complete",
+    "provider": "deepseek-direct",
+    "replica": 1,
+    "elapsedMillis": 2347
+  }
+]

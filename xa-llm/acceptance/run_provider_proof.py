@@ -369,11 +369,9 @@ def deployed_application(args, work, markers, result, runtime):
 @contextmanager
 def standard_host(args, work, roots, keys, marker, result, runtime):
     markers = {"input": marker, "credential0": keys[MODEL], "credential1": keys[LARGE_MODEL]}
-    if args.messages_fixture or args.messages_go_key_file:
-        from messages_proof import messages_proof
+    if args.messages_fixture:
         result["groupLeaseMillis"] = 60000
-        markers["messagesCredential"] = (args.messages_go_key_file.read_text().strip()
-                                         if args.messages_go_key_file else secrets.token_hex(28))
+        markers["messagesCredential"] = secrets.token_hex(28)
     with deployed_application(args, work, markers, result, runtime) as (api, run, gate, supplier, basic), ExitStack() as stack:
         result["stage"] = "standalone-host"
         host = CandidateHost(work, args.candidate_host, gate, supplier, roots, keys, api, run)
@@ -426,9 +424,6 @@ def standard_host(args, work, roots, keys, marker, result, runtime):
                              if r["provider"] == "messages")
             result["messages"] = {"stage": "registration", "live": False, "sameJvm": True}
             exercise(work, run, gate, remote_id, marker, fixture, result["messages"])
-        elif args.messages_go_key_file:
-            result["stage"] = "messages-go"
-            stack.enter_context(messages_proof(work, run, host, gate, markers, result, args.messages_go_key_file))
         yield chat
         if args.messages_fixture:
             require(verified_remote(), "Mixed Host lost its remote route")
@@ -1138,7 +1133,7 @@ def gateway_only(args, work, result, runtime):
             api, run, gate, supplier, _):
         host = CandidateHost(work, args.candidate_host, gate, supplier, {}, {}, api, run)
         result["hostJarSha256"] = file_digest(host.jar)
-        with messages_proof(work, run, host, gate, markers, result, None):
+        with messages_proof(work, run, host, gate, markers, result):
             require(len(run.workers("chat-workers")) == 1, "Unexpected supply in Gateway Only")
     result.update(stage="complete", passed=True)
 
@@ -1248,15 +1243,11 @@ def main():
     mode.add_argument("--reference-fixture", action="store_true", help="Run deterministic double-model HTTP/SSE checks")
     mode.add_argument("--secondary-provider-image", help="Run the reference workload with this 1.7B Provider image")
     parser.add_argument("--messages-fixture", action="store_true")
-    parser.add_argument("--messages-go-key-file", type=Path, help="Personal Go only, requires Use balance off")
-    parser.add_argument("--go-balance-off", action="store_true", help="Confirm Go Use balance is disabled")
     parser.add_argument("--redis-image", default="redis:7.4.10")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    if args.messages_fixture and (not args.runtime_zip or args.messages_go_key_file):
+    if args.messages_fixture and not args.runtime_zip:
         parser.error("Use the standard Runtime and exactly one remote origin")
-    if args.messages_go_key_file and not (args.runtime_zip and args.secondary_provider_image and args.go_balance_off):
-        parser.error("Live Go requires standard Runtime, both images and confirmed --go-balance-off")
     if bool(args.root) == bool(args.runtime_zip) or bool(args.candidate) != bool(args.runtime_zip):
         parser.error("Specify a Preview --root or a --runtime-zip and --candidate pair")
     if args.runtime_zip and not args.candidate_host:
