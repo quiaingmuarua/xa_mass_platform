@@ -9,7 +9,7 @@ def client(base, key):
 
 
 def measure(sdk, model, messages, workers, *, failures=(), first_data=None, stop=None,
-            on_headers=None, on_text=None, submitted=None, worker_key=str, max_tokens=128):
+            on_headers=None, on_text=None, submitted=None, worker_key=str, max_tokens=128, observe_model=False):
     start = time.monotonic()
     row = dict(model=model, chunks=0, bytes=0, firstDataMillis=None)
     digest = hashlib.sha256()
@@ -43,9 +43,11 @@ def measure(sdk, model, messages, workers, *, failures=(), first_data=None, stop
             try:
                 for event in stream:
                     if event.type == "message_start":
-                        if started or event.message.model != model or not row["workerId"]:
+                        if started or (not observe_model and event.message.model != model) or not row["workerId"]:
                             raise AssertionError("Unexpected Messages identity")
                         row["responseModel"] = event.message.model
+                        if observe_model:
+                            row["inputTokens"] = event.message.usage.input_tokens
                         started = True
                     elif event.type == "content_block_delta" and event.delta.type == "text_delta":
                         if not started:
@@ -67,6 +69,8 @@ def measure(sdk, model, messages, workers, *, failures=(), first_data=None, stop
                             break
                     elif event.type == "message_delta":
                         row["stopReason"] = event.delta.stop_reason
+                        if observe_model:
+                            row["outputTokens"] = event.usage.output_tokens
                     elif event.type == "message_stop":
                         if not started or not row.get("stopReason") or not row["chunks"]:
                             raise AssertionError("Incomplete Messages success")

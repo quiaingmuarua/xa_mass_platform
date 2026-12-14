@@ -245,6 +245,59 @@ class ChatUpgradeTest(unittest.TestCase):
         self.assertEqual(bundle.read_json(paths.deployment_json)["chatExternalHost"], prior["chatExternalHost"])
 
     @unittest.skipUnless(os.name == "posix", "Release Preview runs on Linux")
+    def test_legacy_basic_messages_migration_checked_activation_and_restore(self):
+        paths, args, _ = self.external_fixture()
+        mod.cmd_upgrade(paths, args)
+        previous = paths.current_link.resolve()
+        prior = bundle.read_json(paths.deployment_json)
+        env = mod.external_files(paths)[4]
+        old = json.loads(env.read_text().split("=", 1)[1].strip().strip("'"))
+        mass = old["xa"]["mass"]
+        mass["scenarios"] = {"chat": {"enabled": True, "reference-workload": True}}
+        dimension = mass["worker-assembly"]["target-pools"]["pools"]["chat-model-target"]["dimensions"][0]
+        dimension.pop("multi-value")
+        dimension["property-key"] = "chat.model"
+        original = "SPRING_APPLICATION_JSON='" + json.dumps(old) + "'\n"
+        env.write_text(original)
+        args.tag = "v4.22.0"
+        args.zip = self.root / "next.zip"
+        args.sha256 = _make_runtime_zip(args.zip, "4.22.0")
+        args.llm_config = self.root / "models.json"
+        args.dry_run = True
+        config = {"models": [{"id": "a", "refill-count": 2}, {"id": "b/c", "refill-count": 1}],
+                  "defaultModel": "a", "executionLeaseSeconds": 60}
+        bundle.write_json(args.llm_config, config)
+        with self.assertRaisesRegex(ValueError, "Unverified"):
+            mod.cmd_upgrade(paths, args)
+        prior["configurationSha256"][str(env)] = mod.sha256_file(env)
+        bundle.write_json(paths.deployment_json, prior)
+        for invalid in (dict(defaultModel="absent"), dict(models=config["models"] * 2),
+                        dict(executionLeaseSeconds=0), dict(other=True),
+                        dict(models=[{"id": "a", "refill-count": True}]),
+                        dict(models=[{"id": "a/../b", "refill-count": 1}])):
+            bundle.write_json(args.llm_config, dict(config, **invalid))
+            with self.assertRaises(ValueError):
+                mod.cmd_upgrade(paths, args)
+        bundle.write_json(args.llm_config, config)
+        plan = mod.cmd_upgrade(paths, args)
+        self.assertFalse(plan["detachLocalServices"])
+        self.assertEqual(plan["llm"]["modelCount"], 2)
+        self.assertEqual(env.read_text(), original)
+        args.dry_run = False
+        result = mod.cmd_upgrade(paths, args)
+        active = json.loads(env.read_text().split("=", 1)[1].strip().strip("'"))["xa"]["mass"]
+        self.assertEqual(active["scenarios"]["llm"]["models"], config["models"])
+        self.assertEqual(active["kernel-pacer"]["execution-lease-by-group"], {"chat-workers": "60s"})
+        self.assertEqual(json.loads(active["users"]["role-permission-grants-json"]), {"admin": ["chat.use"]})
+        self.assertTrue(active["worker-assembly"]["target-pools"]["pools"]["chat-model-target"]["dimensions"][0]["multi-value"])
+        self.assertEqual(bundle.read_json(paths.deployment_json)["chatExternalHost"]["llm"], plan["llm"])
+        args.backup_dir = Path(result["backupDirectory"])
+        mod.cmd_rollback(paths, args)
+        self.assertEqual(env.read_text(), original)
+        self.assertEqual(paths.current_link.resolve(), previous)
+        self.assertEqual(bundle.read_json(paths.deployment_json), prior)
+
+    @unittest.skipUnless(os.name == "posix", "Release Preview runs on Linux")
     def test_external_dry_run_guards_and_restore_after_activation(self):
         paths, args, old = self.external_fixture()
         args.dry_run = True

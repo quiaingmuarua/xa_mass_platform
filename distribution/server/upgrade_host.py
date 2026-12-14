@@ -458,6 +458,60 @@ def external_plan(paths: HostPaths, prior: dict) -> bool:
     return True
 
 
+def llm_overlay(paths: HostPaths, prior: dict, config_file: Path) -> tuple[str, dict]:
+    """Replace only the known external Basic overlay. Never merge arbitrary Spring overrides."""
+    record = prior.get("chatExternalHost", {})
+    env, unit = external_files(paths)[4:6]
+    hashes = prior.get("configurationSha256", {})
+    if (record.get("authenticationMode") != "basic" or
+            any(hashes.get(str(p)) != sha256_file(p) for p in (env, unit)) or
+            unit.read_text().strip() != f"[Service]\nEnvironmentFile={env}"):
+        raise ValueError("Unverified external Basic configuration")
+    prefix = "SPRING_APPLICATION_JSON='"
+    raw = env.read_text().strip()
+    if not raw.startswith(prefix) or not raw.endswith("'"):
+        raise ValueError("Unexpected external environment format")
+    previous = json.loads(raw[len(prefix):-1])
+    declaration = json.loads(json.dumps(chat_reference.RUNTIME_OVERRIDES))
+    mass = declaration["xa"]["mass"]
+    legacy = json.loads(json.dumps(declaration))
+    old = legacy["xa"]["mass"]
+    old["scenarios"] = {"chat": {"enabled": True, "reference-workload": True}}
+    old["users"]["role-permission-grants-json"] = '{"admin":["chat.use"],"operator":["chat.use"]}'
+    target = old["worker-assembly"]["target-pools"]["pools"]["chat-model-target"]
+    target["dimensions"] = [{"name": "model", "source": "worker", "property-key": "chat.model", "required": True}]
+    if previous != legacy:
+        raise ValueError("Review existing Chat declaration before migrating to Messages")
+
+    config = chat_reference.read_json(config_file)
+    if not isinstance(config, dict) or set(config) != {"defaultModel", "models", "executionLeaseSeconds"}:
+        raise ValueError("Expected defaultModel, models and executionLeaseSeconds")
+    models = config["models"]
+    if not isinstance(models, list) or not 1 <= len(models) <= 100:
+        raise ValueError("Expected 1 to 100 model declarations")
+    ids = set()
+    for model in models:
+        if not isinstance(model, dict) or set(model) != {"id", "refill-count"}:
+            raise ValueError("Expected id and refill-count for each model")
+        name = model["id"]
+        if (not isinstance(name, str) or not 1 <= len(name) <= 128 or name in ids or
+                any(not re.fullmatch(r"[a-zA-Z0-9_.-]+", part) or part in (".", "..") for part in name.split("/"))):
+            raise ValueError("Invalid or duplicate model ID")
+        if type(model["refill-count"]) is not int or not 1 <= model["refill-count"] <= 1000:
+            raise ValueError("Invalid refill-count")
+        ids.add(name)
+    default, lease = config["defaultModel"], config["executionLeaseSeconds"]
+    if not isinstance(default, str) or default not in ids:
+        raise ValueError("Undeclared default model")
+    if type(lease) is not int or lease != 60:
+        raise ValueError("The Messages deployment requires executionLeaseSeconds=60")
+    mass["scenarios"]["llm"].update({"default-model": default, "models": models})
+    mass["kernel-pacer"] = {"execution-lease-by-group": {chat_reference.GROUP: f"{lease}s"}}
+    summary = dict(authenticationMode="basic", modelCount=len(ids), defaultModel=default,
+                   propertyKey="chat.models", multiValue=True, executionLeaseSeconds=lease)
+    return prefix + json.dumps(declaration, separators=(",", ":")) + "'\n", summary
+
+
 def stop_local_chat() -> None:
     # The 4.18 Java launchers can exit 143 on an explicit systemd stop.
     # Require that exact process to have exited. Never clear unrelated failures.
@@ -779,7 +833,13 @@ def cmd_upgrade(paths: HostPaths, args: argparse.Namespace) -> dict:
     manifest = verify_archive(args.zip, args.tag, args.sha256)
     chat = plan_chat(paths, args, manifest)
     external = getattr(args, "chat_external_host", False)
-    detach = external and external_plan(paths, chat_reference.read_json(paths.deployment_json))
+    prior = chat_reference.read_json(paths.deployment_json) if external else {}
+    detach = external and external_plan(paths, prior)
+    llm = None
+    if getattr(args, "llm_config", None) is not None:
+        if not external or detach:
+            raise ValueError("--llm-config requires an installed external Basic Host and --chat-external-host")
+        llm = llm_overlay(paths, prior, args.llm_config)
     version = manifest["version"]
     release_dir = paths.releases_dir / args.tag
     extracted_root = release_dir / f"xa-mass-server-runtime-{version}"
@@ -839,6 +899,8 @@ def cmd_upgrade(paths: HostPaths, args: argparse.Namespace) -> dict:
                 result["chatImages"] = chat.manifest["images"]
             if external:
                 result.update(chatMode="external", detachLocalServices=detach)
+            if llm:
+                result["llm"] = llm[1]
             if nginx_diff:
                 sys.stderr.write(nginx_diff + "\n")
             print(json.dumps(result, indent=2, ensure_ascii=False))
@@ -900,6 +962,8 @@ def cmd_upgrade(paths: HostPaths, args: argparse.Namespace) -> dict:
         if detach:
             detach_chat(paths)
         run_cmd(["systemctl", "stop", paths.service_name])
+        if llm:
+            atomic_write_text(external_files(paths)[4], llm[0], 0o600)
         if external and version == "4.20.0":
             retire_sms_permission(paths, backup_dir)
         switch_current(paths, extracted_root)
@@ -949,6 +1013,8 @@ def cmd_upgrade(paths: HostPaths, args: argparse.Namespace) -> dict:
                 "authenticationMode": "basic", "publicAcceptance": "pending",
                 "recoveryPoint": backup_dir.name,
             }
+            if llm:
+                updated_deployment["chatExternalHost"]["llm"] = llm[1]
             for path in (paths.start_runtime, paths.nginx_conf, *external_files(paths)[4:6]):
                 updated_deployment.setdefault("configurationSha256", {})[str(path)] = sha256_file(path)
         if chat:
@@ -1078,6 +1144,7 @@ def build_parser() -> argparse.ArgumentParser:
     up.add_argument("--reason", required=True)
     up.add_argument("--readiness-timeout", type=int, default=60)
     mode = up.add_mutually_exclusive_group()
+    up.add_argument("--llm-config", type=Path, help="Migrate the existing 4.21 external Basic overlay to Messages")
     mode.add_argument("--chat-external-host", action="store_true", help="Retain Basic Chat with an independent Host")
     mode.add_argument("--chat-reference-bundle", type=Path, help="Verified companion directory from the release Proof")
     up.add_argument("--chat-producer-attempt", type=int, help="Original Chat Provider attempt if carried through a rerun")

@@ -4,7 +4,7 @@ This module owns Runtime and Scenario Preview ZIP delivery, frontend and
 documentation-site builds, diagnostic dictionaries, Preview process assembly
 and archive verification.
 
-The [4.21 release contract](RELEASE-4.21.md) covers streaming Workers, idle dispatch and the external Host upgrade.
+The [4.22 release contract](RELEASE-4.22.md) covers Messages and standalone Worker Hosts.
 The [4.18 release contract](RELEASE-4.18.md) describes the existing co-located workload.
 The current Preview also produces a standalone [Chat Host candidate](../../xa-llm/acceptance/README.md#standalone-candidate)
 from its verified ZIP. The released 4.18 installation retains its existing startup contract.
@@ -234,7 +234,7 @@ against source and extracted Runtime, identified explicitly as a test capability
 
 For an already running consumer, building this repository does not replace its
 locked installation. A local candidate ZIP is acceptance output, not a published
-Release. Formal delivery separately follows the [target release contract](RELEASE-4.21.md):
+Release. Formal delivery separately follows the [target release contract](RELEASE-4.22.md):
 publish immutable artifacts, update the consumer's exact version/commit/checksums,
 resolve into a separate installation, and switch deliberately. Apply the target
 release's configuration and data instructions; when it requires a fresh Redis scope,
@@ -374,8 +374,8 @@ standardizes single-operator `operations.log` lock checks, SHA256/manifest verif
 WAL-safe SQLite online backups, default Nginx staging-ingress re-rendering with diff and
 `nginx -t` validation, atomic symlink/`start-runtime` switching, and structured updates to
 `release.json`/`deployment.json`/`operations.log` (with `--dry-run` and post-acceptance
-`cleanup`). For an [existing external Basic deployment](RELEASE-4.21.md#existing-external-basic-deployment)
-keep the declaration and gateway and upgrade the Host separately. The [4.20 cutover](RELEASE-4.20.md#release-preview-upgrade-from-418)
+`cleanup`). For the [4.21 external Basic migration](RELEASE-4.22.md#upgrade-from-421)
+supply the full LLM catalog with `--llm-config` and migrate the Host independently. The [4.20 cutover](RELEASE-4.20.md#release-preview-upgrade-from-418)
 removed the previous co-located units. Activation
 remains pending public acceptance. The recovery point supports `rollback` before
 acceptance and limits `cleanup` to the preceding installation.
