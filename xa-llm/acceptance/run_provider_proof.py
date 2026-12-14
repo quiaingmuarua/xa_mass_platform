@@ -545,6 +545,15 @@ def candidate_lifecycle(host, controls, marker, result):
     run, module = host.run, host.module
     result["stage"] = "legacy-registration"
     old = host.legacy()
+    # Exercise the real legacy route. A running Channel supplies the serviceability
+    # root when a returning Worker reports new source properties.
+    legacy = ReferenceChat(module, run)
+    legacy.await_properties()
+    prompt = marker + " legacy ready"
+    result["legacyReady"] = legacy.turn(LARGE_MODEL, [user_message(prompt)], failures=())
+    require(result["legacyReady"]["workerId"] == old["gamma"] and
+            controls[LARGE_MODEL].await_state(prompt, "completed")["requests"] == 1,
+            "Missing single verified legacy execution")
     host.stop_and_observe(old)
     result["stage"] = "independent-readiness"
     held = controls[MODEL].work / "hold-health"
@@ -552,6 +561,15 @@ def candidate_lifecycle(host, controls, marker, result):
     try:
         host.start_host(preserve=True)
         host.connected(("gamma",))
+
+        def reported():
+            rows = module.http(run.url, "/api/v1/runtime-view/worker-groups/chat-workers/workers:preview", 16)["workers"]
+            return any(row["workerId"] == old["gamma"] and
+                       row["workerProperties"].get("llm.hostKey") == host.config["hostKey"] and
+                       row["workerProperties"].get("llm.providerId") == "provider-b" and
+                       row["workerProperties"].get("llm.replica") == "1" for row in rows)
+
+        host.wait(reported, "migrated gamma source declaration")
         require(all(not run.network_connected([old[name]]) for name in ("alpha", "beta")),
                 "A replica registered before its Provider was ready")
         result["independentReady"] = ReferenceChat(module, run).turn(LARGE_MODEL, [user_message(marker + " B ready")], failures=())
