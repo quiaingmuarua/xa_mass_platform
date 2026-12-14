@@ -20,7 +20,7 @@ GROUP = "chat-workers"
 RUNTIME_OVERRIDES = {
     "xa": {"mass": {
         "scenarios": {"llm": {"enabled": True, "default-model": "qwen3-0.6b",
-                    "models": [{"id": "qwen3-0.6b", "refill-count": 2}, {"id": "qwen3-1.7b", "refill-count": 1}]}},
+                    "candidate-count": 32, "models": [{"id": "qwen3-0.6b"}, {"id": "qwen3-1.7b"}]}},
         "users": {"role-permission-grants-json": '{"admin":["chat.use"]}'},
         "worker-assembly": {"target-pools": {
             "pools": {"chat-model-target": {

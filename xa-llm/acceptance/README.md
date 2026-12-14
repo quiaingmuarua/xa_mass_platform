@@ -510,3 +510,36 @@ and [the Claude Code repair](observations/2026-12-14-v4.22.0-coding/claude-code/
 record the isolated 2026-12-14 run. Read the
 [Go execution receipts](observations/2026-12-14-v4.22.0-coding/claude-code/executions.json)
 separately from the staging observations.
+
+## Public development session
+
+Use a trusted operator shell with strict SSH host keys, the private
+`XA_MASS_API_KEY` of the authorized user and verified Release downloads.
+The observer checks the commit and Runtime ZIP against the official release
+record and compares the two Host JARs with the pinned 4.22 release. The three
+SSH destinations are used only for reads. Pausing one direct replica uses the
+existing Runtime API and always requests resume on exit.
+
+```bash
+fleet=(--runtime-ssh "$RUNTIME_SSH" --host-ssh "$HOST_SSH" --lab-ssh "$LAB_SSH"
+  --runtime-zip "$RELEASE/xa-mass-server-runtime-4.23.0.zip"
+  --runtime-sha256 "$RUNTIME_SHA256" --runtime-commit "$RELEASE_SHA"
+  --host-zip "$OLD_RELEASE/xa-mass-llm-worker-host-4.22.0.zip"
+  --direct deepseek-direct --direct opencode-go-direct)
+python acceptance/public_baseline.py "${fleet[@]}" --output build/public/qwen
+python acceptance/run_coding_task.py --staging "${fleet[@]}" --budget "$PRIVATE_LEDGER" \
+  --case deepseek-tools --output build/public/flash
+python acceptance/run_coding_task.py --staging "${fleet[@]}" --budget "$PRIVATE_LEDGER" \
+  --case claude-code --claude "$CLI" --go-balance-off --output build/public/claude
+```
+
+Declare only installed direct sources. The Qwen run never submits an external
+request. The two staging coding commands need separate, explicit authorization
+and the same durable private ledger. Verify account status, credit and subscription
+coverage before sending any traffic. Keep Use balance off. For this session Flash
+allows at most 20 submissions of 2048 output tokens, two concurrent for the review.
+Go permits a single personal task with eight submissions including auxiliary and
+unknown outcomes. Local guard credentials are disposable. Production bearer and
+supplier keys do not enter the task sandbox. Never restart a case to regain budget.
+Only the deterministic checks run in CI. See `executions.json` for receipts and
+`coding-task.json` for the independent code verdict.

@@ -20,6 +20,23 @@ class CodingTest(unittest.TestCase):
         obj = dict(model=MODELS[case], stream=True, messages=[message], thinking={"type": "disabled"}, max_tokens=512)
         return json.dumps(dict(obj, **kwargs)).encode()
 
+    def test_flash_public_limit_and_parallelism_are_distinct_from_isolated_proof(self):
+        case = "deepseek-tools"
+        b = Budget(self.work, case, public=True)
+        with self.assertRaises(ValueError):
+            b.reserve(self.body(case, "denied", max_tokens=2049), {})
+        for n in range(20):
+            b.reserve(self.body(case, n, max_tokens=2048), {})
+            if n == 1:
+                with self.assertRaises(ValueError):
+                    b.reserve(self.body(case, "third"), {})
+            if n:
+                b.busy -= 1
+        b.busy = 0
+        with self.assertRaises(ValueError):
+            b.reserve(self.body(case, "extra"), {})
+        self.assertEqual(b.summary()["remaining"], 0)
+
     def test_reservation_survives_unknown_response_and_new_output(self):
         case = "deepseek-tools"
         first = Budget(self.work, case)

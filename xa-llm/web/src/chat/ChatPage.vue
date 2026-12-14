@@ -107,7 +107,11 @@ onMounted(() => {
           }}</small>
         </div>
         <select v-model="current.model" class="chat-model-select" aria-label="模型">
-          <option v-for="model in catalog?.models" :key="model" :value="model">
+          <option
+            v-for="model in catalog?.playgroundModels"
+            :key="model"
+            :value="model"
+          >
             {{ model }}
           </option>
         </select>

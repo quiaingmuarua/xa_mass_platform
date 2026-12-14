@@ -14,6 +14,7 @@ import math
 import os
 from pathlib import Path
 import subprocess
+import zipfile
 import sys
 import time
 from uuid import uuid4
@@ -45,6 +46,36 @@ def observe(target, role):
     return json.loads(data.stdout)
 
 
+def deployment_options(parser):
+    parser.add_argument("--runtime-zip", type=Path)
+    parser.add_argument("--runtime-commit")
+    parser.add_argument("--runtime-sha256")
+    parser.add_argument("--host-zip", type=Path)
+    parser.add_argument("--direct", action="append", choices=("deepseek-direct", "opencode-go-direct"),
+                        help="Expected supply only. Does not authorize inference.")
+
+
+def release_pair(args):
+    from archives import digest as file_digest
+    from coding_host import COMMIT, HOST_JAR, ZIP_SHA
+    import re
+    require(args.runtime_zip and args.host_zip and re.fullmatch("[a-f0-9]{40}", args.runtime_commit or ""),
+            "Provide verified release archives and commit")
+    host_hash = ZIP_SHA["llm-worker-host"]
+    require(file_digest(args.host_zip) == host_hash and file_digest(args.runtime_zip) == args.runtime_sha256,
+            "Unverified archive")
+    with zipfile.ZipFile(args.runtime_zip) as z:
+        root = "xa-mass-server-runtime-4.23.0/"
+        manifest = json.loads(z.read(root + "manifest.json"))
+        require(manifest["version"] == "4.23.0" and manifest["gitCommit"] == args.runtime_commit,
+                "Unexpected Runtime manifest")
+        with z.open(root + manifest["serverJar"]) as jar:
+            server_hash = hashlib.file_digest(jar, "sha256").hexdigest()
+    return dict(runtime=dict(commit=args.runtime_commit, version="4.23.0", archiveSha256=args.runtime_sha256,
+                             jarSha256=server_hash),
+                host=dict(commit=COMMIT, version="4.22.0", jarSha256=HOST_JAR), hostArchiveSha256=host_hash)
+
+
 def snapshot(args):
     runtime = observe(args.runtime_ssh, "runtime")
     host = observe(args.host_ssh, "host")
@@ -52,18 +83,32 @@ def snapshot(args):
     result = {"runtime": runtime, "host": host}
     if args.lab_ssh:
         result["lab"] = observe(args.lab_ssh, "lab")
-    verify_fleet(runtime, host, result.get("lab"))
+    pair = getattr(args, "pair", None)
+    if runtime["version"] == "4.23.0":
+        require(pair and args.lab_ssh, "Mixed release needs pinned archives and both Hosts")
+    verify_fleet(runtime, host, result.get("lab"), pair, getattr(args, "direct", None))
+    if pair:
+        result["hostArchiveSha256"] = pair["hostArchiveSha256"]
     return result
 
 
-def verify_fleet(runtime, host, lab):
+def verify_fleet(runtime, host, lab, pair=None, direct=None):
+    from coding_host import SUPPLY, MODELS
+    other = {p: (m, 1) for p, m in EXTERNAL.items()}
+    if pair:
+        require(all(runtime.get(k) == v for k, v in pair["runtime"].items()), "Runtime differs from release")
+    for name in direct or ():
+        require(pair and lab, "Direct resources require the tested release pair")
+        case, count, *_ = SUPPLY[name]
+        other[name] = (MODELS[case], count)
     expected = {}
     coordinates = set()
     for machine, providers in [(host, {"provider-a": (A, 2), "provider-b": (B, 1)}),
-                               (lab, {p: (m, 1) for p, m in EXTERNAL.items()})]:
+                               (lab, other)]:
         if machine is None:
             continue
-        require(all(machine[k] == runtime[k] for k in ("commit", "version")) and
+        require((all(machine.get(k) == v for k, v in pair["host"].items()) if pair else
+                 all(machine[k] == runtime[k] for k in ("commit", "version"))) and
                 machine["jarSha256"] == host["jarSha256"], "Different deployed builds")
         require(set(machine["sources"]) == set(machine["models"]), "Incomplete Host snapshot")
         names = {s[0] for s in machine["sources"].values()}
@@ -243,7 +288,7 @@ def run(args, client, sample, evidence):
         catalog = json.load(response)
     require(catalog["enabled"] and set(PROVIDERS).issubset(catalog["models"]), "Model catalog mismatch")
     if args.lab_ssh:
-        require(set(catalog["models"]) == set(PROVIDERS) | set(EXTERNAL.values()) and
+        require(set(catalog["models"]) == {m for ids in initial["runtime"]["models"].values() for m in ids} and
                 catalog["defaultModel"] == A, "Unexpected mixed deployment catalog")
     batches = evidence["batches"]
     problems = evidence["pending"]
@@ -345,7 +390,9 @@ def main():
     parser.add_argument("--lab-ssh", help="Second, independently installed Basic Host")
     parser.add_argument("--external", action="append", choices=tuple(EXTERNAL),
                         help="Only one authorized short stream per named Provider. Skips Qwen workload.")
+    deployment_options(parser)
     args = parser.parse_args()
+    args.pair = release_pair(args) if args.runtime_zip else None
     if args.external and (args.smoke or not args.lab_ssh or len(args.external) != len(set(args.external))):
         parser.error("Name each external provider once, with --lab-ssh and without --smoke")
     args.output.mkdir(parents=True, exist_ok=True)

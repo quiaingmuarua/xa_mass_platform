@@ -41,7 +41,7 @@ const dimensions = computed(
       </div>
       <div>
         <dt>默认模型</dt>
-        <dd>{{ catalog.defaultModel }}</dd>
+        <dd>{{ config.defaultModel }}</dd>
       </div>
     </dl>
     <div class="llm-scroll">
@@ -51,7 +51,7 @@ const dimensions = computed(
             <th>模型 ID</th>
             <th>查询函数</th>
             <th>目标条件</th>
-            <th>Refill Target</th>
+            <th>本账号访问</th>
           </tr>
         </thead>
         <tbody>
@@ -59,13 +59,24 @@ const dimensions = computed(
             <td>{{ m.modelId }}</td>
             <td>{{ m.queryFunction }}</td>
             <td>{{ targetText(m) }}</td>
-            <td>{{ m.refillCount }}</td>
+            <td>
+              {{
+                !m.allowed
+                  ? "无权限"
+                  : m.codingOnly
+                    ? "仅编码客户端"
+                    : m.restricted
+                      ? "已授权"
+                      : "项目授权"
+              }}
+            </td>
           </tr>
         </tbody>
       </table>
     </div>
     <footer class="llm-foot">
-      Refill Target 是应用声明的候选补充目标，不能用来推算模型并行容量。
+      全池共享补给目标 {{ config.candidateCount }} · 执行租约
+      {{ config.executionLeaseMillis / 1000 }} 秒。候选数量不代表空闲执行容量。
     </footer>
   </section>
   <section class="llm-panel">

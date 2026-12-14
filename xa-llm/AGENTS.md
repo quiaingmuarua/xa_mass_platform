@@ -10,7 +10,7 @@
 
 Host 是部署单元。每个 Provider 用 `models` 声明能力集合，只按 `maxParallel` 展开副本。每个副本占一个执行槽，使用同一份模型集合。模型变化不更换注册坐标。在应用准入范围内，供给者可以独立变更组合并重启 Host。Handler 发起请求前再次核验原始模型，禁止替换或重放。
 
-Worker 用 `chat.models` 上报 JSON 数组字符串。TARGET 负责通用集合求交。查询及 refill 继续按单个模型表达，多个模型可以共用候选。工作台按 Worker ID 去重展示总样本，按模型展示可重叠的声明，不能相加推算容量。共享上游额度由供给者分配。只有受信的资源才能接收私有输入，模型声明本身无法证明供应商身份。
+Worker 用 `chat.models` 上报 JSON 数组字符串。TARGET 负责通用集合求交。每轮按精确模型查询。整个推理 Channel 在同一 Pool 使用空条件补给，模型目录和用户权限变化不改变 Task 声明。总库存达标可能掩盖刚加入的稀缺模型，扩容前先核对实际派发。工作台按 Worker ID 去重展示总样本，按模型展示可重叠的声明，不能相加推算容量。共享上游额度由供给者分配。只有受信的资源才能接收私有输入，模型声明本身无法证明供应商身份。
 
 ## 平台与应用的分工
 
@@ -39,6 +39,10 @@ Host 通过公开的 `JavaWorker.createStreaming()` 为每个逻辑副本注册�
 [部署输入和两端操作](deployment/README.md)由应用维护，Distribution 将其原样装入标准 Runtime ZIP。平台机用 consumer 配置增量启用应用，Boot 装配同一 JVM，Console 共用原登录和授权。资源机独立安装 Host 并主动连接平台 Worker 入口。应用负责模型与资源语义，平台管理用户、授权和网关，资源机保管注册凭据、模型地址及上游密钥。任何一端都不远程管理另一端进程。
 
 部署验收从标准 ZIP 启动，保留 Preview 的开发回归。核对两类制品时分开记录 Runtime 的 Server JAR 来源和 Preview 的候选 Host 来源。首次绑定、连接和属性可见是三个独立观测点。生产环境变更需要单独授权。
+
+## 模型准入
+
+在创建 Item 前核对 chat.use、chat Project 和已认证用户的模型权限。显式空名单拒绝全部用户。编码客户端标识只用于判断请求用途。配置视图不提供用户名单，Playground 只取 playgroundModels。常驻直连资源独立于 Magpie，真实验收按[公网开发任务](acceptance/README.md#public-development-session)另行授权和计数。
 
 ## 真实编码验收
 

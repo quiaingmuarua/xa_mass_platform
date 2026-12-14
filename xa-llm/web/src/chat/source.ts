@@ -6,6 +6,7 @@ export interface Message {
 }
 export interface ChatCatalog {
   models: string[];
+  playgroundModels: string[];
   defaultModel: string;
 }
 export interface Diagnostics {
@@ -114,15 +115,17 @@ export function chatApi(caller: TaskCaller, base: string): ChatSource {
       });
       if (response.status === 404 || response.status === 403) return null;
       if (!response.ok) throw new TaskApiError(response.status, "无法读取模型目录");
-      const { enabled, models, defaultModel } = await response.json();
+      const { enabled, models, playgroundModels, defaultModel } = await response.json();
       if (enabled !== true) return null;
       if (
         !Array.isArray(models) ||
         !models.every((m) => typeof m === "string" && m.length) ||
-        !models.includes(defaultModel)
+        !Array.isArray(playgroundModels) ||
+        !playgroundModels.every((m) => models.includes(m)) ||
+        (models.length ? !models.includes(defaultModel) : defaultModel !== "")
       )
         throw new Error("模型目录无效");
-      return { models, defaultModel };
+      return { models, playgroundModels, defaultModel };
     },
     async stream(model, messages, signal, trace, text) {
       const response = await fetch(root + "/v1/messages", {

@@ -21,19 +21,19 @@ import static org.assertj.core.api.Assertions.*;
 class ChatTurnContractTest {
     @Test void qualifiedNamesAreOpaqueModelIds() {
         String id = "google/models/gemini-flash-latest";
-        var resources = ChatResources.declare(id, List.of(new ChatResources.Declaration(id, 1)));
+        var resources = ChatResources.declare(id, List.of(new ChatResources.Declaration(id, null, false)), 32, 60000);
         assertThat(resources.models().getFirst().target()).isEqualTo(Map.of("model", List.of(id)));
         for (String bad : List.of("/x", "x/", "x//y", "x/.", "../x", ".", "a/../b", "x?y",
                 "x#y", "x\ny", "x\\y", "a".repeat(129))) {
-            assertThatThrownBy(() -> ChatResources.declare(bad, List.of(new ChatResources.Declaration(bad, 1))))
+            assertThatThrownBy(() -> ChatResources.declare(bad, List.of(new ChatResources.Declaration(bad, null, false)), 32, 60000))
                     .isInstanceOf(IllegalArgumentException.class);
         }
     }
 
     @Test void catalogAndSelectionComeFromOneDeclaration() {
-        var models = List.of(new ChatResources.Declaration("remote", 1),
-                new ChatResources.Declaration("local", 2));
-        var resources = ChatResources.declare("local", models);
+        var models = List.of(new ChatResources.Declaration("remote", null, false),
+                new ChatResources.Declaration("local", null, false));
+        var resources = ChatResources.declare("local", models, 32, 60000);
         var channel = new ChatChannel(null, new ChatScenarioConfiguration(resources).chatProject(), resources);
         var controller = new ModelController(channel);
         var owner = caller("owner", List.of("chat.use"), List.of("chat"));
@@ -41,15 +41,50 @@ class ChatTurnContractTest {
         assertThat(controller.catalog(owner).defaultModel()).isEqualTo("local");
         assertThat(channel.selector("remote")).isEqualTo(new com.xa.mass.kernel.assignment.WorkerQuery(
                 "worker.chat.model", Map.of("model", List.of("remote"))));
-        assertThat(resources.refill()).extracting("count").containsExactly(1, 2);
+        assertThat(resources.refill()).extracting("count").containsExactly(32);
+        assertThat(resources.refill().getFirst().target().query()).isEmpty();
         assertThatThrownBy(() -> controller.configuration(owner)).isInstanceOf(ServerException.class);
         assertThatThrownBy(() -> controller.catalog(caller("other", List.of(), List.of("chat")))).isInstanceOf(ServerException.class);
         assertThatThrownBy(() -> controller.catalog(caller("other", List.of("chat.use"), List.of()))).isInstanceOf(ServerException.class);
-        assertThatThrownBy(() -> ChatResources.declare("unknown", models)).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> ChatResources.declare("local", List.of(models.getLast(), models.getLast())))
+        assertThatThrownBy(() -> ChatResources.declare("unknown", models, 32, 60000)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> ChatResources.declare("local", List.of(models.getLast(), models.getLast()), 32, 60000))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> ChatResources.declare("local", List.of(new ChatResources.Declaration("local", 0))))
+        assertThatThrownBy(() -> ChatResources.declare("local", List.of(new ChatResources.Declaration("local", List.of("!"), false)), 32, 60000))
                 .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test void restrictedModelsAreEnforcedBeforeChannelPreparationIncludingForAdmins() throws Exception {
+        var declarations = List.of(new ChatResources.Declaration("public", null, false),
+                new ChatResources.Declaration("closed", List.of(), false),
+                new ChatResources.Declaration("personal", List.of("1000"), false),
+                new ChatResources.Declaration("coding", List.of("1000"), true));
+        var resources = ChatResources.declare("public", declarations, 32, 60000);
+        var channel = new ChatChannel(null, new ChatScenarioConfiguration(resources).chatProject(), resources);
+        var catalog = new ModelController(channel);
+        var owner = caller("1000", List.of("chat.use", "runtime.view"), List.of("chat"));
+        var other = com.xa.mass.server.task.access.TaskCaller.fromDirectory(
+                new com.xa.mass.server.user.UserDirectory.User("accept4", "Test", "admin", List.of()),
+                new com.xa.mass.server.user.UserDirectory.Role("admin", "Admin", List.of("chat.use", "runtime.view"),
+                        "all", "all", "/chat"));
+        assertThat(catalog.catalog(owner).models()).containsExactly("public", "personal", "coding");
+        assertThat(catalog.catalog(owner).playgroundModels()).containsExactly("public", "personal");
+        assertThat(catalog.catalog(other).models()).containsExactly("public");
+        var mapper = new tools.jackson.databind.ObjectMapper();
+        assertThat(mapper.writeValueAsString(catalog.configuration(other))).doesNotContain("1000", "allowedUserIds");
+        assertThat(resources.refill()).isEqualTo(ChatResources.declare("public", declarations.subList(0, 1),
+                32, 60000).refill());
+        var endpoint = new MessagesController(channel, null, mapper);
+        for (String id : List.of("unknown", "closed", "personal", "coding")) {
+            var request = new org.springframework.mock.web.MockHttpServletRequest();
+            request.setContent(mapper.writeValueAsBytes(Map.of("model", id, "messages", List.of(), "max_tokens", 4)));
+            var response = new org.springframework.mock.web.MockHttpServletResponse();
+            if (id.equals("personal")) {
+                request.addHeader("User-Agent", "claude-cli/2");
+                request.addHeader("x-claude-code-session-id", "test");
+            }
+            endpoint.messages(id.equals("personal") ? other : owner, request, response);
+            assertThat(response.getStatus()).isEqualTo(id.equals("unknown") ? 400 : 403);
+        }
     }
 
     private static com.xa.mass.server.task.access.TaskCaller caller(String id, List<String> permissions, List<String> projects) {

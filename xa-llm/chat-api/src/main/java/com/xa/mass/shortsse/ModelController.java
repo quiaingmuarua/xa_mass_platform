@@ -15,7 +15,11 @@ import org.springframework.web.bind.annotation.*;
 @RestController
 @RequestMapping("/api/v1/llm")
 public final class ModelController {
-    public record Catalog(boolean enabled, List<String> models, String defaultModel) {}
+    public record Catalog(boolean enabled, List<String> models, List<String> playgroundModels, String defaultModel) {}
+    public record ModelView(String modelId, String queryFunction, java.util.Map<String, List<String>> target,
+                            boolean restricted, boolean codingOnly, boolean allowed) {}
+    public record Configuration(String projectId, String workerGroupId, String eventCode, String defaultModel,
+                                String poolName, int candidateCount, long executionLeaseMillis, List<ModelView> models) {}
     private final ChatChannel channel;
 
     ModelController(ChatChannel channel) { this.channel = channel; }
@@ -31,8 +35,12 @@ public final class ModelController {
     @GetMapping("/catalog")
     public Catalog catalog(@Parameter(hidden = true) TaskCaller caller) {
         authorize(caller);
-        var models = channel.models();
-        return new Catalog(true, models, channel.resources.defaultModel());
+        var visible = channel.resources.models().stream().filter(m -> m.allows(caller.userId())).toList();
+        var models = visible.stream().map(ChatResources.Model::modelId).toList();
+        var playground = visible.stream().filter(m -> !m.codingOnly()).map(ChatResources.Model::modelId).toList();
+        var preferred = channel.resources.defaultModel();
+        return new Catalog(true, models, playground, models.contains(preferred) ? preferred :
+                playground.stream().findFirst().orElse(models.isEmpty() ? "" : models.getFirst()));
     }
 
     @Operation(summary = "Inspect the active XA LLM resource declaration",
@@ -40,9 +48,13 @@ public final class ModelController {
     @ApiResponse(responseCode = "200", description = "Configured selection and refill targets")
     @ApiResponse(responseCode = "403", description = "Resource inspection denied", content = @Content(mediaType = "application/json", schema = @Schema(ref = "#/components/schemas/ApiErrorResponse")))
     @GetMapping("/configuration")
-    public ChatResources configuration(@Parameter(hidden = true) TaskCaller caller) {
+    public Configuration configuration(@Parameter(hidden = true) TaskCaller caller) {
         authorize(caller);
         caller.requirePermission("runtime.view");
-        return channel.resources;
+        var r = channel.resources;
+        var views = r.models().stream().map(m -> new ModelView(m.modelId(), m.queryFunction(), m.target(),
+                m.allowedUserIds() != null, m.codingOnly(), m.allows(caller.userId()))).toList();
+        return new Configuration(r.projectId(), r.workerGroupId(), r.eventCode(), r.defaultModel(), r.poolName(),
+                r.candidateCount(), r.executionLeaseMillis(), views);
     }
 }

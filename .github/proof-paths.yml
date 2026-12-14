@@ -505,6 +505,7 @@ chat_provider:
   - 'xa-llm/acceptance/run_provider_proof.py'
   - 'xa-llm/acceptance/test_provider_proof.py'
   - 'xa-llm/acceptance/run_coding_task.py'
+  - 'xa-llm/acceptance/public_coding.py'
   - 'xa-llm/acceptance/coding_budget.py'
   - 'xa-llm/acceptance/coding_host.py'
   - 'xa-llm/acceptance/coding_project.py'

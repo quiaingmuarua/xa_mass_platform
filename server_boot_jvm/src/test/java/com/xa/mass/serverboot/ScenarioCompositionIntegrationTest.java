@@ -46,8 +46,12 @@ class ScenarioCompositionIntegrationTest {
                 "--logging.level.root=ERROR"));
         if (preview && chatReference) {
             arguments.addAll(List.of("--xa.mass.scenarios.llm.default-model=qwen3-0.6b",
-                    "--xa.mass.scenarios.llm.models[0].id=qwen3-0.6b", "--xa.mass.scenarios.llm.models[0].refill-count=2",
-                    "--xa.mass.scenarios.llm.models[1].id=qwen3-1.7b", "--xa.mass.scenarios.llm.models[1].refill-count=1"));
+                    "--xa.mass.scenarios.llm.models[0].id=qwen3-0.6b",
+                    "--xa.mass.scenarios.llm.models[1].id=qwen3-1.7b",
+                    "--xa.mass.scenarios.llm.models[2].id=restricted",
+                    "--xa.mass.scenarios.llm.models[2].allowed-user-ids[0]=otheracct",
+                    "--xa.mass.scenarios.llm.models[3].id=unavailable",
+                    "--xa.mass.scenarios.llm.models[3].allowed-user-ids="));
         }
         var storage = BatchCheckConfigurationFixture.properties(10);
         storage.forEach((key, value) -> {
@@ -142,7 +146,7 @@ class ScenarioCompositionIntegrationTest {
             var config = get(client, base, "/api/v1/llm/configuration");
             assertThat(config.statusCode()).isEqualTo(preview ? 200 : 404);
             if (preview) {
-                assertThat(config.body()).contains("worker.chat.model")
+                assertThat(config.body()).contains("worker.chat.model", "candidateCount").doesNotContain("allowedUserIds")
                         .contains(chatReference ? "chat-model-target" : "preview-chat");
             }
             var chatCatalog = get(client, base, "/api/v1/llm/catalog");

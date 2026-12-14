@@ -174,11 +174,14 @@ class StandardRuntime:
                 "Configuration read escaped its permission or ingress boundary")
         declaration = self.management.http(self.url, path)
         models = self.models
-        require(declaration == dict(projectId="chat", workerGroupId="chat-workers",
-                    eventCode="extension.worker.chat.turn", defaultModel=models[0][0], poolName="chat-model-target",
-                    models=[dict(modelId=model, queryFunction="worker.chat.model", target={"model": [model]},
-                                 refillCount=count) for model, count in models]),
-                "Unexpected XA LLM application declaration")
+        expected = dict(projectId="chat", workerGroupId="chat-workers", eventCode="extension.worker.chat.turn",
+                        defaultModel=models[0][0], poolName="chat-model-target",
+                        models=[dict(modelId=model, queryFunction="worker.chat.model", target={"model": [model]},
+                                     **(dict(refillCount=count) if self.release422 else
+                                        dict(restricted=False, codingOnly=False, allowed=True))) for model, count in models])
+        if not self.release422:
+            expected.update(candidateCount=32, executionLeaseMillis=self.lease)
+        require(declaration == expected, "Unexpected XA LLM application declaration")
         catalog = self.management.http(self.url, "/api/v1/llm/catalog", key=key)
         require(catalog["enabled"] and catalog["models"] == [m for m, _ in models]
                 and catalog["defaultModel"] == models[0][0], "Missing configured model catalog")
@@ -198,19 +201,22 @@ def standard_runtime(args, work, markers, proof, runtime):
     admin_key = "xak_" + secrets.token_urlsafe(32)
     basic = ("example", secrets.token_hex(24))
     settings = configure(root, work, admin_key)
+    release422 = identity.get("version") == "4.22.0"
     models = getattr(args, "model_targets", None)
     reference = [("qwen3-0.6b", 2), ("qwen3-1.7b", 1)]
     if models is None and getattr(args, "messages_fixture", False):
         from messages_proof import FIXTURE_MODEL as remote
         models = [*reference, (remote, 1)]
+    lease = 5000 if models is None else 60000
     if models is None:
         models = reference
     else:
         settings.extend(["--xa.mass.scenarios.llm.default-model=" + models[0][0],
                          "--xa.mass.kernel-pacer.execution-lease-by-group.chat-workers=60s"])
         for i, (model, count) in enumerate(models):
-            settings.extend([f"--xa.mass.scenarios.llm.models[{i}].id={model}",
-                             f"--xa.mass.scenarios.llm.models[{i}].refill-count={count}"])
+            settings.append(f"--xa.mass.scenarios.llm.models[{i}].id={model}")
+            if release422:  # Pinned, historical coding workload only.
+                settings.append(f"--xa.mass.scenarios.llm.models[{i}].refill-count={count}")
     env = {k: os.environ[k] for k in ("PATH", "JAVA_HOME", "LANG", "HOME") if k in os.environ}
     gate = worker_gateway(work, independent_ports(), args.gateway_fixture, trusted_group="example-workers",
                           trusted_credentials=(basic,))
@@ -233,6 +239,7 @@ def standard_runtime(args, work, markers, proof, runtime):
                     api = Management(gate, admin_key)
                     run = StandardRuntime(process, api, env)
                     run.models = models
+                    run.release422, run.lease = release422, lease
                     run.wait_for(run.ready, 90, "consumer readiness")
                     proof["stage"] = "zero-supply"
                     index = (root / "frontend/dist/index.html").read_bytes()

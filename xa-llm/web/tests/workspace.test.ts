@@ -28,18 +28,22 @@ vi.mock(import("@/llm/shared/observations"), async (importOriginal) => ({
 
 const group = "chat-workers";
 const models = ["small", "large"];
-const catalog = { models, defaultModel: "small" };
+const catalog = { models, playgroundModels: models, defaultModel: "small" };
 const config: Configuration = {
   projectId: "chat",
   workerGroupId: group,
   eventCode: "turn",
   defaultModel: "small",
   poolName: "target",
-  models: models.map((modelId, i) => ({
+  candidateCount: 32,
+  executionLeaseMillis: 60000,
+  models: models.map((modelId) => ({
     modelId,
     queryFunction: "worker.model",
     target: { model: [modelId] },
-    refillCount: 2 - i
+    allowed: true,
+    restricted: false,
+    codingOnly: false
   }))
 };
 const now = "2026-12-12T20:00:00Z";

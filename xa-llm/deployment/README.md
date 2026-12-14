@@ -117,8 +117,7 @@ send one request per declared model, then compare Worker IDs and provider metric
 
 ## Existing Basic Hosts
 
-Follow the [4.22 upgrade](../../distribution/server/RELEASE-4.22.md#upgrade-from-421)
-for the previously deployed pair. Keep the Basic Group out of provider_group.
+Use the [4.23 upgrade](../../distribution/server/RELEASE-4.23.md#upgrade-from-422) for existing 4.22 Basic deployments. Keep the Basic Group out of provider_group.
 Give each additional trusted Host a separate Basic login. Keep a private
 `gatewayCredentialFile` containing keyId and secret next to its worker.json.
 A generic Host needs the ZIP, its checksum and Java 21. Run the offline
@@ -130,7 +129,7 @@ resources and effective consumer grants before making the supply available.
 Use `xa.mass.scenarios.llm` in the supplied overlay. The local example declares
 two Qwen models. For a Gateway without local containers replace that list entirely
 with the HTTPS models and run the JAR directly. A mixed deployment uses the union
-of the declarations. Each model appears exactly once with a refill count of 1–1000.
+of the declarations. Declare each model once. One candidate-count (1–1000, default 32) covers the Pool.
 The default must be in the list. Keep the RPC Channel declaration stable in a
 scope. Changing it requires explicit reassembly. Do not start a new Host against
 the previous inference protocol. Migrate existing endpoint paths explicitly and
@@ -145,7 +144,8 @@ xa:
         default-model: claude-haiku-5-5
         models:
           - id: claude-haiku-5-5
-            refill-count: 1
+            allowed-user-ids: ["1000"]
+            coding-only: true
     kernel-pacer:
       execution-lease-by-group:
         chat-workers: 60s

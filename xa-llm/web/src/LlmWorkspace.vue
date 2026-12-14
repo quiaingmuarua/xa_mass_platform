@@ -55,7 +55,7 @@ const readAt = computed(
     data.value?.bindings?.readAt
 );
 function changeModel(model: string) {
-  if (!catalog.value?.models.includes(model)) return;
+  if (!catalog.value?.playgroundModels.includes(model)) return;
   session.current.value.model = model;
   void router.push({ path: "/llm", query: { view: "chat" } });
 }

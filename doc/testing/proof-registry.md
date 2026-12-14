@@ -324,6 +324,12 @@ physical effects. State and permission edge cases remain Android Host tests.
 
 ## chat_provider
 
+The [public development session](../../xa-llm/acceptance/README.md#public-development-session)
+uses the 4.23 Runtime with separately pinned 4.22 Hosts. CI covers the admission ledger,
+version pairing, missing routes, overlapping resources and tests for the synthetic project.
+Public coding and subscription checks stay manual. A shared inventory watermark supplies the
+Channel. Each Item still requests exactly one model.
+
 - **Standalone consumption.** The [release consumer](../../xa-llm/acceptance/README.md#released-host)
   checks the Host-only ZIP and checksum before downloading Qwen images. The
   candidate JAR must pass the offline check and report its declared Host,

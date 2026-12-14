@@ -177,7 +177,7 @@ def supply(args, gate, run, supplier, kit, evidence, key):
 
 def run(args, work, evidence, project, executions, budget_info):
     runtime, args.gateway_fixture, kit = release(args.release_dir, work, evidence)
-    if not (args.live or args.controlled):
+    if not (args.live or args.controlled or args.staging):
         evidence.update(stage="offline", passed=True)
         return
 
@@ -215,32 +215,48 @@ def run(args, work, evidence, project, executions, budget_info):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--release-dir", type=Path, required=True)
+    from public_baseline import deployment_options
+    deployment_options(parser)
+    parser.add_argument("--release-dir", type=Path)
+    parser.add_argument("--lab-ssh")
+    parser.add_argument("--runtime-ssh")
     parser.add_argument("--host-ssh")
     parser.add_argument("--case", choices=list(host.MODELS), required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--claude", type=Path, help="Official 2.1.346 Linux x64 musl binary")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--live", action="store_true")
+    mode.add_argument("--staging", action="store_true", help="Use the two installed Hosts and the public Runtime")
     mode.add_argument("--controlled", action="store_true")
     parser.add_argument("--budget", type=Path)
     parser.add_argument("--go-balance-off", action="store_true")
     args = parser.parse_args()
+    if args.staging:
+        if (not args.runtime_ssh or not args.lab_ssh or not args.host_ssh or not args.budget or
+                not args.direct or not args.runtime_zip or not args.host_zip or not os.environ.get("XA_MASS_API_KEY")
+                or os.environ.get("CI") or any(v.startswith("-") for v in (args.runtime_ssh, args.lab_ssh, args.host_ssh))):
+            parser.error("Staging requires a manual run, private consumer key, verified pair, Hosts and ledger")
+    elif not args.release_dir:
+        parser.error("Provide --release-dir for the isolated fixture")
     if args.live and (not args.host_ssh or args.host_ssh.startswith("-") or not args.budget or os.environ.get("CI")):
         parser.error("Live requires an approved SSH target, a durable --budget directory and a manual run")
-    if args.live and args.case == "claude-code" and not args.go_balance_off:
+    if (args.live or args.staging) and args.case == "claude-code" and not args.go_balance_off:
         parser.error("Verify subscription coverage and --go-balance-off first")
-    if (args.live or args.controlled) and args.case == "claude-code":
+    if (args.live or args.controlled or args.staging) and args.case == "claude-code":
         if not args.claude or not args.claude.is_file():
             parser.error("Provide --claude for the isolated client")
         args.claude = args.claude.resolve()
     os.umask(0o077)
     args.output.mkdir(parents=True, exist_ok=False)
-    evidence = dict(stage="prepare", case=args.case, live=args.live, passed=False, redis={})
+    evidence = dict(stage="prepare", case=args.case, live=args.live or args.staging, staging=args.staging, passed=False, redis={})
     executions, project, budget = [], {}, {}
     try:
         with tempfile.TemporaryDirectory(prefix="xa-coding-") as tmp:
-            run(args, Path(tmp), evidence, project, executions, budget)
+            if args.staging:
+                import public_coding
+                public_coding.run(args, Path(tmp), evidence, project, executions, budget)
+            else:
+                run(args, Path(tmp), evidence, project, executions, budget)
     except Exception as e:
         evidence.update(error=type(e).__name__)
         if type(e) == ValueError and e.__traceback__:
