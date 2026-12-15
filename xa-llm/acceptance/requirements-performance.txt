@@ -1,0 +1,2 @@
+-r requirements-sdk.txt
+aiohttp==3.13.5

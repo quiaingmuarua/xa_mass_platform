@@ -1,0 +1,606 @@
+{
+  "schemaVersion": 1,
+  "runId": null,
+  "attempt": null,
+  "event": "local",
+  "commit": "cb096ff20c2a17e0a384db974a20da596a7b3787",
+  "settingsSha256": "fea26985277fef0ed921af07b86d8fbd2474a4afc6e8c146d3e3adf7d041ca89",
+  "source": "release",
+  "workload": "short-stream-v1",
+  "machine": {
+    "cpu": "12th Gen Intel(R) Core(TM) i7-12700H",
+    "affinity": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15
+    ],
+    "limits": {
+      "cpu.max": "max 100000",
+      "memory.max": "max",
+      "pids.max": "max"
+    }
+  },
+  "calibration": {
+    "workload": "md5-64-bytes",
+    "cpuSingleOpsPerSecond": 6988160.0,
+    "cpuParallelOpsPerSecond": 21929216.0,
+    "parallelThreads": 4,
+    "availableProcessors": 16,
+    "redisPingMicros": 134.84359200228937,
+    "calibrationJarSha256": "b63fe7ca4c7b7c54294f932558f6f59d1fe5521d90d45f7e36f567c519298178"
+  },
+  "inputs": {
+    "release": "4.23.0",
+    "commit": "e0f09222af8ee998baaaf34373a915bb8558ce5a",
+    "archives": {
+      "server-runtime": "03bf78b5900f06ef1a95ee095916fbdd7da3e033387058c364d13ddf55a720b5",
+      "worker-sdk": "904ae330b87c30f65ff7e2642664ec30397b9bcb5ac16d809ed878e708d5e52c",
+      "llm-worker-host": "125743fdfadda733b08e0fcb355a8579dc9821ba9f8754fee12d8902ab70173b"
+    },
+    "hostJarSha256": "79a3e6ec9ab33a29da6d802b600f5d04a0f4bd1e0eb7c4881d2f3b1525bada1e",
+    "serverJarSha256": "160dc16df5f0b551cd0b0fb2f20c2c477d48e2b0ccbc4ed4b6459ac28fc21a7e",
+    "sdk": "2.20.0"
+  },
+  "cases": {
+    "default-ingress-100": {
+      "target": 100,
+      "statuses": {
+        "saturated": 3
+      },
+      "stable": false,
+      "valid": 3,
+      "limits": [
+        "gateway_429"
+      ],
+      "measures": {
+        "verifiedQps": {
+          "n": 3,
+          "median": 30.0333,
+          "min": 30.0333,
+          "max": 30.0333
+        },
+        "attainment": {
+          "n": 3,
+          "median": 0.300333,
+          "min": 0.300333,
+          "max": 0.300333
+        },
+        "p99Ms": {
+          "n": 3,
+          "median": 213.185,
+          "min": 209.526,
+          "max": 213.409
+        },
+        "timeoutRate": {
+          "n": 3,
+          "median": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        },
+        "rejectRate": {
+          "n": 3,
+          "median": 0.7,
+          "min": 0.7,
+          "max": 0.7
+        },
+        "cohortSuccess": {
+          "n": 3,
+          "median": 0.3,
+          "min": 0.3,
+          "max": 0.3
+        },
+        "cpuMs": {
+          "n": 3,
+          "median": 25.1904,
+          "min": 22.3469,
+          "max": 26.4876
+        },
+        "redisOps": {
+          "n": 3,
+          "median": 75.6295,
+          "min": 75.4064,
+          "max": 75.9735
+        }
+      }
+    },
+    "expanded-candidates-1000": {
+      "target": 1000,
+      "statuses": {
+        "saturated": 3
+      },
+      "stable": false,
+      "valid": 3,
+      "limits": [
+        "runtime_429"
+      ],
+      "measures": {
+        "verifiedQps": {
+          "n": 3,
+          "median": 344.3333,
+          "min": 334.3333,
+          "max": 349.6667
+        },
+        "attainment": {
+          "n": 3,
+          "median": 0.3443333,
+          "min": 0.3343333,
+          "max": 0.3496667
+        },
+        "p99Ms": {
+          "n": 3,
+          "median": 497.705,
+          "min": 467.216,
+          "max": 527.761
+        },
+        "timeoutRate": {
+          "n": 3,
+          "median": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        },
+        "rejectRate": {
+          "n": 3,
+          "median": 0.6556666666666666,
+          "min": 0.6503333333333333,
+          "max": 0.6656333333333333
+        },
+        "cohortSuccess": {
+          "n": 3,
+          "median": 0.3443333333333333,
+          "min": 0.33436666666666665,
+          "max": 0.3496666666666667
+        },
+        "cpuMs": {
+          "n": 3,
+          "median": 9.3682,
+          "min": 9.1441,
+          "max": 11.4112
+        },
+        "redisOps": {
+          "n": 3,
+          "median": 58.1006,
+          "min": 58.076,
+          "max": 58.713
+        }
+      }
+    },
+    "expanded-candidates-500": {
+      "target": 500,
+      "statuses": {
+        "saturated": 3
+      },
+      "stable": false,
+      "valid": 3,
+      "limits": [
+        "runtime_429"
+      ],
+      "measures": {
+        "verifiedQps": {
+          "n": 3,
+          "median": 341.8,
+          "min": 327.8667,
+          "max": 342.3333
+        },
+        "attainment": {
+          "n": 3,
+          "median": 0.6836,
+          "min": 0.6557333999999999,
+          "max": 0.6846666
+        },
+        "p99Ms": {
+          "n": 3,
+          "median": 456.395,
+          "min": 419.63,
+          "max": 459.353
+        },
+        "timeoutRate": {
+          "n": 3,
+          "median": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        },
+        "rejectRate": {
+          "n": 3,
+          "median": 0.3167333333333333,
+          "min": 0.3151333333333333,
+          "max": 0.3439333333333333
+        },
+        "cohortSuccess": {
+          "n": 3,
+          "median": 0.6832666666666667,
+          "min": 0.6560666666666667,
+          "max": 0.6848666666666666
+        },
+        "cpuMs": {
+          "n": 3,
+          "median": 10.0377,
+          "min": 9.6315,
+          "max": 12.4721
+        },
+        "redisOps": {
+          "n": 3,
+          "median": 60.2242,
+          "min": 59.1974,
+          "max": 60.3249
+        }
+      }
+    },
+    "light-control": {
+      "target": 25,
+      "statuses": {
+        "achieved": 1
+      },
+      "stable": false,
+      "valid": 1,
+      "limits": [],
+      "measures": {
+        "verifiedQps": {
+          "n": 1,
+          "median": null,
+          "min": 25.1,
+          "max": 25.1
+        },
+        "attainment": {
+          "n": 1,
+          "median": null,
+          "min": 1.004,
+          "max": 1.004
+        },
+        "p99Ms": {
+          "n": 1,
+          "median": null,
+          "min": 218.814,
+          "max": 218.814
+        },
+        "timeoutRate": {
+          "n": 1,
+          "median": null,
+          "min": 0.0,
+          "max": 0.0
+        },
+        "rejectRate": {
+          "n": 1,
+          "median": null,
+          "min": 0.0,
+          "max": 0.0
+        },
+        "cohortSuccess": {
+          "n": 1,
+          "median": null,
+          "min": 1.0,
+          "max": 1.0
+        },
+        "cpuMs": {
+          "n": 1,
+          "median": null,
+          "min": 34.0008,
+          "max": 34.0008
+        },
+        "redisOps": {
+          "n": 1,
+          "median": null,
+          "min": 80.2625,
+          "max": 80.2625
+        }
+      }
+    },
+    "sdk-control": {
+      "target": 25,
+      "statuses": {
+        "achieved": 1
+      },
+      "stable": false,
+      "valid": 1,
+      "limits": [],
+      "measures": {
+        "verifiedQps": {
+          "n": 1,
+          "median": null,
+          "min": 24.8,
+          "max": 24.8
+        },
+        "attainment": {
+          "n": 1,
+          "median": null,
+          "min": 0.992,
+          "max": 0.992
+        },
+        "p99Ms": {
+          "n": 1,
+          "median": null,
+          "min": 258.109,
+          "max": 258.109
+        },
+        "timeoutRate": {
+          "n": 1,
+          "median": null,
+          "min": 0.0,
+          "max": 0.0
+        },
+        "rejectRate": {
+          "n": 1,
+          "median": null,
+          "min": 0.0,
+          "max": 0.0
+        },
+        "cohortSuccess": {
+          "n": 1,
+          "median": null,
+          "min": 1.0,
+          "max": 1.0
+        },
+        "cpuMs": {
+          "n": 1,
+          "median": null,
+          "min": 45.427,
+          "max": 45.427
+        },
+        "redisOps": {
+          "n": 1,
+          "median": null,
+          "min": 79.0345,
+          "max": 79.0345
+        }
+      }
+    },
+    "stream-100": {
+      "target": 100,
+      "statuses": {
+        "achieved": 3
+      },
+      "stable": true,
+      "valid": 3,
+      "limits": [],
+      "measures": {
+        "verifiedQps": {
+          "n": 3,
+          "median": 100.2333,
+          "min": 100.0,
+          "max": 100.2333
+        },
+        "attainment": {
+          "n": 3,
+          "median": 1.002333,
+          "min": 1.0,
+          "max": 1.002333
+        },
+        "p99Ms": {
+          "n": 3,
+          "median": 209.977,
+          "min": 209.376,
+          "max": 212.803
+        },
+        "timeoutRate": {
+          "n": 3,
+          "median": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        },
+        "rejectRate": {
+          "n": 3,
+          "median": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        },
+        "cohortSuccess": {
+          "n": 3,
+          "median": 1.0,
+          "min": 1.0,
+          "max": 1.0
+        },
+        "cpuMs": {
+          "n": 3,
+          "median": 9.552,
+          "min": 7.7199,
+          "max": 12.3371
+        },
+        "redisOps": {
+          "n": 3,
+          "median": 60.4831,
+          "min": 60.3272,
+          "max": 60.6216
+        }
+      }
+    },
+    "stream-1000": {
+      "target": 1000,
+      "statuses": {
+        "saturated": 3
+      },
+      "stable": false,
+      "valid": 3,
+      "limits": [
+        "http_502_no_binding_observed",
+        "http_504_no_binding_observed",
+        "runtime_429"
+      ],
+      "measures": {
+        "verifiedQps": {
+          "n": 3,
+          "median": 294.0,
+          "min": 291.9333,
+          "max": 300.3333
+        },
+        "attainment": {
+          "n": 3,
+          "median": 0.294,
+          "min": 0.29193329999999995,
+          "max": 0.3003333
+        },
+        "p99Ms": {
+          "n": 3,
+          "median": 885.678,
+          "min": 803.658,
+          "max": 918.285
+        },
+        "timeoutRate": {
+          "n": 3,
+          "median": 0.0010666666666666667,
+          "min": 0.0007,
+          "max": 0.0015
+        },
+        "rejectRate": {
+          "n": 3,
+          "median": 0.7044,
+          "min": 0.6985666666666667,
+          "max": 0.7073333333333334
+        },
+        "cohortSuccess": {
+          "n": 3,
+          "median": 0.2940333333333333,
+          "min": 0.29196666666666665,
+          "max": 0.30036666666666667
+        },
+        "cpuMs": {
+          "n": 3,
+          "median": 10.5116,
+          "min": 10.255,
+          "max": 13.502
+        },
+        "redisOps": {
+          "n": 3,
+          "median": 63.6417,
+          "min": 62.3425,
+          "max": 64.5009
+        }
+      }
+    },
+    "stream-250": {
+      "target": 250,
+      "statuses": {
+        "achieved": 3
+      },
+      "stable": true,
+      "valid": 3,
+      "limits": [],
+      "measures": {
+        "verifiedQps": {
+          "n": 3,
+          "median": 249.8333,
+          "min": 249.7,
+          "max": 250.1667
+        },
+        "attainment": {
+          "n": 3,
+          "median": 0.9993332,
+          "min": 0.9987999999999999,
+          "max": 1.0006667999999999
+        },
+        "p99Ms": {
+          "n": 3,
+          "median": 213.463,
+          "min": 212.947,
+          "max": 213.814
+        },
+        "timeoutRate": {
+          "n": 3,
+          "median": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        },
+        "rejectRate": {
+          "n": 3,
+          "median": 0.0,
+          "min": 0.0,
+          "max": 0.0
+        },
+        "cohortSuccess": {
+          "n": 3,
+          "median": 1.0,
+          "min": 1.0,
+          "max": 1.0
+        },
+        "cpuMs": {
+          "n": 3,
+          "median": 8.623,
+          "min": 7.3184,
+          "max": 9.7828
+        },
+        "redisOps": {
+          "n": 3,
+          "median": 57.2971,
+          "min": 57.104,
+          "max": 57.2977
+        }
+      }
+    },
+    "stream-500": {
+      "target": 500,
+      "statuses": {
+        "saturated": 3
+      },
+      "stable": false,
+      "valid": 3,
+      "limits": [
+        "http_504_no_binding_observed",
+        "runtime_429"
+      ],
+      "measures": {
+        "verifiedQps": {
+          "n": 3,
+          "median": 313.3333,
+          "min": 311.3,
+          "max": 314.4333
+        },
+        "attainment": {
+          "n": 3,
+          "median": 0.6266666,
+          "min": 0.6226,
+          "max": 0.6288665999999999
+        },
+        "p99Ms": {
+          "n": 3,
+          "median": 870.006,
+          "min": 675.471,
+          "max": 910.261
+        },
+        "timeoutRate": {
+          "n": 3,
+          "median": 0.0002,
+          "min": 0.0,
+          "max": 0.0013333333333333333
+        },
+        "rejectRate": {
+          "n": 3,
+          "median": 0.37333333333333335,
+          "min": 0.3712,
+          "max": 0.3766
+        },
+        "cohortSuccess": {
+          "n": 3,
+          "median": 0.6266666666666667,
+          "min": 0.6220666666666667,
+          "max": 0.6286
+        },
+        "cpuMs": {
+          "n": 3,
+          "median": 8.4313,
+          "min": 8.3514,
+          "max": 11.8118
+        },
+        "redisOps": {
+          "n": 3,
+          "median": 64.0812,
+          "min": 62.9132,
+          "max": 65.0847
+        }
+      }
+    }
+  },
+  "eligible": false,
+  "directCeiling": 1250,
+  "artifact": "local"
+}

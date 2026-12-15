@@ -2,9 +2,24 @@
   "schemaVersion": 1,
   "cases": [
     {
+      "path": ".github/workflows/xa-llm-streaming-performance.yml",
+      "lanes": ["chat_provider"],
+      "reason": "Only deterministic generator, evidence and schedule checks run in Proof CI."
+    },
+    {
+      "path": "xa-llm/acceptance/prepare_challenge.py",
+      "lanes": ["chat_provider"],
+      "reason": "Check the standalone source build and receipt contract."
+    },
+    {
+      "path": "xa-llm/acceptance/capacity/challenge_metrics.py",
+      "lanes": ["chat_provider"],
+      "reason": "Exercise fixed-window accounting without performance gates."
+    },
+    {
       "path": "xa-llm/acceptance/capacity/profiles.json",
       "lanes": ["chat_provider"],
-      "reason": "Check local-only workload schedules, generation, metrics and joins. Full capacity runs stay manual."
+      "reason": "Check workload schedules, generation, metrics and joins. Fixed-rate runs have a separate workflow."
     },
     {
       "path": "xa-llm/acceptance/run_capacity.py",

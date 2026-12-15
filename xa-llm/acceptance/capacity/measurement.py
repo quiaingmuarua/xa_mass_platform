@@ -36,6 +36,8 @@ def environment():
     )
     return dict(
         cpu=cpu,
+        limits={k: (Path("/sys/fs/cgroup") / k).read_text().strip()
+                for k in ("cpu.max", "memory.max", "pids.max") if (Path("/sys/fs/cgroup") / k).is_file()},
         affinity=sorted(os.sched_getaffinity(0)),
         kernel=platform.release(),
         memoryBytes=os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE"),

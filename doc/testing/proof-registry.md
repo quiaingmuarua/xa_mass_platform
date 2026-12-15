@@ -386,6 +386,15 @@ uses separate pinned Runtime and Host releases and controls generation locally.
 Check calibration, per-window validity and response attribution before comparing
 rates. The capacity ingress overrides do not describe the public deployment.
 
+The independent [Streaming Performance workflow](../../.github/workflows/xa-llm-streaming-performance.yml)
+builds its own source inputs. [Fixed-rate windows](../../xa-llm/acceptance/capacity/README.md#fixed-rate-challenge)
+exercise two model-specific Hosts through the application and reconcile each completed stream with
+the origin, gateway, qualified Worker and Runtime receipt. Read the per-window verdict, request losses,
+resource costs and history coverage even after a successful run. Saturation, missed targets and an
+invalid measurement with a complete report are observations. Correlation errors, failure to complete
+the matrix or cleanup, and missing evidence fail the workflow. Chat Provider runs only deterministic
+checks for the generator, report and source contract. Performance results have no PR or Release gate.
+
 - **Worker admission.** The standalone Host uses a supply-only XA Mass user in an isolated
   `chat-workers` Provider Group. Verify HTTPS Prepare and same-origin WSS, denied Consumer
   registration, denied model use by the supplier, rejection of foreign Worker ownership, and

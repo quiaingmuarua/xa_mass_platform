@@ -16,7 +16,7 @@ import time
 import anthropic
 import httpx2 as httpx
 
-from .provider import CONFIG, PROFILES, count, fragments
+from .provider import CONFIG, PROFILES, SHORT_STREAM, count, fragments
 
 clock = time.monotonic
 INTERFERENCE_SECONDS = 12
@@ -45,6 +45,8 @@ async def sending(request):
     if "wireAt" in row or request.headers.get("x-stainless-retry-count", "0") != "0":
         raise RuntimeError("multiple submissions")
     row.update(wireAt=clock(), input=len(request.content))
+    if row["profile"] == SHORT_STREAM:
+        request.headers["X-XA-Probe"] = row["cid"]
 
 
 async def call(client, row):

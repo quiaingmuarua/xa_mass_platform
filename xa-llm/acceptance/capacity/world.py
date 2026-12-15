@@ -82,6 +82,9 @@ class World:
         self.diagnostics = diagnostics
         self.stack, self.output = stack, output
         self.ingress = {} if default else CONFIG["ingress"]
+        self.candidates = getattr(kit, "candidates", None)
+        if self.candidates is not None and default:
+            self.ingress = {k: v for k, v in CONFIG["ingress"].items() if k.startswith("worker_")}
         self.runtime_flags = self.java("runtime", "2g")
         models = sorted(set(model for _, group in topology.values() for model in group))
         args = SimpleNamespace(
@@ -145,6 +148,17 @@ class World:
         self.redis = self.witness.client
         self.supply = supplier
         self.clients = self.pool(gateway.admin_url + "/api/v1/llm", run.consumer_key, str(gateway.ca_file))
+        if self.candidates is not None:
+            from . import stream_load
+            import psutil
+            children = psutil.Process(gateway.process.pid).children(recursive=True)
+            # The SDK gateway currently uses master_process off. Include children
+            # as separate roles if a future packaged fixture enables a master.
+            identity["nginxProcesses"] = 1 + len(children)
+            for i, p in enumerate(children):
+                self.pids[f"nginx-child-{i}"] = p.pid
+            self.fast = self.pool(gateway.admin_url + "/api/v1/llm", run.consumer_key, str(gateway.ca_file),
+                                  stream_load.start, "load")
 
     def java(self, role, size):
         return flags(size, self.output / f"{role}.jfr" if self.diagnostics else None)
@@ -165,12 +179,12 @@ class World:
                 return False
         return True
 
-    def pool(self, base, key, ca):
+    def pool(self, base, key, ca, start=workload.start, role=None):
         clients = []
         for index in range(4):
-            pid, pipe, ready = self.stack.enter_context(child(workload.start, base, key, ca))
+            pid, pipe, ready = self.stack.enter_context(child(start, base, key, ca))
             check(ready == "ready", "Generator startup")
-            self.pids[("client" if ca else "directClient") + str(index)] = pid
+            self.pids[(role or ("client" if ca else "directClient")) + str(index)] = pid
             clients.append(pipe)
         return clients
 
@@ -186,12 +200,15 @@ class World:
                 self.stack.enter_context(measurement.heap(pid, role, self.monitor.jvm))
         self.stack.enter_context(self.monitor)
 
-    def batch(self, loads, warm, seconds, direct=False):
+    def batch(self, loads, warm, seconds, direct=False, *, fast=False):
         offset = self.log.stat().st_size
+        access_offset = self.access.stat().st_size if self.candidates is not None else None
         start = clock() + 0.3
         end = start + warm + seconds
         job = dict(loads=loads, start=start, end=end, nonce=self.marker + secrets.token_hex(6))
-        pool = self.direct if direct else self.clients
+        pool = self.fast if fast else self.direct if direct else self.clients
+        if fast and direct:
+            job["direct"] = {models[0]: self.providers[name][1:] for name, (_, models) in self.topology.items()}
         for index, pipe in enumerate(pool):
             pipe.send(dict(job, index=index))
         rows = []
@@ -216,6 +233,10 @@ class World:
             reader.seek(offset)
             log = reader.read().decode(errors="replace")
         check(all(s not in log for s in (self.marker, self.run.consumer_key, self.supply)), "Log disclosure")
+        if access_offset is not None:
+            with self.access.open("rb") as reader:
+                reader.seek(access_offset)
+                self.probes = reader.read().decode("ascii")
         return rows, origins, log, start + warm, end
 
     def direct_pool(self):

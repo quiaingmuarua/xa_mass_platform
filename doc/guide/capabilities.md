@@ -69,6 +69,25 @@ Status: current capability guide with explicitly dated evidence.
 这项[本地手动实验](../../xa-llm/acceptance/capacity/README.md)的开环压力点按当轮闭环吞吐计算。
 下面 Java Worker 的固定到达率成绩只适用于对应调用路径。
 
+### 固定短流挑战
+
+[2026-12-15 的三轮本地结果](https://github.com/quiaingmuarua/xa_mass_platform/blob/0f34d31541d452800d8dd5033abad136f47cd38d/xa-llm/acceptance/observations/2026-12-15-streaming-performance/findings.md)
+使用测量代码 `cb096ff20`，复用上述 WSL2 机器和发布组合。两个 Host 各供给 32 个副本，
+受控上游在 8 ms 内计划发送两个正文增量并结束。每档预热 15 秒，测量 30 秒。
+
+| 每秒计划到达 | 窗口核验完成数/秒的中位数 | 三轮到达批次成功数（含排空） | 判定 |
+| ---: | ---: | ---: | --- |
+| 100 | 100.23 | 9,000 / 9,000 | 三轮达标 |
+| 250 | 249.83 | 22,500 / 22,500 | 三轮达标 |
+| 500 | 313.33 | 28,160 / 45,000 | 三轮饱和 |
+| 1,000 | 294.00 | 26,591 / 90,000 | 三轮饱和 |
+
+主档入口允许每秒 2,000 次请求。1,000/s 时实际发出全部计划请求，Runtime 返回 63,309 次
+429，另有 100 次 502 或 504 未观察到 Worker 绑定。单独把候选库存目标从 32 调到 64 后，
+该档中位数为 344.33/s，三轮仍然饱和。详见[逐窗数据](https://github.com/quiaingmuarua/xa_mass_platform/blob/0f34d31541d452800d8dd5033abad136f47cd38d/xa-llm/acceptance/observations/2026-12-15-streaming-performance/cases.jsonl)。
+这轮没有测量 250 和 500 之间的速率。对照可用于选择调查方向，尚不足以决定生产参数。
+独立[源码 Nightly](../../xa-llm/acceptance/capacity/README.md#fixed-rate-challenge)另按提交、环境和校准比较。
+
 ## 源码 Nightly 的固定性能快照
 
 以下不是最新 main 成绩，而是北京时间 **2026-10-20 03:39** 的

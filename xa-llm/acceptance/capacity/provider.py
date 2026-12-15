@@ -8,7 +8,9 @@ from pathlib import Path
 import time
 
 CONFIG = json.loads(Path(__file__).with_name("profiles.json").read_text())
-PROFILES = CONFIG["profiles"]
+PROFILES = dict(CONFIG["profiles"])
+SHORT_STREAM = "short-stream-v1"
+PROFILES[SHORT_STREAM] = dict(inputKiB=1, firstMs=1, durationMs=8, hz=250, size=64, count=2)
 for kb in (4, 128):
     PROFILES[f"context{kb}"] = dict(PROFILES["standard"], inputKiB=kb)
 for name, hz in (("low", 5), ("high", 80)):
