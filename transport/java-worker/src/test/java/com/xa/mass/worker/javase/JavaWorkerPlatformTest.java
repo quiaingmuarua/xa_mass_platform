@@ -31,6 +31,27 @@ import org.junit.jupiter.api.Test;
 
 class JavaWorkerPlatformTest {
 
+    @Test void largeStreamingManagersPartitionWriterQueuesOnTheSameBackend() throws Exception {
+        var platform = JavaWorkerPlatform.managed("group", 2500, 2500);
+        var shared = (OkHttpClient) field(platform, "httpClient");
+        var backend = (TaskRunner.RealBackend) field(platform, "httpTaskBackend");
+        var runners = new java.util.HashSet<TaskRunner>();
+        try (platform) {
+            for (int i = 0; i < 10; i++) {
+                try (var client = platform.textClient(WorkerTransportType.WEBSOCKET, URI.create("ws://localhost/ws"),
+                        Duration.ofSeconds(5), TextMessageReconnectPolicy.defaults(), null, null, Duration.ofSeconds(20))) {
+                    var http = JavaWorkerTcpKeepAliveTest.socketHttp(client);
+                    assertSame(shared.dispatcher(), http.dispatcher());
+                    assertSame(backend, http.getTaskRunner$okhttp().getBackend());
+                    runners.add(http.getTaskRunner$okhttp());
+                }
+            }
+            assertEquals(5, runners.size());
+        }
+        assertTrue(backend.getExecutor().isShutdown());
+        assertTrue(runners.stream().allMatch(r -> r.activeQueues().isEmpty()));
+    }
+
     @Test
     void createsOneBoundedManagedBundleAndRejectsAfterClose()
             throws Exception {

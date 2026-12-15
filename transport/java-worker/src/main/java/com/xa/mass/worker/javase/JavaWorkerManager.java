@@ -639,7 +639,8 @@ public final class JavaWorkerManager implements AutoCloseable {
                     new LinkedHashMap<>();
             JavaWorkerPlatform platform = JavaWorkerPlatform.managed(
                     workerGroupId,
-                    replicas.size()
+                    replicas.size(),
+                    (int) replicas.values().stream().filter(r -> r.stream != null).count()
             );
             JavaOkHttpWorkerControlClient batchControlClient = null;
             try {

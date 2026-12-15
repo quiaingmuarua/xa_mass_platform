@@ -72,13 +72,21 @@ See [Worker Core](../worker-core/README.md#streaming-execution) for bounds and
 [Short SSE](../../scenarios/short-sse-jvm/README.md) for a working consumer.
 The Runtime must install a matching verified receiver for this event.
 Applications own their upstream protocols and the caller-facing response.
-Unary Workers, managed replicas, Android, Polling and line Socket retain
-their existing execution paths. The [XA LLM Host](../../xa-llm/README.md#standalone-worker-host)
-uses this API for each replica. Applications may publish bounded diagnostics
+The [XA LLM Host](../../xa-llm/README.md#standalone-worker-host) uses managed
+streaming replicas. Unary Workers, Android, Polling and line Socket retain
+their existing execution paths. Applications may publish bounded diagnostics
 with `execution.tryTrace(fields)`. Inspect `worker.snapshot().connectionState()`
 for [local connection observations](../worker-core/README.md#lifecycle).
 
 ## Replica Definitions
+
+Use `JavaWorkerManager.Builder.streamingReplica(key, properties, definition)`
+for one streaming TASK per WebSocket replica. Each replica keeps its own
+Controller, connection, execution slot, cancellation, deadline and terminal
+receipt. All share the [Manager platform](#platform-resources). Stopping one
+leaves its peers running. The streaming assembly keeps the standard management
+events. Put additional unary TASK definitions on separate `replica` entries.
+A Manager with streaming replicas rejects common unary extensions at build time.
 
 `JavaWorkerManager.Builder.replica(key, properties, extensions)` adds an
 immutable construction-time extension set for that replica. The existing
@@ -203,7 +211,15 @@ virtual thread supplied by the owning Platform Dispatcher; Dispatcher
 64. The same Platform supplies a virtual-thread backend for OkHttp's internal
 WebSocket TaskRunner. This matters during reconnect bursts, when identify,
 writer and close tasks must not expand OkHttp's default unbounded platform
-thread pool. OkHttp WebSocket callbacks pass through a physical connection
+thread pool. Managed streaming sockets also schedule periodic pings. OkHttp 5.3
+scans ready queues under the TaskRunner lock. A large Manager spreads streaming
+socket creation over one runner per 512 configured streaming replicas, rounded
+up. All runners share the same backend, Dispatcher and connection pool. Unary
+sockets stay on the original runner. The Manager cancels all runners before
+shutting down their shared backend once, with one queue drain deadline.
+This is local network work and does not partition execution slots or routing.
+
+OkHttp WebSocket callbacks pass through a physical connection
 directly into the Core Transport and Handler. A single
 atomic current-Attempt state owns the WebSocket connection, reconnect count
 and terminal transition; there is no callback gate or separate open/finished
@@ -248,7 +264,7 @@ existing behavior.
 
 ### Streaming connection liveness
 
-`JavaWorker.createStreaming()` enables OkHttp WebSocket Ping every 20 seconds
+Both `JavaWorker.createStreaming()` and `streamingReplica()` enable OkHttp WebSocket Ping every 20 seconds
 on its derived WS/WSS client. Streaming Handlers run off the reader, leaving
 it available for control frames. The existing TaskRunner schedules the probes.
 Prepare and model HTTP clients keep their own settings.
@@ -304,9 +320,11 @@ into that replica's Controller. A `prepared` item starts normally; a `cooldown`
 item ends that replica's run without an Endpoint or immediate reconciliation retry.
 Other items are unaffected. A later explicit `start` or `reconcile` performs a new
 check; no automatic recovery timer or Host JVM exit is introduced.
-The configured batch kind tells Server how to derive
-identity coordinates from the submitted Map; Java Worker does not interpret
-that strategy. The batch creates no Matching facts; those arrive through the
+For `CLIENT_KEY` batches the Manager supplies `clientWorkerKey` from the
+replica key. A matching explicit value is accepted. A conflicting value fails
+locally before submission. Other batch kinds use the supplied Properties unchanged.
+Server owns identity resolution. For larger inventories the Host selects successive
+groups of up to 100 stopped replicas with `prepareAndStart`. The batch creates no Matching facts; those arrive through the
 verified connections. Running replicas are untouched. Batch failure does not fall back to
 per-replica Prepare, and a concurrent stop prevents the returned coordinate
 from starting that replica. On a batch-configured Manager, `start` and

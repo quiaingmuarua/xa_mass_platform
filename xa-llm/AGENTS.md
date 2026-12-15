@@ -40,7 +40,7 @@ Server 和 Transport 支持流式执行。Server 负责已授权执行与路由�
 
 ## 两端部署
 
-Host 通过公开的 `JavaWorker.createStreaming()` 为每个逻辑副本注册业务 Handler。SDK 负责物理连接、保活、透明重连、取消投递、执行截止和回执。Host 负责启动副本、按明确冷却截止时间重新启动、等待模型就绪和发布本地快照。上游请求只能由 Handler 发起一次，取消动作绑定同一次 HTTP Call。HTTP 元数据与正文使用有序数据通道，调用诊断不得污染原生 Messages 响应。禁止在应用内另建 Worker WebSocket 或重放结果未知的请求。
+独立 Host 通过同一个 `JavaWorkerManager` 的 `streamingReplica()` 为每个逻辑副本注册 Handler。按 Provider 分批 Prepare，每批最多 100 个停止的副本，注册键保持原值。四参数单副本入口继续使用 `JavaWorker.createStreaming()`。本地快照合并发布，区分连接、本地 HTTP Call 和 Runtime 成功回执。SDK 负责物理连接、保活、透明重连、取消投递、执行截止和回执。Host 负责启动副本、按明确冷却截止时间重新启动、等待模型就绪和发布本地快照。上游请求只能由 Handler 发起一次，取消动作绑定同一次 HTTP Call。HTTP 元数据与正文使用有序数据通道，调用诊断不得污染原生 Messages 响应。禁止在应用内另建 Worker WebSocket 或重放结果未知的请求。
 
 [部署输入和两端操作](deployment/README.md)由应用维护，Distribution 将其原样装入标准 Runtime ZIP。平台机用 consumer 配置增量启用应用，Boot 装配同一 JVM，Console 共用原登录和授权。资源机独立安装 Host 并主动连接平台 Worker 入口。应用负责模型与资源语义，平台管理用户、授权和网关，资源机保管注册凭据、模型地址及上游密钥。任何一端都不远程管理另一端进程。
 

@@ -405,12 +405,15 @@ limits and binding, Frontend owns configuration display, and Chat Provider check
 the deterministic harness rules. The extended loads never run as part of PR CI.
 
 - **Worker admission.** The standalone Host uses a supply-only XA Mass user in an isolated
-  `chat-workers` Provider Group. Verify HTTPS Prepare and same-origin WSS, denied Consumer
+  `chat-workers` Provider Group. Verify batched HTTPS Prepare and same-origin WSS, denied Consumer
   registration, denied model use by the supplier, rejection of foreign Worker ownership, and
   revocation on new connections. Exercise a restart without the status file and a restart with
   the same user's rotated key in separate scopes. Each must serve fresh requests on all three
   original IDs in that scope. Basic migration uses a separate
   gateway and scope. Manual Proof checks Provider-mode installation and private key permissions.
+  The controlled reconnect case checks that the two Provider batches serve three replicas,
+  only the affected WSS reconnects, and local call counters settle after cancellation and reuse.
+  Per-Provider counts describe HTTP activity. Verify the original IDs and execution receipts separately.
 
 - **Native Messages.** The controlled [packaged application](../../xa-llm/acceptance/README.md#native-messages)
   also exercises the official Anthropic client, a fourth independent Worker,

@@ -832,6 +832,19 @@ def transparent_reconnect(chat, controls, marker, result):
                                           marker + " new", evidence.setdefault("turns", []))
     require(host.processes == [child] and child.poll() is None, "Host process changed during reconnect")
     require(large.receipt(prompt)["requests"] == 1, "Interrupted model request was replayed")
+    def settled():
+        providers = json.loads(host.status.read_text())["providers"]
+        for name, slots, completed, cancelled in (("provider-a", 2, 1, 0), ("provider-b", 1, 1, 1)):
+            counts = providers[name]
+            if not (counts["socketOpen"] == counts["maxParallel"] == slots
+                    and counts["activeCalls"] == counts["failedCalls"] == counts["upstream429"] == 0
+                    and counts["peakActiveCalls"] == 1 and counts["completedCalls"] == completed
+                    and counts["cancelledCalls"] == cancelled and counts["startedCalls"] == completed + cancelled):
+                return False
+        evidence["providers"] = providers
+        return True
+
+    run.wait_for(settled, 5, "local call accounting after peer completion, cancellation and reuse")
     evidence.update(sameProcess=True, prepares=gateway_prepares(chat), connections=relay.connections, originalRequests=1)
     require(evidence["prepares"] == 2 and relay.connections == 4, "Expected one replacement without another Prepare")
 
