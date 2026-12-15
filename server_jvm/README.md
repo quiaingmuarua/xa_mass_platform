@@ -226,12 +226,20 @@ Rejections use `400/18001` (`403/12013` for denied permission). Self-edit is for
 
 ### Managed Task Call
 
-- An in-process caller that needs an execution-time consumer can register its bounded
-  session with `TaskCallSubmissionService.submitAfterAdmission`. Registration runs
-  after the ordinary Task ownership and selector checks and before the first Kernel
-  submission. The caller owns cleanup on an unconfirmed submission and retains the
-  original message ID for reconciliation. The [source-only short SSE Scenario](../scenarios/short-sse-jvm/README.md)
-  uses this handoff and consumes the ordinary final Result by that ID.
+- An in-process consumer uses `TaskRpcCallService.submitObservedItem` for one fresh
+  Item. Its admission callback installs a closeable handle in an independently
+  bounded application slot after Task, input and selector checks and before Kernel
+  submission. Only confirmed submit-only calls activate a probe. Closing sooner
+  prevents activation. Retain the original message ID on uncertain submission.
+- Each registered Item shares the ordinary due queue, write notices and per-Task
+  Result take. HTTP waiter and pending limits count only HTTP waiters. The probe
+  captures the exact local recipient before taking. Close before that point excludes
+  its request. A close during Redis I/O drops local delivery without blocking on
+  Redis or passing the value to a replacement. An uncertain take or shutdown
+  completes a live local recipient with `not_observed` once. Ordinary HTTP
+  waiters keep their own observation retry. The receiver may only hand off the
+  small result and signal a reader. Business parsing, writes and cleanup run outside
+  the probe. See the [short SSE Scenario](../scenarios/short-sse-jvm/README.md).
 - `TaskCallSubmissionService` caches immutable Task descriptors (bounded, reset at capacity; missing Tasks are not cached) and uses a per-Task group commit: an idle call submits immediately; concurrent arrivals queue and batch up to 100 Items in arrival order without splitting a call, starting a **new batch before any call that repeats an earlier call's `messageId`** so repeated IDs preserve sequential semantics. One batch performs one Kernel submit + immediate Result take **only** for callers requesting observation (submit-only IDs are never consumed by another call in the batch); whole-batch failure fails every call in the batch as if submitted alone.
 - Consuming probe threads wake immediately on Pacer's best-effort `ResultObservation` (after TASK success or Dispatch-terminal failure; fallback probe intervals `50/100/250ms`). Before each Redis take, the Registry captures active waiters and acquires their fair completion gates in registration order outside its monitor: timeout first leaves the Result in Redis for a later consumer; take first delivers obtained entries before timeout marks the remainder `not_observed`. An in-flight take may delay that waiter's timeout callback until Redis returns/fails, while unrelated admissions/wakeups/timeouts never block on it; no new take starts for an already-expired waiter.
 - Accepted submission returns `200` with per-ID `succeeded | failed | not_observed` (timeout, observation saturation or shutdown mark only unresolved IDs `not_observed`, never `429`). A Dispatch-terminal failure completes its waiter without a payload; duplicate `messageId`s within one request use the latest Item and return one entry; empty takes never retract prior content. Call remains at-least-once: if submission returns `503`, retain original `messageId`s and check `results:take`.

@@ -17,6 +17,37 @@ class ShortSseSessionsTest {
 
     @AfterEach void close() { sessions.close(); }
 
+    @Test void onlyTheWriterDecodesTheReceiptAndCancellationDropsLateResults() throws Exception {
+        var closed = new java.util.concurrent.atomic.AtomicInteger();
+        var session = sessions.prepare(UUID.randomUUID(), "owner", "task");
+        sessions.register(session, null, closed::incrementAndGet);
+        var control = mock(ExecutionStreamIngress.Control.class);
+        assertThat(sessions.bind(session.token, "w", forward("task", session.messageId, "w"),
+                System.currentTimeMillis() + 4000, control)).isSameAs(session);
+        String empty = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest());
+        session.onResult(() -> session.receive(new ShortSseSessions.Receipt(session.token, 0, 0, empty)));
+        assertThat(sessions.snapshot()).containsEntry("receiptsObserved", 0L);
+        session.writerStarted();
+        assertThat(session.next()).isNull();
+        assertThat(session.complete()).isEqualTo(new ShortSseSessions.Completion(0, 0, empty, "w"));
+        assertThat(sessions.snapshot()).containsEntry("receiptsObserved", 1L).containsEntry("reservedSlots", 1L);
+        session.writerExited();
+        session.failed("late");
+        assertThat(closed.get()).isOne();
+        verify(control).detach();
+
+        var cancelled = sessions.prepare(UUID.randomUUID(), "owner", "task");
+        sessions.register(cancelled, null, closed::incrementAndGet);
+        cancelled.onResult(() -> { throw new AssertionError("discarded receipt"); });
+        sessions.cancel(cancelled.callId, "owner");
+        cancelled.onResult(() -> { throw new AssertionError("late receipt"); });
+        assertThat(cancelled.next()).isNull();
+        assertThat(cancelled.failure()).isEqualTo("cancelled");
+        cancelled.writerExited();
+        assertThat(closed.get()).isEqualTo(2);
+        assertThat(sessions.snapshot()).containsEntry("reservedSlots", 0L);
+    }
+
     @Test void resultBeforeDataWaitsForTheExactPrefixToFlush() throws Exception {
         var control = mock(ExecutionStreamIngress.Control.class);
         var session = bound(control);

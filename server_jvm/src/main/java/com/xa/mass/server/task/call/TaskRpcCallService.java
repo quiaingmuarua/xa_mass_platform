@@ -6,12 +6,14 @@ import com.xa.mass.server.task.call.TaskCallSubmissionService;
 import com.xa.mass.server.task.call.TaskRpcStageEvent;
 
 import com.xa.mass.kernel.task.TaskRuntime.TaskItemResult;
+import com.xa.mass.server.api.v1.contract.task.TaskItemRequest;
 import com.xa.mass.server.api.v1.contract.task.TaskItemResultResponse;
 import com.xa.mass.server.api.v1.contract.task.TaskRpcCallRequest;
 import com.xa.mass.server.error.ServerErrorCode;
 import com.xa.mass.server.error.ServerException;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
 import org.springframework.stereotype.Service;
 import org.springframework.web.context.request.async.DeferredResult;
 
@@ -65,6 +67,31 @@ public final class TaskRpcCallService {
             )));
         }
         return deferred;
+    }
+
+    /** A single, caller-bounded registration. Closing never waits for a Redis round trip. */
+    @FunctionalInterface
+    public interface Observation extends AutoCloseable {
+        @Override void close();
+    }
+
+    /**
+     * Submit one fresh Item for a bounded in-process consumer. Admission installs the
+     * handle before execution. Only a confirmed submission may start consuming Results.
+     * The receiver must only hand off the response and signal its local reader.
+     * NOT_OBSERVED is final for this consumer (shutdown or uncertain take).
+     */
+    public void submitObservedItem(TaskCaller caller, String inputOwner, String taskId, TaskItemRequest item,
+            Consumer<Observation> admit, Consumer<TaskItemResultResponse> receiver) {
+        var observation = registry.new LocalObservation(taskId, item.messageId(), receiver);
+        try {
+            submissions.submitAfterAdmission(caller, inputOwner, taskId, List.of(item),
+                    () -> admit.accept(observation));
+            observation.activate();
+        } catch (RuntimeException failure) {
+            observation.close();
+            throw failure;
+        }
     }
 
     private long resolveTimeout(Long requested) {

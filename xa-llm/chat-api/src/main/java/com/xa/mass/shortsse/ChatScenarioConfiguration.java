@@ -2,8 +2,7 @@ package com.xa.mass.shortsse;
 
 import com.xa.mass.server.project.ProjectDefinition;
 import com.xa.mass.server.project.ProjectWorkerRequirements;
-import com.xa.mass.server.task.TaskDataService;
-import com.xa.mass.server.task.call.TaskCallSubmissionService;
+import com.xa.mass.server.task.call.TaskRpcCallService;
 import com.xa.mass.server.task.call.TaskRpcPreparationService;
 import com.xa.mass.workerdelivery.adapter.application.VerifiedRouteExtension;
 import java.util.List;
@@ -40,9 +39,8 @@ public class ChatScenarioConfiguration {
         return new ShortSseRoutes(sessions, ChatChannel.EVENT);
     }
 
-    @Bean ShortSseService llmExecution(ShortSseSessions sessions, TaskCallSubmissionService submissions,
-            TaskDataService taskData, ObjectMapper mapper) {
-        return new ShortSseService(sessions, submissions, taskData, mapper);
+    @Bean ShortSseService llmExecution(ShortSseSessions sessions, TaskRpcCallService calls, ObjectMapper mapper) {
+        return new ShortSseService(sessions, calls, mapper);
     }
 
     @Bean ChatChannel llmChannel(@Qualifier("chatProject") ProjectDefinition project,

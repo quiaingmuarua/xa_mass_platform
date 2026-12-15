@@ -1,8 +1,7 @@
 package com.xa.mass.shortsse;
 
 import com.xa.mass.workerdelivery.adapter.application.VerifiedRouteExtension;
-import com.xa.mass.server.task.TaskDataService;
-import com.xa.mass.server.task.call.TaskCallSubmissionService;
+import com.xa.mass.server.task.call.TaskRpcCallService;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -20,9 +19,8 @@ public class ShortSseConfiguration {
     }
 
     @Bean
-    ShortSseService shortSseService(ShortSseSessions sessions, TaskCallSubmissionService submissions,
-            TaskDataService taskData, ObjectMapper mapper) {
-        return new ShortSseService(sessions, submissions, taskData, mapper);
+    ShortSseService shortSseService(ShortSseSessions sessions, TaskRpcCallService calls, ObjectMapper mapper) {
+        return new ShortSseService(sessions, calls, mapper);
     }
 
     @Bean

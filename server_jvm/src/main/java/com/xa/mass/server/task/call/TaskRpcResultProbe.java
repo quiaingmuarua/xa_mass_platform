@@ -96,11 +96,15 @@ public final class TaskRpcResultProbe implements SmartLifecycle {
             List<String> messageIds = batch.requests().stream()
                     .map(TaskRpcWaitRegistry.ProbeRequest::messageId)
                     .toList();
-            Map<String, TaskItemResult> results =
-                    messageIds.isEmpty() ? Map.of() : taskRuntime.takeTaskItemResults(
-                            taskId,
-                            messageIds
-                    );
+            Map<String, TaskItemResult> results;
+            try {
+                results = messageIds.isEmpty() ? Map.of() : taskRuntime.takeTaskItemResults(taskId, messageIds);
+            } catch (RuntimeException failure) {
+                // The destructive read may have committed. Only ordinary HTTP waiters retry observation.
+                batch.unconfirmed();
+                throw failure;
+            }
+            batch.deliverLocal(results);
             if (started != 0) TaskRpcStageEvent.batch(started, "RESULT_PROBE", messageIds.size(),
                     (int) results.values().stream().filter(java.util.Objects::nonNull).count(), false);
             for (TaskRpcWaitRegistry.ProbeRequest request : requests) {

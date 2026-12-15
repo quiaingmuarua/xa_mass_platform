@@ -1,6 +1,7 @@
 package com.xa.mass.shortsse;
 
 import com.xa.mass.kernel.delivery.ResultContextCodec;
+import com.xa.mass.server.task.call.TaskRpcCallService.Observation;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -57,15 +58,20 @@ public final class ShortSseSessions implements ExecutionStreamIngress, AutoClose
     }
 
     synchronized void register(Session session) {
-        register(session, null);
+        register(session, null, null);
     }
 
     synchronized void register(Session session, Map<String, Object> privateInput) {
+        register(session, privateInput, null);
+    }
+
+    synchronized void register(Session session, Map<String, Object> privateInput, Observation observation) {
         if (calls.containsKey(session.callId)) throw new ResponseStatusException(HttpStatus.CONFLICT);
         if (reservations.size() >= maxActiveSessions) {
             rejectedSessions++;
             throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS);
         }
+        session.observation = observation;
         session.privateInput = privateInput;
         session.messages = privateInput != null;
         if (session.messages) session.deadline = session.started + TimeUnit.SECONDS.toNanos(5);
@@ -159,6 +165,8 @@ public final class ShortSseSessions implements ExecutionStreamIngress, AutoClose
         private String workerId, failure;
         private boolean messages, finished, interruptedWrite;
         private Receipt receipt;
+        private Observation observation;
+        private Runnable pendingResult;
         private String sealedDigest;
 
         @Override public boolean sealReceipt(long lastSeq, long size, String sha256) {
@@ -244,13 +252,31 @@ public final class ShortSseSessions implements ExecutionStreamIngress, AutoClose
             cleanup.run();
         }
 
+        void onResult(Runnable deliver) {
+            synchronized (ShortSseSessions.this) {
+                if (finished) return;
+                pendingResult = deliver;
+                ShortSseSessions.this.notifyAll();
+            }
+        }
+
         /** Counts the frame as pending until the HTTP write has actually flushed. */
         Data next() throws InterruptedException {
-            synchronized (ShortSseSessions.this) {
-                while (!finished && pending.isEmpty() && !allWritten()) ShortSseSessions.this.wait();
-                Data next = pending.pollFirst();
-                if (next != null) writing = next.charge();
-                return next;
+            while (true) {
+                Runnable deliver;
+                synchronized (ShortSseSessions.this) {
+                    while (!finished && pendingResult == null && pending.isEmpty() && !allWritten()) {
+                        ShortSseSessions.this.wait();
+                    }
+                    deliver = pendingResult;
+                    if (deliver == null) {
+                        Data next = pending.pollFirst();
+                        if (next != null) writing = next.charge();
+                        return next;
+                    }
+                    pendingResult = null;
+                }
+                deliver.run();
             }
         }
 
@@ -318,6 +344,7 @@ public final class ShortSseSessions implements ExecutionStreamIngress, AutoClose
             calls.remove(callId, this);
             tokens.remove(token, this);
             privateInput = null;
+            pendingResult = null;
             pending.clear();
             // A blocked write retains its frame until the writer actually exits.
             queued -= charge - writing;
@@ -325,7 +352,10 @@ public final class ShortSseSessions implements ExecutionStreamIngress, AutoClose
             ShortSseSessions.this.notifyAll();
             Control bound = control;
             control = null;
+            Observation registration = observation;
+            observation = null;
             return () -> {
+                if (registration != null) registration.close();
                 // The servlet executor may reuse a writer thread once the response returns.
                 synchronized (ShortSseSessions.this) {
                     if (reason != null && writing != 0 && writer != null && writer != Thread.currentThread()) {
