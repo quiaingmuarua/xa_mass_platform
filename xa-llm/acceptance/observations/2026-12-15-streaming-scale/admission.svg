@@ -1,0 +1,94 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="888" viewBox="0 0 1100 888" role="img">
+<title>Admission and successful execution</title><rect width="100%" height="100%" fill="#f8fafc"/>
+<g font-family="Segoe UI, Arial, sans-serif" fill="#172E46">
+<text x="36.0" y="35.0" font-size="13" fill="#007766" text-anchor="start" font-weight="600">XA LLM    /    SHORT-STREAM-V1</text>
+<text x="36.0" y="75.0" font-size="29" fill="#172E46" text-anchor="start" font-weight="600">Admission and successful execution</text>
+<text x="36.0" y="104.0" font-size="16" fill="#4C6176" text-anchor="start" font-weight="400">64 Workers, 32 candidates. A0 uses 200 HTTP threads. A1–A4 use 640.</text>
+<line x1="36.0" y1="136.0" x2="66.0" y2="136.0" stroke="#185FC2" stroke-width="3"/>
+<text x="76.0" y="141.0" font-size="15" fill="#185FC2" text-anchor="start" font-weight="600">500 offers/s</text>
+<line x1="256.0" y1="136.0" x2="286.0" y2="136.0" stroke="#007766" stroke-width="3"/>
+<text x="296.0" y="141.0" font-size="15" fill="#007766" text-anchor="start" font-weight="600">1,000 offers/s</text>
+<text x="36.0" y="177.0" font-size="16" fill="#172E46" text-anchor="start" font-weight="600">Verified completions / second</text>
+<line x1="96.0" y1="370.0" x2="1050.0" y2="370.0" stroke="#dce5ee" stroke-width="1"/>
+<text x="83.0" y="375.0" font-size="13" fill="#4C6176" text-anchor="end" font-weight="400">0</text>
+<line x1="96.0" y1="325.0" x2="1050.0" y2="325.0" stroke="#dce5ee" stroke-width="1"/>
+<text x="83.0" y="330.0" font-size="13" fill="#4C6176" text-anchor="end" font-weight="400">87.5</text>
+<line x1="96.0" y1="280.0" x2="1050.0" y2="280.0" stroke="#dce5ee" stroke-width="1"/>
+<text x="83.0" y="285.0" font-size="13" fill="#4C6176" text-anchor="end" font-weight="400">175</text>
+<line x1="96.0" y1="235.0" x2="1050.0" y2="235.0" stroke="#dce5ee" stroke-width="1"/>
+<text x="83.0" y="240.0" font-size="13" fill="#4C6176" text-anchor="end" font-weight="400">262.5</text>
+<line x1="96.0" y1="190.0" x2="1050.0" y2="190.0" stroke="#dce5ee" stroke-width="1"/>
+<text x="83.0" y="195.0" font-size="13" fill="#4C6176" text-anchor="end" font-weight="400">350</text>
+<circle cx="124.0" cy="208.8" r="5.5" fill="#185FC2" stroke="white" stroke-width="1.3"><title>A0 @ 500: 313.53</title></circle>
+<line x1="124.0" y1="208.8" x2="348.5" y2="209.2" stroke="#185FC2" stroke-width="2.5"/>
+<circle cx="348.5" cy="209.2" r="5.5" fill="#185FC2" stroke="white" stroke-width="1.3"><title>A1 @ 500: 312.60</title></circle>
+<circle cx="1022.0" cy="230.0" r="5.5" fill="#185FC2" stroke="white" stroke-width="1.3"><title>A4 @ 500: 272.27</title></circle>
+<circle cx="124.0" cy="220.7" r="5.5" fill="#007766" stroke="white" stroke-width="1.3"><title>A0 @ 1000: 290.27</title></circle>
+<line x1="124.0" y1="220.7" x2="348.5" y2="214.1" stroke="#007766" stroke-width="2.5"/>
+<circle cx="348.5" cy="214.1" r="5.5" fill="#007766" stroke="white" stroke-width="1.3"><title>A1 @ 1000: 303.17</title></circle>
+<line x1="348.5" y1="214.1" x2="573.0" y2="207.6" stroke="#007766" stroke-width="2.5"/>
+<circle cx="573.0" cy="207.6" r="5.5" fill="#007766" stroke="white" stroke-width="1.3"><title>A2 @ 1000: 315.80</title></circle>
+<line x1="573.0" y1="207.6" x2="797.5" y2="236.6" stroke="#007766" stroke-width="2.5"/>
+<circle cx="797.5" cy="236.6" r="5.5" fill="#007766" stroke="white" stroke-width="1.3"><title>A3 @ 1000: 259.30</title></circle>
+<line x1="797.5" y1="236.6" x2="1022.0" y2="239.8" stroke="#007766" stroke-width="2.5"/>
+<circle cx="1022.0" cy="239.8" r="5.5" fill="#007766" stroke="white" stroke-width="1.3"><title>A4 @ 1000: 253.10</title></circle>
+<text x="36.0" y="416.0" font-size="16" fill="#172E46" text-anchor="start" font-weight="600">Rejected offers (%)</text>
+<line x1="96.0" y1="564.0" x2="1050.0" y2="564.0" stroke="#dce5ee" stroke-width="1"/>
+<text x="83.0" y="569.0" font-size="13" fill="#4C6176" text-anchor="end" font-weight="400">0</text>
+<line x1="96.0" y1="530.2" x2="1050.0" y2="530.2" stroke="#dce5ee" stroke-width="1"/>
+<text x="83.0" y="535.2" font-size="13" fill="#4C6176" text-anchor="end" font-weight="400">25</text>
+<line x1="96.0" y1="496.5" x2="1050.0" y2="496.5" stroke="#dce5ee" stroke-width="1"/>
+<text x="83.0" y="501.5" font-size="13" fill="#4C6176" text-anchor="end" font-weight="400">50</text>
+<line x1="96.0" y1="462.8" x2="1050.0" y2="462.8" stroke="#dce5ee" stroke-width="1"/>
+<text x="83.0" y="467.8" font-size="13" fill="#4C6176" text-anchor="end" font-weight="400">75</text>
+<line x1="96.0" y1="429.0" x2="1050.0" y2="429.0" stroke="#dce5ee" stroke-width="1"/>
+<text x="83.0" y="434.0" font-size="13" fill="#4C6176" text-anchor="end" font-weight="400">100</text>
+<circle cx="124.0" cy="513.7" r="5.5" fill="#185FC2" stroke="white" stroke-width="1.3"><title>A0 @ 500: 37.28</title></circle>
+<line x1="124.0" y1="513.7" x2="348.5" y2="513.4" stroke="#185FC2" stroke-width="2.5"/>
+<circle cx="348.5" cy="513.4" r="5.5" fill="#185FC2" stroke="white" stroke-width="1.3"><title>A1 @ 500: 37.45</title></circle>
+<circle cx="1022.0" cy="526.1" r="5.5" fill="#185FC2" stroke="white" stroke-width="1.3"><title>A4 @ 500: 28.07</title></circle>
+<circle cx="124.0" cy="468.3" r="5.5" fill="#007766" stroke="white" stroke-width="1.3"><title>A0 @ 1000: 70.91</title></circle>
+<line x1="124.0" y1="468.3" x2="348.5" y2="470.0" stroke="#007766" stroke-width="2.5"/>
+<circle cx="348.5" cy="470.0" r="5.5" fill="#007766" stroke="white" stroke-width="1.3"><title>A1 @ 1000: 69.64</title></circle>
+<line x1="348.5" y1="470.0" x2="573.0" y2="473.3" stroke="#007766" stroke-width="2.5"/>
+<circle cx="573.0" cy="473.3" r="5.5" fill="#007766" stroke="white" stroke-width="1.3"><title>A2 @ 1000: 67.19</title></circle>
+<line x1="573.0" y1="473.3" x2="797.5" y2="469.6" stroke="#007766" stroke-width="2.5"/>
+<circle cx="797.5" cy="469.6" r="5.5" fill="#007766" stroke="white" stroke-width="1.3"><title>A3 @ 1000: 69.90</title></circle>
+<line x1="797.5" y1="469.6" x2="1022.0" y2="475.3" stroke="#007766" stroke-width="2.5"/>
+<circle cx="1022.0" cy="475.3" r="5.5" fill="#007766" stroke="white" stroke-width="1.3"><title>A4 @ 1000: 65.72</title></circle>
+<text x="36.0" y="610.0" font-size="16" fill="#172E46" text-anchor="start" font-weight="600">p99 of successful calls (ms)</text>
+<line x1="96.0" y1="778.0" x2="1050.0" y2="778.0" stroke="#dce5ee" stroke-width="1"/>
+<text x="83.0" y="783.0" font-size="13" fill="#4C6176" text-anchor="end" font-weight="400">0</text>
+<line x1="96.0" y1="739.2" x2="1050.0" y2="739.2" stroke="#dce5ee" stroke-width="1"/>
+<text x="83.0" y="744.2" font-size="13" fill="#4C6176" text-anchor="end" font-weight="400">1250</text>
+<line x1="96.0" y1="700.5" x2="1050.0" y2="700.5" stroke="#dce5ee" stroke-width="1"/>
+<text x="83.0" y="705.5" font-size="13" fill="#4C6176" text-anchor="end" font-weight="400">2500</text>
+<line x1="96.0" y1="661.8" x2="1050.0" y2="661.8" stroke="#dce5ee" stroke-width="1"/>
+<text x="83.0" y="666.8" font-size="13" fill="#4C6176" text-anchor="end" font-weight="400">3750</text>
+<line x1="96.0" y1="623.0" x2="1050.0" y2="623.0" stroke="#dce5ee" stroke-width="1"/>
+<text x="83.0" y="628.0" font-size="13" fill="#4C6176" text-anchor="end" font-weight="400">5000</text>
+<circle cx="124.0" cy="754.8" r="5.5" fill="#185FC2" stroke="white" stroke-width="1.3"><title>A0 @ 500: 748.70</title></circle>
+<line x1="124.0" y1="754.8" x2="348.5" y2="754.9" stroke="#185FC2" stroke-width="2.5"/>
+<circle cx="348.5" cy="754.9" r="5.5" fill="#185FC2" stroke="white" stroke-width="1.3"><title>A1 @ 500: 744.53</title></circle>
+<circle cx="1022.0" cy="640.6" r="5.5" fill="#185FC2" stroke="white" stroke-width="1.3"><title>A4 @ 500: 4432.92</title></circle>
+<circle cx="124.0" cy="749.4" r="5.5" fill="#007766" stroke="white" stroke-width="1.3"><title>A0 @ 1000: 922.76</title></circle>
+<line x1="124.0" y1="749.4" x2="348.5" y2="753.6" stroke="#007766" stroke-width="2.5"/>
+<circle cx="348.5" cy="753.6" r="5.5" fill="#007766" stroke="white" stroke-width="1.3"><title>A1 @ 1000: 788.15</title></circle>
+<line x1="348.5" y1="753.6" x2="573.0" y2="749.9" stroke="#007766" stroke-width="2.5"/>
+<circle cx="573.0" cy="749.9" r="5.5" fill="#007766" stroke="white" stroke-width="1.3"><title>A2 @ 1000: 905.37</title></circle>
+<line x1="573.0" y1="749.9" x2="797.5" y2="719.4" stroke="#007766" stroke-width="2.5"/>
+<circle cx="797.5" cy="719.4" r="5.5" fill="#007766" stroke="white" stroke-width="1.3"><title>A3 @ 1000: 1889.68</title></circle>
+<line x1="797.5" y1="719.4" x2="1022.0" y2="709.3" stroke="#007766" stroke-width="2.5"/>
+<circle cx="1022.0" cy="709.3" r="5.5" fill="#007766" stroke="white" stroke-width="1.3"><title>A4 @ 1000: 2215.54</title></circle>
+<text x="124.0" y="803.0" font-size="14" fill="#172E46" text-anchor="middle" font-weight="600">A0</text>
+<text x="124.0" y="825.0" font-size="14" fill="#4C6176" text-anchor="middle" font-weight="400">64 sessions</text>
+<text x="348.5" y="803.0" font-size="14" fill="#172E46" text-anchor="middle" font-weight="600">A1</text>
+<text x="348.5" y="825.0" font-size="14" fill="#4C6176" text-anchor="middle" font-weight="400">64 sessions</text>
+<text x="573.0" y="803.0" font-size="14" fill="#172E46" text-anchor="middle" font-weight="600">A2</text>
+<text x="573.0" y="825.0" font-size="14" fill="#4C6176" text-anchor="middle" font-weight="400">128 sessions</text>
+<text x="797.5" y="803.0" font-size="14" fill="#172E46" text-anchor="middle" font-weight="600">A3</text>
+<text x="797.5" y="825.0" font-size="14" fill="#4C6176" text-anchor="middle" font-weight="400">256 sessions</text>
+<text x="1022.0" y="803.0" font-size="14" fill="#172E46" text-anchor="middle" font-weight="600">A4</text>
+<text x="1022.0" y="825.0" font-size="14" fill="#4C6176" text-anchor="middle" font-weight="400">512 sessions</text>
+<text x="36.0" y="864.0" font-size="13" fill="#4C6176" text-anchor="start" font-weight="400">Local source scan • one window per point • invalid measurements omitted</text>
+</g></svg>

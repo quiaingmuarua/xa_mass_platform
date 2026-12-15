@@ -1,0 +1,249 @@
+{
+  "contract": {
+    "version": "scale-v1",
+    "harness": {
+      "challenge.py": "37ee83ca1d78612041dec5c87de516f26a0ce422d3b4092b178468bcdc989965",
+      "challenge_metrics.py": "881ca1e1d6ca24841e50c89da0fa7dd2acc0c9e0e82e7dda4754b1b9ee8b7365",
+      "challenge_report.py": "bbf29014870be3ec102791e8aa13de10b1c0059458313efd906dbf01f8370109",
+      "history.py": "b1dbf5ed2e880d654a21dac4ef39444da1814d277ac2b4cbd5335ff58c76ec3d",
+      "matrix.py": "04d1a2a8ddbc3745bd1c439ac9357563ab2732413879d4e6c3bc410037536a50",
+      "measurement.py": "204b40023aa272f2bdfe13af7025c1d0f663154a5787e5fdecbee235f8728cd9",
+      "provider.py": "e93dc54ccafee81f25a3f45165acf38f3f7641bc3c94aa52e44a889c42ca4bd0",
+      "publication.py": "369e3e90d405441c5bc3cebedc3b2952c0157690171b82d6a5b593bf2d7a04bb",
+      "report.py": "c4c5bbd7cbe5e3b30c3df1d15e541d4056bc7b00511bf1f85f6e4c3a4797a3ba",
+      "scale.py": "a85d60e4a2bf8a285b2ca51bdc66ea226097fba7a697298abb0004df8e5c5c14",
+      "source.py": "2c6c0397dbc78802c01465c804f16eed6cbd1b13b0066d894ba7d59fc806812f",
+      "stage_report.py": "aea6f8c5a2aca228ad861350f0b69ef1fb2f5b1588c9547fd834fd5d425adb43",
+      "stream_load.py": "3a23ad20b4eb7d6a54aa7d9f16fc76aafb4a49dcc141b2e668223711586c3a43",
+      "workload.py": "fc384999ddf123131e784e668b5f73e06c39044032c5c6124347f2978596ac7b",
+      "world.py": "789c30525c269afab5ef051b6a5a619b116d067b5b59791b160dea49e36516c3",
+      "__init__.py": "f13778557d2bcc9d6e43a30f4c19ceef1c83e230c8a7a6efa6105e87de910ed8"
+    },
+    "profile": {
+      "inputKiB": 1,
+      "firstMs": 1,
+      "durationMs": 8,
+      "hz": 250,
+      "size": 64,
+      "count": 2
+    },
+    "source": "eaded087fd0edcc09816f4283effeb07c1ed2d8e",
+    "inputs": {
+      "runtime": {
+        "version": "4.23.0",
+        "gitCommit": "eaded087fd0edcc09816f4283effeb07c1ed2d8e",
+        "archiveSha256": "202260dac4e6c7c860154f8462deba6397331a5d25ae4034bb72c5cf13420f8c",
+        "serverJarSha256": "8dee7294742ce8ae063775d016659bc078a65d62ebd2906263e69bcab3f0f344"
+      },
+      "sdk": {
+        "archiveSha256": "7f04a58c523ef0cc011cb8f6bb9bd864c950080182880a2616ef2fb4199238a5",
+        "gitCommit": "eaded087fd0edcc09816f4283effeb07c1ed2d8e",
+        "version": "4.23.0"
+      },
+      "sdkJars": {
+        "xa-mass-java-worker": "9eafb3c7544e95ae3e8addf0c51d14776f91bdfac2ecb727060daf1ebbfc3673",
+        "xa-mass-worker-core": "f5e19ac9899647f4df33cbff1dcd29c401d1ee831b18a8c31820c5b0303e7811",
+        "xa-mass-worker-delivery-contract": "888b5479eaa39bf46aff5840b4e7bd1378994ce3fa2913d2b4163bf05fa2107a"
+      },
+      "gateway": {
+        "staging_ingress/__init__.py": "4f0f3c437cf04a20652954898197f84a01dd8581d4d78993f9c689386142c943",
+        "staging_ingress/gateway.py": "351d34b06b65a89e6562941f834e46880025101bfb516f083b38bc4b35cec83c",
+        "staging_ingress/renderer.py": "aa2bd9e3b4d018d238a825622b44db626e77606dde808e1471c429517227a392"
+      },
+      "hostJarSha256": "79a3e6ec9ab33a29da6d802b600f5d04a0f4bd1e0eb7c4881d2f3b1525bada1e",
+      "simulatorSha256": "145f565fbfa93624e0104b465ec61f88a9ba82e7a0783aaed87efd7f58796bfa"
+    },
+    "matrix": {
+      "A0": {
+        "sessions": 64,
+        "tomcat": 200,
+        "workers": 64,
+        "hosts": 2,
+        "candidates": 32,
+        "batch": 100
+      },
+      "A1": {
+        "sessions": 64,
+        "tomcat": 640,
+        "workers": 64,
+        "hosts": 2,
+        "candidates": 32,
+        "batch": 100
+      },
+      "A2": {
+        "sessions": 128,
+        "tomcat": 640,
+        "workers": 64,
+        "hosts": 2,
+        "candidates": 32,
+        "batch": 100
+      },
+      "A3": {
+        "sessions": 256,
+        "tomcat": 640,
+        "workers": 64,
+        "hosts": 2,
+        "candidates": 32,
+        "batch": 100
+      },
+      "A4": {
+        "sessions": 512,
+        "tomcat": 640,
+        "workers": 64,
+        "hosts": 2,
+        "candidates": 32,
+        "batch": 100
+      },
+      "B1": {
+        "sessions": 512,
+        "tomcat": 640,
+        "workers": 64,
+        "hosts": 2,
+        "candidates": 64,
+        "batch": 100
+      },
+      "B2": {
+        "sessions": 512,
+        "tomcat": 640,
+        "workers": 128,
+        "hosts": 2,
+        "candidates": 64,
+        "batch": 100
+      },
+      "B3": {
+        "sessions": 512,
+        "tomcat": 640,
+        "workers": 128,
+        "hosts": 2,
+        "candidates": 128,
+        "batch": 100
+      },
+      "B4": {
+        "sessions": 512,
+        "tomcat": 640,
+        "workers": 256,
+        "hosts": 2,
+        "candidates": 128,
+        "batch": 100
+      },
+      "B5": {
+        "sessions": 512,
+        "tomcat": 640,
+        "workers": 256,
+        "hosts": 2,
+        "candidates": 256,
+        "batch": 100
+      },
+      "B6": {
+        "sessions": 512,
+        "tomcat": 640,
+        "workers": 256,
+        "hosts": 8,
+        "candidates": 256,
+        "batch": 100
+      },
+      "B7": {
+        "sessions": 512,
+        "tomcat": 640,
+        "workers": 512,
+        "hosts": 8,
+        "candidates": 256,
+        "batch": 100
+      },
+      "B8": {
+        "sessions": 512,
+        "tomcat": 640,
+        "workers": 512,
+        "hosts": 8,
+        "candidates": 512,
+        "batch": 100
+      },
+      "B9": {
+        "sessions": 512,
+        "tomcat": 640,
+        "workers": 1024,
+        "hosts": 8,
+        "candidates": 512,
+        "batch": 100
+      },
+      "B10": {
+        "sessions": 512,
+        "tomcat": 640,
+        "workers": 1024,
+        "hosts": 8,
+        "candidates": 1000,
+        "batch": 100
+      },
+      "C1": {
+        "sessions": 512,
+        "tomcat": 640,
+        "workers": 256,
+        "hosts": 2,
+        "candidates": 256,
+        "batch": 1000
+      },
+      "C3": {
+        "sessions": 512,
+        "tomcat": 640,
+        "workers": 1024,
+        "hosts": 8,
+        "candidates": 1000,
+        "batch": 1000
+      }
+    },
+    "machine": {
+      "cpu": "12th Gen Intel(R) Core(TM) i7-12700H",
+      "affinity": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15
+      ],
+      "limits": {
+        "cpu.max": "max 100000",
+        "memory.max": "max",
+        "pids.max": "max"
+      },
+      "nofile": [
+        10240,
+        1048576
+      ],
+      "image": "sha256:c0a0a2a0551f7339f9509d1f9d80296b5486e2d86d1265ae29bec790f1ab4701",
+      "java": "openjdk 21.0.13.1 2026-11-17",
+      "python": "3.12.16"
+    },
+    "ingress": {
+      "admin_requests_per_second": 4000,
+      "admin_request_burst": 4000,
+      "worker_connection_limit": 1536,
+      "worker_total_connection_limit": 2048,
+      "worker_connections": 8192,
+      "worker_requests_per_second": 1000,
+      "worker_request_burst": 2048
+    },
+    "generators": 8,
+    "inFlight": 2048,
+    "seconds": 30,
+    "warmup": 15,
+    "idleSeconds": 30
+  },
+  "digest": "2f228287f9ac0d579b6059eb876fd6a5c7e00a41040ff4d391416d120cb14fa5",
+  "phase": "full",
+  "availableMemory": 19511005184,
+  "nproc": [
+    79969,
+    79969
+  ]
+}

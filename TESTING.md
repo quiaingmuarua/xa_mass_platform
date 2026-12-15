@@ -20,6 +20,7 @@ before concluding that performance or recovery held steady.
 | Model workload outcomes | [XA LLM Hourly](xa-llm/acceptance/README.md#quality-and-cost) independently records natural dispatch, task correctness, reference cost and cache usage. Only controlled evaluation runs in Proof CI. |
 | Messages streaming capacity | [Local release-pair experiment](xa-llm/acceptance/capacity/README.md) for calibrated application-level throughput, contention and resource attribution. Select Chat Provider for deterministic fixture checks. |
 | Fixed streaming arrival rates | [Streaming Performance](xa-llm/acceptance/capacity/README.md#fixed-rate-challenge) rebuilds main for an independent Nightly. Check per-rate validity, verified completions and the arrival cohort before comparing runs. Only deterministic checks run in PRs. |
+| Scaling application sessions and Worker supply | [Local XA LLM sweep](xa-llm/acceptance/capacity/README.md#scale-exploration) uses verified source inputs and fresh confirmation runs. Keep the fixed Nightly and real model evaluation separate. |
 
 Proof CI selects jobs by the change. The candidate producers identify the bytes
 their consumers must use, Proof Gate checks their results, and Release promotion

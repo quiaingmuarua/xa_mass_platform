@@ -395,6 +395,14 @@ invalid measurement with a complete report are observations. Correlation errors,
 the matrix or cleanup, and missing evidence fail the workflow. Chat Provider runs only deterministic
 checks for the generator, report and source contract. Performance results have no PR or Release gate.
 
+The manual [scale exploration](../../xa-llm/acceptance/capacity/README.md#scale-exploration)
+uses source archives and a single RPC channel in each fresh scope. Verify the complete
+Worker set across bounded samples, idle cost, per-window participation, session
+release, origin work, receipts and recovery independently. Its single sweep only
+selects configurations for fresh repetitions. JVM and Boot tests own reservation
+limits and binding, Frontend owns configuration display, and Chat Provider checks
+the deterministic harness rules. The extended loads never run as part of PR CI.
+
 - **Worker admission.** The standalone Host uses a supply-only XA Mass user in an isolated
   `chat-workers` Provider Group. Verify HTTPS Prepare and same-origin WSS, denied Consumer
   registration, denied model use by the supplier, rejection of foreign Worker ownership, and

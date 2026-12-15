@@ -106,6 +106,12 @@ Messages API creation no longer exposes directed sending. Matching owns the
 Server initializes host Groups and validates module dependencies before Adapter
 startup. Project bindings create no Tasks. Chat prepares its service-owned RPC channel on the first authorized turn.
 The [XA LLM workspace](../xa-llm/README.md#console-workspace) reads the configured model targets before any turn via `GET /api/v1/llm/configuration` with Chat access and `runtime.view`.
+Boot strictly binds `xa.mass.scenarios.llm.max-active-sessions` (1–2,048, default 64)
+when XA LLM is enabled. Each Runtime owns its admission limit independently of
+the refill and Worker configuration. JSON and SSE share the
+[application reservation lifecycle](../xa-llm/README.md#shared-model-capacity).
+The synchronous writer also occupies an HTTP thread. Raising the application
+limit alone leaves the connector and buffer settings unchanged.
 Messages and Batch Checks create finite business Tasks, and
 the Runtime Tasks workbench prepares raw RPC channels through Server, which assigns
 their Task IDs. Scenarios consume the current Project snapshot. Registering and

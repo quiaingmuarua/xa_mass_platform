@@ -69,6 +69,8 @@ def deployment(w):
             "idle",
             "idleTotals",
             "probes",
+            "checks",
+            "coldTimeout",
             "properties",
             "cleanup",
             "monitorDisabled",
@@ -116,6 +118,14 @@ def publish(directory, state):
     best = max((g["target"] for g in groups if g["stable"]), default=None)
     summary = dict(
         schemaVersion=1,
+        coldTimeouts=[
+            dict(point=w["point"], phase=w["phase"], rep=w["rep"]) for w in worlds if w.get("coldTimeout")
+        ],
+        priorInterruptions=(
+            json.loads((directory / "interruptions.json").read_text())
+            if (directory / "interruptions.json").exists()
+            else []
+        ),
         source=json.loads((directory / "environment.json").read_text())["commit"],
         complete=complete,
         ceilings=state["ceiling"],
@@ -134,6 +144,8 @@ def publish(directory, state):
         "",
         f"Source {summary['source']} · complete {complete}",
         f"Highest stable confirmed rate {best or 'unobserved'}/s. See reconciliation.json for idle resources and recovery.",
+        f"Earlier interrupted environments: {len(summary['priorInterruptions'])}. "
+        f"Additional cold timeouts: {len(summary['coldTimeouts'])}. Window scores never certify cold-start health.",
         "Each scan row is one observation. Confirmation rows use medians of at least two valid repetitions.",
         "",
         "|Phase|Point|Target/s|Valid|Verified/s|p99 ms|Refused %|Workers used|CPU ms/success|Redis/success|Stable|",

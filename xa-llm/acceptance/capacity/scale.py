@@ -1,11 +1,13 @@
 """Manual scale sweep on one verified source build. No public endpoints or profile changes."""
 
+from collections import Counter
 from contextlib import ExitStack
 import hashlib
 import json
 from pathlib import Path
 import re
 import resource
+import subprocess
 import tempfile
 import time
 from types import SimpleNamespace
@@ -146,6 +148,43 @@ def sample(text):
     return samples
 
 
+def startup_failure(host, progress, began):
+    """Only after timeout, record state counts for the owned JVM. Never retain a raw dump."""
+    progress["seconds"] = time.monotonic() - began
+    process = host.processes[0]
+    try:
+        rows = json.loads(host.status.read_text())["replicas"]
+        progress["states"] = dict(Counter(r["state"] for r in rows))
+        if process.poll() is not None:
+            return
+        progress["resources"] = measurement.perf.process_sample(process.pid)
+        result = subprocess.run(["jcmd", str(process.pid), "Thread.print"], capture_output=True, timeout=12)
+        if result.returncode == 0:
+            # Aggregate only JVM states and the first SDK/application method on scheduler carriers.
+            dump = result.stdout.decode(errors="replace")
+            progress["threadStates"] = dict(Counter(re.findall(r"java.lang.Thread.State: (\w+)", dump)))
+            carriers = re.findall(r'^"ForkJoinPool-[^\n]+\n.*?(?=\n\n)', dump, re.M | re.S)
+            methods = [re.search(r"at ((?:com\.xa\.mass\.|okhttp3\.)[\w.$]+)\(", c) for c in carriers]
+            progress["carrierMethods"] = dict(Counter(m[1] if m else "noApplicationFrame" for m in methods))
+        # Java 21 Thread.print omits unmounted virtual threads. Only retain method histograms.
+        with tempfile.TemporaryDirectory(dir=host.dir) as tmp:
+            path = Path(tmp) / "threads.json"
+            cmd = ["jcmd", str(process.pid), "Thread.dump_to_file", "-format=json", str(path)]
+            if subprocess.run(cmd, capture_output=True, timeout=12).returncode == 0:
+                groups = json.loads(path.read_text())["threadDump"]["threadContainers"]
+                counts = Counter()
+                for group in groups:
+                    for thread in group["threads"]:
+                        for frame in thread.get("stack", []):
+                            first = re.search(r"(?:com\.xa\.mass\.|okhttp3\.)[\w.$]+", frame)
+                            if first:
+                                counts[first[0]] += 1
+                                break
+                progress["applicationMethods"] = dict(counts.most_common(15))
+    except (OSError, KeyError, ValueError, subprocess.SubprocessError):
+        progress["observationIncomplete"] = True
+
+
 def quiescent(w):
     # Only inspect the new tail. A sample after the final HTTP close covers asynchronous writer exit.
     offset = w.log.stat().st_size
@@ -215,6 +254,57 @@ def record(w, path, identity, rate, ceiling):
     return challenge.record(w, path, label, identity["rep"], rate, 15, 30, ceiling, observe=observe)
 
 
+def probe(w, identity, *, cold=False):
+    """Probe with new synthetic inputs during recovery. Keep every failed pair outside scores."""
+    began = time.monotonic()
+    observation = dict(step=identity["step"], attempts=[])
+    identity.setdefault("checks", []).append(observation)
+    for offset in (1, 10, 25, 50, 80, 110):
+        time.sleep(max(0, began + offset - time.monotonic()))
+        if time.monotonic() - began >= 120:
+            break
+        batch = w.batch(
+            [challenge.matrix.closed(1, SHORT_STREAM, group=m, model=m, once=True) for m in (A, B)], 0, 1
+        )
+        proof = report.reconcile(*batch[:3], w.workers, w.topology)
+        qualified = w.qualified()
+        pair = {
+            r["model"]: dict(
+                outcome=r["outcome"],
+                binding=bool(r.get("worker")),
+                reachedOrigin=r["cid"] in batch[1],
+                elapsed=r["end"] - r["start"],
+            )
+            for r in batch[0]
+        }
+        observation["attempts"].append(
+            dict(after=time.monotonic() - began, qualified=qualified, models=pair, evidence=proof)
+        )
+        check(not proof["errors"] and set(pair) == {A, B}, "Invalid recovery evidence")
+        if proof["complete"] == 2 and qualified and time.monotonic() - began <= 120:
+            return proof
+        print("probe", identity["point"], identity["step"], offset, pair, flush=True)
+        if (
+            cold
+            and qualified
+            and all(
+                r["outcome"] == "complete"
+                or (
+                    r["outcome"] == "http_504"
+                    and r.get("mid")
+                    and not r.get("worker")
+                    and r["cid"] not in batch[1]
+                )
+                for r in batch[0]
+            )
+        ):
+            # A cold binding timeout is an observation, never a successful pair.
+            # Separate a sparse startup observation from the post-load recovery gate.
+            identity["coldTimeout"] = True
+            return proof
+    raise TimeoutError("No healthy model pair in the recovery window")
+
+
 def calibrate(w, directory, identity):
     n = len(w.topology)
     ceiling = 0
@@ -228,7 +318,7 @@ def calibrate(w, directory, identity):
         name = "sdk" if sdk else "light"
         test = challenge.record(w, directory, f"{name}-control-{n}", 1, 25, 2, 10, ceiling, sdk=sdk)
         check(test["metrics"]["complete"] > 0, "Missing client control")
-    identity["controlProbe"] = challenge.recover(w)
+    identity["controlProbe"] = probe(w, identity)
     return ceiling
 
 
@@ -245,7 +335,7 @@ def experiment(kit, directory, point, phase, rep, rates, state):
         try:
             w = World(stack, Path(tmp), kit.runtime, kit, directory, topology(cfg), False, False, identity)
             identity["step"] = "precheck"
-            identity["precheck"] = challenge.recover(w)
+            identity["precheck"] = probe(w, identity, cold=True)
             w.measure()
             n = cfg["hosts"]
             if n not in state["ceiling"]:
@@ -264,7 +354,7 @@ def experiment(kit, directory, point, phase, rep, rates, state):
                 result = record(w, directory, identity, rate, state["ceiling"][n])
                 identity["step"] = f"recover-{rate}"
                 stamp = time.monotonic()
-                proof = challenge.recover(w)
+                proof = probe(w, identity)
                 identity["probes"].append(dict(rate=rate, elapsed=time.monotonic() - stamp, **proof))
                 w.monitor.validate()
                 state["results"].append(result)
@@ -286,6 +376,11 @@ def fingerprint(obj):
 def contract(environment):
     return dict(
         version="scale-v1",
+        harness={
+            p.name: hashlib.sha256(p.read_bytes()).hexdigest()
+            for p in Path(__file__).parent.glob("*.py")
+            if p.name not in ("plot_scale.py", "scale_report.py")
+        },
         profile=PROFILES[SHORT_STREAM],
         source=environment["commit"],
         inputs=environment["releases"],
@@ -324,6 +419,112 @@ def load_scan(paths, signature):
     return list(found.values())
 
 
+def resume(previous, output, signature, state):
+    """Carry only complete, cleaned worlds. Leave the original interrupted output intact."""
+    from .publication import read, jsonl
+
+    data = read(previous / "scan.json")
+    check(
+        data["contract"] == signature and data["digest"] == fingerprint(data["results"]),
+        "Unrelated or damaged scan checkpoint",
+    )
+    points = {r["point"] for r in data["results"]}
+    attempts = read(previous / "worlds.json")
+    worlds = [w for w in attempts if w["point"] in points and w["phase"] == "scan"]
+    check(
+        len(worlds) == len(points)
+        and all(
+            w.get("cleanup")
+            and w["step"] == "complete"
+            and w["rates"] == scan(None)[w["point"]]
+            and w["settings"] == configuration(w["point"])
+            and w["monitorDisabled"]
+            and w["redis"]["complete"]
+            and not any(w["redis"]["hitCounts"].values())
+            for w in worlds
+        ),
+        "Unverified previous environment",
+    )
+    rows = data["results"]
+    check(
+        sorted((r["point"], r["target"]) for r in rows)
+        == sorted((p, r) for p in points for r in scan(None)[p]),
+        "Incomplete previous point",
+    )
+    carried = {(r["case"], r["repetition"]) for r in rows}
+    all_windows = list(jsonl(previous / "cases.jsonl"))
+    check([c for c in all_windows if (c["case"], c["repetition"]) in carried] == rows, "Changed window")
+    for n in {w["settings"]["hosts"] for w in worlds}:
+        controls = [
+            c
+            for c in all_windows
+            if c["case"].startswith(f"direct-{n}-") or c["case"] in (f"sdk-control-{n}", f"light-control-{n}")
+        ]
+        check(len(controls) >= 3 and all(c["status"] != "failed" for c in controls), "Missing calibration")
+        state["ceiling"][n] = max(
+            (c["target"] for c in controls if c["direct"] and c["status"] == "achieved"), default=0
+        )
+        carried.update((c["case"], c["repetition"]) for c in controls)
+    for line in all_windows:
+        if (line["case"], line["repetition"]) in carried:
+            report.append(output / "cases.jsonl", line)
+    for line in jsonl(previous / "timeline.jsonl"):
+        if (line["case"], line["rep"]) in carried:
+            report.append(output / "timeline.jsonl", line)
+    state["worlds"].extend(worlds)
+    state["results"].extend(rows)
+    return sorted(points)
+
+
+def resume_confirmations(previous, output, signature, selected, state):
+    """Re-select before reusing any completed independent repetitions."""
+    from .publication import read, jsonl
+
+    check(read(previous / "workload.json")["digest"] == signature, "Different confirmation inputs")
+    keep = set()
+    for w in read(previous / "worlds.json"):
+        if w["phase"] != "confirmation" or w["point"] not in selected or w["step"] != "complete":
+            continue
+        i = w["rep"] - 1
+        check(
+            i in range(3)
+            and w["rates"] == list(CONFIRM[i:] + CONFIRM[:i])
+            and w["settings"] == configuration(w["point"])
+            and w["cleanup"]
+            and w["monitorDisabled"]
+            and w["redis"]["positiveControl"]
+            and w["redis"]["complete"]
+            and not any(w["redis"]["hitCounts"].values())
+            and len(w["probes"]) == 4,
+            "Invalid prior confirmation",
+        )
+        state["worlds"].append(w)
+        keep.add((w["point"], w["rep"]))
+    rows = [
+        r
+        for r in jsonl(previous / "cases.jsonl")
+        if r.get("phase") == "confirmation" and (r["point"], r["repetition"]) in keep
+    ]
+    check(
+        sorted((r["point"], r["repetition"], r["target"]) for r in rows)
+        == sorted((p, i, rate) for p, i in keep for rate in CONFIRM),
+        "Missing confirmation windows",
+    )
+    identifiers = set()
+    for r in rows:
+        check(
+            not r["reconciliation"]["errors"] and r["settings"] == configuration(r["point"]),
+            "Unverified prior confirmation",
+        )
+        report.append(output / "cases.jsonl", r)
+        identifiers.add((r["case"], r["repetition"]))
+    for row in jsonl(previous / "timeline.jsonl"):
+        if (row["case"], row["rep"]) in identifiers:
+            report.append(output / "timeline.jsonl", row)
+    state["results"].extend(rows)
+    return keep
+
+
 def run(args, save):
     import psutil
 
@@ -355,10 +556,37 @@ def run(args, save):
             finally:
                 save(path / "worlds.json", state["worlds"])
 
+        carried = []
+        if args.scale_resume:
+            carried = resume(args.scale_resume, path, signature, state)
+            failed = json.loads((args.scale_resume / "worlds.json").read_text())
+            from .scale_report import deployment
+
+            prior = [deployment(w) for w in failed if w.get("failure")]
+            previous_interruptions = args.scale_resume / "interruptions.json"
+            if previous_interruptions.exists():
+                prior = json.loads(previous_interruptions.read_text()) + prior
+            save(path / "interruptions.json", prior)
+            save(
+                path / "resumed.json",
+                dict(
+                    points=carried,
+                    contract=signature,
+                    priorCalibration=json.loads((args.scale_resume / "environment.json").read_text())[
+                        "calibration"
+                    ],
+                ),
+            )
+            save(
+                path / "scan.json",
+                dict(contract=signature, digest=fingerprint(state["results"]), results=state["results"]),
+            )
         if args.scale_phase == "confirmation":
             state["results"] = load_scan(args.scale_scan, signature)
         else:
             for point, rates in scan(args.scale_phase).items():
+                if point in carried:
+                    continue
                 one(point, "scan", 1, rates)
                 save(
                     path / "scan.json",
@@ -368,8 +596,16 @@ def run(args, save):
             state["selected"] = choose(state["results"])
             save(path / "selection.json", state["selected"])
             check(state["selected"], "No valid selection")
+            completed = (
+                resume_confirmations(args.scale_resume, path, signature, state["selected"], state)
+                if args.scale_resume
+                else set()
+            )
+            save(path / "worlds.json", state["worlds"])
             for i in range(3):
                 for point in state["selected"]:
+                    if (point, i + 1) in completed:
+                        continue
                     one(point, "confirmation", i + 1, CONFIRM[i:] + CONFIRM[:i])
     from .scale_report import publish
 

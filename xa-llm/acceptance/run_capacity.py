@@ -188,6 +188,7 @@ def main():
     choice.add_argument("--suite", choices=["preflight", "smoke", "baseline", "challenge", "challenge-smoke", "scale"])
     parser.add_argument("--scale-phase", choices=["admission", "supply", "confirmation"])
     parser.add_argument("--scale-scan", type=Path, action="append", default=[])
+    parser.add_argument("--scale-resume", type=Path, help="Resume a stopped full scan into a fresh output")
     choice.add_argument("--case", choices=[c["name"] for c in matrix.plan()] + fixed)
     parser.add_argument(
         "--start-at",
@@ -201,7 +202,9 @@ def main():
             parser.error("Scale requires --source-dir and owns repetition selection")
         if (args.scale_phase == "confirmation") != bool(args.scale_scan):
             parser.error("Supply --scale-scan input(s) only for standalone confirmation")
-    elif args.scale_phase or args.scale_scan:
+        if args.scale_resume and args.scale_phase:
+            parser.error("--scale-resume applies to the full scale suite")
+    elif args.scale_phase or args.scale_scan or args.scale_resume:
         parser.error("Scale phase options require --suite scale")
     if args.start_at and args.suite != "baseline":
         parser.error("--start-at requires --suite baseline and a fresh output")

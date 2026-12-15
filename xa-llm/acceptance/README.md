@@ -20,6 +20,10 @@ The [fixed-rate challenge](capacity/README.md#fixed-rate-challenge) adds a light
 HTTP/SSE generator with an official SDK control. Use its independent source Nightly
 for the effect of code changes and the pinned release option for local reproduction.
 
+Use the [source-only scale experiment](capacity/README.md#scale-exploration)
+for admission, real WSS connection counts and supply comparisons. It runs
+locally with temporary credentials and controlled origins. It has no scheduled job.
+
 ## Shared capacity
 
 The existing standard Runtime command with `--reference-fixture --messages-fixture`

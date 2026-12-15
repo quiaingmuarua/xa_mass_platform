@@ -52,6 +52,11 @@ Host 通过公开的 `JavaWorker.createStreaming()` 为每个逻辑副本注册�
 
 ## 评估与小时报告
 
+改动准入时区分 Runtime 实例的会话额度、候选库存和真实 Worker 并行度。JSON 和 SSE 共用预约，
+HTTP 写入退出与 Worker 归还资源分别核验。[本地规模探索](acceptance/capacity/README.md#scale-exploration)
+用同一批源码制品做单变量对照。单轮扫描负责筛选，稳定结论只取独立复测。保留未覆盖的 ID 数、
+饱和、无效窗口和失败证据，不把隔离环境的线程、网关和调度配置带到生产或 Nightly。
+
 [固定负载挑战](acceptance/capacity/README.md#fixed-rate-challenge)用独立源码 Nightly 观察短流执行。
 以窗口内核验成功的完整响应衡量吞吐，另查到达批次的成功率、消耗和排空时间。
 比较前核对发生器校准、负载版本、机器条件和无效窗口。未达到目标时保留失败分布与原始目标。

@@ -149,7 +149,13 @@ class World:
             )
             host.start_host(preserve=False)
             self.pids["host-" + name] = host.processes[0].pid
-            bound = host.connected(aliases, deadline=deadline, progress=progress)
+            try:
+                bound = host.connected(aliases, deadline=deadline, progress=progress)
+            except TimeoutError:
+                if self.scale:
+                    from .scale import startup_failure
+                    startup_failure(host, progress, began)
+                raise
             check(set(bound) == set(aliases) and not set(bound.values()).intersection(self.workers),
                   "Unexpected or repeated Host identity")
             for n, alias in enumerate(aliases, 1):

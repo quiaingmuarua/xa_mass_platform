@@ -1,0 +1,612 @@
+[
+  {
+    "segment": "measured",
+    "selection": [
+      "A0",
+      "A1",
+      "B6",
+      "C1"
+    ],
+    "complete": false,
+    "newWindows": [
+      [
+        "direct-2-2500",
+        1
+      ],
+      [
+        "sdk-control-2",
+        1
+      ],
+      [
+        "light-control-2",
+        1
+      ],
+      [
+        "scan-A0-500",
+        1
+      ],
+      [
+        "scan-A0-1000",
+        1
+      ],
+      [
+        "scan-A1-500",
+        1
+      ],
+      [
+        "scan-A1-1000",
+        1
+      ],
+      [
+        "scan-A2-500",
+        1
+      ],
+      [
+        "scan-A2-1000",
+        1
+      ],
+      [
+        "scan-A3-500",
+        1
+      ],
+      [
+        "scan-A3-1000",
+        1
+      ],
+      [
+        "scan-A4-500",
+        1
+      ],
+      [
+        "scan-A4-1000",
+        1
+      ],
+      [
+        "scan-A4-2000",
+        1
+      ],
+      [
+        "scan-B1-1000",
+        1
+      ],
+      [
+        "scan-B1-2000",
+        1
+      ],
+      [
+        "scan-B2-1000",
+        1
+      ],
+      [
+        "scan-B2-2000",
+        1
+      ],
+      [
+        "scan-B3-1000",
+        1
+      ],
+      [
+        "scan-B3-2000",
+        1
+      ],
+      [
+        "scan-B5-1000",
+        1
+      ],
+      [
+        "scan-B5-2000",
+        1
+      ],
+      [
+        "direct-8-2500",
+        1
+      ],
+      [
+        "direct-8-500",
+        1
+      ],
+      [
+        "direct-8-1000",
+        1
+      ],
+      [
+        "direct-8-1500",
+        1
+      ],
+      [
+        "direct-8-2000",
+        1
+      ],
+      [
+        "sdk-control-8",
+        1
+      ],
+      [
+        "light-control-8",
+        1
+      ],
+      [
+        "scan-B6-1000",
+        1
+      ],
+      [
+        "scan-B6-2000",
+        1
+      ],
+      [
+        "scan-B8-1000",
+        1
+      ],
+      [
+        "scan-B8-2000",
+        1
+      ],
+      [
+        "scan-B9-1000",
+        1
+      ],
+      [
+        "scan-B9-2000",
+        1
+      ],
+      [
+        "scan-C1-1000",
+        1
+      ],
+      [
+        "scan-C1-2000",
+        1
+      ],
+      [
+        "confirmation-A0-500",
+        1
+      ],
+      [
+        "confirmation-A0-1000",
+        1
+      ],
+      [
+        "confirmation-A0-1500",
+        1
+      ],
+      [
+        "confirmation-A0-2000",
+        1
+      ],
+      [
+        "confirmation-A1-500",
+        1
+      ],
+      [
+        "confirmation-A1-1000",
+        1
+      ],
+      [
+        "confirmation-A1-1500",
+        1
+      ],
+      [
+        "confirmation-A1-2000",
+        1
+      ],
+      [
+        "confirmation-B6-500",
+        1
+      ],
+      [
+        "confirmation-B6-1000",
+        1
+      ],
+      [
+        "confirmation-B6-1500",
+        1
+      ],
+      [
+        "confirmation-B6-2000",
+        1
+      ],
+      [
+        "confirmation-C1-500",
+        1
+      ],
+      [
+        "confirmation-C1-1000",
+        1
+      ],
+      [
+        "confirmation-C1-1500",
+        1
+      ],
+      [
+        "confirmation-C1-2000",
+        1
+      ],
+      [
+        "confirmation-A0-1000",
+        2
+      ],
+      [
+        "confirmation-A0-1500",
+        2
+      ],
+      [
+        "confirmation-A0-2000",
+        2
+      ],
+      [
+        "confirmation-A0-500",
+        2
+      ],
+      [
+        "confirmation-A1-1000",
+        2
+      ],
+      [
+        "confirmation-A1-1500",
+        2
+      ],
+      [
+        "confirmation-A1-2000",
+        2
+      ],
+      [
+        "confirmation-A1-500",
+        2
+      ],
+      [
+        "confirmation-B6-1000",
+        2
+      ],
+      [
+        "confirmation-B6-1500",
+        2
+      ],
+      [
+        "confirmation-B6-2000",
+        2
+      ],
+      [
+        "confirmation-B6-500",
+        2
+      ],
+      [
+        "confirmation-C1-1000",
+        2
+      ],
+      [
+        "confirmation-C1-1500",
+        2
+      ],
+      [
+        "confirmation-C1-2000",
+        2
+      ],
+      [
+        "confirmation-C1-500",
+        2
+      ],
+      [
+        "confirmation-A0-1500",
+        3
+      ],
+      [
+        "confirmation-A0-2000",
+        3
+      ],
+      [
+        "confirmation-A0-500",
+        3
+      ],
+      [
+        "confirmation-A0-1000",
+        3
+      ],
+      [
+        "confirmation-A1-1500",
+        3
+      ],
+      [
+        "confirmation-A1-2000",
+        3
+      ],
+      [
+        "confirmation-A1-500",
+        3
+      ],
+      [
+        "confirmation-A1-1000",
+        3
+      ],
+      [
+        "confirmation-B6-1500",
+        3
+      ],
+      [
+        "confirmation-B6-2000",
+        3
+      ],
+      [
+        "confirmation-B6-500",
+        3
+      ],
+      [
+        "confirmation-B6-1000",
+        3
+      ],
+      [
+        "confirmation-C1-1500",
+        3
+      ],
+      [
+        "confirmation-C1-2000",
+        3
+      ],
+      [
+        "confirmation-C1-500",
+        3
+      ],
+      [
+        "confirmation-C1-1000",
+        3
+      ]
+    ],
+    "stopped": [
+      {
+        "point": "B4",
+        "phase": "scan",
+        "rep": 1,
+        "step": "start"
+      },
+      {
+        "point": "B7",
+        "phase": "scan",
+        "rep": 1,
+        "step": "start"
+      },
+      {
+        "point": "B10",
+        "phase": "scan",
+        "rep": 1,
+        "step": "start"
+      },
+      {
+        "point": "C3",
+        "phase": "scan",
+        "rep": 1,
+        "step": "start"
+      }
+    ],
+    "calibration": {
+      "workload": "md5-64-bytes",
+      "cpuSingleOpsPerSecond": 6745984.0,
+      "cpuParallelOpsPerSecond": 21658112.0,
+      "parallelThreads": 4,
+      "availableProcessors": 16,
+      "redisPingMicros": 149.4612426031381,
+      "calibrationJarSha256": "b63fe7ca4c7b7c54294f932558f6f59d1fe5521d90d45f7e36f567c519298178"
+    },
+    "dataHash": "c6eb9a7d2d023ee15451efd3b475c38128e6ae55b0d7d70f8be605195749f96f"
+  },
+  {
+    "segment": "recheck",
+    "selection": [
+      "A0",
+      "A1",
+      "B7",
+      "B10"
+    ],
+    "complete": false,
+    "newWindows": [
+      [
+        "scan-B7-1000",
+        1
+      ],
+      [
+        "scan-B7-2000",
+        1
+      ],
+      [
+        "scan-B10-1000",
+        1
+      ],
+      [
+        "scan-B10-2000",
+        1
+      ],
+      [
+        "confirmation-B7-500",
+        1
+      ],
+      [
+        "confirmation-B7-1000",
+        1
+      ],
+      [
+        "confirmation-B7-1500",
+        1
+      ],
+      [
+        "confirmation-B7-2000",
+        1
+      ],
+      [
+        "confirmation-B7-1000",
+        2
+      ],
+      [
+        "confirmation-B7-1500",
+        2
+      ],
+      [
+        "confirmation-B7-2000",
+        2
+      ],
+      [
+        "confirmation-B7-500",
+        2
+      ],
+      [
+        "confirmation-B7-1500",
+        3
+      ],
+      [
+        "confirmation-B7-2000",
+        3
+      ],
+      [
+        "confirmation-B7-500",
+        3
+      ],
+      [
+        "confirmation-B7-1000",
+        3
+      ],
+      [
+        "confirmation-B10-1500",
+        3
+      ],
+      [
+        "confirmation-B10-2000",
+        3
+      ],
+      [
+        "confirmation-B10-500",
+        3
+      ],
+      [
+        "confirmation-B10-1000",
+        3
+      ]
+    ],
+    "stopped": [
+      {
+        "point": "B4",
+        "phase": "scan",
+        "rep": 1,
+        "step": "start"
+      },
+      {
+        "point": "C3",
+        "phase": "scan",
+        "rep": 1,
+        "step": "start"
+      },
+      {
+        "point": "B10",
+        "phase": "confirmation",
+        "rep": 1,
+        "step": "start"
+      },
+      {
+        "point": "B10",
+        "phase": "confirmation",
+        "rep": 2,
+        "step": "start"
+      }
+    ],
+    "calibration": {
+      "workload": "md5-64-bytes",
+      "cpuSingleOpsPerSecond": 6077824.0,
+      "cpuParallelOpsPerSecond": 18222464.0,
+      "parallelThreads": 4,
+      "availableProcessors": 16,
+      "redisPingMicros": 157.1774263982661,
+      "calibrationJarSha256": "b63fe7ca4c7b7c54294f932558f6f59d1fe5521d90d45f7e36f567c519298178"
+    },
+    "dataHash": "e0a3a9e16bfdd3231352428552d97a3ea57443e452199210cab677e4f9cdaec9"
+  },
+  {
+    "segment": "supplement",
+    "selection": [
+      "A0",
+      "A1",
+      "B7",
+      "B10"
+    ],
+    "complete": false,
+    "newWindows": [
+      [
+        "scan-C3-1000",
+        1
+      ],
+      [
+        "scan-C3-2000",
+        1
+      ]
+    ],
+    "stopped": [
+      {
+        "point": "B4",
+        "phase": "scan",
+        "rep": 1,
+        "step": "start"
+      },
+      {
+        "point": "B10",
+        "phase": "confirmation",
+        "rep": 1,
+        "step": "start"
+      },
+      {
+        "point": "B10",
+        "phase": "confirmation",
+        "rep": 2,
+        "step": "start"
+      }
+    ],
+    "calibration": {
+      "workload": "md5-64-bytes",
+      "cpuSingleOpsPerSecond": 6522496.0,
+      "cpuParallelOpsPerSecond": 20287488.0,
+      "parallelThreads": 4,
+      "availableProcessors": 16,
+      "redisPingMicros": 137.39897779887542,
+      "calibrationJarSha256": "b63fe7ca4c7b7c54294f932558f6f59d1fe5521d90d45f7e36f567c519298178"
+    },
+    "dataHash": "323210ee236785e03b764c29a9b96d982a76dab625a6ecf1f9de77b9160b0a86"
+  },
+  {
+    "segment": "final",
+    "selection": [
+      "A0",
+      "A1",
+      "B7",
+      "B10"
+    ],
+    "complete": false,
+    "newWindows": [
+      [
+        "scan-B4-1000",
+        1
+      ],
+      [
+        "scan-B4-2000",
+        1
+      ]
+    ],
+    "stopped": [
+      {
+        "point": "B10",
+        "phase": "confirmation",
+        "rep": 1,
+        "step": "start"
+      },
+      {
+        "point": "B10",
+        "phase": "confirmation",
+        "rep": 2,
+        "step": "start"
+      }
+    ],
+    "calibration": {
+      "workload": "md5-64-bytes",
+      "cpuSingleOpsPerSecond": 6160640.0,
+      "cpuParallelOpsPerSecond": 17389056.0,
+      "parallelThreads": 4,
+      "availableProcessors": 16,
+      "redisPingMicros": 192.5019184000007,
+      "calibrationJarSha256": "b63fe7ca4c7b7c54294f932558f6f59d1fe5521d90d45f7e36f567c519298178"
+    },
+    "dataHash": "b3158bd094e69aaffd33e068a370c39511871fa9ec763f3c8f4cff4e6b4dbb7b"
+  }
+]
