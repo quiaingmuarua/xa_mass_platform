@@ -143,9 +143,17 @@ class StandardRuntime:
             conn.close()
 
     def network_connected(self, ids):
-        rows = self.management.http(self.url, "/api/v1/runtime-view/endpoint-managers/runtime-websocket/"
-                                    "workers:network-observe", ids)["statesByWorkerId"]
+        rows = self.observe("/endpoint-managers/runtime-websocket/workers:network-observe", ids)
         return bool(ids) and all(rows.get(i) == "connected" for i in ids)
+
+    def observe(self, path, ids):
+        states = {}
+        for offset in range(0, len(ids), 100):
+            batch = ids[offset:offset + 100]
+            rows = self.management.http(self.url, "/api/v1/runtime-view" + path, batch)["statesByWorkerId"]
+            require(set(rows) <= set(batch), "Unexpected Worker observation")
+            states.update(rows)
+        return states
 
     def workers(self, group, limit=16):
         return self.management.http(self.url, f"/api/v1/runtime-view/worker-groups/{group}/workers:preview", limit)["workers"]
@@ -181,6 +189,8 @@ class StandardRuntime:
                                         dict(restricted=False, codingOnly=False, allowed=True))) for model, count in models])
         if not self.release422:
             expected.update(candidateCount=self.candidate_count, executionLeaseMillis=self.lease)
+            if self.session_limit is not None:
+                expected["maxActiveSessions"] = self.session_limit
         require(declaration == expected, "Unexpected XA LLM application declaration")
         catalog = self.management.http(self.url, "/api/v1/llm/catalog", key=key)
         require(catalog["enabled"] and catalog["models"] == [m for m, _ in models]
@@ -221,6 +231,12 @@ def standard_runtime(args, work, markers, proof, runtime):
     gate = worker_gateway(work, independent_ports(), args.gateway_fixture, trusted_group="example-workers",
                           trusted_credentials=(basic,))
     experiment = getattr(args, "capacity_experiment", None)
+    scale = getattr(experiment, "scale", None)
+    if scale:
+        settings.extend([f"--xa.mass.scenarios.llm.max-active-sessions={scale['sessions']}",
+                         f"--server.tomcat.threads.max={scale['tomcat']}",
+                         "--spring.threads.virtual.enabled=false",
+                         f"--xa.mass.kernel-pacer.assignment-batch-limit={scale['batch']}"])
     if experiment:
         gate.config = replace(gate.config, **experiment.ingress)
     render_ingress(gate, root, env)
@@ -256,6 +272,9 @@ def standard_runtime(args, work, markers, proof, runtime):
                     api = Management(gate, admin_key)
                     run = StandardRuntime(process, api, env)
                     run.candidate_count = candidates if candidates is not None else 32
+                    # The pinned 4.23 release used by the original capacity and coding studies predates this field.
+                    legacy = identity["gitCommit"] == "e0f09222af8ee998baaaf34373a915bb8558ce5a"
+                    run.session_limit = scale["sessions"] if scale else None if legacy else 64
                     run.models = models
                     run.release422, run.lease = release422, lease
                     run.wait_for(run.ready, 90, "consumer readiness")

@@ -10,7 +10,7 @@ import com.xa.mass.server.task.directory.TaskUserId;
 /** The application declaration is readable before the lazy RPC channel exists. */
 public record ChatResources(String projectId, String workerGroupId, String eventCode,
                             String defaultModel, String poolName, int candidateCount,
-                            long executionLeaseMillis, List<Model> models) {
+                            int maxActiveSessions, long executionLeaseMillis, List<Model> models) {
     public record Declaration(String id, List<String> allowedUserIds, boolean codingOnly) {}
     public record Model(String modelId, String queryFunction, Map<String, List<String>> target,
                         Set<String> allowedUserIds, boolean codingOnly) {
@@ -20,7 +20,8 @@ public record ChatResources(String projectId, String workerGroupId, String event
     }
 
     public static ChatResources declare(String defaultModel, List<Declaration> declarations,
-                                        int candidateCount, long executionLeaseMillis) {
+                                        int candidateCount, int maxActiveSessions, long executionLeaseMillis) {
+        ShortSseSessions.validateLimit(maxActiveSessions);
         if (declarations == null || declarations.isEmpty()) throw new IllegalArgumentException("Declare LLM models");
         var ids = new java.util.HashSet<String>();
         var models = declarations.stream().map(d -> {
@@ -33,7 +34,7 @@ public record ChatResources(String projectId, String workerGroupId, String event
         }).toList();
         if (!ids.contains(defaultModel)) throw new IllegalArgumentException("Default model must be declared");
         var resources = new ChatResources(ChatChannel.PROJECT, ChatChannel.GROUP, ChatChannel.EVENT,
-                defaultModel, "chat-model-target", candidateCount, executionLeaseMillis, models);
+                defaultModel, "chat-model-target", candidateCount, maxActiveSessions, executionLeaseMillis, models);
         resources.refill(); // Apply the same count and target validation before serving the first request.
         return resources;
     }

@@ -75,7 +75,8 @@ const dimensions = computed(
       </table>
     </div>
     <footer class="llm-foot">
-      全池共享补给目标 {{ config.candidateCount }} · 执行租约
+      实例会话上限 {{ config.maxActiveSessions }}（JSON 与 SSE 共享） · 全池共享补给目标
+      {{ config.candidateCount }} · 执行租约
       {{ config.executionLeaseMillis / 1000 }} 秒。候选数量不代表空闲执行容量。
     </footer>
   </section>

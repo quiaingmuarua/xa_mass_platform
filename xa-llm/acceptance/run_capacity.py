@@ -185,7 +185,9 @@ def main():
     choice = parser.add_mutually_exclusive_group(required=True)
     from capacity import challenge
     fixed = [f"stream-{n}" for n in challenge.RATES]
-    choice.add_argument("--suite", choices=["preflight", "smoke", "baseline", "challenge", "challenge-smoke"])
+    choice.add_argument("--suite", choices=["preflight", "smoke", "baseline", "challenge", "challenge-smoke", "scale"])
+    parser.add_argument("--scale-phase", choices=["admission", "supply", "confirmation"])
+    parser.add_argument("--scale-scan", type=Path, action="append", default=[])
     choice.add_argument("--case", choices=[c["name"] for c in matrix.plan()] + fixed)
     parser.add_argument(
         "--start-at",
@@ -194,6 +196,13 @@ def main():
     )
     parser.add_argument("--diagnostics", choices=["off", "jfr"], default="off")
     args = parser.parse_args()
+    if args.suite == "scale":
+        if not args.source_dir or args.history or args.repetitions:
+            parser.error("Scale requires --source-dir and owns repetition selection")
+        if (args.scale_phase == "confirmation") != bool(args.scale_scan):
+            parser.error("Supply --scale-scan input(s) only for standalone confirmation")
+    elif args.scale_phase or args.scale_scan:
+        parser.error("Scale phase options require --suite scale")
     if args.start_at and args.suite != "baseline":
         parser.error("--start-at requires --suite baseline and a fresh output")
     if args.diagnostics != "off" and not args.case:
@@ -208,7 +217,10 @@ def main():
         raise KeyboardInterrupt
 
     signal.signal(signal.SIGTERM, terminate)
-    if args.case in fixed or args.suite in ("challenge", "challenge-smoke"):
+    if args.suite == "scale":
+        from capacity import scale
+        scale.run(args, save)
+    elif args.case in fixed or args.suite in ("challenge", "challenge-smoke"):
         inputs = assets
         if args.source_dir:
             from capacity.source import source_assets

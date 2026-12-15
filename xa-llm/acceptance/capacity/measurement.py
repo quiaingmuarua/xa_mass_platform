@@ -42,6 +42,7 @@ def environment():
         kernel=platform.release(),
         memoryBytes=os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE"),
         nofile=resource.getrlimit(resource.RLIMIT_NOFILE),
+        nproc=resource.getrlimit(resource.RLIMIT_NPROC),
         java=output("java", "--version"),
         python=platform.python_version(),
         anthropic=anthropic.__version__,

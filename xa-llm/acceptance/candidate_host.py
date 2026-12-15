@@ -131,12 +131,12 @@ class CandidateHost:
         if failures or self.processes:
             raise RuntimeError("Could not stop all owned Chat processes")
 
-    def wait(self, predicate, description):
+    def wait(self, predicate, description, deadline=None):
         def alive():
             if any(p.poll() is not None for p in self.processes):
                 raise RuntimeError("Candidate exited while waiting for " + description)
             return predicate()
-        self.run.wait_for(alive, 30, description)
+        self.run.wait_for(alive, 30 if deadline is None else deadline - time.monotonic(), description)
 
     def legacy(self):
         ready = {}
@@ -171,27 +171,36 @@ class CandidateHost:
                 p.pop("clientWorkerKeys", None)
         self.start("-jar", self.jar, "--config", self.write("worker.json", self.config))
 
-    def connected(self, aliases=("alpha", "beta", "gamma"), *, on_connected=None):
+    def connected(self, aliases=("alpha", "beta", "gamma"), *, on_connected=None, deadline=None, progress=None):
         def observed():
             snapshot = json.loads(self.status.read_text())
             if snapshot.get("authenticationMode") != self.mode or snapshot["hostKey"] != self.config["hostKey"]:
                 raise RuntimeError("Candidate reported unexpected Host identity")
             rows = snapshot["replicas"]
             ids = {}
+            seen = set()
             for r in rows:
+                if not 1 <= r["ordinal"] <= len(self.aliases[r["provider"]]):
+                    raise RuntimeError("Unexpected replica ordinal")
                 alias = self.aliases[r["provider"]][r["ordinal"] - 1]
+                if alias in seen:
+                    raise RuntimeError("Duplicate replica coordinate")
+                seen.add(alias)
                 p = self.config["providers"][r["provider"]]
                 expected = p["clientWorkerKeys"][r["ordinal"] - 1] if "clientWorkerKeys" in p else (
                     f"{self.config['hostKey']}/{r['provider']}/{r['ordinal']}")
                 if r["clientWorkerKey"] != expected or r["models"] != p["models"]:
                     raise RuntimeError("Candidate reported unexpected replica identity")
-                if alias in aliases and r["state"] == "socket_open":
+                if alias in aliases and r["state"] == "socket_open" and r["workerId"]:
                     ids[alias] = r["workerId"]
+            if progress is not None:
+                progress.update(registered=len({r["workerId"] for r in rows if r.get("workerId")}),
+                                sockets=len(ids))
             if (set(ids) == set(aliases) and len(set(ids.values())) == len(aliases)
                     and self.run.network_connected(list(ids.values()))):
                 self.run.chat_workers.update(ids)
                 return True
-        self.wait(observed, "verified candidate Worker routes")
+        self.wait(observed, "verified candidate Worker routes", deadline)
         if on_connected:
             on_connected()
         # Connection and Matching Properties can arrive before a preserved recovery
@@ -201,13 +210,15 @@ class CandidateHost:
         self.scheduling.append(observation)
         began = time.monotonic()
         def due():
-            states = self.module.http(self.run.url, "/api/v1/runtime-view/worker-groups/chat-workers/workers:scheduling-observe",
-                                      wanted)["statesByWorkerId"]
+            states = {}
+            for offset in range(0, len(wanted), 100):
+                states.update(self.module.http(self.run.url, "/api/v1/runtime-view/worker-groups/chat-workers/workers:scheduling-observe",
+                                               wanted[offset:offset+100])["statesByWorkerId"])
             observation.setdefault("firstStates", states)
             observation["elapsedMillis"] = round((time.monotonic() - began) * 1000)
             return all(states.get(worker) == "hot-score-overdue" for worker in wanted)
-        self.wait(due, "reconnected Workers to become due for new execution")
-        return dict(self.run.chat_workers)
+        self.wait(due, "reconnected Workers to become due for new execution", deadline)
+        return {alias: self.run.chat_workers[alias] for alias in aliases}
 
     def stop_and_observe(self, ids):
         self.stop()

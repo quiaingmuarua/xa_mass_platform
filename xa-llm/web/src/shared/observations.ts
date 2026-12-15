@@ -30,6 +30,7 @@ export const configurationSchema = z
     defaultModel: name,
     poolName: name,
     candidateCount: z.number().int().positive(),
+    maxActiveSessions: z.number().int().min(1).max(2048),
     executionLeaseMillis: z.number().int().positive(),
     models: z
       .array(
