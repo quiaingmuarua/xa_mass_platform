@@ -1,4 +1,5 @@
 """Open-loop, loopback-only Messages load. No client queue beyond the bounded active set."""
+
 import asyncio
 import hashlib
 import json
@@ -12,11 +13,18 @@ from .workload import payload
 
 PROCESSES = 4
 IN_FLIGHT = 128
-LATE = .100
+LATE = 0.100
 MODELS = ("model-a", "model-b")
 clock = time.monotonic
-EVENTS = ("message_start", "content_block_start", "content_block_delta", "content_block_delta",
-          "content_block_stop", "message_delta", "message_stop")
+EVENTS = (
+    "message_start",
+    "content_block_start",
+    "content_block_delta",
+    "content_block_delta",
+    "content_block_stop",
+    "message_delta",
+    "message_stop",
+)
 
 
 def arrivals(index, rate, start, seconds):
@@ -71,8 +79,12 @@ async def stream(content, row):
             raise ValueError("Bad block index")
         if kind == "message_start":
             message = obj["message"]
-            row["identity"] = (message["model"] == row["model"] and message["id"] == "msg_" + row["cid"]
-                               and message["role"] == "assistant" and message["type"] == "message")
+            row["identity"] = (
+                message["model"] == row["model"]
+                and message["id"] == "msg_" + row["cid"]
+                and message["role"] == "assistant"
+                and message["type"] == "message"
+            )
         elif kind == "content_block_start":
             row["block"] = obj["content_block"] == {"type": "text", "text": ""}
         elif kind == "content_block_delta":
@@ -90,9 +102,15 @@ async def stream(content, row):
         elif kind == "message_stop":
             row["stop"] = clock()
     if "stop" in row:
-        expected = b"".join(hashlib.sha256(f"{row['cid']}:{i}".encode()).hexdigest().encode() for i in range(2))
-        if not (row["identity"] and row["block"] and row["reason"] == "end_turn"
-                and digest.digest() == hashlib.sha256(expected).digest()):
+        expected = b"".join(
+            hashlib.sha256(f"{row['cid']}:{i}".encode()).hexdigest().encode() for i in range(2)
+        )
+        if not (
+            row["identity"]
+            and row["block"]
+            and row["reason"] == "end_turn"
+            and digest.digest() == hashlib.sha256(expected).digest()
+        ):
             raise ValueError("Bad stream content")
         row["outcome"] = "complete"
 
@@ -110,17 +128,30 @@ async def call(client, target, row):
         row.update(outcome="late", end=row["start"])
         return
     url, key = target
-    body = json.dumps(payload(row["cid"], row["model"], SHORT_STREAM, "normal"), separators=(",", ":")).encode()
+    body = json.dumps(
+        payload(row["cid"], row["model"], SHORT_STREAM, "normal"), separators=(",", ":")
+    ).encode()
     if len(body) != 1024:
         raise RuntimeError("Unexpected wire size")
     row["input"] = len(body)
-    auth = {"Authorization": "Bearer " + key, "X-XA-Probe": row["cid"], "anthropic-version": "2023-06-01",
-            "Content-Type": "application/json", "Accept": "text/event-stream", "Accept-Encoding": "identity"}
+    auth = {
+        "Authorization": "Bearer " + key,
+        "X-XA-Probe": row["cid"],
+        "anthropic-version": "2023-06-01",
+        "Content-Type": "application/json",
+        "Accept": "text/event-stream",
+        "Accept-Encoding": "identity",
+    }
     try:
-        async with client.post(url + "/v1/messages", data=body, headers=auth, allow_redirects=False,
-                               trace_request_ctx=row) as response:
-            row.update(head=clock(), http=response.status, mid=response.headers.get("x-xa-message-id"),
-                       worker=response.headers.get("x-xa-worker-id"))
+        async with client.post(
+            url + "/v1/messages", data=body, headers=auth, allow_redirects=False, trace_request_ctx=row
+        ) as response:
+            row.update(
+                head=clock(),
+                http=response.status,
+                mid=response.headers.get("x-xa-message-id"),
+                worker=response.headers.get("x-xa-worker-id"),
+            )
             if response.status != 200:
                 row["outcome"] = f"http_{response.status}"
                 await response.read()
@@ -149,8 +180,15 @@ async def batch(index, client, gateway, job):
         for i, due, model in arrivals(index, rate, job["start"], seconds):
             await asyncio.sleep(max(0, due - clock()))
             now = clock()
-            row = dict(cid=f"{job['nonce']}{i:08x}", model=model, group=model, profile=SHORT_STREAM,
-                       planned=due, start=now, offered=now)
+            row = dict(
+                cid=f"{job['nonce']}{i:08x}",
+                model=model,
+                group=model,
+                profile=SHORT_STREAM,
+                planned=due,
+                start=now,
+                offered=now,
+            )
             rows.append(row)
             rejected = refusal(now - due, len(active))
             if rejected:
@@ -167,9 +205,15 @@ async def serve(pipe, base, key, ca):
         raise ValueError("Expected loopback gateway")
     trace = aiohttp.TraceConfig()
     trace.on_request_headers_sent.append(writing)
-    conn = aiohttp.TCPConnector(limit=IN_FLIGHT, ssl=ssl.create_default_context(cafile=ca), keepalive_timeout=90)
-    async with aiohttp.ClientSession(connector=conn, trust_env=False, trace_configs=[trace],
-                                     timeout=aiohttp.ClientTimeout(total=76, ceil_threshold=100)) as client:
+    conn = aiohttp.TCPConnector(
+        limit=IN_FLIGHT, ssl=ssl.create_default_context(cafile=ca), keepalive_timeout=90
+    )
+    async with aiohttp.ClientSession(
+        connector=conn,
+        trust_env=False,
+        trace_configs=[trace],
+        timeout=aiohttp.ClientTimeout(total=76, ceil_threshold=100),
+    ) as client:
         pipe.send("ready")
         while (job := pipe.recv()) != "stop":
             pipe.send(await batch(job["index"], client, (base, key), job))

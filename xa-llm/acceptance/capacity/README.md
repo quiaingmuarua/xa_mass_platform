@@ -1,10 +1,109 @@
 # XA LLM streaming capacity
 
-This Linux experiment is manual. It neither contacts staging nor uses a model
-subscription. It exercises the released Runtime and the real Java Host on
+Both Linux experiments are isolated from staging and model subscriptions.
+The manual baseline exercises the released Runtime and the real Java Host on
 loopback HTTPS, Nginx, WSS, Redis and HTTP. A deterministic asynchronous
 origin supplies the generation time and the stream. No model-quality or WAN
 capacity claim follows from this workload.
+
+## Fixed-rate challenge
+
+The [first WSL2 measurement](https://github.com/quiaingmuarua/xa_mass_platform/blob/0f34d31541d452800d8dd5033abad136f47cd38d/xa-llm/acceptance/observations/2026-12-15-streaming-performance/findings.md)
+records three repetitions on the pinned release combination, including the
+1,000/s shortfall and the separate ingress and inventory controls.
+
+The [source Nightly](../../../.github/workflows/xa-llm-streaming-performance.yml)
+measures the application at fixed arrival rates. The [manual capacity study](#reproduce-a-run)
+below varies generation time and contention, using arrival rates derived from
+the current run. Keep their results separate.
+
+Use a clean checkout, the Linux tools below and the [distribution prerequisites](../../../TESTING.md#selection-decision)
+including Node 22 and pnpm. Use new output directories. The preparation command builds
+the Runtime, SDK and Simulator distribution set, verifies its candidate receipt,
+exports the application at HEAD and independently builds the Host with that SDK.
+Only the standard Runtime and the independent Host participate in execution.
+
+```sh
+python -m pip install -r distribution/server/requirements-preview.txt -r xa-llm/acceptance/requirements-performance.txt
+docker pull redis:7.4.10
+python -B xa-llm/acceptance/prepare_challenge.py --output build/streaming-performance-inputs
+python -B -u xa-llm/acceptance/run_capacity.py --suite challenge \
+  --source-dir build/streaming-performance-inputs --output build/streaming-performance
+```
+
+For the historical release combination, prepare calibration and assets as
+described below and replace `--source-dir ...` with `--release-dir "$ASSETS"`.
+Use `--suite challenge-smoke` for short windows or replace the suite with
+`--case stream-1000 --repetitions 1` for a focused investigation. These runs
+and diagnostic recordings stay out of scheduled comparisons.
+
+### Short-stream-v1
+
+Two independent Hosts supply 32 slots each, one for model-a and one for model-b.
+Every request traverses the same application channel with an exact model query.
+The fixture receives a 1 KiB Messages request and emits two deterministic
+64-byte text deltas at 1 and 5 ms, then finishes at 8 ms with connection close.
+Four aiohttp processes share a monotonic arrival schedule. Shard ownership rotates
+so both models reach every process. Each process caps active calls at 128.
+Late offers over 100 ms are counted and skipped. Requests use a 76 s timeout,
+verified TLS on the gateway, no redirects and no retries.
+
+1. Calibrate CPU and Redis, then offer 1,250/s directly to the two origins for
+   20 s. If that misses, check each challenge rate directly. Compare lightweight
+   and official SDK calls at 25/s through the full application. Direct rates
+   exclude the application and cannot establish its capacity.
+2. Each main repetition rotates 100, 250, 500 and 1,000 requests/s on one machine.
+   Each rate warms for 15 s, measures for 30 s and drains for up to 90 s.
+   Three repetitions give 166,500 planned measured arrivals. Confirm recovery
+   on both models before continuing. The Runtime keeps its 64-session limit.
+3. Main uses ingress 2,000/s with burst 2,000 and candidate count 32. Compare
+   the unchanged consumer limit of 30/s with burst 60 at 100/s. Separately
+   compare count 64 at 500 and 1,000/s. Use fresh scopes for repetitions and
+   configuration changes. The Worker setup limit remains 200/s with burst 200.
+
+### Reading a challenge report
+
+Open `summary.md` for the high-rate result and `summary.json` for the aggregate.
+`workload.json` and `environment.json` identify settings, release or source
+artifacts and calibration. In `cases.jsonl` use the case and repetition to
+join `timeline.jsonl` and `reconciliation.json`. Each window contains:
+
+- `verifiedQps` counts complete stops in the window, including warmup arrivals,
+  after reconciliation against the ingress, origin, bound Worker and Runtime.
+  `cohortSuccess` counts successes including drain over all planned arrivals
+  in the window. The fractions under `completionByMs` use planned time and
+  the same denominator. Tail latency of successful streams omits failures.
+- `outcomes` partition the cohort. Provider starts, Worker headers, message IDs
+  and receipts are observations that can overlap. A message ID alone cannot
+  establish successful submission. A client refusal identifies its own cap.
+  The private gateway log separates ingress throttling from upstream HTTP 429.
+- `terminalMs` spans origin finish to client success. It includes transport and
+  receipt observation. Check resource sampling, CPU cost per successful response
+  and Redis commands per success alongside losses. These include failed work.
+
+Integrity failures, incomplete campaigns and cleanup failures fail the job.
+`invalid` windows (calibration, timing or sampling problems) remain visible.
+`saturated` indicates refusal or backpressure. `below_target` covers other
+shortfalls. `achieved` requires all planned calls to complete successfully and
+at least 99% of target throughput in the window. At least two valid repetitions
+are needed for a median. Stable attainment requires three achieved windows.
+
+### Operating the independent Nightly
+
+Run the workflow manually on main. Check its exact source and archive identities,
+all planned cases, the two controls, calibration, receipt counts and cleanup.
+After verification set repository variable `XA_LLM_STREAMING_PERFORMANCE_ENABLED`
+to `true` for 21:23 UTC daily. Disable it with `false`. No production secrets are used.
+Keep manual run IDs separate from scheduled evidence. A successful workflow
+can include invalid measurements, missed targets and saturation.
+
+Actions keeps the eight reviewed outputs for 90 days. `run-record.json`
+identifies the commit, measurement contract, machine and per-case scores.
+Compare each representative median to up to seven earlier scheduled medians
+with matching configuration, CPU model, affinity and resource limits. Check
+calibration as well. Missing history and observed changes do not affect the job.
+Never upload the private output tree or raw traces. Only the deterministic
+contracts run in PRs.
 
 ## Reproduce a run
 

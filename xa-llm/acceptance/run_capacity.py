@@ -1,4 +1,4 @@
-"""Run local-only XA LLM capacity scenarios from pinned release ZIPs. Linux, Java 21 and Docker."""
+"""Run loopback-only XA LLM experiments from pinned releases or a verified source build."""
 
 import argparse
 from contextlib import contextmanager

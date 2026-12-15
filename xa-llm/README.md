@@ -17,6 +17,8 @@ outcomes, standardized cost per success, token-weighted cache reads and actual
 Worker transitions. Read its JSON summary before interpreting the workflow status.
 Use the [local streaming experiment](acceptance/capacity/README.md) to compare
 execution capacity and resource cost under controlled generation times.
+The [fixed-rate Nightly](acceptance/capacity/README.md#fixed-rate-challenge)
+measures verified short streams on main at up to 1,000 planned arrivals/s.
 
 ## Personal development session
 

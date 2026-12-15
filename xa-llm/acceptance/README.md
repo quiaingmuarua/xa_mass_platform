@@ -1,6 +1,6 @@
 # XA LLM acceptance
 
-Install `-r xa-llm/acceptance/requirements.txt` with pip. All inference calls use
+Install `-r xa-llm/acceptance/requirements.txt` with pip. Business acceptance calls use
 the pinned official Anthropic SDK with automatic retries disabled. Check the
 `anthropicSdk` value and the original candidate identities in summaries.
 The reference runner exercises a controlled origin and actual local inference,
@@ -15,6 +15,10 @@ The [local capacity experiment](capacity/README.md) checks application throughpu
 delivery cost and recovery on real release binaries with controlled origins.
 Only its deterministic fixture and reporting checks belong to Chat Provider CI.
 Its open-loop and closed-loop results are separate from Quality-Cost evaluation.
+
+The [fixed-rate challenge](capacity/README.md#fixed-rate-challenge) adds a lightweight
+HTTP/SSE generator with an official SDK control. Use its independent source Nightly
+for the effect of code changes and the pinned release option for local reproduction.
 
 ## Shared capacity
 

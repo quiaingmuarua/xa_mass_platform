@@ -31,11 +31,11 @@ Android 设备和测试网关。认证或公网连接能力的改动也不默认
 例如，[XA LLM 容量实验](../../xa-llm/acceptance/capacity/README.md#what-is-fixed)
 用当轮闭环吞吐的 85% 作为一个压力点，即使每版都通过，也可能掩盖绝对吞吐下降。
 
-以每秒 1,000 次短流请求的拟议目标为例，先问发生器能否按时发出，再分别统计入口拒绝、
+以[每秒 1,000 次短流的固定目标](../../xa-llm/acceptance/capacity/README.md#fixed-rate-challenge)为例，先问发生器能否按时发出，再分别统计入口拒绝、
 已受理但执行或响应超时、窗口内成功完成、排空后才完成及结果错误。
 区分请求的到达批次与响应的完成窗口，避免把排空期间的成功算作持续吞吐。
 发生器跟不上时保留记录，不能据此给服务能力定上限。
-现有 XA LLM 实验尚未验证这个速率。
+实际收到的 HTTP 响应可以包含拒绝或不完整的流，回执核验成功并收到完整终态才计入有效吞吐。
 
 读报告时把四个决定分开。工程目标描述希望承担的负载，实测能力只适用于本次条件，
 合入与发布门槛取决于[现有 Gate](../../TESTING.md#ci-gate)，优化优先级还要看业务损失、
@@ -58,6 +58,7 @@ Android 设备和测试网关。认证或公网连接能力的改动也不默认
 | 特定环境中的延迟和完成吞吐 | Worker Call Performance |
 | XA LLM 的模型匹配、取消、真实推理与独立制品 | [Chat Provider 和发布消费](../testing/proof-registry.md#chat_provider)，按 PR 与完整手动 Proof 区分 |
 | 受控时序下的流式吞吐、资源开销与共享模型竞争 | [本地 Streaming 容量实验](../../xa-llm/acceptance/capacity/README.md)，固定发布组合，手动运行 |
+| 源码变化对短流派发、交付和成本的影响 | [Streaming Performance](../../xa-llm/acceptance/capacity/README.md#fixed-rate-challenge)，独立运行，在固定速率下比较 |
 | 实际模型能否完成任务、单位成功成本和缓存读用量 | [XA LLM Hourly](../../xa-llm/acceptance/README.md#quality-and-cost)，按任务和执行分别核对 |
 | 文档入口、链接与站点交付 | Docs Contract、文档站构建与访问检查 |
 | 某个 Release 在 GCP 是否可用 | 实际安装版本/配置、外部 Worker 与受影响功能的小规模现场验收 |
@@ -148,6 +149,11 @@ attempt 和原始制品。下面的判断服务于调查，不增加新的合入
 缺失时段不能补作成功样本。详见[报告读法](../../xa-llm/acceptance/README.md#interpret-a-report)。
 
 ### 场景、性能与恢复 nightly
+
+[XA LLM Streaming Performance](../../.github/workflows/xa-llm-streaming-performance.yml) 启用后计划在北京时间 05:23 运行。
+从 `summary.md` 看 1,000/s 主档，按 `run-record.json` 的配置与环境核对可比性。
+逐轮对照 `cases.jsonl` 的两种模型、拒绝和未完整响应，再从 `timeline.jsonl` 查看积压在哪一秒出现。
+默认入口、扩大候选库存与主档分开。绿色作业可以包含饱和或无效窗口，直接校准成绩只属于发生器和受控上游。
 
 [Scenario Nightly](../../.github/workflows/scenario-nightly.yml) 从源码构建 Preview，验证 Batch Checks 在每组 1,000 个 Worker 下的匹配与扰动，以及有限 Task 的保留与清除。
 
