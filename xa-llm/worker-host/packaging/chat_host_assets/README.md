@@ -26,6 +26,13 @@ model eligibility and execution receipts. Host and Provider labels in the Consol
 are declarations. Keep the same supply user, Host key, Provider IDs and replica
 order to preserve registration coordinates across restarts.
 
+Allow batched Worker Prepare and the configured WSS capacity at the Runtime
+gateway. The Host prepares up to 100 replicas of a ready Provider at a time.
+The local status file coalesces changes. Its `providers` section shows local
+open sockets, active and peak HTTP calls, outcomes and upstream 429 counts.
+Counters reset on process restart. Check the Runtime separately for successful
+execution receipts and the origin for actual provider occupancy.
+
 For persistent Linux operation adapt the [systemd unit](systemd/xa-mass-llm-worker.service)
 to your unprivileged account and paths. Place the JAR under `/opt/xa-mass-llm-worker`,
 use a private configuration under `/etc/xa-mass-llm-worker` and set `statusFile` to

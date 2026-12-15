@@ -33,12 +33,13 @@ class ChatStreamingHandlerTest {
     private HttpServer server;
     private URI url;
     private ChatStreamingHandler handler;
+    private final ChatStreamingHandler.Calls calls = new ChatStreamingHandler.Calls();
 
     @BeforeEach void start() throws IOException {
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.setExecutor(connections);
         url = URI.create("http://127.0.0.1:" + server.getAddress().getPort() + "/v1/messages");
-        handler = new ChatStreamingHandler(new MessagesProvider(List.of("qwen3-0.6b"), url, "bearer", "private"), http);
+        handler = new ChatStreamingHandler(new MessagesProvider(List.of("qwen3-0.6b"), url, "bearer", "private"), http, calls);
         server.start();
     }
 
@@ -122,17 +123,27 @@ class ChatStreamingHandlerTest {
         return execution;
     }
 
+    @Test void throttleIsOneFailedAttempt() throws Exception {
+        respond(429, "private error");
+        handler.execute(INPUT, new Execution());
+        assertEquals(1L, calls.snapshot().get("startedCalls"));
+        assertEquals(1L, calls.snapshot().get("failedCalls"));
+        assertEquals(1L, calls.snapshot().get("upstream429"));
+        assertEquals(0L, calls.snapshot().get("activeCalls"));
+    }
+
     @Test void alreadyCancelledNeverOpensHttp() throws Exception {
         respond(200, PREFIX + DONE);
         var execution = new Execution();
         execution.cancelled = true;
         handler.execute(INPUT, execution);
         assertEquals(0, requests.get());
+        assertEquals(0L, calls.snapshot().get("startedCalls"));
     }
 
     @Test void abortInterruptsOnlyItsOwnReadAndTheReplicaCanServeAgain() throws Exception {
         var release = new CountDownLatch(1);
-        var peer = new ChatStreamingHandler(new MessagesProvider(List.of("qwen3-0.6b"), url, "bearer", "other-private"), http);
+        var peer = new ChatStreamingHandler(new MessagesProvider(List.of("qwen3-0.6b"), url, "bearer", "other-private"), http, calls);
         server.createContext("/", exchange -> {
             try (exchange) {
                 requests.incrementAndGet();
@@ -167,6 +178,9 @@ class ChatStreamingHandlerTest {
                 handler.execute(INPUT, next);
                 assertTrue(String.join("", next.data).contains(PREFIX));
                 assertEquals(3, requests.get());
+                assertEquals(Map.of("startedCalls", 3L, "activeCalls", 0L, "peakActiveCalls", 2L,
+                        "completedCalls", 2L, "failedCalls", 0L, "cancelledCalls", 1L, "upstream429", 0L),
+                        calls.snapshot());
             } finally {
                 release.countDown();
             }

@@ -20,7 +20,7 @@ public final class ModelController {
                             boolean restricted, boolean codingOnly, boolean allowed) {}
     public record Configuration(String projectId, String workerGroupId, String eventCode, String defaultModel,
                                 String poolName, int candidateCount,
-                                @Schema(minimum = "1", maximum = "2048",
+                                @Schema(minimum = "1", maximum = "4096",
                                         description = "Runtime-wide admission limit shared by JSON and SSE requests.")
                                 int maxActiveSessions, long executionLeaseMillis, List<ModelView> models) {}
     private final ChatChannel channel;

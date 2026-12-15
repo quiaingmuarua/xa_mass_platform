@@ -211,6 +211,24 @@ class ChatWorkerHostTest {
         assertFalse(Files.exists(directory.resolve("status.json")));
     }
 
+    @Test void managedCooldownAndRejectionAreReplicaLocal() throws Exception {
+        var config = read(config(Map.of("first", small())));
+        var waiting = new ManagedChatHost.Slot(config.replicas().getFirst());
+        var rejected = new ManagedChatHost.Slot(config.replicas().getLast());
+        waiting.unavailable(1);
+        waiting.observe(new WorkerLifecycle.Snapshot(WorkerLifecycle.State.STOPPED, "w1", null, null,
+                WorkerLifecycle.StopReason.COOLDOWN, 5000L), 20);
+        rejected.observe(new WorkerLifecycle.Snapshot(WorkerLifecycle.State.STOPPED, null, null, null,
+                WorkerLifecycle.StopReason.REJECTED, null), 20);
+        assertTrue(rejected.terminal);
+        assertEquals("rejected", rejected.state);
+        assertFalse(waiting.terminal);
+        assertEquals("cooldown", waiting.state);
+        assertEquals(5000, waiting.retryAt);
+        assertEquals(1, waiting.failures);
+        assertEquals("w1", waiting.row().get("workerId"));
+    }
+
     @Test void cooldownHasNoPrepareRetryCostAndRejectionDoesNotLoop() throws Exception {
         var states = new ArrayList<String>();
         var policy = TextMessageReconnectPolicy.of(2, Duration.ofMillis(1), Duration.ofMillis(10));

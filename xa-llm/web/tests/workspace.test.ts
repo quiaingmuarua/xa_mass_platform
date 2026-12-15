@@ -368,7 +368,7 @@ it("serves four independent tabs, keeps duplicate candidates and reads configura
   await router.push("/llm?view=configuration");
   await vi.waitFor(() => expect(host.textContent).toContain("一致"));
   expect(host.textContent).toContain("实例会话上限 256");
-  for (const limit of [0, 2049, 1.5]) {
+  for (const limit of [0, 4097, 1.5]) {
     expect(
       configurationSchema.safeParse({ ...config, maxActiveSessions: limit }).success
     ).toBe(false);

@@ -2,6 +2,7 @@ package com.xa.mass.worker.javase;
 
 import com.xa.mass.transport.client.WorkerTransportType;
 import com.xa.mass.worker.execution.WorkerEventDefinition;
+import com.xa.mass.worker.execution.WorkerStreamDefinition;
 import com.xa.mass.worker.error.WorkerErrorCode;
 import com.xa.mass.worker.error.WorkerException;
 import com.xa.mass.worker.runtime.WorkerPreparationResult;
@@ -583,6 +584,21 @@ public final class JavaWorkerManager implements AutoCloseable {
                 WorkerPropertiesProvider workerProperties,
                 Collection<? extends WorkerEventDefinition<?>> extensions
         ) {
+            return addReplica(replicaKey, workerProperties, extensions, null);
+        }
+
+        /** One independent streaming TASK slot using this Manager's shared WebSocket resources. */
+        public Builder streamingReplica(String replicaKey, WorkerPropertiesProvider workerProperties,
+                                        WorkerStreamDefinition<?> stream) {
+            if (transportType != WorkerTransportType.WEBSOCKET) {
+                throw new IllegalArgumentException("Streaming requires WEBSOCKET transport");
+            }
+            return addReplica(replicaKey, workerProperties, List.of(), Objects.requireNonNull(stream, "stream"));
+        }
+
+        private Builder addReplica(String replicaKey, WorkerPropertiesProvider workerProperties,
+                                   Collection<? extends WorkerEventDefinition<?>> extensions,
+                                   WorkerStreamDefinition<?> stream) {
             String key = requireNonBlank(
                     replicaKey,
                     "replicaKey"
@@ -598,12 +614,15 @@ public final class JavaWorkerManager implements AutoCloseable {
                             workerProperties,
                             "workerProperties"
                     ),
-                    List.copyOf(Objects.requireNonNull(extensions, "extensions"))
+                    List.copyOf(Objects.requireNonNull(extensions, "extensions")), stream
             ));
             return this;
         }
 
         public JavaWorkerManager build() {
+            if (!definitionExtensions.isEmpty() && replicas.values().stream().anyMatch(r -> r.stream != null)) {
+                throw new IllegalArgumentException("Use per-replica unary extensions with streaming replicas");
+            }
             if (options.gatewayCredential() != null) {
                 options.gatewayCredential().validateRuntimeUri(runtimeApiBaseUrl);
                 if (transportType != WorkerTransportType.WEBSOCKET) {
@@ -620,7 +639,8 @@ public final class JavaWorkerManager implements AutoCloseable {
                     new LinkedHashMap<>();
             JavaWorkerPlatform platform = JavaWorkerPlatform.managed(
                     workerGroupId,
-                    replicas.size()
+                    replicas.size(),
+                    (int) replicas.values().stream().filter(r -> r.stream != null).count()
             );
             JavaOkHttpWorkerControlClient batchControlClient = null;
             try {
@@ -633,15 +653,14 @@ public final class JavaWorkerManager implements AutoCloseable {
                 for (ReplicaSpec replica : replicas.values()) {
                     List<WorkerEventDefinition<?>> replicaDefinitions = new ArrayList<>(definitionExtensions);
                     replicaDefinitions.addAll(replica.extensions);
-                    WorkerPropertiesProvider batchProperties =
-                            JavaWorkerProperties.snapshotProvider(
-                                    replica.workerProperties
-                            );
                     WorkerPropertiesProvider completeProperties =
                             JavaWorkerProperties.completeProvider(
                                     replica.replicaKey,
                                     replica.workerProperties
                             );
+                    WorkerPropertiesProvider batchProperties = "CLIENT_KEY".equals(batchWorkerKind)
+                            ? JavaWorkerProperties.clientKeyBatchProvider(replica.replicaKey, replica.workerProperties)
+                            : JavaWorkerProperties.snapshotProvider(replica.workerProperties);
                     WorkerLifecycle worker;
                     if (workerAssembler == null) {
                         WorkerRunController controller =
@@ -652,6 +671,7 @@ public final class JavaWorkerManager implements AutoCloseable {
                                     replica.workerProperties,
                                     completeProperties,
                                     replicaDefinitions,
+                                    replica.stream,
                                     options,
                                     platform
                             );
@@ -734,15 +754,18 @@ public final class JavaWorkerManager implements AutoCloseable {
         private final String replicaKey;
         private final WorkerPropertiesProvider workerProperties;
         private final List<WorkerEventDefinition<?>> extensions;
+        private final WorkerStreamDefinition<?> stream;
 
         private ReplicaSpec(
                 String replicaKey,
                 WorkerPropertiesProvider workerProperties,
-                List<WorkerEventDefinition<?>> extensions
+                List<WorkerEventDefinition<?>> extensions,
+                WorkerStreamDefinition<?> stream
         ) {
             this.replicaKey = replicaKey;
             this.workerProperties = workerProperties;
             this.extensions = extensions;
+            this.stream = stream;
         }
     }
 

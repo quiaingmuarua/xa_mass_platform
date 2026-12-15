@@ -40,6 +40,11 @@ final class JavaWorkerPlatform implements AutoCloseable {
     private final ScheduledExecutorService networkScheduler;
     private final ExecutorService socketExecutor;
     private final TaskRunner.RealBackend httpTaskBackend;
+    // OkHttp scans the ready queues of a TaskRunner when scheduling writers and periodic pings.
+    // Partition only managed streaming connections. All partitions use the same backend and dispatcher.
+    private static final int STREAMS_PER_RUNNER = 512;
+    private final TaskRunner[] runners;
+    private final AtomicInteger nextStream = new AtomicInteger();
     private final AtomicBoolean closed = new AtomicBoolean();
 
     private JavaWorkerPlatform(
@@ -47,7 +52,8 @@ final class JavaWorkerPlatform implements AutoCloseable {
             ExecutorService controlExecutor,
             ScheduledExecutorService networkScheduler,
             ExecutorService socketExecutor,
-            TaskRunner.RealBackend httpTaskBackend
+            TaskRunner.RealBackend httpTaskBackend,
+            int streamingReplicas
     ) {
         this.httpClient = Objects.requireNonNull(httpClient, "httpClient");
         this.webSocketSocketFactory = new WebSocketSocketFactory(httpClient.socketFactory());
@@ -67,6 +73,11 @@ final class JavaWorkerPlatform implements AutoCloseable {
                 httpTaskBackend,
                 "httpTaskBackend"
         );
+        runners = new TaskRunner[Math.max(1, Math.ceilDiv(streamingReplicas, STREAMS_PER_RUNNER))];
+        runners[0] = httpClient.getTaskRunner$okhttp();
+        for (int i = 1; i < runners.length; i++) {
+            runners[i] = new TaskRunner(httpTaskBackend, TaskRunner.Companion.getLogger());
+        }
     }
 
     static JavaWorkerPlatform standalone(String workerGroupId) {
@@ -79,12 +90,14 @@ final class JavaWorkerPlatform implements AutoCloseable {
 
     static JavaWorkerPlatform managed(
             String workerGroupId,
-            int replicaCount
+            int replicaCount,
+            int streamingReplicas
     ) {
         return create(
                 replicaCount,
                 "xa-java-worker-manager-" + threadSegment(workerGroupId),
-                true
+                true,
+                streamingReplicas
         );
     }
 
@@ -93,6 +106,11 @@ final class JavaWorkerPlatform implements AutoCloseable {
             String threadNamePrefix,
             boolean daemonThreads
     ) {
+        return create(workerCapacity, threadNamePrefix, daemonThreads, 0);
+    }
+
+    private static JavaWorkerPlatform create(int workerCapacity, String threadNamePrefix,
+                                             boolean daemonThreads, int streamingReplicas) {
         requirePositive(workerCapacity, "workerCapacity");
         String prefix = requireNonBlank(
                 threadNamePrefix,
@@ -152,15 +170,12 @@ final class JavaWorkerPlatform implements AutoCloseable {
                     control,
                     network,
                     sockets,
-                    httpTasks
+                    httpTasks,
+                    streamingReplicas
             );
         } catch (RuntimeException | Error failure) {
             closeHttp(http);
-            closeTaskBackend(
-                    http == null ? taskRunner
-                            : http.getTaskRunner$okhttp(),
-                    httpTasks
-            );
+            closeTaskBackend(httpTasks, taskRunner);
             if (http == null) {
                 shutdown(webSockets);
             }
@@ -246,7 +261,10 @@ final class JavaWorkerPlatform implements AutoCloseable {
                     requestTimeout,
                     "requestTimeout"
             ).toMillis();
+            int index = webSocketPingInterval.isZero() || runners.length == 1 ? 0
+                    : Math.floorMod(nextStream.getAndIncrement(), runners.length);
             OkHttpClient socketHttp = httpClient.newBuilder()
+                    .taskRunner$okhttp(runners[index])
                     .socketFactory(webSocketSocketFactory)
                     .pingInterval(webSocketPingInterval.toMillis(), TimeUnit.MILLISECONDS)
                     .connectTimeout(timeoutMillis, TimeUnit.MILLISECONDS)
@@ -285,10 +303,7 @@ final class JavaWorkerPlatform implements AutoCloseable {
         networkScheduler.shutdownNow();
         controlExecutor.shutdownNow();
         closeHttp(httpClient);
-        closeTaskBackend(
-                httpClient.getTaskRunner$okhttp(),
-                httpTaskBackend
-        );
+        closeTaskBackend(httpTaskBackend, runners);
     }
 
     ScheduledExecutorService networkScheduler() {
@@ -395,29 +410,22 @@ final class JavaWorkerPlatform implements AutoCloseable {
         }
     }
 
-    private static void closeTaskBackend(
-            TaskRunner taskRunner,
-            TaskRunner.RealBackend backend
-    ) {
-        if (backend == null) {
-            return;
-        }
-        if (taskRunner != null) {
-            synchronized (taskRunner) {
-                taskRunner.cancelAll();
+    private static void closeTaskBackend(TaskRunner.RealBackend backend, TaskRunner... runners) {
+        if (backend == null) return;
+        for (var runner : runners) {
+            if (runner == null) continue;
+            synchronized (runner) {
+                runner.cancelAll();
             }
-            long deadline = System.nanoTime()
-                    + TimeUnit.MILLISECONDS.toNanos(
-                            HTTP_SHUTDOWN_TIMEOUT_MILLIS
-                    );
-            while (!taskRunner.activeQueues().isEmpty()
-                    && System.nanoTime() < deadline) {
-                try {
-                    Thread.sleep(1);
-                } catch (InterruptedException interrupted) {
-                    Thread.currentThread().interrupt();
-                    break;
-                }
+        }
+        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(HTTP_SHUTDOWN_TIMEOUT_MILLIS);
+        while (System.nanoTime() < deadline && java.util.Arrays.stream(runners)
+                .anyMatch(runner -> runner != null && !runner.activeQueues().isEmpty())) {
+            try {
+                Thread.sleep(1);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                break;
             }
         }
         backend.shutdown();

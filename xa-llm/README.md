@@ -102,8 +102,8 @@ The Runtime can serve its application catalogs before that machine comes online.
 Start from this directory, including in a copy outside the platform checkout. Select a candidate
 Worker SDK ZIP and its `candidate.json` from the same Candidate Distribution Archives producer.
 Set `SDK_ZIP` and `CANDIDATE` to those paths. Use a candidate SDK with
-`JavaWorker.createStreaming`, `WorkerStreamExecution.tryTrace` and `Snapshot.connectionState`.
-The 4.21 SDK includes these additions. Verify the candidate by commit and archive digest.
+`JavaWorkerManager.Builder.streamingReplica` and batched `CLIENT_KEY` preparation.
+Verify the candidate by commit and archive digest.
 Building takes Python 3.11+, Java 21, the Gradle
 wrapper shipped in the selected SDK and ordinary third-party Maven dependencies.
 
@@ -221,7 +221,7 @@ Ordinary consumers can read the model list and open the Playground at
 ## Shared model capacity
 
 Set `xa.mass.scenarios.llm.max-active-sessions` at startup (default 64, range
-1–2,048). It limits reservations across all models and callers on one Runtime.
+1–4,096). It limits reservations across all models and callers on one Runtime.
 Both JSON and SSE hold a slot until the HTTP writer exits or a failed submission
 releases it. At capacity the application rejects new calls with HTTP 429.
 Check `maxActiveSessions` on the read-only Configuration tab or through
@@ -308,7 +308,11 @@ Uncredentialed HTTP is restricted to that loopback path. Remote models require
 `apiKeyFile` and explicit `bearer` or `x-api-key` authentication.
 Set `awaitHealth: true` to wait for a local Provider's initial health check.
 The default is false. A later outage affects requests on that
-Provider. Each replica uses the [standard Java streaming Worker](../transport/java-worker/README.md#streaming-worker).
+Provider. One [Java Worker Manager](../transport/java-worker/README.md#replica-definitions)
+per Host shares SDK resources. The Host prepares ready Providers independently in waves
+of up to 100 stopped replicas. Allow both `workers:prepare-batch` and WSS at the Worker
+gateway. Size its connection limits for actual replicas. Each replica has one physical
+connection and an independent streaming slot.
 Transient loss cancels the old attempt. The SDK reconnects to the prepared Endpoint without a
 second Prepare. Explicit cooldown schedules a fresh start after the Runtime deadline. The Host
 retries temporary Prepare failures within the default finite budget. Rejection or exhaustion
@@ -327,7 +331,7 @@ loopback endpoints, the client keeps zero idle connections. Each inference opens
 connection so it cannot inherit a socket that expired between turns. An ambiguous submission
 is never replayed. Cancelling one call leaves concurrent calls on the same client running. The SDK
 owns the physical Worker connection, the execution deadline, sequence and receipt. The
-four-argument launcher shares the same assembly. The application build checks the Host source
+four-argument launcher uses the same Handler on a standalone Worker. The application build checks the Host source
 boundary and verifies that its JAR embeds the SDK and Handler without the old socket implementation.
 
 Give each concurrently connected Host its own `hostKey` within the Runtime scope and Group.
@@ -335,6 +339,14 @@ Keep that key, Provider IDs and replica order across restarts. Registration keys
 `<hostKey>/<providerId>/<ordinal>`, starting at one. Preview supplies its existing per-replica
 `clientWorkerKeys` to preserve registered IDs. Runtime returns the ID and current endpoint at
 every Prepare. The atomic `statusFile` records each key, model list, ID and local connection state.
+Changes coalesce at approximately one second intervals. Under `providers`, each Provider
+reports `maxParallel`, `socketOpen` and local HTTP counters since process start.
+`startedCalls` equals `activeCalls` plus `completedCalls`, `cancelledCalls` and
+`failedCalls`. `peakActiveCalls` is the local high-water mark. `upstream429` counts
+observed HTTP 429 responses separately. Completion means HTTP 200 read to the end.
+Only Runtime can verify an execution receipt. Cancellation records a local observation
+at Call exit and cannot establish when a remote supplier freed capacity.
+
 `socket_open` means the SDK locally accepted Identify on the open socket. `disconnected`
 records observed physical loss. Verify admission and model properties independently on the Runtime.
 Removing this file leaves identity intact.

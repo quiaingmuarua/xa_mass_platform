@@ -179,8 +179,10 @@ In a separate Provider-key scope, `transparentReconnect` cuts one live route bet
 fixture Nginx and Adapter. The loopback relay selects the sole gamma connection while A waits
 for health. After all three replicas register, it cuts that connection only after both streams
 have delivered a prefix. New handshakes wait for local disconnect and Runtime route loss.
-Check `interrupted`, `peer`, `recovered`, `sameProcess`, three `prepares`, four `connections`
-and one `originalRequests` count. `reconnectRedis` holds the separate privacy witness.
+Check `interrupted`, `peer`, `recovered`, `sameProcess`, two Provider batches in
+`prepares`, four `connections` and one `originalRequests` count. Inspect the settled
+`providers` counters for the cancelled call, unaffected peer and successful reuse.
+`reconnectRedis` holds the separate privacy witness.
 This proves recovery from an explicit physical disconnect.
 
 ### Connection liveness
@@ -202,7 +204,7 @@ In each loss case a 0.6B peer must complete during the fault without waiting
 for gamma. No business call is sent to gamma before detection. The relay
 keeps the original sockets open and delays new handshakes until the local
 disconnect and loss of the Runtime route are observed. The same process
-must restore gamma with three total Prepares and four total physical
+must restore gamma with two Prepare batches and four total physical
 connections. Both other tunnels must survive. Verify Matching and a new
 completed 1.7B turn on the original ID, with exactly one Provider request.
 

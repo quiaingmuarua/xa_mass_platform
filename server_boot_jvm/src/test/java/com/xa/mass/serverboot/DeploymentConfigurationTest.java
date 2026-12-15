@@ -51,12 +51,12 @@ class DeploymentConfigurationTest {
         var runner = configuration("preview", Map.of("XA_MASS_REDIS_SCOPE", "test_llm_config"))
                 .withUserConfiguration(LlmSettings.class);
         runner.run(ctx -> assertThat(ctx.getBean(com.xa.mass.shortsse.ChatResources.class).maxActiveSessions()).isEqualTo(64));
-        for (var limit : java.util.List.of("1", "256", "2048")) {
+        for (var limit : java.util.List.of("1", "256", "4096")) {
             runner.withPropertyValues("xa.mass.scenarios.llm.max-active-sessions=" + limit).run(ctx ->
                     assertThat(ctx.getBean(com.xa.mass.shortsse.ChatResources.class).maxActiveSessions())
                             .isEqualTo(Integer.parseInt(limit)));
         }
-        for (var bad : java.util.List.of("0", "2049", "1.5", "many")) {
+        for (var bad : java.util.List.of("0", "4097", "1.5", "many")) {
             runner.withPropertyValues("xa.mass.scenarios.llm.max-active-sessions=" + bad)
                     .run(ctx -> assertThat(ctx).hasFailed());
         }
