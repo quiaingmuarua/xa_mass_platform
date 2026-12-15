@@ -27,7 +27,7 @@ def plan(repetitions, case=None, smoke=False):
     return result
 
 
-def record(w, directory, name, rep, rate, warm, seconds, ceiling, direct=False, sdk=False):
+def record(w, directory, name, rep, rate, warm, seconds, ceiling, direct=False, sdk=False, observe=None):
     print("begin", name, rep, time.strftime("%H:%M:%S"), flush=True)
     loads = [matrix.paced(rate)]
     if sdk:
@@ -37,6 +37,8 @@ def record(w, directory, name, rep, rate, warm, seconds, ceiling, direct=False, 
     result = metrics.analyze(name, rep, rate, w, batch, direct, ceiling)
     result.update(warmup=warm, client="anthropic" if sdk else "aiohttp")
     rows, calls, _, start, end = batch
+    if observe:
+        observe(result, batch)
     report.append(directory / "cases.jsonl", result)
     for row in metrics.timeline(rows, calls, start, end):
         report.append(directory / "timeline.jsonl", dict(case=name, rep=rep, **row))

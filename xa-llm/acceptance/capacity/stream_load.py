@@ -27,18 +27,18 @@ EVENTS = (
 )
 
 
-def arrivals(index, rate, start, seconds):
-    # Move ownership by one shard after each group of four. The global model still alternates.
-    for first in range(0, rate * seconds, PROCESSES):
-        i = first + (index + first // PROCESSES) % PROCESSES
+def arrivals(index, rate, start, seconds, processes=PROCESSES):
+    # Rotate shard ownership on every group. The global model still alternates.
+    for first in range(0, rate * seconds, processes):
+        i = first + (index + first // processes) % processes
         if i < rate * seconds:
             yield i, start + i / rate, MODELS[i % 2]
 
 
-def refusal(delay, active):
+def refusal(delay, active, limit=IN_FLIGHT):
     if delay > LATE:
         return "late"
-    if active >= IN_FLIGHT:
+    if active >= limit:
         return "refused"
     return None
 
@@ -173,11 +173,11 @@ async def batch(index, client, gateway, job):
     rate = job["loads"][0]["rate"]
     rows, active = [], set()
     direct = job.get("direct", {})
-    if any(not url.startswith("http://127.0.0.1:") for url, _ in direct.values()):
+    if any(not url.startswith("http://127.0.0.1:") for targets in direct.values() for url, _ in targets):
         raise ValueError("Expected loopback origins")
     seconds = round(job["end"] - job["start"])
     async with asyncio.TaskGroup() as group:
-        for i, due, model in arrivals(index, rate, job["start"], seconds):
+        for i, due, model in arrivals(index, rate, job["start"], seconds, job.get("processes", PROCESSES)):
             await asyncio.sleep(max(0, due - clock()))
             now = clock()
             row = dict(
@@ -190,23 +190,25 @@ async def batch(index, client, gateway, job):
                 offered=now,
             )
             rows.append(row)
-            rejected = refusal(now - due, len(active))
+            rejected = refusal(now - due, len(active), job.get("inFlight", IN_FLIGHT))
             if rejected:
                 row["outcome"] = rejected
                 continue
-            task = group.create_task(call(client, direct.get(model, gateway), row))
+            targets = direct.get(model)
+            target = targets[(i // len(MODELS)) % len(targets)] if targets else gateway
+            task = group.create_task(call(client, target, row))
             active.add(task)
             task.add_done_callback(active.discard)
     return rows
 
 
-async def serve(pipe, base, key, ca):
+async def serve(pipe, base, key, ca, limit):
     if not base.startswith("https://localhost:"):
         raise ValueError("Expected loopback gateway")
     trace = aiohttp.TraceConfig()
     trace.on_request_headers_sent.append(writing)
     conn = aiohttp.TCPConnector(
-        limit=IN_FLIGHT, ssl=ssl.create_default_context(cafile=ca), keepalive_timeout=90
+        limit=limit, ssl=ssl.create_default_context(cafile=ca), keepalive_timeout=90
     )
     async with aiohttp.ClientSession(
         connector=conn,
@@ -219,5 +221,5 @@ async def serve(pipe, base, key, ca):
             pipe.send(await batch(job["index"], client, (base, key), job))
 
 
-def start(pipe, base, key, ca):
-    asyncio.run(serve(pipe, base, key, ca))
+def start(pipe, base, key, ca, limit=IN_FLIGHT):
+    asyncio.run(serve(pipe, base, key, ca, limit))

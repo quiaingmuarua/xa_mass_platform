@@ -15,6 +15,117 @@ from redis_witness import RedisWitness
 
 
 class CapacityTests(unittest.TestCase):
+    def test_cold_timeout_cannot_satisfy_recovery_or_mask_an_integrity_failure(self):
+        from capacity import scale
+        rows = [dict(cid=m, model=m, mid=m, start=0, end=5, outcome="http_504")
+                for m in (scale.A, scale.B)]
+        world = SimpleNamespace(workers={}, topology={}, qualified=lambda: True,
+                                batch=lambda *args: (rows, {}, "", 0, 1))
+        cold = dict(step="precheck", point="B10")
+        with patch.object(scale.time, "sleep"), patch("builtins.print"):
+            self.assertEqual(scale.probe(world, cold, cold=True)["complete"], 0)
+            self.assertTrue(cold["coldTimeout"])
+            recovery = dict(step="recover-1000", point="B10")
+            with self.assertRaises(TimeoutError):
+                scale.probe(world, recovery)
+            attempts = recovery["checks"][0]["attempts"]
+            self.assertEqual(len(attempts), 6)
+            self.assertTrue(all(p["evidence"]["complete"] == 0 for p in attempts))
+            rows[0]["mid"] = rows[1]["mid"]
+            with self.assertRaisesRegex(ValueError, "Invalid recovery"):
+                scale.probe(world, cold, cold=True)
+
+    def test_confirmation_uses_only_valid_measurements(self):
+        from capacity.scale_report import aggregate
+        def row(rep, status, throughput):
+            return dict(phase="confirmation", point="A0", target=500, settings={}, repetition=rep,
+                        status=status, costs={}, participating=64, sessionBatch={"peak":64}, drainSeconds=0,
+                        metrics=dict(verifiedQps=throughput,e2eMs={},rejectRate=0,timeoutRate=0,cohortSuccess=1))
+        valid = [row(1,"achieved",501), row(2,"achieved",499)]
+        group, = aggregate(valid + [row(3,"invalid",5000)])
+        self.assertEqual(group["verifiedQps"], 500)
+        self.assertFalse(group["stable"])
+        self.assertTrue(aggregate(valid + [row(3,"achieved",500)])[0]["stable"])
+        self.assertIsNone(aggregate(valid[:1])[0]["verifiedQps"])
+
+    def test_scan_identity_rejects_a_mixed_or_partial_resume(self):
+        from capacity import scale
+        with tempfile.TemporaryDirectory() as tmp:
+            d=Path(tmp)
+            rows=[dict(phase="scan",point=p,target=t,settings=scale.configuration(p))
+                  for p,rates in scale.scan(None).items() for t in rates]
+            def store(items):
+                (d/"scan.json").write_text(json.dumps(dict(contract="agreed",digest=scale.fingerprint(items),
+                                                           results=items)))
+            store(rows)
+            self.assertEqual(len(scale.load_scan([d],"agreed")),35)
+            with self.assertRaises(ValueError):
+                scale.load_scan([d],"other")
+            store(rows[:-1])
+            with self.assertRaisesRegex(ValueError,"Incomplete scan"):
+                scale.load_scan([d],"agreed")
+
+    def test_scale_sweep_and_confirmation_priorities(self):
+        from capacity import scale
+        plan = scale.scan(None)
+        self.assertEqual(len(plan), 17)
+        self.assertEqual(plan["A4"], [500, 1000, 2000])
+        self.assertEqual(scale.configuration("B10")["candidates"], 1000)
+        for name in plan:
+            conf = scale.configuration(name)
+            hosts = scale.topology(conf)
+            self.assertEqual(len(hosts), conf["hosts"])
+            for model in ("model-a", "model-b"):
+                self.assertEqual(sum(n for n, names in hosts.values() if model in names), conf["workers"]//2)
+        def case(point, target, qps, status="saturated"):
+            return dict(point=point, phase="scan", target=target, status=status,
+                        settings=scale.configuration(point), metrics=dict(verifiedQps=qps),
+                        costs=dict(cpuMillisPerSuccess=1))
+        rows = [case("A0",1000,300), case("A2",1000,960), case("A4",1000,990),
+                case("B10",1000,1000), case("B7",2000,1300), case("C3",2000,1900,"invalid")]
+        self.assertEqual(scale.choose(rows), ["A0","A2","B7","B10"])
+        self.assertEqual(scale.choose(rows[-1:]), [])
+        self.assertEqual(scale.sample("LLM sessions {reservedSlots=0, rejectedSessions=15}\n"),
+                         [dict(reservedSlots=0, rejectedSessions=15)])
+
+    def test_large_observation_is_chunked_and_properties_accumulate(self):
+        from capacity import scale
+        from standard_runtime import StandardRuntime
+        ids = [str(i) for i in range(1024)]
+        batches = []
+        def http(url, path, batch):
+            batches.append(batch)
+            return {"statesByWorkerId":dict.fromkeys(batch, "connected")}
+        run = StandardRuntime(None, SimpleNamespace(http=http,gate=SimpleNamespace(admin_url="fixture")), {})
+        self.assertTrue(run.network_connected(ids))
+        self.assertEqual([len(b) for b in batches],[100]*10+[24])
+        expected = {wid:("h",i+1,["a"]) for i,wid in enumerate(ids)}
+        def row(wid):
+            return dict(workerId=wid,workerProperties={"chat.models":'["a"]',"llm.hostKey":"capacity-h",
+                        "llm.providerId":"h","llm.replica":str(int(wid)+1)})
+        seen = set()
+        scale.verify_properties(list(map(row,ids[:1000])),expected,seen)
+        self.assertEqual(len(seen),1000)
+        scale.verify_properties(list(map(row,ids[900:])),expected,seen)
+        self.assertEqual(seen,set(ids))
+        with self.assertRaises(ValueError):
+            scale.verify_properties([row("1024")],expected,seen)
+        with self.assertRaises(ValueError):
+            scale.verify_properties([dict(row("1"),workerId="3")],expected,seen)
+
+    def test_scale_sharding_reaches_both_models_and_all_origins(self):
+        from capacity import stream_load
+        from collections import Counter
+        combined = []
+        for shard in range(8):
+            rows = list(stream_load.arrivals(shard,2000,0,1,8))
+            self.assertEqual({r[2] for r in rows},set(stream_load.MODELS))
+            combined.extend(rows)
+        counts=Counter((m,i//2%4) for i,_,m in combined)
+        self.assertEqual(list(counts.values()),[250]*8)
+        self.assertIsNone(stream_load.refusal(.01,255,256))
+        self.assertEqual(stream_load.refusal(.01,256,256),"refused")
+
     def test_stalled_consumer_closes_without_draining_the_buffer(self):
         with child(provider.start, ["model-a"], "fixture") as (_, pipe, url):
             async def scenario():

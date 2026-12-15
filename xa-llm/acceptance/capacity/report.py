@@ -149,8 +149,9 @@ def summarize(name, rep, batch, world, direct=False):
     proof = reconcile(rows, calls, log, world.workers, world.topology, direct)
     metrics = stats(rows, calls, start, end)
     if not direct:
+        participation = Counter(r.get("worker") for r in rows if start <= r["planned"] < end)
         metrics["workers"] = {
-            f"{p}/{i}": sum(r.get("worker") == w and start <= r["planned"] < end for r in rows)
+            f"{p}/{i}": participation[w]
             for w, (p, i, _) in world.workers.items()
         }
     groups = {

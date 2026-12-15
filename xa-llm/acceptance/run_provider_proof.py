@@ -224,6 +224,7 @@ def run_proof(args, result):
                                 and declaration["models"] == [dict(modelId=MODEL, queryFunction="worker.chat.model",
                                                                target={"model": [MODEL]}, allowed=True, restricted=False, codingOnly=False)]
                                 and declaration["candidateCount"] == 32
+                                and declaration["maxActiveSessions"] == 64
                                 and catalog(run)["defaultModel"] == MODEL, "Unexpected single-model configuration")
                         def invoke(prompt):
                             with sdk_client(run.url, consumer) as sdk:

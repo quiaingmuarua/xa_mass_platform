@@ -1,6 +1,6 @@
 # XA LLM streaming capacity
 
-Both Linux experiments are isolated from staging and model subscriptions.
+These Linux experiments are isolated from staging and model subscriptions.
 The manual baseline exercises the released Runtime and the real Java Host on
 loopback HTTPS, Nginx, WSS, Redis and HTTP. A deterministic asynchronous
 origin supplies the generation time and the stream. No model-quality or WAN
@@ -104,6 +104,108 @@ with matching configuration, CPU model, affinity and resource limits. Check
 calibration as well. Missing history and observed changes do not affect the job.
 Never upload the private output tree or raw traces. Only the deterministic
 contracts run in PRs.
+
+## Scale exploration
+
+The [2026-12-15 WSL2 findings](https://github.com/quiaingmuarua/xa_mass_platform/blob/18bac10470cc86c46088eba7dc82880eb4a2e481/xa-llm/acceptance/observations/2026-12-15-streaming-scale/findings.md)
+summarize key comparisons and two missing 1,024-Worker confirmation
+environments due to startup timeouts.
+
+This manual suite varies the number of resources on one Linux machine.
+Build once using [the source preparation command](#fixed-rate-challenge) with
+`--output build/streaming-scale-inputs`. Reserve space for several GiB of private
+traces. Use the same clean source commit throughout. Preflight records the CPU,
+memory, cgroup, PID and FD limits. Only the experiment process and its children
+may raise their soft FD limit within the existing hard limit.
+
+```sh
+scale() {
+  python -B -u xa-llm/acceptance/run_capacity.py --suite scale \
+    --source-dir build/streaming-scale-inputs "$@"
+}
+scale --output build/streaming-scale
+python xa-llm/acceptance/capacity/plot_scale.py build/streaming-scale
+```
+
+Use separate phases to split a long investigation on the same machine.
+
+```sh
+scale --scale-phase admission --output build/admission
+scale --scale-phase supply --output build/supply
+scale --scale-phase confirmation --scale-scan build/admission \
+  --scale-scan build/supply --output build/confirmation
+```
+
+If a full scan stops, keep its output intact. Use
+`scale --scale-resume build/streaming-scale --output build/resumed` to carry
+completed, cleaned scan points into a new directory. Reuse requires matching
+artifacts, machine settings, workload and verified window counts. An interrupted
+world stays separate. Re-select the confirmation set and carry only complete
+independent repetitions of a selected point. Check `resumed.json` for the
+carried points and prior calibration.
+The pinned release path cannot consume the new admission setting.
+
+Observe the first sparse pair separately to determine whether sustained arrivals
+can still advance after a cold binding timeout. All Workers require successful registration,
+properties and connections. A 504 with an ID, no binding and no origin activity
+is separately recorded in this diagnostic. The measured windows may proceed
+after that observation. Inspect the per-application checks and `coldTimeouts`,
+and any earlier interrupted worlds in `interruptions.json`. Even stable window throughput cannot establish
+healthy cold dispatch. Integrity checks, Redis privacy checks and post-load
+recovery remain mandatory.
+
+### Scale matrix
+
+The [matrix and selection code](scale.py) defines the exact settings. Each
+world has a fresh Redis instance and one application channel. Use the same
+short-stream-v1 request, Host JVM settings and outcome checks as the fixed
+challenge. The scale fixture alone allows 4,000 consumer requests/s and 1,536
+connections for one supplier. Eight processes each admit 256 outstanding
+requests. Calibrate directly at 2,500/s per topology, then check a 25/s SDK
+and lightweight control. Direct traffic is spread over all origins of each
+model. The first scan includes 30 seconds of idle sampling in every world.
+
+| Point | Change | Rates offered per second |
+| --- | --- | --- |
+| A0, A1 | 64 sessions, 64 Workers, 32 candidates. Change only Tomcat max threads from 200 to 640 | 500, 1,000 |
+| A2, A3, A4 | 128, 256, 512 application sessions with 640 HTTP threads | 500, 1,000 |
+| B0–B5 | At 512 sessions step from 64 to 256 Workers on two Hosts. Alternate raising inventory and increasing supply | 1,000, 2,000 |
+| B6–B10 | Redistribute 256 Workers on eight Hosts and step to 1,024 Workers with up to 1,000 candidates | 1,000, 2,000 |
+| C1, C3 | Repeat B5 and B10 with the existing assignment batch limit raised from 100 to 1,000 | 1,000, 2,000 |
+
+A4 doubles as B0. B5 and B10 are C0 and C2. The combined sweep has 17
+configurations and 35 scored windows. The scan selects the baseline, best
+session setting, best default-dispatch 1,000/s point, best 2,000/s point and
+largest default-dispatch configuration where valid. Within 5% of the best
+rate prefer fewer Workers, fewer sessions, then lower CPU per success.
+Deduplicate and repeat three times at 500, 1,000, 1,500 and 2,000/s, rotating
+the order. Only those independent repetitions support stable attainment.
+
+### Scale evidence
+
+Before measuring, verify each Host's registration coordinates and all network
+and scheduling states in batches of at most 100 IDs. Accumulate properties
+from independent samples of at most 1,000 until every expected ID is covered.
+Allow up to 180 s per Host, 15 minutes for the group and 60 s for property
+coverage. Missing evidence cannot qualify an environment. The number of
+participants counts distinct verified completions in the arrival cohort.
+
+The isolated Runtime enables `-Dxa.llm.measureSessions=true` for one-second
+aggregate counters. `sessionBatch` spans warmup through drain, while
+`metrics.outcomes` counts measured arrivals only. Compare slot rejections
+to gateway and application 429s within the same time boundary. A peak in
+reserved sessions alone cannot establish that a Worker was unavailable.
+Prechecks and post-load probes submit fresh synthetic inputs outside the
+measurement. Keep each unsuccessful pair and the elapsed time to a healthy
+pair, bounded by the recovery window. No original request is replayed.
+
+Read `summary.md` and the three generated plots with `summary.json`.
+Use `cases.jsonl` for window resources and differences from the world's idle
+period. `reconciliation.json` retains startup, property coverage, recovery,
+privacy and cleanup evidence. Host RSS values can share memory. Treat the sum
+as a process footprint. Keep the generated reports, plots, timelines, raw
+samples and logs in the local build directory. Commit only a brief, reviewed
+account of the reproducible conditions, decisive comparisons and limitations.
 
 ## Reproduce a run
 

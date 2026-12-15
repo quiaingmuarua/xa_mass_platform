@@ -21,7 +21,7 @@ public final class ShortSseSessions implements ExecutionStreamIngress, AutoClose
     static final int MAX_EVENT_BYTES = 32 * 1024;
     static final int MAX_STREAM_BYTES = 64 * 1024;
     static final int MAX_TOTAL_BYTES = 256 * 1024;
-    private static final int MAX_CALLS = 64;
+    private final int maxActiveSessions;
 
     private final Map<UUID, Session> calls = new HashMap<>();
     private final Map<String, Session> tokens = new HashMap<>();
@@ -30,9 +30,26 @@ public final class ShortSseSessions implements ExecutionStreamIngress, AutoClose
     private final ScheduledExecutorService timer = Executors.newSingleThreadScheduledExecutor(
             Thread.ofPlatform().daemon().name("short-sse-deadlines").factory());
     private long queued, peakQueued, peakStream, overflows, bindingsRejected, receiptsObserved;
+    private long peakReservedSlots, rejectedSessions, intervalPeak;
 
     public ShortSseSessions() {
+        this(64);
+    }
+
+    static void validateLimit(int limit) {
+        if (limit < 1 || limit > 2048) throw new IllegalArgumentException("max-active-sessions requires 1..2048");
+    }
+
+    ShortSseSessions(int limit) {
+        validateLimit(limit);
+        maxActiveSessions = limit;
         timer.scheduleWithFixedDelay(this::expire, 25, 25, TimeUnit.MILLISECONDS);
+        if (Boolean.getBoolean("xa.llm.measureSessions")) {
+            var logger = System.getLogger(ShortSseSessions.class.getName());
+            // The isolated scale study consumes cumulative counters outside the session lock.
+            timer.scheduleWithFixedDelay(() -> logger.log(System.Logger.Level.INFO,
+                    "LLM sessions " + sample()), 0, 1, TimeUnit.SECONDS);
+        }
     }
 
     Session prepare(UUID callId, String owner, String taskId) {
@@ -45,11 +62,16 @@ public final class ShortSseSessions implements ExecutionStreamIngress, AutoClose
 
     synchronized void register(Session session, Map<String, Object> privateInput) {
         if (calls.containsKey(session.callId)) throw new ResponseStatusException(HttpStatus.CONFLICT);
-        if (reservations.size() >= MAX_CALLS) throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS);
+        if (reservations.size() >= maxActiveSessions) {
+            rejectedSessions++;
+            throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS);
+        }
         session.privateInput = privateInput;
         session.messages = privateInput != null;
         if (session.messages) session.deadline = session.started + TimeUnit.SECONDS.toNanos(5);
         reservations.add(session);
+        peakReservedSlots = Math.max(peakReservedSlots, reservations.size());
+        intervalPeak = Math.max(intervalPeak, reservations.size());
         calls.put(session.callId, session);
         tokens.put(session.token, session);
     }
@@ -83,10 +105,20 @@ public final class ShortSseSessions implements ExecutionStreamIngress, AutoClose
     }
 
     public synchronized Map<String, Long> snapshot() {
-        return Map.of("active", (long) calls.size(), "reservedSlots", (long) reservations.size(),
-                "queuedBytes", queued, "peakQueuedBytes", peakQueued,
-                "peakStreamBytes", peakStream, "overflows", overflows, "bindingsRejected", bindingsRejected,
-                "receiptsObserved", receiptsObserved);
+        return Map.ofEntries(Map.entry("active", (long) calls.size()),
+                Map.entry("maxActiveSessions", (long) maxActiveSessions),
+                Map.entry("reservedSlots", (long) reservations.size()),
+                Map.entry("peakReservedSlots", peakReservedSlots), Map.entry("rejectedSessions", rejectedSessions),
+                Map.entry("queuedBytes", queued), Map.entry("peakQueuedBytes", peakQueued),
+                Map.entry("peakStreamBytes", peakStream), Map.entry("overflows", overflows),
+                Map.entry("bindingsRejected", bindingsRejected), Map.entry("receiptsObserved", receiptsObserved));
+    }
+
+    private synchronized Map<String, Long> sample() {
+        var counters = new HashMap<>(snapshot());
+        counters.put("intervalPeak", intervalPeak);
+        intervalPeak = reservations.size();
+        return counters;
     }
 
     private void expire() {

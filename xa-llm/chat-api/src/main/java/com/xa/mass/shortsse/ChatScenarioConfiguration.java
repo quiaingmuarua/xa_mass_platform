@@ -34,7 +34,7 @@ public class ChatScenarioConfiguration {
                         resources.models().stream().map(ChatResources.Model::queryFunction).collect(java.util.stream.Collectors.toSet()))));
     }
 
-    @Bean ShortSseSessions chatStreamSessions() { return new ShortSseSessions(); }
+    @Bean ShortSseSessions chatStreamSessions() { return new ShortSseSessions(resources.maxActiveSessions()); }
 
     @Bean VerifiedRouteExtension chatStreamRoutes(ShortSseSessions sessions) {
         return new ShortSseRoutes(sessions, ChatChannel.EVENT);

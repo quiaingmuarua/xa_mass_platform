@@ -88,6 +88,18 @@ Status: current capability guide with explicitly dated evidence.
 这轮没有测量 250 和 500 之间的速率。对照可用于选择调查方向，尚不足以决定生产参数。
 独立[源码 Nightly](../../xa-llm/acceptance/capacity/README.md#fixed-rate-challenge)另按提交、环境和校准比较。
 
+### 单个 RPC Task 的规模探索
+
+[2026-12-15 的 WSL2 实测](https://github.com/quiaingmuarua/xa_mass_platform/blob/18bac10470cc86c46088eba7dc82880eb4a2e481/xa-llm/acceptance/observations/2026-12-15-streaming-scale/findings.md)
+在本地隔离环境扫描了 17 组配置。固定 64 个 Worker 时，单独增加会话额度没有持续提高吞吐。
+使用 256 个 Worker、512 个会话、256 份候选和 1,000 的派发批量上限时，
+一次 1,000/s 扫描窗口内完成 1,003.4/s，当批 30,000 条全部成功。
+独立复测中，三轮都达标的最高档是 500/s。2,000/s 下主要损失来自应用拒绝。
+
+同一次成功启动的环境内，1,024 个 WSS Worker 均取得资格且都完成过请求。
+最大规模默认批量对照的三轮确认中，两轮未能在时限内启动，整套实验记录为未完成。
+[复现入口](../../xa-llm/acceptance/capacity/README.md#scale-exploration)仅供手动研究，生产默认仍为 64 个会话。
+
 ## 源码 Nightly 的固定性能快照
 
 以下不是最新 main 成绩，而是北京时间 **2026-10-20 03:39** 的

@@ -19,13 +19,47 @@ import static com.xa.mass.workerdelivery.adapter.application.VerifiedRouteExtens
 import static org.assertj.core.api.Assertions.*;
 
 class ChatTurnContractTest {
+    @Test void admissionUsesOneReservationUntilTheWriterExits() throws Exception {
+        try (var sessions = new ShortSseSessions(4);
+             var pool = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
+            var accepted = new java.util.concurrent.ConcurrentLinkedQueue<ShortSseSessions.Session>();
+            var go = new java.util.concurrent.CountDownLatch(1);
+            var jobs = java.util.stream.IntStream.range(0, 32).mapToObj(n -> pool.submit(() -> {
+                go.await();
+                var session = sessions.prepare(UUID.randomUUID(), "owner", "task");
+                try {
+                    sessions.register(session, Map.of("stream", n % 2 == 0));
+                    accepted.add(session);
+                } catch (org.springframework.web.server.ResponseStatusException ex) {
+                    assertThat(ex.getStatusCode().value()).isEqualTo(429);
+                }
+                return null;
+            })).toList();
+            go.countDown();
+            for (var job : jobs) job.get();
+            assertThat(accepted).hasSize(4);
+            accepted.forEach(session -> session.failed("upstream_failed"));
+            assertThat(sessions.snapshot()).containsEntry("active", 0L).containsEntry("reservedSlots", 4L)
+                    .containsEntry("peakReservedSlots", 4L).containsEntry("rejectedSessions", 28L);
+            accepted.forEach(ShortSseSessions.Session::writerExited);
+            var next = sessions.prepare(UUID.randomUUID(), "owner", "task");
+            sessions.register(next, Map.of("stream", true));
+            next.failed("submission");
+            next.writerExited();
+            assertThat(sessions.snapshot()).containsEntry("reservedSlots", 0L);
+        }
+        try (var defaults = new ShortSseSessions()) {
+            assertThat(defaults.snapshot()).containsEntry("maxActiveSessions", 64L);
+        }
+    }
+
     @Test void qualifiedNamesAreOpaqueModelIds() {
         String id = "google/models/gemini-flash-latest";
-        var resources = ChatResources.declare(id, List.of(new ChatResources.Declaration(id, null, false)), 32, 60000);
+        var resources = ChatResources.declare(id, List.of(new ChatResources.Declaration(id, null, false)), 32, 64, 60000);
         assertThat(resources.models().getFirst().target()).isEqualTo(Map.of("model", List.of(id)));
         for (String bad : List.of("/x", "x/", "x//y", "x/.", "../x", ".", "a/../b", "x?y",
                 "x#y", "x\ny", "x\\y", "a".repeat(129))) {
-            assertThatThrownBy(() -> ChatResources.declare(bad, List.of(new ChatResources.Declaration(bad, null, false)), 32, 60000))
+            assertThatThrownBy(() -> ChatResources.declare(bad, List.of(new ChatResources.Declaration(bad, null, false)), 32, 64, 60000))
                     .isInstanceOf(IllegalArgumentException.class);
         }
     }
@@ -33,7 +67,7 @@ class ChatTurnContractTest {
     @Test void catalogAndSelectionComeFromOneDeclaration() {
         var models = List.of(new ChatResources.Declaration("remote", null, false),
                 new ChatResources.Declaration("local", null, false));
-        var resources = ChatResources.declare("local", models, 32, 60000);
+        var resources = ChatResources.declare("local", models, 32, 64, 60000);
         var channel = new ChatChannel(null, new ChatScenarioConfiguration(resources).chatProject(), resources);
         var controller = new ModelController(channel);
         var owner = caller("owner", List.of("chat.use"), List.of("chat"));
@@ -46,10 +80,10 @@ class ChatTurnContractTest {
         assertThatThrownBy(() -> controller.configuration(owner)).isInstanceOf(ServerException.class);
         assertThatThrownBy(() -> controller.catalog(caller("other", List.of(), List.of("chat")))).isInstanceOf(ServerException.class);
         assertThatThrownBy(() -> controller.catalog(caller("other", List.of("chat.use"), List.of()))).isInstanceOf(ServerException.class);
-        assertThatThrownBy(() -> ChatResources.declare("unknown", models, 32, 60000)).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> ChatResources.declare("local", List.of(models.getLast(), models.getLast()), 32, 60000))
+        assertThatThrownBy(() -> ChatResources.declare("unknown", models, 32, 64, 60000)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> ChatResources.declare("local", List.of(models.getLast(), models.getLast()), 32, 64, 60000))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> ChatResources.declare("local", List.of(new ChatResources.Declaration("local", List.of("!"), false)), 32, 60000))
+        assertThatThrownBy(() -> ChatResources.declare("local", List.of(new ChatResources.Declaration("local", List.of("!"), false)), 32, 64, 60000))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
@@ -58,7 +92,7 @@ class ChatTurnContractTest {
                 new ChatResources.Declaration("closed", List.of(), false),
                 new ChatResources.Declaration("personal", List.of("1000"), false),
                 new ChatResources.Declaration("coding", List.of("1000"), true));
-        var resources = ChatResources.declare("public", declarations, 32, 60000);
+        var resources = ChatResources.declare("public", declarations, 32, 64, 60000);
         var channel = new ChatChannel(null, new ChatScenarioConfiguration(resources).chatProject(), resources);
         var catalog = new ModelController(channel);
         var owner = caller("1000", List.of("chat.use", "runtime.view"), List.of("chat"));
@@ -72,7 +106,7 @@ class ChatTurnContractTest {
         var mapper = new tools.jackson.databind.ObjectMapper();
         assertThat(mapper.writeValueAsString(catalog.configuration(other))).doesNotContain("1000", "allowedUserIds");
         assertThat(resources.refill()).isEqualTo(ChatResources.declare("public", declarations.subList(0, 1),
-                32, 60000).refill());
+                32, 64, 60000).refill());
         var endpoint = new MessagesController(channel, null, mapper);
         for (String id : List.of("unknown", "closed", "personal", "coding")) {
             var request = new org.springframework.mock.web.MockHttpServletRequest();

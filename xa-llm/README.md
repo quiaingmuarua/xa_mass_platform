@@ -19,6 +19,8 @@ Use the [local streaming experiment](acceptance/capacity/README.md) to compare
 execution capacity and resource cost under controlled generation times.
 The [fixed-rate Nightly](acceptance/capacity/README.md#fixed-rate-challenge)
 measures verified short streams on main at up to 1,000 planned arrivals/s.
+Use the [manual source sweep](acceptance/capacity/README.md#scale-exploration)
+to vary admission, resources and dispatch settings independently of the Nightly.
 
 ## Personal development session
 
@@ -211,6 +213,16 @@ Ordinary consumers can read the model list and open the Playground at
 `/llm?view=chat` (also linked from `/chat`). No observation creates the RPC Task.
 
 ## Shared model capacity
+
+Set `xa.mass.scenarios.llm.max-active-sessions` at startup (default 64, range
+1–2,048). It limits reservations across all models and callers on one Runtime.
+Both JSON and SSE hold a slot until the HTTP writer exits or a failed submission
+releases it. At capacity the application rejects new calls with HTTP 429.
+Check `maxActiveSessions` on the read-only Configuration tab or through
+`GET /api/v1/llm/configuration`. The setting leaves Worker count, per-Provider
+parallelism, stream buffers and the RPC supply declaration unchanged.
+The separate `candidate-count` (default 32, range 1–1,000) belongs to the shared
+Channel declaration. Use a fresh test scope for changes to that declaration.
 
 Use exact, case-sensitive IDs up to 128 characters. Each slash-separated segment
 contains letters from the ASCII alphabet, digits, underscores, dots or hyphens.

@@ -38,6 +38,30 @@ class DeploymentConfigurationTest {
     @org.springframework.context.annotation.Import(com.xa.mass.server.task.call.RefillTargetConfigurationConverter.class)
     static class BoundConfiguration {}
 
+    @Configuration(proxyBeanMethods = false)
+    @EnableConfigurationProperties(ChatConfiguration.Settings.class)
+    static class LlmSettings {
+        @org.springframework.context.annotation.Bean
+        com.xa.mass.shortsse.ChatResources declaration(ChatConfiguration.Settings settings, KernelPacerProperties pacer) {
+            return new ChatConfiguration().llmResources(settings, pacer);
+        }
+    }
+
+    @Test void bindsIndependentLlmSessionQuota() {
+        var runner = configuration("preview", Map.of("XA_MASS_REDIS_SCOPE", "test_llm_config"))
+                .withUserConfiguration(LlmSettings.class);
+        runner.run(ctx -> assertThat(ctx.getBean(com.xa.mass.shortsse.ChatResources.class).maxActiveSessions()).isEqualTo(64));
+        for (var limit : java.util.List.of("1", "256", "2048")) {
+            runner.withPropertyValues("xa.mass.scenarios.llm.max-active-sessions=" + limit).run(ctx ->
+                    assertThat(ctx.getBean(com.xa.mass.shortsse.ChatResources.class).maxActiveSessions())
+                            .isEqualTo(Integer.parseInt(limit)));
+        }
+        for (var bad : java.util.List.of("0", "2049", "1.5", "many")) {
+            runner.withPropertyValues("xa.mass.scenarios.llm.max-active-sessions=" + bad)
+                    .run(ctx -> assertThat(ctx).hasFailed());
+        }
+    }
+
     private ApplicationContextRunner configuration(String profile, Map<String, Object> environment) {
         var runner = new ApplicationContextRunner()
                 .withUserConfiguration(BoundConfiguration.class)

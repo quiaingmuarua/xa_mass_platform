@@ -146,7 +146,8 @@ class ScenarioCompositionIntegrationTest {
             var config = get(client, base, "/api/v1/llm/configuration");
             assertThat(config.statusCode()).isEqualTo(preview ? 200 : 404);
             if (preview) {
-                assertThat(config.body()).contains("worker.chat.model", "candidateCount").doesNotContain("allowedUserIds")
+                assertThat(config.body()).contains("worker.chat.model", "candidateCount", "\"maxActiveSessions\":64")
+                        .doesNotContain("allowedUserIds")
                         .contains(chatReference ? "chat-model-target" : "preview-chat");
             }
             var chatCatalog = get(client, base, "/api/v1/llm/catalog");
