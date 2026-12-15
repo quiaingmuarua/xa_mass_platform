@@ -1,0 +1,144 @@
+{
+  "version": "short-stream-v1",
+  "measurementVersion": 1,
+  "profile": {
+    "inputKiB": 1,
+    "firstMs": 1,
+    "durationMs": 8,
+    "hz": 250,
+    "size": 64,
+    "count": 2
+  },
+  "topology": {
+    "left": [
+      32,
+      [
+        "model-a"
+      ]
+    ],
+    "right": [
+      32,
+      [
+        "model-b"
+      ]
+    ]
+  },
+  "transport": "HTTP/1.1",
+  "aiohttp": "3.13.5",
+  "processors": 4,
+  "heapsMiB": {
+    "runtime": 2048,
+    "perHost": 1024
+  },
+  "rates": [
+    100,
+    250,
+    500,
+    1000
+  ],
+  "sessionLimit": 64,
+  "candidates": {
+    "primary": 32,
+    "expanded": 64
+  },
+  "bindingSeconds": 5,
+  "leaseSeconds": 60,
+  "defaultIngress": {
+    "rate": 30,
+    "burst": 60
+  },
+  "directSeconds": 20,
+  "controlRate": 25,
+  "ingress": {
+    "admin_requests_per_second": 2000,
+    "admin_request_burst": 2000,
+    "worker_requests_per_second": 200,
+    "worker_request_burst": 200
+  },
+  "warmup": 15,
+  "seconds": 30,
+  "plan": [
+    {
+      "config": "challenge",
+      "rates": [
+        100,
+        250,
+        500,
+        1000
+      ],
+      "rep": 1
+    },
+    {
+      "config": "default-ingress",
+      "rates": [
+        100
+      ],
+      "rep": 1
+    },
+    {
+      "config": "expanded-candidates",
+      "rates": [
+        500,
+        1000
+      ],
+      "rep": 1
+    },
+    {
+      "config": "challenge",
+      "rates": [
+        250,
+        500,
+        1000,
+        100
+      ],
+      "rep": 2
+    },
+    {
+      "config": "default-ingress",
+      "rates": [
+        100
+      ],
+      "rep": 2
+    },
+    {
+      "config": "expanded-candidates",
+      "rates": [
+        500,
+        1000
+      ],
+      "rep": 2
+    },
+    {
+      "config": "challenge",
+      "rates": [
+        500,
+        1000,
+        100,
+        250
+      ],
+      "rep": 3
+    },
+    {
+      "config": "default-ingress",
+      "rates": [
+        100
+      ],
+      "rep": 3
+    },
+    {
+      "config": "expanded-candidates",
+      "rates": [
+        500,
+        1000
+      ],
+      "rep": 3
+    }
+  ],
+  "inFlight": 512,
+  "generators": 4,
+  "deadline": 76,
+  "drain": 90,
+  "diagnostic": "off",
+  "smoke": false,
+  "source": false
+}

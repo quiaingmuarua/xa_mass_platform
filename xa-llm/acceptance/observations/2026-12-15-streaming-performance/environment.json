@@ -1,0 +1,107 @@
+{
+  "cpu": "12th Gen Intel(R) Core(TM) i7-12700H",
+  "limits": {
+    "cpu.max": "max 100000",
+    "memory.max": "max",
+    "pids.max": "max"
+  },
+  "affinity": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15
+  ],
+  "kernel": "6.18.58.1-microsoft-standard-WSL2",
+  "memoryBytes": 20973473792,
+  "nofile": [
+    10240,
+    1048576
+  ],
+  "java": "openjdk 21.0.13.1 2026-11-17",
+  "python": "3.12.16",
+  "anthropic": "2.20.0",
+  "docker": "29.1.3",
+  "image": "sha256:c0a0a2a0551f7339f9509d1f9d80296b5486e2d86d1265ae29bec790f1ab4701",
+  "commit": "cb096ff20c2a17e0a384db974a20da596a7b3787",
+  "idle": {
+    "epochMillis": 1797305975980,
+    "cpuJiffies": {
+      "user": 2930945,
+      "nice": 3720,
+      "system": 1505561,
+      "idle": 385656439,
+      "iowait": 392304,
+      "irq": 0,
+      "softirq": 1367083,
+      "steal": 0
+    },
+    "procsRunning": 1,
+    "loadAverage1": 1.06,
+    "network": {
+      "tcp": {
+        "OutSegs": 159565060,
+        "RetransSegs": 3243,
+        "InErrs": 0
+      },
+      "tcpExt": {
+        "ListenOverflows": 0,
+        "ListenDrops": 0,
+        "TCPLostRetransmit": 208,
+        "TCPFastRetrans": 397,
+        "TCPSlowStartRetrans": 0,
+        "TCPTimeouts": 33,
+        "TCPLossProbes": 2615,
+        "TCPSpuriousRTOs": 0,
+        "TCPBacklogDrop": 0,
+        "TCPDelivered": 108331691,
+        "TCPZeroWindowDrop": 0,
+        "TCPRcvQDrop": 123
+      },
+      "softnet": {
+        "dropped": 0,
+        "timeSqueeze": 35
+      },
+      "loopback": {
+        "rxDrop": 0,
+        "txDrop": 0
+      }
+    },
+    "swap": [
+      0,
+      0
+    ]
+  },
+  "releases": {
+    "release": "4.23.0",
+    "commit": "e0f09222af8ee998baaaf34373a915bb8558ce5a",
+    "archives": {
+      "server-runtime": "03bf78b5900f06ef1a95ee095916fbdd7da3e033387058c364d13ddf55a720b5",
+      "worker-sdk": "904ae330b87c30f65ff7e2642664ec30397b9bcb5ac16d809ed878e708d5e52c",
+      "llm-worker-host": "125743fdfadda733b08e0fcb355a8579dc9821ba9f8754fee12d8902ab70173b"
+    },
+    "hostJarSha256": "79a3e6ec9ab33a29da6d802b600f5d04a0f4bd1e0eb7c4881d2f3b1525bada1e",
+    "serverJarSha256": "160dc16df5f0b551cd0b0fb2f20c2c477d48e2b0ccbc4ed4b6459ac28fc21a7e",
+    "sdk": "2.20.0"
+  },
+  "calibration": {
+    "workload": "md5-64-bytes",
+    "cpuSingleOpsPerSecond": 6988160.0,
+    "cpuParallelOpsPerSecond": 21929216.0,
+    "parallelThreads": 4,
+    "availableProcessors": 16,
+    "redisPingMicros": 134.84359200228937,
+    "calibrationJarSha256": "b63fe7ca4c7b7c54294f932558f6f59d1fe5521d90d45f7e36f567c519298178"
+  }
+}

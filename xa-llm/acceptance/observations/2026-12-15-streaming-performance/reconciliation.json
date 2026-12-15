@@ -1,0 +1,330 @@
+{
+  "cleanup": true,
+  "privacy": true,
+  "worlds": 9,
+  "workersPerWorld": [
+    64,
+    64,
+    64,
+    64,
+    64,
+    64,
+    64,
+    64,
+    64
+  ],
+  "windows": [
+    {
+      "case": "direct-1250",
+      "rep": 1,
+      "offered": 27500,
+      "withMessage": 0,
+      "provider": 27500,
+      "receipts": 0,
+      "complete": 27500,
+      "upstream": {
+        "complete": 27500
+      },
+      "errors": {}
+    },
+    {
+      "case": "sdk-control",
+      "rep": 1,
+      "offered": 300,
+      "withMessage": 300,
+      "provider": 300,
+      "receipts": 300,
+      "complete": 300,
+      "upstream": {
+        "complete": 300
+      },
+      "errors": {}
+    },
+    {
+      "case": "light-control",
+      "rep": 1,
+      "offered": 300,
+      "withMessage": 300,
+      "provider": 300,
+      "receipts": 300,
+      "complete": 300,
+      "upstream": {
+        "complete": 300
+      },
+      "errors": {}
+    },
+    {
+      "case": "stream-100",
+      "rep": 1,
+      "offered": 4500,
+      "withMessage": 4500,
+      "provider": 4500,
+      "receipts": 4500,
+      "complete": 4500,
+      "upstream": {
+        "complete": 4500
+      },
+      "errors": {}
+    },
+    {
+      "case": "stream-250",
+      "rep": 1,
+      "offered": 11250,
+      "withMessage": 11239,
+      "provider": 11239,
+      "receipts": 11239,
+      "complete": 11239,
+      "upstream": {
+        "complete": 11239
+      },
+      "errors": {}
+    },
+    {
+      "case": "stream-500",
+      "rep": 1,
+      "offered": 22500,
+      "withMessage": 14088,
+      "provider": 14066,
+      "receipts": 14066,
+      "complete": 14066,
+      "upstream": {
+        "complete": 14066
+      },
+      "errors": {}
+    },
+    {
+      "case": "stream-1000",
+      "rep": 1,
+      "offered": 45000,
+      "withMessage": 13365,
+      "provider": 13303,
+      "receipts": 13303,
+      "complete": 13303,
+      "upstream": {
+        "complete": 13303
+      },
+      "errors": {}
+    },
+    {
+      "case": "default-ingress-100",
+      "rep": 1,
+      "offered": 4500,
+      "withMessage": 1410,
+      "provider": 1410,
+      "receipts": 1410,
+      "complete": 1410,
+      "upstream": {
+        "complete": 1410
+      },
+      "errors": {}
+    },
+    {
+      "case": "expanded-candidates-500",
+      "rep": 1,
+      "offered": 22500,
+      "withMessage": 15103,
+      "provider": 15103,
+      "receipts": 15103,
+      "complete": 15103,
+      "upstream": {
+        "complete": 15103
+      },
+      "errors": {}
+    },
+    {
+      "case": "expanded-candidates-1000",
+      "rep": 1,
+      "offered": 45000,
+      "withMessage": 15508,
+      "provider": 15508,
+      "receipts": 15508,
+      "complete": 15508,
+      "upstream": {
+        "complete": 15508
+      },
+      "errors": {}
+    },
+    {
+      "case": "stream-250",
+      "rep": 2,
+      "offered": 11250,
+      "withMessage": 11224,
+      "provider": 11224,
+      "receipts": 11224,
+      "complete": 11224,
+      "upstream": {
+        "complete": 11224
+      },
+      "errors": {}
+    },
+    {
+      "case": "stream-500",
+      "rep": 2,
+      "offered": 22500,
+      "withMessage": 14173,
+      "provider": 14163,
+      "receipts": 14163,
+      "complete": 14163,
+      "upstream": {
+        "complete": 14163
+      },
+      "errors": {}
+    },
+    {
+      "case": "stream-1000",
+      "rep": 2,
+      "offered": 45000,
+      "withMessage": 13568,
+      "provider": 13524,
+      "receipts": 13524,
+      "complete": 13524,
+      "upstream": {
+        "complete": 13524
+      },
+      "errors": {}
+    },
+    {
+      "case": "stream-100",
+      "rep": 2,
+      "offered": 4500,
+      "withMessage": 4500,
+      "provider": 4500,
+      "receipts": 4500,
+      "complete": 4500,
+      "upstream": {
+        "complete": 4500
+      },
+      "errors": {}
+    },
+    {
+      "case": "default-ingress-100",
+      "rep": 2,
+      "offered": 4500,
+      "withMessage": 1410,
+      "provider": 1410,
+      "receipts": 1410,
+      "complete": 1410,
+      "upstream": {
+        "complete": 1410
+      },
+      "errors": {}
+    },
+    {
+      "case": "expanded-candidates-500",
+      "rep": 2,
+      "offered": 22500,
+      "withMessage": 15006,
+      "provider": 15006,
+      "receipts": 15006,
+      "complete": 15006,
+      "upstream": {
+        "complete": 15006
+      },
+      "errors": {}
+    },
+    {
+      "case": "expanded-candidates-1000",
+      "rep": 2,
+      "offered": 45000,
+      "withMessage": 15731,
+      "provider": 15731,
+      "receipts": 15731,
+      "complete": 15731,
+      "upstream": {
+        "complete": 15731
+      },
+      "errors": {}
+    },
+    {
+      "case": "stream-500",
+      "rep": 3,
+      "offered": 22500,
+      "withMessage": 13765,
+      "provider": 13765,
+      "receipts": 13765,
+      "complete": 13765,
+      "upstream": {
+        "complete": 13765
+      },
+      "errors": {}
+    },
+    {
+      "case": "stream-1000",
+      "rep": 3,
+      "offered": 45000,
+      "withMessage": 13281,
+      "provider": 13250,
+      "receipts": 13250,
+      "complete": 13250,
+      "upstream": {
+        "complete": 13250
+      },
+      "errors": {}
+    },
+    {
+      "case": "stream-100",
+      "rep": 3,
+      "offered": 4500,
+      "withMessage": 4500,
+      "provider": 4500,
+      "receipts": 4500,
+      "complete": 4500,
+      "upstream": {
+        "complete": 4500
+      },
+      "errors": {}
+    },
+    {
+      "case": "stream-250",
+      "rep": 3,
+      "offered": 11250,
+      "withMessage": 11250,
+      "provider": 11250,
+      "receipts": 11250,
+      "complete": 11250,
+      "upstream": {
+        "complete": 11250
+      },
+      "errors": {}
+    },
+    {
+      "case": "default-ingress-100",
+      "rep": 3,
+      "offered": 4500,
+      "withMessage": 1410,
+      "provider": 1410,
+      "receipts": 1410,
+      "complete": 1410,
+      "upstream": {
+        "complete": 1410
+      },
+      "errors": {}
+    },
+    {
+      "case": "expanded-candidates-500",
+      "rep": 3,
+      "offered": 22500,
+      "withMessage": 14339,
+      "provider": 14339,
+      "receipts": 14339,
+      "complete": 14339,
+      "upstream": {
+        "complete": 14339
+      },
+      "errors": {}
+    },
+    {
+      "case": "expanded-candidates-1000",
+      "rep": 3,
+      "offered": 45000,
+      "withMessage": 15074,
+      "provider": 15072,
+      "receipts": 15072,
+      "complete": 15072,
+      "upstream": {
+        "complete": 15072
+      },
+      "errors": {}
+    }
+  ]
+}
