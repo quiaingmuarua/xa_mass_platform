@@ -11,18 +11,9 @@ of the SDK. Proof CI uses no live external provider. The separately enabled
 
 ## Streaming capacity
 
-The [local capacity experiment](capacity/README.md) checks application throughput,
-delivery cost and recovery on real release binaries with controlled origins.
-Only its deterministic fixture and reporting checks belong to Chat Provider CI.
-Its open-loop and closed-loop results are separate from Quality-Cost evaluation.
-
-The [fixed-rate challenge](capacity/README.md#fixed-rate-challenge) adds a lightweight
-HTTP/SSE generator with an official SDK control. Use its independent source Nightly
-for the effect of code changes and the pinned release option for local reproduction.
-
-Use the [source-only scale experiment](capacity/README.md#scale-exploration)
-for admission, real WSS connection counts and supply comparisons. It runs
-locally with temporary credentials and controlled origins. It has no scheduled job.
+[Local experiments](capacity/README.md) use release binaries for capacity and source builds
+for scaling. The [fixed-rate Nightly](capacity/README.md#fixed-rate-challenge) measures main.
+[Proof CI](../../TESTING.md#ci-gate) runs deterministic tooling checks only.
 
 ## Shared capacity
 
@@ -42,14 +33,16 @@ to exercise both actual singleton Qwen deployments on a fresh runner.
 
 ## Single-replica recovery
 
-Read `executionRecovery` in the controlled and dual-model summaries. The only
-eligible 1.7B Worker is gamma. Each controlled case immediately submits a new
-request after HTTP reader departure, completion, HTTP 503 or truncated
-output. A four-second bound from original submission to the next verified response separates
-this experiment from the usual five-second expiry. Verify the same Worker,
-independent output and one upstream request per turn. A closed reader cannot
-observe a terminal. The [Short SSE test](../../scenarios/short-sse-jvm/README.md)
-separately gates Handler exit and compares against the actual Command deadline.
+Compare `executionRecovery` for the sole eligible 1.7B Worker (gamma).
+Both controlled assemblies exercise Stop. The standard Runtime also covers normal
+completion, HTTP 503 and truncated SSE. Its `failures.http503` and `failures.truncated`
+are the original gamma responses from these pairs. Preview injects the same two
+failures on the 0.6B origin. Count each admission once by Message ID.
+
+Each controlled pair requires the next response on gamma within four seconds
+of the original submission, distinct Message and stream IDs, independent output
+and one origin call per turn. The [Short SSE test](../../scenarios/short-sse-jvm/README.md)
+separately gates Handler exit against the actual Command deadline.
 
 The real-model case closes its SDK reader on first text and independently checks
 Provider activity, idle state and subsequent execution. A client close is recorded

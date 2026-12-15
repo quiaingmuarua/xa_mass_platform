@@ -49,6 +49,7 @@ class ConsumerProofGateTest(unittest.TestCase):
             self.assertNotEqual(0, self.run_gate(**dict(selected, **{extra: "success"})))
 
     def test_pure_owner_checks_need_no_archive_chain(self):
+        self.assertNotEqual(0, self.run_gate(CHANGES_RESULT="failure"))
         self.assertEqual(0, self.run_gate(ANDROID_HOST_SELECTED="true", ANDROID_HOST_RESULT="success"))
 
     def test_complete_manual_proof_rejects_missing_candidate_and_emulator(self):

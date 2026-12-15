@@ -74,10 +74,9 @@ python .github/scripts/explain_proof_selection.py --base origin/main
 
 它比较 `origin/main...HEAD`，解释已提交分支改动会选哪些 proof，不运行这些 proof，
 也不包含暂存、未暂存或未跟踪文件。未提交改动仍按
-[Selection Decision](../../TESTING.md#selection-decision)选择受影响 Owner 检查和必需边界证明，
-不能以 `selectedLanes=none` 判断工作区无需验证。
-Proof Gate 要求被选中的 lane 成功、未选中的 lane 正确跳过；不能用局部检查
-声明整个 gate 已通过。
+[Selection Decision](../../TESTING.md#selection-decision)选择受影响 Owner 检查和必需边界证明。
+即使 `selectedLanes=none`，也要查看 `llm_capacity_checks` 是否由选路作业承担。
+Proof Gate 要求被选中的 lane 成功、未选中的 lane 正确跳过，局部检查只能证明已执行的部分。
 
 纯说明改动使用 Docs Contract 与站点检查；修改构建、打包或执行行为时，
 仍按既有 claim-based 路径选择对应检查。文档站不新增第二套运行时正确性体系。
@@ -108,30 +107,25 @@ GCP 消费已发布制品并验证真实部署。
 发布准入与等待按 [CI Gate](../../TESTING.md#ci-gate)和[等待规则](../../TESTING.md#long-running-commands-and-ci-waiting)执行。
 文档清理保留原始状态与必要证据，完成的调查只保留结论和边界，不产生重跑义务。
 
+## 如何审查看似正常的运行
+
+对实现、本地实验和 CI 分别判断功能正确性、工程合理性和证据覆盖。对照实际调用方与成熟实现，沿资源的创建、共享、使用和释放追踪成本。
+
+| 判断 | 要检查的证据 |
+| --- | --- |
+| 成本随什么增长 | 固定 Host 数看副本扩展，再固定副本数看进程开销。分开空闲与负载、单进程与整组、一次性与逐请求成本。沿热路径核对扫描、复制、锁、I/O 放大及重复机制。 |
+| 成功之外还剩多少余量 | 对照计划、提交、执行、有效完成和排空。成功者 p99 会漏掉失败者。[Loaded Recovery](../../integrations/worker-loaded-recovery/README.md#acceptance) 要分别核对连接和执行进展，空闲 HOT 样本无法替代。 |
+| 比较是否成立 | 核对提交、触发方式、作业、原始制品与 attempt。比较固定历史基线和近期同条件运行，检查校准、样本覆盖、资源、路径、窗口、分母及失败记录。 |
+| 哪项证明能替代另一项 | 指出原验证能抓住的错误实现。替代项必须保留相应真实边界、故障条件和独立判据。真实模型能证明发生了推理，受控断流能证明取消时序。 |
+
+历史反例分别揭示了不同盲区。[原响应核验](https://github.com/quiaingmuarua/xa_mass_platform/blob/b1c4ed215a8379b846c551cda53c6d9a40408f2c/integrations/worker-call-performance/baselines/2026-09-09-rpc-mainline-attribution.md)
+发现 HTTP 速率接近目标仍有大量结果未闭合。[同机对照](https://github.com/quiaingmuarua/xa_mass_platform/blob/b1c4ed215a8379b846c551cda53c6d9a40408f2c/integrations/worker-call-performance/baselines/2026-09-08-baseline.md)
+淘汰了 Redis 命令减少但端到端退化的实现。[2026-12-16 Host 调查](https://github.com/quiaingmuarua/xa_mass_platform/blob/b6137ee629960076b38405374867661a37e13848/xa-llm/acceptance/observations/2026-12-16-managed-streaming-capacity/findings.md)
+中，1,024 个 Worker 的八个 JVM 空闲线程峰值之和达 3,367。共享资源后，还要用持续流量检验 OkHttp 任务队列竞争。
+
+报告异常时说明影响，区分已证实的缺陷、可能解释和证据缺口。已有数据足够时直接判断，仍有疑点时给出能排除其他解释的最小对照。审查意见不自动改变 Gate。
+
 ## 如何读 nightly
-
-### 如何审查看似正常的运行
-
-CI 负责按合同执行并保留证据。人工或 Agent 审查时，先核对被测提交、触发方式、实际作业、
-attempt 和原始制品。下面的判断服务于调查，不增加新的合入门槛。
-
-1. **先看可比性。** 对照工作负载、资源配置、Runner 校准、样本覆盖及失败记录。
-   同时看近期同条件运行和一份固定历史基线，分别识别突变和长期累积的退化。
-   单轮波动可以提出疑点。证据不足时，用同机 A/B 或最小对照区分环境与实现。
-2. **检查成功之外的余量。** 看未发出、拒绝、已受理却未闭合的数量和排空耗时。
-   成功请求的 p99 无法体现失败者的等待。恢复检查即使刚好够线，也值得核对跨轮最小值、
-   重连耗时和后续工作是否真的完成。[Loaded Recovery](../../integrations/worker-loaded-recovery/README.md#acceptance)
-   分别核对连接和执行进展，空闲期的 HOT 样本不能替代这两项。
-3. **审查验证本身。** 若增加机器资源、延长超时、缩短窗口、修改分母、替换调用路径或移除失败样本，
-   先说明新旧合同各能证明什么。保留原始失败和不可比较的运行。缩减长期回归前，确认替代证据覆盖原有风险。
-4. **按影响提出建议。** 报告中分开写观测事实、可能解释和下一步能排除哪种解释。
-   一次性调查可以止于结论。只有需要长期保护的行为才值得持续验证。
-
-两个历史例子说明这种审查能改变决策。2026-09-08 的
-[同机对照](https://github.com/quiaingmuarua/xa_mass_platform/blob/b1c4ed215a8379b846c551cda53c6d9a40408f2c/integrations/worker-call-performance/baselines/2026-09-08-baseline.md)
-中，减少 Redis 命令的候选实现因端到端退化被撤回。次日的
-[RPC 归因](https://github.com/quiaingmuarua/xa_mass_platform/blob/b1c4ed215a8379b846c551cda53c6d9a40408f2c/integrations/worker-call-performance/baselines/2026-09-09-rpc-mainline-attribution.md)
-显示 HTTP 响应数接近目标时，原响应中核验成功的结果仍有明显缺口。
 
 ### 公网 hourly 和 nightly 各验什么
 

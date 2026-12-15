@@ -347,7 +347,6 @@ Channel. Each Item still requests exactly one model.
   receipt hash and the same Runtime and JAR across both phases. No outside
   inference credential is used in automation.
 
-
 - **Overlapping supply.** The [two-Host case](../../xa-llm/acceptance/README.md#shared-capacity)
   in the standard Runtime fixture uses two independent JVMs and controlled HTTPS
   origins. It checks three distinct verified Workers, model-specific dispatch,
@@ -380,29 +379,14 @@ check the mode, task outcomes, price version, usage coverage and actual Worker
 transitions. A green workflow alone cannot establish task success, cache
 locality or actual charges. PRs use fixtures only.
 
-The [streaming capacity experiment](../../xa-llm/acceptance/capacity/README.md)
-is local and manual. Chat Provider checks fixture timing, content, admission
-limits, window math, resource sampling and evidence joins. The manual run
-uses separate pinned Runtime and Host releases and controls generation locally.
-Check calibration, per-window validity and response attribution before comparing
-rates. The capacity ingress overrides do not describe the public deployment.
+| Streaming evidence | Independent claim and limits |
+| --- | --- |
+| [Manual capacity](../../xa-llm/acceptance/capacity/README.md) | Calibrated release pair and controlled generation. Check window validity and attribution. Ingress overrides apply only to the experiment. |
+| [Source Nightly](../../xa-llm/acceptance/capacity/README.md#fixed-rate-challenge) | Two model-specific Hosts. Join each completion to the origin, gateway, qualified Worker and Runtime receipt. Report missed targets, saturation, invalid samples, costs and history coverage. Fail on integrity, missing evidence, incomplete matrix or cleanup. |
+| [Manual scale](../../xa-llm/acceptance/capacity/README.md#scale-exploration) | One Channel per fresh scope. Verify all IDs, idle growth, participation, recovery and receipt integrity. Only fresh repetitions support stable attainment. JVM and Boot own session limits, Frontend owns display. |
 
-The independent [Streaming Performance workflow](../../.github/workflows/xa-llm-streaming-performance.yml)
-builds its own source inputs. [Fixed-rate windows](../../xa-llm/acceptance/capacity/README.md#fixed-rate-challenge)
-exercise two model-specific Hosts through the application and reconcile each completed stream with
-the origin, gateway, qualified Worker and Runtime receipt. Read the per-window verdict, request losses,
-resource costs and history coverage even after a successful run. Saturation, missed targets and an
-invalid measurement with a complete report are observations. Correlation errors, failure to complete
-the matrix or cleanup, and missing evidence fail the workflow. Chat Provider runs only deterministic
-checks for the generator, report and source contract. Performance results have no PR or Release gate.
-
-The manual [scale exploration](../../xa-llm/acceptance/capacity/README.md#scale-exploration)
-uses source archives and a single RPC channel in each fresh scope. Verify the complete
-Worker set across bounded samples, idle cost, per-window participation, session
-release, origin work, receipts and recovery independently. Its single sweep only
-selects configurations for fresh repetitions. JVM and Boot tests own reservation
-limits and binding, Frontend owns configuration display, and Chat Provider checks
-the deterministic harness rules. The extended loads never run as part of PR CI.
+[PR selection](../../TESTING.md#ci-gate) runs deterministic fixture, admission, sampling,
+accounting, provenance and publishing tests once. Performance scores do not gate PRs or releases.
 
 - **Worker admission.** The standalone Host uses a supply-only XA Mass user in an isolated
   `chat-workers` Provider Group. Verify batched HTTPS Prepare and same-origin WSS, denied Consumer
@@ -411,9 +395,6 @@ the deterministic harness rules. The extended loads never run as part of PR CI.
   the same user's rotated key in separate scopes. Each must serve fresh requests on all three
   original IDs in that scope. Basic migration uses a separate
   gateway and scope. Manual Proof checks Provider-mode installation and private key permissions.
-  The controlled reconnect case checks that the two Provider batches serve three replicas,
-  only the affected WSS reconnects, and local call counters settle after cancellation and reuse.
-  Per-Provider counts describe HTTP activity. Verify the original IDs and execution receipts separately.
 
 - **Native Messages.** The controlled [packaged application](../../xa-llm/acceptance/README.md#native-messages)
   also exercises the official Anthropic client, a fourth independent Worker,
@@ -435,8 +416,8 @@ the deterministic harness rules. The extended loads never run as part of PR CI.
 - **Transparent reconnect.** With the SDK-backed Host, cut only gamma's physical route
   in an isolated controlled run. Require a visible prefix, upstream cancellation, peer
   completion, local and Runtime disconnect observations and a fresh execution with the
-  same Worker ID and process. Check the gateway Prepare count, relay connection count,
-  absence of replay and separate Redis witness in the [application evidence](../../xa-llm/acceptance/README.md#standalone-candidate).
+  same Worker ID and process. Verify two Prepare batches, one replacement connection,
+  settled local HTTP counters, no replay and a separate Redis witness in the [application evidence](../../xa-llm/acceptance/README.md#standalone-candidate).
 - **Streaming liveness.** [Controlled gateway cases](../../xa-llm/acceptance/README.md#connection-liveness)
   run the candidate Host at the SDK's 20-second Ping interval. Verify 65 seconds of
   healthy idle in each fresh scope followed by concurrent first turns or four
@@ -466,8 +447,10 @@ the deterministic harness rules. The extended loads never run as part of PR CI.
   controlled two-model run observes all three Workers' admitted model properties, exact Worker
   selection, cross-Worker history, an independent 1.7B turn during 0.6B contention and isolated
   reader closure. The official client observes model, HTTP status and response
-  identity. Controlled receipts independently verify the upstream 503, truncation,
-  absence of a call while paused, closure and distinct follow-up execution.
+  identity. Both assemblies check 503, truncation, paused supply, outage isolation and
+  [Stop followed by immediate reuse](../../xa-llm/acceptance/README.md#single-replica-recovery).
+  Standard Runtime pairs normal, rejected and truncated executions with fresh calls
+  on the sole eligible replica. Preview independently checks failure forwarding on the other origin.
   Two real calls separated by 6.5 seconds must increase prompt counters and return
   to idle. Require the expected Worker and native message_stop for a complete stream.
   The Gateway checks the internal Worker digest before releasing that event.

@@ -6,7 +6,7 @@ loopback HTTPS, Nginx, WSS, Redis and HTTP. A deterministic asynchronous
 origin supplies the generation time and the stream. No model-quality or WAN
 capacity claim follows from this workload.
 
-The [managed Host investigation](../observations/2026-12-16-managed-streaming-capacity/findings.md)
+The [managed Host investigation](https://github.com/quiaingmuarua/xa_mass_platform/blob/b6137ee629960076b38405374867661a37e13848/xa-llm/acceptance/observations/2026-12-16-managed-streaming-capacity/findings.md)
 used a separate controlled HTTPS origin and a closed population of 2,500 clients.
 Its time-weighted concurrency and cold-start observations are independent of the
 fixed-rate Nightly. The temporary workload did not change the suites below.
@@ -194,6 +194,13 @@ from independent samples of at most 1,000 until every expected ID is covered.
 Allow up to 180 s per Host, 15 minutes for the group and 60 s for property
 coverage. Missing evidence cannot qualify an environment. The number of
 participants counts distinct verified completions in the arrival cohort.
+
+In `summary.md` each environment pairs its idle Host cost with its own 1,000/s
+window. Threads and FDs show the sum of each JVM's peak followed by the peak
+of the per-sample fleet sums. Only the latter requires coincident observations.
+RSS sums the final samples, including shared pages. Idle CPU is in cores.
+Missing measurements stay unknown. Check `reconciliation.json` for partial
+starts, coverage, recovery and per-process costs.
 
 The isolated Runtime enables `-Dxa.llm.measureSessions=true` for one-second
 aggregate counters. `sessionBatch` spans warmup through drain, while

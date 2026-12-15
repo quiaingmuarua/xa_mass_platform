@@ -125,7 +125,7 @@ def rejected(status, operation):
     except anthropic.APIStatusError as failure:
         require(failure.status_code == status and not failure.response.headers.get("x-xa-message-id"),
                 "Unexpected consumer admission status")
-        return
+        return failure.status_code
     raise ProofFailure("Unauthorized operation succeeded")
 
 
@@ -151,15 +151,18 @@ def catalog(run):
 
 def denied_inference(run, key, status):
     with sdk_client(run.url, key) as sdk:
-        rejected(status, lambda: sdk.messages.create(model=MODEL, max_tokens=1, messages=[user_message("denied")]))
+        return rejected(status, lambda: sdk.messages.create(model=MODEL, max_tokens=1, messages=[user_message("denied")]))
 
 
 def prepare_consumers(module, run, witness, *, check_grants=False):
     key = create_user(module, run, witness, "consumer", projects=["chat"])
     run.consumer_key = key
     if check_grants:
-        denied_inference(run, "invalid-" + secrets.token_hex(16), 401)
-        denied_inference(run, create_user(module, run, witness, "denied"), 403)
+        run.consumer_admission = {
+            "invalidKey": denied_inference(run, "invalid-" + secrets.token_hex(16), 401),
+            "missingProject": denied_inference(run, create_user(module, run, witness, "denied"), 403),
+            "role": "operator",
+        }
     return key
 
 
@@ -886,8 +889,7 @@ def candidate_disconnect(chat, controls, marker, result):
 def fixture_contention(chat, small, large, marker, result):
     result["stage"] = "competing-turns-and-stop"
     held, other, waiting, independent = (marker + " " + label for label in ("held", "other", "waiting", "independent"))
-    for prompt in (held, other):
-        small.plan(prompt, holdAfterFirst=True, reply="正在生成。")
+    small.plan(other, holdAfterFirst=True, reply="正在生成。")
     small.plan(held, holdAfterFirst=True, continueWriting=True, reply="正在生成。")
     submitted, independent_data, visible, stop = Event(), Event(), Event(), Event()
     with ThreadPoolExecutor(max_workers=4) as pool:
@@ -917,7 +919,6 @@ def fixture_contention(chat, small, large, marker, result):
             small.release(held)
         unaffected, separate = b.result(), d.result()
         require(small.receipt(other).get("state") == "completed", "Stop affected the other stream")
-    result["authorization"] = {"invalidKey": 401, "missingProject": 403, "role": "operator"}
     result["contention"] = {"prefixBeforeStop": True, "waiting": waiting_result, "stopped": stopped, "unaffected": unaffected,
                             "independent": separate, "independentDataDuringContention": True}
 
@@ -967,7 +968,8 @@ def recovery_pair(chat, marker, case, row, *, control=None, roots=None):
         row.update(original=first, stopOutcome=row["terminal"])
     else:
         expected = {"normal": "complete", "stop": "closed", "disconnect": "closed"}.get(case, "upstream_failed")
-        require(row["terminal"] == expected and bool(first["chunks"]) == (case != "http503"),
+        require(first["httpStatus"] == (503 if case == "http503" else 200)
+                and row["terminal"] == expected and bool(first["chunks"]) == (case != "http503"),
                 "Unexpected controlled terminal or prefix")
 
     if real:
@@ -1001,24 +1003,29 @@ def recovery_pair(chat, marker, case, row, *, control=None, roots=None):
         require(row["nextResponseMillis"] < 4000, "Single replica did not rebind within four seconds")
         fresh = large.await_state(following, "completed")
         require(large.receipt(prompt)["requests"] == fresh["requests"] == 1
-                and receipt["streamId"] != fresh["streamId"] and second["textSha256"] == prompt_hash("新的执行。")
+                and receipt["streamId"] != fresh["streamId"] and first["messageId"] != second["messageId"]
+                and second["outcome"] == "complete" and second["textSha256"] == prompt_hash("新的执行。")
                 and not small.receipt(prompt) and not small.receipt(following),
                 "Misrouted, repeated or contaminated execution after recovery")
+    return first
 
 
-def fixture_cases(chat, small, large, marker, result):
-    # Establish contention before the deliberate pause/resume operations in the Matching cases.
-    fixture_contention(chat, small, large, marker, result)
+def fixture_recovery(chat, small, large, marker, result, cases):
     result["stage"] = "single-replica-recovery"
     original = host_connections(chat)
     recovery = result["executionRecovery"] = {}
-    for case in ("stop", "normal", "http503", "truncated"):
+    originals = {}
+    for case in cases:
         recovery[case] = {}
-        recovery_pair(chat, marker, case, recovery[case], control=(small, large))
+        originals[case] = recovery_pair(chat, marker, case, recovery[case], control=(small, large))
     current = host_connections(chat)
     require(chat.run.network_connected(list(chat.run.chat_workers.values()))
             and (not original or (current[0] == original[0] and current[1] <= original[1])),
             "Single-replica recovery replaced a connection")
+    return originals
+
+
+def fixture_history(chat, small, large, marker, result):
     result["stage"] = "exact-model-and-history"
     initial, follow, switched = (marker + " " + label for label in ("first", "follow", "switch"))
     answer = "已记下蓝色。"
@@ -1037,22 +1044,36 @@ def fixture_cases(chat, small, large, marker, result):
             "Model switch lost its conversation history")
     require(not any((large.receipt(initial), large.receipt(follow), small.receipt(switched))),
             "Provider observed a request for the other model")
-    rejected(400, lambda: chat.turn("unknown-model", [user_message(marker + " unknown")]))
-    result["matching"] = {"initial": first, "followUp": second, "modelSwitch": third, "unknownModelStatus": 400}
+    status = rejected(400, lambda: chat.turn("unknown-model", [user_message(marker + " unknown")]))
+    result["matching"] = {"initial": first, "followUp": second, "modelSwitch": third, "unknownModelStatus": status}
 
-    result["stage"] = "failure-semantics"
-    diagnostics = result["failures"] = {}
-    http_error, truncated, blocked = (marker + " " + label for label in ("503", "truncated", "paused"))
+
+def preview_errors(chat, small, marker):
+    http_error, truncated = marker + " 503", marker + " truncated"
     small.plan(http_error, error=marker + " synthetic error body")
     small.plan(truncated, truncate=True, reply="保留这段输出。")
     failed = chat.turn(MODEL, [user_message(http_error)], failures=("upstream_failed",))
-    diagnostics["http503"] = failed
     require(failed["httpStatus"] == 503 and failed["chunks"] == 0 and small.receipt(http_error)["state"] == "error",
             "Lost upstream rejection")
     partial = chat.turn(MODEL, [user_message(truncated)], failures=("upstream_failed",))
-    diagnostics["truncated"] = partial
     require(partial["httpStatus"] == 200 and partial["chunks"] > 0 and small.receipt(truncated)["state"] == "truncated",
             "Lost stream error after visible prefix")
+    return {"http503": failed, "truncated": partial}
+
+
+def fixture_cases(chat, small, large, marker, result, *, standard):
+    result["authorization"] = chat.run.consumer_admission
+    # Contention needs live stock before history deliberately pauses a replica.
+    fixture_contention(chat, small, large, marker, result)
+    cases = ("stop", "normal", "http503", "truncated") if standard else ("stop",)
+    originals = fixture_recovery(chat, small, large, marker, result, cases)
+    fixture_history(chat, small, large, marker, result)
+    result["stage"] = "failure-semantics"
+    # Standard already checked these HTTP and origin outcomes on the sole eligible replica.
+    diagnostics = result["failures"] = (
+        {case: originals[case] for case in ("http503", "truncated")} if standard else preview_errors(chat, small, marker)
+    )
+    blocked = marker + " paused"
     with ExitStack() as paused:
         for worker in sorted(chat.worker_ids[MODEL]):
             paused.enter_context(chat.pause(worker))
@@ -1191,7 +1212,7 @@ def run_reference(args, result):
                 roots[model], controls[model] = stack.enter_context(controlled_provider(root, work / model, model, keys[model]))
             if runtime:
                 with standard_host(args, work, roots, keys, marker, result, runtime) as chat:
-                    fixture_cases(chat, controls[MODEL], controls[LARGE_MODEL], marker, result)
+                    fixture_cases(chat, controls[MODEL], controls[LARGE_MODEL], marker, result, standard=True)
                     require("firstResponseMillis" in result["recovery"], "No post-restart response")
                 result.update(stage="complete", passed=True)
                 return
@@ -1217,7 +1238,7 @@ def run_reference(args, result):
                     chat.host.stop_and_observe(original)
                     restart = result["providerAccess"]["afterRestart"] = restart_provider(chat, original)
                 result["independentWorkerIds"] = dict(chat.run.chat_workers)
-                fixture_cases(chat, controls[MODEL], controls[LARGE_MODEL], marker, result)
+                fixture_cases(chat, controls[MODEL], controls[LARGE_MODEL], marker, result, standard=False)
                 if args.candidate_host:
                     executed = [result["matching"][k]["workerId"] for k in ("initial", "followUp", "modelSwitch")]
                     require(set(executed) == set(original.values()), "Restart did not exercise all original Workers")

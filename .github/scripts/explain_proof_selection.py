@@ -10,7 +10,7 @@ from pathlib import Path
 import subprocess
 import sys
 
-from check_proof_selection import EXPECTED_LANES, ROOT, lane_matches, load_filters
+from check_proof_selection import EXPECTED_FILTERS, ROOT, lane_matches, load_filters
 
 
 def prerequisites(lanes: set[str]) -> dict[str, bool]:
@@ -21,6 +21,12 @@ def prerequisites(lanes: set[str]) -> dict[str, bool]:
         "candidate_distributions": apk or preview or bool(lanes & {"independent_consumer", "runtime_distribution"}),
         "candidate_preview": preview,
     }
+
+
+def capacity_checks_owner(lanes: set[str]) -> str:
+    if "chat_provider" in lanes:
+        return "chat-provider"
+    return "changes" if "llm_capacity_checks" in lanes else "skipped"
 
 
 def changed_paths(base: str) -> list[str]:
@@ -35,7 +41,7 @@ def changed_paths(base: str) -> list[str]:
     return sorted(path for path in result.stdout.splitlines() if path)
 
 
-def explain(base: str, filtered: set[str] | None = None, manual: bool = False) -> None:
+def explain(base: str, filtered: set[str] | None = None, manual: bool = False) -> set[str]:
     filters = load_filters()
     paths = changed_paths(base)
     print(f"base={base}")
@@ -55,8 +61,9 @@ def explain(base: str, filtered: set[str] | None = None, manual: bool = False) -
     # Local runs explain the repository diff. Manual dispatch always runs the full gate.
     lanes = set(selected) if filtered is None else filtered
     if manual:
-        lanes = EXPECTED_LANES
-    print("selectedLanes=" + (",".join(sorted(lanes)) or "none"))
+        lanes = EXPECTED_FILTERS
+    print("selectedLanes=" + (",".join(sorted(lanes - {"llm_capacity_checks"})) or "none"))
+    print("llm_capacity_checks=" + capacity_checks_owner(lanes))
     for job, active in prerequisites(lanes).items():
         print(f"{job}={'selected' if active else 'skipped'}")
     print("always=changes,docs_contract,proof_gate")
@@ -64,6 +71,7 @@ def explain(base: str, filtered: set[str] | None = None, manual: bool = False) -
         print(f"reason {lane}: matched {len(selected[lane])} changed path(s)")
         for path in selected[lane]:
             print(f"  - {path}")
+    return lanes
 
 
 def main() -> int:
@@ -78,12 +86,14 @@ def main() -> int:
         filtered = None
         if options.github_outputs:
             filtered = set(json.loads(os.environ["FILTERED_LANES"]))
-            if not filtered <= EXPECTED_LANES:
-                raise ValueError(f"Unexpected path-selected lanes: {sorted(filtered - EXPECTED_LANES)}")
+            if not filtered <= EXPECTED_FILTERS:
+                raise ValueError(f"Unexpected path filters: {sorted(filtered - EXPECTED_FILTERS)}")
+        lanes = explain(options.base, filtered, os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch")
+        if options.github_outputs:
             with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as output:
-                for job, active in prerequisites(filtered).items():
+                print(f"capacity_checks_owner={capacity_checks_owner(lanes)}", file=output)
+                for job, active in prerequisites(lanes).items():
                     print(f"{job}={str(active).lower()}", file=output)
-        explain(options.base, filtered, os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch")
         return 0
     except (KeyError, OSError, ValueError, subprocess.CalledProcessError) as error:
         print(f"Could not explain proof selection: {error}", file=sys.stderr)

@@ -15,6 +15,33 @@ from redis_witness import RedisWitness
 
 
 class CapacityTests(unittest.TestCase):
+    def test_scale_idle_and_window_use_the_same_verified_world(self):
+        from capacity.scale import idle_sample_peaks
+        from capacity.scale_report import resource_table
+
+        samples = [{"t": i, "host-a": dict(nativeThreads=a, openFileDescriptors=3),
+                    "host-b": dict(nativeThreads=b, openFileDescriptors=4)}
+                   for i, (a, b) in enumerate(((20, 4), (5, 30), (100, 100)))]
+        peaks = idle_sample_peaks(samples, 0, 2, 2)
+        self.assertEqual(peaks, {"nativeThreads": 35, "openFileDescriptors": 7})
+        self.assertFalse(idle_sample_peaks(samples, 0, 2, 3))
+        world = dict(phase="scan", point="B5", rep=1, verified=256, properties=256, hosts={"a": {}, "b": {}},
+                     step="complete", cleanup=True, settings=dict(workers=256, hosts=2),
+                     idleTotals=dict(hostThreads=50, hostFds=7, hostRssMiB=123, hostCores=0.0123),
+                     idleSamplePeaks=peaks)
+        row = dict(phase="scan", point="B5", repetition=1, target=1000, status="saturated",
+                   metrics=dict(verifiedQps=782), costs=dict(cpuMillisPerSuccess=2))
+        def render(w, r):
+            return list(resource_table([w], [r]))[-1]
+
+        self.assertIn("|256|2|50 / 35|123.00|7 / 7|0.0123|saturated|782.00|2.00|", render(world, row))
+        self.assertIn("50 / —", render(dict(world, idleSamplePeaks={}), row))
+        self.assertIn("|invalid|—|—|", render(world, dict(row, status="invalid")))
+        self.assertIn("|missing|—|—|", render(world, dict(row, repetition=2)))
+        self.assertIn("|unverified|—|—|", render(dict(world, properties=255), row))
+        self.assertIn("|cleanup unconfirmed|—|—|", render(dict(world, cleanup=False), row))
+        self.assertIn("|incomplete start|—|—|", render(dict(world, step="start"), row))
+
     def test_cold_timeout_cannot_satisfy_recovery_or_mask_an_integrity_failure(self):
         from capacity import scale
         rows = [dict(cid=m, model=m, mid=m, start=0, end=5, outcome="http_504")

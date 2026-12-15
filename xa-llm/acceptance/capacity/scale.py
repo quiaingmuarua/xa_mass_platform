@@ -217,6 +217,19 @@ def totals(resources):
     )
 
 
+def idle_sample_peaks(samples, start, end, hosts):
+    """Sum across Host JVMs before taking a peak. Never substitute a partial sample."""
+    points = [[role for name, role in sample.items() if name.startswith("host-")]
+              for sample in samples if start <= sample["t"] < end]
+    if not points or any(len(row) != hosts for row in points):
+        return {}
+    return {
+        key: max(sum(role[key] for role in row) for row in points)
+        for key in ("nativeThreads", "openFileDescriptors")
+        if all(key in role for row in points for role in row)
+    }
+
+
 def record(w, path, identity, rate, ceiling):
     before = quiescent(w)
     label = f"{identity['phase']}-{identity['point']}-{rate}"
@@ -349,6 +362,7 @@ def experiment(kit, directory, point, phase, rep, rates, state):
             identity["idle"] = measurement.resources(w.monitor.samples, start, start + 30)
             check(identity["idle"], "Missing idle samples")
             identity["idleTotals"] = totals(identity["idle"])
+            identity["idleSamplePeaks"] = idle_sample_peaks(w.monitor.samples, start, start + 30, n)
             for rate in rates:
                 identity["step"] = f"measure-{rate}"
                 result = record(w, directory, identity, rate, state["ceiling"][n])
