@@ -15,6 +15,8 @@ Server／Adapter、设备及测试网关或现有 CI fixture。GCP 地址、凭�
 
 | 开发任务 | 从哪里开始 | 继续读什么 |
 | --- | --- | --- |
+| 修改模型消费、供给或工作台 | [XA LLM 协作契约](../../../xa-llm/AGENTS.md)与[实现导航](../../../xa-llm/README.md#start-here) | 模型选择与准入看应用 API，上游调用与取消看 Host，连接和执行关联问题沿[流式执行路径](../architecture.md#流式执行与取消)查对应 Owner |
+| 判断绿色 CI 是否掩盖退化 | [验证指南](../verification.md#如何审查看似正常的运行) | 核对原始样本、工作负载、判据和可比较的历史运行，再判断是测量偏差、合同变化还是实现问题 |
 | 新执行需求或实验 | [需求归属判断](../../../README.md#choosing-where-a-new-requirement-belongs) | 选定业务归属合适的 Project，用一个具体 Item 说明要执行的动作、Worker 选择条件和预期结果，据此定位需要改动的部分。 |
 | 完整技术交接 | [仓库摘要](../../../README.md) → [完整行为主线](../../kernel/scheduling-overview.md) | 状态 Owner、主调用链、失败边界、代码与 proof 入口明确后停止扩展 |
 | GCP／Release Preview 维护 | [环境定位与交接](../operations/deploy.md#release-preview) → 只读核对环境记录 | 确认实际版本、配置坐标及已完成／待补验收；需要升级才读目标版本说明，需要修代码才进入对应 Owner |

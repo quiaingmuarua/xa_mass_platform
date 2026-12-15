@@ -18,6 +18,7 @@ visual projection of the same boundaries.
 | Document | Information it owns |
 | --- | --- |
 | [Usage and Development Guide](guide/index.md) | User procedures, problem-oriented navigation and readable architecture; links to exact Owners and evidence |
+| [Interpreting evidence](guide/verification.md) | How to distinguish execution correctness, performance and business outcomes, and review a passing run |
 | [Repository Entry](../README.md) | Short system summary, reading path, authority, module and deployment map |
 | [Scheduling Mainline](kernel/scheduling-overview.md) | Complete Matching / Execution / Convergence model, work/resource feedback, Owner mapping and code/proof navigation |
 | [Delivery Boundary](kernel/worker-delivery-dispatch.md) | Command and observation handoffs, local Owner links and cross-boundary failure windows |
@@ -77,7 +78,8 @@ layer is maintained.
 | Scheduling and resources | [Kernel mechanism/policy index](kernel/README.md), [Matching](../worker_matching_jvm/README.md) |
 | Runtime API and executable | [Server](../server_jvm/README.md), [Boot profiles and assembly](../server_boot_jvm/README.md) |
 | Delivery and Worker SDKs | [Transport index](../transport/README.md), [Event Catalog](../transport/EVENTS.md) |
-| Worker Hosts | [Simulator](../worker_simulator_jvm/README.md), [Android](../xa-android/README.md) |
+| Independent consumers | [XA Android](../xa-android/README.md), [XA LLM](../xa-llm/README.md) and its [application acceptance](../xa-llm/acceptance/README.md) |
+| Worker Hosts | [Simulator](../worker_simulator_jvm/README.md), [Android](../xa-android/README.md), [LLM Host](../xa-llm/README.md#standalone-worker-host) |
 | Business scenarios | [Messages](../scenarios/message-campaigns-jvm/README.md), [Batch Checks](../scenarios/batch-checks-jvm/README.md) |
 | UI and delivery | [Frontend](../frontend/README.md), [Runtime distribution](../distribution/server/README.md), [Preview launch](../distribution/server/PREVIEW.md) |
 | Integration evidence | [Proof Registry](testing/proof-registry.md) links every lane to its responsible Integration/Scenario document. |

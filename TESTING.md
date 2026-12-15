@@ -4,6 +4,11 @@ Status: current repository proof-lane registry entrypoint.
 
 ## Choose the primary proof
 
+Use the [evidence guide](doc/guide/verification.md#先分清要回答的问题) to separate
+correctness, engineering targets and business evaluation. For a passing run,
+[review comparability and remaining margins](doc/guide/verification.md#如何审查看似正常的运行)
+before concluding that performance or recovery held steady.
+
 | What could this change break? | Where to verify it |
 | --- | --- |
 | An Owner's validation, storage operation, API contract or user interface | JVM Contracts, Redis Owner, Android Host, Frontend and Docs Contract own their respective checks. |

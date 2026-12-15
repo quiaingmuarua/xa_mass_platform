@@ -11,6 +11,36 @@ Status: current proof navigation guide.
 Android 设备和测试网关。认证或公网连接能力的改动也不默认依赖 GCP。
 明确的部署或公网验收任务才增加现场证据；普通 PR 不因缺少 GCP 验收而未完成。
 
+## 先分清要回答的问题
+
+同一次运行可以提供三类证据。分别下结论，避免用一个绿色状态代替所有判断。
+
+| 维度 | 关键问题 | 例子 |
+| --- | --- | --- |
+| 执行正确性（Correctness） | 授权、派发、交付和结果是否满足合同？ | 对照 Worker 资格、实际绑定、Provider 调用与终态回执。发现误派时，即使答案正确也不能把它计作可信的业务成功 |
+| 工程性能（Performance） | 给定资源和负载，能持续完成多少工作，代价多大？ | 同时报告计划到达、实际发送、完成吞吐、尾延迟和单位成功执行的 CPU、Redis 成本 |
+| 业务评估（Evaluation） | 用户的任务完成了吗？每完成一项要花多少？ | 独立测试决定代码修复是否成功。成本包含失败尝试，缓存命中、Token 和实际副本帮助解释差异 |
+
+例如，模型按正确路由返回了完整响应，但提交的修复没有通过测试。执行合同可以成立，
+业务任务仍然失败。若判题器只允许有限语法，还应区分表达式被拒绝和代码执行后答案错误。
+
+### 工程目标和本次测量
+
+先固定代表性的工作负载、资源条件和成功口径，再看当前实现能完成多少。
+容量调查可以根据当轮吞吐选择压力点，固定目标则应跨版本保持可比较。
+例如，[XA LLM 容量实验](../../xa-llm/acceptance/capacity/README.md#what-is-fixed)
+用当轮闭环吞吐的 85% 作为一个压力点，即使每版都通过，也可能掩盖绝对吞吐下降。
+
+以每秒 1,000 次短流请求的拟议目标为例，先问发生器能否按时发出，再分别统计入口拒绝、
+已受理但执行或响应超时、窗口内成功完成、排空后才完成及结果错误。
+区分请求的到达批次与响应的完成窗口，避免把排空期间的成功算作持续吞吐。
+发生器跟不上时保留记录，不能据此给服务能力定上限。
+现有 XA LLM 实验尚未验证这个速率。
+
+读报告时把四个决定分开。工程目标描述希望承担的负载，实测能力只适用于本次条件，
+合入与发布门槛取决于[现有 Gate](../../TESTING.md#ci-gate)，优化优先级还要看业务损失、
+风险和维护成本。目标未达成可以是有效的调查结果。错误执行或证据缺失仍按对应 Owner 的判据处理。
+
 ## 选择证明
 
 | 要确认的事情 | 首先看哪类证据 |
@@ -26,6 +56,9 @@ Android 设备和测试网关。认证或公网连接能力的改动也不默认
 | Android 进程、原 run Reporter 与设备交互 | Android Host / APK / Emulator 对应阶段 |
 | 业务转换、后续回执、多个场景共存 | Scenario composition 与 source/ZIP acceptance |
 | 特定环境中的延迟和完成吞吐 | Worker Call Performance |
+| XA LLM 的模型匹配、取消、真实推理与独立制品 | [Chat Provider 和发布消费](../testing/proof-registry.md#chat_provider)，按 PR 与完整手动 Proof 区分 |
+| 受控时序下的流式吞吐、资源开销与共享模型竞争 | [本地 Streaming 容量实验](../../xa-llm/acceptance/capacity/README.md)，固定发布组合，手动运行 |
+| 实际模型能否完成任务、单位成功成本和缓存读用量 | [XA LLM Hourly](../../xa-llm/acceptance/README.md#quality-and-cost)，按任务和执行分别核对 |
 | 文档入口、链接与站点交付 | Docs Contract、文档站构建与访问检查 |
 | 某个 Release 在 GCP 是否可用 | 实际安装版本/配置、外部 Worker 与受影响功能的小规模现场验收 |
 
@@ -76,6 +109,29 @@ GCP 消费已发布制品并验证真实部署。
 
 ## 如何读 nightly
 
+### 如何审查看似正常的运行
+
+CI 负责按合同执行并保留证据。人工或 Agent 审查时，先核对被测提交、触发方式、实际作业、
+attempt 和原始制品。下面的判断服务于调查，不增加新的合入门槛。
+
+1. **先看可比性。** 对照工作负载、资源配置、Runner 校准、样本覆盖及失败记录。
+   同时看近期同条件运行和一份固定历史基线，分别识别突变和长期累积的退化。
+   单轮波动可以提出疑点。证据不足时，用同机 A/B 或最小对照区分环境与实现。
+2. **检查成功之外的余量。** 看未发出、拒绝、已受理却未闭合的数量和排空耗时。
+   成功请求的 p99 无法体现失败者的等待。恢复检查即使刚好够线，也值得核对跨轮最小值、
+   重连耗时和后续工作是否真的完成。[Loaded Recovery](../../integrations/worker-loaded-recovery/README.md#acceptance)
+   分别核对连接和执行进展，空闲期的 HOT 样本不能替代这两项。
+3. **审查验证本身。** 若增加机器资源、延长超时、缩短窗口、修改分母、替换调用路径或移除失败样本，
+   先说明新旧合同各能证明什么。保留原始失败和不可比较的运行。缩减长期回归前，确认替代证据覆盖原有风险。
+4. **按影响提出建议。** 报告中分开写观测事实、可能解释和下一步能排除哪种解释。
+   一次性调查可以止于结论。只有需要长期保护的行为才值得持续验证。
+
+两个历史例子说明这种审查能改变决策。2026-09-08 的
+[同机对照](https://github.com/quiaingmuarua/xa_mass_platform/blob/b1c4ed215a8379b846c551cda53c6d9a40408f2c/integrations/worker-call-performance/baselines/2026-09-08-baseline.md)
+中，减少 Redis 命令的候选实现因端到端退化被撤回。次日的
+[RPC 归因](https://github.com/quiaingmuarua/xa_mass_platform/blob/b1c4ed215a8379b846c551cda53c6d9a40408f2c/integrations/worker-call-performance/baselines/2026-09-09-rpc-mainline-attribution.md)
+显示 HTTP 响应数接近目标时，原响应中核验成功的结果仍有明显缺口。
+
 ### 公网 hourly 和 nightly 各验什么
 
 [Public Runtime Acceptance](../../.github/workflows/independent-runtime-nightly.yml) 在 GCP 上有两个定时作业。读回执时先核对本次实际运行的作业和部署版本。
@@ -85,6 +141,12 @@ GCP 消费已发布制品并验证真实部署。
 
 手动选择 `mode=nightly` 和 `target=local` 可用发布包跑同一混合验收。`mode=legacy` 手动运行纯 Java 示例。
 
+[XA LLM Hourly](../../.github/workflows/xa-llm-hourly.yml) 是独立工作流，启用后计划每小时第 37 分触发。
+按实际事件、UTC 时段和 `summary.json` 的 `runStatus`、`stage`、`evidenceStatus` 区分跳过、中断和完成。
+对实际执行的批次，先用 `mode` 区分受控演练和真实调用，再从 `taskOutcome`、`flash` 和 `reference`
+按任务 ID 关联明细。核对任务分布、判题版本、价格版本及用量覆盖后再比较成本。
+缺失时段不能补作成功样本。详见[报告读法](../../xa-llm/acceptance/README.md#interpret-a-report)。
+
 ### 场景、性能与恢复 nightly
 
 [Scenario Nightly](../../.github/workflows/scenario-nightly.yml) 从源码构建 Preview，验证 Batch Checks 在每组 1,000 个 Worker 下的匹配与扰动，以及有限 Task 的保留与清除。
@@ -93,7 +155,8 @@ GCP 消费已发布制品并验证真实部署。
 响应与最终结果；saturation 在深 backlog 中测窗口完成吞吐。
 读取时一并核对 commit、环境、配置 hash、measurement/lane 版本、状态分布和重复次数。
 详见[能力页](capabilities.md)及
-[Performance Owner](../../integrations/worker-call-performance/README.md)。
+[Performance Owner](../../integrations/worker-call-performance/README.md#trend-and-ab)。
+趋势分析会标出可疑变化，信号本身不使作业失败。区分缺少可比历史、主机校准异常和已比较后未发现异常。
 
 Loaded Recovery 则在规定的 Worker 数量、故障和重启次序下验证完成与资源稳定。
 它不寻找系统最大容量，也不提供持续无限时长的 SLA。

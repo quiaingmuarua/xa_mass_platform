@@ -90,6 +90,8 @@ supports raw RPC, the Batch Checks workflow and selected Task and Result reads.
 | [Java Runtime client](runtime_client_jvm/README.md) | Caller-side API for identity, resource provisioning, raw RPC and finite Batch Checks over HTTP |
 | [Server Boot](server_boot_jvm/README.md) | Sole production main, Boot JAR, production YAML and explicit profiles |
 | [Transport](transport/README.md) | Adapter routes/delivery; Worker-local Event Handlers and execution evidence; Java and Android SDKs |
+| [XA LLM](xa-llm/README.md) | Model catalog and admission, Messages API, resource console, independently packaged Worker Host and application evaluation |
+| [XA Android](xa-android/README.md) | Android application, device capabilities and external Worker SDK consumption |
 | [Frontend](frontend/README.md) | Runtime observation, scenario pages, finite Task files, Direct Debug and public Mock demo |
 | Distribution | [Server Runtime and Preview](distribution/server/README.md), [Worker SDK](distribution/worker-sdk/README.md), [Worker Simulator kit](distribution/worker-simulator/README.md): packaging existing owners |
 
@@ -132,6 +134,12 @@ Command and observation handoffs, including DIRECT_CALL's best-effort limits.
 and the [Worker Reporter contract](transport/worker-core/README.md#later-task-outcome-observations)
 explain independent finality, failure windows and later observations.
 
+A scheduled execution can also deliver transient increments. The Java
+[streaming Handler](transport/worker-core/README.md#streaming-execution)
+uses the existing TASK Command and terminal Report path. The application
+chooses the client protocol. See the [execution and cancellation example](doc/guide/architecture.md#流式执行与取消)
+for the distinction between closing a reader and returning capacity.
+
 ## Active Surfaces
 
 [Message Campaigns](scenarios/message-campaigns-jvm/README.md) and
@@ -141,13 +149,17 @@ one-shot lookups with assignment-window observations. Each owns its business
 state and assertions; these validation surfaces do not commit to separate product
 deployments. [Boot](server_boot_jvm/README.md#platform-and-preview) owns their
 shared Preview assembly, and [Coexistence](integrations/scenario-coexistence/README.md)
-owns the shared-Worker business proof. [XA LLM](xa-llm/README.md)
-keeps conversations in browser memory and streams each turn through a scheduled Worker.
-The [Chat Reference Workload proof](xa-llm/acceptance/README.md) exercises model matching,
-real local inference and cancellation through the verified Preview. The same page describes local
-browser checks. The independent
-[Worker Simulator](worker_simulator_jvm/README.md) and
-[Android Host](xa-android/README.md) exercise real Worker SDK capabilities and lifecycle.
+owns the shared-Worker business proof.
+
+Independent consumers own their business decisions, implementation and
+acceptance. [XA Android](xa-android/README.md) supplies device capabilities.
+[XA LLM](xa-llm/README.md) schedules model resources. Its API runs in Boot
+and its workspace shares Console authentication. A resource operator can
+deploy the [Worker Host](xa-llm/README.md#standalone-worker-host) separately.
+Clients request a model through [Anthropic Messages](xa-llm/README.md#native-messages-gateway).
+The Playground is one such client. The two local Qwen models provide a
+[reference workload](xa-llm/acceptance/README.md) for reproducible execution checks.
+The [Worker Simulator](worker_simulator_jvm/README.md) supplies additional test capabilities.
 
 [Server](server_jvm/README.md#projects-and-explicit-rpc-tasks) rejects the retired `default` Project ID. Administrators
 can manage non-exclusive host Projects when the control-plane database is enabled.

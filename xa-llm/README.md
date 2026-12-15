@@ -1,11 +1,16 @@
 # XA LLM · Model resource scheduling
 
-XA LLM lets a caller request a model, use a matching Worker and see which
-resource actually executed the turn and how its stream ended. Chat is the first
-application interface. Two fixed Qwen3 Providers make shared capacity, model
-matching and cancellation observable. The same application serves as a reference
-workload for XA Mass and exposes a [native Messages Gateway](#native-messages-gateway). See the
-[application change contract](AGENTS.md) for ownership and fault triage.
+XA LLM schedules model work across trusted resource providers. A caller requests
+a model through [Anthropic Messages](#native-messages-gateway). An operator
+declares supported models and shared parallel capacity on an independent
+[Worker Host](#standalone-worker-host). XA Mass matches each request to an
+eligible Worker and tracks execution. The [resource workspace](#console-workspace)
+shows declared supply and scheduling observations. Its Playground is one client.
+
+The application owns the catalog, model access and Provider integration while
+sharing Boot and Console with XA Mass. The two fixed Qwen3 models give the
+platform a reproducible [reference workload](#run-both-real-models-locally).
+See the [application change contract](AGENTS.md) for ownership and fault triage.
 
 [XA LLM Hourly](acceptance/README.md#quality-and-cost) reports verified task
 outcomes, standardized cost per success, token-weighted cache reads and actual
@@ -54,7 +59,8 @@ The default path performs local verification only.
 
 For inference use the [native Messages endpoint](#native-messages-gateway).
 The Console Playground and the official Python SDK call the same endpoint.
-Use a Consumer key with `chat.use` and access to Project `chat`.
+Use a Consumer key with `chat.use`, access to Project `chat` and permission
+for the requested model. Catalog membership alone does not establish live supply.
 
 To supply model resources, use Java 21 and `java -jar llm-worker.jar --config worker.json`.
 The [Host setup](#standalone-worker-host) describes the Worker gateway address, private
@@ -63,6 +69,8 @@ Provider key and local inference endpoints. It requires no Consumer key.
 | To change | Source |
 | --- | --- |
 | SDK evidence and HTTP/SSE acceptance | [acceptance](acceptance/sdk_evidence.py) |
+| Quality, cost and actual Worker transitions | [Evaluation report](acceptance/README.md#interpret-a-report) |
+| Streaming throughput and resource cost | [Local capacity experiment](acceptance/capacity/README.md) |
 | Messages API, catalog, model selection and stream sessions | [chat-api](chat-api/src/main/java/com/xa/mass/shortsse/MessagesController.java) |
 | JVM Host, replica lifecycle and model calls | [worker-host](worker-host/src/main/java/com/xa/mass/worker/javase/ChatWorkerHost.java), [Host packaging](worker-host/packaging/chat_host_release.py) |
 | Workspace, resource and scheduling views, read-only configuration | [web](web/src/LlmWorkspace.vue) |
@@ -337,8 +345,11 @@ Transport evidence and consumer lifecycle follow the [streaming TASK contract](.
 ## Turn evidence
 
 Use the [Messages headers](#native-messages-gateway), response status, text timing,
-usage and native stop reason. Server receipt metadata and provider counters are
-checked separately. No prompt, response text or Key belongs in Redis or proof summaries.
+usage and native stop reason. The application sets `X-XA-Message-Id` in the
+admission callback before submission finishes. It supports correlation. To
+establish execution, check the actual Worker binding, receipt and origin activity
+where available. A complete stream still needs an independent task verdict.
+No prompt, response text or Key belongs in Redis or proof summaries.
 
 ## Verification
 
