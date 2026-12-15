@@ -22,6 +22,7 @@ contracts and architecture guards.
 
 | Proven boundary | Conditions that distinguish the claim |
 | --- | --- |
+| [Managed Result observation](../../server_jvm/README.md#managed-task-call) | Server tests cover mixed local and servlet recipients, independent admission, wake and fallback, cancellation before and during consumption, uncertain takes and shutdown. Short SSE and Chat Provider exercise receipt handoff over the real execution path. |
 | Staging Canary configuration and verdicts | The Distribution Canary suite reads the deployed configuration template and uses controlled replies to check restricted routing, executor identity, result correlation, CSV contents and the original debit. The hourly run supplies the live fleet and ledger evidence. |
 | Matching admission and correlation | Complete Catalog admission precedes resource access; immutable queries are normalized once and correlated in input order. Unsupported inputs fail, IDs remain call-local, and address/exclusion filtering does not trigger replacement takes. |
 | Pool and function effects | Immutable occurrences include equal-value reinsertion; concurrent consumption/capacity, Group isolation and lazy expiry remain local. Earlier function/Pool effects survive later failure. Failed refill qualification admits no stock; declared fixed-window rules qualify independent Pools at refill, and its take performs no Facts read. |

@@ -2,11 +2,8 @@ package com.xa.mass.shortsse;
 
 import com.xa.mass.kernel.assignment.WorkerQuery;
 import com.xa.mass.server.api.v1.contract.task.TaskItemRequest;
-import com.xa.mass.server.api.v1.contract.task.TaskItemResultStatus;
-import com.xa.mass.server.task.TaskDataService;
 import com.xa.mass.server.task.access.TaskCaller;
-import com.xa.mass.server.task.call.TaskCallSubmissionService;
-import java.util.List;
+import com.xa.mass.server.task.call.TaskRpcCallService;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.Consumer;
@@ -14,19 +11,16 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 import tools.jackson.databind.ObjectMapper;
 
-/** Single-instance Server application service for the explicitly assembled proof. */
+/** Binds one private stream to one authorized submission and its ordinary final Result. */
 final class ShortSseService {
     static final String EVENT = "extension.worker.sse.proxy";
     private final ShortSseSessions sessions;
-    private final TaskCallSubmissionService submissions;
-    private final TaskDataService taskData;
+    private final TaskRpcCallService calls;
     private final ObjectMapper mapper;
 
-    ShortSseService(ShortSseSessions sessions, TaskCallSubmissionService submissions,
-            TaskDataService taskData, ObjectMapper mapper) {
+    ShortSseService(ShortSseSessions sessions, TaskRpcCallService calls, ObjectMapper mapper) {
         this.sessions = sessions;
-        this.submissions = submissions;
-        this.taskData = taskData;
+        this.calls = calls;
         this.mapper = mapper;
     }
 
@@ -47,12 +41,21 @@ final class ShortSseService {
         var item = new TaskItemRequest(session.messageId, event, payload,
                 null, 5_000L, selector);
         try {
-            submissions.submitAfterAdmission(executionOwner, inputOwner, taskId, List.of(item), () -> {
-                sessions.register(session, privateInput);
+            calls.submitObservedItem(executionOwner, inputOwner, taskId, item, observation -> {
+                sessions.register(session, privateInput, observation);
                 admittedMessageId.accept(session.messageId);
+            }, result -> {
+                // Only hand off a bounded value. The HTTP writer decodes it outside the session lock.
+                switch (result.status()) {
+                    case SUCCEEDED -> {
+                        String receipt = result.opaqueResultPayload();
+                        if (receipt.length() > 512) session.onResult(() -> session.failed("receipt"));
+                        else session.onResult(() -> session.receive(readReceipt(receipt)));
+                    }
+                    case FAILED -> session.onResult(() -> session.failed("execution"));
+                    case NOT_OBSERVED -> session.onResult(() -> session.failed("result_unconfirmed"));
+                }
             });
-            // One bounded observer per active call. Only this observer consumes the correlated Result.
-            Thread.ofVirtual().name("short-sse-result").start(() -> observe(executionOwner, inputOwner, taskId, session));
             return session;
         } catch (RuntimeException failure) {
             session.failed("submission");
@@ -61,32 +64,7 @@ final class ShortSseService {
         }
     }
 
-    private void observe(TaskCaller caller, String inputOwner, String taskId, ShortSseSessions.Session session) {
-        List<String> ids = List.of(session.messageId);
-        try {
-            while (session.active()) {
-                var result = taskData.takeTaskItemResults(caller, inputOwner, taskId, ids).get(ids.getFirst());
-                if (result.status() == TaskItemResultStatus.SUCCEEDED) {
-                    session.receive(readReceipt(result.opaqueResultPayload()));
-                    return;
-                }
-                if (result.status() == TaskItemResultStatus.FAILED) {
-                    session.failed("execution");
-                    return;
-                }
-                Thread.sleep(40);
-            }
-        } catch (InterruptedException stopped) {
-            Thread.currentThread().interrupt();
-            session.failed("observation_interrupted");
-        } catch (RuntimeException failure) {
-            // An unconfirmed destructive read must not be retried.
-            session.failed("result_unconfirmed");
-        }
-    }
-
     private ShortSseSessions.Receipt readReceipt(String payload) {
-        if (payload.length() > 512) return null;
         try {
             var node = mapper.readTree(payload);
             if (!node.isObject() || node.size() != 4 || !node.path("streamId").isString()

@@ -26,6 +26,10 @@ Server 和 Transport 支持流式执行。Server 负责已授权执行与路由�
 
 ## Messages Gateway
 
+每个已准入会话通过 [Server Result 探测](../server_jvm/README.md#managed-task-call) 观察一次执行。
+写入通知只加速读取，回执仍由 HTTP Writer 核验。注销等待、消费者退出和 Worker 归还分别处理。
+探测线程只交接有界结果，不运行应用解析、网络写入或取消回调。
+
 官方 SDK 和 Claude Code 使用应用 Base URL 和 Consumer Key。保持 Messages 原生内容块、工具往返和事件顺序。每个请求独立调度，应用负责模型准入和 Provider HTTP 语义。复用 Chat 的私有输入与执行回执，禁止把请求正文写入 Redis 或把消费者认证转发到上游。只有收到终态证据才向客户端交付成功结束。资源供给端的上游密钥保留在 Host。真实订阅调用需单独授权并核对计费边界，Proof CI 只用受控上游。
 
 ## 独立交付与来源

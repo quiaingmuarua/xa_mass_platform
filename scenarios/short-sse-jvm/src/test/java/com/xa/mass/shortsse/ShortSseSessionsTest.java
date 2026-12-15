@@ -17,6 +17,68 @@ class ShortSseSessionsTest {
 
     @AfterEach void close() { sessions.close(); }
 
+    @Test
+    @org.junit.jupiter.api.Timeout(10)
+    void independentWritersConsumeOnlyTheirOwnSignal() throws Exception {
+        var data = bound(mock(ExecutionStreamIngress.Control.class));
+        var result = bound(mock(ExecutionStreamIngress.Control.class));
+        var cancelled = bound(mock(ExecutionStreamIngress.Control.class));
+        var barrier = new java.util.concurrent.CyclicBarrier(4);
+        try (var writers = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
+            var frame = writers.submit(() -> { barrier.await(); return data.next(); });
+            var stop = writers.submit(() -> { barrier.await(); return cancelled.next(); });
+            var terminal = writers.submit(() -> { barrier.await(); return result.next(); });
+            barrier.await();
+            data.data(1, "own");
+            var delivered = frame.get();
+            assertThat(delivered.data()).isEqualTo("own");
+            data.wrote(delivered, true);
+            assertThat(stop.isDone()).isFalse();
+            assertThat(terminal.isDone()).isFalse();
+            sessions.cancel(cancelled.callId, "owner");
+            assertThat(stop.get()).isNull();
+            assertThat(terminal.isDone()).isFalse();
+            result.onResult(() -> result.failed("execution"));
+            assertThat(terminal.get()).isNull();
+            assertThat(result.failure()).isEqualTo("execution");
+            assertThat(cancelled.failure()).isEqualTo("cancelled");
+            data.failed("closed");
+            for (var stream : java.util.List.of(data, result, cancelled)) stream.writerExited();
+            assertThat(sessions.snapshot()).containsEntry("reservedSlots", 0L).containsEntry("queuedBytes", 0L);
+        }
+    }
+
+    @Test void onlyTheWriterDecodesTheReceiptAndCancellationDropsLateResults() throws Exception {
+        var closed = new java.util.concurrent.atomic.AtomicInteger();
+        var session = sessions.prepare(UUID.randomUUID(), "owner", "task");
+        sessions.register(session, null, closed::incrementAndGet);
+        var control = mock(ExecutionStreamIngress.Control.class);
+        assertThat(sessions.bind(session.token, "w", forward("task", session.messageId, "w"),
+                System.currentTimeMillis() + 4000, control)).isSameAs(session);
+        String empty = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest());
+        session.onResult(() -> session.receive(new ShortSseSessions.Receipt(session.token, 0, 0, empty)));
+        assertThat(sessions.snapshot()).containsEntry("receiptsObserved", 0L);
+        session.writerStarted();
+        assertThat(session.next()).isNull();
+        assertThat(session.complete()).isEqualTo(new ShortSseSessions.Completion(0, 0, empty, "w"));
+        assertThat(sessions.snapshot()).containsEntry("receiptsObserved", 1L).containsEntry("reservedSlots", 1L);
+        session.writerExited();
+        session.failed("late");
+        assertThat(closed.get()).isOne();
+        verify(control).detach();
+
+        var cancelled = sessions.prepare(UUID.randomUUID(), "owner", "task");
+        sessions.register(cancelled, null, closed::incrementAndGet);
+        cancelled.onResult(() -> { throw new AssertionError("discarded receipt"); });
+        sessions.cancel(cancelled.callId, "owner");
+        cancelled.onResult(() -> { throw new AssertionError("late receipt"); });
+        assertThat(cancelled.next()).isNull();
+        assertThat(cancelled.failure()).isEqualTo("cancelled");
+        cancelled.writerExited();
+        assertThat(closed.get()).isEqualTo(2);
+        assertThat(sessions.snapshot()).containsEntry("reservedSlots", 0L);
+    }
+
     @Test void resultBeforeDataWaitsForTheExactPrefixToFlush() throws Exception {
         var control = mock(ExecutionStreamIngress.Control.class);
         var session = bound(control);

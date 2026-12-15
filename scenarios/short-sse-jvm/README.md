@@ -37,8 +37,11 @@ caller checks the Runtime scheduling state before sending a request.
    starting at one. The Scenario flushes a `data` event containing `seq` and
    `data` to the caller for each admitted report. Multiline SSE data uses LF
    between its data lines. No per-chunk Redis record is created.
-5. The Worker returns a small receipt by the ordinary TASK Result path. A
-   single consumer observes that message's Result. A successful `complete`
+5. The Worker returns a small receipt by the ordinary TASK Result path. The
+   [Server's shared Result probe](../../server_jvm/README.md#managed-task-call)
+   hands the Result to this request's writer. Each writer waits on its own
+   condition under the shared capacity lock. Closing the session unregisters
+   that consumer even if submission has not yet returned. A successful `complete`
    event requires the bound stream ID, contiguous flushed sequence, total
    bytes and SHA256 to match. The hash covers the concatenated UTF-8 data
    strings. Failure produces an `error` event when the response is still

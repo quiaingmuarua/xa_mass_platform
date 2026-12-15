@@ -15,6 +15,7 @@ import java.util.concurrent.DelayQueue;
 import java.util.concurrent.Delayed;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Consumer;
 import org.springframework.stereotype.Component;
 import org.springframework.web.context.request.async.DeferredResult;
 
@@ -40,6 +41,9 @@ public final class TaskRpcWaitRegistry {
     private int waiterCount;
     /** Lock-free mirror of waiterCount so a Result notice with no waiters costs no lock. */
     private volatile int activeWaiters;
+    // These single-item consumers already hold an application slot. They share
+    // the probe and its per-round limit, without borrowing HTTP waiter capacity.
+    private volatile int localWaiters;
     private int pendingObservationCount;
     /** Lock-free mirror of pendingObservationCount for non-blocking gauge reads. */
     private volatile int pendingObservations;
@@ -99,7 +103,7 @@ public final class TaskRpcWaitRegistry {
             return true;
         }
 
-        BatchWaiter<T> waiter = null;
+        BatchWaiter waiter = null;
         int admittedPending = 0;
         String rejectedOutcome = null;
         synchronized (this) {
@@ -112,13 +116,15 @@ public final class TaskRpcWaitRegistry {
                 TaskRpcStageEvent.batch(admittedAt, "WAIT_REJECTED", orderedIds.size(), 0, false);
                 rejectedOutcome = "rejected";
             } else {
-                waiter = new BatchWaiter<>(
+                waiter = new BatchWaiter(
                         this,
                         orderedIds,
                         observed,
                         pending,
-                        deferred,
-                        mapping,
+                        response -> {
+                            try { deferred.setResult(mapping.apply(response)); }
+                            catch (RuntimeException error) { deferred.setErrorResult(error); }
+                        },
                         System.nanoTime(),
                         ++nextWaiterId
                 );
@@ -143,7 +149,7 @@ public final class TaskRpcWaitRegistry {
             recordWait(rejectedOutcome, 0L);
             return false;
         }
-        BatchWaiter<T> admittedWaiter = waiter;
+        BatchWaiter admittedWaiter = waiter;
         TaskRpcStageEvent.items(admittedAt, "WAIT_ADMITTED", taskId, orderedIds, admittedPending, false);
         deferred.onTimeout(() -> admittedWaiter.completeNotObserved("WAIT_TIMEOUT"));
         deferred.onError(ignored -> admittedWaiter.cancel());
@@ -175,7 +181,7 @@ public final class TaskRpcWaitRegistry {
      * monitor is held while acquiring the waiter gates or calling Redis.
      */
     ProbeBatch beginProbe(List<ProbeRequest> requests) {
-        var recipients = new LinkedHashMap<ProbeRequest, List<BatchWaiter<?>>>();
+        var recipients = new LinkedHashMap<ProbeRequest, List<BatchWaiter>>();
         synchronized (this) {
             if (!closed) {
                 for (ProbeRequest request : requests) {
@@ -186,20 +192,43 @@ public final class TaskRpcWaitRegistry {
                 }
             }
         }
-        List<BatchWaiter<?>> waiters = recipients.values().stream()
+        List<BatchWaiter> waiters = recipients.values().stream()
                 .flatMap(List::stream).distinct()
                 .sorted(java.util.Comparator.comparingLong(waiter -> waiter.id))
                 .toList();
         waiters.forEach(waiter -> waiter.completionGate.lock());
-        List<ProbeRequest> admitted = recipients.entrySet().stream()
-                .filter(entry -> entry.getValue().stream().anyMatch(waiter ->
-                        !waiter.completed && waiter.pending.contains(new ItemKey(
-                                entry.getKey().taskId(), entry.getKey().messageId()))))
-                .map(Map.Entry::getKey).toList();
-        return new ProbeBatch(admitted, waiters);
+        var admitted = new ArrayList<ProbeRequest>();
+        var locals = new ArrayList<LocalObservation>();
+        // Reserve exact local recipients at the same boundary as ordinary waiters.
+        // A closed registration cannot admit a new take. A late replacement cannot
+        // inherit an earlier take's result or its uncertain outcome.
+        synchronized (this) {
+            recipients.forEach((request, batch) -> {
+                var key = new ItemKey(request.taskId(), request.messageId());
+                ItemWaitGroup group = groups.get(key);
+                LocalObservation local = closed || group == null ? null : group.local;
+                if (local != null) locals.add(local);
+                if (local != null || batch.stream().anyMatch(w -> !w.completed && w.pending.contains(key))) {
+                    admitted.add(request);
+                }
+            });
+        }
+        return new ProbeBatch(admitted, waiters, locals);
     }
 
-    record ProbeBatch(List<ProbeRequest> requests, List<BatchWaiter<?>> waiters) implements AutoCloseable {
+    record ProbeBatch(List<ProbeRequest> requests, List<BatchWaiter> waiters,
+                      List<LocalObservation> locals) implements AutoCloseable {
+        void deliverLocal(Map<String, TaskItemResult> results) {
+            for (var local : locals) {
+                var result = results.get(local.key.messageId);
+                if (result != null) local.finish(TaskItemResultResponse.from(result));
+            }
+        }
+
+        void unconfirmed() {
+            for (var local : locals) local.finish(TaskItemResultResponse.notObserved());
+        }
+
         @Override public void close() {
             for (int index = waiters.size() - 1; index >= 0; index--) {
                 waiters.get(index).completionGate.unlock();
@@ -214,7 +243,7 @@ public final class TaskRpcWaitRegistry {
     ) {
         java.util.Objects.requireNonNull(result, "result");
         ItemKey key = new ItemKey(taskId, messageId);
-        List<BatchWaiter<?>> waiters;
+        List<BatchWaiter> waiters;
         synchronized (this) {
             ItemWaitGroup group = groups.get(key);
             if (group == null) {
@@ -231,7 +260,7 @@ public final class TaskRpcWaitRegistry {
      * still comes only from a probe read, so a lost or remote-instance notice keeps the interval.
      */
     public void wake(String taskId, List<String> messageIds) {
-        if (activeWaiters == 0 || messageIds.isEmpty()) {
+        if ((activeWaiters == 0 && localWaiters == 0) || messageIds.isEmpty()) {
             return;
         }
         synchronized (this) {
@@ -240,7 +269,7 @@ public final class TaskRpcWaitRegistry {
             }
             for (String messageId : messageIds) {
                 ItemWaitGroup group = groups.get(new ItemKey(taskId, messageId));
-                if (group == null || group.waiters.isEmpty()) {
+                if (group == null || group.empty()) {
                     continue;
                 }
                 if (group.inFlight) {
@@ -265,7 +294,7 @@ public final class TaskRpcWaitRegistry {
         group.inFlight = false;
         boolean woken = group.wakeRequested;
         group.wakeRequested = false;
-        if (group.waiters.isEmpty()) {
+        if (group.empty()) {
             groups.remove(key);
         } else if (!group.scheduled) {
             schedule(
@@ -280,17 +309,20 @@ public final class TaskRpcWaitRegistry {
     }
 
     public void shutdown() {
-        List<BatchWaiter<?>> waiters;
+        List<BatchWaiter> waiters;
+        List<LocalObservation> locals;
         synchronized (this) {
             if (closed) {
                 return;
             }
             closed = true;
+            locals = groups.values().stream().map(group -> group.local).filter(Objects::nonNull).toList();
             waiters = groups.values().stream()
                     .flatMap(group -> group.waiters.stream())
                     .distinct()
                     .toList();
         }
+        locals.forEach(local -> local.finish(TaskItemResultResponse.notObserved()));
         waiters.forEach(waiter -> waiter.completeNotObserved("WAIT_SHUTDOWN"));
         dueItems.clear();
     }
@@ -342,7 +374,7 @@ public final class TaskRpcWaitRegistry {
                 continue;
             }
             group.scheduled = false;
-            if (group.waiters.isEmpty()) {
+            if (group.empty()) {
                 groups.remove(group.key);
                 continue;
             }
@@ -359,7 +391,7 @@ public final class TaskRpcWaitRegistry {
     }
 
     private synchronized void remove(
-            BatchWaiter<?> waiter,
+            BatchWaiter waiter,
             Set<ItemKey> keys,
             boolean releaseWaiter
     ) {
@@ -370,7 +402,7 @@ public final class TaskRpcWaitRegistry {
                 continue;
             }
             removedAssociations++;
-            if (group.waiters.isEmpty() && !group.inFlight) {
+            if (group.empty() && !group.inFlight) {
                 groups.remove(group.key);
             }
         }
@@ -383,7 +415,10 @@ public final class TaskRpcWaitRegistry {
     }
 
     private void schedule(ItemWaitGroup group, long delayMillis) {
+        // Multiple write notices before the next probe need only one immediate entry.
+        if (group.scheduled && group.immediate && delayMillis == 0) return;
         group.scheduled = true;
+        group.immediate = delayMillis == 0;
         group.generation = ++nextGeneration;
         dueItems.offer(new DueItem(
                 group.key,
@@ -397,7 +432,8 @@ public final class TaskRpcWaitRegistry {
         long oldest = group.waiters.stream()
                 .mapToLong(waiter -> waiter.registeredAtNanos)
                 .min()
-                .orElse(System.nanoTime());
+                .orElse(Long.MAX_VALUE);
+        if (group.local != null) oldest = Math.min(oldest, group.local.registeredAtNanos);
         return Math.max(
                 0,
                 TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - oldest)
@@ -410,14 +446,13 @@ public final class TaskRpcWaitRegistry {
     ) {
     }
 
-    private static final class BatchWaiter<T> {
+    private static final class BatchWaiter {
 
         private final TaskRpcWaitRegistry registry;
         private final List<String> orderedMessageIds;
         private final Map<String, TaskItemResult> observedResults;
         private final Set<ItemKey> pending;
-        private final DeferredResult<T> deferred;
-        private final java.util.function.Function<Map<String, TaskItemResultResponse>, T> mapping;
+        private final Consumer<Map<String, TaskItemResultResponse>> publish;
         private final long registeredAtNanos;
         private final long id;
         // Fairness lets an already queued timeout win before a subsequent take.
@@ -429,8 +464,7 @@ public final class TaskRpcWaitRegistry {
                 List<String> orderedMessageIds,
                 Map<String, TaskItemResult> observedResults,
                 Set<ItemKey> pending,
-                DeferredResult<T> deferred,
-                java.util.function.Function<Map<String, TaskItemResultResponse>, T> mapping,
+                Consumer<Map<String, TaskItemResultResponse>> publish,
                 long registeredAtNanos,
                 long id
         ) {
@@ -438,20 +472,19 @@ public final class TaskRpcWaitRegistry {
             this.orderedMessageIds = orderedMessageIds;
             this.observedResults = observedResults;
             this.pending = pending;
-            this.deferred = deferred;
-            this.mapping = mapping;
+            this.publish = publish;
             this.registeredAtNanos = registeredAtNanos;
             this.id = id;
         }
 
-        private boolean completeResult(
+        private void completeResult(
                 ItemKey key,
                 TaskItemResult result
         ) {
             completionGate.lock();
             try {
                 if (completed || !pending.remove(key)) {
-                    return false;
+                    return;
                 }
                 observedResults.put(key.messageId, result);
                 TaskRpcStageEvent.items(TaskRpcStageEvent.start(), "OBSERVED", key.taskId, List.of(key.messageId), 1, false);
@@ -460,22 +493,19 @@ public final class TaskRpcWaitRegistry {
                     completed = true;
                 }
                 registry.remove(this, Set.of(key), finished);
-                if (!finished) {
-                    return true;
-                }
-                boolean published = publish();
+                if (!finished) return;
+                publish.accept(response());
                 registry.recordWait("observed", System.nanoTime() - registeredAtNanos);
-                return published;
             } finally {
                 completionGate.unlock();
             }
         }
 
-        private boolean completeNotObserved(String reason) {
+        private void completeNotObserved(String reason) {
             completionGate.lock();
             try {
                 if (completed) {
-                    return false;
+                    return;
                 }
                 completed = true;
                 Set<ItemKey> remaining = Set.copyOf(pending);
@@ -484,10 +514,9 @@ public final class TaskRpcWaitRegistry {
                     TaskRpcStageEvent.items(observation, reason, key.taskId, List.of(key.messageId), 0, false);
                 pending.clear();
                 registry.remove(this, remaining, true);
-                boolean published = publish();
+                publish.accept(response());
                 String outcome = "WAIT_TIMEOUT".equals(reason) ? "timeout" : "shutdown";
                 registry.recordWait(outcome, System.nanoTime() - registeredAtNanos);
-                return published;
             } finally {
                 completionGate.unlock();
             }
@@ -512,11 +541,6 @@ public final class TaskRpcWaitRegistry {
             }
         }
 
-        private boolean publish() {
-            try { return deferred.setResult(mapping.apply(response())); }
-            catch (RuntimeException error) { return deferred.setErrorResult(error); }
-        }
-
         private Map<String, TaskItemResultResponse> response() {
             return TaskItemResultResponse.fromObservedResults(
                     orderedMessageIds,
@@ -531,12 +555,70 @@ public final class TaskRpcWaitRegistry {
     ) {
     }
 
+    /** Lifetime belongs to the submitting caller. No servlet timeout, HTTP mapping or polling loop. */
+    final class LocalObservation implements TaskRpcCallService.Observation {
+        private final ItemKey key;
+        private final Consumer<TaskItemResultResponse> receiver;
+        private final long registeredAtNanos = System.nanoTime();
+        private boolean done;
+
+        LocalObservation(String taskId, String messageId, Consumer<TaskItemResultResponse> receiver) {
+            key = new ItemKey(taskId, messageId);
+            this.receiver = Objects.requireNonNull(receiver);
+        }
+
+        void activate() {
+            synchronized (TaskRpcWaitRegistry.this) {
+                if (done) return;
+                if (!closed) {
+                    ItemWaitGroup group = groups.computeIfAbsent(key, ItemWaitGroup::new);
+                    if (group.local != null) throw new IllegalStateException("Duplicate local Result consumer");
+                    group.local = this;
+                    localWaiters++;
+                    if (group.inFlight) group.wakeRequested = true;
+                    else schedule(group, 0);
+                    return;
+                }
+            }
+            finish(TaskItemResultResponse.notObserved());
+        }
+
+        private void finish(TaskItemResultResponse result) {
+            synchronized (TaskRpcWaitRegistry.this) {
+                if (done) return;
+                done = true;
+                ItemWaitGroup group = groups.get(key);
+                if (group != null && group.local == this) {
+                    group.local = null;
+                    localWaiters--;
+                    if (group.empty() && !group.inFlight) groups.remove(key);
+                }
+            }
+            if (result != null) {
+                try {
+                    receiver.accept(result);
+                } catch (RuntimeException failure) {
+                    // A broken receiver cannot discard other Results already consumed by this batch.
+                    System.getLogger(TaskRpcWaitRegistry.class.getName()).log(System.Logger.Level.WARNING,
+                            "operation=taskRpc.publishLocalResult receiver failed");
+                }
+            }
+        }
+
+        @Override public void close() {
+            finish(null);
+        }
+    }
+
     private static final class ItemWaitGroup {
 
         private final ItemKey key;
-        private final Set<BatchWaiter<?>> waiters = new LinkedHashSet<>();
+        private final Set<BatchWaiter> waiters = new LinkedHashSet<>();
+        private LocalObservation local;
+        private boolean empty() { return local == null && waiters.isEmpty(); }
         private long generation;
         private boolean scheduled;
+        private boolean immediate;
         private boolean inFlight;
         private boolean wakeRequested;
 

@@ -461,6 +461,42 @@ class TaskRpcCallServiceTest {
         registry.shutdown();
     }
 
+    @Test
+    void observesOnlyAuthorizedAndConfirmedSubmissions() throws Exception {
+        var submission = mock(TaskCallItemSubmission.class);
+        var runtime = mock(TaskRuntime.class);
+        var properties = properties(1);
+        var registry = new TaskRpcWaitRegistry(properties);
+        var calls = service(submission, runtime, registry, properties);
+        var admitted = new java.util.ArrayList<TaskRpcCallService.Observation>();
+        var observed = new java.util.ArrayList<TaskItemResultResponse>();
+        assertThatThrownBy(() -> calls.submitObservedItem(CALLER, "other", "task-1",
+                item("forbidden", Map.of()), admitted::add, observed::add))
+                .isInstanceOf(ServerException.class);
+        assertThat(admitted).isEmpty();
+        verify(submission, never()).submit(anyString(), anyList());
+        when(submission.submit(eq("task-1"), anyList()))
+                .thenThrow(new IllegalStateException("unknown outcome"))
+                .thenReturn(submitted("cancelled"), submitted("early"));
+        assertThatThrownBy(() -> calls.submitObservedItem(CALLER, "raw", "task-1",
+                item("unknown", Map.of()), admitted::add, observed::add))
+                .isInstanceOf(ServerException.class);
+        assertThat(admitted).hasSize(1);
+        calls.submitObservedItem(CALLER, "raw", "task-1", item("cancelled", Map.of()),
+                TaskRpcCallService.Observation::close, observed::add);
+        calls.submitObservedItem(CALLER, "raw", "task-1", item("early", Map.of()),
+                admitted::add, observed::add);
+        verify(runtime, never()).takeTaskItemResults(anyString(), anyList());
+        when(runtime.takeTaskItemResults("task-1", List.of("early")))
+                .thenReturn(Map.of("early", TaskItemResult.succeeded("stored")));
+        var batch = registry.takeDueBatch(256);
+        assertThat(batch).containsExactly(new TaskRpcWaitRegistry.ProbeRequest("task-1", "early"));
+        new TaskRpcResultProbe(runtime, registry, properties).probe(batch);
+        assertThat(observed).containsExactly(TaskItemResultResponse.succeeded("stored"));
+        admitted.forEach(TaskRpcCallService.Observation::close);
+        registry.shutdown();
+    }
+
     private static TaskRpcCallService service(
             TaskCallItemSubmission submission,
             TaskRuntime taskRuntime,
