@@ -651,8 +651,10 @@ def provider_lifecycle(chat, controls, marker, result):
 def gateway_prepares(chat):
     gateway, *_ = chat.provider_access
     access = Path(gateway.config.state_directory) / "access.log"
-    return sum(b" POST /api/v1/worker-groups/chat-workers/workers:prepare " in line
-               for line in access.read_bytes().splitlines())
+    lines = access.read_bytes().splitlines()
+    route = b" POST /api/v1/worker-groups/chat-workers/workers:prepare"
+    require(not any(route + b" " in line for line in lines), "Unexpected per-replica Prepare")
+    return sum(route + b"-batch " in line for line in lines)
 
 
 def route_lost(chat, worker_id):
@@ -681,7 +683,7 @@ def connection_liveness(chat, controls, marker, mode, evidence, order=()):
     child, = host.processes
     original = dict(run.chat_workers)
     before = gateway_prepares(chat)
-    require(before == 3 and relay.connections == 3, "Expected three original physical routes and Prepares")
+    require(before == 2 and relay.connections == 3, "Expected two Provider batches and three physical routes")
     evidence.update(originalWorkerIds=original, preparesBefore=before, connectionsBefore=relay.connections)
     started = relay.observe(mode)
 
@@ -794,7 +796,7 @@ def transparent_reconnect(chat, controls, marker, result):
     evidence = result["transparentReconnect"] = {}
     current = dict(run.chat_workers)
     child, = host.processes
-    require(gateway_prepares(chat) == 3, "Expected one Prepare per replica")
+    require(gateway_prepares(chat) == 2, "Expected one Prepare batch per Provider")
     large, small = controls[LARGE_MODEL], controls[MODEL]
     prompt, peer = marker + " cut", marker + " peer"
     large.plan(prompt, holdAfterFirst=True)
@@ -831,7 +833,7 @@ def transparent_reconnect(chat, controls, marker, result):
     require(host.processes == [child] and child.poll() is None, "Host process changed during reconnect")
     require(large.receipt(prompt)["requests"] == 1, "Interrupted model request was replayed")
     evidence.update(sameProcess=True, prepares=gateway_prepares(chat), connections=relay.connections, originalRequests=1)
-    require(evidence["prepares"] == 3 and relay.connections == 4, "Expected one replacement without another Prepare")
+    require(evidence["prepares"] == 2 and relay.connections == 4, "Expected one replacement without another Prepare")
 
 
 def candidate_disconnect(chat, controls, marker, result):

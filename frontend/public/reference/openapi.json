@@ -166,7 +166,7 @@
           "maxActiveSessions" : {
             "description" : "Runtime-wide admission limit shared by JSON and SSE requests.",
             "format" : "int32",
-            "maximum" : 2048,
+            "maximum" : 4096,
             "minimum" : 1,
             "type" : "integer"
           },

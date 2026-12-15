@@ -235,7 +235,7 @@ def standard_runtime(args, work, markers, proof, runtime):
     if scale:
         settings.extend([f"--xa.mass.scenarios.llm.max-active-sessions={scale['sessions']}",
                          f"--server.tomcat.threads.max={scale['tomcat']}",
-                         "--spring.threads.virtual.enabled=false",
+                         f"--spring.threads.virtual.enabled={str(scale.get('virtualThreads', False)).lower()}",
                          f"--xa.mass.kernel-pacer.assignment-batch-limit={scale['batch']}"])
     if experiment:
         gate.config = replace(gate.config, **experiment.ingress)

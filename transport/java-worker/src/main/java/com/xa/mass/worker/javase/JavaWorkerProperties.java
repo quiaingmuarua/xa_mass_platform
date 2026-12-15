@@ -28,6 +28,17 @@ final class JavaWorkerProperties {
         return () -> complete(key, supplied.loadProperties());
     }
 
+    /** Previously a batch caller supplied the key itself. Never accept a different coordinate. */
+    static WorkerPropertiesProvider clientKeyBatchProvider(String key, WorkerPropertiesProvider provider) {
+        return () -> {
+            var properties = provider.loadProperties();
+            if (properties != null && key.equals(properties.get(CLIENT_WORKER_KEY))) {
+                return WorkerDeliveryCodec.copyWorkerProperties(properties);
+            }
+            return complete(key, properties);
+        };
+    }
+
     static WorkerPropertiesProvider snapshotProvider(
             WorkerPropertiesProvider suppliedProperties
     ) {

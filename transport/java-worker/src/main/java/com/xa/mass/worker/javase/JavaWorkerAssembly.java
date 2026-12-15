@@ -62,21 +62,6 @@ final class JavaWorkerAssembly {
     }
 
     static WorkerRunController assembleComplete(
-            URI runtimeApiBaseUrl,
-            String workerGroupId,
-            WorkerTransportType transportType,
-            WorkerPropertiesProvider liveProperties,
-            WorkerPropertiesProvider completeProperties,
-            Collection<? extends WorkerEventDefinition<?>>
-                    definitionExtensions,
-            WorkerConnectionOptions options,
-            JavaWorkerPlatform platform
-    ) {
-        return assembleComplete(runtimeApiBaseUrl, workerGroupId, transportType, liveProperties,
-                completeProperties, definitionExtensions, null, options, platform);
-    }
-
-    private static WorkerRunController assembleComplete(
             URI runtimeApiBaseUrl, String workerGroupId, WorkerTransportType transportType,
             WorkerPropertiesProvider liveProperties, WorkerPropertiesProvider completeProperties,
             Collection<? extends WorkerEventDefinition<?>> definitionExtensions,

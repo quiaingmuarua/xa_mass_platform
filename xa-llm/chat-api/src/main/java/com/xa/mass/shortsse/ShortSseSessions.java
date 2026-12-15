@@ -42,7 +42,7 @@ public final class ShortSseSessions implements ExecutionStreamIngress, AutoClose
     }
 
     static void validateLimit(int limit) {
-        if (limit < 1 || limit > 2048) throw new IllegalArgumentException("max-active-sessions requires 1..2048");
+        if (limit < 1 || limit > 4096) throw new IllegalArgumentException("max-active-sessions requires 1..4096");
     }
 
     ShortSseSessions(int limit) {

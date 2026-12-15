@@ -2,7 +2,6 @@ package com.xa.mass.worker.javase;
 
 import com.xa.mass.transport.client.TextMessageReconnectPolicy;
 import com.xa.mass.worker.runtime.WorkerLifecycle;
-import okhttp3.OkHttpClient;
 import com.xa.mass.workerdelivery.json.Jsons;
 import java.io.IOException;
 import java.net.HttpURLConnection;
@@ -17,7 +16,6 @@ import java.util.concurrent.*;
 
 /** Independent Chat replica lifecycles in one JVM. Runtime alone grants execution eligibility. */
 public final class ChatWorkerHost {
-    private static final System.Logger LOG = System.getLogger(ChatWorkerHost.class.getName());
 
     public static void main(String[] args) throws Exception {
         boolean check = args.length == 3 && "--check".equals(args[2]);
@@ -37,49 +35,18 @@ public final class ChatWorkerHost {
             System.out.println(Jsons.toJson(config.summary()));
             return;
         }
-        var status = new Status(config);
-        var pool = Executors.newVirtualThreadPerTaskExecutor();
-        var clients = new ConcurrentHashMap<String, OkHttpClient>();
+        var main = Thread.currentThread();
+        var stopped = new CountDownLatch(1);
         var shutdown = new Thread(() -> {
-            pool.shutdownNow();
-            try { pool.awaitTermination(8, TimeUnit.SECONDS); }
+            main.interrupt();
+            try { stopped.await(8, TimeUnit.SECONDS); }
             catch (InterruptedException ex) { Thread.currentThread().interrupt(); }
-            finally { clients.values().forEach(MessagesProvider::close); }
         }, "chat-host-stop");
         Runtime.getRuntime().addShutdownHook(shutdown);
-        try (pool) {
-            var readiness = new HashMap<String, Future<?>>();
-            var runs = new ArrayList<Future<?>>();
-            for (var replica : config.replicas()) {
-                var ready = readiness.computeIfAbsent(replica.provider(), ignored ->
-                        pool.submit(() -> { awaitHealth(replica.health()); return null; }));
-                var http = clients.computeIfAbsent(replica.provider(), ignored -> MessagesProvider.http());
-                runs.add(pool.submit(() -> {
-                    try {
-                        ready.get();
-                        try (var worker = ChatWorker.create(config.runtime(), replica.clientKey(),
-                                config.credential(), replica.upstream(), http, Map.of(
-                                        "llm.hostKey", config.hostKey(),
-                                        "llm.providerId", replica.provider(),
-                                        "llm.replica", Integer.toString(replica.ordinal())))) {
-                            runReplica(worker, (id, phase) -> status.update(replica.clientKey(), id, phase),
-                                    TextMessageReconnectPolicy.defaults());
-                        }
-                    } catch (InterruptedException ex) {
-                        Thread.currentThread().interrupt();
-                    } catch (Exception failure) {
-                        LOG.log(System.Logger.Level.WARNING, "Replica stopped ({0})", failure.getClass().getSimpleName());
-                        status.update(replica.clientKey(), null, "stopped");
-                    } finally {
-                        if (pool.isShutdown()) status.update(replica.clientKey(), null, "stopped");
-                    }
-                    return null;
-                }));
-            }
-            for (var run : runs) run.get();
-            throw new IllegalStateException("All Chat replicas have stopped");
+        try (var host = new ManagedChatHost(config)) {
+            host.run();
         } finally {
-            clients.values().forEach(MessagesProvider::close);
+            stopped.countDown();
             try { Runtime.getRuntime().removeShutdownHook(shutdown); }
             catch (IllegalStateException ignored) { /* JVM shutdown already owns cleanup. */ }
         }
@@ -148,7 +115,7 @@ public final class ChatWorkerHost {
         }
     }
 
-    private static void awaitHealth(URI uri) throws InterruptedException {
+    static void awaitHealth(URI uri) throws InterruptedException {
         if (uri == null) return;
         while (!Thread.currentThread().isInterrupted()) {
             try {
@@ -167,32 +134,5 @@ public final class ChatWorkerHost {
             Thread.sleep(500);
         }
         throw new InterruptedException();
-    }
-
-    private static final class Status {
-        private final ChatHostConfig config;
-        private final Map<String, Map<String, Object>> replicas = new LinkedHashMap<>();
-
-        Status(ChatHostConfig config) throws IOException {
-            this.config = config;
-            for (var r : config.replicas()) {
-                var row = new LinkedHashMap<String, Object>();
-                row.put("provider", r.provider()); row.put("ordinal", r.ordinal()); row.put("models", r.upstream().models());
-                row.put("clientWorkerKey", r.clientKey()); row.put("workerId", null);
-                row.put("state", r.health() == null ? "preparing" : "awaiting_health");
-                replicas.put(r.clientKey(), row);
-            }
-            write();
-        }
-        synchronized void update(String key, String id, String state) throws IOException {
-            var row = replicas.get(key);
-            if (id != null) row.put("workerId", id);
-            row.put("state", state);
-            write();
-        }
-        private void write() throws IOException {
-            atomicJson(config.status(), Map.of("hostKey", config.hostKey(),
-                    "authenticationMode", config.authenticationMode(), "replicas", replicas.values()));
-        }
     }
 }

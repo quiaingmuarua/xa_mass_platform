@@ -43,6 +43,57 @@ import org.junit.jupiter.api.Test;
 class JavaStreamingLivenessTest {
     private static final int TEST_PING_MS = 400;
 
+    @Test void managedStreamsShareABatchButNotExecutionOrLifetime() throws Exception {
+        var stream = WorkerStreamDefinition.extension("sample", value -> value,
+                (request, execution) -> execution.emit(execution.streamId()));
+        try (var server = new MockWebServer()) {
+            server.start();
+            URI base = server.url("/").uri();
+            assertThrows(IllegalArgumentException.class, () -> JavaWorkerManager.builder(base, "g",
+                    com.xa.mass.transport.client.WorkerTransportType.SOCKET)
+                    .streamingReplica("one", Map::of, stream));
+            var builder = JavaWorkerManager.builder(base, "g", WEBSOCKET).batchWorkerKind("CLIENT_KEY")
+                    .streamingReplica("one", Map::of, stream)
+                    .streamingReplica("two", () -> Map.of("label", "peer"), stream);
+            assertThrows(IllegalArgumentException.class, () -> builder.replica("one", Map::of));
+            String endpoint = server.url("/").toString().replaceFirst("^http", "ws");
+            String item = "{\"status\":\"prepared\",\"workerId\":\"%s\",\"transportType\":\"WEBSOCKET\","
+                    + "\"endpointUri\":\"" + endpoint + "%s\"}";
+            server.enqueue(new MockResponse.Builder().body("[" + item.formatted("w1", "first")
+                    + "," + item.formatted("w2", "second") + "]").build());
+            var codec = new WorkerDeliveryCodec();
+            var finished = new LinkedBlockingQueue<String>();
+            var sockets = new java.util.concurrent.ConcurrentHashMap<String, WebSocket>();
+            for (int i = 0; i < 2; ++i) {
+                server.enqueue(new MockResponse.Builder().webSocketUpgrade(new WebSocketListener() {
+                    @Override public void onMessage(WebSocket socket, String text) {
+                        var report = codec.decodeDeliveryReport(text);
+                        if (WORKER_CONNECTION_IDENTIFY_EVENT_CODE.equals(report.messageType())) {
+                            sockets.put(report.sourceId(), socket);
+                            socket.send(command(report.sourceId()));
+                        }
+                        if (WORKER_COMMAND_SUCCEEDED.equals(report.messageType())) finished.add(report.forward());
+                    }
+                    @Override public void onClosing(WebSocket socket, int code, String reason) { socket.close(code, reason); }
+                }).build());
+            }
+            try (var manager = builder.build()) {
+                manager.start();
+                var prepare = server.takeRequest(3, SECONDS);
+                assertTrue(prepare.getTarget().endsWith("/workers:prepare-batch"));
+                var body = prepare.getBody().utf8();
+                for (var key : List.of("one", "two")) assertTrue(body.contains("\"clientWorkerKey\":\"" + key + "\""));
+                var both = java.util.Arrays.asList(finished.poll(5, SECONDS), finished.poll(5, SECONDS));
+                assertTrue(both.containsAll(List.of("w1", "w2")), both::toString);
+                manager.stop("one");
+                assertEquals("w2", manager.snapshot("two").workerId());
+                assertTrue(sockets.get("w2").send(command("again")));
+                assertEquals("again", finished.poll(5, SECONDS));
+                assertEquals(3, server.getRequestCount());
+            }
+        }
+    }
+
     /** The server holds an established socket open, but its reader cannot answer a Ping. */
     private static class SilentPeer extends WebSocketListener {
         final CountDownLatch entered = new CountDownLatch(1);
