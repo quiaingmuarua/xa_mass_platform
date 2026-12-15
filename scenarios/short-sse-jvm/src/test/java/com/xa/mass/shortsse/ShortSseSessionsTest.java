@@ -17,6 +17,37 @@ class ShortSseSessionsTest {
 
     @AfterEach void close() { sessions.close(); }
 
+    @Test
+    @org.junit.jupiter.api.Timeout(10)
+    void independentWritersConsumeOnlyTheirOwnSignal() throws Exception {
+        var data = bound(mock(ExecutionStreamIngress.Control.class));
+        var result = bound(mock(ExecutionStreamIngress.Control.class));
+        var cancelled = bound(mock(ExecutionStreamIngress.Control.class));
+        var barrier = new java.util.concurrent.CyclicBarrier(4);
+        try (var writers = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
+            var frame = writers.submit(() -> { barrier.await(); return data.next(); });
+            var stop = writers.submit(() -> { barrier.await(); return cancelled.next(); });
+            var terminal = writers.submit(() -> { barrier.await(); return result.next(); });
+            barrier.await();
+            data.data(1, "own");
+            var delivered = frame.get();
+            assertThat(delivered.data()).isEqualTo("own");
+            data.wrote(delivered, true);
+            assertThat(stop.isDone()).isFalse();
+            assertThat(terminal.isDone()).isFalse();
+            sessions.cancel(cancelled.callId, "owner");
+            assertThat(stop.get()).isNull();
+            assertThat(terminal.isDone()).isFalse();
+            result.onResult(() -> result.failed("execution"));
+            assertThat(terminal.get()).isNull();
+            assertThat(result.failure()).isEqualTo("execution");
+            assertThat(cancelled.failure()).isEqualTo("cancelled");
+            data.failed("closed");
+            for (var stream : java.util.List.of(data, result, cancelled)) stream.writerExited();
+            assertThat(sessions.snapshot()).containsEntry("reservedSlots", 0L).containsEntry("queuedBytes", 0L);
+        }
+    }
+
     @Test void onlyTheWriterDecodesTheReceiptAndCancellationDropsLateResults() throws Exception {
         var closed = new java.util.concurrent.atomic.AtomicInteger();
         var session = sessions.prepare(UUID.randomUUID(), "owner", "task");

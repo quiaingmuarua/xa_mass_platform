@@ -185,7 +185,8 @@ existing streaming Handler and receipt even for a single JSON reply. The first o
 fragment carries HTTP status and optional request ID. Subsequent fragments carry UTF-8.
 The [Server Result probe](../server_jvm/README.md#managed-task-call) batches
 consumption by Task, using write notices and periodic checks. The application
-registers one observation per reserved session. Its HTTP writer decodes and
+registers one observation per reserved session. Data, termination and Result
+handoff wake just that session's writer. The single HTTP writer decodes and
 verifies the receipt before sending JSON or the final SSE message_stop.
 An uncertain Result take ends the observation. Closing the session stops
 observation independently of Worker release.
