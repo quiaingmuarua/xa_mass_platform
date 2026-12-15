@@ -68,6 +68,7 @@ def deployment(w):
             "finalSessions",
             "idle",
             "idleTotals",
+            "idleSamplePeaks",
             "probes",
             "checks",
             "coldTimeout",
@@ -90,6 +91,42 @@ def deployment(w):
 
 def fmt(value):
     return "—" if value is None else f"{value:.2f}"
+
+
+def resource_table(worlds, results):
+    # Every scale point includes 1,000/s. Pair its window with its own idle baseline.
+    windows = {(r["phase"], r["point"], r["repetition"]): r for r in results if r["target"] == 1000}
+    yield "## Host cost before load and at 1,000/s"
+    yield ""
+    yield "Idle threads and FDs show sum of JVM peaks / peak of sample sums. RSS sums end samples."
+    yield "CPU ms per verified success includes Runtime and Hosts. Missing or incomparable values use —."
+    yield ""
+    yield "|Run|Verified Workers|Hosts|Idle threads|Idle RSS MiB|Idle FDs|Idle cores|Window|Verified/s|CPU ms/success|"
+    yield "|---|---:|---:|---:|---:|---:|---:|---|---:|---:|"
+    for w in worlds:
+        key = w["phase"], w["point"], w["rep"]
+        row = windows.get(key, {})
+        hosts = len(w["hosts"])
+        qualified = (w["verified"] == w["settings"]["workers"] == w.get("properties")
+                     and hosts == w["settings"]["hosts"])
+        idle = w.get("idleTotals", {}) if qualified else {}
+        peaks = w.get("idleSamplePeaks", {}) if qualified else {}
+        status = row.get("status", "missing")
+        if w["step"] != "complete":
+            status = "incomplete " + w["step"]
+        elif not qualified:
+            status = "unverified"
+        elif not w.get("cleanup"):
+            status = "cleanup unconfirmed"
+        valid = qualified and status in VALID
+        yield (
+            f"|{key[0]} {key[1]} #{key[2]}|{w['verified'] if qualified else '—'}|{hosts or '—'}|"
+            f"{idle.get('hostThreads', '—')} / {peaks.get('nativeThreads', '—')}|{fmt(idle.get('hostRssMiB'))}|"
+            f"{idle.get('hostFds', '—')} / {peaks.get('openFileDescriptors', '—')}|"
+            f"{round(idle['hostCores'], 4) if 'hostCores' in idle else '—'}|{status}|"
+            f"{fmt(row['metrics']['verifiedQps'] if valid else None)}|"
+            f"{fmt(row['costs'].get('cpuMillisPerSuccess') if valid else None)}|"
+        )
 
 
 def publish(directory, state):
@@ -143,9 +180,14 @@ def publish(directory, state):
         "# XA LLM scale exploration",
         "",
         f"Source {summary['source']} · complete {complete}",
-        f"Highest stable confirmed rate {best or 'unobserved'}/s. See reconciliation.json for idle resources and recovery.",
+        f"Highest stable confirmed rate {best or 'unobserved'}/s. See reconciliation.json for recovery and per-JVM samples.",
         f"Earlier interrupted environments: {len(summary['priorInterruptions'])}. "
         f"Additional cold timeouts: {len(summary['coldTimeouts'])}. Window scores never certify cold-start health.",
+        "",
+        *resource_table(worlds, state["results"]),
+        "",
+        "## Load windows",
+        "",
         "Each scan row is one observation. Confirmation rows use medians of at least two valid repetitions.",
         "",
         "|Phase|Point|Target/s|Valid|Verified/s|p99 ms|Refused %|Workers used|CPU ms/success|Redis/success|Stable|",

@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[2]
 FILTERS_FILE = ROOT / ".github/proof-paths.yml"
 CONTRACT_FILE = ROOT / ".github/proof-selection-contract.json"
 WORKFLOW_FILE = ROOT / ".github/workflows/proof-ci.yml"
-EXPECTED_LANES = {
+EXPECTED_FILTERS = {
     "jvm_contracts",
     "redis_owner",
     "runtime_boundary",
@@ -26,6 +26,7 @@ EXPECTED_LANES = {
     "runtime_distribution",
     "independent_consumer",
     "chat_provider",
+    "llm_capacity_checks",
     "product_coexistence",
 }
 LANE = re.compile(r"^([a-z][a-z0-9_]*):$")
@@ -138,11 +139,11 @@ def validate() -> list[str]:
         return [str(error)]
 
     actual_lanes = set(filters)
-    if actual_lanes != EXPECTED_LANES:
+    if actual_lanes != EXPECTED_FILTERS:
         errors.append(
-            "proof lanes differ: "
-            f"missing={sorted(EXPECTED_LANES - actual_lanes)}, "
-            f"extra={sorted(actual_lanes - EXPECTED_LANES)}"
+            "proof path filters differ: "
+            f"missing={sorted(EXPECTED_FILTERS - actual_lanes)}, "
+            f"extra={sorted(actual_lanes - EXPECTED_FILTERS)}"
         )
 
     workflow = WORKFLOW_FILE.read_text(encoding="utf-8")
@@ -221,7 +222,7 @@ def validate() -> list[str]:
         expected_set = set(expected)
         if len(expected_set) != len(expected):
             errors.append(f"{label}: lanes contain duplicates")
-        unknown = expected_set - EXPECTED_LANES
+        unknown = expected_set - EXPECTED_FILTERS
         if unknown:
             errors.append(f"{label}: unknown lanes {sorted(unknown)}")
         actual = selected_lanes(path, filters)
@@ -242,7 +243,7 @@ def main() -> int:
         return 1
     print(
         "Proof selection contract passed: "
-        f"{len(EXPECTED_LANES)} lanes, "
+        f"{len(EXPECTED_FILTERS)} path filters, "
         f"{len(load_contract())} representative owner paths."
     )
     return 0

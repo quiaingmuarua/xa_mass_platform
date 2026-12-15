@@ -130,6 +130,10 @@ class ProofSelectionContractTest(unittest.TestCase):
             ("xa-llm/acceptance/public_coding.py", {"chat_provider"}, {"candidate_preview", "candidate_distributions"}),
             ("xa-llm/acceptance/coding_budget.py", {"chat_provider"}, {"candidate_preview", "candidate_distributions"}),
             ("xa-llm/acceptance/README.md", set(), set()),
+            ("xa-llm/acceptance/capacity/README.md", set(), set()),
+            ("xa-llm/acceptance/requirements-performance.txt", {"llm_capacity_checks"}, set()),
+            ("xa-llm/acceptance/test_capacity.py", {"llm_capacity_checks"}, set()),
+            ("xa-llm/acceptance/test_challenge.py", {"llm_capacity_checks"}, set()),
             ("xa-llm/web/src/LlmWorkspace.vue", {"frontend"}, set()),
             ("xa-llm/web/src/chat/ChatPage.vue", {"frontend"}, set()),
             ("distribution/server/staging-canary.properties", {"jvm_contracts"}, set()),
@@ -143,6 +147,26 @@ class ProofSelectionContractTest(unittest.TestCase):
                 actual = proof_selection.selected_lanes(path, filters)
                 self.assertEqual(lanes, actual)
                 self.assertEqual(producers, {job for job, active in prerequisites(actual).items() if active})
+
+    def test_capacity_checks_follow_the_event_without_forcing_artifacts(self):
+        checks = {"llm_capacity_checks"}
+        for paths, manual, owner, preview in (
+            ([], False, "skipped", "skipped"),
+            (["xa-llm/acceptance/capacity/scale.py"], False, "changes", "skipped"),
+            (["xa-llm/acceptance/run_capacity.py", "xa-llm/acceptance/standard_runtime.py"],
+             False, "chat-provider", "selected"),
+            (["xa-llm/acceptance/test_challenge.py"], True, "chat-provider", "selected"),
+        ):
+            with self.subTest(paths=paths, manual=manual), patch("explain_proof_selection.changed_paths",
+                    return_value=paths), patch("builtins.print") as output:
+                explain("origin/main", manual=manual)
+                output.assert_any_call("llm_capacity_checks=" + owner)
+                output.assert_any_call("candidate_preview=" + preview)
+                output.assert_any_call("candidate_distributions=" + preview)
+        # The event list can differ from a local diff, e.g. when GitHub classifies a rename.
+        with patch("explain_proof_selection.changed_paths", return_value=[]), patch("builtins.print") as output:
+            explain("origin/main", filtered=checks)
+            output.assert_any_call("llm_capacity_checks=changes")
 
     def test_canary_and_packaged_config_changes_select_both_owners(self) -> None:
         paths = [

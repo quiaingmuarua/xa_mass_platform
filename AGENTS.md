@@ -31,9 +31,9 @@ contracts live with their Owners.
 
 - Exercise independent Owner judgment. Understand the user's goal and constraints.
   Test proposed designs, including earlier Agent conclusions, against actual
-  callers and counterexamples. Compare alternatives on the same evidence,
-  expected benefit and lifetime cost. Explain disagreements and what evidence
-  would change the recommendation. Honor the authorized scope.
+  callers and counterexamples. Before planning, compare mature implementations
+  and the reasons behind them. Weigh alternatives on the same evidence, benefit
+  and lifetime cost. Explain disagreements and what would change the decision.
 - For new execution needs, [start with the current Task path](README.md#choosing-where-a-new-requirement-belongs).
   Try application logic and configuration first. Distinguish a defect in an
   existing contract from a missing capability. Prefer extending a suitable public
@@ -50,20 +50,22 @@ contracts live with their Owners.
 
 ### Engineering Evidence
 
-- Set representative performance targets independently of current throughput.
-  A valid shortfall is useful evidence. Keep the target, measured capability,
-  release criteria and optimization priority distinct. Preserve failed and
-  inconclusive observations when comparing implementations.
-- Choose the lifetime of a proof by the decision it supports. A focused
-  investigation can end with a reproducible finding. Maintain regression
-  coverage for enduring risks. Consolidate redundant checks once the replacement
-  covers their claims and failure cases, preserving historical evidence.
-- Review successful runs for shrinking margins, rising unit costs and changes
-  to what was tested. Explain changes to workload, resources, observation
-  window, denominator or success criteria before comparing results. Follow
-  the [evidence review guide](doc/guide/verification.md#如何审查看似正常的运行)
-  and the affected Owner's contract. Review alone grants no permission to
-  change thresholds, run a workload or use external resources.
+- Agents must independently review implementation and experimental results for
+  engineering quality even when functionality, tests and performance targets pass.
+  During implementation, follow ownership and growth along the real call path.
+  Separate fixed, per-instance and per-operation costs, idle work and active load.
+- Before handoff, identify, explain and report disproportionate resource use,
+  avoidable complexity, adverse scaling and duplicate mechanisms. Separate facts,
+  supported hypotheses and unknowns. Acceptance criteria limit what a proof
+  establishes. They do not define the full standard of engineering quality.
+- Set representative targets independently of current throughput. Keep measured
+  capability, release criteria and optimization priority distinct. Preserve
+  failures and inconclusive results. Explain changes to workload, resources,
+  windows, denominators or success criteria [before comparing evidence](doc/guide/verification.md#如何审查看似正常的运行).
+- Keep recurring proofs for enduring risks. Retire duplicates only when the
+  replacement detects the same failures across the required boundaries.
+  A focused investigation can end with a reproducible finding. Review grants
+  no authorization to run workloads, alter thresholds or use external resources.
 
 ## Trust Order
 

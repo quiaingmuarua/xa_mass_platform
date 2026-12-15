@@ -18,7 +18,7 @@ before concluding that performance or recovery held steady.
 | Behavior under load, faults or prolonged execution | [Loaded Recovery](integrations/worker-loaded-recovery/README.md), [Convergence Health](integrations/worker-convergence-health/README.md), the 1k Dynamic Matching run and Scenario Nightly cover recovery, perturbation and retention. Worker Call Performance measures trends, A/B comparisons and explicitly selected external workloads. |
 | The deployed service | Public Runtime Acceptance checks standing-fleet RPC and Batch Checks hourly. Nightly, a fresh runner supplies Java and Android Workers, executes invoices and completes two routed Tasks across one App outage. |
 | Model workload outcomes | [XA LLM Hourly](xa-llm/acceptance/README.md#quality-and-cost) independently records natural dispatch, task correctness, reference cost and cache usage. Only controlled evaluation runs in Proof CI. |
-| Messages streaming capacity | [Local release-pair experiment](xa-llm/acceptance/capacity/README.md) for calibrated application-level throughput, contention and resource attribution. Select Chat Provider for deterministic fixture checks. |
+| Messages streaming capacity | [Local release-pair experiment](xa-llm/acceptance/capacity/README.md) for calibrated application-level throughput, contention and resource attribution. [Selection](#ci-gate) places deterministic checks in one job. |
 | Fixed streaming arrival rates | [Streaming Performance](xa-llm/acceptance/capacity/README.md#fixed-rate-challenge) rebuilds main for an independent Nightly. Check per-rate validity, verified completions and the arrival cohort before comparing runs. Only deterministic checks run in PRs. |
 | Scaling application sessions and Worker supply | [Local XA LLM sweep](xa-llm/acceptance/capacity/README.md#scale-exploration) uses verified source inputs and fresh confirmation runs. Keep the fixed Nightly and real model evaluation separate. |
 
@@ -638,15 +638,11 @@ correctness or a performance improvement; retain each claim's own evidence.
 
 ## Console Chat
 
-The [Chat Provider proof](xa-llm/acceptance/README.md) exercises the verified Preview ZIP
-over HTTP/SSE. CI covers controlled two-model Matching, cross-Worker context, contention and Stop,
-and a scheduled turn on a pinned real Qwen3 0.6B Provider. Chat Provider also boots the standard
-Runtime ZIP with the shared business and XA LLM inputs. Its controlled test checks Group isolation
-and Host restart over the two TLS origins. The manual two-model run uses the same standard Runtime
-candidate and a fresh systemd installation to check both real Providers and stop-one isolation. The runner checks completion receipts and records actual
-incomplete outcomes. Its isolated Redis witness checks synthetic inputs and test credentials.
-Browser interaction is a developer check. Use the [short SSE proof](#internal-short-sse-scenario)
-for the generic transport and lifecycle assertions.
+[Chat Provider](doc/testing/proof-registry.md#chat_provider) checks the candidate Preview
+and standard Runtime through their own ingress. Use [the application runner](xa-llm/acceptance/README.md)
+for local commands and the [single-replica recovery contract](xa-llm/acceptance/README.md#single-replica-recovery)
+for per-assembly evidence. Browser checks stay manual. Chat Release Consumer verifies the
+independently installed kit and both real models on full manual Proof.
 
 ## Internal short SSE Scenario
 
@@ -705,6 +701,11 @@ selected lane to succeed and each unselected lane to be skipped. For example,
 changing the invoice example's `NightlyWorker.java` selects Independent Runtime
 Consumer and Android Worker Proof, along with Candidate Distribution Archives
 and Android APK Assembly to supply their inputs.
+
+The `llm_capacity_checks` filter adds no job or archive dependency. For capacity tooling
+changes, Select proof lanes runs `test_capacity` and `test_challenge` after classification.
+When Chat Provider runs, including full manual dispatch, it runs both suites instead.
+The explainer names the responsible job. A failed selection step fails Proof Gate.
 
 When Proof CI selects Chat Provider or Product Coexistence, Candidate
 Preview Archive consumes that run's candidate Worker SDK, builds the XA LLM Host outside

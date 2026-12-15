@@ -4,9 +4,7 @@
 
 ## 应用可以决定什么
 
-优先判断改动能否让调用者在给定资源和预算下完成更多有效工作。Playground 用于交互与诊断，双 Qwen3 提供可复现的参考负载。聊天产品体验、供应商协议适配和编码工具链按具体需求另行评估。
-
-应用负责表达本轮需要的模型、声明 Worker 能力、把 Provider 的实际并行槽映射到副本，并组织对话历史、解释模型上游的 SSE、呈现执行者和终态。两个副本共享一个 Provider 时，判断容量要看该 Provider 的实际槽位。界面可以围绕这些问题演进。原生 Messages 是面向第三方客户端的推理入口，工具由客户端执行。
+优先判断改动能否让调用者在给定资源和预算下完成更多有效工作。Playground 用于交互与诊断，双 Qwen3 提供可复现的参考负载。对照普通 Java Worker、Simulator 及已有批量路径，说明新增资源属于 Host、Provider、副本还是单次执行。
 
 ## 共享模型容量
 
@@ -18,19 +16,19 @@ Worker 用 `chat.models` 上报 JSON 数组字符串。TARGET 负责通用集合
 
 Server 和 Transport 支持流式执行。Server 负责已授权执行与路由的关联，Transport 沿已核验连接交付命令、增量、取消和终态证据。消息角色、历史、模型 ID 的含义和模型 Provider 的响应格式都由应用解释。Boot 同进程装配 Messages API 不改变这条边界。Matching 对通用属性和查询给出候选，Pacer 调度，Kernel 决定精确领取。
 
-官方 Anthropic SDK、Claude Code 和 Playground 共用 Messages。模型目录和只读配置从同一份静态声明生成。保留上游和应用层的协议边界，不建设私有推理 DTO、CLI 或专属流事件。客户端关闭 HTTP 流只能确认停止接收，验收另查对应上游是否结束、同一 Worker 能否重新接单。
-
 [工作台](README.md#console-workspace)的横向导航、模型归类、调度观测和只读配置归应用。Console 负责挂载、登录和页面授权。普通消费路径只读模型目录和本人的流，管理观测额外要求 `runtime.view`。复用平台已有的有界样本和状态接口，不在浏览器推算容量、资格或失败原因。配置和候选观测不能触发执行或创建 RPC Task。
 
 供给端归 [worker-host](README.md#standalone-worker-host)。Host 用固定 Provider Key 加入部署指定的唯一供给组，受信 Basic 部署单独保留。一个组只使用一种远程准入方式。身份由 Runtime 按 scope、Group、Provider 用户和注册键确认。轮换同一用户的 Key 不更换身份，跨用户或跨认证方式不承接旧 ID。不改写 Redis 身份映射。
 
 ## Messages Gateway
 
+官方 Anthropic SDK、Claude Code 和 Playground 共用原生 Messages。消费者显式携带历史并执行工具，不建设私有推理 DTO、CLI 或专属流事件。每次请求独立调度，保留原生内容块、工具关联和事件顺序。禁止把请求正文写入 Redis、将消费者认证转发上游或把上游密钥带出 Host。
+
 每个已准入会话通过 [Server Result 探测](../server_jvm/README.md#managed-task-call) 观察一次执行。
 写入通知只加速读取，回执仍由 HTTP Writer 核验。注销等待、消费者退出和 Worker 归还分别处理。
 探测线程只交接有界结果，不运行应用解析、网络写入或取消回调。
 
-官方 SDK 和 Claude Code 使用应用 Base URL 和 Consumer Key。保持 Messages 原生内容块、工具往返和事件顺序。每个请求独立调度，应用负责模型准入和 Provider HTTP 语义。复用 Chat 的私有输入与执行回执，禁止把请求正文写入 Redis 或把消费者认证转发到上游。只有收到终态证据才向客户端交付成功结束。资源供给端的上游密钥保留在 Host。真实订阅调用需单独授权并核对计费边界，Proof CI 只用受控上游。
+HTTP Writer 核验终态后才能交付成功。客户端关闭只确认停止接收，另查上游结束和同一 Worker 复用。
 
 ## 独立交付与来源
 
@@ -56,20 +54,10 @@ Server 和 Transport 支持流式执行。Server 负责已授权执行与路由�
 
 ## 评估与小时报告
 
-改动准入时区分 Runtime 实例的会话额度、候选库存和真实 Worker 并行度。JSON 和 SSE 共用预约，
-HTTP 写入退出与 Worker 归还资源分别核验。[本地规模探索](acceptance/capacity/README.md#scale-exploration)
-用同一批源码制品做单变量对照。单轮扫描负责筛选，稳定结论只取独立复测。保留未覆盖的 ID 数、
-饱和、无效窗口和失败证据，不把隔离环境的线程、网关和调度配置带到生产或 Nightly。
-规模实验的完整输出留在本地构建目录，仓库只提交复现条件、关键对照和结论边界的简短记录。
-
-[固定负载挑战](acceptance/capacity/README.md#fixed-rate-challenge)用独立源码 Nightly 观察短流执行。
-以窗口内核验成功的完整响应衡量吞吐，另查到达批次的成功率、消耗和排空时间。
-比较前核对发生器校准、负载版本、机器条件和无效窗口。未达到目标时保留失败分布与原始目标。
-轻量 HTTP 发生器限于隔离压测，业务验收继续用官方 SDK。性能成绩不参与合入门槛。
-
-[流式容量实验](acceptance/capacity/README.md)在本地隔离环境手动运行。真实发布制品承担执行，受控上游模拟生成，校准和正式窗口分开。先核对资格、上游、内容和回执，再比较吞吐、延迟与资源成本。到达上游前的耗时包含多个阶段，不能直接归因给 Matching。按当轮吞吐选择的压力点可用于调查饱和，跨版本比较还需固定目标和可比较的条件。当前 Proof CI 只运行该实验的确定性检查。
-
-[业务评估](acceptance/README.md#quality-and-cost)以独立判题的任务完成率和单位成功任务成本为主。缓存、延迟、实际副本和用量帮助解释结果。受控实验才允许暂停临时 Worker。公网 Hourly 只用 llmci 自然调度，遵守[已授权的模型和时段预算](acceptance/README.md#operating-hourly)，预算先登记再提交，不重放。仅发布脱敏证据。分别判断模型回答、判题限制和平台交付。副本可以共用上游账号，缓存命中率本身不能证明调度策略带来了收益。
+- [容量与规模](acceptance/capacity/README.md)在本地隔离环境运行。区分 JSON 与 SSE 共享的预约、候选库存、实际在途和终态归还。先看空闲与负载下的整组资源增长，再看有效吞吐和单位成本。上游前的等待需按阶段归因。原始输出留在本地，只提交复现条件、关键对照及结论边界。
+- [固定负载 Nightly](acceptance/capacity/README.md#fixed-rate-challenge)比较同条件源码运行。保留失败、无效窗口、未覆盖身份和冷启动结果。隔离实验的临时参数不能带入生产或 Nightly。轻量 HTTP 发生器仅用于隔离压测，业务验收使用官方 SDK。
+- [业务评估](acceptance/README.md#quality-and-cost)按独立判题的完成率和单位成功成本判断。分开模型结果、判题限制和平台交付。共享上游账号时缓存命中不能证明调度收益。仅隔离对照可暂停临时 Worker。
+- Proof CI 只使用受控或本地上游。公网 Hourly 只用 `llmci` 自然调度，遵守[模型和时段预算](acceptance/README.md#operating-hourly)。提交前登记，不重放，只发布脱敏证据。其他订阅调用单独授权并核对计费边界。
 
 ## 从故障找到 Owner
 

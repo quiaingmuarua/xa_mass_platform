@@ -15,7 +15,7 @@ import zipfile
 
 import consume_release
 from adapter_relay import adapter_relay
-from run_provider_proof import ProofFailure, check_silent_loss, provider_idle_gaps
+from run_provider_proof import LARGE_MODEL, ProofFailure, check_silent_loss, prompt_hash, provider_idle_gaps, recovery_pair
 from candidate_host import digest as file_digest, stage
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "providers"))
 from local_providers import compose_environment
@@ -167,6 +167,32 @@ class HostArtifactTest(unittest.TestCase):
                 stream.write(b"tampered")
             with self.assertRaisesRegex(ValueError, "identity"):
                 stage(archive, receipt, root / "reject")
+
+
+class RecoveryEvidenceTest(unittest.TestCase):
+    def test_error_and_reuse_need_distinct_matching_evidence(self):
+        def exercise(*, status=503, worker="gamma", requests=1, message="next", outcome="complete"):
+            def turn(model, messages, **kw):
+                if "on_headers" not in kw:
+                    return dict(workerId="gamma", messageId="first", httpStatus=status, chunks=0,
+                                firstDataMillis=None, outcome="incomplete", reason="upstream_failed")
+                fresh = dict(workerId=worker, messageId=message, textSha256=prompt_hash("新的执行。"), outcome=outcome)
+                kw["on_headers"](fresh)
+                return fresh
+
+            chat = SimpleNamespace(turn=turn, worker_ids={LARGE_MODEL: {"gamma"}})
+            original = dict(requests=requests, streamId="old")
+            large = SimpleNamespace(plan=lambda *a, **kw: None, receipt=lambda _: original,
+                                    await_state=lambda _, state: original if state == "error" else
+                                    dict(requests=1, streamId="new"))
+            small = SimpleNamespace(receipt=lambda _: {})
+            return recovery_pair(chat, "synthetic", "http503", {}, control=(small, large))
+
+        self.assertEqual(exercise()["httpStatus"], 503)
+        for bad in (dict(status=502), dict(worker="other"), dict(requests=2),
+                    dict(message="first"), dict(outcome="incomplete")):
+            with self.subTest(bad=bad), self.assertRaises(ProofFailure):
+                exercise(**bad)
 
 
 class ProviderIdleGapsTest(unittest.TestCase):
