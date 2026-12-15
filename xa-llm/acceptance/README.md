@@ -627,6 +627,15 @@ beyond one Worker. These samples cannot establish a causal routing benefit.
 
 ### Interpret a report
 
+Start with the event, actual UTC slot and `runStatus`. A successful job can
+skip a reserved hour. For a completed batch, check `mode` and read
+`evidenceStatus` separately from `taskOutcome`. For a `test_failed` task, read
+`verification` in `tasks.jsonl` to distinguish an expression rejected by the
+sandbox from code that ran and failed a test. Compare the task mix as well as overall scores.
+The variable cases rotate with UTC hour parity, so delayed or missing schedules
+can change the mix. Hourly alternates histories and awaits each request. Use
+the [capacity experiment](capacity/README.md) for concurrent load.
+
 - flash.completion counts independent successes over planned tasks. correctness
   covers adjudicated submissions. coverage, tools, execution and taskOutcome
   distinguish missing work, invalid tools, failed tests and broken streams.
@@ -661,7 +670,7 @@ and after any overlay change. The workflow has no SSH, vendor or administrator k
 
 Dispatch on main without inputs for fixtures. Set live=true for a single public
 batch. After checking its report, set repository variable `XA_LLM_HOURLY_ENABLED`
-to true. Scheduled runs start at minute 37 UTC, subject to Actions availability.
+to true. The schedule requests minute 37 of each UTC hour. Actual starts can be delayed.
 Set it to false to stop scheduled traffic. Revoke the dedicated key on unauthorized
 access. A manual live dispatch and a schedule share the same UTC slot.
 Serialized runs seal the slot with an artifact before any inference, refuse

@@ -47,23 +47,36 @@ GitHub CI 负责构建与 proof，主机消费已发布制品，不构建源码�
 | GCP `/etc/xa-mass/release.json` | 已安装 Runtime 版本、完整提交、来源与制品指纹 |
 | GCP `/etc/xa-mass/deployment.json` | 配置坐标与指纹、变更组件来源、已完成／待补验收 |
 | GCP `/etc/xa-mass/OPERATIONS.txt`、`operations.log` | 服务与日志入口、凭据位置、实际操作约定、是否有未结束操作 |
-| GCP 独立 Chat Worker（Compute Engine 实例 `test-mmccuu2`） | `/opt/xa-mass-llm-worker/manifest.json` 记录安装制品，`/etc/xa-mass-llm-worker/worker.json` 保留 Host 配置，`/run/xa-mass-llm-worker/status.json` 给出当前三个副本的身份和连接状态 |
+| XA LLM 资源机（GCP Reference 和 LLM Lab） | 分机核对 `/opt/xa-mass-llm-worker/manifest.json`、`/etc/xa-mass-llm-worker/worker.json` 与 `/run/xa-mass-llm-worker/status.json`。状态文件只提供本机观察，另查 Runtime 核验的连接 |
 | Ali `/var/log/xa-mass-consumer/OPERATIONS.txt`、`operations.log` | 常驻 Host 安装、服务、当前问题和操作记录 |
 | Ali `/var/lib/xa-mass-performance/runs/<RunID>/` | 原 campaign 的私有收据、进程与结果，供接回同一 Run |
 
 本地 `build/deployments` 只是副本，不能成为新 checkout 的唯一交接来源。
 仓库不复制完整线上状态或凭据。读取运维说明不需要读取或输出其中指向的秘密文件。
 
-**Runtime 和模型资源机各自独立运维。** Release Preview 提供 Console、XA LLM Messages API、Matching、Pacer 和受信 Worker 入口。外置机运行 `xa-mass-llm-worker.service` 和两个回环 Qwen3 Provider，
-主动向 `workers-staging.xamass.net` 发起 HTTPS Prepare 和 WSS 连接。[安装或更新外置 Host](../../../xa-llm/deployment/README.md) 无须升级 Preview 或停用原有 Worker。
-核对派发时，先从外置 Host 的状态文件读取 Worker ID，再与 Runtime 核验的连接、Matching 模型属性和该轮 Chat 回执比对。
+### 接管 XA LLM
 
-[2026-12-14 v4.23.0 公网验收](../../../xa-llm/acceptance/README.md#public-deployment-evidence)已通过。Runtime 为 4.23.0，两台 Host 继续运行正式 4.22.0 JAR，实际核对六个 Provider 和八个 Worker。新请求共用一个推理 Channel。两个历史 Channel 均已停泊。此次清理仅涉及已退役的 4.22 Runtime 安装和本轮临时文件，验收未向 Magpie 发起推理。
+按[最近一次已验收的部署组合](../capabilities.md#xa-llm-的执行与评估)定位组件，再用现场记录确认当前状态。
 
-[2026-12-14 v4.22.0 公网记录](../../../xa-llm/acceptance/README.md#public-deployment-evidence) 记录了 GCP 的双 Qwen 与实验机的两个 Magpie 副本。首轮曾在绑定前超时，恢复后 Qwen 基线通过。Copilot 流终态与浏览器验收仍待核对，当次保留了恢复点。第十九片的独立直连验收使用临时 Host 和隔离 scope，不能覆盖公网记录。
+| 部署单元 | 核对范围 |
+| --- | --- |
+| GCP Runtime | Console、Messages 推理入口、模型目录及用户准入、Matching、Pacer 和受信 Worker 入口 |
+| GCP Reference Host（`test-mmccuu2`） | 独立 Host 及两个回环 Qwen3 Provider，核对模型进程、各自的并行额度与实际副本 |
+| LLM Lab Host | 独立 Host，分别核对直连资源和经 Magpie 接入的资源。保持同机 Simulator 的服务及凭据独立 |
 
-[2026-12-13 v4.21.0 公网基线](../../../xa-llm/acceptance/README.md#public-deployment-evidence) 记录了两端升级后的实测结果。三个原 ID 均恢复，两个模型共 40 次短请求全部完成。启动期出现一次绑定前失败，另有上游连接复用故障及长流未完整结束。当次验收状态为 **pending**。旧版组合见 [4.20.0 与 4.19.0 Basic Host 的记录](../../../xa-llm/acceptance/observations/2026-12-13-staging.json)。
-[2026-12-11 公网验收记录](../../../xa-llm/acceptance/observations/2026-12-11-staging.json) 保留了当次 Runtime 4.18.0 与 Host 4.19.0 的制品指纹及两个模型的实际终态。记录中的 Worker ID 使用其 UUID 文本的 SHA-256（UTF-8，无换行）。
+两台资源机分别管理 `xa-mass-llm-worker.service`，主动向 `workers-staging.xamass.net`
+发起 HTTPS Prepare 和 WSS 连接。按[部署说明](../../../xa-llm/deployment/README.md)核对接入模式与版本配对。
+先汇总各机副本 ID，再比对 Runtime 已核验连接、`chat.models` 和本轮执行回执。
+脱敏记录用 Worker UUID 文本的 UTF-8 字节计算 SHA-256，不带换行。
+
+更改角色、Project 或模型名单时，一起核对既有调用者和[受限 Hourly 身份](../../../xa-llm/acceptance/README.md#operating-hourly)。
+角色上的 `chat.use`、用户的 `chat` Project 授权及各模型准入共同决定可用范围。
+检查定时作业不需要向 CI 提供主机、管理员或供应商凭据。
+
+[历次公网验收](../../../xa-llm/acceptance/README.md#public-deployment-evidence)分版本记录结果。
+4.23 通过其自身范围，4.22 的 Copilot 交付与浏览器验收、4.21 的上游连接及长流问题仍按当次 `pending` 保留。
+早期组合见 [4.20 与 4.19](https://github.com/quiaingmuarua/xa_mass_platform/blob/b1c4ed215a8379b846c551cda53c6d9a40408f2c/xa-llm/acceptance/observations/2026-12-13-staging.json)
+及[首次外置派发](https://github.com/quiaingmuarua/xa_mass_platform/blob/b1c4ed215a8379b846c551cda53c6d9a40408f2c/xa-llm/acceptance/observations/2026-12-11-staging.json)。
 
 ### 四种版本分别核对
 

@@ -31,7 +31,9 @@ XA Mass 将一批工作交给 Java 或 Android Worker 执行，记录进度、�
 | 管理用户、密钥、积分、Project 绑定与 Worker 接入 | [配置与数据归属](operations/configuration.md) | 用户的 Project 授权与 Project 可用的 Pool／定向查询分别配置 |
 | 导入号码或文本、报价、批准扣费、导出分类 CSV | [Batch Checks](usage/batch-checks.md) 或 [Java SDK 示例](../../examples/runtime-client/README.md#batch-checks-on-local-preview) | 已启用 Scenario，检查配置、用户积分、Group 资源和实际 Handler |
 | 发送消息并查看送达、已读和回复 | [Messages](usage/messages.md) | 已启用 Scenario，应用已绑定 Group，接收端具备相应能力 |
-| 在浏览器内新建、切换纯文本对话并停止生成 | [Console Chat](../../xa-llm/README.md) | Preview 启用 Chat，登录用户具有 `chat.use` 和 `chat` Project 访问权。刷新或登出会清空对话 |
+| 使用模型完成推理或编码任务 | [官方 SDK](../../xa-llm/README.md#native-messages-gateway)、[Claude Code](../../xa-llm/README.md#personal-development-session) 或 [Playground](../../xa-llm/README.md#console-workspace) | 启用 XA LLM，调用者具有 `chat.use`、`chat` Project 和目标模型权限。Playground 复用 Console 登录 |
+| 在受信机器上提供模型资源 | [独立 Worker Host](../../xa-llm/README.md#standalone-worker-host) | 核对 Worker 接入地址与身份、模型上游凭据、模型集合和实际并行额度 |
+| 查看模型供给、调度与任务效果 | [资源工作台](../../xa-llm/README.md#console-workspace)、[验证指南](verification.md#选择证明) | `/llm` 的管理观测需要 `runtime.view`。实际执行看回执，业务结果看独立判题 |
 
 `consumer` 默认启用 Batch Checks 和 Messages，需提供外部业务与资源配置；Worker 独立接入。
 `preview` 提供三个场景和 Java Simulator，公开 Mock 只模拟页面。演示中的注册查询、短信、

@@ -312,7 +312,15 @@ physical effects. State and permission edge cases remain Android Host tests.
 - **Primary Owner:** [Server Distribution](../../distribution/server/README.md), [Worker SDK Distribution](../../distribution/worker-sdk/README.md) and [Worker Simulator Kit Distribution](../../distribution/worker-simulator/README.md).
 - **Boundary:** publishable archives work outside the checkout and contain only declared runtime/publication boundaries.
 - **Required evidence:** Owner archive/launch checks from extracted artifacts, without checkout fallback. The packaged consumer profile also proves with a temporary users file that a created user's issued access key authenticates, survives Runtime restart and is rejected after clearing. The existing Linux lane also runs real Nginx/TLS refusal, administrator access-key forwarding and Worker credential separation, request/connection limits and restart-revocation checks. Its JDK fixture proves HTTP/2 negotiation, the default stream refusal, declared capacity above 128 concurrent streams, original POST bodies received once across GOAWAY, an explicit SNI-selected administrator connection-reuse budget, and HTTP/1.1 fallback; these are mock transport assertions, not a throughput result. It then runs the supplied Runtime with a private administrator key and the extracted same-build Worker Simulator kit as its external Java Host through the gateway. Every finite round uses the kit's shipped round command under an operator granted only the fixture Project `staging-runtime-proof`. The proof independently checks each round Task's owner and terminal state. Test CA trust and hostname verification remain enabled; original internal delivery endpoints stay private.
-- **Staging nonclaims:** Worker gateway credentials admit a trusted Worker environment, not individual Workers; administrator access keys are authenticated by the Runtime, not the gateway. Android SDK and App changes use their local/CI proofs. The [public device/API witness](../../integrations/android-worker-proof/README.md#public-runtime-deployment-acceptance) applies only to an explicitly scoped environment task; it is not an additional gate for ordinary PRs. This lane's small deployment witness does not run the CI workloads on the long-lived instance; an explicitly authorized external-capacity campaign belongs to `worker_loaded_recovery`. Device/API evidence does not prove an unperformed browser flow or create an obligation to run one outside the requested scope.
+- **Staging nonclaims:** The Runtime authenticates administrator access keys.
+  Trusted gateway credentials alone cannot prove which Worker executed a call.
+  Android SDK and App changes use their local/CI proofs. The
+  [public device/API witness](../../integrations/android-worker-proof/README.md#public-runtime-deployment-acceptance)
+  applies only to an explicitly scoped environment task. Browser interaction
+  requires its own evidence. The small archive witness runs locally.
+  For explicitly authorized public capacity measurements use
+  [Deployed Call Performance](../../TESTING.md#deployed-call-performance).
+  The [Loaded public route](#worker_loaded_recovery) is retired.
 - **Nonclaims:** OCI deployment or Redis lifecycle; repeated-round soak, scheduling or rate of external kit users.
 
 ## docs_contract
@@ -363,11 +371,13 @@ subscription and paid calls require a separately authorized manual run with a
 persistent admission ledger. They supply no verdict on staging or other origins.
 
 The independent [XA LLM Hourly](../../xa-llm/acceptance/README.md#quality-and-cost)
-records four two-call Flash tasks and two Qwen probes under a dedicated restricted
-identity. Its standing authorization covers only the scheduled allowance. Use
-`summary.json` for outcomes, price version, usage coverage and natural Worker
-transitions. Workflow success means the observation ran. It makes no assertion
-about hidden test success, cache locality or actual bills. PRs use fixtures only.
+plans four two-call Flash tasks and two Qwen probes under a restricted identity.
+Manual live and scheduled runs share [one allowance per UTC hour](../../xa-llm/acceptance/README.md#operating-hourly).
+A successful workflow can skip an already reserved slot. Check `runStatus` and
+`evidenceStatus` in `summary.json` before counting samples. For completed runs,
+check the mode, task outcomes, price version, usage coverage and actual Worker
+transitions. A green workflow alone cannot establish task success, cache
+locality or actual charges. PRs use fixtures only.
 
 The [streaming capacity experiment](../../xa-llm/acceptance/capacity/README.md)
 is local and manual. Chat Provider checks fixture timing, content, admission

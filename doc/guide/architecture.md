@@ -16,7 +16,8 @@ Provider 通过 Worker 提供已安装的 Handler；Consumer 通过 Task 提交�
 ```mermaid
 flowchart TD
     C["调用方<br/>工作台 · HTTP 客户端（含 SDK）"] -->|"提交工作 · 读取进度与结果"| R
-    S["可选 Scenario<br/>Batch Checks · Messages · Chat"] --> R
+    S["可选 Scenario<br/>Batch Checks · 消息活动"] --> R
+    L["XA LLM<br/>资源工作台 · Anthropic Messages API"] -->|"按模型提交 Item"| R
     subgraph CP["Control Plane · 低频管理"]
         A["用户授权 · Project 绑定 · Pool 实例"]
         G["Group 注册管理"]
@@ -25,7 +26,7 @@ flowchart TD
     G -.->|"注册状态（Redis）"| R
     R["Runtime / Tasks · Server 准入<br/>授权 Project 内的有限 Task 或 RPC 通道<br/>Task 供给 · Item 查询"] --> E["Execution Runtime · 调度与投递<br/>Kernel · Pacer · Matching · Transport"]
     E -->|"Commands 经 Server 路由投递"| W["Worker Hosts<br/>Java / Android Worker 执行已安装的 Handler"]
-    W -->|"执行结果 · 属性报告 · 后续业务观察"| E
+    W -->|"可选增量 · 执行结果 · 属性报告 · 后续业务观察"| E
 ```
 
 创建有限 Task 或准备 RPC 时，Server 从用户和 Project 目录快照检查授权，并从 Redis 核对目标 Group 已注册。
@@ -35,6 +36,21 @@ Pool 扩展明确分为两层，避免把控制面 API 演变成通用动态规�
 
 - **机制级扩展（Pool Type，Java 代码 + TCK）**：新增一种候选选择机制（新的 Pool Type），必须在 [Matching](../../worker_matching_jvm/README.md#extending-worker-pooling-code-level-registration-contract) 中以受控 Java 代码实现并接入 `PoolRegistration` 与 `PoolStrategyContractTest`。
 - **平台级扩展（Pool Instance，零代码闭环）**：基于已有 Pool Type（如 `ANY`、`WINDOW`、`TARGET`、`QUALITY`），通过 `/api/v1/pools` 注册具名 Pool 实例、绑定 Group，再授权给 Project 即可直接用于 Runtime Task / RPC，无需编写代码或重启。API 只负责实例化平台已具备的机制。
+
+## 应用与平台如何协作
+
+独立消费应用（Independent Consumer）自己定义业务目标、资源需求、交付方式和验收依据。
+共用仓库、进程或登录体系不改变这项分工。[XA Android](../../xa-android/README.md)
+从发布 SDK 构建设备端应用。[XA LLM](../../xa-llm/README.md) 的 API 由 Boot 同进程装配，
+工作台复用 Console，模型资源提供者可以单独安装 Java Worker Host。
+
+以一次模型推理为例，调用方只选择模型。XA LLM 检查调用者和模型准入，把模型条件放到
+本次 TaskItem 的查询中。同一条服务自有 RPC 通道可以连续接收不同模型的请求。
+Host 中的 Provider 配置上游地址、认证、模型集合和共享并行额度。
+这里的 Provider 指一份上游配置。平台的 Worker Provider 资格决定用户能否接入 Worker。
+两个副本都能执行 A、B 两个模型时，这两个模型各有两个合格副本，合计仍只有两份执行容量。
+Matching 解释属性和查询，Pacer 组织补给与派发，Kernel 精确领取。详见
+[共享模型容量](../../xa-llm/README.md#shared-model-capacity)。
 
 ## 先认识运行对象
 
@@ -71,6 +87,21 @@ Task 的供给声明驱动 Pool 补给，调度每个 Item 时再执行其具名
 图中的箭头不是一次原子事务。成功执行、Result 保存、Item 终态和 Worker 释放可能
 分别发生；其中某一步失败不意味着其他步骤自动回滚。
 调度 fence 也不能停止已经准入的 Handler，或保证外部业务副作用 exactly-once。
+
+### 流式执行与取消
+
+一次已领取的执行可以只返回最终结果，也可以在执行期间交付增量。
+[Java Streaming Handler](../../transport/worker-core/README.md#streaming-execution)
+复用 TASK 的 Command 和终态 Report。平台处理执行与连接的关联、交付和结果收敛。
+模型 ID、消息角色、工具内容和会话历史由应用与客户端解释。
+
+在 XA LLM 中，Worker Handler 读取模型上游的 Messages 响应，应用 API 按调用方式返回
+JSON 或 SSE。应用在核验回执后才交付成功终态。关闭 Playground 的流只能确认客户端停止接收。
+服务端检测到断开后，请求原执行提前结束。当前流式 Worker 在 Handler 退出或确认不会进入后，
+才尝试发送普通终态 Report。缺少有效终态证据时，仍由现有租约机制恢复。
+核对资源归还需要独立观察上游结束及同一 Worker 后续接单。
+见[交付合同](../../transport/worker-delivery-contract/README.md#streaming-task)与
+[应用实际路径](../../xa-llm/README.md#data-path-and-execution)。
 
 ## 谁可以决定和写入
 

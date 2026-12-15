@@ -29,7 +29,16 @@ contracts live with their Owners.
 
 ## Evolution Principles
 
-- For new execution needs, [check what the current Task path can express and which Owner should handle any gap](README.md#choosing-where-a-new-requirement-belongs).
+- Exercise independent Owner judgment. Understand the user's goal and constraints.
+  Test proposed designs, including earlier Agent conclusions, against actual
+  callers and counterexamples. Compare alternatives on the same evidence,
+  expected benefit and lifetime cost. Explain disagreements and what evidence
+  would change the recommendation. Honor the authorized scope.
+- For new execution needs, [start with the current Task path](README.md#choosing-where-a-new-requirement-belongs).
+  Try application logic and configuration first. Distinguish a defect in an
+  existing contract from a missing capability. Prefer extending a suitable public
+  capability when a concrete gap remains. Justify a new mechanism against that
+  alternative, including what future changes can reuse or retire.
 - Distinguish implemented behavior, authorized plans, possible directions and
   version-scoped history. Discussion creates no required work or reserved interface.
 - Let concrete problems drive small, verifiable changes. Foundational risks or
@@ -38,6 +47,23 @@ contracts live with their Owners.
 - Evidence-based, authorized migrations may revise Owner boundaries with their
   callers and proof. These principles add no scoring system, proposal template or
   approval step and do not interrupt authorized implementation.
+
+### Engineering Evidence
+
+- Set representative performance targets independently of current throughput.
+  A valid shortfall is useful evidence. Keep the target, measured capability,
+  release criteria and optimization priority distinct. Preserve failed and
+  inconclusive observations when comparing implementations.
+- Choose the lifetime of a proof by the decision it supports. A focused
+  investigation can end with a reproducible finding. Maintain regression
+  coverage for enduring risks. Consolidate redundant checks once the replacement
+  covers their claims and failure cases, preserving historical evidence.
+- Review successful runs for shrinking margins, rising unit costs and changes
+  to what was tested. Explain changes to workload, resources, observation
+  window, denominator or success criteria before comparing results. Follow
+  the [evidence review guide](doc/guide/verification.md#如何审查看似正常的运行)
+  and the affected Owner's contract. Review alone grants no permission to
+  change thresholds, run a workload or use external resources.
 
 ## Trust Order
 

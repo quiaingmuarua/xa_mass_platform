@@ -16,7 +16,7 @@ Status: current capability guide with explicitly dated evidence.
 | Runtime 4.7.0 保留 Scope 升级与控制面 SQLite 迁移验收 | 2026-11-26；Runtime 4.7.0 `adcb7761dd4968395054ce28a87e082ff54eefc2`（`configurationId` `sha256:3d50c770…`），启用 `/var/lib/xa-mass/control-plane.sqlite`（schema 1，WAL）并复用原 scope／历史库／Nginx 规则，常驻 Host 4.4.2 与 kit 4.4.4 不变 | 首次启动自动从 `users.json` 导入 2 角色／7 用户／5 条 Project 授权到 `control-plane.sqlite` 且未生成 `users.json.lock`；双 SQLite `quick_check=ok`；本机 `/actuator/prometheus` 输出 94 行 `xa_mass_*` 且公网 404；`/runtime/workers`、`/storage/tasks`、`/runtime/tasks`、`/docs/` 均 200 且 `/docs/` 提供 `adcb7761d`；公网认证 `/me`、`/users`（7 人）、`/worker-groups`（10 组、`unreadable=0`、全部 `editable=true` 与 `deletableByConfig=true`）及动态组 `accept-470-smoke` register→update→delete 通过；`persistent-workers` 观测 10/20 `activeHot` + 10/20 `recovery`（未触碰 Ali Host），三 Item 有限 MD5 任务（含导出）与三 Item RPC MD5 独立校验通过；旧 4.6.0 二进制与恢复点已清理 | 升级、控制面 SQLite 首次导入与公网接口/执行闭环验收，未包含本轮 10k 负载观测。制品指纹与细节见 [4.7 发布契约](../../distribution/server/RELEASE-4.7.md#accepted-deployment-and-closeout-2026-11-26) |
 | Runtime 4.6.0 保留 Scope 升级验收 | 2026-11-26；Runtime 4.6.0 `d4ff703aed33b4906da36002ac3d79b1bb6c4e0e`（`configurationId` `sha256:821d6284…`），复用原 scope／SQLite／`users.json`，常驻 Host 4.4.2 与 kit 4.4.4 不变 | 本机 `/actuator/prometheus` 输出 175 行 `xa_mass_*` 指标且公网 404；`/runtime/workers`、`/storage/tasks`、`/runtime/tasks` 均 200，`/task-workbench` 404，`/docs/` 提供 `d4ff703ae`；公网认证 `GET /api/v1/worker-groups`（10 组、`unreadable=0`）、bindings `projects` 拓扑及临时动态组 register→update→startup_seeded 400→delete 闭环通过；`persistent-workers` 观测 10/20 `activeHot` + 10/20 `recovery`（未触碰 Ali Host），三 Item 有限任务（含导出）与三 Item RPC 独立 MD5 核对通过；SQLite `quick_check=ok`，服务端 0 WARN；旧 4.5.0 二进制与临时恢复点已清理 | 升级与公网接口/执行闭环验收，未包含本轮 10k 负载观测，交互式浏览器核对及剩余 10 个常驻节点状态待按需在 Ali Host 侧核对。制品指纹与细节见 [4.6 发布契约](../../distribution/server/RELEASE-4.6.md#accepted-deployment-and-closeout-2026-11-26) |
 | Runtime 4.5.0 保留 Scope 升级与 10k 实测 | 2026-11-25；Runtime 4.5.0 `a0db0cf30e466d305d37e9a880525d80b2316a44`（`configurationId` `sha256:e4b29267…`），复用原 scope／SQLite，常驻 Host 4.4.2 与 kit 4.4.4 不变 | 本机 `/actuator/prometheus` 输出 94 行 `xa_mass_*` 指标且公网 404；`/runtime/tasks` 200、`/task-workbench` 404；20 常驻 Worker 自动重连；三 Item 有限任务（含导出）与三 Item RPC 独立 MD5 核对通过；SQLite `quick_check=ok`；认证浏览器只读交互检查 0 控制台报错；公网 10k 观测（[Run 45558600390](https://github.com/quiaingmuarua/xa_mass_platform/actions/runs/45558600390)）7 `passed`／2 `saturated`，cleanup confirmed，Pacer 派发/结果 254,945 精确守恒，服务端 0 WARN；旧 4.4.5 二进制与恢复点已清理 | 升级验收与单轮开环 10k 观测，不代表持续 2,000 TPS 容量或长期 SLA。制品指纹与细节见 [4.5 发布契约](../../distribution/server/RELEASE-4.5.md#accepted-deployment-and-closeout-2026-11-25) |
-| 公网 Performance 七日观测的前四日 | 2026-11-20–23；kit 4.4.4 `01f795013ee9ded817304eba26e40805a21ddb89`，Runtime 4.4.5 `520b7ce314de24ad42ea079f97491919a24852b4` | 每日两个 Group 各 5,000 Worker；Any／targeted／Direct × 500／1,000／2,000 到达/s，一次重复、每 case 30 秒；四轮共 36 项 `passed`，1,260,000 正式响应与成功 Result 闭合；429／未知提交／客户端超时为 0，四轮自动 cleanup confirmed | 七日窗口尚未结束；不是 saturation、最大 TPS 或长期 SLA。停止波存在 KERNEL best-effort 证据丢弃，不能由 case 通过推定调度证据完整。[四轮观测与原 Run](../../integrations/worker-call-performance/observations/external/2026-11-23.json) |
+| 公网 Performance 七日观测的前四日 | 2026-11-20–23；kit 4.4.4 `01f795013ee9ded817304eba26e40805a21ddb89`，Runtime 4.4.5 `520b7ce314de24ad42ea079f97491919a24852b4` | 每日两个 Group 各 5,000 Worker；Any／targeted／Direct × 500／1,000／2,000 到达/s，一次重复、每 case 30 秒；四轮共 36 项 `passed`，1,260,000 正式响应与成功 Result 闭合；429／未知提交／客户端超时为 0，四轮自动 cleanup confirmed | 该记录只覆盖前四日，不能推出饱和吞吐、最大 TPS 或长期 SLA。停止波存在 KERNEL best-effort 证据丢弃，不能由 case 通过推定调度证据完整。[四轮观测与原 Run](../../integrations/worker-call-performance/observations/external/2026-11-23.json) |
 | 公网 10k 停止波证据预算复验 | 2026-11-23；同一 kit 4.4.4／Runtime 4.4.5，Report 每队列预算 1,000 → 20,000 | 原 workload 得到 8 项 `passed`、1 项 `saturated`；`task-any-2000` 因在途上限缩为 10 秒测量窗；实际计划 275,000、发送 273,141、not-sent 1,859，全部已发送 Result 在 drain 后成功；429／无 HTTP 响应／未知提交／客户端超时为 0；自动 cleanup confirmed | 未缩短时的名义计划为 315,000；提前结束后的 40,000 次没有尝试。完整核对本轮 10,000 身份均为 network `unknown`／调度 `RECOVERY`，原 20 常驻连接仍在；所核对日志未见新增同类 Report WARN。不证明持续 2,000 TPS、每瞬间状态或 Android 问题已修复。[Run 45116963479](https://github.com/quiaingmuarua/xa_mass_platform/actions/runs/45116963479)、[证据及维护失败记录](../../integrations/worker-call-performance/observations/external/2026-11-23.json) |
 | 持久 Java Host 的空闲与断网恢复 | 2026-11-18；Host 4.4.2 `ccf676801663f953169f2d03058cbe7236a01123`，Runtime 4.4.0 | 原 20 个身份，75 分钟有界空闲观察；一次约 120 秒出站 DROP 后，GCP 在恢复后 59.619 秒确认 20 connected；进程与输入保留 | 有采样间隔和 TCP 换连；不证明零瞬断、所有故障或 Android 恢复。[原始观测](../../integrations/worker-call-performance/observations/external/2026-11-18.json) |
 | 旧公网 Loaded Recovery 基础档 | 2026-11-12 运行，11-13 收尾；Runtime／kit 4.2.0 `aaed8d648c19e2f6332f37b4e831b0b194d5553b` | 1,000 → 999 Worker，两阶段各 10 Task × 5,000 Items，100,000 结果及完整导出，`diagnostic-passed` | 原公网 15k → 10k 目标及直接公网 10k 对照未通过建连；调查按 1,000 档结束。与上面的 Performance 是不同 workload。[收尾结果](https://github.com/quiaingmuarua/xa_mass_platform/blob/69773ada6b5bd6c67d3d5ee2b2adf6c5269c5db2/external-release-load/20261113-v4.2.0-closeout/closeout.json) |
@@ -43,6 +43,31 @@ Status: current capability guide with explicitly dated evidence.
 [限期七日观测](../../integrations/worker-call-performance/README.md#seven-date-external-observation)
 的 Performance consumer。该定时窗口已结束。旧 Loaded 公网 Actions 路线已退役，
 本地 Loaded Nightly 与包内交付检查仍保留。操作入口见[运维指南](operations/deploy.md#外网观测入口)。
+
+## XA LLM 的执行与评估
+
+以下记录使用 Runtime 4.23.0（`e0f09222a`）与独立 Host 4.22.0（`7c40b5993`）。
+按[部署单元](operations/deploy.md#接管-xa-llm)核对现场，按[验证问题](verification.md#先分清要回答的问题)选择证据。
+
+| 环境与日期 | 实际观测 | 结论边界 |
+| --- | --- | --- |
+| [公网验收，2026-12-14](https://github.com/quiaingmuarua/xa_mass_platform/blob/394a5e4e3b3b08d0033688dd5e008ae81d4dac98/xa-llm/acceptance/observations/2026-12-14-v4.23.0-staging/summary.json) | 两台 Host、六个 Provider、八个 Worker。DeepSeek 六次提交用到两个副本，Claude Code 经 Go 三次提交后修改了指定文件，独立测试通过 | 这轮未调用 Magpie。其他版本待验收的上游和浏览器结果不变 |
+| [隔离工具任务，2026-12-14](https://github.com/quiaingmuarua/xa_mass_platform/blob/0200f45eab0343e297fe7646f702d98bf228d18b/xa-llm/acceptance/observations/2026-12-14-evaluation/summary.json) | 基于 `394a5e4e3` 的实验工作树，36 次执行闭合，18 项任务通过 15 项。同副本与跨副本的第二轮均有 640 / 3,370 个输入 Token 命中缓存 | 每组仅六项任务且共用上游账号，不能据此确定缓存边界或亲和性收益 |
+| [Hourly 启用记录，2026-12-15](https://github.com/quiaingmuarua/xa_mass_platform/blob/524eb2c09586be55a4a774c47e4f19c02149a596/xa-llm/acceptance/observations/2026-12-15-hourly/activation.json) | 调用方 `0200f45ea`，手动和首次定时批次各完成十条流，每轮四项 Flash 任务通过三项。操作方另查了二十条 Runtime 回执 | 当次未通过的表达式被沙箱规则拒绝。常规定时作业只用受限消费身份，不能独立查主机日志 |
+
+### 本地流式容量基线
+
+[2026-12-15 的实验报告](https://github.com/quiaingmuarua/xa_mass_platform/blob/b1c4ed215a8379b846c551cda53c6d9a40408f2c/xa-llm/acceptance/observations/2026-12-15-streaming-capacity/findings.md)
+使用 Linux / WSL2、16 个逻辑 CPU 和受控模型上游。两段实验代码分别为 `6901ef100` 和
+`664503050`，保留 123 个窗口。停读夹具首次排空超时，修正后整组重测，详见
+[制品与校准](https://github.com/quiaingmuarua/xa_mass_platform/blob/b1c4ed215a8379b846c551cda53c6d9a40408f2c/xa-llm/acceptance/observations/2026-12-15-streaming-capacity/environment.json)。
+
+- 隔离网关提高限流后，闭环并发与副本数相同。8 到 64 个副本下，250 ms 短流的窗口完成吞吐中位数由 17.47 增至 147.52 次/秒，2 秒流由 3.60 增至 28.80 次/秒。没有测出最大容量。
+- 固定正文 8 KiB，增量从每秒 5 次升至 80 次，Runtime 与 Host 合计 CPU 用时从每次成功执行 29.37 ms 增至 92.34 ms。不能单独归因于同步锁或 HTTP Flush。
+- 在 12 个 A/B 和 4 个 B/C 副本上，8 条 B 长请求与短请求竞争时，C 有 36/720 次超时。其中 33 次与 B 占满右侧四个上游槽位重叠超过 4.8 秒。上游占用无法证明另一侧 Worker 当时可被 Kernel 领取。
+
+这项[本地手动实验](../../xa-llm/acceptance/capacity/README.md)的开环压力点按当轮闭环吞吐计算。
+下面 Java Worker 的固定到达率成绩只适用于对应调用路径。
 
 ## 源码 Nightly 的固定性能快照
 
@@ -78,6 +103,9 @@ assignment-batch-limit 为 1,000、report-queue-capacity 为 10,000、max-probe-
 执行进展、完整导出与资源采样共同支持该 lane 的结论；不能推广为所有 Worker 同时 HOT、任意故障或无限持续运行。
 
 ## 如何比较与更新
+
+下表采用 [Worker Call Performance 的开环判据](../../integrations/worker-call-performance/README.md#case-status-and-validity)。
+XA LLM 容量报告和业务评估有各自的状态定义，不能直接套用。
 
 | 状态 | 阅读方式 |
 | --- | --- |
