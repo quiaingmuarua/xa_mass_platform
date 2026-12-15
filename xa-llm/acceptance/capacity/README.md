@@ -6,6 +6,11 @@ loopback HTTPS, Nginx, WSS, Redis and HTTP. A deterministic asynchronous
 origin supplies the generation time and the stream. No model-quality or WAN
 capacity claim follows from this workload.
 
+The [managed Host investigation](../observations/2026-12-16-managed-streaming-capacity/findings.md)
+used a separate controlled HTTPS origin and a closed population of 2,500 clients.
+Its time-weighted concurrency and cold-start observations are independent of the
+fixed-rate Nightly. The temporary workload did not change the suites below.
+
 ## Fixed-rate challenge
 
 The [first WSL2 measurement](https://github.com/quiaingmuarua/xa_mass_platform/blob/0f34d31541d452800d8dd5033abad136f47cd38d/xa-llm/acceptance/observations/2026-12-15-streaming-performance/findings.md)
