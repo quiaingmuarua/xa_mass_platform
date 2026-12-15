@@ -1,10 +1,33 @@
 # XA LLM streaming capacity
 
-This Linux experiment is manual. It neither contacts staging nor uses a model
-subscription. It exercises the released Runtime and the real Java Host on
-loopback HTTPS, Nginx, WSS, Redis and HTTP. A deterministic asynchronous
-origin supplies the generation time and the stream. No model-quality or WAN
-capacity claim follows from this workload.
+This manual Linux experiment runs the released Runtime and Java Host with
+loopback HTTPS, Nginx, WSS, Redis and a deterministic HTTP/SSE origin.
+Only model generation is simulated. It uses no staging access or paid keys.
+
+## Engineering target
+
+**The fixed target of 1,000 short streaming requests/s has yet to be attempted.**
+Offer that rate independently of measured throughput. Use a low-latency controlled
+origin to expose avoidable waits, serialized work and resource costs. A valid
+shortfall is useful evidence. The target adds no PR or release gate and leaves
+optimization priorities open.
+
+Check generator timing and origin headroom first. Separate attempted arrivals,
+refusals, timeouts, verified completions per second and sustained performance
+over comparable windows. Record any overrides separately from the default
+configuration. A generator that falls behind cannot establish service capacity.
+
+### Evidence and limits
+
+The [2026-12-15 WSL2 experiment](https://github.com/quiaingmuarua/xa_mass_platform/blob/b1c4ed215a8379b846c551cda53c6d9a40408f2c/xa-llm/acceptance/observations/2026-12-15-streaming-capacity/findings.md)
+used Runtime 4.23.0 and Host 4.22.0 with raised local ingress limits for scaling.
+
+| Question | What the evidence supports |
+| --- | --- |
+| What runs today? | The [matrix](matrix.py) scales from 8 to 64 replicas. The [runner](../run_capacity.py) derives open-loop rates from measured closed-loop throughput (50%, 85%, 120%). |
+| What was measured? | The highest full-path offer rate was 10,621 / 60 s ≈ 177.02/s. All three [`arrival-64-120` windows](https://github.com/quiaingmuarua/xa_mass_platform/blob/b1c4ed215a8379b846c551cda53c6d9a40408f2c/xa-llm/acceptance/observations/2026-12-15-streaming-capacity/cases.jsonl) saturated. Median verified throughput was 147.85/s. |
+| What constrained that run? | With [64 sessions](#what-is-fixed) and a 250 ms origin, even zero overhead permits at most 256 sustained completions/s. The 32-candidate refill target is an inventory watermark. All 64 replicas participated. |
+| What remains unexplained? | [Short-stream turnaround and long-stream Redis cost](https://github.com/quiaingmuarua/xa_mass_platform/blob/b1c4ed215a8379b846c551cda53c6d9a40408f2c/xa-llm/acceptance/observations/2026-12-15-streaming-capacity/summary.md) need separate timing and command attribution before blaming Pacer or Result polling. For narrow-model timeouts, check which Workers were claimable when the broad request was placed. |
 
 ## Reproduce a run
 
@@ -97,16 +120,24 @@ boundaries, internal DATA frames and SSE event boundaries can differ.
 
 ## Interpret and share
 
-Read summary.md, summary.json, findings.md and reconciliation.json. Inspect
-cases.jsonl for per-repetition percentiles, saturation, subgroups, Provider
-utilization and per-component cost. Measurements use monotonic time. Cohort
-counts and latencies include arrivals in the measured window, even when the
-response drains later. QPS and delivery rates count whole successful responses
-finishing in the window, including those offered during warmup. The encoded
-rate uses actual origin SSE bytes for those completed responses. Check terminal
-counts before comparing. The receipt join covers the full batch including
-warmup and drain. Direct calibration has neither Worker nor Runtime receipt.
-Do not combine its counts or costs with end-to-end capacity.
+Start with `summary.md`, `summary.json`, `findings.md` and `reconciliation.json`.
+Use [window metrics](report.py) in `cases.jsonl` for each repetition. Times use
+a monotonic clock. The first five counts below follow requests whose planned
+arrival falls in the window.
+
+| Metric | Observation boundary |
+| --- | --- |
+| `offered` | Includes offers refused locally by the generator. |
+| `submitted` | The [SDK request hook](workload.py) ran. Server receipt is still unknown. |
+| `admitted` | The client saw `X-XA-Message-Id`. The [callback](../../chat-api/src/main/java/com/xa/mass/shortsse/ShortSseService.java) precedes [Item submission](../../../server_jvm/src/main/java/com/xa/mass/server/task/call/TaskCallSubmissionService.java). This ID alone proves neither a committed Item nor dispatch. |
+| `started` | The controlled origin recorded the correlated request. |
+| `complete` | The client verified the response, including any completion during drain. |
+| `windowCompletions` | Successful responses finishing inside the window, including warmup arrivals. Divide by window seconds for `qps`. |
+
+Compare failures alongside successful-response latency. Delivery rates use the
+completion window and encoded bytes come from the origin. Reconcile full-path
+receipts over the entire batch including warmup and drain. Direct calibration
+bypasses the Worker and Runtime and stays separate.
 
 Time to Provider includes the client, ingress, admission, scheduling, Worker
 delivery, HTTP and input parsing. It cannot identify an individual scheduling

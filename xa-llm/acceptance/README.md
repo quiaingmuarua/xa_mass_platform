@@ -617,24 +617,30 @@ python acceptance/run_evaluation.py --mode experiment --live \
   --output build/evaluation/experiment
 ```
 
-Use a durable ledger file outside the output. Never replace a ledger to resume
-or replenish a run. Six cases each use all three conditions, rotating the order
-across cases. Only the isolated Host is paused between turns, with resumption on
-exit. Compare conditions.same, conditions.cross and conditions.natural separately
-from actual second-turn transitions. Each task carries its own tool result and
-case ID. All replicas use the same upstream account. Token sharing may extend
-beyond one Worker. These samples cannot establish a causal routing benefit.
+Use a durable ledger outside the output. Never replace it to resume a run
+or replenish the budget. Six cases rotate the order of the three conditions.
+Only controlled placement pauses a replica on the isolated Host between turns.
+Resume it on exit. Each task carries its own case ID and tool result.
 
 ### Interpret a report
 
-Start with the event, actual UTC slot and `runStatus`. A successful job can
-skip a reserved hour. For a completed batch, check `mode` and read
-`evidenceStatus` separately from `taskOutcome`. For a `test_failed` task, read
-`verification` in `tasks.jsonl` to distinguish an expression rejected by the
-sandbox from code that ran and failed a test. Compare the task mix as well as overall scores.
-The variable cases rotate with UTC hour parity, so delayed or missing schedules
-can change the mix. Hourly alternates histories and awaits each request. Use
-the [capacity experiment](capacity/README.md) for concurrent load.
+Start with the event, UTC slot and `runStatus`. A green job can skip a reserved
+hour. For a completed batch check `mode`, `evidenceStatus` and `taskOutcome`
+separately. A `test_failed` task's `verification`, when present, distinguishes
+a rejected expression from a failed test. Leave the cause unknown if absent.
+Check the case mix. Variable cases rotate with UTC hour parity, so schedule
+delays can change the sample. Hourly interleaves histories but awaits each
+request. Use the [capacity experiment](capacity/README.md) for concurrent load.
+
+| Comparison | Which rows to read |
+| --- | --- |
+| Assigned experiment condition | `tasks.jsonl` → `arm` groups tasks into `conditions.same`, `conditions.cross` and `conditions.natural`. Compare `cache.followUp` within each condition. |
+| Observed Worker transition | `executions.jsonl` → second-turn `relation` feeds `flash.transitions` and `flash.cache.same` / `cross`. Natural assignments can contribute to either group. |
+
+In the [2026-12-14 comparison](https://github.com/quiaingmuarua/xa_mass_platform/blob/0200f45eab0343e297fe7646f702d98bf228d18b/xa-llm/acceptance/observations/2026-12-14-evaluation/summary.json),
+all six natural follow-ups changed Worker. That gives twelve observed cross-Worker
+follow-ups but only six assigned to `cross`. Both replicas shared an account.
+These samples cannot establish a cache boundary or a benefit from affinity.
 
 - flash.completion counts independent successes over planned tasks. correctness
   covers adjudicated submissions. coverage, tools, execution and taskOutcome

@@ -1,30 +1,44 @@
 # XA LLM · Model resource scheduling
 
-XA LLM schedules model work across trusted resource providers. A caller requests
-a model through [Anthropic Messages](#native-messages-gateway). An operator
-declares supported models and shared parallel capacity on an independent
-[Worker Host](#standalone-worker-host). XA Mass matches each request to an
-eligible Worker and tracks execution. The [resource workspace](#console-workspace)
-shows declared supply and scheduling observations. Its Playground is one client.
+XA LLM schedules model requests across trusted resources. A client sends
+[Anthropic Messages](#native-messages-gateway). XA LLM checks access and translates
+the model into an Item query. XA Mass selects and claims one eligible Worker.
+Its Handler calls the configured Provider, and the API verifies the execution
+receipt before delivering success.
 
-The application owns the catalog, model access and Provider integration while
-sharing Boot and Console with XA Mass. The two fixed Qwen3 models give the
-platform a reproducible [reference workload](#run-both-real-models-locally).
-See the [application change contract](AGENTS.md) for ownership and fault triage.
+## Start here
 
-[XA LLM Hourly](acceptance/README.md#quality-and-cost) reports verified task
-outcomes, standardized cost per success, token-weighted cache reads and actual
-Worker transitions. Read its JSON summary before interpreting the workflow status.
-Use the [local streaming experiment](acceptance/capacity/README.md) to compare
-execution capacity and resource cost under controlled generation times.
+| Goal | First stop |
+| --- | --- |
+| Take ownership or plan a change | [Owner review](AGENTS.md) · [design decisions](#design-decisions) · [choose evidence](#verification) |
+| Use a model | [Python SDK](#native-messages-gateway) · [Claude Code](#personal-development-session) · [Playground](#console-workspace) |
+| Add a model to the catalog or change admission | [Runtime overlay](deployment/README.md#native-messages) · [catalog](chat-api/src/main/java/com/xa/mass/shortsse/ModelController.java) · [Messages admission](chat-api/src/main/java/com/xa/mass/shortsse/MessagesController.java) |
+| Change scheduling requirements | [Shared capacity](#shared-model-capacity) · [Item selector and refill](chat-api/src/main/java/com/xa/mass/shortsse/ChatResources.java) · [execution path](#data-path-and-execution) |
+| Add a Provider or machine | [Host setup](#standalone-worker-host) · [replica lifecycle](worker-host/src/main/java/com/xa/mass/worker/javase/ChatWorkerHost.java) · [packaging](worker-host/packaging/chat_host_release.py) |
+| Change resource views or conversations | [Workspace](web/src/LlmWorkspace.vue) · [Playground](web/src/chat/ChatPage.vue) |
+| Reproduce a workload | [Two local models](#run-both-real-models-locally) · [Compose](providers/compose.yaml) · [isolated tool use and code repair](acceptance/README.md#released-coding-workload) |
+
+## Design decisions
+
+| Choice | Why it fits | Revisit when |
+| --- | --- | --- |
+| Independent consumer | XA LLM owns admission, integration and evaluation while sharing Boot and Console authentication. | Separate builds or rollouts would solve a demonstrated deployment problem. |
+| Native Messages | Existing clients own history and tools. One interface serves the SDK, coding clients and Playground. | A concrete client workflow cannot be expressed through this contract. |
+| [One RPC Task](chat-api/src/main/java/com/xa/mass/shortsse/ChatChannel.java) | Each Item selects a model. Catalog and grant changes leave the shared refill declaration stable. | Workloads need distinct scheduling policies or lifecycles. |
+| Shared Worker slots | A Provider configures an upstream. Its `maxParallel` replicas each support its entire model set, so adding capabilities creates no extra slots. | The replica count cannot represent the actual shared resource constraint. |
+| [Streaming TASK](../transport/worker-delivery-contract/README.md#streaming-task) | The SDK handles connections and execution control. XA LLM interprets the upstream response. | A reproducible delivery requirement exceeds the public SDK. |
+| Fixed Qwen pair | Stable local models exercise real inference, contention and isolation without paid keys. | A required reproducible case exceeds that workload. |
+
+The standalone [Java 21 build](worker-host/build.gradle) also supplies the
+`chatWorkerJar` recipe for `:scenarios:chat-jvm`. Distribution packages the
+Preview and release artifacts.
 
 ## Personal development session
 
-Query `GET /api/v1/llm/catalog` using the XA Mass bearer token. The caller's
-`models` list includes coding resources. Only `playgroundModels` are offered by the
-browser. The two lists may differ. The inspection view shows the deployment
-catalog and this caller's access, without exposing user lists. Use an authorized
-Consumer token, never the Worker or inference provider credential.
+Check [model access](#native-messages-gateway) first. Use this example only
+with access to the coding resource and an authorized subscription. Keep the
+client's own User-Agent and stable session header. Tool access and API usage
+are subject to the account's permissions and budget.
 
 For an isolated [Claude Code session](https://code.claude.com/docs/en/llm-gateway-connect)
 start a fresh PowerShell child with an existing private `XA_MASS_API_KEY` environment
@@ -45,44 +59,8 @@ claude
 exit
 ```
 
-Keep the coding client's own User-Agent and stable Claude Code or OpenCode session
-header. For ordinary SDK traffic use the same Base URL and bearer token with
-`model="deepseek-flash"` in the [Messages example](#native-messages-gateway).
-DeepSeek usage can be billed. The manual acceptance budget applies only to that
-run. Qwen remains the default for the reference deployment.
-
-## Start here
-
-For a reproducible cross-Worker tool round trip or a real code repair with
-released artifacts, start with the [isolated coding workload](acceptance/README.md#released-coding-workload).
-The default path performs local verification only.
-
-For inference use the [native Messages endpoint](#native-messages-gateway).
-The Console Playground and the official Python SDK call the same endpoint.
-Use a Consumer key with `chat.use`, access to Project `chat` and permission
-for the requested model. Catalog membership alone does not establish live supply.
-
-To supply model resources, use Java 21 and `java -jar llm-worker.jar --config worker.json`.
-The [Host setup](#standalone-worker-host) describes the Worker gateway address, private
-Provider key and local inference endpoints. It requires no Consumer key.
-
-| To change | Source |
-| --- | --- |
-| SDK evidence and HTTP/SSE acceptance | [acceptance](acceptance/sdk_evidence.py) |
-| Quality, cost and actual Worker transitions | [Evaluation report](acceptance/README.md#interpret-a-report) |
-| Streaming throughput and resource cost | [Local capacity experiment](acceptance/capacity/README.md) |
-| Messages API, catalog, model selection and stream sessions | [chat-api](chat-api/src/main/java/com/xa/mass/shortsse/MessagesController.java) |
-| JVM Host, replica lifecycle and model calls | [worker-host](worker-host/src/main/java/com/xa/mass/worker/javase/ChatWorkerHost.java), [Host packaging](worker-host/packaging/chat_host_release.py) |
-| Workspace, resource and scheduling views, read-only configuration | [web](web/src/LlmWorkspace.vue) |
-| Conversations and Playground diagnostics | [Chat](web/src/chat/ChatPage.vue) |
-| Pinned Qwen3 images, Compose and the controlled Fake | [providers](providers/compose.yaml) |
-| HTTP/SSE verification, diagnostics and dated receipts | [acceptance](acceptance/README.md), [staging baselines and pending issues](acceptance/README.md#public-deployment-evidence) |
-
-The application owns its [Java 21 Host build](worker-host/build.gradle). In the platform checkout
-`:scenarios:chat-jvm` builds the API and delegates `chatWorkerJar` to that same Host recipe
-using the source Java SDK. The Console builds the UI with its existing pnpm installation. Boot enables Chat,
-Matching supplies candidates, Pacer schedules and Kernel claims the execution.
-Distribution packages the Preview and the release artifacts.
+For ordinary SDK traffic choose a model that accepts general requests.
+The [Python example](#native-messages-gateway) sets its own model explicitly.
 
 ## Deploy on two machines
 
@@ -148,33 +126,41 @@ remain available.
 
 ## Native Messages Gateway
 
-Enable the [deployment overlay](deployment/README.md#native-messages) and use the official
-Anthropic Python SDK or Claude Code. The two keys on the Host stay separate from this
-caller’s XA Mass Bearer key. The caller needs `chat.use` and Project `chat`.
+Enable the [deployment overlay](deployment/README.md#native-messages). The Consumer
+needs `chat.use`, the `chat` Project and access to the requested model. Set
+`XA_MASS_API_KEY` privately. Worker registration and upstream credentials stay on the Host.
 
-```sh
-export ANTHROPIC_BASE_URL=https://runtime.example.com/api/v1/llm
-export ANTHROPIC_AUTH_TOKEN="$XA_MASS_API_KEY"
-export ANTHROPIC_MODEL=claude-haiku-5-5
-export ANTHROPIC_DEFAULT_HAIKU_MODEL="$ANTHROPIC_MODEL"
-export ANTHROPIC_DEFAULT_SONNET_MODEL="$ANTHROPIC_MODEL"
-export ANTHROPIC_DEFAULT_OPUS_MODEL="$ANTHROPIC_MODEL"
-claude
-```
+- Read `GET /api/v1/llm/catalog` with `Authorization: Bearer <XA Mass access key>`.
+  `models` lists allowed IDs, including any coding-only resources. Choose from
+  `playgroundModels` for a general SDK call. Check live supply separately.
+- Use the Console origin plus `/api/v1/llm` as the base URL. Clients append
+  `/v1/messages` for inference. Automatic `GET /v1/models` discovery and inbound
+  `x-api-key` authentication are outside this interface.
+- The [coding client](#personal-development-session) can use a coding-only model
+  with the required client identity. For Python, the example below assumes
+  authorized, billable `deepseek-flash` access. For the local reference overlay
+  use its origin and `qwen3-0.6b`. A past acceptance budget grants no new calls.
 
 ```python
-import anthropic, os
-client = anthropic.Anthropic(base_url=os.environ["ANTHROPIC_BASE_URL"],
-                             auth_token=os.environ["ANTHROPIC_AUTH_TOKEN"], max_retries=0)
-with client.messages.stream(model=os.environ["ANTHROPIC_MODEL"], max_tokens=256,
-        messages=[{"role": "user", "content": "Review this Python function: def add(a,b): return a-b"}]) as stream:
+import os
+import anthropic
+
+client = anthropic.Anthropic(
+    base_url="https://runtime.example.com/api/v1/llm",  # replace with your deployment
+    auth_token=os.environ["XA_MASS_API_KEY"],
+    max_retries=0,
+)
+with client.messages.stream(
+    model="deepseek-flash",
+    max_tokens=256,
+    messages=[{"role": "user", "content": "Review this Python function: def add(a,b): return a-b"}],
+) as stream:
     for text in stream.text_stream:
         print(text, end="", flush=True)
 ```
 
-Run in a clean client environment without other account keys. Clients append `/v1/messages`
-to the base URL. A Messages request creates one Item on the shared service-owned Channel.
-Each tool result starts a new request. Only the client runs local tools. The application
+Each Messages request creates one Item on the shared service-owned Channel.
+Only the client runs local tools. Sending tool results starts a fresh request. The application
 keeps system instructions, tool definitions, content blocks and generation options in the
 original JSON. Only after verified binding does the Host receive it. Messages uses the
 existing streaming Handler and receipt even for a single JSON reply. The first ordered
@@ -229,11 +215,14 @@ two eligible Workers, B three and C one. There are three slots in total. The sha
 Individual model rows can include the same Worker. Check the distinct sampled
 Worker count and the truncation notices before interpreting stock.
 
-Use one Provider for a shared budget. When splitting the same upstream across
-Hosts or Providers, allocate parallelism explicitly. Change the model set and
-restart the Host without changing registration coordinates. Within the existing
-catalog, this requires no Runtime or Channel reconfiguration. The Host must
-remain trusted with consumer input.
+| Change | Where to act |
+| --- | --- |
+| Admit a new model | Update the [Runtime catalog and grants](deployment/README.md#native-messages) and restart the Runtime. Keep the Group, Pool and candidate count stable. A trusted Provider must also declare the model. |
+| Supply an admitted model | Edit `models` or add a Provider in `worker.json` and restart that Host. Keep existing replica registration keys. No Runtime or Channel change is needed. |
+| Add a machine | Install the [same Host kit](#standalone-worker-host) with a distinct `hostKey` and authorized Worker credentials. Verify its IDs, capabilities and a fresh dispatch. |
+
+Use one Provider for a shared budget. When splitting an upstream across Hosts
+or Providers, allocate parallelism explicitly. Trust each Host with consumer input.
 
 ## Standalone Worker Host
 
@@ -264,8 +253,8 @@ Duplicate coordinates are flagged and retain each distinct Worker ID.
 For Provider mode set `runtimeApiBaseUrl` to the Worker origin (for example
 `https://workers.example.com`) and `providerAccessKeyFile` to `./provider.key`.
 An administrator grants the supply user `workerProvider=true` with no Project
-grants and issues an access key. The consumer separately needs `chat.use` and
-the `chat` Project. Example display names are `llm-provider` and `llm-consumer`
+grants and issues an access key. [Consumer grants](#native-messages-gateway)
+are independent. Example display names are `llm-provider` and `llm-consumer`
 with valid user IDs `provider` and `consumer`.
 
 In a dedicated Chat deployment set Runtime `xa.mass.worker-provider.group-id`
@@ -353,10 +342,11 @@ No prompt, response text or Key belongs in Redis or proof summaries.
 
 ## Verification
 
-The frontend covers model selection, the logged-in conversation store and incremental response
-handling. The [Chat Provider proof](../doc/testing/proof-registry.md#chat_provider) drives the
-verified Preview and standard Runtime ZIP over HTTP/SSE with controlled matching and real inference. Its isolated
-Redis command witness checks the synthetic input marker and test credentials. Use the
-[development walkthrough](acceptance/README.md#browser-checks) for conversation
-switching, cross-Worker continuation and Stop. The six deterministic transport and lifecycle cases
-run in [Runtime Boundary](../doc/testing/proof-registry.md#runtime_boundary).
+| Question | Evidence |
+| --- | --- |
+| Are execution control and cancellation correct? | [Runtime Boundary](../doc/testing/proof-registry.md#runtime_boundary) covers the standard SDK and six Short SSE lifecycle cases. |
+| Does the packaged application dispatch correctly? | [Chat Provider and release consumer](../doc/testing/proof-registry.md#chat_provider) check verified artifacts, Worker identity, upstream work and Redis privacy markers. See [SDK evidence](acceptance/sdk_evidence.py). |
+| What worked on a specific deployment? | [Dated public acceptance](acceptance/README.md#public-deployment-evidence) · [Playground walkthrough](acceptance/README.md#browser-checks) for switching, continuation and Stop |
+| What load can this path serve? | [Local streaming capacity](acceptance/capacity/README.md) separates measured saturation from the fixed engineering target. |
+| Did the task succeed and at what cost? | [Hourly and controlled evaluation](acceptance/README.md#interpret-a-report) separate stream delivery, independent scoring, usage coverage and observed Worker transitions. |
+| Is a passing run hiding a regression? | [Review comparable evidence](../doc/guide/verification.md#如何审查看似正常的运行) against a fixed baseline and recent runs. Use a matched A/B when needed. |
