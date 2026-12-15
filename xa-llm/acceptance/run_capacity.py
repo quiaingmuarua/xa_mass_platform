@@ -176,11 +176,17 @@ def run(args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--release-dir", type=Path, required=True)
+    origin = parser.add_mutually_exclusive_group(required=True)
+    origin.add_argument("--release-dir", type=Path)
+    origin.add_argument("--source-dir", type=Path)
+    parser.add_argument("--history", type=Path)
+    parser.add_argument("--repetitions", type=int, choices=[1, 3])
     parser.add_argument("--output", type=Path, required=True)
     choice = parser.add_mutually_exclusive_group(required=True)
-    choice.add_argument("--suite", choices=["preflight", "smoke", "baseline"])
-    choice.add_argument("--case", choices=[c["name"] for c in matrix.plan()])
+    from capacity import challenge
+    fixed = [f"stream-{n}" for n in challenge.RATES]
+    choice.add_argument("--suite", choices=["preflight", "smoke", "baseline", "challenge", "challenge-smoke"])
+    choice.add_argument("--case", choices=[c["name"] for c in matrix.plan()] + fixed)
     parser.add_argument(
         "--start-at",
         choices=["reference", "soak"],
@@ -202,7 +208,16 @@ def main():
         raise KeyboardInterrupt
 
     signal.signal(signal.SIGTERM, terminate)
-    run(args)
+    if args.case in fixed or args.suite in ("challenge", "challenge-smoke"):
+        inputs = assets
+        if args.source_dir:
+            from capacity.source import source_assets
+            inputs = source_assets
+        challenge.run(args, inputs, save)
+    else:
+        if args.repetitions or args.source_dir or args.history:
+            parser.error("Challenge options require a fixed workload")
+        run(args)
 
 
 if __name__ == "__main__":

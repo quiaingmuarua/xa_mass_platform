@@ -180,7 +180,7 @@ class StandardRuntime:
                                      **(dict(refillCount=count) if self.release422 else
                                         dict(restricted=False, codingOnly=False, allowed=True))) for model, count in models])
         if not self.release422:
-            expected.update(candidateCount=32, executionLeaseMillis=self.lease)
+            expected.update(candidateCount=self.candidate_count, executionLeaseMillis=self.lease)
         require(declaration == expected, "Unexpected XA LLM application declaration")
         catalog = self.management.http(self.url, "/api/v1/llm/catalog", key=key)
         require(catalog["enabled"] and catalog["models"] == [m for m, _ in models]
@@ -224,6 +224,17 @@ def standard_runtime(args, work, markers, proof, runtime):
     if experiment:
         gate.config = replace(gate.config, **experiment.ingress)
     render_ingress(gate, root, env)
+    candidates = getattr(experiment, "candidates", None)
+    if candidates is not None:
+        settings.append(f"--xa.mass.scenarios.llm.candidate-count={candidates}")
+        # Append observations only to this private, already rendered ingress.
+        config = gate.configuration.read_text()
+        anchor = "log_format staging "
+        require(config.count(anchor) == 1, "Unrecognized experiment logging configuration")
+        experiment.access = work / "probe.log"
+        extra = ("log_format probe '$http_x_xa_probe $status $upstream_status $limit_req_status';\n"
+                 f"    access_log {experiment.access} probe;\n    ")
+        gate.configuration.write_text(config.replace(anchor, extra + anchor))
     scope = "test_llm_" + secrets.token_hex(10)
     with isolated_redis(work, getattr(args, "redis_image", "redis:7.4.10")) as (redis, url), gate:
         with RedisWitness(redis, dict(markers, administrator=admin_key, trusted=basic[1]), proof["redis"]) as witness:
@@ -244,6 +255,7 @@ def standard_runtime(args, work, markers, proof, runtime):
                     os.environ["SSL_CERT_FILE"] = str(gate.ca_file)
                     api = Management(gate, admin_key)
                     run = StandardRuntime(process, api, env)
+                    run.candidate_count = candidates if candidates is not None else 32
                     run.models = models
                     run.release422, run.lease = release422, lease
                     run.wait_for(run.ready, 90, "consumer readiness")
