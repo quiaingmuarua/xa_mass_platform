@@ -1,6 +1,6 @@
 # XA LLM streaming capacity
 
-Both Linux experiments are isolated from staging and model subscriptions.
+These Linux experiments are isolated from staging and model subscriptions.
 The manual baseline exercises the released Runtime and the real Java Host on
 loopback HTTPS, Nginx, WSS, Redis and HTTP. A deterministic asynchronous
 origin supplies the generation time and the stream. No model-quality or WAN
@@ -106,6 +106,10 @@ Never upload the private output tree or raw traces. Only the deterministic
 contracts run in PRs.
 
 ## Scale exploration
+
+The [2026-12-15 WSL2 sweep](https://github.com/quiaingmuarua/xa_mass_platform/blob/9ec81a4bbc7ae976a74ca1f1464110607bf445ee/xa-llm/acceptance/observations/2026-12-15-streaming-scale/findings.md)
+includes all 35 scan windows, the repeated throughput and cost comparisons,
+and two missing 1,024-Worker confirmation environments due to startup timeouts.
 
 This manual suite varies the number of resources on one Linux machine.
 Build once using [the source preparation command](#fixed-rate-challenge) with
