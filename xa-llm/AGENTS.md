@@ -56,6 +56,7 @@ Host 通过公开的 `JavaWorker.createStreaming()` 为每个逻辑副本注册�
 HTTP 写入退出与 Worker 归还资源分别核验。[本地规模探索](acceptance/capacity/README.md#scale-exploration)
 用同一批源码制品做单变量对照。单轮扫描负责筛选，稳定结论只取独立复测。保留未覆盖的 ID 数、
 饱和、无效窗口和失败证据，不把隔离环境的线程、网关和调度配置带到生产或 Nightly。
+规模实验的完整输出留在本地构建目录，仓库只提交复现条件、关键对照和结论边界的简短记录。
 
 [固定负载挑战](acceptance/capacity/README.md#fixed-rate-challenge)用独立源码 Nightly 观察短流执行。
 以窗口内核验成功的完整响应衡量吞吐，另查到达批次的成功率、消耗和排空时间。

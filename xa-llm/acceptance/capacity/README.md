@@ -107,9 +107,9 @@ contracts run in PRs.
 
 ## Scale exploration
 
-The [2026-12-15 WSL2 sweep](https://github.com/quiaingmuarua/xa_mass_platform/blob/9ec81a4bbc7ae976a74ca1f1464110607bf445ee/xa-llm/acceptance/observations/2026-12-15-streaming-scale/findings.md)
-includes all 35 scan windows, the repeated throughput and cost comparisons,
-and two missing 1,024-Worker confirmation environments due to startup timeouts.
+The [2026-12-15 WSL2 findings](https://github.com/quiaingmuarua/xa_mass_platform/blob/18bac10470cc86c46088eba7dc82880eb4a2e481/xa-llm/acceptance/observations/2026-12-15-streaming-scale/findings.md)
+summarize key comparisons and two missing 1,024-Worker confirmation
+environments due to startup timeouts.
 
 This manual suite varies the number of resources on one Linux machine.
 Build once using [the source preparation command](#fixed-rate-challenge) with
@@ -203,8 +203,9 @@ Read `summary.md` and the three generated plots with `summary.json`.
 Use `cases.jsonl` for window resources and differences from the world's idle
 period. `reconciliation.json` retains startup, property coverage, recovery,
 privacy and cleanup evidence. Host RSS values can share memory. Treat the sum
-as a process footprint. For source-only investigations keep `trace.jsonl`,
-`worlds.json`, raw samples and logs private. Publish only reviewed aggregates.
+as a process footprint. Keep the generated reports, plots, timelines, raw
+samples and logs in the local build directory. Commit only a brief, reviewed
+account of the reproducible conditions, decisive comparisons and limitations.
 
 ## Reproduce a run
 

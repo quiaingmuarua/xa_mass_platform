@@ -90,7 +90,7 @@ Status: current capability guide with explicitly dated evidence.
 
 ### 单个 RPC Task 的规模探索
 
-[2026-12-15 的 WSL2 实测](https://github.com/quiaingmuarua/xa_mass_platform/blob/9ec81a4bbc7ae976a74ca1f1464110607bf445ee/xa-llm/acceptance/observations/2026-12-15-streaming-scale/findings.md)
+[2026-12-15 的 WSL2 实测](https://github.com/quiaingmuarua/xa_mass_platform/blob/18bac10470cc86c46088eba7dc82880eb4a2e481/xa-llm/acceptance/observations/2026-12-15-streaming-scale/findings.md)
 在本地隔离环境扫描了 17 组配置。固定 64 个 Worker 时，单独增加会话额度没有持续提高吞吐。
 使用 256 个 Worker、512 个会话、256 份候选和 1,000 的派发批量上限时，
 一次 1,000/s 扫描窗口内完成 1,003.4/s，当批 30,000 条全部成功。
@@ -98,7 +98,6 @@ Status: current capability guide with explicitly dated evidence.
 
 同一次成功启动的环境内，1,024 个 WSS Worker 均取得资格且都完成过请求。
 最大规模默认批量对照的三轮确认中，两轮未能在时限内启动，整套实验记录为未完成。
-详见[逐窗结论](https://github.com/quiaingmuarua/xa_mass_platform/blob/9ec81a4bbc7ae976a74ca1f1464110607bf445ee/xa-llm/acceptance/observations/2026-12-15-streaming-scale/summary.md)和[启动与恢复记录](https://github.com/quiaingmuarua/xa_mass_platform/blob/9ec81a4bbc7ae976a74ca1f1464110607bf445ee/xa-llm/acceptance/observations/2026-12-15-streaming-scale/reconciliation.json)。
 [复现入口](../../xa-llm/acceptance/capacity/README.md#scale-exploration)仅供手动研究，生产默认仍为 64 个会话。
 
 ## 源码 Nightly 的固定性能快照
