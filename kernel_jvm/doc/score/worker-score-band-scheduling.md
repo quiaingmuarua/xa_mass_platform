@@ -143,6 +143,11 @@ require T < N; equality is not due. Candidateize also requires an exact HOT mark
 observation and writes HOT 1/T. Recycling exact HOT mark=1 writes HOT 0/N. Pacer
 selects the age threshold; Owner only enforces its mechanical input and due check.
 
+T also orders network evidence. Candidateization observes no connection event.
+Advancing T to N-1 would incorrectly reject a pending disconnect observed between
+T and N-1 as stale. A newly marked, long-idle Worker can therefore already meet
+Pacer's age cutoff. A successful recycle invalidates the **input** fence.
+
 `acquireObservedHotScoreLeases` accepts either mark with the exact positive fence.
 `acquireCurrentHotScoreLeases` takes identities only and reads each current value
 atomically. Both write HOT 0/requestedSlot and require requestedSlot > N, checked

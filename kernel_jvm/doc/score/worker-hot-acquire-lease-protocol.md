@@ -42,8 +42,9 @@ Both reads honor Assignment's optional startup floor, Group rotation and raw-row
 budgets. No Worker cursor or new thread exists.
 
 Default candidate age is 30 seconds; Pool local TTL is independently 60 seconds.
-Pool TTL starts at actual admission, not from T. Entries are immutable occurrences;
-offers do not refresh, deduplicate, replace or remove older entries. Capacity
+Pool TTL starts at actual admission, not from T. An offer cannot renew a resident
+fence. After confirmed recycle Pacer asks Matching to discard the exact old
+generation. Loss or a racing take leaves the same strict acquisition check. Capacity
 bounds admission, and expired entries cannot be taken. A previously taken candidate
 is governed only by final exact and due checks, not by the local TTL.
 
