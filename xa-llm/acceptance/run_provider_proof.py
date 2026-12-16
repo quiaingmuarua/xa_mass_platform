@@ -1176,14 +1176,18 @@ def gateway_only(args, work, result, runtime):
     result.update(stage="complete", passed=True)
 
 
-def shared_hosts(args, work, result, runtime):
+def shared_hosts(args, work, result, runtime, routing=False):
     from shared_capacity import A, B, C, exercise_capacity
     result["stage"] = "shared-capacity"
     proof = {"redis": {}}
-    shared = work / "shared"
+    shared = work / ("routing" if routing else "shared")
     shared.mkdir()
     markers = {name: secrets.token_hex(24) for name in ("input", "left", "right")}
     shared_args = argparse.Namespace(**vars(args), model_targets=[(A, 2), (B, 3), (C, 1)])
+    if routing:
+        shared_args.model_targets = [(A, 2), (B, 4), (C, 4)]
+        shared_args.sources = {A: ["left"], B: ["left", "right"]}
+        shared_args.long_context = True
     with deployed_application(shared_args, shared, markers, proof, runtime) as (api, run, gate, supplier, _):
         exercise_capacity(args.candidate_host, shared, run, api, gate, supplier, markers, proof)
     proof.update(stage="complete", passed=True)
@@ -1205,6 +1209,7 @@ def run_reference(args, result):
                 gateway_only(args, work / "gateway-only", result["gatewayOnly"], runtime)
                 if args.reference_fixture:
                     result["sharedCapacity"] = shared_hosts(args, work, result, runtime)
+                    result["sourceSelection"] = shared_hosts(args, work, result, runtime, routing=True)
         root = args.root.resolve() if args.root else Path(__file__).resolve().parents[1] / "providers"
         if args.reference_fixture:
             roots, controls = {}, {}

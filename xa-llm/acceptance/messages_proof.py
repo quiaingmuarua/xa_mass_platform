@@ -31,7 +31,8 @@ def upstream(gate, token, marker, *, capacity=None, coding=None):
             pass
 
         def do_POST(self):
-            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            raw = self.rfile.read(int(self.headers["Content-Length"]))
+            body = json.loads(raw)
             if (self.headers.get("Authorization") != "Bearer " + token
                     or self.headers.get("x-api-key") or not self.headers.get("anthropic-version")
                     or (coding is None and capacity is None and (body["model"] != FIXTURE_MODEL or not self.headers.get("x-opencode-session")))):
@@ -42,7 +43,7 @@ def upstream(gate, token, marker, *, capacity=None, coding=None):
             if capacity is None:
                 self.respond(body, case, None)
             else:
-                with capacity.call(body["model"], case) as slot:
+                with capacity.call(body["model"], case, raw) as slot:
                     self.respond(body, case, slot)
 
         def respond(self, body, case, slot):
@@ -62,6 +63,8 @@ def upstream(gate, token, marker, *, capacity=None, coding=None):
             if not stream:
                 message.update(content=[dict(type="text", text="OK")], stop_reason="end_turn")
                 self.wfile.write(json.dumps(message).encode())
+                if slot is not None:
+                    slot.outcome = "complete"
                 return
 
             def send(kind, **values):

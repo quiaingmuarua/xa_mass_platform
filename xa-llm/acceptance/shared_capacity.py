@@ -1,6 +1,7 @@
 """Two candidate JVMs with overlapping capabilities, using the existing isolated Messages fixture."""
 from contextlib import contextmanager, ExitStack
 from dataclasses import dataclass, field
+from hashlib import sha256
 import json
 import subprocess
 from threading import Event, Lock
@@ -17,6 +18,7 @@ A, B, C = "model-a", "model-b", "model-c"
 @dataclass
 class Call:
     model: str
+    digest: bytes
     release: Event = field(default_factory=Event)
     ended: Event = field(default_factory=Event)
     outcome: str = "open"
@@ -33,12 +35,12 @@ class Origin:
         self.unexpected = False
 
     @contextmanager
-    def call(self, model, prompt):
+    def call(self, model, prompt, raw):
         with self.lock:
             if model not in self.models or prompt in self.calls:
                 self.unexpected = True
                 raise AssertionError("Unsupported or replayed invocation")
-            slot = self.calls[prompt] = Call(model)
+            slot = self.calls[prompt] = Call(model, sha256(raw).digest())
             if not prompt.endswith("-hold"):
                 slot.release.set()
             self.active += 1
@@ -53,7 +55,8 @@ class Origin:
 
 def exercise_capacity(candidate, work, run, api, gate, supplier, markers, proof):
     proof.update(stage="registration", turns={})
-    left, right = Origin([A, B]), Origin([B, C])
+    routing = bool(run.sources)
+    left, right = (Origin([A, B, C]), Origin([A, B, C])) if routing else (Origin([A, B]), Origin([B, C]))
     origins = {"left": left, "right": right}
     with ExitStack() as stack:
         hosts = {}
@@ -63,11 +66,14 @@ def exercise_capacity(candidate, work, run, api, gate, supplier, markers, proof)
             endpoint, _ = stack.enter_context(upstream(gate, markers[name], markers["input"], capacity=origin))
             host = hosts[name] = CandidateHost(home, candidate, gate, supplier, {}, {}, api, run)
             stack.callback(host.stop)
-            host.aliases = {name: ("w1", "w2") if name == "left" else ("w3",)}
+            host.aliases = {name: ("w1", "w2") if name == "left" else (("w3", "w4") if routing else ("w3",))}
             (host.dir / "upstream.key").write_text(markers[name])
             host.config.update(hostKey="capacity-" + name, providers={name: dict(endpoint=endpoint,
                     models=origin.models, maxParallel=len(host.aliases[name]), authentication="bearer",
                     apiKeyFile="upstream.key")})
+
+            if routing:
+                host.config["providers"][name]["sourceId"] = name
 
         def start(name):
             host = hosts[name]
@@ -96,6 +102,7 @@ def exercise_capacity(candidate, work, run, api, gate, supplier, markers, proof)
                     fields = props.get(wid, {})
                     if (json.loads(fields.get("chat.models", "[]")) != expected[wid] or
                             fields.get("llm.hostKey") != host.config["hostKey"] or
+                            (routing and fields.get("llm.source") != name) or
                             fields.get("llm.providerId") != name or fields.get("llm.replica") != str(i)):
                         return False
                     check(host.config["providers"][name]["endpoint"] not in json.dumps(fields)
@@ -105,6 +112,12 @@ def exercise_capacity(candidate, work, run, api, gate, supplier, markers, proof)
             return ids
 
         w1, w2 = start("left")
+        if routing:
+            ids = {"left": {w1, w2}, "right": set(start("right"))}
+            check(len(set.union(*ids.values())) == len(run.workers("chat-workers")) == 4, "Source registration")
+            with client(run.url, run.consumer_key) as sdk:
+                exercise_sessions(sdk, stack, work, run, api, gate, markers, origins, ids, proof)
+            return
         w3, = start("right")
         check(len({w1, w2, w3}) == len(run.workers("chat-workers")) == 3, "Incorrect shared supply")
         proof["sourcesVerified"] = True
@@ -219,3 +232,140 @@ def exercise_capacity(candidate, work, run, api, gate, supplier, markers, proof)
             content = log.read_text()
             check(all(key not in content for key in (supplier, run.consumer_key, *markers.values())),
                   "Private input or credential in logs")
+
+
+def exercise_sessions(sdk, stack, work, run, api, gate, markers, origins, ids, proof):
+    """Use the same held-stream fixture for choice, borrowing and independent byte checks."""
+    turns = proof["turns"]
+    pending = {}
+    all_ids = set.union(*ids.values())
+    receipt_ids = set()
+
+    def ready(wanted):
+        def observed():
+            pool = api.http(run.url, "/api/v1/runtime-view/worker-groups/chat-workers/pools:observe",
+                            {"poolName": "chat-model-target", "sampleLimit": 16})
+            return wanted <= {r["workerId"] for r in pool["samples"] if r["ready"] and not r["expiredPending"]}
+        run.wait_for(observed, 12, "ready stock on both origins")
+
+    def corroborate(label, headers, model, prompt, kind, preferred):
+        wid, mid = headers["x-xa-worker-id"], headers["x-xa-message-id"]
+        actual = headers["x-xa-source"]
+        check(wid in ids[actual] and mid and mid not in receipt_ids, "Incorrect binding or duplicate execution")
+        check(headers["x-xa-selection"] == kind and headers.get("x-xa-preferred-source") == preferred,
+              f"Incorrect {kind} selection at {label}")
+        if model in run.sources:
+            check(actual in run.sources[model], "Outside allowed sources")
+        if preferred:
+            check((kind == "reused") == (preferred == actual), "Incorrect preference outcome")
+        slot = origins[actual].calls[prompt]
+        check(slot.model == model and sum(prompt in o.calls for o in origins.values()) == 1, "Upstream mismatch")
+        receipt_ids.add(mid)
+        turns[label] = dict(model=model, workerId=wid, messageId=mid, source=actual, selection=kind)
+        return slot
+
+    def finish(label, cancel=False):
+        stream, events, slot = pending.pop(label)
+        if cancel:
+            stream.close()
+        else:
+            slot.release.set()
+            tail = list(events)
+            check(tail and tail[-1].type == "message_stop" and any(
+                e.type == "message_delta" and e.delta.stop_reason == "end_turn" for e in tail), "Invalid SSE")
+        check(slot.ended.wait(5) and slot.outcome == ("closed" if cancel else "complete"), "Provider exit")
+        turns[label]["outcome"] = slot.outcome
+
+    def request(label, session=None, kind="independent", preferred=None, *, model=B, hold=False, consumer=sdk):
+        proof["stage"] = label
+        prompt = markers["input"] + uuid4().hex + ("-hold" if hold else "")
+        before = monotonic()
+        stream = stack.enter_context(consumer.messages.create(
+            model=model, messages=[dict(role="user", content=prompt)], max_tokens=32, stream=True,
+            extra_headers={"X-XA-Session-Id": session} if session else {}))
+        events = iter(stream)
+        start = next(events)
+        check(start.type == "message_start" and start.message.model == model and any(
+            e.type == "content_block_delta" and e.delta.text == "首段" for e in events), "Wrong prefix")
+        slot = corroborate(label, stream.response.headers, model, prompt, kind, preferred)
+        turns[label]["firstTextMillis"] = round((monotonic() - before) * 1000)
+        pending[label] = stream, events, slot
+        if not hold:
+            finish(label)
+        return turns[label]["source"]
+
+    def parallel(prefix, model, session=None, preferred=None):
+        for i in range(3):
+            ready(all_ids - {v["workerId"] for k, v in turns.items() if k in pending})
+            kind = ("borrowed" if i == 2 else "reused") if preferred else "independent"
+            request(prefix + str(i), session, kind, preferred, model=model, hold=True)
+        check(sum(o.active for o in origins.values()) == 3, "Expected three simultaneous calls")
+        for i in range(3):
+            finish(prefix + str(i))
+
+    sid = uuid4().hex
+    request("anonymous")
+    ready(all_ids)
+    home = request("new", sid, "initial")
+    ready(all_ids)
+    second = uuid4().hex
+    other = request("second", second, "initial")
+    check(home != other, "No rotation over ready sources")
+    with client(run.url, api.key) as admin:
+        request("anotherCaller", sid, "initial", consumer=admin)
+    parallel("natural", C)
+    parallel("affinity", B, sid, home)
+    ready(all_ids)
+    request("backHome", sid, "reused", home)
+    ready(all_ids)
+    first = uuid4().hex
+    slow = request("slowFirst", first, "initial", hold=True)
+    fast = request("firstComplete", first, "initial")
+    check(slow != fast, "Expected two distinct parallel first sources")
+    finish("slowFirst")
+    ready(all_ids)
+    request("winner", first, "reused", fast)
+    cancelled = uuid4().hex
+    request("stop", cancelled, "initial", hold=True)
+    finish("stop", cancel=True)
+    request("afterStop", cancelled, "initial")
+    ready(all_ids)
+    request("onlyLeft", sid, model=A, hold=True)
+    request("shared", (sid if home == "left" else second), "reused", "left", hold=True)
+    finish("shared")
+    finish("onlyLeft")
+    proof["stage"] = "body-boundaries"
+    for size in (262144, 262145, 524288, 1048576, 2097152, 2097153):
+        label = str(size)
+        prompt = markers["input"] + uuid4().hex
+        body = dict(model=A, max_tokens=32, system="", tools=[dict(name="read", input_schema=dict(type="object"))],
+                    messages=[dict(role="user", content="历史🙋"), dict(role="assistant", content="你好"),
+                              dict(role="user", content=prompt)])
+        def encode():
+            return json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode()
+        padding = size - len(encode())
+        body["system"] = '"' * (padding // 2) + "x" * (padding % 2)
+        raw = encode()
+        check(len(raw) == size, "Incorrect byte fixture")
+        code, data, headers = gate.request("localhost", "POST", "/api/v1/llm/v1/messages", run.consumer_key,
+                                           headers={"Content-Type": "application/json"}, body=raw)
+        headers = {k.lower(): v for k, v in headers.items()}
+        if size > run.input_limit:
+            check(code == 413 and "x-xa-message-id" not in headers and json.loads(data)["error"]["type"]
+                  == "request_too_large", "Oversize request admitted or rejected by wrong boundary")
+        else:
+            check(code == 200 and json.loads(data)["stop_reason"] == "end_turn", f"HTTP {code} at {size}")
+            slot = corroborate(label, headers, A, prompt, "independent", None)
+            check(slot.digest == sha256(raw).digest() and slot.ended.wait(3) and slot.outcome == "complete",
+                  "Long input changed in transit")
+            turns[label]["outcome"] = slot.outcome
+    proof["peakByProvider"] = {k: o.peak for k, o in origins.items()}
+    check(not pending and all(o.peak <= 2 and not o.active and not o.unexpected for o in origins.values())
+          and sum(len(o.calls) for o in origins.values()) == len(turns), "Provider capacity or unique calls")
+    logs = (work / "server.log").read_text()
+    for row in turns.values():
+        if row["outcome"] == "complete":
+            line = "Messages verified messageId={messageId} model={model} workerId={workerId} upstreamStatus=200"
+            check(logs.count(line.format(**row)) == 1, "Missing unique Runtime receipt")
+    check(len(api.http(run.url, "/api/v1/projects/chat/tasks")["tasks"]) == 1, "Expected a single channel")
+    proof.update(bodyLimit=run.input_limit, receipts=len(turns)-1)
