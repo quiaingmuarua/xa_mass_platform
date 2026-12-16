@@ -192,11 +192,10 @@ class StandardRuntime:
             if self.session_limit is not None:
                 expected["maxActiveSessions"] = self.session_limit
             if not self.legacy:
-                expected.update(maxRequestBytes=self.input_limit, maxInflightInputBytes=self.input_total)
+                expected.update(maxRequestBytes=self.input_limit, maxInflightInputBytes=self.input_total,
+                                providerAffinity=self.provider_affinity)
             for model in expected["models"]:
                 name = model["modelId"]
-                if name in self.sources:
-                    model["target"]["source"] = self.sources[name]
                 model["codingOnly"] = name in self.coding
         require(declaration == expected, "Unexpected XA LLM application declaration")
         catalog = self.management.http(self.url, "/api/v1/llm/catalog", key=key)
@@ -218,16 +217,17 @@ def standard_runtime(args, work, markers, proof, runtime):
     admin_key = "xak_" + secrets.token_urlsafe(32)
     basic = ("example", secrets.token_hex(24))
     settings = configure(root, work, admin_key)
-    sources = getattr(args, "sources", {})
+    affinity = getattr(args, "provider_affinity", False)
     coding = getattr(args, "coding", ())
     extended = getattr(args, "long_context", False)
-    if sources:
+    if affinity:
         import yaml
         path = work / "inputs/llm.yaml"
         overlay = yaml.safe_load(path.read_text())
         pools = overlay["xa"]["mass"]["worker-assembly"]["target-pools"]["pools"]
-        pools["chat-model-target"]["dimensions"].append(
-            {"name": "source", "source": "worker", "property-key": "llm.source", "required": False})
+        for name, key in (("host", "llm.hostKey"), ("provider", "llm.providerId")):
+            pools["chat-model-target"]["dimensions"].append(
+                {"name": name, "source": "worker", "property-key": key, "required": True})
         path.write_text(yaml.safe_dump(overlay))
     if extended:
         settings.extend(["--xa.mass.scenarios.llm.max-request-bytes=2097152",
@@ -246,8 +246,6 @@ def standard_runtime(args, work, markers, proof, runtime):
                          "--xa.mass.kernel-pacer.execution-lease-by-group.chat-workers=60s"])
         for i, (model, count) in enumerate(models):
             settings.append(f"--xa.mass.scenarios.llm.models[{i}].id={model}")
-            if model in sources:
-                settings.append(f"--xa.mass.scenarios.llm.models[{i}].allowed-source-ids=" + ",".join(sources[model]))
             if model in coding:
                 settings.append(f"--xa.mass.scenarios.llm.models[{i}].coding-only=true")
             if release422:  # Pinned, historical coding workload only.
@@ -300,7 +298,7 @@ def standard_runtime(args, work, markers, proof, runtime):
                     # The pinned 4.23 release used by the original capacity and coding studies predates this field.
                     legacy = identity["gitCommit"] == "e0f09222af8ee998baaaf34373a915bb8558ce5a"
                     run.session_limit = scale["sessions"] if scale else None if legacy else 64
-                    run.legacy, run.sources, run.coding = legacy, sources, coding
+                    run.legacy, run.provider_affinity, run.coding = legacy, affinity, coding
                     run.input_limit, run.input_total = (2097152, 33554432) if extended else (262144, 16777216)
                     run.models = models
                     run.release422, run.lease = release422, lease

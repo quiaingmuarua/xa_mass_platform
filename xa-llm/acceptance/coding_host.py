@@ -102,8 +102,6 @@ def serve(work, data, live):
         tokens.append(token)
         config["providers"][name] = dict(endpoint=endpoint, models=[MODELS[case]], maxParallel=count,
                                          authentication="bearer", apiKeyFile=str(key), awaitHealth=False)
-        if data.get("pi"):
-            config["providers"][name]["sourceId"] = "go"
     if live:
         check(len(set(tokens)) == 1 + len(config["providers"]), "Credentials must be independent")
         eligibility(data["case"], tokens[1 if data.get("pi") or data["case"] == "deepseek-tools" else 2])

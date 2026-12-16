@@ -98,7 +98,7 @@ def verify_workers(rows, run, flash_only=False, *, pi=False):
             return False
         for wid, r in workers.items():
             p = runtime[wid]
-            if ((pi and p.get("llm.source") != "go") or p.get("llm.hostKey") != host.HOST or p.get("llm.providerId") != r["provider"]
+            if (p.get("llm.hostKey") != host.HOST or p.get("llm.providerId") != r["provider"]
                     or p.get("llm.replica") != str(r["ordinal"]) or json.loads(p.get("chat.models", "[]")) != r["models"]):
                 return False
         return True
@@ -194,7 +194,7 @@ def run(args, work, evidence, project, executions, budget_info):
         evidence.update(inputs=inputs, hostJarSha256=inputs["hostJarSha256"], commit=commit, sdk=anthropic.__version__)
         args.long_context = True
         args.coding = [host.MODELS[args.case]]
-        args.sources = {args.coding[0]: ["go"]}
+        args.provider_affinity = True
         records = pi_workload.prepare(args.pi_archive, args.pi_node_modules, project_dir, project)
     else:
         runtime, args.gateway_fixture, kit = release(args.release_dir, work, evidence)

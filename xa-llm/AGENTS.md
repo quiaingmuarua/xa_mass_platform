@@ -4,6 +4,10 @@
 
 ## 应用可以决定什么
 
+应用的核心价值是模型资源调度。先检查健康资源下的首次派发、连续对话、会话内并行和多用户共享，再处理这些流程的异常分支。Performance Proof 观察实现效率，Evaluation 判断调度对质量、成本与体验的实际收益。
+
+引入新的业务概念、资源层级、调度实体或持久状态前，必须主动向用户指出架构变化，说明现有抽象为何不足、可替代实现及长期维护成本。未经讨论的未来设想不得直接固化为生产机制。
+
 优先判断改动能否让调用者在给定资源和预算下完成更多有效工作。Playground 用于交互与诊断，双 Qwen3 提供可复现的参考负载。对照普通 Java Worker、Simulator 及已有批量路径，说明新增资源属于 Host、Provider、副本还是单次执行。
 
 ## 共享模型容量
@@ -12,7 +16,7 @@ Host 是部署单元。每个 Provider 用 `models` 声明能力集合，只按 
 
 Worker 用 `chat.models` 上报 JSON 数组字符串。TARGET 负责通用集合求交。每轮按精确模型查询。整个推理 Channel 在同一 Pool 使用空条件补给，模型目录和用户权限变化不改变 Task 声明。总库存达标可能掩盖刚加入的稀缺模型，扩容前先核对实际派发。工作台按 Worker ID 去重展示总样本，按模型展示可重叠的声明，不能相加推算容量。共享上游额度由供给者分配。只有受信的资源才能接收私有输入，模型声明本身无法证明供应商身份。
 
-[来源偏好](README.md#session-source-selection)只在已授权且用途、数据和计费边界一致的资源间生效。先约束模型和来源，再由 Matching 排序。首个核验并交付的成功请求建立偏好，不保留 Worker，不向上游重放。来源复用、实际缓存读取和费用收益分别举证。大输入按[原始字节](README.md#messages-input-admission)预约，独立检查解析、转义和交付的临时分配。
+Provider 身份是 `(hostKey, providerId)`。跨 Host 同名、同账号或同 Key 均不合并。Session 与 Provider 软关联，每次模型请求独立提交 TaskItem，执行结束即释放 Worker，工具和历史由消费者管理。当前[亲和策略](README.md#session-provider-affinity)可随业务证据演进。保持单推理 Channel，XA LLM 解释业务偏好，Matching 只在合格库存中选择。分别核对偏好复用、缓存用量及实际费用。大输入按[原始字节](README.md#messages-input-admission)预约，独立检查解析、转义和交付的临时分配。
 
 ## 平台与应用的分工
 

@@ -465,14 +465,25 @@ The controlled Preview also checks the exact history hashes received after a pau
 
 ## Session routing and Pi
 
-The [shared capacity](#shared-capacity) command also records `sourceSelection`
-on a fresh standard Runtime. Two Hosts each advertise two slots. Model B
-uses both source codes, A only the left even though both advertise it, and C
-uses the original model-only path. Keep one call open across both three-way
-waves, observe ready candidates, then require reuse, borrowing, return,
-concurrent first success, Stop and caller isolation. Verify each body digest
-through the configured 2 MiB ceiling and check 413 above it. See the
-[dated evidence and limitations](observations/2026-12-16-coding-session/findings.md).
+The [shared capacity](#shared-capacity) command also records `providerAffinity`
+on a fresh standard Runtime. Host A starts with p1 (models A and B) and p2
+(B). Host B joins the same Channel with its own p1 (B). Two Workers per
+Provider start with distinct verified coordinates. Hold one model A call to
+keep the Channel active, fill the remaining Host A slots and establish a
+session on Host B. Require ten returns to B/p1 with ready inventory, then
+four concurrent turns, two of them borrowed. Check actual origin calls,
+Worker properties, concurrent first success, Stop, model and caller
+isolation, per-Provider peaks and role-scoped headers. End the held call
+before reconnecting Host B with a third slot. All three slots must then
+serve the original session. Verify the same Task, unique successful receipts,
+raw input digests up to 2 MiB and 413 above it.
+
+The SDK control in `gatewayOnly.messages` verifies system strings and blocks,
+split tool input, signed thinking history, tool results, cache usage, and a
+synthetic extension over real HTTPS and WSS. Matching unit tests enumerate
+draw intervals. The manual distribution sample records inventory before
+dispatch and cannot prove future traffic shares, idle capacity or cost savings.
+See [dated evidence and limits](observations/2026-12-16-coding-session/findings.md).
 
 The Pi runner is manual. Use the Linux prerequisites and CLI below. Export
 only the pinned public files from an unmodified object database. Install the

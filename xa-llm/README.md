@@ -370,41 +370,49 @@ Within a scope and Group, a Provider user's registration keys preserve IDs acros
 and key rotation. Another user or a change from Basic to Provider uses a separate identity
 namespace. No historical Worker records are rewritten.
 
-## Session source selection
+## Session Provider affinity
 
-A provider may publish a `sourceId` of 1–64 ASCII letters, digits, underscores
-or hyphens. All its replicas inherit the same `llm.source` alongside `chat.models`.
-Use only public codes on mutually trusted resources with equivalent model, data,
-access and billing terms. A label grants no rights and cannot authenticate a
-supplier. Several Providers can share a code. Each keeps its own concurrency limit.
+A Host manages one or more Providers. A Provider is identified by
+`(hostKey, providerId)` within the trusted Group. Its Workers share one model
+set and one concurrency budget. Sharing an upstream account across Hosts
+does not merge Provider identity, quota or cache state. Each model request
+is one independent TaskItem. While the client runs a tool or the user thinks,
+the Session holds no Worker lease.
 
-Configure [both sides](deployment/README.md#resource-machine). Omit
-`allowed-source-ids` for ordinary model-only dispatch. An empty list closes the
-model. A nonempty list filters out missing and unlisted codes. A singleton
-restricts eligibility without creating affinity. With multiple codes, the Item
-also requests [scalar ordering](../worker_matching_jvm/README.md#target-scalar-ordering).
-The Channel still refills the whole Pool. A missing ready candidate tells us
-nothing conclusive about upstream utilization.
+With the model dimension alone, keep ordinary dispatch. A trusted deployment
+can [enable affinity](deployment/README.md#resource-machine) for all admitted
+models through its existing TARGET declaration. Verify equivalent usage, billing
+and data access terms for each interchangeable supply. The application still
+checks Project, user and coding-client restrictions first.
 
-After admission, scope the preference to caller, Project, client header, session
-and model. Claude Code and OpenCode use their existing native headers. An SDK
-may supply `X-XA-Session-Id` and Playground generates one per conversation.
-This local header stays at the Runtime and cannot satisfy coding-only access.
-Without a session, selection rotates among ready allowed sources independently.
+| Request | Choice among model-qualified candidates |
+| --- | --- |
+| No affinity or no session | Ordinary consumption (`independent`) |
+| First request for a session and model | Random by ready candidate count (`initial`) |
+| Preferred Provider has ready inventory | Any of its Workers (`reused`) |
+| No ready preference | Other eligible stock in the same take (`borrowed`) |
 
-The first verified success flushed to the consumer with a nonempty Messages
-stop reason wins. A competing success,
-borrowed execution or cancellation cannot move the preference. Reuse any
-ready Worker at that source or borrow another eligible source in one take.
-Requests always carry their own history. The Runtime keeps up to 4096
-access-ordered, keyed digests with their preference, expiring after 30 idle
-minutes or on restart. In-flight attempts may occupy an uncommitted entry.
-An evicted writer cannot update its replacement.
+With one and two ready candidates respectively, two Providers have a 1:2
+first-choice ratio even when their configured capacities differ. This is a
+[local stock probability](../worker_matching_jvm/README.md#target-item-ordering).
+Borrowing does not establish a busy upstream. Bounded refill can hide supply.
 
-Read `X-XA-Source`, optional `X-XA-Preferred-Source` and `X-XA-Selection`
-(`initial`, `reused`, `borrowed`, `independent`) alongside the bound Worker.
-These describe selection at response start. Only the final result verifies
-completion. Neither a source match nor a Worker match establishes a cache hit.
+Use the native Claude Code or OpenCode session header, or send an optional
+`X-XA-Session-Id` with the SDK. Playground generates one per conversation.
+The local header stays at Runtime and never satisfies coding-only admission.
+The application keys affinity by caller, Project, client header, session and
+requested model. Up to 4096 keyed digests including pending first calls are
+held in access order in one Runtime. Idle expiry is 30 minutes. Eviction and
+restart forget the preference. The first verified success with a native stop
+reason flushed to the consumer wins. Concurrent later completions, temporary
+borrowing, failed writes and detached writers cannot replace it.
+
+`X-XA-Selection` describes the decision before the terminal receipt.
+Callers with `runtime.view` also receive `X-XA-Provider` and, when applicable,
+`X-XA-Preferred-Provider` in `percent-encoded-hostKey/providerId` form.
+The Host supplies the same pair used for registration in the receipt-covered
+metadata. These fields describe trusted declarations on a verified Worker
+connection. They confer no access and prove no upstream cache savings.
 
 ## Conversations and turns
 

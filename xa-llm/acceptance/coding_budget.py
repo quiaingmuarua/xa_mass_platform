@@ -192,9 +192,11 @@ def admission(gate, key, budget, workers, log, bridge=None, *, public_key=None):
                         row.update(workerIdSha256=digest, **workers[identity])
                     check(response.status == 200 and worker and row["messageId"], "Missing successful binding")
                     if budget.pi:
-                        check(response.getheader("X-XA-Source") == "go" and
-                              response.getheader("X-XA-Selection") == "independent", "Wrong Pi origin")
-                        row.update(source="go", selection="independent")
+                        selection = response.getheader("X-XA-Selection")
+                        check(not response.getheader("X-XA-Provider") and not response.getheader("X-XA-Preferred-Provider")
+                              and selection == ("initial" if row["number"] == 1 else "reused"),
+                              "Wrong Pi affinity or disclosed Provider")
+                        row.update(selection=selection)
                     self.send_response(200)
                     for header in ("Content-Type", "X-XA-Message-Id", "X-XA-Worker-Id", "request-id"):
                         if response.getheader(header):

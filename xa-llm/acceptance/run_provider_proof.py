@@ -1185,8 +1185,9 @@ def shared_hosts(args, work, result, runtime, routing=False):
     markers = {name: secrets.token_hex(24) for name in ("input", "left", "right")}
     shared_args = argparse.Namespace(**vars(args), model_targets=[(A, 2), (B, 3), (C, 1)])
     if routing:
-        shared_args.model_targets = [(A, 2), (B, 4), (C, 4)]
-        shared_args.sources = {A: ["left"], B: ["left", "right"]}
+        markers.update(extra=secrets.token_hex(24), session=secrets.token_hex(16))
+        shared_args.model_targets = [(A, 2), (B, 6)]
+        shared_args.provider_affinity = True
         shared_args.long_context = True
     with deployed_application(shared_args, shared, markers, proof, runtime) as (api, run, gate, supplier, _):
         exercise_capacity(args.candidate_host, shared, run, api, gate, supplier, markers, proof)
@@ -1209,7 +1210,7 @@ def run_reference(args, result):
                 gateway_only(args, work / "gateway-only", result["gatewayOnly"], runtime)
                 if args.reference_fixture:
                     result["sharedCapacity"] = shared_hosts(args, work, result, runtime)
-                    result["sourceSelection"] = shared_hosts(args, work, result, runtime, routing=True)
+                    result["providerAffinity"] = shared_hosts(args, work, result, runtime, routing=True)
         root = args.root.resolve() if args.root else Path(__file__).resolve().parents[1] / "providers"
         if args.reference_fixture:
             roots, controls = {}, {}

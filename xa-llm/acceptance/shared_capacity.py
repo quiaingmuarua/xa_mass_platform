@@ -55,25 +55,38 @@ class Origin:
 
 def exercise_capacity(candidate, work, run, api, gate, supplier, markers, proof):
     proof.update(stage="registration", turns={})
-    routing = bool(run.sources)
-    left, right = (Origin([A, B, C]), Origin([A, B, C])) if routing else (Origin([A, B]), Origin([B, C]))
+    routing = run.provider_affinity
+    left = Origin([A, B])
+    right = Origin([B] if routing else [B, C])
     origins = {"left": left, "right": right}
+    if routing:
+        origins["extra"] = Origin([B])
     with ExitStack() as stack:
         hosts = {}
-        for name, origin in origins.items():
+        for name in ("left", "right"):
             home = work / name
             home.mkdir()
-            endpoint, _ = stack.enter_context(upstream(gate, markers[name], markers["input"], capacity=origin))
             host = hosts[name] = CandidateHost(home, candidate, gate, supplier, {}, {}, api, run)
             stack.callback(host.stop)
-            host.aliases = {name: ("w1", "w2") if name == "left" else (("w3", "w4") if routing else ("w3",))}
-            (host.dir / "upstream.key").write_text(markers[name])
-            host.config.update(hostKey="capacity-" + name, providers={name: dict(endpoint=endpoint,
-                    models=origin.models, maxParallel=len(host.aliases[name]), authentication="bearer",
-                    apiKeyFile="upstream.key")})
+            host.aliases = {}
+            host.config.update(hostKey="capacity-" + name, providers={})
+        coordinates = {}
 
-            if routing:
-                host.config["providers"][name]["sourceId"] = name
+        def add(name, origin, provider, aliases):
+            host = hosts[name]
+            endpoint, _ = stack.enter_context(upstream(gate, markers[origin], markers["input"],
+                                                      capacity=origins[origin]))
+            host.aliases[provider] = aliases
+            filename = provider + ".key"
+            (host.dir / filename).write_text(markers[origin])
+            host.config["providers"][provider] = dict(endpoint=endpoint, models=origins[origin].models,
+                    maxParallel=len(aliases), authentication="bearer", apiKeyFile=filename)
+            coordinates[origin] = host.config["hostKey"] + "/" + provider
+
+        add("left", "left", "p1" if routing else "left", ("w1", "w2"))
+        add("right", "right", "p1" if routing else "right", ("w3", "w4") if routing else ("w3",))
+        if routing:
+            add("left", "extra", "p2", ("w5", "w6"))
 
         def start(name):
             host = hosts[name]
@@ -81,43 +94,57 @@ def exercise_capacity(candidate, work, run, api, gate, supplier, markers, proof)
             summary = subprocess.run([*host.java, "-jar", host.jar, "--config", config, "--check"],
                                      cwd=host.dir, env=run.environment, capture_output=True, timeout=12, check=True)
             declared = json.loads(summary.stdout)
+            providers = host.config["providers"]
+            aliases = {alias: (p, i) for p, names in host.aliases.items() for i, alias in enumerate(names, 1)}
             check(declared["hostKey"] == host.config["hostKey"] and
-                  declared["workers"] == len(host.aliases[name]) and
-                  declared["providers"][name]["models"] == host.config["providers"][name]["models"]
+                  declared["workers"] == len(aliases) and
+                  all(declared["providers"][p]["models"] == row["models"] for p, row in providers.items())
                   and not host.status.exists() and all(key.encode() not in summary.stdout + summary.stderr
-                  for key in (supplier, markers[name])), "Offline check failed or exposed credentials")
+                  for key in (supplier, *markers.values())), "Offline check failed or exposed credentials")
             if not run.chat_workers:
                 check(not run.workers("chat-workers") and not any(origin.calls for origin in origins.values()),
                       "Offline validation made a registration or inference")
                 proof["offlineCheck"] = True
             host.start_host(preserve=False)
-            aliases = host.aliases[name]
-            connected = host.connected(aliases)
-            ids = [connected[a] for a in aliases]
-            expected = {wid: host.config["providers"][name]["models"] for wid in ids}
+            connected = host.connected(tuple(aliases))
 
             def projected():
                 props = {r["workerId"]: r["workerProperties"] for r in run.workers("chat-workers")}
-                for i, wid in enumerate(ids, 1):
-                    fields = props.get(wid, {})
-                    if (json.loads(fields.get("chat.models", "[]")) != expected[wid] or
+                for alias, (p, ordinal) in aliases.items():
+                    fields = props.get(connected[alias], {})
+                    if (json.loads(fields.get("chat.models", "[]")) != providers[p]["models"] or
                             fields.get("llm.hostKey") != host.config["hostKey"] or
-                            (routing and fields.get("llm.source") != name) or
-                            fields.get("llm.providerId") != name or fields.get("llm.replica") != str(i)):
+                            fields.get("llm.providerId") != p or fields.get("llm.replica") != str(ordinal)):
                         return False
-                    check(host.config["providers"][name]["endpoint"] not in json.dumps(fields)
-                          and markers[name] not in json.dumps(fields), "Private Provider settings in properties")
+                    check(providers[p]["endpoint"] not in json.dumps(fields)
+                          and not any(k in json.dumps(fields) for k in markers.values()), "Private Provider settings")
                 return True
             host.wait(projected, "new capacity Properties")
-            return ids
+            return [connected[a] for a in aliases]
 
-        w1, w2 = start("left")
         if routing:
-            ids = {"left": {w1, w2}, "right": set(start("right"))}
-            check(len(set.union(*ids.values())) == len(run.workers("chat-workers")) == 4, "Source registration")
-            with client(run.url, run.consumer_key) as sdk:
-                exercise_sessions(sdk, stack, work, run, api, gate, markers, origins, ids, proof)
+            w1, w2, w5, w6 = start("left")
+            ids = {"left": {w1, w2}, "extra": {w5, w6}}
+
+            def join(expand=False):
+                if expand:
+                    right_host = hosts["right"]
+                    right_host.stop_and_observe({alias: run.chat_workers[alias] for alias in ("w3", "w4")})
+                    right_host.config["providers"]["p1"]["maxParallel"] = 3
+                    right_host.aliases["p1"] = ("w3", "w4", "w7")
+                added = set(start("right"))
+                check(ids.get("right", set()) <= added, "Reconnection changed identities")
+                ids["right"] = added
+                count = 7 if expand else 6
+                check(len(set.union(*ids.values())) == len(run.workers("chat-workers")) == count, "Provider identity")
+                return count
+
+            with client(run.url, run.consumer_key) as sdk, client(run.url, api.key) as admin:
+                exercise_sessions(sdk, admin, stack, work, run, api, gate, markers, origins, ids, coordinates, join, proof)
+            for host in hosts.values():
+                check(all(k not in host.log.read_text() for k in (supplier, *markers.values())), "Host log exposure")
             return
+        w1, w2 = start("left")
         w3, = start("right")
         check(len({w1, w2, w3}) == len(run.workers("chat-workers")) == 3, "Incorrect shared supply")
         proof["sourcesVerified"] = True
@@ -234,36 +261,37 @@ def exercise_capacity(candidate, work, run, api, gate, supplier, markers, proof)
                   "Private input or credential in logs")
 
 
-def exercise_sessions(sdk, stack, work, run, api, gate, markers, origins, ids, proof):
-    """Use the same held-stream fixture for choice, borrowing and independent byte checks."""
+def exercise_sessions(sdk, admin, stack, work, run, api, gate, markers, origins, ids, coordinates, join, proof):
+    """One channel, two Hosts and three separately authenticated origins."""
     turns = proof["turns"]
     pending = {}
-    all_ids = set.union(*ids.values())
     receipt_ids = set()
+    owner = {coordinate: name for name, coordinate in coordinates.items()}
 
-    def ready(*, both=False):
-        wanted = all_ids - {turns[k]["workerId"] for k in pending}
+    def ready():
+        wanted = set.union(*ids.values()) - {turns[k]["workerId"] for k in pending}
+
         def observed():
             pool = api.http(run.url, "/api/v1/runtime-view/worker-groups/chat-workers/pools:observe",
                             {"poolName": "chat-model-target", "sampleLimit": 16})
             available = {r["workerId"] for r in pool["samples"] if r["ready"] and not r["expiredPending"]}
-            return all(available & group for group in ids.values()) if both else wanted <= available
-        run.wait_for(observed, 8, "ready source inventory at " + proof["stage"])
+            return wanted <= available
+        run.wait_for(observed, 10, "ready Provider inventory at " + proof["stage"])
 
-    def corroborate(label, headers, model, prompt, kind, preferred):
+    def corroborate(label, headers, model, prompt, kind, preferred, privileged=False):
         wid, mid = headers["x-xa-worker-id"], headers["x-xa-message-id"]
-        actual = headers["x-xa-source"]
-        check(wid in ids[actual] and mid and mid not in receipt_ids, "Incorrect binding or duplicate execution")
-        check(headers["x-xa-selection"] == kind and headers.get("x-xa-preferred-source") == preferred,
-              f"Incorrect {kind} selection at {label}")
-        if model in run.sources:
-            check(actual in run.sources[model], "Outside allowed sources")
+        actual, = [name for name, workers in ids.items() if wid in workers]
+        check(mid and mid not in receipt_ids, "Duplicate execution")
+        check(headers["x-xa-selection"] == kind, f"Incorrect {kind} selection at {label}")
+        check(headers.get("x-xa-provider") == (coordinates[actual] if privileged else None) and
+              headers.get("x-xa-preferred-provider") == (coordinates.get(preferred) if privileged else None),
+              "Missing, disclosed or incorrect Provider details")
         if preferred:
             check((kind == "reused") == (preferred == actual), "Incorrect preference outcome")
         slot = origins[actual].calls[prompt]
         check(slot.model == model and sum(prompt in o.calls for o in origins.values()) == 1, "Upstream mismatch")
         receipt_ids.add(mid)
-        turns[label] = dict(model=model, workerId=wid, messageId=mid, source=actual, selection=kind)
+        turns[label] = dict(model=model, workerId=wid, messageId=mid, provider=coordinates[actual], selection=kind)
         return slot
 
     def finish(label, cancel=False):
@@ -278,8 +306,9 @@ def exercise_sessions(sdk, stack, work, run, api, gate, markers, origins, ids, p
         check(slot.ended.wait(5) and slot.outcome == ("closed" if cancel else "complete"), "Provider exit")
         turns[label]["outcome"] = slot.outcome
 
-    def request(label, session=None, kind="independent", preferred=None, *, model=B, hold=False, consumer=sdk):
+    def request(label, session=None, kind="independent", preferred=None, *, model=B, hold=False, consumer=None):
         proof["stage"] = label
+        consumer = consumer or admin
         prompt = markers["input"] + uuid4().hex + ("-hold" if hold else "")
         before = monotonic()
         stream = stack.enter_context(consumer.messages.create(
@@ -289,60 +318,76 @@ def exercise_sessions(sdk, stack, work, run, api, gate, markers, origins, ids, p
         start = next(events)
         check(start.type == "message_start" and start.message.model == model and any(
             e.type == "content_block_delta" and e.delta.text == "首段" for e in events), "Wrong prefix")
-        slot = corroborate(label, stream.response.headers, model, prompt, kind, preferred)
+        slot = corroborate(label, stream.response.headers, model, prompt, kind, preferred, consumer is admin)
         turns[label]["firstTextMillis"] = round((monotonic() - before) * 1000)
         pending[label] = stream, events, slot
         if not hold:
             finish(label)
-        return turns[label]["source"]
+        return owner[turns[label]["provider"]]
 
-    def parallel(prefix, model, session=None, preferred=None):
-        for i in range(3):
-            if i:
-                ready()
-            kind = ("borrowed" if i == 2 else "reused") if preferred else "independent"
-            request(prefix + str(i), session, kind, preferred, model=model, hold=True)
-        check(sum(o.active for o in origins.values()) == len(pending), "Missing overlap")
-        for i in range(3):
-            finish(prefix + str(i))
+    def channel():
+        tasks = api.http(run.url, "/api/v1/projects/chat/tasks")
+        check(len(tasks["tasks"]) == 1 and not tasks["truncated"], "Expected one inference Task")
+        return tasks["tasks"][0]["taskId"]
 
-    sid = uuid4().hex
-    guard = request("anonymous", hold=True)
+    # Keep one ordinary Pro call active so the inference Channel cannot park between observations.
+    check(request("anchor", model=A, hold=True, consumer=sdk) == "left", "Pro qualification")
+    proof["channel"] = channel()
+    proof["workers"] = join()
     ready()
-    home = request("new", sid, "initial")
-    ready(both=True)
-    second = uuid4().hex
-    other = request("second", second, "initial")
-    check(home != other, "No rotation over ready sources")
-    check(guard == other, "Expected rotation over available sources")
-    with client(run.url, api.key) as admin:
-        request("anotherCaller", sid, "initial", consumer=admin)
-    # Keep one opposite-source call open for both comparisons so an idle Channel cannot park.
+    # With the existing bucket order, three Flash calls fill host A. Only the last bucket can win.
+    for i in range(3):
+        check(request(f"fill{i}", hold=True) != "right", "Unexpected natural bucket order")
+    check((origins["left"].active, origins["extra"].active) == (2, 2), "Missing shared model occupancy")
+    sid, race = markers["session"], uuid4().hex
+    check(request("initial", sid, "initial") == "right", "Newly joined Provider was not used")
     ready()
-    parallel("natural", C)
+    check(request("slow", race, "initial", hold=True) == "right", "Wrong first binding")
+    request("peer", sid, "reused", "right", hold=True)
+    finish("fill0")
     ready()
-    parallel("affinity", B, sid, home)
+    winner = request("fast", race, "initial")
+    check(winner != "right", "Concurrent first calls need distinct origins")
+    for label in ("slow", "peer", "fill1", "fill2"):
+        finish(label)
     ready()
-    request("backHome", sid, "reused", home)
+    request("raceWinner", race, "reused", winner)
+    for i in range(10):
+        ready()
+        request(f"repeat{i}", sid, "reused", "right")
     ready()
-    finish("anonymous")
-    first = uuid4().hex
-    slow = request("slowFirst", first, "initial", hold=True)
-    ready(both=True)
-    fast = request("firstComplete", first, "initial")
-    check(slow != fast, "Expected two distinct parallel first sources")
+    second = request("isolated", sid, "initial", consumer=sdk)
+    request("switch", sid, "initial", model=A)
     ready()
-    finish("slowFirst")
-    request("winner", first, "reused", fast)
+    request("return", sid, "reused", "right", hold=True)
+    request("otherUser", sid, "reused", second, hold=True, consumer=sdk)
+    finish("return")
+    finish("otherUser")
+    ready()
+    for i in range(4):
+        request(f"parallel{i}", sid, "reused" if i < 2 else "borrowed", "right", hold=True)
+    check(len({turns[f"parallel{i}"]["workerId"] for i in range(4)}) == 4 and
+          sum(o.active for o in origins.values()) == 5, "Missing independent parallel work")
+    for i in range(4):
+        finish(f"parallel{i}")
+    ready()
+    request("backHome", sid, "reused", "right")
     cancelled = uuid4().hex
     request("stop", cancelled, "initial", hold=True)
     finish("stop", cancel=True)
     request("afterStop", cancelled, "initial")
-    request("onlyLeft", sid, model=A, hold=True)
+    finish("anchor")
+    proof["stage"] = "scale-and-reconnect"
+    proof["expandedWorkers"] = join(expand=True)
+    request("afterReconnect", model=A, hold=True, consumer=sdk)
     ready()
-    request("shared", (sid if home == "left" else second), "reused", "left", hold=True)
-    finish("shared")
-    finish("onlyLeft")
+    for i in range(3):
+        request(f"expanded{i}", sid, "reused", "right", hold=True)
+    check(origins["right"].active == 3, "Expanded replica not used by the existing session")
+    for i in range(3):
+        finish(f"expanded{i}")
+    finish("afterReconnect")
+    check(channel() == proof["channel"], "Provider change replaced the Task")
     proof["stage"] = "body-boundaries"
 
     def boundary(size):
@@ -374,9 +419,11 @@ def exercise_sessions(sdk, stack, work, run, api, gate, markers, origins, ids, p
     with ThreadPoolExecutor(max_workers=2) as pool:
         list(pool.map(boundary, (262144, 262145, 524288, 1048576, 2097152, 2097153)))
     proof["peakByProvider"] = {k: o.peak for k, o in origins.items()}
-    check(not pending and all(o.peak <= 2 and not o.active and not o.unexpected for o in origins.values())
+    check(not pending and proof["peakByProvider"] == {"left": 2, "extra": 2, "right": 3}
+          and all(not o.active and not o.unexpected for o in origins.values())
           and sum(len(o.calls) for o in origins.values()) == len(turns), "Provider capacity or unique calls")
     logs = (work / "server.log").read_text()
+    check(not any(token in logs for token in (sid, race, cancelled, *markers.values())), "Runtime log exposure")
     for row in turns.values():
         if row["outcome"] == "complete":
             line = "Messages verified messageId={messageId} model={model} workerId={workerId} upstreamStatus=200"
