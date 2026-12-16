@@ -294,6 +294,7 @@ physical effects. State and permission edge cases remain Android Host tests.
 
 - **Primary Owner:** [Frontend](../../frontend/README.md).
 - **XA LLM.** [Workspace tests](../../xa-llm/web/tests/workspace.test.ts) cover role-scoped reads,
+  Host-scoped Provider grouping, shared model membership, local filtering and navigation,
   model selection, bounded samples, missing and stale observations, and binding comparisons.
   Console tests cover the previous Chat link and login-scoped streams.
 - **Boundary:** Runtime projections, Project-scoped RPC/finite Task workbench, static API Reference, access-key login/logout and key issuance, centralized role policy and login-scoped Task observations and operations. Credit account tests cover shared-directory Mock admission, manual adjustments, original-request reconciliation, pagination and late-response isolation; browser acceptance uses Mock then real Server/Redis.

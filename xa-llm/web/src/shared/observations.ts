@@ -218,78 +218,154 @@ export function workerModels(worker: WorkerView) {
   return parseModels(worker.workerProperties["chat.models"]);
 }
 
-export function resourceGroups(
-  models: string[],
-  workers: WorkerView[],
-  affinity = false
-) {
-  const groups = new Map(models.map((id) => [id, [] as WorkerView[]]));
-  const other: WorkerView[] = [];
-  const unique = [...new Map(workers.map((row) => [row.workerId, row])).values()];
-  for (const worker of unique) {
-    const ids = workerModels(worker);
-    const declared = worker.workerProperties;
-    if (
-      affinity &&
-      !["llm.hostKey", "llm.providerId"].every(
-        (key) => typeof declared[key] === "string" && declared[key].trim()
-      )
-    ) {
-      other.push(worker);
-      continue;
-    }
-    for (const id of ids) groups.get(id)?.push(worker);
-    if (!ids.length || ids.some((id) => !groups.has(id))) other.push(worker);
-  }
-  return { groups, other, unique };
+export interface HostView {
+  hostKey: string;
+  providers: ProviderView[];
 }
 
-export function declaredSources(workers: WorkerView[]) {
-  interface Source {
-    host: string;
-    provider: string;
-    rows: WorkerView[];
-    replicas: Map<string, number>;
-    models: Set<string>;
-  }
-  const grouped = new Map<string, Source>();
-  for (const worker of new Map(workers.map((w) => [w.workerId, w])).values()) {
-    const fields = worker.workerProperties;
-    const host = fields["llm.hostKey"],
-      provider = fields["llm.providerId"],
-      ordinal = fields["llm.replica"];
-    const known =
-      typeof host === "string" &&
-      host.trim() &&
-      typeof provider === "string" &&
-      provider.trim() &&
-      typeof ordinal === "string" &&
-      /^[1-9][0-9]*$/.test(ordinal);
-    const key = known ? JSON.stringify([host, provider]) : "";
-    let source = grouped.get(key);
-    if (!source) {
-      source = {
-        host: known ? String(host) : "来源未知",
-        provider: known ? String(provider) : "",
-        rows: [],
-        replicas: new Map(),
-        models: new Set()
-      };
-      grouped.set(key, source);
+export interface ProviderView {
+  hostKey: string;
+  providerId: string;
+  workers: WorkerView[];
+  models: Set<string>;
+  replicas: Map<string, number>;
+  replicaConflict: boolean;
+  inconsistentModels: boolean;
+}
+
+export function replica(row: WorkerView) {
+  const ordinal = row.workerProperties["llm.replica"];
+  return typeof ordinal === "string" && /^[1-9][0-9]*$/.test(ordinal)
+    ? ordinal
+    : undefined;
+}
+
+// Both views use the same sample. A model membership counts once per Worker,
+// even if the Provider's other replicas declare a different set of models.
+export function resourceGroups(declared: string[], workers: WorkerView[]) {
+  const hosts = new Map<string, HostView>();
+  const providers = new Map<string, ProviderView>();
+  const byModel = new Map<
+    string,
+    {
+      workers: WorkerView[];
+      providers: Map<ProviderView, number>;
+      unassigned: WorkerView[];
+      shared: number;
     }
-    source.rows.push(worker);
-    for (const model of workerModels(worker)) source.models.add(model);
-    if (known)
-      source.replicas.set(
-        String(ordinal),
-        (source.replicas.get(String(ordinal)) ?? 0) + 1
-      );
+  >();
+  const unique = [...new Map(workers.map((row) => [row.workerId, row])).values()];
+  const unassigned: WorkerView[] = [];
+  const workerDeclarations = new Map<string, string[]>();
+  const unknownModels = new Set<string>();
+  const catalog = new Set(declared);
+  for (const worker of unique) {
+    const ids = workerModels(worker);
+    workerDeclarations.set(worker.workerId, ids);
+    const hostKey = worker.workerProperties["llm.hostKey"];
+    const providerId = worker.workerProperties["llm.providerId"];
+    if (
+      typeof hostKey !== "string" ||
+      !hostKey.trim() ||
+      typeof providerId !== "string" ||
+      !providerId.trim()
+    ) {
+      unassigned.push(worker);
+      continue;
+    }
+    const key = JSON.stringify([hostKey, providerId]);
+    let host = hosts.get(hostKey);
+    if (!host) {
+      host = { hostKey, providers: [] };
+      hosts.set(hostKey, host);
+    }
+    let provider = providers.get(key);
+    if (!provider) {
+      provider = {
+        hostKey,
+        providerId,
+        workers: [],
+        models: new Set(),
+        replicas: new Map(),
+        inconsistentModels: false,
+        replicaConflict: false
+      };
+      providers.set(key, provider);
+      host.providers.push(provider);
+    }
+    const seen = provider.models;
+    if (
+      provider.workers.length &&
+      (seen.size !== ids.length || ids.some((id) => !seen.has(id)))
+    ) {
+      provider.inconsistentModels = true;
+    }
+    provider.workers.push(worker);
+    for (const id of ids) seen.add(id);
+    const ordinal = replica(worker);
+    if (ordinal) {
+      if (provider.replicas.has(ordinal)) provider.replicaConflict = true;
+      provider.replicas.set(ordinal, (provider.replicas.get(ordinal) ?? 0) + 1);
+    }
   }
-  return Array.from(grouped, ([key, value]) => ({
-    key,
-    ...value,
-    conflict: Array.from(value.replicas.values()).some((n) => n > 1)
-  }));
+  function indexWorker(worker: WorkerView, provider?: ProviderView) {
+    const ids = workerDeclarations.get(worker.workerId)!;
+    for (const id of ids) {
+      if (!catalog.has(id)) unknownModels.add(id);
+      let group = byModel.get(id);
+      if (!group) {
+        group = { workers: [], providers: new Map(), unassigned: [], shared: 0 };
+        byModel.set(id, group);
+      }
+      group.workers.push(worker);
+      if (ids.length > 1) group.shared++;
+      if (provider)
+        group.providers.set(provider, (group.providers.get(provider) ?? 0) + 1);
+      else group.unassigned.push(worker);
+    }
+  }
+  const ordered = [...hosts.values()].sort((a, b) =>
+    a.hostKey.localeCompare(b.hostKey)
+  );
+  for (const host of ordered) {
+    host.providers.sort((a, b) => a.providerId.localeCompare(b.providerId));
+    for (const provider of host.providers) {
+      provider.workers.sort(
+        (a, b) =>
+          Number(replica(a) ?? Infinity) - Number(replica(b) ?? Infinity) ||
+          a.workerId.localeCompare(b.workerId)
+      );
+      for (const worker of provider.workers) indexWorker(worker, provider);
+    }
+  }
+  for (const worker of unassigned) indexWorker(worker);
+  return {
+    unique,
+    hosts: ordered,
+    providerCount: providers.size,
+    unassigned,
+    workerDeclarations,
+    byModel,
+    unknownModels
+  };
+}
+
+export type ResourceGroups = ReturnType<typeof resourceGroups>;
+
+export function observedCount(
+  data: Observation,
+  workers: WorkerView[],
+  axis: "network" | "scheduling"
+) {
+  const states = data[axis];
+  if (!states) return;
+  let count = 0;
+  for (const worker of workers) {
+    const state = states.get(worker.workerId)?.state;
+    if (state === undefined) return;
+    if (state === (axis === "network" ? "connected" : "recovery")) count++;
+  }
+  return count;
 }
 
 export function modelBuckets(pool: WorkerPoolObserveResponse, model: Model) {
