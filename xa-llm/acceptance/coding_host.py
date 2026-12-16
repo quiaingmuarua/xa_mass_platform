@@ -68,8 +68,10 @@ def report(**values):
 
 def serve(work, data, live):
     jar = work / "llm-worker.jar"
-    if data.get("pi"):
-        check(data["case"] == "claude-code", "Pi case")
+    if "candidateJar" in data:
+        check((data.get("pi") and data["case"] == "claude-code" and not data.get("flashOnly"))
+              or (not data.get("pi") and data["case"] == "deepseek-tools" and data.get("flashOnly")),
+              "Candidate Host scope")
         jar.write_bytes(base64.b64decode(data["archive"], validate=True))
         check(hashlib.sha256(jar.read_bytes()).hexdigest() == data["candidateJar"], "Candidate executable")
     else:

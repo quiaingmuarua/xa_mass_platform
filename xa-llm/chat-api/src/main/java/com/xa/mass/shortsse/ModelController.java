@@ -71,6 +71,10 @@ public final class ModelController {
 
     @Operation(summary = "List authorized Messages models and their exact aliases",
             description = "Declaration order. No Worker availability check. Unknown release dates use the Unix epoch.")
+    @ApiResponse(responseCode = "200", description = "Authorized model list")
+    @ApiResponse(responseCode = "400", description = "Invalid pagination",
+            content = @Content(mediaType = "application/json", schema = @Schema(implementation = DiscoveryError.class)))
+    @ApiResponse(responseCode = "403", description = "Chat access denied", content = @Content(mediaType = "application/json", schema = @Schema(ref = "#/components/schemas/ApiErrorResponse")))
     @GetMapping("/v1/models")
     public ModelPage models(@Parameter(hidden = true) TaskCaller caller, HttpServletRequest request,
                             HttpServletResponse response, @RequestParam(defaultValue = "20") int limit,
@@ -103,6 +107,14 @@ public final class ModelController {
     private static int cursor(List<ModelInfo> entries, String id) {
         for (int i = 0; i < entries.size(); i++) if (id.equals(entries.get(i).id())) return i;
         throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+    }
+
+    public record DiscoveryError(String type, Map<String, String> error) {}
+
+    @ExceptionHandler({ResponseStatusException.class, org.springframework.web.method.annotation.MethodArgumentTypeMismatchException.class})
+    @ResponseStatus(HttpStatus.BAD_REQUEST)
+    DiscoveryError invalidPage() {
+        return new DiscoveryError("error", Map.of("type", "invalid_request_error", "message", "Invalid model pagination"));
     }
 
     @Operation(summary = "Inspect the active XA LLM resource declaration",

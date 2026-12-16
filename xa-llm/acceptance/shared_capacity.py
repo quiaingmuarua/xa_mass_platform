@@ -306,14 +306,18 @@ def exercise_sessions(sdk, admin, stack, work, run, api, gate, markers, origins,
         check(slot.ended.wait(5) and slot.outcome == ("closed" if cancel else "complete"), "Provider exit")
         turns[label]["outcome"] = slot.outcome
 
-    def request(label, session=None, kind="independent", preferred=None, *, model=B, hold=False, consumer=None):
+    def request(label, session=None, kind="independent", preferred=None, *, model=B, hold=False, consumer=None,
+                alias=None):
         proof["stage"] = label
         consumer = consumer or admin
         prompt = markers["input"] + uuid4().hex + ("-hold" if hold else "")
         before = monotonic()
         stream = stack.enter_context(consumer.messages.create(
-            model=model, messages=[dict(role="user", content=prompt)], max_tokens=32, stream=True,
+            model=alias or model, messages=[dict(role="user", content=prompt)], max_tokens=32, stream=True,
             extra_headers={"X-XA-Session-Id": session} if session else {}))
+        headers = stream.response.headers
+        check(headers.get("x-xa-requested-model") == alias and
+              headers.get("x-xa-resolved-model") == (model if alias else None), "Incorrect alias diagnostics")
         events = iter(stream)
         start = next(events)
         check(start.type == "message_start" and start.message.model == model and any(
@@ -330,6 +334,12 @@ def exercise_sessions(sdk, admin, stack, work, run, api, gate, markers, origins,
         check(len(tasks["tasks"]) == 1 and not tasks["truncated"], "Expected one inference Task")
         return tasks["tasks"][0]["taskId"]
 
+    alias, = run.aliases[B]
+    listing = sdk.models.list(limit=1000)
+    check([m.id for m in listing.data] == [A, B, alias] and B in listing.data[-1].display_name
+          and not listing.has_more, "Incorrect gateway discovery")
+    check(not api.http(run.url, "/api/v1/projects/chat/tasks")["tasks"], "Discovery activated inference")
+    proof["discovery"] = [m.id for m in listing.data]
     # Keep one ordinary Pro call active so the inference Channel cannot park between observations.
     check(request("anchor", model=A, hold=True, consumer=sdk) == "left", "Pro qualification")
     proof["channel"] = channel()
@@ -341,7 +351,7 @@ def exercise_sessions(sdk, admin, stack, work, run, api, gate, markers, origins,
     proof["workers"] = join()
     ready()
     sid, race = markers["session"], uuid4().hex
-    check(request("initial", sid, "initial") == "right", "Newly joined Provider was not used")
+    check(request("initial", sid, "initial", alias=alias) == "right", "Newly joined Provider was not used")
     ready()
     check(request("slow", race, "initial", hold=True) == "right", "Wrong first binding")
     request("peer", sid, "reused", "right", hold=True)
@@ -394,7 +404,8 @@ def exercise_sessions(sdk, admin, stack, work, run, api, gate, markers, origins,
     def boundary(size):
         label = str(size)
         prompt = markers["input"] + uuid4().hex
-        body = dict(model=A, max_tokens=32, system="", tools=[dict(name="read", input_schema=dict(type="object"))],
+        name = alias if size == 1048576 else A
+        body = dict(model=name, max_tokens=32, system="", tools=[dict(name="read", input_schema=dict(type="object"))],
                     messages=[dict(role="user", content="历史🙋"), dict(role="assistant", content="你好"),
                               dict(role="user", content=prompt)])
         def encode():
@@ -412,8 +423,10 @@ def exercise_sessions(sdk, admin, stack, work, run, api, gate, markers, origins,
                   == "request_too_large", "Oversize request admitted or rejected by wrong boundary")
         else:
             check(code == 200 and json.loads(data)["stop_reason"] == "end_turn", f"HTTP {code} at {size}")
-            slot = corroborate(label, headers, A, prompt, "independent", None)
-            check(slot.digest == sha256(raw).digest() and slot.ended.wait(3) and slot.outcome == "complete",
+            resolved = B if name == alias else A
+            slot = corroborate(label, headers, resolved, prompt, "independent", None)
+            body["model"] = resolved
+            check(slot.digest == sha256(encode()).digest() and slot.ended.wait(3) and slot.outcome == "complete",
                   "Long input changed in transit")
             turns[label]["outcome"] = slot.outcome
     from concurrent.futures import ThreadPoolExecutor
