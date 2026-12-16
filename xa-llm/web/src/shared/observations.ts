@@ -39,6 +39,7 @@ export const configurationSchema = z
       .array(
         z.strictObject({
           modelId: name,
+          aliases: z.array(name).optional(),
           queryFunction: name,
           target: z.record(name, z.array(name).min(1)),
           allowed: z.boolean(),

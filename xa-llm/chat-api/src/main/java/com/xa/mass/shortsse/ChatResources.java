@@ -13,9 +13,9 @@ public record ChatResources(String projectId, String workerGroupId, String event
                             int maxActiveSessions, int maxRequestBytes, int maxInflightInputBytes,
                             long executionLeaseMillis, List<Model> models, String channelId) {
     public static final String DEFAULT_CHANNEL = "project-rpc-llm-inference";
-    public record Declaration(String id, List<String> allowedUserIds, boolean codingOnly) {}
+    public record Declaration(String id, List<String> allowedUserIds, boolean codingOnly, List<String> aliases) {}
     public record Model(String modelId, String queryFunction, Map<String, List<String>> target,
-                        Set<String> allowedUserIds, boolean codingOnly) {
+                        Set<String> allowedUserIds, boolean codingOnly, List<String> aliases) {
         // Every Messages request uses ready stock. A session can only add a preference.
         WorkerQuery selector(ProviderAffinity.Provider preferred) {
             var order = preferred == null ? Map.of("random", true)
@@ -48,14 +48,21 @@ public record ChatResources(String projectId, String workerGroupId, String event
         if (declarations == null || declarations.isEmpty()) throw new IllegalArgumentException("Declare LLM models");
         var ids = new java.util.HashSet<String>();
         var models = declarations.stream().map(d -> {
-            if (d == null || d.id() == null || !d.id().matches("(?=.{1,128}$)(?![.]{1,2}(?:/|$))[a-zA-Z0-9_.-]+(?:/(?![.]{1,2}(?:/|$))[a-zA-Z0-9_.-]+)*") || !ids.add(d.id()))
+            if (d == null || !validName(d.id()) || !ids.add(d.id()))
                 throw new IllegalArgumentException("Invalid or duplicate model ID");
+            var aliases = d.aliases() == null ? List.<String>of() : d.aliases();
+            for (String alias : aliases) {
+                if (!validName(alias) || !ids.add(alias))
+                    throw new IllegalArgumentException("Invalid or duplicate model alias");
+            }
             var allowed = d.allowedUserIds() == null ? null :
                     d.allowedUserIds().stream().map(TaskUserId::normalize)
                             .collect(java.util.stream.Collectors.toUnmodifiableSet());
-            return new Model(d.id(), "worker.chat.model", Map.of("model", List.of(d.id())), allowed, d.codingOnly());
+            return new Model(d.id(), "worker.chat.model", Map.of("model", List.of(d.id())), allowed, d.codingOnly(),
+                    List.copyOf(aliases));
         }).toList();
-        if (!ids.contains(defaultModel)) throw new IllegalArgumentException("Default model must be declared");
+        if (models.stream().noneMatch(m -> m.modelId().equals(defaultModel)))
+            throw new IllegalArgumentException("Default model must be declared");
         var resources = new ChatResources(ChatChannel.PROJECT, ChatChannel.GROUP, ChatChannel.EVENT,
                 defaultModel, "chat-model-target", candidateCount, maxActiveSessions, maxRequestBytes, maxInflightInputBytes,
                 executionLeaseMillis, models, channelId);
@@ -63,6 +70,10 @@ public record ChatResources(String projectId, String workerGroupId, String event
         return resources;
     }
 
+
+    private static boolean validName(String id) {
+        return id != null && id.length() <= 128 && id.matches("(?![.]{1,2}(?:/|$))[a-zA-Z0-9_.-]+(?:/(?![.]{1,2}(?:/|$))[a-zA-Z0-9_.-]+)*");
+    }
 
     List<RefillTarget> refill() {
         return List.of(RefillTarget.parse(Map.of("poolName", poolName, "target", Map.of(), "count", candidateCount)));

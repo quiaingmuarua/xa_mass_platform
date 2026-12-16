@@ -17,7 +17,7 @@ class CodingSessionTest {
     private static final ProviderAffinity.Provider B = new ProviderAffinity.Provider("host-b", "p");
 
     private static ChatResources.Model model(String id) {
-        return ChatResources.declare(id, List.of(new ChatResources.Declaration(id, null, false)),
+        return ChatResources.declare(id, List.of(new ChatResources.Declaration(id, null, false, null)),
                 32, 64, 60000).models().getFirst();
     }
     @Test void onlyTheCompleteWorkerDeclarationEnablesAffinity() {

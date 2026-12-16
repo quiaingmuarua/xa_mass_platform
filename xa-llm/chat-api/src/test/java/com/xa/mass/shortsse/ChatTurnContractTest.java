@@ -55,7 +55,7 @@ class ChatTurnContractTest {
 
     @Test void receiptAloneCannotEstablishProviderAffinity() throws Exception {
         var cache = new ProviderAffinity(true, System::nanoTime);
-        var model = ChatResources.declare("x", List.of(new ChatResources.Declaration("x", null, false)), 32, 64, 60000).models().getFirst();
+        var model = ChatResources.declare("x", List.of(new ChatResources.Declaration("x", null, false, null)), 32, 64, 60000).models().getFirst();
         var mapper = new tools.jackson.databind.ObjectMapper();
         var request = new org.springframework.mock.web.MockHttpServletRequest();
         request.addHeader("X-XA-Session-Id", "session");
@@ -102,18 +102,18 @@ class ChatTurnContractTest {
 
     @Test void qualifiedNamesAreOpaqueModelIds() {
         String id = "google/models/gemini-flash-latest";
-        var resources = ChatResources.declare(id, List.of(new ChatResources.Declaration(id, null, false)), 32, 64, 60000);
+        var resources = ChatResources.declare(id, List.of(new ChatResources.Declaration(id, null, false, null)), 32, 64, 60000);
         assertThat(resources.models().getFirst().target()).isEqualTo(Map.of("model", List.of(id)));
         for (String bad : List.of("/x", "x/", "x//y", "x/.", "../x", ".", "a/../b", "x?y",
                 "x#y", "x\ny", "x\\y", "a".repeat(129))) {
-            assertThatThrownBy(() -> ChatResources.declare(bad, List.of(new ChatResources.Declaration(bad, null, false)), 32, 64, 60000))
+            assertThatThrownBy(() -> ChatResources.declare(bad, List.of(new ChatResources.Declaration(bad, null, false, null)), 32, 64, 60000))
                     .isInstanceOf(IllegalArgumentException.class);
         }
     }
 
     @Test void catalogAndSelectionComeFromOneDeclaration() {
-        var models = List.of(new ChatResources.Declaration("remote", null, false),
-                new ChatResources.Declaration("local", null, false));
+        var models = List.of(new ChatResources.Declaration("remote", null, false, null),
+                new ChatResources.Declaration("local", null, false, null));
         var resources = ChatResources.declare("local", models, 32, 64, 60000);
         var channel = new ChatChannel(null, new ChatScenarioConfiguration(resources).chatProject(), resources, false);
         var controller = new ModelController(channel);
@@ -130,15 +130,68 @@ class ChatTurnContractTest {
         assertThatThrownBy(() -> ChatResources.declare("unknown", models, 32, 64, 60000)).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> ChatResources.declare("local", List.of(models.getLast(), models.getLast()), 32, 64, 60000))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> ChatResources.declare("local", List.of(new ChatResources.Declaration("local", List.of("!"), false)), 32, 64, 60000))
+        assertThatThrownBy(() -> ChatResources.declare("local", List.of(new ChatResources.Declaration("local", List.of("!"), false, null)), 32, 64, 60000))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
+    @Test void discoveryAndAliasShareAdmissionWithoutPreparingATask() {
+        var declarations = List.of(new ChatResources.Declaration("real", null, false, List.of("desktop", "alt")),
+                new ChatResources.Declaration("secret", List.of(), false, List.of("hidden")),
+                new ChatResources.Declaration("coding", null, true, List.of("coding-client")));
+        var resources = ChatResources.declare("real", declarations, 32, 64, 60000);
+        var channel = new ChatChannel(null, new ChatScenarioConfiguration(resources).chatProject(), resources, false);
+        var catalog = new ModelController(channel);
+        var user = caller("1000", List.of("chat.use"), List.of("chat"));
+        var request = new org.springframework.mock.web.MockHttpServletRequest();
+        var response = new org.springframework.mock.web.MockHttpServletResponse();
+        assertThat(channel.model("desktop")).isSameAs(channel.model("real"));
+        assertThat(channel.model("Desktop")).isNull();
+        assertThat(catalog.catalog(user).aliases()).doesNotContainKey("secret");
+        var page = catalog.models(user, request, response, 2, null, null);
+        assertThat(page.data()).extracting(ModelController.ModelInfo::id).containsExactly("real", "desktop");
+        assertThat(page.hasMore()).isTrue();
+        assertThat(response.getHeader("Cache-Control")).isEqualTo("no-store");
+        assertThat(catalog.models(user, request, response, 1000, page.lastId(), null).lastId()).isEqualTo("alt");
+        assertThat(catalog.models(user, request, response, 1, null, "alt").firstId()).isEqualTo("desktop");
+        assertThatThrownBy(() -> catalog.models(user, request, response, 10, "hidden", null))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
+        request.addHeader("User-Agent", "claude-cli/1");
+        request.addHeader("x-claude-code-session-id", "demo");
+        assertThat(catalog.models(user, request, response, 1000, null, null).lastId()).isEqualTo("coding-client");
+        for (String bad : List.of("real", "desktop", "secret", "bad name", "prefix/*", "x/../y"))
+            assertThatThrownBy(() -> ChatResources.declare("real", List.of(declarations.getFirst(),
+                    new ChatResources.Declaration("secret", null, false, List.of(bad))), 32, 64, 60000))
+                    .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test void aliasRewritesOnlyTheTopLevelTokenAndAccountsForActualUtf8Bytes() throws Exception {
+        var resources = ChatResources.declare("real", List.of(new ChatResources.Declaration("real", null, false,
+                List.of("a"))), 32, 64, 60000);
+        var channel = new ChatChannel(null, new ChatScenarioConfiguration(resources).chatProject(), resources, false);
+        var endpoint = new MessagesController(channel, null, new tools.jackson.databind.ObjectMapper());
+        String prefix = "{ \"messages\": [ {\"model\":\"a\", \"text\":\"😀中文\"} ], \"mo\\u0064el\" : ";
+        String suffix = " , \"max_tokens\":4 }";
+        for (String token : List.of("\"a\"", "\"\\u0061\"")) {
+            String json = prefix + token + suffix;
+            byte[] bytes = json.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            var req = new org.springframework.mock.web.MockHttpServletRequest();
+            req.setContent(bytes);
+            var inputs = new MessageInputs(bytes.length + 3, bytes.length + 3);
+            try (var a = inputs.new Admission()) {
+                a.read(req);
+                assertThat(endpoint.resolveBody(json, bytes.length, "real", a)).isEqualTo(prefix + "\"real\"" + suffix);
+            }
+            var next = new org.springframework.mock.web.MockHttpServletRequest();
+            next.setContent(new byte[bytes.length + 3]);
+            try (var a = inputs.new Admission()) { assertThat(a.read(next)).hasSize(bytes.length + 3); }
+        }
+    }
+
     @Test void restrictedModelsAreEnforcedBeforeChannelPreparationIncludingForAdmins() throws Exception {
-        var declarations = List.of(new ChatResources.Declaration("public", null, false),
-                new ChatResources.Declaration("closed", List.of(), false),
-                new ChatResources.Declaration("personal", List.of("1000"), false),
-                new ChatResources.Declaration("coding", List.of("1000"), true));
+        var declarations = List.of(new ChatResources.Declaration("public", null, false, null),
+                new ChatResources.Declaration("closed", List.of(), false, null),
+                new ChatResources.Declaration("personal", List.of("1000"), false, null),
+                new ChatResources.Declaration("coding", List.of("1000"), true, null));
         var resources = ChatResources.declare("public", declarations, 32, 64, 60000);
         var channel = new ChatChannel(null, new ChatScenarioConfiguration(resources).chatProject(), resources, false);
         var catalog = new ModelController(channel);

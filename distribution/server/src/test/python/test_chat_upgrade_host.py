@@ -336,6 +336,19 @@ class ChatUpgradeTest(unittest.TestCase):
                          **{"candidate-count": 256, "channel-id": config["channelId"]}))
         dimensions = updated["worker-assembly"]["target-pools"]["pools"]["chat-model-target"]["dimensions"]
         self.assertEqual([d["property-key"] for d in dimensions], ["chat.models", "llm.hostKey", "llm.providerId"])
+        installed = bundle.read_json(paths.deployment_json)
+        rows = [{"id": m["id"], "aliases": []} for m in updated["scenarios"]["llm"]["models"]]
+        for bad in ([rows[0]["id"]], ["duplicate", "duplicate"], ["a/../b"], "*"):
+            rows[-1]["aliases"] = bad
+            bundle.write_json(args.llm_config, dict(models=rows))
+            with self.assertRaises(ValueError):
+                mod.llm_overlay(paths, installed, args.llm_config)
+        rows[-1]["aliases"] = ["claude-sonnet-5"]
+        bundle.write_json(args.llm_config, dict(models=rows))
+        text, summary = mod.llm_overlay(paths, installed, args.llm_config)
+        self.assertEqual(summary["aliasCount"], 1)
+        updated["scenarios"]["llm"]["models"][-1]["aliases"] = ["claude-sonnet-5"]
+        self.assertEqual(json.loads(text.split("=", 1)[1].strip().strip("'"))["xa"]["mass"], updated)
         args.backup_dir = Path(result["backupDirectory"])
         mod.cmd_rollback(paths, args)
         self.assertEqual(env.read_text(), original)

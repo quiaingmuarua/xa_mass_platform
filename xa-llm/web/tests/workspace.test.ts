@@ -27,7 +27,12 @@ vi.mock(import("@/llm/shared/observations"), async (importOriginal) => ({
 
 const group = "chat-workers";
 const models = ["small", "large"];
-const catalog = { models, playgroundModels: models, defaultModel: "small" };
+const catalog = {
+  models,
+  playgroundModels: models,
+  defaultModel: "small",
+  aliases: { small: ["claude-sonnet-5"] }
+};
 const config: Configuration = {
   projectId: "chat",
   workerGroupId: group,
@@ -513,6 +518,10 @@ it("limits consumers to catalog and Chat, retaining a live stream and draft whil
   expect(router.currentRoute.value.fullPath).toBe("/llm");
   expect(host.querySelectorAll("nav a")).toHaveLength(2);
   expect(host.querySelector(".providers, .host-tabs, .editor")).toBeNull();
+  expect(host.querySelector(".catalog .aliases")?.textContent).toContain(
+    "claude-sonnet-5"
+  );
+  expect(host.querySelectorAll(".catalog tbody tr")).toHaveLength(models.length);
   session.current.value.draft = "测试";
   host.querySelectorAll<HTMLButtonElement>(".primary-action")[1].click();
   await vi.waitFor(() => expect(router.currentRoute.value.query.view).toBe("chat"));

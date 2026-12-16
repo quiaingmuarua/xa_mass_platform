@@ -15,18 +15,25 @@ final class ChatChannel {
     final ChatResources resources;
     final boolean providerAffinity;
     final TaskCaller service;
+    private final Map<String, ChatResources.Model> byName;
     private String taskId;
 
     ChatChannel(TaskRpcPreparationService preparations, ProjectDefinition definition, ChatResources resources,
                 boolean providerAffinity) {
         this.providerAffinity = providerAffinity;
+        var index = new java.util.LinkedHashMap<String, ChatResources.Model>();
+        for (var model : resources.models()) {
+            index.put(model.modelId(), model);
+            for (String alias : model.aliases()) index.put(alias, model);
+        }
+        byName = Map.copyOf(index);
         this.preparations = preparations;
         this.resources = resources;
         service = TaskCaller.forProjectService(definition);
     }
 
     ChatResources.Model model(String id) {
-        return resources.models().stream().filter(m -> m.modelId().equals(id)).findFirst().orElse(null);
+        return byName.get(id);
     }
 
     synchronized String taskId() {
