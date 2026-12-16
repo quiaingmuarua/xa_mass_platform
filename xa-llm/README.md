@@ -392,7 +392,8 @@ may supply `X-XA-Session-Id` and Playground generates one per conversation.
 This local header stays at the Runtime and cannot satisfy coding-only access.
 Without a session, selection rotates among ready allowed sources independently.
 
-The first verified success flushed to the consumer wins. A competing success,
+The first verified success flushed to the consumer with a nonempty Messages
+stop reason wins. A competing success,
 borrowed execution or cancellation cannot move the preference. Reuse any
 ready Worker at that source or borrow another eligible source in one take.
 Requests always carry their own history. The Runtime keeps up to 4096

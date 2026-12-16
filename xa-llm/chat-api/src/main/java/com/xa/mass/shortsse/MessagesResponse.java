@@ -15,6 +15,7 @@ final class MessagesResponse {
     private final StringBuilder buffer = new StringBuilder();
     private int status;
     private boolean started, delta, stopped, failed, afterCr;
+    private boolean nativeStart, reason;
     private String lastEvent;
 
     MessagesResponse(HttpServletResponse response, ObjectMapper mapper) {
@@ -80,7 +81,7 @@ final class MessagesResponse {
                 if (failed) error(502);
                 else {
                     send(lastEvent);
-                    selection.delivered(source);
+                    if (nativeStart && reason) selection.delivered(source);
                 }
             } else {
                 String json = buffer.toString();
@@ -90,7 +91,7 @@ final class MessagesResponse {
                     throw new InvalidResponse();
                 response.setContentType("application/json");
                 send(json);
-                selection.delivered(source);
+                if (hasStopReason(message)) selection.delivered(source);
             }
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
@@ -100,6 +101,12 @@ final class MessagesResponse {
             session.writerExited();
             session.failed("writer_closed");
         }
+    }
+
+    // Keep forwarding compatible Messages, but never learn a preference from a bare terminal record.
+    private static boolean hasStopReason(JsonNode node) {
+        var stop = node.path("stop_reason");
+        return stop.isString() && !stop.asString().isBlank();
     }
 
     // HTTP read boundaries, worker frames and SSE records need not coincide.
@@ -136,8 +143,13 @@ final class MessagesResponse {
         if ("message_start".equals(type)) {
             if (started) throw new InvalidResponse();
             started = true;
+            var message = payload.path("message");
+            nativeStart = "message".equals(message.path("type").asString("")) && message.path("content").isArray();
         } else if (!started && !"ping".equals(type)) throw new InvalidResponse();
-        if ("message_delta".equals(type)) delta = true;
+        if ("message_delta".equals(type)) {
+            delta = true;
+            reason |= hasStopReason(payload.path("delta"));
+        }
         if ("message_stop".equals(type)) {
             if (!delta) throw new InvalidResponse();
             stopped = true;

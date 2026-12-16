@@ -33,6 +33,7 @@ class TargetOrderTest {
         stock("[[\"X\",\"Y\"],\"b\"]", "b1", "b2", "b3");
         stock("[[\"X\"],\"c\"]", "c");
         stock("[[\"Z\"],\"a\"]", "z");
+        stock("[[\"X\"],null]", "missing");
         var rotate = input(Map.of("dimension", "region"));
         assertEquals(rotate, function.normalizeInput("g", rotate));
         assertEquals("a1", function.apply("g", Map.of("i", rotate)).get("i").workerId());
@@ -46,7 +47,7 @@ class TargetOrderTest {
         assertEquals("b3", function.apply("g", Map.of("m", prefer)).get("m").workerId());
         assertEquals("a3", function.apply("g", Map.of("n", prefer)).get("n").workerId());
         assertTrue(function.apply("g", Map.of("o", prefer)).isEmpty());
-        assertEquals(2, pool.summarize("g").totalEntries());
+        assertEquals(3, pool.summarize("g").totalEntries());
     }
 
     @Test void competingOrdersTakeOneGenerationAndDropItsSharedReferences() throws Exception {
