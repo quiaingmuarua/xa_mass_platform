@@ -95,7 +95,14 @@ export default defineConfig(({ mode }) => {
         "@/llm": fileURLToPath(new URL("../xa-llm/web/src", import.meta.url)),
         "@": fileURLToPath(new URL("./src", import.meta.url))
       },
-      dedupe: ["vue", "vue-router", "zod", "@element-plus/icons-vue", "vitest"]
+      dedupe: [
+        "vue",
+        "vue-router",
+        "zod",
+        "element-plus",
+        "@element-plus/icons-vue",
+        "vitest"
+      ]
     },
     server: {
       host: "127.0.0.1",

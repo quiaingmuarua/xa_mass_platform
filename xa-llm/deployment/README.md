@@ -139,6 +139,14 @@ send one request per declared model, then compare Worker IDs and provider metric
 
 ## Existing Basic Hosts
 
+For a 4.23 installation changing the shared inventory target, follow the
+[4.24 cutover](../../distribution/server/RELEASE-4.24.md#upgrade-from-423).
+Set `xa.mass.scenarios.llm.channel-id` once per deployment when a new Task
+declaration is required. Keep it stable across catalog and Provider changes.
+It defaults to `project-rpc-llm-inference`. A custom ID uses the prefix
+`project-rpc-llm-` and 1–48 lowercase ASCII letters, digits or hyphens,
+starting with a letter or digit. Preserve the previous idle Task for rollback.
+
 Use the [4.23 upgrade](../../distribution/server/RELEASE-4.23.md#upgrade-from-422) for existing 4.22 Basic deployments. Keep the Basic Group out of provider_group.
 Give each additional trusted Host a separate Basic login. Keep a private
 `gatewayCredentialFile` containing keyId and secret next to its worker.json.

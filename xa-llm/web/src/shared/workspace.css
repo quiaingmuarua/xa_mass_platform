@@ -41,8 +41,6 @@
 .llm-inline,
 .llm-button,
 .llm-warning,
-.llm-toggle,
-.llm .model-name,
 .llm-metrics > div {
   display: flex;
   align-items: center;
@@ -73,9 +71,7 @@
   border-color: var(--rv-primary);
   font-weight: 650;
 }
-.llm
-  :is(.llm-tools, .llm-button, .llm-inline, .llm-warning, .llm-tabs, .llm-toggle)
-  svg {
+.llm :is(.llm-tools, .llm-button, .llm-inline, .llm-warning, .llm-tabs) svg {
   width: 16px;
   height: 16px;
   flex-shrink: 0;
@@ -90,7 +86,6 @@
 .llm-muted,
 .llm-foot,
 .llm small,
-.llm-columns,
 .llm dt {
   font-size: 13px;
   color: var(--rv-text-secondary);
@@ -98,7 +93,7 @@
 .llm .llm-tools {
   gap: 16px;
 }
-.llm :is(.llm-button, .llm-toggle, .llm-text) {
+.llm :is(.llm-button, .llm-text) {
   cursor: pointer;
   border: none;
   background: none;
@@ -210,79 +205,100 @@
   margin-left: auto;
   white-space: nowrap;
 }
-.llm .model-grid {
-  display: grid;
-  align-items: center;
-  grid-template-columns: minmax(0, 2fr) 1fr 0.8fr 0.8fr 145px;
-  gap: 12px;
-  padding: 0 22px;
-}
-.llm .consumer .model-grid {
-  grid-template-columns: 1fr auto;
-}
-.llm .model-grid > :last-child {
-  justify-self: end;
-}
-.llm .llm-columns,
 .llm-table th {
   height: 44px;
   background: color-mix(in srgb, var(--rv-bg) 74%, var(--rv-surface));
   font-weight: 500;
 }
-.llm .model-row {
-  min-height: 72px;
-}
-.llm-models article,
-.llm .model-detail,
 .llm .llm-foot {
   border-top: 1px solid var(--rv-border);
 }
-.llm .model-name {
-  min-width: 0;
-  overflow-wrap: anywhere;
-  gap: 10px;
-}
-.llm .model-name strong {
-  font-size: 15px;
-  font-weight: 650;
-}
-.llm .model-name .llm-badge {
-  margin-left: 8px;
-  vertical-align: middle;
-}
-.llm .llm-toggle {
-  justify-content: center;
-  width: 26px;
-  height: 26px;
-  flex-shrink: 0;
-  border-radius: 6px;
-  color: var(--rv-text-secondary);
-}
-.llm .llm-toggle:hover {
-  color: var(--rv-primary);
-  background: var(--rv-primary-soft);
-}
-.llm-dot {
-  display: inline-block;
-  margin-right: 7px;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--rv-success);
-  vertical-align: middle;
-}
-.llm .model-detail {
-  margin: 0 18px 18px;
-  border: 1px solid var(--rv-border);
-  border-radius: 10px;
-  overflow: hidden;
-}
-.llm .model-detail a.llm-inline {
-  padding: 12px 16px;
-  justify-content: flex-end;
+.llm .resource-table {
+  width: 100%;
+  border-spacing: 0;
   font-size: 13px;
-  border-top: 1px solid var(--rv-border);
+  text-align: left;
 }
+.resource-table :is(th, td) {
+  padding: 10px 14px;
+  border-top: 1px solid var(--rv-border);
+  overflow-wrap: anywhere;
+}
+.resource-table :is(th, td):first-child {
+  padding-left: 18px;
+}
+.resource-table th {
+  color: var(--rv-text-secondary);
+  font-weight: 500;
+  background: var(--rv-bg);
+  white-space: nowrap;
+}
+.resource-table strong {
+  font-size: 14px;
+  font-weight: 600;
+}
+.resource-table tbody tr:hover {
+  background: color-mix(in srgb, var(--rv-primary-soft) 25%, var(--rv-surface));
+}
+.resource-table :is(th, td):last-child {
+  text-align: right;
+  padding-right: 18px;
+  white-space: nowrap;
+}
+.resource-table .actions button {
+  border: none;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: none;
+  color: var(--rv-primary);
+  font: inherit;
+  padding: 5px 0;
+  vertical-align: middle;
+}
+.resource-table .actions button:hover {
+  text-decoration: underline;
+}
+.resource-table .actions .danger {
+  color: var(--el-color-danger);
+}
+.resource-table .actions svg {
+  width: 15px;
+  height: 15px;
+}
+.resource-table .actions button + button {
+  margin-left: 16px;
+}
+@media (max-width: 920px) {
+  .resource-table thead {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  .llm .resource-table,
+  .resource-table tbody {
+    display: block;
+  }
+  .resource-table tr {
+    display: grid;
+    gap: 6px 10px;
+    padding: 12px 16px;
+    align-items: center;
+    border-top: 1px solid var(--rv-border);
+  }
+  .llm .resource-table tr td {
+    padding: 0;
+    min-width: 0;
+    border: none;
+  }
+  .resource-table .actions button + button {
+    margin-left: 10px;
+  }
+}
+
 .llm .llm-scroll {
   overflow-x: auto;
 }
@@ -386,16 +402,8 @@
   font-size: 13px;
 }
 @media (max-width: 1080px) {
-  .llm .model-grid {
-    grid-template-columns: minmax(0, 2fr) 1fr 0.75fr 0.75fr auto;
-    gap: 8px;
-    padding: 0 16px;
-  }
   .llm .llm-tools {
     gap: 10px;
-  }
-  .llm .model-detail {
-    margin: 0 12px 12px;
   }
   .llm-metrics > div {
     padding: 0 16px;
@@ -430,33 +438,6 @@
     padding: 16px;
     gap: 14px;
   }
-  .llm .llm-columns {
-    display: none;
-  }
-  .llm .model-row {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    padding: 16px;
-    gap: 14px 8px;
-  }
-  .llm .model-name {
-    grid-column: 1 / -1;
-    grid-row: 1;
-    padding-right: 135px;
-    gap: 4px;
-  }
-  .llm .model-row .llm-tools {
-    grid-column: 1 / -1;
-    grid-row: 1;
-  }
-  .llm .model-stat {
-    grid-row: 2;
-  }
-  .llm .model-stat::before {
-    content: attr(data-label);
-    margin-right: 8px;
-    font-size: 12px;
-    color: var(--rv-text-secondary);
-  }
   .llm-table :is(td, th) {
     padding: 10px;
   }
@@ -483,26 +464,11 @@
     gap: 4px;
     height: 44px;
   }
-  .llm .llm-tabs svg,
-  .llm .model-row .llm-text,
-  .llm .model-row .llm-button svg {
+  .llm .llm-tabs svg {
     display: none;
   }
   .llm h1 {
     font-size: 18px;
-  }
-  .llm .model-name {
-    padding-right: 62px;
-  }
-  .llm .model-name strong {
-    font-size: 14px;
-  }
-  .llm .model-name .llm-badge {
-    margin: 2px 0 2px 6px;
-  }
-  .llm .model-row {
-    padding: 12px;
-    gap: 10px;
   }
   .llm .llm-metrics span {
     font-size: 12px;

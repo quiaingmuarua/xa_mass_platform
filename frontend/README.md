@@ -410,8 +410,8 @@ late preparation/call responses stay attached to their original operation.
 requires `chat.use` and Project `chat`. The [application](../xa-llm/README.md#console-workspace)
 owns the horizontal navigation and all four views. The default resource view
 shows consumers their model catalog and permitted Playground links. Users with
-`runtime.view` start with the observed Host and Provider groups and can switch
-to the model catalog, scheduling and configuration views. Restricted deep links
+`runtime.view` also see the filterable Provider table with channel counts above
+the catalog, plus the scheduling and configuration views. Restricted deep links
 return consumers to the catalog without loading management data. The Console
 owns routing, login and logout.
 

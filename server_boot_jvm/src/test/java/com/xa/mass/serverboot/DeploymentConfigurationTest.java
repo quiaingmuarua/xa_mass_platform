@@ -15,6 +15,7 @@ import java.time.Duration;
 import com.xa.mass.server.worker.endpoint.WorkerEndpointDirectory;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -50,8 +51,22 @@ class DeploymentConfigurationTest {
     @Test void bindsIndependentLlmSessionQuota() {
         var runner = configuration("preview", Map.of("XA_MASS_REDIS_SCOPE", "test_llm_config"))
                 .withUserConfiguration(LlmSettings.class);
-        runner.run(ctx -> assertThat(ctx.getBean(com.xa.mass.shortsse.ChatResources.class).maxActiveSessions()).isEqualTo(64));
+        runner.run(ctx -> {
+            var config = ctx.getBean(com.xa.mass.shortsse.ChatResources.class);
+            assertThat(config.maxActiveSessions()).isEqualTo(64);
+            assertThat(config.channelId()).isEqualTo("project-rpc-llm-inference");
+        });
         String prefix = "xa.mass.scenarios.llm.";
+        runner.withPropertyValues(prefix + "channel-id=project-rpc-llm-staging",
+                prefix + "candidate-count=256").run(ctx -> {
+            var config = ctx.getBean(com.xa.mass.shortsse.ChatResources.class);
+            assertThat(config.channelId()).isEqualTo("project-rpc-llm-staging");
+            assertThat(config.candidateCount()).isEqualTo(256);
+            assertThat(config.maxActiveSessions()).isEqualTo(64);
+        });
+        for (String id : List.of("other-task", "project-rpc-llm-", "project-rpc-llm-x/y",
+                "project-rpc-llm-" + "x".repeat(49)))
+            runner.withPropertyValues(prefix + "channel-id=" + id).run(ctx -> assertThat(ctx).hasFailed());
         runner.withPropertyValues(prefix + "max-request-bytes=2097152", prefix + "max-inflight-input-bytes=33554432",
                 prefix + "models[0].id=example", prefix + "default-model=example").run(ctx -> {
             var config = ctx.getBean(com.xa.mass.shortsse.ChatResources.class);

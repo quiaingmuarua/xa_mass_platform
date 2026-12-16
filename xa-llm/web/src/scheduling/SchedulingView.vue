@@ -6,7 +6,6 @@ import {
   clock,
   modelBuckets,
   targetText,
-  workerRoute,
   type Configuration,
   type Observation
 } from "../shared/observations";
@@ -157,10 +156,7 @@ function choose(event: Event) {
         <tbody>
           <tr v-for="(row, index) in candidates" :key="index">
             <td>
-              <router-link
-                class="llm-id"
-                :to="workerRoute(config.workerGroupId, row.workerId)"
-                >{{ row.workerId }}</router-link
+              <code class="llm-id">{{ row.workerId }}</code
               ><small>{{ row.bucketKey }}</small>
             </td>
             <td>

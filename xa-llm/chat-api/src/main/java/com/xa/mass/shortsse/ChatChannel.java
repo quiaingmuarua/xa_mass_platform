@@ -31,7 +31,7 @@ final class ChatChannel {
 
     synchronized String taskId() {
         if (taskId == null) {
-            taskId = preparations.prepareServiceChannel(service, PROJECT, "project-rpc-llm-inference",
+            taskId = preparations.prepareServiceChannel(service, PROJECT, resources.channelId(),
                     new TaskRpcPrepareRequest(PROJECT, GROUP, null, Map.of(), resources.refill())).taskId();
         }
         return taskId;

@@ -11,7 +11,8 @@ import com.xa.mass.server.task.directory.TaskUserId;
 public record ChatResources(String projectId, String workerGroupId, String eventCode,
                             String defaultModel, String poolName, int candidateCount,
                             int maxActiveSessions, int maxRequestBytes, int maxInflightInputBytes,
-                            long executionLeaseMillis, List<Model> models) {
+                            long executionLeaseMillis, List<Model> models, String channelId) {
+    public static final String DEFAULT_CHANNEL = "project-rpc-llm-inference";
     public record Declaration(String id, List<String> allowedUserIds, boolean codingOnly) {}
     public record Model(String modelId, String queryFunction, Map<String, List<String>> target,
                         Set<String> allowedUserIds, boolean codingOnly) {
@@ -33,12 +34,15 @@ public record ChatResources(String projectId, String workerGroupId, String event
 
     public static ChatResources declare(String defaultModel, List<Declaration> declarations,
                                         int candidateCount, int maxActiveSessions, long executionLeaseMillis) {
-        return declare(defaultModel, declarations, candidateCount, maxActiveSessions, 262144, 16777216, executionLeaseMillis);
+        return declare(defaultModel, declarations, candidateCount, maxActiveSessions, 262144, 16777216,
+                executionLeaseMillis, DEFAULT_CHANNEL);
     }
 
     public static ChatResources declare(String defaultModel, List<Declaration> declarations, int candidateCount,
                                         int maxActiveSessions, int maxRequestBytes, int maxInflightInputBytes,
-                                        long executionLeaseMillis) {
+                                        long executionLeaseMillis, String channelId) {
+        if (channelId == null || !channelId.matches("project-rpc-llm-[a-z0-9][a-z0-9-]{0,47}"))
+            throw new IllegalArgumentException("Invalid XA LLM channel-id");
         ShortSseSessions.validateLimit(maxActiveSessions);
         MessageInputs.validate(maxRequestBytes, maxInflightInputBytes);
         if (declarations == null || declarations.isEmpty()) throw new IllegalArgumentException("Declare LLM models");
@@ -54,7 +58,7 @@ public record ChatResources(String projectId, String workerGroupId, String event
         if (!ids.contains(defaultModel)) throw new IllegalArgumentException("Default model must be declared");
         var resources = new ChatResources(ChatChannel.PROJECT, ChatChannel.GROUP, ChatChannel.EVENT,
                 defaultModel, "chat-model-target", candidateCount, maxActiveSessions, maxRequestBytes, maxInflightInputBytes,
-                executionLeaseMillis, models);
+                executionLeaseMillis, models, channelId);
         resources.refill(); // Apply the same count and target validation before serving the first request.
         return resources;
     }
