@@ -7,8 +7,17 @@ const catalog = async () => ({
   defaultModel: "a"
 });
 it("keeps only completed history after Stop and sends the next request to the selected model", async () => {
+  const sessions: Array<string | undefined> = [];
   const calls: unknown[] = [];
-  const stream: ChatSource["stream"] = async (model, history, signal, diag, text) => {
+  const stream: ChatSource["stream"] = async (
+    model,
+    history,
+    signal,
+    diag,
+    text,
+    id
+  ) => {
+    sessions.push(id);
     calls.push({ model, history });
     text("前缀");
     if (calls.length === 2)
@@ -38,6 +47,9 @@ it("keeps only completed history after Stop and sends the next request to the se
     ]
   });
   expect(c.turns[0].model).toBe("a");
+  expect(sessions).toEqual([c.sessionId, c.sessionId, c.sessionId]);
+  session.create();
+  expect(session.current.value.sessionId).not.toBe(c.sessionId);
 });
 it("keeps streams and logout scoped to this login", async () => {
   const closed = vi.fn();

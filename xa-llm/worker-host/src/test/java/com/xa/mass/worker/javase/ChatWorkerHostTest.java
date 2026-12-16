@@ -49,11 +49,17 @@ class ChatWorkerHostTest {
     @Test void capacityAndIdentityAreIndependentOfModelMembership() throws Exception {
         var p = small();
         var original = read(config(Map.of("a", p))).replicas();
+        for (String id : List.of("https://private", " x", "", "a".repeat(65))) {
+            p.put("sourceId", id);
+            assertThrows(IllegalArgumentException.class, () -> read(config(Map.of("a", p))));
+        }
+        p.put("sourceId", "lab_1-a");
         p.put("models", List.of("b", "a"));
         var shared = read(config(Map.of("a", p))).replicas();
         assertEquals(original.stream().map(ChatHostConfig.Replica::clientKey).toList(),
                 shared.stream().map(ChatHostConfig.Replica::clientKey).toList());
         for (var replica : shared) {
+            assertEquals("lab_1-a", replica.upstream().sourceId());
             assertEquals(List.of("a", "b"), replica.upstream().models());
             for (String model : List.of("a", "b", "c")) {
                 var input = Map.<String,Object>of("headers", Map.of(), "messagesBody", Jsons.toJson(Map.of("model", model)));

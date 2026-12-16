@@ -284,7 +284,7 @@ limits and entry/expiry/capacity checks retain their independent owners.
 | --- | --- |
 | ANY function (built-in `worker.any` or a named instance function) | `{}` consumes unconditional stock |
 | Fixed-window or QUALITY function | `{}` consumes its own admission-qualified stock |
-| TARGET function | `{}` or an object mapping declared dimension names to nonempty lists of strings |
+| TARGET function | `{}` or declared dimensions with nonempty string lists and optional [scalar ordering](#target-scalar-ordering) |
 | `worker.country` | `{}` or a nonempty country list such as `["CN","US"]` |
 | Declared qualified-country Pool function | `{}` or an object with optional `country` list; consumes its own qualified Pool stock |
 | Declared qualified-country Phone function | Object with required nonblank `phone` and optional `country` list; qualified Direct lookup |
@@ -732,6 +732,28 @@ The YAML example sets a Group default for RPC preparation. The JSON string prese
 an explicit empty target through Boot binding. A missing target fails validation.
 [Preview](../server_boot_jvm/src/main/resources/application-preview.yaml) configures the available Groups. Messages creates finite Tasks with `messaging` supply for its selected app Group.
 Phone Index depends on Group resource composition, never Task demand.
+
+### TARGET scalar ordering
+
+An Item may rank one already constrained scalar dimension. For example,
+`{"country":["CN","US"],"$order":{"dimension":"country","preferred":"US"}}`
+tries ready US inventory first. Omitting `preferred` rotates the starting value.
+The dimension must have a nonempty IN condition. Reject collection dimensions,
+unknown fields and preferences outside that set at normalization. A Pool with
+a literal dimension named `$order` keeps its original list syntax exclusively.
+Refill targets carry hard conditions only. Project access and refill coverage
+still apply to the **entire** hard query.
+
+Group equal normalized inputs, decode the local bucket directory once and
+intersect hard predicates before ranking. Under the existing take lock, consume
+ready entries in bucket-key and FIFO order within each value. When the preferred
+value lacks ready candidates, continue in the same batch from the next eligible
+value in lexical order, wrapping after the last. Rotation retains one last value
+per ordered dimension in the Group stock and ends with that stock. Shared
+references consume one candidate, release their existing budget and retain the
+exact fence. No preference triggers another Facts read or reserves future stock.
+Rotation covers observed inventory only. Unequal refill, expiry, competing takes
+and failed exact acquisition can change the distribution of executions.
 
 ### TARGET collection dimensions
 

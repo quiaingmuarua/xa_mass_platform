@@ -12,6 +12,8 @@ Host 是部署单元。每个 Provider 用 `models` 声明能力集合，只按 
 
 Worker 用 `chat.models` 上报 JSON 数组字符串。TARGET 负责通用集合求交。每轮按精确模型查询。整个推理 Channel 在同一 Pool 使用空条件补给，模型目录和用户权限变化不改变 Task 声明。总库存达标可能掩盖刚加入的稀缺模型，扩容前先核对实际派发。工作台按 Worker ID 去重展示总样本，按模型展示可重叠的声明，不能相加推算容量。共享上游额度由供给者分配。只有受信的资源才能接收私有输入，模型声明本身无法证明供应商身份。
 
+[来源偏好](README.md#session-source-selection)只在已授权且用途、数据和计费边界一致的资源间生效。先约束模型和来源，再由 Matching 排序。首个核验并交付的成功请求建立偏好，不保留 Worker，不向上游重放。来源复用、实际缓存读取和费用收益分别举证。大输入按[原始字节](README.md#messages-input-admission)预约，独立检查解析、转义和交付的临时分配。
+
 ## 平台与应用的分工
 
 Server 和 Transport 支持流式执行。Server 负责已授权执行与路由的关联，Transport 沿已核验连接交付命令、增量、取消和终态证据。消息角色、历史、模型 ID 的含义和模型 Provider 的响应格式都由应用解释。Boot 同进程装配 Messages API 不改变这条边界。Matching 对通用属性和查询给出候选，Pacer 调度，Kernel 决定精确领取。

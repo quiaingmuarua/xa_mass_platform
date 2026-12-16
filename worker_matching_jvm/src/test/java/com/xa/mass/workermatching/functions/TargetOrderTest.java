@@ -49,6 +49,22 @@ class TargetOrderTest {
         assertEquals(2, pool.summarize("g").totalEntries());
     }
 
+    @Test void competingOrdersTakeOneGenerationAndDropItsSharedReferences() throws Exception {
+        var left = "[[\"X\"],\"a\"]";
+        var shared = "[[\"X\",\"Y\"],\"a\"]";
+        pool.offerSharedBatch("g", Map.of(new WorkerCandidate("w", 42L), Map.of(left, 1L, shared, 1L)),
+                Map.of(left, 1, shared, 1));
+        var prefer = input(Map.of("dimension", "region", "preferred", "a"));
+        try (var executor = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
+            var calls = java.util.stream.IntStream.range(0, 20)
+                    .mapToObj(i -> executor.submit(() -> function.apply("g", Map.of("job", prefer)))).toList();
+            var taken = new ArrayList<WorkerCandidate>();
+            for (var call : calls) taken.addAll(call.get().values());
+            assertEquals(List.of(new WorkerCandidate("w", 42L)), taken);
+        }
+        assertEquals(0, pool.summarize("g").totalEntries());
+    }
+
     @Test void deferredPreferredSupplyCannotDelayAnEligibleAlternative() {
         var key = "[[\"X\"],\"b\"]";
         pool.offerSharedBatch("g", Map.of(new WorkerCandidate("deferred", 33L), Map.of(key, 2000L)), Map.of(key, 1));

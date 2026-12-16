@@ -193,7 +193,20 @@ observation independently of Worker release.
 Upstream HTTP errors retain their status with a sanitized error. A broken committed stream
 ends with a Messages error when writable. No automatic retries or fallback are made by XA LLM.
 
-The input limit is 256 KiB. Each pending SSE record or JSON response is bounded to 1 Mi
+### Messages input admission
+
+Each Runtime shares two byte limits across JSON and SSE. Under `xa.mass.scenarios.llm`,
+`max-request-bytes` defaults to 262144 and accepts 1 through 2097152.
+`max-inflight-input-bytes` defaults to 16777216 and must cover one maximum request,
+up to 268435456. The read-only Configuration shows both effective values.
+Reserve a known length before reading, or charge each bounded chunk before retaining
+it. Oversize requests return 413. Budget exhaustion returns 429 before Item
+submission. Ownership follows private input through the one-shot verified route send
+or earlier cleanup. Execution slots stay charged until the writer exits.
+Budget UTF-8 entity bytes separately from heap, HTTP buffering and the escaped
+Command. Nested JSON quoting can substantially amplify temporary allocations.
+
+Each pending SSE record or JSON response is bounded to 1 Mi
 UTF-16 code units in addition to the transport queue bounds. Use `X-XA-Message-Id` and
 `X-XA-Worker-Id` to correlate a call with the verified route and receipt diagnostics.
 The application waits up to five seconds to bind and then follows the Command deadline.
@@ -356,6 +369,41 @@ share a supply user with distinct Host keys. Use separate users for independent 
 Within a scope and Group, a Provider user's registration keys preserve IDs across restarts
 and key rotation. Another user or a change from Basic to Provider uses a separate identity
 namespace. No historical Worker records are rewritten.
+
+## Session source selection
+
+A provider may publish a `sourceId` of 1–64 ASCII letters, digits, underscores
+or hyphens. All its replicas inherit the same `llm.source` alongside `chat.models`.
+Use only public codes on mutually trusted resources with equivalent model, data,
+access and billing terms. A label grants no rights and cannot authenticate a
+supplier. Several Providers can share a code. Each keeps its own concurrency limit.
+
+Configure [both sides](deployment/README.md#resource-machine). Omit
+`allowed-source-ids` for ordinary model-only dispatch. An empty list closes the
+model. A nonempty list filters out missing and unlisted codes. A singleton
+restricts eligibility without creating affinity. With multiple codes, the Item
+also requests [scalar ordering](../worker_matching_jvm/README.md#target-scalar-ordering).
+The Channel still refills the whole Pool. A missing ready candidate tells us
+nothing conclusive about upstream utilization.
+
+After admission, scope the preference to caller, Project, client header, session
+and model. Claude Code and OpenCode use their existing native headers. An SDK
+may supply `X-XA-Session-Id` and Playground generates one per conversation.
+This local header stays at the Runtime and cannot satisfy coding-only access.
+Without a session, selection rotates among ready allowed sources independently.
+
+The first verified success flushed to the consumer wins. A competing success,
+borrowed execution or cancellation cannot move the preference. Reuse any
+ready Worker at that source or borrow another eligible source in one take.
+Requests always carry their own history. The Runtime keeps up to 4096
+access-ordered, keyed digests with their preference, expiring after 30 idle
+minutes or on restart. In-flight attempts may occupy an uncommitted entry.
+An evicted writer cannot update its replacement.
+
+Read `X-XA-Source`, optional `X-XA-Preferred-Source` and `X-XA-Selection`
+(`initial`, `reused`, `borrowed`, `independent`) alongside the bound Worker.
+These describe selection at response start. Only the final result verifies
+completion. Neither a source match nor a Worker match establishes a cache hit.
 
 ## Conversations and turns
 

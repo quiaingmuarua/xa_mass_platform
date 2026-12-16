@@ -60,6 +60,10 @@ class DeploymentConfigurationTest {
             assertThat(config.maxInflightInputBytes()).isEqualTo(33554432);
             assertThat(config.models().getFirst().target()).containsEntry("source", java.util.List.of("origin-a"));
         });
+        runner.withPropertyValues(prefix + "models[0].id=example", prefix + "default-model=example",
+                prefix + "models[0].allowed-source-ids=").run(ctx ->
+                assertThat(ctx.getBean(com.xa.mass.shortsse.ChatResources.class).models().getFirst().target())
+                        .containsEntry("source", java.util.List.of()));
         for (var bad : java.util.List.of("max-request-bytes=0", "max-request-bytes=2097153",
                 "max-inflight-input-bytes=10", "max-inflight-input-bytes=268435457", "max-request-byte=2048"))
             runner.withPropertyValues(prefix + bad).run(ctx -> assertThat(ctx).hasFailed());

@@ -19,10 +19,15 @@ PATH = "/api/v1/llm/v1/messages"
 
 class Budget:
     """One exclusive run per case. Unknown outcomes are spent and seal the case."""
-    def __init__(self, directory, case, *, public=False):
+    def __init__(self, directory, case, *, public=False, pi=False):
         self.case = case
         self.public = public
         self.limit = 20 if public and case == "deepseek-tools" else LIMITS[case]
+        self.pi = pi
+        self.session = None
+        if pi:
+            check(case == "claude-code" and not public, "Pi requires isolated Claude Code")
+            self.limit = 24
         self.parallel = 2 if public and case == "deepseek-tools" else 1
         self.lock = threading.Lock()
         self.used = set()
@@ -55,6 +60,11 @@ class Budget:
                       "DeepSeek generation limits")
             else:
                 check(headers.get("x-claude-code-session-id") and headers.get("user-agent"), "Missing CLI session")
+                if self.pi:
+                    session = headers["x-claude-code-session-id"]
+                    check(headers["user-agent"].startswith("claude-cli/") and self.session in (None, session),
+                          "Changed CLI session")
+                    self.session = session
             fingerprint = sha256(json.dumps(parsed["messages"], sort_keys=True).encode()).hexdigest()
             check(not self.failed and self.busy < self.parallel and fingerprint not in self.used and len(self.used) < self.limit,
                   "Duplicate, concurrent, failed or exhausted request")
@@ -76,13 +86,16 @@ class Budget:
                     blocked=self.rejected, closed=True)
 
 
-def event(row, data, millis, *, evaluation=False):
+def event(row, data, millis, *, evaluation=False, pi=False):
     kind = data["type"]
     if kind == "message_start":
         message = data["message"]
         name = message["model"]
         check(re.fullmatch(r"[A-Za-z0-9_./:-]{1,128}", name), "Unexpected response model")
         row["responseModel"] = name
+        if pi:
+            for field in ("cache_read_input_tokens", "cache_creation_input_tokens"):
+                row[field] = message["usage"].get(field)
         row["inputTokens"] = message["usage"]["input_tokens"]
     if kind == "content_block_start" and data["content_block"]["type"] == "tool_use":
         name = data["content_block"]["name"]
@@ -90,7 +103,10 @@ def event(row, data, millis, *, evaluation=False):
             row["tools"].append(name if name in ("read_test_failure", "read_transactions", "submit_fix",
                                                  "submit_reconciliation") else "unexpected")
         else:
-            check(name in ("read_test_failure", "read_source", "submit_fix", "Read", "Edit"), "Unexpected tool")
+            tools = ("Grep", "Glob", "Read", "Edit") if pi else ("read_test_failure", "read_source", "submit_fix", "Read", "Edit")
+            check(name in tools, "Unexpected tool")
+            if pi:
+                row["toolIndex"] = data["index"]
             row["tools"].append(name)
     if kind == "content_block_delta":
         delta = data["delta"]
@@ -98,6 +114,9 @@ def event(row, data, millis, *, evaluation=False):
             row["firstDeltaMillis"] = millis
         if row["firstTextMillis"] is None and delta.get("text"):
             row["firstTextMillis"] = millis
+    if pi and kind == "content_block_stop" and data["index"] == row.get("toolIndex"):
+        row.pop("toolIndex")
+        row.setdefault("toolsReadyMillis", []).append(millis)
     if kind == "message_delta":
         reason = data["delta"].get("stop_reason")
         check(isinstance(reason, str) and re.fullmatch("[a-z_]{1,48}", reason), "Invalid stop reason")
@@ -136,8 +155,9 @@ def admission(gate, key, budget, workers, log, bridge=None, *, public_key=None):
                 check(self.path in (PATH, PATH + "?beta=true"), "Unknown path")
                 check(self.headers.get_all("Authorization") == ["Bearer " + key], "Unknown caller")
                 size = int(self.headers["Content-Length"])
-                check(0 < size <= 256 * 1024 and not self.headers.get("Transfer-Encoding"), "Request size")
+                check(0 < size <= (2097152 if budget.pi else 262144) and not self.headers.get("Transfer-Encoding"), "Request size")
                 body = self.rfile.read(size)
+                check(len(body) == size, "Incomplete request")
                 row = budget.reserve(body, self.headers)
             except (ValueError, TypeError, KeyError, OSError) as err:
                 budget.rejected.append(str(err) if type(err) is ValueError and str(err) in (
@@ -171,6 +191,10 @@ def admission(gate, key, budget, workers, log, bridge=None, *, public_key=None):
                         check(identity in workers, "Misrouted")
                         row.update(workerIdSha256=digest, **workers[identity])
                     check(response.status == 200 and worker and row["messageId"], "Missing successful binding")
+                    if budget.pi:
+                        check(response.getheader("X-XA-Source") == "go" and
+                              response.getheader("X-XA-Selection") == "independent", "Wrong Pi origin")
+                        row.update(source="go", selection="independent")
                     self.send_response(200)
                     for header in ("Content-Type", "X-XA-Message-Id", "X-XA-Worker-Id", "request-id"):
                         if response.getheader(header):
@@ -181,12 +205,12 @@ def admission(gate, key, budget, workers, log, bridge=None, *, public_key=None):
                         if line.startswith(b"data:"):
                             fields.append(line[5:].strip())
                         if not line.strip() and fields:
-                            event(row, json.loads(b"\n".join(fields)), ms())
+                            event(row, json.loads(b"\n".join(fields)), ms(), pi=budget.pi)
                             fields.clear()
                             if row["messageStop"]:
                                 record = f"Messages verified messageId={message} model={row['model']} workerId={worker} upstreamStatus=200"
                                 row["receiptVerified"] = (log(record) if public_key else
-                                                          record in log.read_text(encoding="utf-8"))
+                                                          log.read_text(encoding="utf-8").count(record) == 1)
                                 check(row["receiptVerified"] and row["stopReason"] and row["terminal"] == "unknown",
                                       "Unconfirmed execution")
                                 row["terminal"] = "complete"

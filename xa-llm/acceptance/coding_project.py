@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 import secrets
 import subprocess
+import time
 import uuid
 
 from coding_host import MODELS, check
@@ -159,13 +160,15 @@ with socketserver.ThreadingTCPServer(('127.0.0.1', 8127),Bridge) as srv:srv.serv
 """
 
 
-def claude(binary, path, bridge, consumer, marker, budget, proof):
+@contextmanager
+def coding_session(binary, path, bridge, consumer, budget, proof, *, target, search=False):
     model = MODELS["claude-code"]
     with binary.open("rb") as src:
         check(hashlib.file_digest(src, "sha256").hexdigest() == CLAUDE_SHA, "Unexpected Claude Code binary")
+    mounts = [] if search else ["-v", f"{path}/README.md:/task/README.md:ro",
+                                "-v", f"{path}/test_pagination.py:/task/test_pagination.py:ro"]
     with container("-v", f"{binary}:/cli:ro", "-v", f"{bridge}:/guard", "-v", f"{path}:/task",
-                   "-v", f"{path}/README.md:/task/README.md:ro",
-                   "-v", f"{path}/test_pagination.py:/task/test_pagination.py:ro",
+                   *mounts,
                    "-e", "HOME=/tmp/home", "-e", "CLAUDE_CONFIG_DIR=/tmp/config",
                    "-e", "ANTHROPIC_BASE_URL=http://127.0.0.1:8127/api/v1/llm",
                    "-e", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1", "-e", "DISABLE_AUTOUPDATER=1",
@@ -175,24 +178,24 @@ def claude(binary, path, bridge, consumer, marker, budget, proof):
         version = docker("exec", name, "/cli", "--version").decode().split()[0]
         check(version == "2.1.346", "Unexpected Claude Code version")
         proof.update(clientVersion=version, attempts=[])
-        prompt = ("Task " + marker + ". Read pagination.py and test_pagination.py using Read, then fix only "
-                  "pagination.py using Edit. For total>=0 and page_size>0 compute the page count correctly "
-                  "using only integer arithmetic, including empty lists. Preserve signature. Tests run separately. "
-                  "Do not use other tools. After editing, stop and briefly describe the change.")
         session = str(uuid.uuid4())
-        for attempt in range(2):
+        tools = ["Read", "Grep", "Glob"] if search else ["Read"]
+
+        def ask(prompt):
             start = len(budget.rows)
             check(start < budget.limit and not budget.failed, "No budget left for correction")
             record = dict(read=0, edit=0, successfulTools=0)
             proof["attempts"].append(record)
+            begin = time.monotonic()
             proc = subprocess.run(["docker", "exec", "-i", name, "sh", "-c",
                 'read -r ANTHROPIC_AUTH_TOKEN; export ANTHROPIC_AUTH_TOKEN; exec /cli "$@"', "run",
-                "--bare", "-p", prompt, "--resume" if attempt else "--session-id", session,
-                "--model", model, "--tools", "Read,Edit", "--allowedTools", "Read", "Edit(./pagination.py)",
+                "--bare", "-p", prompt, "--resume" if len(proof["attempts"]) > 1 else "--session-id", session,
+                "--model", model, "--tools", ",".join(tools + ["Edit"]), "--allowedTools", *tools, f"Edit(./{target})",
                 "--permission-mode", "dontAsk", "--strict-mcp-config", "--output-format", "stream-json",
                 "--verbose", "--max-turns", str(budget.limit - start)], input=(consumer + "\n").encode(),
                 capture_output=True, timeout=300)
-            record["exit"] = proc.returncode
+            record.update(exit=proc.returncode, elapsedMs=round(1000 * (time.monotonic() - begin)),
+                          requests=len(budget.rows)-start)
             calls, returned = {}, set()
             done = False
             for line in proc.stdout.splitlines():
@@ -210,10 +213,24 @@ def claude(binary, path, bridge, consumer, marker, budget, proof):
                     elif block["type"] == "tool_result" and not block.get("is_error"):
                         returned.add(block["tool_use_id"])
             successful = [calls[i] for i in returned if i in calls]
-            record.update(read=successful.count(("Read", "pagination.py")) + successful.count(("Read", "test_pagination.py")),
-                          edit=successful.count(("Edit", "pagination.py")), successfulTools=len(successful))
+            record.update(read=sum(t == "Read" for t, _ in successful),
+                          edit=successful.count(("Edit", Path(target).name)), successfulTools=len(successful))
             check(proc.returncode == 0 and done and len(budget.rows) > start and not budget.failed,
                   "Unconfirmed CLI run")
+            return successful
+
+        yield ask
+
+
+def claude(binary, path, bridge, consumer, marker, budget, proof):
+    with coding_session(binary, path, bridge, consumer, budget, proof, target="pagination.py") as ask:
+        prompt = ("Task " + marker + ". Read pagination.py and test_pagination.py using Read, then fix only "
+                  "pagination.py using Edit. For total>=0 and page_size>0 compute the page count correctly "
+                  "using only integer arithmetic, including empty lists. Preserve signature. Tests run separately. "
+                  "Do not use other tools. After editing, stop and briefly describe the change.")
+        for attempt in range(2):
+            successful = ask(prompt)
+            record = proof["attempts"][-1]
             if not attempt:
                 check(all(("Read", f) in successful for f in ("pagination.py", "test_pagination.py")),
                       "Missing successful source/test reads")

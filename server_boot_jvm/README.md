@@ -110,6 +110,9 @@ Boot strictly binds `xa.mass.scenarios.llm.max-active-sessions` (1–4,096, defa
 when XA LLM is enabled. Each Runtime owns its admission limit independently of
 the refill and Worker configuration. JSON and SSE share the
 [application reservation lifecycle](../xa-llm/README.md#shared-model-capacity).
+The same strict declaration binds [input byte budgets](../xa-llm/README.md#messages-input-admission)
+and per-model [source constraints](../xa-llm/README.md#session-source-selection).
+Enabling a nonempty source list requires the matching optional scalar dimension at startup.
 The synchronous writer also occupies an HTTP thread. Raising the application
 limit alone leaves the connector and buffer settings unchanged.
 Messages and Batch Checks create finite business Tasks, and

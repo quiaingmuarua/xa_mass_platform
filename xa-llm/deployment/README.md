@@ -77,6 +77,24 @@ The configured model catalog alone cannot establish current capacity.
 
 ## Resource machine
 
+For [session affinity](../README.md#session-source-selection), pair a source-aware
+Host and Runtime. Set `"sourceId": "edge-a"` in the Host Provider, add the
+following **second** dimension after the existing model dimension under
+`xa.mass.worker-assembly.target-pools.pools.chat-model-target.dimensions`,
+and set `allowed-source-ids: [edge-a, edge-b]` on the applicable model.
+Use the same trusted Group and check both sources' usage terms before enabling.
+
+```yaml
+- name: source
+  source: worker
+  property-key: llm.source
+  required: false
+```
+
+Run the Host offline check and verify both the projected property and the
+Messages source header. Deployments without source rules can keep their
+current model dimension and Host.
+
 Pair the current overlay with a Host using `models` for every Provider. Before
 upgrading, replace each legacy `model` field with a singleton array under
 `models`. Keep Host keys and Provider IDs unchanged. The reference installer

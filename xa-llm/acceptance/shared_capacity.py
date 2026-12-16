@@ -241,12 +241,14 @@ def exercise_sessions(sdk, stack, work, run, api, gate, markers, origins, ids, p
     all_ids = set.union(*ids.values())
     receipt_ids = set()
 
-    def ready(wanted):
+    def ready(*, both=False):
+        wanted = all_ids - {turns[k]["workerId"] for k in pending}
         def observed():
             pool = api.http(run.url, "/api/v1/runtime-view/worker-groups/chat-workers/pools:observe",
                             {"poolName": "chat-model-target", "sampleLimit": 16})
-            return wanted <= {r["workerId"] for r in pool["samples"] if r["ready"] and not r["expiredPending"]}
-        run.wait_for(observed, 12, "ready stock on both origins")
+            available = {r["workerId"] for r in pool["samples"] if r["ready"] and not r["expiredPending"]}
+            return all(available & group for group in ids.values()) if both else wanted <= available
+        run.wait_for(observed, 8, "ready source inventory at " + proof["stage"])
 
     def corroborate(label, headers, model, prompt, kind, preferred):
         wid, mid = headers["x-xa-worker-id"], headers["x-xa-message-id"]
@@ -296,46 +298,54 @@ def exercise_sessions(sdk, stack, work, run, api, gate, markers, origins, ids, p
 
     def parallel(prefix, model, session=None, preferred=None):
         for i in range(3):
-            ready(all_ids - {v["workerId"] for k, v in turns.items() if k in pending})
+            if i:
+                ready()
             kind = ("borrowed" if i == 2 else "reused") if preferred else "independent"
             request(prefix + str(i), session, kind, preferred, model=model, hold=True)
-        check(sum(o.active for o in origins.values()) == 3, "Expected three simultaneous calls")
+        check(sum(o.active for o in origins.values()) == len(pending), "Missing overlap")
         for i in range(3):
             finish(prefix + str(i))
 
     sid = uuid4().hex
-    request("anonymous")
-    ready(all_ids)
+    guard = request("anonymous", hold=True)
+    ready()
     home = request("new", sid, "initial")
-    ready(all_ids)
+    ready(both=True)
     second = uuid4().hex
     other = request("second", second, "initial")
     check(home != other, "No rotation over ready sources")
+    check(guard == other, "Expected rotation over available sources")
     with client(run.url, api.key) as admin:
         request("anotherCaller", sid, "initial", consumer=admin)
+    # Keep one opposite-source call open for both comparisons so an idle Channel cannot park.
+    ready()
     parallel("natural", C)
+    ready()
     parallel("affinity", B, sid, home)
-    ready(all_ids)
+    ready()
     request("backHome", sid, "reused", home)
-    ready(all_ids)
+    ready()
+    finish("anonymous")
     first = uuid4().hex
     slow = request("slowFirst", first, "initial", hold=True)
+    ready(both=True)
     fast = request("firstComplete", first, "initial")
     check(slow != fast, "Expected two distinct parallel first sources")
+    ready()
     finish("slowFirst")
-    ready(all_ids)
     request("winner", first, "reused", fast)
     cancelled = uuid4().hex
     request("stop", cancelled, "initial", hold=True)
     finish("stop", cancel=True)
     request("afterStop", cancelled, "initial")
-    ready(all_ids)
     request("onlyLeft", sid, model=A, hold=True)
+    ready()
     request("shared", (sid if home == "left" else second), "reused", "left", hold=True)
     finish("shared")
     finish("onlyLeft")
     proof["stage"] = "body-boundaries"
-    for size in (262144, 262145, 524288, 1048576, 2097152, 2097153):
+
+    def boundary(size):
         label = str(size)
         prompt = markers["input"] + uuid4().hex
         body = dict(model=A, max_tokens=32, system="", tools=[dict(name="read", input_schema=dict(type="object"))],
@@ -348,7 +358,8 @@ def exercise_sessions(sdk, stack, work, run, api, gate, markers, origins, ids, p
         raw = encode()
         check(len(raw) == size, "Incorrect byte fixture")
         code, data, headers = gate.request("localhost", "POST", "/api/v1/llm/v1/messages", run.consumer_key,
-                                           headers={"Content-Type": "application/json"}, body=raw)
+                                           headers={"Content-Type": "application/json", "anthropic-version": "2023-06-01"},
+                                           body=raw)
         headers = {k.lower(): v for k, v in headers.items()}
         if size > run.input_limit:
             check(code == 413 and "x-xa-message-id" not in headers and json.loads(data)["error"]["type"]
@@ -359,6 +370,9 @@ def exercise_sessions(sdk, stack, work, run, api, gate, markers, origins, ids, p
             check(slot.digest == sha256(raw).digest() and slot.ended.wait(3) and slot.outcome == "complete",
                   "Long input changed in transit")
             turns[label]["outcome"] = slot.outcome
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        list(pool.map(boundary, (262144, 262145, 524288, 1048576, 2097152, 2097153)))
     proof["peakByProvider"] = {k: o.peak for k, o in origins.items()}
     check(not pending and all(o.peak <= 2 and not o.active and not o.unexpected for o in origins.values())
           and sum(len(o.calls) for o in origins.values()) == len(turns), "Provider capacity or unique calls")

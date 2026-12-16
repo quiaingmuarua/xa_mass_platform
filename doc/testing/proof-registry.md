@@ -430,6 +430,9 @@ accounting, provenance and publishing tests once. Performance scores do not gate
 - **Standard deployment.** [Shared consumer proof](../../xa-llm/acceptance/README.md#standard-runtime-deployment)
   boots the verified Runtime ZIP with its packaged examples, ingress and Console.
   Check the Console's XA LLM routes and `configurationReadOnly` before the first turn.
+  The [two-source control](../../xa-llm/acceptance/README.md#shared-capacity) also requires
+  a single Channel, verified first success, immediate borrowing, return to the preferred
+  source, per-caller isolation, aggregate capacity and exact input digests through 2 MiB.
   The declaration requires Chat and Runtime observation access and leaves the RPC Task absent.
   Require both existing business catalogs, zero initial Chat Workers, shared user
   access and denied cross-origin operations. A live Basic Worker in the other Group
