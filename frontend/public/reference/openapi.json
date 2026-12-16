@@ -2628,16 +2628,6 @@
             },
             "description" : "Model catalog"
           },
-          "400" : {
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/DiscoveryError"
-                }
-              }
-            },
-            "description" : "Bad Request"
-          },
           "401" : {
             "content" : {
               "application/json" : {
@@ -2680,16 +2670,6 @@
               }
             },
             "description" : "Configured selection and refill targets"
-          },
-          "400" : {
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/DiscoveryError"
-                }
-              }
-            },
-            "description" : "Bad Request"
           },
           "401" : {
             "content" : {

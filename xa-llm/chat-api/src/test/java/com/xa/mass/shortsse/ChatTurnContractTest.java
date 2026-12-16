@@ -187,11 +187,32 @@ class ChatTurnContractTest {
         }
     }
 
+    @Test void aliasGrowthMustFitBothLimitsBeforeHandoff() throws Exception {
+        for (int total : List.of(8, 10)) {
+            var inputs = new MessageInputs(8, total);
+            var request = new org.springframework.mock.web.MockHttpServletRequest();
+            request.setContent(new byte[6]);
+            var other = new org.springframework.mock.web.MockHttpServletRequest();
+            other.setContent(new byte[2]);
+            try (var a = inputs.new Admission(); var b = inputs.new Admission()) {
+                a.read(request);
+                b.read(other);
+                int expanded = total == 8 ? 7 : 9;
+                assertThatThrownBy(() -> a.resize(expanded))
+                        .isInstanceOfSatisfying(org.springframework.web.server.ResponseStatusException.class,
+                                e -> assertThat(e.getStatusCode().value()).isEqualTo(total == 8 ? 429 : 413));
+            }
+            var whole = new org.springframework.mock.web.MockHttpServletRequest();
+            whole.setContent(new byte[8]);
+            try (var a = inputs.new Admission()) { assertThat(a.read(whole)).hasSize(8); }
+        }
+    }
+
     @Test void restrictedModelsAreEnforcedBeforeChannelPreparationIncludingForAdmins() throws Exception {
         var declarations = List.of(new ChatResources.Declaration("public", null, false, null),
-                new ChatResources.Declaration("closed", List.of(), false, null),
+                new ChatResources.Declaration("closed", List.of(), false, List.of("hidden")),
                 new ChatResources.Declaration("personal", List.of("1000"), false, null),
-                new ChatResources.Declaration("coding", List.of("1000"), true, null));
+                new ChatResources.Declaration("coding", List.of("1000"), true, List.of("code-alias")));
         var resources = ChatResources.declare("public", declarations, 32, 64, 60000);
         var channel = new ChatChannel(null, new ChatScenarioConfiguration(resources).chatProject(), resources, false);
         var catalog = new ModelController(channel);
@@ -208,7 +229,7 @@ class ChatTurnContractTest {
         assertThat(resources.refill()).isEqualTo(ChatResources.declare("public", declarations.subList(0, 1),
                 32, 64, 60000).refill());
         var endpoint = new MessagesController(channel, null, mapper);
-        for (String id : List.of("unknown", "closed", "personal", "coding")) {
+        for (String id : List.of("unknown", "closed", "hidden", "personal", "coding", "code-alias")) {
             var request = new org.springframework.mock.web.MockHttpServletRequest();
             request.setContent(mapper.writeValueAsBytes(Map.of("model", id, "messages", List.of(), "max_tokens", 4)));
             var response = new org.springframework.mock.web.MockHttpServletResponse();

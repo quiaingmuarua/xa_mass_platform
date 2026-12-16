@@ -156,6 +156,52 @@ Enable the [deployment overlay](deployment/README.md#native-messages) and use th
 Anthropic Python SDK or Claude Code. The two keys on the Host stay separate from this
 caller’s XA Mass Bearer key. The caller needs `chat.use` and Project `chat`.
 
+### Desktop gateway and discovery
+
+In [Claude Desktop's Gateway setup](https://claude.com/docs/third-party/claude-desktop/gateway)
+select Static API key, use the XA Mass Consumer key with Bearer authentication,
+and enter the HTTPS application base URL ending in `/api/v1/llm`. Enable discovery
+and leave the manual model list empty. Test connection can make a billable one-token
+inference. Apply and restart, then check the selected model before sending data.
+Desktop filters IDs it does not recognize. [Windows 19.28495.1](acceptance/observations/2026-12-16-desktop.md)
+showed Sonnet 5 even with a different display name. Name the profile after
+the actual model and make the route clear to every user before activation.
+
+`GET /api/v1/llm/v1/models` and `client.models.list(limit=1000)` return authorized
+declarations in order, with each model followed by its exact aliases. Coding-only
+entries require the same eligible client headers as inference. No Worker or Task
+is needed. Use `limit` (1–1000, default 20) and one of `before_id` or `after_id`.
+The epoch denotes an unknown release date. This API does not claim availability.
+
+An explicit example for **an isolated deployment serving DeepSeek Flash only**:
+
+```yaml
+xa:
+  mass:
+    scenarios:
+      llm:
+        enabled: true
+        default-model: deepseek-flash
+        models:
+          - id: deepseek-flash
+            allowed-user-ids: ["1000"]
+            aliases: [claude-sonnet-5]
+```
+
+That route sends data to **DeepSeek Flash** and consumes its allowance even if
+Desktop labels the selection Sonnet. Do not enable it without explaining the
+actual destination, capabilities and price to users. Leave aliases unset for
+ordinary deployments. Names are exact and unique across the catalog. No chains,
+wildcards, separate grants or extra Worker declarations are allowed. Defaults
+and Playground choices use the actual ID. See the model access table for aliases.
+
+An alias replaces only the original top-level JSON `model` token before
+private handoff. Both input sizes must fit admission. `X-XA-Requested-Model`
+and `X-XA-Resolved-Model` identify mapped requests. The native upstream response
+model is left intact. All names for a model share its admission, matching and
+optional Provider preference. The gateway never retries a submitted call.
+Client retries and auxiliary calls are independent requests.
+
 ### Standard SDK without session headers
 
 Choose an admitted general-purpose model. The reference deployment offers

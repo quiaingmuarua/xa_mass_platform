@@ -111,6 +111,7 @@ public final class ModelController {
 
     public record DiscoveryError(String type, Map<String, String> error) {}
 
+    @io.swagger.v3.oas.annotations.Hidden // Documented only on the paginated operation.
     @ExceptionHandler({ResponseStatusException.class, org.springframework.web.method.annotation.MethodArgumentTypeMismatchException.class})
     @ResponseStatus(HttpStatus.BAD_REQUEST)
     DiscoveryError invalidPage() {

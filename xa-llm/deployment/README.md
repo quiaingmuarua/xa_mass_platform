@@ -114,6 +114,24 @@ with a separate Gateway key file and `awaitHealth: false`. Use the exact
 IDs from the gateway for both the Runtime model list and the chosen Worker
 subset. The model directory alone cannot confirm inference access.
 
+### Exact client names
+
+Configure [model aliases](../README.md#desktop-gateway-and-discovery) on the
+Runtime and keep the canonical IDs in Host `models`. Use the matching release's
+ingress renderer to allow GET on the discovery path, including pagination.
+For an existing external Basic deployment with an explicit `channel-id`, the
+upgrade operator accepts an aliases-only `--llm-config` input. List **all**
+installed IDs in order with their desired `aliases` arrays, including empty
+arrays to clear names. The following example assumes a single installed model.
+
+```json
+{"models":[{"id":"deepseek-flash","aliases":["claude-sonnet-5"]}]}
+```
+
+Check the dry run before activation. Existing grants, usage restrictions, Worker
+properties and the shared inference Channel stay unchanged. Use a Runtime with
+alias support. Older releases including 4.24.0 do not bind this field.
+
 ### Optional Qwen reference installation
 
 Use a Host kit supporting Provider authentication and both matching image
