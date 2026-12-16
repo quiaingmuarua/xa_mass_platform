@@ -29,6 +29,13 @@ public interface WorkerMatching {
     RefillOutcome refill(String workerGroupId, List<RefillTarget> declarations,
             Map<String, Long> candidateScores);
 
+    /**
+     * Forget resident occurrences of up to 100 exact, nonzero pre-recycle fences in one Group.
+     * Returns entries removed (shared views count once). Best effort only: a concurrent take
+     * still requires exact Kernel confirmation, even when nothing was removed.
+     */
+    int discardRecycledCandidates(String workerGroupId, Map<String, Long> recycledFences);
+
     /** Admissions and lossy capacity-deferral evidence, never execution authority. */
     record RefillOutcome(List<String> admittedWorkerIds, List<String> fullDeferredWorkerIds) {
         public RefillOutcome {

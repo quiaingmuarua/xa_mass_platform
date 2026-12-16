@@ -80,8 +80,12 @@ final class WorkerEligibilityRefillPolicy {
                         recycleStarted = DispatchStageEvent.start();
                         var recycled = scores.recycleObservedHotCandidates(recycledGroup, merged);
                         hints.completed(due, merged, recycled);
-                        DispatchStageEvent.batch(recycleStarted, "CANDIDATE_RECYCLE", merged.size(),
-                                (int) recycled.values().stream().filter(value -> value.status() == WorkerScoreCore.WorkerScoreTransitionStatus.TRANSITIONED).count(), false);
+                        var retired = new LinkedHashMap<String, Long>();
+                        merged.forEach((id, fence) -> {
+                            if (changed(fence, recycled.get(id))) retired.put(id, fence);
+                        });
+                        DispatchStageEvent.batch(recycleStarted, "CANDIDATE_RECYCLE", merged.size(), retired.size(), false);
+                        if (!retired.isEmpty()) discardRecycled(recycledGroup, retired);
                     }
                 } catch (RuntimeException failure) {
                     hints.failed(due.size());
@@ -124,13 +128,30 @@ final class WorkerEligibilityRefillPolicy {
         return admitted;
     }
 
+    private void discardRecycled(String group, Map<String, Long> retired) {
+        // Redis has already committed. Losing this hint only leaves stale stock for exact take or TTL.
+        long started = DispatchStageEvent.start();
+        try {
+            int removed = index.discardRecycledCandidates(group, retired);
+            DispatchStageEvent.batch(started, "RECYCLED_STOCK_REMOVED", retired.size(), removed, false);
+        } catch (RuntimeException failure) {
+            DispatchStageEvent.batch(started, "RECYCLED_STOCK_REMOVED", retired.size(), 0, true);
+            System.getLogger(getClass().getName()).log(System.Logger.Level.WARNING,
+                    "Recycled stock cleanup failed for {0} candidates ({1})", retired.size(), failure.getClass().getName());
+        }
+    }
+
+    private static boolean changed(long fence, WorkerScoreCore.WorkerScoreTransitionResult result) {
+        return result != null && result.status() == WorkerScoreCore.WorkerScoreTransitionStatus.TRANSITIONED
+                && result.score() != null && result.score() != fence;
+    }
+
     private static Map<String, Long> transitioned(Map<String, Long> expected,
             Map<String, WorkerScoreCore.WorkerScoreTransitionResult> results) {
         var candidates = new LinkedHashMap<String, Long>();
         expected.forEach((id, score) -> {
             var result = results.get(id);
-            if (result != null && result.status() == WorkerScoreCore.WorkerScoreTransitionStatus.TRANSITIONED
-                    && result.score() != null && result.score().longValue() != score.longValue()) {
+            if (changed(score, result)) {
                 candidates.put(id, result.score());
             }
         });

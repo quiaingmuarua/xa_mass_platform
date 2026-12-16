@@ -65,6 +65,7 @@
       "on_route_unavailable"
     ],
     "WorkerMatching": [
+      "discard_recycled_candidates",
       "observe_refill_deficits",
       "refill",
       "take"

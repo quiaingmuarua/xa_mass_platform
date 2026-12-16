@@ -35,6 +35,7 @@ class FullCandidateRecyclePolicyTest {
         when(scores.recycleObservedHotCandidates("g", Map.of("w", 20L))).thenReturn(Map.of("w", changed(30L)));
         nanos.set(TimeUnit.SECONDS.toNanos(10)); policy.refill(List.of("g"), tasks, hints);
         verify(scores).recycleObservedHotCandidates("g", Map.of("w", 20L));
+        verify(matching).discardRecycledCandidates("g", Map.of("w", 20L));
         verify(matching, times(1)).refill(anyString(), anyList(), anyMap());
         assertEquals(0, hints.pending());
     }
@@ -46,7 +47,23 @@ class FullCandidateRecyclePolicyTest {
         assertEquals(0, hints.pending());
         policy.refill(List.of("g"), WorkerEligibilityRefillPolicyTest.tasks(List.of("g")), hints);
         verify(scores, times(1)).recycleObservedHotCandidates(anyString(), anyMap());
+        verify(matching, never()).discardRecycledCandidates(anyString(), anyMap());
         verify(scores).observeHotCandidateScoresBefore("g", null, 20_000, 100);
+    }
+    @Test void onlyConfirmedOldFencesAreDiscardedAndLosingTheHintDoesNotBlockSupply() {
+        var head = Map.of("a", 11L, "b", 12L, "stale", 13L, "missing", 14L);
+        when(scores.observeHotCandidateScoresBefore("g", null, 20_000, 100)).thenReturn(head);
+        when(scores.recycleObservedHotCandidates("g", head)).thenReturn(Map.of(
+                "a", changed(31L), "b", changed(32L),
+                "stale", new WorkerScoreTransitionResult(WorkerScoreTransitionStatus.STALE, 33L)));
+        when(matching.discardRecycledCandidates(anyString(), anyMap())).thenThrow(new IllegalStateException());
+        when(matching.observeRefillDeficits(anyMap())).thenReturn(Map.of("g", 1));
+        when(scores.observeDueHotScoreCandidates("g", null, 1)).thenReturn(Map.of("next", 18L));
+        when(scores.candidateizeObservedHotScores("g", Map.of("next", 18L))).thenReturn(Map.of("next", changed(28L)));
+        when(matching.refill(eq("g"), anyList(), anyMap())).thenReturn(new RefillOutcome(List.of("next"), List.of()));
+        assertEquals(1, policy.refill(List.of("g"), WorkerEligibilityRefillPolicyTest.tasks(List.of("g")), hints));
+        verify(matching).discardRecycledCandidates("g", Map.of("a", 11L, "b", 12L));
+        verify(matching, times(1)).discardRecycledCandidates(anyString(), anyMap());
     }
     @Test void bothPathsShareRoundBudgetAndOrdinaryHeadsKeepHalfOfEachGroup() {
         var groups = new ArrayList<String>(); var offered = new LinkedHashMap<String, Long>();

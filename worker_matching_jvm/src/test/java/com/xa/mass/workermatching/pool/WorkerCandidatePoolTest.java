@@ -15,6 +15,34 @@ class WorkerCandidatePoolTest {
     final WorkerCandidatePool pool = new WorkerCandidatePool(clock::get, budget);
     WorkerCandidate row(String id, long score) { return new WorkerCandidate(id, score); }
 
+    @Test void recycleRemovesExactOccurrencesAndSharedViewsWithoutErasingNewSupply() {
+        var old = row("w", 1001L);
+        var fresh = row("w", 1002L);
+        pool.offerSharedBatch("g", Map.of(old, Map.of("ready", 0L, "later", 2000L)),
+                Map.of("ready", 1, "later", 1));
+        pool.offerBatch("g", "other", List.of(old, fresh, row("another", 1001L)));
+        pool.offerBatch("other", "ready", List.of(old));
+        assertEquals(2, pool.discardRecycled("g", Map.of("w", 1001L)));
+        assertEquals(0, pool.discardRecycled("g", Map.of("w", 1001L)));
+        assertEquals(3, budget.snapshot().resident());
+        assertEquals(List.of(fresh, row("another", 1001L)), pool.pollAnyBatch("g", 10));
+        assertEquals(List.of(old), pool.pollAnyBatch("other", 1));
+        assertEquals(CandidateBudget.PROCESS, budget.available());
+    }
+
+    @Test void concurrentRecycleAndTakeReturnTheBudgetExactlyOnce() throws Exception {
+        var start = new CountDownLatch(1);
+        pool.offerBatch("g", "ready", List.of(row("w", 1500L)));
+        try (var threads = Executors.newVirtualThreadPerTaskExecutor()) {
+            var take = threads.submit(() -> { start.await(); return pool.pollAnyBatch("g", 1); });
+            var discard = threads.submit(() -> { start.await(); return pool.discardRecycled("g", Map.of("w", 1500L)); });
+            start.countDown();
+            assertEquals(1, take.get(5, TimeUnit.SECONDS).size() + discard.get(5, TimeUnit.SECONDS));
+            assertTrue(pool.activeGroups().isEmpty());
+            assertEquals(CandidateBudget.PROCESS, budget.available());
+        }
+    }
+
     @Test void entriesAreImmutableIndependentOccurrencesInOneBucket() {
         var old = row("w", 17);
         assertEquals(List.of(old, old), pool.offerBatch("g", "CN", List.of(old, old)));

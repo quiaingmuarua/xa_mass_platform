@@ -188,6 +188,25 @@ public final class DefaultWorkerMatchingCatalog implements WorkerMatchingCatalog
         return refillCoordinator.refill(state, group, declarations, offered);
     }
 
+    @Override public int discardRecycledCandidates(String group, Map<String, Long> recycledFences) {
+        requireNonBlank(group, "workerGroupId");
+        if (recycledFences.size() > 100) throw new IllegalArgumentException("at most 100 recycled candidates");
+        var fences = Map.copyOf(recycledFences);
+        fences.forEach((id, fence) -> {
+            requireNonBlank(id, "Worker ID");
+            if (fence == 0) throw new IllegalArgumentException("strict candidate required");
+        });
+        var snap = state;
+        var binding = snap.groups().get(group);
+        if (binding == null || fences.isEmpty()) return 0;
+        int removed = 0;
+        for (String name : binding.pools()) {
+            var pool = snap.pools().get(name);
+            if (pool != null) removed += pool.discardRecycled(group, fences);
+        }
+        return removed;
+    }
+
     @Override public List<RefillTarget> normalizeRefill(String group, List<RefillTarget> declarations) {
         return refillCoordinator.normalizeRefill(state, group, declarations);
     }
