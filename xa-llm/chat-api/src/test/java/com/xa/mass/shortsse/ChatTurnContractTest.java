@@ -120,9 +120,8 @@ class ChatTurnContractTest {
         var owner = caller("owner", List.of("chat.use"), List.of("chat"));
         assertThat(controller.catalog(owner).models()).containsExactly("remote", "local");
         assertThat(controller.catalog(owner).defaultModel()).isEqualTo("local");
-        assertThat(new ProviderAffinity(false, System::nanoTime).select(channel.model("remote"), "owner",
-                new org.springframework.mock.web.MockHttpServletRequest()).selector()).isEqualTo(new com.xa.mass.kernel.assignment.WorkerQuery(
-                "worker.chat.model", Map.of("model", List.of("remote"))));
+        assertThat(channel.model("remote").selector(null).input()).isEqualTo(
+                Map.of("model", List.of("remote"), "$order", Map.of("random", true)));
         assertThat(resources.refill()).extracting("count").containsExactly(32);
         assertThat(resources.refill().getFirst().target().query()).isEmpty();
         assertThatThrownBy(() -> controller.configuration(owner)).isInstanceOf(ServerException.class);

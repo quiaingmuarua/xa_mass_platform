@@ -82,9 +82,21 @@ class TargetOrderTest {
         assertEquals(1, pool.summarize("g").deferredEntries());
     }
 
+    @Test void optionalPreferenceCombinesWithWeightedDispatchWithoutExpandingEligibility() {
+        var query = input(Map.of("random", true, "preferred", Map.of("region", "b")));
+        assertEquals(query, function.normalizeInput("g", query));
+        stock("[[\"X\"],\"a\"]", "ordinary");
+        stock("[[\"X\"],\"b\"]", "preferred");
+        stock("[[\"Y\"],\"b\"]", "ineligible");
+        assertEquals("preferred", function.apply("g", Map.of("first", query)).get("first").workerId());
+        assertEquals("ordinary", function.apply("g", Map.of("next", query)).get("next").workerId());
+        assertTrue(function.apply("g", Map.of("empty", query)).isEmpty());
+        assertEquals(1, pool.summarize("g").totalEntries());
+    }
+
     @Test void invalidOrdersFailBeforePollingAndLegacyDimensionKeepsItsArrayMeaning() {
         for (var invalid : List.<Map<String, ?>>of(Map.of(), Map.of("random", false), Map.of("random", "true"),
-                Map.of("random", true, "preferred", Map.of("region", "a")), Map.of("dimension", "region"),
+                Map.of("random", false, "preferred", Map.of("region", "a")), Map.of("dimension", "region"),
                 Map.of("preferred", Map.of()), Map.of("preferred", Map.of("app", "X")),
                 Map.of("preferred", Map.of("apps", "X")), Map.of("preferred", Map.of("region", List.of("a")))))
             assertThrows(IllegalArgumentException.class, () -> input(invalid));

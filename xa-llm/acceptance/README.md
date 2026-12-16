@@ -469,8 +469,8 @@ The [shared capacity](#shared-capacity) command also records `providerAffinity`
 on a fresh standard Runtime. Host A starts with p1 (models A and B) and p2
 (B). Host B joins the same Channel with its own p1 (B). Two Workers per
 Provider start with distinct verified coordinates. Hold one model A call to
-keep the Channel active, fill the remaining Host A slots and establish a
-session on Host B. Require ten returns to B/p1 with ready inventory, then
+keep the Channel active, fill the remaining Host A slots without session
+headers and then connect Host B to establish a preference there. Require ten returns to B/p1 with ready inventory, then
 four concurrent turns, two of them borrowed. Check actual origin calls,
 Worker properties, concurrent first success, Stop, model and caller
 isolation, per-Provider peaks and role-scoped headers. End the held call
@@ -478,10 +478,11 @@ before reconnecting Host B with a third slot. All three slots must then
 serve the original session. Verify the same Task, unique successful receipts,
 raw input digests up to 2 MiB and 413 above it.
 
-The SDK control in `gatewayOnly.messages` verifies system strings and blocks,
-split tool input, signed thinking history, tool results, cache usage, and a
-synthetic extension over real HTTPS and WSS. Matching unit tests enumerate
-draw intervals. The manual distribution sample records inventory before
+The SDK control in `gatewayOnly.messages` sends no session headers for JSON,
+SSE, system blocks, split tool input, signed thinking history, tool results,
+cache usage and an extension over HTTPS and WSS. Check `statelessHistory`
+and the separate `nativeSessionForwarded` case. Matching tests enumerate
+draw intervals both without preference and after preferred stock runs out. The manual distribution sample records inventory before
 dispatch and cannot prove future traffic shares, idle capacity or cost savings.
 See [dated evidence and limits](observations/2026-12-16-coding-session/findings.md).
 

@@ -433,8 +433,9 @@ accounting, provenance and publishing tests once. Performance scores do not gate
   The [three-Provider control](../../xa-llm/acceptance/README.md#session-routing-and-pi)
   covers one Channel, verified first success, same-name Host isolation, parallel borrowing,
   return, caller isolation, expansion and input digests through 2 MiB. Verify thinking signatures,
-  cache usage and tool history at the controlled origin. Matching tests exhaust the weighted
-  draw intervals independently of observed traffic frequencies.
+  cache usage and tool history without session headers at the controlled origin.
+  Matching tests exhaust weighted draw intervals for independent requests and
+  borrowing after preferred stock runs out.
   The declaration requires Chat and Runtime observation access and leaves the RPC Task absent.
   Require both existing business catalogs, zero initial Chat Workers, shared user
   access and denied cross-origin operations. A live Basic Worker in the other Group

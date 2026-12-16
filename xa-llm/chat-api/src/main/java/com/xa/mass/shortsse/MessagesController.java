@@ -117,7 +117,8 @@ public final class MessagesController {
             var input = Map.<String, Object>of("messagesBody", raw, "headers", headers,
                     "beta", "true".equals(request.getParameter("beta")));
             session = executions.submit(channel.service, ChatChannel.PROJECT, caller.identityKey(), UUID.randomUUID(),
-                    channel.taskId(), ChatChannel.EVENT, selection.selector(), Map.of(), () -> admission.transfer(input),
+                    channel.taskId(), ChatChannel.EVENT, selection.model().selector(selection.preferred()),
+                    Map.of(), () -> admission.transfer(input),
                     id -> response.setHeader("X-XA-Message-Id", id));
         } catch (ResponseStatusException error) {
             output.error(error.getStatusCode().value());

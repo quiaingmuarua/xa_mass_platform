@@ -1,6 +1,5 @@
 package com.xa.mass.shortsse;
 
-import com.xa.mass.kernel.assignment.WorkerQuery;
 import jakarta.servlet.http.HttpServletRequest;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
@@ -9,7 +8,6 @@ import java.util.Collections;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.Locale;
-import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.LongSupplier;
@@ -47,14 +45,6 @@ final class ProviderAffinity {
     }
 
     record Selection(ChatResources.Model model, boolean enabled, Slot slot, Provider preferred) {
-        WorkerQuery selector() {
-            if (slot == null) return new WorkerQuery(model.queryFunction(), model.target());
-            var input = new LinkedHashMap<String, Object>(model.target());
-            input.put("$order", preferred == null ? Map.of("random", true)
-                    : Map.of("preferred", Map.of("host", preferred.hostKey(), "provider", preferred.providerId())));
-            return new WorkerQuery(model.queryFunction(), input);
-        }
-
         String classification(Provider actual) {
             if (slot == null) return "independent";
             if (preferred == null) return "initial";

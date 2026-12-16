@@ -7,7 +7,6 @@ import ssl
 import subprocess
 import threading
 import time
-import uuid
 
 from candidate_host import stop_process
 
@@ -33,13 +32,18 @@ def upstream(gate, token, marker, *, capacity=None, coding=None):
         def do_POST(self):
             raw = self.rfile.read(int(self.headers["Content-Length"]))
             body = json.loads(raw)
+            case = body["messages"][-1]["content"]
+            # Only the dedicated forwarding check has a native client session.
+            expected_session = marker if case == "reported-name" else None
             if (self.headers.get("Authorization") != "Bearer " + token
                     or self.headers.get("x-api-key") or not self.headers.get("anthropic-version")
-                    or (coding is None and capacity is None and (body["model"] != FIXTURE_MODEL or not self.headers.get("x-opencode-session")))):
+                    or self.headers.get("x-xa-session-id") is not None
+                    or (coding is None and capacity is None and (
+                        body["model"] != FIXTURE_MODEL or self.headers.get("x-claude-code-session-id") is not None
+                        or self.headers.get("x-opencode-session") != expected_session))):
                 self.send_error(403)
                 return
             requests.append(body)
-            case = body["messages"][-1]["content"]
             if capacity is None:
                 self.respond(body, case, None)
             else:
@@ -141,14 +145,14 @@ def exercise(work, run, gate, worker, marker, fixture, evidence):
     model = FIXTURE_MODEL
     base = run.url + "/api/v1/llm"
     key = run.consumer_key
-    headers = {"user-agent": "xa-llm-personal-code-review/1.0", "x-opencode-session": str(uuid.uuid4())}
     evidence.update(sdk=anthropic.__version__, workerId=worker, model=model)
-    with anthropic.Anthropic(base_url=base, auth_token=key, default_headers=headers, max_retries=0, timeout=75) as client:
+    with anthropic.Anthropic(base_url=base, auth_token=key, max_retries=0, timeout=75) as client:
         def request(content, stream=False, **kw):
             return dict(model=model, messages=[{"role": "user", "content": content}], max_tokens=256, stream=stream, **kw)
 
         def verified(headers):
             check(headers.get("x-xa-worker-id") == worker and headers.get("x-xa-message-id"), "Wrong Messages Worker")
+            check(headers.get("x-xa-selection") == "independent", "Unexpected session preference")
 
         evidence["stage"] = "json"
         started = time.monotonic()
@@ -226,14 +230,16 @@ def exercise(work, run, gate, worker, marker, fixture, evidence):
         check(closed.wait(5), "Upstream did not stop")
         verified(client.messages.with_raw_response.create(**request("again")).headers)
         with client.messages.stream(model=model, max_tokens=32,
-                                    messages=[dict(role="user", content="reported-name")]) as renamed:
+                                    messages=[dict(role="user", content="reported-name")],
+                                    extra_headers={"user-agent": "opencode/fixture", "x-opencode-session": marker}) as renamed:
             verified(renamed.response.headers)
             returned = renamed.get_final_message()
         check(returned.model == "origin-reported-name" and requests[-1]["model"] == model,
               "Gateway changed request or response model")
         evidence["reportedName"] = dict(requested=model, response=returned.model, sameName=False)
         check(len(requests) == 9, "Unexpected upstream replay")
-        evidence.update(toolRoundTrip=True, cancelAndReuse=True, upstreamCalls=len(requests))
+        evidence.update(toolRoundTrip=True, cancelAndReuse=True, upstreamCalls=len(requests),
+                        statelessHistory=True, nativeSessionForwarded=True)
     evidence["stage"] = "complete"
 
 

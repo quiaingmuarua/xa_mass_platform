@@ -214,18 +214,31 @@ public final class WorkerCandidatePool {
         return List.copyOf(result);
     }
 
-    public List<WorkerCandidate> pollRandomBatch(String group, Set<String> keys, int limit) {
-        return pollRandomBatch(group, keys, limit, ThreadLocalRandom.current()::nextInt);
+    public List<WorkerCandidate> pollRandomBatch(String group, Set<String> keys, Set<String> preferred, int limit) {
+        return pollRandomBatch(group, keys, preferred, limit, ThreadLocalRandom.current()::nextInt);
     }
 
     /** One weight per ready entry. Draw buckets without replacement and consume FIFO inside each.
      * A call-local sum tree costs O(buckets) to build and O(log buckets) per draw. */
-    synchronized List<WorkerCandidate> pollRandomBatch(String group, Set<String> keys, int limit,
-            IntUnaryOperator draw) {
+    synchronized List<WorkerCandidate> pollRandomBatch(String group, Set<String> keys, Set<String> preferred,
+            int limit, IntUnaryOperator draw) {
         identity(group); limit(limit);
         Stock stock = groups.get(group);
         if (stock == null || limit == 0 || keys.isEmpty()) return List.of();
         long now = clock.getAsLong();
+        var result = new ArrayList<WorkerCandidate>();
+        // One lock and clock sample. Reuse FIFO removal before counting the remaining stock.
+        if (keys.size() == 1 || !preferred.isEmpty()) {
+            var first = keys.size() == 1 ? keys : new TreeSet<>(preferred);
+            for (String key : first) {
+                if (!keys.contains(key)) continue;
+                var bucket = stock.buckets.get(key);
+                if (bucket != null) pollBucket(stock, key, bucket, limit, now, result);
+                if (result.size() == limit) break;
+            }
+            if (stock.buckets.isEmpty()) groups.remove(group);
+            if (keys.size() == 1 || result.size() == limit || stock.buckets.isEmpty()) return List.copyOf(result);
+        }
         var names = keys.toArray(String[]::new);
         int base = 1;
         while (base < names.length) base <<= 1;
@@ -252,7 +265,7 @@ public final class WorkerCandidatePool {
         // Delay removal until the batch is decided so deferred prefixes are skipped just once.
         var cursors = new HashMap<String, Iterator<Entry>>();
         var selected = new ArrayList<Entry>();
-        while (weights[1] > 0 && selected.size() < limit) {
+        while (weights[1] > 0 && result.size() + selected.size() < limit) {
             int ticket = draw.applyAsInt(weights[1]);
             int node = 1;
             while (node < base) {
@@ -270,7 +283,6 @@ public final class WorkerCandidatePool {
                     || !key.equals(shared.getOrDefault(entry, key))));
             selected.add(entry);
         }
-        var result = new ArrayList<WorkerCandidate>(selected.size());
         for (Entry entry : selected) {
             remove(stock, entry, false);
             result.add(entry.candidate);

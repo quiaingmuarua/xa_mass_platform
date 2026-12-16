@@ -74,12 +74,31 @@ class CodingSessionTest {
         openCode.addHeader("User-Agent", "opencode/1");
         openCode.addHeader("x-opencode-session", "id");
         assertThat(cache.select(model, "me", openCode).preferred()).isNull();
-        var disabled = new ProviderAffinity(false, System::nanoTime);
-        assertThat(disabled.select(model, "me", session("id")).selector().input()).isEqualTo(model.target());
-        assertThat(disabled.size()).isZero();
-        assertThat(first.selector().input()).isEqualTo(Map.of("model", List.of("x"), "$order", Map.of("random", true)));
-        assertThat(winner.selector().input()).isEqualTo(Map.of("model", List.of("x"), "$order",
-                Map.of("preferred", Map.of("host", winner.preferred().hostKey(), "provider", "p"))));
+        assertThat(model.selector(winner.preferred()).input()).isEqualTo(Map.of("model", List.of("x"), "$order",
+                Map.of("random", true, "preferred", Map.of("host", winner.preferred().hostKey(), "provider", "p"))));
+    }
+
+    @Test void statelessCallsUseTheSameWeightedQueryWithoutRememberingAnyProvider() {
+        var model = model("x");
+        var expected = Map.of("model", List.of("x"), "$order", Map.of("random", true));
+        for (boolean enabled : List.of(true, false)) {
+            var cache = new ProviderAffinity(enabled, System::nanoTime);
+            for (var provider : List.of(A, B)) {
+                var single = cache.select(model, "me", new MockHttpServletRequest());
+                assertThat(single.classification(provider)).isEqualTo("independent");
+                assertThat(model.selector(single.preferred()).input()).isEqualTo(expected);
+                single.delivered(provider);
+                assertThat(cache.size()).isZero();
+            }
+            var first = cache.select(model, "me", session("id"));
+            assertThat(model.selector(first.preferred()).input()).isEqualTo(expected);
+            assertThat(first.classification(A)).isEqualTo(enabled ? "initial" : "independent");
+            assertThat(cache.size()).isEqualTo(enabled ? 1 : 0);
+            first.delivered(A);
+            var next = cache.select(model, "me", new MockHttpServletRequest());
+            assertThat(next.preferred()).isNull();
+            assertThat(model.selector(next.preferred()).input()).isEqualTo(expected);
+        }
     }
 
     @Test void staleWriterCannotReattachAfterIdleExpiryOrCapacityEviction() {

@@ -16,7 +16,11 @@ Host 是部署单元。每个 Provider 用 `models` 声明能力集合，只按 
 
 Worker 用 `chat.models` 上报 JSON 数组字符串。TARGET 负责通用集合求交。每轮按精确模型查询。整个推理 Channel 在同一 Pool 使用空条件补给，模型目录和用户权限变化不改变 Task 声明。总库存达标可能掩盖刚加入的稀缺模型，扩容前先核对实际派发。工作台按 Worker ID 去重展示总样本，按模型展示可重叠的声明，不能相加推算容量。共享上游额度由供给者分配。只有受信的资源才能接收私有输入，模型声明本身无法证明供应商身份。
 
-Provider 身份是 `(hostKey, providerId)`。跨 Host 同名、同账号或同 Key 均不合并。Session 与 Provider 软关联，每次模型请求独立提交 TaskItem，执行结束即释放 Worker，工具和历史由消费者管理。当前[亲和策略](README.md#session-provider-affinity)可随业务证据演进。保持单推理 Channel，XA LLM 解释业务偏好，Matching 只在合格库存中选择。分别核对偏好复用、缓存用量及实际费用。大输入按[原始字节](README.md#messages-input-admission)预约，独立检查解析、转义和交付的临时分配。
+Provider 身份是 `(hostKey, providerId)`。跨 Host 同名、同账号或同 Key 均不合并。保留单推理 Channel，每次模型请求独立提交 TaskItem，执行结束即释放 Worker。
+
+标准 Messages 是基础消费合同。模型匹配、容量分配、执行交付和缓存字段透传均不依赖 Session ID。默认按合格就绪库存加权选择，缺失、过期或丢失的会话关联不降低调度能力。稳定的客户端标识仅为[可选 Provider 亲和](README.md#session-provider-affinity)提供提示。编码专用模型仍单独校验客户端用途。禁止为无标识请求合成会话。
+
+消费者管理完整历史与工具。上游决定 Prompt Cache 是否命中。分别核对偏好复用、缓存读写和实际费用。大输入按[原始字节](README.md#messages-input-admission)预约，独立检查解析、转义和交付的临时分配。
 
 ## 平台与应用的分工
 
