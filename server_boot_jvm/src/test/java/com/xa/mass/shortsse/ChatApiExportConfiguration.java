@@ -9,7 +9,10 @@ import static org.mockito.Mockito.mock;
 @TestConfiguration(proxyBeanMethods = false)
 public class ChatApiExportConfiguration {
     @Bean MessagesController messagesApiDocumentation(ObjectMapper mapper) {
-        return new MessagesController(mock(ChatChannel.class), mock(ShortSseService.class), mapper);
+        var resources = ChatResources.declare("example",
+                java.util.List.of(new ChatResources.Declaration("example", null, false, null)), 32, 64, 60000);
+        var channel = new ChatChannel(null, new ChatScenarioConfiguration(resources).chatProject(), resources);
+        return new MessagesController(channel, mock(ShortSseService.class), mapper);
     }
 
     @Bean ModelController modelDocumentation() {

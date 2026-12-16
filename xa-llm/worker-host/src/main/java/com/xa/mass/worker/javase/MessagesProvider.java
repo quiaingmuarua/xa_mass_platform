@@ -51,9 +51,16 @@ final class MessagesProvider {
     private static final Set<String> FORWARDED = Set.of("anthropic-version", "anthropic-beta",
             "x-claude-code-session-id", "x-opencode-session", "user-agent");
     private final List<String> models;
-    private final String endpoint, authentication, key;
+    private final String endpoint, authentication, key, sourceId;
 
     MessagesProvider(List<String> models, URI endpoint, String authentication, String key) {
+        this(models, endpoint, authentication, key, null);
+    }
+
+    MessagesProvider(List<String> models, URI endpoint, String authentication, String key, String sourceId) {
+        if (sourceId != null && !sourceId.matches("[A-Za-z0-9_-]{1,64}"))
+            throw new IllegalArgumentException("Invalid sourceId");
+        this.sourceId = sourceId;
         if (endpoint.getRawPath() != null && endpoint.getRawPath().endsWith("/v1/chat/completions"))
             throw new IllegalArgumentException("Migrate the Provider endpoint to /v1/messages");
         boolean local = "http".equals(endpoint.getScheme()) && "127.0.0.1".equals(endpoint.getHost())
@@ -72,6 +79,7 @@ final class MessagesProvider {
         this.key = key;
     }
 
+    String sourceId() { return sourceId; }
     List<String> models() { return models; }
     String authenticationMode() { return key == null ? "none" : authentication; }
 
@@ -106,6 +114,7 @@ final class MessagesProvider {
         // Ordered and covered by the same receipt as the body. Never relay arbitrary error text.
         var metadata = new LinkedHashMap<String, Object>();
         metadata.put("status", status);
+        if (sourceId != null) metadata.put("sourceId", sourceId);
         String requestId = response.header("request-id");
         if (requestId != null && requestId.matches("[a-zA-Z0-9_.:-]{1,128}")) metadata.put("requestId", requestId);
         sink.accept(Jsons.toJson(metadata));

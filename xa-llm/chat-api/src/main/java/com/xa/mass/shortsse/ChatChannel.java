@@ -1,6 +1,5 @@
 package com.xa.mass.shortsse;
 
-import com.xa.mass.kernel.assignment.WorkerQuery;
 import com.xa.mass.server.api.v1.contract.task.TaskRpcPrepareRequest;
 import com.xa.mass.server.project.ProjectDefinition;
 import com.xa.mass.server.task.access.TaskCaller;
@@ -27,9 +26,6 @@ final class ChatChannel {
         return resources.models().stream().filter(m -> m.modelId().equals(id)).findFirst().orElse(null);
     }
 
-    WorkerQuery selector(String requestedModel) {
-        return resources.selector(requestedModel);
-    }
 
     synchronized String taskId() {
         if (taskId == null) {

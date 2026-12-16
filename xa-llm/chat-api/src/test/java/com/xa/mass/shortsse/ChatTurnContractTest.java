@@ -55,25 +55,25 @@ class ChatTurnContractTest {
 
     @Test void qualifiedNamesAreOpaqueModelIds() {
         String id = "google/models/gemini-flash-latest";
-        var resources = ChatResources.declare(id, List.of(new ChatResources.Declaration(id, null, false)), 32, 64, 60000);
+        var resources = ChatResources.declare(id, List.of(new ChatResources.Declaration(id, null, false, null)), 32, 64, 60000);
         assertThat(resources.models().getFirst().target()).isEqualTo(Map.of("model", List.of(id)));
         for (String bad : List.of("/x", "x/", "x//y", "x/.", "../x", ".", "a/../b", "x?y",
                 "x#y", "x\ny", "x\\y", "a".repeat(129))) {
-            assertThatThrownBy(() -> ChatResources.declare(bad, List.of(new ChatResources.Declaration(bad, null, false)), 32, 64, 60000))
+            assertThatThrownBy(() -> ChatResources.declare(bad, List.of(new ChatResources.Declaration(bad, null, false, null)), 32, 64, 60000))
                     .isInstanceOf(IllegalArgumentException.class);
         }
     }
 
     @Test void catalogAndSelectionComeFromOneDeclaration() {
-        var models = List.of(new ChatResources.Declaration("remote", null, false),
-                new ChatResources.Declaration("local", null, false));
+        var models = List.of(new ChatResources.Declaration("remote", null, false, null),
+                new ChatResources.Declaration("local", null, false, null));
         var resources = ChatResources.declare("local", models, 32, 64, 60000);
         var channel = new ChatChannel(null, new ChatScenarioConfiguration(resources).chatProject(), resources);
         var controller = new ModelController(channel);
         var owner = caller("owner", List.of("chat.use"), List.of("chat"));
         assertThat(controller.catalog(owner).models()).containsExactly("remote", "local");
         assertThat(controller.catalog(owner).defaultModel()).isEqualTo("local");
-        assertThat(channel.selector("remote")).isEqualTo(new com.xa.mass.kernel.assignment.WorkerQuery(
+        assertThat(channel.model("remote").selector(null)).isEqualTo(new com.xa.mass.kernel.assignment.WorkerQuery(
                 "worker.chat.model", Map.of("model", List.of("remote"))));
         assertThat(resources.refill()).extracting("count").containsExactly(32);
         assertThat(resources.refill().getFirst().target().query()).isEmpty();
@@ -83,15 +83,15 @@ class ChatTurnContractTest {
         assertThatThrownBy(() -> ChatResources.declare("unknown", models, 32, 64, 60000)).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> ChatResources.declare("local", List.of(models.getLast(), models.getLast()), 32, 64, 60000))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> ChatResources.declare("local", List.of(new ChatResources.Declaration("local", List.of("!"), false)), 32, 64, 60000))
+        assertThatThrownBy(() -> ChatResources.declare("local", List.of(new ChatResources.Declaration("local", List.of("!"), false, null)), 32, 64, 60000))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test void restrictedModelsAreEnforcedBeforeChannelPreparationIncludingForAdmins() throws Exception {
-        var declarations = List.of(new ChatResources.Declaration("public", null, false),
-                new ChatResources.Declaration("closed", List.of(), false),
-                new ChatResources.Declaration("personal", List.of("1000"), false),
-                new ChatResources.Declaration("coding", List.of("1000"), true));
+        var declarations = List.of(new ChatResources.Declaration("public", null, false, null),
+                new ChatResources.Declaration("closed", List.of(), false, null),
+                new ChatResources.Declaration("personal", List.of("1000"), false, null),
+                new ChatResources.Declaration("coding", List.of("1000"), true, null));
         var resources = ChatResources.declare("public", declarations, 32, 64, 60000);
         var channel = new ChatChannel(null, new ChatScenarioConfiguration(resources).chatProject(), resources);
         var catalog = new ModelController(channel);

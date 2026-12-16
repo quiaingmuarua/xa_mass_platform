@@ -5,6 +5,8 @@ import com.xa.mass.server.project.ProjectWorkerRequirements;
 import com.xa.mass.server.task.call.TaskRpcCallService;
 import com.xa.mass.server.task.call.TaskRpcPreparationService;
 import com.xa.mass.workerdelivery.adapter.application.VerifiedRouteExtension;
+import com.xa.mass.workermatching.WorkerMatchingCatalog;
+import com.xa.mass.workermatching.buckets.TupleBuckets;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -44,7 +46,13 @@ public class ChatScenarioConfiguration {
     }
 
     @Bean ChatChannel llmChannel(@Qualifier("chatProject") ProjectDefinition project,
-            TaskRpcPreparationService preparations) {
+            TaskRpcPreparationService preparations, WorkerMatchingCatalog catalog) {
+        if (resources.models().stream().anyMatch(m -> m.sources() != null && !m.sources().isEmpty())) {
+            var meta = catalog.targetPoolMeta(resources.poolName());
+            var source = new TupleBuckets.Dimension("source", TupleBuckets.Source.WORKER, "llm.source", false);
+            if (meta == null || !meta.dimensions().contains(source))
+                throw new IllegalArgumentException("LLM allowed-source-ids requires optional scalar source from worker llm.source");
+        }
         return new ChatChannel(preparations, project, resources);
     }
 

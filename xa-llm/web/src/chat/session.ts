@@ -24,6 +24,7 @@ export interface Turn {
 }
 interface Conversation {
   id: number;
+  sessionId: string;
   model: string;
   draft: string;
   turns: Turn[];
@@ -75,6 +76,7 @@ export function createChatSession(source?: ChatSource) {
   function create() {
     const conversation = {
       id: ++nextId,
+      sessionId: crypto.randomUUID(),
       model: catalog.value ? initialModel(catalog.value) : "",
       draft: "",
       turns: []
@@ -146,7 +148,8 @@ export function createChatSession(source?: ChatSource) {
           if (controller.signal.aborted) return;
           turn.trace.firstDataMs ??= elapsed();
           turn.reply += text;
-        }
+        },
+        c.sessionId
       );
       if (!controller.signal.aborted) turn.status = "complete";
     } catch (error) {

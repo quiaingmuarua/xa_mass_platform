@@ -24,7 +24,9 @@ final class MessagesResponse {
         response.setHeader("X-Accel-Buffering", "no");
     }
 
-    void write(ShortSseSessions.Session session, boolean streaming, String model) throws IOException {
+    void write(ShortSseSessions.Session session, boolean streaming, SourcePreferences.Selection selection) throws IOException {
+        String model = selection.model().modelId();
+        String source = null;
         session.writerStarted();
         try {
             boolean first = true;
@@ -38,6 +40,16 @@ final class MessagesResponse {
                 if (data == null) break;
                 if (data.seq() == 1) {
                     var meta = mapper.readTree(data.data());
+                    if (meta.has("sourceId")) {
+                        source = meta.path("sourceId").asString("");
+                        if (!meta.path("sourceId").isString() || !source.matches("[A-Za-z0-9_-]{1,64}"))
+                            throw new InvalidResponse();
+                    }
+                    var allowed = selection.model().sources();
+                    if (allowed != null && (source == null || !allowed.contains(source))) throw new InvalidResponse();
+                    if (source != null) response.setHeader("X-XA-Source", source);
+                    if (selection.preferred() != null) response.setHeader("X-XA-Preferred-Source", selection.preferred());
+                    response.setHeader("X-XA-Selection", selection.classification(source));
                     status = meta.path("status").asInt();
                     if (status != 200 && (status < 400 || status > 599)) throw new InvalidResponse();
                     var id = meta.path("requestId").asString("");
@@ -66,7 +78,10 @@ final class MessagesResponse {
             } else if (streaming) {
                 if (buffer.length() != 0 || !stopped) throw new InvalidResponse();
                 if (failed) error(502);
-                else send(lastEvent);
+                else {
+                    send(lastEvent);
+                    selection.delivered(source);
+                }
             } else {
                 String json = buffer.toString();
                 JsonNode message = mapper.reader().with(tools.jackson.databind.DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
@@ -75,6 +90,7 @@ final class MessagesResponse {
                     throw new InvalidResponse();
                 response.setContentType("application/json");
                 send(json);
+                selection.delivered(source);
             }
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();

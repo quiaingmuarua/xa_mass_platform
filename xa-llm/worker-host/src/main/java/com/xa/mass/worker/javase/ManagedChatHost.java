@@ -120,6 +120,8 @@ final class ManagedChatHost implements AutoCloseable {
             provider.last = counts;
             var summary = new LinkedHashMap<String, Object>(counts);
             summary.put("maxParallel", provider.slots.size());
+            var sourceId = provider.slots.get(0).replica.upstream().sourceId();
+            if (sourceId != null) summary.put("sourceId", sourceId);
             summary.put("socketOpen", provider.slots.stream().filter(s -> s.state.equals("socket_open")).count());
             summaries.put(entry.getKey(), summary);
         }
@@ -210,6 +212,7 @@ final class ManagedChatHost implements AutoCloseable {
             row.put("provider", replica.provider());
             row.put("ordinal", replica.ordinal());
             row.put("models", replica.upstream().models());
+            if (replica.upstream().sourceId() != null) row.put("sourceId", replica.upstream().sourceId());
             row.put("clientWorkerKey", key());
             row.put("workerId", id);
             row.put("state", state);

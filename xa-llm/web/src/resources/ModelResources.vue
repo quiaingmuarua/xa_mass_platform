@@ -33,7 +33,7 @@ const declared = computed(
 );
 const cohort = computed(() =>
   props.data?.config && sample.value
-    ? resourceGroups(declared.value, sample.value.workers)
+    ? resourceGroups(declared.value, sample.value.workers, props.data.config.models)
     : undefined
 );
 const count = (rows: WorkerView[] | undefined, axis: "network" | "scheduling") => {

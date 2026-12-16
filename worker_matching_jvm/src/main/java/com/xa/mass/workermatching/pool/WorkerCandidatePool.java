@@ -62,6 +62,7 @@ public final class WorkerCandidatePool {
         }
     }
     private static final class Stock {
+        final Map<String, String> lastByDimension = new HashMap<>();
         final Map<String, LinkedHashMap<Entry, Entry>> buckets = new LinkedHashMap<>();
     }
 
@@ -197,6 +198,48 @@ public final class WorkerCandidatePool {
                 pollBucket(stock, key, bucket, limit, now, result);
             }
             if (result.size() == limit) break;
+        }
+        if (stock.buckets.isEmpty()) groups.remove(group);
+        return List.copyOf(result);
+    }
+
+    /** The query supplies only matching keys, in bucket order. Rotate ready scalar values under
+     * the take lock. A preferred value can use its entire ready supply before borrowing. */
+    public synchronized List<WorkerCandidate> pollOrdered(String group, SortedMap<String, String> values,
+            String dimension, @org.jspecify.annotations.Nullable String preferred, int limit) {
+        identity(group); identity(dimension); limit(limit);
+        Stock stock = groups.get(group);
+        if (limit == 0 || values.isEmpty() || stock == null) return List.of();
+        long now = clock.getAsLong();
+        var ready = new TreeMap<String, ArrayDeque<Entry>>();
+        var seen = Collections.newSetFromMap(new IdentityHashMap<Entry, Boolean>());
+        values.forEach((key, value) -> {
+            var bucket = stock.buckets.get(key);
+            if (bucket == null) return;
+            while (!bucket.isEmpty() && expired(bucket.firstEntry().getValue(), now))
+                remove(stock, bucket.firstEntry().getValue(), true);
+            var queue = ready.get(value);
+            for (Entry entry : bucket.values()) {
+                if (queue != null && queue.size() >= limit) break;
+                if (entry.availableAt.get(key) > now || !seen.add(entry)) continue;
+                if (queue == null) queue = ready.computeIfAbsent(value, ignored -> new ArrayDeque<>());
+                queue.add(entry);
+            }
+        });
+        var result = new ArrayList<WorkerCandidate>();
+        while (!ready.isEmpty() && result.size() < limit) {
+            String key = preferred;
+            if (key == null || !ready.containsKey(key)) {
+                String last = stock.lastByDimension.get(dimension);
+                key = last == null ? null : ready.higherKey(last);
+                if (key == null) key = ready.firstKey();
+                stock.lastByDimension.put(dimension, key);
+            }
+            var queue = ready.get(key);
+            Entry entry = queue.removeFirst();
+            if (queue.isEmpty()) ready.remove(key);
+            remove(stock, entry, false);
+            result.add(entry.candidate);
         }
         if (stock.buckets.isEmpty()) groups.remove(group);
         return List.copyOf(result);
