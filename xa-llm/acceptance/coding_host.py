@@ -67,19 +67,26 @@ def report(**values):
 
 
 def serve(work, data, live):
-    archive = work / "host.zip"
-    archive.write_bytes(base64.b64decode(data["archive"], validate=True))
-    check(hashlib.sha256(archive.read_bytes()).hexdigest() == ZIP_SHA["llm-worker-host"], "Host archive")
     jar = work / "llm-worker.jar"
-    with zipfile.ZipFile(archive) as z:
-        jar.write_bytes(z.read(f"xa-mass-llm-worker-host-{VERSION}/llm-worker.jar"))
-    check(hashlib.sha256(jar.read_bytes()).hexdigest() == HOST_JAR, "Host executable")
+    if data.get("pi"):
+        check(data["case"] == "claude-code", "Pi case")
+        jar.write_bytes(base64.b64decode(data["archive"], validate=True))
+        check(hashlib.sha256(jar.read_bytes()).hexdigest() == data["candidateJar"], "Candidate executable")
+    else:
+        archive = work / "host.zip"
+        archive.write_bytes(base64.b64decode(data["archive"], validate=True))
+        check(hashlib.sha256(archive.read_bytes()).hexdigest() == ZIP_SHA["llm-worker-host"], "Host archive")
+        with zipfile.ZipFile(archive) as z:
+            jar.write_bytes(z.read(f"xa-mass-llm-worker-host-{VERSION}/llm-worker.jar"))
+        check(hashlib.sha256(jar.read_bytes()).hexdigest() == HOST_JAR, "Host executable")
     port = int(data["port"])
     config = dict(hostKey=HOST, statusFile="status.json", runtimeApiBaseUrl=f"https://127.0.0.1:{port}",
                   providerAccessKeyFile="runtime.key", providers={})
     (work / "runtime.key").write_text(data["supplier"])
     tokens = [data["supplier"]]
     for name, (case, count, domain, path, filename) in SUPPLY.items():
+        if data.get("pi") and case != "claude-code":
+            continue
         if data.get("flashOnly") and case != "deepseek-tools":
             continue
         endpoint = f"https://{domain}{path}"
@@ -97,7 +104,7 @@ def serve(work, data, live):
                                          authentication="bearer", apiKeyFile=str(key), awaitHealth=False)
     if live:
         check(len(set(tokens)) == 1 + len(config["providers"]), "Credentials must be independent")
-        eligibility(data["case"], tokens[1 if data["case"] == "deepseek-tools" else 2])
+        eligibility(data["case"], tokens[1 if data.get("pi") or data["case"] == "deepseek-tools" else 2])
 
     java = Path(shutil.which("java")).resolve()
     trust = work / "trust"

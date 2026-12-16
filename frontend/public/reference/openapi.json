@@ -170,6 +170,14 @@
             "minimum" : 1,
             "type" : "integer"
           },
+          "maxInflightInputBytes" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "maxRequestBytes" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
           "models" : {
             "items" : {
               "$ref" : "#/components/schemas/ModelView"
@@ -181,6 +189,9 @@
           },
           "projectId" : {
             "type" : "string"
+          },
+          "providerAffinity" : {
+            "type" : "boolean"
           },
           "workerGroupId" : {
             "type" : "string"
@@ -2623,6 +2634,11 @@
       "post" : {
         "description" : "Requires chat.use and the chat Project. Replies with JSON or the original Messages event stream.",
         "operationId" : "messages",
+        "parameters" : [ {
+          "description" : "Optional client conversation ID scoped to this caller and model. Does not grant access.",
+          "in" : "header",
+          "name" : "X-XA-Session-Id"
+        } ],
         "requestBody" : {
           "content" : {
             "application/json" : {
@@ -2647,7 +2663,31 @@
                 }
               }
             },
-            "description" : "Messages JSON or SSE"
+            "description" : "Messages JSON or SSE",
+            "headers" : {
+              "X-XA-Preferred-Provider" : {
+                "description" : "Prior hostKey/providerId for runtime.view callers",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              },
+              "X-XA-Provider" : {
+                "description" : "Percent-encoded hostKey/providerId for runtime.view callers",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              },
+              "X-XA-Selection" : {
+                "description" : "Selection only, before final receipt",
+                "schema" : {
+                  "enum" : [ "initial", "reused", "borrowed", "independent" ],
+                  "type" : "string"
+                },
+                "style" : "simple"
+              }
+            }
           },
           "401" : {
             "content" : {
@@ -2668,6 +2708,12 @@
               }
             },
             "description" : "Task caller cannot access this resource or operation"
+          },
+          "413" : {
+            "description" : "Input exceeds maxRequestBytes"
+          },
+          "429" : {
+            "description" : "Session or input budget exhausted, or upstream rate limit"
           },
           "default" : {
             "description" : "Request or upstream error"

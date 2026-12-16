@@ -16,9 +16,13 @@ public interface ExecutionStreamIngress {
         void detach();
     }
 
+    record Input(java.util.Map<String, Object> fields, Runnable release) implements AutoCloseable {
+        @Override public void close() { release.run(); }
+    }
+
     interface Binding {
         /** One transfer from per-call memory to the verified physical connection. */
-        default java.util.Map<String, Object> takePrivateInput() { return null; }
+        default Input takePrivateInput() { return null; }
         /** Verify the data-derived receipt before a Chat Report can enter the persistent result lane. */
         default boolean sealReceipt(long lastSeq, long bytes, String sha256) { return false; }
         void data(long seq, String data);

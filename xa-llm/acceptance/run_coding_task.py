@@ -1,4 +1,4 @@
-"""Manual, budgeted direct-provider workload against released XA Mass binaries."""
+"""Manual, budgeted direct-provider workload against isolated XA Mass binaries."""
 import argparse
 import base64
 from contextlib import contextmanager, ExitStack
@@ -83,9 +83,10 @@ def controlled(send, body):
     return False
 
 
-def verify_workers(rows, run, flash_only=False):
+def verify_workers(rows, run, flash_only=False, *, pi=False):
     expected = {(p, i): [host.MODELS[c]] for p, (c, n, *_) in host.SUPPLY.items()
-                if not flash_only or c == "deepseek-tools" for i in range(1, n + 1)}
+                if (not flash_only or c == "deepseek-tools") and (not pi or c == "claude-code")
+                for i in range(1, n + 1)}
     check(len(rows) == len(expected) and {(r["provider"], r["ordinal"]): r["models"] for r in rows} == expected,
           "Wrong coordinates")
     workers = {r["workerId"]: r for r in rows}
@@ -133,6 +134,9 @@ def supply(args, gate, run, supplier, kit, evidence, key, *, flash_only=False, f
     port = gate.config.https_port
     data = dict(case=args.case, port=port, ca=gate.ca_file.read_text(), supplier=supplier, flashOnly=flash_only,
                 archive=base64.b64encode(kit.read_bytes()).decode())
+    pi = bool(getattr(args, "source_dir", None))
+    if pi:
+        data.update(pi=True, candidateJar=evidence["hostJarSha256"])
     with ExitStack() as stack:
         if args.live:
             ssh = shutil.which("ssh.exe") or "ssh"
@@ -154,14 +158,14 @@ def supply(args, gate, run, supplier, kit, evidence, key, *, flash_only=False, f
             check(select.select([process.stdout], [], [], 120)[0], "Temporary Host startup timeout")
             reply = json.loads(process.stdout.readline())
             check("replicas" in reply, "Temporary Host preflight or registration failed")
-            workers = verify_workers(reply["replicas"], run, flash_only)
+            workers = verify_workers(reply["replicas"], run, flash_only, pi=pi)
             ids = list(workers)
             wait_due(run, ids)
             evidence["workers"] = {sha256(k.encode()).hexdigest(): {a: b for a, b in r.items() if a != "workerId"}
                                    for k, r in workers.items()}
             yield {w: dict(provider=r["provider"], replica=r["ordinal"]) for w, r in workers.items()
                    if host.MODELS[args.case] in r["models"]}
-            verify_workers(reply["replicas"], run, flash_only)
+            verify_workers(reply["replicas"], run, flash_only, pi=pi)
         finally:
             process.stdin.close()
             try:
@@ -179,29 +183,45 @@ def supply(args, gate, run, supplier, kit, evidence, key, *, flash_only=False, f
 
 
 def run(args, work, evidence, project, executions, budget_info):
-    runtime, args.gateway_fixture, kit = release(args.release_dir, work, evidence)
+    project_dir = work / "coding-task"
+    if args.source_dir:
+        import pi_workload
+        from capacity.source import verify
+        commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=Path(__file__).parent, text=True).strip()
+        runtime, inputs = verify(args.source_dir, work, commit)
+        args.gateway_fixture = args.source_dir / "gateway"
+        kit = args.source_dir / "host/llm-worker.jar"
+        evidence.update(inputs=inputs, hostJarSha256=inputs["hostJarSha256"], commit=commit, sdk=anthropic.__version__)
+        args.long_context = True
+        args.coding = [host.MODELS[args.case]]
+        args.provider_affinity = True
+        records = pi_workload.prepare(args.pi_archive, args.pi_node_modules, project_dir, project)
+    else:
+        runtime, args.gateway_fixture, kit = release(args.release_dir, work, evidence)
     if not (args.live or args.controlled or args.staging):
         evidence.update(stage="offline", passed=True)
         return
 
     if args.live:
         check(not (args.budget / (args.case + ".jsonl")).exists(), "This run is already sealed")
-    project_dir = work / "coding-task"
-    task.project(project_dir)
-    before, failure = task.test_project(project_dir)
-    check(not before["public"] and not before["hidden"] and failure["actual"] != failure["expected"], "Missing bug")
-    project["before"] = before
+    if not args.source_dir:
+        task.project(project_dir)
+        before, failure = task.test_project(project_dir)
+        check(not before["public"] and not before["hidden"] and failure["actual"] != failure["expected"], "Missing bug")
+        project["before"] = before
     marker, token = secrets.token_hex(12), secrets.token_hex(24)
-    args.model_targets = [(host.MODELS[c], n) for c, n, *_ in host.SUPPLY.values()]
+    args.model_targets = [(host.MODELS[c], n) for c, n, *_ in host.SUPPLY.values() if not args.source_dir or c == args.case]
     markers = {"input": marker, "fixtureCredential": token}
     with deployed_application(args, work, markers, evidence, runtime) as (_, run, gate, supplier, _):
         with supply(args, gate, run, supplier, kit, evidence, token) as workers:
             evidence["stage"] = args.case
-            budget = Budget(args.budget if args.live else work / "control", args.case)
+            budget = Budget(args.budget if args.live else work / "control", args.case, pi=bool(args.source_dir))
             bridge = work / "bridge" if args.case == "claude-code" else None
             try:
                 with admission(gate, run.consumer_key, budget, workers, work / "server.log", bridge) as base:
-                    if bridge:
+                    if args.source_dir:
+                        pi_workload.code(args, project_dir, records, bridge, run.consumer_key, marker, budget, project)
+                    elif bridge:
                         task.claude(args.claude, project_dir, bridge, run.consumer_key, marker, budget, project)
                     else:
                         task.deepseek(base, run.consumer_key, failure, marker, lambda w: pause(run, workers, w), project)
@@ -220,7 +240,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     from public_baseline import deployment_options
     deployment_options(parser)
-    parser.add_argument("--release-dir", type=Path)
+    inputs = parser.add_mutually_exclusive_group()
+    inputs.add_argument("--release-dir", type=Path)
+    inputs.add_argument("--source-dir", type=Path, help="Verified source candidate for the isolated Pi workload")
+    parser.add_argument("--pi-archive", type=Path)
+    parser.add_argument("--pi-node-modules", type=Path)
     parser.add_argument("--lab-ssh")
     parser.add_argument("--runtime-ssh")
     parser.add_argument("--host-ssh")
@@ -234,7 +258,12 @@ def main():
     parser.add_argument("--budget", type=Path)
     parser.add_argument("--go-balance-off", action="store_true")
     args = parser.parse_args()
-    if args.staging:
+    if args.source_dir:
+        if args.staging or args.controlled or args.case != "claude-code" or not args.pi_archive or not args.pi_node_modules:
+            parser.error("Pi needs isolated claude-code, --pi-archive and --pi-node-modules (offline or --live)")
+        args.source_dir = args.source_dir.resolve()
+        args.pi_node_modules = args.pi_node_modules.resolve()
+    elif args.staging:
         if (not args.runtime_ssh or not args.lab_ssh or not args.host_ssh or not args.budget or
                 not args.direct or not args.runtime_zip or not args.host_zip or not os.environ.get("XA_MASS_API_KEY")
                 or os.environ.get("CI") or any(v.startswith("-") for v in (args.runtime_ssh, args.lab_ssh, args.host_ssh))):

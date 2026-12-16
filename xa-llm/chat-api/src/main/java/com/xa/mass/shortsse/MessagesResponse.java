@@ -15,6 +15,7 @@ final class MessagesResponse {
     private final StringBuilder buffer = new StringBuilder();
     private int status;
     private boolean started, delta, stopped, failed, afterCr;
+    private boolean nativeStart, reason;
     private String lastEvent;
 
     MessagesResponse(HttpServletResponse response, ObjectMapper mapper) {
@@ -24,7 +25,10 @@ final class MessagesResponse {
         response.setHeader("X-Accel-Buffering", "no");
     }
 
-    void write(ShortSseSessions.Session session, boolean streaming, String model) throws IOException {
+    void write(ShortSseSessions.Session session, boolean streaming, ProviderAffinity.Selection selection,
+               boolean runtimeView) throws IOException {
+        String model = selection.model().modelId();
+        ProviderAffinity.Provider provider = null;
         session.writerStarted();
         try {
             boolean first = true;
@@ -38,6 +42,21 @@ final class MessagesResponse {
                 if (data == null) break;
                 if (data.seq() == 1) {
                     var meta = mapper.readTree(data.data());
+                    if (selection.enabled()) {
+                        if (!meta.path("hostKey").isString() || !meta.path("providerId").isString())
+                            throw new InvalidResponse();
+                        String host = meta.path("hostKey").asString();
+                        String id = meta.path("providerId").asString();
+                        if (host.isBlank() || host.contains("/") || host.chars().anyMatch(Character::isISOControl)
+                                || !id.matches("[a-zA-Z0-9_-]{1,64}")) throw new InvalidResponse();
+                        provider = new ProviderAffinity.Provider(host, id);
+                        if (runtimeView) {
+                            response.setHeader("X-XA-Provider", provider.header());
+                            if (selection.preferred() != null)
+                                response.setHeader("X-XA-Preferred-Provider", selection.preferred().header());
+                        }
+                    }
+                    response.setHeader("X-XA-Selection", selection.classification(provider));
                     status = meta.path("status").asInt();
                     if (status != 200 && (status < 400 || status > 599)) throw new InvalidResponse();
                     var id = meta.path("requestId").asString("");
@@ -66,7 +85,10 @@ final class MessagesResponse {
             } else if (streaming) {
                 if (buffer.length() != 0 || !stopped) throw new InvalidResponse();
                 if (failed) error(502);
-                else send(lastEvent);
+                else {
+                    send(lastEvent);
+                    if (nativeStart && reason) selection.delivered(provider);
+                }
             } else {
                 String json = buffer.toString();
                 JsonNode message = mapper.reader().with(tools.jackson.databind.DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
@@ -75,6 +97,7 @@ final class MessagesResponse {
                     throw new InvalidResponse();
                 response.setContentType("application/json");
                 send(json);
+                if (hasStopReason(message)) selection.delivered(provider);
             }
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
@@ -84,6 +107,12 @@ final class MessagesResponse {
             session.writerExited();
             session.failed("writer_closed");
         }
+    }
+
+    // Keep forwarding compatible Messages, but never learn a preference from a bare terminal record.
+    private static boolean hasStopReason(JsonNode node) {
+        var stop = node.path("stop_reason");
+        return stop.isString() && !stop.asString().isBlank();
     }
 
     // HTTP read boundaries, worker frames and SSE records need not coincide.
@@ -120,8 +149,13 @@ final class MessagesResponse {
         if ("message_start".equals(type)) {
             if (started) throw new InvalidResponse();
             started = true;
+            var message = payload.path("message");
+            nativeStart = "message".equals(message.path("type").asString("")) && message.path("content").isArray();
         } else if (!started && !"ping".equals(type)) throw new InvalidResponse();
-        if ("message_delta".equals(type)) delta = true;
+        if ("message_delta".equals(type)) {
+            delta = true;
+            reason |= hasStopReason(payload.path("delta"));
+        }
         if ("message_stop".equals(type)) {
             if (!delta) throw new InvalidResponse();
             stopped = true;

@@ -31,7 +31,8 @@ def upstream(gate, token, marker, *, capacity=None, coding=None):
             pass
 
         def do_POST(self):
-            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            raw = self.rfile.read(int(self.headers["Content-Length"]))
+            body = json.loads(raw)
             if (self.headers.get("Authorization") != "Bearer " + token
                     or self.headers.get("x-api-key") or not self.headers.get("anthropic-version")
                     or (coding is None and capacity is None and (body["model"] != FIXTURE_MODEL or not self.headers.get("x-opencode-session")))):
@@ -42,7 +43,7 @@ def upstream(gate, token, marker, *, capacity=None, coding=None):
             if capacity is None:
                 self.respond(body, case, None)
             else:
-                with capacity.call(body["model"], case) as slot:
+                with capacity.call(body["model"], case, raw) as slot:
                     self.respond(body, case, slot)
 
         def respond(self, body, case, slot):
@@ -52,6 +53,8 @@ def upstream(gate, token, marker, *, capacity=None, coding=None):
             message = dict(id="msg_fixture", type="message", role="assistant", model=body["model"],
                            content=[], stop_reason=None, stop_sequence=None,
                            usage=dict(input_tokens=2, output_tokens=0))
+            if case == "tool":
+                message["usage"].update(cache_read_input_tokens=128, cache_creation_input_tokens=32)
             if case == "reported-name":
                 message["model"] = "origin-reported-name"
             stream = body.get("stream")
@@ -62,6 +65,8 @@ def upstream(gate, token, marker, *, capacity=None, coding=None):
             if not stream:
                 message.update(content=[dict(type="text", text="OK")], stop_reason="end_turn")
                 self.wfile.write(json.dumps(message).encode())
+                if slot is not None:
+                    slot.outcome = "complete"
                 return
 
             def send(kind, **values):
@@ -77,8 +82,13 @@ def upstream(gate, token, marker, *, capacity=None, coding=None):
                 elif tool:
                     if self.path != "/v1/messages?beta=true" or self.headers.get("anthropic-beta") != "fixture":
                         return
-                    send("content_block_start", index=0, content_block=dict(type="tool_use", id="tool_1", name="read", input={}))
-                    send("content_block_delta", index=0, delta=dict(type="input_json_delta", partial_json='{"n":1}'))
+                    send("content_block_start", index=0, content_block=dict(type="thinking", thinking="", signature=""))
+                    send("content_block_delta", index=0, delta=dict(type="thinking_delta", thinking="fixture thought"))
+                    send("content_block_delta", index=0, delta=dict(type="signature_delta", signature="signed_fixture"))
+                    send("content_block_stop", index=0)
+                    send("content_block_start", index=1, content_block=dict(type="tool_use", id="tool_1", name="read", input={}))
+                    for part in ('{"n":', '1}'):
+                        send("content_block_delta", index=1, delta=dict(type="input_json_delta", partial_json=part))
                 else:
                     send("content_block_start", index=0, content_block=dict(type="text", text=""))
                     send("content_block_delta", index=0, delta=dict(type="text_delta", text="首段"))
@@ -96,7 +106,7 @@ def upstream(gate, token, marker, *, capacity=None, coding=None):
                         if not release.wait(4):
                             return
                         time.sleep(10.5)  # Beyond both the old lease and the old HTTP session deadline.
-                send("content_block_stop", index=0)
+                send("content_block_stop", index=1 if tool and not coding else 0)
                 usage = dict(output_tokens=1)
                 if coding:
                     usage.update(input_tokens=50, cache_creation_input_tokens=0,
@@ -142,7 +152,9 @@ def exercise(work, run, gate, worker, marker, fixture, evidence):
 
         evidence["stage"] = "json"
         started = time.monotonic()
-        response = client.messages.with_raw_response.create(**request("Review Python 'def add(a,b): return a-b'. Return corrected code only."))
+        response = client.messages.with_raw_response.create(**request("Review Python 'def add(a,b): return a-b'.",
+                                                                     system="Review only"))
+        check(fixture[0][-1]["system"] == "Review only", "JSON system string changed")
         verified(response.headers)
         message = response.parse()
         check(message.content and message.stop_reason and message.model == model, "Invalid JSON completion")
@@ -163,16 +175,39 @@ def exercise(work, run, gate, worker, marker, fixture, evidence):
         check(first == "首段" and evidence["stream"]["elapsedMillis"] > 10000, "Long streaming call")
         evidence["stage"] = "tools"
         tools = [dict(name="read", input_schema={"type": "object"})]
+        system = [dict(type="text", text="Fixture system", cache_control=dict(type="ephemeral"))]
+        thinking = dict(type="enabled", budget_tokens=1024)
         with client.messages.stream(model=model, messages=[dict(role="user", content="tool")],
-                                   max_tokens=32, tools=tools, extra_headers={"anthropic-beta": "fixture"},
-                                   extra_query={"beta": "true"}) as stream:
+                                    max_tokens=2048, tools=tools, tool_choice={"type": "auto"},
+                                    system=system, thinking=thinking, extra_body={"fixture_extension": {"v": 29}},
+                                    extra_headers={"anthropic-beta": "fixture"}, extra_query={"beta": "true"}) as stream:
+            verified(stream.response.headers)
             tool = stream.get_final_message()
-        check(tool.stop_reason == "tool_use" and tool.content[0].input == {"n": 1}, "Missing tool input")
-        follow = request("tool")
+        received = requests[-1]
+        check(received["system"] == system and received["tools"] == tools and received["thinking"] == thinking
+              and received["tool_choice"] == {"type": "auto"} and received["fixture_extension"] == {"v": 29},
+              "Messages request structure changed")
+        thought, call = tool.content
+        check(tool.stop_reason == "tool_use" and call.input == {"n": 1} and call.id == "tool_1"
+              and thought.thinking == "fixture thought" and thought.signature == "signed_fixture",
+              "Thinking or fragmented tool input changed")
+        usage = tool.usage
+        check((usage.input_tokens, usage.output_tokens, usage.cache_read_input_tokens,
+               usage.cache_creation_input_tokens) == (2, 1, 128, 32), "Usage changed")
+        follow = request("tool", system=system, tools=tools, thinking=thinking)
+        follow["max_tokens"] = 2048
         follow["messages"].extend([dict(role="assistant", content=tool.content), dict(role="user",
-                content=[dict(type="tool_result", tool_use_id="tool_1", content=marker)])])
-        client.messages.create(**follow)
-        check(requests[-1]["messages"][-1]["content"][0]["content"] == marker, "Missing tool result")
+                content=[dict(type="tool_result", tool_use_id=call.id, content=marker)])])
+        reply = client.messages.with_raw_response.create(**follow)
+        verified(reply.headers)
+        history = requests[-1]["messages"]
+        blocks = history[-2]["content"]
+        result = history[-1]["content"][0]
+        check(reply.parse().stop_reason == "end_turn" and blocks[0]["signature"] == thought.signature
+              and blocks[0]["thinking"] == thought.thinking and blocks[1]["input"] == {"n": 1}
+              and blocks[1]["id"] == result["tool_use_id"] == call.id and result["content"] == marker,
+              "Assistant history or tool result changed")
+        evidence.update(thinkingRoundTrip=True, cacheUsage=True, nativeExtension=True)
         evidence["stage"] = "errors"
         for values, code in [(dict(request("wrong"), model="not-declared"), 400), (request("reject"), 429)]:
             try:

@@ -284,7 +284,7 @@ limits and entry/expiry/capacity checks retain their independent owners.
 | --- | --- |
 | ANY function (built-in `worker.any` or a named instance function) | `{}` consumes unconditional stock |
 | Fixed-window or QUALITY function | `{}` consumes its own admission-qualified stock |
-| TARGET function | `{}` or an object mapping declared dimension names to nonempty lists of strings |
+| TARGET function | `{}` or declared dimensions with nonempty string lists and optional [Item ordering](#target-item-ordering) |
 | `worker.country` | `{}` or a nonempty country list such as `["CN","US"]` |
 | Declared qualified-country Pool function | `{}` or an object with optional `country` list; consumes its own qualified Pool stock |
 | Declared qualified-country Phone function | Object with required nonblank `phone` and optional `country` list; qualified Direct lookup |
@@ -732,6 +732,32 @@ The YAML example sets a Group default for RPC preparation. The JSON string prese
 an explicit empty target through Boot binding. A missing target fails validation.
 [Preview](../server_boot_jvm/src/main/resources/application-preview.yaml) configures the available Groups. Messages creates finite Tasks with `messaging` supply for its selected app Group.
 Phone Index depends on Group resource composition, never Task demand.
+
+### TARGET Item ordering
+
+Ordinary queries retain their IN predicates, lexicographic bucket order and
+FIFO within each bucket. An Item can supply one optional `$order` directive.
+A Pool declaring a literal dimension named `$order` retains list syntax only.
+
+- `{"apps":["X"],"$order":{"preferred":{"region":"east","rack":"2"}}}`
+  ranks buckets satisfying **both** scalar equalities ahead of other qualifying
+  buckets. Keep lexical order within each tier. In the same locked take,
+  consume alternatives if the preferred buckets have insufficient ready stock.
+  A nonempty preference may reference any declared scalar. If also constrained
+  by IN, the value must belong to that set.
+- `{"apps":["X"],"$order":{"random":true}}` draws a bucket in proportion to
+  ready candidate count, then consumes its oldest ready entry. Recompute
+  remaining weight after each draw without replacement.
+
+Normalize before touching stock. Reject mixed directives and unknown or invalid
+fields. Refill and Project checks use the hard query alone. Each take samples
+time under the existing local lock, prunes expired heads, and shares a single
+weight calculation across a batch of equivalent random queries. Untimed
+buckets use their sizes. Timed stock excludes deferred entries and counts
+overlapping ready views of one physical entry once. The temporary sums use
+linear space in matched buckets with logarithmic lookup per draw. No cursor,
+second inventory or extra Facts read survives a request. Sampled stock can
+miss available Workers and all selections still require exact Kernel acquisition.
 
 ### TARGET collection dimensions
 

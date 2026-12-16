@@ -88,7 +88,7 @@ record ChatHostConfig(String hostKey, URI runtime, Path status, String authentic
                     if (!secret.chars().allMatch(c -> c >= 32 && c <= 126)) throw invalid("Provider credential");
                 }
                 replicas.add(new Replica(id, i + 1, key, health,
-                        new MessagesProvider(models, endpoint, authentication, secret)));
+                        new MessagesProvider(models, endpoint, authentication, secret, host, id)));
             }
         }
         return new ChatHostConfig(host, runtime, status, provider ? "provider" : basic ? "basic" : "local",
@@ -99,8 +99,11 @@ record ChatHostConfig(String hostKey, URI runtime, Path status, String authentic
     Map<String, Object> summary() {
         var providers = new LinkedHashMap<String, Object>();
         for (var r : replicas) {
-            providers.put(r.provider(), Map.of("models", r.upstream().models(),
-                    "authentication", r.upstream().authenticationMode(), "maxParallel", r.ordinal()));
+            var summary = new LinkedHashMap<String, Object>();
+            summary.put("models", r.upstream().models());
+            summary.put("authentication", r.upstream().authenticationMode());
+            summary.put("maxParallel", r.ordinal());
+            providers.put(r.provider(), summary);
         }
         return Map.of("hostKey", hostKey, "authenticationMode", authenticationMode,
                 "workers", replicas.size(), "providers", providers);

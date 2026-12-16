@@ -53,6 +53,53 @@ class ChatTurnContractTest {
         }
     }
 
+    @Test void receiptAloneCannotEstablishProviderAffinity() throws Exception {
+        var cache = new ProviderAffinity(true, System::nanoTime);
+        var model = ChatResources.declare("x", List.of(new ChatResources.Declaration("x", null, false)), 32, 64, 60000).models().getFirst();
+        var mapper = new tools.jackson.databind.ObjectMapper();
+        var request = new org.springframework.mock.web.MockHttpServletRequest();
+        request.addHeader("X-XA-Session-Id", "session");
+        for (String cause : List.of("missing", "invalidHost", "badReceipt", "noStop", "noReason", "noFlush", "valid")) {
+            var choice = cache.select(model, "caller", request);
+            assertThat(choice.preferred()).as(cause).isNull();
+            try (var sessions = new ShortSseSessions()) {
+                var session = sessions.prepare(UUID.randomUUID(), "owner", "task");
+                sessions.register(session, Map.of("messagesBody", "{}"));
+                var routes = new ShortSseRoutes(sessions, ChatChannel.EVENT);
+                assertThat(routes.deliver(new Route(), command(session))).isEqualTo(SENT);
+                String meta = cause.equals("missing") ? "{\"status\":200}" :
+                        Jsons.toJson(Map.of("status", 200, "hostKey", cause.equals("invalidHost") ? "/" : "机 A", "providerId", "p"));
+                String events = "data: {\"type\":\"message_start\",\"message\":{\"type\":\"message\",\"content\":[]}}\n\n"
+                        + "data: {\"type\":\"message_delta\",\"delta\":" +
+                        (cause.equals("noReason") ? "{}" : "{\"stop_reason\":\"end_turn\"}") + "}\n\n"
+                        + (cause.equals("noStop") ? "" : "data: {\"type\":\"message_stop\"}\n\n");
+                session.data(1, meta);
+                session.data(2, events);
+                byte[] bytes = (meta + events).getBytes(StandardCharsets.UTF_8);
+                String digest = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
+                session.receive(new ShortSseSessions.Receipt(session.token, 2, bytes.length,
+                        cause.equals("badReceipt") ? "0".repeat(64) : digest));
+                var response = new org.springframework.mock.web.MockHttpServletResponse() {
+                    private int flushes;
+                    @Override public void flushBuffer() {
+                        if (cause.equals("noFlush") && ++flushes == 3)
+                            throw new java.io.UncheckedIOException(new java.io.IOException("client left"));
+                        super.flushBuffer();
+                    }
+                };
+                var writer = new MessagesResponse(response, mapper);
+                if (cause.equals("noFlush"))
+                    assertThatThrownBy(() -> writer.write(session, true, choice, true)).isInstanceOf(java.io.UncheckedIOException.class);
+                else writer.write(session, true, choice, true);
+                assertThat(cache.select(model, "caller", request).preferred()).as(cause)
+                        .isEqualTo(cause.equals("valid") ? new ProviderAffinity.Provider("机 A", "p") : null);
+                if (cause.equals("valid"))
+                    assertThat(response.getHeader("X-XA-Provider")).isEqualTo("%E6%9C%BA%20A/p");
+                assertThat(sessions.snapshot()).containsEntry("reservedSlots", 0L);
+            }
+        }
+    }
+
     @Test void qualifiedNamesAreOpaqueModelIds() {
         String id = "google/models/gemini-flash-latest";
         var resources = ChatResources.declare(id, List.of(new ChatResources.Declaration(id, null, false)), 32, 64, 60000);
@@ -68,12 +115,13 @@ class ChatTurnContractTest {
         var models = List.of(new ChatResources.Declaration("remote", null, false),
                 new ChatResources.Declaration("local", null, false));
         var resources = ChatResources.declare("local", models, 32, 64, 60000);
-        var channel = new ChatChannel(null, new ChatScenarioConfiguration(resources).chatProject(), resources);
+        var channel = new ChatChannel(null, new ChatScenarioConfiguration(resources).chatProject(), resources, false);
         var controller = new ModelController(channel);
         var owner = caller("owner", List.of("chat.use"), List.of("chat"));
         assertThat(controller.catalog(owner).models()).containsExactly("remote", "local");
         assertThat(controller.catalog(owner).defaultModel()).isEqualTo("local");
-        assertThat(channel.selector("remote")).isEqualTo(new com.xa.mass.kernel.assignment.WorkerQuery(
+        assertThat(new ProviderAffinity(false, System::nanoTime).select(channel.model("remote"), "owner",
+                new org.springframework.mock.web.MockHttpServletRequest()).selector()).isEqualTo(new com.xa.mass.kernel.assignment.WorkerQuery(
                 "worker.chat.model", Map.of("model", List.of("remote"))));
         assertThat(resources.refill()).extracting("count").containsExactly(32);
         assertThat(resources.refill().getFirst().target().query()).isEmpty();
@@ -93,7 +141,7 @@ class ChatTurnContractTest {
                 new ChatResources.Declaration("personal", List.of("1000"), false),
                 new ChatResources.Declaration("coding", List.of("1000"), true));
         var resources = ChatResources.declare("public", declarations, 32, 64, 60000);
-        var channel = new ChatChannel(null, new ChatScenarioConfiguration(resources).chatProject(), resources);
+        var channel = new ChatChannel(null, new ChatScenarioConfiguration(resources).chatProject(), resources, false);
         var catalog = new ModelController(channel);
         var owner = caller("1000", List.of("chat.use", "runtime.view"), List.of("chat"));
         var other = com.xa.mass.server.task.access.TaskCaller.fromDirectory(

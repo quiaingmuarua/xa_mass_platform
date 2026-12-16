@@ -151,13 +151,15 @@ final class ShortSseRoutes implements VerifiedRouteExtension {
             if (closed || System.currentTimeMillis() >= deadline || !route.current()
                     || consumers.putIfAbsent(forward, this) != null) return false;
             if (event.equals(ChatChannel.EVENT)) {
-                var privateInput = receiver.takePrivateInput();
-                if (privateInput == null) return false;
-                var wireInput = new LinkedHashMap<>(privateInput);
-                wireInput.put("streamId", streamId);
-                // Only this ephemeral WS copy contains plaintext. The mailbox Command is immutable.
-                command = DeliveryCommand.create(command.src(), command.dst(), event, deadline,
-                        Jsons.toJson(wireInput), forward);
+                try (var input = receiver.takePrivateInput()) {
+                    if (input == null) return false;
+                    var wireInput = new LinkedHashMap<>(input.fields());
+                    wireInput.put("streamId", streamId);
+                    // Only this ephemeral WS copy contains plaintext. Release even on write failure.
+                    sent = route.send(DeliveryCommand.create(command.src(), command.dst(), event, deadline,
+                            Jsons.toJson(wireInput), forward));
+                    return sent;
+                }
             }
             sent = route.send(command);
             return sent;

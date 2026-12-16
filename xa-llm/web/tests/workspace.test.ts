@@ -36,7 +36,10 @@ const config: Configuration = {
   defaultModel: "small",
   poolName: "target",
   candidateCount: 32,
+  providerAffinity: false,
   maxActiveSessions: 256,
+  maxRequestBytes: 262144,
+  maxInflightInputBytes: 16777216,
   executionLeaseMillis: 60000,
   models: models.map((modelId) => ({
     modelId,

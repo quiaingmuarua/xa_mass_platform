@@ -463,6 +463,59 @@ in a separate scope before the mixed run. Check `gatewayOnly.messages`,
 `messages`, `modelByWorkerId`, `crossWorker` and `realConcurrency`.
 The controlled Preview also checks the exact history hashes received after a pause.
 
+## Session routing and Pi
+
+The [shared capacity](#shared-capacity) command also records `providerAffinity`
+on a fresh standard Runtime. Host A starts with p1 (models A and B) and p2
+(B). Host B joins the same Channel with its own p1 (B). Two Workers per
+Provider start with distinct verified coordinates. Hold one model A call to
+keep the Channel active, fill the remaining Host A slots and establish a
+session on Host B. Require ten returns to B/p1 with ready inventory, then
+four concurrent turns, two of them borrowed. Check actual origin calls,
+Worker properties, concurrent first success, Stop, model and caller
+isolation, per-Provider peaks and role-scoped headers. End the held call
+before reconnecting Host B with a third slot. All three slots must then
+serve the original session. Verify the same Task, unique successful receipts,
+raw input digests up to 2 MiB and 413 above it.
+
+The SDK control in `gatewayOnly.messages` verifies system strings and blocks,
+split tool input, signed thinking history, tool results, cache usage, and a
+synthetic extension over real HTTPS and WSS. Matching unit tests enumerate
+draw intervals. The manual distribution sample records inventory before
+dispatch and cannot prove future traffic shares, idle capacity or cost savings.
+See [dated evidence and limits](observations/2026-12-16-coding-session/findings.md).
+
+The Pi runner is manual. Use the Linux prerequisites and CLI below. Export
+only the pinned public files from an unmodified object database. Install the
+locked Vitest version outside the client directory with Linux Node 24 and npm.
+Use absolute paths, a private temporary directory and disposable dependencies.
+The runner checks the Git archive digest and reads the Vitest version from the lock.
+
+```sh
+git -C "$PI" archive --format=tar -o "$WORK/pi.tar" 83b3438d3008f518c2538c871025fd7aaa9369f3 \
+  package-lock.json packages/coding-agent/src/core/cache-stats.ts \
+  packages/coding-agent/src/core/session-manager.ts packages/coding-agent/src/modes/interactive/interactive-mode.ts \
+  packages/coding-agent/src/core/cache-warmer.ts packages/coding-agent/test/cache-stats.test.ts
+docker pull node@sha256:da569d43a16b0fb87cfd57abdbf55e8bf7175a19683ebca4328bbddb68061a4c
+npm install --ignore-scripts --prefix "$WORK/tools" vitest@4.1.12
+python -B acceptance/prepare_challenge.py --output "$WORK/inputs"
+python -B acceptance/run_coding_task.py --case claude-code --source-dir "$WORK/inputs" \
+  --pi-archive "$WORK/pi.tar" --pi-node-modules "$WORK/tools/node_modules" --output "$WORK/precheck"
+```
+
+Offline preparation runs public and independent checks in a networkless
+container. Confirm the historical price lookup fails on the original.
+For a separately authorized personal Go run only, use a fresh **output**
+and append `--live --claude "$CLI" --host-ssh "$LAB" --budget "$LEDGER" --go-balance-off`
+after checking subscription, target model, remaining allowance and disabled
+balance use. Keep one durable ledger for the entire authorization. An existing
+journal seals the session even after an interruption. The observer admits
+at most 24 submissions on one CLI session, including a possible correction.
+Only the temporary Go Host reads the upstream key. The client has a separate
+networkless container, the single socket relay and the public project subset.
+The test oracle and modules never enter that container. Remove local disposable
+inputs after review. Keep raw evidence private.
+
 ## Released coding workload
 
 Use [v4.22.0](https://github.com/quiaingmuarua/xa_mass_platform/releases/tag/v4.22.0).

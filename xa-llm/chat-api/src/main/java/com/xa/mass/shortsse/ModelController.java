@@ -22,7 +22,8 @@ public final class ModelController {
                                 String poolName, int candidateCount,
                                 @Schema(minimum = "1", maximum = "4096",
                                         description = "Runtime-wide admission limit shared by JSON and SSE requests.")
-                                int maxActiveSessions, long executionLeaseMillis, List<ModelView> models) {}
+                                int maxActiveSessions, int maxRequestBytes, int maxInflightInputBytes,
+                                long executionLeaseMillis, boolean providerAffinity, List<ModelView> models) {}
     private final ChatChannel channel;
 
     ModelController(ChatChannel channel) { this.channel = channel; }
@@ -58,6 +59,7 @@ public final class ModelController {
         var views = r.models().stream().map(m -> new ModelView(m.modelId(), m.queryFunction(), m.target(),
                 m.allowedUserIds() != null, m.codingOnly(), m.allows(caller.userId()))).toList();
         return new Configuration(r.projectId(), r.workerGroupId(), r.eventCode(), r.defaultModel(), r.poolName(),
-                r.candidateCount(), r.maxActiveSessions(), r.executionLeaseMillis(), views);
+                r.candidateCount(), r.maxActiveSessions(), r.maxRequestBytes(), r.maxInflightInputBytes(),
+                r.executionLeaseMillis(), channel.providerAffinity, views);
     }
 }

@@ -20,6 +20,22 @@ class CodingTest(unittest.TestCase):
         obj = dict(model=MODELS[case], stream=True, messages=[message], thinking={"type": "disabled"}, max_tokens=512)
         return json.dumps(dict(obj, **kwargs)).encode()
 
+    def test_pi_has_a_separate_single_session_budget(self):
+        case = "claude-code"
+        ledger = Budget(self.work, case, pi=True)
+        headers = {"user-agent": "claude-cli/2", "x-claude-code-session-id": "test-session"}
+        for i in range(24):
+            ledger.reserve(self.body(case, i), headers)
+            ledger.busy -= 1
+            if i == 0:
+                with self.assertRaises(ValueError):
+                    ledger.reserve(self.body(case, 1), {**headers, "x-claude-code-session-id": "other"})
+        with self.assertRaises(ValueError):
+            ledger.reserve(self.body(case, 25), headers)
+        with self.assertRaises(FileExistsError):
+            Budget(self.work, case, pi=True)
+        self.assertNotIn("test-session", ledger.journal.read_text())
+
     def test_flash_public_limit_and_parallelism_are_distinct_from_isolated_proof(self):
         case = "deepseek-tools"
         b = Budget(self.work, case, public=True)

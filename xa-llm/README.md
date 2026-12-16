@@ -193,7 +193,20 @@ observation independently of Worker release.
 Upstream HTTP errors retain their status with a sanitized error. A broken committed stream
 ends with a Messages error when writable. No automatic retries or fallback are made by XA LLM.
 
-The input limit is 256 KiB. Each pending SSE record or JSON response is bounded to 1 Mi
+### Messages input admission
+
+Each Runtime shares two byte limits across JSON and SSE. Under `xa.mass.scenarios.llm`,
+`max-request-bytes` defaults to 262144 and accepts 1 through 2097152.
+`max-inflight-input-bytes` defaults to 16777216 and must cover one maximum request,
+up to 268435456. The read-only Configuration shows both effective values.
+Reserve a known length before reading, or charge each bounded chunk before retaining
+it. Oversize requests return 413. Budget exhaustion returns 429 before Item
+submission. Ownership follows private input through the one-shot verified route send
+or earlier cleanup. Execution slots stay charged until the writer exits.
+Budget UTF-8 entity bytes separately from heap, HTTP buffering and the escaped
+Command. Nested JSON quoting can substantially amplify temporary allocations.
+
+Each pending SSE record or JSON response is bounded to 1 Mi
 UTF-16 code units in addition to the transport queue bounds. Use `X-XA-Message-Id` and
 `X-XA-Worker-Id` to correlate a call with the verified route and receipt diagnostics.
 The application waits up to five seconds to bind and then follows the Command deadline.
@@ -356,6 +369,50 @@ share a supply user with distinct Host keys. Use separate users for independent 
 Within a scope and Group, a Provider user's registration keys preserve IDs across restarts
 and key rotation. Another user or a change from Basic to Provider uses a separate identity
 namespace. No historical Worker records are rewritten.
+
+## Session Provider affinity
+
+A Host manages one or more Providers. A Provider is identified by
+`(hostKey, providerId)` within the trusted Group. Its Workers share one model
+set and one concurrency budget. Sharing an upstream account across Hosts
+does not merge Provider identity, quota or cache state. Each model request
+is one independent TaskItem. While the client runs a tool or the user thinks,
+the Session holds no Worker lease.
+
+With the model dimension alone, keep ordinary dispatch. A trusted deployment
+can [enable affinity](deployment/README.md#resource-machine) for all admitted
+models through its existing TARGET declaration. Verify equivalent usage, billing
+and data access terms for each interchangeable supply. The application still
+checks Project, user and coding-client restrictions first.
+
+| Request | Choice among model-qualified candidates |
+| --- | --- |
+| No affinity or no session | Ordinary consumption (`independent`) |
+| First request for a session and model | Random by ready candidate count (`initial`) |
+| Preferred Provider has ready inventory | Any of its Workers (`reused`) |
+| No ready preference | Other eligible stock in the same take (`borrowed`) |
+
+With one and two ready candidates respectively, two Providers have a 1:2
+first-choice ratio even when their configured capacities differ. This is a
+[local stock probability](../worker_matching_jvm/README.md#target-item-ordering).
+Borrowing does not establish a busy upstream. Bounded refill can hide supply.
+
+Use the native Claude Code or OpenCode session header, or send an optional
+`X-XA-Session-Id` with the SDK. Playground generates one per conversation.
+The local header stays at Runtime and never satisfies coding-only admission.
+The application keys affinity by caller, Project, client header, session and
+requested model. Up to 4096 keyed digests including pending first calls are
+held in access order in one Runtime. Idle expiry is 30 minutes. Eviction and
+restart forget the preference. The first verified success with a native stop
+reason flushed to the consumer wins. Concurrent later completions, temporary
+borrowing, failed writes and detached writers cannot replace it.
+
+`X-XA-Selection` describes the decision before the terminal receipt.
+Callers with `runtime.view` also receive `X-XA-Provider` and, when applicable,
+`X-XA-Preferred-Provider` in `percent-encoded-hostKey/providerId` form.
+The Host supplies the same pair used for registration in the receipt-covered
+metadata. These fields describe trusted declarations on a verified Worker
+connection. They confer no access and prove no upstream cache savings.
 
 ## Conversations and turns
 

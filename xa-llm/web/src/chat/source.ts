@@ -11,6 +11,11 @@ export interface ChatCatalog {
 }
 export interface Diagnostics {
   workerId?: string;
+  provider?: string;
+  preferredProvider?: string;
+  selection?: string;
+  cacheRead?: number;
+  cacheWrite?: number;
   messageId?: string;
   requestId?: string;
   responseModel?: string;
@@ -28,10 +33,20 @@ export interface ChatSource {
     messages: Message[],
     signal: AbortSignal,
     trace: Diagnostics,
-    text: (chunk: string) => void
+    text: (chunk: string) => void,
+    sessionId?: string
   ): Promise<void>;
 }
 export const utf8Bytes = (s: string) => new TextEncoder().encode(s).length;
+
+function providerHeader(value: string | null) {
+  if (!value) return undefined;
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return undefined;
+  }
+}
 
 // A text Playground only. Native structured blocks stay on the Messages path.
 export async function readReply(
@@ -41,6 +56,11 @@ export async function readReply(
 ) {
   trace.status = response.status;
   trace.messageId = response.headers.get("x-xa-message-id") ?? undefined;
+  trace.provider = providerHeader(response.headers.get("x-xa-provider"));
+  trace.preferredProvider = providerHeader(
+    response.headers.get("x-xa-preferred-provider")
+  );
+  trace.selection = response.headers.get("x-xa-selection") ?? undefined;
   trace.workerId = response.headers.get("x-xa-worker-id") ?? undefined;
   trace.requestId = response.headers.get("request-id") ?? undefined;
   if (!response.ok) throw new Error("HTTP " + response.status);
@@ -72,6 +92,11 @@ export async function readReply(
         const event = JSON.parse(data);
         if (event.type === "error") throw new Error(event.error?.type || "推理失败");
         if (event.type === "ping") continue;
+        const usage = event.message?.usage ?? event.usage;
+        if (usage?.cache_read_input_tokens !== undefined)
+          trace.cacheRead = usage.cache_read_input_tokens;
+        if (usage?.cache_creation_input_tokens !== undefined)
+          trace.cacheWrite = usage.cache_creation_input_tokens;
         if (event.type === "message_start") {
           if (started) throw new Error("重复的 message_start");
           started = true;
@@ -87,6 +112,8 @@ export async function readReply(
           if (event.delta.text) text(event.delta.text);
         } else if (event.type === "message_delta") {
           if (event.delta?.stop_reason) trace.stopReason = event.delta.stop_reason;
+          if (event.usage?.input_tokens !== undefined)
+            trace.inputTokens = event.usage.input_tokens;
           if (event.usage?.output_tokens !== undefined)
             trace.outputTokens = event.usage.output_tokens;
         } else if (event.type === "message_stop") {
@@ -127,13 +154,14 @@ export function chatApi(caller: TaskCaller, base: string): ChatSource {
         throw new Error("模型目录无效");
       return { models, playgroundModels, defaultModel };
     },
-    async stream(model, messages, signal, trace, text) {
+    async stream(model, messages, signal, trace, text, sessionId) {
       const response = await fetch(root + "/v1/messages", {
         method: "POST",
         headers: {
           ...headers,
           "Content-Type": "application/json",
           Accept: "text/event-stream",
+          ...(sessionId ? { "X-XA-Session-Id": sessionId } : {}),
           "anthropic-version": "2023-06-01"
         },
         signal,

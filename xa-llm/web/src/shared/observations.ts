@@ -30,7 +30,10 @@ export const configurationSchema = z
     defaultModel: name,
     poolName: name,
     candidateCount: z.number().int().positive(),
+    providerAffinity: z.boolean(),
     maxActiveSessions: z.number().int().min(1).max(4096),
+    maxRequestBytes: z.number().int().min(1).max(2097152),
+    maxInflightInputBytes: z.number().int().min(1).max(268435456),
     executionLeaseMillis: z.number().int().positive(),
     models: z
       .array(
@@ -45,6 +48,7 @@ export const configurationSchema = z
       )
       .min(1)
   })
+  .refine((c) => c.maxInflightInputBytes >= c.maxRequestBytes)
   .refine((c) => new Set(c.models.map((m) => m.modelId)).size === c.models.length);
 export type Configuration = z.infer<typeof configurationSchema>;
 export type Model = Configuration["models"][number];
@@ -214,12 +218,26 @@ export function workerModels(worker: WorkerView) {
   return parseModels(worker.workerProperties["chat.models"]);
 }
 
-export function resourceGroups(models: string[], workers: WorkerView[]) {
+export function resourceGroups(
+  models: string[],
+  workers: WorkerView[],
+  affinity = false
+) {
   const groups = new Map(models.map((id) => [id, [] as WorkerView[]]));
   const other: WorkerView[] = [];
   const unique = [...new Map(workers.map((row) => [row.workerId, row])).values()];
   for (const worker of unique) {
     const ids = workerModels(worker);
+    const declared = worker.workerProperties;
+    if (
+      affinity &&
+      !["llm.hostKey", "llm.providerId"].every(
+        (key) => typeof declared[key] === "string" && declared[key].trim()
+      )
+    ) {
+      other.push(worker);
+      continue;
+    }
     for (const id of ids) groups.get(id)?.push(worker);
     if (!ids.length || ids.some((id) => !groups.has(id))) other.push(worker);
   }
@@ -323,7 +341,9 @@ export function alignment(c: Configuration, models: string[], b?: WorkerGroupBin
 
     {
       label: "模型维度",
-      value: "model ← worker · chat.models（必填集合）",
+      value: c.providerAffinity
+        ? "model ← chat.models · host ← llm.hostKey · provider ← llm.providerId"
+        : "model ← worker · chat.models（必填集合）",
       ok:
         b &&
         !!target &&
@@ -335,7 +355,21 @@ export function alignment(c: Configuration, models: string[], b?: WorkerGroupBin
             d.propertyKey === "chat.models" &&
             d.multiValue === true &&
             d.required
-        )
+        ) &&
+        (!c.providerAffinity ||
+          [
+            ["host", "llm.hostKey"],
+            ["provider", "llm.providerId"]
+          ].every(([field, property]) =>
+            target.dimensions.some(
+              (d) =>
+                d.name === field &&
+                d.source === "worker" &&
+                d.propertyKey === property &&
+                !d.multiValue &&
+                d.required
+            )
+          ))
     }
   ];
 }

@@ -1,7 +1,6 @@
 package com.xa.mass.shortsse;
 
 import com.xa.mass.kernel.assignment.RefillTarget;
-import com.xa.mass.kernel.assignment.WorkerQuery;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -10,18 +9,27 @@ import com.xa.mass.server.task.directory.TaskUserId;
 /** The application declaration is readable before the lazy RPC channel exists. */
 public record ChatResources(String projectId, String workerGroupId, String eventCode,
                             String defaultModel, String poolName, int candidateCount,
-                            int maxActiveSessions, long executionLeaseMillis, List<Model> models) {
+                            int maxActiveSessions, int maxRequestBytes, int maxInflightInputBytes,
+                            long executionLeaseMillis, List<Model> models) {
     public record Declaration(String id, List<String> allowedUserIds, boolean codingOnly) {}
     public record Model(String modelId, String queryFunction, Map<String, List<String>> target,
                         Set<String> allowedUserIds, boolean codingOnly) {
         boolean allows(String userId) {
-            return userId != null && (allowedUserIds == null || allowedUserIds.contains(userId));
+            return userId != null
+                    && (allowedUserIds == null || allowedUserIds.contains(userId));
         }
     }
 
     public static ChatResources declare(String defaultModel, List<Declaration> declarations,
                                         int candidateCount, int maxActiveSessions, long executionLeaseMillis) {
+        return declare(defaultModel, declarations, candidateCount, maxActiveSessions, 262144, 16777216, executionLeaseMillis);
+    }
+
+    public static ChatResources declare(String defaultModel, List<Declaration> declarations, int candidateCount,
+                                        int maxActiveSessions, int maxRequestBytes, int maxInflightInputBytes,
+                                        long executionLeaseMillis) {
         ShortSseSessions.validateLimit(maxActiveSessions);
+        MessageInputs.validate(maxRequestBytes, maxInflightInputBytes);
         if (declarations == null || declarations.isEmpty()) throw new IllegalArgumentException("Declare LLM models");
         var ids = new java.util.HashSet<String>();
         var models = declarations.stream().map(d -> {
@@ -34,16 +42,12 @@ public record ChatResources(String projectId, String workerGroupId, String event
         }).toList();
         if (!ids.contains(defaultModel)) throw new IllegalArgumentException("Default model must be declared");
         var resources = new ChatResources(ChatChannel.PROJECT, ChatChannel.GROUP, ChatChannel.EVENT,
-                defaultModel, "chat-model-target", candidateCount, maxActiveSessions, executionLeaseMillis, models);
+                defaultModel, "chat-model-target", candidateCount, maxActiveSessions, maxRequestBytes, maxInflightInputBytes,
+                executionLeaseMillis, models);
         resources.refill(); // Apply the same count and target validation before serving the first request.
         return resources;
     }
 
-    WorkerQuery selector(String requestedModel) {
-        var selected = models.stream().filter(m -> m.modelId().equals(requestedModel)).findFirst()
-                .orElseThrow(() -> new IllegalArgumentException("Unknown model"));
-        return new WorkerQuery(selected.queryFunction(), selected.target());
-    }
 
     List<RefillTarget> refill() {
         return List.of(RefillTarget.parse(Map.of("poolName", poolName, "target", Map.of(), "count", candidateCount)));

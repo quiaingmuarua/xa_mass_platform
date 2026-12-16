@@ -6,60 +6,82 @@ import com.xa.mass.workermatching.RuleInputs;
 import com.xa.mass.workermatching.TargetPoolDefinition;
 import com.xa.mass.workermatching.buckets.TupleBuckets;
 import com.xa.mass.workermatching.pool.WorkerCandidatePool;
-import java.util.Collections;
-import java.util.HashMap;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Objects;
-import java.util.Set;
+import java.util.*;
 
-/**
- * Zero-Redis-I/O query function for a declared TargetPool.
- * Accepts {@code {}} or {@code {"<dim>": ["v1", "v2"]}} matching declared dimensions.
- */
+/** TARGET predicates qualify buckets. Only Item queries can rank that qualified set. */
 public final class TargetPoolQueryFunction implements QueryFunction {
     private final WorkerCandidatePool pool;
+    private static final String ORDER = "$order";
     private final TupleBuckets buckets;
+    private final Set<String> fields;
+    private final Set<String> scalars = new HashSet<>();
 
     public TargetPoolQueryFunction(WorkerCandidatePool pool, TargetPoolDefinition definition) {
         this.pool = Objects.requireNonNull(pool, "pool");
-        this.buckets = new TupleBuckets(Objects.requireNonNull(definition, "definition").dimensions());
+        this.buckets = new TupleBuckets(definition.dimensions());
+        var names = new HashSet<>(buckets.dimensionNames());
+        if (names.add(ORDER)) {
+            for (var dimension : buckets.dimensions())
+                if (!dimension.multiValue()) scalars.add(dimension.name());
+        }
+        fields = Set.copyOf(names);
     }
 
     @Override public Object normalizeInput(String group, Object input) {
-        var raw = RuleInputs.object(input, buckets.dimensionNames());
+        var raw = RuleInputs.object(input, fields);
         if (raw.isEmpty()) {
             return Map.of();
         }
-        var normalized = new LinkedHashMap<String, List<String>>();
+        var normalized = new LinkedHashMap<String, Object>();
         for (String name : buckets.dimensionNames()) {
             if (raw.containsKey(name)) {
                 normalized.put(name, RuleInputs.strings(raw.get(name)));
+            }
+        }
+        // Preserve an existing dimension literally named "$order", including its array contract.
+        if (raw.containsKey(ORDER) && !buckets.dimensionNames().contains(ORDER)) {
+            var order = RuleInputs.object(raw.get(ORDER), Set.of("random", "preferred"));
+            if (order.equals(Map.of("random", true))) {
+                normalized.put(ORDER, Map.of("random", true));
+            } else {
+                if (!order.keySet().equals(Set.of("preferred")))
+                    throw new IllegalArgumentException("expected random=true or preferred attributes");
+                var preferred = RuleInputs.object(order.get("preferred"), scalars);
+                if (preferred.isEmpty()) throw new IllegalArgumentException("empty TARGET preference");
+                preferred.forEach((name, value) -> {
+                    String text = RuleInputs.text(value);
+                    if (normalized.get(name) instanceof List<?> hard && !hard.contains(text))
+                        throw new IllegalArgumentException("preference outside query");
+                });
+                normalized.put(ORDER, Map.of("preferred", Map.copyOf(preferred)));
             }
         }
         return Collections.unmodifiableMap(normalized);
     }
 
     @Override public Map<String, WorkerCandidate> apply(String group, Map<String, Object> inputs) {
-        var matchedByInput = new HashMap<Object, Set<String>>();
-        boolean hasFiltered = inputs.values().stream().anyMatch(input -> !((Map<?, ?>) input).isEmpty());
-        if (hasFiltered) {
-            var directory = buckets.decodeKeys(pool.countByKey(group).keySet());
-            for (Object input : inputs.values()) {
-                @SuppressWarnings("unchecked")
-                var query = (Map<String, List<String>>) input;
-                if (!query.isEmpty()) {
-                    matchedByInput.computeIfAbsent(input, ignored -> buckets.matchingKeys(query, directory));
-                }
-            }
-        }
+        // PoolCandidates groups equal normalized inputs. Decode the bounded directory once.
+        var directory = inputs.values().stream().allMatch(v -> ((Map<?, ?>) v).isEmpty())
+                ? Map.<String, List<Set<String>>>of() : buckets.decodeKeys(pool.countByKey(group).keySet());
         return PoolCandidates.take(inputs, (input, limit) -> {
-            @SuppressWarnings("unchecked")
-            var query = (Map<String, List<String>>) input;
-            return query.isEmpty()
-                    ? pool.pollAnyBatch(group, limit)
-                    : pool.pollBatch(group, matchedByInput.getOrDefault(input, Set.of()), limit);
+            var query = (Map<?, ?>) input;
+            if (query.isEmpty()) return pool.pollAnyBatch(group, limit);
+            if (!(query.get(ORDER) instanceof Map<?, ?> order))
+                return pool.pollBatch(group, matching(query, directory), limit);
+
+            var hard = new LinkedHashMap<>(query);
+            hard.remove(ORDER);
+            var qualified = matching(hard, directory);
+            if (order.containsKey("random")) return pool.pollRandomBatch(group, qualified, limit);
+            var preferred = new HashMap<String, List<String>>();
+            ((Map<?, ?>) order.get("preferred")).forEach((name, value) ->
+                    preferred.put((String) name, List.of((String) value)));
+            return pool.pollBatch(group, qualified, buckets.matchingKeys(preferred, directory), limit);
         });
+    }
+
+    @SuppressWarnings("unchecked") // Normalization leaves only IN lists after removing the optional order.
+    private Set<String> matching(Map<?, ?> hard, Map<String, List<Set<String>>> directory) {
+        return buckets.matchingKeys((Map<String, List<String>>) hard, directory);
     }
 }

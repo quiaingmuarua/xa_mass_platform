@@ -1,6 +1,5 @@
 package com.xa.mass.shortsse;
 
-import com.xa.mass.kernel.assignment.WorkerQuery;
 import com.xa.mass.server.api.v1.contract.task.TaskRpcPrepareRequest;
 import com.xa.mass.server.project.ProjectDefinition;
 import com.xa.mass.server.task.access.TaskCaller;
@@ -14,10 +13,13 @@ final class ChatChannel {
     static final String EVENT = "extension.worker.chat.turn";
     private final TaskRpcPreparationService preparations;
     final ChatResources resources;
+    final boolean providerAffinity;
     final TaskCaller service;
     private String taskId;
 
-    ChatChannel(TaskRpcPreparationService preparations, ProjectDefinition definition, ChatResources resources) {
+    ChatChannel(TaskRpcPreparationService preparations, ProjectDefinition definition, ChatResources resources,
+                boolean providerAffinity) {
+        this.providerAffinity = providerAffinity;
         this.preparations = preparations;
         this.resources = resources;
         service = TaskCaller.forProjectService(definition);
@@ -25,10 +27,6 @@ final class ChatChannel {
 
     ChatResources.Model model(String id) {
         return resources.models().stream().filter(m -> m.modelId().equals(id)).findFirst().orElse(null);
-    }
-
-    WorkerQuery selector(String requestedModel) {
-        return resources.selector(requestedModel);
     }
 
     synchronized String taskId() {

@@ -56,8 +56,11 @@ public final class TaskCaller {
     public boolean workerProvider() { return workerProvider; }
     public void requireWorkerProvider() { if (!workerProvider) throw forbidden(); }
     public void requireAdmin() { if (!"admin".equals(role)) throw forbidden(); }
+    public boolean hasPermission(String permission) {
+        return access != null && access.permissions().contains(permission);
+    }
     public void requirePermission(String permission) {
-        if (access == null || !access.permissions().contains(permission)) throw forbidden();
+        if (!hasPermission(permission)) throw forbidden();
     }
     public void requireProject(String projectId) {
         if (serviceProject != null) {

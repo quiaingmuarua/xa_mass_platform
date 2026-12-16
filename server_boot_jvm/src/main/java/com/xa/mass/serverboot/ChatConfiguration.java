@@ -20,11 +20,13 @@ import org.springframework.context.annotation.Import;
 public class ChatConfiguration {
     @ConfigurationProperties(prefix = "xa.mass.scenarios.llm", ignoreUnknownFields = false)
     record Settings(boolean enabled, String defaultModel, List<ChatResources.Declaration> models,
-                    @DefaultValue("32") int candidateCount, @DefaultValue("64") int maxActiveSessions) {}
+                    @DefaultValue("32") int candidateCount, @DefaultValue("64") int maxActiveSessions,
+                    @DefaultValue("262144") int maxRequestBytes,
+                    @DefaultValue("16777216") int maxInflightInputBytes) {}
 
     @Bean ChatResources llmResources(Settings settings, KernelPacerProperties pacer) {
         var lease = pacer.executionLeaseByGroup().getOrDefault("chat-workers", Duration.ofSeconds(5));
         return ChatResources.declare(settings.defaultModel(), settings.models(), settings.candidateCount(),
-                settings.maxActiveSessions(), lease.toMillis());
+                settings.maxActiveSessions(), settings.maxRequestBytes(), settings.maxInflightInputBytes(), lease.toMillis());
     }
 }

@@ -54,6 +54,12 @@ onMounted(() => {
   void chat.load();
   scrollToLatest();
 });
+const selectionLabels: Record<string, string> = {
+  initial: "首次选择",
+  reused: "复用首选",
+  borrowed: "借用其他 Provider",
+  independent: "独立选择"
+};
 </script>
 
 <template>
@@ -175,6 +181,19 @@ onMounted(() => {
               >
               <span v-if="turn.trace.outputTokens !== undefined"
                 >输出 {{ turn.trace.outputTokens }} tokens</span
+              >
+              <span v-if="turn.trace.cacheRead !== undefined"
+                >缓存读取 {{ turn.trace.cacheRead }} tokens</span
+              >
+              <span v-if="turn.trace.cacheWrite !== undefined"
+                >缓存写入 {{ turn.trace.cacheWrite }} tokens</span
+              >
+              <span v-if="turn.trace.preferredProvider"
+                >首选 {{ turn.trace.preferredProvider }}</span
+              >
+              <span v-if="turn.trace.provider">Provider {{ turn.trace.provider }}</span>
+              <span v-if="turn.trace.selection" data-testid="chat-selection">
+                {{ selectionLabels[turn.trace.selection ?? ""] ?? "未知" }}</span
               >
               <code v-if="turn.trace.workerId" data-testid="chat-worker"
                 >Worker {{ turn.trace.workerId }}</code

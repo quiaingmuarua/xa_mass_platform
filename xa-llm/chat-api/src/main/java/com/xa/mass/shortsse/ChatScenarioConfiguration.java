@@ -5,6 +5,8 @@ import com.xa.mass.server.project.ProjectWorkerRequirements;
 import com.xa.mass.server.task.call.TaskRpcCallService;
 import com.xa.mass.server.task.call.TaskRpcPreparationService;
 import com.xa.mass.workerdelivery.adapter.application.VerifiedRouteExtension;
+import com.xa.mass.workermatching.WorkerMatchingCatalog;
+import com.xa.mass.workermatching.buckets.TupleBuckets;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -44,8 +46,20 @@ public class ChatScenarioConfiguration {
     }
 
     @Bean ChatChannel llmChannel(@Qualifier("chatProject") ProjectDefinition project,
-            TaskRpcPreparationService preparations) {
-        return new ChatChannel(preparations, project, resources);
+            TaskRpcPreparationService preparations, WorkerMatchingCatalog catalog) {
+        var meta = catalog.targetPoolMeta(resources.poolName());
+        return new ChatChannel(preparations, project, resources,
+                meta != null && providerAffinity(meta.dimensions()));
+    }
+
+    static boolean providerAffinity(List<TupleBuckets.Dimension> dimensions) {
+        var host = new TupleBuckets.Dimension("host", TupleBuckets.Source.WORKER, "llm.hostKey", true);
+        var provider = new TupleBuckets.Dimension("provider", TupleBuckets.Source.WORKER, "llm.providerId", true);
+        if (dimensions.stream().noneMatch(d -> d.name().equals("host") || d.name().equals("provider")))
+            return false;
+        if (!dimensions.contains(host) || !dimensions.contains(provider))
+            throw new IllegalArgumentException("LLM affinity requires the host and provider Worker scalars");
+        return true;
     }
 
     @Bean ModelController modelController(ChatChannel channel) {

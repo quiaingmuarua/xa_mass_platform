@@ -66,10 +66,10 @@ public final class ShortSseSessions implements ExecutionStreamIngress, AutoClose
     }
 
     void register(Session session, Map<String, Object> privateInput) {
-        register(session, privateInput, null);
+        register(session, () -> new Input(privateInput, NOTHING), null);
     }
 
-    void register(Session session, Map<String, Object> privateInput, Observation observation) {
+    void register(Session session, java.util.function.Supplier<Input> privateInput, Observation observation) {
         lock.lock();
         try {
             if (calls.containsKey(session.callId)) throw new ResponseStatusException(HttpStatus.CONFLICT);
@@ -78,7 +78,7 @@ public final class ShortSseSessions implements ExecutionStreamIngress, AutoClose
                 throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS);
             }
             session.observation = observation;
-            session.privateInput = privateInput;
+            session.privateInput = privateInput == null ? null : privateInput.get();
             session.messages = privateInput != null;
             if (session.messages) session.deadline = session.started + TimeUnit.SECONDS.toNanos(5);
             reservations.add(session);
@@ -212,9 +212,9 @@ public final class ShortSseSessions implements ExecutionStreamIngress, AutoClose
                 lock.unlock();
             }
         }
-        private Map<String, Object> privateInput;
+        private Input privateInput;
 
-        @Override public Map<String, Object> takePrivateInput() {
+        @Override public Input takePrivateInput() {
             lock.lock();
             try {
                 if (finished || control == null) return null;
@@ -419,6 +419,7 @@ public final class ShortSseSessions implements ExecutionStreamIngress, AutoClose
             failure = reason;
             calls.remove(callId, this);
             tokens.remove(token, this);
+            if (privateInput != null) privateInput.close();
             privateInput = null;
             pendingResult = null;
             pending.clear();

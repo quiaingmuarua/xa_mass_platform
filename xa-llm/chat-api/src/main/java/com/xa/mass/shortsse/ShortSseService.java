@@ -33,7 +33,8 @@ final class ShortSseService {
     }
 
     ShortSseSessions.Session submit(TaskCaller executionOwner, String inputOwner, String httpOwner, UUID callId,
-            String taskId, String event, WorkerQuery selector, Map<String, Object> routing, Map<String, Object> privateInput,
+            String taskId, String event, WorkerQuery selector, Map<String, Object> routing,
+            java.util.function.Supplier<ExecutionStreamIngress.Input> privateInput,
             Consumer<String> admittedMessageId) {
         var session = sessions.prepare(callId, httpOwner, taskId);
         var payload = new java.util.LinkedHashMap<>(routing);
