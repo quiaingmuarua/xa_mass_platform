@@ -470,7 +470,8 @@ on a fresh standard Runtime. Host A starts with p1 (models A and B) and p2
 (B). Host B joins the same Channel with its own p1 (B). Two Workers per
 Provider start with distinct verified coordinates. Hold one model A call to
 keep the Channel active, fill the remaining Host A slots without session
-headers and then connect Host B to establish a preference there. Require ten returns to B/p1 with ready inventory, then
+headers and then connect Host B to establish a preference there. Require ten
+returns to B/p1 with ready inventory, then
 four concurrent turns, two of them borrowed. Check actual origin calls,
 Worker properties, concurrent first success, Stop, model and caller
 isolation, per-Provider peaks and role-scoped headers. End the held call
@@ -482,9 +483,15 @@ The SDK control in `gatewayOnly.messages` sends no session headers for JSON,
 SSE, system blocks, split tool input, signed thinking history, tool results,
 cache usage and an extension over HTTPS and WSS. Check `statelessHistory`
 and the separate `nativeSessionForwarded` case. Matching tests enumerate
-draw intervals both without preference and after preferred stock runs out. The manual distribution sample records inventory before
-dispatch and cannot prove future traffic shares, idle capacity or cost savings.
-See [dated evidence and limits](observations/2026-12-16-coding-session/findings.md).
+draw intervals both without preference and after preferred stock runs out.
+
+On `4b05c78f8`, one held A/p1 call left sampled inventory 1/2/2 at A/p1,
+A/p2 and B/p1 before each draw. Forty independent SDK requests with no
+session headers completed on those Providers 8/18/14 times. All 41
+requests had unique verified receipts. The [previous model-only query
+order](observations/2026-12-16-coding-session/findings.md) produced
+40/0/0 in the same setup. This comparison describes initial placement only.
+It establishes no long-term traffic ratio or cache savings.
 
 The Pi runner is manual. Use the Linux prerequisites and CLI below. Export
 only the pinned public files from an unmodified object database. Install the

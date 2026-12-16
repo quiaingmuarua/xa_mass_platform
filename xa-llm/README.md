@@ -156,14 +156,15 @@ Enable the [deployment overlay](deployment/README.md#native-messages) and use th
 Anthropic Python SDK or Claude Code. The two keys on the Host stay separate from this
 caller’s XA Mass Bearer key. The caller needs `chat.use` and Project `chat`.
 
+### Standard SDK without session headers
+
+Choose an admitted general-purpose model. The reference deployment offers
+`qwen3-0.6b`. A coding-only model has separate client eligibility rules.
+
 ```sh
 export ANTHROPIC_BASE_URL=https://runtime.example.com/api/v1/llm
 export ANTHROPIC_AUTH_TOKEN="$XA_MASS_API_KEY"
-export ANTHROPIC_MODEL=claude-haiku-5-5
-export ANTHROPIC_DEFAULT_HAIKU_MODEL="$ANTHROPIC_MODEL"
-export ANTHROPIC_DEFAULT_SONNET_MODEL="$ANTHROPIC_MODEL"
-export ANTHROPIC_DEFAULT_OPUS_MODEL="$ANTHROPIC_MODEL"
-claude
+export ANTHROPIC_MODEL=qwen3-0.6b
 ```
 
 ```python
@@ -180,6 +181,7 @@ The SDK example needs no session header. Send the history on each turn, includin
 the assistant's original content blocks and correlated tool results. The upstream
 decides whether a cacheable prefix can be reused. Use returned cache-read and
 cache-creation usage as evidence. A stable session ID neither enables nor proves a hit.
+For Claude Code with a coding-only model use the [separate launch example](#personal-development-session).
 
 Run in a clean client environment without other account keys. Clients append `/v1/messages`
 to the base URL. A Messages request creates one Item on the shared service-owned Channel.
