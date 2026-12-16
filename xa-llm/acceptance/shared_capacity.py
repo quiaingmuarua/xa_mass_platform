@@ -333,12 +333,13 @@ def exercise_sessions(sdk, admin, stack, work, run, api, gate, markers, origins,
     # Keep one ordinary Pro call active so the inference Channel cannot park between observations.
     check(request("anchor", model=A, hold=True, consumer=sdk) == "left", "Pro qualification")
     proof["channel"] = channel()
+    ready()
+    # Occupy the entire first Host without session headers, regardless of random draw order.
+    for i in range(3):
+        request(f"fill{i}", hold=True, consumer=sdk)
+    check((origins["left"].active, origins["extra"].active) == (2, 2), "Missing shared model occupancy")
     proof["workers"] = join()
     ready()
-    # With the existing bucket order, three Flash calls fill host A. Only the last bucket can win.
-    for i in range(3):
-        check(request(f"fill{i}", hold=True) != "right", "Unexpected natural bucket order")
-    check((origins["left"].active, origins["extra"].active) == (2, 2), "Missing shared model occupancy")
     sid, race = markers["session"], uuid4().hex
     check(request("initial", sid, "initial") == "right", "Newly joined Provider was not used")
     ready()

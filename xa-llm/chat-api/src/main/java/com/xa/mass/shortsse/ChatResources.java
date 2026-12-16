@@ -1,6 +1,7 @@
 package com.xa.mass.shortsse;
 
 import com.xa.mass.kernel.assignment.RefillTarget;
+import com.xa.mass.kernel.assignment.WorkerQuery;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -14,6 +15,16 @@ public record ChatResources(String projectId, String workerGroupId, String event
     public record Declaration(String id, List<String> allowedUserIds, boolean codingOnly) {}
     public record Model(String modelId, String queryFunction, Map<String, List<String>> target,
                         Set<String> allowedUserIds, boolean codingOnly) {
+        // Every Messages request uses ready stock. A session can only add a preference.
+        WorkerQuery selector(ProviderAffinity.Provider preferred) {
+            var order = preferred == null ? Map.of("random", true)
+                    : Map.of("random", true, "preferred",
+                            Map.of("host", preferred.hostKey(), "provider", preferred.providerId()));
+            var input = new java.util.LinkedHashMap<String, Object>(target);
+            input.put("$order", order);
+            return new WorkerQuery(queryFunction, input);
+        }
+
         boolean allows(String userId) {
             return userId != null
                     && (allowedUserIds == null || allowedUserIds.contains(userId));

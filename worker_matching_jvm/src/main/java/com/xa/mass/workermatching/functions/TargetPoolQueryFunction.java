@@ -41,11 +41,9 @@ public final class TargetPoolQueryFunction implements QueryFunction {
         // Preserve an existing dimension literally named "$order", including its array contract.
         if (raw.containsKey(ORDER) && !buckets.dimensionNames().contains(ORDER)) {
             var order = RuleInputs.object(raw.get(ORDER), Set.of("random", "preferred"));
-            if (order.equals(Map.of("random", true))) {
-                normalized.put(ORDER, Map.of("random", true));
-            } else {
-                if (!order.keySet().equals(Set.of("preferred")))
-                    throw new IllegalArgumentException("expected random=true or preferred attributes");
+            if (order.isEmpty() || order.containsKey("random") && !Boolean.TRUE.equals(order.get("random")))
+                throw new IllegalArgumentException("expected random=true, preferred attributes or both");
+            if (order.containsKey("preferred")) {
                 var preferred = RuleInputs.object(order.get("preferred"), scalars);
                 if (preferred.isEmpty()) throw new IllegalArgumentException("empty TARGET preference");
                 preferred.forEach((name, value) -> {
@@ -53,8 +51,9 @@ public final class TargetPoolQueryFunction implements QueryFunction {
                     if (normalized.get(name) instanceof List<?> hard && !hard.contains(text))
                         throw new IllegalArgumentException("preference outside query");
                 });
-                normalized.put(ORDER, Map.of("preferred", Map.copyOf(preferred)));
+                order.put("preferred", Map.copyOf(preferred));
             }
+            normalized.put(ORDER, Map.copyOf(order));
         }
         return Collections.unmodifiableMap(normalized);
     }
@@ -72,11 +71,15 @@ public final class TargetPoolQueryFunction implements QueryFunction {
             var hard = new LinkedHashMap<>(query);
             hard.remove(ORDER);
             var qualified = matching(hard, directory);
-            if (order.containsKey("random")) return pool.pollRandomBatch(group, qualified, limit);
-            var preferred = new HashMap<String, List<String>>();
-            ((Map<?, ?>) order.get("preferred")).forEach((name, value) ->
-                    preferred.put((String) name, List.of((String) value)));
-            return pool.pollBatch(group, qualified, buckets.matchingKeys(preferred, directory), limit);
+            Set<String> preferred = Set.of();
+            if (order.get("preferred") instanceof Map<?, ?> attributes) {
+                var equalities = new HashMap<String, List<String>>();
+                attributes.forEach((name, value) -> equalities.put((String) name, List.of((String) value)));
+                preferred = buckets.matchingKeys(equalities, directory);
+            }
+            return order.containsKey("random")
+                    ? pool.pollRandomBatch(group, qualified, preferred, limit)
+                    : pool.pollBatch(group, qualified, preferred, limit);
         });
     }
 

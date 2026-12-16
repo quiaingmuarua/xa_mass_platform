@@ -96,7 +96,8 @@ scalar entries under `xa.mass.worker-assembly.target-pools.pools.chat-model-targ
 A partial or mistyped pair fails startup. Verify `providerAffinity` in the
 read-only declaration and check the projected coordinates with `runtime.view`.
 New Workers with qualifying properties participate without a Provider list.
-To keep ordinary dispatch, omit both entries as in the supplied overlay.
+Omit both entries as in the supplied overlay for weighted model-only dispatch.
+Session headers are optional for ordinary Messages calls in either deployment.
 
 Pair the current overlay with a Host using `models` for every Provider. Before
 upgrading, replace each legacy `model` field with a singleton array under

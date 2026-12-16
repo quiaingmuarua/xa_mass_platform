@@ -156,14 +156,15 @@ Enable the [deployment overlay](deployment/README.md#native-messages) and use th
 Anthropic Python SDK or Claude Code. The two keys on the Host stay separate from this
 caller’s XA Mass Bearer key. The caller needs `chat.use` and Project `chat`.
 
+### Standard SDK without session headers
+
+Choose an admitted general-purpose model. The reference deployment offers
+`qwen3-0.6b`. A coding-only model has separate client eligibility rules.
+
 ```sh
 export ANTHROPIC_BASE_URL=https://runtime.example.com/api/v1/llm
 export ANTHROPIC_AUTH_TOKEN="$XA_MASS_API_KEY"
-export ANTHROPIC_MODEL=claude-haiku-5-5
-export ANTHROPIC_DEFAULT_HAIKU_MODEL="$ANTHROPIC_MODEL"
-export ANTHROPIC_DEFAULT_SONNET_MODEL="$ANTHROPIC_MODEL"
-export ANTHROPIC_DEFAULT_OPUS_MODEL="$ANTHROPIC_MODEL"
-claude
+export ANTHROPIC_MODEL=qwen3-0.6b
 ```
 
 ```python
@@ -175,6 +176,12 @@ with client.messages.stream(model=os.environ["ANTHROPIC_MODEL"], max_tokens=256,
     for text in stream.text_stream:
         print(text, end="", flush=True)
 ```
+
+The SDK example needs no session header. Send the history on each turn, including
+the assistant's original content blocks and correlated tool results. The upstream
+decides whether a cacheable prefix can be reused. Use returned cache-read and
+cache-creation usage as evidence. A stable session ID neither enables nor proves a hit.
+For Claude Code with a coding-only model use the [separate launch example](#personal-development-session).
 
 Run in a clean client environment without other account keys. Clients append `/v1/messages`
 to the base URL. A Messages request creates one Item on the shared service-owned Channel.
@@ -379,7 +386,7 @@ does not merge Provider identity, quota or cache state. Each model request
 is one independent TaskItem. While the client runs a tool or the user thinks,
 the Session holds no Worker lease.
 
-With the model dimension alone, keep ordinary dispatch. A trusted deployment
+Every Messages call uses ready-stock weighting by default. A trusted deployment
 can [enable affinity](deployment/README.md#resource-machine) for all admitted
 models through its existing TARGET declaration. Verify equivalent usage, billing
 and data access terms for each interchangeable supply. The application still
@@ -387,15 +394,17 @@ checks Project, user and coding-client restrictions first.
 
 | Request | Choice among model-qualified candidates |
 | --- | --- |
-| No affinity or no session | Ordinary consumption (`independent`) |
+| No affinity or no session | Weighted draw without saving a preference (`independent`) |
 | First request for a session and model | Random by ready candidate count (`initial`) |
 | Preferred Provider has ready inventory | Any of its Workers (`reused`) |
-| No ready preference | Other eligible stock in the same take (`borrowed`) |
+| No ready preference | Weighted draw from remaining eligible stock in the same take (`borrowed`) |
 
-With one and two ready candidates respectively, two Providers have a 1:2
-first-choice ratio even when their configured capacities differ. This is a
-[local stock probability](../worker_matching_jvm/README.md#target-item-ordering).
-Borrowing does not establish a busy upstream. Bounded refill can hide supply.
+[Matching](../worker_matching_jvm/README.md#target-item-ordering) weights eligible
+buckets by ready entries and keeps FIFO within each. The model-only deployment
+can group Workers from several Providers into one bucket. With the Provider
+dimensions, two Providers with one and two ready entries have a 1:2 draw
+ratio regardless of configured capacity. Bounded refill can hide supply.
+Borrowing alone cannot establish upstream saturation.
 
 Use the native Claude Code or OpenCode session header, or send an optional
 `X-XA-Session-Id` with the SDK. Playground generates one per conversation.

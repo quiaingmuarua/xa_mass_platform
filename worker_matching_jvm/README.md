@@ -748,8 +748,11 @@ A Pool declaring a literal dimension named `$order` retains list syntax only.
 - `{"apps":["X"],"$order":{"random":true}}` draws a bucket in proportion to
   ready candidate count, then consumes its oldest ready entry. Recompute
   remaining weight after each draw without replacement.
+- Combine them as `{"$order":{"preferred":{"region":"east"},"random":true}}`
+  to use matching preferred entries first and weight the remainder in the same
+  locked take. Removal of shared references precedes the draw.
 
-Normalize before touching stock. Reject mixed directives and unknown or invalid
+Normalize before touching stock. Reject empty directives and unknown or invalid
 fields. Refill and Project checks use the hard query alone. Each take samples
 time under the existing local lock, prunes expired heads, and shares a single
 weight calculation across a batch of equivalent random queries. Untimed
