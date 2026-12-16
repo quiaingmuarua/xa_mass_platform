@@ -4,6 +4,7 @@ from contextlib import contextmanager, nullcontext
 import json
 import os
 from pathlib import Path
+import re
 import secrets
 import ssl
 import sys
@@ -42,18 +43,26 @@ def sdk(origin, key, *, transport=None, ca=None):
 
 
 def public_workers(report):
+    """Only use identities accepted for this staging installation, independent of the offline kit."""
     data = json.loads(DEPLOYMENT.read_text())
-    base = data["runtime"]
-    check(base["commit"] == Platform.COMMIT and data["workerHost"]["jarSha256"] == coding_host.HOST_JAR,
+    runtime, host = data["runtime"], data["workerHost"]
+    check(data["status"] == "passed" and runtime["version"] == host["version"] == "4.24.0"
+          and runtime["commit"] == host["commit"] == "49d463cce5c2d86dbdc20f81bdd9aba5a260c561"
+          and host["jarSha256"] == "c6d18016eb5595bbe4512686af0da610d7509dfb4b0cc49b08c0be31ff17bee6",
           "Invalid deployment baseline")
-    report["expectedDeployment"] = dict(runtime=base["version"], commit=base["commit"],
-                                        host=data["workerHost"]["version"], hostJar=coding_host.HOST_JAR)
+    report["expectedDeployment"] = dict(runtime=runtime["version"], commit=runtime["commit"],
+                                        host=host["version"], hostJar=host["jarSha256"])
     workers = {}
-    for wid, (host, provider, replica) in base["sources"].items():
-        model, = base["models"][wid]
-        if model in (FLASH, *QWEN):
-            workers[wid] = dict(model=model, host=host, provider=provider, replica=replica)
-    check(sorted(w["model"] for w in workers.values()) == sorted([FLASH]*2+[QWEN[0]]*2+[QWEN[1]]), "Baseline")
+    for model, provider, count in ((FLASH, "deepseek-direct", 200),
+                                   (QWEN[0], "provider-a", 2), (QWEN[1], "provider-b", 1)):
+        row = data["hourly"][provider]
+        expected_host = "llm-lab-magpie" if model == FLASH else "chat-reference-gcp-clone"
+        check(row["model"] == model and row["hostKey"] == expected_host
+              and len(row["workerIdSha256"]) == count,
+              "Wrong Hourly supply")
+        for replica, wid in enumerate(row["workerIdSha256"], start=1):
+            check(re.fullmatch("[0-9a-f]{64}", wid) and wid not in workers, "Invalid Hourly identity")
+            workers[wid] = dict(model=model, host=row["hostKey"], provider=provider, replica=replica)
     return workers
 
 

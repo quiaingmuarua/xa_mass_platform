@@ -218,6 +218,21 @@ Record actual five-second outcomes even when generation ends incomplete.
 
 ## Public deployment evidence
 
+The [2026-12-16 v4.24.0 cutover](observations/2026-12-16-v4.24.0-staging/summary.json)
+retained the eight identities and original Qwen images. Runtime and both Hosts
+run `49d463cce`. The previous inference Task remained parked. The new Task
+`project-rpc-llm-staging` targets 256 candidates with 64 application sessions.
+Each DeepSeek step (2, 32, 100, 200) verified the full connected inventory,
+model declarations and both self-hosted Qwen streams against Runtime receipts.
+The final 206 channels include 200 Flash channels. No extra paid inference was
+submitted. Connections establish supply, not upstream account concurrency.
+
+The [manual Proof](https://github.com/quiaingmuarua/xa_mass_platform/actions/runs/49793711966)
+first saw HTTP 200 followed by `upstream_failed` on the 0.6B stream after
+the provider restart. The consumer passed on attempt 2 using the original
+artifacts. The cause remains unknown. The [standing fleet canary](https://github.com/quiaingmuarua/xa_mass_platform/actions/runs/49808235874)
+verified 300 RPC results and 1,000 Batch Checks after the upgrade.
+
 The [2026-12-14 v4.23.0 public deployment](observations/2026-12-14-v4.23.0-staging/summary.json)
 passed with the 4.23 Runtime and two independently pinned 4.22 Hosts. The
 [manual Proof](https://github.com/quiaingmuarua/xa_mass_platform/actions/runs/49289255317)
@@ -718,8 +733,10 @@ the [capacity experiment](capacity/README.md) for concurrent load.
   contract. knownSavingsCny prices observed reads against equivalent uncached input.
 - The isolated run checks capabilities, the two Worker identities, Redis witness
   and Runtime verified log records. Public runs compare response headers with
-  the [deployment baseline](observations/2026-12-14-v4.23.0-staging/summary.json).
-  The 4.23 success event follows receipt verification. Hourly cannot independently
+  the [deployment baseline](observations/2026-12-16-v4.24.0-staging/summary.json).
+  Each Provider lists SHA-256 identities in one-based replica order, covering
+  200 Flash channels and the three Qwen channels available to llmci. The public
+  success event follows receipt verification. Hourly cannot independently
   read Runtime logs, current Matching qualification or provider-side billing.
   A deployment change requires rechecking the pinned association before enabling.
 
@@ -727,10 +744,12 @@ the [capacity experiment](capacity/README.md) for concurrent load.
 
 Use the main-only GitHub Environment `xa-llm-hourly` with secret
 `XA_LLM_HOURLY_KEY` for the operator llmci, supply disabled, only chat assigned.
-The 4.23 overlay grants chat.use to admin and operator and explicitly allows
+The staging overlay grants chat.use to admin and operator and explicitly allows
 llmci on both Qwen models and Flash only. The existing administrators retain
-their prior model access. Check all user scopes and eight connected IDs before
-and after any overlay change. The workflow has no SSH, vendor or administrator key.
+their prior model access. Check all user scopes and all 206 connected IDs after
+the expansion. Compare the two Host snapshots with a complete Runtime preview
+and network observations in batches of at most 100. The Console sample alone
+cannot establish full coverage. The workflow has no SSH, vendor or administrator key.
 
 Dispatch on main without inputs for fixtures. Set live=true for a single public
 batch. After checking its report, set repository variable `XA_LLM_HOURLY_ENABLED`

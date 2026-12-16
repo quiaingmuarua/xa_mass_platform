@@ -46,7 +46,9 @@ Status: current capability guide with explicitly dated evidence.
 
 ## XA LLM 的执行与评估
 
-以下记录使用 Runtime 4.23.0（`e0f09222a`）与独立 Host 4.22.0（`7c40b5993`）。
+2026-12-16，[4.24 公网验收](../../xa-llm/acceptance/README.md#public-deployment-evidence)核对了同版本 Runtime 与两台独立 Host 的 206 个已连接通道。DeepSeek 200 个通道，应用仍限 64 个在途会话。逐档使用自托管 Qwen 验证派发，未测付费上游的实际并发。
+
+下表记录使用 Runtime 4.23.0（`e0f09222a`）与独立 Host 4.22.0（`7c40b5993`）。
 按[部署单元](operations/deploy.md#接管-xa-llm)核对现场，按[验证问题](verification.md#先分清要回答的问题)选择证据。
 
 | 环境与日期 | 实际观测 | 结论边界 |
