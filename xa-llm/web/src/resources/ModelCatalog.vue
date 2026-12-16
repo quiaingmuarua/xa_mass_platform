@@ -16,6 +16,7 @@ const models = computed(() => {
   const settings = new Map(props.config?.models.map((m) => [m.modelId, m]));
   return (props.config ? [...settings.keys()] : props.catalog.models).map((id) => ({
     id,
+    aliases: settings.get(id)?.aliases ?? props.catalog.aliases?.[id],
     allowed: grants.has(id),
     playground: playground.has(id),
     restricted: settings.get(id)?.restricted,
@@ -47,6 +48,9 @@ const models = computed(() => {
             <span v-if="model.id === catalog.defaultModel" class="llm-badge primary"
               >默认</span
             >
+            <small v-if="model.aliases?.length" class="aliases">
+              客户端别名 {{ model.aliases.join(" · ") }}
+            </small>
           </td>
           <td v-if="config" class="policy">
             {{ model.restricted ? "指定用户" : "项目授权" }}
@@ -79,6 +83,21 @@ const models = computed(() => {
     >
       <div v-if="example" class="examples">
         <strong>{{ example }}</strong>
+        <template v-if="catalog.playgroundModels.includes(example)">
+          <h3>Claude Desktop · Gateway</h3>
+          <pre>{{ base }}</pre>
+          <p>
+            选择 Static API key 和 Bearer，使用本人的 XA Mass
+            消费密钥。打开模型发现，模型列表留空。
+          </p>
+          <p v-if="catalog.aliases?.[example]?.length">
+            兼容名称 {{ catalog.aliases[example].join("、") }} 实际调用
+            {{ example }}，按实际模型计费。
+          </p>
+          <p class="llm-muted">
+            Desktop 会过滤无法识别的名称，模型选择器可能显示客户端名称。
+          </p>
+        </template>
         <h3>Claude Code</h3>
         <pre>
 export ANTHROPIC_BASE_URL="{{ base }}"
@@ -114,6 +133,13 @@ print(reply.content)</pre
 }
 .catalog td:first-child {
   width: 44%;
+}
+.aliases {
+  display: block;
+  margin-top: 4px;
+  color: var(--rv-text-secondary);
+  overflow-wrap: anywhere;
+  user-select: text;
 }
 .catalog td strong,
 .examples strong {

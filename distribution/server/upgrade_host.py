@@ -480,6 +480,29 @@ def llm_overlay(paths: HostPaths, prior: dict, config_file: Path) -> tuple[str, 
     expected["scenarios"]["llm"] = old
     expected["kernel-pacer"] = {"execution-lease-by-group": {chat_reference.GROUP: "60s"}}
     config = chat_reference.read_json(config_file)
+    if "channel-id" in old and isinstance(config, dict) and set(config) == {"models"}:
+        # Only a full list of the existing names and their desired aliases. Preserve all policies.
+        rows = config["models"]
+        installed = old["models"]
+        if (not isinstance(rows, list) or len(rows) != len(installed) or not installed
+                or old.get("enabled") is not True):
+            raise ValueError("Expected all installed models in order")
+        names = {model["id"] for model in installed}
+        for model, row in zip(installed, rows):
+            if (not isinstance(row, dict) or set(row) != {"id", "aliases"} or row["id"] != model["id"]
+                    or not isinstance(row["aliases"], list)):
+                raise ValueError("Only explicit aliases of installed models may change")
+            for alias in row["aliases"]:
+                if (not isinstance(alias, str) or not 1 <= len(alias) <= 128 or alias in names or
+                        any(not re.fullmatch(r"[a-zA-Z0-9_.-]+", part) or part in (".", "..") for part in alias.split("/"))):
+                    raise ValueError("Invalid or duplicate model alias")
+                names.add(alias)
+            if row["aliases"]:
+                model["aliases"] = row["aliases"]
+            else:
+                model.pop("aliases", None)
+        summary = dict(record["llm"], aliasCount=len(names) - len(installed))
+        return prefix + json.dumps(previous, separators=(",", ":")) + "'\n", summary
     if "candidate-count" in old:
         # A 4.23 cutover changes inventory, never the model catalog or role overlay.
         expected["users"] = current.get("users")

@@ -5,6 +5,7 @@ export interface Message {
   content: string;
 }
 export interface ChatCatalog {
+  aliases?: Record<string, string[]>;
   models: string[];
   playgroundModels: string[];
   defaultModel: string;
@@ -142,17 +143,28 @@ export function chatApi(caller: TaskCaller, base: string): ChatSource {
       });
       if (response.status === 404 || response.status === 403) return null;
       if (!response.ok) throw new TaskApiError(response.status, "无法读取模型目录");
-      const { enabled, models, playgroundModels, defaultModel } = await response.json();
+      const { enabled, models, playgroundModels, defaultModel, aliases } =
+        await response.json();
       if (enabled !== true) return null;
       if (
         !Array.isArray(models) ||
         !models.every((m) => typeof m === "string" && m.length) ||
         !Array.isArray(playgroundModels) ||
         !playgroundModels.every((m) => models.includes(m)) ||
+        (aliases !== undefined &&
+          (!aliases ||
+            typeof aliases !== "object" ||
+            Array.isArray(aliases) ||
+            !Object.entries(aliases).every(
+              ([id, names]) =>
+                models.includes(id) &&
+                Array.isArray(names) &&
+                names.every((name) => typeof name === "string" && name.length)
+            ))) ||
         (models.length ? !models.includes(defaultModel) : defaultModel !== "")
       )
         throw new Error("模型目录无效");
-      return { models, playgroundModels, defaultModel };
+      return { models, playgroundModels, defaultModel, aliases };
     },
     async stream(model, messages, signal, trace, text, sessionId) {
       const response = await fetch(root + "/v1/messages", {

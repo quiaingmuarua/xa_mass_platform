@@ -197,6 +197,8 @@ class StandardRuntime:
             for model in expected["models"]:
                 name = model["modelId"]
                 model["codingOnly"] = name in self.coding
+                if name in self.aliases:
+                    model["aliases"] = self.aliases[name]
         require(declaration == expected, "Unexpected XA LLM application declaration")
         catalog = self.management.http(self.url, "/api/v1/llm/catalog", key=key)
         require(catalog["enabled"] and catalog["models"] == [m for m, _ in models]
@@ -219,6 +221,7 @@ def standard_runtime(args, work, markers, proof, runtime):
     settings = configure(root, work, admin_key)
     affinity = getattr(args, "provider_affinity", False)
     coding = getattr(args, "coding", ())
+    aliases = getattr(args, "model_aliases", {})
     extended = getattr(args, "long_context", False)
     if affinity:
         import yaml
@@ -246,6 +249,8 @@ def standard_runtime(args, work, markers, proof, runtime):
                          "--xa.mass.kernel-pacer.execution-lease-by-group.chat-workers=60s"])
         for i, (model, count) in enumerate(models):
             settings.append(f"--xa.mass.scenarios.llm.models[{i}].id={model}")
+            for j, alias in enumerate(aliases.get(model, ())):
+                settings.append(f"--xa.mass.scenarios.llm.models[{i}].aliases[{j}]={alias}")
             if model in coding:
                 settings.append(f"--xa.mass.scenarios.llm.models[{i}].coding-only=true")
             if release422:  # Pinned, historical coding workload only.
@@ -301,6 +306,7 @@ def standard_runtime(args, work, markers, proof, runtime):
                     run.legacy, run.provider_affinity, run.coding = legacy, affinity, coding
                     run.input_limit, run.input_total = (2097152, 33554432) if extended else (262144, 16777216)
                     run.models = models
+                    run.aliases = aliases
                     run.release422, run.lease = release422, lease
                     run.wait_for(run.ready, 90, "consumer readiness")
                     proof["stage"] = "zero-supply"

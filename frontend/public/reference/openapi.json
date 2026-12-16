@@ -126,6 +126,15 @@
       },
       "Catalog" : {
         "properties" : {
+          "aliases" : {
+            "additionalProperties" : {
+              "items" : {
+                "type" : "string"
+              },
+              "type" : "array"
+            },
+            "type" : "object"
+          },
           "defaultModel" : {
             "type" : "string"
           },
@@ -484,6 +493,20 @@
         },
         "type" : "object"
       },
+      "DiscoveryError" : {
+        "properties" : {
+          "error" : {
+            "additionalProperties" : {
+              "type" : "string"
+            },
+            "type" : "object"
+          },
+          "type" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "EligibilityQuery" : {
         "additionalProperties" : {
           "items" : {
@@ -643,8 +666,54 @@
         },
         "type" : "object"
       },
+      "ModelInfo" : {
+        "properties" : {
+          "created_at" : {
+            "type" : "string"
+          },
+          "display_name" : {
+            "type" : "string"
+          },
+          "id" : {
+            "type" : "string"
+          },
+          "lifecycle" : {
+            "type" : "string"
+          },
+          "type" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "ModelPage" : {
+        "properties" : {
+          "data" : {
+            "items" : {
+              "$ref" : "#/components/schemas/ModelInfo"
+            },
+            "type" : "array"
+          },
+          "first_id" : {
+            "type" : "string"
+          },
+          "has_more" : {
+            "type" : "boolean"
+          },
+          "last_id" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "ModelView" : {
         "properties" : {
+          "aliases" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
           "allowed" : {
             "type" : "boolean"
           },
@@ -2679,6 +2748,20 @@
                 },
                 "style" : "simple"
               },
+              "X-XA-Requested-Model" : {
+                "description" : "Admitted client alias, when used",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              },
+              "X-XA-Resolved-Model" : {
+                "description" : "Execution model for this alias",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              },
               "X-XA-Selection" : {
                 "description" : "Selection only, before final receipt",
                 "schema" : {
@@ -2724,6 +2807,83 @@
         } ],
         "summary" : "Execute native Anthropic Messages on a configured model",
         "tags" : [ "messages-controller" ]
+      }
+    },
+    "/api/v1/llm/v1/models" : {
+      "get" : {
+        "description" : "Declaration order. No Worker availability check. Unknown release dates use the Unix epoch.",
+        "operationId" : "models",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "limit",
+          "required" : false,
+          "schema" : {
+            "default" : 20,
+            "format" : "int32",
+            "type" : "integer"
+          }
+        }, {
+          "in" : "query",
+          "name" : "after_id",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "before_id",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ModelPage"
+                }
+              }
+            },
+            "description" : "Authorized model list"
+          },
+          "400" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/DiscoveryError"
+                }
+              }
+            },
+            "description" : "Invalid pagination"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          }
+        },
+        "security" : [ {
+          "accessKey" : [ ]
+        } ],
+        "summary" : "List authorized Messages models and their exact aliases",
+        "tags" : [ "Tasks" ]
       }
     },
     "/api/v1/me" : {

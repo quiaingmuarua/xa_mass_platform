@@ -134,9 +134,11 @@ def supply(args, gate, run, supplier, kit, evidence, key, *, flash_only=False, f
     port = gate.config.https_port
     data = dict(case=args.case, port=port, ca=gate.ca_file.read_text(), supplier=supplier, flashOnly=flash_only,
                 archive=base64.b64encode(kit.read_bytes()).decode())
-    pi = bool(getattr(args, "source_dir", None))
-    if pi:
-        data.update(pi=True, candidateJar=evidence["hostJarSha256"])
+    candidate = bool(getattr(args, "source_dir", None))
+    pi = candidate and args.case == "claude-code"
+    if candidate:
+        check(pi or flash_only, "Candidate Host requires a single authorized Provider")
+        data.update(pi=pi, candidateJar=evidence["hostJarSha256"])
     with ExitStack() as stack:
         if args.live:
             ssh = shutil.which("ssh.exe") or "ssh"

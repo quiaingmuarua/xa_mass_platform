@@ -63,6 +63,14 @@ final class MessageInputs {
             return result.toByteArray();
         }
 
+        // Both names are ASCII. An escaped request token can only be larger than its decoded name.
+        void resize(int bytes) {
+            if (bytes > limit) throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE);
+            if (bytes > charge) reserve(bytes - charge);
+            else used.addAndGet(bytes - charge);
+            charge = bytes;
+        }
+
         ExecutionStreamIngress.Input transfer(Map<String, Object> fields) {
             int bytes = charge;
             charge = 0;

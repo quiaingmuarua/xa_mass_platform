@@ -433,7 +433,10 @@ accounting, provenance and publishing tests once. Performance scores do not gate
   Check the Console's XA LLM routes and `configurationReadOnly` before the first turn.
   The [three-Provider control](../../xa-llm/acceptance/README.md#session-routing-and-pi)
   covers one Channel, verified first success, same-name Host isolation, parallel borrowing,
-  return, caller isolation, expansion and input digests through 2 MiB. Verify thinking signatures,
+  return, caller isolation, expansion and input digests through 2 MiB. SDK discovery precedes
+  Task creation. Establish a preference through an alias, reuse it under the real ID and
+  compare a 1 MiB mapped request at the origin. [Desktop acceptance](../../xa-llm/acceptance/README.md#desktop-gateway)
+  runs manually with a separate client and budget. Verify thinking signatures,
   cache usage and tool history without session headers at the controlled origin.
   Matching tests exhaust weighted draw intervals for independent requests and
   borrowing after preferred stock runs out.

@@ -20,6 +20,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.springframework.http.MediaType;
+import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
@@ -43,11 +44,34 @@ public final class MessagesController {
     }
 
     // A workload check only. Neither header confers access to a model.
-    private static boolean codingClient(HttpServletRequest request) {
+    static boolean codingClient(HttpServletRequest request) {
         String sessionHeader = ProviderAffinity.sessionHeader(request);
         if (sessionHeader.equals("X-XA-Session-Id")) return false;
         var sessions = Collections.list(request.getHeaders(sessionHeader));
         return sessions.size() == 1 && !sessions.getFirst().isBlank();
+    }
+
+    // Called only for an admitted alias, after strict JSON validation. Character offsets are
+    // relative to the decoded String. A JSON spelling of an ASCII name is itself ASCII.
+    String resolveBody(String raw, int bytes, String target, MessageInputs.Admission admission) {
+        try (var parser = mapper.createParser(raw)) {
+            parser.nextToken();
+            String field;
+            while ((field = parser.nextName()) != null) {
+                parser.nextToken();
+                if ("model".equals(field)) {
+                    int start = Math.toIntExact(parser.currentTokenLocation().getCharOffset());
+                    parser.getString(); // finish a lazily decoded string, including the closing quote
+                    int end = Math.toIntExact(parser.currentLocation().getCharOffset());
+                    int delta = target.length() + 2 - (end - start);
+                    admission.resize(bytes + delta);
+                    return new StringBuilder(raw.length() + delta).append(raw, 0, start)
+                            .append('"').append(target).append('"').append(raw, end, raw.length()).toString();
+                }
+                parser.skipChildren();
+            }
+        }
+        throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
     }
 
     @Operation(summary = "Execute native Anthropic Messages on a configured model",
@@ -59,6 +83,8 @@ public final class MessagesController {
             responses = {
                     @ApiResponse(responseCode = "200", description = "Messages JSON or SSE",
                             headers = {
+                                @Header(name = "X-XA-Requested-Model", description = "Admitted client alias, when used"),
+                                @Header(name = "X-XA-Resolved-Model", description = "Execution model for this alias"),
                                 @Header(name = "X-XA-Provider", description = "Percent-encoded hostKey/providerId for runtime.view callers"),
                                 @Header(name = "X-XA-Preferred-Provider", description = "Prior hostKey/providerId for runtime.view callers"),
                                 @Header(name = "X-XA-Selection", description = "Selection only, before final receipt",
@@ -91,6 +117,10 @@ public final class MessagesController {
                 raw = StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString();
                 var body = mapper.reader().with(tools.jackson.databind.DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY)
                         .with(tools.jackson.databind.DeserializationFeature.FAIL_ON_TRAILING_TOKENS).readTree(raw);
+                if (!body.path("model").isString()) {
+                    output.error(400);
+                    return;
+                }
                 String model = body.path("model").asString("");
                 var resource = channel.model(model);
                 if (resource == null || !body.path("messages").isArray()
@@ -102,6 +132,11 @@ public final class MessagesController {
                 if (!resource.allows(caller.userId()) || (resource.codingOnly() && !codingClient(request))) {
                     output.error(403);
                     return;
+                }
+                if (!model.equals(resource.modelId())) {
+                    raw = resolveBody(raw, bytes.length, resource.modelId(), admission);
+                    response.setHeader("X-XA-Requested-Model", model);
+                    response.setHeader("X-XA-Resolved-Model", resource.modelId());
                 }
                 selection = preferences.select(resource, caller.identityKey(), request);
                 stream = body.path("stream").asBoolean(false);

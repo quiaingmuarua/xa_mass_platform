@@ -1188,6 +1188,7 @@ def shared_hosts(args, work, result, runtime, routing=False):
         markers.update(extra=secrets.token_hex(24), session=secrets.token_hex(16))
         shared_args.model_targets = [(A, 2), (B, 6)]
         shared_args.provider_affinity = True
+        shared_args.model_aliases = {B: ["claude-sonnet-5"]}
         shared_args.long_context = True
     with deployed_application(shared_args, shared, markers, proof, runtime) as (api, run, gate, supplier, _):
         exercise_capacity(args.candidate_host, shared, run, api, gate, supplier, markers, proof)

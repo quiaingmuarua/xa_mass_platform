@@ -478,6 +478,30 @@ in a separate scope before the mixed run. Check `gatewayOnly.messages`,
 `messages`, `modelByWorkerId`, `crossWorker` and `realConcurrency`.
 The controlled Preview also checks the exact history hashes received after a pause.
 
+## Desktop gateway
+
+Use [the independent Consumer setup](../README.md#desktop-gateway-and-discovery).
+The existing shared-capacity proof calls the SDK model list before inference,
+then uses an alias for the first selection and the actual model on the next
+turns. A mapped 1 MiB request also has an independent upstream digest.
+
+Manual Desktop acceptance uses a **separate** profile, synthetic project,
+restricted Consumer key, standard Runtime ZIP, independent Host and private
+Redis. Leave discovery on and the model list empty. Verify Test connection,
+the actual picker label, Chat follow-ups, Stop and reuse, then Code Read,
+tool results and Edit. Run public and hidden tests outside the client with
+networking disabled. Record the requested alias, resolved ID, actual response
+model and unique verified receipts separately. Never infer a model or price
+from the picker. The [Windows observation](observations/2026-12-16-desktop.md)
+records a label discrepancy.
+
+Run controlled origins first. Live use requires its own authorization,
+temporary Host and exclusive budget ledger. Count connection tests, auxiliary
+requests, retries and uncertain outcomes before forwarding. Keep the supplier
+key on its Host. Restore client settings and remove only the experiment's
+identities, processes, trust material, tunnel and scope. No live Desktop
+traffic belongs in CI.
+
 ## Session routing and Pi
 
 The [shared capacity](#shared-capacity) command also records `providerAffinity`

@@ -57,6 +57,12 @@ class DeploymentConfigurationTest {
             assertThat(config.channelId()).isEqualTo("project-rpc-llm-inference");
         });
         String prefix = "xa.mass.scenarios.llm.";
+        var aliasRunner = runner.withPropertyValues(prefix + "models[0].id=actual", prefix + "default-model=actual",
+                prefix + "models[0].aliases[0]=claude-sonnet-5");
+        aliasRunner.run(ctx -> assertThat(ctx.getBean(com.xa.mass.shortsse.ChatResources.class)
+                .models().getFirst().aliases()).containsExactly("claude-sonnet-5"));
+        aliasRunner.withPropertyValues(prefix + "models[1].id=claude-sonnet-5")
+                .run(ctx -> assertThat(ctx).hasFailed());
         runner.withPropertyValues(prefix + "channel-id=project-rpc-llm-staging",
                 prefix + "candidate-count=256").run(ctx -> {
             var config = ctx.getBean(com.xa.mass.shortsse.ChatResources.class);
