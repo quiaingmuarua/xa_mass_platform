@@ -13,10 +13,13 @@ final class ChatChannel {
     static final String EVENT = "extension.worker.chat.turn";
     private final TaskRpcPreparationService preparations;
     final ChatResources resources;
+    final boolean providerAffinity;
     final TaskCaller service;
     private String taskId;
 
-    ChatChannel(TaskRpcPreparationService preparations, ProjectDefinition definition, ChatResources resources) {
+    ChatChannel(TaskRpcPreparationService preparations, ProjectDefinition definition, ChatResources resources,
+                boolean providerAffinity) {
+        this.providerAffinity = providerAffinity;
         this.preparations = preparations;
         this.resources = resources;
         service = TaskCaller.forProjectService(definition);
@@ -25,7 +28,6 @@ final class ChatChannel {
     ChatResources.Model model(String id) {
         return resources.models().stream().filter(m -> m.modelId().equals(id)).findFirst().orElse(null);
     }
-
 
     synchronized String taskId() {
         if (taskId == null) {

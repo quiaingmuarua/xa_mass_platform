@@ -1,7 +1,6 @@
 package com.xa.mass.shortsse;
 
 import com.xa.mass.kernel.assignment.RefillTarget;
-import com.xa.mass.kernel.assignment.WorkerQuery;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -12,21 +11,11 @@ public record ChatResources(String projectId, String workerGroupId, String event
                             String defaultModel, String poolName, int candidateCount,
                             int maxActiveSessions, int maxRequestBytes, int maxInflightInputBytes,
                             long executionLeaseMillis, List<Model> models) {
-    public record Declaration(String id, List<String> allowedUserIds, boolean codingOnly, List<String> allowedSourceIds) {}
+    public record Declaration(String id, List<String> allowedUserIds, boolean codingOnly) {}
     public record Model(String modelId, String queryFunction, Map<String, List<String>> target,
                         Set<String> allowedUserIds, boolean codingOnly) {
-        List<String> sources() { return target.get("source"); }
-
-        WorkerQuery selector(String preferred) {
-            if (sources() == null || sources().size() < 2) return new WorkerQuery(queryFunction, target);
-            var input = new java.util.LinkedHashMap<String, Object>(target);
-            input.put("$order", preferred == null ? Map.of("dimension", "source")
-                    : Map.of("dimension", "source", "preferred", preferred));
-            return new WorkerQuery(queryFunction, input);
-        }
-
         boolean allows(String userId) {
-            return userId != null && (sources() == null || !sources().isEmpty())
+            return userId != null
                     && (allowedUserIds == null || allowedUserIds.contains(userId));
         }
     }
@@ -49,15 +38,7 @@ public record ChatResources(String projectId, String workerGroupId, String event
             var allowed = d.allowedUserIds() == null ? null :
                     d.allowedUserIds().stream().map(TaskUserId::normalize)
                             .collect(java.util.stream.Collectors.toUnmodifiableSet());
-            var sources = d.allowedSourceIds();
-            var target = Map.of("model", List.of(d.id()));
-            if (sources != null) {
-                if (sources.size() > 100 || sources.stream().anyMatch(id -> id == null || !id.matches("[A-Za-z0-9_-]{1,64}"))
-                        || new java.util.HashSet<>(sources).size() != sources.size())
-                    throw new IllegalArgumentException("Invalid or duplicate LLM source");
-                target = Map.of("model", List.of(d.id()), "source", List.copyOf(sources));
-            }
-            return new Model(d.id(), "worker.chat.model", target, allowed, d.codingOnly());
+            return new Model(d.id(), "worker.chat.model", Map.of("model", List.of(d.id())), allowed, d.codingOnly());
         }).toList();
         if (!ids.contains(defaultModel)) throw new IllegalArgumentException("Default model must be declared");
         var resources = new ChatResources(ChatChannel.PROJECT, ChatChannel.GROUP, ChatChannel.EVENT,

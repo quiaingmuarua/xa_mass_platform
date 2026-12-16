@@ -2,6 +2,8 @@ package com.xa.mass.workermatching.pool;
 
 import com.xa.mass.kernel.assignment.WorkerMatching.WorkerCandidate;
 import java.util.*;
+import java.util.concurrent.ThreadLocalRandom;
+import java.util.function.IntUnaryOperator;
 import java.util.function.LongSupplier;
 import java.util.function.Predicate;
 
@@ -62,7 +64,7 @@ public final class WorkerCandidatePool {
         }
     }
     private static final class Stock {
-        final Map<String, String> lastByDimension = new HashMap<>();
+        boolean timedOffers;
         final Map<String, LinkedHashMap<Entry, Entry>> buckets = new LinkedHashMap<>();
     }
 
@@ -120,6 +122,7 @@ public final class WorkerCandidatePool {
         if (captured.isEmpty() || closed) return List.of();
         discardExpired(group);
         Stock stock = groups.getOrDefault(group, new Stock());
+        stock.timedOffers = true;
         var admitted = new LinkedHashMap<WorkerCandidate, Entry>();
         long now = clock.getAsLong();
         // Ready references always get first use of the bounded capacity.
@@ -184,9 +187,17 @@ public final class WorkerCandidatePool {
     }
 
     /** Lexicographic bucket order, FIFO within each bucket; an empty set matches nothing. */
-    public synchronized List<WorkerCandidate> pollBatch(String group, Set<String> bucketKeys, int limit) {
+    public List<WorkerCandidate> pollBatch(String group, Set<String> bucketKeys, int limit) {
+        return pollBatch(group, bucketKeys, Set.of(), limit);
+    }
+
+    /** A preference changes the order of already qualified keys only. */
+    public synchronized List<WorkerCandidate> pollBatch(String group, Set<String> bucketKeys,
+            Set<String> preferred, int limit) {
         identity(group); limit(limit); Objects.requireNonNull(bucketKeys);
-        var keys = new TreeSet<String>();
+        var keys = preferred.isEmpty() ? new TreeSet<String>()
+                : new TreeSet<>(Comparator.comparing((String key) -> !preferred.contains(key))
+                        .thenComparing(Comparator.naturalOrder()));
         for (String key : bucketKeys) { identity(key); keys.add(key); }
         Stock stock = groups.get(group);
         if (limit == 0 || keys.isEmpty() || stock == null) return List.of();
@@ -203,41 +214,64 @@ public final class WorkerCandidatePool {
         return List.copyOf(result);
     }
 
-    /** The query supplies only matching keys, in bucket order. Rotate ready scalar values under
-     * the take lock. A preferred value can use its entire ready supply before borrowing. */
-    public synchronized List<WorkerCandidate> pollOrdered(String group, SortedMap<String, String> values,
-            String dimension, @org.jspecify.annotations.Nullable String preferred, int limit) {
-        identity(group); identity(dimension); limit(limit);
+    public List<WorkerCandidate> pollRandomBatch(String group, Set<String> keys, int limit) {
+        return pollRandomBatch(group, keys, limit, ThreadLocalRandom.current()::nextInt);
+    }
+
+    /** One weight per ready entry. Draw buckets without replacement and consume FIFO inside each.
+     * A call-local sum tree costs O(buckets) to build and O(log buckets) per draw. */
+    synchronized List<WorkerCandidate> pollRandomBatch(String group, Set<String> keys, int limit,
+            IntUnaryOperator draw) {
+        identity(group); limit(limit);
         Stock stock = groups.get(group);
-        if (limit == 0 || values.isEmpty() || stock == null) return List.of();
+        if (stock == null || limit == 0 || keys.isEmpty()) return List.of();
         long now = clock.getAsLong();
-        var ready = new TreeMap<String, ArrayDeque<Entry>>();
-        var seen = Collections.newSetFromMap(new IdentityHashMap<Entry, Boolean>());
-        values.forEach((key, value) -> {
+        var names = keys.toArray(String[]::new);
+        int base = 1;
+        while (base < names.length) base <<= 1;
+        int[] weights = new int[2 * base];
+        // Overlapping views of the same physical entry contribute a single ticket.
+        var shared = stock.timedOffers ? new IdentityHashMap<Entry, String>() : null;
+        for (int i = 0; i < names.length; i++) {
+            String key = names[i];
             var bucket = stock.buckets.get(key);
-            if (bucket == null) return;
-            while (!bucket.isEmpty() && expired(bucket.firstEntry().getValue(), now))
-                remove(stock, bucket.firstEntry().getValue(), true);
-            var queue = ready.get(value);
-            for (Entry entry : bucket.values()) {
-                if (queue != null && queue.size() >= limit) break;
-                if (entry.availableAt.get(key) > now || !seen.add(entry)) continue;
-                if (queue == null) queue = ready.computeIfAbsent(value, ignored -> new ArrayDeque<>());
-                queue.add(entry);
+            if (bucket == null) continue;
+            pruneExpiredHead(stock, bucket, now);
+            if (shared == null) {
+                weights[base + i] = bucket.size();
+            } else {
+                for (var entry : bucket.values()) {
+                    if (entry.availableAt.get(key) > now) continue;
+                    if (entry.availableAt.size() == 1 || shared.putIfAbsent(entry, key) == null)
+                        weights[base + i]++;
+                }
             }
-        });
-        var result = new ArrayList<WorkerCandidate>();
-        while (!ready.isEmpty() && result.size() < limit) {
-            String key = preferred;
-            if (key == null || !ready.containsKey(key)) {
-                String last = stock.lastByDimension.get(dimension);
-                key = last == null ? null : ready.higherKey(last);
-                if (key == null) key = ready.firstKey();
-                stock.lastByDimension.put(dimension, key);
+        }
+        for (int i = base - 1; i > 0; i--) weights[i] = weights[2 * i] + weights[2 * i + 1];
+
+        // Delay removal until the batch is decided so deferred prefixes are skipped just once.
+        var cursors = new HashMap<String, Iterator<Entry>>();
+        var selected = new ArrayList<Entry>();
+        while (weights[1] > 0 && selected.size() < limit) {
+            int ticket = draw.applyAsInt(weights[1]);
+            int node = 1;
+            while (node < base) {
+                weights[node]--;
+                node *= 2;
+                if (ticket >= weights[node]) ticket -= weights[node++];
             }
-            var queue = ready.get(key);
-            Entry entry = queue.removeFirst();
-            if (queue.isEmpty()) ready.remove(key);
+            weights[node]--;
+            String key = names[node - base];
+            var cursor = cursors.computeIfAbsent(key, k -> stock.buckets.get(k).values().iterator());
+            Entry entry;
+            do {
+                entry = cursor.next();
+            } while (shared != null && (entry.availableAt.get(key) > now
+                    || !key.equals(shared.getOrDefault(entry, key))));
+            selected.add(entry);
+        }
+        var result = new ArrayList<WorkerCandidate>(selected.size());
+        for (Entry entry : selected) {
             remove(stock, entry, false);
             result.add(entry.candidate);
         }
@@ -263,13 +297,18 @@ public final class WorkerCandidatePool {
 
     private void pollBucket(Stock stock, String key, LinkedHashMap<Entry, Entry> bucket, int limit, long now,
             List<WorkerCandidate> result) {
-        while (!bucket.isEmpty() && expired(bucket.firstEntry().getValue(), now)) remove(stock, bucket.firstEntry().getValue(), true);
+        pruneExpiredHead(stock, bucket, now);
         var selected = new ArrayList<Entry>();
         for (Entry entry : bucket.values()) {
             if (result.size() + selected.size() == limit) break;
             if (entry.availableAt.get(key) <= now) selected.add(entry);
         }
         for (Entry entry : selected) { remove(stock, entry, false); result.add(entry.candidate); }
+    }
+
+    private void pruneExpiredHead(Stock stock, LinkedHashMap<Entry, Entry> bucket, long now) {
+        while (!bucket.isEmpty() && expired(bucket.firstEntry().getValue(), now))
+            remove(stock, bucket.firstEntry().getValue(), true);
     }
 
     private void remove(Stock stock, Entry entry, boolean expiration) {

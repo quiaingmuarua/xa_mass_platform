@@ -29,13 +29,14 @@ import tools.jackson.databind.ObjectMapper;
 @RestController
 public final class MessagesController {
     private final MessageInputs inputs;
-    private final SourcePreferences preferences = new SourcePreferences(System::nanoTime);
+    private final ProviderAffinity preferences;
     private final ChatChannel channel;
     private final ShortSseService executions;
     private final ObjectMapper mapper;
 
     MessagesController(ChatChannel channel, ShortSseService executions, ObjectMapper mapper) {
         this.channel = channel;
+        this.preferences = new ProviderAffinity(channel.providerAffinity, System::nanoTime);
         this.inputs = new MessageInputs(channel.resources.maxRequestBytes(), channel.resources.maxInflightInputBytes());
         this.executions = executions;
         this.mapper = mapper;
@@ -43,7 +44,7 @@ public final class MessagesController {
 
     // A workload check only. Neither header confers access to a model.
     private static boolean codingClient(HttpServletRequest request) {
-        String sessionHeader = SourcePreferences.sessionHeader(request);
+        String sessionHeader = ProviderAffinity.sessionHeader(request);
         if (sessionHeader.equals("X-XA-Session-Id")) return false;
         var sessions = Collections.list(request.getHeaders(sessionHeader));
         return sessions.size() == 1 && !sessions.getFirst().isBlank();
@@ -58,8 +59,8 @@ public final class MessagesController {
             responses = {
                     @ApiResponse(responseCode = "200", description = "Messages JSON or SSE",
                             headers = {
-                                @Header(name = "X-XA-Source", description = "Public source reported by the bound Worker"),
-                                @Header(name = "X-XA-Preferred-Source", description = "Prior source preference, when known"),
+                                @Header(name = "X-XA-Provider", description = "Percent-encoded hostKey/providerId for runtime.view callers"),
+                                @Header(name = "X-XA-Preferred-Provider", description = "Prior hostKey/providerId for runtime.view callers"),
                                 @Header(name = "X-XA-Selection", description = "Selection only, before final receipt",
                                         schema = @Schema(type = "string", allowableValues = {"initial", "reused", "borrowed", "independent"}))
                             },
@@ -80,7 +81,7 @@ public final class MessagesController {
             return;
         }
         ShortSseSessions.Session session;
-        SourcePreferences.Selection selection;
+        ProviderAffinity.Selection selection;
         boolean stream;
         try (var admission = inputs.new Admission()) {
             var bytes = admission.read(request);
@@ -116,7 +117,7 @@ public final class MessagesController {
             var input = Map.<String, Object>of("messagesBody", raw, "headers", headers,
                     "beta", "true".equals(request.getParameter("beta")));
             session = executions.submit(channel.service, ChatChannel.PROJECT, caller.identityKey(), UUID.randomUUID(),
-                    channel.taskId(), ChatChannel.EVENT, selection.model().selector(selection.preferred()), Map.of(), () -> admission.transfer(input),
+                    channel.taskId(), ChatChannel.EVENT, selection.selector(), Map.of(), () -> admission.transfer(input),
                     id -> response.setHeader("X-XA-Message-Id", id));
         } catch (ResponseStatusException error) {
             output.error(error.getStatusCode().value());
@@ -125,6 +126,6 @@ public final class MessagesController {
             output.error(503);
             return;
         }
-        output.write(session, stream, selection);
+        output.write(session, stream, selection, caller.hasPermission("runtime.view"));
     }
 }

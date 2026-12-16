@@ -40,7 +40,6 @@ public final class ChatWorker {
 
     static Map<String, String> properties(String key, MessagesProvider provider, Map<String, String> source) {
         var properties = new java.util.LinkedHashMap<>(source);
-        if (provider.sourceId() != null) properties.put("llm.source", provider.sourceId());
         properties.put("chat.models", Jsons.toJson(provider.models()));
         properties.put("label", key);
         return properties;

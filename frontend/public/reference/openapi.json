@@ -190,6 +190,9 @@
           "projectId" : {
             "type" : "string"
           },
+          "providerAffinity" : {
+            "type" : "boolean"
+          },
           "workerGroupId" : {
             "type" : "string"
           }
@@ -2662,8 +2665,15 @@
             },
             "description" : "Messages JSON or SSE",
             "headers" : {
-              "X-XA-Preferred-Source" : {
-                "description" : "Prior source preference, when known",
+              "X-XA-Preferred-Provider" : {
+                "description" : "Prior hostKey/providerId for runtime.view callers",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              },
+              "X-XA-Provider" : {
+                "description" : "Percent-encoded hostKey/providerId for runtime.view callers",
                 "schema" : {
                   "type" : "string"
                 },
@@ -2673,13 +2683,6 @@
                 "description" : "Selection only, before final receipt",
                 "schema" : {
                   "enum" : [ "initial", "reused", "borrowed", "independent" ],
-                  "type" : "string"
-                },
-                "style" : "simple"
-              },
-              "X-XA-Source" : {
-                "description" : "Public source reported by the bound Worker",
-                "schema" : {
                   "type" : "string"
                 },
                 "style" : "simple"

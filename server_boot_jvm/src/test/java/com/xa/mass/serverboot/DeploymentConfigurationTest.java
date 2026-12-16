@@ -53,17 +53,11 @@ class DeploymentConfigurationTest {
         runner.run(ctx -> assertThat(ctx.getBean(com.xa.mass.shortsse.ChatResources.class).maxActiveSessions()).isEqualTo(64));
         String prefix = "xa.mass.scenarios.llm.";
         runner.withPropertyValues(prefix + "max-request-bytes=2097152", prefix + "max-inflight-input-bytes=33554432",
-                prefix + "models[0].id=example", prefix + "default-model=example",
-                prefix + "models[0].allowed-source-ids[0]=origin-a").run(ctx -> {
+                prefix + "models[0].id=example", prefix + "default-model=example").run(ctx -> {
             var config = ctx.getBean(com.xa.mass.shortsse.ChatResources.class);
             assertThat(config.maxRequestBytes()).isEqualTo(2097152);
             assertThat(config.maxInflightInputBytes()).isEqualTo(33554432);
-            assertThat(config.models().getFirst().target()).containsEntry("source", java.util.List.of("origin-a"));
         });
-        runner.withPropertyValues(prefix + "models[0].id=example", prefix + "default-model=example",
-                prefix + "models[0].allowed-source-ids=").run(ctx ->
-                assertThat(ctx.getBean(com.xa.mass.shortsse.ChatResources.class).models().getFirst().target())
-                        .containsEntry("source", java.util.List.of()));
         for (var bad : java.util.List.of("max-request-bytes=0", "max-request-bytes=2097153",
                 "max-inflight-input-bytes=10", "max-inflight-input-bytes=268435457", "max-request-byte=2048"))
             runner.withPropertyValues(prefix + bad).run(ctx -> assertThat(ctx).hasFailed());

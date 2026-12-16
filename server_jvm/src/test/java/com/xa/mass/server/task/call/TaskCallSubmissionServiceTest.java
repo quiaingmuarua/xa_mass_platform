@@ -115,7 +115,7 @@ class TaskCallSubmissionServiceTest {
                 new TaskItemRequest("m2", "ev", Map.of(), 5, 1000L, us5g)))).containsExactly("m1", "m2");
 
         // A ranking within the allowed cohort changes neither hard conditions nor refill coverage.
-        var order = Map.of("dimension", "country", "preferred", "CN");
+        var order = Map.of("preferred", Map.of("country", "CN"));
         var ranked = new WorkerQuery("worker.staging.batch-target", Map.of("country", List.of("CN"),
                 "networkType", List.of("wifi"), "$order", order));
         assertThat(service.submit(CALLER, "raw", "target-rpc", List.of(
@@ -123,6 +123,8 @@ class TaskCallSubmissionServiceTest {
 
         // Rejects uncovered cohort (GB/wifi, CN/5g, wildcard {})
         for (WorkerQuery uncovered : List.of(
+                new WorkerQuery("worker.staging.batch-target", Map.of("networkType", List.of("wifi"), "$order", order)),
+                new WorkerQuery("worker.staging.batch-target", Map.of("$order", Map.of("random", true))),
                 new WorkerQuery("worker.staging.batch-target", Map.of("country", List.of("CN", "GB"),
                         "networkType", List.of("wifi"), "$order", order)),
                 new WorkerQuery("worker.staging.batch-target", Map.of("country", List.of("GB"), "networkType", List.of("wifi"))),

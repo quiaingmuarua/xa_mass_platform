@@ -6,36 +6,23 @@ import com.xa.mass.workermatching.RuleInputs;
 import com.xa.mass.workermatching.TargetPoolDefinition;
 import com.xa.mass.workermatching.buckets.TupleBuckets;
 import com.xa.mass.workermatching.pool.WorkerCandidatePool;
-import java.util.Collections;
-import java.util.HashMap;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.HashSet;
-import java.util.Objects;
-import java.util.TreeMap;
-import java.util.Set;
+import java.util.*;
 
-/**
- * Zero-Redis-I/O query function for a declared TargetPool.
- * Accepts {@code {}} or {@code {"<dim>": ["v1", "v2"]}} matching declared dimensions.
- */
+/** TARGET predicates qualify buckets. Only Item queries can rank that qualified set. */
 public final class TargetPoolQueryFunction implements QueryFunction {
     private final WorkerCandidatePool pool;
     private static final String ORDER = "$order";
     private final TupleBuckets buckets;
     private final Set<String> fields;
-    private final Map<String, Integer> scalars = new HashMap<>();
+    private final Set<String> scalars = new HashSet<>();
 
     public TargetPoolQueryFunction(WorkerCandidatePool pool, TargetPoolDefinition definition) {
         this.pool = Objects.requireNonNull(pool, "pool");
         this.buckets = new TupleBuckets(definition.dimensions());
         var names = new HashSet<>(buckets.dimensionNames());
         if (names.add(ORDER)) {
-            for (int i = 0; i < buckets.dimensions().size(); i++) {
-                var d = buckets.dimensions().get(i);
-                if (!d.multiValue()) scalars.put(d.name(), i);
-            }
+            for (var dimension : buckets.dimensions())
+                if (!dimension.multiValue()) scalars.add(dimension.name());
         }
         fields = Set.copyOf(names);
     }
@@ -53,13 +40,21 @@ public final class TargetPoolQueryFunction implements QueryFunction {
         }
         // Preserve an existing dimension literally named "$order", including its array contract.
         if (raw.containsKey(ORDER) && !buckets.dimensionNames().contains(ORDER)) {
-            var order = RuleInputs.object(raw.get(ORDER), Set.of("dimension", "preferred"));
-            String name = RuleInputs.text(order.get("dimension"));
-            if (!scalars.containsKey(name) || !(normalized.get(name) instanceof List<?> allowed))
-                throw new IllegalArgumentException("order requires a constrained scalar dimension");
-            if (order.containsKey("preferred") && !allowed.contains(RuleInputs.text(order.get("preferred"))))
-                throw new IllegalArgumentException("preferred value outside query");
-            normalized.put(ORDER, Map.copyOf(order));
+            var order = RuleInputs.object(raw.get(ORDER), Set.of("random", "preferred"));
+            if (order.equals(Map.of("random", true))) {
+                normalized.put(ORDER, Map.of("random", true));
+            } else {
+                if (!order.keySet().equals(Set.of("preferred")))
+                    throw new IllegalArgumentException("expected random=true or preferred attributes");
+                var preferred = RuleInputs.object(order.get("preferred"), scalars);
+                if (preferred.isEmpty()) throw new IllegalArgumentException("empty TARGET preference");
+                preferred.forEach((name, value) -> {
+                    String text = RuleInputs.text(value);
+                    if (normalized.get(name) instanceof List<?> hard && !hard.contains(text))
+                        throw new IllegalArgumentException("preference outside query");
+                });
+                normalized.put(ORDER, Map.of("preferred", Map.copyOf(preferred)));
+            }
         }
         return Collections.unmodifiableMap(normalized);
     }
@@ -69,20 +64,24 @@ public final class TargetPoolQueryFunction implements QueryFunction {
         var directory = inputs.values().stream().allMatch(v -> ((Map<?, ?>) v).isEmpty())
                 ? Map.<String, List<Set<String>>>of() : buckets.decodeKeys(pool.countByKey(group).keySet());
         return PoolCandidates.take(inputs, (input, limit) -> {
-            @SuppressWarnings("unchecked")
-            var query = (Map<String, List<String>>) input;
+            var query = (Map<?, ?>) input;
             if (query.isEmpty()) return pool.pollAnyBatch(group, limit);
-            if (!(((Map<?, ?>) input).get(ORDER) instanceof Map<?, ?> order))
-                return pool.pollBatch(group, buckets.matchingKeys(query, directory), limit);
+            if (!(query.get(ORDER) instanceof Map<?, ?> order))
+                return pool.pollBatch(group, matching(query, directory), limit);
 
-            var required = new LinkedHashMap<>(query);
-            required.remove(ORDER);
-            String name = (String) order.get("dimension");
-            int position = scalars.get(name);
-            var byBucket = new TreeMap<String, String>();
-            for (String key : buckets.matchingKeys(required, directory))
-                byBucket.put(key, directory.get(key).get(position).iterator().next());
-            return pool.pollOrdered(group, byBucket, name, (String) order.get("preferred"), limit);
+            var hard = new LinkedHashMap<>(query);
+            hard.remove(ORDER);
+            var qualified = matching(hard, directory);
+            if (order.containsKey("random")) return pool.pollRandomBatch(group, qualified, limit);
+            var preferred = new HashMap<String, List<String>>();
+            ((Map<?, ?>) order.get("preferred")).forEach((name, value) ->
+                    preferred.put((String) name, List.of((String) value)));
+            return pool.pollBatch(group, qualified, buckets.matchingKeys(preferred, directory), limit);
         });
+    }
+
+    @SuppressWarnings("unchecked") // Normalization leaves only IN lists after removing the optional order.
+    private Set<String> matching(Map<?, ?> hard, Map<String, List<Set<String>>> directory) {
+        return buckets.matchingKeys((Map<String, List<String>>) hard, directory);
     }
 }

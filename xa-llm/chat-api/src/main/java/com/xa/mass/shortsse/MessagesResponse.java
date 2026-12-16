@@ -25,9 +25,10 @@ final class MessagesResponse {
         response.setHeader("X-Accel-Buffering", "no");
     }
 
-    void write(ShortSseSessions.Session session, boolean streaming, SourcePreferences.Selection selection) throws IOException {
+    void write(ShortSseSessions.Session session, boolean streaming, ProviderAffinity.Selection selection,
+               boolean runtimeView) throws IOException {
         String model = selection.model().modelId();
-        String source = null;
+        ProviderAffinity.Provider provider = null;
         session.writerStarted();
         try {
             boolean first = true;
@@ -41,16 +42,21 @@ final class MessagesResponse {
                 if (data == null) break;
                 if (data.seq() == 1) {
                     var meta = mapper.readTree(data.data());
-                    if (meta.has("sourceId")) {
-                        source = meta.path("sourceId").asString("");
-                        if (!meta.path("sourceId").isString() || !source.matches("[A-Za-z0-9_-]{1,64}"))
+                    if (selection.enabled()) {
+                        if (!meta.path("hostKey").isString() || !meta.path("providerId").isString())
                             throw new InvalidResponse();
+                        String host = meta.path("hostKey").asString();
+                        String id = meta.path("providerId").asString();
+                        if (host.isBlank() || host.contains("/") || host.chars().anyMatch(Character::isISOControl)
+                                || !id.matches("[a-zA-Z0-9_-]{1,64}")) throw new InvalidResponse();
+                        provider = new ProviderAffinity.Provider(host, id);
+                        if (runtimeView) {
+                            response.setHeader("X-XA-Provider", provider.header());
+                            if (selection.preferred() != null)
+                                response.setHeader("X-XA-Preferred-Provider", selection.preferred().header());
+                        }
                     }
-                    var allowed = selection.model().sources();
-                    if (allowed != null && (source == null || !allowed.contains(source))) throw new InvalidResponse();
-                    if (source != null) response.setHeader("X-XA-Source", source);
-                    if (selection.preferred() != null) response.setHeader("X-XA-Preferred-Source", selection.preferred());
-                    response.setHeader("X-XA-Selection", selection.classification(source));
+                    response.setHeader("X-XA-Selection", selection.classification(provider));
                     status = meta.path("status").asInt();
                     if (status != 200 && (status < 400 || status > 599)) throw new InvalidResponse();
                     var id = meta.path("requestId").asString("");
@@ -81,7 +87,7 @@ final class MessagesResponse {
                 if (failed) error(502);
                 else {
                     send(lastEvent);
-                    if (nativeStart && reason) selection.delivered(source);
+                    if (nativeStart && reason) selection.delivered(provider);
                 }
             } else {
                 String json = buffer.toString();
@@ -91,7 +97,7 @@ final class MessagesResponse {
                     throw new InvalidResponse();
                 response.setContentType("application/json");
                 send(json);
-                if (hasStopReason(message)) selection.delivered(source);
+                if (hasStopReason(message)) selection.delivered(provider);
             }
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();

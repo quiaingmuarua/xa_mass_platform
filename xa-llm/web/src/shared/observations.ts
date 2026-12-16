@@ -30,6 +30,7 @@ export const configurationSchema = z
     defaultModel: name,
     poolName: name,
     candidateCount: z.number().int().positive(),
+    providerAffinity: z.boolean(),
     maxActiveSessions: z.number().int().min(1).max(4096),
     maxRequestBytes: z.number().int().min(1).max(2097152),
     maxInflightInputBytes: z.number().int().min(1).max(268435456),
@@ -39,17 +40,7 @@ export const configurationSchema = z
         z.strictObject({
           modelId: name,
           queryFunction: name,
-          target: z
-            .record(name, z.array(name))
-            .refine((t) =>
-              Object.entries(t).every(([k, v]) =>
-                k === "source"
-                  ? v.length <= 100 &&
-                    new Set(v).size === v.length &&
-                    v.every((id) => /^[A-Za-z0-9_-]{1,64}$/.test(id))
-                  : v.length > 0
-              )
-            ),
+          target: z.record(name, z.array(name).min(1)),
           allowed: z.boolean(),
           restricted: z.boolean(),
           codingOnly: z.boolean()
@@ -186,7 +177,7 @@ export function clock(value?: string | null) {
 export function targetText(model: Model) {
   return (
     Object.entries(model.target)
-      .map(([k, v]) => k + " = " + (v.join(", ") || "不接纳来源"))
+      .map(([k, v]) => k + " = " + v.join(", "))
       .join(" · ") || "任意属性"
   );
 }
@@ -230,26 +221,25 @@ export function workerModels(worker: WorkerView) {
 export function resourceGroups(
   models: string[],
   workers: WorkerView[],
-  rules: Model[] = []
+  affinity = false
 ) {
-  const sources = new Map(rules.map((m) => [m.modelId, m.target.source]));
   const groups = new Map(models.map((id) => [id, [] as WorkerView[]]));
   const other: WorkerView[] = [];
   const unique = [...new Map(workers.map((row) => [row.workerId, row])).values()];
   for (const worker of unique) {
     const ids = workerModels(worker);
-    const source = worker.workerProperties["llm.source"];
-    let unmapped = !ids.length;
-    for (const id of ids) {
-      const allowed = sources.get(id);
-      if (
-        !groups.has(id) ||
-        (allowed && (typeof source !== "string" || !allowed.includes(source)))
+    const declared = worker.workerProperties;
+    if (
+      affinity &&
+      !["llm.hostKey", "llm.providerId"].every(
+        (key) => typeof declared[key] === "string" && declared[key].trim()
       )
-        unmapped = true;
-      else groups.get(id)?.push(worker);
+    ) {
+      other.push(worker);
+      continue;
     }
-    if (unmapped) other.push(worker);
+    for (const id of ids) groups.get(id)?.push(worker);
+    if (!ids.length || ids.some((id) => !groups.has(id))) other.push(worker);
   }
   return { groups, other, unique };
 }
@@ -306,8 +296,6 @@ export function modelBuckets(pool: WorkerPoolObserveResponse, model: Model) {
   const target = Object.entries(model.target);
   return pool.buckets.filter((bucket) =>
     target.every(([key, values]) => {
-      if (key === "source")
-        return values.some((value) => value === bucket.dimensions[key]);
       const ids = parseModels(bucket.dimensions[key]);
       return values.some((value) => ids.includes(value));
     })
@@ -353,8 +341,8 @@ export function alignment(c: Configuration, models: string[], b?: WorkerGroupBin
 
     {
       label: "模型维度",
-      value: c.models.some((m) => m.target.source?.length)
-        ? "model ← chat.models · source ← llm.source"
+      value: c.providerAffinity
+        ? "model ← chat.models · host ← llm.hostKey · provider ← llm.providerId"
         : "model ← worker · chat.models（必填集合）",
       ok:
         b &&
@@ -368,14 +356,19 @@ export function alignment(c: Configuration, models: string[], b?: WorkerGroupBin
             d.multiValue === true &&
             d.required
         ) &&
-        (!c.models.some((m) => m.target.source?.length) ||
-          target.dimensions.some(
-            (d) =>
-              d.name === "source" &&
-              d.source === "worker" &&
-              d.propertyKey === "llm.source" &&
-              !d.multiValue &&
-              !d.required
+        (!c.providerAffinity ||
+          [
+            ["host", "llm.hostKey"],
+            ["provider", "llm.providerId"]
+          ].every(([field, property]) =>
+            target.dimensions.some(
+              (d) =>
+                d.name === field &&
+                d.source === "worker" &&
+                d.propertyKey === property &&
+                !d.multiValue &&
+                d.required
+            )
           ))
     }
   ];

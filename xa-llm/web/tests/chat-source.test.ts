@@ -44,8 +44,8 @@ function install(wire: string) {
   const bytes = new TextEncoder().encode(wire);
   const response = fakeResponse(Array.from(bytes, (n) => new Uint8Array([n])));
   response.headers.set("X-XA-Worker-Id", "worker");
-  response.headers.set("X-XA-Source", "b");
-  response.headers.set("X-XA-Preferred-Source", "a");
+  response.headers.set("X-XA-Provider", "host%20b/p1");
+  response.headers.set("X-XA-Preferred-Provider", "host-a/p1");
   response.headers.set("X-XA-Selection", "borrowed");
   const fetcher = vi.fn(async (_url: string, _options: RequestInit) => response);
   vi.stubGlobal("fetch", fetcher);
@@ -79,8 +79,8 @@ it("uses the captured Bearer and parses native SSE across UTF-8 boundaries", asy
     messageId: "item-1",
     responseModel: "gemini-flash",
     workerId: "worker",
-    preferredSource: "a",
-    source: "b",
+    preferredProvider: "host-a/p1",
+    provider: "host b/p1",
     selection: "borrowed",
     stopReason: "end_turn",
     inputTokens: 7,

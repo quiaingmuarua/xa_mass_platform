@@ -47,13 +47,19 @@ public class ChatScenarioConfiguration {
 
     @Bean ChatChannel llmChannel(@Qualifier("chatProject") ProjectDefinition project,
             TaskRpcPreparationService preparations, WorkerMatchingCatalog catalog) {
-        if (resources.models().stream().anyMatch(m -> m.sources() != null && !m.sources().isEmpty())) {
-            var meta = catalog.targetPoolMeta(resources.poolName());
-            var source = new TupleBuckets.Dimension("source", TupleBuckets.Source.WORKER, "llm.source", false);
-            if (meta == null || !meta.dimensions().contains(source))
-                throw new IllegalArgumentException("LLM allowed-source-ids requires optional scalar source from worker llm.source");
-        }
-        return new ChatChannel(preparations, project, resources);
+        var meta = catalog.targetPoolMeta(resources.poolName());
+        return new ChatChannel(preparations, project, resources,
+                meta != null && providerAffinity(meta.dimensions()));
+    }
+
+    static boolean providerAffinity(List<TupleBuckets.Dimension> dimensions) {
+        var host = new TupleBuckets.Dimension("host", TupleBuckets.Source.WORKER, "llm.hostKey", true);
+        var provider = new TupleBuckets.Dimension("provider", TupleBuckets.Source.WORKER, "llm.providerId", true);
+        if (dimensions.stream().noneMatch(d -> d.name().equals("host") || d.name().equals("provider")))
+            return false;
+        if (!dimensions.contains(host) || !dimensions.contains(provider))
+            throw new IllegalArgumentException("LLM affinity requires the host and provider Worker scalars");
+        return true;
     }
 
     @Bean ModelController modelController(ChatChannel channel) {

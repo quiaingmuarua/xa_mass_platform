@@ -57,7 +57,7 @@ onMounted(() => {
 const selectionLabels: Record<string, string> = {
   initial: "首次选择",
   reused: "复用首选",
-  borrowed: "借用其他来源",
+  borrowed: "借用其他 Provider",
   independent: "独立选择"
 };
 </script>
@@ -188,11 +188,11 @@ const selectionLabels: Record<string, string> = {
               <span v-if="turn.trace.cacheWrite !== undefined"
                 >缓存写入 {{ turn.trace.cacheWrite }} tokens</span
               >
-              <span v-if="turn.trace.preferredSource"
-                >首选 {{ turn.trace.preferredSource }}</span
+              <span v-if="turn.trace.preferredProvider"
+                >首选 {{ turn.trace.preferredProvider }}</span
               >
-              <span v-if="turn.trace.source" data-testid="chat-source"
-                >来源 {{ turn.trace.source }} ·
+              <span v-if="turn.trace.provider">Provider {{ turn.trace.provider }}</span>
+              <span v-if="turn.trace.selection" data-testid="chat-selection">
                 {{ selectionLabels[turn.trace.selection ?? ""] ?? "未知" }}</span
               >
               <code v-if="turn.trace.workerId" data-testid="chat-worker"

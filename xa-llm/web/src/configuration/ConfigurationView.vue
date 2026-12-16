@@ -75,7 +75,8 @@ const dimensions = computed(
       </table>
     </div>
     <footer class="llm-foot">
-      单次输入上限 {{ config.maxRequestBytes.toLocaleString() }} 字节 · 在途输入预算
+      Provider 亲和{{ config.providerAffinity ? "已启用" : "未启用" }} · 单次输入上限
+      {{ config.maxRequestBytes.toLocaleString() }} 字节 · 在途输入预算
       {{ config.maxInflightInputBytes.toLocaleString() }} 字节 · 实例会话上限
       {{ config.maxActiveSessions }}（JSON 与 SSE 共享） · 全池共享补给目标
       {{ config.candidateCount }} · 执行租约

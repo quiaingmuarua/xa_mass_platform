@@ -11,8 +11,8 @@ export interface ChatCatalog {
 }
 export interface Diagnostics {
   workerId?: string;
-  source?: string;
-  preferredSource?: string;
+  provider?: string;
+  preferredProvider?: string;
   selection?: string;
   cacheRead?: number;
   cacheWrite?: number;
@@ -39,6 +39,15 @@ export interface ChatSource {
 }
 export const utf8Bytes = (s: string) => new TextEncoder().encode(s).length;
 
+function providerHeader(value: string | null) {
+  if (!value) return undefined;
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return undefined;
+  }
+}
+
 // A text Playground only. Native structured blocks stay on the Messages path.
 export async function readReply(
   response: Response,
@@ -47,8 +56,10 @@ export async function readReply(
 ) {
   trace.status = response.status;
   trace.messageId = response.headers.get("x-xa-message-id") ?? undefined;
-  trace.source = response.headers.get("x-xa-source") ?? undefined;
-  trace.preferredSource = response.headers.get("x-xa-preferred-source") ?? undefined;
+  trace.provider = providerHeader(response.headers.get("x-xa-provider"));
+  trace.preferredProvider = providerHeader(
+    response.headers.get("x-xa-preferred-provider")
+  );
   trace.selection = response.headers.get("x-xa-selection") ?? undefined;
   trace.workerId = response.headers.get("x-xa-worker-id") ?? undefined;
   trace.requestId = response.headers.get("request-id") ?? undefined;
