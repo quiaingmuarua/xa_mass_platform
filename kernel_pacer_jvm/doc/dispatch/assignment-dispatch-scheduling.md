@@ -65,14 +65,17 @@ extra thread, supplementary scan or durable cursor is introduced.
 Recycling and refill honor the same optional floor; DEFAULT retains no Assignment
 scan floor. Runtime Boundary uses 1-second candidate age; production and Scenario Lab
 use 30 seconds. This is distinct from Pool TTL and Serviceability HOT staleness.
-Recycling can invalidate a retained Pool fence before its local TTL; exact
-execution admission rejects that stale fence.
+Age uses the retained HOT time. A long-idle Worker can be recycled one round
+after admission. [Advancing that time](../../../kernel_jvm/doc/score/worker-score-band-scheduling.md#candidate-generation-and-execution)
+would supersede pending network evidence.
 
-Age is measured from the candidate's retained HOT time, not from candidateization.
-Due HOT is already at least one 10ms Worker Score slot old, so an age below the 50ms Refill
-interval would recycle every candidate in the next round and invalidate its Pool
-entry before most Dispatch takes. The Runtime Boundary value stays well above
-that interval so its fixed workload bounds measure scheduling, not that race.
+For ordinary and short recycling, Pacer sends Matching at most one Group batch of
+**input** fences whose exact recycle returned TRANSITIONED with a changed score.
+No notification follows an ambiguous or stale outcome. Local cleanup failure
+does not undo a committed recycle, fail the short hints again or block supply.
+The earlier deficit snapshot stands until the next round. TTL bounds surviving
+stock and exact acquisition rejects a concurrent stale take. Neither path retries
+the batch or reads Worker state back.
 
 Both heads count raw rows, including corruption, against their budgets. Successful
 candidateize moves a member to another mark band. Recycling advances generation,

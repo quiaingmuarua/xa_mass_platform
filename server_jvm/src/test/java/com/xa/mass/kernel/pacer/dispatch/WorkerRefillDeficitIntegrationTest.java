@@ -246,7 +246,7 @@ class WorkerRefillDeficitIntegrationTest {
     }
 
     @Test
-    void recycledGenerationCanEnterAnotherPoolWhileTheOldEntryRemains() {
+    void recyclingRetiresTheOldPoolEntryEvenWhenOnlyAnotherPoolNowNeedsSupply() {
         var scope = RedisTestScope.create("refill_single_pool_generation");
         var client = RedisClient.create(REDIS_URL);
         String group = "g";
@@ -280,10 +280,9 @@ class WorkerRefillDeficitIntegrationTest {
                             assertThat(scores.observeDueHotScoreCandidates(group, null, 1)).containsKey("w"));
                     assertThat(pacer.refill(List.of(group), List.of(messagingTask), new CandidateRecycleHints(System::nanoTime))).isEqualTo(1);
                 }
-                var old = matching.take(group, Map.of("old", new WorkerQuery("worker.country", List.of("US")))).get("old");
+                assertThat(matching.take(group, Map.of("old", new WorkerQuery("worker.country", List.of("US"))))).isEmpty();
                 var fresh = matching.take(group, Map.of("fresh", new WorkerQuery("worker.messaging.available", Map.of()))).get("fresh");
-                assertThat(old.expectedScore()).isEqualTo(original);
-                assertThat(fresh.workerId()).isEqualTo(old.workerId());
+                assertThat(fresh.workerId()).isEqualTo("w");
                 assertThat(fresh.expectedScore()).isNotEqualTo(original);
                 assertThat(scores.acquireObservedHotScoreLeases(group, Map.of("w", original), sampled + 30_000).get("w").status()).isEqualTo(STALE);
                 assertThat(scores.acquireObservedHotScoreLeases(group, Map.of("w", fresh.expectedScore()), sampled + 30_000)

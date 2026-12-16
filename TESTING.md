@@ -773,7 +773,9 @@ Physical Android device behavior remains a separate manual proof.
 Candidateization, qualification and exact execution fences retain their
 [assignment Owner](kernel_pacer_jvm/doc/dispatch/assignment-dispatch-scheduling.md#candidate-generation-boundary).
 Select [Redis Owner](doc/testing/proof-registry.md#redis_owner) for actual
-Pacer/Matching composition and focused Matching tests for local stock semantics.
+Pacer/Matching composition, including the idle-generation and delayed-disconnect
+controls. Focused Pacer tests cover loss of recycle feedback. Matching tests
+cover exact eviction racing take and shared reference accounting.
 The registered claims preserve loss, partial success and no-compensation limits;
 repeating a larger workload does not replace those proofs.
 

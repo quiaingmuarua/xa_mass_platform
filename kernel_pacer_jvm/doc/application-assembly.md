@@ -67,8 +67,8 @@ compensation, new Producer or additional clock sampling is introduced.
 
 ## Mechanical Owners
 
-Matching's candidate port for Pacer is the three-operation `WorkerMatching`: observe
-refill deficits, supply candidate fences, and take query results. Its Catalog
+Pacer uses `WorkerMatching` to observe shortages, supply candidate fences, discard
+confirmed recycled generations and take query results. Its Catalog
 delegates supply organization and both local cursors to `PoolRefillCoordinator`.
 Server-only Properties reads/writes use the separate `WorkerProperties` port.
 Both interfaces are assembled under one MatchingComposition lifetime; this split

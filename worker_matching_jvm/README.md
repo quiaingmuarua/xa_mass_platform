@@ -19,7 +19,7 @@ four caller paths:
 | Query consumption | Server admits queries through `WorkerMatchingCatalog`; Pacer calls `WorkerMatching.take`. `DefaultWorkerMatchingCatalog` validates, groups and correlates fixed function calls to Pool or Index resources. |
 | Network observation filtering | Pacer validates source, age and Binding, then calls the composition-supplied `NetworkEvidenceTimestamps.filterAndAdvance` function before Kernel serviceability events. |
 
-`WorkerMatchingCatalog` extends the three-operation Pacer port with query/supply
+`WorkerMatchingCatalog` extends the Pacer port with query/supply
 normalization, explicit Group/Worker Runtime purge (`purgeWorkerGroup`, `purgeWorker`)
 for admin-driven resource removal (cleaning Facts, Platform Properties, property indexes,
 evidence timestamps and in-memory Pool entries while releasing `CandidateBudget`),
@@ -202,14 +202,18 @@ any Pool before returning. A later Pool failure still propagates without a resul
 earlier admissions remain, and Pacer receives no new short-recycle hints.
 Ordinary Pool maintenance marks only qualified, selected offers refused by actual
 storage capacity. Budget truncation, ineligibility and page omissions are not full.
-This isolates each generation in the production supply path, not every cached
-Worker identity for all time. A new generation can enter another Pool while an
-old entry remains until take or TTL expiry. Direct functions find identities
-independently; execution changes WorkerScore without notifying or editing a Pool.
-A Pool may still return its old fence, which Kernel rejects at exact acquisition.
+
+`discardRecycledCandidates` accepts up to 100 pre-recycle fences from Pacer.
+One Catalog snapshot selects the Group's enabled Pools. Each Pool checks its
+resident references once under its own lock, matching Group, Worker ID and exact
+fence. Removing an occurrence releases all its shared views once. The return
+count is occurrences, while budget accounting counts references as for other
+non-expiry removals. Other generations survive, including a concurrent refill.
+Missing notifications, Direct acquisition and concurrent take can still leave a
+stale fence. Only Kernel exact acquisition grants execution.
 
 Server admission uses `WorkerMatchingCatalog.normalizeQuery(group, WorkerQuery)`.
-The Pacer port exposes shortage observation, candidate refill and
+The Pacer port exposes shortage observation, candidate refill, recycle cleanup and
 `take(group, queriesByMessageId)`. The function name belongs to each Item, not an
 outer Task binding. Unknown or Group-disabled names fail without fallback; names
 are matched exactly, never classified by prefix. A finite Task can consume shared
@@ -885,10 +889,11 @@ autonomous source take, index repair scan, lease registry or per-Task publicatio
   unique exact values, returning at most one identity per value, without a lease read.
 - Qualified-country Phone take: the same bounded lookup plus at most one HMGET
   for returned identities, transferring complete Worker Facts. No Pool or Score read.
-- Refill recycling: one read-only candidate-head Lua per selected Group and one
-  exact recycle Lua for a nonempty batch, even without supply shortage. It has a
+- Refill recycling: one bounded ZRANGEBYSCORE per selected Group and one
+  exact recycle Lua for a nonempty batch, even without supply shortage. Local
+  cleanup adds no Redis operation. Recycling has a
   separate 100-per-Group/1000-per-round budget and its own Group rotation hint.
-- Each Group needing fresh supply: one mark=0 due-head Lua, one exact candidateize
+- Each Group needing fresh supply: one mark=0 due-head ZRANGEBYSCORE, one exact candidateize
   Lua for a nonempty head, then one HMGET for Country/qualified-country or one EVAL_RO
   (two HMGETs) for Proof, fixed-window, TARGET or QUALITY, when the policy needs qualification.
   A full-stock

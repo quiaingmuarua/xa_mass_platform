@@ -3,6 +3,7 @@ package com.xa.mass.workermatching.pool;
 import com.xa.mass.kernel.assignment.WorkerMatching.WorkerCandidate;
 import java.util.*;
 import java.util.function.LongSupplier;
+import java.util.function.Predicate;
 
 /** Group-isolated queues of immutable candidate entries. Fences are opaque equality tokens. */
 public final class WorkerCandidatePool {
@@ -320,12 +321,24 @@ public final class WorkerCandidatePool {
     public synchronized void removeWorker(String group, String workerId) {
         identity(group);
         identity(workerId);
+        discard(group, candidate -> workerId.equals(candidate.workerId()));
+    }
+
+    /** One pass over this Group's bounded references under the same lock as destructive take. */
+    public synchronized int discardRecycled(String group, Map<String, Long> fences) {
+        return discard(group, candidate -> {
+            Long fence = fences.get(candidate.workerId());
+            return fence != null && fence == candidate.expectedScore();
+        });
+    }
+
+    private int discard(String group, Predicate<WorkerCandidate> matches) {
         Stock stock = groups.get(group);
-        if (stock == null) return;
+        if (stock == null) return 0;
         var matching = Collections.newSetFromMap(new IdentityHashMap<Entry, Boolean>());
         for (var bucket : stock.buckets.values()) {
             for (Entry entry : bucket.values()) {
-                if (workerId.equals(entry.candidate.workerId())) {
+                if (matches.test(entry.candidate)) {
                     matching.add(entry);
                 }
             }
@@ -334,6 +347,7 @@ public final class WorkerCandidatePool {
             remove(stock, entry, false);
         }
         if (stock.buckets.isEmpty()) groups.remove(group);
+        return matching.size();
     }
 
     /** Pure read-only inventory summary for one Group without mutating stock or reclaiming expired entries. */

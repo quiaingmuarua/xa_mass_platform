@@ -22,6 +22,47 @@ import static org.assertj.core.api.Assertions.*;
 
 @Tag("redis-owner")
 class FullCandidateRecycleIntegrationTest {
+    @ParameterizedTest @ValueSource(strings = {"idle", "recent", "without-recycle"})
+    void onlyConfirmedRecyclingCanRemoveAnIdleGeneration(String condition) {
+        var scope = RedisTestScope.create("idle_generation");
+        var client = RedisClient.create(REDIS_URL);
+        var clock = new AtomicLong(System.currentTimeMillis());
+        var group = new MatchingGroup(Set.of("any"), Set.of("worker.any"));
+        var targets = List.of(new RefillTarget("any", new EligibilityQuery(Map.of()), 1));
+        var tasks = List.of(new TaskDescriptor("task", "g", TaskIdleDisposition.PARK_WHEN_IDLE,
+                Map.of("priority", "0", "maxRetryTimes", "1"), targets, null, Map.of()));
+        var query = Map.of("item", new WorkerQuery("worker.any", Map.of()));
+        try (var connection = client.connect(); var scores = new RedisWorkerScoreCore(client, scope.keyspace(), clock::get);
+                var matching = new MatchingComposition(new FactsIndexStore(client, scope.keyspace(), Map.of()),
+                        Map.of("g", group), clock::get, List.of(), List.of(), List.of())) {
+            var redis = connection.sync();
+            try {
+                var stock = matching.catalog();
+                var policy = new WorkerEligibilityRefillPolicy(scores, stock, null, 100, clock::get);
+                var hints = new CandidateRecycleHints(System::nanoTime);
+                long hot = dueOrdinaryScore(clock.get() - (condition.equals("recent") ? 0 : 60_000));
+                redis.zadd(scope.keyspace().base() + ":worker:score:g", hot, "w");
+                assertThat(policy.refill(List.of("g"), tasks, hints)).isOne();
+                long first = readScores(redis, scope.keyspace(), "g", List.of("w")).get("w");
+                assertThat(stock.observeRefillDeficits(Map.of("g", targets))).isEmpty();
+                clock.addAndGet(50);
+                if (!condition.equals("without-recycle")) policy.refill(List.of("g"), tasks, hints);
+                if (condition.equals("idle")) {
+                    assertThat(stock.take("g", query)).isEmpty();
+                    assertThat(scores.acquireObservedHotScoreLeases("g", Map.of("w", first),
+                            clock.get() + 5_000).get("w").status()).isEqualTo(STALE);
+                    clock.addAndGet(50);
+                    assertThat(policy.refill(List.of("g"), tasks, hints)).isOne();
+                }
+                var item = stock.take("g", query).get("item");
+                assertThat(item.workerId()).isEqualTo("w");
+                assertThat(item.expectedScore() == first).isEqualTo(!condition.equals("idle"));
+                assertThat(scores.acquireObservedHotScoreLeases("g", Map.of("w", item.expectedScore()),
+                        clock.get() + 5_000).get("w").status()).isEqualTo(TRANSITIONED);
+            } finally { scope.cleanup(redis); }
+        } finally { client.shutdown(); }
+    }
+
     @Test void elevenGroupsShareOneThousandRealRecyclesAndKeepOrdinaryCapacity() {
         var scope = RedisTestScope.create("full_candidate_budget");
         var client = RedisClient.create(REDIS_URL);

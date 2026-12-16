@@ -194,7 +194,8 @@ For Pool supply, Pacer candidateizes due ordinary HOT without advancing time.
 Matching admits that generation into at most one Pool with its own local TTL;
 accepted identities leave the remaining supply batch. Stock is shared among Tasks
 within a Pool, never copied to another Pool. Pacer separately recycles aged
-generations. Direct acquisition does not notify or edit Pool stock. A Pool function consumes
+generations and tells Matching to drop only confirmed old fences. Direct
+acquisition does not edit Pool stock. A Pool function consumes
 stock; Kernel exact-acquires its due fence for execution. Direct workerId/worker.phone
 functions return identity hints for atomic current due acquisition. Both write a
 new execution fence; current/future holds cannot be preempted. Strict failure

@@ -44,6 +44,21 @@ class WorkerCandidateGenerationIntegrationTest {
         long score = sign * absoluteScore(slot, mark); redis.zadd(key(group), score, id); return score;
     }
 
+    @Test void candidateizationCannotSupersedeAPendingDisconnect() {
+        long sampled = now();
+        long ordinary = put("g", "w", 1, sampled / SLOT_MILLIS - 6_000, ORDINARY_MARK);
+        try (var controlled = new RedisWorkerScoreCore(client, scope.keyspace(), () -> sampled)) {
+            long candidate = controlled.candidateizeObservedHotScores("g", Map.of("w", ordinary)).get("w").score();
+            // The Adapter observed loss before the refill, but Pacer consumes it after the CAS.
+            var disconnected = controlled.rewriteCurrentPolarityWithinTimeFence("g", Map.of("w", sampled - 1_000),
+                    WorkerScorePolarity.RECOVERY_RECHECK, sampled - 90_000).get("w");
+            assertThat(disconnected.status()).isEqualTo(WorkerScoreTransitionStatus.TRANSITIONED);
+            assertThat(decodeState("w", disconnected.score()).mark()).isZero();
+            assertThat(controlled.acquireObservedHotScoreLeases("g", Map.of("w", candidate), sampled + 5_000)
+                    .get("w").status()).isEqualTo(WorkerScoreTransitionStatus.STALE);
+        }
+    }
+
     @Test void allFourHeadsAdvanceSameTimeMembersWithoutCursors() {
         long time = now() / SLOT_MILLIS - 1000;
         for (String group : List.of("ordinary", "candidate", "hot", "recovery")) {
