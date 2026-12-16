@@ -479,6 +479,30 @@ def llm_overlay(paths: HostPaths, prior: dict, config_file: Path) -> tuple[str, 
     expected = json.loads(json.dumps(mass))
     expected["scenarios"]["llm"] = old
     expected["kernel-pacer"] = {"execution-lease-by-group": {chat_reference.GROUP: "60s"}}
+    config = chat_reference.read_json(config_file)
+    if "candidate-count" in old:
+        # A 4.23 cutover changes inventory, never the model catalog or role overlay.
+        expected["users"] = current.get("users")
+        if (previous != {"xa": {"mass": expected}} or old.get("enabled") is not True
+                or set(old) != {"enabled", "default-model", "models", "candidate-count"}
+                or not old["models"] or not isinstance(current.get("users"), dict)):
+            raise ValueError("Review existing 4.23 external Messages declaration before upgrade")
+        if (not isinstance(config, dict) or set(config) != {"candidateCount", "channelId", "providerAffinity"}
+                or type(config["candidateCount"]) is not int or not 1 <= config["candidateCount"] <= 1000
+                or not isinstance(config["channelId"], str)
+                or not re.fullmatch(r"project-rpc-llm-[a-z0-9][a-z0-9-]{0,47}", config["channelId"])
+                or config["channelId"] == "project-rpc-llm-inference"
+                or type(config["providerAffinity"]) is not bool):
+            raise ValueError("Expected a new LLM channelId, candidateCount and providerAffinity")
+        old.update({"channel-id": config["channelId"], "candidate-count": config["candidateCount"]})
+        if config["providerAffinity"]:
+            dimensions = current["worker-assembly"]["target-pools"]["pools"]["chat-model-target"]["dimensions"]
+            dimensions.extend({"name": name, "source": "worker", "property-key": key, "required": True}
+                              for name, key in (("host", "llm.hostKey"), ("provider", "llm.providerId")))
+        summary = dict(config, authenticationMode="basic", modelCount=len(old["models"]),
+                       defaultModel=old["default-model"], propertyKey="chat.models", multiValue=True,
+                       executionLeaseSeconds=60)
+        return prefix + json.dumps(previous, separators=(",", ":")) + "'\n", summary
     if (set(previous) != {"xa"} or set(previous["xa"]) != {"mass"} or
             old.get("enabled") is not True or not old.get("models") or
             set(old) != {"enabled", "default-model", "models"} or
@@ -486,7 +510,6 @@ def llm_overlay(paths: HostPaths, prior: dict, config_file: Path) -> tuple[str, 
             current != expected):
         raise ValueError("Review existing 4.22 external Messages declaration before upgrade")
 
-    config = chat_reference.read_json(config_file)
     if not isinstance(config, dict) or set(config) != {"defaultModel", "models", "executionLeaseSeconds", "candidateCount"}:
         raise ValueError("Expected defaultModel, models, candidateCount and executionLeaseSeconds")
     if type(config["candidateCount"]) is not int or not 1 <= config["candidateCount"] <= 1000:
@@ -1156,7 +1179,7 @@ def build_parser() -> argparse.ArgumentParser:
     up.add_argument("--reason", required=True)
     up.add_argument("--readiness-timeout", type=int, default=60)
     mode = up.add_mutually_exclusive_group()
-    up.add_argument("--llm-config", type=Path, help="Migrate the 4.22 external Basic overlay to shared LLM supply")
+    up.add_argument("--llm-config", type=Path, help="Migrate a verified 4.22 or 4.23 external Basic overlay")
     mode.add_argument("--chat-external-host", action="store_true", help="Retain Basic Chat with an independent Host")
     mode.add_argument("--chat-reference-bundle", type=Path, help="Verified companion directory from the release Proof")
     up.add_argument("--chat-producer-attempt", type=int, help="Original Chat Provider attempt if carried through a rerun")

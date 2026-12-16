@@ -1,291 +1,363 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, shallowRef, watch } from "vue";
-import {
-  Box,
-  Connection,
-  Cpu,
-  Link,
-  Monitor,
-  Search,
-  Warning
-} from "@element-plus/icons-vue";
+import { computed, ref, shallowRef, watch } from "vue";
+import { Box, Delete, EditPen, Monitor, Search } from "@element-plus/icons-vue";
 import type { ChatCatalog } from "../chat/source";
 import {
-  bindingsRoute,
-  observedCount,
-  resourceGroups,
-  workerRoute,
+  providerSupply,
   type Observation,
   type ProviderView
 } from "../shared/observations";
-import ProviderGroups from "./ProviderGroups.vue";
 import ModelCatalog from "./ModelCatalog.vue";
+import ProviderPreview from "./ProviderPreview.vue";
 
 const props = defineProps<{ catalog: ChatCatalog; data?: Observation }>();
 defineEmits<{ use: [model: string] }>();
-const sample = computed(() => props.data?.sample);
-const group = computed(() => props.data?.config?.workerGroupId);
+const supply = computed(() => props.data?.sample && providerSupply(props.data));
 const declared = computed(
-  () => props.data?.config?.models.map((m) => m.modelId) ?? props.catalog.models
+  () => new Set(props.data?.config?.models.map((m) => m.modelId))
 );
-const cohort = computed(
-  () => sample.value && resourceGroups(declared.value, sample.value.workers)
-);
-const connected = computed(
-  () =>
-    props.data &&
-    cohort.value &&
-    observedCount(props.data, cohort.value.unique, "network")
-);
-const resources = ref(!!props.data);
-const open = ref<string | null>(props.catalog.defaultModel);
-const selected = shallowRef<ProviderView>();
-watch(sample, () => (selected.value = undefined));
-const panel = ref<HTMLElement>();
+const host = ref("");
 const search = ref("");
-const filter = computed(() => search.value.trim().toLowerCase());
-function showProvider(provider: ProviderView) {
-  selected.value = provider;
-  search.value = "";
-  resources.value = true;
-}
-async function showModel(id: string) {
-  open.value = id;
-  search.value = "";
-  resources.value = false;
-  await nextTick();
-  panel.value
-    ?.querySelector<HTMLButtonElement>('.llm-toggle[aria-expanded="true"]')
-    ?.focus();
-}
+const rows = computed(() => {
+  const query = search.value.trim().toLowerCase();
+  return (
+    supply.value?.providers.filter(
+      (p) =>
+        (!host.value || host.value === p.host) &&
+        (!query ||
+          [p.host, p.id, ...p.models].some((value) =>
+            value.toLowerCase().includes(query)
+          ))
+    ) ?? []
+  );
+});
+const total = computed(() => rows.value.reduce((sum, p) => sum + p.channels, 0));
+const connected = computed(() =>
+  rows.value.every((p) => p.connected !== undefined)
+    ? rows.value.reduce((sum, p) => sum + (p.connected ?? 0), 0)
+    : undefined
+);
+const preview = shallowRef<{ provider: ProviderView; action: "edit" | "delete" }>();
+watch(supply, (next) => {
+  if (next && !next.hosts.includes(host.value)) host.value = "";
+  preview.value = undefined;
+});
 </script>
-
 <template>
-  <section
-    v-if="data"
-    class="llm-metrics llm-panel resource-metrics"
-    aria-label="模型资源概览"
-  >
-    <div>
-      <i><Monitor /></i
-      ><span
-        >观测 Host<strong>{{ cohort?.hosts.length ?? "—" }}</strong></span
-      >
-    </div>
-    <div>
-      <i><Box /></i
-      ><span
-        >观测 Provider<strong>{{ cohort?.providerCount ?? "—" }}</strong></span
-      >
-    </div>
-    <div>
-      <i><Cpu /></i
-      ><span
-        >Worker 样本<strong>{{ cohort?.unique.length ?? "—" }}</strong></span
-      >
-    </div>
-    <div>
-      <i class="mint"><Connection /></i
-      ><span
-        >样本已连接<strong>{{ connected ?? "—" }}</strong></span
-      >
-    </div>
-  </section>
-  <div
-    v-if="data && sample && (!sample.returnedCount || connected === 0)"
-    class="llm-warning"
-    role="status"
-  >
-    <Warning />
-    <span
-      >{{
-        sample.returnedCount
-          ? "本次样本中未观测到已连接的 Worker。"
-          : "本次采样未返回可读的 Worker 记录。"
-      }}模型目录仍可访问。</span
-    >
-    <router-link :to="{ path: '/llm', query: { view: 'scheduling' } }"
-      >查看调度观测 →</router-link
-    >
-  </div>
-  <section
-    ref="panel"
-    class="llm-panel llm-models"
-    :class="{ consumer: !data }"
-    aria-label="模型资源"
-  >
-    <div v-if="data" class="resource-tools">
-      <div class="resource-toggle" role="group" aria-label="资源视角">
-        <button
-          type="button"
-          :aria-pressed="resources"
-          @click="
-            resources = true;
-            selected = undefined;
-          "
-        >
-          按资源
-        </button>
-        <button type="button" :aria-pressed="!resources" @click="resources = false">
-          按模型
-        </button>
+  <section v-if="data" class="llm-panel providers" aria-label="Provider 供给">
+    <header class="llm-section">
+      <div class="summary">
+        <h2>Provider</h2>
+        <span class="llm-badge">{{ supply ? rows.length : "—" }}</span>
+        <span v-if="supply && rows.length" class="llm-muted">
+          <b>{{ total }}</b> 个通道
+          <span v-if="connected !== undefined"> · {{ connected }} 已连接</span>
+        </span>
       </div>
-      <label class="filter"
+      <label class="search"
         ><Search /><input
           v-model="search"
           type="search"
-          aria-label="筛选资源"
+          aria-label="筛选 Provider"
           placeholder="搜索 Host、Provider 或模型"
           autocomplete="off"
       /></label>
-    </div>
+    </header>
     <div
-      v-if="
-        sample && (sample.sampledCount >= sample.sampleLimit || sample.unreadableCount)
-      "
-      class="sample-warning"
-      role="status"
+      v-if="supply?.hosts.length"
+      role="group"
+      aria-label="筛选 Host"
+      class="host-tabs"
     >
-      <span v-if="sample.sampledCount >= sample.sampleLimit"
-        >已达采样上限，仅显示部分观测。</span
+      <button :aria-pressed="!host" @click="host = ''">全部 Host</button>
+      <button
+        v-for="key in supply.hosts"
+        :key="key"
+        :aria-pressed="host === key"
+        @click="host = key"
       >
-      <span v-if="sample.unreadableCount"
-        >{{ sample.unreadableCount }} 条记录不可读。</span
-      >
+        <Monitor />{{ key }}
+      </button>
     </div>
-    <template v-if="data && resources">
-      <ProviderGroups
-        v-if="cohort"
-        :key="sample?.generatedAt"
-        :groups="cohort"
-        :filter="filter"
-        :data="data"
-        :selected="selected"
-        @model="showModel"
-      />
-      <div v-else class="llm-empty">
-        {{
-          data.loading
+    <div v-if="!rows.length" class="llm-empty">
+      {{
+        !supply
+          ? data.loading
             ? "正在读取资源…"
-            : "Worker 样本暂时不可用，请切换到按模型查看目录。"
-        }}
-      </div>
-    </template>
-    <ModelCatalog
-      v-else
-      v-model:open="open"
-      :data="data"
-      :catalog="catalog"
-      :declared="declared"
-      :filter="filter"
-      :cohort="cohort"
-      @provider="showProvider"
-      @use="$emit('use', $event)"
-    />
-    <footer v-if="data" class="llm-foot">
-      <span v-if="sample"
-        >本次采样 {{ sample.sampledCount }} 条，返回
-        {{ sample.returnedCount }} 条，不可读 {{ sample.unreadableCount }} 条。上限
-        {{ sample.sampleLimit }}，按 Worker ID 去重。Host 与 Provider
-        来自副本声明，模型共享容量，连接数不代表空闲槽位。</span
+            : "通道样本暂时不可用"
+          : !supply.providers.length
+            ? "本次未观测到可归属的 Provider"
+            : "没有匹配的 Provider"
+      }}
+      <button v-if="search" class="llm-text" @click="search = ''">清除搜索</button>
+    </div>
+    <table v-else class="resource-table provider-table">
+      <thead>
+        <tr>
+          <th>Provider</th>
+          <th>Host</th>
+          <th>支持模型</th>
+          <th>已连接 / 通道</th>
+          <th>恢复中</th>
+          <th>已暂停</th>
+          <th>操作</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr v-for="p in rows" :key="p.key">
+          <td>
+            <strong class="provider-name"><Box />{{ p.id }}</strong>
+            <small v-if="p.conflict" class="llm-badge warning">通道编号冲突</small>
+          </td>
+          <td class="host-key">{{ p.host }}</td>
+          <td class="models">
+            <span
+              v-for="model in p.models"
+              :key="model"
+              class="llm-badge"
+              :class="declared.has(model) ? 'primary' : 'warning'"
+              >{{ model
+              }}<template v-if="!declared.has(model)"> · 未准入</template></span
+            >
+            <small v-if="!p.models.size" class="llm-badge warning">模型声明无效</small>
+            <small v-if="p.inconsistent" class="llm-badge warning"
+              >模型声明不一致</small
+            >
+          </td>
+          <td class="capacity" data-label="已连接">
+            <div class="ratio">
+              <strong>{{ p.connected ?? "—" }}</strong> / {{ p.channels }}
+              <span
+                v-if="p.connected !== undefined"
+                class="bar"
+                :class="{ partial: p.connected < p.channels }"
+                ><i :style="{ width: (p.connected / p.channels) * 100 + '%' }"
+              /></span>
+            </div>
+          </td>
+          <td class="stat" data-label="恢复中">{{ p.recovering ?? "—" }}</td>
+          <td class="stat" data-label="已暂停">{{ p.paused ?? "—" }}</td>
+          <td class="actions">
+            <button
+              :aria-label="'编辑 ' + p.host + ' / ' + p.id"
+              @click="preview = { provider: p, action: 'edit' }"
+            >
+              <EditPen />编辑
+            </button>
+            <button
+              class="danger"
+              :aria-label="'删除 ' + p.host + ' / ' + p.id"
+              @click="preview = { provider: p, action: 'delete' }"
+            >
+              <Delete />删除
+            </button>
+          </td>
+        </tr>
+      </tbody>
+    </table>
+    <footer v-if="data.sample && supply" class="llm-foot">
+      <span
+        >样本 {{ data.sample.returnedCount }} / {{ data.sample.sampleLimit }} ·
+        已连接数不代表空闲并发</span
       >
-      <div v-if="group" class="llm-tools">
-        <router-link :to="workerRoute(group)"><Link />Worker Runtime</router-link>
-        <router-link :to="bindingsRoute(group)">资源绑定 ↗</router-link>
-      </div>
+      <span
+        v-if="data.sample.sampledCount >= data.sample.sampleLimit"
+        class="llm-badge warning"
+        >已达采样上限，仅显示部分通道</span
+      >
+      <span v-if="data.sample.unreadableCount"
+        >{{ data.sample.unreadableCount }} 条记录不可读</span
+      >
+      <span v-if="supply.unassigned"
+        >{{ supply.unassigned }} 个通道缺少 Host 或 Provider 声明</span
+      >
+      <span v-if="connected === 0 && rows.length">本次未观测到已连接的通道</span>
     </footer>
+    <ProviderPreview
+      v-if="preview"
+      :provider="preview.provider"
+      :action="preview.action"
+      @close="preview = undefined"
+    />
   </section>
+  <ModelCatalog :catalog="catalog" :config="data?.config" @use="$emit('use', $event)" />
 </template>
-
 <style scoped>
-.resource-tools,
-.filter {
+.summary,
+.host-tabs,
+.host-tabs button,
+.search,
+.provider-name,
+.ratio {
   display: flex;
   align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-.resource-tools {
-  justify-content: space-between;
-  padding: 14px 18px;
-}
-.filter {
-  flex-wrap: nowrap;
   gap: 8px;
-  padding: 0 10px;
-  max-width: 100%;
-  background: var(--rv-surface);
-  border: 1px solid var(--rv-border-strong);
-  border-radius: 8px;
-  color: var(--rv-text-secondary);
 }
-.filter:focus-within {
+.summary .llm-muted {
+  margin-left: 10px;
+  padding-left: 16px;
+  border-left: 1px solid var(--rv-border-strong);
+}
+.summary b {
+  color: var(--rv-text);
+}
+.providers .llm-section {
+  border: 0;
+  padding: 14px 18px 6px;
+  min-height: auto;
+}
+.providers svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+}
+.search {
+  color: var(--rv-text-secondary);
+  border: 1px solid var(--rv-border-strong);
+  border-radius: 7px;
+  padding: 0 10px;
+  height: 32px;
+  width: 254px;
+}
+.search:focus-within {
   border-color: var(--rv-primary);
 }
-.filter svg {
-  width: 16px;
-  height: 16px;
-}
-.filter input {
+.search input {
   min-width: 0;
-  flex: 1;
-  width: 225px;
-  height: 34px;
-  color: var(--rv-text);
-  background: transparent;
-  outline: none;
-  border: none;
+  width: 100%;
+  background: none;
+  outline: 0;
+  border: 0;
   font: inherit;
   font-size: 13px;
+  color: var(--rv-text);
 }
-.sample-warning {
-  padding: 12px 16px;
+.host-tabs {
+  gap: 20px;
+  overflow-x: auto;
+  margin: 0 18px;
+}
+.host-tabs button {
+  background: none;
+  color: var(--rv-text-secondary);
+  font: inherit;
   font-size: 13px;
-  margin: 0;
-  background: var(--rv-warning-soft);
+  white-space: nowrap;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  cursor: pointer;
+  padding: 10px 2px;
+  outline-offset: -2px;
 }
-.llm .resource-metrics {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+.host-tabs button[aria-pressed="true"] {
+  border-color: var(--rv-primary);
+  font-weight: 600;
+  color: var(--rv-primary);
+}
+.host-tabs button:hover {
+  color: var(--rv-primary);
+}
+.provider-table th:nth-child(1) {
+  width: 18%;
+}
+.provider-table th:nth-child(2) {
+  width: 14%;
+}
+.provider-table th:nth-child(3) {
+  width: 30%;
+}
+.provider-name svg {
+  color: var(--rv-primary);
+  width: 18px;
+  height: 18px;
+}
+.host-key {
+  color: var(--rv-text-secondary);
+}
+.models .llm-badge {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  margin: 2px 4px 2px 0;
+  user-select: all;
+}
+.ratio {
+  gap: 5px;
+  white-space: nowrap;
+  color: var(--rv-text-secondary);
+}
+.ratio strong {
+  color: var(--rv-text);
+}
+.bar {
+  margin-left: 5px;
+  background: var(--rv-border);
+  height: 6px;
+  border-radius: 6px;
+  width: 54px;
+  overflow: hidden;
+}
+.bar i {
+  display: block;
+  background: var(--rv-success);
+  height: 100%;
+}
+.bar.partial i {
+  background: var(--rv-warning);
+}
+.stat,
+.provider-table th:nth-child(5),
+.provider-table th:nth-child(6) {
+  text-align: center;
+}
+.providers .llm-foot {
+  padding: 10px 18px;
+  font-size: 12px;
 }
 @media (max-width: 1050px) {
-  .resource-metrics > div {
-    gap: 8px;
-    padding-inline: 14px;
+  .bar {
+    display: none;
   }
 }
-@media (max-width: 600px) {
-  .llm .resource-metrics {
-    grid-template-columns: 1fr 1fr;
-    row-gap: 16px;
+@media (max-width: 920px) {
+  .provider-table tr {
+    grid-template-columns: 1.5fr 1fr 1fr;
   }
-  .resource-metrics > div:nth-child(3) {
-    border-left: 0;
+  .provider-table .host-key {
+    grid-column: 1/3;
+    grid-row: 2;
   }
-  .filter {
+  .provider-table td:first-child {
+    grid-column: 1/3;
+  }
+  .provider-table .models {
+    grid-column: 1/-1;
+  }
+  .provider-table .actions {
+    grid-column: 3;
+    grid-row: 1/3;
+    align-self: start;
+  }
+  .provider-table td[data-label] {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .provider-table td[data-label]::before {
+    content: attr(data-label);
+    color: var(--rv-text-secondary);
+    font-size: 12px;
+  }
+}
+@media (max-width: 580px) {
+  .search {
     width: 100%;
   }
-}
-.resource-toggle {
-  display: inline-flex;
-  gap: 3px;
-  padding: 3px;
-  background: var(--rv-bg);
-  border-radius: 8px;
-  border: 1px solid var(--rv-border);
-}
-.resource-toggle button {
-  border: 0;
-  color: var(--rv-text-secondary);
-  background: transparent;
-  border-radius: 5px;
-  padding: 6px 12px;
-  font: inherit;
-  cursor: pointer;
-}
-.resource-toggle button[aria-pressed="true"] {
-  background: var(--rv-surface);
-  color: var(--rv-primary);
-  font-weight: 600;
-  box-shadow: 0 1px 3px #0001;
+  .host-tabs {
+    gap: 14px;
+  }
+  .summary .llm-muted {
+    margin-left: 2px;
+    padding-left: 8px;
+  }
 }
 </style>

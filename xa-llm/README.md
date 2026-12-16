@@ -232,19 +232,17 @@ image is needed for a standalone HTTPS deployment.
 
 Open `/llm`. Model resources, scheduling and read-only configuration share
 `GET /api/v1/llm/catalog` and `GET /api/v1/llm/configuration`. Configuration and
-existing Runtime observation APIs require `runtime.view`. These users start with
-Workers grouped by reported Host and Provider. Expand a Provider for replica
-coordinates, Worker links and separately timed network and scheduling states.
-Select a model to see which Providers and how many of their Workers declare it.
-Follow the Provider link back to its replicas. Filtering and navigation use the
-same sample. Refresh replaces it.
+existing Runtime observation APIs require `runtime.view`. These users see one
+row per reported Host and Provider pair. Host filters and search reuse the same
+sample of up to 100 Workers. A Worker contributes one channel even if it serves
+multiple models. Missing coordinates, conflicting ordinals and inconsistent
+capabilities remain visible. Refresh replaces the sample. Connection counts
+cannot establish configured parallelism, spare capacity or upstream health.
 
-The view samples up to 100 Workers. It counts unique Worker IDs once overall
-and once per declared model. A multi-model Worker shares its slot across those
-models. Missing coordinates, conflicting ordinals and inconsistent capabilities
-remain visible. A declaration conveys no ownership or access rights. The sample
-cannot enumerate empty Hosts or unregistered Providers, reveal configured
-parallelism or establish spare capacity, upstream health or subscription limits.
+Provider edit and delete views are interaction previews. They accept no secrets,
+discard drafts on close and cannot change the Host. Model access and client
+restrictions come from the application catalog and configuration independently
+of the observed supply.
 Ordinary consumers can read the model list and open the Playground at
 `/llm?view=chat` (also linked from `/chat`). No observation creates the RPC Task.
 
@@ -442,7 +440,7 @@ subsequent history, even when the next request selects a different model.
 
 ## Data path and execution
 
-One lazy service-owned RPC Channel `project-rpc-llm-inference` uses exact
+One lazy service-owned RPC Channel (default `project-rpc-llm-inference`) uses exact
 `worker.chat.model` queries in `chat-model-target`. The Group, Project, event and
 Worker keys retain their existing identity. Each Item has a one-use opaque reference.
 Only a verified physical route can receive the private input in its Command copy.

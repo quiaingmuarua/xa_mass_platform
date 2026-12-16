@@ -12,7 +12,7 @@ import {
   createObservations,
   modelBuckets,
   observationSource,
-  resourceGroups,
+  providerSupply,
   type Configuration
 } from "@/llm/shared/observations";
 import type { WorkerGroupBindings } from "@/runtime-viewer/worker-group-bindings";
@@ -206,91 +206,48 @@ function source(workers: WorkerView[] = rows) {
 }
 
 describe("XA LLM model observations", () => {
-  it("groups a bounded cohort by declared model and separates unassigned rows", () => {
-    const extra: WorkerView[] = [
-      { ...rows[0], workerId: "missing", workerProperties: {} },
-      {
-        ...rows[0],
-        workerId: "retired",
-        workerProperties: { "chat.models": JSON.stringify(["retired"]) }
-      }
-    ];
-    const result = resourceGroups(models, [...rows, ...extra]);
-    expect(result.byModel.get("small")?.workers).toHaveLength(4);
-    expect(result.byModel.get("large")?.workers).toHaveLength(2);
-    expect(result.unassigned).toEqual([...rows, ...extra]);
-    expect([...result.unknownModels]).toEqual(["retired"]);
-    expect(resourceGroups(["preview-chat"], rows).byModel.has("preview-chat")).toBe(
-      false
-    );
+  it("counts distinct channels once per host-scoped Provider and never by model", () => {
+    const group = providerSupply({
+      loading: false,
+      errors: [],
+      sample: { ...sample, workers: [...seven, seven[1], rows[1]] }
+    });
+    expect(group.hosts).toEqual(["host-a", "host-b"]);
+    expect(group.providers.map((p) => [p.host, p.id, p.channels])).toEqual([
+      ["host-a", "p1", 3],
+      ["host-a", "p2", 2],
+      ["host-b", "p1", 2]
+    ]);
+    expect([...group.providers[0].models]).toEqual(["small", "large"]);
+    expect(group.unassigned).toBe(1);
+    expect(group.providers[0].connected).toBeUndefined();
   });
-  it("preserves full model IDs and flags conflicting source coordinates without merging IDs", () => {
-    const worker = (id: string, model: string) => ({
-      ...rows[0],
-      workerId: id,
-      workerProperties: {
-        "llm.hostKey": "lab",
-        "llm.providerId": "magpie",
-        "llm.replica": "1",
-        "chat.models": JSON.stringify([model])
+  it("keeps large channel collections compact and handles incomplete coordinates", () => {
+    const workers = Array.from({ length: 1000 }, (_, i) =>
+      replicaRow("lab", "p", String(i + 1), i % 2 ? ["a", "b"] : ["b", "a"])
+    );
+    const group = providerSupply({
+      loading: false,
+      errors: [],
+      sample: {
+        ...sample,
+        workers: [
+          ...workers,
+          replicaRow("lab", "q", "", ["bad//id"]),
+          replicaRow("", "p", "1", ["a"])
+        ]
       }
     });
-    const full = "google/models/gemini-flash-lite-latest";
-    const a = worker("first", full),
-      b = worker("second", "bad//id");
-    const groups = resourceGroups([full], [a, b, a, rows[1]]);
-    const provider = groups.hosts[0].providers[0];
-    expect(provider.workers.map((r) => r.workerId)).toEqual(["first", "second"]);
-    expect(provider.replicaConflict).toBe(true);
-    expect(provider.inconsistentModels).toBe(true);
-    expect([...provider.models]).toEqual([full]);
-    expect(groups.unassigned).toEqual([rows[1]]);
-    expect(groups.byModel.get(full)?.providers.get(provider)).toBe(1);
-    for (const bad of ["a/", "/a", "a/../b", "./b", "a?b", "a#b", "a".repeat(129)]) {
-      expect(resourceGroups([bad], [worker("id", bad)]).byModel.size).toBe(0);
-    }
+    expect(group.providers).toHaveLength(2);
+    expect(group.providers[0]).toMatchObject({
+      channels: 1000,
+      inconsistent: false,
+      conflict: false
+    });
+    expect(group.providers[1].models.size).toBe(0);
+    expect(group.unassigned).toBe(1);
   });
-  it("indexes model membership once and scopes identical provider IDs to each host", () => {
-    const groups = resourceGroups(models, [...seven].reverse().concat(seven[1]));
-    expect(groups.unique).toHaveLength(7);
-    expect(groups.hosts.map((h) => h.providers.length)).toEqual([2, 1]);
-    expect(groups.providerCount).toBe(3);
-    const small = groups.byModel.get("small")!;
-    expect(small.workers).toHaveLength(7);
-    expect(small.shared).toBe(3);
-    expect([...small.providers.values()]).toEqual([3, 2, 2]);
-    expect([...small.providers.keys()].map((p) => [p.hostKey, p.providerId])).toEqual([
-      ["host-a", "p1"],
-      ["host-a", "p2"],
-      ["host-b", "p1"]
-    ]);
-    expect(groups.byModel.get("large")?.workers).toHaveLength(3);
-    expect(groups.byModel.get("large")?.providers.size).toBe(1);
-  });
-  it("orders replicas numerically and keeps incomplete declarations visible", () => {
-    const rows = [
-      replicaRow("A", "p", "10", ["a", "b"]),
-      replicaRow("A", "p", "2", ["b", "a"]),
-      replicaRow("A", "p", "", ["a", "b"]),
-      replicaRow("", "p", "1", ["a"]),
-      replicaRow("A", "", "1", ["a"])
-    ];
-    const groups = resourceGroups(["a", "b"], rows);
-    const p = groups.hosts[0].providers[0];
-    expect(p.workers).toEqual([rows[1], rows[0], rows[2]]);
-    expect(p.inconsistentModels).toBe(false);
-    expect(groups.unassigned).toEqual(rows.slice(3));
-    expect(groups.byModel.get("a")?.unassigned).toEqual(rows.slice(3));
-  });
-  it("counts shared Workers once globally and includes all matching buckets", () => {
-    const shared = {
-      ...rows[0],
-      workerProperties: { "chat.models": JSON.stringify(["small", "large"]) }
-    };
-    const result = resourceGroups(models, [shared, shared]);
-    expect(result.unique).toHaveLength(1);
-    expect(result.byModel.get("small")?.workers).toEqual([shared]);
-    expect(result.byModel.get("large")?.workers).toEqual([shared]);
+  it("includes all matching candidate buckets", () => {
     const overlapping = {
       ...pool,
       buckets: [
@@ -412,18 +369,9 @@ async function mount(
 }
 it("serves four independent tabs, keeps duplicate candidates and reads configuration lazily", async () => {
   const { host, api, router } = await mount("");
-  await vi.waitFor(() => expect(host.textContent).toContain("无法归属的样本"));
+  await vi.waitFor(() => expect(host.textContent).toContain("6 个通道缺少"));
   expect(host.querySelectorAll("nav a")).toHaveLength(4);
-  expect(host.querySelector(".worker-samples")).toBeNull();
-  host.querySelector<HTMLButtonElement>(".host-title")!.click();
-  await nextTick();
-  expect(host.querySelectorAll(".worker-samples tbody tr")).toHaveLength(6);
-  expect(host.textContent).toContain("Connected");
-  expect(host.textContent).toContain("Unknown");
-  expect(host.textContent).toContain("Recovery");
-  host.querySelectorAll<HTMLButtonElement>(".resource-toggle button")[1].click();
-  await nextTick();
-  expect(host.querySelectorAll(".model-detail tbody tr")).toHaveLength(4);
+  expect(host.querySelector(".providers a")).toBeNull();
   expect(api.pool).not.toHaveBeenCalled();
   await router.push("/llm?view=scheduling");
   await vi.waitFor(() => expect(host.textContent).toContain("opaque"));
@@ -441,32 +389,59 @@ it("serves four independent tabs, keeps duplicate candidates and reads configura
   expect(api.preview).toHaveBeenCalledTimes(2);
   expect(host.textContent).toContain("chat.model");
 });
-it("navigates both directions and filters locally without extra reads", async () => {
+it("shows Providers without disclosing individual channel IDs or reverse lookups", async () => {
   const { host, api } = await mount("", true, source(seven));
-  await vi.waitFor(() => expect(host.querySelectorAll(".provider")).toHaveLength(3));
-  expect(
-    Array.from(host.querySelectorAll(".llm-metrics strong"), (node) => node.textContent)
-  ).toEqual(["2", "3", "7", "3"]);
-  expect(host.querySelectorAll(".host-title")).toHaveLength(2);
-  expect(host.querySelector(".worker-samples")).toBeNull();
+  await vi.waitFor(() =>
+    expect(host.querySelectorAll(".provider-table tbody tr")).toHaveLength(3)
+  );
+  expect(host.textContent).toContain("7 个通道");
+  expect(host.textContent).not.toContain(seven[0].workerId);
+  expect(host.querySelector(".catalog")?.textContent).not.toContain("host-a");
+  expect(host.querySelector(".providers details")).toBeNull();
+  const hosts = host.querySelectorAll<HTMLButtonElement>(".host-tabs button");
+  hosts[2].click();
+  await nextTick();
+  expect(host.querySelectorAll(".provider-table tbody tr")).toHaveLength(1);
+  expect(host.querySelector(".host-key")?.textContent).toBe("host-b");
+  hosts[0].click();
   const search = host.querySelector<HTMLInputElement>("input[type=search]")!;
   for (const q of ["HOST-B", "p2", "large"]) {
     search.value = q;
     search.dispatchEvent(new Event("input"));
     await nextTick();
-    expect(host.querySelectorAll(".provider")).toHaveLength(1);
+    expect(host.querySelectorAll(".provider-table tbody tr")).toHaveLength(1);
   }
-  host.querySelector<HTMLButtonElement>(".models button")!.click();
-  await nextTick();
-  expect(host.querySelectorAll(".supply tbody tr")).toHaveLength(3);
-  expect(host.textContent).toContain("3 个 Worker 还支持其他模型");
-  host.querySelectorAll<HTMLButtonElement>(".supply button")[2].click();
-  await nextTick();
-  expect(host.querySelectorAll(".worker-samples tbody tr")).toHaveLength(2);
-  expect(host.querySelector(".worker-samples")?.textContent).toContain("host-b-p1-1");
   for (const read of [api.configuration, api.preview, api.network, api.scheduling])
     expect(read).toHaveBeenCalledTimes(1);
   expect(api.pool).not.toHaveBeenCalled();
+});
+it("keeps Provider edit and delete previews disconnected from writes", async () => {
+  const { host } = await mount("", true, source(seven));
+  await vi.waitFor(() => expect(host.querySelector(".actions .danger")).not.toBeNull());
+  const request = vi.spyOn(globalThis, "fetch");
+  try {
+    host.querySelector<HTMLButtonElement>(".provider-table .actions button")!.click();
+    await vi.waitFor(() => expect(document.querySelector(".editor")).not.toBeNull());
+    expect(document.querySelector<HTMLInputElement>("#provider-secret")?.disabled).toBe(
+      true
+    );
+    expect(
+      document.querySelector<HTMLButtonElement>(
+        ".el-drawer__footer .el-button--primary"
+      )?.disabled
+    ).toBe(true);
+    host.querySelector<HTMLButtonElement>(".provider-table .danger")!.click();
+    await vi.waitFor(() =>
+      expect(document.querySelector(".remove-title")).not.toBeNull()
+    );
+    expect(
+      document.querySelector<HTMLButtonElement>(".el-dialog__footer .el-button--danger")
+        ?.disabled
+    ).toBe(true);
+    expect(request).not.toHaveBeenCalled();
+  } finally {
+    request.mockRestore();
+  }
 });
 it("distinguishes missing, partial and inconsistent supply from access", async () => {
   const workers = [
@@ -489,19 +464,17 @@ it("distinguishes missing, partial and inconsistent supply from access", async (
     "已达采样上限",
     "1 条记录不可读",
     "未准入",
-    "副本坐标冲突",
+    "通道编号冲突",
     "模型声明不一致"
   ])
     expect(host.textContent).toContain(s);
   expect(host.querySelector('[data-label="恢复中"]')?.textContent).toBe("—");
-  host.querySelector<HTMLButtonElement>(".expand")!.click();
-  await nextTick();
-  expect(host.querySelectorAll(".worker-samples tbody tr")).toHaveLength(2);
+  expect(host.querySelector(".catalog")?.textContent).not.toContain("retired");
 });
 it("makes a missing network response different from zero connected Workers", async () => {
-  const api = source();
+  const api = source(seven.slice(0, 6));
   api.network.mockResolvedValueOnce(
-    rows.map((row) => ({ ...row, state: "unknown", readAt: now }))
+    seven.slice(0, 6).map((row) => ({ ...row, state: "unknown", readAt: now }))
   );
   const { host } = await mount("", true, api);
   await vi.waitFor(() => expect(host.textContent).toContain("未观测到已连接"));
@@ -516,12 +489,9 @@ it("makes a missing network response different from zero connected Workers", asy
     sampledCount: 0
   });
   host.querySelector<HTMLButtonElement>(".llm-heading button")!.click();
-  await vi.waitFor(() => expect(host.textContent).toContain("未返回可读"));
+  await vi.waitFor(() => expect(host.textContent).toContain("未观测到可归属"));
   expect(api.network).toHaveBeenCalledTimes(2);
-  host.querySelectorAll<HTMLButtonElement>(".resource-toggle button")[1].click();
-  await nextTick();
-  expect(host.textContent).toContain("本次样本中没有对应");
-  expect(host.textContent).toContain("未观测到供给");
+
   expect(host.querySelectorAll(".primary-action")).toHaveLength(2);
 });
 it("limits consumers to catalog and Chat, retaining a live stream and draft while switching tabs", async () => {
@@ -542,7 +512,7 @@ it("limits consumers to catalog and Chat, retaining a live stream and draft whil
   );
   expect(router.currentRoute.value.fullPath).toBe("/llm");
   expect(host.querySelectorAll("nav a")).toHaveLength(2);
-  expect(host.querySelector(".resource-toggle, .llm-metrics, .provider")).toBeNull();
+  expect(host.querySelector(".providers, .host-tabs, .editor")).toBeNull();
   session.current.value.draft = "测试";
   host.querySelectorAll<HTMLButtonElement>(".primary-action")[1].click();
   await vi.waitFor(() => expect(router.currentRoute.value.query.view).toBe("chat"));

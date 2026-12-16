@@ -1,266 +1,169 @@
 <script setup lang="ts">
-import { computed } from "vue";
-import { ArrowDown, ArrowRight, ChatLineRound } from "@element-plus/icons-vue";
+import { computed, ref } from "vue";
+import { ChatLineRound, Document } from "@element-plus/icons-vue";
+import { ElDrawer } from "element-plus";
+import "element-plus/es/components/drawer/style/css";
 import type { ChatCatalog } from "../chat/source";
-import {
-  observedCount,
-  type Observation,
-  type ResourceGroups,
-  type ProviderView
-} from "../shared/observations";
-import WorkerSamples from "./WorkerSamples.vue";
+import type { Configuration } from "../shared/observations";
 
-const props = defineProps<{
-  catalog: ChatCatalog;
-  data?: Observation;
-  cohort?: ResourceGroups;
-  declared: string[];
-  filter: string;
-}>();
-const open = defineModel<string | null>("open", { required: true });
-defineEmits<{ use: [model: string]; provider: [provider: ProviderView] }>();
+const props = defineProps<{ catalog: ChatCatalog; config?: Configuration }>();
+defineEmits<{ use: [model: string] }>();
 const base = window.location.origin + "/api/v1/llm";
-const allowed = computed(() => new Set(props.catalog.models));
-const playground = computed(() => new Set(props.catalog.playgroundModels));
-const summaries = computed(() => {
-  const groups = props.cohort;
-  const ids = [...props.declared, ...(groups?.unknownModels ?? [])];
-  return ids.map((id) => {
-    const supply = groups?.byModel.get(id);
-    const rows = groups ? (supply?.workers ?? []) : undefined;
-    return {
-      id,
-      supply,
-      rows,
-      other: groups?.unknownModels.has(id),
-      connected: props.data && rows && observedCount(props.data, rows, "network"),
-      recovery: props.data && rows && observedCount(props.data, rows, "scheduling")
-    };
-  });
+const example = ref("");
+const models = computed(() => {
+  const grants = new Set(props.catalog.models);
+  const playground = new Set(props.catalog.playgroundModels);
+  const settings = new Map(props.config?.models.map((m) => [m.modelId, m]));
+  return (props.config ? [...settings.keys()] : props.catalog.models).map((id) => ({
+    id,
+    allowed: grants.has(id),
+    playground: playground.has(id),
+    restricted: settings.get(id)?.restricted,
+    codingOnly: settings.get(id)?.codingOnly ?? !playground.has(id)
+  }));
 });
-const models = computed(() =>
-  summaries.value.filter(
-    (item) =>
-      !props.filter ||
-      item.id.toLowerCase().includes(props.filter) ||
-      [...(item.supply?.providers.keys() ?? [])].some((p) =>
-        [p.hostKey, p.providerId].some((v) => v.toLowerCase().includes(props.filter))
-      )
-  )
-);
 </script>
 <template>
-  <div class="model-grid llm-columns">
-    <span>模型</span>
-    <template v-if="data"
-      ><span>Worker 样本</span><span>已连接</span><span>恢复中</span></template
+  <section class="llm-panel catalog" aria-label="模型接入">
+    <header class="llm-section">
+      <h2>
+        模型接入 <span class="llm-badge">{{ models.length }}</span>
+      </h2>
+      <span class="llm-muted">Anthropic Messages</span>
+    </header>
+    <table v-if="models.length" class="resource-table">
+      <thead>
+        <tr>
+          <th>模型 ID</th>
+          <th v-if="config">访问范围</th>
+          <th>允许的客户端</th>
+          <th>操作</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr v-for="model in models" :key="model.id">
+          <td>
+            <strong>{{ model.id }}</strong>
+            <span v-if="model.id === catalog.defaultModel" class="llm-badge primary"
+              >默认</span
+            >
+          </td>
+          <td v-if="config" class="policy">
+            {{ model.restricted ? "指定用户" : "项目授权" }}
+          </td>
+          <td class="policy">
+            {{ model.codingOnly ? "仅编码客户端" : "标准 Messages" }}
+          </td>
+          <td class="actions">
+            <span v-if="!model.allowed" class="llm-muted">未授权</span>
+            <button v-else @click="example = model.id"><Document />接入示例</button>
+            <button
+              v-if="model.playground && model.allowed"
+              class="primary-action"
+              @click="$emit('use', model.id)"
+            >
+              <ChatLineRound />使用
+            </button>
+          </td>
+        </tr>
+      </tbody>
+    </table>
+    <div v-else class="llm-empty">暂无已授权模型</div>
+    <el-drawer
+      :model-value="!!example"
+      title="接入示例"
+      size="min(560px, 100vw)"
+      append-to-body
+      destroy-on-close
+      @update:model-value="example = ''"
     >
-    <span>操作</span>
-  </div>
-  <article v-for="item in models" :key="item.id">
-    <div class="model-grid model-row">
-      <div class="model-name">
-        <button
-          v-if="data"
-          class="llm-toggle"
-          :aria-expanded="open === item.id"
-          :aria-label="(open === item.id ? '收起' : '展开') + item.id"
-          @click="open = open === item.id ? null : item.id"
-        >
-          <component :is="open === item.id ? ArrowDown : ArrowRight" />
-        </button>
-        <div>
-          <strong>{{ item.id }}</strong>
-          <span v-if="item.other" class="llm-badge warning">未准入</span>
-          <span
-            v-else
-            class="llm-badge"
-            :class="allowed.has(item.id) ? 'info' : 'warning'"
-          >
-            {{
-              !allowed.has(item.id)
-                ? "未授权"
-                : playground.has(item.id)
-                  ? "已授权"
-                  : "仅编码客户端"
-            }}
-          </span>
-          <span v-if="item.id === catalog.defaultModel" class="llm-badge primary"
-            >默认</span
-          >
-          <span v-if="item.rows?.length === 0" class="llm-badge warning"
-            >未观测到供给</span
-          >
-        </div>
-      </div>
-      <template v-if="data">
-        <span class="model-stat" data-label="样本">{{ item.rows?.length ?? "—" }}</span>
-        <span class="model-stat" data-label="已连接">
-          <b v-if="item.connected" class="llm-dot"></b>{{ item.connected ?? "—" }}
-        </span>
-        <span class="model-stat" data-label="恢复中">{{ item.recovery ?? "—" }}</span>
-      </template>
-      <div class="llm-tools">
-        <button
-          class="llm-text"
-          :aria-expanded="open === item.id"
-          @click="open = open === item.id ? null : item.id"
-        >
-          {{ open === item.id ? "收起" : "详情" }}
-        </button>
-        <button
-          v-if="playground.has(item.id)"
-          class="llm-button primary-action"
-          @click="$emit('use', item.id)"
-        >
-          <ChatLineRound />使用
-        </button>
-      </div>
-    </div>
-    <details v-if="allowed.has(item.id) && open === item.id" class="access">
-      <summary>接入示例 · Anthropic SDK / Claude Code</summary>
-      <pre>
+      <div v-if="example" class="examples">
+        <strong>{{ example }}</strong>
+        <h3>Claude Code</h3>
+        <pre>
 export ANTHROPIC_BASE_URL="{{ base }}"
 export ANTHROPIC_AUTH_TOKEN="$XA_MASS_API_KEY"
-export ANTHROPIC_MODEL="{{ item.id }}"
+export ANTHROPIC_MODEL="{{ example }}"
 claude</pre
-      >
-      <pre v-if="playground.has(item.id)">
+        >
+        <h3 v-if="catalog.playgroundModels.includes(example)">Anthropic Python SDK</h3>
+        <pre v-if="catalog.playgroundModels.includes(example)">
 import anthropic, os
 client = anthropic.Anthropic(base_url=os.environ["ANTHROPIC_BASE_URL"],
     auth_token=os.environ["ANTHROPIC_AUTH_TOKEN"])
-reply = client.messages.create(model="{{ item.id }}", max_tokens=128,
+reply = client.messages.create(model="{{ example }}", max_tokens=128,
     messages=[{"role": "user", "content": "你好"}])
 print(reply.content)</pre
-      >
-      <small
-        >仅使用获授权的消费密钥。Claude Code
-        需要上游支持工具调用并允许该客户端使用。</small
-      >
-    </details>
-    <div v-if="data && open === item.id" class="model-detail">
-      <div v-if="!item.supply || !cohort" class="llm-empty">
-        {{
-          cohort
-            ? "本次样本中没有对应的 Worker"
-            : data.loading
-              ? "正在读取资源…"
-              : "资源未观测"
-        }}
+        >
+        <small
+          >仅使用获授权的消费密钥。Claude Code
+          需要上游支持工具调用并允许该客户端使用。</small
+        >
       </div>
-      <template v-else>
-        <div class="supply-summary">
-          <span>{{ item.supply.providers.size }} 个观测 Provider</span>
-          <span v-if="item.supply.shared"
-            >{{ item.supply.shared }} 个 Worker 还支持其他模型，容量共享</span
-          >
-        </div>
-        <div v-if="item.supply.providers.size" class="llm-scroll">
-          <table class="llm-table supply">
-            <thead>
-              <tr>
-                <th>Host</th>
-                <th>Provider</th>
-                <th>Worker 样本</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr
-                v-for="[provider, n] in item.supply.providers"
-                :key="JSON.stringify([provider.hostKey, provider.providerId])"
-              >
-                <td>{{ provider.hostKey }}</td>
-                <td>
-                  <button class="llm-text" @click="$emit('provider', provider)">
-                    {{ provider.providerId }} <ArrowRight />
-                  </button>
-                </td>
-                <td>{{ n }}</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-        <template v-if="item.supply.unassigned.length">
-          <p class="llm-muted">
-            缺少 Host 或 Provider 声明{{
-              data.config?.providerAffinity ? "，不满足亲和部署的必要维度" : ""
-            }}
-          </p>
-          <WorkerSamples
-            :data="data"
-            :workers="item.supply.unassigned"
-            :groups="cohort"
-          />
-        </template>
-      </template>
-      <router-link
-        v-if="!item.other"
-        class="llm-inline"
-        :to="{ path: '/llm', query: { view: 'scheduling', model: item.id } }"
-        >查看此模型的候选资源 <ArrowRight
-      /></router-link>
-    </div>
-  </article>
-  <div v-if="!models.length" class="llm-empty">没有匹配的模型</div>
+    </el-drawer>
+  </section>
 </template>
 <style scoped>
-.access {
-  margin: 0 16px 12px;
-  font-size: 13px;
+.catalog h2 .llm-badge {
+  margin-left: 5px;
 }
-.access summary {
-  cursor: pointer;
-  color: var(--rv-primary);
+.catalog .llm-section {
+  min-height: 50px;
+  padding: 10px 18px;
+  border: 0;
 }
-.access pre {
-  overflow: auto;
-  padding: 12px;
-  background: var(--rv-surface);
-  border: 1px solid var(--rv-border);
-  border-radius: 6px;
+.catalog td:first-child {
+  width: 44%;
 }
-
-.supply-summary {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-.supply-summary,
-.model-detail p {
-  padding: 12px 16px;
-  font-size: 13px;
-  margin: 0;
-}
-.supply td {
-  width: 40%;
-  overflow-wrap: anywhere;
-}
-.supply td:first-child {
-  min-width: 85px;
-}
-.supply :is(td, th):last-child {
-  width: 20%;
-  text-align: right;
-}
-.supply button {
-  overflow-wrap: anywhere;
-  text-align: left;
-}
-.supply svg {
-  width: 12px;
-  vertical-align: middle;
-}
-.model-name strong {
+.catalog td strong,
+.examples strong {
   user-select: all;
 }
-
-@media (max-width: 500px) {
-  .consumer .model-row .llm-text {
-    display: inline;
+.catalog td .llm-badge {
+  margin-left: 8px;
+}
+.policy {
+  color: var(--rv-text-secondary);
+}
+.examples {
+  overflow-wrap: anywhere;
+  font-size: 14px;
+}
+.examples h3 {
+  margin: 24px 0 8px;
+  font-size: 14px;
+}
+.examples pre {
+  white-space: pre-wrap;
+  background: var(--rv-bg);
+  border: 1px solid var(--rv-border);
+  border-radius: 8px;
+  padding: 14px;
+  font-size: 13px;
+  line-height: 1.65;
+  user-select: all;
+}
+.examples small {
+  color: var(--rv-text-secondary);
+}
+@media (max-width: 920px) {
+  .catalog tr {
+    grid-template-columns: auto 1fr;
   }
-  .consumer .model-name {
-    padding-right: 102px;
+  .catalog td:first-child,
+  .catalog td.actions {
+    width: auto;
+    grid-column: 1/-1;
+  }
+  .catalog .policy {
+    font-size: 12px;
+  }
+  .catalog .policy + .policy {
+    padding-left: 10px;
+    border-left: 1px solid var(--rv-border);
+  }
+  .catalog td.actions {
+    text-align: left;
   }
 }
 </style>

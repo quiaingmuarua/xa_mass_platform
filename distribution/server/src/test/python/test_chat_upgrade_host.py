@@ -299,6 +299,49 @@ class ChatUpgradeTest(unittest.TestCase):
         self.assertEqual(bundle.read_json(paths.deployment_json), prior)
 
     @unittest.skipUnless(os.name == "posix", "Release Preview runs on Linux")
+    def test_shared_inventory_cutover_preserves_effective_access(self):
+        paths, args, _ = self.external_fixture()
+        mod.cmd_upgrade(paths, args)
+        prior = bundle.read_json(paths.deployment_json)
+        env = mod.external_files(paths)[4]
+        declaration = json.loads(json.dumps(bundle.RUNTIME_OVERRIDES))
+        mass = declaration["xa"]["mass"]
+        mass["kernel-pacer"] = {"execution-lease-by-group": {"chat-workers": "60s"}}
+        mass["users"]["role-permission-grants-json"] = '{"admin":["chat.use"],"operator":["chat.use"]}'
+        mass["scenarios"]["llm"]["models"].append(
+            {"id": "code", "allowed-user-ids": ["1000"], "coding-only": True})
+        original = "SPRING_APPLICATION_JSON='" + json.dumps(declaration) + "'\n"
+        env.write_text(original)
+        prior["configurationSha256"][str(env)] = mod.sha256_file(env)
+        bundle.write_json(paths.deployment_json, prior)
+        args.tag = "v4.24.0"
+        args.zip = self.root / "next.zip"
+        args.sha256 = _make_runtime_zip(args.zip, "4.24.0")
+        args.llm_config = self.root / "cutover.json"
+        config = dict(channelId="project-rpc-llm-staging", candidateCount=256, providerAffinity=True)
+        for invalid in (dict(candidateCount=True), dict(candidateCount=1001), dict(channelId="foreign"),
+                        dict(channelId="project-rpc-llm-inference"), dict(models=[]), dict(providerAffinity="true")):
+            bundle.write_json(args.llm_config, dict(config, **invalid))
+            with self.assertRaises(ValueError):
+                mod.llm_overlay(paths, prior, args.llm_config)
+        bundle.write_json(args.llm_config, config)
+        args.dry_run = True
+        self.assertEqual(mod.cmd_upgrade(paths, args)["llm"]["candidateCount"], 256)
+        self.assertEqual(env.read_text(), original)
+        args.dry_run = False
+        result = mod.cmd_upgrade(paths, args)
+        updated = json.loads(env.read_text().split("=", 1)[1].strip().strip("'"))["xa"]["mass"]
+        self.assertEqual(updated["users"], mass["users"])
+        self.assertEqual(updated["scenarios"]["llm"], dict(mass["scenarios"]["llm"],
+                         **{"candidate-count": 256, "channel-id": config["channelId"]}))
+        dimensions = updated["worker-assembly"]["target-pools"]["pools"]["chat-model-target"]["dimensions"]
+        self.assertEqual([d["property-key"] for d in dimensions], ["chat.models", "llm.hostKey", "llm.providerId"])
+        args.backup_dir = Path(result["backupDirectory"])
+        mod.cmd_rollback(paths, args)
+        self.assertEqual(env.read_text(), original)
+        self.assertEqual(bundle.read_json(paths.deployment_json), prior)
+
+    @unittest.skipUnless(os.name == "posix", "Release Preview runs on Linux")
     def test_external_dry_run_guards_and_restore_after_activation(self):
         paths, args, old = self.external_fixture()
         args.dry_run = True

@@ -88,6 +88,8 @@ GitHub CI 负责构建与 proof，主机消费已发布制品，不构建源码�
 | 入口 renderer | `deployment.json` 最近一次入口变更的 Release／commit／SHA、生成配置指纹 | 单独更新 renderer 不应把 Runtime 重标为其版本 |
 
 按实际已生效记录选择 renderer；不要从旧安装目录或历史排查段落推定当前版本。
+从 4.23 扩大共享候选库存，按 [4.24 切换约定](../../../distribution/server/RELEASE-4.24.md#upgrade-from-423) 更换本部署的推理 Channel，保留原停泊 Task、模型权限、接入凭据和 Worker 身份。
+
 从 4.22 升级请按 [4.23 迁移约定](../../../distribution/server/RELEASE-4.23.md#upgrade-from-422) 使用共享候选目标，保留已核验的 4.22 Host。
 
 从 4.21 迁移到 Messages 并接入额外受信 Host 时，按 [4.22 升级约定](../../../distribution/server/RELEASE-4.22.md#upgrade-from-421) 同步迁移 Runtime 声明和资源机私有配置。原有外置 Basic Host 与 Runtime 的双机升级见 [4.21 升级约定](../../../distribution/server/RELEASE-4.21.md#existing-external-basic-deployment)。首次从同机模型迁到外置 Host 的历史过程见 [4.20 升级约定](../../../distribution/server/RELEASE-4.20.md#release-preview-upgrade-from-418)。
