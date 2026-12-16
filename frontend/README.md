@@ -409,10 +409,11 @@ late preparation/call responses stay attached to their original operation.
 **Scenarios → XA LLM** opens `/llm` with the existing Console identity and
 requires `chat.use` and Project `chat`. The [application](../xa-llm/README.md#console-workspace)
 owns the horizontal navigation and all four views. The default resource view
-offers the model catalog and links to Playground. Only users with additional
-`runtime.view` see Worker observations and the scheduling and configuration
-tabs. Restricted deep links return consumers to the catalog without loading
-management data. The Console owns routing, login and logout.
+shows consumers their model catalog and permitted Playground links. Users with
+`runtime.view` start with the observed Host and Provider groups and can switch
+to the model catalog, scheduling and configuration views. Restricted deep links
+return consumers to the catalog without loading management data. The Console
+owns routing, login and logout.
 
 ## Chat conversations
 

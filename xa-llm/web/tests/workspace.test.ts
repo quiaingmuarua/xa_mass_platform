@@ -12,7 +12,6 @@ import {
   createObservations,
   modelBuckets,
   observationSource,
-  declaredSources,
   resourceGroups,
   type Configuration
 } from "@/llm/shared/observations";
@@ -154,21 +153,50 @@ const pool: WorkerPoolObserveResponse = {
   bucketsTruncated: false,
   samplesTruncated: true
 };
-function source() {
+function replicaRow(
+  hostKey: string,
+  providerId: string,
+  ordinal: string,
+  capabilities: string[]
+): WorkerView {
+  return {
+    ...rows[0],
+    workerId: [hostKey, providerId, ordinal].join("-"),
+    workerProperties: {
+      "llm.hostKey": hostKey,
+      "llm.providerId": providerId,
+      "llm.replica": ordinal,
+      "chat.models": JSON.stringify(capabilities)
+    }
+  };
+}
+const seven = [
+  ...["3", "2", "1"].map((n) => replicaRow("host-a", "p1", n, ["small", "large"])),
+  ...["2", "1"].flatMap((n) => [
+    replicaRow("host-a", "p2", n, ["small"]),
+    replicaRow("host-b", "p1", n, ["small"])
+  ])
+];
+function source(workers: WorkerView[] = rows) {
   return {
     configuration: vi.fn(async () => config),
-    preview: vi.fn(async () => sample),
+    preview: vi.fn(async () => ({
+      ...sample,
+      workers,
+      returnedCount: workers.length,
+      sampledCount: workers.length
+    })),
     bindings: vi.fn(async () => bindings),
     pool: vi.fn(async () => pool),
     network: vi.fn(async () =>
-      rows.map((row, i) => ({
+      workers.map((row, i) => ({
         ...row,
         state: i < 3 ? ("connected" as const) : ("unknown" as const),
         readAt: now
       }))
     ),
     scheduling: vi.fn(async () =>
-      rows.map((row, i) => ({
+      workers.map((row, i) => ({
         ...row,
         state: i < 3 ? ("hot-score-overdue" as const) : ("recovery" as const),
         readAt: now
@@ -188,12 +216,13 @@ describe("XA LLM model observations", () => {
       }
     ];
     const result = resourceGroups(models, [...rows, ...extra]);
-    expect(result.groups.get("small")).toHaveLength(4);
-    expect(result.groups.get("large")).toHaveLength(2);
-    expect(result.other).toEqual(extra);
-    expect(
-      resourceGroups(["preview-chat"], rows).groups.get("preview-chat")
-    ).toHaveLength(0);
+    expect(result.byModel.get("small")?.workers).toHaveLength(4);
+    expect(result.byModel.get("large")?.workers).toHaveLength(2);
+    expect(result.unassigned).toEqual([...rows, ...extra]);
+    expect([...result.unknownModels]).toEqual(["retired"]);
+    expect(resourceGroups(["preview-chat"], rows).byModel.has("preview-chat")).toBe(
+      false
+    );
   });
   it("preserves full model IDs and flags conflicting source coordinates without merging IDs", () => {
     const worker = (id: string, model: string) => ({
@@ -209,15 +238,49 @@ describe("XA LLM model observations", () => {
     const full = "google/models/gemini-flash-lite-latest";
     const a = worker("first", full),
       b = worker("second", "bad//id");
-    const groups = declaredSources([a, b, a, rows[1]]);
-    expect(groups).toHaveLength(2);
-    expect(groups[0].rows.map((r) => r.workerId)).toEqual(["first", "second"]);
-    expect(groups[0].conflict).toBe(true);
-    expect([...groups[0].models]).toEqual([full]);
-    expect(groups[1].host).toBe("来源未知");
+    const groups = resourceGroups([full], [a, b, a, rows[1]]);
+    const provider = groups.hosts[0].providers[0];
+    expect(provider.workers.map((r) => r.workerId)).toEqual(["first", "second"]);
+    expect(provider.replicaConflict).toBe(true);
+    expect(provider.inconsistentModels).toBe(true);
+    expect([...provider.models]).toEqual([full]);
+    expect(groups.unassigned).toEqual([rows[1]]);
+    expect(groups.byModel.get(full)?.providers.get(provider)).toBe(1);
     for (const bad of ["a/", "/a", "a/../b", "./b", "a?b", "a#b", "a".repeat(129)]) {
-      expect(resourceGroups([bad], [worker("id", bad)]).other).toHaveLength(1);
+      expect(resourceGroups([bad], [worker("id", bad)]).byModel.size).toBe(0);
     }
+  });
+  it("indexes model membership once and scopes identical provider IDs to each host", () => {
+    const groups = resourceGroups(models, [...seven].reverse().concat(seven[1]));
+    expect(groups.unique).toHaveLength(7);
+    expect(groups.hosts.map((h) => h.providers.length)).toEqual([2, 1]);
+    expect(groups.providerCount).toBe(3);
+    const small = groups.byModel.get("small")!;
+    expect(small.workers).toHaveLength(7);
+    expect(small.shared).toBe(3);
+    expect([...small.providers.values()]).toEqual([3, 2, 2]);
+    expect([...small.providers.keys()].map((p) => [p.hostKey, p.providerId])).toEqual([
+      ["host-a", "p1"],
+      ["host-a", "p2"],
+      ["host-b", "p1"]
+    ]);
+    expect(groups.byModel.get("large")?.workers).toHaveLength(3);
+    expect(groups.byModel.get("large")?.providers.size).toBe(1);
+  });
+  it("orders replicas numerically and keeps incomplete declarations visible", () => {
+    const rows = [
+      replicaRow("A", "p", "10", ["a", "b"]),
+      replicaRow("A", "p", "2", ["b", "a"]),
+      replicaRow("A", "p", "", ["a", "b"]),
+      replicaRow("", "p", "1", ["a"]),
+      replicaRow("A", "", "1", ["a"])
+    ];
+    const groups = resourceGroups(["a", "b"], rows);
+    const p = groups.hosts[0].providers[0];
+    expect(p.workers).toEqual([rows[1], rows[0], rows[2]]);
+    expect(p.inconsistentModels).toBe(false);
+    expect(groups.unassigned).toEqual(rows.slice(3));
+    expect(groups.byModel.get("a")?.unassigned).toEqual(rows.slice(3));
   });
   it("counts shared Workers once globally and includes all matching buckets", () => {
     const shared = {
@@ -226,8 +289,8 @@ describe("XA LLM model observations", () => {
     };
     const result = resourceGroups(models, [shared, shared]);
     expect(result.unique).toHaveLength(1);
-    expect(result.groups.get("small")).toEqual([shared]);
-    expect(result.groups.get("large")).toEqual([shared]);
+    expect(result.byModel.get("small")?.workers).toEqual([shared]);
+    expect(result.byModel.get("large")?.workers).toEqual([shared]);
     const overlapping = {
       ...pool,
       buckets: [
@@ -349,19 +412,18 @@ async function mount(
 }
 it("serves four independent tabs, keeps duplicate candidates and reads configuration lazily", async () => {
   const { host, api, router } = await mount("");
-  await vi.waitFor(() => expect(host.textContent).toContain("Connected"));
+  await vi.waitFor(() => expect(host.textContent).toContain("无法归属的样本"));
   expect(host.querySelectorAll("nav a")).toHaveLength(4);
-  expect(host.querySelectorAll(".model-detail tbody tr")).toHaveLength(4);
+  expect(host.querySelector(".worker-samples")).toBeNull();
+  host.querySelector<HTMLButtonElement>(".host-title")!.click();
+  await nextTick();
+  expect(host.querySelectorAll(".worker-samples tbody tr")).toHaveLength(6);
+  expect(host.textContent).toContain("Connected");
   expect(host.textContent).toContain("Unknown");
   expect(host.textContent).toContain("Recovery");
-  expect(api.pool).not.toHaveBeenCalled();
-  const sourceButton = host.querySelectorAll<HTMLButtonElement>(
-    ".resource-toggle button"
-  )[1]!;
-  sourceButton.click();
+  host.querySelectorAll<HTMLButtonElement>(".resource-toggle button")[1].click();
   await nextTick();
-  expect(host.textContent).toContain("来源未知");
-  expect(host.querySelectorAll(".source-group tbody tr")).toHaveLength(6);
+  expect(host.querySelectorAll(".model-detail tbody tr")).toHaveLength(4);
   expect(api.pool).not.toHaveBeenCalled();
   await router.push("/llm?view=scheduling");
   await vi.waitFor(() => expect(host.textContent).toContain("opaque"));
@@ -378,6 +440,63 @@ it("serves four independent tabs, keeps duplicate candidates and reads configura
   }
   expect(api.preview).toHaveBeenCalledTimes(2);
   expect(host.textContent).toContain("chat.model");
+});
+it("navigates both directions and filters locally without extra reads", async () => {
+  const { host, api } = await mount("", true, source(seven));
+  await vi.waitFor(() => expect(host.querySelectorAll(".provider")).toHaveLength(3));
+  expect(
+    Array.from(host.querySelectorAll(".llm-metrics strong"), (node) => node.textContent)
+  ).toEqual(["2", "3", "7", "3"]);
+  expect(host.querySelectorAll(".host-title")).toHaveLength(2);
+  expect(host.querySelector(".worker-samples")).toBeNull();
+  const search = host.querySelector<HTMLInputElement>("input[type=search]")!;
+  for (const q of ["HOST-B", "p2", "large"]) {
+    search.value = q;
+    search.dispatchEvent(new Event("input"));
+    await nextTick();
+    expect(host.querySelectorAll(".provider")).toHaveLength(1);
+  }
+  host.querySelector<HTMLButtonElement>(".models button")!.click();
+  await nextTick();
+  expect(host.querySelectorAll(".supply tbody tr")).toHaveLength(3);
+  expect(host.textContent).toContain("3 个 Worker 还支持其他模型");
+  host.querySelectorAll<HTMLButtonElement>(".supply button")[2].click();
+  await nextTick();
+  expect(host.querySelectorAll(".worker-samples tbody tr")).toHaveLength(2);
+  expect(host.querySelector(".worker-samples")?.textContent).toContain("host-b-p1-1");
+  for (const read of [api.configuration, api.preview, api.network, api.scheduling])
+    expect(read).toHaveBeenCalledTimes(1);
+  expect(api.pool).not.toHaveBeenCalled();
+});
+it("distinguishes missing, partial and inconsistent supply from access", async () => {
+  const workers = [
+    seven[0],
+    { ...replicaRow("host-a", "p1", "3", ["retired"]), workerId: "other" }
+  ];
+  const api = source(workers);
+  api.preview.mockResolvedValueOnce({
+    ...sample,
+    workers,
+    sampleLimit: 3,
+    sampledCount: 3,
+    returnedCount: 2,
+    unreadableCount: 1
+  });
+  api.scheduling.mockRejectedValueOnce(new Error());
+  const { host } = await mount("", true, api);
+  await vi.waitFor(() => expect(host.textContent).toContain("调度暂时不可用"));
+  for (const s of [
+    "已达采样上限",
+    "1 条记录不可读",
+    "未准入",
+    "副本坐标冲突",
+    "模型声明不一致"
+  ])
+    expect(host.textContent).toContain(s);
+  expect(host.querySelector('[data-label="恢复中"]')?.textContent).toBe("—");
+  host.querySelector<HTMLButtonElement>(".expand")!.click();
+  await nextTick();
+  expect(host.querySelectorAll(".worker-samples tbody tr")).toHaveLength(2);
 });
 it("makes a missing network response different from zero connected Workers", async () => {
   const api = source();
@@ -399,6 +518,10 @@ it("makes a missing network response different from zero connected Workers", asy
   host.querySelector<HTMLButtonElement>(".llm-heading button")!.click();
   await vi.waitFor(() => expect(host.textContent).toContain("未返回可读"));
   expect(api.network).toHaveBeenCalledTimes(2);
+  host.querySelectorAll<HTMLButtonElement>(".resource-toggle button")[1].click();
+  await nextTick();
+  expect(host.textContent).toContain("本次样本中没有对应");
+  expect(host.textContent).toContain("未观测到供给");
   expect(host.querySelectorAll(".primary-action")).toHaveLength(2);
 });
 it("limits consumers to catalog and Chat, retaining a live stream and draft while switching tabs", async () => {
@@ -419,6 +542,7 @@ it("limits consumers to catalog and Chat, retaining a live stream and draft whil
   );
   expect(router.currentRoute.value.fullPath).toBe("/llm");
   expect(host.querySelectorAll("nav a")).toHaveLength(2);
+  expect(host.querySelector(".resource-toggle, .llm-metrics, .provider")).toBeNull();
   session.current.value.draft = "测试";
   host.querySelectorAll<HTMLButtonElement>(".primary-action")[1].click();
   await vi.waitFor(() => expect(router.currentRoute.value.query.view).toBe("chat"));

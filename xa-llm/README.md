@@ -232,9 +232,19 @@ image is needed for a standalone HTTPS deployment.
 
 Open `/llm`. Model resources, scheduling and read-only configuration share
 `GET /api/v1/llm/catalog` and `GET /api/v1/llm/configuration`. Configuration and
-existing Runtime observation APIs require `runtime.view`. A declared model may have
-no connected Workers. The UI groups bounded samples by membership in `chat.models` and keeps
-unmapped Workers separate. A connection or refill target alone cannot prove free capacity.
+existing Runtime observation APIs require `runtime.view`. These users start with
+Workers grouped by reported Host and Provider. Expand a Provider for replica
+coordinates, Worker links and separately timed network and scheduling states.
+Select a model to see which Providers and how many of their Workers declare it.
+Follow the Provider link back to its replicas. Filtering and navigation use the
+same sample. Refresh replaces it.
+
+The view samples up to 100 Workers. It counts unique Worker IDs once overall
+and once per declared model. A multi-model Worker shares its slot across those
+models. Missing coordinates, conflicting ordinals and inconsistent capabilities
+remain visible. A declaration conveys no ownership or access rights. The sample
+cannot enumerate empty Hosts or unregistered Providers, reveal configured
+parallelism or establish spare capacity, upstream health or subscription limits.
 Ordinary consumers can read the model list and open the Playground at
 `/llm?view=chat` (also linked from `/chat`). No observation creates the RPC Task.
 

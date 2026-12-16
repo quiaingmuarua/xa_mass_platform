@@ -1,94 +1,93 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, nextTick, ref, shallowRef, watch } from "vue";
 import {
-  ArrowDown,
-  ArrowRight,
   Box,
-  ChatLineRound,
   Connection,
+  Cpu,
   Link,
-  Refresh,
+  Monitor,
+  Search,
   Warning
 } from "@element-plus/icons-vue";
 import type { ChatCatalog } from "../chat/source";
-import type { WorkerView } from "@/runtime-viewer/types";
 import {
   bindingsRoute,
-  declaredSources,
+  observedCount,
   resourceGroups,
-  workerModels,
   workerRoute,
-  type Observation
+  type Observation,
+  type ProviderView
 } from "../shared/observations";
-import WorkerState from "../shared/WorkerState.vue";
+import ProviderGroups from "./ProviderGroups.vue";
+import ModelCatalog from "./ModelCatalog.vue";
 
 const props = defineProps<{ catalog: ChatCatalog; data?: Observation }>();
 defineEmits<{ use: [model: string] }>();
-const open = ref<string | null>(props.catalog.defaultModel);
-const base = window.location.origin + "/api/v1/llm";
 const sample = computed(() => props.data?.sample);
 const group = computed(() => props.data?.config?.workerGroupId);
 const declared = computed(
   () => props.data?.config?.models.map((m) => m.modelId) ?? props.catalog.models
 );
-const cohort = computed(() =>
-  props.data?.config && sample.value
-    ? resourceGroups(
-        declared.value,
-        sample.value.workers,
-        props.data.config.providerAffinity
-      )
-    : undefined
+const cohort = computed(
+  () => sample.value && resourceGroups(declared.value, sample.value.workers)
 );
-const count = (rows: WorkerView[] | undefined, axis: "network" | "scheduling") => {
-  const source = props.data?.[axis];
-  if (!rows || !source) return undefined;
-  return rows.filter(
-    (r) =>
-      source.get(r.workerId)?.state === (axis === "network" ? "connected" : "recovery")
-  ).length;
-};
-const bySource = ref(false);
-const sources = computed(() => declaredSources(cohort.value?.unique ?? []));
-const connected = computed(() => count(cohort.value?.unique, "network"));
-const recovery = computed(() => count(cohort.value?.unique, "scheduling"));
-const groups = computed(() => {
-  const models = declared.value.map((id) => ({
-    id,
-    rows: cohort.value?.groups.get(id),
-    other: false
-  }));
-  if (cohort.value?.other.length)
-    models.push({ id: "", rows: cohort.value.other, other: true });
-  return models;
-});
-function label(row: WorkerView, key: string) {
-  const value = row.workerProperties[key];
-  return typeof value === "string" && value ? value : "—";
+const connected = computed(
+  () =>
+    props.data &&
+    cohort.value &&
+    observedCount(props.data, cohort.value.unique, "network")
+);
+const resources = ref(!!props.data);
+const open = ref<string | null>(props.catalog.defaultModel);
+const selected = shallowRef<ProviderView>();
+watch(sample, () => (selected.value = undefined));
+const panel = ref<HTMLElement>();
+const search = ref("");
+const filter = computed(() => search.value.trim().toLowerCase());
+function showProvider(provider: ProviderView) {
+  selected.value = provider;
+  search.value = "";
+  resources.value = true;
+}
+async function showModel(id: string) {
+  open.value = id;
+  search.value = "";
+  resources.value = false;
+  await nextTick();
+  panel.value
+    ?.querySelector<HTMLButtonElement>('.llm-toggle[aria-expanded="true"]')
+    ?.focus();
 }
 </script>
 
 <template>
-  <section v-if="data" class="llm-metrics llm-panel" aria-label="模型资源概览">
+  <section
+    v-if="data"
+    class="llm-metrics llm-panel resource-metrics"
+    aria-label="模型资源概览"
+  >
+    <div>
+      <i><Monitor /></i
+      ><span
+        >观测 Host<strong>{{ cohort?.hosts.length ?? "—" }}</strong></span
+      >
+    </div>
     <div>
       <i><Box /></i
       ><span
-        >已配置模型<strong>{{ declared.length }}</strong></span
+        >观测 Provider<strong>{{ cohort?.providerCount ?? "—" }}</strong></span
+      >
+    </div>
+    <div>
+      <i><Cpu /></i
+      ><span
+        >Worker 样本<strong>{{ cohort?.unique.length ?? "—" }}</strong></span
       >
     </div>
     <div>
       <i class="mint"><Connection /></i
       ><span
-        >样本已连接<strong
-          >{{ connected ?? "—"
-          }}<small v-if="sample"> / {{ cohort?.unique.length ?? "—" }}</small></strong
-        ></span
-      >
-    </div>
-    <div>
-      <i class="amber"><Refresh /></i
-      ><span
-        >样本恢复中<strong>{{ recovery ?? "—" }}</strong></span
+        >样本已连接<strong>{{ connected ?? "—" }}</strong></span
       >
     </div>
   </section>
@@ -110,262 +109,85 @@ function label(row: WorkerView, key: string) {
     >
   </div>
   <section
+    ref="panel"
     class="llm-panel llm-models"
     :class="{ consumer: !data }"
-    aria-label="模型目录"
+    aria-label="模型资源"
   >
-    <div v-if="data" class="resource-toggle" role="group" aria-label="资源视角">
-      <button type="button" :aria-pressed="!bySource" @click="bySource = false">
-        按模型
-      </button>
-      <button type="button" :aria-pressed="bySource" @click="bySource = true">
-        按 Host / Provider
-      </button>
+    <div v-if="data" class="resource-tools">
+      <div class="resource-toggle" role="group" aria-label="资源视角">
+        <button
+          type="button"
+          :aria-pressed="resources"
+          @click="
+            resources = true;
+            selected = undefined;
+          "
+        >
+          按资源
+        </button>
+        <button type="button" :aria-pressed="!resources" @click="resources = false">
+          按模型
+        </button>
+      </div>
+      <label class="filter"
+        ><Search /><input
+          v-model="search"
+          type="search"
+          aria-label="筛选资源"
+          placeholder="搜索 Host、Provider 或模型"
+          autocomplete="off"
+      /></label>
     </div>
-    <template v-if="data && bySource">
-      <p class="llm-foot">
-        来源由 Worker 声明，同名分组不代表相同所有者。样本按 Worker ID
-        去重，不能据此推算上游额度。<span
-          v-if="sample && sample.sampledCount >= sample.sampleLimit"
-          >已达采样上限。</span
-        >
-      </p>
-      <div v-if="!sources.length" class="llm-empty">
-        {{ data.loading ? "正在读取资源…" : "本次未观测到 Worker" }}
+    <div
+      v-if="
+        sample && (sample.sampledCount >= sample.sampleLimit || sample.unreadableCount)
+      "
+      class="sample-warning"
+      role="status"
+    >
+      <span v-if="sample.sampledCount >= sample.sampleLimit"
+        >已达采样上限，仅显示部分观测。</span
+      >
+      <span v-if="sample.unreadableCount"
+        >{{ sample.unreadableCount }} 条记录不可读。</span
+      >
+    </div>
+    <template v-if="data && resources">
+      <ProviderGroups
+        v-if="cohort"
+        :key="sample?.generatedAt"
+        :groups="cohort"
+        :filter="filter"
+        :data="data"
+        :selected="selected"
+        @model="showModel"
+      />
+      <div v-else class="llm-empty">
+        {{
+          data.loading
+            ? "正在读取资源…"
+            : "Worker 样本暂时不可用，请切换到按模型查看目录。"
+        }}
       </div>
-      <details v-for="item in sources" :key="item.key" class="source-group">
-        <summary>
-          <span
-            ><strong>{{ item.host }}</strong>
-            <code v-if="item.provider">/ {{ item.provider }}</code>
-            <span v-if="item.conflict" class="llm-badge warning">副本坐标冲突</span>
-            <small>{{ [...item.models].join(" · ") || "模型声明未知" }}</small></span
-          >
-          <span
-            >样本 <b>{{ item.rows.length }}</b></span
-          >
-          <span
-            >已连接 <b>{{ count(item.rows, "network") ?? "—" }}</b></span
-          >
-          <span
-            >恢复中 <b>{{ count(item.rows, "scheduling") ?? "—" }}</b></span
-          >
-        </summary>
-        <div class="llm-scroll">
-          <table class="llm-table">
-            <thead>
-              <tr>
-                <th>副本</th>
-                <th>Worker ID / 模型</th>
-                <th>Adapter Network</th>
-                <th>Kernel Scheduling</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="row in item.rows" :key="row.workerId">
-                <td>
-                  {{ item.provider ? label(row, "llm.replica") : "—" }}
-                  <span
-                    v-if="(item.replicas.get(label(row, 'llm.replica')) ?? 0) > 1"
-                    class="llm-badge warning"
-                    >冲突</span
-                  >
-                </td>
-                <td>
-                  <router-link
-                    class="llm-id"
-                    :to="workerRoute(row.workerGroupId, row.workerId)"
-                    >{{ row.workerId }}</router-link
-                  >
-                  <small>{{
-                    workerModels(row).join("、") || "声明缺失或格式无效"
-                  }}</small>
-                </td>
-                <td>
-                  <WorkerState :worker-id="row.workerId" :data="data" axis="network" />
-                </td>
-                <td>
-                  <WorkerState
-                    :worker-id="row.workerId"
-                    :data="data"
-                    axis="scheduling"
-                  />
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </details>
     </template>
-    <template v-else>
-      <p v-if="data" class="llm-foot">
-        同一 Worker 可支持多个模型，各组样本数不能相加。<span
-          v-if="sample && sample.sampledCount >= sample.sampleLimit"
-          >已达采样上限，仅显示部分观测。</span
-        >
-      </p>
-      <div class="model-grid llm-columns">
-        <span>模型</span>
-        <template v-if="data"
-          ><span>Worker 样本</span><span>已连接</span><span>恢复中</span></template
-        >
-        <span>操作</span>
-      </div>
-      <article v-for="item in groups" :key="item.id">
-        <div class="model-grid model-row">
-          <div class="model-name">
-            <button
-              v-if="data"
-              class="llm-toggle"
-              :aria-expanded="open === item.id"
-              :aria-label="
-                (open === item.id ? '收起' : '展开') + (item.id || '其他声明')
-              "
-              @click="open = open === item.id ? null : item.id"
-            >
-              <component :is="open === item.id ? ArrowDown : ArrowRight" />
-            </button>
-            <div>
-              <strong>{{ item.id || "未准入或异常声明" }}</strong>
-              <span
-                v-if="!item.other"
-                class="llm-badge"
-                :class="catalog.models.includes(item.id) ? 'info' : 'warning'"
-              >
-                {{
-                  !catalog.models.includes(item.id)
-                    ? "未授权"
-                    : catalog.playgroundModels.includes(item.id)
-                      ? "可使用"
-                      : "仅编码客户端"
-                }}
-              </span>
-              <span v-if="item.id === catalog.defaultModel" class="llm-badge primary"
-                >默认</span
-              >
-            </div>
-          </div>
-          <template v-if="data">
-            <span class="model-stat" data-label="样本">{{
-              item.rows?.length ?? "—"
-            }}</span>
-            <span class="model-stat" data-label="已连接">
-              <b v-if="count(item.rows, 'network')" class="llm-dot"></b
-              >{{ count(item.rows, "network") ?? "—" }}
-            </span>
-            <span class="model-stat" data-label="恢复中">{{
-              count(item.rows, "scheduling") ?? "—"
-            }}</span>
-          </template>
-          <div class="llm-tools">
-            <button
-              class="llm-text"
-              :aria-expanded="open === item.id"
-              @click="open = open === item.id ? null : item.id"
-            >
-              {{ open === item.id ? "收起" : "详情" }}
-            </button>
-            <button
-              v-if="catalog.playgroundModels.includes(item.id)"
-              class="llm-button primary-action"
-              @click="$emit('use', item.id)"
-            >
-              <ChatLineRound />使用
-            </button>
-          </div>
-        </div>
-        <details
-          v-if="catalog.models.includes(item.id) && open === item.id"
-          class="access"
-        >
-          <summary>接入示例 · Anthropic SDK / Claude Code</summary>
-          <pre>
-export ANTHROPIC_BASE_URL="{{ base }}"
-export ANTHROPIC_AUTH_TOKEN="$XA_MASS_API_KEY"
-export ANTHROPIC_MODEL="{{ item.id }}"
-claude</pre
-          >
-          <pre v-if="catalog.playgroundModels.includes(item.id)">
-import anthropic, os
-client = anthropic.Anthropic(base_url=os.environ["ANTHROPIC_BASE_URL"],
-    auth_token=os.environ["ANTHROPIC_AUTH_TOKEN"])
-reply = client.messages.create(model="{{ item.id }}", max_tokens=128,
-    messages=[{"role": "user", "content": "你好"}])
-print(reply.content)</pre
-          >
-          <small
-            >仅使用获授权的消费密钥。Claude Code
-            需要上游支持工具调用并允许该客户端使用。</small
-          >
-        </details>
-        <div v-if="data && open === item.id" class="model-detail">
-          <div v-if="!item.rows?.length" class="llm-empty">
-            {{
-              !item.rows
-                ? data.loading
-                  ? "正在读取资源…"
-                  : "资源未观测"
-                : "本次样本中没有对应的 Worker"
-            }}
-          </div>
-          <div v-else class="llm-scroll">
-            <table class="llm-table">
-              <thead>
-                <tr>
-                  <th>注册键 / Worker ID</th>
-                  <th>Endpoint Manager</th>
-                  <th>Adapter Network</th>
-                  <th>Kernel Scheduling</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr v-for="row in item.rows" :key="row.workerId">
-                  <td>
-                    <code>{{ label(row, "clientWorkerKey") }}</code>
-                    <router-link
-                      class="llm-id"
-                      :to="workerRoute(row.workerGroupId, row.workerId)"
-                      >{{ row.workerId }}</router-link
-                    >
-                    <small
-                      >支持模型 ·
-                      {{ workerModels(row).join("、") || "声明缺失或格式无效" }}</small
-                    >
-                  </td>
-                  <td>{{ row.endpointManagerId }}</td>
-                  <td>
-                    <WorkerState
-                      :worker-id="row.workerId"
-                      :data="data"
-                      axis="network"
-                    />
-                  </td>
-                  <td>
-                    <WorkerState
-                      :worker-id="row.workerId"
-                      :data="data"
-                      axis="scheduling"
-                    />
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-          <router-link
-            v-if="item.id"
-            class="llm-inline"
-            :to="{ path: '/llm', query: { view: 'scheduling', model: item.id } }"
-            >查看此模型的候选资源 <ArrowRight
-          /></router-link>
-        </div>
-      </article>
-    </template>
+    <ModelCatalog
+      v-else
+      v-model:open="open"
+      :data="data"
+      :catalog="catalog"
+      :declared="declared"
+      :filter="filter"
+      :cohort="cohort"
+      @provider="showProvider"
+      @use="$emit('use', $event)"
+    />
     <footer v-if="data" class="llm-foot">
       <span v-if="sample"
         >本次采样 {{ sample.sampledCount }} 条，返回
         {{ sample.returnedCount }} 条，不可读 {{ sample.unreadableCount }} 条。上限
-        {{ sample.sampleLimit }}，按 Worker ID
-        去重，模型分组可重叠，连接数不代表空闲槽位。</span
+        {{ sample.sampleLimit }}，按 Worker ID 去重。Host 与 Provider
+        来自副本声明，模型共享容量，连接数不代表空闲槽位。</span
       >
       <div v-if="group" class="llm-tools">
         <router-link :to="workerRoute(group)"><Link />Worker Runtime</router-link>
@@ -376,26 +198,77 @@ print(reply.content)</pre
 </template>
 
 <style scoped>
-.access {
-  margin: 0 16px 12px;
+.resource-tools,
+.filter {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.resource-tools {
+  justify-content: space-between;
+  padding: 14px 18px;
+}
+.filter {
+  flex-wrap: nowrap;
+  gap: 8px;
+  padding: 0 10px;
+  max-width: 100%;
+  background: var(--rv-surface);
+  border: 1px solid var(--rv-border-strong);
+  border-radius: 8px;
+  color: var(--rv-text-secondary);
+}
+.filter:focus-within {
+  border-color: var(--rv-primary);
+}
+.filter svg {
+  width: 16px;
+  height: 16px;
+}
+.filter input {
+  min-width: 0;
+  flex: 1;
+  width: 225px;
+  height: 34px;
+  color: var(--rv-text);
+  background: transparent;
+  outline: none;
+  border: none;
+  font: inherit;
   font-size: 13px;
 }
-.access summary {
-  cursor: pointer;
-  color: var(--rv-primary);
+.sample-warning {
+  padding: 12px 16px;
+  font-size: 13px;
+  margin: 0;
+  background: var(--rv-warning-soft);
 }
-.access pre {
-  overflow: auto;
-  padding: 12px;
-  background: var(--rv-surface);
-  border: 1px solid var(--rv-border);
-  border-radius: 6px;
+.llm .resource-metrics {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+@media (max-width: 1050px) {
+  .resource-metrics > div {
+    gap: 8px;
+    padding-inline: 14px;
+  }
+}
+@media (max-width: 600px) {
+  .llm .resource-metrics {
+    grid-template-columns: 1fr 1fr;
+    row-gap: 16px;
+  }
+  .resource-metrics > div:nth-child(3) {
+    border-left: 0;
+  }
+  .filter {
+    width: 100%;
+  }
 }
 .resource-toggle {
   display: inline-flex;
   gap: 3px;
   padding: 3px;
-  margin: 14px 16px 0;
   background: var(--rv-bg);
   border-radius: 8px;
   border: 1px solid var(--rv-border);
@@ -414,52 +287,5 @@ print(reply.content)</pre
   color: var(--rv-primary);
   font-weight: 600;
   box-shadow: 0 1px 3px #0001;
-}
-.source-group {
-  border-top: 1px solid var(--rv-border);
-}
-.source-group summary {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) repeat(3, auto);
-  align-items: center;
-  gap: 16px;
-  cursor: pointer;
-  padding: 15px;
-  font-size: 13px;
-}
-.source-group summary:before {
-  content: "▸";
-  color: var(--rv-text-secondary);
-}
-.source-group[open] summary:before {
-  content: "▾";
-}
-.source-group summary:hover {
-  background: var(--rv-bg);
-}
-.source-group summary span {
-  overflow-wrap: anywhere;
-}
-.source-group small {
-  display: block;
-  margin-top: 5px;
-  color: var(--rv-text-secondary);
-  overflow-wrap: anywhere;
-}
-.source-group summary b {
-  font-variant-numeric: tabular-nums;
-}
-@media (max-width: 800px) {
-  .source-group summary {
-    grid-template-columns: repeat(3, 1fr);
-    gap: 8px;
-  }
-  .source-group summary span:first-child {
-    grid-column: 2/-1;
-  }
-  .source-group summary:before {
-    grid-column: 1;
-    grid-row: 1;
-  }
 }
 </style>
