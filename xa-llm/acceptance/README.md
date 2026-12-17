@@ -246,6 +246,16 @@ Record actual five-second outcomes even when generation ends incomplete.
 Read each record against its own commit and topology. A later pass does not
 clear earlier pending cases or establish a new deployment of main.
 
+The [2026-12-17 v4.26.0 cutover](observations/2026-12-17-v4.26.0-staging/summary.json)
+retained the two v4.24 Host processes, Qwen containers and all 206 verified
+Worker identities. Chromium exercised both sites and the original Playground
+message ID in personal Usage. Four SDK calls and one Playground call matched
+five Runtime receipts. The browser could not reread the raw SSE body. The
+[standing fleet canary](https://github.com/quiaingmuarua/xa_mass_platform/actions/runs/50067340021)
+verified RPC and Batch Checks. Member creation stayed disabled. From activation
+until the baseline PR merged, scheduled runs could still report 4.25 as their
+expected deployment. Check the actual installation independently.
+
 The [2026-12-17 v4.25.0 cutover](observations/2026-12-17-v4.25.0-staging/summary.json)
 updated only the Runtime. Both v4.24 Hosts kept their processes, images and
 206 verified channels. Both Qwen streams had matching Runtime receipts.
@@ -833,7 +843,7 @@ the [capacity experiment](capacity/README.md) for concurrent load.
   contract. knownSavingsCny prices observed reads against equivalent uncached input.
 - The isolated run checks capabilities, the two Worker identities, Redis witness
   and Runtime verified log records. Public runs compare response headers with
-  the [current deployment](observations/2026-12-17-v4.25.0-staging/summary.json)
+  the [current deployment](observations/2026-12-17-v4.26.0-staging/summary.json)
   and its [retained Worker identities](observations/2026-12-16-v4.24.0-staging/summary.json).
   Each Provider lists SHA-256 identities in one-based replica order, covering
   200 Flash channels and the three Qwen channels available to llmci. The public

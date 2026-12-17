@@ -46,6 +46,12 @@ Status: current capability guide with explicitly dated evidence.
 
 ## XA LLM 的执行与评估
 
+2026-12-17 的 [4.26 公网验收](../../xa-llm/acceptance/README.md#public-deployment-evidence)
+覆盖独立工作台、个人用量和 Server Streaming。两台 4.24 Host 保持运行，206 个通道身份一致。
+双 Qwen 的 4 次官方 SDK 调用和 1 次 Playground 调用均关联到本人用量和执行回执，
+其中一次追问复用了原 Provider。成员开通保持关闭，未新增付费模型验收。
+接管时按[现场记录](operations/deploy.md#release-preview)核对实际安装和操作状态。
+
 2026-12-17 的 [4.25 公网记录](https://github.com/quiaingmuarua/xa_mass_platform/blob/6d33dd7c48a0a78e385225a30de88f640196276e/xa-llm/acceptance/observations/2026-12-17-v4.25.0-staging/summary.json)
 覆盖 Runtime 4.25 与两台 4.24 Host。核对两端身份得到 206 个已连接通道，其中 200 个提供 DeepSeek。
 该次 Console 采样只显示 3 个 Provider 并提示截断。应用的 64 个在途请求额度由所有模型共享，未测付费上游并发上限。

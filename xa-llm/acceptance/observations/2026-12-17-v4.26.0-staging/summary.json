@@ -1,0 +1,131 @@
+{
+  "date": "2026-12-17",
+  "status": "passed",
+  "scope": "Release Preview Runtime and ingress, existing external Hosts",
+  "releaseId": 486430796,
+  "proof": {
+    "runId": 50059730007,
+    "attempt": 1,
+    "allJobs": 18,
+    "producerAttempt": 1,
+    "previewAttempt": 1,
+    "previewSha256": "08e607f5d3bade635bdca1b607033891a08e08cf7b1fe0e3c55a595c786e39ab",
+    "promotionRunId": 50065821058,
+    "verifiedAssets": 12
+  },
+  "runtime": {
+    "version": "4.26.0",
+    "commit": "796d9f4fcb846d394d84bd6d5f3d9ab64f54af2e",
+    "jarSha256": "0e740d68885f5311865879b936a2b03e8312437b3da0f18b43d77c730203dab2",
+    "archiveSha256": "ede3787e9329384c62ac2a794acebdfeee814dda6ef313f396501f5398e440d9"
+  },
+  "workerHost": {
+    "version": "4.24.0",
+    "commit": "49d463cce5c2d86dbdc20f81bdd9aba5a260c561",
+    "jarSha256": "c6d18016eb5595bbe4512686af0da610d7509dfb4b0cc49b08c0be31ff17bee6",
+    "archiveSha256": "37505baf1bcbd9d30336d276588141f8c7559fad3b2f6908aa7ae24505d37d7f"
+  },
+  "workerBaseline": "2026-12-16-v4.24.0-staging/summary.json",
+  "staging": {
+    "activatedAt": "2026-12-17T13:44:57Z",
+    "acceptedAt": "2026-12-17T13:49:50Z",
+    "nginxConfSha256": "e6ba6a1fb94dc9f0c948d27a4fa713089f91e89033fc9ced6a99705436c05dfe",
+    "verifyReportSha256": "e3db22b5350eb66eb2a6560fee41fbff4b45e7f29fd96c225809198e0cf01736",
+    "canary": 50067340021,
+    "rpcItems": 300,
+    "batchRawResultsVerified": 1000,
+    "channels": 206,
+    "deepseekChannels": 200,
+    "connected": 206,
+    "activeHot": 206,
+    "unreadable": 0,
+    "identityChanges": 0,
+    "hourlyIdentitiesMatched": 203,
+    "retained": [
+      "both Host processes and configuration digests",
+      "both Qwen containers",
+      "Redis scope and RPC channel",
+      "model grants",
+      "users, roles and Project grants"
+    ],
+    "candidateCount": 256,
+    "alias": {
+      "claude-sonnet-5": "deepseek-flash"
+    },
+    "memberCreationEnabled": false,
+    "usageEnabled": true
+  },
+  "qwen": {
+    "anthropicSdk": "2.20.0",
+    "sdkAutomaticRetries": 0,
+    "submitted": 5,
+    "verified": 5,
+    "terminalWritten": 5,
+    "usageMatched": 5,
+    "distinctWorkers": 3,
+    "inputTokens": 256,
+    "outputTokens": 28,
+    "cacheReadTokens": 37,
+    "cacheCreationTokens": null,
+    "calls": [
+      {
+        "model": "qwen3-0.6b",
+        "client": "SDK JSON",
+        "selection": "independent",
+        "firstTextMs": null,
+        "durationMs": 1345
+      },
+      {
+        "model": "qwen3-0.6b",
+        "client": "SDK stream",
+        "selection": "initial",
+        "firstTextMs": 280,
+        "durationMs": 422
+      },
+      {
+        "model": "qwen3-0.6b",
+        "client": "SDK follow-up",
+        "selection": "reused",
+        "firstTextMs": 323,
+        "durationMs": 498
+      },
+      {
+        "model": "qwen3-1.7b",
+        "client": "SDK stream",
+        "selection": "independent",
+        "firstTextMs": 561,
+        "durationMs": 674
+      },
+      {
+        "model": "qwen3-1.7b",
+        "client": "Playground stream",
+        "selection": "initial",
+        "firstTextMs": 599,
+        "durationMs": 760
+      }
+    ],
+    "evidence": "Five distinct message IDs matched their Worker and model in personal Usage and Runtime verified logs. The follow-up reused the first Provider. The JSON request body was 15127 bytes. Totals exclude other activity."
+  },
+  "browser": {
+    "client": "Chromium over public HTTPS",
+    "passed": [
+      "login",
+      "Console switch and return",
+      "models",
+      "providers",
+      "guide",
+      "scheduling",
+      "configuration",
+      "legacy usage link",
+      "Playground submission",
+      "personal Usage search and verified detail"
+    ],
+    "limits": "Browser tooling could not reread the completed SSE body. The original Playground ID matched the HTTP 200, Worker, successful terminal write and receipt in Usage. No resubmission."
+  },
+  "hourly": "The schedule, allowance and identities stayed unchanged. From activation until the evidence PR merge the evaluator could label the new Runtime as 4.25.0. Historical results are preserved.",
+  "notes": [
+    "No manual paid calls, Desktop retest or member migration. The alias was verified by configuration and discovery only.",
+    "The legacy soak file returned 401 and differed from its directory entry in both the pre-upgrade backup and the active database. No key changes. Authenticated non-admin global Usage denial was verified in controlled Proof CI.",
+    "The first preparation PR Runtime Boundary attempt did not observe one country swap result by deadline. Same-commit rerun and the complete release Proof passed. Cause unconfirmed."
+  ]
+}
