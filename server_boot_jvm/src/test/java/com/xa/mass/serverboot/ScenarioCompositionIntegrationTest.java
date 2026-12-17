@@ -165,7 +165,13 @@ class ScenarioCompositionIntegrationTest {
             String index = get(client, base, "/").body();
             assertThat(index).contains("/static/js/");
             DocumentationDelivery.verify(client, base);
-            for (String page : List.of("/llm", "/llm/", "/llm?view=chat", "/chat", "/chat/", "/messages", "/messages/",
+            String llm = get(client, base, "/llm/").body();
+            assertThat(llm).contains("XA LLM", "/static/js/").isNotEqualTo(index);
+            for (String page : List.of("/llm", "/llm?view=chat", "/chat", "/chat/", "/llm/login", "/llm/guide",
+                    "/llm/members", "/llm/usage", "/llm/playground", "/llm/providers", "/llm/scheduling", "/llm/configuration")) {
+                assertThat(get(client, base, page).body()).isEqualTo(llm);
+            }
+            for (String page : List.of("/messages", "/messages/",
                     "/messages/tasks/example", "/messages/tasks/example/", "/batch-checks", "/batch-checks/",
                     "/batch-checks/tasks/example", "/batch-checks/tasks/example/")) {
                 var response = get(client, base, page);

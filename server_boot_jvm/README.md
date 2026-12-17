@@ -58,6 +58,9 @@ The optional XA LLM `channel-id` is a startup setting for a planned
 [inventory cutover](../xa-llm/deployment/README.md#existing-basic-hosts).
 It selects one service-owned inference Task for the deployment.
 The strictly bound `xa.mass.scenarios.llm.usage-enabled` defaults to true.
+The independent `xa.mass.scenarios.llm.member-creation-enabled` defaults to
+false. Boot supplies Server with the opt-in and explicitly reserved model
+user IDs. See [member creation](../xa-llm/deployment/README.md#member-creation).
 The [application observer](../xa-llm/README.md#usage) and its read endpoint
 share one instance. Disabling collection keeps the authorized endpoint.
 
@@ -144,7 +147,8 @@ committed snapshot and checks the Chat response schemas.
 
 ## Pages and configuration
 
-Boot forwards `/llm`, the previous `/chat` entry, `/messages`,
+Boot forwards [XA LLM routes](../xa-llm/README.md#console-workspace), including
+`/llm`, `/llm/` and the old `/chat` entry, to `/llm/index.html`. It forwards `/messages`,
 `/messages/tasks/{taskId}`, `/batch-checks` and `/batch-checks/tasks/{taskId}`
 to the shared Console, including trailing slashes, in platform and preview
 instances. Server's generic page controller also forwards `/runtime/tasks` and `/storage/tasks`,

@@ -33,6 +33,8 @@ class PreviewArchiveTest(unittest.TestCase):
         self.frontend = self.directory / "frontend"
         (self.frontend / "static/js").mkdir(parents=True)
         (self.frontend / "index.html").write_text("console", encoding="utf-8")
+        (self.frontend / "llm").mkdir()
+        (self.frontend / "llm/index.html").write_text("XA LLM", encoding="utf-8")
         (self.frontend / "static/js/LlmWorkspace-one.js").write_text("chat", encoding="utf-8")
         (self.frontend / "static/js/TaskPage-one.js").write_text("task", encoding="utf-8")
         (self.frontend / "static/js/MessagePage-one.js").write_text("messages", encoding="utf-8")

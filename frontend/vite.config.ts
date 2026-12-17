@@ -1,3 +1,5 @@
+import { sitePaths } from "../xa-llm/web/src/pages";
+import { normalizePath } from "vite";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath, URL } from "node:url";
 
@@ -16,6 +18,61 @@ const diagnosticCodesFile = fileURLToPath(
   )
 );
 
+// A root-relative HTML input lets Vite emit llm/index.html without copying the app into Console.
+const llmHtml = normalizePath(
+  fileURLToPath(new URL("./llm/index.html", import.meta.url))
+);
+const readLlm = () => readFile(chatWeb + "index.html", "utf8");
+function independentSite(): Plugin {
+  return {
+    name: "xa-llm-entry",
+    enforce: "pre",
+    resolveId(id) {
+      if (normalizePath(id) === llmHtml) return llmHtml;
+    },
+    load(id) {
+      if (normalizePath(id) === llmHtml) {
+        this.addWatchFile(chatWeb + "index.html");
+        return readLlm();
+      }
+    },
+    configureServer(server) {
+      server.middlewares.use(async (req, res, next) => {
+        const path = req.url?.split("?")[0] ?? "";
+        if (!sitePaths.includes(path)) {
+          if (path.startsWith("/llm/") || path.startsWith("/chat/")) {
+            res.statusCode = 404;
+            res.end();
+            return;
+          }
+          return next();
+        }
+        try {
+          const html = await server.transformIndexHtml(
+            "/llm/index.html",
+            await readLlm()
+          );
+          res.setHeader("Content-Type", "text/html; charset=utf-8");
+          res.end(html);
+        } catch (e) {
+          next(e);
+        }
+      });
+    },
+    configurePreviewServer(server) {
+      server.middlewares.use((req, res, next) => {
+        const path = req.url?.split("?")[0] ?? "";
+        if (sitePaths.includes(path)) req.url = "/llm/index.html";
+        else if (path.startsWith("/llm/") || path.startsWith("/chat/")) {
+          res.statusCode = 404;
+          res.end();
+          return;
+        }
+        next();
+      });
+    }
+  };
+}
 function diagnosticCodesMiddleware(): Connect.NextHandleFunction {
   return async (request, response, next) => {
     const requestPath = (request.url ?? "").split("?", 1)[0];
@@ -93,9 +150,15 @@ export default defineConfig(({ mode, command }) => {
   const proxyTarget = env.VITE_RUNTIME_PROXY_TARGET || "http://127.0.0.1:18082";
 
   return {
-    plugins: [vue(), platformDiagnosticCodesPlugin(), docsDeliveryPlugin()],
+    plugins: [
+      independentSite(),
+      vue(),
+      platformDiagnosticCodesPlugin(),
+      docsDeliveryPlugin()
+    ],
     resolve: {
       alias: {
+        "/llm-entry.ts": chatWeb + "src/main.ts",
         "@/llm": fileURLToPath(new URL("../xa-llm/web/src", import.meta.url)),
         "@": fileURLToPath(new URL("./src", import.meta.url))
       },
@@ -132,6 +195,10 @@ export default defineConfig(({ mode, command }) => {
       target: "es2022",
       sourcemap: false,
       rollupOptions: {
+        input: {
+          console: fileURLToPath(new URL("./index.html", import.meta.url)),
+          llm: llmHtml
+        },
         output: {
           chunkFileNames: "static/js/[name]-[hash].js",
           entryFileNames: "static/js/[name]-[hash].js",

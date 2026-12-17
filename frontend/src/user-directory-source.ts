@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { type RoleDefinition, type Permission, isRole } from "@/access-policy";
+import { authenticate, role, userId, type AuthenticatedUser } from "./current-user";
+import { type RoleDefinition, type Permission, isRole, roleIds } from "@/access-policy";
 import { bearerHeaders, isAccessKey } from "@/access-session";
 import {
   developmentAccessKey,
@@ -19,10 +20,7 @@ export interface UserDirectory {
   roles: readonly RoleDefinition[];
   users: readonly ConsoleUser[];
 }
-export interface AuthenticatedUser {
-  user: ConsoleUser;
-  role: RoleDefinition;
-}
+export type { AuthenticatedUser } from "./current-user";
 export interface UserDirectorySource {
   /** Resolves the key's directory record; a rejected key is a 401 TaskApiError. */
   authenticate(accessKey: string): Promise<AuthenticatedUser>;
@@ -36,58 +34,14 @@ export interface UserDirectorySource {
   issueKey(caller: TaskCaller, userId: string): Promise<string>;
   clearKey(caller: TaskCaller, userId: string): Promise<ConsoleUser>;
 }
-const permission = z.enum([
-  "console.view",
-  "users.manage",
-  "credits.view",
-  "credits.manage",
-  "tasks.retention.manage",
-  "runtime.view",
-  "messages.use",
-  "chat.use",
-  "batch-checks.tasks",
-  "batch-checks.configuration",
-  "batch-checks.diagnostics",
-  "reference.view",
-  "demo.control"
-]);
-const role = z
-  .object({
-    id: z.enum(["admin", "operator"]),
-    label: z.string().min(1),
-    permissions: z.array(permission),
-    taskScope: z.enum(["all", "own"]),
-    projectScope: z.enum(["all", "assigned"]),
-    home: z
-      .string()
-      .startsWith("/")
-      .refine((value) => !value.startsWith("//"))
-  })
-  .strict();
-const userId = z.string().refine((value) => {
-  try {
-    return normalizeTaskUserId(value) === value;
-  } catch {
-    return false;
-  }
-});
 const user = z
   .object({
     userId,
     displayName: z.string().min(1).max(80),
-    role: z.enum(["admin", "operator"]),
+    role: z.enum(roleIds),
     projectIds: z.array(z.string().min(1)).max(100),
     workerProvider: z.boolean().default(false),
     hasAccessKey: z.boolean()
-  })
-  .strict();
-const me = z
-  .object({
-    userId,
-    displayName: z.string().min(1).max(80),
-    role,
-    projectIds: z.array(z.string().min(1)).max(100),
-    workerProvider: z.boolean().default(false)
   })
   .strict();
 const issued = z.object({ userId, accessKey: z.string().refine(isAccessKey) }).strict();
@@ -112,30 +66,21 @@ export class ApiUserDirectorySource implements UserDirectorySource {
     }
     return response.json();
   }
-  async authenticate(accessKey: string): Promise<AuthenticatedUser> {
-    if (!isAccessKey(accessKey)) throw new TaskApiError(401, "访问密钥格式无效");
-    const value = me.parse(
-      await this.request("me", { headers: bearerHeaders(accessKey) })
-    );
-    return {
-      user: {
-        userId: value.userId,
-        displayName: value.displayName,
-        role: value.role.id,
-        projectIds: value.projectIds,
-        workerProvider: value.workerProvider
-      },
-      role: value.role
-    };
-  }
+  authenticate = authenticate;
   async load(accessKey: string): Promise<UserDirectory> {
     const headers = bearerHeaders(accessKey);
     const [roles, users] = await Promise.all([
       this.request("roles", { headers }),
       this.request("users", { headers })
     ]);
-    const definitions = z.array(role).length(2).parse(roles);
-    if (new Set(definitions.map((entry) => entry.id)).size !== 2)
+    const definitions = z.array(role).parse(roles);
+    const ids = new Set(definitions.map((entry) => entry.id));
+    if (
+      ids.size !== definitions.length ||
+      !ids.has("admin") ||
+      !ids.has("operator") ||
+      (ids.size !== 2 && ids.size !== 4)
+    )
       throw new Error("角色目录不完整");
     const entries = z.array(user).parse(users);
     if (new Set(entries.map((entry) => entry.userId)).size !== entries.length)

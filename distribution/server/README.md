@@ -266,6 +266,12 @@ file is not committed and is not a compatibility contract.
 
 ## Runtime archive
 
+The same archive carries Console at `frontend/dist/index.html` and the
+[XA LLM site](../../xa-llm/README.md#console-workspace) at
+`frontend/dist/llm/index.html`. Keep shared static assets together. See
+[role migration and rollback](../../xa-llm/deployment/README.md#member-creation)
+before enabling delegated accounts.
+
 Build an explicit release version:
 
 ```powershell

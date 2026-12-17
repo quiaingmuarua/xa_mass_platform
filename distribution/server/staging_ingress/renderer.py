@@ -66,6 +66,7 @@ ADMIN_OPERATIONS = (
     ("POST", "/api/v1/messages/tasks/{taskId}/recipients:import"),
     ("GET", "/api/v1/messages/tasks/{taskId}/results"),
     ("POST", "/api/v1/llm/v1/messages"),
+    ("POST", "/api/v1/llm/members"),
     ("GET", "/api/v1/llm/usage"),
     ("GET", "/api/v1/llm/v1/models"),
     ("GET", "/api/v1/llm/catalog"), ("GET", "/api/v1/llm/configuration"),
@@ -82,6 +83,7 @@ ADMIN_PAGE_PATTERNS = (
     r"^(GET|HEAD):/(?:index\.html)?$",
     r"^(GET|HEAD):/(?:runtime/(?:projects|workers|tasks)|storage/tasks|api-reference|reference/error-codes)/?$",
     rf"^(GET|HEAD):/(?:llm|chat|messages(?:/tasks/{_SEGMENT})?|batch-checks(?:/tasks/{_SEGMENT})?)/?$",
+    r"^(GET|HEAD):/llm/(?:login|playground|usage|guide|members|providers|scheduling|configuration)$",
     # Vite emits static/js, static/css and static/<extension>; VitePress owns docs/assets.
     r"^(GET|HEAD):/(?:static|assets|docs|reference)/[A-Za-z0-9_./-]*$",
     r"^(GET|HEAD):/(?:favicon\.ico|favicon\.svg|logo\.svg|robots\.txt)$",

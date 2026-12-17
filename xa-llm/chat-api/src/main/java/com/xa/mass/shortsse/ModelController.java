@@ -1,6 +1,7 @@
 package com.xa.mass.shortsse;
 
 import com.xa.mass.server.api.ApiTags;
+import com.xa.mass.server.user.UserDirectory;
 import com.xa.mass.server.task.access.TaskCaller;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -25,7 +26,8 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping("/api/v1/llm")
 public final class ModelController {
     public record Catalog(boolean enabled, List<String> models, List<String> playgroundModels, String defaultModel,
-                          @JsonInclude(JsonInclude.Include.NON_EMPTY) Map<String, List<String>> aliases) {}
+                          @JsonInclude(JsonInclude.Include.NON_EMPTY) Map<String, List<String>> aliases,
+                          @JsonInclude(JsonInclude.Include.NON_DEFAULT) boolean canCreateMembers) {}
     public record ModelInfo(String type, String id, @JsonProperty("display_name") String displayName,
                             @JsonProperty("created_at") String createdAt, String lifecycle) {
         static ModelInfo named(String name, String actual) {
@@ -46,7 +48,12 @@ public final class ModelController {
                                 long executionLeaseMillis, boolean providerAffinity, List<ModelView> models) {}
     private final ChatChannel channel;
 
-    ModelController(ChatChannel channel) { this.channel = channel; }
+    private final UserDirectory directory;
+
+    ModelController(ChatChannel channel, UserDirectory directory) {
+        this.channel = channel;
+        this.directory = directory;
+    }
 
     private static void authorize(TaskCaller caller) {
         caller.requirePermission("chat.use");
@@ -66,7 +73,8 @@ public final class ModelController {
         var aliases = new LinkedHashMap<String, List<String>>();
         for (var m : visible) if (!m.aliases().isEmpty()) aliases.put(m.modelId(), m.aliases());
         return new Catalog(true, models, playground, models.contains(preferred) ? preferred :
-                playground.stream().findFirst().orElse(models.isEmpty() ? "" : models.getFirst()), aliases);
+                playground.stream().findFirst().orElse(models.isEmpty() ? "" : models.getFirst()), aliases,
+                directory.canCreateLlmMember(caller));
     }
 
     @Operation(summary = "List authorized Messages models and their exact aliases",

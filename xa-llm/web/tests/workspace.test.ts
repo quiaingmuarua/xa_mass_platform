@@ -3,7 +3,8 @@ import { createPinia } from "pinia";
 import { createApp, nextTick } from "vue";
 import { createMemoryHistory, createRouter } from "vue-router";
 import { runtimeViewerConfigKey } from "@/runtime-context";
-import { consoleIdentity } from "@/console-identity";
+import { llmIdentity } from "@/llm/identity";
+import { siteRoutes } from "@/llm/router";
 import { chatSessionKey, createChatSession } from "@/llm/chat/session";
 import type { ChatSource } from "@/llm/chat/source";
 import { previewUsage } from "@/llm/usage/preview";
@@ -329,7 +330,7 @@ async function mount(
   api = source(),
   stream: ChatSource["stream"] = vi.fn(),
   directory: Awaited<ReturnType<ChatSource["catalog"]>> = catalog,
-  role: "operator" | "admin" = "operator"
+  role: "operator" | "admin" | "llm-admin" | "llm-member" = "operator"
 ) {
   const host = document.createElement("div");
   const session = createChatSession({
@@ -338,18 +339,16 @@ async function mount(
   });
   const router = createRouter({
     history: createMemoryHistory(),
-    routes: [
-      { path: "/llm", component: Workspace },
-      { path: "/runtime/workers", component: {} }
-    ]
+    strict: true,
+    routes: siteRoutes
   });
-  vi.spyOn(consoleIdentity, "requireCurrent").mockReturnValue({
+  vi.spyOn(llmIdentity, "requireCurrent").mockReturnValue({
     userId: "alice",
     displayName: "Alice",
     role,
     projectIds: ["chat"],
     access: {
-      id: "operator",
+      id: role,
       label: "Operator",
       taskScope: "own",
       projectScope: "assigned",
@@ -357,7 +356,7 @@ async function mount(
       permissions: admin ? ["chat.use", "runtime.view"] : ["chat.use"]
     }
   });
-  vi.spyOn(consoleIdentity, "requireCaller").mockReturnValue({
+  vi.spyOn(llmIdentity, "requireCaller").mockReturnValue({
     userId: "alice",
     role,
     accessKey: "xak_usagetest"
@@ -530,7 +529,7 @@ it("limits consumers to catalog, usage, guide and Chat, retaining a live stream 
       trace.workerId = "w2";
     }
   );
-  expect(router.currentRoute.value.fullPath).toBe("/llm");
+  expect(router.currentRoute.value.fullPath).toBe("/llm/");
   expect(host.querySelectorAll("nav a")).toHaveLength(4);
   expect(host.querySelector(".providers, .host-tabs, .editor")).toBeNull();
   expect(host.querySelector(".catalog .aliases")?.textContent).toContain(
@@ -539,7 +538,7 @@ it("limits consumers to catalog, usage, guide and Chat, retaining a live stream 
   expect(host.querySelectorAll(".catalog tbody tr")).toHaveLength(models.length);
   session.current.value.draft = "测试";
   host.querySelectorAll<HTMLButtonElement>(".primary-action")[1].click();
-  await vi.waitFor(() => expect(router.currentRoute.value.query.view).toBe("chat"));
+  await vi.waitFor(() => expect(router.currentRoute.value.name).toBe("chat"));
   expect(session.current.value.draft).toBe("测试");
   const pending = session.send();
   await nextTick();
@@ -624,7 +623,7 @@ it("opens another conversation when a different model is chosen during streaming
   expect(stream).toHaveBeenCalledTimes(1);
   expect(original.turns[0].status).toBe("complete");
 });
-it.each(["providers", "resources", "unknown"])(
+it.each(["providers", "resources", "unknown", "members"])(
   "normalizes inaccessible or old view %s without reading inventory",
   async (view) => {
     const { host, router, api } = await mount(
@@ -634,11 +633,61 @@ it.each(["providers", "resources", "unknown"])(
       vi.fn(),
       { models: [], playgroundModels: [], defaultModel: "" }
     );
-    expect(router.currentRoute.value.fullPath).toBe("/llm");
+    expect(router.currentRoute.value.fullPath).toBe("/llm/");
     expect(host.textContent).toContain("暂无已授权模型");
     expect(api.configuration).not.toHaveBeenCalled();
   }
 );
+
+it("shows a new member key once without replacing the issuer or fetching the directory", async () => {
+  const key = "xak_member_fixture";
+  const calls = vi
+    .spyOn(globalThis, "fetch")
+    .mockResolvedValue(
+      Response.json(
+        { userId: "bob1", displayName: "Bob", accessKey: key },
+        { status: 201 }
+      )
+    );
+  const { host, router } = await mount(
+    "?view=members",
+    false,
+    source(),
+    vi.fn(),
+    { ...catalog, canCreateMembers: true },
+    "llm-admin"
+  );
+  expect(host.querySelector(".brand-toggle[aria-label]")).toBeNull();
+  const inputs = host.querySelectorAll<HTMLInputElement>(".members input");
+  inputs[0].value = "bob1";
+  inputs[1].value = "Bob";
+  inputs.forEach((el) => el.dispatchEvent(new Event("input")));
+  await nextTick();
+  const form = host.querySelector(".members form")!;
+  form.dispatchEvent(new Event("submit"));
+  form.dispatchEvent(new Event("submit"));
+  await vi.waitFor(() => expect(host.textContent).toContain("成员已创建"));
+  expect(calls).toHaveBeenCalledTimes(1);
+  const [url, options] = calls.mock.calls[0];
+  expect(String(url)).toMatch(/\/api\/v1\/llm\/members$/);
+  expect(JSON.parse(String(options?.body))).toEqual({
+    userId: "bob1",
+    displayName: "Bob"
+  });
+  expect(new Headers(options?.headers).get("Authorization")).toBe(
+    "Bearer xak_usagetest"
+  );
+  expect(host.textContent).not.toContain(key);
+  host.querySelector<HTMLButtonElement>('[aria-label="显示密钥"]')!.click();
+  await nextTick();
+  expect(host.textContent).toContain(key);
+  expect(JSON.stringify(sessionStorage)).not.toContain(key);
+  expect(llmIdentity.requireCaller().userId).toBe("alice");
+  await router.push("/llm/");
+  await router.push("/llm/members");
+  expect(host.textContent).not.toContain(key);
+  expect(host.querySelector(".members form")).not.toBeNull();
+});
 
 it("loads personal usage only on entry and aborts a pending page on departure", async () => {
   const calls = vi

@@ -12,8 +12,9 @@ and checks Project grants and Task ownership across task entrypoints.
 ## Access-key login and access
 
 `/` asks for an access key and enters the console only after Server accepts it.
-[Directory source](src/user-directory-source.ts) reads `/api/v1/me`, `/api/v1/users`
-and `/api/v1/roles` with that key. Server owns the users file; its built-in development
+[Directory source](src/user-directory-source.ts) reads `/api/v1/me` first.
+Only platform identities then read `/api/v1/users` and `/api/v1/roles`.
+Server owns the user directory. Its built-in development
 directory includes `1000` (管理员), `1001` (用户 A) and `1002` (用户 B) with public keys
 `xak_dev_<userId>` for local runs only. Admin manages users at `/?view=users`: userId,
 name, role, Project grants, access keys and the independent Worker Provider qualification.
@@ -23,8 +24,11 @@ classpath directory is read-only and reports that. User IDs cannot be changed af
 currently logged-in user's profile is read-only to avoid changing an active caller;
 its independent credit account can still be adjusted by an administrator.
 [Role policy](src/access-policy.ts) applies the Server-provided labels, permissions,
-Task scope, Project scope and home route for `admin` and `operator`. Pages do not interpret role strings or
-special-case user IDs.
+Task scope, Project scope and home route. The two optional
+[restricted roles](../server_jvm/README.md#llm-roles) are assigned by a
+platform administrator, with Project chat and Worker supply disabled.
+Clear any existing key before changing to or from a restricted role.
+No user ID grants special access.
 
 Admin can use all enabled console features and reads Tasks across users. Operator
 can create and manage its own Messages and Batch Checks Tasks in assigned Projects,
@@ -39,8 +43,8 @@ separate prerequisite. The Batch Checks configuration view declares its permissi
 alongside the route, without a path-regex allowlist.
 
 [Login state](src/console-identity.ts) starts anonymous. Login takes one access key
-(`xak_…`), resolves it through `GET /api/v1/me` and then reads the role and user
-directory with the same key. Only the key is stored, in the current tab's
+(`xak_…`) and resolves it through `GET /api/v1/me`. Restricted roles go
+directly to the independent site. Only the key is stored, in the current tab's
 `sessionStorage` under `xa-mass.console-access-key`; userId, role and label are never
 trusted from storage and are re-resolved on reload. A rejected (`401`) or cleared key
 returns to login and removes the stored key; other failures show an explicit retry and
@@ -406,28 +410,29 @@ late preparation/call responses stay attached to their original operation.
 
 ## XA LLM workspace
 
-The brand switcher and **Scenarios → XA LLM** open `/llm` with the existing
-Console identity. Entry requires `chat.use` and Project `chat`. The
-[application](../xa-llm/README.md#console-workspace) owns its sidebar, pages
-and observations. Console owns the Router, login, theme and return destination
-within the current login. Direct entry skips unrelated platform catalog probes.
-Switching layouts keeps the current login's drafts and streams in memory.
+The brand switcher and **Scenarios → XA LLM** navigate to `/llm/`.
+One Vite build emits `index.html` and `llm/index.html`. The [site](../xa-llm/README.md#console-workspace)
+owns login, routing and Playground lifetime. It shares the current tab key
+and theme. A site page change preserves drafts and streams. Switching apps
+leaves the document and discards the conversation after confirmation.
 
 Run `pnpm dev:llm` from `frontend` and visit
-`http://127.0.0.1:18510/llm?preview=admin` or `/llm?preview=consumer`.
+`http://127.0.0.1:18510/llm/login`. Pick a fixture there or use
+`/llm/?preview=admin`, `/llm/members?preview=llm-admin` or `/llm/?preview=member`.
+New fixture credentials only work in the current document, until reload.
 This local development mode selects a public Mock identity and uses synthetic
 inventory and streams with the API proxy disabled. Its displayed Base URL
 illustrates the integration format only. Production and `dev:mock` keep their
 own identity contracts.
 
-Open `/llm?preview=admin&view=usage` for synthetic personal and global usage.
+Open `/llm/usage?preview=admin` for synthetic personal and global usage.
 Use `preview=consumer` for personal access. Append `&usage=off`, `empty`,
 `partial` or `error` to exercise the corresponding view. The [usage
 contract](../xa-llm/README.md#usage) defines coverage, retention and access.
 
 ## Chat conversations
 
-Select **Playground** or follow `/chat` to `/llm?view=chat`. Requests use the Console
+Select **Playground** or follow `/chat` to `/llm/playground`. Requests use the platform
 identity and native Messages. Select a model in the header. The visible diagnostics
 include the request and Worker IDs when present, client timing, token counts and
 stop reason. Only a stream ending in message_stop can complete a turn.

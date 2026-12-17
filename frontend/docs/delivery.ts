@@ -23,6 +23,7 @@ export function docsDeliveryPlugin(): Plugin {
         } catch (error) {
           // A failed site build must not leave a new runnable Console artifact.
           await rm(path.join(output, "..", "index.html"), { force: true });
+          await rm(path.join(output, "..", "llm", "index.html"), { force: true });
           throw error;
         }
       }

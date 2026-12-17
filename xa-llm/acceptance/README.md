@@ -29,6 +29,17 @@ for that run, including auxiliary calls. No historical budget is reusable.
 for scaling. The [fixed-rate Nightly](capacity/README.md#fixed-rate-challenge) measures main.
 [Proof CI](../../TESTING.md#ci-gate) runs deterministic tooling checks only.
 
+## Member access
+
+The standard controlled Chat Provider run also exercises
+[member onboarding](member_proof.py) on a fresh directory and isolated Redis.
+Check separate Console and site entries, one application manager and two
+ordinary users. Model A has two slots, B has one and the last model and
+its alias are restricted. Verify exact API denials, one JSON turn, two
+overlapping SDK streams, isolated usage and matching Worker receipts.
+Use only disposable credentials. Never export login or issuance responses.
+See the [local SDK and browser observations](observations/2026-12-17-members/summary.md).
+
 ## Shared capacity
 
 The existing standard Runtime command with `--reference-fixture --messages-fixture`
@@ -452,12 +463,15 @@ for using the Chat companion alongside the published Runtime.
 
 ## Browser checks
 
-For the [workspace](../README.md#console-workspace) on main, check both roles
+For the [workspace](../README.md#console-workspace) on main, check all three preview identities
 in the local preview first. Verify catalog search, alias disclosure, client
 examples and read-only Provider dialogs. Consumers must never fetch management
-data. An observer's Models page must not sample Workers. Switch to XA Mass and
-back during a stream. Check the original turn, draft and model on return, then
-reload and verify that private history is gone. Check `/chat` and restricted links.
+data. An observer's Models page must not sample Workers. During a stream,
+switch pages within the site, then cancel a switch to Console. The draft and
+turn must remain. Confirm departure and verify that the conversation is
+cleared. Check `/chat`, old deep links and restricted links. In a disposable
+writable Runtime create a member, use Playground and compare the member's
+Usage row with the actual response IDs. Check login reads and logout isolation.
 
 For end-to-end browser evidence use a Preview configured with both real Qwen
 Providers. Record the tested build. Compare the bounded Providers sample,

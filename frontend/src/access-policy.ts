@@ -8,6 +8,7 @@ export type Permission =
   | "tasks.retention.manage"
   | "runtime.view"
   | "chat.use"
+  | "chat.members.create"
   | "messages.use"
   | "batch-checks.tasks"
   | "batch-checks.configuration"
@@ -24,9 +25,15 @@ export interface RoleDefinition {
   readonly home: string;
 }
 
-export type RoleId = "admin" | "operator";
+export const roleIds = ["admin", "operator", "llm-admin", "llm-member"] as const;
+export type RoleId = (typeof roleIds)[number];
+export function llmOnly(role: string) {
+  return role === "llm-admin" || role === "llm-member";
+}
 export const roles = shallowReactive({} as Record<RoleId, RoleDefinition>);
 export function installRoles(definitions: readonly RoleDefinition[]) {
+  for (const role of roleIds)
+    if (!definitions.some((d) => d.id === role)) Reflect.deleteProperty(roles, role);
   for (const definition of definitions)
     roles[definition.id] = Object.freeze({
       ...definition,
@@ -90,7 +97,7 @@ export function consoleHome(subject: ProjectAccessSubject): string {
 }
 
 export function isRole(value: unknown): value is RoleId {
-  return value === "admin" || value === "operator";
+  return roleIds.some((role) => value === role);
 }
 export function can(subject: AccessSubject | null, permission: Permission): boolean {
   return (

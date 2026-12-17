@@ -42,7 +42,7 @@ Pool 扩展明确分为两层，避免把控制面 API 演变成通用动态规�
 独立消费应用（Independent Consumer）自己定义业务目标、资源需求、交付方式和验收依据。
 共用仓库、进程或登录体系不改变这项分工。[XA Android](../../xa-android/README.md)
 从发布 SDK 构建设备端应用。[XA LLM](../../xa-llm/README.md) 的 API 由 Boot 同进程装配，
-工作台拥有自己的导航，与 Console 共用构建和登录。资源提供者可独立部署 Java Worker Host。
+子站独立登录和导航，与 Console 共用构建、当前标签页密钥和主题。[成员开通](../../xa-llm/README.md#member-access)复用平台用户目录。资源提供者可独立部署 Java Worker Host。
 
 Anthropic Messages 是 XA LLM 当前唯一的推理业务协议。入口解析请求和精确别名，按实际模型检查准入。
 一次模型请求对应共享 RPC 通道上的一个 Item。应用把模型能力和可选偏好表达为通用查询，

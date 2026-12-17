@@ -1,0 +1,76 @@
+import { z } from "zod";
+import { type RoleDefinition, roleIds } from "@/access-policy";
+import { bearerHeaders, isAccessKey } from "@/access-session";
+import type { ConsoleUser } from "@/development-users";
+import { TaskApiError } from "@/task-caller";
+import { normalizeTaskUserId } from "@/task-user-id";
+
+export interface AuthenticatedUser {
+  user: ConsoleUser;
+  role: RoleDefinition;
+}
+
+const permission = z.enum([
+  "console.view",
+  "users.manage",
+  "credits.view",
+  "credits.manage",
+  "tasks.retention.manage",
+  "runtime.view",
+  "messages.use",
+  "chat.use",
+  "chat.members.create",
+  "batch-checks.tasks",
+  "batch-checks.configuration",
+  "batch-checks.diagnostics",
+  "reference.view",
+  "demo.control"
+]);
+export const role = z
+  .object({
+    id: z.enum(roleIds),
+    label: z.string().min(1),
+    permissions: z.array(permission),
+    taskScope: z.enum(["all", "own"]),
+    projectScope: z.enum(["all", "assigned"]),
+    home: z
+      .string()
+      .startsWith("/")
+      .refine((value) => !value.startsWith("//"))
+  })
+  .strict();
+export const userId = z.string().refine((value) => {
+  try {
+    return normalizeTaskUserId(value) === value;
+  } catch {
+    return false;
+  }
+});
+
+const me = z
+  .object({
+    userId,
+    displayName: z.string().min(1).max(80),
+    role,
+    projectIds: z.array(z.string().min(1)).max(100),
+    workerProvider: z.boolean().default(false)
+  })
+  .strict();
+
+export async function authenticate(accessKey: string): Promise<AuthenticatedUser> {
+  if (!isAccessKey(accessKey)) throw new TaskApiError(401, "访问密钥格式无效");
+  const response = await fetch("/api/v1/me", {
+    headers: bearerHeaders(accessKey),
+    cache: "no-store",
+    redirect: "error",
+    signal: AbortSignal.timeout(10000)
+  });
+  if (!response.ok)
+    throw new TaskApiError(
+      response.status,
+      response.status === 401 ? "访问密钥无效或已被清除" : "无法确认当前身份"
+    );
+  const value = me.parse(await response.json());
+  const { role, ...user } = value;
+  return { user: { ...user, role: role.id }, role };
+}

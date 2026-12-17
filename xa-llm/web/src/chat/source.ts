@@ -1,3 +1,4 @@
+import { expireLogin } from "../identity";
 import { callerHeaders, TaskApiError, type TaskCaller } from "@/task-caller";
 
 export interface Message {
@@ -5,6 +6,7 @@ export interface Message {
   content: string;
 }
 export interface ChatCatalog {
+  canCreateMembers?: boolean;
   aliases?: Record<string, string[]>;
   models: string[];
   playgroundModels: string[];
@@ -142,9 +144,16 @@ export function chatApi(caller: TaskCaller, base: string): ChatSource {
         redirect: "error"
       });
       if (response.status === 404 || response.status === 403) return null;
+      if (response.status === 401 && !signal.aborted) expireLogin(caller.accessKey);
       if (!response.ok) throw new TaskApiError(response.status, "无法读取模型目录");
-      const { enabled, models, playgroundModels, defaultModel, aliases } =
-        await response.json();
+      const {
+        enabled,
+        models,
+        playgroundModels,
+        defaultModel,
+        aliases,
+        canCreateMembers
+      } = await response.json();
       if (enabled !== true) return null;
       if (
         !Array.isArray(models) ||
@@ -164,7 +173,13 @@ export function chatApi(caller: TaskCaller, base: string): ChatSource {
         (models.length ? !models.includes(defaultModel) : defaultModel !== "")
       )
         throw new Error("模型目录无效");
-      return { models, playgroundModels, defaultModel, aliases };
+      return {
+        models,
+        playgroundModels,
+        defaultModel,
+        aliases,
+        ...(canCreateMembers === true ? { canCreateMembers: true } : {})
+      };
     },
     async stream(model, messages, signal, trace, text, sessionId) {
       const response = await fetch(root + "/v1/messages", {
@@ -181,6 +196,12 @@ export function chatApi(caller: TaskCaller, base: string): ChatSource {
         cache: "no-store",
         body: JSON.stringify({ model, messages, max_tokens: 1024, stream: true })
       });
+      if (
+        response.status === 401 &&
+        response.headers.has("WWW-Authenticate") &&
+        !signal.aborted
+      )
+        expireLogin(caller.accessKey);
       await readReply(response, trace, text);
     }
   };

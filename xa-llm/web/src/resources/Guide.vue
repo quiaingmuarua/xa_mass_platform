@@ -27,8 +27,8 @@ watch(clients, (v) => {
 });
 function choose(e: Event) {
   void router.push({
-    path: "/llm",
-    query: { view: "guide", model: (e.target as HTMLSelectElement).value }
+    path: "/llm/guide",
+    query: { model: (e.target as HTMLSelectElement).value }
   });
 }
 const snippet = computed(() => {

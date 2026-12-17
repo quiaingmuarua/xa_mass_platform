@@ -58,6 +58,21 @@ public final class UserDirectory implements AutoCloseable {
     private static final Pattern KEY_HASH = Pattern.compile("[0-9a-f]{64}");
     private static final SecureRandom RANDOM = new SecureRandom();
 
+    private static final Role LLM_MEMBER = new Role("llm-member", "XA LLM 成员", List.of("chat.use"),
+            "own", "assigned", "/llm/");
+    private static final Role LLM_ADMIN = new Role("llm-admin", "XA LLM 管理员", List.of("chat.use", "chat.members.create"),
+            "own", "assigned", "/llm/");
+
+    /** Boot supplies the application decision once. Absence also means disabled. */
+    public record LlmMembers(boolean enabled, Set<String> reservedIds) {
+        public LlmMembers { reservedIds = Set.copyOf(reservedIds); }
+    }
+
+    public static boolean llmOnly(String role) {
+        return LLM_MEMBER.id().equals(role) || LLM_ADMIN.id().equals(role);
+    }
+
+    private final LlmMembers members;
     private final ProjectDirectory projects;
     private final UserDirectoryStore store;
     private final Map<String, Role> effectiveRoles;
@@ -70,10 +85,11 @@ public final class UserDirectory implements AutoCloseable {
             @Value("${xa.mass.users.require-configured-seed:false}") boolean requireConfiguredSeed,
             ProjectDirectory projects,
             @Autowired(required = false) @Nullable ControlPlaneDatabase controlPlane,
-            @Value("${xa.mass.users.role-permission-grants-json:}") String deploymentGrants) throws IOException {
+            @Value("${xa.mass.users.role-permission-grants-json:}") String deploymentGrants,
+            @Autowired(required = false) @Nullable LlmMembers members) throws IOException {
         this(projects, selectStore(mapper, resources, seed, requireConfiguredSeed, controlPlane),
                 deploymentGrants.isBlank() ? Map.of()
-                        : mapper.readValue(deploymentGrants, new TypeReference<Map<String, List<String>>>() {}));
+                        : mapper.readValue(deploymentGrants, new TypeReference<Map<String, List<String>>>() {}), members);
     }
 
     public UserDirectory(ObjectMapper mapper, ResourceLoader resources, String seed,
@@ -111,17 +127,36 @@ public final class UserDirectory implements AutoCloseable {
 
     UserDirectory(ProjectDirectory projects, UserDirectoryStore store, Map<String, List<String>> deploymentGrants)
             throws IOException {
+        this(projects, store, deploymentGrants, null);
+    }
+
+    UserDirectory(ProjectDirectory projects, UserDirectoryStore store, Map<String, List<String>> deploymentGrants,
+            @Nullable LlmMembers members) throws IOException {
+        this.members = members == null ? new LlmMembers(false, Set.of()) : members;
         this.projects = Objects.requireNonNull(projects, "projects");
         this.store = Objects.requireNonNull(store, "store");
         try {
-            var loaded = new Snapshot[1];
+            record Loaded(Snapshot snapshot, Map<String, Role> effective) {}
+            var loaded = new Loaded[1];
             store.load(candidate -> {
                 Snapshot validated = validateSeed(candidate);
-                loaded[0] = validated;
+                if (this.members.enabled()) {
+                    if (store instanceof UserDirectoryStore.ReadOnlyResourceStore)
+                        throw new IllegalArgumentException("Member creation requires a writable user directory");
+                    if (!validated.roles().containsKey(LLM_ADMIN.id())) {
+                        var roles = new LinkedHashMap<>(validated.roles());
+                        roles.put(LLM_ADMIN.id(), LLM_ADMIN);
+                        roles.put(LLM_MEMBER.id(), LLM_MEMBER);
+                        validated = new Snapshot(Collections.unmodifiableMap(roles), validated.users(), validated.userByKeyHash());
+                    }
+                }
+                // Reject invalid grants before a store publishes any role upgrade.
+                loaded[0] = new Loaded(validated, applyDeploymentGrants(validated.roles(), deploymentGrants));
                 return toSeed(validated.roles().values(), validated.users().values());
             });
-            this.snapshot = Objects.requireNonNull(loaded[0], "User directory store did not return a validated seed");
-            this.effectiveRoles = applyDeploymentGrants(this.snapshot.roles(), deploymentGrants);
+            var initial = Objects.requireNonNull(loaded[0], "User directory store did not return a validated seed");
+            this.snapshot = initial.snapshot();
+            this.effectiveRoles = initial.effective();
         } catch (IOException | RuntimeException | Error failure) {
             try {
                 store.close();
@@ -141,7 +176,8 @@ public final class UserDirectory implements AutoCloseable {
         for (var entry : grants.entrySet()) {
             var role = roles.get(entry.getKey());
             var additions = entry.getValue();
-            if (role == null || additions == null || additions.stream()
+            if (role == null || llmOnly(role.id()) || additions == null || additions.contains("chat.members.create")
+                    || additions.stream()
                     .anyMatch(permission -> permission == null || !permission.matches("[a-z][a-z0-9.-]{0,79}"))) {
                 throw new IllegalArgumentException("Invalid deployment role permission grant");
             }
@@ -206,7 +242,8 @@ public final class UserDirectory implements AutoCloseable {
     public synchronized UserView create(TaskCaller caller, User input) {
         caller.requirePermission("users.manage");
         var user = normalize(input);
-        if (user.workerProvider()) caller.requireAdmin();
+        if (user.workerProvider() || llmOnly(user.role())) caller.requireAdmin();
+        if (llmOnly(user.role()) && !members.enabled()) throw rejected("Member creation is disabled");
         if (snapshot.users().containsKey(user.userId())) {
             throw rejected("User already exists");
         }
@@ -221,6 +258,13 @@ public final class UserDirectory implements AutoCloseable {
         var existing = target(caller, userId);
         var user = normalize(new User(userId, input.displayName(), input.role(), input.projectIds(),
                 input.workerProvider() == null ? existing.user().workerProvider() : input.workerProvider()));
+        if (llmOnly(existing.user().role()) || llmOnly(user.role())) {
+            caller.requireAdmin();
+            if (!existing.user().role().equals(user.role())) {
+                if (existing.accessKeySha256() != null) throw rejected("Clear the access key before changing role");
+                if (llmOnly(user.role()) && !members.enabled()) throw rejected("Member creation is disabled");
+            }
+        }
         if (user.workerProvider() != existing.user().workerProvider()) caller.requireAdmin();
         user.projectIds().forEach(projects::require);
         var next = new LinkedHashMap<>(snapshot.users());
@@ -229,13 +273,35 @@ public final class UserDirectory implements AutoCloseable {
                 .users().get(userId).view();
     }
 
+    public boolean memberCreationEnabled() { return members.enabled(); }
+
+    public boolean canCreateLlmMember(TaskCaller caller) {
+        if (!members.enabled() || !caller.hasPermission("chat.use")) return false;
+        if (LLM_ADMIN.id().equals(caller.role())) return caller.hasPermission("chat.members.create");
+        return "admin".equals(caller.role()) && caller.hasPermission("users.manage");
+    }
+
+    /** The only delegated write. A collision can never turn into a credential replacement. */
+    public synchronized IssuedAccessKey createLlmMember(TaskCaller caller, String userId, String displayName) {
+        caller.requireProject("chat");
+        if (!canCreateLlmMember(caller))
+            throw new ServerException(ServerErrorCode.TASK_ACCESS_DENIED, "userDirectory.createLlmMember", null, null);
+        var user = normalize(new User(userId, displayName, LLM_MEMBER.id(), List.of("chat"), false));
+        if (members.reservedIds().contains(user.userId()) || snapshot.users().containsKey(user.userId()))
+            throw new ServerException(ServerErrorCode.USER_ID_UNAVAILABLE, "userDirectory.createLlmMember", null, null);
+        projects.require("chat");
+        String key = uniqueKey();
+        String keyHash = hash(key);
+        var next = new LinkedHashMap<>(snapshot.users());
+        next.put(user.userId(), new Entry(user, keyHash));
+        persist("createLlmMember", next, seed -> store.createUser(user, keyHash, seed));
+        return new IssuedAccessKey(user.userId(), key);
+    }
+
     /** Replaces the user's key; the returned plaintext is the only copy and is never logged or stored. */
     public synchronized IssuedAccessKey issueAccessKey(TaskCaller caller, String userId) {
         var existing = target(caller, userId);
-        String accessKey;
-        do {
-            accessKey = newAccessKey();
-        } while (snapshot.userByKeyHash().containsKey(hash(accessKey)));
+        String accessKey = uniqueKey();
         String keyHash = hash(accessKey);
         var next = new LinkedHashMap<>(snapshot.users());
         next.put(userId, new Entry(existing.user(), keyHash));
@@ -269,7 +335,16 @@ public final class UserDirectory implements AutoCloseable {
         if (Objects.equals(userId, caller.userId())) {
             throw rejected("Use another administrator to edit the current user");
         }
+        if (llmOnly(existing.user().role())) caller.requireAdmin();
         return existing;
+    }
+
+    private String uniqueKey() {
+        String key;
+        do {
+            key = newAccessKey();
+        } while (snapshot.userByKeyHash().containsKey(hash(key)));
+        return key;
     }
 
     private Snapshot persist(String operation, Map<String, Entry> users, StoreWrite write) {
@@ -379,12 +454,15 @@ public final class UserDirectory implements AutoCloseable {
         Objects.requireNonNull(seed, "seed");
         var roles = new LinkedHashMap<String, Role>();
         for (var role : Objects.requireNonNull(seed.roles(), "roles")) {
-            if (!Set.of("admin", "operator").contains(role.id()) || roles.putIfAbsent(role.id(), role) != null) {
+            if (roles.putIfAbsent(role.id(), role) != null
+                    || !llmOnly(role.id()) && role.permissions().contains("chat.members.create")) {
                 throw new IllegalArgumentException("Invalid or duplicate role");
             }
         }
-        if (!roles.keySet().equals(Set.of("admin", "operator"))) {
-            throw new IllegalArgumentException("Both roles are required");
+        if (!roles.keySet().equals(Set.of("admin", "operator")) &&
+                !(roles.size() == 4 && roles.keySet().containsAll(Set.of("admin", "operator"))
+                        && LLM_ADMIN.equals(roles.get(LLM_ADMIN.id())) && LLM_MEMBER.equals(roles.get(LLM_MEMBER.id())))) {
+            throw new IllegalArgumentException("Expected platform roles and optionally both fixed LLM roles");
         }
         var users = new LinkedHashMap<String, Entry>();
         var keyIndex = new LinkedHashMap<String, String>();
@@ -427,6 +505,8 @@ public final class UserDirectory implements AutoCloseable {
             throw new IllegalArgumentException("Invalid user");
         }
         var grants = List.copyOf(input.projectIds());
+        if (llmOnly(input.role()) && (input.workerProvider() || !grants.equals(List.of("chat"))))
+            throw new IllegalArgumentException("LLM roles require only the chat Project without Worker supply");
         if (grants.size() > 100 || grants.stream().anyMatch(String::isBlank) || grants.stream().distinct().count() != grants.size()) {
             throw new IllegalArgumentException("Invalid Project grants");
         }
@@ -496,7 +576,7 @@ public final class UserDirectory implements AutoCloseable {
     }
     public record User(@NotBlank @jakarta.validation.constraints.Pattern(regexp = "[1-9a-z][0-9a-z]{3,8}") String userId,
             @NotBlank @Size(max = 80) String displayName,
-            @NotBlank @jakarta.validation.constraints.Pattern(regexp = "admin|operator") String role,
+            @NotBlank @jakarta.validation.constraints.Pattern(regexp = "admin|operator|llm-admin|llm-member") String role,
             @NotNull @Size(max = 100) List<@NotBlank String> projectIds,
             @JsonSetter(nulls = Nulls.AS_EMPTY) boolean workerProvider) {
         public User(String userId, String displayName, String role, List<String> projectIds) {
@@ -504,7 +584,7 @@ public final class UserDirectory implements AutoCloseable {
         }
     }
     public record UpdateUser(@NotBlank @Size(max = 80) String displayName,
-            @NotBlank @jakarta.validation.constraints.Pattern(regexp = "admin|operator") String role,
+            @NotBlank @jakarta.validation.constraints.Pattern(regexp = "admin|operator|llm-admin|llm-member") String role,
             @NotNull @Size(max = 100) List<@NotBlank String> projectIds,
             @Nullable Boolean workerProvider) {
         public UpdateUser(String displayName, String role, List<String> projectIds) {
@@ -514,5 +594,7 @@ public final class UserDirectory implements AutoCloseable {
     public record UserView(String userId, String displayName, String role, List<String> projectIds, boolean hasAccessKey,
             boolean workerProvider) {}
     public record CurrentUser(String userId, String displayName, Role role, List<String> projectIds, boolean workerProvider) {}
-    public record IssuedAccessKey(String userId, String accessKey) {}
+    public record IssuedAccessKey(String userId, String accessKey) {
+        @Override public String toString() { return "IssuedAccessKey[" + userId + "]"; }
+    }
 }

@@ -297,7 +297,7 @@ physical effects. State and permission edge cases remain Android Host tests.
   Host-scoped Provider channel counts, local filtering, read-only edit and deletion previews,
   alias search and copy, eligible integration examples, model selection during streaming,
   bounded samples, binding comparisons, missing and stale observations, usage scope, paging and cancellation of stale reads.
-  Console tests cover the previous Chat link and Mock isolation. Verify both layouts,
+  Console tests cover old links, Mock isolation and the restricted handoff after `/me`. Verify both applications,
   mobile drawers and login-scoped streams in the [local preview](../../frontend/README.md#xa-llm-workspace).
 - **Boundary:** Runtime projections, Project-scoped RPC/finite Task workbench, static API Reference, access-key login/logout and key issuance, centralized role policy and login-scoped Task observations and operations. Credit account tests cover shared-directory Mock admission, manual adjustments, original-request reconciliation, pagination and late-response isolation; browser acceptance uses Mock then real Server/Redis.
 - **Required evidence:** Owner lint, type, test and build checks; a successful build alone does not replace the other checks.
@@ -344,6 +344,10 @@ exact aliases and optional Provider affinity. Compare verified bindings,
 independent origin calls, delivery and reuse. A shared inventory watermark
 supplies the Channel. Each Item requests one actual model.
 
+- **Members.** [Directory tests](../../server_jvm/src/test/java/com/xa/mass/server/user/LlmMemberDirectoryTest.java)
+  exercise the two-role upgrade, credential isolation, concurrency and failed publication.
+  The [controlled SDK proof](../../xa-llm/acceptance/README.md#member-access) checks delegated creation,
+  denied operations, two identities sharing capacity and personal usage on the standard Runtime.
 - **Usage.** [Owner tests](../../xa-llm/chat-api/src/test/java/com/xa/mass/shortsse/UsageTest.java)
   cover concurrent accounting, caps, filtered reads and redaction. ChatTurnContractTest compares
   disabled, enabled and failing observers. The [standard routing fixture](../../xa-llm/acceptance/README.md#session-routing-and-pi)

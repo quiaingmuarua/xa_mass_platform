@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, watch, onBeforeUnmount } from "vue";
 import { RefreshRight, Search, ArrowRight } from "@element-plus/icons-vue";
-import { captureTaskCaller } from "@/console-identity";
+import { captureTaskCaller } from "../identity";
 import CallDetail from "./CallDetail.vue";
 import { previewUsage } from "./preview";
 import {

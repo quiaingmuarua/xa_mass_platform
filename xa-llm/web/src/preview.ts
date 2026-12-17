@@ -13,10 +13,65 @@ const models = [
 const aliases = { "deepseek-flash": ["claude-sonnet-5"] };
 const coding = "claude-haiku-5-5";
 
-export function previewChat() {
+import { TaskApiError } from "@/task-caller";
+import { developmentRoles } from "@/development-users";
+import type { AuthenticatedUser } from "@/current-user";
+export const previewKeys = {
+  admin: "xak_dev_1000",
+  "llm-admin": "xak_dev_owner",
+  member: "xak_dev_alice",
+  consumer: "xak_dev_alice"
+};
+const temporary = new Map<string, { userId: string; displayName: string }>();
+async function previewHash(key: string) {
+  const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(key));
+  return new Uint8Array(bytes).join("-");
+}
+export async function previewAccount(key: string): Promise<AuthenticatedUser> {
+  const created = temporary.get(await previewHash(key));
+  const admin = key === previewKeys.admin,
+    owner = key === previewKeys["llm-admin"];
+  if (!admin && !owner && key !== previewKeys.member && !created)
+    throw new TaskApiError(401, "无效的预览密钥");
+  const id = admin ? "admin" : owner ? "llm-admin" : "llm-member";
+  const label = admin ? "平台管理员" : owner ? "应用管理员" : "团队成员";
+  return {
+    user: {
+      userId: created?.userId ?? (admin ? "1000" : owner ? "owner" : "alice"),
+      displayName: created?.displayName ?? label,
+      role: id,
+      projectIds: admin ? [] : ["chat"]
+    },
+    role: admin
+      ? {
+          ...developmentRoles[0],
+          permissions: [...developmentRoles[0].permissions, "chat.use"]
+        }
+      : {
+          id,
+          label,
+          permissions: owner ? ["chat.use", "chat.members.create"] : ["chat.use"],
+          taskScope: "own",
+          projectScope: "assigned",
+          home: "/llm/"
+        }
+  };
+}
+export async function previewCreate(userId: string, displayName: string) {
+  if (
+    ["1000", "owner", "alice"].includes(userId) ||
+    [...temporary.values()].some((u) => u.userId === userId)
+  )
+    throw new TaskApiError(409, "用户 ID 不可用于开通");
+  const accessKey = "xak_preview_" + crypto.randomUUID();
+  temporary.set(await previewHash(accessKey), { userId, displayName });
+  return { userId, displayName, accessKey };
+}
+export function previewChat(canCreateMembers = false) {
   return {
     ...createChatMock().source,
     catalog: async () => ({
+      canCreateMembers,
       models,
       aliases,
       defaultModel: models[0],

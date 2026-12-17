@@ -66,10 +66,12 @@ final class FileUserDirectoryStore implements UserDirectoryStore {
                 throw new IOException("User directory file is already owned by another process");
             }
             byte[] bytes = Files.readAllBytes(canonical);
-            UserDirectory.Seed validated = validateSeed.apply(UserDirectoryStore.parseSeed(mapper, bytes));
+            var original = UserDirectoryStore.parseSeed(mapper, bytes);
+            UserDirectory.Seed validated = validateSeed.apply(original);
             this.canonicalFile = canonical;
             this.lockChannel = opened;
             this.fingerprint = UserDirectory.sha256Hex(bytes);
+            if (!validated.roles().equals(original.roles())) publish(validated);
             return validated;
         } catch (IOException | RuntimeException | Error failure) {
             if (opened != null) {

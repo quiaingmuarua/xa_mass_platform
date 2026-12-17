@@ -14,7 +14,6 @@ import {
   createMessageAvailability,
   messageAvailabilityKey
 } from "@/message-campaigns/availability";
-import { chatSessionKey } from "@/llm/chat/session";
 import { useThemeStore } from "@/stores/theme";
 import { messageTaskSourceKey } from "@/message-campaigns/task-source";
 import { ApiMessageTaskSource } from "@/message-campaigns/api-task-source";
@@ -44,12 +43,15 @@ provide(
       )
 );
 provide(messageSessionKey, createMessageSession());
-const chat = inject(chatSessionKey, undefined);
+const showLlm = ref(false);
+const openLlm = computed(() => (showLlm.value ? "/llm/" : ""));
 const mobileNavigation = ref(false);
 const taskSession = inject(taskSessionKey, undefined);
 function loadPlatform() {
   const probeAll = () => {
-    if (canUseConsole(identity, "chat.use")) void chat?.load();
+    showLlm.value =
+      canUseConsole(identity, "chat.use") &&
+      (!demo || import.meta.env.MODE === "llm-preview");
     if (canUseConsole(identity, "messages.use")) void messages.load();
     if (canUseConsole(identity, "batch-checks.tasks")) void batchChecks.load();
   };
@@ -64,7 +66,7 @@ function loadPlatform() {
       return;
     }
     const declared = new Set(projects.map((item) => item.projectId));
-    if (canUseConsole(identity, "chat.use") && declared.has("chat")) void chat?.load();
+    showLlm.value = canUseConsole(identity, "chat.use") && declared.has("chat");
     if (canUseConsole(identity, "messages.use")) {
       if (declared.has("messages") || route.path.startsWith("/messages"))
         void messages.load();
@@ -83,19 +85,7 @@ onBeforeUnmount(() => {
 });
 const theme = useThemeStore();
 const route = useRoute();
-// Keep the existing login-scoped stores and drafts mounted across app switches.
-const llm = computed(() => route.name === "llm");
-let platformStarted = false;
-watch(
-  llm,
-  (active) => {
-    if (!active && !platformStarted) {
-      platformStarted = true;
-      loadPlatform();
-    }
-  },
-  { immediate: true }
-);
+loadPlatform();
 const router = useRouter();
 function logout() {
   consoleIdentity.logout();
@@ -133,12 +123,11 @@ onMounted(() => theme.apply());
 </script>
 
 <template>
-  <slot v-if="llm"><router-view /></slot>
-  <div v-else class="runtime-shell">
+  <div class="runtime-shell">
     <aside class="runtime-sidebar" aria-label="Main navigation">
-      <AppSwitch class="runtime-brand" />
+      <AppSwitch :target="openLlm" class="runtime-brand" />
 
-      <ConsoleNavigation />
+      <ConsoleNavigation :llm="showLlm" />
 
       <div v-if="runtimePage" class="runtime-sidebar__note">
         <span class="runtime-sidebar__note-title">
@@ -156,7 +145,7 @@ onMounted(() => theme.apply());
       size="236px"
       class="console-navigation-drawer"
     >
-      <ConsoleNavigation @navigate="mobileNavigation = false" />
+      <ConsoleNavigation :llm="showLlm" @navigate="mobileNavigation = false" />
     </el-drawer>
 
     <div class="runtime-stage">
@@ -171,7 +160,7 @@ onMounted(() => theme.apply());
           <el-icon><Menu /></el-icon>
         </el-button>
         <div class="runtime-mobile-brand">
-          <AppSwitch />
+          <AppSwitch :target="openLlm" />
         </div>
         <el-breadcrumb separator="/">
           <el-breadcrumb-item>{{ pageSection }}</el-breadcrumb-item>

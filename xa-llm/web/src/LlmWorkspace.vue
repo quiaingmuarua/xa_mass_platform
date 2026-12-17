@@ -3,6 +3,7 @@ import { computed, inject, onBeforeUnmount, ref, watch, watchEffect } from "vue"
 import { useRoute, useRouter } from "vue-router";
 import { ElDrawer } from "element-plus";
 import {
+  User,
   Histogram,
   ChatLineRound,
   Cpu,
@@ -18,8 +19,10 @@ import {
   Reading
 } from "@element-plus/icons-vue";
 import AppSwitch from "@/layouts/AppSwitch.vue";
-import { canUseConsole } from "@/access-policy";
-import { consoleIdentity, captureTaskCaller } from "@/console-identity";
+import { canUseConsole, llmOnly } from "@/access-policy";
+import { llmIdentity, captureTaskCaller } from "./identity";
+import { pagePaths } from "./pages";
+import Members from "./members/Members.vue";
 import { runtimeViewerConfigKey } from "@/runtime-context";
 import { useThemeStore } from "@/stores/theme";
 import { chatSessionKey } from "./chat/session";
@@ -40,7 +43,7 @@ const router = useRouter();
 const session = inject(chatSessionKey)!;
 const { availability, catalog } = session;
 const runtime = inject(runtimeViewerConfigKey, undefined);
-const identity = consoleIdentity.requireCurrent();
+const identity = llmIdentity.requireCurrent();
 const theme = useThemeStore();
 const canObserve = canUseConsole(identity, "runtime.view");
 const preview =
@@ -51,7 +54,7 @@ const inspection = !canObserve
   ? undefined
   : runtime?.mode === "api"
     ? createObservations(observationSource(runtime, captureTaskCaller()))
-    : preview
+    : import.meta.env.DEV && preview
       ? createObservations(previewObservations())
       : undefined;
 const pages = [
@@ -60,6 +63,7 @@ const pages = [
   { id: "chat", title: "Playground", icon: ChatLineRound },
   { id: "usage", title: "使用情况", icon: Histogram, group: "Activity" },
   { id: "guide", title: "接入指南", icon: Reading, group: "Developer" },
+  { id: "members", title: "成员开通", icon: User, group: "Management" },
   {
     id: "scheduling",
     title: "调度观测",
@@ -69,8 +73,14 @@ const pages = [
   },
   { id: "configuration", title: "配置观测", icon: SetUp, restricted: true }
 ] as const;
-const visible = pages.filter((p) => !("restricted" in p) || canObserve);
-const page = computed(() => visible.find((p) => p.id === route.query.view) ?? pages[0]);
+const visible = computed(() =>
+  pages.filter(
+    (p) =>
+      (!("restricted" in p) || canObserve) &&
+      (p.id !== "members" || catalog.value?.canCreateMembers)
+  )
+);
+const page = computed(() => visible.value.find((p) => p.id === route.name) ?? pages[0]);
 const view = computed(() => page.value.id);
 const drawer = ref(false);
 const data = computed(() => inspection?.state.value);
@@ -89,7 +99,7 @@ function changeModel(model: string) {
   const c = session.current.value;
   if (c.model !== model && c.turns.at(-1)?.status === "streaming") session.create();
   session.current.value.model = model;
-  void router.push({ path: "/llm", query: { view: "chat" } });
+  void router.push(pagePaths.chat);
 }
 function observe() {
   const id = view.value;
@@ -97,28 +107,57 @@ function observe() {
     availability.value !== "enabled" ||
     id === "chat" ||
     id === "usage" ||
+    id === "members" ||
     id === "guide"
   )
     inspection?.clear();
   else if (inspection) void inspection.refresh(id);
 }
 function logout() {
-  consoleIdentity.logout();
+  llmIdentity.logout();
   void router.replace({ name: "login" });
 }
 watch(
   () => route.fullPath,
   () => {
     drawer.value = false;
-    if (route.query.view !== undefined && view.value === "models")
-      void router.replace({ path: "/llm" });
-  },
-  { immediate: true }
+  }
 );
 watchEffect(() => {
-  if (route.path === "/llm" || route.path === "/llm/")
-    document.title = page.value.title + " · XA LLM";
+  document.title = page.value.title + " · XA LLM";
+  if (
+    availability.value === "enabled" &&
+    route.name !== view.value &&
+    route.name !== "login"
+  )
+    void router.replace(pagePaths.models);
 });
+function warnExit(event: BeforeUnloadEvent) {
+  if (session.conversations.value.some((c) => c.draft || c.turns.length)) {
+    event.preventDefault();
+    event.returnValue = true;
+  }
+}
+window.addEventListener("beforeunload", warnExit);
+onBeforeUnmount(() => window.removeEventListener("beforeunload", warnExit));
+function switchApp() {
+  const conversations = session.conversations.value;
+  const streaming = conversations.some((c) =>
+    c.turns.some((t) => t.status === "streaming")
+  );
+  if (
+    conversations.some((c) => c.draft || c.turns.length) &&
+    !window.confirm(
+      streaming
+        ? "切换会停止正在生成的回复并清空本页对话和草稿。继续切换？"
+        : "切换会清空本页对话和草稿。继续切换？"
+    )
+  )
+    return;
+  window.removeEventListener("beforeunload", warnExit);
+  session.dispose();
+  window.location.assign("/");
+}
 watch([view, availability], observe, { immediate: true });
 onBeforeUnmount(() => inspection?.clear());
 void session.load();
@@ -142,12 +181,20 @@ void session.load();
       class="gateway-side"
       @update:model-value="drawer = false"
     >
-      <AppSwitch llm />
+      <AppSwitch
+        llm
+        :target="
+          !llmOnly(identity.role) && canUseConsole(identity, 'console.view')
+            ? '/'
+            : undefined
+        "
+        @switch="switchApp"
+      />
       <nav aria-label="XA LLM 导航">
         <template v-for="item in visible" :key="item.id">
           <span v-if="'group' in item">{{ item.group }}</span>
           <router-link
-            :to="{ path: '/llm', query: item.id === 'models' ? {} : { view: item.id } }"
+            :to="pagePaths[item.id]"
             :aria-current="view === item.id ? 'page' : undefined"
             :class="{ selected: view === item.id }"
             @click="drawer = false"
@@ -193,7 +240,7 @@ void session.load();
         >
           <template v-if="availability === 'loading'">正在读取模型目录…</template>
           <template v-else-if="availability === 'disabled'"
-            >此实例未启用 XA LLM 或当前用户无权访问。</template
+            >此实例未启用 XA LLM。</template
           >
           <template v-else
             >暂时无法读取模型目录。<button
@@ -204,6 +251,7 @@ void session.load();
             </button></template
           >
         </section>
+        <Members v-else-if="view === 'members'" :base="base" />
         <ChatPage v-else-if="view === 'chat'" />
         <UsageView
           v-else-if="view === 'usage'"

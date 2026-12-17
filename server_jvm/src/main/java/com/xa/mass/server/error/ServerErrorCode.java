@@ -24,6 +24,7 @@ public enum ServerErrorCode {
     POOL_DIRECTORY_CONFLICT(18018, "Pool directory is read-only, Pool is startup-configured, or Pool/function name already exists"),
     POOL_DIRECTORY_UNAVAILABLE(18019, "Pool directory storage is unavailable; reload before retrying"),
     POOL_IN_USE(18020, "Remove Project bindings and active Tasks before deleting this Pool"),
+    USER_ID_UNAVAILABLE(18021, "User ID unavailable for member creation"),
     TASK_ACCESS_DENIED(12013, "Task access is denied"),
     TASK_RESULTS_ARCHIVED(12014, "Task inputs and results have moved to the explicit history API"),
     TASK_CLEANUP_IN_PROGRESS(12015, "Task cleanup is in progress"),

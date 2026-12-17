@@ -75,7 +75,11 @@ public final class AccessKeyFilter extends OncePerRequestFilter {
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
         String path = request.getRequestURI().substring(request.getContextPath().length());
-        if (!path.equals("/api") && !path.startsWith("/api/")) return true;
+        if (!path.equals("/api") && !path.startsWith("/api/")) {
+            // The container may have decoded a segment or removed a path parameter before mapping.
+            String mapped = request.getServletPath();
+            return !mapped.equals("/api") && !mapped.startsWith("/api/");
+        }
         if ("POST".equals(request.getMethod()) && (providers.requiresKey(path)
                 || request.getHeader("Authorization") != null && isPrepare(path))) return false;
         return exemptRequest(request.getMethod(), path);
@@ -94,11 +98,29 @@ public final class AccessKeyFilter extends OncePerRequestFilter {
             caller = directory.authenticate(bearer(request));
         } catch (ServerException failure) {
             if (failure.errorCode() != ServerErrorCode.UNAUTHENTICATED) throw failure;
-            reject(request, response);
+            reject(request, response, ServerErrorCode.UNAUTHENTICATED, HttpServletResponse.SC_UNAUTHORIZED);
+            return;
+        }
+        if (UserDirectory.llmOnly(caller.role()) && !llmOperation(request, caller)) {
+            reject(request, response, ServerErrorCode.TASK_ACCESS_DENIED, HttpServletResponse.SC_FORBIDDEN);
             return;
         }
         request.setAttribute(CALLER_ATTRIBUTE, caller);
         chain.doFilter(request, response);
+    }
+
+    // Closed set even when XA LLM is disabled. Controllers still enforce Project and operation scope.
+    private static boolean llmOperation(HttpServletRequest request, TaskCaller caller) {
+        String path = request.getRequestURI().substring(request.getContextPath().length());
+        return switch (request.getMethod()) {
+            case "GET" -> switch (path) {
+                case "/api/v1/me", "/api/v1/llm/catalog", "/api/v1/llm/v1/models", "/api/v1/llm/usage" -> true;
+                default -> false;
+            };
+            case "POST" -> path.equals("/api/v1/llm/v1/messages")
+                    || path.equals("/api/v1/llm/members") && caller.hasPermission("chat.members.create");
+            default -> false;
+        };
     }
 
     private static String bearer(HttpServletRequest request) {
@@ -109,17 +131,18 @@ public final class AccessKeyFilter extends OncePerRequestFilter {
         return value.substring(7);
     }
 
-    private void reject(HttpServletRequest request, HttpServletResponse response) throws IOException {
+    private void reject(HttpServletRequest request, HttpServletResponse response, ServerErrorCode error,
+            int status) throws IOException {
         try {
-            errorObserver.onError(ServerErrorCode.UNAUTHENTICATED, HttpServletResponse.SC_UNAUTHORIZED);
+            errorObserver.onError(error, status);
         } catch (RuntimeException ignored) {
             // Best-effort telemetry must never alter authentication responses.
         }
         Object requestId = request.getAttribute(RequestIdFilter.ATTRIBUTE_NAME);
-        var body = new ApiErrorResponse(ServerErrorCode.UNAUTHENTICATED.code(), ServerErrorCode.UNAUTHENTICATED.defaultMessage(),
+        var body = new ApiErrorResponse(error.code(), error.defaultMessage(),
                 requestId instanceof String value ? value : null, null);
-        response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
-        response.setHeader("WWW-Authenticate", "Bearer");
+        response.setStatus(status);
+        if (status == 401) response.setHeader("WWW-Authenticate", "Bearer");
         response.setContentType(MediaType.APPLICATION_JSON_VALUE);
         response.setCharacterEncoding("UTF-8");
         response.getWriter().write(mapper.writeValueAsString(body));

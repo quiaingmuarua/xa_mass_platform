@@ -159,21 +159,26 @@ For general-purpose models use the [standard SDK example](#standard-sdk-without-
 
 ## Console workspace
 
-Open `/llm` from the application switcher or Scenarios. The model catalog
+Open `/llm/` directly or from the application switcher or Scenarios. The model catalog
 shows the Gateway Base URL, model IDs, exact aliases and client restrictions.
 Select a model to open the Playground or its integration guide. The guide
 uses credential placeholders and only offers eligible examples. The Console
-and XA LLM share a build, sign-in and theme.
+and XA LLM share a build, theme and current-tab key. The site has its own
+login at `/llm/login`, router and conversations. It resolves the caller through
+`GET /api/v1/me` without downloading users or roles. Existing `/llm?view=…`
+links and `/chat` lead to the corresponding pages. Moving within the site
+keeps streams and drafts. Leaving for Console prompts before discarding work.
 
 | Destination | Link | Additional reads |
 | --- | --- | --- |
-| Models | `/llm` | Catalog, plus configuration for observers |
-| Integration guide | `/llm?view=guide&model=…` | Uses the authorized catalog |
-| Playground | `/llm?view=chat` or `/chat` | Messages only on explicit send |
-| [Usage](#usage) | `/llm?view=usage` | Personal by default, global and user summaries for administrators |
-| Providers | `/llm?view=providers` | Configuration, Worker sample, network and scheduling |
-| Scheduling | `/llm?view=scheduling` | Provider observations and candidate stock |
-| Configuration | `/llm?view=configuration` | Configuration and platform bindings |
+| Models | `/llm/` | Catalog, plus configuration for observers |
+| Integration guide | `/llm/guide?model=…` | Uses the authorized catalog |
+| Playground | `/llm/playground` | Messages only on explicit send |
+| [Usage](#usage) | `/llm/usage` | Personal by default, global and user summaries for platform administrators |
+| [Member creation](#member-access) | `/llm/members` | Only when the caller's catalog includes `canCreateMembers: true` |
+| Providers | `/llm/providers` | Configuration, Worker sample, network and scheduling |
+| Scheduling | `/llm/scheduling` | Provider observations and candidate stock |
+| Configuration | `/llm/configuration` | Configuration and platform bindings |
 
 The last three destinations require `runtime.view`. Restricted links return
 consumers to Models without management reads. Providers shows one row per
@@ -188,6 +193,30 @@ discard drafts on close and cannot change the Host. Model access and client
 restrictions come from the application catalog and configuration independently
 of the observed supply.
 No observation creates the RPC Task. See [local preview](../frontend/README.md#xa-llm-workspace).
+
+## Member access
+
+After [activation](deployment/README.md#member-creation), a platform administrator
+assigns an `llm-admin` in Console user management, then issues its key.
+The manager signs in at `/llm/` and opens **成员开通**. Enter a unique 4–9
+character lowercase base36 ID without a leading zero and a display name of
+up to 80 characters. The initial key appears once, masked until revealed.
+Privately deliver the login URL, the API Base URL ending in `/api/v1/llm`
+and the key. The manager can retain a copy. Use this flow only with trusted
+issuers. If delivery is uncertain, ask the platform administrator to check the
+account and rotate the key. Do not retry automatically.
+
+`POST /api/v1/llm/members` accepts only `userId` and `displayName`.
+In addition to chat access, it requires an application administrator or a
+platform administrator with `users.manage`. A successful 201 response with
+`Cache-Control: no-store` returns both fields and `accessKey`. It only creates
+an ordinary member. Existing IDs and IDs explicitly named in any model
+allowlist are unavailable. See [Server role rules](../server_jvm/README.md#llm-roles).
+
+Members use their own key for login, [SDK calls](#standard-sdk-without-session-headers)
+and [personal usage](#usage). Membership cannot grant a restricted model.
+Managers can open accounts but cannot see another user's calls with their
+own key. The platform administrator retains responsibility for account changes.
 
 ## Usage
 
@@ -362,7 +391,7 @@ responses, raw session identifiers and credentials out of Redis and proof summar
 
 Follow [the shared Runtime and resource Host guide](deployment/README.md), also shipped
 at `examples/xa-llm` in the standard Runtime ZIP. Boot hosts the inference API
-alongside the separate Messages and Batch Checks applications. The workspace shares the Console login and
+alongside the separate Messages and Batch Checks applications. The site shares the platform identity and
 Project checks. The independent Host connects to the Server for Prepare and the Adapter
 for WSS. Only the resource machine needs the model containers or the Host installation.
 The Runtime can serve its application catalogs before that machine comes online.
@@ -513,7 +542,7 @@ python run_consumer.py verify-host --work-dir build/consumer \
 ```
 
 The runner uses private accounts, isolated Redis, the packaged ingress renderer and
-the SDK's local TLS fixture. It observes the shared Console before connecting the
+the SDK's local TLS fixture. It observes both Web entries before connecting the
 three replicas. The official Anthropic SDK uses the Console HTTPS origin. The Host uses the separate
 Worker origin. For Preview regression replace the last line with
 `--preview-zip "$PREVIEW_ZIP" --preview-receipt "$PREVIEW_RECEIPT"` from the
