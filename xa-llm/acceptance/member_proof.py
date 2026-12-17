@@ -2,6 +2,7 @@
 from contextlib import ExitStack, contextmanager
 import json
 import secrets
+import time
 from types import SimpleNamespace
 
 from candidate_host import CandidateHost
@@ -44,12 +45,15 @@ def exercise_members(args, work, runtime, supplier):
     proof = {"redis": {}}
     with member_world(args, work, runtime, supplier, proof) as (api, run, witness, gate, origins):
         def http(key, path, body=None, expected=200, method=None):
+            # Exercise authorization, not the shared ingress burst limit. Never replay a write.
+            time.sleep(1 / gate.config.admin_requests_per_second)
             return api.http(run.url, path, body, key=key, expected=expected, method=method)
 
         http(api.key, "/api/v1/users", dict(userId="owner", displayName="Manager", role="llm-admin",
                                            projectIds=["chat"]))
         manager = http(api.key, "/api/v1/users/owner/access-key", method="POST")["accessKey"]
         witness.add_credentials({"manager": manager})
+
         def custom(user, role, grants):
             definition = dict(id=role, label=role, permissions=grants)
             created = http(api.key, "/api/v1/roles", definition, 201)
@@ -148,7 +152,7 @@ def exercise_members(args, work, runtime, supplier):
         run.wait_for(lambda: http(api.key, USAGE + "?scope=global")["summary"]["active"] == 0, 10, "Member drain")
         check(http(manager, USAGE)["summary"]["started"] == 0, "Manager inherited member usage")
         log = (work / "server.log").read_text()
-        check(not any(k in log for k in (manager, alice, bob)), "Member secret logged")
+        check(not any(k in log for k in (manager, lead, observer, reviewer, reader, alice, bob)), "Member secret logged")
         for key, headers, model in expected:
             mid, worker = headers["x-xa-message-id"], headers["x-xa-worker-id"]
             row, = http(key, USAGE + "?messageId=" + mid)["recent"]
