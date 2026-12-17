@@ -1,5 +1,6 @@
 package com.xa.mass.shortsse;
 
+import com.xa.mass.server.task.call.TaskRpcStreamService;
 import com.xa.mass.kernel.assignment.RefillTarget;
 import com.xa.mass.kernel.assignment.WorkerQuery;
 import java.util.List;
@@ -43,7 +44,7 @@ public record ChatResources(String projectId, String workerGroupId, String event
                                         long executionLeaseMillis, String channelId, boolean usageEnabled) {
         if (channelId == null || !channelId.matches("project-rpc-llm-[a-z0-9][a-z0-9-]{0,47}"))
             throw new IllegalArgumentException("Invalid XA LLM channel-id");
-        ShortSseSessions.validateLimit(maxActiveSessions);
+        TaskRpcStreamService.Definition.validateCapacity(maxActiveSessions);
         MessageInputs.validate(maxRequestBytes, maxInflightInputBytes);
         if (declarations == null || declarations.isEmpty()) throw new IllegalArgumentException("Declare LLM models");
         var ids = new java.util.HashSet<String>();

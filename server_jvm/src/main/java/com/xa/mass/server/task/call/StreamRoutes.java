@@ -1,4 +1,4 @@
-package com.xa.mass.shortsse;
+package com.xa.mass.server.task.call;
 
 import static com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.DeliveryEndpoint.ADAPTER;
 import static com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.DeliveryEndpoint.SERVER;
@@ -14,41 +14,44 @@ import com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.DeliveryReport
 import com.xa.mass.kernel.delivery.ResultContextCodec;
 import java.util.Map;
 import java.util.LinkedHashMap;
-import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
-/** Short-lived execution routes for the optional in-process Scenario receiver. */
-final class ShortSseRoutes implements VerifiedRouteExtension {
+/** Short-lived execution routes for the local call consumer. */
+final class StreamRoutes implements VerifiedRouteExtension {
     private static final String TRACE_EVENT = "platform.worker.stream.trace";
-    private final ExecutionStreamIngress ingress;
-    private final String event;
+    private final StreamIngress ingress;
+    private final TaskRpcStreamService.Definition definition;
     private final ResultContextCodec contexts = new ResultContextCodec();
     // Only live consumers. The physical Route independently owns terminal correlation.
     private final Map<String, Attempt> consumers = new ConcurrentHashMap<>();
 
-    ShortSseRoutes(ExecutionStreamIngress ingress) {
-        this(ingress, ShortSseService.EVENT);
-    }
-
-    ShortSseRoutes(ExecutionStreamIngress ingress, String event) {
+    StreamRoutes(StreamIngress ingress, TaskRpcStreamService.Definition definition) {
         this.ingress = ingress;
-        this.event = event;
+        this.definition = definition;
     }
 
     @Override
     public Dispatch deliver(Route route, DeliveryCommand command) {
         if (command.src() != TASK || command.dst() != WORKER
-                || !command.messageType().equals(event)) return Dispatch.PASS;
-        if (command.forward().isEmpty() || (event.equals(ChatChannel.EVENT)
-                && !ChatChannel.GROUP.equals(route.verifiedGroupId()))) return Dispatch.REJECTED;
-        Object reference = Jsons.parseObject(command.payload()).get("streamId");
+                || !command.messageType().equals(definition.event())) return Dispatch.PASS;
+        if (!route.current() || command.forward().isEmpty() || !definition.group().equals(route.verifiedGroupId())) return Dispatch.REJECTED;
+        Object reference;
+        try {
+            reference = Jsons.parseObject(command.payload()).get("streamId");
+        } catch (IllegalArgumentException invalid) {
+            return Dispatch.REJECTED;
+        }
         if (!(reference instanceof String streamId) || streamId.isBlank()) {
             return Dispatch.REJECTED;
         }
         var attempt = new Attempt(streamId, command.forward(), route, command.executeBeforeMillis());
         var binding = ingress.bind(streamId, route.workerId(), command.forward(), command.executeBeforeMillis(), attempt);
         if (binding == null) return Dispatch.REJECTED;
-        if (attempt.start(binding, command)) return Dispatch.SENT;
+        try {
+            if (attempt.start(binding, command)) return Dispatch.SENT;
+        } catch (RuntimeException invalid) {
+            // A malformed private input must not escape into the ordinary delivery path.
+        }
         binding.failed("command-not-delivered");
         attempt.detach();
         return Dispatch.REJECTED;
@@ -58,7 +61,7 @@ final class ShortSseRoutes implements VerifiedRouteExtension {
     public boolean receive(Route route, DeliveryReport report) {
         Attempt attempt = consumers.get(report.forward());
         if (attempt != null && (attempt.route != route || !route.current())) return true;
-        // The same data-free failure is valid with or without an HTTP reader.
+        // The same data-free failure is valid with or without a local consumer.
         if (WORKER_COMMAND_FAILED.equals(report.messageType()) && report.payload().equals("null")
                 && report.diagnosticCode().equals("3303") && route.acceptTerminal(report)) {
             if (attempt != null) {
@@ -68,22 +71,21 @@ final class ShortSseRoutes implements VerifiedRouteExtension {
             return false;
         }
         // Optional SDK diagnostics never enter the application body or TASK result.
-        if (report.messageType().equals(TRACE_EVENT)) return event.equals(ChatChannel.EVENT);
+        if (report.messageType().equals(TRACE_EVENT)) return true;
         boolean streamData = report.dst() == SERVER && report.messageType().equals("platform.worker.stream.data");
         if (attempt == null) {
             // A detached consumer cannot verify any more text or success receipts.
             if (streamData) return true;
-            // An unbound reply from a dedicated Chat Host must fail closed even if its forward is
+            // An unbound reply from a private source must fail closed even if its forward is
             // missing, damaged, or replaced. Group identity came from the authenticated Binding.
-            if (event.equals(ChatChannel.EVENT) && ChatChannel.GROUP.equals(route.verifiedGroupId())) return true;
-            return report.dst() == TASK && contexts.isExecutionEvent(report.forward(), event);
+            if (definition.privateDelivery() && definition.group().equals(route.verifiedGroupId())) return true;
+            return report.dst() == TASK && contexts.isExecutionEvent(report.forward(), definition.event());
         }
         // The ordinary Result still follows the TASK path, fenced to this execution's connection.
         if (!streamData) {
-            // The raw Short SSE proof verifies its receipt in the result reader.
+            // For ordinary inputs a Result can precede local delivery of the tail. Verify at consumption.
             if (report.dst() == TASK && WORKER_COMMAND_SUCCEEDED.equals(report.messageType())
-                    && (!event.equals(ChatChannel.EVENT) || safeReceipt(report, attempt))
-                    && route.acceptTerminal(report)) {
+                    && attempt.acceptSuccess(report)) {
                 attempt.detach();
                 return false;
             }
@@ -105,21 +107,12 @@ final class ShortSseRoutes implements VerifiedRouteExtension {
     }
 
     /** Only this exact data-free terminal representation may enter ordinary TASK evidence. */
-    private static boolean safeReceipt(DeliveryReport report, Attempt attempt) {
-        if (!report.diagnosticCode().isEmpty() || report.payload().length() > 512) return false;
-        try {
-            var receipt = Jsons.parseObject(report.payload());
-            return receipt.keySet().equals(Set.of("streamId", "lastSeq", "bytes", "sha256"))
-                    && attempt.streamId.equals(receipt.get("streamId"))
-                    && receipt.get("lastSeq") instanceof Long seq && seq >= 0
-                    && receipt.get("bytes") instanceof Long bytes && bytes >= 0
-                    && receipt.get("sha256") instanceof String digest && digest.matches("[0-9a-f]{64}")
-                    // Reject duplicate/overwritten fields, escapes, and trailing content in the raw evidence.
-                    && report.payload().equals(Jsons.toJson(receipt))
-                    && attempt.binding.sealReceipt(seq, bytes, digest);
-        } catch (IllegalArgumentException invalid) {
-            return false;
-        }
+    private boolean safeReceipt(DeliveryReport report, Attempt attempt) {
+        if (!report.diagnosticCode().isEmpty()) return false;
+        var receipt = StreamSessions.Receipt.parse(report.payload());
+        return receipt != null && attempt.streamId.equals(receipt.streamId())
+                && (!definition.privateDelivery()
+                    || attempt.binding.sealReceipt(receipt.lastSeq(), receipt.bytes(), receipt.sha256()));
     }
 
     @Override
@@ -130,12 +123,12 @@ final class ShortSseRoutes implements VerifiedRouteExtension {
         }
     }
 
-    private final class Attempt implements ExecutionStreamIngress.Control {
+    private final class Attempt implements StreamIngress.Control {
         private final String streamId;
         private final String forward;
         private final Route route;
         private final long deadline;
-        private ExecutionStreamIngress.Binding binding;
+        private StreamIngress.Binding binding;
         private boolean closed;
         private boolean sent;
 
@@ -146,23 +139,27 @@ final class ShortSseRoutes implements VerifiedRouteExtension {
             this.deadline = deadline;
         }
 
-        synchronized boolean start(ExecutionStreamIngress.Binding receiver, DeliveryCommand command) {
+        synchronized boolean start(StreamIngress.Binding receiver, DeliveryCommand command) {
             binding = receiver;
             if (closed || System.currentTimeMillis() >= deadline || !route.current()
                     || consumers.putIfAbsent(forward, this) != null) return false;
-            if (event.equals(ChatChannel.EVENT)) {
+            if (definition.privateDelivery()) {
                 try (var input = receiver.takePrivateInput()) {
                     if (input == null) return false;
                     var wireInput = new LinkedHashMap<>(input.fields());
                     wireInput.put("streamId", streamId);
                     // Only this ephemeral WS copy contains plaintext. Release even on write failure.
-                    sent = route.send(DeliveryCommand.create(command.src(), command.dst(), event, deadline,
+                    sent = route.send(DeliveryCommand.create(command.src(), command.dst(), definition.event(), deadline,
                             Jsons.toJson(wireInput), forward));
                     return sent;
                 }
             }
             sent = route.send(command);
             return sent;
+        }
+
+        synchronized boolean acceptSuccess(DeliveryReport report) {
+            return !closed && safeReceipt(report, this) && route.acceptTerminal(report);
         }
 
         private void disconnected() {

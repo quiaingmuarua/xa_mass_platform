@@ -882,6 +882,21 @@
       "reason": "Independent Java applications compile and execute against the published SDK module."
     },
     {
+      "path": "server_jvm/src/main/java/com/xa/mass/server/task/call/StreamRoutes.java",
+      "lanes": [
+        "android_emulator",
+        "chat_provider",
+        "independent_consumer",
+        "jvm_contracts",
+        "product_coexistence",
+        "redis_owner",
+        "runtime_boundary",
+        "runtime_distribution",
+        "worker_dynamic_matching"
+      ],
+      "reason": "Server streaming owns private input delivery and persistent receipt admission for Chat Provider."
+    },
+    {
       "path": "kernel_jvm/src/main/java/com/xa/mass/kernel/score/redis/RedisWorkerScoreCore.java",
       "lanes": [
         "chat_provider",

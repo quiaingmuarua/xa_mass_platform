@@ -1,4 +1,4 @@
-package com.xa.mass.shortsse;
+package com.xa.mass.server.task.call;
 
 import static com.xa.mass.workerdelivery.adapter.application.VerifiedRouteExtension.Dispatch.*;
 import static com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.DeliveryEndpoint.*;
@@ -11,15 +11,16 @@ import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
-class ShortSseRoutesTest {
+class StreamRoutesTest {
     private final RecordingIngress receiver = new RecordingIngress();
-    private final ShortSseRoutes routes = new ShortSseRoutes(receiver);
+    private final StreamRoutes routes = new StreamRoutes(receiver, new TaskRpcStreamService.Definition("extension.worker.sse.proxy", "short-sse-workers", false, 64,
+            java.time.Duration.ofSeconds(10), java.time.Duration.ofSeconds(10)));
     private final Route original = new Route("worker-1");
     private final DeliveryCommand command = command("opaque-forward");
     private final DeliveryReport data = DeliveryReport.create(WORKER, "worker-1", SERVER, "platform.worker.stream.data",
             "", "{\"streamId\":\"session\",\"seq\":1,\"data\":\"hello\"}", command.forward());
     private final DeliveryReport result = DeliveryReport.fromCommand(command, WORKER, "worker-1",
-            "platform.worker.command.succeeded", "", "receipt");
+            "platform.worker.command.succeeded", "", "{\"streamId\":\"session\",\"lastSeq\":1,\"bytes\":5,\"sha256\":\"" + "a".repeat(64) + "\"}");
 
     @Test
     void onlyTheFirstSchedulerCommandCanStartTheUpstream() {
@@ -91,7 +92,7 @@ class ShortSseRoutesTest {
                 System.currentTimeMillis() + 5000, "{\"streamId\":\"session\"}", forward);
     }
 
-    private static final class RecordingIngress implements ExecutionStreamIngress, ExecutionStreamIngress.Binding {
+    private static final class RecordingIngress implements StreamIngress, StreamIngress.Binding {
         final List<String> data = new ArrayList<>(), failures = new ArrayList<>();
         Control control;
 

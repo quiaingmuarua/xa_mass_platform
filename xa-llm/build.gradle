@@ -15,8 +15,6 @@ dependencies {
     implementation 'org.springdoc:springdoc-openapi-starter-webmvc-api:3.1.0'
     implementation project(':server_jvm')
     implementation project(':kernel_jvm')
-    implementation project(':transport:netty-adapter')
-    implementation project(':transport:worker-delivery-contract')
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }

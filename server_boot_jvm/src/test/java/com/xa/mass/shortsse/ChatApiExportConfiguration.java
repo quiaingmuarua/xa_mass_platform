@@ -1,5 +1,6 @@
 package com.xa.mass.shortsse;
 
+import com.xa.mass.server.task.call.TaskRpcStreamService;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import tools.jackson.databind.ObjectMapper;
@@ -12,7 +13,7 @@ public class ChatApiExportConfiguration {
         var resources = ChatResources.declare("example",
                 java.util.List.of(new ChatResources.Declaration("example", null, false, null)), 32, 64, 60000);
         var channel = new ChatChannel(null, new ChatScenarioConfiguration(resources).chatProject(), resources, false);
-        return new MessagesController(channel, mock(ShortSseService.class), mapper, CallObserver.NOOP);
+        return new MessagesController(channel, mock(TaskRpcStreamService.class), mapper, CallObserver.NOOP);
     }
 
     @Bean UsageController usageDocumentation() {

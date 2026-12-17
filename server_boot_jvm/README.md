@@ -49,6 +49,12 @@ configurations. Its programmatic Project owns turn submission and requires the
 Chat event and the Group's enabled Pool and query function. Preview delivery
 starts the independently configured Chat Workers and the local fake upstream.
 
+The inference composition imports [local streaming RPC](../server_jvm/README.md#local-streaming-rpc)
+with a single private definition for `chat-workers`. It requires a WebSocket
+Adapter in this Runtime. The independent Short SSE proof imports the same
+Server configuration in its own process. Base Boot does not install either
+definition or scan for optional applications.
+
 The [XA LLM deployment overlay](../xa-llm/deployment/README.md) explicitly enables
 Chat and its model TargetPool on the consumer profile. It uses the shared
 `runtime-websocket` Adapter and the same Console and user directory as the

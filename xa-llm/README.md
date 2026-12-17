@@ -358,7 +358,14 @@ connection. They confer no access and prove no upstream cache savings.
 | XA LLM selection | Use the actual model and optional Provider preference for one Item on the lazy service-owned RPC Channel (default `project-rpc-llm-inference`). Tool results travel in a subsequent client request. |
 | XA Mass | Matching evaluates generic attributes in `chat-model-target`. Pacer dispatches, Kernel claims, Server binds the route. Only that verified route receives the private input in its Command copy. The Item holds a one-use opaque reference. |
 | [Host Handler](worker-host/src/main/java/com/xa/mass/worker/javase/ChatStreamingHandler.java) | [MessagesProvider](worker-host/src/main/java/com/xa/mass/worker/javase/MessagesProvider.java) checks the actual model, applies origin credentials and sends one HTTP request. The first ordered fragment carries private HTTP metadata, later fragments carry UTF-8 body data. Cancellation targets that Call. |
-| HTTP writer | Verify the execution receipt and interpret the Messages response before flushing JSON or the final SSE `message_stop`. HTTP errors retain the upstream status with sanitized content. A broken committed stream can emit an error only while writable. |
+| HTTP writer | Interpret the native response and wait for Server receipt verification before flushing JSON or the final SSE `message_stop`. HTTP errors retain the upstream status with sanitized content. A broken committed stream can emit an error only while writable. |
+
+The [local Server streaming API](../server_jvm/README.md#local-streaming-rpc)
+handles the connection, ordered fragments, cancellation and TASK receipt.
+A private definition fixes the event and dedicated Group. Each Item has a
+five-second TTL. The binding wait is five seconds, followed by the remaining
+Command lifetime. The writer accepts fragments synchronously into bounded
+application buffers and holds its reservation through final output.
 
 The application interprets client headers, upstream HTTP and native completion.
 Host, Provider and Worker identities, capacity and scheduling retain their

@@ -1,9 +1,7 @@
-package com.xa.mass.shortsse.proof;
+package com.xa.mass.server.task.call;
 
 import com.xa.mass.shortsse.ShortSseApplication;
-import com.xa.mass.shortsse.ShortSseSessions;
 import com.xa.mass.shortsse.ShortSseWriteGate;
-import com.xa.mass.shortsse.ExecutionStreamIngress;
 import com.xa.mass.workerdelivery.adapter.application.VerifiedRouteExtension;
 import com.xa.mass.workerdelivery.json.Jsons;
 import com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.DeliveryCommand;
@@ -35,7 +33,7 @@ public class ProofRuntime {
     }
 
     /** Drop the actual ordinary terminal on one controlled execution, before TASK admission. */
-    @Bean @Primary VerifiedRouteExtension exitProbe(@Qualifier("shortSseRoutes") VerifiedRouteExtension routes) {
+    @Bean @Primary VerifiedRouteExtension exitProbe(@Qualifier("rpcStreamRoutes") VerifiedRouteExtension routes) {
         return new VerifiedRouteExtension() {
             private record Probe(String forward, String source) {}
             private volatile Probe probe;
@@ -80,11 +78,11 @@ public class ProofRuntime {
         };
     }
 
-    @Bean @Primary ExecutionStreamIngress controlledIngress(ShortSseSessions sessions) {
+    @Bean @Primary StreamIngress controlledIngress(StreamSessions sessions) {
         return (id, worker, forward, deadline, cancel) -> {
             var binding = sessions.bind(id, worker, forward, deadline, cancel);
             if (binding == null) return null;
-            return new ExecutionStreamIngress.Binding() {
+            return new StreamIngress.Binding() {
                 @Override public void failed(String reason) { binding.failed(reason); }
 
                 @Override public void data(long seq, String data) {

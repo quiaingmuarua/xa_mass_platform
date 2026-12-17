@@ -270,11 +270,62 @@ Rejections use `400/18001` (`403/12013` for denied permission). Self-edit is for
 - Consuming probe threads wake immediately on Pacer's best-effort `ResultObservation` (after TASK success or Dispatch-terminal failure; fallback probe intervals `50/100/250ms`). Before each Redis take, the Registry captures active waiters and acquires their fair completion gates in registration order outside its monitor: timeout first leaves the Result in Redis for a later consumer; take first delivers obtained entries before timeout marks the remainder `not_observed`. An in-flight take may delay that waiter's timeout callback until Redis returns/fails, while unrelated admissions/wakeups/timeouts never block on it; no new take starts for an already-expired waiter.
 - Accepted submission returns `200` with per-ID `succeeded | failed | not_observed` (timeout, observation saturation or shutdown mark only unresolved IDs `not_observed`, never `429`). A Dispatch-terminal failure completes its waiter without a payload; duplicate `messageId`s within one request use the latest Item and return one entry; empty takes never retract prior content. Call remains at-least-once: if submission returns `503`, retain original `messageId`s and check `results:take`.
 
-The [native Messages endpoint](../xa-llm/README.md#native-messages-gateway) serves the
-Console Playground and external clients. Its single service-owned Channel uses an exact
-model selector. The Item and mailbox hold a one-use reference. On a verified physical
-route the application attaches the private input only to the outgoing WebSocket copy.
-Ordinary TASK evidence carries a checked data-free completion receipt or a fixed failure.
+### Local streaming RPC
+
+A prepared RPC Task can deliver zero or more ordered UTF-8 fragments for a single
+Item. The ordinary consuming Result is the final [execution receipt](../transport/worker-delivery-contract/README.md#streaming-task).
+Each fragment lives only in memory. The application decides what constitutes a
+complete business response and when it has finished writing it.
+
+Import [TaskRpcStreamConfiguration](src/main/java/com/xa/mass/server/task/call/TaskRpcStreamConfiguration.java)
+with one fixed `TaskRpcStreamService.Definition` in the application assembly.
+Declare the extension event, verified Worker Group, private delivery requirement,
+active call limit (1–4,096), binding wait and optional overall limit. Use a local
+WebSocket Adapter and the [Java streaming Worker](../transport/java-worker/README.md#streaming-worker).
+Without the import there is no streaming route or deadline scan. The declaration
+does not register a Group, grant Project access or prepare a Task.
+
+1. Prepare or reuse the authorized RPC channel. Give each call a fresh Item
+   message ID and call UUID. The Item carries its normal selector, priority and
+   TTL. Server supplies the reserved `streamId`. The execution caller and input
+   owner authorize submission. The authenticated consuming caller owns cancellation.
+2. [TaskRpcStreamService](src/main/java/com/xa/mass/server/task/call/TaskRpcStreamService.java)
+   uses the [managed submission](#managed-task-call) above. Admission installs
+   the local binding before dispatch. Its ID callback may run before submission
+   confirmation. Reconcile an uncertain outcome by that ID without replay.
+   Duplicate live call IDs conflict (12016), exhausted reservations reject (12017).
+3. Use try-with-resources around both `execution.consume((sequence, text) -> ...)`
+   and application finalization. The callback runs serially on the calling thread.
+   Normal return accepts that fragment and releases its charge. An exception
+   cancels unfinished work and propagates. One consumer may call `consume` once.
+   Its return requires the exact Worker, sequence, byte count and digest to agree
+   with the observed Result. Failure or an uncertain take cannot produce success.
+4. `cancel()` stops delivery. A separate authorized endpoint may use
+   `cancel(callId, caller)`. Closing an unfinished execution requests cancellation.
+   Closing after completion only releases the reservation. A blocked callback
+   retains its slot and bytes until it unwinds. The verified connection alone
+   accepts an exit report after cancellation. Lost exit evidence leaves recovery
+   to the execution lease. Consumer exit never releases a Worker directly.
+
+The binding wait starts at submission preparation. After binding, use the remaining
+Command lifetime capped by any overall limit measured from the same start.
+Neither limit changes Item TTL or the execution lease. A single 25 ms scan checks
+active deadlines. Disconnect checks the bounded active routes. The per-fragment
+limit is 32 KiB, with 64 bytes of additional queue charge, 64 KiB per call and
+256 KiB across calls, including in-progress callbacks. Overflow ends that call.
+Applications must also bound their own storage. The consumer acknowledgment is local.
+
+The [Short SSE consumer](../scenarios/short-sse-jvm/README.md) uses durable,
+non-sensitive fields. A well-formed Result may precede local delivery of its tail.
+The reader waits for the exact prefix. For [private delivery](../xa-llm/README.md#data-path-and-execution),
+require an empty Item payload and a dedicated Group. Supply ephemeral fields
+and a non-blocking release action at admission. Only the verified Command copy
+gets those fields once. A rejected or abandoned handoff releases them too.
+Before persistent admission Server checks the original connection, canonical
+data-free receipt and digest against received data. A failure carries only
+`null` and code `3303`. Uncorrelated results from the private Group are dropped.
+No application input, fragments or trace belong in a Result.
+
 Server binds the [Group execution lease map](../kernel_pacer_jvm/doc/application-assembly.md#production-configuration)
 without interpreting model names or lane policy.
 
@@ -298,7 +349,7 @@ without interpreting model names or lane policy.
 
 ### Task-backed Messages reads
 
-- Scenarios call Server application services directly (`TaskCreationService`, `TaskLifecycleService`, `ProjectTaskQueryService`, `TaskDataService`, `TaskRpcCallService`) using standard DTOs—never Controllers, Redis providers, Pacer policy or mirrored contracts.
+- Scenarios call Server application services directly (`TaskCreationService`, `TaskLifecycleService`, `ProjectTaskQueryService`, `TaskDataService`, `TaskRpcCallService`, `TaskRpcStreamService`) using standard DTOs. Controllers, Redis providers and Pacer policy stay outside application consumption.
 - Scenarios own no HTTP waiters, Direct Call registries or Redis clients; business tag interpretation, pricing, local caches and CSV projections stay in their respective Owners ([Messages](../scenarios/message-campaigns-jvm/README.md), [Batch Checks](../scenarios/batch-checks-jvm/README.md)).
 
 ## Worker Preparation and Properties

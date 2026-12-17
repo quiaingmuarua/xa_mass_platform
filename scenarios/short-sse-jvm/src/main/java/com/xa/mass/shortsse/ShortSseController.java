@@ -1,6 +1,11 @@
 package com.xa.mass.shortsse;
 
+import com.xa.mass.kernel.assignment.WorkerQuery;
+import com.xa.mass.server.api.v1.contract.task.TaskItemRequest;
 import com.xa.mass.server.task.access.TaskCaller;
+import com.xa.mass.server.task.call.TaskRpcStreamService;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.util.Map;
@@ -21,14 +26,12 @@ import tools.jackson.databind.ObjectMapper;
 @RequestMapping("/api/v1/internal/short-sse")
 final class ShortSseController {
     record Request(String taskId, String source) {}
-    private final ShortSseService service;
-    private final ShortSseSessions sessions;
+    private final TaskRpcStreamService service;
     private final ShortSseWriteGate writer;
     private final ObjectMapper mapper;
 
-    ShortSseController(ShortSseService service, ShortSseSessions sessions, ShortSseWriteGate writer, ObjectMapper mapper) {
+    ShortSseController(TaskRpcStreamService service, ShortSseWriteGate writer, ObjectMapper mapper) {
         this.service = service;
-        this.sessions = sessions;
         this.writer = writer;
         this.mapper = mapper;
     }
@@ -36,21 +39,27 @@ final class ShortSseController {
     @PostMapping(value = "/{id}", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     void open(TaskCaller caller, @PathVariable("id") UUID id, @RequestBody Request input,
             HttpServletResponse response) throws IOException {
-        var session = service.open(caller, id, input.taskId(), input.source(),
-                messageId -> response.setHeader("X-XA-Message-Id", messageId));
-        new ShortSseResponse(writer, mapper).write(session, response);
+        if (input.taskId() == null || input.taskId().isBlank() || input.source() == null
+                || !input.source().matches("[A-Za-z0-9_-]{1,96}"))
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        var item = new TaskItemRequest(UUID.randomUUID().toString(), ShortSseConfiguration.EVENT,
+                Map.of("source", input.source()), null, 5_000L, new WorkerQuery("worker.any", Map.of()));
+        try (var execution = service.submit(caller, TaskCaller.RAW_INPUT, caller, id, input.taskId(), item,
+                null, messageId -> response.setHeader("X-XA-Message-Id", messageId))) {
+            new ShortSseResponse(writer, mapper).write(id, execution, response);
+        }
     }
 
     @DeleteMapping("/{id}")
     ResponseEntity<Void> cancel(TaskCaller caller, @PathVariable("id") UUID id) {
-        sessions.cancel(id, caller.identityKey());
+        service.cancel(id, caller);
         return ResponseEntity.noContent().build();
     }
 
     @GetMapping("/metrics")
     Map<String, Long> metrics(TaskCaller caller) {
         caller.requireAdmin();
-        return sessions.snapshot();
+        return service.snapshot();
     }
 
 }

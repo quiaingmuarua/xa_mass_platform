@@ -12,10 +12,9 @@ dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-webmvc'
     runtimeOnly files(rootProject.file('server_boot_jvm/src/main/resources'))
     implementation project(':server_jvm')
-    implementation project(':scenarios:chat-jvm')
     implementation project(':kernel_jvm')
-    implementation project(':transport:netty-adapter')
-    implementation project(':transport:worker-delivery-contract')
+    testImplementation project(':transport:netty-adapter')
+    testImplementation project(':transport:worker-delivery-contract')
     workerImplementation project(':transport:java-worker')
     workerImplementation 'com.squareup.okhttp3:okhttp:5.3.0'
     workerImplementation 'com.google.code.gson:gson:2.14.0'
@@ -56,6 +55,20 @@ tasks.register('shortSseBoundaryTest', Test) {
                 new java.util.zip.ZipFile(entry).withCloseable { zip ->
                     if (forbidden.any { zip.getEntry(it) != null }) {
                         throw new GradleException("Application Worker bundled in ${entry}")
+                    }
+                }
+            }
+        }
+        def serverTypes = ['ChatScenarioConfiguration', 'MessagesController', 'ChatChannel'].collect {
+            "com/xa/mass/shortsse/${it}.class".toString()
+        }
+        [sourceSets.main.compileClasspath, sourceSets.main.runtimeClasspath, sourceSets.test.runtimeClasspath].each { cp ->
+            cp.files.each { entry ->
+                if (entry.directory) {
+                    if (serverTypes.any { new File(entry, it).exists() }) throw new GradleException("XA LLM on ${entry}")
+                } else if (entry.name.endsWith('.jar')) {
+                    new java.util.zip.ZipFile(entry).withCloseable { zip ->
+                        if (serverTypes.any { zip.getEntry(it) != null }) throw new GradleException("XA LLM in ${entry}")
                     }
                 }
             }

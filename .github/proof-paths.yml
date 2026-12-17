@@ -443,6 +443,8 @@ llm_capacity_checks:
   - '.github/workflows/xa-llm-streaming-performance.yml'
   - '!**/*.md'
 chat_provider:
+  - 'server_jvm/src/main/java/com/xa/mass/server/task/call/Stream*.java'
+  - 'server_jvm/src/main/java/com/xa/mass/server/task/call/TaskRpcStream*.java'
   - 'worker_matching_jvm/src/main/java/com/xa/mass/workermatching/buckets/TupleBuckets.java'
   - 'worker_matching_jvm/src/main/java/com/xa/mass/workermatching/functions/TargetPoolQueryFunction.java'
   - 'server_jvm/src/main/java/com/xa/mass/server/assembly/runtime/TargetPoolBindingsProperties.java'
