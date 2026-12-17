@@ -1,0 +1,21 @@
+package com.xa.mass.shortsse;
+
+/** Passive XA LLM callbacks. Implementations must stay local and non-blocking. */
+interface CallObserver {
+    CallObserver NOOP = new CallObserver() {};
+
+    enum Outcome { completed, rejected, timeout, upstream_error, execution_error, interrupted, unknown }
+
+    record Tokens(Long input, Long output, Long cacheRead, Long cacheCreation) {}
+
+    record Finished(String userId, long startedAt, long finishedAt, long durationNanos, Long firstTextNanos,
+                    String requestedModel, String model, Boolean streaming, Integer inputBytes,
+                    String messageId, boolean submitted, String workerId, String selection,
+                    ProviderAffinity.Provider provider, ProviderAffinity.Provider preferred,
+                    Integer upstreamStatus, String upstreamModel, String stopReason, int gatewayStatus,
+                    boolean receiptVerified, boolean terminalWritten, boolean writeFailed,
+                    Outcome outcome, String reason, Tokens tokens) {}
+
+    default void onStarted(String userId, long startedAt) {}
+    default void onFinished(Finished call) {}
+}

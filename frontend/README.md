@@ -420,6 +420,11 @@ inventory and streams with the API proxy disabled. Its displayed Base URL
 illustrates the integration format only. Production and `dev:mock` keep their
 own identity contracts.
 
+Open `/llm?preview=admin&view=usage` for synthetic personal and global usage.
+Use `preview=consumer` for personal access. Append `&usage=off`, `empty`,
+`partial` or `error` to exercise the corresponding view. The [usage
+contract](../xa-llm/README.md#usage) defines coverage, retention and access.
+
 ## Chat conversations
 
 Select **Playground** or follow `/chat` to `/llm?view=chat`. Requests use the Console

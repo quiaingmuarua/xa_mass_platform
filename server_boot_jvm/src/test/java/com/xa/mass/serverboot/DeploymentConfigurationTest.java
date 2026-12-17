@@ -53,10 +53,14 @@ class DeploymentConfigurationTest {
                 .withUserConfiguration(LlmSettings.class);
         runner.run(ctx -> {
             var config = ctx.getBean(com.xa.mass.shortsse.ChatResources.class);
+            assertThat(config.usageEnabled()).isTrue();
             assertThat(config.maxActiveSessions()).isEqualTo(64);
             assertThat(config.channelId()).isEqualTo("project-rpc-llm-inference");
         });
         String prefix = "xa.mass.scenarios.llm.";
+        runner.withPropertyValues(prefix + "usage-enabled=false").run(ctx ->
+                assertThat(ctx.getBean(com.xa.mass.shortsse.ChatResources.class).usageEnabled()).isFalse());
+        runner.withPropertyValues(prefix + "usage-enabled=maybe").run(ctx -> assertThat(ctx).hasFailed());
         var aliasRunner = runner.withPropertyValues(prefix + "models[0].id=actual", prefix + "default-model=actual",
                 prefix + "models[0].aliases[0]=claude-sonnet-5");
         aliasRunner.run(ctx -> assertThat(ctx.getBean(com.xa.mass.shortsse.ChatResources.class)

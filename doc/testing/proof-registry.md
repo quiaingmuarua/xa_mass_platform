@@ -296,7 +296,7 @@ physical effects. State and permission edge cases remain Android Host tests.
 - **XA LLM.** [Workspace tests](../../xa-llm/web/tests/workspace.test.ts) cover role-scoped reads,
   Host-scoped Provider channel counts, local filtering, read-only edit and deletion previews,
   alias search and copy, eligible integration examples, model selection during streaming,
-  bounded samples, missing and stale observations, and binding comparisons.
+  bounded samples, binding comparisons, missing and stale observations, usage scope, paging and cancellation of stale reads.
   Console tests cover the previous Chat link and Mock isolation. Verify both layouts,
   mobile drawers and login-scoped streams in the [local preview](../../frontend/README.md#xa-llm-workspace).
 - **Boundary:** Runtime projections, Project-scoped RPC/finite Task workbench, static API Reference, access-key login/logout and key issuance, centralized role policy and login-scoped Task observations and operations. Credit account tests cover shared-directory Mock admission, manual adjustments, original-request reconciliation, pagination and late-response isolation; browser acceptance uses Mock then real Server/Redis.
@@ -343,6 +343,11 @@ exercises native Messages without session headers, plus model discovery,
 exact aliases and optional Provider affinity. Compare verified bindings,
 independent origin calls, delivery and reuse. A shared inventory watermark
 supplies the Channel. Each Item requests one actual model.
+
+- **Usage.** [Owner tests](../../xa-llm/chat-api/src/test/java/com/xa/mass/shortsse/UsageTest.java)
+  cover concurrent accounting, caps, filtered reads and redaction. ChatTurnContractTest compares
+  disabled, enabled and failing observers. The [standard routing fixture](../../xa-llm/acceptance/README.md#session-routing-and-pi)
+  joins usage rows to SDK calls, origins, Worker identity and verified receipts.
 
 - **Standalone consumption.** The [release consumer](../../xa-llm/acceptance/README.md#released-host)
   checks the Host-only ZIP and checksum before downloading Qwen images. The

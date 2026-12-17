@@ -570,6 +570,14 @@ before reconnecting Host B with a third slot. All three slots must then
 serve the original session. Verify the same Task, unique successful receipts,
 raw input digests up to 2 MiB and 413 above it.
 
+After drain, `providerAffinity.usage` reconciles retained Message IDs with
+the existing SDK, origin and receipt evidence. Two ordinary clients see only
+their own calls. Check administrator totals, alias grouping, Stop, oversize
+rejection, no-store and the exact GET route. Keep private markers out of
+snapshots. The proof uses no additional inference for these checks.
+See the [local observation comparison](observations/2026-12-17-usage/summary.md)
+for the fixed-rate windows, capacity limits and measurement caveats.
+
 The SDK control in `gatewayOnly.messages` sends no session headers for JSON,
 SSE, system blocks, split tool input, signed thinking history, tool results,
 cache usage and an extension over HTTPS and WSS. Check `statelessHistory`

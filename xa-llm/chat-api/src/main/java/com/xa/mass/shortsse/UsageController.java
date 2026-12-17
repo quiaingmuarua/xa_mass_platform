@@ -1,0 +1,167 @@
+package com.xa.mass.shortsse;
+
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.xa.mass.server.api.ApiTags;
+import com.xa.mass.server.error.ServerErrorCode;
+import com.xa.mass.server.error.ServerException;
+import com.xa.mass.server.task.access.TaskCaller;
+import com.xa.mass.shortsse.CallObserver.Outcome;
+import com.xa.mass.shortsse.InMemoryCallObserver.Entry;
+import com.xa.mass.shortsse.UsageTotals.UsageSummary;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.enums.ParameterIn;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+@Tag(name = ApiTags.TASKS)
+@RestController
+public final class UsageController {
+    private final ChatChannel channel;
+    private final InMemoryCallObserver usage;
+    private static final Set<String> QUERY = Set.of("scope", "view", "model", "outcome", "messageId", "cursor", "limit");
+
+    UsageController(ChatChannel channel, InMemoryCallObserver usage) {
+        this.channel = channel;
+        this.usage = usage;
+    }
+
+    public record UserUsage(String userId, UsageSummary summary) {}
+    public record RecentCall(long sequence, String userId, long startedAt, long finishedAt,
+            double durationMs, Double firstTextMs, String requestedModel, String model, Boolean streaming,
+            Integer inputBytes, String messageId, boolean submitted, String workerId, String selection,
+            @JsonInclude(JsonInclude.Include.NON_NULL) String provider,
+            @JsonInclude(JsonInclude.Include.NON_NULL) String preferredProvider,
+            Integer upstreamStatus, String upstreamModel, String stopReason, int gatewayStatus,
+            boolean receiptVerified, boolean terminalWritten, boolean writeFailed,
+            Outcome outcome, String reason, CallObserver.Tokens tokens) {}
+    public record Retention(int retained, long evicted, Long oldestAt, Long latestAt) {}
+    public record UsagePage(boolean enabled, Long startedAt, long snapshotAt, String scope, String view, String model,
+            UsageSummary summary, Long active, Long peak, InMemoryCallObserver.UsageCoverage coverage,
+            Retention retention, List<RecentCall> recent, List<UserUsage> users, String nextCursor) {}
+
+    private static ServerException invalid() {
+        return new ServerException(ServerErrorCode.INVALID_TASK_DATA_REQUEST, "llm.usage", null, null);
+    }
+
+    private static String identity(ProviderAffinity.Provider provider) {
+        return provider == null ? null : provider.hostKey() + "/" + provider.providerId();
+    }
+
+    private static RecentCall project(Entry entry, boolean global, boolean details) {
+        var c = entry.call();
+        return new RecentCall(global ? entry.sequence() : entry.personalSequence(), c.userId(),
+                c.startedAt(), c.finishedAt(), c.durationNanos() / 1e6,
+                c.firstTextNanos() == null ? null : c.firstTextNanos() / 1e6,
+                c.requestedModel(), c.model(), c.streaming(), c.inputBytes(), c.messageId(), c.submitted(),
+                c.workerId(), c.selection(), details ? identity(c.provider()) : null,
+                details ? identity(c.preferred()) : null, c.upstreamStatus(), c.upstreamModel(), c.stopReason(),
+                c.gatewayStatus(), c.receiptVerified(), c.terminalWritten(), c.writeFailed(), c.outcome(), c.reason(), c.tokens());
+    }
+
+    @Operation(summary = "Read XA LLM runtime-local usage since startup",
+            description = "Requires chat.use and chat Project. Global reads require admin. Provider identities require runtime.view. Times are UTC epoch ms. Filters on recent calls do not affect totals.",
+            parameters = {
+                @Parameter(in = ParameterIn.QUERY, name = "scope", schema = @Schema(defaultValue = "me", allowableValues = {"me","global"})),
+                @Parameter(in = ParameterIn.QUERY, name = "view", schema = @Schema(defaultValue = "recent", allowableValues = {"recent","users"})),
+                @Parameter(in = ParameterIn.QUERY, name = "model", description = "Resolved model ID"),
+                @Parameter(in = ParameterIn.QUERY, name = "outcome", schema = @Schema(implementation = Outcome.class)),
+                @Parameter(in = ParameterIn.QUERY, name = "messageId", description = "Exact retained Message ID"),
+                @Parameter(in = ParameterIn.QUERY, name = "cursor", description = "Next page of this query on this Runtime"),
+                @Parameter(in = ParameterIn.QUERY, name = "limit", schema = @Schema(type = "integer", minimum = "1", maximum = "100", defaultValue = "50"))
+            })
+    @ApiResponse(responseCode = "200", description = "Counters, scope retention and one bounded page, or enabled=false")
+    @ApiResponse(responseCode = "400", description = "Invalid query or expired cursor", content = @Content(mediaType = "application/json", schema = @Schema(ref = "#/components/schemas/ApiErrorResponse")))
+    @ApiResponse(responseCode = "403", description = "Usage access denied", content = @Content(mediaType = "application/json", schema = @Schema(ref = "#/components/schemas/ApiErrorResponse")))
+    @GetMapping("/api/v1/llm/usage")
+    public UsagePage page(@Parameter(hidden = true) TaskCaller caller, HttpServletRequest request, HttpServletResponse response) {
+        response.setHeader("Cache-Control", "no-store");
+        caller.requirePermission("chat.use");
+        caller.requireProject(ChatChannel.PROJECT);
+        for (var param : request.getParameterMap().entrySet()) {
+            if (!QUERY.contains(param.getKey()) || param.getValue().length != 1
+                    || param.getValue()[0].isBlank() || param.getValue()[0].length() > 128) throw invalid();
+        }
+        String scope = java.util.Objects.requireNonNullElse(request.getParameter("scope"), "me");
+        String view = java.util.Objects.requireNonNullElse(request.getParameter("view"), "recent");
+        boolean global = scope.equals("global"), users = view.equals("users");
+        if (global || users) caller.requireAdmin();
+        if (!global && !scope.equals("me") || !users && !view.equals("recent") || users && !global) throw invalid();
+        String user = global ? null : caller.userId();
+        String model = request.getParameter("model");
+        if (model != null) {
+            var descriptor = channel.model(model);
+            if (descriptor == null || !model.equals(descriptor.modelId()) || !global && !descriptor.allows(user)) throw invalid();
+        }
+        String outcome = request.getParameter("outcome");
+        String message = request.getParameter("messageId");
+        if (users && (outcome != null || message != null)) throw invalid();
+        if (message != null && !message.matches("[a-zA-Z0-9_.:-]{1,128}")) throw invalid();
+        int limit;
+        try {
+            if (outcome != null) Outcome.valueOf(outcome);
+            limit = Integer.parseInt(java.util.Objects.requireNonNullElse(request.getParameter("limit"), "50"));
+        } catch (IllegalArgumentException error) {
+            throw invalid();
+        }
+        if (limit < 1 || limit > 100) throw invalid();
+        long now = System.currentTimeMillis();
+        if (usage == null) return new UsagePage(false, null, now, scope, view, model, null, null, null,
+                null, null, List.of(), List.of(), null);
+
+        // The cursor is a position only. Never obtain a caller, permission or filter from it.
+        String key = UUID.nameUUIDFromBytes((usage.instance + "|" + caller.identityKey() + "|" + scope + "|" + view
+                + "|" + model + "|" + outcome + "|" + message).getBytes(StandardCharsets.UTF_8)) + ".";
+        String cursor = request.getParameter("cursor");
+        if (cursor != null && !cursor.startsWith(key)) throw invalid();
+        String position = cursor == null ? "" : cursor.substring(key.length());
+        String next = null;
+        List<RecentCall> calls = List.of();
+        List<UserUsage> rows = List.of();
+        var history = usage.history(user);
+        var entries = history.entries();
+        if (users) {
+            if (cursor != null && !position.matches("[1-9a-z][0-9a-z]{3,8}")) throw invalid();
+            var ids = usage.userIds(model, position, limit + 1);
+            rows = ids.stream().limit(limit).map(id -> new UserUsage(id, usage.summary(id, model))).toList();
+            if (ids.size() > limit) next = key + rows.getLast().userId();
+        } else {
+            long before;
+            try {
+                before = cursor == null ? Long.MAX_VALUE : Long.parseLong(position);
+            } catch (NumberFormatException error) {
+                throw invalid();
+            }
+            if (before < 1) throw invalid();
+            var page = entries.reversed().stream()
+                    .filter(e -> (global ? e.sequence() : e.personalSequence()) < before)
+                    .filter(e -> model == null || model.equals(e.call().model()))
+                    .filter(e -> outcome == null || outcome.equals(e.call().outcome().name()))
+                    .filter(e -> message == null || message.equals(e.call().messageId()))
+                    .limit(limit + 1L).toList();
+            boolean details = caller.hasPermission("runtime.view");
+            calls = page.stream().limit(limit).map(e -> project(e, global, details)).toList();
+            if (page.size() > limit) next = key + calls.getLast().sequence();
+        }
+        var retention = new Retention(entries.size(), history.evicted(),
+                entries.isEmpty() ? null : entries.getFirst().call().finishedAt(),
+                entries.isEmpty() ? null : entries.getLast().call().finishedAt());
+        var all = usage.summary(user, null);
+        var summary = model == null ? all : usage.summary(user, model);
+        var coverage = usage.coverage(user);
+        if (summary == null && !coverage.missingUser() && !(model != null && coverage.modelLimit()))
+            summary = new UsageTotals().snapshot(model == null);
+        return new UsagePage(true, usage.startedAt, System.currentTimeMillis(), scope, view, model, summary,
+                all == null ? null : all.active(), all == null ? null : all.peak(), coverage, retention, calls, rows, next);
+    }
+}

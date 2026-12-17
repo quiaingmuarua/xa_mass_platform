@@ -3,6 +3,7 @@ import { computed, inject, onBeforeUnmount, ref, watch, watchEffect } from "vue"
 import { useRoute, useRouter } from "vue-router";
 import { ElDrawer } from "element-plus";
 import {
+  Histogram,
   ChatLineRound,
   Cpu,
   DataLine,
@@ -22,6 +23,7 @@ import { consoleIdentity, captureTaskCaller } from "@/console-identity";
 import { runtimeViewerConfigKey } from "@/runtime-context";
 import { useThemeStore } from "@/stores/theme";
 import { chatSessionKey } from "./chat/session";
+import UsageView from "./usage/UsageView.vue";
 import ChatPage from "./chat/ChatPage.vue";
 import ModelCatalog from "./resources/ModelCatalog.vue";
 import Providers from "./resources/ModelResources.vue";
@@ -56,6 +58,7 @@ const pages = [
   { id: "models", title: "模型", icon: Box, group: "Gateway" },
   { id: "providers", title: "Providers", icon: Cpu, restricted: true },
   { id: "chat", title: "Playground", icon: ChatLineRound },
+  { id: "usage", title: "使用情况", icon: Histogram, group: "Activity" },
   { id: "guide", title: "接入指南", icon: Reading, group: "Developer" },
   {
     id: "scheduling",
@@ -90,7 +93,12 @@ function changeModel(model: string) {
 }
 function observe() {
   const id = view.value;
-  if (availability.value !== "enabled" || id === "chat" || id === "guide")
+  if (
+    availability.value !== "enabled" ||
+    id === "chat" ||
+    id === "usage" ||
+    id === "guide"
+  )
     inspection?.clear();
   else if (inspection) void inspection.refresh(id);
 }
@@ -197,6 +205,13 @@ void session.load();
           >
         </section>
         <ChatPage v-else-if="view === 'chat'" />
+        <UsageView
+          v-else-if="view === 'usage'"
+          :admin="identity.role === 'admin'"
+          :preview="preview"
+          :base="base"
+          :models="catalog.models"
+        />
         <Guide v-else-if="view === 'guide'" :base="base" :catalog="catalog" />
         <template v-else>
           <header class="llm-heading">

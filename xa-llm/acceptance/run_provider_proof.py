@@ -365,6 +365,8 @@ def deployed_application(args, work, markers, result, runtime):
         run.check_access(consumer, result)
         run.consumer_key = consumer
         supplier = prepare_supplier(api, run, witness)
+        if run.provider_affinity and getattr(args, "long_context", False):
+            run.peer_key = create_user(api, run, witness, "peer1", projects=["chat"])
         result["authenticationMode"] = "provider"
         yield api, run, gate, supplier, basic
         run.check_businesses()
@@ -1173,6 +1175,24 @@ def gateway_only(args, work, result, runtime):
         result["hostJarSha256"] = file_digest(host.jar)
         with messages_proof(work, run, host, gate, markers, result):
             require(len(run.workers("chat-workers")) == 1, "Unexpected supply in Gateway Only")
+            def settled():
+                page = api.http(run.url, "/api/v1/llm/usage?scope=global")
+                return page if page["summary"]["active"] == 0 else None
+
+            run.wait_for(settled, 10, "Messages accounting")
+            rows = settled()["recent"]
+            require(len(rows) == 10 and all("provider" not in r and "preferredProvider" not in r for r in rows),
+                    "Unexpected Gateway Only records or inferred Provider")
+            require(any(r["outcome"] == "upstream_error" and r["upstreamStatus"] == 429 for r in rows)
+                    and any(r["outcome"] == "rejected" and not r.get("model") for r in rows),
+                    "Upstream failure and local rejection conflated")
+            require(any(r.get("upstreamModel") == "origin-reported-name" and r["model"] == FIXTURE_MODEL
+                        for r in rows), "Lost reported model")
+            tool, = [r for r in rows if r.get("stopReason") == "tool_use"]
+            require(tool["tokens"] == dict(input=2, output=1, cacheRead=128, cacheCreation=32)
+                    and tool.get("firstTextMs") is None, "Incorrect native tool usage or time to first text")
+            require(all(marker not in json.dumps(rows) for marker in (*markers.values(), run.consumer_key,
+                    "signed_fixture", "fixture thought")), "Private Messages data in usage")
     result.update(stage="complete", passed=True)
 
 

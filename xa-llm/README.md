@@ -170,6 +170,7 @@ and XA LLM share a build, sign-in and theme.
 | Models | `/llm` | Catalog, plus configuration for observers |
 | Integration guide | `/llm?view=guide&model=…` | Uses the authorized catalog |
 | Playground | `/llm?view=chat` or `/chat` | Messages only on explicit send |
+| [Usage](#usage) | `/llm?view=usage` | Personal by default, global and user summaries for administrators |
 | Providers | `/llm?view=providers` | Configuration, Worker sample, network and scheduling |
 | Scheduling | `/llm?view=scheduling` | Provider observations and candidate stock |
 | Configuration | `/llm?view=configuration` | Configuration and platform bindings |
@@ -187,6 +188,45 @@ discard drafts on close and cannot change the Host. Model access and client
 restrictions come from the application catalog and configuration independently
 of the observed supply.
 No observation creates the RPC Task. See [local preview](../frontend/README.md#xa-llm-workspace).
+
+## Usage
+
+`GET /api/v1/llm/usage` reads one Runtime since observer initialization.
+Set `xa.mass.scenarios.llm.usage-enabled: false` to install the no-op observer.
+The authorized endpoint then returns `enabled=false`. Restart clears counts,
+history and cursors. Every read requires `chat.use` and the chat Project.
+
+| Query | Contract |
+| --- | --- |
+| `scope=me` (default) or `global` | Current caller only, or administrator only. Provider identities separately require `runtime.view`. |
+| `view=recent` (default) or `users` | Newest completion first, or global user summaries in user ID order. Follow `nextCursor` as `cursor` with the same filters. Limit 1–100, default 50. |
+| `model` | Filter totals and rows by the resolved model. Aliases share totals. Model counts settle on finish. Active and peak always span all models. |
+| `messageId`, `outcome` | Exact filters on retained calls only. See the [public contract](../frontend/public/reference/openapi.json). |
+
+Messages start counting after caller and Project checks, including invalid
+input, access and capacity rejections. Admission assigns a Message ID before
+submission confirmation. Worker binding, upstream metadata, verified receipt
+and successful server flush are independent evidence. Missing upstream
+metadata leaves actual provider work unknown. A completed request needs a
+verified receipt and a flushed native terminal response with a stop reason.
+A write failure can follow an upstream error. An HTTP 200 alone proves neither
+completion nor client receipt. See [turn evidence](#turn-evidence).
+
+Success and admission rates use finished requests. Submitted completion
+uses confirmed submissions. Average duration covers completed requests.
+First text measures the first flushed nonempty SSE text delta among calls
+that produced one. Each native Token field keeps its last valid cumulative
+value, sum and sample count. Partial calls have separate totals. Missing
+values stay unknown. Counters skip unsafe additions and report lost coverage.
+Neither cache savings nor billing can be derived from these fields alone.
+
+The instance keeps at most 4,096 users, 1,024 global models and 16,384
+user/model combinations. Coverage flags distinguish missing dimensions
+from zero use. Existing counters survive history eviction. Each user keeps
+up to 100 calls within a combined 10,000 references, with a separate global
+window of 1,000. Retention depends on traffic. Read each scope's time bounds
+and eviction count. No prompts, tool data, credentials or session IDs enter
+history. Queries stay in memory. Check cross-scope totals after drain.
 
 ## Conversations and turns
 

@@ -1,0 +1,163 @@
+<script setup lang="ts">
+import { ElDrawer } from "element-plus";
+import CopyValue from "../resources/CopyValue.vue";
+import {
+  type Call,
+  choices,
+  results,
+  stamp,
+  number,
+  duration,
+  tokenNames
+} from "./usage";
+defineProps<{ call: Call; global: boolean }>();
+defineEmits<{ close: [] }>();
+const reasons: Record<string, string> = {
+  input: "输入格式或模型无效",
+  model_access: "模型权限或用途限制",
+  input_limit: "超过输入上限",
+  input_budget: "输入预算不足",
+  session_limit: "会话额度不足",
+  execution: "执行",
+  binding: "等待绑定",
+  interrupted: "中断",
+  delivery: "消费者写出",
+  protocol: "响应协议",
+  result: "终态未确认",
+  submission: "提交未确认",
+  receipt: "执行回执",
+  upstream_http: "上游 HTTP",
+  upstream_event: "上游错误事件",
+  cancelled: "取消",
+  buffer_limit: "写出缓冲上限"
+};
+</script>
+<template>
+  <ElDrawer
+    title="调用详情"
+    :model-value="true"
+    size="min(480px,100%)"
+    @close="$emit('close')"
+  >
+    <div class="usage-detail">
+      <header>
+        <strong>{{ results[call.outcome] }}</strong
+        ><span v-if="call.reason">{{ reasons[call.reason] ?? call.reason }}</span
+        ><span>HTTP {{ call.gatewayStatus }}</span>
+      </header>
+      <h3>请求</h3>
+      <dl>
+        <template v-if="global"
+          ><dt>用户</dt>
+          <dd>{{ call.userId }}</dd></template
+        >
+        <dt>Message ID</dt>
+        <dd>
+          {{ call.messageId ?? "—" }}
+          <CopyValue v-if="call.messageId" label="Message ID" :value="call.messageId" />
+        </dd>
+        <dt>开始时间</dt>
+        <dd>{{ stamp(call.startedAt, true) }}</dd>
+        <dt>结束时间</dt>
+        <dd>{{ stamp(call.finishedAt, true) }}</dd>
+        <dt>请求模型</dt>
+        <dd>{{ call.requestedModel ?? "—" }}</dd>
+        <dt>实际模型</dt>
+        <dd>{{ call.model ?? "—" }}</dd>
+        <dt>上游返回模型</dt>
+        <dd>{{ call.upstreamModel ?? "—" }}</dd>
+        <dt>输入大小</dt>
+        <dd>{{ call.inputBytes == null ? "—" : number(call.inputBytes) + " B" }}</dd>
+        <dt>响应方式</dt>
+        <dd>
+          {{ call.streaming == null ? "—" : call.streaming ? "Streaming" : "JSON" }}
+        </dd>
+      </dl>
+      <h3>资源选择</h3>
+      <dl>
+        <dt>选择结果</dt>
+        <dd>{{ call.selection ? choices[call.selection] : "—" }}</dd>
+        <dt>Worker ID</dt>
+        <dd>
+          {{ call.workerId ?? "—" }}
+          <CopyValue v-if="call.workerId" label="Worker ID" :value="call.workerId" />
+        </dd>
+        <template v-if="call.provider"
+          ><dt>实际 Provider</dt>
+          <dd>{{ call.provider }}</dd>
+          <dt>首选 Provider</dt>
+          <dd>{{ call.preferredProvider ?? "—" }}</dd></template
+        >
+      </dl>
+      <h3>执行与交付</h3>
+      <dl>
+        <dt>提交确认</dt>
+        <dd>{{ call.submitted ? "已确认" : "—" }}</dd>
+        <dt>Worker 绑定</dt>
+        <dd>{{ call.workerId ? "已绑定" : "—" }}</dd>
+        <dt>上游响应</dt>
+        <dd>{{ call.upstreamStatus ? "HTTP " + call.upstreamStatus : "—" }}</dd>
+        <dt>Runtime 回执</dt>
+        <dd>{{ call.receiptVerified ? "已核验" : "—" }}</dd>
+        <dt>服务端终态</dt>
+        <dd>
+          {{ call.writeFailed ? "写出失败" : call.terminalWritten ? "已写出" : "—" }}
+        </dd>
+        <dt>停止原因</dt>
+        <dd>{{ call.stopReason ?? "—" }}</dd>
+      </dl>
+      <h3>
+        耗时与用量
+        <small v-if="call.outcome !== 'completed'">仅计已观察到的部分用量</small>
+      </h3>
+      <dl>
+        <dt>首段正文</dt>
+        <dd>{{ duration(call.firstTextMs) }}</dd>
+        <dt>完整耗时</dt>
+        <dd>{{ duration(call.durationMs) }}</dd>
+        <template v-for="(label, key) in tokenNames" :key="key"
+          ><dt>{{ label }}</dt>
+          <dd>{{ number(call.tokens[key]) }}</dd></template
+        >
+      </dl>
+    </div>
+  </ElDrawer>
+</template>
+<style scoped>
+.usage-detail {
+  font-size: 14px;
+  color: var(--rv-text);
+  font-variant-numeric: tabular-nums;
+}
+header {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  color: var(--rv-text-secondary);
+}
+strong {
+  font-size: 16px;
+  color: var(--rv-text);
+}
+h3 {
+  font-size: 14px;
+  margin: 20px 0 12px;
+  padding-top: 16px;
+  border-top: 1px solid var(--rv-border);
+}
+dl {
+  margin: 0;
+  display: grid;
+  grid-template-columns: 112px 1fr;
+  gap: 11px;
+}
+dt,
+small {
+  font-weight: 400;
+  color: var(--rv-text-secondary);
+}
+dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+</style>

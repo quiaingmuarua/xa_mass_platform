@@ -23,12 +23,13 @@ public class ChatConfiguration {
                     @DefaultValue("32") int candidateCount, @DefaultValue("64") int maxActiveSessions,
                     @DefaultValue("262144") int maxRequestBytes,
                     @DefaultValue("16777216") int maxInflightInputBytes,
-                    @DefaultValue(ChatResources.DEFAULT_CHANNEL) String channelId) {}
+                    @DefaultValue(ChatResources.DEFAULT_CHANNEL) String channelId,
+                    @DefaultValue("true") boolean usageEnabled) {}
 
     @Bean ChatResources llmResources(Settings settings, KernelPacerProperties pacer) {
         var lease = pacer.executionLeaseByGroup().getOrDefault("chat-workers", Duration.ofSeconds(5));
         return ChatResources.declare(settings.defaultModel(), settings.models(), settings.candidateCount(),
                 settings.maxActiveSessions(), settings.maxRequestBytes(), settings.maxInflightInputBytes(), lease.toMillis(),
-                settings.channelId());
+                settings.channelId(), settings.usageEnabled());
     }
 }

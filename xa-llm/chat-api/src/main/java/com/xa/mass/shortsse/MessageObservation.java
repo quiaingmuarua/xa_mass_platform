@@ -1,0 +1,126 @@
+package com.xa.mass.shortsse;
+
+import java.util.concurrent.atomic.AtomicLong;
+import tools.jackson.databind.JsonNode;
+import static com.xa.mass.shortsse.CallObserver.Outcome;
+
+/** Request-thread facts only. No request, response, selection slot or execution object escapes. */
+final class MessageObservation {
+    private static final AtomicLong FAILURES = new AtomicLong();
+    private final long start = System.nanoTime();
+    private final long startedAt = System.currentTimeMillis();
+    private final String userId;
+    private final CallObserver observer;
+    Integer inputBytes, upstreamStatus;
+    Boolean streaming;
+    String requestedModel, model, messageId, workerId, selection;
+    ProviderAffinity.Provider provider, preferred;
+    boolean submitted, receiptVerified, terminalWritten, writeFailed;
+    private String upstreamModel, stopReason, reason;
+    private Outcome outcome;
+    private Long firstText, input, output, read, creation;
+
+    MessageObservation(CallObserver observer, String userId) {
+        this.observer = observer;
+        this.userId = userId;
+        try {
+            observer.onStarted(userId, startedAt);
+        } catch (RuntimeException ignored) {
+            warn();
+        }
+    }
+
+    private static void warn() {
+        long count = FAILURES.incrementAndGet();
+        if ((count & (count - 1)) == 0)
+            System.getLogger(MessageObservation.class.getName()).log(System.Logger.Level.WARNING,
+                    "XA LLM observation failures: " + count);
+    }
+
+    void fail(Outcome value, String code) {
+        if (outcome == null) {
+            outcome = value;
+            reason = code;
+        }
+    }
+
+    void rejected(int status) {
+        switch (status) {
+            case 400 -> fail(Outcome.rejected, "input");
+            case 403 -> fail(Outcome.rejected, "model_access");
+            case 413 -> fail(Outcome.rejected, "input_limit");
+            case 429 -> fail(Outcome.rejected, model == null ? "input_budget" : "session_limit");
+            default -> fail(Outcome.unknown, "submission");
+        }
+    }
+
+    void failure(String code) {
+        switch (code == null ? "" : code) {
+            case "deadline" -> fail(Outcome.timeout, workerId == null ? "binding" : "execution");
+            case "cancelled", "shutdown", "worker-disconnected" -> fail(Outcome.interrupted, code);
+            case "result_unconfirmed" -> fail(Outcome.unknown, code);
+            case "receipt", "execution", "buffer_limit", "sequence", "invalid-worker-receipt",
+                    "invalid-stream-frame", "command-not-delivered", "upstream_failed" -> fail(Outcome.execution_error, code);
+            default -> fail(Outcome.unknown, "result");
+        }
+    }
+
+    private static ProviderAffinity.Provider bounded(ProviderAffinity.Provider p) {
+        return p != null && p.hostKey().length() <= 128 && p.providerId().length() <= 64 ? p : null;
+    }
+
+    void metadata(int status, String choice, ProviderAffinity.Provider actual, ProviderAffinity.Provider prior) {
+        upstreamStatus = status;
+        selection = choice;
+        provider = bounded(actual);
+        preferred = bounded(prior);
+        if (status >= 400) fail(Outcome.upstream_error, "upstream_http");
+    }
+
+    private static Long token(JsonNode value, Long previous) {
+        if (!value.isIntegralNumber() || !value.canConvertToLong()) return previous;
+        long n = value.asLong();
+        return n >= 0 && n <= 9_007_199_254_740_991L ? Long.valueOf(n) : previous;
+    }
+
+    void message(JsonNode message, boolean delta) {
+        if (!delta) {
+            var id = message.path("model");
+            if (id.isString() && ChatResources.validName(id.asString())) upstreamModel = id.asString();
+        }
+        var stop = (delta ? message.path("delta") : message).path("stop_reason");
+        if (stop.isString()) {
+            stopReason = switch (stop.asString()) {
+                case "end_turn", "max_tokens", "stop_sequence", "tool_use", "pause_turn",
+                        "refusal", "model_context_window_exceeded" -> stop.asString();
+                default -> null;
+            };
+        }
+        var usage = message.path("usage");
+        if (!usage.isObject()) return;
+        input = token(usage.path("input_tokens"), input);
+        output = token(usage.path("output_tokens"), output);
+        read = token(usage.path("cache_read_input_tokens"), read);
+        creation = token(usage.path("cache_creation_input_tokens"), creation);
+    }
+
+    void flushedDelta(JsonNode delta) {
+        if (firstText == null && "text_delta".equals(delta.path("type").asString(""))
+                && delta.path("text").isString() && !delta.path("text").asString().isEmpty())
+            firstText = System.nanoTime() - start;
+    }
+
+    void finish(int status) {
+        try {
+            if (outcome == null && receiptVerified && terminalWritten) outcome = Outcome.completed;
+            if (outcome == null) fail(Outcome.unknown, submitted ? "result" : "submission");
+            observer.onFinished(new CallObserver.Finished(userId, startedAt, System.currentTimeMillis(),
+                    System.nanoTime() - start, firstText, requestedModel, model, streaming, inputBytes,
+                    messageId, submitted, workerId, selection, provider, preferred, upstreamStatus, upstreamModel,
+                    stopReason, status, receiptVerified, terminalWritten, writeFailed, outcome, reason,
+                    new CallObserver.Tokens(input, output, read, creation)));
+        } catch (RuntimeException ignored) {
+            warn();
+        }
+    }
+}

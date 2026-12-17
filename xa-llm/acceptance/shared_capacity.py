@@ -335,6 +335,12 @@ def exercise_sessions(sdk, admin, stack, work, run, api, gate, markers, origins,
         return tasks["tasks"][0]["taskId"]
 
     alias, = run.aliases[B]
+    path = "/api/v1/llm/usage"
+    peer = stack.enter_context(client(run.url, run.peer_key))
+    check(api.http(run.url, path)["summary"]["started"] == 0, "Usage read or access denial counted as inference")
+    check(gate.request("localhost", "POST", path, run.consumer_key, body="{}")[0] == 404
+          and gate.request("localhost", "GET", path + "/other", run.consumer_key)[0] == 404,
+          "Usage ingress widened")
     listing = sdk.models.list(limit=1000)
     check([m.id for m in listing.data] == [A, B, alias] and B in listing.data[-1].display_name
           and not listing.has_more, "Incorrect gateway discovery")
@@ -346,7 +352,7 @@ def exercise_sessions(sdk, admin, stack, work, run, api, gate, markers, origins,
     ready()
     # Occupy the entire first Host without session headers, regardless of random draw order.
     for i in range(3):
-        request(f"fill{i}", hold=True, consumer=sdk)
+        request(f"fill{i}", hold=True, consumer=peer if i == 0 else sdk)
     check((origins["left"].active, origins["extra"].active) == (2, 2), "Missing shared model occupancy")
     proof["workers"] = join()
     ready()
@@ -443,4 +449,45 @@ def exercise_sessions(sdk, admin, stack, work, run, api, gate, markers, origins,
             line = "Messages verified messageId={messageId} model={model} workerId={workerId} upstreamStatus=200"
             check(logs.count(line.format(**row)) == 1, "Missing unique Runtime receipt")
     check(len(api.http(run.url, "/api/v1/projects/chat/tasks")["tasks"]) == 1, "Expected a single channel")
-    proof.update(bodyLimit=run.input_limit, receipts=len(turns)-1)
+    def usage(query="", key=None):
+        code, raw, headers = gate.request("localhost", "GET", path + query, key or api.key)
+        check(code == 200 and "no-store" in {v for k, v in headers.items() if k.lower() == "cache-control"},
+              f"Usage read HTTP {code} or cacheable")
+        check(not any(secret.encode() in raw for secret in
+                      (sid, race, cancelled, *markers.values(), run.consumer_key, run.peer_key, api.key)),
+              "Private request data in usage")
+        return json.loads(raw)
+
+    run.wait_for(lambda: usage("?scope=global")["summary"]["active"] == 0, 10, "Usage drain")
+    report = usage("?scope=global")
+    rows = {r["messageId"]: r for r in report["recent"] if r.get("messageId")}
+    check(set(rows) == receipt_ids and report["summary"]["outcomes"]["rejected"] == 1
+          and report["summary"]["finished"] == len(turns) + 1, "Usage count or identity mismatch")
+    for label, turn in turns.items():
+        row = rows[turn["messageId"]]
+        check(all(row[k] == turn[k] for k in ("model", "workerId", "selection", "provider")), "Wrong usage binding")
+        if turn["outcome"] == "complete":
+            check(row["outcome"] == "completed" and row["submitted"] and row["receiptVerified"]
+                  and row["terminalWritten"] and row["tokens"]["input"] == 2
+                  and row["tokens"]["output"] == int(row["streaming"])
+                  and (row.get("firstTextMs") is not None) == row["streaming"], "Incomplete usage evidence")
+        else:
+            check(row["outcome"] != "completed", "Cancellation counted as success")
+    mine = usage(key=run.consumer_key)["recent"]
+    other = usage(key=run.peer_key)["recent"]
+    check(len(other) == 1 and other[0]["messageId"] == turns["fill0"]["messageId"]
+          and all(r["userId"] == "consumer" for r in mine)
+          and not any("provider" in r or "preferredProvider" in r for r in mine + other),
+          "Cross-user or Provider disclosure")
+    check(not usage("?messageId=" + other[0]["messageId"], run.consumer_key)["recent"], "Search escaped caller")
+    api.http(run.url, path + "?scope=global", key=run.consumer_key, expected=403)
+    api.http(run.url, path + "?userId=peer1", key=run.consumer_key, expected=400)
+    by_model = usage("?scope=global&model=" + B)
+    check(by_model["summary"]["finished"] == sum(t["model"] == B for t in turns.values())
+          and rows[turns["initial"]["messageId"]]["requestedModel"] == alias, "Alias split totals")
+    totals = usage("?scope=global&view=users")["users"]
+    check({r["userId"] for r in totals} == {"root1", "consumer", "peer1"}
+          and sum(r["summary"]["finished"] for r in totals) == len(turns) + 1
+          and sum(len(o.calls) for o in origins.values()) == len(turns), "Usage read changed workload")
+    proof.update(bodyLimit=run.input_limit, receipts=len(turns)-1,
+                 usage=dict(finished=report["summary"]["finished"], users=len(totals), correlated=len(rows)))

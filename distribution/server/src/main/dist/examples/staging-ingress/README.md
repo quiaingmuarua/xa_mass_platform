@@ -23,6 +23,8 @@ a realm. Access through the optional Provider branch requires an explicit user
 grant; the Runtime separately checks the Consumer's Project and Task access.
 
 The management allowlist includes administrator Worker connection-control GET/PUT.
+Only GET is allowed for the exact XA LLM path `/api/v1/llm/usage`.
+The application checks caller, Project, global scope and Provider visibility.
 Runtime still checks the authenticated administrator and the locally managed
 WebSocket binding. The Worker host exposes neither operation; shared gateway
 access remains separate from individual Worker identity and scheduling pause.

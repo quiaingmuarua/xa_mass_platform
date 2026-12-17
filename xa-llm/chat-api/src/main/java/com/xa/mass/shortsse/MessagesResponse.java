@@ -13,6 +13,7 @@ final class MessagesResponse {
     private final HttpServletResponse response;
     private final ObjectMapper mapper;
     private final StringBuilder buffer = new StringBuilder();
+    MessageObservation observation;
     private int status;
     private boolean started, delta, stopped, failed, afterCr;
     private boolean nativeStart, reason;
@@ -36,6 +37,7 @@ final class MessagesResponse {
                 var data = session.next();
                 if (first) {
                     String worker = session.boundWorker();
+                    if (observation != null) observation.workerId = worker;
                     if (worker != null) response.setHeader("X-XA-Worker-Id", worker);
                     first = false;
                 }
@@ -56,9 +58,11 @@ final class MessagesResponse {
                                 response.setHeader("X-XA-Preferred-Provider", selection.preferred().header());
                         }
                     }
-                    response.setHeader("X-XA-Selection", selection.classification(provider));
+                    String choice = selection.classification(provider);
+                    response.setHeader("X-XA-Selection", choice);
                     status = meta.path("status").asInt();
                     if (status != 200 && (status < 400 || status > 599)) throw new InvalidResponse();
+                    if (observation != null) observation.metadata(status, choice, provider, selection.preferred());
                     var id = meta.path("requestId").asString("");
                     if (id.matches("[a-zA-Z0-9_.:-]{1,128}")) response.setHeader("request-id", id);
                 } else if (status != 200) {
@@ -74,19 +78,23 @@ final class MessagesResponse {
             }
             var verified = session.complete();
             if (verified == null) {
+                if (observation != null) observation.failure(session.failure());
                 error("deadline".equals(session.failure()) ? 504 : 502);
                 return;
             }
+            if (observation != null) observation.receiptVerified = true;
             System.getLogger(MessagesResponse.class.getName()).log(System.Logger.Level.INFO,
                     "Messages verified messageId={0} model={1} workerId={2} upstreamStatus={3} bytes={4}",
                     session.messageId, model, verified.workerId(), status, verified.bytes());
             if (status != 200) {
+                if (observation != null && status == 0) observation.fail(CallObserver.Outcome.execution_error, "metadata");
                 error(status == 0 ? 502 : status);
             } else if (streaming) {
                 if (buffer.length() != 0 || !stopped) throw new InvalidResponse();
                 if (failed) error(502);
                 else {
                     send(lastEvent);
+                    if (observation != null) observation.terminalWritten = nativeStart && reason;
                     if (nativeStart && reason) selection.delivered(provider);
                 }
             } else {
@@ -96,12 +104,22 @@ final class MessagesResponse {
                 if (!"message".equals(message.path("type").asString("")) || !message.path("content").isArray())
                     throw new InvalidResponse();
                 response.setContentType("application/json");
+                if (observation != null) observation.message(message, false);
                 send(json);
-                if (hasStopReason(message)) selection.delivered(provider);
+                if (hasStopReason(message)) {
+                    if (observation != null) observation.terminalWritten = true;
+                    selection.delivered(provider);
+                }
             }
         } catch (InterruptedException interrupted) {
+            if (observation != null) {
+                String failure = session.failure();
+                if (failure != null) observation.failure(failure);
+                else observation.fail(CallObserver.Outcome.interrupted, "interrupted");
+            }
             Thread.currentThread().interrupt();
         } catch (InvalidResponse | tools.jackson.core.JacksonException malformed) {
+            if (observation != null) observation.fail(CallObserver.Outcome.execution_error, "protocol");
             error(502);
         } finally {
             session.writerExited();
@@ -143,6 +161,7 @@ final class MessagesResponse {
         String type = payload.path("type").asString("");
         if (type.isBlank() || name != null && !type.equals(name)) throw new InvalidResponse();
         if ("error".equals(type)) {
+            if (observation != null) observation.fail(CallObserver.Outcome.upstream_error, "upstream_event");
             stopped = failed = true;
             return;
         }
@@ -150,9 +169,11 @@ final class MessagesResponse {
             if (started) throw new InvalidResponse();
             started = true;
             var message = payload.path("message");
+            if (observation != null) observation.message(message, false);
             nativeStart = "message".equals(message.path("type").asString("")) && message.path("content").isArray();
         } else if (!started && !"ping".equals(type)) throw new InvalidResponse();
         if ("message_delta".equals(type)) {
+            if (observation != null) observation.message(payload, true);
             delta = true;
             reason |= hasStopReason(payload.path("delta"));
         }
@@ -164,6 +185,12 @@ final class MessagesResponse {
         }
         if (!response.isCommitted()) response.setContentType("text/event-stream");
         send(raw + "\n");
+        if (observation != null && "content_block_delta".equals(type)) observation.flushedDelta(payload.path("delta"));
+    }
+
+    void reject(int code) throws IOException {
+        if (observation != null) observation.rejected(code);
+        error(code);
     }
 
     void error(int code) throws IOException {
@@ -188,8 +215,16 @@ final class MessagesResponse {
     }
 
     private void send(String value) throws IOException {
-        response.getOutputStream().write(value.getBytes(StandardCharsets.UTF_8));
-        response.flushBuffer();
+        try {
+            response.getOutputStream().write(value.getBytes(StandardCharsets.UTF_8));
+            response.flushBuffer();
+        } catch (IOException | RuntimeException failure) {
+            if (observation != null) {
+                observation.writeFailed = true;
+                observation.fail(CallObserver.Outcome.interrupted, "delivery");
+            }
+            throw failure;
+        }
     }
 
     private static final class InvalidResponse extends RuntimeException {}
