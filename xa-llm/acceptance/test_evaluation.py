@@ -8,7 +8,7 @@ import uuid
 
 import httpx2 as httpx
 
-from evaluation_report import DEPLOYMENT, FLASH, QWEN, Ledger, aggregate, cache, digest, initial, publish, usage, utc_hour
+from evaluation_report import DEPLOYMENT, FLASH, QWEN, WORKER_BASELINE, Ledger, aggregate, cache, digest, initial, publish, usage, utc_hour
 from evaluation_stream import StreamObserver, offline_transport, validate_identity
 from evaluation_tasks import ARMS, Case, CODE, SPECS, allowed, schedule
 from run_evaluation import execute, public_workers, sdk
@@ -101,18 +101,28 @@ class EvaluationTest(unittest.TestCase):
     def test_hourly_deployment(self):
         report = {}
         workers = public_workers(report)
-        self.assertEqual(report["expectedDeployment"]["runtime"], "4.24.0")
+        self.assertEqual(report["expectedDeployment"]["runtime"], "4.25.0")
+        self.assertEqual(report["expectedDeployment"]["host"], "4.24.0")
         self.assertEqual(len(workers), 203)
         for model, count in ((FLASH, 200), (QWEN[0], 2), (QWEN[1], 1)):
             self.assertEqual(sorted(w["replica"] for w in workers.values() if w["model"] == model),
                              list(range(1, count+1)))
 
-        data = json.loads(DEPLOYMENT.read_text())
-        ids = data["hourly"]["deepseek-direct"]["workerIdSha256"]
+        current = json.loads(DEPLOYMENT.read_text())
         with patch("run_evaluation.DEPLOYMENT", self.path):
+            for key in ("runtime", "workerHost"):
+                self.path.write_text(json.dumps({**current, key: {**current[key], "commit": "0"*40}}))
+                with self.assertRaisesRegex(ValueError, "Invalid deployment baseline"):
+                    public_workers({})
+
+        data = json.loads(WORKER_BASELINE.read_text())
+        ids = data["hourly"]["deepseek-direct"]["workerIdSha256"]
+        path = self.root / WORKER_BASELINE.parent.name / WORKER_BASELINE.name
+        path.parent.mkdir()
+        with patch("run_evaluation.WORKER_BASELINE", path):
             for bad in (ids[:-1], ids[:-1]+[ids[0]], ids[:-1]+["malformed"]):
                 data["hourly"]["deepseek-direct"]["workerIdSha256"] = bad
-                self.path.write_text(json.dumps(data))
+                path.write_text(json.dumps(data))
                 with self.assertRaises(ValueError):
                     public_workers({})
 

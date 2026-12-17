@@ -18,7 +18,7 @@ import httpx2 as httpx
 import coding_host
 import coding_project
 from coding_host import check
-from evaluation_report import DEPLOYMENT, FLASH, QWEN, Ledger, digest, initial, publish, utc_hour
+from evaluation_report import DEPLOYMENT, FLASH, QWEN, WORKER_BASELINE, Ledger, digest, initial, publish, utc_hour
 from evaluation_stream import StreamObserver, millis, offline_transport, scripted, validate_identity
 from evaluation_tasks import Case, CODE, schedule, valid_call
 
@@ -46,16 +46,21 @@ def public_workers(report):
     """Only use identities accepted for this staging installation, independent of the offline kit."""
     data = json.loads(DEPLOYMENT.read_text())
     runtime, host = data["runtime"], data["workerHost"]
-    check(data["status"] == "passed" and runtime["version"] == host["version"] == "4.24.0"
-          and runtime["commit"] == host["commit"] == "49d463cce5c2d86dbdc20f81bdd9aba5a260c561"
+    check(data["status"] == "passed" and runtime["version"] == "4.25.0"
+          and runtime["commit"] == "c2e5643390e4363dade10ceee50d3c517957da94"
+          and host["version"] == "4.24.0" and host["commit"] == "49d463cce5c2d86dbdc20f81bdd9aba5a260c561"
           and host["jarSha256"] == "c6d18016eb5595bbe4512686af0da610d7509dfb4b0cc49b08c0be31ff17bee6",
           "Invalid deployment baseline")
+    supply = json.loads(WORKER_BASELINE.read_text())
+    check(supply["status"] == "passed" and supply["workerHost"] == host
+          and data["workerBaseline"] == WORKER_BASELINE.parent.name + "/" + WORKER_BASELINE.name,
+          "Invalid Worker baseline")
     report["expectedDeployment"] = dict(runtime=runtime["version"], commit=runtime["commit"],
                                         host=host["version"], hostJar=host["jarSha256"])
     workers = {}
     for model, provider, count in ((FLASH, "deepseek-direct", 200),
                                    (QWEN[0], "provider-a", 2), (QWEN[1], "provider-b", 1)):
-        row = data["hourly"][provider]
+        row = supply["hourly"][provider]
         expected_host = "llm-lab-magpie" if model == FLASH else "chat-reference-gcp-clone"
         check(row["model"] == model and row["hostKey"] == expected_host
               and len(row["workerIdSha256"]) == count,

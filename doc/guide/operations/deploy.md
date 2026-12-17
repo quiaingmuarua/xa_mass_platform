@@ -88,6 +88,7 @@ GitHub CI 负责构建与 proof，主机消费已发布制品，不构建源码�
 | 入口 renderer | `deployment.json` 最近一次入口变更的 Release／commit／SHA、生成配置指纹 | 单独更新 renderer 不应把 Runtime 重标为其版本 |
 
 按实际已生效记录选择 renderer；不要从旧安装目录或历史排查段落推定当前版本。
+从 4.24 升级到 [4.25](../../../distribution/server/RELEASE-4.25.md#upgrade-from-424) 可保留 Host 与推理 Channel。staging 的 Nginx 以 root 启动 master，测试配置时须沿用服务参数 `nginx -t -g 'user www-data;'`。省略用户会改变临时目录属主，使需要落盘的请求返回 500。
 从 4.23 扩大共享候选库存，按 [4.24 切换约定](../../../distribution/server/RELEASE-4.24.md#upgrade-from-423) 更换本部署的推理 Channel，保留原停泊 Task、模型权限、接入凭据和 Worker 身份。
 
 从 4.22 升级请按 [4.23 迁移约定](../../../distribution/server/RELEASE-4.23.md#upgrade-from-422) 使用共享候选目标，保留已核验的 4.22 Host。

@@ -1,0 +1,72 @@
+{
+  "date": "2026-12-17",
+  "status": "passed",
+  "releaseId": 485765964,
+  "proof": {
+    "previewAttempt": 1,
+    "previewSha256": "fd20a05a13abe12ed1ceef102beed3d9dfda69aef9613d197a9bd371fb9875d2",
+    "producerAttempt": 1,
+    "runId": 49958919381
+  },
+  "runtime": {
+    "version": "4.25.0",
+    "commit": "c2e5643390e4363dade10ceee50d3c517957da94",
+    "jarSha256": "e84835ab26a9b3ffbda1bc7bccd0f1ce9ee41cdc77ba69daf0961ab3ea92a25f",
+    "archiveSha256": "0bf691ebf60fba409742ccef4d774480923235e2d6018b478326f9c98803dac6"
+  },
+  "workerHost": {
+    "version": "4.24.0",
+    "commit": "49d463cce5c2d86dbdc20f81bdd9aba5a260c561",
+    "jarSha256": "c6d18016eb5595bbe4512686af0da610d7509dfb4b0cc49b08c0be31ff17bee6",
+    "archiveSha256": "37505baf1bcbd9d30336d276588141f8c7559fad3b2f6908aa7ae24505d37d7f"
+  },
+  "workerBaseline": "2026-12-16-v4.24.0-staging/summary.json",
+  "staging": {
+    "channels": 206,
+    "deepseekChannels": 200,
+    "consoleSample": 3,
+    "sampleLimitNotice": true,
+    "alias": {
+      "claude-sonnet-5": "deepseek-flash"
+    },
+    "qwen": [
+      {
+        "model": "qwen3-0.6b",
+        "elapsedMs": 991,
+        "terminal": "message_stop"
+      },
+      {
+        "model": "qwen3-1.7b",
+        "elapsedMs": 829,
+        "terminal": "message_stop"
+      }
+    ],
+    "canary": 49966428120
+  },
+  "desktop": {
+    "verified": 8,
+    "submitted": 8,
+    "limit": 12,
+    "desktopDiscovery": 4,
+    "operatorDiscovery": 1,
+    "workers": 6,
+    "selections": {
+      "independent": 5,
+      "initial": 2,
+      "reused": 1
+    },
+    "tools": {},
+    "maxBytes": 178933,
+    "usage": {
+      "input_tokens": 67361,
+      "output_tokens": 304,
+      "cache_read_input_tokens": 26496,
+      "cache_creation_input_tokens": 0
+    },
+    "publicHttps": true,
+    "connectionTestMs": 1369,
+    "chatFollowUp": true,
+    "codeChecksPassed": 5,
+    "temporaryAccessRemoved": true
+  }
+}
