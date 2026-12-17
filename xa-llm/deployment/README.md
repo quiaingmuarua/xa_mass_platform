@@ -1,9 +1,17 @@
 # XA LLM on a shared XA Mass Runtime
 
-Use two independently installed components. The platform runs one Server JVM with
-the Console, Messages API and Worker Adapter. A separate machine runs the Java Host with an existing Messages origin
-or two optional loopback model containers. It connects directly to the platform Worker
-origin for HTTPS Prepare and WSS. The model ports need no public ingress.
+The platform serves the XA LLM workspace and Anthropic Messages Gateway
+alongside the Console. The independent Java Host connects to the Worker
+origin for HTTPS Prepare and WSS. Only the Host needs access to its model origins.
+
+| Caller | Address | Credential |
+| --- | --- | --- |
+| Messages client | `https://<console>/api/v1/llm` | XA Mass Consumer key as Bearer |
+| Worker Host | `https://<workers>` | Supply user's Provider key or the Group's Basic credential |
+| Host's Messages Handler | Full upstream URL ending in `/v1/messages` | Origin credential held on the resource machine, if required |
+
+Keep these credentials separate. A platform supply user authenticates Worker
+registration. A Host's logical Provider declares models and shared parallelism.
 
 ## Platform machine
 
@@ -71,16 +79,18 @@ Redis URL through `XA_MASS_REDIS_URL`. Run one Pacer per scope. The Runtime
 starts even when the Host is offline. Sign in through the existing Console.
 Give the consumer `chat.use` and Project `chat`. Grant the supply user
 `workerProvider` without Project grants. Issue separate keys using XA Mass.
-Use the Console origin for `/llm`, `/chat`, `/api/v1/me` and `/api/v1/llm/**`.
-Open `/llm` for model resources. The [observation views](../README.md#console-workspace) additionally require `runtime.view`.
-The configured model catalog alone cannot establish current capacity.
+Open `/llm` for the personal model catalog or `/chat` for Playground.
+Management observations additionally require `runtime.view`. Verify the
+consumer's model access before checking actual supply. Use the release's exact
+ingress allowlist for the [application routes](../README.md#native-messages-gateway).
 
-## Resource machine
+### Optional Provider affinity
 
-For [session affinity](../README.md#session-provider-affinity), use a matching
-Host version and a trusted Group with equivalent usage, billing and data
-permissions for each model. Keep the model dimension. Append both required
-scalar entries under `xa.mass.worker-assembly.target-pools.pools.chat-model-target.dimensions`.
+Enable [session affinity](../README.md#session-provider-affinity) on the
+**platform machine** only for a trusted Group with equivalent usage, billing
+and data permissions for each model. Hosts must provide `hostKey` and
+`providerId` in their execution metadata. Keep the model dimension and add
+both required scalars under `xa.mass.worker-assembly.target-pools.pools.chat-model-target.dimensions`.
 
 ```yaml
 - name: host
@@ -98,6 +108,9 @@ read-only declaration and check the projected coordinates with `runtime.view`.
 New Workers with qualifying properties participate without a Provider list.
 Omit both entries as in the supplied overlay for weighted model-only dispatch.
 Session headers are optional for ordinary Messages calls in either deployment.
+Pin Runtime and Host versions independently and verify the actual combination.
+
+## Resource machine
 
 Pair the current overlay with a Host using `models` for every Provider. Before
 upgrading, replace each legacy `model` field with a singleton array under
@@ -202,9 +215,9 @@ xa:
 The lease applies to every Worker in this Group, including Qwen. A missing
 receipt can delay reuse for the full minute. Other Groups still default to five
 seconds. Only grant Provider access to machines trusted with inference inputs.
-The Console ingress allows POST to `/api/v1/llm/v1/messages`. Configure the
-official Anthropic client with base URL `https://<console>/api/v1/llm` and an
-auth token issued to an XA Mass caller with chat.use and Project chat.
+At the Console origin check discovery with `GET /api/v1/llm/v1/models`.
+Inference uses `POST /api/v1/llm/v1/messages`. Check the resolved model and
+the [delivered result](../README.md#turn-evidence) separately from discovery.
 
 Run the same candidate JAR on a separate machine with
 `java -jar llm-worker.jar --config worker.json`. Use the real Worker origin
@@ -232,6 +245,6 @@ configuration. No model container or upstream health endpoint is required.
 Use `bearer` for the OpenCode Go origin or `x-api-key` for an upstream
 requiring that header. Only the Host sets it. For personal Go coding tasks,
 check current model access and disable Use balance before running. Pass the
-native Claude Code session header, or supply your coding client's own user
-agent and a stable `x-opencode-session` for the conversation. See the
+original Claude Code or OpenCode User-Agent and matching native session header.
+The optional SDK session header cannot establish coding-client eligibility. See the
 [Go subscription conditions](https://opencode.ai/docs/console/go/).

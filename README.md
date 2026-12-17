@@ -90,7 +90,7 @@ supports raw RPC, the Batch Checks workflow and selected Task and Result reads.
 | [Java Runtime client](runtime_client_jvm/README.md) | Caller-side API for identity, resource provisioning, raw RPC and finite Batch Checks over HTTP |
 | [Server Boot](server_boot_jvm/README.md) | Sole production main, Boot JAR, production YAML and explicit profiles |
 | [Transport](transport/README.md) | Adapter routes/delivery; Worker-local Event Handlers and execution evidence; Java and Android SDKs |
-| [XA LLM](xa-llm/README.md) | Model catalog and admission, Messages API, resource console, independently packaged Worker Host and application evaluation |
+| [XA LLM](xa-llm/README.md) | Anthropic Messages Gateway, model access and scheduling, dedicated workspace, independently packaged Worker Host and application evaluation |
 | [XA Android](xa-android/README.md) | Android application, device capabilities and external Worker SDK consumption |
 | [Frontend](frontend/README.md) | Runtime observation, scenario pages, finite Task files, Direct Debug and public Mock demo |
 | Distribution | [Server Runtime and Preview](distribution/server/README.md), [Worker SDK](distribution/worker-sdk/README.md), [Worker Simulator kit](distribution/worker-simulator/README.md): packaging existing owners |
@@ -153,12 +153,13 @@ owns the shared-Worker business proof.
 
 Independent consumers own their business decisions, implementation and
 acceptance. [XA Android](xa-android/README.md) supplies device capabilities.
-[XA LLM](xa-llm/README.md) schedules model resources. Its API runs in Boot
-and its workspace shares Console authentication. A resource operator can
-deploy the [Worker Host](xa-llm/README.md#standalone-worker-host) separately.
-Clients request a model through [Anthropic Messages](xa-llm/README.md#native-messages-gateway).
-The Playground is one such client. The two local Qwen models provide a
-[reference workload](xa-llm/acceptance/README.md) for reproducible execution checks.
+[XA LLM](xa-llm/README.md) schedules shared model capacity behind an
+[Anthropic Messages Gateway](xa-llm/README.md#native-messages-gateway).
+A standard client can call with a Base URL, Consumer key and model.
+[Provider affinity](xa-llm/README.md#session-provider-affinity) is optional.
+The API runs in Boot, the [workspace](xa-llm/README.md#console-workspace)
+shares the Console build and login, and the [Worker Host](xa-llm/README.md#standalone-worker-host)
+deploys independently.
 The [Worker Simulator](worker_simulator_jvm/README.md) supplies additional test capabilities.
 
 [Server](server_jvm/README.md#projects-and-explicit-rpc-tasks) rejects the retired `default` Project ID. Administrators

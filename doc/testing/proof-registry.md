@@ -336,11 +336,13 @@ physical effects. State and permission edge cases remain Android Host tests.
 
 ## chat_provider
 
-The [public development session](../../xa-llm/acceptance/README.md#public-development-session)
-uses the 4.23 Runtime with separately pinned 4.22 Hosts. CI covers the admission ledger,
-version pairing, missing routes, overlapping resources and tests for the synthetic project.
-The public coding session and subscription checks stay manual. A shared inventory watermark supplies the
-Channel. Each Item still requests exactly one model.
+Use the [client evidence guide](../../xa-llm/acceptance/README.md#client-evidence)
+to distinguish protocol, placement, client behavior and business outcomes.
+The [standard Runtime control](../../xa-llm/acceptance/README.md#session-routing-and-pi)
+exercises native Messages without session headers, plus model discovery,
+exact aliases and optional Provider affinity. Compare verified bindings,
+independent origin calls, delivery and reuse. A shared inventory watermark
+supplies the Channel. Each Item requests one actual model.
 
 - **Standalone consumption.** The [release consumer](../../xa-llm/acceptance/README.md#released-host)
   checks the Host-only ZIP and checksum before downloading Qwen images. The
@@ -359,9 +361,11 @@ Channel. Each Item still requests exactly one model.
   from one JVM. No external provider or subscription is used.
 
 
-Unit tests check [public baseline](../../xa-llm/acceptance/README.md#public-deployment-evidence)
+Unit tests check [public baseline](../../xa-llm/acceptance/README.md#run-the-public-baseline)
 receipt handling, cancellation races, missing metrics, redaction and statistics
-offline. The staging workload runs manually with explicit deployment authorization.
+offline. The [public development session](../../xa-llm/acceptance/README.md#public-development-session)
+runner targets the earlier 4.23 Runtime and 4.22 Hosts. Check its version and
+sample limits before any separately authorized manual use.
 The optional second Host check compares the verified connection union, replica
 coordinates and exact capabilities. Idle gaps and concurrency target only Qwen.
 A separate opt-in external stream records one attempt per selected source.
