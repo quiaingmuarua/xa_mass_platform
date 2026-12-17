@@ -13,7 +13,7 @@ and checks Project grants and Task ownership across task entrypoints.
 
 `/` asks for an access key and enters the console only after Server accepts it.
 [Directory source](src/user-directory-source.ts) reads `/api/v1/me` first.
-Only platform identities then read `/api/v1/users` and `/api/v1/roles`.
+Only identities with `users.manage` then read `/api/v1/users` and `/api/v1/roles`.
 Server owns the user directory. Its built-in development
 directory includes `1000` (管理员), `1001` (用户 A) and `1002` (用户 B) with public keys
 `xak_dev_<userId>` for local runs only. Admin manages users at `/?view=users`: userId,
@@ -24,10 +24,12 @@ classpath directory is read-only and reports that. User IDs cannot be changed af
 currently logged-in user's profile is read-only to avoid changing an active caller;
 its independent credit account can still be adjusted by an administrator.
 [Role policy](src/access-policy.ts) applies the Server-provided labels, permissions,
-Task scope, Project scope and home route. The two optional
-[restricted roles](../server_jvm/README.md#llm-roles) are assigned by a
-platform administrator, with Project chat and Worker supply disabled.
-Clear any existing key before changing to or from a restricted role.
+Task scope, Project scope and home route. In **用户管理 → 角色管理** a platform administrator
+can inspect effective permissions, add a [capability role](../server_jvm/README.md#capability-roles)
+and assign it from the user form. Observation grants **cross-Project** resource
+visibility. Model users have only Project chat, pure observers have none and
+all custom roles disable Worker supply. Clear the existing key before changing
+to, from or between restricted roles and issue a fresh key afterwards.
 No user ID grants special access.
 
 Admin can use all enabled console features and reads Tasks across users. Operator
@@ -35,7 +37,7 @@ can create and manage its own Messages and Batch Checks Tasks in assigned Projec
 including their existing import, approval, closure and result operations. Both
 built-in operators have `messages` and `batch-checks`. Admin has all Projects; user
 management choices come from the common Project directory. Project assignment
-does not grant a role's missing operations: Runtime (Workers and Tasks), Reference,
+does not grant a role's missing operations: Task preview, Reference,
 configuration, user management and Mock demonstration controls remain admin-only.
 Route metadata, navigation and
 operation controls consume the same permission policy; Catalog availability is a
@@ -43,8 +45,8 @@ separate prerequisite. The Batch Checks configuration view declares its permissi
 alongside the route, without a path-regex allowlist.
 
 [Login state](src/console-identity.ts) starts anonymous. Login takes one access key
-(`xak_…`) and resolves it through `GET /api/v1/me`. Restricted roles go
-directly to the independent site. Only the key is stored, in the current tab's
+(`xak_…`) and resolves it through `GET /api/v1/me`. Model-only users go directly to XA LLM. Observers land on Workers.
+Combined roles use the selected home and can switch applications. Only the key is stored, in the current tab's
 `sessionStorage` under `xa-mass.console-access-key`; userId, role and label are never
 trusted from storage and are re-resolved on reload. A rejected (`401`) or cleared key
 returns to login and removes the stored key; other failures show an explicit retry and
@@ -71,7 +73,7 @@ User management persists edits through the configured Server user directory and
 issues or clears another user's key. An issued key appears once in a dialog with a
 copy button and is not retained by any store; the current user's row has no key or
 edit actions. Directory refresh does not replace the current login snapshot; the
-next login uses the edited role and Projects with the same key.
+next login resolves the current role and Projects from Server.
 
 Mock business sources live for the application, independently from the console's
 login lifetime. Logout keeps created Mock Tasks available to the next authorized

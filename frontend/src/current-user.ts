@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { type RoleDefinition, roleIds } from "@/access-policy";
+import { type RoleDefinition, isRole } from "@/access-policy";
 import { bearerHeaders, isAccessKey } from "@/access-session";
 import type { ConsoleUser } from "@/development-users";
 import { TaskApiError } from "@/task-caller";
@@ -10,7 +10,9 @@ export interface AuthenticatedUser {
   role: RoleDefinition;
 }
 
+export const roleId = z.string().refine(isRole);
 const permission = z.enum([
+  "platform.use",
   "console.view",
   "users.manage",
   "credits.view",
@@ -28,7 +30,7 @@ const permission = z.enum([
 ]);
 export const role = z
   .object({
-    id: z.enum(roleIds),
+    id: roleId,
     label: z.string().min(1),
     permissions: z.array(permission),
     taskScope: z.enum(["all", "own"]),

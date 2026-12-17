@@ -1,5 +1,6 @@
 package com.xa.mass.shortsse;
 
+import com.xa.mass.server.api.TaskCallerHttpConfiguration.Capability;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.xa.mass.server.api.ApiTags;
 import com.xa.mass.server.error.ServerErrorCode;
@@ -83,6 +84,7 @@ public final class UsageController {
     @ApiResponse(responseCode = "200", description = "Counters, scope retention and one bounded page, or enabled=false")
     @ApiResponse(responseCode = "400", description = "Invalid query or expired cursor", content = @Content(mediaType = "application/json", schema = @Schema(ref = "#/components/schemas/ApiErrorResponse")))
     @ApiResponse(responseCode = "403", description = "Usage access denied", content = @Content(mediaType = "application/json", schema = @Schema(ref = "#/components/schemas/ApiErrorResponse")))
+    @Capability("chat.use")
     @GetMapping("/api/v1/llm/usage")
     public UsagePage page(@Parameter(hidden = true) TaskCaller caller, HttpServletRequest request, HttpServletResponse response) {
         response.setHeader("Cache-Control", "no-store");

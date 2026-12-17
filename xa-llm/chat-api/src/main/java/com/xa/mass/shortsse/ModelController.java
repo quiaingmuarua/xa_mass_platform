@@ -1,5 +1,6 @@
 package com.xa.mass.shortsse;
 
+import com.xa.mass.server.api.TaskCallerHttpConfiguration.Capability;
 import com.xa.mass.server.api.ApiTags;
 import com.xa.mass.server.user.UserDirectory;
 import com.xa.mass.server.task.access.TaskCaller;
@@ -27,7 +28,9 @@ import org.springframework.web.bind.annotation.*;
 public final class ModelController {
     public record Catalog(boolean enabled, List<String> models, List<String> playgroundModels, String defaultModel,
                           @JsonInclude(JsonInclude.Include.NON_EMPTY) Map<String, List<String>> aliases,
-                          @JsonInclude(JsonInclude.Include.NON_DEFAULT) boolean canCreateMembers) {}
+                          @JsonInclude(JsonInclude.Include.NON_DEFAULT) boolean canCreateMembers,
+                          @JsonInclude(JsonInclude.Include.NON_NULL) List<String> memberModels,
+                          @JsonInclude(JsonInclude.Include.NON_NULL) List<String> memberCodingOnlyModels) {}
     public record ModelInfo(String type, String id, @JsonProperty("display_name") String displayName,
                             @JsonProperty("created_at") String createdAt, String lifecycle) {
         static ModelInfo named(String name, String actual) {
@@ -63,6 +66,7 @@ public final class ModelController {
     @Operation(summary = "Read configured LLM models", description = "Available when XA LLM is enabled and the caller has chat.use and access to the chat Project.")
     @ApiResponse(responseCode = "200", description = "Model catalog")
     @ApiResponse(responseCode = "403", description = "Chat access denied", content = @Content(mediaType = "application/json", schema = @Schema(ref = "#/components/schemas/ApiErrorResponse")))
+    @Capability("chat.use")
     @GetMapping("/catalog")
     public Catalog catalog(@Parameter(hidden = true) TaskCaller caller) {
         authorize(caller);
@@ -72,9 +76,13 @@ public final class ModelController {
         var preferred = channel.resources.defaultModel();
         var aliases = new LinkedHashMap<String, List<String>>();
         for (var m : visible) if (!m.aliases().isEmpty()) aliases.put(m.modelId(), m.aliases());
+        boolean create = directory.canCreateMember(caller);
+        // Explicit allowlists reserve every matching ID against delegated enrollment.
+        var open = create ? visible.stream().filter(m -> m.allowedUserIds() == null).toList() : List.<ChatResources.Model>of();
         return new Catalog(true, models, playground, models.contains(preferred) ? preferred :
                 playground.stream().findFirst().orElse(models.isEmpty() ? "" : models.getFirst()), aliases,
-                directory.canCreateLlmMember(caller));
+                create, create ? open.stream().filter(m -> !m.codingOnly()).map(ChatResources.Model::modelId).toList() : null,
+                create ? open.stream().filter(ChatResources.Model::codingOnly).map(ChatResources.Model::modelId).toList() : null);
     }
 
     @Operation(summary = "List authorized Messages models and their exact aliases",
@@ -83,6 +91,7 @@ public final class ModelController {
     @ApiResponse(responseCode = "400", description = "Invalid pagination",
             content = @Content(mediaType = "application/json", schema = @Schema(implementation = DiscoveryError.class)))
     @ApiResponse(responseCode = "403", description = "Chat access denied", content = @Content(mediaType = "application/json", schema = @Schema(ref = "#/components/schemas/ApiErrorResponse")))
+    @Capability("chat.use")
     @GetMapping("/v1/models")
     public ModelPage models(@Parameter(hidden = true) TaskCaller caller, HttpServletRequest request,
                             HttpServletResponse response, @RequestParam(defaultValue = "20") int limit,
@@ -130,6 +139,7 @@ public final class ModelController {
             description = "Requires chat.use, the chat Project and runtime.view. Does not prepare a Task or sample Workers.")
     @ApiResponse(responseCode = "200", description = "Configured selection and refill targets")
     @ApiResponse(responseCode = "403", description = "Resource inspection denied", content = @Content(mediaType = "application/json", schema = @Schema(ref = "#/components/schemas/ApiErrorResponse")))
+    @Capability("runtime.view")
     @GetMapping("/configuration")
     public Configuration configuration(@Parameter(hidden = true) TaskCaller caller) {
         authorize(caller);

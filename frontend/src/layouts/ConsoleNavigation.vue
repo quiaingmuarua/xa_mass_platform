@@ -36,7 +36,11 @@ const messagesEnabled = computed(() =>
   >
     <template v-if="allowed('runtime.view')">
       <span class="runtime-navigation__eyebrow">RUNTIME</span>
-      <router-link class="runtime-navigation__link" to="/runtime/projects">
+      <router-link
+        v-if="allowed('platform.use')"
+        class="runtime-navigation__link"
+        to="/runtime/projects"
+      >
         <el-icon><FolderOpened /></el-icon>
         <span>Projects</span>
       </router-link>
@@ -44,14 +48,24 @@ const messagesEnabled = computed(() =>
         <el-icon><Collection /></el-icon>
         <span>Workers</span>
       </router-link>
-      <router-link class="runtime-navigation__link" to="/runtime/tasks">
+      <router-link
+        v-if="allowed('platform.use')"
+        class="runtime-navigation__link"
+        to="/runtime/tasks"
+      >
         <el-icon><Tickets /></el-icon>
         <span>Tasks</span>
       </router-link>
-      <span class="runtime-navigation__eyebrow runtime-navigation__eyebrow--section"
+      <span
+        v-if="allowed('platform.use')"
+        class="runtime-navigation__eyebrow runtime-navigation__eyebrow--section"
         >STORAGE</span
       >
-      <router-link class="runtime-navigation__link" to="/storage/tasks">
+      <router-link
+        v-if="allowed('platform.use')"
+        class="runtime-navigation__link"
+        to="/storage/tasks"
+      >
         <el-icon><Document /></el-icon><span>任务历史</span>
       </router-link>
     </template>

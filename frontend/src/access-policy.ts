@@ -1,6 +1,7 @@
 import { shallowReactive } from "vue";
 
 export type Permission =
+  | "platform.use"
   | "console.view"
   | "users.manage"
   | "credits.view"
@@ -25,15 +26,15 @@ export interface RoleDefinition {
   readonly home: string;
 }
 
-export const roleIds = ["admin", "operator", "llm-admin", "llm-member"] as const;
-export type RoleId = (typeof roleIds)[number];
-export function llmOnly(role: string) {
-  return role === "llm-admin" || role === "llm-member";
-}
-export const roles = shallowReactive({} as Record<RoleId, RoleDefinition>);
+export type RoleId = string;
+export const roles = shallowReactive(
+  Object.create(null) as Record<RoleId, RoleDefinition>
+);
+export type NewRole = Pick<RoleDefinition, "id" | "label" | "permissions" | "home">;
 export function installRoles(definitions: readonly RoleDefinition[]) {
-  for (const role of roleIds)
-    if (!definitions.some((d) => d.id === role)) Reflect.deleteProperty(roles, role);
+  const incoming = new Set(definitions.map((d) => d.id));
+  for (const role of Object.keys(roles))
+    if (!incoming.has(role)) Reflect.deleteProperty(roles, role);
   for (const definition of definitions)
     roles[definition.id] = Object.freeze({
       ...definition,
@@ -86,7 +87,8 @@ export function canUseConsole(
   );
 }
 export function consoleHome(subject: ProjectAccessSubject): string {
-  const home = roles[subject.role].home;
+  const home = (subject.access ?? roles[subject.role]).home;
+  if (home === "/llm/" && canUseConsole(subject, "chat.use")) return home;
   const preferred = home === "/chat" || home === "/chat/" ? "/llm" : home;
   const binding = projectEntrypoints.find((entry) => entry.path === preferred);
   if (!binding || canUseConsole(subject, binding.permission)) return preferred;
@@ -97,12 +99,17 @@ export function consoleHome(subject: ProjectAccessSubject): string {
 }
 
 export function isRole(value: unknown): value is RoleId {
-  return roleIds.some((role) => value === role);
+  return (
+    typeof value === "string" &&
+    /^[a-z][a-z0-9-]{2,47}$/.test(value) &&
+    value !== "service"
+  );
 }
 export function can(subject: AccessSubject | null, permission: Permission): boolean {
   return (
     !!subject &&
     isRole(subject.role) &&
+    (!subject.access || subject.access.id === subject.role) &&
     !!(subject.access ?? roles[subject.role])?.permissions.includes(permission)
   );
 }

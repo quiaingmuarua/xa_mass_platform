@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { can } from "@/access-policy";
+import { consoleIdentity } from "@/console-identity";
 import { computed } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import WorkerObservationView from "./WorkerObservationView.vue";
@@ -8,11 +10,13 @@ import WorkerGroupPolicyDrawer from "./WorkerGroupPolicyDrawer.vue";
 
 type WorkerWorkspaceView = "workers" | "groups" | "pools";
 
+const platform = computed(() => can(consoleIdentity.current.value, "platform.use"));
 const route = useRoute();
 const router = useRouter();
 const legacyBindings = computed(() => route.query.view === "bindings");
 const view = computed<WorkerWorkspaceView>(() => {
-  if (route.query.view === "groups" || legacyBindings.value) return "groups";
+  if (platform.value && (route.query.view === "groups" || legacyBindings.value))
+    return "groups";
   if (route.query.view === "pools") return "pools";
   return "workers";
 });
@@ -90,8 +94,8 @@ function setBindingsOpen(open: boolean) {
 <template>
   <el-tabs :model-value="view" aria-label="Workers 工作区" @tab-change="selectView">
     <el-tab-pane label="Worker 观察" name="workers" />
-    <el-tab-pane label="Group 管理" name="groups" />
-    <el-tab-pane label="Pool 观测与管理" name="pools" />
+    <el-tab-pane v-if="platform" label="Group 管理" name="groups" />
+    <el-tab-pane :label="platform ? 'Pool 观测与管理' : 'Pool 观测'" name="pools" />
   </el-tabs>
   <KeepAlive>
     <WorkerPoolView

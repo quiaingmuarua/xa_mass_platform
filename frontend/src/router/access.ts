@@ -3,7 +3,6 @@ import type { RouteLocationNormalized, Router } from "vue-router";
 import {
   canUseConsole,
   consoleHome,
-  llmOnly,
   type Permission,
   type ProjectAccessSubject
 } from "@/access-policy";
@@ -27,7 +26,13 @@ export function routeAllowed(
   route: Pick<RouteLocationNormalized, "meta" | "query">
 ): boolean {
   if (isPublicRoute(route)) return true;
-  if (!user) return false;
+  if (!user || !canUseConsole(user, "console.view")) return false;
+  if (
+    route.meta.permission === "runtime.view" &&
+    !canUseConsole(user, "platform.use") &&
+    (route as { path?: string }).path !== "/runtime/workers"
+  )
+    return false;
   const view = typeof route.query.view === "string" ? route.query.view : "";
   return (
     (!route.meta.permission || canUseConsole(user, route.meta.permission)) &&
@@ -58,7 +63,12 @@ export function installConsoleAccess(router: Router) {
   router.beforeEach(async (to) => {
     await consoleIdentity.load();
     const user = consoleIdentity.current.value;
-    if (user && (llmOnly(user.role) || to.path === "/llm" || to.path === "/llm/")) {
+    if (
+      user &&
+      (!canUseConsole(user, "console.view") ||
+        to.path === "/llm" ||
+        to.path === "/llm/")
+    ) {
       if (canUseConsole(user, "chat.use")) {
         window.location.replace("/llm/");
         return false;

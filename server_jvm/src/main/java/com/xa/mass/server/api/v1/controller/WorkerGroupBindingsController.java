@@ -1,5 +1,6 @@
 package com.xa.mass.server.api.v1.controller;
 
+import com.xa.mass.server.api.TaskCallerHttpConfiguration.Capability;
 import com.xa.mass.server.api.ApiTags;
 import com.xa.mass.server.api.RequestIdFilter;
 import com.xa.mass.server.api.v1.contract.runtimeview.WorkerGroupBindingsResponse;
@@ -22,12 +23,14 @@ public class WorkerGroupBindingsController {
     private final WorkerGroupBindingsQueryService bindings;
     public WorkerGroupBindingsController(WorkerGroupBindingsQueryService bindings) { this.bindings = bindings; }
 
+    @Capability("runtime.view")
     @GetMapping("/bindings")
     @Operation(summary = "List Groups from startup Matching configuration and current Project bindings",
             description = "Returns Project topology, Pool options from startup Matching configuration, "
                     + "and current non-pool Matching functions for the listed Groups.")
     public WorkerGroupBindingsDirectoryResponse directory() { return bindings.directory(); }
 
+    @Capability("runtime.view")
     @GetMapping("/{workerGroupId}/bindings")
     @Operation(summary = "Read a Group's Matching capabilities, host-configured bindings and current Projects")
     @ApiResponses({
@@ -39,7 +42,8 @@ public class WorkerGroupBindingsController {
         @ApiResponse(responseCode = "503", description = "Group Owner read unavailable",
                 content = @Content(schema = @Schema(implementation = ApiErrorResponse.class)))
     })
-    public WorkerGroupBindingsResponse load(@PathVariable String workerGroupId, HttpServletRequest request) {
-        return bindings.load(workerGroupId, (String) request.getAttribute(RequestIdFilter.ATTRIBUTE_NAME));
+    public WorkerGroupBindingsResponse load(@io.swagger.v3.oas.annotations.Parameter(hidden = true)
+            com.xa.mass.server.task.access.TaskCaller caller, @PathVariable String workerGroupId, HttpServletRequest request) {
+        return bindings.load(caller.hasPermission("platform.use"), workerGroupId, (String) request.getAttribute(RequestIdFilter.ATTRIBUTE_NAME));
     }
 }

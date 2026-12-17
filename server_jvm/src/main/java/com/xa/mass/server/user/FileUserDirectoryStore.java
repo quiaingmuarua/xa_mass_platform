@@ -89,6 +89,11 @@ final class FileUserDirectoryStore implements UserDirectoryStore {
     }
 
     @Override
+    public void createRole(UserDirectory.Role role, UserDirectory.Seed nextSeed) throws IOException {
+        publish(nextSeed);
+    }
+
+    @Override
     public void createUser(UserDirectory.User user, @Nullable String accessKeySha256, UserDirectory.Seed nextSeed)
             throws IOException {
         publish(nextSeed);

@@ -91,6 +91,11 @@ With XA LLM enabled, explicitly set
 [member onboarding](../README.md#member-access). The default is false.
 Check every model open to all chat users, including its billing and data
 conditions. Explicit user allowlists reserve their IDs against delegation.
+If every model has an explicit list, a newly delegated member starts with
+zero usable models. Review the model scope shown before enrollment.
+Before creating a [custom role](../../server_jvm/README.md#capability-roles),
+take the same backup even on installations that already have both presets.
+v4.26.0 cannot load a directory with additional roles.
 
 1. Stop the instance and take a consistent backup of the user directory
    file or the entire control-plane SQLite database including any WAL state.

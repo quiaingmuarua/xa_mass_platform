@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, provide } from "vue";
+import { can } from "@/access-policy";
 import { captureTaskCaller } from "../identity";
 import { parseRuntimeViewerConfig } from "@/runtime-viewer/config";
 import { chatApi } from "./source";
@@ -11,7 +12,7 @@ const session = createChatSession(
   config.ok && config.value.mode === "api"
     ? chatApi(captureTaskCaller(), config.value.apiBaseUrl)
     : import.meta.env.DEV && import.meta.env.MODE === "llm-preview"
-      ? previewChat(["admin", "llm-admin"].includes(captureTaskCaller().role))
+      ? previewChat(can(captureTaskCaller(), "chat.members.create"))
       : undefined
 );
 provide(chatSessionKey, session);

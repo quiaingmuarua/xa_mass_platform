@@ -1,5 +1,6 @@
 package com.xa.mass.shortsse;
 
+import com.xa.mass.server.api.TaskCallerHttpConfiguration.Capability;
 import com.xa.mass.server.api.ApiTags;
 import com.xa.mass.server.error.ServerErrorCode;
 import com.xa.mass.server.error.ServerException;
@@ -42,7 +43,7 @@ public final class MemberController {
     }
 
     @Operation(summary = "Create a chat-only member and return its initial key once",
-            description = "Requires enabled member creation, chat.use, chat access and either llm-admin or a platform administrator with users.manage. Never retry automatically.",
+            description = "Requires enabled member creation, chat.use, chat access and chat.members.create. Never retry automatically.",
             requestBody = @RequestBody(required = true, content = @Content(mediaType = "application/json",
                     schema = @Schema(implementation = NewMember.class))))
     @ApiResponse(responseCode = "201", description = "Created. The key is shown only in this response.",
@@ -56,13 +57,14 @@ public final class MemberController {
             schema = @Schema(ref = "#/components/schemas/ApiErrorResponse")))
     @ApiResponse(responseCode = "503", description = "User storage unavailable", content = @Content(mediaType = "application/json",
             schema = @Schema(ref = "#/components/schemas/ApiErrorResponse")))
+    @Capability("chat.members.create")
     @PostMapping(value = "/api/v1/llm/members", consumes = "application/json")
     public ResponseEntity<CreatedMember> create(@Parameter(hidden = true) TaskCaller caller,
             HttpServletRequest request, HttpServletResponse response) throws IOException {
         response.setHeader("Cache-Control", "no-store");
         if (!directory.memberCreationEnabled()) return ResponseEntity.notFound().build();
         caller.requireProject(ChatChannel.PROJECT);
-        if (!directory.canCreateLlmMember(caller))
+        if (!directory.canCreateMember(caller))
             throw new ServerException(ServerErrorCode.TASK_ACCESS_DENIED, "llm.members", null, null);
         // Reject duplicate fields and coercion independently of the shared mapper defaults.
         String id;
@@ -78,7 +80,7 @@ public final class MemberController {
         } catch (tools.jackson.core.JacksonException malformed) {
             throw invalid();
         }
-        var issued = directory.createLlmMember(caller, id, name);
+        var issued = directory.createMember(caller, id, name);
         return ResponseEntity.status(201).body(new CreatedMember(issued.userId(), name, issued.accessKey()));
     }
 

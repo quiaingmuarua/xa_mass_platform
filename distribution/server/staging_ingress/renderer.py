@@ -21,7 +21,7 @@ ADMIN_OPERATIONS = (
     ("DELETE", "/api/v1/pools/{poolName}"),
     ("GET", "/api/v1/me"),
     ("GET", "/api/v1/users"), ("POST", "/api/v1/users"),
-    ("PUT", "/api/v1/users/{userId}"), ("GET", "/api/v1/roles"),
+    ("PUT", "/api/v1/users/{userId}"), ("GET", "/api/v1/roles"), ("POST", "/api/v1/roles"),
     ("POST", "/api/v1/users/{userId}/access-key"), ("DELETE", "/api/v1/users/{userId}/access-key"),
     ("GET", "/api/v1/users/{userId}/credits"),
     ("GET", "/api/v1/users/{userId}/credits/transactions"),

@@ -120,6 +120,9 @@ and proof surfaces retain their [existing Owners](README.md#authority-and-dispat
   or speculative modules. The bounded Pacer lifecycle bridges in its
   [public boundary](kernel_pacer_jvm/README.md#public-boundary) are the explicit
   internal assembly exception.
+- Authorize operations by effective capabilities and resource scope. Keep
+  role presets with their application and account persistence with Server.
+  Adding a role must not grant unreviewed platform operations.
 - Keep module-coded exceptions local: `errorCode + owner.method operation + message
   + cause`. Put context in safe logs/traces; never log opaque Worker payload or
   result content. JVM-only modules use `System.Logger`; Android-consumed Java 11

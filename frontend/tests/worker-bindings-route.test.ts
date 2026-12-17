@@ -1,3 +1,5 @@
+import { consoleIdentity } from "@/console-identity";
+import { devKey } from "./identity-fixture";
 import { afterEach, expect, it, vi } from "vitest";
 import { createApp, h, nextTick, type App } from "vue";
 import { createMemoryHistory, createRouter, RouterView } from "vue-router";
@@ -26,12 +28,14 @@ vi.mock("@/views/WorkerObservationView.vue", () => ({
 let app: App | undefined;
 afterEach(() => {
   app?.unmount();
+  consoleIdentity.logout();
   app = undefined;
   document.body.replaceChildren();
   vi.restoreAllMocks();
   observation.mounted.mockClear();
 });
 async function mount(url: string) {
+  await consoleIdentity.login(devKey("1001"));
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [{ path: "/runtime/workers", component: WorkerRuntimeView }]

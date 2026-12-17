@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { can } from "@/access-policy";
 import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { routerKey } from "vue-router";
 import { ElMessageBox } from "element-plus";
@@ -67,6 +68,7 @@ const editorOpen = ref(false);
 const editorSaving = ref(false);
 const editorError = ref("");
 
+const platform = computed(() => can(consoleIdentity.current.value, "platform.use"));
 const isAdmin = computed(() => consoleIdentity.current.value?.role === "admin");
 const directoryWritable = computed(() => poolDirectory.value?.writable ?? false);
 const dynamicPoolCount = computed(
@@ -288,6 +290,7 @@ function formatPoolSpecSummary(pool: PoolInstanceView): string {
 }
 
 async function refreshDirectory(): Promise<void> {
+  if (!platform.value) return;
   directoryAbort?.abort();
   const current = new AbortController();
   directoryAbort = current;
@@ -945,6 +948,7 @@ onBeforeUnmount(() => {
           </div>
           <div class="worker-pool-page__sample-controls">
             <el-input
+              v-if="platform"
               v-model="bucketKeyFilter"
               clearable
               size="small"
@@ -1105,6 +1109,7 @@ onBeforeUnmount(() => {
                       link
                       type="primary"
                       size="small"
+                      :disabled="!platform"
                       @click="applyBucketFilter(row.bucketKey)"
                     >
                       {{ formatDimensionsMap(row.dimensions) || row.bucketKey }}

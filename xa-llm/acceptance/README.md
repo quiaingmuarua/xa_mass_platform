@@ -33,8 +33,9 @@ for scaling. The [fixed-rate Nightly](capacity/README.md#fixed-rate-challenge) m
 
 The standard controlled Chat Provider run also exercises
 [member onboarding](member_proof.py) on a fresh directory and isolated Redis.
-Check separate Console and site entries, one application manager and two
-ordinary users. Model A has two slots, B has one and the last model and
+Check separate Console and site entries, the protected manager, four custom
+roles and two ordinary users. Exercise delegation by capability, projected
+Worker properties, personal usage isolation and denied platform operations. Model A has two slots, B has one and the last model and
 its alias are restricted. Verify exact API denials, one JSON turn, two
 overlapping SDK streams, isolated usage and matching Worker receipts.
 Use only disposable credentials. Never export login or issuance responses.

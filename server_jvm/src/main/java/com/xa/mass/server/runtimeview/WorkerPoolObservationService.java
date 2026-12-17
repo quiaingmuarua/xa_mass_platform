@@ -137,6 +137,9 @@ public final class WorkerPoolObservationService {
         String bucketKey = request.bucketKey() == null || request.bucketKey().isBlank()
                 ? null
                 : request.bucketKey().trim();
+        boolean platform = caller.hasPermission("platform.use");
+        if (!platform && bucketKey != null)
+            throw new ServerException(ServerErrorCode.TASK_ACCESS_DENIED, OBSERVE_OPERATION, null, null);
         final WorkerMatchingCatalog.GroupPoolObservation result;
         try {
             result = matching.observePool(workerGroupId, request.poolName().trim(), bucketKey, bucketLimit, sampleLimit);
@@ -158,7 +161,11 @@ public final class WorkerPoolObservationService {
             targetBinding = dynamicTargetView(result.workerGroupId(), result.poolName());
         }
         var targetMeta = TargetPoolMetaView.from(result.targetPool(), targetBinding);
-        TupleBuckets decoder = result.targetPool() != null && !result.targetPool().dimensions().isEmpty()
+        // Bucket keys encode arbitrary Worker properties. Restrict them to the current sample's ordinals.
+        var labels = new java.util.LinkedHashMap<String, String>();
+        java.util.function.Function<String, String> label = key ->
+                labels.computeIfAbsent(key, ignored -> "#" + (labels.size() + 1));
+        TupleBuckets decoder = platform && result.targetPool() != null && !result.targetPool().dimensions().isEmpty()
                 ? new TupleBuckets(result.targetPool().dimensions())
                 : null;
         return new WorkerPoolObserveResponse(
@@ -175,11 +182,15 @@ public final class WorkerPoolObservationService {
                 WorkerPoolStockView.from(obs.summary()),
                 PoolQualificationView.from(result.qualification()),
                 obs.buckets().stream()
-                        .map(b -> WorkerPoolBucketSummaryView.from(
+                        .map(b -> !platform ? new WorkerPoolBucketSummaryView(label.apply(b.bucketKey()), Map.of(),
+                                b.totalEntries(), b.readyEntries(), b.deferredEntries(), b.expiredPendingEntries())
+                                : WorkerPoolBucketSummaryView.from(
                                 b, decoder == null ? Map.of() : decoder.formatDisplay(b.bucketKey())))
                         .toList(),
                 obs.bucketsTruncated(),
-                obs.samples().stream().map(WorkerPoolSampledWorkerView::from).toList(),
+                obs.samples().stream().map(WorkerPoolSampledWorkerView::from)
+                        .map(w -> platform ? w : new WorkerPoolSampledWorkerView(w.workerId(), label.apply(w.bucketKey()),
+                                w.admittedAt(), w.ttlRemainingMillis(), w.ready(), w.availableAt(), w.expiredPending())).toList(),
                 obs.samplesTruncated()
         );
     }

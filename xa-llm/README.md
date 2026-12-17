@@ -197,7 +197,8 @@ No observation creates the RPC Task. See [local preview](../frontend/README.md#x
 ## Member access
 
 After [activation](deployment/README.md#member-creation), a platform administrator
-assigns an `llm-admin` in Console user management, then issues its key.
+assigns `llm-admin` or a custom role with `chat.use` and `chat.members.create`
+in Console user management, then issues its key.
 The manager signs in at `/llm/` and opens **成员开通**. Enter a unique 4–9
 character lowercase base36 ID without a leading zero and a display name of
 up to 80 characters. The initial key appears once, masked until revealed.
@@ -207,10 +208,13 @@ issuers. If delivery is uncertain, ask the platform administrator to check the
 account and rotate the key. Do not retry automatically.
 
 `POST /api/v1/llm/members` accepts only `userId` and `displayName`.
-In addition to chat access, it requires an application administrator or a
-platform administrator with `users.manage`. A successful 201 response with
+In addition to chat access, it requires the effective `chat.members.create`
+permission. The authorized catalog includes `memberModels` and
+`memberCodingOnlyModels` for models open to a fresh, unreserved ID. When both
+are empty the form warns that the new account has no usable model. Creating
+an account leaves all model allowlists unchanged. A successful 201 response with
 `Cache-Control: no-store` returns both fields and `accessKey`. It only creates
-an ordinary member. Existing IDs and IDs explicitly named in any model
+an ordinary `llm-member`. Existing IDs and IDs explicitly named in any model
 allowlist are unavailable. See [Server role rules](../server_jvm/README.md#llm-roles).
 
 Members use their own key for login, [SDK calls](#standard-sdk-without-session-headers)

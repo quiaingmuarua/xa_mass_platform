@@ -8,6 +8,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.xa.mass.kernel.assignment.WorkerMatching.WorkerCandidate;
 import com.xa.mass.server.api.AccessKeyFilter;
+import com.xa.mass.server.api.v1.contract.runtimeview.WorkerPoolObserveRequest;
+import com.xa.mass.server.error.ServerException;
+import com.xa.mass.server.task.access.TaskCaller;
 import com.xa.mass.server.api.ApiExceptionHandler;
 import com.xa.mass.server.api.TaskCallerHttpConfiguration;
 import com.xa.mass.server.api.v1.controller.WorkerPoolObservationController;
@@ -40,6 +43,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 class WorkerPoolObservationControllerTest {
 
+    private WorkerPoolObservationService service;
     private UserDirectory users;
     private MockMvc http;
     private CandidateBudget budget;
@@ -104,7 +108,7 @@ class WorkerPoolObservationControllerTest {
                 g -> {},
                 (g, w) -> {}
         );
-        var service = new WorkerPoolObservationService(catalog, bindings);
+        service = new WorkerPoolObservationService(catalog, bindings);
         http = MockMvcBuilders.standaloneSetup(new WorkerPoolObservationController(service))
                 .setControllerAdvice(new ApiExceptionHandler())
                 .setCustomArgumentResolvers(TaskCallerHttpConfiguration.resolver())
@@ -115,6 +119,18 @@ class WorkerPoolObservationControllerTest {
     @AfterEach
     void close() throws Exception {
         users.close();
+    }
+
+    @Test
+    void delegatedObservationHidesBucketIdentityAndDeniesExactLookups() {
+        var observer = TaskCaller.fromDirectory(new UserDirectory.User("view1", "Observer", "viewer", List.of()),
+                new UserDirectory.Role("viewer", "Observer", List.of("runtime.view", "console.view"),
+                        "own", "assigned", "/runtime/workers"));
+        var result = service.observe(observer, "app-a-sim", new WorkerPoolObserveRequest("app-a-quota", 10, 1, null));
+        org.assertj.core.api.Assertions.assertThat(result.samples()).singleElement()
+                .satisfies(w -> org.assertj.core.api.Assertions.assertThat(w.bucketKey()).isEqualTo("#1"));
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.observe(observer, "app-a-sim",
+                new WorkerPoolObserveRequest("app-a-quota", 10, 1, "private"))).isInstanceOf(ServerException.class);
     }
 
     @Test

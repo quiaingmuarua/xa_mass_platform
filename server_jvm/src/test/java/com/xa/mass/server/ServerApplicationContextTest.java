@@ -543,7 +543,7 @@ class ServerApplicationContextTest {
 
     private static Set<String> expectedResponseCodes(String tag, String path, String method) {
         var codes = new java.util.HashSet<>(operationResponseCodes(tag, path, method));
-        if (!com.xa.mass.server.api.AccessKeyFilter.exemptTemplate(method, path)) codes.add("401");
+        if (!com.xa.mass.server.api.AccessKeyFilter.exemptTemplate(method, path)) codes.addAll(Set.of("401", "403"));
         return codes;
     }
 
@@ -569,6 +569,7 @@ class ServerApplicationContextTest {
         }
         if (path.startsWith("/api/v1/users/{userId}/credits")) return "post".equals(method)
                 ? Set.of("200", "400", "403", "404", "409", "503") : Set.of("200", "400", "403", "404", "503");
+        if (path.equals("/api/v1/roles") && "post".equals(method)) return Set.of("201","400","403","409","503");
         if (ApiTags.USERS.equals(tag)) {
             if (path.equals("/api/v1/me")) return Set.of("200", "400", "403");
             return "get".equals(method) ? Set.of("200", "400") : Set.of("200", "400", "403", "409");

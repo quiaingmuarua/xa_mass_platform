@@ -45,7 +45,11 @@ export async function previewAccount(key: string): Promise<AuthenticatedUser> {
     role: admin
       ? {
           ...developmentRoles[0],
-          permissions: [...developmentRoles[0].permissions, "chat.use"]
+          permissions: [
+            ...developmentRoles[0].permissions,
+            "chat.use",
+            "chat.members.create"
+          ]
         }
       : {
           id,
@@ -72,6 +76,7 @@ export function previewChat(canCreateMembers = false) {
     ...createChatMock().source,
     catalog: async () => ({
       canCreateMembers,
+      ...(canCreateMembers ? { memberModels: [], memberCodingOnlyModels: [] } : {}),
       models,
       aliases,
       defaultModel: models[0],

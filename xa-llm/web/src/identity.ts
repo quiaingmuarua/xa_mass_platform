@@ -55,6 +55,7 @@ export const llmIdentity = {
   },
   logout() {
     current.value = undefined;
+    installRoles([]);
     remember();
   }
 };

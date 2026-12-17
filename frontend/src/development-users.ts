@@ -17,6 +17,7 @@ export const developmentRoles: readonly RoleDefinition[] = [
     id: "admin",
     label: "管理员",
     permissions: [
+      "platform.use",
       "console.view",
       "users.manage",
       "credits.view",
@@ -37,7 +38,13 @@ export const developmentRoles: readonly RoleDefinition[] = [
   {
     id: "operator",
     label: "普通用户",
-    permissions: ["console.view", "credits.view", "batch-checks.tasks", "messages.use"],
+    permissions: [
+      "platform.use",
+      "console.view",
+      "credits.view",
+      "batch-checks.tasks",
+      "messages.use"
+    ],
     taskScope: "own",
     projectScope: "assigned",
     home: "/batch-checks"

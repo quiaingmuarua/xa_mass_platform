@@ -354,9 +354,9 @@ independent origin calls, delivery and reuse. A shared inventory watermark
 supplies the Channel. Each Item requests one actual model.
 
 - **Members.** [Directory tests](../../server_jvm/src/test/java/com/xa/mass/server/user/LlmMemberDirectoryTest.java)
-  exercise the two-role upgrade, credential isolation, concurrency and failed publication.
-  The [controlled SDK proof](../../xa-llm/acceptance/README.md#member-access) checks delegated creation,
-  denied operations, two identities sharing capacity and personal usage on the standard Runtime.
+  exercise directory upgrades, custom role persistence, reserved permissions, key rotation, concurrency and failed publication.
+  The [controlled SDK proof](../../xa-llm/acceptance/README.md#member-access) checks preset and custom delegation,
+  cross-Project observer projections, denied operations, two identities sharing capacity and personal usage on the standard Runtime.
 - **Usage.** [Owner tests](../../xa-llm/chat-api/src/test/java/com/xa/mass/shortsse/UsageTest.java)
   cover concurrent accounting, caps, filtered reads and redaction. ChatTurnContractTest compares
   disabled, enabled and failing observers. The [standard routing fixture](../../xa-llm/acceptance/README.md#session-routing-and-pi)

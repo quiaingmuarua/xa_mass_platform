@@ -80,7 +80,7 @@ public final class WorkerGroupBindingsQueryService {
                 Instant.now());
     }
 
-    public WorkerGroupBindingsResponse load(String groupId, String requestId) {
+    public WorkerGroupBindingsResponse load(boolean platform, String groupId, String requestId) {
         if (groupId == null || groupId.isBlank()) throw new ServerException(ServerErrorCode.MALFORMED_REQUEST,
                 "workerBindings.load", null, null);
         try {
@@ -89,7 +89,7 @@ public final class WorkerGroupBindingsQueryService {
                 throw new IllegalStateException("WorkerGroup descriptor identity differs");
             var group = bindings.group(groupId);
             return new WorkerGroupBindingsResponse(groupId, descriptor == null ? null : new WorkerGroupView(groupId,
-                    descriptor.attributes(), descriptor.eventCodes().stream().sorted().toList()), matching.capabilities(groupId),
+                    platform ? descriptor.attributes() : java.util.Map.of(), descriptor.eventCodes().stream().sorted().toList()), matching.capabilities(groupId),
                     group.fixedWindowPools(), group.targetPools(), group.feedbackProjections(), projects.projects().values().stream()
                             .filter(p -> p.workerGroupIds().contains(groupId))
                             .sorted(Comparator.comparing(ProjectDirectory.ProjectView::projectId))

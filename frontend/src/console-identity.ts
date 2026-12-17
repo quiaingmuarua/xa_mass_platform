@@ -5,7 +5,7 @@ import {
   withAccessKey,
   type TaskCaller
 } from "./task-caller";
-import { canUseConsole, installRoles, llmOnly } from "./access-policy";
+import { canUseConsole, installRoles, roles, type NewRole } from "./access-policy";
 import { isAccessKey, setSessionAccessKey } from "./access-session";
 import {
   developmentUsers,
@@ -29,8 +29,12 @@ export function createConsoleIdentity(
   initialUsers = developmentUsers,
   source: UserDirectorySource = new MockUserDirectorySource(initialUsers)
 ) {
-  const freezeUser = (user: ConsoleUser): ConsoleUser =>
-    Object.freeze({ ...user, projectIds: Object.freeze([...user.projectIds]) });
+  function freezeUser(user: ConsoleUser, access?: ConsoleUser["access"]): ConsoleUser {
+    const copy = { ...user, projectIds: Object.freeze([...user.projectIds]) };
+    if (access)
+      Object.defineProperty(copy, "access", { value: access, enumerable: false });
+    return Object.freeze(copy);
+  }
   const users = shallowRef<readonly ConsoleUser[]>([]);
   const selected = shallowRef<ConsoleUser | null>(null);
   const generation = shallowRef(0);
@@ -60,7 +64,7 @@ export function createConsoleIdentity(
   };
   function applyDirectory(snapshot: UserDirectory) {
     installRoles(snapshot.roles);
-    users.value = Object.freeze(snapshot.users.map(freezeUser));
+    users.value = Object.freeze(snapshot.users.map((user) => freezeUser(user)));
   }
   /**
    * Resolves the key and loads the directory; nothing is applied when a newer login or logout happened.
@@ -68,14 +72,14 @@ export function createConsoleIdentity(
    */
   async function admit(key: string, observed: number, replaceLogin: boolean) {
     const admitted = await source.authenticate(key);
-    const snapshot = llmOnly(admitted.role.id)
+    const snapshot = !admitted.role.permissions.includes("users.manage")
       ? { roles: [admitted.role], users: [admitted.user] }
       : await source.load(key);
     if (observed !== epoch) return false;
     applyDirectory(snapshot);
     remember(key);
     if (replaceLogin || selected.value?.userId !== admitted.user.userId)
-      selected.value = freezeUser(admitted.user);
+      selected.value = freezeUser(admitted.user, admitted.role);
     return true;
   }
   function forget() {
@@ -85,6 +89,7 @@ export function createConsoleIdentity(
     selected.value = null;
     users.value = Object.freeze([]);
     // A revoked or logged-out login tears down every view that captured it.
+    installRoles([]);
     if (wasLoggedIn) generation.value++;
   }
   async function load(force = false): Promise<boolean> {
@@ -140,6 +145,15 @@ export function createConsoleIdentity(
     loading: computed(() => loading.value),
     error: computed(() => error.value),
     load,
+    async createRole(input: NewRole) {
+      const { current, caller } = actor();
+      const saved = await source.createRole(caller, input);
+      if (selected.value === current) {
+        epoch++;
+        installRoles([...Object.values(roles).filter((r) => r.id !== saved.id), saved]);
+      }
+      return saved;
+    },
     async saveUser(input: ConsoleUser, existingUserId?: string) {
       const { current, caller } = actor();
       const saved = await source.save(caller, input, existingUserId);
@@ -214,10 +228,32 @@ function directorySource() {
   if (import.meta.env.DEV && import.meta.env.MODE === "llm-preview")
     return new MockUserDirectorySource(
       developmentUsers.map((u) => ({ ...u, projectIds: [...u.projectIds, "chat"] })),
-      developmentRoles.map((r) => ({
-        ...r,
-        permissions: [...r.permissions, "chat.use"]
-      }))
+      [
+        ...developmentRoles.map((r) => ({
+          ...r,
+          permissions: [
+            ...r.permissions,
+            "chat.use" as const,
+            ...(r.id === "admin" ? ["chat.members.create" as const] : [])
+          ]
+        })),
+        {
+          id: "llm-admin",
+          label: "XA LLM 管理员",
+          permissions: ["chat.use", "chat.members.create"],
+          taskScope: "own",
+          projectScope: "assigned",
+          home: "/llm/"
+        },
+        {
+          id: "llm-member",
+          label: "XA LLM 成员",
+          permissions: ["chat.use"],
+          taskScope: "own",
+          projectScope: "assigned",
+          home: "/llm/"
+        }
+      ]
     );
   return new MockUserDirectorySource();
 }
