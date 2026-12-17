@@ -2,7 +2,10 @@ package com.xa.mass.shortsse;
 
 import com.xa.mass.server.error.ServerErrorCode;
 import com.xa.mass.server.error.ServerException;
+import com.xa.mass.server.project.TargetPoolAdmissionService;
+import com.xa.mass.server.task.call.TaskRpcPreparationService;
 import com.xa.mass.server.task.call.TaskRpcStreamService;
+import java.util.Optional;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -86,6 +89,43 @@ class ChatTurnContractTest {
             assertThatThrownBy(() -> ChatResources.declare(bad, List.of(new ChatResources.Declaration(bad, null, false, null)), 32, 64, 60000))
                     .isInstanceOf(IllegalArgumentException.class);
         }
+    }
+
+    @Test void startupChecksOneBindingAndEachActualQueryWithoutPreparingAnRpcTask() {
+        var resources = ChatResources.declare("a", List.of(
+                new ChatResources.Declaration("a", null, false, List.of("alias")),
+                new ChatResources.Declaration("b", List.of("private1"), true, null)), 17, 64, 60000);
+        var config = new ChatScenarioConfiguration(resources);
+        var targets = org.mockito.Mockito.mock(TargetPoolAdmissionService.class);
+        var rpc = org.mockito.Mockito.mock(TaskRpcPreparationService.class);
+        var model = new TargetPoolAdmissionService.Dimension("model", "worker", "chat.models", true, true);
+        var pool = new TargetPoolAdmissionService.TargetPool("chat-model-target", List.of(model));
+        org.mockito.Mockito.when(targets.targetPoolForFunction("chat-workers", "worker.chat.model"))
+                .thenReturn(Optional.of(pool));
+        var channel = config.llmChannel(config.chatProject(), rpc, targets);
+        assertThat(channel.model("alias")).isSameAs(channel.model("a"));
+        org.mockito.Mockito.verify(targets).targetPoolForFunction("chat-workers", "worker.chat.model");
+        for (var actual : resources.models())
+            org.mockito.Mockito.verify(targets).normalizeQuery("chat-workers", actual.selector(null));
+        org.mockito.Mockito.verify(targets).normalizeRefill("chat-workers", resources.refill());
+        org.mockito.Mockito.verifyNoMoreInteractions(targets);
+        org.mockito.Mockito.verifyNoInteractions(rpc);
+
+        org.mockito.Mockito.when(targets.normalizeRefill("chat-workers", resources.refill()))
+                .thenThrow(new IllegalArgumentException("unavailable Pool"));
+        assertThatIllegalArgumentException().isThrownBy(() -> config.llmChannel(config.chatProject(), rpc, targets))
+                .withMessageContaining("refill").withMessageNotContaining("private1");
+        org.mockito.Mockito.verifyNoInteractions(rpc);
+    }
+
+    @Test void missingTargetMetadataCannotSilentlyDisableAffinity() {
+        var resources = ChatResources.declare("x", List.of(new ChatResources.Declaration("x", null, false, null)),
+                32, 64, 60000);
+        var config = new ChatScenarioConfiguration(resources);
+        var targets = org.mockito.Mockito.mock(TargetPoolAdmissionService.class);
+        assertThatIllegalArgumentException().isThrownBy(() -> config.llmChannel(config.chatProject(), null, targets))
+                .withMessageContaining("chat-workers").withMessageContaining("worker.chat.model")
+                .withMessageContaining("chat-model-target");
     }
 
     @Test void catalogAndSelectionComeFromOneDeclaration() {

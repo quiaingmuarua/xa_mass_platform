@@ -1,19 +1,19 @@
 package com.xa.mass.shortsse;
 
 import com.xa.mass.server.project.ProjectDefinition;
-import com.xa.mass.server.user.UserDirectory;
 import com.xa.mass.server.project.ProjectWorkerRequirements;
+import com.xa.mass.server.project.TargetPoolAdmissionService;
+import com.xa.mass.server.project.TargetPoolAdmissionService.Dimension;
+import com.xa.mass.server.task.call.TaskRpcPreparationService;
 import com.xa.mass.server.task.call.TaskRpcStreamConfiguration;
 import com.xa.mass.server.task.call.TaskRpcStreamService;
-import com.xa.mass.server.task.call.TaskRpcPreparationService;
-import com.xa.mass.workermatching.WorkerMatchingCatalog;
-import com.xa.mass.workermatching.buckets.TupleBuckets;
+import com.xa.mass.server.user.UserDirectory;
 import java.time.Duration;
 import java.util.List;
-import java.util.concurrent.Executors;
-import java.util.concurrent.TimeUnit;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -40,7 +40,7 @@ public class ChatScenarioConfiguration {
     @Bean ProjectWorkerRequirements chatWorkerRequirements() {
         return new ProjectWorkerRequirements(ChatChannel.PROJECT, Map.of(ChatChannel.GROUP,
                 new ProjectWorkerRequirements.Resources(Set.of(ChatChannel.EVENT), Set.of(resources.poolName()),
-                        resources.models().stream().map(ChatResources.Model::queryFunction).collect(java.util.stream.Collectors.toSet()))));
+                        Set.of(ChatResources.QUERY_FUNCTION))));
     }
 
     @Bean TaskRpcStreamService.Definition inferenceStream() {
@@ -60,20 +60,51 @@ public class ChatScenarioConfiguration {
     }
 
     @Bean ChatChannel llmChannel(@Qualifier("chatProject") ProjectDefinition project,
-            TaskRpcPreparationService preparations, WorkerMatchingCatalog catalog) {
-        var meta = catalog.targetPoolMeta(resources.poolName());
-        return new ChatChannel(preparations, project, resources,
-                meta != null && providerAffinity(meta.dimensions()));
+            TaskRpcPreparationService preparations, TargetPoolAdmissionService targets) {
+        String group = resources.workerGroupId();
+        String function = ChatResources.QUERY_FUNCTION;
+        String context = "XA LLM group=" + group + " function=" + function
+                + " expects xa.mass.worker-assembly.target-pools.pools." + resources.poolName();
+        var pool = targets.targetPoolForFunction(group, function)
+                .orElseThrow(() -> new IllegalArgumentException(context + " to be enabled for this Group and function"));
+        if (!resources.poolName().equals(pool.poolName()))
+            throw new IllegalArgumentException(context + ", but the function is bound to " + pool.poolName());
+
+        var dimensions = pool.dimensions();
+        requireDimension(context, dimensions, "model", "chat.models", true);
+        boolean affinity = dimensions.stream().anyMatch(d -> d.name().equals("host") || d.name().equals("provider"));
+        if (affinity) {
+            requireDimension(context, dimensions, "host", "llm.hostKey", false);
+            requireDimension(context, dimensions, "provider", "llm.providerId", false);
+        }
+        // Exercise the actual declarations without preparing the lazy Task or sampling supply.
+        for (var model : resources.models()) {
+            try {
+                targets.normalizeQuery(group, model.selector(null));
+            } catch (IllegalArgumentException invalid) {
+                throw new IllegalArgumentException(context + " to accept the model query for " + model.modelId()
+                        + ". Keep $order available for candidate selection.", invalid);
+            }
+        }
+        try {
+            targets.normalizeRefill(group, resources.refill());
+        } catch (IllegalArgumentException invalid) {
+            throw new IllegalArgumentException(context + " to accept the empty target for shared refill", invalid);
+        }
+        return new ChatChannel(preparations, project, resources, affinity);
     }
 
-    static boolean providerAffinity(List<TupleBuckets.Dimension> dimensions) {
-        var host = new TupleBuckets.Dimension("host", TupleBuckets.Source.WORKER, "llm.hostKey", true);
-        var provider = new TupleBuckets.Dimension("provider", TupleBuckets.Source.WORKER, "llm.providerId", true);
-        if (dimensions.stream().noneMatch(d -> d.name().equals("host") || d.name().equals("provider")))
-            return false;
-        if (!dimensions.contains(host) || !dimensions.contains(provider))
-            throw new IllegalArgumentException("LLM affinity requires the host and provider Worker scalars");
-        return true;
+    private static void requireDimension(String context, List<Dimension> dimensions, String name,
+                                         String property, boolean multiValue) {
+        var actual = dimensions.stream().filter(d -> d.name().equals(name)).findFirst().orElse(null);
+        var expected = new Dimension(name, "worker", property, true, multiValue);
+        if (expected.equals(actual)) return;
+        String found = actual == null ? "missing" : "source=" + actual.source()
+                + " property-key=" + (actual.propertyKey().matches("[A-Za-z0-9_.-]{1,128}") ? actual.propertyKey() : "<redacted>")
+                + " required=" + actual.required() + " multi-value=" + actual.multiValue();
+        throw new IllegalArgumentException(context + ".dimensions to include " + name
+                + " source=worker property-key=" + property + " required=true multi-value=" + multiValue
+                + ", found " + found);
     }
 
     @Bean ModelController modelController(ChatChannel channel, UserDirectory directory) {

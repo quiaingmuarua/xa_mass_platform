@@ -290,6 +290,13 @@ single model. Every replica advertises the same canonical JSON array string in
 The Runtime overlay enables [TARGET collection matching](../worker_matching_jvm/README.md#target-collection-dimensions)
 for the `model` dimension. Upgrade both configurations together.
 
+At startup XA LLM checks the [actual query binding](deployment/README.md#resource-admission)
+through Server and submits each declared model's selector and the shared refill
+for normalization only. Discovery and configuration reads leave the RPC Task
+unprepared. A Host can register later. Registration advertises capabilities,
+Matching qualifies candidates against the active constraints, and a verified
+receipt provides evidence for one execution.
+
 For example, two Workers supporting A and B plus one supporting B and C give A
 two eligible Workers, B three and C one. There are three slots in total. The shared empty-target refill maintains one inventory goal. No model has a reserved share.
 Count distinct Workers once across capabilities. A full candidate inventory can

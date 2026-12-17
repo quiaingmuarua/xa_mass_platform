@@ -24,6 +24,8 @@
 
 ## 资源与准入
 
+- 直接复用平台公开的输入合同和服务，包括 `WorkerQuery`、`RefillTarget` 和 `TargetPoolAdmissionService`。应用声明模型及亲和所需的属性，查询和补给的规范化交给平台。只在职责越界、实现泄露或实际复用困难时调整依赖，避免为减少依赖数量新增重复 DTO、透传服务或双边校验。
+
 - [Host → Provider → Worker](README.md#shared-model-capacity) 是唯一供给层级。Provider 身份为 `(hostKey, providerId)`，跨 Host 同名、同账号或同 Key 均不合并。每份 `maxParallel` 由其全部模型共享，跨 Provider 的上游额度由供给者分配。配置、声明、已连接、可调度和实际在途分别取证。
 - 创建 Item 前检查 `chat.use`、`chat` Project 和本人模型权限。显式空名单拒绝全部用户。编码客户端标识仅用于判断用途。别名精确解析一次，只替换顶层模型名，保留上游响应原名。别名不授予权限或新增容量，部署方须说明实际目标和计费模型。
 - 保留单推理 Channel，每请求独立提交一个 Item。Worker 的 `chat.models` 为 JSON 数组字符串，TARGET 做集合求交。空条件补给共用一个库存目标，目录和用户权限变化不改变 Task 声明。库存达标仍可能遗漏稀缺模型，扩容前核对实际派发。

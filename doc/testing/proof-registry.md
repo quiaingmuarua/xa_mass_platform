@@ -24,6 +24,7 @@ contracts and architecture guards.
 | --- | --- |
 | [Managed Result observation](../../server_jvm/README.md#managed-task-call) | Server tests cover mixed local and servlet recipients, independent admission, wake and fallback, cancellation before and during consumption, uncertain takes and shutdown. Short SSE and Chat Provider exercise receipt handoff over the real execution path. |
 | [Local streaming RPC](../../server_jvm/README.md#local-streaming-rpc) | Server exercises single-reader callbacks without Servlet, bounded reservations, verified route and private receipt admission. Runtime Boundary exercises a standalone raw caller. Chat Provider checks private delivery, native responses and consumer outcomes. |
+| [XA LLM resource admission](../../xa-llm/deployment/README.md#resource-admission) | CodingSessionTest checks model and affinity dimensions. ChatTurnContractTest verifies one binding lookup, actual model queries and shared refill without Task preparation. ScenarioArchitectureTest protects the application boundary. |
 | Staging Canary configuration and verdicts | The Distribution Canary suite reads the deployed configuration template and uses controlled replies to check restricted routing, executor identity, result correlation, CSV contents and the original debit. The hourly run supplies the live fleet and ledger evidence. |
 | Matching admission and correlation | Complete Catalog admission precedes resource access; immutable queries are normalized once and correlated in input order. Unsupported inputs fail, IDs remain call-local, and address/exclusion filtering does not trigger replacement takes. |
 | Pool and function effects | Immutable occurrences include equal-value reinsertion; concurrent consumption/capacity, Group isolation and lazy expiry remain local. Earlier function/Pool effects survive later failure. Failed refill qualification admits no stock; declared fixed-window rules qualify independent Pools at refill, and its take performs no Facts read. |
@@ -506,6 +507,12 @@ Product Coexistence consumes the verified Preview ZIP, checks its producer commi
 **Primary Owner:** [Scenario Coexistence](../../integrations/scenario-coexistence/README.md).
 [Batch Checks](../../scenarios/batch-checks-jvm/README.md#装配与证明) owns its additional
 finite scenario within this lane.
+
+The [Boot composition proof](../../server_boot_jvm/README.md#build-and-verification)
+rejects a wrong model property, a misbound function and a literal `$order`
+dimension before serving. Compatible deployments expose the catalog without
+Workers or an inference Task. [Chat Provider](#chat_provider) separately checks
+the actual SDK request, Worker binding and verified receipt.
 
 | Proven boundary | Conditions that distinguish the claim |
 | --- | --- |

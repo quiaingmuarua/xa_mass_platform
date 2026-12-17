@@ -19,18 +19,65 @@ import java.net.http.*;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.*;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.boot.SpringApplication;
 import static org.assertj.core.api.Assertions.*;
 
 @Tag("scenario-composition")
 class ScenarioCompositionIntegrationTest {
     private static final com.xa.mass.server.task.access.TaskCaller CALLER = com.xa.mass.server.testing.TaskCallers.caller("proof", "admin");
+    private static final String TARGET = "--xa.mass.worker-assembly.target-pools.";
+    private static final String POOL = TARGET + "pools.chat-model-target.";
+
+    private static List<String> dimensions(String property, String... extra) {
+        var args = new ArrayList<String>();
+        args.add(POOL + "dimensions[0].name=model");
+        args.add(POOL + "dimensions[0].source=worker");
+        args.add(POOL + "dimensions[0].property-key=" + property);
+        args.add(POOL + "dimensions[0].multi-value=true");
+        for (int i = 0; i < extra.length; i += 2) {
+            String field = POOL + "dimensions[" + (1 + i / 2) + "].";
+            args.add(field + "name=" + extra[i]);
+            args.add(field + "source=worker");
+            args.add(field + "property-key=" + extra[i + 1]);
+        }
+        return args;
+    }
+
+    @ParameterizedTest @MethodSource("incompatibleTargets") @Timeout(90)
+    void incompatibleLlmTargetFailsStartup(String expected, List<String> overrides) {
+        assertThatThrownBy(() -> checkComposition(true, false, overrides))
+                .hasRootCauseInstanceOf(IllegalArgumentException.class)
+                .hasStackTraceContaining("XA LLM group=chat-workers").hasStackTraceContaining("worker.chat.model")
+                .hasStackTraceContaining("chat-model-target").hasStackTraceContaining(expected);
+    }
+
+    static Stream<Arguments> incompatibleTargets() {
+        return Stream.of(
+                Arguments.of("chat.models", dimensions("chat.model")),
+                Arguments.of("$order", dimensions("chat.models", "$order", "region")),
+                Arguments.of("other-target", List.of(
+                        POOL + "function-name=worker.other.model",
+                        TARGET + "pools.other-target.function-name=worker.chat.model",
+                        TARGET + "pools.other-target.fixed-window.timestamp-property=startMillis",
+                        TARGET + "pools.other-target.fixed-window.count-property=used",
+                        TARGET + "pools.other-target.fixed-window.max-count=10",
+                        TARGET + "pools.other-target.fixed-window.window-millis=60000",
+                        TARGET + "groups.chat-workers.pools.other-target.max-count=10")));
+    }
+
     @ParameterizedTest @CsvSource({"false,false", "true,false", "true,true"}) @Timeout(90)
     void platformAndPreviewShareOnePlatform(boolean preview, boolean chatReference) throws Exception {
+        checkComposition(preview, chatReference, List.of());
+    }
+
+    private void checkComposition(boolean preview, boolean chatReference, List<String> overrides) throws Exception {
         boolean messages = preview;
         String scope = "test_products_" + UUID.randomUUID().toString().replace("-", "");
         String redisUrl = System.getenv().getOrDefault("XA_MASS_REDIS_URL", "redis://127.0.0.1:6379/15");
@@ -45,6 +92,8 @@ class ScenarioCompositionIntegrationTest {
                 "--spring.web.resources.static-locations=" + Path.of(System.getProperty("xa.mass.test.frontend")).toUri(),
                 "--logging.level.root=ERROR"));
         if (preview && chatReference) {
+            arguments.addAll(dimensions("chat.models", "provider", "llm.providerId",
+                    "region", "region", "host", "llm.hostKey"));
             arguments.addAll(List.of("--xa.mass.scenarios.llm.default-model=qwen3-0.6b",
                     "--xa.mass.scenarios.llm.models[0].id=qwen3-0.6b",
                     "--xa.mass.scenarios.llm.models[1].id=qwen3-1.7b",
@@ -61,8 +110,10 @@ class ScenarioCompositionIntegrationTest {
                 "--xa.mass.worker-delivery.adapter.remote-base-url=" + base,
                 "--xa.mass.worker-delivery.adapter.instances.products-websocket.listen-port=" + adapter,
                 "--xa.mass.worker-endpoints.endpoints.products-websocket.public-uri=ws://127.0.0.1:" + adapter + "/api/v1/worker-delivery/websocket"));
+        arguments.addAll(overrides);
         try (var context = application.run(arguments.toArray(String[]::new));
              var client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build()) {
+            if (!overrides.isEmpty()) return; // Invalid declarations must fail before any HTTP request.
             for (Class<?> owner : List.of(KernelPacerRuntime.class, WorkerDeliveryAdapterManager.class, RedisClient.class,
                     TaskRuntime.class, TaskResourceCatalog.class, WorkerResourceCatalog.class, WorkerScoreCore.class))
                 assertThat(context.getBeansOfType(owner)).as("one shared %s", owner.getSimpleName()).hasSize(1);
@@ -146,13 +197,17 @@ class ScenarioCompositionIntegrationTest {
             var config = get(client, base, "/api/v1/llm/configuration");
             assertThat(config.statusCode()).isEqualTo(preview ? 200 : 404);
             if (preview) {
-                assertThat(config.body()).contains("worker.chat.model", "candidateCount", "\"maxActiveSessions\":64")
+                assertThat(config.body()).contains("\"providerAffinity\":" + chatReference)
+                        .contains("worker.chat.model", "candidateCount", "\"maxActiveSessions\":64")
                         .doesNotContain("allowedUserIds")
                         .contains(chatReference ? "chat-model-target" : "preview-chat");
             }
             var chatCatalog = get(client, base, "/api/v1/llm/catalog");
             assertThat(chatCatalog.statusCode()).isEqualTo(preview ? 200 : 404);
             if (preview) {
+                assertThat(get(client, base, "/actuator/health/readiness").statusCode()).isEqualTo(200);
+                assertThat(context.getBean(com.xa.mass.server.project.ProjectTaskQueryService.class)
+                        .list(CALLER, "chat", 100, null).tasks()).isEmpty();
                 assertThat(com.xa.mass.workerdelivery.json.Jsons.parseObject(chatCatalog.body())).containsEntry("enabled", true)
                         .containsEntry("models", chatReference ? List.of("qwen3-0.6b", "qwen3-1.7b") : List.of("preview-chat"))
                         .containsEntry("defaultModel", chatReference ? "qwen3-0.6b" : "preview-chat");
