@@ -674,7 +674,7 @@ it("starts admin usage at me, paginates by cursor and never combines users with 
   );
   const click = (text: string) =>
     Array.from(host.querySelectorAll("button"))
-      .find((b) => b.textContent === text)!
+      .find((b) => b.textContent?.trim() === text)!
       .click();
   await vi.waitFor(() => expect(host.querySelectorAll("tbody tr")).toHaveLength(12));
   expect(calls.mock.calls[0][0]).toContain("scope=me");
