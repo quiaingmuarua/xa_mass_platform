@@ -54,6 +54,13 @@ GitHub CI 负责构建与 proof，主机消费已发布制品，不构建源码�
 本地 `build/deployments` 只是副本，不能成为新 checkout 的唯一交接来源。
 仓库不复制完整线上状态或凭据。读取运维说明不需要读取或输出其中指向的秘密文件。
 
+接管时使用目标 tag 的 [Distribution 工具](../../../distribution/server/README.md#external-host-handoff)运行
+`upgrade_host.py preflight`，将当前安装、启动目标、文件指纹、未结束操作和恢复点与现场记录对齐。
+缺失的历史指纹用对应版本的制品证据核对。若有未结束操作，先联系原操作者。
+外置 Host 部署处于 `pending` 时接续原验收或回退；已通过且恢复点仍在时，先核对归档再清理。
+已清理的稳定环境可按[4.26 升级约定](../../../distribution/server/RELEASE-4.26.md#upgrade-from-425)或后续目标版本契约推进。
+真实安装、当前服务健康和业务回执分别核对。不要从本地工作目录推定状态。
+
 ### 接管 XA LLM
 
 按[最近一次已验收的部署组合](../capabilities.md#xa-llm-的执行与评估)定位组件，再用现场记录确认当前状态。
@@ -163,7 +170,9 @@ Runtime 用户目录决定角色、Project 授权与 Provider 资格。可信常
 不得自动清 Redis、重放未知业务请求或维护本次范围之外的旧 scope。
 
 升级只消费不可变制品并核对指纹；不覆盖正在运行的 JAR／网页，不同时启用两个同 scope Pacer。
-优先使用标准单机脚本 `distribution/server/upgrade_host.py`（`preflight` → `upgrade --dry-run` → `upgrade` → 验收后 `cleanup`）与只读冒烟脚本 `distribution/server/verify_upgrade.py`，以及打 tag 前的 `.github/scripts/prepare_release.py --check`，避免手工拼接易错 SSH 命令、漏刷 Nginx 网关路由或用普通 `cp` 备份 WAL 模式 SQLite。
+打 tag 前运行 `.github/scripts/prepare_release.py --check`。外置 Host 部署依次执行
+`preflight` → `upgrade --dry-run` → `upgrade` → 只读烟测和业务验收 → `accept` → 归档 → `cleanup`。
+激活或回退后核对已安装版本变量。使用原工具完成 Nginx 配置渲染和 WAL 一致性备份。
 验收至少核对身份／配置、服务就绪、入口认证、一次经外部 Worker 的有限任务和结果。
 本次涉及 Console 行为时再做对应网页交互。记录通过、失败、未覆盖与待验收，不用 HTTP 成功代替网页操作。
 完成验收后按既有规则删除旧安装和本次临时恢复点，关闭操作记录；GitHub Release 保留制品归档。
