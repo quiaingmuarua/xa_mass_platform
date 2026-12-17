@@ -43,6 +43,7 @@ public final class BuiltInWorkerDeliveryAdapter implements WorkerDeliveryAdapter
     private final WorkerResourceCatalog catalog;
     private final WorkerDeliveryService delivery;
     private final VerifiedRouteExtension extension;
+    private final boolean privateDelivery;
     private final Map<String, Binding> routes = new LinkedHashMap<>();
     private final ExecutorService handlers = Executors.newVirtualThreadPerTaskExecutor();
     private final ScheduledThreadPoolExecutor timer = new ScheduledThreadPoolExecutor(1,
@@ -58,6 +59,7 @@ public final class BuiltInWorkerDeliveryAdapter implements WorkerDeliveryAdapter
         this.catalog = catalog;
         this.delivery = delivery;
         this.extension = extension;
+        this.privateDelivery = streaming != null && streaming.privateDelivery();
         timer.setRemoveOnCancelPolicy(true);
         var names = new HashSet<String>();
         for (var workers : declarations) {
@@ -66,7 +68,7 @@ public final class BuiltInWorkerDeliveryAdapter implements WorkerDeliveryAdapter
                 if (streaming == null || extension == null || !workers.streams(streaming.group(), streaming.event()))
                     throw new IllegalArgumentException("Built-in streaming requires the matching local RPC definition");
             } else if (streaming != null && (workers.events.contains(streaming.event())
-                    || streaming.privateDelivery() && workers.group.equals(streaming.group()))) {
+                    || privateDelivery && workers.group.equals(streaming.group()))) {
                 throw new IllegalArgumentException("Streaming event or private Group cannot run ordinary Handlers");
             }
         }
@@ -185,9 +187,10 @@ public final class BuiltInWorkerDeliveryAdapter implements WorkerDeliveryAdapter
         if (route == null || !route.current() || command.src() != TASK || command.dst() != WORKER
                 || command.forward().isEmpty()) return;
         if (route.streams != null) {
-            // Only the Server can attach private input and admit a streaming terminal.
-            extension.deliver(route, command);
-        } else if (route.busy.compareAndSet(false, true)) {
+            // A private route never falls through to ordinary delivery.
+            if (extension.deliver(route, command) != VerifiedRouteExtension.Dispatch.PASS || privateDelivery) return;
+        }
+        if (route.busy.compareAndSet(false, true)) {
             try {
                 handlers.execute(() -> route.execute(command));
             } catch (RuntimeException rejected) {

@@ -147,7 +147,9 @@ Worker reuse and an empty receipt. Deny external delivery and Direct Call to the
 [Local restart](../../server_jvm/src/test/java/com/xa/mass/server/integration/BuiltInLocalRuntimeBoundaryTest.java)
 starts two successive contexts on the same isolated scope, preserving 200 identities and PAUSE
 without a WebSocket Adapter. [Adapter tests](../../server_jvm/src/test/java/com/xa/mass/server/delivery/adapter/builtin/BuiltInWorkerDeliveryAdapterTest.java)
-check one reader with 1, 16 and 200 replicas, delivery isolation and unclean shutdown.
+check one reader with 1, 16 and 200 replicas, ordinary event failures on non-private
+stream routes, delivery isolation and unclean shutdown. [Worker stream tests](../../transport/worker-core/src/test/java/com/xa/mass/worker/runtime/WorkerStreamsTest.java)
+cover late abort registration during shutdown and terminal output outside both monitors.
 These are functional and structural checks. They establish no throughput target or live resizing.
 
 [Heterogeneous dispatch](../../server_jvm/src/test/java/com/xa/mass/server/integration/HeterogeneousDispatchRuntimeBoundaryTest.java)

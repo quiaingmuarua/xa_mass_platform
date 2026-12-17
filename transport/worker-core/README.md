@@ -175,16 +175,19 @@ The receiver independently checks the actual data and correlated TASK Result.
 The original deadline includes 250 ms reserved for result submission. The
 platform timer revokes output even when the Handler is blocked. A matching
 cancel, deadline, failure or connection loss requests the registered abort
-action once on the injected executor. Registration after cancellation during
-the same Handler still observes the request. The Handler must arrange to exit
+action once on the injected executor. A late registration still observes
+cancellation. If shutdown rejects the submission during registration or
+terminal rejection, the Handler thread runs the abort outside both monitors.
+The Handler must arrange to exit
 on cancellation. Its slot remains occupied until it exits, even after reconnect
 or explicit restart. An admitted invocation reports failure only at exit,
 including when cancellation suppressed entry. Rejection before admission can
-fail immediately. The exit path seals a single outcome after Handler exit. Output calls run
-outside the admission monitor so a consumer may cancel synchronously. Only the
-original live binding can accept the terminal before the deadline.
-It never waits for an asynchronous abort callback to finish. A failed terminal
-send ends the attempt without replay.
+fail immediately. After Handler exit, the last emit completes before the slot
+is detached and the digest and counters become immutable. Success and failure
+terminals are sent outside both the slot and execution monitors. A consumer can
+cancel synchronously during DATA delivery. Only the original live binding can
+accept the terminal before the deadline. A failed terminal send ends the
+attempt without replay.
 Core owns no network resources, Handler threads or scheduler.
 
 `WorkerStreamExecution.tryTrace(fields)` sends an optional application

@@ -43,7 +43,8 @@ public final class BuiltInWorkers {
         this.stream = stream;
         this.events = stream == null ? ordinary.stream().map(WorkerEventDefinition::eventName).toList()
                 : List.of(stream.eventName());
-        this.dispatcher = stream == null ? WorkerCommandDispatcher.forWorker(ordinary) : null;
+        // A streaming declaration has no ordinary events. PASS still needs the standard unknown-event reply.
+        this.dispatcher = WorkerCommandDispatcher.forWorker(ordinary);
     }
 
     public boolean streams(String workerGroupId, String event) {
