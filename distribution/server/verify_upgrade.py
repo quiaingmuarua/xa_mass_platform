@@ -12,6 +12,7 @@ from contextlib import closing
 from datetime import datetime, timezone
 import json
 from pathlib import Path
+import re
 import sqlite3
 import subprocess
 import sys
@@ -23,6 +24,11 @@ def utc_now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
 def http_request(
     url: str,
     *,
@@ -30,10 +36,13 @@ def http_request(
     headers: dict[str, str] | None = None,
     body: bytes | None = None,
     timeout: int = 10,
+    response_headers: dict | None = None,
 ) -> tuple[int, str]:
     req = urllib.request.Request(url, data=body, headers=headers or {}, method=method)
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with urllib.request.build_opener(NoRedirect).open(req, timeout=timeout) as resp:
+            if response_headers is not None:
+                response_headers["cache-control"] = resp.headers.get("Cache-Control", "")
             return resp.status, resp.read().decode("utf-8", errors="replace")
     except urllib.error.HTTPError as err:
         return err.code, err.read().decode("utf-8", errors="replace")
@@ -47,7 +56,7 @@ def read_key_file(path: Path) -> str:
 
 
 def check_sqlite(path: Path) -> dict:
-    uri = f"file:{path.resolve().as_posix()}?mode=ro"
+    uri = path.resolve().as_uri() + "?mode=ro"
     with closing(sqlite3.connect(uri, uri=True)) as conn:
         quick = conn.execute("PRAGMA quick_check").fetchone()
         mode = conn.execute("PRAGMA journal_mode").fetchone()
@@ -74,6 +83,51 @@ def parse_expected_groups(items: list[str]) -> dict[str, int]:
     return parsed
 
 
+def verify_llm(base, admin_key, requester, failures):
+    """Read application boundaries without submitting an Item or returning user data."""
+    initial = len(failures)
+    scripts = {}
+    pages = ("/", "/llm/", "/llm/login", "/llm/playground", "/llm/usage", "/llm/guide", "/llm/members")
+    for route in pages:
+        code, html = requester(base + route)
+        title = "XA Mass · Worker Runtime" if route == "/" else "XA LLM"
+        entry = re.search(r'<script\b[^>]*\bsrc="(/static/js/[\w.-]+\.js)"', html)
+        if code != 200 or f"<title>{title}</title>" not in html or not entry:
+            failures.append(f"Wrong HTML or missing entry at {route}")
+            continue
+        scripts[route] = entry[1]
+    if len(scripts) == len(pages):
+        if len(set(scripts.values())) != 2 or any(scripts[p] != scripts["/llm/"] for p in pages[1:]):
+            failures.append("Expected independent Console and LLM scripts")
+        for script in set(scripts.values()):
+            code, body = requester(base + script)
+            if code != 200 or not body or body.lstrip().startswith("<"):
+                failures.append("Missing application script")
+    if requester(base + "/llm/undeclared")[0] != 404:
+        failures.append("Undeclared LLM page was reachable")
+    checks = {
+        "/me": lambda obj: bool(obj.get("userId")),
+        "/llm/catalog": lambda obj: obj.get("enabled") is True and isinstance(obj.get("models"), list),
+        "/llm/v1/models": lambda obj: isinstance(obj.get("data"), list),
+        "/llm/usage": lambda obj: obj.get("scope") == "me" and obj.get("enabled") is True,
+    }
+    for route, valid in checks.items():
+        url = base + "/api/v1" + route
+        if requester(url)[0] != 401:
+            failures.append(f"Unexpected unauthenticated response at {route}")
+        metadata = {}
+        status, body = requester(url, headers={"Authorization": f"Bearer {admin_key}"}, response_headers=metadata)
+        try:
+            obj = json.loads(body)
+        except ValueError:
+            obj = None
+        if status != 200 or not isinstance(obj, dict) or not valid(obj):
+            failures.append(f"Invalid authenticated response at {route}")
+        if route == "/llm/usage" and "no-store" not in metadata.get("cache-control", "").lower():
+            failures.append("Expected no-store for Usage")
+    return {"passed": len(failures) == initial, "pages": list(pages), "reads": list(checks)}
+
+
 def verify_upgrade(
     *,
     public_base_url: str,
@@ -84,10 +138,21 @@ def verify_upgrade(
     expected_groups: dict[str, int],
     check_nginx: bool,
     requester=http_request,
+    llm_deployment: Path | None = None,
 ) -> dict:
     public_base = public_base_url.rstrip("/")
     loopback_base = loopback_base_url.rstrip("/")
     failures: list[str] = []
+
+    extra = {}
+    if llm_deployment:
+        record = json.loads(llm_deployment.read_text())
+        release, active = record["release"], record["activation"]
+        manifest = release["manifest"]
+        extra["target"] = dict(version=manifest["version"], commit=manifest["gitCommit"],
+                               archiveSha256=release["sha256"], activatedAt=active["activatedAt"],
+                               recoveryPoint=record["chatExternalHost"]["recoveryPoint"], runtimePid=active["runtimePid"])
+        extra["llm"] = verify_llm(public_base, admin_key, requester, failures)
 
     # 1. Loopback readiness & Prometheus metrics
     ready_status, ready_body = requester(f"{loopback_base}/actuator/health/readiness")
@@ -199,6 +264,8 @@ def verify_upgrade(
             sqlite_results[db_path.name] = res
             if not res["ok"]:
                 failures.append(f"SQLite quick_check failed for {db_path}: {res['quickCheck']}")
+        else:
+            failures.append(f"Missing SQLite file: {db_path.name}")
 
     # 6. Optional nginx -t warning check
     nginx_result = None
@@ -214,6 +281,7 @@ def verify_upgrade(
             failures.append(f"nginx -t failed or emitted warnings: exit={proc.returncode}, warnings={warn_count}")
 
     return {
+        **extra,
         "verifiedAt": utc_now(),
         "passed": len(failures) == 0,
         "failures": failures,
@@ -257,6 +325,7 @@ def main(argv: list[str] | None = None) -> int:
         help="Standing group activeHot lower bound, e.g. persistent-workers=1000",
     )
     parser.add_argument("--check-nginx", action="store_true")
+    parser.add_argument("--llm-deployment", type=Path, help="Verify both sites and LLM reads against this deployment.json")
     args = parser.parse_args(argv)
 
     report = verify_upgrade(
@@ -267,6 +336,7 @@ def main(argv: list[str] | None = None) -> int:
         sqlite_paths=args.sqlite,
         expected_groups=parse_expected_groups(args.expect_group),
         check_nginx=args.check_nginx,
+        llm_deployment=args.llm_deployment,
     )
     print(json.dumps(report, indent=2, ensure_ascii=False))
     return 0 if report["passed"] else 1

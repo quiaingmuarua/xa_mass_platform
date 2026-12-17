@@ -1,5 +1,7 @@
 """Chat companion identity and recovery at the host upgrade boundary."""
 import argparse
+from contextlib import redirect_stdout
+import io
 import json
 import sqlite3
 from contextlib import closing
@@ -218,6 +220,10 @@ class ChatUpgradeTest(unittest.TestCase):
         prior = bundle.read_json(paths.deployment_json)
         prior["chatExternalHost"]["publicAcceptance"] = "passed"
         bundle.write_json(paths.deployment_json, prior)
+        prior["chatExternalHost"]["llm"] = {"candidateCount": 256, "aliasCount": 1}
+        prior["chatExternalHost"]["sourcesByWorkerIdSha256"] = {"a" * 64: "test"}
+        prior["acceptance"] = {"observedAt": "old"}
+        bundle.write_json(paths.deployment_json, prior)
         previous = paths.current_link.resolve()
         config = {p: p.read_bytes() for p in mod.external_files(paths)[4:6]}
         args.zip = self.root / "next.zip"
@@ -226,6 +232,11 @@ class ChatUpgradeTest(unittest.TestCase):
         self.commands.reset_mock()
         with patch.object(mod, "retire_sms_permission") as retire, patch.object(mod, "detach_chat") as detach:
             args.dry_run = True
+            env = next(iter(config))
+            env.write_text("invalid")
+            with self.assertRaisesRegex(ValueError, "Unverified"):
+                mod.cmd_upgrade(paths, args)
+            env.write_bytes(config[env])
             self.assertFalse(mod.cmd_upgrade(paths, args)["detachLocalServices"])
             args.dry_run = False
             result = mod.cmd_upgrade(paths, args)
@@ -236,6 +247,11 @@ class ChatUpgradeTest(unittest.TestCase):
             self.assertEqual(path.read_bytes(), data)
         pending = bundle.read_json(paths.deployment_json)["chatExternalHost"]
         self.assertEqual((pending["authenticationMode"], pending["publicAcceptance"]), ("basic", "pending"))
+        self.assertEqual(pending["llm"], prior["chatExternalHost"]["llm"])
+        self.assertEqual(pending["sourcesByWorkerIdSha256"], prior["chatExternalHost"]["sourcesByWorkerIdSha256"])
+        self.assertNotIn("acceptance", bundle.read_json(paths.deployment_json))
+        with self.assertRaisesRegex(ValueError, "pending"):
+            mod.cmd_upgrade(paths, args)
         args.backup_dir = Path(result["backupDirectory"])
         args.keep_tag = args.tag
         with self.assertRaisesRegex(ValueError, "accepted activation"):
@@ -245,6 +261,55 @@ class ChatUpgradeTest(unittest.TestCase):
         self.assertEqual(bundle.read_json(paths.deployment_json)["chatExternalHost"], prior["chatExternalHost"])
 
     @unittest.skipUnless(os.name == "posix", "Release Preview runs on Linux")
+    def test_external_handoff_from_activation_through_accept_and_cleanup(self):
+        paths, args, _ = self.external_fixture()
+        result = mod.cmd_upgrade(paths, args)
+        backup = Path(result["backupDirectory"])
+        deployment = bundle.read_json(paths.deployment_json)
+        verification = self.root / "report.json"
+        target = dict(version="4.20.0", commit="a"*40, activatedAt=deployment["activation"]["activatedAt"],
+                      runtimePid="123", archiveSha256=args.sha256, recoveryPoint=backup.name)
+        good = dict(verifiedAt=mod.utc_now(), target=target, passed=True, failures=[],
+                    nginx={"ok": True}, llm={"passed": True})
+        accept = mod.build_parser().parse_args(["accept", "--commit", target["commit"], "--tag", args.tag,
+                 "--backup-dir", str(backup), "--verify-report", str(verification), "--canary-run-id", "456",
+                 "--verified-workers", "206", "--business-verified"])
+        with redirect_stdout(io.StringIO()) as out:
+            self.assertTrue(mod.cmd_preflight(paths)["canRollback"])
+            self.assertNotIn("SPRING_APPLICATION_JSON", out.getvalue())
+            for change in (dict(passed=False), dict(target=dict(target, commit="b"*40)),
+                           dict(verifiedAt="2001-01-01T00:00:00Z"), dict(llm={"passed": False}),
+                           dict(target=dict(target, recoveryPoint="foreign"))):
+                bundle.write_json(verification, dict(good, **change))
+                with self.assertRaises(ValueError):
+                    mod.cmd_accept(paths, accept)
+            self.assertEqual(deployment, bundle.read_json(paths.deployment_json))
+            bundle.write_json(verification, good)
+            jar = paths.current_link / deployment["release"]["manifest"]["serverJar"]
+            original = jar.read_bytes()
+            jar.write_bytes(b"changed")
+            with self.assertRaises(ValueError):
+                mod.cmd_accept(paths, accept)
+            jar.write_bytes(original)
+            mod.append_operation_log(paths.operations_log, "start", "other", "test", "test")
+            with self.assertRaises(ValueError):
+                mod.cmd_accept(paths, accept)
+            mod.append_operation_log(paths.operations_log, "done", "other", "test", "test")
+            mod.cmd_accept(paths, accept)
+            before = paths.operations_log.read_bytes()
+            mod.cmd_accept(paths, accept)
+            self.assertEqual(before, paths.operations_log.read_bytes())
+            accept.canary_run_id += 1
+            with self.assertRaisesRegex(ValueError, "Conflicting"):
+                mod.cmd_accept(paths, accept)
+            self.assertTrue(mod.cmd_preflight(paths)["canCleanup"])
+            self.assertTrue(backup.exists())
+            args.keep_tag = args.tag
+            args.backup_dir = backup
+            mod.cmd_cleanup(paths, args)
+            self.assertTrue(mod.cmd_preflight(paths)["canUpgrade"])
+
+    @unittest.skipUnless(os.name == "posix", "Release Preview runs on Linux")
     def test_legacy_basic_messages_migration_checked_activation_and_restore(self):
         paths, args, _ = self.external_fixture()
         mod.cmd_upgrade(paths, args)
@@ -252,6 +317,7 @@ class ChatUpgradeTest(unittest.TestCase):
         prior = bundle.read_json(paths.deployment_json)
         env = mod.external_files(paths)[4]
         old = json.loads(env.read_text().split("=", 1)[1].strip().strip("'"))
+        prior["chatExternalHost"]["publicAcceptance"] = "passed"
         mass = old["xa"]["mass"]
         mass["users"] = bundle.RUNTIME_OVERRIDES["xa"]["mass"]["users"]
         mass["scenarios"] = {"llm": {"enabled": True, "default-model": "a",
@@ -259,6 +325,7 @@ class ChatUpgradeTest(unittest.TestCase):
         mass["kernel-pacer"] = {"execution-lease-by-group": {"chat-workers": "60s"}}
         original = "SPRING_APPLICATION_JSON='" + json.dumps(old) + "'\n"
         env.write_text(original)
+        bundle.write_json(paths.deployment_json, prior)
         args.tag = "v4.22.0"
         args.zip = self.root / "next.zip"
         args.sha256 = _make_runtime_zip(args.zip, "4.22.0")
@@ -304,6 +371,7 @@ class ChatUpgradeTest(unittest.TestCase):
         mod.cmd_upgrade(paths, args)
         prior = bundle.read_json(paths.deployment_json)
         env = mod.external_files(paths)[4]
+        prior["chatExternalHost"]["publicAcceptance"] = "passed"
         declaration = json.loads(json.dumps(bundle.RUNTIME_OVERRIDES))
         mass = declaration["xa"]["mass"]
         mass["kernel-pacer"] = {"execution-lease-by-group": {"chat-workers": "60s"}}

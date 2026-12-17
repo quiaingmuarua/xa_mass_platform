@@ -158,7 +158,7 @@ def verify_archive(zip_path: Path, tag: str, expected_sha256: str) -> dict:
 def backup_sqlite_database(source: Path, destination: Path) -> None:
     """Create a WAL-safe consistent snapshot using SQLite online backup API."""
     destination.parent.mkdir(parents=True, exist_ok=True)
-    src_uri = f"file:{source.resolve().as_posix()}?mode=ro"
+    src_uri = source.resolve().as_uri() + "?mode=ro"
     with closing(sqlite3.connect(src_uri, uri=True)) as src_conn:
         with closing(sqlite3.connect(str(destination))) as dst_conn:
             src_conn.backup(dst_conn)
@@ -203,7 +203,7 @@ def backup_host_files(paths: HostPaths, directory: Path, batch_config: Path | No
 
 
 def quick_check_sqlite(path: Path) -> str:
-    src_uri = f"file:{path.resolve().as_posix()}?mode=ro"
+    src_uri = path.resolve().as_uri() + "?mode=ro"
     with closing(sqlite3.connect(src_uri, uri=True)) as conn:
         row = conn.execute("PRAGMA quick_check").fetchone()
     return str(row[0]) if row else "empty"
@@ -356,27 +356,82 @@ def update_deployment_record(
     return updated
 
 
+def installation(paths: HostPaths, deployment: dict) -> dict:
+    """Compare installed bytes with the host's records. Never return configuration values."""
+    release = chat_reference.read_json(paths.release_json) if paths.release_json.is_file() else {}
+    manifest = release.get("manifest", {})
+    version = manifest.get("version")
+    root = paths.current_link.resolve() if paths.current_link.is_symlink() else None
+    activation = deployment.get("activation", {})
+    ingress = deployment.get("ingress", {})
+    registered = deployment.get("configurationSha256", {})
+    mismatch = [p for p, h in registered.items() if not Path(p).is_file() or sha256_file(Path(p)) != h]
+    nginx = sha256_file(paths.nginx_conf) if paths.nginx_conf.is_file() else None
+    if ingress.get("nginxConfSha256") and ingress["nginxConfSha256"] != nginx:
+        mismatch.append("ingress.nginxConfSha256")
+    if release != deployment.get("release"):
+        mismatch.append("release.json")
+    if not root or root.parent != paths.releases_dir.resolve() / f"v{version}" or str(root) != activation.get("directory"):
+        mismatch.append("current")
+    if not root or not (root / "manifest.json").is_file() or chat_reference.read_json(root / "manifest.json") != manifest:
+        mismatch.append("manifest.json")
+    jar = root / manifest["serverJar"] if root and manifest.get("serverJar") else None
+    start = JAR_ARG_RE.search(paths.start_runtime.read_text()) if paths.start_runtime.is_file() else None
+    if not jar or not start or Path(start[2]).resolve() != jar or not jar.is_file():
+        mismatch.append("start-runtime")
+    jar_hash = sha256_file(jar) if jar and jar.is_file() else None
+    if release.get("jarSha256") and release["jarSha256"] != jar_hash:
+        mismatch.append("serverJar")
+    pid = run_cmd(["systemctl", "show", "-p", "MainPID", "--value", paths.service_name], check=False).stdout.strip()
+    if not pid.isdigit() or int(pid) == 0:
+        mismatch.append("runtimePid")
+    elif paths.run_dir == Path("/run"):
+        command = Path("/proc") / pid / "cmdline"
+        if not command.is_file() or os.fsencode(str(jar)) not in command.read_bytes().split(b"\0"):
+            mismatch.append("runningJar")
+    return dict(installedVersion=version, installedCommit=manifest.get("gitCommit"),
+                archiveSha256=release.get("sha256"), jarSha256=jar_hash,
+                jarHashRecorded=bool(release.get("jarSha256")), currentSymlink=str(root) if root else None,
+                runtimePid=pid, recordedPid=activation.get("runtimePid"), rendererCommit=ingress.get("renderedFromCommit"),
+                nginxConfSha256=nginx, configurationFiles=len(registered), differences=mismatch)
+
+
 def cmd_preflight(paths: HostPaths) -> dict:
     open_ops = find_open_operations(paths.operations_log)
-    release = json.loads(paths.release_json.read_text(encoding="utf-8")) if paths.release_json.is_file() else None
-    current_target = str(paths.current_link.resolve()) if paths.current_link.exists() else None
-    sqlite_checks = {}
-    for db_name in ("control-plane.sqlite", "task-history-4.4.sqlite"):
-        db_path = paths.var_lib_dir / db_name
-        if db_path.is_file():
-            sqlite_checks[db_name] = quick_check_sqlite(db_path)
-    summary = {
-        "checkedAt": utc_now(),
-        "openOperations": open_ops,
-        "lockClear": len(open_ops) == 0,
-        "installedVersion": release.get("manifest", {}).get("version") if release else None,
-        "installedCommit": release.get("manifest", {}).get("gitCommit") if release else None,
-        "currentSymlink": current_target,
-        "sqliteQuickCheck": sqlite_checks,
-    }
+    deployment = chat_reference.read_json(paths.deployment_json) if paths.deployment_json.is_file() else {}
+    summary = installation(paths, deployment)
+    host = deployment.get("chatExternalHost", {})
+    llm = host.get("llm", {})
+    state, name = host.get("publicAcceptance"), host.get("recoveryPoint")
+    recovery = "unknown"
+    if name:
+        backup = paths.backup_parent / name
+        if backup.exists() or backup.is_symlink():
+            try:
+                record = checked_backup(paths, backup)
+                recovery = "matched" if record["tag"] == f"v{summary['installedVersion']}" else "invalid"
+            except (OSError, KeyError, ValueError):
+                recovery = "invalid"
+        else:
+            recovery = "missing"
+            if state == "passed" and paths.operations_log.is_file():
+                marker = f" | done | cleanup-v{summary['installedVersion']}-"
+                if any(marker in line and line.split(" | ")[0] >= deployment.get("activation", {}).get("activatedAt", "~")
+                       for line in paths.operations_log.read_text().splitlines()):
+                    recovery = "cleaned"
+    databases = {str(p): quick_check_sqlite(p) for p in paths.var_lib_dir.glob("*.sqlite") if p.is_file()}
+    clear = not open_ops and not summary["differences"] and all(v == "ok" for v in databases.values())
+    summary.update(checkedAt=utc_now(), openOperations=open_ops, lockClear=not open_ops,
+                   sqliteQuickCheck=databases, authenticationMode=host.get("authenticationMode"),
+                   llm={k: llm[k] for k in ("modelCount", "aliasCount", "providerAffinity", "channelId",
+                                            "candidateCount", "executionLeaseSeconds") if k in llm},
+                   publicAcceptance=state, recoveryPoint=name, recoveryStatus=recovery,
+                   canUpgrade=clear and (not host or (state == "passed" and recovery == "cleaned")),
+                   canRollback=clear and state == "pending" and recovery == "matched",
+                   canCleanup=clear and state == "passed" and recovery == "matched")
     print(json.dumps(summary, indent=2, ensure_ascii=False))
-    if open_ops:
-        raise RuntimeError(f"Unclosed operation(s) in {paths.operations_log}: {open_ops}")
+    if not clear or recovery in ("invalid", "missing"):
+        raise RuntimeError("Resolve open operations, installation drift or missing recovery point before proceeding")
     return summary
 
 
@@ -893,6 +948,16 @@ def cmd_upgrade(paths: HostPaths, args: argparse.Namespace) -> dict:
     external = getattr(args, "chat_external_host", False)
     prior = chat_reference.read_json(paths.deployment_json) if external else {}
     detach = external and external_plan(paths, prior)
+    retained = prior.get("chatExternalHost", {})
+    if retained:
+        if retained.get("publicAcceptance") != "passed":
+            raise ValueError("Complete pending acceptance or rollback before upgrading")
+        if (retained.get("authenticationMode") != "basic" or
+                any(prior.get("configurationSha256", {}).get(str(p)) != sha256_file(p)
+                    for p in external_files(paths)[4:6])):
+            raise ValueError("Unverified external Basic configuration")
+        if installation(paths, prior)["differences"]:
+            raise ValueError("Resolve installation or configuration drift before upgrade")
     llm = None
     if getattr(args, "llm_config", None) is not None:
         if not external or detach:
@@ -964,9 +1029,9 @@ def cmd_upgrade(paths: HostPaths, args: argparse.Namespace) -> dict:
             print(json.dumps(result, indent=2, ensure_ascii=False))
             return result
 
-    op_id = f"upgrade-{version}-{utc_compact()}"
-    backup_dir = paths.backup_parent / (f"upgrade-{version}-{utc_compact()}" if external
-                                        else f"xa-mass-backup-{args.tag}-{utc_compact()}")
+    stamp = utc_compact()
+    op_id = f"upgrade-{version}-{stamp}"
+    backup_dir = paths.backup_parent / (op_id if external else f"xa-mass-backup-{args.tag}-{stamp}")
     append_operation_log(
         paths.operations_log,
         "start",
@@ -1049,6 +1114,7 @@ def cmd_upgrade(paths: HostPaths, args: argparse.Namespace) -> dict:
             release_id=args.release_id,
             asset_id=args.asset_id,
         )
+        release_record["jarSha256"] = sha256_file(jar_path)
         existing_deployment = (
             json.loads(paths.deployment_json.read_text(encoding="utf-8"))
             if paths.deployment_json.is_file()
@@ -1067,12 +1133,17 @@ def cmd_upgrade(paths: HostPaths, args: argparse.Namespace) -> dict:
         )
         if external:
             updated_deployment.pop("chatReference", None)
+            updated_deployment.pop("acceptance", None)
             updated_deployment["chatExternalHost"] = {
                 "authenticationMode": "basic", "publicAcceptance": "pending",
                 "recoveryPoint": backup_dir.name,
             }
             if llm:
                 updated_deployment["chatExternalHost"]["llm"] = llm[1]
+            elif retained:
+                for key in ("llm", "sourcesByWorkerIdSha256"):
+                    if key in retained:
+                        updated_deployment["chatExternalHost"][key] = retained[key]
             for path in (paths.start_runtime, paths.nginx_conf, *external_files(paths)[4:6]):
                 updated_deployment.setdefault("configurationSha256", {})[str(path)] = sha256_file(path)
         if chat:
@@ -1146,13 +1217,60 @@ def cmd_upgrade(paths: HostPaths, args: argparse.Namespace) -> dict:
         raise
 
 
+def cmd_accept(paths: HostPaths, args: argparse.Namespace) -> None:
+    """Record operator-verified business and canary results alongside the read-only smoke."""
+    deployment = chat_reference.read_json(paths.deployment_json)
+    host = deployment["chatExternalHost"]
+    actual = installation(paths, deployment)
+    if (find_open_operations(paths.operations_log) or actual["differences"] or not actual["jarHashRecorded"]
+            or actual["installedCommit"] != args.commit or not re.fullmatch("[0-9a-f]{40}", args.commit)
+            or args.tag != f"v{actual['installedVersion']}" or not TAG_RE.fullmatch(args.tag)
+            or not args.business_verified or args.canary_run_id <= 0 or args.verified_workers <= 0
+            or ("sourcesByWorkerIdSha256" in host and len(host["sourcesByWorkerIdSha256"]) != args.verified_workers)
+            or host.get("recoveryPoint") != args.backup_dir.name
+            or args.backup_dir.resolve().parent != paths.backup_parent.resolve()):
+        raise ValueError("Expected matching active installation, recovery point and operator evidence")
+    raw = args.verify_report.read_bytes()
+    report = json.loads(raw)
+    evidence = dict(reportSha256=hashlib.sha256(raw).hexdigest(), canaryRunId=args.canary_run_id,
+                    verifiedWorkers=args.verified_workers, businessVerified=True)
+    if host.get("publicAcceptance") == "passed":
+        if deployment.get("acceptance", {}).get("evidence") != evidence:
+            raise ValueError("Conflicting acceptance evidence")
+        return
+    activation = deployment["activation"]
+    if (host.get("publicAcceptance") != "pending" or checked_backup(paths, args.backup_dir)["tag"] != args.tag
+            or report.get("passed") is not True or report.get("failures") != []
+            or report.get("llm", {}).get("passed") is not True or (report.get("nginx") or {}).get("ok") is not True
+            or report.get("target") != dict(version=actual["installedVersion"], commit=args.commit,
+                                             archiveSha256=actual["archiveSha256"], activatedAt=activation["activatedAt"],
+                                             recoveryPoint=args.backup_dir.name, runtimePid=actual["runtimePid"])
+            or actual["runtimePid"] != activation["runtimePid"]
+            or not activation["activatedAt"] <= report["verifiedAt"] <= utc_now()):
+        raise ValueError("Expected successful checks for this pending activation")
+    op = f"accept-{args.tag}-{utc_compact()}"
+    append_operation_log(paths.operations_log, "start", op, "Confirm external Host acceptance", args.actor)
+    try:
+        host["publicAcceptance"] = "passed"
+        deployment["updatedAt"] = utc_now()
+        deployment["acceptance"] = dict(observedAt=deployment["updatedAt"], evidence=evidence)
+        atomic_write_text(paths.deployment_json, json.dumps(deployment, indent=2) + "\n")
+    except (Exception, KeyboardInterrupt):
+        append_operation_log(paths.operations_log, "failed", op, "Review acceptance record", args.actor)
+        raise
+    append_operation_log(paths.operations_log, "done", op, f"Accepted {args.commit}, canary={args.canary_run_id}", args.actor)
+
+
 def cmd_cleanup(paths: HostPaths, args: argparse.Namespace) -> dict:
     if (find_open_operations(paths.operations_log) or not TAG_RE.fullmatch(args.keep_tag)
             or not paths.current_link.is_symlink() or not paths.current_link.is_dir()
             or paths.current_link.resolve().parent != paths.releases_dir.resolve() / args.keep_tag):
         raise ValueError("Expected the active Runtime and no open operations")
     record = checked_backup(paths, args.backup_dir)
-    host = chat_reference.read_json(paths.deployment_json).get("chatExternalHost", {})
+    deployment = chat_reference.read_json(paths.deployment_json)
+    host = deployment.get("chatExternalHost", {})
+    if host and installation(paths, deployment)["differences"]:
+        raise ValueError("Resolve installation drift before cleanup")
     old = Path(record["previous"]).parent
     if (record["tag"] != args.keep_tag or ("files" in record and
             (host.get("publicAcceptance") != "passed" or host.get("recoveryPoint") != args.backup_dir.name))
@@ -1210,6 +1328,16 @@ def build_parser() -> argparse.ArgumentParser:
     up.add_argument("--skip-ingress", action="store_true", help="Skip Nginx re-rendering (not recommended for API changes)")
     up.add_argument("--skip-nginx-test", action="store_true", help="Skip /usr/sbin/nginx -t (test harness only)")
 
+    accept = sub.add_parser("accept", help="Confirm this external activation after public acceptance")
+    accept.add_argument("--tag", required=True)
+    accept.add_argument("--commit", required=True)
+    accept.add_argument("--backup-dir", type=Path, required=True)
+    accept.add_argument("--verify-report", type=Path, required=True)
+    accept.add_argument("--canary-run-id", type=int, required=True)
+    accept.add_argument("--verified-workers", type=int, required=True, help="Matched Host and Runtime identities")
+    accept.add_argument("--business-verified", action="store_true", required=True,
+                        help="Operator has verified business, Worker and canary receipts")
+    accept.add_argument("--actor", default="codex")
     rb = sub.add_parser("rollback", help="Restore the previous Runtime while external Host acceptance is pending")
     rb.add_argument("--backup-dir", type=Path, required=True)
     rb.add_argument("--actor", default="codex")
@@ -1236,6 +1364,8 @@ def main(argv: list[str] | None = None) -> int:
         cmd_preflight(paths)
     elif args.command == "upgrade":
         cmd_upgrade(paths, args)
+    elif args.command == "accept":
+        cmd_accept(paths, args)
     elif args.command == "rollback":
         cmd_rollback(paths, args)
     elif args.command == "cleanup":

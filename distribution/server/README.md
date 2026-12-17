@@ -4,6 +4,8 @@ This module owns Runtime and Scenario Preview ZIP delivery, frontend and
 documentation-site builds, diagnostic dictionaries, Preview process assembly
 and archive verification.
 
+The [4.26 release contract](RELEASE-4.26.md) covers the independent XA LLM site,
+usage, resource admission and the retained external Host upgrade from 4.25.
 The [4.25 release contract](RELEASE-4.25.md) covers model discovery, explicit
 aliases and upgrading a 4.24 Runtime while retaining external Hosts.
 The [4.22 release contract](RELEASE-4.22.md) covers Messages and standalone Worker Hosts.
@@ -398,6 +400,54 @@ failures still stop the switch.
 `distribution/server/verify_upgrade.py` runs read-only post-upgrade smoke
 checks (readiness, Prometheus, SQLite `quick_check`, auth/route boundaries, standing fleet
 convergence and `nginx -t`) and outputs a single JSON evidence report without echoing keys.
+
+### External Host handoff
+
+Use the scripts under `distribution/server` from the chosen tag, alongside
+`chat_reference.py`. Start with the [environment records](../../doc/guide/operations/deploy.md#release-preview).
+Keep the verification report in the root-only recovery directory. Use actual
+paths and IDs from this operation. Run the installer with umask 022 and use
+the service's Nginx parameters.
+
+```sh
+python3 upgrade_host.py preflight
+python3 upgrade_host.py upgrade --tag "$tag" --zip "$zip" --sha256 "$sha" \
+  --release-id "$release" --asset-id "$asset" --proof-run-id "$proof" \
+  --proof-attempt "$attempt" --proof-job-count "$jobs" --chat-external-host \
+  --actor "$actor" --reason "$reason" --dry-run
+# Review the diff and repeat without --dry-run. Use the returned backupDirectory.
+python3 verify_upgrade.py --llm-deployment /etc/xa-mass/deployment.json --check-nginx \
+  --admin-key-file "$key_file" --expect-group staging-java-workers=190 \
+  --expect-group persistent-workers=950 --sqlite /var/lib/xa-mass/control-plane.sqlite \
+  --sqlite /var/lib/xa-mass/task-history-4.4.sqlite > "$backup/verify.json"
+```
+
+Preflight compares the manifest, active path, launcher, registered configuration,
+JAR digest when recorded, ingress and SQLite. Check current service PID against
+the activation and inspect any changes. For older installations compare unrecorded
+digests with the prior release evidence. Resolve open operations with the owner.
+For pending acceptance resume verification or run
+`python3 upgrade_host.py rollback --backup-dir "$backup" --actor "$actor"`
+and reconcile pins and Workers. Rollback restores switch files, not business data.
+
+The optional site smoke reads two distinct entry scripts, deep links, identity,
+catalog, discovery and personal usage. Independently check the two Host inventories,
+verified Runtime identities, public browser interaction, business receipts and
+the actual [standing fleet result](#hourly-staging-canary). The operator attests
+these checks. The CLI does not query GitHub or infer them from readiness.
+
+```sh
+python3 upgrade_host.py accept --tag "$tag" --commit "$commit" --backup-dir "$backup" \
+  --verify-report "$backup/verify.json" --verified-workers "$count" --business-verified \
+  --canary-run-id "$canary" --actor "$actor"
+# Archive sanitized evidence first.
+python3 upgrade_host.py cleanup --keep-tag "$tag" --backup-dir "$backup" --actor "$actor"
+python3 upgrade_host.py preflight
+```
+
+Acceptance binds the report digest to this activation and is idempotent for
+identical evidence. Cleanup is separate. An interrupted operation, unaccounted
+missing backup or conflicting evidence requires review before further changes.
 
 ### Hourly staging canary
 

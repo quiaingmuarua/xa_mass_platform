@@ -82,6 +82,33 @@ class VerifyUpgradeTest(unittest.TestCase):
             self.assertEqual(403, report["public"]["operatorWorkerPoolsSummary"])
             self.assertEqual("ok", report["sqlite"]["control-plane.sqlite"]["quickCheck"])
 
+    def test_two_sites_and_private_llm_reads(self):
+        console = '<title>XA Mass · Worker Runtime</title><script src="/static/js/main-a.js"></script>'
+        llm = '<title>XA LLM</title><script type="module" src="/static/js/llm-b.js"></script>'
+        replies = {"/me": {"userId": "private-user"}, "/llm/catalog": {"enabled": True, "models": []},
+                   "/llm/v1/models": {"data": []}, "/llm/usage": {"enabled": True, "scope": "me"}}
+        def get(url, *, headers=None, response_headers=None):
+            if url.startswith("/api/v1"):
+                if not headers:
+                    return 401, ""
+                if fault != "cache":
+                    response_headers["cache-control"] = "no-store"
+                if url.endswith("usage") and fault == "usage":
+                    return 404, ""
+                return 200, json.dumps(replies[url[7:]])
+            if url.startswith("/static/"):
+                return 200, "app" if fault != "asset" else llm
+            if url == "/llm/undeclared" or fault == url:
+                return 404, ""
+            return 200, console if url == "/" or fault == "shared" else llm
+
+        for fault in ("shared", "/llm/usage", "asset", "usage", "cache", None):
+            with self.subTest(fault=fault):
+                failures = []
+                report = mod.verify_llm("", "private-key", get, failures)
+                self.assertEqual(report["passed"], fault is None)
+                self.assertNotIn("private-", json.dumps([report, failures]))
+
     def test_verify_upgrade_fails_when_pool_route_404_or_fleet_degraded(self):
         report = mod.verify_upgrade(
             public_base_url="https://staging.xamass.net",

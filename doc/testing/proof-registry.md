@@ -330,6 +330,12 @@ physical effects. State and permission edge cases remain Android Host tests.
   The [Loaded public route](#worker_loaded_recovery) is retired.
 - **Nonclaims:** OCI deployment or Redis lifecycle; repeated-round soak, scheduling or rate of external kit users.
 
+- **Release Preview handoff:** [Distribution checks](../../distribution/server/README.md#external-host-handoff)
+  use temporary installations and mocked HTTP to cover retained configuration,
+  pending activation, rollback, report binding, explicit acceptance, cleanup,
+  separate HTML entries and private usage reads. Live identity reconciliation,
+  browser use, Qwen receipts and public canary require dated deployment evidence.
+
 ## docs_contract
 
 - **Primary Owner:** [Docs checker](../../.github/scripts/check_docs.py) for repository contracts and [Frontend](../../frontend/README.md#documentation-site) for the static site.

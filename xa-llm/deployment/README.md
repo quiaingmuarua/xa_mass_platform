@@ -213,6 +213,13 @@ send one request per declared model, then compare Worker IDs and provider metric
 
 ## Existing Basic Hosts
 
+For the [4.25 to 4.26 Runtime upgrade](../../distribution/server/RELEASE-4.26.md#upgrade-from-425),
+keep both verified v4.24 Hosts and omit `--llm-config`. Check
+[resource admission](#resource-admission) before switching and treat
+[member creation](#member-creation) as a separate directory migration.
+Check the entire connected inventory separately from the UI sample. Verify
+the two Qwen calls against the actual message IDs in personal Usage.
+
 For a 4.23 installation changing the shared inventory target, follow the
 [4.24 cutover](../../distribution/server/RELEASE-4.24.md#upgrade-from-423).
 Set `xa.mass.scenarios.llm.channel-id` once per deployment when a new Task
