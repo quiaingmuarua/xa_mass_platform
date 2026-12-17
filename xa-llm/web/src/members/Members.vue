@@ -14,7 +14,8 @@ import { isAccessKey } from "@/access-session";
 import { captureTaskCaller, expireLogin, previewMode } from "../identity";
 
 import CopyValue from "../resources/CopyValue.vue";
-const props = defineProps<{ base: string }>();
+import type { ChatCatalog } from "../chat/source";
+const props = defineProps<{ base: string; catalog?: ChatCatalog }>();
 const address = location.origin + "/llm/";
 const id = ref(""),
   name = ref(""),
@@ -196,6 +197,28 @@ onBeforeUnmount(() => {
           </div>
           <aside>
             <strong><UserFilled />普通成员</strong>
+            <section
+              v-if="catalog?.memberModels && catalog.memberCodingOnlyModels"
+              class="member-models"
+            >
+              <b>新成员可使用的模型</b>
+              <p>
+                标准模型 · {{ catalog.memberModels.length }}
+                {{ catalog.memberModels.join("、") }}
+              </p>
+              <p>
+                仅编码 · {{ catalog.memberCodingOnlyModels.length }}
+                {{ catalog.memberCodingOnlyModels.join("、") }}
+              </p>
+              <p
+                v-if="
+                  !catalog.memberModels.length && !catalog.memberCodingOnlyModels.length
+                "
+                class="llm-warning"
+              >
+                当前没有向新成员开放的模型。账号可以创建，获得单独授权后才能使用模型。
+              </p>
+            </section>
             <ul>
               <li
                 v-for="permission in [
@@ -226,6 +249,15 @@ onBeforeUnmount(() => {
   </section>
 </template>
 <style scoped>
+.member-models {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  line-height: 1.55;
+  margin: 16px 0;
+}
+.member-models p {
+  margin: 6px 0;
+}
 .members {
   max-width: 910px;
   width: 100%;

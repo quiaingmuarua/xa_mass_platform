@@ -86,11 +86,11 @@ class UserDirectoryTest {
                             {"displayName":"User C updated","role":"operator","projectIds":["batch-checks"]}
                             """))
                     .andExpect(status().isOk()).andExpect(jsonPath("$.projectIds[0]").value("batch-checks"));
-            client.perform(get("/api/v1/users").header("Authorization", bearer("1001")))
+            client.perform(get("/api/v1/users").header("Authorization", bearer("1000")))
                     .andExpect(status().isOk()).andExpect(jsonPath("$[3].displayName").value("User C updated"))
                     .andExpect(jsonPath("$[0].hasAccessKey").value(true))
                     .andExpect(jsonPath("$[0].accessKeySha256").doesNotExist());
-            client.perform(get("/api/v1/roles").header("Authorization", bearer("1001")))
+            client.perform(get("/api/v1/roles").header("Authorization", bearer("1000")))
                     .andExpect(jsonPath("$[1].permissions").value(org.hamcrest.Matchers.hasItem("messages.use")));
         }
         try (var restarted = new UserDirectory(MAPPER, temp.resolve("users.json"), projects())) {

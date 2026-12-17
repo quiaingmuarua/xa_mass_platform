@@ -11,6 +11,15 @@ import io.swagger.v3.oas.models.responses.ApiResponse;
 import io.swagger.v3.oas.models.security.SecurityRequirement;
 import io.swagger.v3.oas.models.security.SecurityScheme;
 import java.util.List;
+import java.lang.annotation.ElementType;
+import java.lang.annotation.Retention;
+import java.lang.annotation.RetentionPolicy;
+import java.lang.annotation.Target;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.web.method.HandlerMethod;
+import org.springframework.web.servlet.HandlerInterceptor;
+import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
 import org.springdoc.core.customizers.OpenApiCustomizer;
 import org.springdoc.core.customizers.OperationCustomizer;
 import org.springframework.context.annotation.Bean;
@@ -27,6 +36,38 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 @Configuration(proxyBeanMethods = false)
 public class TaskCallerHttpConfiguration implements WebMvcConfigurer {
     public static final String SECURITY_SCHEME = "accessKey";
+
+    /** Also open this mapped operation to callers without platform.use. Resource checks stay at the owner. */
+    @Target(ElementType.METHOD)
+    @Retention(RetentionPolicy.RUNTIME)
+    public @interface Capability {
+        String value();
+    }
+
+    @Override public void addInterceptors(InterceptorRegistry registry) {
+        registry.addInterceptor(admission()).addPathPatterns("/api/**");
+    }
+
+    public static HandlerInterceptor admission() {
+        return new HandlerInterceptor() {
+            @Override public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
+                Object principal = request.getAttribute(AccessKeyFilter.CALLER_ATTRIBUTE);
+                if (!(principal instanceof TaskCaller caller)) {
+                    String path = request.getRequestURI().substring(request.getContextPath().length());
+                    if (AccessKeyFilter.exemptRequest(request.getMethod(), path)) return true;
+                    throw new ServerException(ServerErrorCode.UNAUTHENTICATED, "api.admission", null, null);
+                }
+                if (caller.hasPermission("platform.use")) return true;
+                var grant = handler instanceof HandlerMethod method ? method.getMethodAnnotation(Capability.class) : null;
+                String uri = request.getRequestURI();
+                if (grant == null || uri.contains(";") || uri.contains("%") || uri.contains("//") || uri.contains("/.")
+                        || !("GET".equals(request.getMethod()) || "POST".equals(request.getMethod())))
+                    throw new ServerException(ServerErrorCode.TASK_ACCESS_DENIED, "api.admission", null, null);
+                if (!grant.value().isEmpty()) caller.requirePermission(grant.value());
+                return true;
+            }
+        };
+    }
 
     @Bean
     OperationCustomizer taskCallerDocumentation() {
@@ -51,6 +92,8 @@ public class TaskCallerHttpConfiguration implements WebMvcConfigurer {
                     operation.addSecurityItem(new SecurityRequirement());
                 }
                 operation.addSecurityItem(new SecurityRequirement().addList(SECURITY_SCHEME));
+                if (!operation.getResponses().containsKey("403"))
+                    operation.getResponses().addApiResponse("403", errorResponse("Caller lacks operation access"));
                 operation.getResponses().addApiResponse("401", errorResponse("Access key is missing or invalid"));
             }));
         };

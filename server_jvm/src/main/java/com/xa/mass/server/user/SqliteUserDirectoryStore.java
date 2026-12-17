@@ -43,7 +43,7 @@ class SqliteUserDirectoryStore implements UserDirectoryStore {
             var original = loadAll();
             UserDirectory.Seed loaded = validateSeed.apply(original);
             if (!original.roles().equals(loaded.roles())) {
-                run("add fixed LLM roles", () -> database.inTransaction(connection -> {
+                run("add application roles", () -> database.inTransaction(connection -> {
                     int start = original.roles().size();
                     insertRoles(connection, loaded.roles().subList(start, loaded.roles().size()), start);
                     return null;
@@ -59,6 +59,14 @@ class SqliteUserDirectoryStore implements UserDirectoryStore {
         LOG.log(System.Logger.Level.INFO, "Bootstrapped control-plane SQLite user directory from seed ({0} users)",
                 validated.users().size());
         return validated;
+    }
+
+    @Override
+    public void createRole(UserDirectory.Role role, UserDirectory.Seed nextSeed) throws IOException {
+        run("create control-plane role", () -> database.inTransaction(connection -> {
+            insertRoles(connection, List.of(role), nextSeed.roles().size() - 1);
+            return null;
+        }));
     }
 
     @Override

@@ -1,6 +1,17 @@
 import { z } from "zod";
-import { authenticate, role, userId, type AuthenticatedUser } from "./current-user";
-import { type RoleDefinition, type Permission, isRole, roleIds } from "@/access-policy";
+import {
+  authenticate,
+  role,
+  roleId,
+  userId,
+  type AuthenticatedUser
+} from "./current-user";
+import {
+  type RoleDefinition,
+  type Permission,
+  isRole,
+  type NewRole
+} from "@/access-policy";
 import { bearerHeaders, isAccessKey } from "@/access-session";
 import {
   developmentAccessKey,
@@ -25,6 +36,7 @@ export interface UserDirectorySource {
   /** Resolves the key's directory record; a rejected key is a 401 TaskApiError. */
   authenticate(accessKey: string): Promise<AuthenticatedUser>;
   load(accessKey: string): Promise<UserDirectory>;
+  createRole(caller: TaskCaller, input: NewRole): Promise<RoleDefinition>;
   save(
     caller: TaskCaller,
     user: ConsoleUser,
@@ -38,7 +50,7 @@ const user = z
   .object({
     userId,
     displayName: z.string().min(1).max(80),
-    role: z.enum(roleIds),
+    role: roleId,
     projectIds: z.array(z.string().min(1)).max(100),
     workerProvider: z.boolean().default(false),
     hasAccessKey: z.boolean()
@@ -60,7 +72,7 @@ export class ApiUserDirectorySource implements UserDirectorySource {
           : response.status === 403
             ? "当前用户没有用户管理权限"
             : response.status === 409
-              ? "用户目录只读，或在 Server 外被修改；请重启 Server 后重试"
+              ? "角色 ID 不可用、目录只读或目录已被外部修改，请刷新核对"
               : `用户目录请求失败 (${response.status})，请检查 userId、角色及 Project，或刷新列表核对。`
       );
     }
@@ -75,14 +87,11 @@ export class ApiUserDirectorySource implements UserDirectorySource {
     ]);
     const definitions = z.array(role).parse(roles);
     const ids = new Set(definitions.map((entry) => entry.id));
-    if (
-      ids.size !== definitions.length ||
-      !ids.has("admin") ||
-      !ids.has("operator") ||
-      (ids.size !== 2 && ids.size !== 4)
-    )
+    if (ids.size !== definitions.length || !ids.has("admin") || !ids.has("operator"))
       throw new Error("角色目录不完整");
     const entries = z.array(user).parse(users);
+    if (entries.some((entry) => !ids.has(entry.role)))
+      throw new Error("存在未声明的用户角色");
     if (new Set(entries.map((entry) => entry.userId)).size !== entries.length)
       throw new Error("用户目录包含重复 userId");
     return { roles: definitions, users: entries };
@@ -109,6 +118,9 @@ export class ApiUserDirectorySource implements UserDirectorySource {
       if (error instanceof TaskApiError) throw error;
       throw new Error("保存结果未确认，请刷新用户列表核对。", { cause: error });
     }
+  }
+  async createRole(caller: TaskCaller, input: NewRole) {
+    return this.write(caller, "roles", "POST", role, input);
   }
   async save(caller: TaskCaller, input: ConsoleUser, existingUserId?: string) {
     const { userId, displayName, role, projectIds, workerProvider } = input;
@@ -157,7 +169,7 @@ function randomAccessKey() {
 /** App-lifetime simulation of the Server directory; no browser persistence. */
 export class MockUserDirectorySource implements UserDirectorySource {
   private users: ConsoleUser[];
-  private readonly roles: readonly RoleDefinition[];
+  private readonly roles: RoleDefinition[];
   /** userId -> current key. Built-in users start with their public development keys. */
   private readonly keys = new Map<string, string>();
   containsUser(userId: string) {
@@ -220,8 +232,35 @@ export class MockUserDirectorySource implements UserDirectorySource {
     };
   }
   async load(accessKey: string): Promise<UserDirectory> {
-    await this.authenticate(accessKey);
+    const identity = await this.authenticate(accessKey);
+    if (!identity.role.permissions.includes("users.manage"))
+      throw new TaskApiError(403, "无用户管理权限");
     return this.snapshot();
+  }
+  async createRole(caller: TaskCaller, input: NewRole): Promise<RoleDefinition> {
+    this.resolveCaller(caller, undefined, "users.manage");
+    if (caller.role !== "admin")
+      throw new TaskApiError(403, "只有平台管理员可以新增角色");
+    if (!isRole(input.id) || this.roles.some((r) => r.id === input.id))
+      throw new Error("角色 ID 无效或已存在");
+    const permissions = [...input.permissions];
+    if (
+      !permissions.length ||
+      permissions.some(
+        (p) => !["chat.use", "chat.members.create", "runtime.view"].includes(p)
+      ) ||
+      (permissions.includes("chat.members.create") && !permissions.includes("chat.use"))
+    )
+      throw new Error("角色能力组合无效");
+    if (permissions.includes("runtime.view")) permissions.push("console.view");
+    const created: RoleDefinition = {
+      ...input,
+      permissions,
+      taskScope: "own",
+      projectScope: "assigned"
+    };
+    this.roles.push(created);
+    return created;
   }
   private target(caller: TaskCaller, userId: string) {
     caller = this.resolveCaller(caller, undefined, "users.manage");
@@ -254,6 +293,27 @@ export class MockUserDirectorySource implements UserDirectorySource {
       throw new Error("已创建用户的 userId 不能修改");
     if (existingUserId === caller.userId)
       throw new Error("请使用其他管理员修改当前登录用户");
+    const definition = this.roles.find((r) => r.id === input.role);
+    const prior = this.users.find((u) => u.userId === existingUserId);
+    if (!definition) throw new Error("未声明的角色");
+    if (!definition.permissions.includes("platform.use")) {
+      const expected = definition.permissions.includes("chat.use") ? ["chat"] : [];
+      if (
+        caller.role !== "admin" ||
+        input.workerProvider ||
+        JSON.stringify(input.projectIds) !== JSON.stringify(expected)
+      )
+        throw new Error("角色授权范围不正确");
+    }
+    if (
+      prior?.hasAccessKey &&
+      prior.role !== input.role &&
+      (!definition.permissions.includes("platform.use") ||
+        !this.roles
+          .find((r) => r.id === prior.role)
+          ?.permissions.includes("platform.use"))
+    )
+      throw new Error("请先清除原密钥");
     const previousGrant =
       this.users.find((entry) => entry.userId === existingUserId)?.workerProvider ??
       false;

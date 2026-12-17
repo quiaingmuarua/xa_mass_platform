@@ -2,6 +2,7 @@
 from contextlib import ExitStack, contextmanager
 import json
 import secrets
+import time
 from types import SimpleNamespace
 
 from candidate_host import CandidateHost
@@ -44,17 +45,56 @@ def exercise_members(args, work, runtime, supplier):
     proof = {"redis": {}}
     with member_world(args, work, runtime, supplier, proof) as (api, run, witness, gate, origins):
         def http(key, path, body=None, expected=200, method=None):
+            # Exercise authorization, not the shared ingress burst limit. Never replay a write.
+            time.sleep(1 / gate.config.admin_requests_per_second)
             return api.http(run.url, path, body, key=key, expected=expected, method=method)
 
         http(api.key, "/api/v1/users", dict(userId="owner", displayName="Manager", role="llm-admin",
                                            projectIds=["chat"]))
         manager = http(api.key, "/api/v1/users/owner/access-key", method="POST")["accessKey"]
         witness.add_credentials({"manager": manager})
-        check(http(manager, "/api/v1/llm/catalog")["canCreateMembers"], "Missing delegation")
 
-        def create(user):
+        def custom(user, role, grants):
+            definition = dict(id=role, label=role, permissions=grants)
+            created = http(api.key, "/api/v1/roles", definition, 201)
+            check("platform.use" not in created["permissions"], "Custom role acquired platform access")
+            http(api.key, "/api/v1/roles", definition, 409)
+            http(api.key, "/api/v1/users", dict(userId=user, displayName=user, role=role,
+                                              projectIds=["chat"] if "chat.use" in grants else []))
+            key = http(api.key, f"/api/v1/users/{user}/access-key", method="POST")["accessKey"]
+            witness.add_credentials({user: key})
+            check(http(key, "/api/v1/me")["role"] == created, "Role publication differed")
+            return key
+
+        lead = custom("lead1", "team-lead", ["chat.use", "chat.members.create"])
+        observer = custom("view1", "runtime-observer", ["runtime.view"])
+        reviewer = custom("both1", "model-reviewer", ["chat.use", "runtime.view"])
+        reader = custom("read1", "model-reader", ["chat.use"])
+        for key in (manager, lead):
+            catalog = http(key, "/api/v1/llm/catalog")
+            check(catalog["canCreateMembers"] and set(catalog["memberModels"]) == {A, B}
+                  and catalog["memberCodingOnlyModels"] == [], "Member access differs")
+        for key in (reader, reviewer):
+            catalog = http(key, "/api/v1/llm/catalog")
+            check("memberModels" not in catalog and "canCreateMembers" not in catalog, "Unpermitted delegation")
+            http(key, MEMBERS, dict(userId="nope1", displayName="Denied"), 403)
+        http(observer, "/api/v1/llm/catalog", expected=403)
+        http(reviewer, "/api/v1/llm/configuration")
+        for key in (observer, reviewer):
+            http(key, "/api/v1/runtime-view/worker-pools/summary")
+            sample = http(key, "/api/v1/runtime-view/worker-groups/chat-workers/workers:preview", 100)
+            check(len(sample["workers"]) == 4 and all(not w["platformProperties"]
+                  and set(w["workerProperties"]) == {"llm.hostKey", "llm.providerId", "llm.replica", "chat.models"}
+                  for w in sample["workers"]), "Worker capability projection")
+        for key in (reader, lead, observer, reviewer):
+            for path in ("users", "roles", "storage/tasks", "llm/usage?scope=global"):
+                http(key, "/api/v1/" + path, expected=403)
+            for path in ("roles", "tasks", "tasks/rpc", "runtime-view/tasks:preview"):
+                http(key, "/api/v1/" + path, {}, 403)
+
+        def create(user, issuer):
             body = json.dumps(dict(userId=user, displayName=user.title()))
-            status, data, headers = gate.request("localhost", "POST", MEMBERS, manager,
+            status, data, headers = gate.request("localhost", "POST", MEMBERS, issuer,
                                                   headers={"Content-Type": "application/json"}, body=body)
             check(status == 201 and any(k.lower() == "cache-control" and v == "no-store"
                                         for k, v in headers.items()), f"Member creation HTTP {status}")
@@ -65,7 +105,7 @@ def exercise_members(args, work, runtime, supplier):
                   me["projectIds"] == ["chat"] and not me["workerProvider"], "Incorrect grants")
             return key
 
-        alice, bob = create("alice"), create("bob1")
+        alice, bob = create("alice", manager), create("bob1", lead)
         for key in (manager, alice):
             for path in ("users", "roles", "projects", "worker-groups", "llm/configuration", "llm/usage?scope=global",
                          "llm/usage?scope=global&view=users", "users/alice/credits"):
@@ -112,7 +152,7 @@ def exercise_members(args, work, runtime, supplier):
         run.wait_for(lambda: http(api.key, USAGE + "?scope=global")["summary"]["active"] == 0, 10, "Member drain")
         check(http(manager, USAGE)["summary"]["started"] == 0, "Manager inherited member usage")
         log = (work / "server.log").read_text()
-        check(not any(k in log for k in (manager, alice, bob)), "Member secret logged")
+        check(not any(k in log for k in (manager, lead, observer, reviewer, reader, alice, bob)), "Member secret logged")
         for key, headers, model in expected:
             mid, worker = headers["x-xa-message-id"], headers["x-xa-worker-id"]
             row, = http(key, USAGE + "?messageId=" + mid)["recent"]
@@ -121,9 +161,9 @@ def exercise_members(args, work, runtime, supplier):
                   and worker in {run.chat_workers[a] for a in (("a1", "a2") if model == A else ("b1",))}
                   and log.count(f"Messages verified messageId={mid} model={model} workerId={worker} ") == 1,
                   "Member evidence mismatch")
-            for other in (manager, bob if key == alice else alice):
+            for other in (manager, lead, reviewer, bob if key == alice else alice):
                 check(not http(other, USAGE + "?messageId=" + mid)["recent"], "Cross-user usage search")
         check([len(origins[m].calls) for m in (A, B, C)] == [2, 1, 0] and
               all(not o.unexpected and not o.active for o in origins.values()), "Unexpected inference or replay")
-    proof.update(passed=True, users=2, receipts=3, concurrent=2)
+    proof.update(passed=True, users=2, receipts=3, concurrent=2, customRoles=4)
     return proof

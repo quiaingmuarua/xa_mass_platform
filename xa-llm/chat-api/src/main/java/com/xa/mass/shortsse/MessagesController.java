@@ -1,5 +1,6 @@
 package com.xa.mass.shortsse;
 
+import com.xa.mass.server.api.TaskCallerHttpConfiguration.Capability;
 import com.xa.mass.server.task.call.TaskRpcStreamService;
 import com.xa.mass.server.api.v1.contract.task.TaskItemRequest;
 import com.xa.mass.server.error.ServerErrorCode;
@@ -102,6 +103,7 @@ public final class MessagesController {
                     @ApiResponse(responseCode = "429", description = "Session or input budget exhausted, or upstream rate limit"),
                     @ApiResponse(responseCode = "default", description = "Request or upstream error")
             })
+    @Capability("chat.use")
     @PostMapping(value = "/api/v1/llm/v1/messages", consumes = MediaType.APPLICATION_JSON_VALUE)
     public void messages(TaskCaller caller, HttpServletRequest request, HttpServletResponse response) throws IOException {
         var output = new MessagesResponse(response, mapper);

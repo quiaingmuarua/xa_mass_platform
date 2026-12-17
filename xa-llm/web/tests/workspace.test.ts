@@ -654,10 +654,16 @@ it("shows a new member key once without replacing the issuer or fetching the dir
     false,
     source(),
     vi.fn(),
-    { ...catalog, canCreateMembers: true },
+    {
+      ...catalog,
+      canCreateMembers: true,
+      memberModels: [],
+      memberCodingOnlyModels: []
+    },
     "llm-admin"
   );
   expect(host.querySelector(".brand-toggle[aria-label]")).toBeNull();
+  expect(host.textContent).toContain("当前没有向新成员开放的模型");
   const inputs = host.querySelectorAll<HTMLInputElement>(".members input");
   inputs[0].value = "bob1";
   inputs[1].value = "Bob";

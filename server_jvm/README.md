@@ -120,16 +120,17 @@ For Task-ID routes, a missing Task returns `400/12002` and the wrong Task type r
 
 ### User directory and access keys
 
-- `UserDirectory` owns platform roles (`admin`, `operator`), optional [LLM roles](#llm-roles), users, Project grants, the per-user `workerProvider` qualification and lowercase SHA-256 `accessKeySha256` hashes (keys are `xak_` + 32 random base64url bytes; plaintext is never stored or logged; a user without a hash cannot authenticate).
+- `UserDirectory` owns platform roles (`admin`, `operator`), optional [LLM roles](#llm-roles), custom roles, users, Project grants, the per-user `workerProvider` qualification and lowercase SHA-256 `accessKeySha256` hashes (keys are `xak_` + 32 random base64url bytes; plaintext is never stored or logged; a user without a hash cannot authenticate).
 - **Seed & profile guard**: without `xa.mass.users.seed`, `default`/`preview` load built-in `classpath:users/development-directory.json` (`1000`/`1001`/`1002`, public keys `xak_dev_<userId>`) with a warning. `consumer` sets `xa.mass.users.require-configured-seed=true` and refuses to start with a blank seed unless `control-plane.sqlite` is already populated. Seed grants may reference a currently disabled business Project; loading rejects unknown fields, malformed/duplicate hashes, duplicate users and an admin-less directory.
 - **Control-plane SQLite mode** (`xa.mass.control-plane.database-path` / `XA_MASS_CONTROL_PLANE_DATABASE`): `ControlPlaneDatabase` (`WAL`, `PRAGMA user_version=5`, in-place upgrade from `v1` through `v4`) stores users in `cp_roles`, `cp_users`, `cp_user_projects`, runtime-managed host Projects in `cp_projects` (with `cp_project_bootstrap` recording one-time import), and declarative dynamic Pool Instances in `cp_pools`. An empty user directory imports `xa.mass.users.seed` once atomically without locking or editing the seed file; subsequent restarts load directly from SQLite even if the seed file is removed. Reads and authentication hit only the immutable in-memory snapshot (zero SQLite I/O); writes commit SQLite first, mapping storage errors to `503/18010` without mutating the snapshot.
 - **File / classpath mode** (when control-plane DB path is blank): a `file:` seed holds an exclusive `<file>.lock` sidecar, verifies SHA-256 against the loaded snapshot before atomic temp-file/fsync/replace publication, and returns `409/18009` on external edits (or any write against a read-only `classpath:` seed) and `503/18010` on publication failure.
-- An installation may add effective permissions to existing roles at startup with `xa.mass.users.role-permission-grants-json`, a JSON object mapping role IDs to permission arrays. The grants apply to caller admission and role views and have the lifetime of the deployment configuration. User writes persist the base roles. Invalid grants fail startup.
+- An installation may add effective permissions to the two platform roles at startup with `xa.mass.users.role-permission-grants-json`, a JSON object mapping role IDs to permission arrays. The grants apply to caller admission and role views and have the lifetime of the deployment configuration. User writes persist the base roles. Invalid grants fail startup.
 
 | Operation | Admission | State effect |
 | --- | --- | --- |
 | `GET /me` | Authenticated caller | Own identity and effective grants |
-| `GET /users`, `/roles` | Platform roles only | Directory views (`hasAccessKey` only, never hashes) |
+| `GET /users`, `/roles` | `users.manage` | Directory views with effective roles and key presence only |
+| `POST /roles` | `admin` with `users.manage` | Create a role once, return 201. Duplicate or reserved ID and store conflicts return 409 |
 | `POST /users` | `users.manage`; new `userId`; declared Projects | Persist user without an access key. Worker supply defaults to disabled |
 | `PUT /users/{userId}` | `users.manage`; another existing user | Persist name, role and Projects. An explicit `workerProvider` changes supply access; omission preserves the prior value and the access key |
 | `POST /users/{userId}/access-key` | `users.manage`; another existing user | Replace key; return `{userId, accessKey}` once (`Cache-Control: no-store`) |
@@ -137,23 +138,51 @@ For Task-ID routes, a missing Task returns `400/12002` and the wrong Task type r
 
 Worker Providers can hold zero Project grants. Both `/me` and `/users` expose `workerProvider`. A missing seed field and a migrated pre-v5 database grant no supply access. Key rotation keeps the qualification attached to the same user.
 
+### Capability roles
+
+Each user has one role. After authentication, MVC checks the matched operation.
+Server adds reserved `platform.use` to the effective `admin` and `operator`
+snapshots only. Their normal operations still require existing permission,
+Project, ownership and Worker checks. Other identities may only use explicitly
+annotated operations. `GET /me` is available to all authenticated users.
+Neither seeds nor deployment grants can assign `platform.use`.
+
+Create a role with `POST /api/v1/roles` and a JSON object like this.
+
+```json
+{"id":"model-reviewer","label":"Model reviewer","permissions":["chat.use","runtime.view"],"home":"/llm/"}
+```
+
+IDs match `[a-z][a-z0-9-]{2,47}`. The label has 1–80 characters.
+Choose at least one capability. Server fixes task scope to `own`, Project
+scope to `assigned` and Worker supply to false. It accepts only these combinations.
+
+| Capability | Scope and dependencies |
+| --- | --- |
+| `chat.use` | Assign exactly Project `chat`. Catalog, discovery, Messages and personal usage remain subject to application and model admission. |
+| `chat.members.create` | Requires `chat.use` and enabled enrollment. Grants creation of a new ordinary member only. |
+| `runtime.view` | Adds `console.view` automatically. Pure observers have no Projects. Worker, Group, Pool and scheduling metadata span **all Projects**. No Task preview, business bodies, arbitrary Worker or platform properties, Group attributes, bucket values, global usage or management writes. |
+
+The default home is `/llm/` for model users and `/runtime/workers` for pure
+observers. A combined role may select either. Role definitions are append-only.
+The existing file or `cp_roles` transaction publishes before the effective
+snapshot changes. Back up the directory before adding custom roles. Restoring
+a binary that accepts only fixed roles also requires the matching backup.
+
+Only a platform administrator with `users.manage` can assign a restricted
+role or manage its users. For any role change involving a custom or application
+role, first clear the old key, then change the role and issue a fresh key.
+Transitions between the two platform roles keep their existing key behavior.
+
 ### LLM roles
 
-The two optional fixed roles must be present together. Both have task scope
-`own`, project scope `assigned`, home `/llm/`, only Project `chat` and no Worker
-supply. Both grant `chat.use`. Only `llm-admin` additionally grants
-`chat.members.create`. Deployment permission additions cannot extend these
-roles or delegate this permission. A legacy `operator` with just the chat
-Project keeps its original platform identity.
-
-After authentication the Server permits only GET on `/api/v1/me` and
-the LLM catalog, discovery and personal usage operations, POST on Messages,
-and for `llm-admin` only, POST on members. Other consumer API operations are
-closed to these roles, even when the application is disabled. Controller
-checks still apply. The platform directory operations above require both
-`admin` and `users.manage` when creating or managing restricted accounts.
-Clear the key before any role transition involving either role. Issue a new
-one afterwards. Never promote a credential seen by the issuing manager.
+XA LLM supplies the protected pair `llm-member` and `llm-admin`. Both have
+`chat.use`, Project `chat` only and home `/llm/`. The manager also has
+`chat.members.create`. Server validates both definitions together and rejects
+deployment grants to restricted roles. With enrollment enabled it adds the
+delegation permission to the effective platform administrator with
+`users.manage` and `chat.use`. All issuers pass the same application checks.
+Delegation always targets `llm-member`. Neither preset confers platform access.
 
 The [delegated operation](../xa-llm/README.md#member-access) commits a new
 user, grants and initial hash in one store write before publishing the new

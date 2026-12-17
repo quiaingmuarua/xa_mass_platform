@@ -58,7 +58,7 @@ class WorkerGroupBindingsQueryServiceTest {
                 new WorkerResourceCatalog.WorkerGroupDescriptor("a", Map.of(), Set.of("check", "extra"))));
         when(matching.capabilities("a")).thenReturn(new WorkerMatchingCatalog.Capabilities(Set.of("window"),
                 List.of(new WorkerMatchingCatalog.FunctionCapability("window.take", "window"))));
-        var view = service.load("a", "read");
+        var view = service.load(true, "a", "read");
         assertThat(view.workerGroup().eventCodes()).containsExactly("check", "extra");
         assertThat(view.fixedWindowPools().getFirst().windowMillis()).isEqualTo(100);
         assertThat(view.fixedWindowPools().getFirst().feedback().messageEvents()).containsExactly("check");
@@ -70,20 +70,20 @@ class WorkerGroupBindingsQueryServiceTest {
     @Test void missingDescriptorKeepsDeclaredScopeAndFailureIsNotEmptySuccess() {
         when(workers.getWorkerGroupDescriptors(List.of("b"))).thenReturn(Map.of());
         when(matching.capabilities("b")).thenReturn(new WorkerMatchingCatalog.Capabilities(Set.of(), List.of()));
-        var missing = service.load("b", "missing");
+        var missing = service.load(true, "b", "missing");
         assertThat(missing.workerGroup()).isNull(); assertThat(missing.fixedWindowPools()).isEmpty();
         assertThat(missing.projects()).extracting(p -> p.projectId()).containsExactly("p");
         var failure = new IllegalStateException("Owner unavailable");
         when(workers.getWorkerGroupDescriptors(List.of("b"))).thenThrow(failure);
-        assertThatThrownBy(() -> service.load("b", "failed")).isInstanceOf(ServerException.class).hasCause(failure);
-        assertThatThrownBy(() -> service.load(" ", "invalid")).isInstanceOf(ServerException.class);
+        assertThatThrownBy(() -> service.load(true, "b", "failed")).isInstanceOf(ServerException.class).hasCause(failure);
+        assertThatThrownBy(() -> service.load(true, " ", "invalid")).isInstanceOf(ServerException.class);
     }
 
     @Test void aKnownRuntimeRegisteredGroupOutsideTheStartupDirectoryCanBeRead() {
         when(workers.getWorkerGroupDescriptors(List.of("external"))).thenReturn(Map.of("external",
                 new WorkerResourceCatalog.WorkerGroupDescriptor("external", Map.of(), Set.of("event"))));
         when(matching.capabilities("external")).thenReturn(new WorkerMatchingCatalog.Capabilities(Set.of(), List.of()));
-        var view = service.load("external", "known");
+        var view = service.load(true, "external", "known");
         assertThat(view.workerGroup()).isNotNull(); assertThat(view.fixedWindowPools()).isEmpty();
         assertThat(view.projects()).isEmpty();
         assertThat(service.directory().workerGroupIds()).doesNotContain("external");

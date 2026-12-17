@@ -60,8 +60,8 @@ class CreditHttpTest {
         when(store.account("1001")).thenReturn(new CreditAccountStore.Account(false, 0, 0, 0));
         http.perform(get(path).header("Authorization", "Bearer xak_dev_1001"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.balance").value(0)).andExpect(jsonPath("$.updatedAtMillis").isEmpty());
-        http.perform(get("/api/v1/users").header("Authorization", "Bearer xak_dev_1001")).andExpect(status().isOk()).andExpect(jsonPath("$[0].balance").doesNotExist());
-        http.perform(get("/api/v1/roles").header("Authorization", "Bearer xak_dev_1001")).andExpect(status().isOk()).andExpect(jsonPath("$[1].permissions").value(org.hamcrest.Matchers.hasItem("credits.view")));
+        http.perform(get("/api/v1/users").header("Authorization", "Bearer xak_dev_1000")).andExpect(status().isOk()).andExpect(jsonPath("$[0].balance").doesNotExist());
+        http.perform(get("/api/v1/roles").header("Authorization", "Bearer xak_dev_1000")).andExpect(status().isOk()).andExpect(jsonPath("$[1].permissions").value(org.hamcrest.Matchers.hasItem("credits.view")));
     }
     @Test void adminSelfAdjustmentAndRetainedAccountReadAreIndependentOfProfileEditing() throws Exception {
         var input = new Adjustment(UUID.randomUUID().toString(), 9, "self");

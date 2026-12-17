@@ -164,6 +164,11 @@ The documentation site at `/docs/` is a static frontend artifact packaged by
 [Distribution](../distribution/server/README.md), with source content in the
 [repository documentation](../doc/README.md). It does not require a Scenario
 profile or add application Controllers; Frontend owns its rendering and navigation.
+Boot supplies XA LLM's protected definitions to Server even with enrollment off
+so existing directories remain readable. Only explicit enrollment initializes
+a missing pair. Server validates [custom roles](../server_jvm/README.md#capability-roles)
+and publishes effective permissions from the current directory.
+
 `xa.mass.users.seed` selects the Server user directory seed, and optional
 `xa.mass.control-plane.database-path` (`XA_MASS_CONTROL_PLANE_DATABASE`, blank by default)
 enables the Server-owned WAL control-plane SQLite database (`control-plane.sqlite`,

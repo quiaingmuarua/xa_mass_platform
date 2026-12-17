@@ -1,5 +1,6 @@
 package com.xa.mass.server.api.v1.controller;
 
+import com.xa.mass.server.api.TaskCallerHttpConfiguration.Capability;
 import com.xa.mass.server.api.ApiTags;
 import com.xa.mass.server.api.v1.contract.ApiErrorResponse;
 import com.xa.mass.server.api.v1.contract.runtimeview.WorkerPoolObserveRequest;
@@ -32,6 +33,7 @@ public class WorkerPoolObservationController {
         this.observation = observation;
     }
 
+    @Capability("runtime.view")
     @GetMapping("/worker-pools/summary")
     @Operation(summary = "Read process-local CandidateBudget and per-(WorkerGroup, Pool) inventory summary without Redis I/O")
     @ApiResponses({
@@ -50,6 +52,7 @@ public class WorkerPoolObservationController {
         return observation.summarize(caller);
     }
 
+    @Capability("runtime.view")
     @PostMapping("/worker-groups/{workerGroupId}/pools:observe")
     @Operation(summary = "Observe bounded buckets and sampled Workers for one configured (WorkerGroup, Pool) without Redis I/O")
     @ApiResponses({

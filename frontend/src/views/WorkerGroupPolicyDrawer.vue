@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { can } from "@/access-policy";
+import { consoleIdentity } from "@/console-identity";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { ElAlert, ElButton, ElDrawer, ElInput, ElOption, ElSelect } from "element-plus";
 import "element-plus/es/components/alert/style/css";
@@ -179,7 +181,11 @@ function handleClose() {
           <el-button size="small" @click="emit('openPools', activeGroup)">
             查看 Pool 观测
           </el-button>
-          <router-link class="wgpd-link" to="/runtime/projects">
+          <router-link
+            v-if="can(consoleIdentity.current.value, 'platform.use')"
+            class="wgpd-link"
+            to="/runtime/projects"
+          >
             查看 Project 拓扑
           </router-link>
         </div>

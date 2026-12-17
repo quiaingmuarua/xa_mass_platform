@@ -1,5 +1,6 @@
 package com.xa.mass.server.api.v1.controller;
 
+import com.xa.mass.server.api.TaskCallerHttpConfiguration.Capability;
 import com.xa.mass.server.task.access.TaskCaller;
 
 import com.xa.mass.server.api.ApiTags;
@@ -86,6 +87,7 @@ public class RuntimeViewController {
         );
     }
 
+    @Capability("runtime.view")
     @PostMapping("/worker-groups:batch-get")
     @Operation(summary = "Load known WorkerGroups by ID")
     @ApiResponses({
@@ -112,6 +114,7 @@ public class RuntimeViewController {
             )
     })
     public WorkerGroupBatchGetResponse batchGetWorkerGroups(
+            @io.swagger.v3.oas.annotations.Parameter(hidden = true) TaskCaller caller,
             @io.swagger.v3.oas.annotations.parameters.RequestBody(
                     required = true,
                     content = @Content(array = @ArraySchema(
@@ -125,12 +128,13 @@ public class RuntimeViewController {
             List<@NotBlank String> workerGroupIds,
             HttpServletRequest httpRequest
     ) {
-        return runtimeView.batchGetWorkerGroups(
+        return runtimeView.batchGetWorkerGroups(caller,
                 List.copyOf(workerGroupIds),
                 requestId(httpRequest)
         );
     }
 
+    @Capability("runtime.view")
     @PostMapping("/worker-groups:preview")
     @Operation(summary = "Preview a bounded WorkerGroup sample")
     @ApiResponses({
@@ -157,16 +161,18 @@ public class RuntimeViewController {
             )
     })
     public WorkerGroupPreviewResponse previewWorkerGroups(
+            @io.swagger.v3.oas.annotations.Parameter(hidden = true) TaskCaller caller,
             @RequestBody
             @NotNull @Min(1) @Max(100) Integer sampleLimit,
             HttpServletRequest httpRequest
     ) {
-        return runtimeView.previewWorkerGroups(
+        return runtimeView.previewWorkerGroups(caller,
                 sampleLimit,
                 requestId(httpRequest)
         );
     }
 
+    @Capability("runtime.view")
     @PostMapping(
             "/worker-groups/{workerGroupId}/workers:preview"
     )
@@ -195,18 +201,20 @@ public class RuntimeViewController {
             )
     })
     public WorkerPreviewResponse previewWorkers(
+            @io.swagger.v3.oas.annotations.Parameter(hidden = true) TaskCaller caller,
             @PathVariable @NotBlank String workerGroupId,
             @RequestBody
             @NotNull @Min(1) @Max(1000) Integer sampleLimit,
             HttpServletRequest httpRequest
     ) {
-        return runtimeView.previewWorkers(
+        return runtimeView.previewWorkers(caller,
                 workerGroupId,
                 sampleLimit,
                 requestId(httpRequest)
         );
     }
 
+    @Capability("runtime.view")
     @PostMapping(
             "/worker-groups/{workerGroupId}/workers:scheduling-observe"
     )
@@ -256,6 +264,7 @@ public class RuntimeViewController {
         );
     }
 
+    @Capability("runtime.view")
     @PostMapping(
             "/endpoint-managers/{endpointManagerId}/workers:network-observe"
     )

@@ -1,3 +1,4 @@
+import { can, consoleHome, roles } from "@/access-policy";
 import { afterEach, expect, it, vi } from "vitest";
 import {
   ApiUserDirectorySource,
@@ -18,6 +19,7 @@ it("a stale directory read cannot remove a just-confirmed user", async () => {
   const initial = await mock.load(devKey("1000"));
   const source: UserDirectorySource = {
     authenticate: (key) => mock.authenticate(key),
+    createRole: (caller, input) => mock.createRole(caller, input),
     load: (key) =>
       hold
         ? new Promise((done) => {
@@ -172,4 +174,65 @@ it("does not substitute built-in Mock users on API failure and keeps 401 and 403
   await expect(
     new ApiUserDirectorySource().issueKey(ADMIN, "1001")
   ).rejects.toBeInstanceOf(TaskApiError);
+});
+
+it("loads only the authenticated snapshot for arbitrary role IDs and forgets the previous directory", async () => {
+  const fetcher = vi.fn(async () =>
+    Response.json({
+      userId: "userc",
+      displayName: "C",
+      role: {
+        id: "other-lead",
+        label: "Other",
+        permissions: ["chat.use", "chat.members.create"],
+        taskScope: "own",
+        projectScope: "assigned",
+        home: "/llm/"
+      },
+      projectIds: ["chat"],
+      workerProvider: false
+    })
+  );
+  vi.stubGlobal("fetch", fetcher);
+  const identity = createConsoleIdentity(undefined, [], new ApiUserDirectorySource());
+  await identity.login(devKey("1000"));
+  expect(fetcher.mock.calls).toHaveLength(1);
+  expect(Object.keys(roles)).toEqual(["other-lead"]);
+  expect(can(identity.requireCurrent(), "chat.members.create")).toBe(true);
+  expect(can(identity.requireCurrent(), "platform.use")).toBe(false);
+  expect(consoleHome(identity.requireCurrent())).toBe("/llm/");
+  identity.logout();
+  expect(Object.keys(roles)).toHaveLength(0);
+});
+it("adds and assigns a read-only role without granting Task access", async () => {
+  const source = new MockUserDirectorySource();
+  const identity = createConsoleIdentity(undefined, [], source);
+  await identity.login(devKey("1000"));
+  const role = await identity.createRole({
+    id: "ops-read",
+    label: "Observer",
+    permissions: ["runtime.view"],
+    home: "/runtime/workers"
+  });
+  expect(role.permissions).toEqual(["runtime.view", "console.view"]);
+  await identity.saveUser({
+    userId: "ops1",
+    displayName: "Read",
+    role: role.id,
+    projectIds: []
+  });
+  const key = await identity.issueAccessKey("ops1");
+  identity.logout();
+  await identity.login(key);
+  expect(identity.users.map((user) => user.userId)).toEqual(["ops1"]);
+  expect(consoleHome(identity.requireCurrent())).toBe("/runtime/workers");
+  expect(can(identity.requireCurrent(), "platform.use")).toBe(false);
+  await expect(
+    identity.createRole({
+      id: "another",
+      label: "Another",
+      permissions: ["runtime.view"],
+      home: "/runtime/workers"
+    })
+  ).rejects.toThrow();
 });

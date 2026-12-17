@@ -23,6 +23,23 @@ import tools.jackson.databind.ObjectMapper;
 @Configuration(proxyBeanMethods = false)
 @Import(TaskRpcStreamConfiguration.class)
 public class ChatScenarioConfiguration {
+    public static UserDirectory.ApplicationRoles roles(boolean enabled, @org.jspecify.annotations.Nullable ChatResources resources) {
+        var reserved = enabled ? java.util.Objects.requireNonNull(resources).models().stream()
+                .map(ChatResources.Model::allowedUserIds).filter(java.util.Objects::nonNull)
+                .flatMap(java.util.Collection::stream).collect(java.util.stream.Collectors.toUnmodifiableSet())
+                : Set.<String>of();
+        var member = new UserDirectory.Role("llm-member", "XA LLM 成员", List.of("chat.use"),
+                "own", "assigned", "/llm/");
+        var manager = new UserDirectory.Role("llm-admin", "XA LLM 管理员", List.of("chat.use", "chat.members.create"),
+                "own", "assigned", "/llm/");
+        return new UserDirectory.ApplicationRoles(member, manager, ChatChannel.PROJECT,
+                "chat.use", "chat.members.create", enabled, reserved);
+    }
+
+    @Bean Map<String, Set<String>> observableWorkerProperties() {
+        return Map.of(ChatChannel.GROUP, Set.of("chat.models", "llm.hostKey", "llm.providerId", "llm.replica"));
+    }
+
     private final ChatResources resources;
     private final InMemoryCallObserver usage;
 

@@ -20,6 +20,8 @@ interface UserDirectoryStore extends AutoCloseable {
     /** Loads the initial directory state (bootstrapping if applicable) and validates it before committing. */
     UserDirectory.Seed load(UnaryOperator<UserDirectory.Seed> validateSeed) throws IOException;
 
+    void createRole(UserDirectory.Role role, UserDirectory.Seed nextSeed) throws IOException;
+
     void createUser(UserDirectory.User user, @Nullable String accessKeySha256, UserDirectory.Seed nextSeed)
             throws IOException;
 
@@ -78,6 +80,11 @@ interface UserDirectoryStore extends AutoCloseable {
             try (var stream = resource.getInputStream()) {
                 return validateSeed.apply(parseSeed(mapper, stream.readAllBytes()));
             }
+        }
+
+        @Override
+        public void createRole(UserDirectory.Role role, UserDirectory.Seed nextSeed) throws IOException {
+            throw readOnlyConflict();
         }
 
         @Override

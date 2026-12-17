@@ -19,7 +19,7 @@ import {
   Reading
 } from "@element-plus/icons-vue";
 import AppSwitch from "@/layouts/AppSwitch.vue";
-import { canUseConsole, llmOnly } from "@/access-policy";
+import { canUseConsole } from "@/access-policy";
 import { llmIdentity, captureTaskCaller } from "./identity";
 import { pagePaths } from "./pages";
 import Members from "./members/Members.vue";
@@ -46,6 +46,11 @@ const runtime = inject(runtimeViewerConfigKey, undefined);
 const identity = llmIdentity.requireCurrent();
 const theme = useThemeStore();
 const canObserve = canUseConsole(identity, "runtime.view");
+const consoleTarget = !canUseConsole(identity, "console.view")
+  ? undefined
+  : canUseConsole(identity, "platform.use")
+    ? "/"
+    : "/runtime/workers";
 const preview =
   import.meta.env.DEV &&
   import.meta.env.MODE === "llm-preview" &&
@@ -141,6 +146,7 @@ function warnExit(event: BeforeUnloadEvent) {
 window.addEventListener("beforeunload", warnExit);
 onBeforeUnmount(() => window.removeEventListener("beforeunload", warnExit));
 function switchApp() {
+  if (!consoleTarget) return;
   const conversations = session.conversations.value;
   const streaming = conversations.some((c) =>
     c.turns.some((t) => t.status === "streaming")
@@ -156,7 +162,7 @@ function switchApp() {
     return;
   window.removeEventListener("beforeunload", warnExit);
   session.dispose();
-  window.location.assign("/");
+  window.location.assign(consoleTarget);
 }
 watch([view, availability], observe, { immediate: true });
 onBeforeUnmount(() => inspection?.clear());
@@ -181,15 +187,7 @@ void session.load();
       class="gateway-side"
       @update:model-value="drawer = false"
     >
-      <AppSwitch
-        llm
-        :target="
-          !llmOnly(identity.role) && canUseConsole(identity, 'console.view')
-            ? '/'
-            : undefined
-        "
-        @switch="switchApp"
-      />
+      <AppSwitch llm :target="consoleTarget" @switch="switchApp" />
       <nav aria-label="XA LLM 导航">
         <template v-for="item in visible" :key="item.id">
           <span v-if="'group' in item">{{ item.group }}</span>
@@ -251,7 +249,7 @@ void session.load();
             </button></template
           >
         </section>
-        <Members v-else-if="view === 'members'" :base="base" />
+        <Members v-else-if="view === 'members'" :base="base" :catalog="catalog" />
         <ChatPage v-else-if="view === 'chat'" />
         <UsageView
           v-else-if="view === 'usage'"

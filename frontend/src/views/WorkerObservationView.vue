@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { can } from "@/access-policy";
 import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { ElDialog } from "element-plus";
 import "element-plus/es/components/dialog/style/css";
@@ -54,6 +55,7 @@ const consoleMock = inject(consoleMockKey, undefined);
 const groupManagementSource = computed(() =>
   createWorkerGroupManagementSource(runtimeConfig, consoleMock?.workerGroupManagement)
 );
+const platform = computed(() => can(consoleIdentity.current.value, "platform.use"));
 const isAdmin = computed(() => consoleIdentity.current.value?.role === "admin");
 const networkIsMock = runtimeConfig.mode === "mock";
 const schedulingIsMock = runtimeConfig.mode === "mock";
@@ -771,6 +773,7 @@ function metricValue(value: number, observed: number): string {
                           详情
                         </el-button>
                         <el-button
+                          v-if="platform"
                           link
                           type="warning"
                           :aria-label="`调试 ${row.workerId}`"
@@ -797,6 +800,7 @@ function metricValue(value: number, observed: number): string {
                         详情
                       </el-button>
                       <el-button
+                        v-if="platform"
                         link
                         type="warning"
                         @click="openDetails(worker, 'debug')"
@@ -1034,6 +1038,7 @@ function metricValue(value: number, observed: number): string {
                 <JsonBlock :value="selectedWorker.platformProperties" />
               </section>
               <section
+                v-if="platform"
                 class="worker-offline-removal"
                 data-testid="worker-offline-removal"
               >
@@ -1072,13 +1077,13 @@ function metricValue(value: number, observed: number): string {
               </el-alert>
             </div>
           </el-tab-pane>
-          <el-tab-pane label="Direct Debug" name="debug">
+          <el-tab-pane v-if="platform" label="Direct Debug" name="debug">
             <WorkerDirectDebug
               :worker="selectedWorker"
               :event-codes="store.activeGroup?.eventCodes ?? []"
             />
           </el-tab-pane>
-          <el-tab-pane label="接入控制" name="connection-control">
+          <el-tab-pane v-if="isAdmin" label="接入控制" name="connection-control">
             <WorkerConnectionControl
               v-if="detailTab === 'connection-control'"
               :key="

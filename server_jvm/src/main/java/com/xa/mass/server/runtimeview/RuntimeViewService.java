@@ -49,6 +49,14 @@ public final class RuntimeViewService {
     private final TaskScoreBandCore taskScores;
     private final WorkerSchedulingService workerScheduling;
     private final WorkerProperties workerProperties;
+    private Map<String, Set<String>> observableProperties = Map.of();
+
+    /** Only expressly published capability fields are visible outside the platform. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void observableProperties(@org.springframework.beans.factory.annotation.Qualifier("observableWorkerProperties")
+                              Map<String, Set<String>> properties) {
+        observableProperties = Map.copyOf(properties);
+    }
 
     public RuntimeViewService(
             WorkerResourceCatalog workerCatalog, TaskResourceCatalog taskCatalog,
@@ -91,14 +99,14 @@ public final class RuntimeViewService {
                         scoreState.taskId(),
                         taskScoreView(scoreState),
                         task == null ? null : toView(task),
-                        group == null ? null : toView(group)
+                        group == null ? null : toView(group, true)
                 ));
             }
             return new TaskPreviewResponse(sampleLimit, Instant.now(), List.copyOf(entries));
         });
     }
 
-    public WorkerGroupBatchGetResponse batchGetWorkerGroups(List<String> workerGroupIds, String requestId) {
+    public WorkerGroupBatchGetResponse batchGetWorkerGroups(TaskCaller caller, List<String> workerGroupIds, String requestId) {
         requireUniqueIds(workerGroupIds, BATCH_GET_OPERATION);
         return withRuntimeView(BATCH_GET_OPERATION, String.join(",", workerGroupIds), requestId, true, () -> {
             Map<String, WorkerGroupDescriptor> loaded = workerCatalog.getWorkerGroupDescriptors(workerGroupIds);
@@ -109,14 +117,14 @@ public final class RuntimeViewService {
                 if (descriptor == null) {
                     missing.add(workerGroupId);
                 } else {
-                    groups.add(toView(descriptor));
+                    groups.add(toView(descriptor, caller.hasPermission("platform.use")));
                 }
             }
             return new WorkerGroupBatchGetResponse(List.copyOf(groups), List.copyOf(missing));
         });
     }
 
-    public WorkerPreviewResponse previewWorkers(String workerGroupId, int sampleLimit, String requestId) {
+    public WorkerPreviewResponse previewWorkers(TaskCaller caller, String workerGroupId, int sampleLimit, String requestId) {
         return withRuntimeView(PREVIEW_OPERATION, workerGroupId, requestId, true, () -> {
             WorkerGroupDescriptor group = workerCatalog.getWorkerGroupDescriptors(List.of(workerGroupId)).get(workerGroupId);
             if (group == null) {
@@ -146,7 +154,7 @@ public final class RuntimeViewService {
                             descriptor.endpointManagerId(), Map.of(), Map.of()));
                 } else {
                     validateWorkerFacts(descriptor, workerFacts);
-                    workers.add(toView(descriptor, workerFacts));
+                    workers.add(toView(descriptor, workerFacts, caller.hasPermission("platform.use")));
                 }
             }
             return new WorkerPreviewResponse(workerGroupId, sampleLimit, sampled.size(), workers.size(),
@@ -154,7 +162,7 @@ public final class RuntimeViewService {
         });
     }
 
-    public WorkerGroupPreviewResponse previewWorkerGroups(int sampleLimit, String requestId) {
+    public WorkerGroupPreviewResponse previewWorkerGroups(TaskCaller caller, int sampleLimit, String requestId) {
         return withRuntimeView(GROUP_PREVIEW_OPERATION, "worker-groups", requestId, false, () -> {
             Map<String, WorkerGroupDescriptor> sampled = workerCatalog.sampleWorkerGroupDescriptors(sampleLimit);
             var groups = new ArrayList<WorkerGroupView>();
@@ -163,7 +171,7 @@ public final class RuntimeViewService {
                 if (descriptor == null) {
                     unreadableCount++;
                 } else {
-                    groups.add(toView(descriptor));
+                    groups.add(toView(descriptor, caller.hasPermission("platform.use")));
                 }
             }
             return new WorkerGroupPreviewResponse(sampleLimit, sampled.size(), groups.size(), unreadableCount,
@@ -218,10 +226,10 @@ public final class RuntimeViewService {
         return state.isInitial() ? "running-initial" : state.band().wireValue();
     }
 
-    private static WorkerGroupView toView(WorkerGroupDescriptor descriptor) {
+    private static WorkerGroupView toView(WorkerGroupDescriptor descriptor, boolean platform) {
         return new WorkerGroupView(
                 descriptor.workerGroupId(),
-                immutableMap(descriptor.attributes()),
+                platform ? immutableMap(descriptor.attributes()) : Map.of(),
                 sorted(descriptor.eventCodes())
         );
     }
@@ -230,7 +238,16 @@ public final class RuntimeViewService {
         return ProjectTaskQueryService.toView(descriptor);
     }
 
-    private static WorkerView toView(WorkerDescriptor descriptor, WorkerFacts facts) {
+    private WorkerView toView(WorkerDescriptor descriptor, WorkerFacts facts, boolean platform) {
+        if (!platform) {
+            Map<String, Object> safe = new LinkedHashMap<>();
+            for (String key : observableProperties.getOrDefault(descriptor.workerGroupId(), Set.of())) {
+                Object value = facts.workerProperties().get(key);
+                if (value instanceof String) safe.put(key, value);
+            }
+            return new WorkerView(descriptor.workerId(), descriptor.workerGroupId(), descriptor.endpointManagerId(),
+                    Map.copyOf(safe), Map.of());
+        }
         return new WorkerView(
                 descriptor.workerId(),
                 descriptor.workerGroupId(),

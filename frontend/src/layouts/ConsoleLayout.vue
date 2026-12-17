@@ -55,7 +55,7 @@ function loadPlatform() {
     if (canUseConsole(identity, "messages.use")) void messages.load();
     if (canUseConsole(identity, "batch-checks.tasks")) void batchChecks.load();
   };
-  if (demo || !taskSession) {
+  if (!canUseConsole(identity, "platform.use") || demo || !taskSession) {
     probeAll();
     return;
   }

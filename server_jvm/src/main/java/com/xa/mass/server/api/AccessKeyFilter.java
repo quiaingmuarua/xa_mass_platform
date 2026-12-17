@@ -101,26 +101,8 @@ public final class AccessKeyFilter extends OncePerRequestFilter {
             reject(request, response, ServerErrorCode.UNAUTHENTICATED, HttpServletResponse.SC_UNAUTHORIZED);
             return;
         }
-        if (UserDirectory.llmOnly(caller.role()) && !llmOperation(request, caller)) {
-            reject(request, response, ServerErrorCode.TASK_ACCESS_DENIED, HttpServletResponse.SC_FORBIDDEN);
-            return;
-        }
         request.setAttribute(CALLER_ATTRIBUTE, caller);
         chain.doFilter(request, response);
-    }
-
-    // Closed set even when XA LLM is disabled. Controllers still enforce Project and operation scope.
-    private static boolean llmOperation(HttpServletRequest request, TaskCaller caller) {
-        String path = request.getRequestURI().substring(request.getContextPath().length());
-        return switch (request.getMethod()) {
-            case "GET" -> switch (path) {
-                case "/api/v1/me", "/api/v1/llm/catalog", "/api/v1/llm/v1/models", "/api/v1/llm/usage" -> true;
-                default -> false;
-            };
-            case "POST" -> path.equals("/api/v1/llm/v1/messages")
-                    || path.equals("/api/v1/llm/members") && caller.hasPermission("chat.members.create");
-            default -> false;
-        };
     }
 
     private static String bearer(HttpServletRequest request) {

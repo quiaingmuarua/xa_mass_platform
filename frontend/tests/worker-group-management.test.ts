@@ -85,6 +85,7 @@ async function mountWorkspace(url: string, mode: "mock" | "api" = "mock") {
 }
 
 it("renders 3-tab Worker workspace, opens legacy bindings drawer without mounting observation, and enforces admin on groups tab", async () => {
+  await consoleIdentity.login(developmentAccessKey("1001"));
   const { router, host } = await mountWorkspace(
     "/runtime/workers?view=bindings&group=android-demo-workers",
     "mock"

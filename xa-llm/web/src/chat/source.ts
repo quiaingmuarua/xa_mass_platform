@@ -7,6 +7,8 @@ export interface Message {
 }
 export interface ChatCatalog {
   canCreateMembers?: boolean;
+  memberModels?: string[];
+  memberCodingOnlyModels?: string[];
   aliases?: Record<string, string[]>;
   models: string[];
   playgroundModels: string[];
@@ -152,7 +154,9 @@ export function chatApi(caller: TaskCaller, base: string): ChatSource {
         playgroundModels,
         defaultModel,
         aliases,
-        canCreateMembers
+        canCreateMembers,
+        memberModels,
+        memberCodingOnlyModels
       } = await response.json();
       if (enabled !== true) return null;
       if (
@@ -178,7 +182,18 @@ export function chatApi(caller: TaskCaller, base: string): ChatSource {
         playgroundModels,
         defaultModel,
         aliases,
-        ...(canCreateMembers === true ? { canCreateMembers: true } : {})
+        ...(canCreateMembers === true
+          ? {
+              canCreateMembers: true,
+              ...(Array.isArray(memberModels) &&
+              Array.isArray(memberCodingOnlyModels) &&
+              [...memberModels, ...memberCodingOnlyModels].every((m) =>
+                models.includes(m)
+              )
+                ? { memberModels, memberCodingOnlyModels }
+                : {})
+            }
+          : {})
       };
     },
     async stream(model, messages, signal, trace, text, sessionId) {
