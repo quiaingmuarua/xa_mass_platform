@@ -3,7 +3,8 @@ import { createPinia } from "pinia";
 import { createApp, nextTick } from "vue";
 import { createMemoryHistory, createRouter } from "vue-router";
 import { runtimeViewerConfigKey } from "@/runtime-context";
-import { consoleIdentity } from "@/console-identity";
+import { llmIdentity } from "@/llm/identity";
+import { siteRoutes } from "@/llm/router";
 import { chatSessionKey, createChatSession } from "@/llm/chat/session";
 import type { ChatSource } from "@/llm/chat/source";
 import { previewUsage } from "@/llm/usage/preview";
@@ -338,12 +339,10 @@ async function mount(
   });
   const router = createRouter({
     history: createMemoryHistory(),
-    routes: [
-      { path: "/llm", component: Workspace },
-      { path: "/runtime/workers", component: {} }
-    ]
+    strict: true,
+    routes: siteRoutes
   });
-  vi.spyOn(consoleIdentity, "requireCurrent").mockReturnValue({
+  vi.spyOn(llmIdentity, "requireCurrent").mockReturnValue({
     userId: "alice",
     displayName: "Alice",
     role,
@@ -357,7 +356,7 @@ async function mount(
       permissions: admin ? ["chat.use", "runtime.view"] : ["chat.use"]
     }
   });
-  vi.spyOn(consoleIdentity, "requireCaller").mockReturnValue({
+  vi.spyOn(llmIdentity, "requireCaller").mockReturnValue({
     userId: "alice",
     role,
     accessKey: "xak_usagetest"
@@ -530,7 +529,7 @@ it("limits consumers to catalog, usage, guide and Chat, retaining a live stream 
       trace.workerId = "w2";
     }
   );
-  expect(router.currentRoute.value.fullPath).toBe("/llm");
+  expect(router.currentRoute.value.fullPath).toBe("/llm/");
   expect(host.querySelectorAll("nav a")).toHaveLength(4);
   expect(host.querySelector(".providers, .host-tabs, .editor")).toBeNull();
   expect(host.querySelector(".catalog .aliases")?.textContent).toContain(
@@ -539,7 +538,7 @@ it("limits consumers to catalog, usage, guide and Chat, retaining a live stream 
   expect(host.querySelectorAll(".catalog tbody tr")).toHaveLength(models.length);
   session.current.value.draft = "测试";
   host.querySelectorAll<HTMLButtonElement>(".primary-action")[1].click();
-  await vi.waitFor(() => expect(router.currentRoute.value.query.view).toBe("chat"));
+  await vi.waitFor(() => expect(router.currentRoute.value.name).toBe("chat"));
   expect(session.current.value.draft).toBe("测试");
   const pending = session.send();
   await nextTick();
@@ -634,7 +633,7 @@ it.each(["providers", "resources", "unknown"])(
       vi.fn(),
       { models: [], playgroundModels: [], defaultModel: "" }
     );
-    expect(router.currentRoute.value.fullPath).toBe("/llm");
+    expect(router.currentRoute.value.fullPath).toBe("/llm/");
     expect(host.textContent).toContain("暂无已授权模型");
     expect(api.configuration).not.toHaveBeenCalled();
   }

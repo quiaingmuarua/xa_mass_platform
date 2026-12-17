@@ -41,8 +41,8 @@ const candidates = computed(() => {
 });
 function choose(event: Event) {
   void router.push({
-    path: "/llm",
-    query: { view: "scheduling", model: (event.target as HTMLSelectElement).value }
+    path: "/llm/scheduling",
+    query: { model: (event.target as HTMLSelectElement).value }
   });
 }
 </script>
@@ -94,12 +94,14 @@ function choose(event: Event) {
   <section class="llm-panel">
     <header class="llm-section">
       <h2>Matching 候选</h2>
-      <router-link
-        :to="{
-          path: '/runtime/workers',
-          query: { view: 'pools', group: config.workerGroupId, pool: config.poolName }
-        }"
-        >Pool 观测 ↗</router-link
+      <a
+        :href="
+          '/runtime/workers?view=pools&group=' +
+          encodeURIComponent(config.workerGroupId) +
+          '&pool=' +
+          encodeURIComponent(config.poolName)
+        "
+        >Pool 观测 ↗</a
       >
     </header>
     <p v-if="pool" class="llm-foot">

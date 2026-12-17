@@ -58,6 +58,11 @@ class DeploymentConfigurationTest {
             assertThat(config.channelId()).isEqualTo("project-rpc-llm-inference");
         });
         String prefix = "xa.mass.scenarios.llm.";
+        runner.run(ctx -> assertThat(ctx.getBean(ChatConfiguration.Settings.class).memberCreationEnabled()).isFalse());
+        runner.withPropertyValues(prefix + "member-creation-enabled=true")
+                .run(ctx -> assertThat(ctx.getBean(ChatConfiguration.Settings.class).memberCreationEnabled()).isTrue());
+        runner.withPropertyValues(prefix + "member-creation-enabled=maybe")
+                .run(ctx -> assertThat(ctx).hasFailed());
         runner.withPropertyValues(prefix + "usage-enabled=false").run(ctx ->
                 assertThat(ctx.getBean(com.xa.mass.shortsse.ChatResources.class).usageEnabled()).isFalse());
         runner.withPropertyValues(prefix + "usage-enabled=maybe").run(ctx -> assertThat(ctx).hasFailed());

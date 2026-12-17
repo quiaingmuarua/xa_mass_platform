@@ -1,35 +1,13 @@
 <script setup lang="ts">
-import { computed, inject } from "vue";
-import { useRouter } from "vue-router";
 import { ElDropdown, ElDropdownMenu, ElDropdownItem } from "element-plus";
 import "element-plus/es/components/dropdown/style/css";
 import { ArrowDown, Check } from "@element-plus/icons-vue";
-import { canUseConsole, consoleHome, projectEntrypoints } from "@/access-policy";
-import { consoleIdentity } from "@/console-identity";
-import { lastPlatformPage, routeAllowed } from "@/router/access";
-import { chatSessionKey } from "@/llm/chat/session";
-
-const props = defineProps<{ llm?: boolean }>();
-const router = useRouter();
-const chat = inject(chatSessionKey, undefined);
-const last = inject(lastPlatformPage, undefined);
-const user = consoleIdentity.requireCurrent();
-const target = computed(() => {
-  if (!props.llm)
-    return canUseConsole(user, "chat.use") && chat?.availability.value === "enabled"
-      ? "/llm"
-      : "";
-  if (last?.value && routeAllowed(user, router.resolve(last.value))) return last.value;
-  const home = consoleHome(user);
-  if (home !== "/llm" && home !== "/llm/") return home;
-  if (canUseConsole(user, "runtime.view")) return "/runtime/workers";
-  const other = projectEntrypoints.find(
-    (e) => e.path !== "/llm" && canUseConsole(user, e.permission)
-  );
-  if (other) return other.path;
-  if (canUseConsole(user, "users.manage")) return "/?view=users";
-  return canUseConsole(user, "credits.view") ? "/?view=credits" : "";
-});
+const props = defineProps<{ llm?: boolean; target?: string }>();
+const emit = defineEmits<{ switch: [] }>();
+function openApp(target?: string) {
+  if (props.llm) emit("switch");
+  else if (target) window.location.assign(target);
+}
 </script>
 
 <template>
@@ -38,7 +16,7 @@ const target = computed(() => {
       v-if="target"
       trigger="click"
       placement="bottom-start"
-      @command="router.push(target)"
+      @command="openApp(target)"
     >
       <button class="brand-toggle" aria-label="切换应用">
         <img :src="'/logo.svg'" width="32" height="32" alt="" />

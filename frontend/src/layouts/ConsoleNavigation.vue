@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, inject } from "vue";
+import { computed } from "vue";
 import { useRoute } from "vue-router";
 import {
   Collection,
@@ -11,7 +11,6 @@ import {
   Tickets,
   User
 } from "@element-plus/icons-vue";
-import { chatSessionKey } from "@/llm/chat/session";
 import { useMessageAvailability } from "@/message-campaigns/availability";
 import { useBatchChecks } from "@/batch-checks/context";
 import { consoleIdentity } from "@/console-identity";
@@ -20,7 +19,7 @@ const allowed = (permission: Permission) =>
   canUseConsole(consoleIdentity.current.value, permission);
 const emit = defineEmits<{ navigate: [] }>();
 const route = useRoute();
-const chat = inject(chatSessionKey, undefined);
+defineProps<{ llm: boolean }>();
 const messages = useMessageAvailability();
 const batchChecks = useBatchChecks();
 const batchChecksEnabled = computed(() => batchChecks.state.value.status === "enabled");
@@ -58,7 +57,7 @@ const messagesEnabled = computed(() =>
     </template>
     <template
       v-if="
-        (allowed('chat.use') && chat?.availability.value === 'enabled') ||
+        llm ||
         (allowed('messages.use') && messagesEnabled) ||
         (allowed('batch-checks.tasks') && batchChecksEnabled)
       "
@@ -66,13 +65,9 @@ const messagesEnabled = computed(() =>
       <span class="runtime-navigation__eyebrow runtime-navigation__eyebrow--section"
         >SCENARIOS</span
       >
-      <router-link
-        v-if="allowed('chat.use') && chat?.availability.value === 'enabled'"
-        class="runtime-navigation__link"
-        to="/llm"
+      <a v-if="llm" href="/llm/" class="runtime-navigation__link"
+        ><el-icon><Cpu /></el-icon><span>XA LLM</span></a
       >
-        <el-icon><Cpu /></el-icon><span>XA LLM</span>
-      </router-link>
       <router-link
         v-if="allowed('messages.use') && messagesEnabled"
         class="runtime-navigation__link"
@@ -139,14 +134,6 @@ const messagesEnabled = computed(() =>
       </router-link>
     </template>
   </nav>
-  <div
-    v-if="allowed('chat.use') && chat?.availability.value === 'unavailable'"
-    class="runtime-sidebar__note"
-    role="status"
-  >
-    <p>XA LLM 可用性未确认</p>
-    <el-button size="small" @click="chat.load(true)">重试 XA LLM 可用性</el-button>
-  </div>
   <div
     v-if="allowed('messages.use') && messages.state.value.status === 'unavailable'"
     class="runtime-sidebar__note"

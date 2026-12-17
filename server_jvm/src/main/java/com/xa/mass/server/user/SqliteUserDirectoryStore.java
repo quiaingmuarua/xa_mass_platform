@@ -40,7 +40,15 @@ class SqliteUserDirectoryStore implements UserDirectoryStore {
     @Override
     public UserDirectory.Seed load(UnaryOperator<UserDirectory.Seed> validateSeed) throws IOException {
         if (!isEmpty()) {
-            UserDirectory.Seed loaded = validateSeed.apply(loadAll());
+            var original = loadAll();
+            UserDirectory.Seed loaded = validateSeed.apply(original);
+            if (!original.roles().equals(loaded.roles())) {
+                run("add fixed LLM roles", () -> database.inTransaction(connection -> {
+                    int start = original.roles().size();
+                    insertRoles(connection, loaded.roles().subList(start, loaded.roles().size()), start);
+                    return null;
+                }));
+            }
             LOG.log(System.Logger.Level.INFO, "Loaded user directory from control-plane SQLite ({0} users)",
                     loaded.users().size());
             return loaded;
@@ -127,6 +135,25 @@ class SqliteUserDirectoryStore implements UserDirectoryStore {
         }));
     }
 
+    private void insertRoles(java.sql.Connection connection, List<UserDirectory.Role> roles, int ordinal)
+            throws SQLException {
+        try (var insertRole = connection.prepareStatement("""
+                INSERT INTO cp_roles(role_id, ordinal, label, permissions_json, task_scope, project_scope, home)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """)) {
+            for (var role : roles) {
+                insertRole.setString(1, role.id());
+                insertRole.setInt(2, ordinal++);
+                insertRole.setString(3, role.label());
+                insertRole.setString(4, mapper.writeValueAsString(role.permissions()));
+                insertRole.setString(5, role.taskScope());
+                insertRole.setString(6, role.projectScope());
+                insertRole.setString(7, role.home());
+                insertRole.executeUpdate();
+            }
+        }
+    }
+
     void bootstrap(UserDirectory.Seed seed) throws IOException {
         Objects.requireNonNull(seed, "seed");
         run("bootstrap control-plane user directory", () -> database.inTransaction(connection -> {
@@ -138,22 +165,7 @@ class SqliteUserDirectoryStore implements UserDirectoryStore {
                     throw new SQLException("Control-plane user directory is already populated");
                 }
             }
-            try (var insertRole = connection.prepareStatement("""
-                    INSERT INTO cp_roles(role_id, ordinal, label, permissions_json, task_scope, project_scope, home)
-                    VALUES (?, ?, ?, ?, ?, ?, ?)
-                    """)) {
-                int ordinal = 0;
-                for (var role : seed.roles()) {
-                    insertRole.setString(1, role.id());
-                    insertRole.setInt(2, ordinal++);
-                    insertRole.setString(3, role.label());
-                    insertRole.setString(4, mapper.writeValueAsString(role.permissions()));
-                    insertRole.setString(5, role.taskScope());
-                    insertRole.setString(6, role.projectScope());
-                    insertRole.setString(7, role.home());
-                    insertRole.executeUpdate();
-                }
-            }
+            insertRoles(connection, seed.roles(), 0);
             try (var insertUser = connection.prepareStatement("""
                     INSERT INTO cp_users(user_id, ordinal, display_name, role_id, access_key_sha256, worker_provider)
                     VALUES (?, ?, ?, ?, ?, ?)

@@ -237,6 +237,10 @@ def standard_runtime(args, work, markers, proof, runtime):
                          "--xa.mass.scenarios.llm.max-inflight-input-bytes=33554432"])
     release422 = identity.get("version") == "4.22.0"
     models = getattr(args, "model_targets", None)
+    if getattr(args, "members_fixture", False):
+        settings.extend(["--xa.mass.scenarios.llm.member-creation-enabled=true",
+                         "--xa.mass.scenarios.llm.models[2].allowed-user-ids[0]=root1",
+                         "--xa.mass.scenarios.llm.models[2].allowed-user-ids[1]=reserved"])
     reference = [("qwen3-0.6b", 2), ("qwen3-1.7b", 1)]
     if models is None and getattr(args, "messages_fixture", False):
         from messages_proof import FIXTURE_MODEL as remote
@@ -311,10 +315,16 @@ def standard_runtime(args, work, markers, proof, runtime):
                     run.wait_for(run.ready, 90, "consumer readiness")
                     proof["stage"] = "zero-supply"
                     index = (root / "frontend/dist/index.html").read_bytes()
+                    site = root / "frontend/dist/llm/index.html"
+                    llm = site.read_bytes() if site.exists() else index
+                    if site.exists():
+                        require(llm != index and b"XA LLM" in llm, "Missing independent entry")
+                    deep = ("/llm/login", "/llm/playground", "/llm/guide", "/llm/members", "/llm/providers",
+                            "/llm/usage", "/llm/configuration", "/llm/scheduling") if site.exists() else ()
                     for path in ("/llm", "/llm/", "/llm?view=configuration", "/llm?view=scheduling",
-                                 "/llm?view=chat", "/chat", "/chat/"):
+                                 "/llm?view=chat", "/chat", "/chat/", *deep):
                         status, page, _ = gate.request("localhost", "GET", path)
-                        require(status == 200 and page == index, "Missing packaged XA LLM page")
+                        require(status == 200 and page == llm, "Missing packaged XA LLM page")
                     require(gate.request("localhost", "GET", "/llm/unknown")[0] == 404
                             and gate.request("127.0.0.1", "GET", "/llm")[0] == 404,
                             "Unexpected XA LLM page exposure")

@@ -1,14 +1,13 @@
 import type { RouteLocationNormalized, Router } from "vue-router";
-import type { InjectionKey, Ref } from "vue";
 
 import {
   canUseConsole,
   consoleHome,
+  llmOnly,
   type Permission,
   type ProjectAccessSubject
 } from "@/access-policy";
 import { consoleIdentity } from "@/console-identity";
-export const lastPlatformPage: InjectionKey<Ref<string>> = Symbol("platform-page");
 
 declare module "vue-router" {
   interface RouteMeta {
@@ -59,6 +58,13 @@ export function installConsoleAccess(router: Router) {
   router.beforeEach(async (to) => {
     await consoleIdentity.load();
     const user = consoleIdentity.current.value;
+    if (user && (llmOnly(user.role) || to.path === "/llm" || to.path === "/llm/")) {
+      if (canUseConsole(user, "chat.use")) {
+        window.location.replace("/llm/");
+        return false;
+      }
+      if (to.path.startsWith("/llm")) return consoleHome(user);
+    }
     if (isPublicRoute(to))
       return to.name === "login" && user
         ? loginDestination(router, to.query.redirect)

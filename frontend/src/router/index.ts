@@ -63,17 +63,6 @@ export const consoleRoutes: RouteRecordRaw[] = [
           permission: "reference.view"
         }
       },
-      {
-        path: "chat",
-        redirect: { path: "/llm", query: { view: "chat" } },
-        meta: { permission: "chat.use" }
-      },
-      {
-        path: "llm",
-        name: "llm",
-        component: () => import("@/llm/LlmWorkspace.vue"),
-        meta: { title: "XA LLM", permission: "chat.use" }
-      },
       ...["messages", "messages/tasks/:taskId"].map((path) => ({
         path,
         component: messagesPage,
@@ -131,6 +120,6 @@ export const router = createRouter({
 });
 installConsoleAccess(router);
 router.afterEach((to, _from, failure) => {
-  if (failure || to.name === "llm") return;
+  if (failure) return;
   document.title = `${String(to.meta.title ?? "页面未找到")} · XA Mass`;
 });

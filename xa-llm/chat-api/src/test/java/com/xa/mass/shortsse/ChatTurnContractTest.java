@@ -116,7 +116,7 @@ class ChatTurnContractTest {
                 new ChatResources.Declaration("local", null, false, null));
         var resources = ChatResources.declare("local", models, 32, 64, 60000);
         var channel = new ChatChannel(null, new ChatScenarioConfiguration(resources).chatProject(), resources, false);
-        var controller = new ModelController(channel);
+        var controller = new ModelController(channel, org.mockito.Mockito.mock(com.xa.mass.server.user.UserDirectory.class));
         var owner = caller("owner", List.of("chat.use"), List.of("chat"));
         assertThat(controller.catalog(owner).models()).containsExactly("remote", "local");
         assertThat(controller.catalog(owner).defaultModel()).isEqualTo("local");
@@ -140,7 +140,7 @@ class ChatTurnContractTest {
                 new ChatResources.Declaration("coding", null, true, List.of("coding-client")));
         var resources = ChatResources.declare("real", declarations, 32, 64, 60000);
         var channel = new ChatChannel(null, new ChatScenarioConfiguration(resources).chatProject(), resources, false);
-        var catalog = new ModelController(channel);
+        var catalog = new ModelController(channel, org.mockito.Mockito.mock(com.xa.mass.server.user.UserDirectory.class));
         var user = caller("1000", List.of("chat.use"), List.of("chat"));
         var request = new org.springframework.mock.web.MockHttpServletRequest();
         var response = new org.springframework.mock.web.MockHttpServletResponse();
@@ -215,7 +215,7 @@ class ChatTurnContractTest {
                 new ChatResources.Declaration("coding", List.of("1000"), true, List.of("code-alias")));
         var resources = ChatResources.declare("public", declarations, 32, 64, 60000);
         var channel = new ChatChannel(null, new ChatScenarioConfiguration(resources).chatProject(), resources, false);
-        var catalog = new ModelController(channel);
+        var catalog = new ModelController(channel, org.mockito.Mockito.mock(com.xa.mass.server.user.UserDirectory.class));
         var owner = caller("1000", List.of("chat.use", "runtime.view"), List.of("chat"));
         var other = com.xa.mass.server.task.access.TaskCaller.fromDirectory(
                 new com.xa.mass.server.user.UserDirectory.User("accept4", "Test", "admin", List.of()),

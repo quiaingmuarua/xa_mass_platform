@@ -1,0 +1,410 @@
+<script setup lang="ts">
+import { onBeforeUnmount, ref, shallowRef } from "vue";
+import {
+  Check,
+  View,
+  Hide,
+  User,
+  UserFilled,
+  Key,
+  CopyDocument
+} from "@element-plus/icons-vue";
+import { callerHeaders, TaskApiError } from "@/task-caller";
+import { isAccessKey } from "@/access-session";
+import { captureTaskCaller, expireLogin, previewMode } from "../identity";
+import { previewCreate } from "../preview";
+import CopyValue from "../resources/CopyValue.vue";
+const props = defineProps<{ base: string }>();
+const address = location.origin + "/llm/";
+const id = ref(""),
+  name = ref(""),
+  busy = ref(false),
+  visible = ref(false),
+  error = ref(""),
+  copied = ref("");
+const issued = shallowRef<{ userId: string; displayName: string; accessKey: string }>();
+const lifetime = new AbortController();
+const unknown = "创建结果未确认。请联系平台管理员核对账号，避免重复开通。";
+const uncertain = ref(false);
+async function create() {
+  if (busy.value || issued.value || uncertain.value) return;
+  const userId = id.value,
+    displayName = name.value.trim();
+  if (
+    !/^[1-9a-z][a-z0-9]{3,8}$/.test(userId) ||
+    !displayName ||
+    displayName.length > 80
+  ) {
+    error.value = "请检查用户 ID 和显示名称";
+    return;
+  }
+  busy.value = true;
+  error.value = "";
+  try {
+    const caller = captureTaskCaller();
+    if (import.meta.env.DEV && previewMode) {
+      issued.value = await previewCreate(userId, displayName);
+      return;
+    }
+    const response = await fetch(props.base + "/members", {
+      method: "POST",
+      headers: { ...callerHeaders(caller), "Content-Type": "application/json" },
+      body: JSON.stringify({ userId, displayName }),
+      redirect: "error",
+      cache: "no-store",
+      signal: AbortSignal.any([lifetime.signal, AbortSignal.timeout(15000)])
+    });
+    if (response.status === 401) expireLogin(caller.accessKey);
+    if (response.status !== 201) throw new TaskApiError(response.status, "");
+    const result = await response.json();
+    if (
+      !lifetime.signal.aborted &&
+      result.userId === userId &&
+      result.displayName === displayName &&
+      typeof result.accessKey === "string" &&
+      isAccessKey(result.accessKey)
+    )
+      issued.value = result;
+    else throw new Error(unknown);
+  } catch (e) {
+    const status = e instanceof TaskApiError ? e.status : 0;
+    const failures: Record<number, string> = {
+      400: "请检查用户 ID 和显示名称。",
+      401: "登录已失效。",
+      403: "当前身份没有成员开通权限。",
+      404: "当前实例未启用成员开通。",
+      409: "该 ID 不可用于开通，或用户目录无法写入。请核对后再试。"
+    };
+    error.value = failures[status] ?? unknown;
+    uncertain.value = !failures[status];
+  } finally {
+    busy.value = false;
+  }
+}
+async function copy() {
+  if (!issued.value) return;
+  try {
+    await navigator.clipboard.writeText(issued.value.accessKey);
+    copied.value = "已复制";
+  } catch {
+    copied.value = "请显示后手动复制";
+  }
+}
+function clear() {
+  issued.value = undefined;
+  visible.value = false;
+  id.value = name.value = error.value = copied.value = "";
+}
+function leave() {
+  lifetime.abort();
+  clear();
+}
+window.addEventListener("pagehide", leave);
+onBeforeUnmount(() => {
+  window.removeEventListener("pagehide", leave);
+  leave();
+});
+</script>
+<template>
+  <section class="members">
+    <header class="llm-heading">
+      <div>
+        <h2>{{ issued ? "成员已创建" : "创建个人访问账号" }}</h2>
+        <p class="llm-muted">
+          {{
+            issued
+              ? "请通过可信渠道将以下信息交付给本人。"
+              : "为团队开发者开通 XA LLM，仅授予模型使用权限。"
+          }}
+        </p>
+      </div>
+    </header>
+    <div class="llm-panel">
+      <template v-if="issued">
+        <div class="member-title">
+          <span><Check /></span>
+          <div>
+            <b>{{ issued.displayName }}</b
+            ><small>{{ issued.userId }}</small>
+          </div>
+        </div>
+        <div
+          v-for="[label, value] in [
+            ['登录地址', address],
+            ['API Base URL', base]
+          ]"
+          :key="label"
+          class="delivery"
+        >
+          <strong>{{ label }}</strong>
+          <div class="line">
+            <code>{{ value }}</code
+            ><CopyValue :label="label" :value="value" />
+          </div>
+        </div>
+        <div class="delivery">
+          <strong>Access Key</strong>
+          <div class="line">
+            <code>{{
+              visible ? issued.accessKey : "xak_•••••••••••••••••••••••"
+            }}</code>
+            <button
+              type="button"
+              :aria-label="visible ? '隐藏密钥' : '显示密钥'"
+              @click="visible = !visible"
+            >
+              <Hide v-if="visible" /><View v-else />
+            </button>
+            <button type="button" aria-label="复制密钥" @click="copy">
+              <CopyDocument />
+            </button>
+          </div>
+          <small aria-live="polite">{{ copied }}</small>
+        </div>
+        <div class="warn">
+          <Key />初始密钥仅展示一次。离开或刷新后无法再次查看，遗失请联系平台管理员。
+        </div>
+        <footer>
+          <button class="llm-button primary" @click="clear">已完成交付</button>
+        </footer>
+      </template>
+      <form v-else @submit.prevent="create">
+        <div class="form-content">
+          <div class="inputs">
+            <label
+              >用户 ID<input
+                v-model="id"
+                placeholder="alice01"
+                required
+                pattern="[1-9a-z][0-9a-z]{3,8}"
+                autocomplete="off"
+                :disabled="busy || uncertain"
+            /></label>
+            <small>4～9 位小写字母或数字，首位不能为 0。创建后不可修改。</small>
+            <label
+              >显示名称<input
+                v-model="name"
+                placeholder="Alice"
+                required
+                maxlength="80"
+                autocomplete="off"
+                :disabled="busy || uncertain"
+            /></label>
+            <small>用于标识成员，最长 80 个字符。</small>
+          </div>
+          <aside>
+            <strong><UserFilled />普通成员</strong>
+            <ul>
+              <li
+                v-for="permission in [
+                  '使用已授权的模型',
+                  '访问 Playground',
+                  '查看本人调用及用量'
+                ]"
+                :key="permission"
+              >
+                <Check />{{ permission }}
+              </li>
+            </ul>
+            <p>模型范围由部署配置决定。成员无法管理账号或查看其他人的用量。</p>
+          </aside>
+        </div>
+        <p v-if="error" role="alert">{{ error }}</p>
+        <footer>
+          <small><Key />成功后仅展示一次密钥</small
+          ><button
+            class="llm-button primary"
+            :disabled="busy || uncertain || !id || !name.trim()"
+          >
+            <User />{{ busy ? "正在创建…" : "创建成员" }}
+          </button>
+        </footer>
+      </form>
+    </div>
+  </section>
+</template>
+<style scoped>
+.members {
+  max-width: 910px;
+  width: 100%;
+  --pad: clamp(18px, 2.3vw, 30px);
+}
+.members .llm-heading {
+  padding: 2px 0 16px;
+}
+.members .llm-heading h2 {
+  font-size: 19px;
+}
+.members p {
+  margin: 7px 0 0;
+  line-height: 1.7;
+}
+.form-content {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(236px, 1fr);
+  gap: var(--pad);
+  padding: var(--pad);
+}
+input {
+  display: block;
+  width: 100%;
+  font: inherit;
+  font-weight: 400;
+  margin-top: 10px;
+  background: var(--rv-surface-raised);
+  color: var(--rv-text);
+  border: 1px solid var(--rv-border-strong);
+  border-radius: 8px;
+  height: 41px;
+  padding: 0 12px;
+}
+input:focus {
+  outline: 3px solid var(--rv-primary-soft);
+  border-color: var(--rv-primary);
+}
+label,
+strong {
+  font-weight: 600;
+}
+.inputs label {
+  display: block;
+}
+.inputs small,
+.member-title small {
+  display: block;
+  margin-top: 6px;
+  line-height: 1.6;
+}
+.inputs label + small + label {
+  margin-top: 23px;
+}
+aside {
+  background: var(--rv-bg);
+  border-radius: 10px;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+aside strong,
+li,
+.warn,
+footer small,
+.line,
+.line button,
+.member-title,
+footer {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+}
+svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+aside strong svg {
+  color: var(--rv-primary);
+}
+ul {
+  display: grid;
+  padding: 0;
+  gap: 12px;
+  margin: 20px 0;
+}
+li svg {
+  color: var(--rv-success);
+}
+aside p {
+  border-top: 1px solid var(--rv-border);
+  padding-top: 12px;
+  font-size: 13px;
+  color: var(--rv-text-secondary);
+}
+footer {
+  justify-content: flex-end;
+  padding: 18px var(--pad);
+  border-top: 1px solid var(--rv-border);
+  flex-wrap: wrap;
+}
+footer small {
+  margin-right: auto;
+}
+.members footer .primary {
+  background: var(--rv-primary);
+  border-color: var(--rv-primary);
+  color: white;
+  min-height: 38px;
+  padding: 0 18px;
+}
+.members footer .primary:hover {
+  color: white;
+  filter: brightness(0.93);
+}
+.members footer .primary:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+[role="alert"] {
+  color: var(--el-color-danger);
+  padding: 0 var(--pad) 15px;
+}
+.member-title {
+  margin: var(--pad);
+  font-size: 18px;
+  gap: 15px;
+  overflow-wrap: anywhere;
+}
+.member-title span {
+  display: grid;
+  place-items: center;
+  background: var(--rv-success-soft);
+  color: var(--rv-success);
+  border-radius: 50%;
+  width: 42px;
+  height: 42px;
+  flex: none;
+}
+.member-title svg {
+  width: 24px;
+  height: 24px;
+}
+.delivery,
+.warn {
+  margin: 20px var(--pad);
+}
+.line {
+  margin-top: 8px;
+  padding: 11px 14px;
+  border-radius: 7px;
+  background: var(--rv-bg);
+}
+.line code {
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  flex: 1;
+}
+.line button {
+  flex: none;
+  border: none;
+  color: var(--rv-text-secondary);
+  background: transparent;
+  cursor: pointer;
+}
+.warn {
+  background: var(--rv-warning-soft);
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--rv-text);
+  padding: 12px;
+  border-radius: 8px;
+}
+.warn svg {
+  color: var(--rv-warning);
+}
+@media (max-width: 735px) {
+  .form-content {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+</style>

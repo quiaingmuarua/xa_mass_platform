@@ -4,7 +4,6 @@ import { Lock } from "@element-plus/icons-vue";
 import type { ChatCatalog } from "../chat/source";
 import {
   alignment,
-  bindingsRoute,
   targetText,
   type Configuration,
   type Observation
@@ -86,8 +85,12 @@ const dimensions = computed(
   <section class="llm-panel">
     <header class="llm-section">
       <h2>平台绑定核对</h2>
-      <router-link :to="bindingsRoute(config.workerGroupId)"
-        >查看资源绑定 ↗</router-link
+      <a
+        :href="
+          '/runtime/workers?view=bindings&group=' +
+          encodeURIComponent(config.workerGroupId)
+        "
+        >查看资源绑定 ↗</a
       >
     </header>
     <div v-for="check in checks" :key="check.label" class="llm-check">

@@ -5,7 +5,7 @@ import {
   withAccessKey,
   type TaskCaller
 } from "./task-caller";
-import { canUseConsole, installRoles } from "./access-policy";
+import { canUseConsole, installRoles, llmOnly } from "./access-policy";
 import { isAccessKey, setSessionAccessKey } from "./access-session";
 import {
   developmentUsers,
@@ -20,7 +20,8 @@ import {
 } from "./user-directory-source";
 
 /** Session-scoped access key of this tab; userIds and roles are never trusted from storage. */
-export const accessKeyStorageKey = "xa-mass.console-access-key";
+import { accessKeyStorageKey } from "./access-session";
+export { accessKeyStorageKey };
 type IdentityStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
 export function createConsoleIdentity(
@@ -67,7 +68,9 @@ export function createConsoleIdentity(
    */
   async function admit(key: string, observed: number, replaceLogin: boolean) {
     const admitted = await source.authenticate(key);
-    const snapshot = await source.load(key);
+    const snapshot = llmOnly(admitted.role.id)
+      ? { roles: [admitted.role], users: [admitted.user] }
+      : await source.load(key);
     if (observed !== epoch) return false;
     applyDirectory(snapshot);
     remember(key);

@@ -20,6 +20,10 @@ public class ChatApiExportConfiguration {
     }
 
     @Bean ModelController modelDocumentation() {
-        return new ModelController(mock(ChatChannel.class));
+        return new ModelController(mock(ChatChannel.class), mock(com.xa.mass.server.user.UserDirectory.class));
+    }
+
+    @Bean MemberController memberDocumentation(ObjectMapper mapper) {
+        return new MemberController(mock(com.xa.mass.server.user.UserDirectory.class), mapper);
     }
 }

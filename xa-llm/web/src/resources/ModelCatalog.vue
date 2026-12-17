@@ -57,9 +57,7 @@ const visible = computed(() => {
         ><CopyValue label="Base URL" :value="base" />
       </div>
     </div>
-    <router-link :to="{ path: '/llm', query: { view: 'guide' } }"
-      >接入指南<ArrowRight
-    /></router-link>
+    <router-link to="/llm/guide">接入指南<ArrowRight /></router-link>
   </section>
   <section class="catalog" aria-label="模型目录">
     <div class="toolbar">
@@ -136,8 +134,7 @@ const visible = computed(() => {
                 >
                   <VideoPlay />使用
                 </button>
-                <router-link
-                  :to="{ path: '/llm', query: { view: 'guide', model: model.id } }"
+                <router-link :to="{ path: '/llm/guide', query: { model: model.id } }"
                   ><Reading />接入</router-link
                 >
               </template>

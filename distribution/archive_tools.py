@@ -281,6 +281,11 @@ def verify_runtime(archive: Path, version: str) -> None:
             runtime.read(f"{root}/frontend/dist/reference/openapi.json")
         )
         _runtime_require(openapi.get("openapi") == "3.1.0", "OpenAPI version mismatch")
+        if "/api/v1/llm/members" in openapi.get("paths", {}):
+            site = f"{root}/frontend/dist/llm/index.html"
+            _runtime_require(site in names and b"XA LLM" in runtime.read(site)
+                             and runtime.read(site) != runtime.read(f"{root}/frontend/dist/index.html"),
+                             "Missing separate XA LLM site")
         _runtime_require(
             "servers" not in openapi,
             "OpenAPI snapshot contains a runtime URL",
@@ -625,6 +630,8 @@ def verify_preview(archive, frontend):
         actual.pop(dictionary)
         if "index.html" not in expected or actual != expected:
             raise ValueError("Preview does not contain the current unified frontend")
+        if not actual.get("llm/index.html") or actual["llm/index.html"] == actual["index.html"]:
+            raise ValueError("Preview requires the independent XA LLM entry")
         for component in ("MessagePage-", "LlmWorkspace-"):
             if not any(name.startswith("static/js/" + component) for name in actual):
                 raise ValueError("Missing lazy product page")

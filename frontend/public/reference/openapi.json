@@ -135,6 +135,9 @@
             },
             "type" : "object"
           },
+          "canCreateMembers" : {
+            "type" : "boolean"
+          },
           "defaultModel" : {
             "type" : "string"
           },
@@ -257,6 +260,20 @@
               "$ref" : "#/components/schemas/ProjectTargetedBindingInput"
             },
             "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
+      "CreatedMember" : {
+        "properties" : {
+          "accessKey" : {
+            "type" : "string"
+          },
+          "displayName" : {
+            "type" : "string"
+          },
+          "userId" : {
+            "type" : "string"
           }
         },
         "type" : "object"
@@ -739,6 +756,21 @@
             "type" : "object"
           }
         },
+        "type" : "object"
+      },
+      "NewMember" : {
+        "additionalProperties" : false,
+        "properties" : {
+          "displayName" : {
+            "maxLength" : 80,
+            "type" : "string"
+          },
+          "userId" : {
+            "pattern" : "^[1-9a-z][0-9a-z]{3,8}$",
+            "type" : "string"
+          }
+        },
+        "required" : [ "displayName", "userId" ],
         "type" : "object"
       },
       "PageTaskHistoryEntry" : {
@@ -1840,7 +1872,7 @@
           },
           "role" : {
             "minLength" : 1,
-            "pattern" : "admin|operator",
+            "pattern" : "admin|operator|llm-admin|llm-member",
             "type" : "string"
           },
           "workerProvider" : {
@@ -2050,7 +2082,7 @@
           },
           "role" : {
             "minLength" : 1,
-            "pattern" : "admin|operator",
+            "pattern" : "admin|operator|llm-admin|llm-member",
             "type" : "string"
           },
           "userId" : {
@@ -3053,6 +3085,99 @@
           "accessKey" : [ ]
         } ],
         "summary" : "Inspect the active XA LLM resource declaration",
+        "tags" : [ "Tasks" ]
+      }
+    },
+    "/api/v1/llm/members" : {
+      "post" : {
+        "description" : "Requires enabled member creation, chat.use, chat access and either llm-admin or a platform administrator with users.manage. Never retry automatically.",
+        "operationId" : "create_3",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/NewMember"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "201" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CreatedMember"
+                }
+              }
+            },
+            "description" : "Created. The key is shown only in this response."
+          },
+          "400" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Invalid request"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          },
+          "404" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/CreatedMember"
+                }
+              }
+            },
+            "description" : "Member creation disabled"
+          },
+          "409" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Unavailable ID or directory conflict"
+          },
+          "503" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "User storage unavailable"
+          }
+        },
+        "security" : [ {
+          "accessKey" : [ ]
+        } ],
+        "summary" : "Create a chat-only member and return its initial key once",
         "tags" : [ "Tasks" ]
       }
     },

@@ -1,5 +1,6 @@
 package com.xa.mass.serverboot;
 
+import com.xa.mass.server.user.UserDirectory;
 import com.xa.mass.shortsse.ChatScenarioConfiguration;
 import com.xa.mass.shortsse.ChatResources;
 import org.springframework.boot.context.properties.ConfigurationProperties;
@@ -24,7 +25,15 @@ public class ChatConfiguration {
                     @DefaultValue("262144") int maxRequestBytes,
                     @DefaultValue("16777216") int maxInflightInputBytes,
                     @DefaultValue(ChatResources.DEFAULT_CHANNEL) String channelId,
-                    @DefaultValue("true") boolean usageEnabled) {}
+                    @DefaultValue("true") boolean usageEnabled,
+                    @DefaultValue("false") boolean memberCreationEnabled) {}
+
+    @Bean UserDirectory.LlmMembers llmMembers(Settings settings, ChatResources resources) {
+        var reserved = resources.models().stream().map(ChatResources.Model::allowedUserIds)
+                .filter(java.util.Objects::nonNull).flatMap(java.util.Collection::stream)
+                .collect(java.util.stream.Collectors.toUnmodifiableSet());
+        return new UserDirectory.LlmMembers(settings.memberCreationEnabled(), reserved);
+    }
 
     @Bean ChatResources llmResources(Settings settings, KernelPacerProperties pacer) {
         var lease = pacer.executionLeaseByGroup().getOrDefault("chat-workers", Duration.ofSeconds(5));

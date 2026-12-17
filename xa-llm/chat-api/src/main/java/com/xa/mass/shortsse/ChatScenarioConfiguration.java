@@ -1,6 +1,7 @@
 package com.xa.mass.shortsse;
 
 import com.xa.mass.server.project.ProjectDefinition;
+import com.xa.mass.server.user.UserDirectory;
 import com.xa.mass.server.project.ProjectWorkerRequirements;
 import com.xa.mass.server.task.call.TaskRpcCallService;
 import com.xa.mass.server.task.call.TaskRpcPreparationService;
@@ -64,8 +65,12 @@ public class ChatScenarioConfiguration {
         return true;
     }
 
-    @Bean ModelController modelController(ChatChannel channel) {
-        return new ModelController(channel);
+    @Bean ModelController modelController(ChatChannel channel, UserDirectory directory) {
+        return new ModelController(channel, directory);
+    }
+
+    @Bean MemberController memberController(UserDirectory directory, ObjectMapper mapper) {
+        return new MemberController(directory, mapper);
     }
 
     @Bean MessagesController messagesController(ChatChannel channel, ShortSseService streams, ObjectMapper mapper) {

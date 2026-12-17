@@ -15,6 +15,10 @@ class OpenApiSnapshotTest {
         String generated = OpenApiSnapshotExporter.snapshot();
         JsonNode paths = JsonMapper.builder().build().readTree(generated).path("paths");
         var catalog = paths.path("/api/v1/llm/catalog").path("get");
+        var members = paths.path("/api/v1/llm/members").path("post");
+        assertThat(members.path("responses").propertyNames()).contains("201","400","401","403","404","409","503");
+        assertThat(members.at("/requestBody/content/application~1json/schema/$ref").asText())
+                .isEqualTo("#/components/schemas/NewMember");
         var discovery = paths.path("/api/v1/llm/v1/models").path("get");
         assertThat(discovery.path("responses").propertyNames()).containsExactlyInAnyOrder("200", "400", "401", "403");
         assertThat(discovery.at("/responses/200/content/*~1*/schema/$ref").asText())

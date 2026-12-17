@@ -182,9 +182,6 @@ export function targetText(model: Model) {
       .join(" · ") || "任意属性"
   );
 }
-export function bindingsRoute(group: string) {
-  return { path: "/runtime/workers", query: { view: "bindings", group } };
-}
 function parseModels(value: unknown): string[] {
   if (typeof value !== "string") return [];
   try {

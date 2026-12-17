@@ -2,6 +2,7 @@
  * The current tab's access key. `console-identity` owns login, logout and sessionStorage; this module only
  * hands the key to requests. The key is never logged, rendered or put in URLs.
  */
+export const accessKeyStorageKey = "xa-mass.console-access-key";
 const accessKeyPattern = /^xak_[A-Za-z0-9_-]{8,128}$/;
 let current: string | null = null;
 

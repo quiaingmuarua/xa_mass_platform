@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { type RoleDefinition, type Permission, isRole } from "@/access-policy";
+import { type RoleDefinition, type Permission, isRole, roleIds } from "@/access-policy";
 import { bearerHeaders, isAccessKey } from "@/access-session";
 import {
   developmentAccessKey,
@@ -45,6 +45,7 @@ const permission = z.enum([
   "runtime.view",
   "messages.use",
   "chat.use",
+  "chat.members.create",
   "batch-checks.tasks",
   "batch-checks.configuration",
   "batch-checks.diagnostics",
@@ -53,7 +54,7 @@ const permission = z.enum([
 ]);
 const role = z
   .object({
-    id: z.enum(["admin", "operator"]),
+    id: z.enum(roleIds),
     label: z.string().min(1),
     permissions: z.array(permission),
     taskScope: z.enum(["all", "own"]),
@@ -75,7 +76,7 @@ const user = z
   .object({
     userId,
     displayName: z.string().min(1).max(80),
-    role: z.enum(["admin", "operator"]),
+    role: z.enum(roleIds),
     projectIds: z.array(z.string().min(1)).max(100),
     workerProvider: z.boolean().default(false),
     hasAccessKey: z.boolean()
@@ -134,8 +135,14 @@ export class ApiUserDirectorySource implements UserDirectorySource {
       this.request("roles", { headers }),
       this.request("users", { headers })
     ]);
-    const definitions = z.array(role).length(2).parse(roles);
-    if (new Set(definitions.map((entry) => entry.id)).size !== 2)
+    const definitions = z.array(role).parse(roles);
+    const ids = new Set(definitions.map((entry) => entry.id));
+    if (
+      ids.size !== definitions.length ||
+      !ids.has("admin") ||
+      !ids.has("operator") ||
+      (ids.size !== 2 && ids.size !== 4)
+    )
       throw new Error("角色目录不完整");
     const entries = z.array(user).parse(users);
     if (new Set(entries.map((entry) => entry.userId)).size !== entries.length)

@@ -5,7 +5,7 @@ import { ElDialog, ElDrawer, ElMessageBox } from "element-plus";
 import "element-plus/es/components/drawer/style/css";
 import "element-plus/es/components/message-box/style/css";
 import CreditAccountPanel from "@/credits/CreditAccountPanel.vue";
-import { can } from "@/access-policy";
+import { can, llmOnly } from "@/access-policy";
 import { normalizeTaskUserId } from "@/task-user-id";
 import "element-plus/es/components/dialog/style/css";
 import { consoleIdentity } from "@/console-identity";
@@ -57,10 +57,17 @@ const form = reactive({
   workerProvider: false
 });
 const allProjects = computed(() => projectScope(form) === "all");
-const roleOptions = Object.entries(roles).map(([value, role]) => ({
-  value,
-  label: role.label
-}));
+const restricted = computed(() => llmOnly(form.role));
+function roleChanged() {
+  form.projectIds = restricted.value ? ["chat"] : [];
+  if (restricted.value) form.workerProvider = false;
+}
+const roleOptions = Object.entries(roles)
+  .filter(([id]) => !llmOnly(id) || consoleIdentity.current.value?.role === "admin")
+  .map(([value, role]) => ({
+    value,
+    label: role.label
+  }));
 const projectOptions = computed(() => [
   ...new Set([
     ...projects.value.map((p) => p.projectId),
@@ -112,6 +119,13 @@ async function save() {
   if (saving.value) return;
   saving.value = true;
   try {
+    const prior = consoleIdentity.users.find((u) => u.userId === editing.value);
+    if (
+      prior?.hasAccessKey &&
+      prior.role !== form.role &&
+      (restricted.value || llmOnly(prior.role))
+    )
+      throw new Error("切换 XA LLM 角色前请先清除原密钥，保存后重新签发。");
     await consoleIdentity.saveUser(
       { ...form, projectIds: allProjects.value ? [] : [...form.projectIds] },
       editing.value
@@ -366,46 +380,56 @@ function projectLabel(projectId: string) {
             :maxlength="80"
         /></label>
         <label
-          >角色<el-select v-model="form.role" aria-label="用户角色"
+          >角色<el-select
+            v-model="form.role"
+            @change="roleChanged"
+            aria-label="用户角色"
             ><el-option
               v-for="role in roleOptions"
               :key="role.value"
               :value="role.value"
               :label="`${role.label} · ${role.value}`" /></el-select
         ></label>
-        <label
-          >支持的 Project
-          <span v-if="allProjects">全部 Project</span>
-          <el-select
-            v-else
-            v-model="form.projectIds"
-            multiple
-            aria-label="支持的 Project"
-            :loading="loading"
-            :disabled="loading || !!directoryError"
-            placeholder="选择 Project，可暂不分配"
-          >
-            <el-option
-              v-for="id in projectOptions"
-              :key="id"
-              :value="id"
-              :label="projectLabel(id)"
-            />
-          </el-select>
-        </label>
-        <label class="user-management__provider">
-          <input
-            v-model="form.workerProvider"
-            type="checkbox"
-            name="workerProvider"
-            :disabled="consoleIdentity.current.value?.role !== 'admin'"
-          />
-          允许向平台提供 Worker
-        </label>
-        <p>
-          获得接入资格的用户可用自己的访问密钥接入部署指定的 WorkerGroup，可不分配
-          Project。
+        <p v-if="restricted">
+          仅限 chat 项目，可使用授权模型和查看本人用量。{{
+            form.role === "llm-admin" ? "允许开通普通成员。" : ""
+          }}不提供 Worker。
         </p>
+        <template v-else>
+          <label
+            >支持的 Project
+            <span v-if="allProjects">全部 Project</span>
+            <el-select
+              v-else
+              v-model="form.projectIds"
+              multiple
+              aria-label="支持的 Project"
+              :loading="loading"
+              :disabled="loading || !!directoryError"
+              placeholder="选择 Project，可暂不分配"
+            >
+              <el-option
+                v-for="id in projectOptions"
+                :key="id"
+                :value="id"
+                :label="projectLabel(id)"
+              />
+            </el-select>
+          </label>
+          <label class="user-management__provider">
+            <input
+              v-model="form.workerProvider"
+              type="checkbox"
+              name="workerProvider"
+              :disabled="consoleIdentity.current.value?.role !== 'admin'"
+            />
+            允许向平台提供 Worker
+          </label>
+          <p>
+            获得接入资格的用户可用自己的访问密钥接入部署指定的 WorkerGroup，可不分配
+            Project。
+          </p>
+        </template>
         <el-alert
           v-if="error"
           :title="error"

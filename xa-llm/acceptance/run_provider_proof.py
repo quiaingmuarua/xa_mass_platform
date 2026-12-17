@@ -1232,6 +1232,10 @@ def run_reference(args, result):
                 if args.reference_fixture:
                     result["sharedCapacity"] = shared_hosts(args, work, result, runtime)
                     result["providerAffinity"] = shared_hosts(args, work, result, runtime, routing=True)
+                    if (runtime[0] / "frontend/dist/llm/index.html").is_file():
+                        from member_proof import exercise_members
+                        result["stage"] = "members"
+                        result["members"] = exercise_members(args, work / "members", runtime, prepare_supplier)
         root = args.root.resolve() if args.root else Path(__file__).resolve().parents[1] / "providers"
         if args.reference_fixture:
             roots, controls = {}, {}
