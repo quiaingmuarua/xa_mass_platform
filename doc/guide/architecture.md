@@ -17,7 +17,7 @@ Provider 通过 Worker 提供已安装的 Handler；Consumer 通过 Task 提交�
 flowchart TD
     C["调用方<br/>工作台 · HTTP 客户端（含 SDK）"] -->|"提交工作 · 读取进度与结果"| R
     S["可选 Scenario<br/>Batch Checks · 消息活动"] --> R
-    L["XA LLM<br/>资源工作台 · Anthropic Messages API"] -->|"按模型提交 Item"| R
+    L["XA LLM<br/>独立工作台 · Anthropic Messages Gateway"] -->|"按模型提交 Item"| R
     subgraph CP["Control Plane · 低频管理"]
         A["用户授权 · Project 绑定 · Pool 实例"]
         G["Group 注册管理"]
@@ -42,15 +42,17 @@ Pool 扩展明确分为两层，避免把控制面 API 演变成通用动态规�
 独立消费应用（Independent Consumer）自己定义业务目标、资源需求、交付方式和验收依据。
 共用仓库、进程或登录体系不改变这项分工。[XA Android](../../xa-android/README.md)
 从发布 SDK 构建设备端应用。[XA LLM](../../xa-llm/README.md) 的 API 由 Boot 同进程装配，
-工作台复用 Console，模型资源提供者可以单独安装 Java Worker Host。
+工作台拥有自己的导航，与 Console 共用构建和登录。资源提供者可独立部署 Java Worker Host。
 
-以一次模型推理为例，调用方只选择模型。XA LLM 检查调用者和模型准入，把模型条件放到
-本次 TaskItem 的查询中。同一条服务自有 RPC 通道可以连续接收不同模型的请求。
-Host 中的 Provider 配置上游地址、认证、模型集合和共享并行额度。
-这里的 Provider 指一份上游配置。平台的 Worker Provider 资格决定用户能否接入 Worker。
-两个副本都能执行 A、B 两个模型时，这两个模型各有两个合格副本，合计仍只有两份执行容量。
-Matching 解释属性和查询，Pacer 组织补给与派发，Kernel 精确领取。详见
-[共享模型容量](../../xa-llm/README.md#shared-model-capacity)。
+Anthropic Messages 是 XA LLM 当前唯一的推理业务协议。入口解析请求和精确别名，按实际模型检查准入。
+一次模型请求对应共享 RPC 通道上的一个 Item。应用把模型能力和可选偏好表达为通用查询，
+Matching 选候选，Pacer 组织派发，Kernel 精确领取。消息内容、工具、缓存字段和原生终态由应用解释。
+
+Host 是部署单元。一个 Provider 的身份由 Host Key 和 Provider ID 共同确定，
+其 Worker 各提供一个执行通道。两个 Worker 都支持 A、B 时，两种模型合计仍只有两个通道。
+平台的 Worker Provider 资格另管接入权限。没有 Session 标识也能调度；
+启用[亲和](../../xa-llm/README.md#session-provider-affinity)后可优先复用同一 Provider，
+并行请求可借用其他合格供给。客户端执行工具时无需保留 Worker。
 
 ## 先认识运行对象
 
@@ -101,7 +103,7 @@ JSON 或 SSE。应用在核验回执后才交付成功终态。关闭 Playground
 才尝试发送普通终态 Report。缺少有效终态证据时，仍由现有租约机制恢复。
 核对资源归还需要独立观察上游结束及同一 Worker 后续接单。
 见[交付合同](../../transport/worker-delivery-contract/README.md#streaming-task)与
-[应用实际路径](../../xa-llm/README.md#data-path-and-execution)。
+[逐阶段证据](../../xa-llm/README.md#turn-evidence)。
 
 ## 谁可以决定和写入
 

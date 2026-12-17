@@ -108,7 +108,9 @@ Messages API creation no longer exposes directed sending. Matching owns the
 [query and index contracts](../worker_matching_jvm/README.md#identity-and-phone-query-functions).
 Server initializes host Groups and validates module dependencies before Adapter
 startup. Project bindings create no Tasks. Chat prepares its service-owned RPC channel on the first authorized turn.
-The [XA LLM workspace](../xa-llm/README.md#console-workspace) reads the configured model targets before any turn via `GET /api/v1/llm/configuration` with Chat access and `runtime.view`.
+The [XA LLM workspace](../xa-llm/README.md#console-workspace) reads the personal
+catalog with Chat access. Observers with `runtime.view` can also inspect
+`GET /api/v1/llm/configuration` without starting inference.
 Boot strictly binds `xa.mass.scenarios.llm.max-active-sessions` (1–4,096, default 64)
 when XA LLM is enabled. Each Runtime owns its admission limit independently of
 the refill and Worker configuration. JSON and SSE share the

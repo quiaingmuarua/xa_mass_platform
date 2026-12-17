@@ -46,9 +46,16 @@ Status: current capability guide with explicitly dated evidence.
 
 ## XA LLM 的执行与评估
 
-2026-12-17，[4.25 公网验收](../../xa-llm/acceptance/README.md#public-deployment-evidence)核对了 Runtime 4.25 与两台 4.24 Host 的 206 个已连接通道。Windows Desktop 直连 HTTPS，选择器中的 Sonnet 5 实际调用 **DeepSeek Flash**，含自动检查共 8 次，逐次核验成功。DeepSeek 的 200 个通道共享应用的 64 个在途会话额度，未测试付费上游并发上限。
+2026-12-17 的 [4.25 公网记录](https://github.com/quiaingmuarua/xa_mass_platform/blob/6d33dd7c48a0a78e385225a30de88f640196276e/xa-llm/acceptance/observations/2026-12-17-v4.25.0-staging/summary.json)
+覆盖 Runtime 4.25 与两台 4.24 Host。核对两端身份得到 206 个已连接通道，其中 200 个提供 DeepSeek。
+该次 Console 采样只显示 3 个 Provider 并提示截断。应用的 64 个在途请求额度由所有模型共享，未测付费上游并发上限。
 
-下表记录使用 Runtime 4.23.0（`e0f09222a`）与独立 Host 4.22.0（`7c40b5993`）。
+该部署把 `claude-sonnet-5` 映射到 **DeepSeek Flash**。Windows Desktop 直连 HTTPS，
+含自动检查共 8 次提交、8 份核验回执，追问复用一次 Provider。Code 返回的公式通过 5 条断言，
+本轮未执行工具或编辑文件。[验收范围与历史问题](../../xa-llm/acceptance/README.md#public-deployment-evidence)
+按版本保留。后续合入 main 的[独立工作台](../../xa-llm/README.md#console-workspace)不在该发布包内。
+
+下表列出此前的业务结果。4.23 公网部署使用独立 Host 4.22.0，各项验证的提交和执行环境见原记录。
 按[部署单元](operations/deploy.md#接管-xa-llm)核对现场，按[验证问题](verification.md#先分清要回答的问题)选择证据。
 
 | 环境与日期 | 实际观测 | 结论边界 |

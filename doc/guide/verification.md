@@ -56,7 +56,7 @@ Android 设备和测试网关。认证或公网连接能力的改动也不默认
 | Android 进程、原 run Reporter 与设备交互 | Android Host / APK / Emulator 对应阶段 |
 | 业务转换、后续回执、多个场景共存 | Scenario composition 与 source/ZIP acceptance |
 | 特定环境中的延迟和完成吞吐 | Worker Call Performance |
-| XA LLM 的模型匹配、取消、真实推理与独立制品 | [Chat Provider 和发布消费](../testing/proof-registry.md#chat_provider)，按 PR 与完整手动 Proof 区分 |
+| 标准 Messages、可选亲和、实际客户端与独立制品 | [按问题选择客户端](../../xa-llm/acceptance/README.md#client-evidence)，区分 [PR、完整手动 Proof](../testing/proof-registry.md#chat_provider) 与单独授权的实际使用 |
 | 受控时序下的流式吞吐、资源开销与共享模型竞争 | [本地 Streaming 容量实验](../../xa-llm/acceptance/capacity/README.md)，固定发布组合，手动运行 |
 | 源码变化对短流派发、交付和成本的影响 | [Streaming Performance](../../xa-llm/acceptance/capacity/README.md#fixed-rate-challenge)，独立运行，在固定速率下比较 |
 | 实际模型能否完成任务、单位成功成本和缓存读用量 | [XA LLM Hourly](../../xa-llm/acceptance/README.md#quality-and-cost)，按任务和执行分别核对 |
@@ -135,6 +135,8 @@ GCP 消费已发布制品并验证真实部署。
 - 每天北京时间 02:43 运行[混合验收](../../integrations/independent-runtime/consumer/README.md#public-runtime-acceptance)。runner 提供 Java Worker 和 Android App。唯一符合 restricted 条件的 App 离线时，普通 Task 和发票 RPC 应完成，原 restricted Items 应继续等待。App 以原 Worker ID 恢复后完成这些 Items，调用方核对结果、CSV 和扣费。
 
 手动选择 `mode=nightly` 和 `target=local` 可用发布包跑同一混合验收。`mode=legacy` 手动运行纯 Java 示例。
+
+XA LLM 的 [`Messages verified`](../../xa-llm/README.md#turn-evidence) 记录早于最终 HTTP 写出。核对平台回执后，还要分别检查客户端收到的终态和任务结果。
 
 [XA LLM Hourly](../../.github/workflows/xa-llm-hourly.yml) 是独立工作流，启用后计划每小时第 37 分触发。
 按实际事件、UTC 时段和 `summary.json` 的 `runStatus`、`stage`、`evidenceStatus` 区分跳过、中断和完成。

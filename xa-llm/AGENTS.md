@@ -1,81 +1,50 @@
 # XA LLM 应用协作约定
 
-本约定适用于 `xa-llm/`，继承[仓库根协作约定](../AGENTS.md)。XA LLM 作为 XA Mass 的独立消费应用，对外提供 Anthropic Messages Gateway，负责模型资源的供给、准入、调度需求与执行观测。应用 API 随 Boot 装配，独立工作台与 Console 同包构建，Worker Host 独立构建和交付。构建、运行和证据入口见[应用 README](README.md)。
+本约定继承[仓库根协作约定](../AGENTS.md)。XA LLM 是 XA Mass 的独立消费应用，核心业务是模型资源调度。应用 API 由 Boot 同进程装配，独立工作台与 Console 同包构建，Worker Host 独立构建和交付。使用、实现与证据入口见[应用 README](README.md#start-here)。
 
-## 应用可以决定什么
+## 设计和审查
 
-应用的核心价值是模型资源调度。先检查健康资源下的首次派发、连续对话、会话内并行和多用户共享，再处理这些流程的异常分支。Performance Proof 观察实现效率，Evaluation 判断调度对质量、成本与体验的实际收益。
+- 从健康供给下的真实使用出发，先说明首次派发、连续调用、同会话并行和多用户共享怎样工作，再处理这些流程中的异常。用给定资源和预算下完成的有效工作评价改动。
+- **引入业务概念、资源层级、调度实体或持久状态前，必须主动提醒用户**，说明现有抽象的缺口、替代实现和长期维护成本。未达成共识的设想不进入生产合同。
+- 即使功能、测试和性能目标全部通过，仍须独立检查资源、复杂度和重复实现。对照普通 Java Worker、Simulator 和已有批量路径，区分 Host、Provider、副本及单次调用的固定成本、空闲开销和增长趋势。报告异常、证据和未知项。
+- 复用现有环境、已核验制品和对应 Owner 的 Proof。按问题选择最小有效验证，临时诊断不自动进入 CI。只保留必要的关键证据、失败复现条件和授权台账，清理本次产生的临时副本，不清理其他任务的现场。
 
-引入新的业务概念、资源层级、调度实体或持久状态前，必须主动向用户指出架构变化，说明现有抽象为何不足、可替代实现及长期维护成本。未经讨论的未来设想不得直接固化为生产机制。
+## 协议与资源边界
 
-优先判断改动能否让调用者在给定资源和预算下完成更多有效工作。Playground 用于交互与诊断，双 Qwen3 提供可复现的参考负载。对照普通 Java Worker、Simulator 及已有批量路径，说明新增资源属于 Host、Provider、副本还是单次执行。
+**Anthropic Messages 是当前唯一支持的推理业务协议。** 直接实现原生合同，不建设多协议框架、中间推理 DTO、协议转换层或专用客户端协议。Host、Provider、Worker、资源管理、Session 亲和和调度各有独立业务语义。审查时追问每个字段由谁解释、用于作出什么决定。
 
-## 共享模型容量
+| 边界 | 负责的决定与证据 |
+| --- | --- |
+| XA LLM 入口与 HTTP Writer | 解释客户端标识、请求字段和别名，校验输入并保留原生内容块、工具关联与事件顺序。区分 JSON 和 SSE，核验回执、判断业务终态并交付。 |
+| XA LLM 资源与选路 | 检查用户和模型准入，用解析后的实际模型表达硬条件，用可选 Provider 偏好表达局部性。资源身份、容量与候选选择不依赖消息角色、工具、缓存字段或 SSE 事件。 |
+| Host 与 Handler | Host 管理部署、Provider 配置和副本。Handler 按实际模型复核能力，发起一次上游 HTTP Call，处理认证、响应及该 Call 的取消。上游协议细节留在此边界。 |
+| XA Mass | Server 关联已授权执行与路由，Matching 处理通用属性和有界候选，Pacer 组织补给与派发，Kernel 精确领取。Transport 交付命令、增量、取消和终态证据，无需解释模型协议。 |
 
-Host 是部署单元。每个 Provider 用 `models` 声明能力集合，只按 `maxParallel` 展开副本。每个副本占一个执行槽，使用同一份模型集合。模型变化不更换注册坐标。在应用准入范围内，供给者可以独立变更组合并重启 Host。Handler 发起请求前再次核验原始模型，禁止替换或重放。
+[一次请求的执行路径](README.md#data-path-and-execution)区分平台回执、原生响应和消费者交付。HTTP Writer 核验成功前不得写出成功终态。每个已预约请求向 [Server Result 探测](../server_jvm/README.md#managed-task-call)注册一次，写入通知只加速读取。探测线程仅交接有界结果，不执行解析、网络写入或取消回调。注销等待、消费者退出和 Worker 归还分别核对。
 
-Worker 用 `chat.models` 上报 JSON 数组字符串。TARGET 负责通用集合求交。每轮按精确模型查询。整个推理 Channel 在同一 Pool 使用空条件补给，模型目录和用户权限变化不改变 Task 声明。总库存达标可能掩盖刚加入的稀缺模型，扩容前先核对实际派发。工作台按 Worker ID 去重展示总样本，按模型展示可重叠的声明，不能相加推算容量。共享上游额度由供给者分配。只有受信的资源才能接收私有输入，模型声明本身无法证明供应商身份。
+## 资源与准入
 
-Provider 身份是 `(hostKey, providerId)`。跨 Host 同名、同账号或同 Key 均不合并。保留单推理 Channel，每次模型请求独立提交 TaskItem，执行结束即释放 Worker。
+- [Host → Provider → Worker](README.md#shared-model-capacity) 是唯一供给层级。Provider 身份为 `(hostKey, providerId)`，跨 Host 同名、同账号或同 Key 均不合并。每份 `maxParallel` 由其全部模型共享，跨 Provider 的上游额度由供给者分配。配置、声明、已连接、可调度和实际在途分别取证。
+- 创建 Item 前检查 `chat.use`、`chat` Project 和本人模型权限。显式空名单拒绝全部用户。编码客户端标识仅用于判断用途。别名精确解析一次，只替换顶层模型名，保留上游响应原名。别名不授予权限或新增容量，部署方须说明实际目标和计费模型。
+- 保留单推理 Channel，每请求独立提交一个 Item。Worker 的 `chat.models` 为 JSON 数组字符串，TARGET 做集合求交。空条件补给共用一个库存目标，目录和用户权限变化不改变 Task 声明。库存达标仍可能遗漏稀缺模型，扩容前核对实际派发。
+- 普通 Messages 请求无需 Session ID。按合格就绪候选数加权选择，禁止为无标识请求合成会话。[亲和](README.md#session-provider-affinity)只在受信组内启用，同模型供给须具备一致的用途、数据权限和计费条件。首次有效交付建立偏好，临时借用不改写，工具执行期间不占 Worker。历史和工具归客户端，缓存归上游。分别核对偏好、缓存读写和实际费用。
+- [输入预算](README.md#messages-input-admission)按原始字节预约。独立检查解析、转义与交付的内存放大。仅向已核验的受信路由交付私有输入。正文不进 Redis，不把消费者认证转发给上游，模型密钥留在 Host。禁用模型替换和结果未知时的重放。
 
-标准 Messages 是基础消费合同。模型匹配、容量分配、执行交付和缓存字段透传均不依赖 Session ID。默认按合格就绪库存加权选择，缺失、过期或丢失的会话关联不降低调度能力。稳定的客户端标识仅为[可选 Provider 亲和](README.md#session-provider-affinity)提供提示。编码专用模型仍单独校验客户端用途。禁止为无标识请求合成会话。
+## 工作台与两端部署
 
-消费者管理完整历史与工具。上游决定 Prompt Cache 是否命中。分别核对偏好复用、缓存读写和实际费用。大输入按[原始字节](README.md#messages-input-admission)预约，独立检查解析、转义和交付的临时分配。
+[工作台](README.md#console-workspace)拥有布局、导航、接入和供给观测。Console 负责挂载、应用切换、登录、主题及页面权限。普通用户只读自己的目录和推理流，Playground 仅使用 `playgroundModels`。管理观测另需 `runtime.view`，不暴露用户名单、上游地址、私有路径或凭据。按 Worker ID 去重并注明采样范围，不从样本推算空闲容量或上游健康。浏览、复制和观测不创建推理 Task。
 
-## 平台与应用的分工
+[部署输入](deployment/README.md)由应用维护，Distribution 原样装入 Runtime ZIP。平台机管理用户、授权与网关，资源机保管注册和上游凭据并主动连接。每组只用一种接入方式。固定供给用户与受信 Basic 身份分开，轮换同一用户密钥不更换 Worker 身份。跨用户或认证模式不承接旧 ID，不改写 Redis 身份映射或在失败后切换认证方式。
 
-Server 和 Transport 支持流式执行。Server 负责已授权执行与路由的关联，Transport 沿已核验连接交付命令、增量、取消和终态证据。消息角色、历史、模型 ID 的含义和模型 Provider 的响应格式都由应用解释。Boot 同进程装配 Messages API 不改变这条边界。Matching 对通用属性和查询给出候选，Pacer 调度，Kernel 决定精确领取。
+[独立 Host](README.md#standalone-worker-host) 使用 Java 21 和同一份已核验 JAR。根示例只引用凭据文件，`--check` 仅作离线检查。双 Qwen 参考安装在包内 `reference/`。复用一个 JavaWorkerManager、分批 Prepare 和合并状态快照。SDK 管连接、保活、重连、取消投递、截止时间及回执，Host 管启动、冷却后重启及就绪等待。保留独立单副本入口，不另建 WebSocket 或重连循环。
 
-[工作台](README.md#console-workspace)的布局、侧栏、模型接入与供给观测归应用。Console 负责挂载、应用切换、登录、主题和页面授权。普通消费路径只读模型目录和本人的流，管理观测额外要求 `runtime.view`。按页面读取有界样本，不在浏览器推算容量、资格或失败原因。导航、接入示例、配置和候选观测不能触发执行或创建 RPC Task。
+## 验证和故障定位
 
-供给端归 [worker-host](README.md#standalone-worker-host)。Host 用固定 Provider Key 加入部署指定的唯一供给组，受信 Basic 部署单独保留。一个组只使用一种远程准入方式。身份由 Runtime 按 scope、Group、Provider 用户和注册键确认。轮换同一用户的 Key 不更换身份，跨用户或跨认证方式不承接旧 ID。不改写 Redis 身份映射。
+| 要回答的问题 | 最短验证路径 |
+| --- | --- |
+| 调度或权限是否正确 | 查实际模型、硬查询、Worker 声明和上游调用，用 [SDK 对照](acceptance/README.md#session-routing-and-pi)验证无标识调用、复用及借用。通用查询表达或执行有缺口时，带具体反例交给对应 Owner。 |
+| 执行是否闭合 | 关联 Worker ID、Runtime 绑定与回执、上游计数及[消费终态](README.md#turn-evidence)。Stop 只说明停止接收，另查绑定路由、Handler 取消、上游结束和后续接单。排查接入依次核对认证、Group、Prepare、WSS 和属性。 |
+| 哪种客户端需要实测 | 标准协议用固定 SDK，编码任务按[客户端与证据](acceptance/README.md#client-evidence)选 CLI 或实际 Harness。Desktop 验证其特有行为。区分验收方使用 Pi 客户端和让 Claude Code 修改 Pi 源码。 |
+| 交付、效率和业务价值 | 发布用标准 ZIP 与独立 Host，保留 Preview 开发回归，分开核对 Server 和 Host 的制品来源。[性能工作负载](acceptance/capacity/README.md)看执行效率，保留失败、无效和冷启动结果。[业务评估](acceptance/README.md#quality-and-cost)按独立判题、用量和单位成功成本解释。 |
 
-## Messages Gateway
-
-官方 Anthropic SDK、Claude Code 和 Playground 共用原生 Messages。消费者显式携带历史并执行工具，不建设私有推理 DTO、CLI 或专属流事件。每次请求独立调度，保留原生内容块、工具关联和事件顺序。禁止把请求正文写入 Redis、将消费者认证转发上游或把上游密钥带出 Host。
-
-每个已准入会话通过 [Server Result 探测](../server_jvm/README.md#managed-task-call) 观察一次执行。
-写入通知只加速读取，回执仍由 HTTP Writer 核验。注销等待、消费者退出和 Worker 归还分别处理。
-探测线程只交接有界结果，不运行应用解析、网络写入或取消回调。
-
-HTTP Writer 核验终态后才能交付成功。客户端关闭只确认停止接收，另查上游结束和同一 Worker 复用。
-
-## 独立交付与来源
-
-通用 Host ZIP 在 Java 21 上独立启动。根示例只含凭据文件引用，`--config worker.json --check` 仅校验本地文件，不做网络请求或写状态。双 Qwen 参考安装归包内 `reference/`，两条路径必须消费同一份已核验的 JAR。
-
-模型 ID 可以包含多个由斜线分隔的非空段。可选 `aliases` 只在应用入口精确解析一次。发现、准入、Provider 亲和、精确查询和 Host 核验共用同一份实际模型声明。只允许改写顶层模型字符串，保留其他输入以及上游响应原名。请求名称不能独立授予权限、提供执行容量或证明模型等价。部署方须公开说明实际调用与计费模型，不能根据客户端显示名推断供应商。
-
-Host 的 `llm.hostKey`、`llm.providerId`、`llm.replica` 是自报来源。只用 Worker ID 去重，来源重名不能证明所有权。只读视角依赖既有 `runtime.view`，不采集上游地址、路径或凭据。
-
-## 两端部署
-
-独立 Host 通过同一个 `JavaWorkerManager` 的 `streamingReplica()` 为每个逻辑副本注册 Handler。按 Provider 分批 Prepare，每批最多 100 个停止的副本，注册键保持原值。四参数单副本入口继续使用 `JavaWorker.createStreaming()`。本地快照合并发布，区分连接、本地 HTTP Call 和 Runtime 成功回执。SDK 负责物理连接、保活、透明重连、取消投递、执行截止和回执。Host 负责启动副本、按明确冷却截止时间重新启动、等待模型就绪和发布本地快照。上游请求只能由 Handler 发起一次，取消动作绑定同一次 HTTP Call。HTTP 元数据与正文使用有序数据通道，调用诊断不得污染原生 Messages 响应。禁止在应用内另建 Worker WebSocket 或重放结果未知的请求。
-
-[部署输入和两端操作](deployment/README.md)由应用维护，Distribution 将其原样装入标准 Runtime ZIP。平台机用 consumer 配置增量启用应用，Boot 装配同一 JVM，Console 共用原登录和授权。资源机独立安装 Host 并主动连接平台 Worker 入口。应用负责模型与资源语义，平台管理用户、授权和网关，资源机保管注册凭据、模型地址及上游密钥。任何一端都不远程管理另一端进程。
-
-部署验收从标准 ZIP 启动，保留 Preview 的开发回归。核对两类制品时分开记录 Runtime 的 Server JAR 来源和 Preview 的候选 Host 来源。首次绑定、连接和属性可见是三个独立观测点。生产环境变更需要单独授权。
-
-## 模型准入
-
-在创建 Item 前核对 chat.use、chat Project 和已认证用户的模型权限。显式空名单拒绝全部用户。编码客户端标识只用于判断请求用途。配置视图不提供用户名单，Playground 只取 playgroundModels。常驻直连资源独立于 Magpie，真实验收按[公网开发任务](acceptance/README.md#public-development-session)另行授权和计数。
-
-## 真实编码验收
-
-[隔离编码任务](acceptance/README.md#released-coding-workload)使用正式 ZIP 和独立临时 Host。DeepSeek 工具结果须跨 Worker 交付，Claude Code 修改的文件由独立测试判定。受控用例先行，真实用例仅限经授权的批次。按提交前落盘的记录计数，未确认终态也占预算，换输出目录不能重置批次。直连验收与公网 Magpie 现场分开记录。
-
-## 评估与小时报告
-
-- [容量与规模](acceptance/capacity/README.md)在本地隔离环境运行。区分 JSON 与 SSE 共享的预约、候选库存、实际在途和终态归还。先看空闲与负载下的整组资源增长，再看有效吞吐和单位成本。上游前的等待需按阶段归因。原始输出留在本地，只提交复现条件、关键对照及结论边界。
-- [固定负载 Nightly](acceptance/capacity/README.md#fixed-rate-challenge)比较同条件源码运行。保留失败、无效窗口、未覆盖身份和冷启动结果。隔离实验的临时参数不能带入生产或 Nightly。轻量 HTTP 发生器仅用于隔离压测，业务验收使用官方 SDK。
-- [业务评估](acceptance/README.md#quality-and-cost)按独立判题的完成率和单位成功成本判断。分开模型结果、判题限制和平台交付。共享上游账号时缓存命中不能证明调度收益。仅隔离对照可暂停临时 Worker。
-- Proof CI 只使用受控或本地上游。公网 Hourly 只用 `llmci` 自然调度，遵守[模型和时段预算](acceptance/README.md#operating-hourly)。提交前登记，不重放，只发布脱敏证据。其他订阅调用单独授权并核对计费边界。
-
-## 从故障找到 Owner
-
-- 选错模型，先对照 Messages 请求、模型查询和 Worker 实际声明。若通用资源查询表达不了需求，或资格判定与查询不符，带上具体用例交给 Matching Owner。
-- Stop 已送达正确 Worker，上游仍在生成，查 Host 取消的是哪一次模型请求。取消送到错误连接，沿 Server 的执行绑定与 Transport 的投递查。
-- 用户看到的流终态有疑问，先区分本地关闭、原始流终态和读取错误。客户端保留已收到的前缀，不重放结果未知的请求。验收要用固定版本的官方 Anthropic SDK，并独立核对服务端与 Provider 证据。
-- 资源未接入时，依次核对 Host 认证模式、供给组配置、Prepare、WSS 身份核验、Matching 属性。用户 Key、注册 Key 和模型上游凭据不能互相替代，禁止失败后自动切到另一种认证模式。
-- 核对实际派发时，用本轮回执的 Worker ID、Runtime 核验的模型属性及对应 Provider 的推理计数相互印证。进程启动或本地 socket 打开只能说明其中一步。
-- 修改应用时先走对应的本地验收。独立构建使用选定的 SDK 制品，平台可以用候选 SDK 运行同一应用。公共契约确有缺口时，用失败用例说明需要哪个 Owner 提供什么能力。
+Proof CI 只用受控或本地上游。公网 Hourly 仅用 `llmci` 自然调度，遵守[模型和时段预算](acceptance/README.md#operating-hourly)。真实调用、部署和资源干预须有对应授权。直接供给与 Magpie 分开验收，跨 Worker 工具交付与代码测试分别判定。外部调用提交前登记，未知结果占预算，换目录不能重置。仅在授权的隔离对照中暂停临时 Worker。发布脱敏证据。

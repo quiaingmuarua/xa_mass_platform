@@ -1,13 +1,27 @@
 # XA LLM acceptance
 
-Install `-r xa-llm/acceptance/requirements.txt` with pip. Business acceptance calls use
-the pinned official Anthropic SDK with automatic retries disabled. Check the
-`anthropicSdk` value and the original candidate identities in summaries.
-The reference runner exercises a controlled origin and actual local inference,
-with isolated Redis and a transient positive control for private input markers.
-It verifies model-qualified Workers against Runtime properties independently
-of the SDK. Proof CI uses no live external provider. The separately enabled
-[hourly evaluation](#quality-and-cost) has its own restricted staging identity.
+## Client evidence
+
+Choose the smallest check that exercises the changed boundary. Reuse verified
+inputs for the selected version. Only the checks that actually run establish
+a result. [Task execution and delivery](../README.md#turn-evidence) and a
+successful coding task require different evidence.
+
+| Question | Evidence to use |
+| --- | --- |
+| Can a standard client call without a session? | [Native Messages](#native-messages) and the [stateless SDK control](#session-routing-and-pi) with the pinned Anthropic SDK. Check actual JSON, SSE, history and tool results. |
+| Does Provider affinity work under contention? | [Controlled Hosts](#session-routing-and-pi) with independently held slots, exact origin calls and Runtime receipts. A live chat alone cannot show a borrowing decision was necessary. |
+| Does the workspace work? | [Local preview](../../frontend/README.md#xa-llm-workspace) for navigation, permissions and layout. [Browser checks](#browser-checks) for deployed data and turns. |
+| Does a coding client complete real work? | Use the relevant client and independently test its change. [Claude Code working on Pi](#session-routing-and-pi) tests Claude Code. The Pi client configuration in the guide is a separate integration example. |
+| Does Desktop accept the route? | [Native Desktop](#desktop-gateway) for discovery, picker labels, credentials, direct TLS and application behavior. SDK and CLI success cannot establish these. |
+| Did the deployment work? | [Dated records](#public-deployment-evidence) for the exact Runtime, Hosts and tested scope. Use [Hourly](#quality-and-cost) for scheduled task outcomes and usage. |
+
+Install the selected runner's dependencies only when needed. The general set is
+`xa-llm/acceptance/requirements.txt`. SDK proofs disable automatic retries.
+Check `anthropicSdk`, original artifact identities, independent Worker
+properties and the transient Redis positive control where applicable.
+Proof CI uses controlled or local origins. Live inference requires authorization
+for that run, including auxiliary calls. No historical budget is reusable.
 
 ## Streaming capacity
 
@@ -218,12 +232,15 @@ Record actual five-second outcomes even when generation ends incomplete.
 
 ## Public deployment evidence
 
+Read each record against its own commit and topology. A later pass does not
+clear earlier pending cases or establish a new deployment of main.
+
 The [2026-12-17 v4.25.0 cutover](observations/2026-12-17-v4.25.0-staging/summary.json)
 updated only the Runtime. Both v4.24 Hosts kept their processes, images and
 206 verified channels. Both Qwen streams had matching Runtime receipts.
 [Public RPC and Batch Checks](https://github.com/quiaingmuarua/xa_mass_platform/actions/runs/49966428120)
 passed. Windows Desktop connected directly over public HTTPS with a temporary
-Flash-only credential. **Sonnet 5 in the picker routes to DeepSeek Flash.**
+Flash-only credential. The deployment mapped **Sonnet 5 to DeepSeek Flash**.
 All 8 submissions including automatic checks had unique verified Flash receipts.
 Chat reused the Provider on a follow-up. The Code answer passed five arithmetic
 checks. This public run did not test file edits or tool execution. The temporary
@@ -238,7 +255,8 @@ before the upgrade.
 The [2026-12-16 v4.24.0 cutover](observations/2026-12-16-v4.24.0-staging/summary.json)
 retained the eight identities and original Qwen images. Runtime and both Hosts
 then ran `49d463cce`. The previous inference Task remained parked. The new Task
-`project-rpc-llm-staging` targets 256 candidates with 64 application sessions.
+`project-rpc-llm-staging` targeted 256 candidates with a Runtime-wide limit
+of 64 simultaneous requests.
 Each DeepSeek step (2, 32, 100, 200) verified the full connected inventory,
 model declarations and both self-hosted Qwen streams against Runtime receipts.
 The final 206 channels include 200 Flash channels. No extra paid inference was
@@ -277,9 +295,6 @@ Seven common replicas plus a late rare replica worked under competition. With
 32 ordinary candidates already stocked, the 33rd rare replica was connected
 but its request was incomplete after 5,029 ms. An Item miss does not demand
 refill. Check the expected supply distribution before expanding the fleet.
-
-The 4.23 acceptance covers its own workload. The earlier records below retain
-their original conclusions.
 
 The [2026-12-14 v4.22.0 staging observation](observations/2026-12-14-v4.22.0-staging.json)
 remains **pending**. Two first attempts expired before Worker binding. After
@@ -321,11 +336,17 @@ failed with IOException caused by EOFException and zero chunks. Evicting idle
 connections before each call in the local control yielded eight HTTP 200 streams.
 The Provider launched 13 tasks across 16 calls. This experiment bypassed the
 scheduler. It isolates a connection reuse defect without explaining the startup
-turn or all partial replies. The deployed Host is unchanged.
+turn or all partial replies. The fixture did not modify the deployed Host.
 
 ### Run the public baseline
 
-For an authorized Release Preview check, use a Python 3.11+ environment with
+**Historical small-fleet runner.** [The observer](staging_observer.py)
+requests 100 records and rejects a full sample. [The baseline](public_baseline.py)
+also checks a fixed topology and release pair. Do not use it to certify the
+206-channel deployment or lower the coverage requirement. For the larger
+fleet, see the [installation checks](#operating-hourly).
+
+For an authorized matching deployment, use a Python 3.11+ environment with
 `pip install -r acceptance/requirements.txt` from
 `xa-llm/`. Supply the temporary consumer key through `XA_MASS_API_KEY`. The
 fixed staging consumer uses HTTPS. SSH host aliases must have known host keys
@@ -378,7 +399,7 @@ existing Preview proofs. The shared Runtime starts with a private users file,
 consumer-business inputs and the packaged XA LLM overlay. It uses the ZIP's
 Nginx renderer. Check `configurationReadOnly` for read access to the exact configured
 declaration before the first turn, denied consumer access and no RPC Task.
-The Console gateway serves `/llm`, tab URLs and the previous `/chat` entry.
+The Console gateway serves `/llm`, its `?view=` links and the previous `/chat` entry.
 Verify `zeroWorkers`, `sharedIdentity`, the two existing catalogs,
 and `otherGroupIsolated`. A separate Basic Worker advertises the same model property
 in the business Group while all Chat turns must bind to the Provider Group.
@@ -403,15 +424,12 @@ origins for qualified model names. A separately authorized live call must track
 the actual upstream, attempt budget, reported model, execution headers and cleanup.
 Never infer vendor billing or cancellation from the client connection.
 
-Only then does the runner download the optional image archives and run
-`reference/install.py` with the same JAR. `release-proof.json` binds the
-independent receipt digest to the reference installation and Runtime identity.
-
-
-Use the [two-machine deployment guide](../deployment/README.md) for a Provider-capable kit.
-The original [4.19 release](../../distribution/server/RELEASE-4.19.md) used Basic.
-The `Chat Release Consumer` loads both published-format image archives on a fresh runner and
-installs the JAR with `--provider-access-key-file`. It verifies the private file permissions,
+Only then does the fresh runner load both Qwen image archives and install
+the same JAR via `reference/install.py --provider-access-key-file`.
+`release-proof.json` binds the standalone receipt digest to this installation.
+See the [two-machine guide](../deployment/README.md) for Provider access and
+[4.19](../../distribution/server/RELEASE-4.19.md) for the earlier Basic kit.
+The consumer verifies the private file permissions,
 the Host's `authenticationMode` and real dispatch to both models. The consumer's proof binds the
 asset hashes to the standard Runtime, SDK, official client version and verified Preview Host,
 including the commit and each original producing attempt. Only the standard
@@ -434,11 +452,16 @@ for using the Chat companion alongside the published Runtime.
 
 ## Browser checks
 
-Open `/llm` in the built-in browser against a Preview configured with both real Providers.
-Check the [workspace](../README.md#console-workspace) with and without `runtime.view`.
-Inspect model samples, the Pool before and after a turn, and the read-only bindings.
-Choose a model, switch tabs during a turn and check the original stream on return.
-Verify `/chat` still opens the Playground tab.
+For the [workspace](../README.md#console-workspace) on main, check both roles
+in the local preview first. Verify catalog search, alias disclosure, client
+examples and read-only Provider dialogs. Consumers must never fetch management
+data. An observer's Models page must not sample Workers. Switch to XA Mass and
+back during a stream. Check the original turn, draft and model on return, then
+reload and verify that private history is gone. Check `/chat` and restricted links.
+
+For end-to-end browser evidence use a Preview configured with both real Qwen
+Providers. Record the tested build. Compare the bounded Providers sample,
+candidate stock before and after a turn, and read-only bindings separately.
 
 1. Send a short Chinese turn and observe the first visible text and terminal state. Compare the
    displayed Worker ID with the Preview's `run.json`.
@@ -451,6 +474,12 @@ Verify `/chat` still opens the Playground tab.
 
 ## Optional Fake browser diagnostic
 
+**Legacy layout only.** The lifecycle step in [run_browser.py](run_browser.py)
+expects a Batch Checks link inside Chat and the old logout button. The
+independent workspace uses the application switcher and `退出登录`. Until
+those selectors are updated, use [Browser checks](#browser-checks) for the
+current layout. The following procedure describes the earlier diagnostic.
+
 The optional local diagnostic opens Preview in Chromium, sends turns through two logical Java Workers
 and checks the credentials and context actually received by the fake HTTP model. It holds the first
 reply, switches conversations before releasing it, and verifies the returned Worker ID and expected
@@ -458,7 +487,8 @@ text. It then pauses the first Worker and checks that the second answers the fol
 first conversation's history. The browser also exercises cancellation, an upstream error, an
 incomplete upstream response, route changes, refresh and logout.
 
-From the repository root, prepare the source staging and browser dependencies:
+From a checkout with the matching layout, use existing browser dependencies
+where available. The following commands include first-time setup.
 
 ```shell
 ./gradlew :distribution:server:verifyPreviewArchive
@@ -502,7 +532,7 @@ The existing shared-capacity proof calls the SDK model list before inference,
 then uses an alias for the first selection and the actual model on the next
 turns. A mapped 1 MiB request also has an independent upstream digest.
 
-Manual Desktop acceptance uses a **separate** profile, synthetic project,
+For isolated Desktop acceptance use a separate profile, synthetic project,
 restricted Consumer key, standard Runtime ZIP, independent Host and private
 Redis. Leave discovery on and the model list empty. Verify Test connection,
 the actual picker label, Chat follow-ups, Stop and reuse, then Code Read,
@@ -512,12 +542,17 @@ model and unique verified receipts separately. Never infer a model or price
 from the picker. The [Windows observation](observations/2026-12-16-desktop.md)
 records a label discrepancy.
 
-Run controlled origins first. Live use requires its own authorization,
-temporary Host and exclusive budget ledger. Count connection tests, auxiliary
-requests, retries and uncertain outcomes before forwarding. Keep the supplier
-key on its Host. Restore client settings and remove only the experiment's
-identities, processes, trust material, tunnel and scope. No live Desktop
-traffic belongs in CI.
+For a public HTTPS claim, connect Desktop directly to the authorized endpoint
+with normal certificate verification. Record any temporary gateway restrictions.
+The [4.25 check](#public-deployment-evidence) used the installed Hosts and an
+expiring Flash-only credential. The earlier loopback HTTP check established
+client behavior only. Neither setup is a standing authorization.
+
+Live checks need their own approved scope and exclusive ledger. Reserve before
+forwarding, including connection tests, automatic requests, retries and unknown
+outcomes. Keep supplier keys on the Host. Restore the original profile and
+verify any touched gateway configuration. Clean only the experiment's resources.
+No live Desktop traffic belongs in CI.
 
 ## Session routing and Pi
 
@@ -549,7 +584,8 @@ order](observations/2026-12-16-coding-session/findings.md) produced
 40/0/0 in the same setup. This comparison describes initial placement only.
 It establishes no long-term traffic ratio or cache savings.
 
-The Pi runner is manual. Use the Linux prerequisites and CLI below. Export
+The manual Pi workload uses **Claude Code as the client and Pi as the source project**.
+Use the Linux prerequisites and CLI below. Export
 only the pinned public files from an unmodified object database. Install the
 locked Vitest version outside the client directory with Linux Node 24 and npm.
 Use absolute paths, a private temporary directory and disposable dependencies.
@@ -582,8 +618,8 @@ inputs after review. Keep raw evidence private.
 
 ## Released coding workload
 
-Use [v4.22.0](https://github.com/quiaingmuarua/xa_mass_platform/releases/tag/v4.22.0).
-Download the server-runtime, worker-sdk and llm-worker-host ZIPs and their
+This reproduction pins [v4.22.0](https://github.com/quiaingmuarua/xa_mass_platform/releases/tag/v4.22.0).
+Supply the server-runtime, worker-sdk and llm-worker-host ZIPs and their
 three SHA-256 sidecars to one directory. The runner pins the published bytes
 and commit, checks the manifests and both JARs, and takes the HTTPS/WSS
 fixture from the SDK. Candidate checks elsewhere still require their receipts.
@@ -648,8 +684,8 @@ Use one durable private ledger directory for the entire authorized batch, outsid
 the run outputs and disposable project. Never replace it to retry a failure.
 Each case exclusively creates a journal and fsyncs reservations before forwarding
 any request. Interrupted or unknown results spend the reservation. The same case
-cannot restart against that ledger. A different directory is a new authorization
-boundary. DeepSeek has two submissions of at most 512 output tokens each with
+cannot restart against that ledger. Changing directories does not renew authorization.
+The runner caps DeepSeek at two submissions of at most 512 output tokens each with
 thinking disabled. Go has up to eight including auxiliary requests and correction.
 This measures ingress submissions. Provider-internal attempts cannot be counted
 here. A rejected model, retry header, repeated message history, unexpected route,
@@ -670,12 +706,13 @@ separately from the staging observations.
 
 ## Public development session
 
-Use a trusted operator shell with strict SSH host keys, the private
-`XA_MASS_API_KEY` of the authorized user and verified Release downloads.
-The observer checks the commit and Runtime ZIP against the official release
-record and compares the two Host JARs with the pinned 4.22 release. The three
-SSH destinations are used only for reads. Pausing one direct replica uses the
-existing Runtime API and always requests resume on exit.
+These commands describe the **4.23 Runtime / 4.22 Host** test on the earlier
+small fleet. For normal use follow [personal client setup](../README.md#personal-development-session).
+This historical runner shares the [public baseline limits](#run-the-public-baseline).
+It checks the Runtime commit and ZIP, both Host JARs and the three SSH host
+keys. Use an authorized user's private `XA_MASS_API_KEY`. SSH reads are passive,
+but the coding runner can pause one direct replica through the Runtime API
+and request resume on exit. This requires explicit permission to affect supply.
 
 ```bash
 fleet=(--runtime-ssh "$RUNTIME_SSH" --host-ssh "$HOST_SSH" --lab-ssh "$LAB_SSH"
@@ -693,13 +730,13 @@ python acceptance/run_coding_task.py --staging "${fleet[@]}" --budget "$PRIVATE_
 Declare only installed direct sources. The Qwen run never submits an external
 request. The two staging coding commands need separate, explicit authorization
 and the same durable private ledger. Verify account status, credit and subscription
-coverage before sending any traffic. Keep Use balance off. For this session Flash
-allows at most 20 submissions of 2048 output tokens, two concurrent for the review.
-Go permits a single personal task with eight submissions including auxiliary and
-unknown outcomes. Local guard credentials are disposable. Production bearer and
-supplier keys do not enter the task sandbox. Never restart a case to regain budget.
-Only the deterministic checks of this coding runner run in CI. See `executions.json` for receipts and
-`coding-task.json` for the independent code verdict.
+coverage before sending any traffic. Keep Use balance off. Original limits
+were 20 Flash submissions of up to 2048 output tokens (two concurrent for
+review) and eight Go submissions for one personal task, including auxiliary
+and unknown outcomes. Both authorizations have ended. Use disposable guard
+credentials. Keep production keys outside the sandbox. Never restart a case to
+regain budget. CI runs deterministic checks only. Inspect `executions.json`
+for receipts and `coding-task.json` for the independent verdict.
 
 ## Quality and cost
 
@@ -789,9 +826,12 @@ Use the main-only GitHub Environment `xa-llm-hourly` with secret
 The staging overlay grants chat.use to admin and operator and explicitly allows
 llmci on both Qwen models and Flash only. The existing administrators retain
 their prior model access. Check all user scopes and all 206 connected IDs after
-the expansion. Compare the two Host snapshots with a complete Runtime preview
-and network observations in batches of at most 100. The Console sample alone
-cannot establish full coverage. The workflow has no SSH, vendor or administrator key.
+the expansion. For an authorized installation check, compare both Host snapshots
+with the exact Runtime ID set and properties. Runtime's `workers:preview`
+accepts sample limits up to 1,000. Check network and scheduling in batches of at most 100.
+Report missing or unreadable entries. The workspace preview is capped at 100,
+and Hourly checks only the 203 identities admitted for its three models.
+Neither proves fleet coverage. The workflow has no SSH, vendor or administrator key.
 
 Dispatch on main without inputs for fixtures. Set live=true for a single public
 batch. After checking its report, set repository variable `XA_LLM_HOURLY_ENABLED`
