@@ -6,6 +6,7 @@ import { runtimeViewerConfigKey } from "@/runtime-context";
 import { consoleIdentity } from "@/console-identity";
 import { chatSessionKey, createChatSession } from "@/llm/chat/session";
 import type { ChatSource } from "@/llm/chat/source";
+import { previewUsage } from "@/llm/usage/preview";
 import Workspace from "@/llm/LlmWorkspace.vue";
 import {
   alignment,
@@ -327,7 +328,8 @@ async function mount(
   admin = true,
   api = source(),
   stream: ChatSource["stream"] = vi.fn(),
-  directory: Awaited<ReturnType<ChatSource["catalog"]>> = catalog
+  directory: Awaited<ReturnType<ChatSource["catalog"]>> = catalog,
+  role: "operator" | "admin" = "operator"
 ) {
   const host = document.createElement("div");
   const session = createChatSession({
@@ -344,7 +346,7 @@ async function mount(
   vi.spyOn(consoleIdentity, "requireCurrent").mockReturnValue({
     userId: "alice",
     displayName: "Alice",
-    role: "operator",
+    role,
     projectIds: ["chat"],
     access: {
       id: "operator",
@@ -357,7 +359,8 @@ async function mount(
   });
   vi.spyOn(consoleIdentity, "requireCaller").mockReturnValue({
     userId: "alice",
-    role: "operator"
+    role,
+    accessKey: "xak_usagetest"
   });
   vi.mocked(observationSource).mockReturnValue(api);
   await router.push("/llm" + view);
@@ -383,7 +386,7 @@ it("loads only model configuration on entry and scopes each subsequent observati
   expect(api.network).not.toHaveBeenCalled();
   await router.push("/llm?view=providers");
   await vi.waitFor(() => expect(host.textContent).toContain("6 个通道缺少"));
-  expect(host.querySelectorAll("nav a")).toHaveLength(6);
+  expect(host.querySelectorAll("nav a")).toHaveLength(7);
   expect(host.querySelector(".providers a")).toBeNull();
   expect(api.pool).not.toHaveBeenCalled();
   await router.push("/llm?view=scheduling");
@@ -511,7 +514,7 @@ it("makes a missing network response different from zero connected Workers", asy
 
   expect(host.querySelector(".catalog")).toBeNull();
 });
-it("limits consumers to catalog, guide and Chat, retaining a live stream and draft while switching tabs", async () => {
+it("limits consumers to catalog, usage, guide and Chat, retaining a live stream and draft while switching tabs", async () => {
   let finish!: () => void;
   const { host, router, session, api } = await mount(
     "?view=configuration",
@@ -528,7 +531,7 @@ it("limits consumers to catalog, guide and Chat, retaining a live stream and dra
     }
   );
   expect(router.currentRoute.value.fullPath).toBe("/llm");
-  expect(host.querySelectorAll("nav a")).toHaveLength(3);
+  expect(host.querySelectorAll("nav a")).toHaveLength(4);
   expect(host.querySelector(".providers, .host-tabs, .editor")).toBeNull();
   expect(host.querySelector(".catalog .aliases")?.textContent).toContain(
     "claude-sonnet-5"
@@ -636,3 +639,55 @@ it.each(["providers", "resources", "unknown"])(
     expect(api.configuration).not.toHaveBeenCalled();
   }
 );
+
+it("loads personal usage only on entry and aborts a pending page on departure", async () => {
+  const calls = vi
+    .spyOn(globalThis, "fetch")
+    .mockResolvedValueOnce(Response.json({ enabled: false }));
+  const { host, router } = await mount("", false);
+  expect(calls).not.toHaveBeenCalled();
+  await router.push("/llm?view=usage");
+  await vi.waitFor(() => expect(host.textContent).toContain("未启用用量观测"));
+  expect(host.textContent).not.toContain("全局使用");
+  expect(calls.mock.calls[0][0]).toContain("/api/v1/llm/usage?scope=me&view=recent");
+  expect(calls.mock.calls[0][1]?.cache).toBe("no-store");
+  calls.mockImplementationOnce(() => new Promise(() => {}));
+  host.querySelector<HTMLButtonElement>(".refresh")!.click();
+  const signal = calls.mock.calls[1][1]!.signal;
+  await router.push("/llm?view=guide");
+  expect(signal?.aborted).toBe(true);
+});
+
+it("starts admin usage at me, paginates by cursor and never combines users with personal filters", async () => {
+  const calls = vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementation(async (url) =>
+      Response.json(previewUsage(new URL(String(url)).searchParams, true, models))
+    );
+  const { host, api } = await mount(
+    "?view=usage",
+    true,
+    source(),
+    vi.fn(),
+    catalog,
+    "admin"
+  );
+  const click = (text: string) =>
+    Array.from(host.querySelectorAll("button"))
+      .find((b) => b.textContent === text)!
+      .click();
+  await vi.waitFor(() => expect(host.querySelectorAll("tbody tr")).toHaveLength(12));
+  expect(calls.mock.calls[0][0]).toContain("scope=me");
+  click("下一页");
+  await vi.waitFor(() =>
+    expect(String(calls.mock.calls.at(-1)?.[0])).toContain("cursor=12")
+  );
+  click("全局使用");
+  await vi.waitFor(() => expect(host.textContent).toContain("用户汇总"));
+  click("用户汇总");
+  await vi.waitFor(() => expect(host.querySelectorAll("tbody tr")).toHaveLength(3));
+  expect(calls.mock.calls.at(-1)?.[0]).toContain("scope=global&view=users");
+  click("我的使用");
+  await vi.waitFor(() => expect(host.textContent).not.toContain("用户汇总"));
+  expect(api.preview).not.toHaveBeenCalled();
+});

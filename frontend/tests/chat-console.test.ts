@@ -85,7 +85,7 @@ it("switches layouts in one login, preserving the Playground draft and clearing 
     app.use(createPinia()).use(router).use(ElementPlus).mount(host);
     await vi.waitFor(() => expect(host.querySelector("textarea")).not.toBeNull());
     expect(host.querySelector(".runtime-shell")).toBeNull();
-    expect(host.querySelectorAll(".gateway-side nav a")).toHaveLength(6);
+    expect(host.querySelectorAll(".gateway-side nav a")).toHaveLength(7);
     const draft = host.querySelector("textarea")!;
     draft.value = "draft";
     draft.dispatchEvent(new Event("input"));
