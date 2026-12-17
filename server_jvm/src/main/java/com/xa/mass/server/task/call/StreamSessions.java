@@ -100,7 +100,7 @@ final class StreamSessions implements StreamIngress, AutoCloseable {
                 bindingsRejected++;
                 return null;
             }
-            // Adapter holds the exact physical channel and opaque forward for this binding.
+            // Adapter holds the exact verified route and opaque forward for this binding.
             session.control = control;
             session.workerId = workerId;
             long executionDeadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(remainingMillis);

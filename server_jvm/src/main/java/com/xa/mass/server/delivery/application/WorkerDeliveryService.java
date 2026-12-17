@@ -1,5 +1,6 @@
 package com.xa.mass.server.delivery.application;
 
+import static com.xa.mass.server.worker.endpoint.WorkerEndpointDirectory.BUILT_IN;
 import static com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.ADAPTER_COMMAND_DELIVERY_FAILED;
 import static com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.ADAPTER_WORKER_PROPERTIES_OBSERVED;
 import static com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.SERVER_WORKER_POLL_OBSERVED;
@@ -89,6 +90,16 @@ public final class WorkerDeliveryService {
         List<DeliveryCommand> adapterCommands = withDelivery(
                 operation, () -> directCalls.consumeAdapterCommands(endpointManagerId, limit));
 
+        return consumeCommands(endpointManagerId, limit, adapterCommands, operation);
+    }
+
+    /** No remote adapter or Direct Call access to this mailbox. */
+    public Map<String, DeliveryCommand> consumeBuiltInCommands() {
+        return consumeCommands(BUILT_IN, MAX_ADAPTER_RESULT_BATCH_SIZE, List.of(), "workerDelivery.consumeBuiltIn");
+    }
+
+    private Map<String, DeliveryCommand> consumeCommands(String endpointManagerId, int limit,
+                                                        List<DeliveryCommand> adapterCommands, String operation) {
         int remaining = limit - adapterCommands.size();
         Map<String, DeliveryCommand> workerCommands = Map.of();
         RuntimeException workerSourceFailure = null;
@@ -201,6 +212,14 @@ public final class WorkerDeliveryService {
     public WorkerResultAppendCounts appendAdapterReports(String endpointManagerId, List<DeliveryReport> reports) {
         String operation = "workerDelivery.appendAdapterReports";
         requireAdapterBatchIdentity(endpointManagerId, operation);
+        return appendReports(endpointManagerId, reports, operation);
+    }
+
+    public WorkerResultAppendCounts appendBuiltInReports(List<DeliveryReport> reports) {
+        return appendReports(BUILT_IN, reports, "workerDelivery.appendBuiltIn");
+    }
+
+    private WorkerResultAppendCounts appendReports(String endpointManagerId, List<DeliveryReport> reports, String operation) {
         List<DeliveryReport> batch = requireHomogeneousReportBatch(reports, operation);
         WorkerResultAppendCounts counts = switch (batch.get(0).dst()) {
             case TASK -> appendAdapterTaskReports(endpointManagerId, batch, operation);
@@ -403,6 +422,7 @@ public final class WorkerDeliveryService {
 
     private static void requireAdapterBatchIdentity(String endpointManagerId, String operation) {
         requireNonBlank(endpointManagerId, "endpointManagerId", operation);
+        if (BUILT_IN.equals(endpointManagerId)) throw invalid(operation, "Internal Adapter is not a remote target");
         if (WorkerDeliveryProtocol.SYSTEM_POLLING_ENDPOINT_MANAGER_ID.equals(endpointManagerId)) {
             throw invalid(operation, "system-polling supports only point Worker access");
         }

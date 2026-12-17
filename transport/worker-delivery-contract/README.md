@@ -221,8 +221,10 @@ Command results retain opaque output; no result envelope is added.
 The optional [Java streaming execution](../worker-core/README.md#streaming-execution)
 uses the same Command and Report envelopes. A TASK extension payload carries
 a nonblank `streamId` of at most 96 characters and application fields.
-Correlation requires the original verified connection, the opaque nonempty
-`forward` and that stream ID.
+Correlation requires the original verified route, the opaque nonempty
+`forward` and that stream ID. A route is a physical connection for Netty or a
+single installed binding for [local delivery](../../server_jvm/README.md#built-in-adapter).
+Local reports use the same typed envelopes without a network frame.
 
 | Event | Direction | Payload |
 | --- | --- | --- |
@@ -234,7 +236,7 @@ Correlation requires the original verified connection, the opaque nonempty
 
 Data is transient. A zero-fragment result has sequence and byte count zero
 and the SHA-256 of empty input. Ordinary TASK evidence and finality still
-follow their existing path. Connection replacement never transfers an
+follow their existing path. Route replacement never transfers an
 execution. [Local Server consumers](../../server_jvm/README.md#local-streaming-rpc)
 handle ordered fragments before final receipt verification. The application
 withholds its own success terminal until verification and business checks pass.

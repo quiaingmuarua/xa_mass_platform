@@ -1,0 +1,120 @@
+package com.xa.mass.server.integration;
+
+import static com.xa.mass.server.testsupport.ServerIntegrationProfile.REDIS_URL;
+import static com.xa.mass.server.worker.endpoint.WorkerEndpointDirectory.BUILT_IN;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.xa.mass.kernel.assignment.EligibilityQuery;
+import com.xa.mass.kernel.assignment.RefillTarget;
+import com.xa.mass.kernel.assignment.WorkerQuery;
+import com.xa.mass.kernel.score.WorkerScoreCore;
+import com.xa.mass.kernel.worker.WorkerResourceCatalog;
+import com.xa.mass.server.api.v1.contract.task.TaskItemRequest;
+import com.xa.mass.server.api.v1.contract.task.TaskRpcPrepareRequest;
+import com.xa.mass.server.delivery.adapter.builtin.BuiltInWorkers;
+import com.xa.mass.server.project.ProjectDefinition;
+import com.xa.mass.server.task.access.TaskCaller;
+import com.xa.mass.server.task.call.TaskRpcPreparationService;
+import com.xa.mass.server.task.call.TaskRpcStreamConfiguration;
+import com.xa.mass.server.task.call.TaskRpcStreamService;
+import com.xa.mass.server.testing.TaskCallers;
+import com.xa.mass.server.testsupport.RedisTestScope;
+import com.xa.mass.server.testsupport.ServerTestConfiguration;
+import com.xa.mass.server.worker.scheduling.WorkerSchedulingService;
+import com.xa.mass.worker.execution.WorkerEventParameterResolvers;
+import com.xa.mass.worker.execution.WorkerStreamDefinition;
+import com.xa.mass.workerdelivery.json.Jsons;
+import com.xa.mass.workermatching.WorkerProperties;
+import io.lettuce.core.RedisClient;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.springframework.boot.builder.SpringApplicationBuilder;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
+
+@Tag("runtime-boundary")
+class BuiltInLocalRuntimeBoundaryTest {
+    private static final String GROUP = "local-workers";
+    private static final String EVENT = "extension.worker.chunks";
+    private static final String OWNER = "local";
+    private static final ProjectDefinition PROJECT = ProjectDefinition.pooled(OWNER,
+            List.of(ProjectDefinition.PoolBinding.forGroups("any", List.of(GROUP))), OWNER);
+
+    @TestConfiguration(proxyBeanMethods = false)
+    @Import(TaskRpcStreamConfiguration.class)
+    static class Application {
+        @Bean ProjectDefinition project() { return PROJECT; }
+
+        @Bean TaskRpcStreamService.Definition stream() {
+            return new TaskRpcStreamService.Definition(EVENT, GROUP, false, 8, Duration.ofSeconds(8), null);
+        }
+
+        @Bean BuiltInWorkers localWorkers() {
+            return BuiltInWorkers.streaming("text", GROUP, 200, n -> Map.of("ordinal", Integer.toString(n)),
+                    WorkerStreamDefinition.extension("chunks", WorkerEventParameterResolvers.jsonMap(),
+                            (input, execution) -> execution.emit((String) input.get("text"))));
+        }
+    }
+
+    @Test void localStreamingRestoresAllOrdinalsAndKeepsPausedWorkersPaused() throws Exception {
+        var scope = RedisTestScope.create("local_stream");
+        try {
+            var first = run(scope, null);
+            assertThat(run(scope, first.get("1"))).isEqualTo(first);
+        } finally {
+            var client = RedisClient.create(REDIS_URL);
+            try (var connection = client.connect()) {
+                scope.cleanup(connection.sync());
+            } finally {
+                client.shutdown();
+            }
+        }
+    }
+
+    private Map<String,String> run(RedisTestScope scope, String paused) throws Exception {
+        try (var ctx = new SpringApplicationBuilder(ServerTestConfiguration.class, Application.class).profiles("test").run(
+                "--server.port=0", "--xa.mass.redis.url=" + REDIS_URL, "--xa.mass.redis.scope=" + scope.scope(),
+                "--xa.mass.kernel-pacer.enabled=true", "--xa.mass.worker-matching.groups[" + GROUP + "].pools[0]=any",
+                "--xa.mass.worker-matching.groups[" + GROUP + "].functions[0]=worker.any",
+                "--xa.mass.worker-assembly.group-config-json=" + Jsons.toJson(Map.of(GROUP, Map.of("eventCodes", List.of(EVENT)))))) {
+            var workers = ctx.getBean(WorkerResourceCatalog.class).sampleWorkerDescriptors(GROUP, 201);
+            assertThat(workers).hasSize(200);
+            assertThat(workers.values()).allSatisfy(w -> assertThat(w.endpointManagerId()).isEqualTo(BUILT_IN));
+            var properties = ctx.getBean(WorkerProperties.class);
+            var ids = new ArrayList<>(workers.keySet());
+            var ordinals = new HashMap<String,String>();
+            for (int offset = 0; offset < ids.size(); offset += 100) {
+                properties.loadWorkerFacts(GROUP, ids.subList(offset, offset + 100)).forEach((id, facts) ->
+                        ordinals.put((String) facts.workerProperties().get("ordinal"), id));
+            }
+            assertThat(ordinals).hasSize(200).containsKeys("1", "200");
+            var service = TaskCaller.forProjectService(PROJECT);
+            var task = ctx.getBean(TaskRpcPreparationService.class).prepareServiceChannel(service, OWNER, "project-rpc-local",
+                    new TaskRpcPrepareRequest(OWNER, GROUP, null, Map.of(),
+                            List.of(new RefillTarget("any", new EligibilityQuery(Map.of()), 8)))).taskId();
+            var streams = ctx.getBean(TaskRpcStreamService.class);
+            var item = new TaskItemRequest(UUID.randomUUID().toString(), EVENT, Map.of("text","一段"), null,
+                    10000L, new WorkerQuery("worker.any", Map.of()));
+            try (var execution = streams.submit(service, OWNER, TaskCallers.caller("proof","admin"), UUID.randomUUID(),
+                    task, item, null, id -> {})) {
+                var text = new StringBuilder();
+                var result = execution.consume((n,value) -> text.append(value));
+                assertThat(text.toString()).isEqualTo("一段");
+                assertThat(result.bytes()).isEqualTo(6);
+                assertThat(result.workerId()).isIn(ids);
+                if (paused != null) assertThat(result.workerId()).isNotEqualTo(paused);
+            }
+            if (paused == null) ctx.getBean(WorkerSchedulingService.class).pause(GROUP, ordinals.get("1"));
+            else assertThat(ctx.getBean(WorkerScoreCore.class).observeSchedulingStates(GROUP, List.of(paused))
+                    .statesByWorkerId().get(paused)).isEqualTo(WorkerScoreCore.SchedulingState.PAUSED);
+            return ordinals;
+        }
+    }
+}

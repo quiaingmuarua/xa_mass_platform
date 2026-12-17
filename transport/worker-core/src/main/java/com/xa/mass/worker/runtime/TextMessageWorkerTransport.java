@@ -3,6 +3,7 @@ package com.xa.mass.worker.runtime;
 import static com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.WORKER_CONNECTION_CLOSE_EVENT_CODE;
 import static com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.WORKER_CONNECTION_IDENTIFY_EVENT_CODE;
 import static com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.WORKER_COMMAND_SUCCEEDED;
+import static com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.WORKER_STREAM_TRACE;
 import static com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.WORKER_COMMAND_FAILED;
 import static com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.WORKER_PROPERTIES_UPDATED;
 import static com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.WORKER_PROPERTIES_REPLACED;
@@ -51,6 +52,17 @@ final class TextMessageWorkerTransport
             TextMessageWorkerTransport.class.getName()
     );
 
+    static final WorkerStreams.Output<TextMessageClient.Connection> STREAM_OUTPUT = new WorkerStreams.Output<>() {
+        private final WorkerDeliveryCodec encoder = new WorkerDeliveryCodec();
+
+        @Override public boolean current(TextMessageClient.Connection connection) { return connection.current(); }
+
+        @Override public boolean send(TextMessageClient.Connection connection, DeliveryReport report) {
+            int limit = WORKER_STREAM_TRACE.equals(report.messageType()) ? 128 * 1024 : 256 * 1024;
+            return connection.send(encoder.encodeDeliveryReport(report), limit);
+        }
+    };
+
     private static final int MAX_REPORT_BYTES = 1_000_000;
 
     private final TextMessageClient client;
@@ -59,7 +71,7 @@ final class TextMessageWorkerTransport
     private final WorkerDeliveryCodec codec = new WorkerDeliveryCodec();
     private final WorkerCommandExecutor commandDispatcher;
     private final Listener listener;
-    private final WorkerStreams streams;
+    private final WorkerStreams<TextMessageClient.Connection> streams;
     private volatile boolean closed;
     private volatile ConnectionState connectionState;
     private TextMessageClient.Connection opened;
@@ -77,7 +89,7 @@ final class TextMessageWorkerTransport
 
     TextMessageWorkerTransport(
             TextMessageClient client, String workerId, WorkerCommandExecutor commandDispatcher,
-            WorkerPropertiesProvider propertiesProvider, Listener listener, WorkerStreams streams
+            WorkerPropertiesProvider propertiesProvider, Listener listener, WorkerStreams<TextMessageClient.Connection> streams
     ) {
         this.streams = streams;
         this.client = Objects.requireNonNull(client, "client");

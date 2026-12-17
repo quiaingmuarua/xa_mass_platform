@@ -33,6 +33,7 @@ dependencies {
     implementation project(':kernel_jvm')
     implementation project(':kernel_pacer_jvm')
     api project(':worker_matching_jvm')
+    api project(':transport:worker-core')
     implementation project(':transport:netty-adapter')
     implementation project(':transport:worker-delivery-contract')
 
