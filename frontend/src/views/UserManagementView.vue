@@ -382,8 +382,8 @@ function projectLabel(projectId: string) {
         <label
           >角色<el-select
             v-model="form.role"
-            @change="roleChanged"
             aria-label="用户角色"
+            @change="roleChanged"
             ><el-option
               v-for="role in roleOptions"
               :key="role.value"

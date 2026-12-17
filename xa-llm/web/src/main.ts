@@ -7,12 +7,13 @@ import "@/styles/index.css";
 import App from "./App.vue";
 import { router } from "./router";
 import { llmIdentity, previewMode, storedKey } from "./identity";
-import { previewKeys } from "./preview";
+
 import { TaskApiError } from "@/task-caller";
 
 async function start() {
   let key = storedKey();
   if (import.meta.env.DEV && previewMode) {
+    const { previewKeys } = await import("./preview");
     const url = new URL(location.href);
     const mode = url.searchParams.get("preview");
     if (mode && Object.hasOwn(previewKeys, mode)) {

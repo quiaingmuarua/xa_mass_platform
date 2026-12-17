@@ -29,10 +29,11 @@ public class ChatConfiguration {
                     @DefaultValue("false") boolean memberCreationEnabled) {}
 
     @Bean UserDirectory.LlmMembers llmMembers(Settings settings, ChatResources resources) {
+        if (!settings.memberCreationEnabled()) return new UserDirectory.LlmMembers(false, java.util.Set.of());
         var reserved = resources.models().stream().map(ChatResources.Model::allowedUserIds)
                 .filter(java.util.Objects::nonNull).flatMap(java.util.Collection::stream)
                 .collect(java.util.stream.Collectors.toUnmodifiableSet());
-        return new UserDirectory.LlmMembers(settings.memberCreationEnabled(), reserved);
+        return new UserDirectory.LlmMembers(true, reserved);
     }
 
     @Bean ChatResources llmResources(Settings settings, KernelPacerProperties pacer) {

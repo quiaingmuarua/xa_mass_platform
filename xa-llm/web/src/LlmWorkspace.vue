@@ -54,7 +54,7 @@ const inspection = !canObserve
   ? undefined
   : runtime?.mode === "api"
     ? createObservations(observationSource(runtime, captureTaskCaller()))
-    : preview
+    : import.meta.env.DEV && preview
       ? createObservations(previewObservations())
       : undefined;
 const pages = [

@@ -330,7 +330,7 @@ async function mount(
   api = source(),
   stream: ChatSource["stream"] = vi.fn(),
   directory: Awaited<ReturnType<ChatSource["catalog"]>> = catalog,
-  role: "operator" | "admin" = "operator"
+  role: "operator" | "admin" | "llm-admin" | "llm-member" = "operator"
 ) {
   const host = document.createElement("div");
   const session = createChatSession({
@@ -348,7 +348,7 @@ async function mount(
     role,
     projectIds: ["chat"],
     access: {
-      id: "operator",
+      id: role,
       label: "Operator",
       taskScope: "own",
       projectScope: "assigned",
@@ -623,7 +623,7 @@ it("opens another conversation when a different model is chosen during streaming
   expect(stream).toHaveBeenCalledTimes(1);
   expect(original.turns[0].status).toBe("complete");
 });
-it.each(["providers", "resources", "unknown"])(
+it.each(["providers", "resources", "unknown", "members"])(
   "normalizes inaccessible or old view %s without reading inventory",
   async (view) => {
     const { host, router, api } = await mount(
@@ -638,6 +638,56 @@ it.each(["providers", "resources", "unknown"])(
     expect(api.configuration).not.toHaveBeenCalled();
   }
 );
+
+it("shows a new member key once without replacing the issuer or fetching the directory", async () => {
+  const key = "xak_member_fixture";
+  const calls = vi
+    .spyOn(globalThis, "fetch")
+    .mockResolvedValue(
+      Response.json(
+        { userId: "bob1", displayName: "Bob", accessKey: key },
+        { status: 201 }
+      )
+    );
+  const { host, router } = await mount(
+    "?view=members",
+    false,
+    source(),
+    vi.fn(),
+    { ...catalog, canCreateMembers: true },
+    "llm-admin"
+  );
+  expect(host.querySelector(".brand-toggle[aria-label]")).toBeNull();
+  const inputs = host.querySelectorAll<HTMLInputElement>(".members input");
+  inputs[0].value = "bob1";
+  inputs[1].value = "Bob";
+  inputs.forEach((el) => el.dispatchEvent(new Event("input")));
+  await nextTick();
+  const form = host.querySelector(".members form")!;
+  form.dispatchEvent(new Event("submit"));
+  form.dispatchEvent(new Event("submit"));
+  await vi.waitFor(() => expect(host.textContent).toContain("成员已创建"));
+  expect(calls).toHaveBeenCalledTimes(1);
+  const [url, options] = calls.mock.calls[0];
+  expect(String(url)).toMatch(/\/api\/v1\/llm\/members$/);
+  expect(JSON.parse(String(options?.body))).toEqual({
+    userId: "bob1",
+    displayName: "Bob"
+  });
+  expect(new Headers(options?.headers).get("Authorization")).toBe(
+    "Bearer xak_usagetest"
+  );
+  expect(host.textContent).not.toContain(key);
+  host.querySelector<HTMLButtonElement>('[aria-label="显示密钥"]')!.click();
+  await nextTick();
+  expect(host.textContent).toContain(key);
+  expect(JSON.stringify(sessionStorage)).not.toContain(key);
+  expect(llmIdentity.requireCaller().userId).toBe("alice");
+  await router.push("/llm/");
+  await router.push("/llm/members");
+  expect(host.textContent).not.toContain(key);
+  expect(host.querySelector(".members form")).not.toBeNull();
+});
 
 it("loads personal usage only on entry and aborts a pending page on departure", async () => {
   const calls = vi

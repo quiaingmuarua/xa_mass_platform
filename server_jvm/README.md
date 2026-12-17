@@ -120,7 +120,7 @@ For Task-ID routes, a missing Task returns `400/12002` and the wrong Task type r
 
 ### User directory and access keys
 
-- `UserDirectory` owns roles (`admin`, `operator`), users, Project grants, the per-user `workerProvider` qualification and lowercase SHA-256 `accessKeySha256` hashes (keys are `xak_` + 32 random base64url bytes; plaintext is never stored or logged; a user without a hash cannot authenticate).
+- `UserDirectory` owns platform roles (`admin`, `operator`), optional [LLM roles](#llm-roles), users, Project grants, the per-user `workerProvider` qualification and lowercase SHA-256 `accessKeySha256` hashes (keys are `xak_` + 32 random base64url bytes; plaintext is never stored or logged; a user without a hash cannot authenticate).
 - **Seed & profile guard**: without `xa.mass.users.seed`, `default`/`preview` load built-in `classpath:users/development-directory.json` (`1000`/`1001`/`1002`, public keys `xak_dev_<userId>`) with a warning. `consumer` sets `xa.mass.users.require-configured-seed=true` and refuses to start with a blank seed unless `control-plane.sqlite` is already populated. Seed grants may reference a currently disabled business Project; loading rejects unknown fields, malformed/duplicate hashes, duplicate users and an admin-less directory.
 - **Control-plane SQLite mode** (`xa.mass.control-plane.database-path` / `XA_MASS_CONTROL_PLANE_DATABASE`): `ControlPlaneDatabase` (`WAL`, `PRAGMA user_version=5`, in-place upgrade from `v1` through `v4`) stores users in `cp_roles`, `cp_users`, `cp_user_projects`, runtime-managed host Projects in `cp_projects` (with `cp_project_bootstrap` recording one-time import), and declarative dynamic Pool Instances in `cp_pools`. An empty user directory imports `xa.mass.users.seed` once atomically without locking or editing the seed file; subsequent restarts load directly from SQLite even if the seed file is removed. Reads and authentication hit only the immutable in-memory snapshot (zero SQLite I/O); writes commit SQLite first, mapping storage errors to `503/18010` without mutating the snapshot.
 - **File / classpath mode** (when control-plane DB path is blank): a `file:` seed holds an exclusive `<file>.lock` sidecar, verifies SHA-256 against the loaded snapshot before atomic temp-file/fsync/replace publication, and returns `409/18009` on external edits (or any write against a read-only `classpath:` seed) and `503/18010` on publication failure.
@@ -128,13 +128,39 @@ For Task-ID routes, a missing Task returns `400/12002` and the wrong Task type r
 
 | Operation | Admission | State effect |
 | --- | --- | --- |
-| `GET /me`, `/users`, `/roles` | Authenticated caller | Return caller/directory views (`hasAccessKey` only, never hashes) |
+| `GET /me` | Authenticated caller | Own identity and effective grants |
+| `GET /users`, `/roles` | Platform roles only | Directory views (`hasAccessKey` only, never hashes) |
 | `POST /users` | `users.manage`; new `userId`; declared Projects | Persist user without an access key. Worker supply defaults to disabled |
 | `PUT /users/{userId}` | `users.manage`; another existing user | Persist name, role and Projects. An explicit `workerProvider` changes supply access; omission preserves the prior value and the access key |
 | `POST /users/{userId}/access-key` | `users.manage`; another existing user | Replace key; return `{userId, accessKey}` once (`Cache-Control: no-store`) |
 | `DELETE /users/{userId}/access-key` | `users.manage`; another existing user | Clear key; subsequent requests return `401` |
 
 Worker Providers can hold zero Project grants. Both `/me` and `/users` expose `workerProvider`. A missing seed field and a migrated pre-v5 database grant no supply access. Key rotation keeps the qualification attached to the same user.
+
+### LLM roles
+
+The two optional fixed roles must be present together. Both have task scope
+`own`, project scope `assigned`, home `/llm/`, only Project `chat` and no Worker
+supply. Both grant `chat.use`. Only `llm-admin` additionally grants
+`chat.members.create`. Deployment permission additions cannot extend these
+roles or delegate this permission. A legacy `operator` with just the chat
+Project keeps its original platform identity.
+
+After authentication the Server permits only GET on `/api/v1/me` and
+the LLM catalog, discovery and personal usage operations, POST on Messages,
+and for `llm-admin` only, POST on members. Other consumer API operations are
+closed to these roles, even when the application is disabled. Controller
+checks still apply. The platform directory operations above require both
+`admin` and `users.manage` when creating or managing restricted accounts.
+Clear the key before any role transition involving either role. Issue a new
+one afterwards. Never promote a credential seen by the issuing manager.
+
+The [delegated operation](../xa-llm/README.md#member-access) commits a new
+user, grants and initial hash in one store write before publishing the new
+snapshot. Existing or reserved IDs return 409/18021. A second request cannot
+replace a key. Writes still serialize with directory authentication and rebuild
+the validated snapshot in proportion to directory size. Normal reads and
+authentication do no database I/O. See [activation and rollback](../xa-llm/deployment/README.md#member-creation).
 
 Rejections use `400/18001` (`403/12013` for denied permission). Self-edit is forbidden to prevent self-lockout/escalation; there is no user deletion, registration or key expiry, and `userId` must not be reassigned to another person.
 

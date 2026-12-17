@@ -5,7 +5,7 @@ import { View, Hide, Moon, Sunny, Key, Right } from "@element-plus/icons-vue";
 import { useThemeStore } from "@/stores/theme";
 import { isAccessKey } from "@/access-session";
 import { llmIdentity, loginError, previewMode, storedKey } from "../identity";
-import { previewKeys } from "../preview";
+
 import { destination } from "../router";
 const route = useRoute(),
   router = useRouter(),
@@ -33,6 +33,10 @@ async function login(key = raw.value.trim()) {
   } finally {
     busy.value = false;
   }
+}
+async function demoLogin(id: "admin" | "llm-admin" | "member") {
+  if (import.meta.env.DEV && previewMode)
+    await login((await import("../preview")).previewKeys[id]);
 }
 const demo = [
   ["admin", "平台管理员"],
@@ -88,7 +92,7 @@ const demo = [
             v-for="[id, label] in demo"
             :key="id"
             :disabled="busy"
-            @click="login(previewKeys[id])"
+            @click="demoLogin(id)"
           >
             {{ label }}
           </button>

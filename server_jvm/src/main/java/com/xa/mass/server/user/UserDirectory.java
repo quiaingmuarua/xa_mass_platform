@@ -136,7 +136,8 @@ public final class UserDirectory implements AutoCloseable {
         this.projects = Objects.requireNonNull(projects, "projects");
         this.store = Objects.requireNonNull(store, "store");
         try {
-            var loaded = new Snapshot[1];
+            record Loaded(Snapshot snapshot, Map<String, Role> effective) {}
+            var loaded = new Loaded[1];
             store.load(candidate -> {
                 Snapshot validated = validateSeed(candidate);
                 if (this.members.enabled()) {
@@ -150,12 +151,12 @@ public final class UserDirectory implements AutoCloseable {
                     }
                 }
                 // Reject invalid grants before a store publishes any role upgrade.
-                applyDeploymentGrants(validated.roles(), deploymentGrants);
-                loaded[0] = validated;
+                loaded[0] = new Loaded(validated, applyDeploymentGrants(validated.roles(), deploymentGrants));
                 return toSeed(validated.roles().values(), validated.users().values());
             });
-            this.snapshot = Objects.requireNonNull(loaded[0], "User directory store did not return a validated seed");
-            this.effectiveRoles = applyDeploymentGrants(this.snapshot.roles(), deploymentGrants);
+            var initial = Objects.requireNonNull(loaded[0], "User directory store did not return a validated seed");
+            this.snapshot = initial.snapshot();
+            this.effectiveRoles = initial.effective();
         } catch (IOException | RuntimeException | Error failure) {
             try {
                 store.close();
@@ -593,5 +594,7 @@ public final class UserDirectory implements AutoCloseable {
     public record UserView(String userId, String displayName, String role, List<String> projectIds, boolean hasAccessKey,
             boolean workerProvider) {}
     public record CurrentUser(String userId, String displayName, Role role, List<String> projectIds, boolean workerProvider) {}
-    public record IssuedAccessKey(String userId, String accessKey) {}
+    public record IssuedAccessKey(String userId, String accessKey) {
+        @Override public String toString() { return "IssuedAccessKey[" + userId + "]"; }
+    }
 }

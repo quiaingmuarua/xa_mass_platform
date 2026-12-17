@@ -12,7 +12,7 @@ import {
 import { callerHeaders, TaskApiError } from "@/task-caller";
 import { isAccessKey } from "@/access-session";
 import { captureTaskCaller, expireLogin, previewMode } from "../identity";
-import { previewCreate } from "../preview";
+
 import CopyValue from "../resources/CopyValue.vue";
 const props = defineProps<{ base: string }>();
 const address = location.origin + "/llm/";
@@ -43,7 +43,9 @@ async function create() {
   try {
     const caller = captureTaskCaller();
     if (import.meta.env.DEV && previewMode) {
-      issued.value = await previewCreate(userId, displayName);
+      issued.value = await (
+        await import("../preview")
+      ).previewCreate(userId, displayName);
       return;
     }
     const response = await fetch(props.base + "/members", {

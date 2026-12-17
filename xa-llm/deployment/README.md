@@ -84,6 +84,30 @@ Management observations additionally require `runtime.view`. Verify the
 consumer's model access before checking actual supply. Use the release's exact
 ingress allowlist for the [application routes](../README.md#native-messages-gateway).
 
+### Member creation
+
+With XA LLM enabled, explicitly set
+`xa.mass.scenarios.llm.member-creation-enabled: true` to allow
+[member onboarding](../README.md#member-access). The default is false.
+Check every model open to all chat users, including its billing and data
+conditions. Explicit user allowlists reserve their IDs against delegation.
+
+1. Stop the instance and take a consistent backup of the user directory
+   file or the entire control-plane SQLite database including any WAL state.
+   Keep the backup private. A read-only classpath directory cannot enroll.
+2. Start the upgraded Runtime. The Server validates old users and adds the
+   [two fixed roles](../../server_jvm/README.md#llm-roles) together on first
+   opt-in. An initialized SQLite directory is authoritative over its seed.
+   Verify existing keys and grants before issuing any new credentials.
+3. A platform administrator with user management assigns the application
+   manager in Console. Disabling onboarding later keeps existing identities
+   and restrictions. To revoke an account, clear its key in Console.
+4. Before downgrading to a two-role binary, stop writes and restore the
+   matching pre-upgrade backup. This loses subsequent directory changes
+   and may restore older valid keys. Reconcile grants, key revocations and
+   other control-plane writes before reopening access. Never delete role
+   rows to force a downgrade.
+
 ### Optional Provider affinity
 
 Enable [session affinity](../README.md#session-provider-affinity) on the

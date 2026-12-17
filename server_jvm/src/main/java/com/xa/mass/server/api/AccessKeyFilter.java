@@ -75,7 +75,11 @@ public final class AccessKeyFilter extends OncePerRequestFilter {
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
         String path = request.getRequestURI().substring(request.getContextPath().length());
-        if (!path.equals("/api") && !path.startsWith("/api/")) return true;
+        if (!path.equals("/api") && !path.startsWith("/api/")) {
+            // The container may have decoded a segment or removed a path parameter before mapping.
+            String mapped = request.getServletPath();
+            return !mapped.equals("/api") && !mapped.startsWith("/api/");
+        }
         if ("POST".equals(request.getMethod()) && (providers.requiresKey(path)
                 || request.getHeader("Authorization") != null && isPrepare(path))) return false;
         return exemptRequest(request.getMethod(), path);

@@ -15,7 +15,7 @@ const coding = "claude-haiku-5-5";
 
 import { TaskApiError } from "@/task-caller";
 import { developmentRoles } from "@/development-users";
-import type { AuthenticatedUser } from "@/user-directory-source";
+import type { AuthenticatedUser } from "@/current-user";
 export const previewKeys = {
   admin: "xak_dev_1000",
   "llm-admin": "xak_dev_owner",

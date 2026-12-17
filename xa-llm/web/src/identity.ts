@@ -1,20 +1,19 @@
 import { shallowRef } from "vue";
-import { ApiUserDirectorySource } from "@/user-directory-source";
+import { authenticate } from "@/current-user";
 import {
   accessKeyStorageKey,
   isAccessKey,
   setSessionAccessKey
 } from "@/access-session";
 import { canUseConsole, installRoles } from "@/access-policy";
-import { withAccessKey, TaskApiError } from "@/task-caller";
+import { withAccessKey, TaskApiError, type TaskCaller } from "@/task-caller";
 import type { ConsoleUser } from "@/development-users";
-import { previewAccount } from "./preview";
 
 export const previewMode =
   import.meta.env.DEV &&
   import.meta.env.MODE === "llm-preview" &&
   import.meta.env.VITE_RUNTIME_DATA_SOURCE === "mock";
-const source = new ApiUserDirectorySource();
+
 const current = shallowRef<ConsoleUser>();
 let accessKey: string | undefined;
 function remember(key?: string) {
@@ -35,7 +34,7 @@ export const llmIdentity = {
     if (!current.value) throw new Error("请先登录 XA LLM");
     return current.value;
   },
-  requireCaller(): import("@/task-caller").TaskCaller {
+  requireCaller(): TaskCaller {
     const { userId, role } = this.requireCurrent();
     return withAccessKey({ userId, role }, accessKey);
   },
@@ -46,8 +45,8 @@ export const llmIdentity = {
       throw new Error("XA LLM 未启用");
     const { user, role } =
       import.meta.env.DEV && previewMode
-        ? await previewAccount(key)
-        : await source.authenticate(key);
+        ? await (await import("./preview")).previewAccount(key)
+        : await authenticate(key);
     if (!canUseConsole({ ...user, access: role }, "chat.use"))
       throw new TaskApiError(403, "当前账号没有 XA LLM 使用权限");
     installRoles([role]);
