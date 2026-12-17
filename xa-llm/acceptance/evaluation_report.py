@@ -17,7 +17,9 @@ QWEN = ("qwen3-0.6b", "qwen3-1.7b")
 PRICE = dict(version="2026-12-14-peak", currency="CNY", unit="millionTokens",
              url="https://api-docs.deepseek.com/zh-cn/quick_start/pricing/",
              read=0.04, miss=2, output=8)
-DEPLOYMENT = Path(__file__).parent / "observations/2026-12-16-v4.24.0-staging/summary.json"
+OBSERVATIONS = Path(__file__).parent / "observations"
+DEPLOYMENT = OBSERVATIONS / "2026-12-17-v4.25.0-staging/summary.json"
+WORKER_BASELINE = OBSERVATIONS / "2026-12-16-v4.24.0-staging/summary.json"
 
 
 def digest(value):

@@ -218,9 +218,26 @@ Record actual five-second outcomes even when generation ends incomplete.
 
 ## Public deployment evidence
 
+The [2026-12-17 v4.25.0 cutover](observations/2026-12-17-v4.25.0-staging/summary.json)
+updated only the Runtime. Both v4.24 Hosts kept their processes, images and
+206 verified channels. Both Qwen streams had matching Runtime receipts.
+[Public RPC and Batch Checks](https://github.com/quiaingmuarua/xa_mass_platform/actions/runs/49966428120)
+passed. Windows Desktop connected directly over public HTTPS with a temporary
+Flash-only credential. **Sonnet 5 in the picker routes to DeepSeek Flash.**
+All 8 submissions including automatic checks had unique verified Flash receipts.
+Chat reused the Provider on a follow-up. The Code answer passed five arithmetic
+checks. This public run did not test file edits or tool execution. The temporary
+gateway rule was removed and the original configuration digest verified.
+
+Before cutover a privileged operator check omitted the service's Nginx user.
+Five 0700 temp directories changed owner to nobody. Two v4.24 canaries failed
+with HTTP 500 while buffering request bodies. Restoring www-data ownership
+[recovered the original canary](https://github.com/quiaingmuarua/xa_mass_platform/actions/runs/49961579400)
+before the upgrade.
+
 The [2026-12-16 v4.24.0 cutover](observations/2026-12-16-v4.24.0-staging/summary.json)
 retained the eight identities and original Qwen images. Runtime and both Hosts
-run `49d463cce`. The previous inference Task remained parked. The new Task
+then ran `49d463cce`. The previous inference Task remained parked. The new Task
 `project-rpc-llm-staging` targets 256 candidates with 64 application sessions.
 Each DeepSeek step (2, 32, 100, 200) verified the full connected inventory,
 model declarations and both self-hosted Qwen streams against Runtime receipts.
@@ -757,7 +774,8 @@ the [capacity experiment](capacity/README.md) for concurrent load.
   contract. knownSavingsCny prices observed reads against equivalent uncached input.
 - The isolated run checks capabilities, the two Worker identities, Redis witness
   and Runtime verified log records. Public runs compare response headers with
-  the [deployment baseline](observations/2026-12-16-v4.24.0-staging/summary.json).
+  the [current deployment](observations/2026-12-17-v4.25.0-staging/summary.json)
+  and its [retained Worker identities](observations/2026-12-16-v4.24.0-staging/summary.json).
   Each Provider lists SHA-256 identities in one-based replica order, covering
   200 Flash channels and the three Qwen channels available to llmci. The public
   success event follows receipt verification. Hourly cannot independently
