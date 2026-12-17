@@ -52,7 +52,9 @@ async function login() {
         :closable="false"
         role="alert"
       />
-      <el-button v-if="consoleIdentity.error.value" @click="retry"
+      <el-button
+        v-if="consoleIdentity.error.value && consoleIdentity.canRestore"
+        @click="retry"
         >重试恢复登录</el-button
       >
       <el-alert

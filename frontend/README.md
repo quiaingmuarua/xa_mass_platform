@@ -72,8 +72,11 @@ input; persisted Tasks are found through the shared Task API.
 User management persists edits through the configured Server user directory and
 issues or clears another user's key. An issued key appears once in a dialog with a
 copy button and is not retained by any store; the current user's row has no key or
-edit actions. Directory refresh does not replace the current login snapshot; the
-next login resolves the current role and Projects from Server.
+edit actions. A directory refresh that detects a change to the signed-in role,
+its permissions or its scopes ends the session and prompts for a fresh login.
+Name and assigned Project changes still take effect in the UI on re-entry.
+A 401 on a role, user or key write clears only the login that issued it.
+A 403 or 409 keeps the session. Server checks every new request independently.
 
 Mock business sources live for the application, independently from the console's
 login lifetime. Logout keeps created Mock Tasks available to the next authorized
@@ -750,6 +753,12 @@ Runtime truth is created.
 
 ## Worker observation
 
+The Workers route requires `console.view` and `runtime.view`. A delegated
+observer sees cross-Project resource and scheduling metadata. Server hides
+arbitrary properties, Group attributes and bucket dimensions, and supplies
+sample-local bucket labels. Group management and exact bucket lookup require
+platform access and their existing operation permissions.
+
 The Worker page first obtains a bounded, unstable WorkerGroup preview and then
 loads Workers only for the selected Group. Adapter Network and Kernel Worker
 Score remain separate observation axes:
@@ -814,8 +823,8 @@ The **Pool 观测与管理** tab combines two manual-refresh (zero auto-polling)
   of `CandidateBudget` capacity counters and per-`(WorkerGroup, Pool)` definitions/inventory
   (including `target_pool` dimensions, `quality` Pools, cooldown properties, and cumulative
   `qualification` diagnostics including `skippedQualityThreshold`) via
-  `GET /api/v1/runtime-view/worker-pools/summary`, plus on-demand bounded Bucket (with decoded
-  tuple `dimensions`) and Worker sampling
+  `GET /api/v1/runtime-view/worker-pools/summary`, plus bounded Bucket and Worker
+  sampling (decoded tuple `dimensions` only with `platform.use`)
   (`POST /api/v1/runtime-view/worker-groups/{workerGroupId}/pools:observe`,
   up to 50 buckets / 50 samples, without exposing opaque `expectedScore` or triggering Redis I/O).
   It explicitly notes that `0` resident candidates is normal when no active `RUNNING` Task declares
@@ -898,7 +907,7 @@ state never edits Mock Network/Score observations or simulates scheduling.
 
 ## Runtime Tasks
 
-`/runtime/tasks` is the single admin-only (`runtime.view`) surface combining Project-scoped Task management (`tab=rpc`, `tab=finite`, defaulting to `tab=rpc`) and cross-Project global Runtime scheduling observation (`tab=global`; legacy `view=global` normalizes to `tab=global`). It reads every Project in the current Server directory snapshot (`GET /api/v1/projects`), including Scenario Projects, with manual-refresh reads bounded to the current 100-Task Redis batch (no pagination or polling). A single Project renders as a read-only label; multiple Projects use a selector. The `project` query selects context; without it, the console uses the last session choice if it still appears in the directory, otherwise the first directory entry. An explicit unknown Project stays unavailable until the user chooses another or switches to `tab=global`. With an empty directory, the Project-scoped Task tabs have no work to display. The global tab remains available.
+`/runtime/tasks` requires `console.view`, `platform.use` and `runtime.view`. It combines Project-scoped Task management (`tab=rpc`, `tab=finite`, defaulting to `tab=rpc`) and cross-Project global Runtime scheduling observation (`tab=global`; legacy `view=global` normalizes to `tab=global`). It reads every Project in the current Server directory snapshot (`GET /api/v1/projects`), including Scenario Projects, with manual-refresh reads bounded to the current 100-Task Redis batch (no pagination or polling). A single Project renders as a read-only label; multiple Projects use a selector. The `project` query selects context; without it, the console uses the last session choice if it still appears in the directory, otherwise the first directory entry. An explicit unknown Project stays unavailable until the user chooses another or switches to `tab=global`. With an empty directory, the Project-scoped Task tabs have no work to display. The global tab remains available.
 
 The workbench reads `/api/v1/projects/{projectId}/worker-groups` for the selected Project.
 For each bound Group, Server filters Matching's Pools and functions through the current
@@ -1080,8 +1089,10 @@ scenario with explicit **已归档历史快照** source labeling, and `/batch-ch
 renders a scenario-native **历史归档** tab (50 rows per page, project-locked to `batch-checks`)
 reusing the scenario columns, preview drawer and CSV export dialog.
 
-Storage remains a first-level administrator surface at `/storage/tasks`, using the existing
-`runtime.view` permission. It lists all permitted published finite histories in the
+The Console route `/storage/tasks` requires `console.view`, `platform.use` and
+`runtime.view`. Server requires an administrator for unscoped lists and checks
+Project access and ownership for scoped history. This page lists permitted
+published finite histories in the
 current scope, with optional Project ID, creator ID and exact Task ID filters; it needs
 no live Project directory or Worker capability read. Filters, cursor and selected
 historyId are URL state. RPC and unpublished/expired histories are not a Task backup catalog.

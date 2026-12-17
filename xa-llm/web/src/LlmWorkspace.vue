@@ -297,6 +297,7 @@ void session.load();
           <Scheduling
             v-else-if="view === 'scheduling' && data?.config"
             :key="data.config.poolName"
+            :can-view-dimensions="canUseConsole(identity, 'platform.use')"
             :data="data"
             :config="data.config"
           />

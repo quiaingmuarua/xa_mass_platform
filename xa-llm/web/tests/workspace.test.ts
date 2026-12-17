@@ -326,11 +326,11 @@ afterEach(() => {
 });
 async function mount(
   view: string,
-  admin = true,
+  observe: boolean | "restricted" = true,
   api = source(),
   stream: ChatSource["stream"] = vi.fn(),
   directory: Awaited<ReturnType<ChatSource["catalog"]>> = catalog,
-  role: "operator" | "admin" | "llm-admin" | "llm-member" = "operator"
+  role = "operator"
 ) {
   const host = document.createElement("div");
   const session = createChatSession({
@@ -353,7 +353,11 @@ async function mount(
       taskScope: "own",
       projectScope: "assigned",
       home: "/llm",
-      permissions: admin ? ["chat.use", "runtime.view"] : ["chat.use"]
+      permissions: observe
+        ? observe === "restricted"
+          ? ["chat.use", "runtime.view", "console.view"]
+          : ["chat.use", "runtime.view", "platform.use", "console.view"]
+        : ["chat.use"]
     }
   });
   vi.spyOn(llmIdentity, "requireCaller").mockReturnValue({
@@ -404,6 +408,62 @@ it("loads only model configuration on entry and scopes each subsequent observati
   expect(api.preview).toHaveBeenCalledTimes(2);
   expect(host.textContent).toContain("chat.model");
 });
+it("shows whole-pool stock for a restricted observer without inferring model matches", async () => {
+  const api = source();
+  api.pool.mockResolvedValue({
+    ...pool,
+    summary: { ...pool.summary, readyEntries: 2, expiredPendingEntries: 0 },
+    buckets: [{ ...pool.buckets[0]!, bucketKey: "#1", dimensions: {} }],
+    samples: [{ ...candidate, bucketKey: "#1" }]
+  });
+  const { host } = await mount(
+    "/scheduling",
+    "restricted",
+    api,
+    vi.fn(),
+    catalog,
+    "model-reviewer"
+  );
+  await vi.waitFor(() => expect(host.textContent).toContain("已截断"));
+  expect(host.textContent).toContain("当前权限无法按模型区分候选");
+  expect(host.textContent).not.toContain("匹配到 0");
+  expect(host.querySelector(".llm-metrics strong")?.textContent).toBe("2");
+  expect(host.querySelector("tbody")?.textContent).toContain("#1");
+});
+
+it("distinguishes an empty pool from an unavailable observation for a restricted observer", async () => {
+  const api = source();
+  api.pool.mockResolvedValueOnce({
+    ...pool,
+    summary: {
+      ...pool.summary,
+      bucketCount: 0,
+      totalEntries: 0,
+      readyEntries: 0,
+      expiredPendingEntries: 0
+    },
+    buckets: [],
+    samples: [],
+    samplesTruncated: false
+  });
+  const { host, router } = await mount(
+    "/scheduling",
+    "restricted",
+    api,
+    vi.fn(),
+    catalog,
+    "model-reviewer"
+  );
+  await vi.waitFor(() => expect(host.textContent).toContain("当前候选池为空"));
+  expect(host.querySelector(".llm-metrics strong")?.textContent).toBe("0");
+  await router.push("/llm/");
+  api.pool.mockRejectedValueOnce(new Error());
+  await router.push("/llm/scheduling");
+  await vi.waitFor(() => expect(host.textContent).toContain("候选池未观测"));
+  expect(host.querySelector(".llm-metrics strong")?.textContent).toBe("—");
+  expect(host.textContent).not.toContain("匹配到 0");
+});
+
 it("shows Providers without disclosing individual channel IDs or reverse lookups", async () => {
   const { host, api, router } = await mount("?view=providers", true, source(seven));
   await vi.waitFor(() =>
