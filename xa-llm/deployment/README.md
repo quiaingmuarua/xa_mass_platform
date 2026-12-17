@@ -2,7 +2,8 @@
 
 The platform serves the XA LLM workspace and Anthropic Messages Gateway
 alongside the Console. The independent Java Host connects to the Worker
-origin for HTTPS Prepare and WSS. Only the Host needs access to its model origins.
+origin for HTTPS Prepare and WSS. A built-in Host calls upstreams from the
+Runtime itself. Both modes can serve the same model pool.
 
 | Caller | Address | Credential |
 | --- | --- | --- |
@@ -12,6 +13,87 @@ origin for HTTPS Prepare and WSS. Only the Host needs access to its model origin
 
 Keep these credentials separate. A platform supply user authenticates Worker
 registration. A Host's logical Provider declares models and shared parallelism.
+
+## Built-in Host
+
+For local delivery with no external model Worker, use the consumer inputs
+and group merge below. In the private copy of `runtime.yaml` for XA LLM
+omit the entire `worker-endpoints` block and skip the `XA_LLM_WORKER_WSS`
+export. Keep the Group, target and access restrictions. Consumer's loopback
+WebSocket Adapter can still serve other applications. A model Worker gateway,
+supply key and external Host process are unnecessary for these local Workers.
+For a mixed installation retain the Worker origin and ingress steps as well.
+
+Add this setting under the existing `xa.mass.scenarios.llm` section in the copy.
+Leave it absent to keep external-only operation.
+
+```yaml
+built-in-host-file: /etc/xa-mass/llm/builtin.json
+```
+
+For a model listening locally, a minimal private `builtin.json` is
+
+```json
+{
+  "hostKey": "runtime-main",
+  "providers": {
+    "local": {
+      "endpoint": "http://127.0.0.1:18090/v1/messages",
+      "models": ["qwen3-0.6b"],
+      "maxParallel": 2
+    }
+  }
+}
+```
+
+For a remote API, substitute its actual model IDs in the Gateway catalog
+and add a Provider entry such as the following inside `providers`.
+
+```json
+{
+  "direct": {
+    "endpoint": "https://provider.example.com/v1/messages",
+    "models": ["model-a", "model-b"],
+    "authentication": "bearer",
+    "apiKeyFile": "secrets/direct.key",
+    "maxParallel": 4
+  }
+}
+```
+
+Use a unique, stable Host key (1–128 characters without slash or control
+characters) and Provider IDs matching `[a-zA-Z0-9_-]{1,64}`. Declare 1–100
+distinct actual model IDs per Provider. Aliases are resolved by the Gateway.
+A positive integer `maxParallel` is shared by all those models. The Host
+rejects totals above 15,000 before expanding identities. Keep interchangeable
+Providers equivalent for data access, billing and acceptable use.
+
+Only loopback HTTP at the exact path above permits a keyless upstream.
+HTTPS requires `bearer` or `x-api-key` authentication and a trusted certificate.
+Relative key paths resolve beside the JSON. Supply one private file per
+credential (at most 4,096 bytes, printable ASCII without spaces, optional
+final LF or CRLF). Disable inheritance on Windows and grant only the service
+identity and deployment administrators access. On Linux use a private directory
+and a service-readable mode 0600 file. Keep the files outside extracted
+artifacts and static content. Never use Consumer or registration keys here.
+Remote Host transport, per-replica key and health-wait fields are rejected.
+A bad declaration fails startup. Startup sends no inference or health probes.
+
+### Changing a deployment
+
+Keep configuration fixed throughout each Adapter run. Stop new requests,
+let executions finish, stop the Runtime and confirm process exit before
+replacing the files. Keep the previous private configuration for recovery.
+Start one Runtime on the same scope, check readiness, deployment identities
+and scheduling, then verify an authorized turn. If startup fails, correct the
+file or restore the prior copy while stopped. A forced or unconfirmed shutdown
+requires investigation of outstanding work before continuing.
+
+Stable ordinals reuse their IDs. Lowering a count leaves the unused identities
+registered. Check current routes and scheduling separately from sampled rows.
+Registration is not evidence of a running Handler. No automatic pause, resume,
+identity pruning or maintenance job runs on behalf of this file. Existing
+administrative pauses survive restart.
 
 ## Platform machine
 
@@ -26,9 +108,9 @@ outside the extraction. The commands below run from the extracted Runtime root.
 2. Copy the XA LLM overlay and add the Chat group to the group initializer.
    The overlay owns `scenarios.llm`, `chat-model-target`, the `chat-workers`
    target binding and the Provider group. Stop if your base already defines any of
-   these with conflicting values. The public URI must point to the shared
+   these with conflicting values. For external model Workers the public URI must point to the shared
    `runtime-websocket` Adapter on the same Worker origin as Prepare.
-3. In the deployment JSON for `examples/staging-ingress`, keep `example-workers`
+3. For external Workers, in the deployment JSON for `examples/staging-ingress`, keep `example-workers`
    and other trusted groups in `worker_groups`, and set `provider_group` to
    `chat-workers`. Keep the two sets disjoint. Set the external HTTPS names,
    ports, certificate, existing Basic password file and TLS settings for your
@@ -44,6 +126,7 @@ runtime=$PWD
 inputs=/etc/xa-mass/business-inputs
 data=/var/lib/xa-mass
 cp examples/xa-llm/runtime.yaml "$inputs/llm.yaml"
+# Before launching, apply the chosen Host settings to this private copy.
 # Review the copy as above. Merge separate JSON objects without overwriting keys.
 groups=$(python3 - "$inputs/worker-groups.json" examples/xa-llm/worker-groups.json <<'PY'
 import json, sys
@@ -65,6 +148,7 @@ print(json.dumps(groups))
 PY
 )
 jar=$(python3 -c 'import json; print(json.load(open("manifest.json"))["serverJar"])')
+# External model Workers only
 export XA_LLM_WORKER_WSS=wss://workers.example.com/api/v1/worker-delivery/websocket
 export XA_MASS_REDIS_SCOPE=shared_business_example
 java -jar "$runtime/$jar" --spring.profiles.active=consumer \
@@ -77,7 +161,7 @@ java -jar "$runtime/$jar" --spring.profiles.active=consumer \
 The sample uses the consumer ports 18182 and 18183. Supply the deployment's
 Redis URL through `XA_MASS_REDIS_URL`. Run one Pacer per scope. The Runtime
 starts even when the Host is offline. Sign in through the existing Console.
-Give the consumer `chat.use` and Project `chat`. Grant the supply user
+Give the consumer `chat.use` and Project `chat`. For external Workers grant the supply user
 `workerProvider` without Project grants. Issue separate keys using XA Mass.
 Open `/llm` for the personal model catalog or `/chat` for Playground.
 Management observations additionally require `runtime.view`. Verify the

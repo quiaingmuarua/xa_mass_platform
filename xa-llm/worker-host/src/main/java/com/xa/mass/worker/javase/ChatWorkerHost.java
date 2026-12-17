@@ -25,7 +25,7 @@ public final class ChatWorkerHost {
         ChatHostConfig config;
         try {
             config = ChatHostConfig.read(Path.of(args[1]));
-        } catch (ChatHostConfig.InvalidSetting invalid) {
+        } catch (ProviderConfig.InvalidSetting invalid) {
             throw invalid;
         } catch (IOException | RuntimeException invalid) {
             // URI and filesystem exceptions may include user input or credential paths.

@@ -430,6 +430,11 @@ inventory and streams with the API proxy disabled. Its displayed Base URL
 illustrates the integration format only. Production and `dev:mock` keep their
 own identity contracts.
 
+Open `/llm/providers?preview=admin` for a mixed sample. Filter by Host to
+inspect local or remote rows. Only observers load model supply samples.
+Local rows show scheduling without issuing network probes. Retained
+registrations and paused rows provide no guarantee of available capacity.
+
 Open `/llm/usage?preview=admin` for synthetic personal and global usage.
 Use `preview=consumer` for personal access. Append `&usage=off`, `empty`,
 `partial` or `error` to exercise the corresponding view. The [usage

@@ -5,6 +5,7 @@ import java.security.MessageDigest
 plugins { id 'java' }
 java { toolchain.languageVersion = JavaLanguageVersion.of(21) }
 tasks.withType(JavaCompile).configureEach { options.compilerArgs.add('-parameters') }
+sourceSets.main.java.srcDir('src/provider/java')
 def standalone = project == rootProject
 if (standalone) layout.buildDirectory.set(file(providers.gradleProperty('hostBuildDir').get()))
 dependencies {

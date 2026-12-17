@@ -1,6 +1,6 @@
 # XA LLM 应用协作约定
 
-本约定继承[仓库根协作约定](../AGENTS.md)。XA LLM 是 XA Mass 的独立消费应用，核心业务是模型资源调度。应用 API 由 Boot 同进程装配，独立工作台与 Console 同包构建，Worker Host 独立构建和交付。使用、实现与证据入口见[应用 README](README.md#start-here)。
+本约定继承[仓库根协作约定](../AGENTS.md)。XA LLM 是 XA Mass 的独立消费应用，核心业务是模型资源调度。应用 API 由 Boot 同进程装配，独立工作台与 Console 同包构建，内置 Host 可选启用，远程 Worker Host 独立构建和交付。使用、实现与证据入口见[应用 README](README.md#start-here)。
 
 ## 设计和审查
 
@@ -33,6 +33,8 @@
 - [输入预算](README.md#messages-input-admission)按原始字节预约。独立检查解析、转义与交付的内存放大。仅向已核验的受信路由交付私有输入。正文不进 Redis，不把消费者认证转发给上游，模型密钥留在 Host。禁用模型替换和结果未知时的重放。
 
 ## 工作台与两端部署
+
+[内置 Host](README.md#built-in-host) 与独立 Host 共享 Provider 校验、能力字段和模型执行代码。内置 Provider 共用线程安全的 Handler 和 HTTP Client，每份容量保持独立 Worker 身份。Adapter 运行中配置固定。只有停止接收新 Command 且活跃执行清空后，才允许替换配置并重新启动。注册身份可以长期保留，实际供给以当前装配、调度资格和执行证据分别核对。不要通过自动暂停、恢复、删除身份或另设并发限制来同步配置。
 
 [独立子站](README.md#console-workspace)拥有登录、路由、导航、Playground 生命周期和成员开通流程，与 Console 共用构建、主题及当前标签页的访问密钥。成员登录只读取本人身份和授权模型。跨应用离开前提示清空对话、草稿及停止接收。Playground 仅使用 `playgroundModels`。全局[用量](README.md#usage)要求平台管理员，资源观测与 Provider 身份另需 `runtime.view`。按 Worker ID 去重并注明采样范围，不从样本推算空闲容量或上游健康。浏览、复制和观测不创建推理 Task。
 

@@ -21,6 +21,7 @@ import {
 import type { WorkerGroupBindings } from "@/runtime-viewer/worker-group-bindings";
 import type { WorkerPoolObserveResponse } from "@/runtime-viewer/worker-pool-observation";
 
+import type { WorkerNetworkObservation } from "@/worker-status/types";
 import type { WorkerView } from "@/runtime-viewer/types";
 
 vi.mock(import("@/llm/shared/observations"), async (importOriginal) => ({
@@ -196,12 +197,13 @@ function source(workers: WorkerView[] = rows) {
     })),
     bindings: vi.fn(async () => bindings),
     pool: vi.fn(async () => pool),
-    network: vi.fn(async () =>
-      workers.map((row, i) => ({
-        ...row,
-        state: i < 3 ? ("connected" as const) : ("unknown" as const),
-        readAt: now
-      }))
+    network: vi.fn(
+      async (): Promise<WorkerNetworkObservation[]> =>
+        workers.map((row, i) => ({
+          ...row,
+          state: i < 3 ? ("connected" as const) : ("unknown" as const),
+          readAt: now
+        }))
     ),
     scheduling: vi.fn(async () =>
       workers.map((row, i) => ({
@@ -382,11 +384,12 @@ async function mount(
   );
   return { host, api, router, session };
 }
-it("loads only model configuration on entry and scopes each subsequent observation", async () => {
+it("loads model configuration and the source sample without polling network or scheduling on entry", async () => {
   const { host, api, router } = await mount("");
   expect(api.configuration).toHaveBeenCalledTimes(1);
-  expect(api.preview).not.toHaveBeenCalled();
+  expect(api.preview).toHaveBeenCalledTimes(1);
   expect(api.network).not.toHaveBeenCalled();
+  expect(api.scheduling).not.toHaveBeenCalled();
   await router.push("/llm?view=providers");
   await vi.waitFor(() => expect(host.textContent).toContain("6 个通道缺少"));
   expect(host.querySelectorAll("nav a")).toHaveLength(7);
@@ -405,7 +408,7 @@ it("loads only model configuration on entry and scopes each subsequent observati
       configurationSchema.safeParse({ ...config, maxActiveSessions: limit }).success
     ).toBe(false);
   }
-  expect(api.preview).toHaveBeenCalledTimes(2);
+  expect(api.preview).toHaveBeenCalledTimes(3);
   expect(host.textContent).toContain("chat.model");
 });
 it("shows whole-pool stock for a restricted observer without inferring model matches", async () => {
@@ -491,7 +494,42 @@ it("shows Providers without disclosing individual channel IDs or reverse lookups
   expect(api.pool).not.toHaveBeenCalled();
   await router.push("/llm");
   expect(host.querySelector(".catalog")!.textContent).not.toContain("host-a");
-  expect(api.preview).toHaveBeenCalledTimes(1);
+  await vi.waitFor(() => expect(api.preview).toHaveBeenCalledTimes(2));
+});
+it("distinguishes local routes from remote connections and flags mixed identities", async () => {
+  const local = { ...seven[0], endpointManagerId: "system-builtin", workerId: "w1" };
+  const remote = seven[4];
+  const api = source([local, remote]);
+  const { host, router } = await mount("", true, api);
+  await vi.waitFor(() =>
+    expect(host.querySelector(".supply")?.textContent).toContain("内置")
+  );
+  expect(host.querySelector(".supply")?.textContent).toContain("远程");
+  expect(api.network).not.toHaveBeenCalled();
+  await router.push("/llm/providers");
+  await vi.waitFor(() => expect(host.textContent).toContain("不适用"));
+  expect(api.network).toHaveBeenCalledWith([remote], expect.anything());
+  expect(host.textContent).toContain("远程已连接 1");
+  await router.push("/llm/scheduling");
+  await vi.waitFor(() => expect(host.textContent).toContain("网络不适用"));
+  const conflict = providerSupply({
+    loading: false,
+    errors: [],
+    sample: { ...sample, workers: [local, seven[1]] }
+  });
+  expect(conflict.providers[0].source).toBe("来源冲突");
+  expect(conflict.providers[0].connected).toBeUndefined();
+});
+it("never asks the network API about a pure built-in sample", async () => {
+  const { host, api } = await mount(
+    "?view=providers",
+    true,
+    source(seven.map((w) => ({ ...w, endpointManagerId: "system-builtin" })))
+  );
+  await vi.waitFor(() => expect(host.textContent).toContain("不适用"));
+  expect(api.network).not.toHaveBeenCalled();
+  expect(api.scheduling).toHaveBeenCalledOnce();
+  expect(host.textContent).not.toContain("远程已连接");
 });
 it("keeps Provider edit and delete previews disconnected from writes", async () => {
   const { host } = await mount("?view=providers", true, source(seven));
@@ -553,7 +591,7 @@ it("distinguishes missing, partial and inconsistent supply from access", async (
 it("makes a missing network response different from zero connected Workers", async () => {
   const api = source(seven.slice(0, 6));
   api.network.mockResolvedValueOnce(
-    seven.slice(0, 6).map((row) => ({ ...row, state: "unknown", readAt: now }))
+    seven.slice(0, 6).map((row) => ({ ...row, state: "disconnected", readAt: now }))
   );
   const { host } = await mount("?view=providers", true, api);
   await vi.waitFor(() => expect(host.textContent).toContain("未观测到已连接"));

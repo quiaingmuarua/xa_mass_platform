@@ -35,7 +35,7 @@ def upstream(gate, token, marker, *, capacity=None, coding=None):
             case = body["messages"][-1]["content"]
             # Only the dedicated forwarding check has a native client session.
             expected_session = marker if case == "reported-name" else None
-            if (self.headers.get("Authorization") != "Bearer " + token
+            if (self.headers.get("Authorization") != ("Bearer " + token if token else None)
                     or self.headers.get("x-api-key") or not self.headers.get("anthropic-version")
                     or self.headers.get("x-xa-session-id") is not None
                     or (coding is None and capacity is None and (
@@ -127,13 +127,17 @@ def upstream(gate, token, marker, *, capacity=None, coding=None):
                     closed.set()
 
     with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as http:
-        tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-        tls.load_cert_chain(gate.certificate, gate.directory / "server.key")
-        http.socket = tls.wrap_socket(http.socket, server_side=True)
+        if gate is not None:
+            tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            tls.load_cert_chain(gate.certificate, gate.directory / "server.key")
+            http.socket = tls.wrap_socket(http.socket, server_side=True)
+        else:
+            check(token is None, "Keyless loopback only")
         thread = threading.Thread(target=http.serve_forever, daemon=True)
         thread.start()
         try:
-            yield f"https://127.0.0.1:{http.server_port}/v1/messages", (requests, closed, release)
+            scheme = "https" if gate is not None else "http"
+            yield f"{scheme}://127.0.0.1:{http.server_port}/v1/messages", (requests, closed, release)
         finally:
             release.set()
             http.shutdown()

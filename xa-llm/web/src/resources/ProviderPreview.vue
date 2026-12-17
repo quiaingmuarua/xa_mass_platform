@@ -36,7 +36,14 @@ const authentication = ref<string>();
     @closed="$emit('close')"
   >
     <div class="editor">
-      <div class="notice">只读预览 · 当前版本不支持在线修改。</div>
+      <div class="notice">
+        只读预览 ·
+        {{
+          provider.source === "内置"
+            ? "内置供给由 Runtime 启动配置管理。"
+            : "当前版本不支持在线修改。"
+        }}
+      </div>
       <dl class="identity">
         <div>
           <dt>Host</dt>
@@ -100,7 +107,10 @@ const authentication = ref<string>();
           placeholder="Runtime 未提供"
           controls-position="right"
         />
-        <small>当前观测到 {{ provider.channels }} 个通道，所有模型共享并发额度。</small>
+        <small
+          >样本含
+          {{ provider.channels }} 个登记身份，实际并发上限以部署配置为准。</small
+        >
       </div>
     </div>
     <template #footer>

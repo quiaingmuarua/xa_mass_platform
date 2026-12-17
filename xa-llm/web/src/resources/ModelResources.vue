@@ -29,9 +29,10 @@ const rows = computed(() => {
   );
 });
 const total = computed(() => rows.value.reduce((sum, p) => sum + p.channels, 0));
+const remote = computed(() => rows.value.filter((p) => p.source === "远程"));
 const connected = computed(() =>
-  rows.value.every((p) => p.connected !== undefined)
-    ? rows.value.reduce((sum, p) => sum + (p.connected ?? 0), 0)
+  remote.value.length && remote.value.every((p) => p.connected !== undefined)
+    ? remote.value.reduce((sum, p) => sum + (p.connected ?? 0), 0)
     : undefined
 );
 const preview = shallowRef<{ provider: ProviderView; action: "edit" | "delete" }>();
@@ -48,7 +49,7 @@ watch(supply, (next) => {
         <span class="llm-badge">{{ supply ? rows.length : "—" }}</span>
         <span v-if="supply && rows.length" class="llm-muted">
           <b>{{ total }}</b> 个通道样本
-          <span v-if="connected !== undefined"> · {{ connected }} 已连接</span>
+          <span v-if="connected !== undefined"> · 远程已连接 {{ connected }}</span>
         </span>
       </div>
       <label class="gateway-search"
@@ -94,7 +95,8 @@ watch(supply, (next) => {
           <th>Provider</th>
           <th>Host</th>
           <th>支持模型</th>
-          <th>已连接 / 通道</th>
+          <th>已登记</th>
+          <th>已连接</th>
           <th>恢复中</th>
           <th>已暂停</th>
           <th>操作</th>
@@ -104,6 +106,14 @@ watch(supply, (next) => {
         <tr v-for="p in rows" :key="p.key">
           <td>
             <strong class="provider-name"><Box />{{ p.id }}</strong>
+            <span
+              class="llm-badge delivery"
+              :class="{
+                primary: p.source === '内置',
+                warning: p.source === '来源冲突'
+              }"
+              >{{ p.source }}</span
+            >
             <small v-if="p.conflict" class="llm-badge warning">通道编号冲突</small>
           </td>
           <td class="host-key">{{ p.host }}</td>
@@ -121,9 +131,11 @@ watch(supply, (next) => {
               >模型声明不一致</small
             >
           </td>
-          <td class="capacity" data-label="已连接">
+          <td class="stat" data-label="登记">{{ p.channels }}</td>
+          <td class="capacity" data-label="连接">
             <div class="ratio">
-              <strong>{{ p.connected ?? "—" }}</strong> / {{ p.channels }}
+              <span v-if="p.source === '内置'">不适用</span>
+              <strong v-else>{{ p.connected ?? "未知" }}</strong>
               <span
                 v-if="p.connected !== undefined"
                 class="bar"
@@ -155,7 +167,7 @@ watch(supply, (next) => {
     <footer v-if="data.sample && supply" class="llm-foot">
       <span
         >样本 {{ data.sample.returnedCount }} / {{ data.sample.sampleLimit }} ·
-        已连接数不代表空闲并发 · 编辑和删除仅供预览</span
+        登记数含历史身份，实际容量取决于当前部署和调度状态 · 编辑和删除仅供预览</span
       >
       <span
         v-if="data.sample.sampledCount >= data.sample.sampleLimit"
@@ -168,7 +180,7 @@ watch(supply, (next) => {
       <span v-if="supply.unassigned"
         >{{ supply.unassigned }} 个通道缺少 Host 或 Provider 声明</span
       >
-      <span v-if="connected === 0 && rows.length">本次未观测到已连接的通道</span>
+      <span v-if="connected === 0 && rows.length">本次未观测到已连接的远程通道</span>
     </footer>
     <ProviderPreview
       v-if="preview"
@@ -217,7 +229,10 @@ watch(supply, (next) => {
   width: 14%;
 }
 .provider-table th:nth-child(3) {
-  width: 30%;
+  width: 24%;
+}
+.delivery {
+  margin-top: 5px;
 }
 .provider-name svg {
   color: var(--rv-primary);
@@ -258,8 +273,9 @@ watch(supply, (next) => {
   background: var(--rv-warning);
 }
 .stat,
-.provider-table th:nth-child(5),
-.provider-table th:nth-child(6) {
+.provider-table th:nth-child(4),
+.provider-table th:nth-child(6),
+.provider-table th:nth-child(7) {
   text-align: center;
 }
 .providers .llm-foot {
@@ -273,7 +289,7 @@ watch(supply, (next) => {
 }
 @media (max-width: 920px) {
   .provider-table tr {
-    grid-template-columns: 1.5fr 1fr 1fr;
+    grid-template-columns: 0.9fr 1.4fr 1fr 1fr;
   }
   .provider-table .host-key {
     grid-column: 1/3;
@@ -286,14 +302,15 @@ watch(supply, (next) => {
     grid-column: 1/-1;
   }
   .provider-table .actions {
-    grid-column: 3;
+    grid-column: 3/-1;
     grid-row: 1/3;
     align-self: start;
   }
   .provider-table td[data-label] {
     display: flex;
     align-items: center;
-    gap: 5px;
+    gap: 4px;
+    white-space: nowrap;
   }
   .provider-table td[data-label]::before {
     content: attr(data-label);

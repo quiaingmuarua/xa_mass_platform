@@ -4,6 +4,7 @@ import { useRouter, useRoute } from "vue-router";
 import { Clock, VideoPause, CircleCheck } from "@element-plus/icons-vue";
 import {
   clock,
+  deliverySource,
   modelBuckets,
   targetText,
   type Configuration,
@@ -22,6 +23,9 @@ const model = computed(
   () =>
     props.config.models.find((m) => m.modelId === route.query.model) ??
     props.config.models[0]!
+);
+const sources = computed(
+  () => new Map(props.data.sample?.workers.map((w) => [w.workerId, deliverySource(w)]))
 );
 const pool = computed(() => props.data.pool);
 const buckets = computed(() =>
@@ -165,7 +169,7 @@ function choose(event: Event) {
             <th>候选状态</th>
             <th>准入时间</th>
             <th>剩余 TTL</th>
-            <th>Network</th>
+            <th>来源 / 网络</th>
             <th>Scheduling</th>
           </tr>
         </thead>
@@ -196,7 +200,13 @@ function choose(event: Event) {
             <td :title="row.admittedAt">{{ clock(row.admittedAt) }}</td>
             <td>{{ row.ttlRemainingMillis.toLocaleString() }} ms</td>
             <td>
-              <WorkerState :worker-id="row.workerId" :data="data" axis="network" />
+              <template v-if="sources.get(row.workerId) === '内置'">
+                <span class="llm-badge primary">内置</span><small>网络不适用</small>
+              </template>
+              <template v-else>
+                <small>{{ sources.get(row.workerId) ?? "来源未观测" }}</small>
+                <WorkerState :worker-id="row.workerId" :data="data" axis="network" />
+              </template>
             </td>
             <td>
               <WorkerState :worker-id="row.workerId" :data="data" axis="scheduling" />

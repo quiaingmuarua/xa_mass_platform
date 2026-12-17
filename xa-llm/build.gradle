@@ -6,13 +6,15 @@ java { toolchain { languageVersion = JavaLanguageVersion.of(21) } }
 tasks.withType(JavaCompile).configureEach { options.compilerArgs.add('-parameters') }
 
 sourceSets {
-    main.java.setSrcDirs(['chat-api/src/main/java'])
+    main.java.setSrcDirs(['chat-api/src/main/java', 'worker-host/src/provider/java'])
     test.java.setSrcDirs(['chat-api/src/test/java'])
 }
 dependencies {
     implementation platform(SpringBootPlugin.BOM_COORDINATES)
     implementation 'org.springframework.boot:spring-boot-starter-webmvc'
     implementation 'org.springdoc:springdoc-openapi-starter-webmvc-api:3.1.0'
+    implementation 'com.squareup.okhttp3:okhttp:5.3.0'
+    implementation 'com.google.code.gson:gson:2.14.0'
     implementation project(':server_jvm')
     implementation project(':kernel_jvm')
     testImplementation 'org.springframework.boot:spring-boot-starter-test'

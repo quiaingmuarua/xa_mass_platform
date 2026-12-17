@@ -8,15 +8,21 @@ import {
   Connection
 } from "@element-plus/icons-vue";
 import type { ChatCatalog } from "../chat/source";
-import type { Configuration } from "../shared/observations";
+import {
+  modelSources,
+  type Configuration,
+  type Observation
+} from "../shared/observations";
 import CopyValue from "./CopyValue.vue";
 
 const props = defineProps<{
   base: string;
   catalog: ChatCatalog;
   config?: Configuration;
+  sample?: Observation["sample"];
 }>();
 defineEmits<{ use: [model: string] }>();
+const sources = computed(() => modelSources(props.sample));
 const query = ref("");
 const filter = ref("全部模型");
 const models = computed(() => {
@@ -102,6 +108,19 @@ const visible = computed(() => {
                   >默认</span
                 >
               </div>
+              <div v-if="config && sample" class="supply">
+                供给样本
+                <template v-if="sources.has(model.id)">
+                  <span
+                    v-for="source in [...sources.get(model.id)!].sort()"
+                    :key="source"
+                    class="llm-badge"
+                    :class="{ primary: source === '内置' }"
+                    >{{ source }}</span
+                  >
+                </template>
+                <span v-else>样本中未发现</span>
+              </div>
             </td>
             <td class="aliases" data-label="客户端别名">
               <span v-for="alias in model.aliases" :key="alias" class="model-name"
@@ -152,6 +171,15 @@ const visible = computed(() => {
   </section>
 </template>
 <style scoped>
+.supply {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-top: 6px;
+  gap: 6px;
+  color: var(--rv-text-secondary);
+  font-size: 12px;
+}
 .endpoint,
 .endpoint strong,
 .endpoint a,

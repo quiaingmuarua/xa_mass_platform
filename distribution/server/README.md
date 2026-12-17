@@ -176,8 +176,10 @@ default and has no private-key override; see the source-launch limitation above.
 
 The [XA LLM overlay](../../xa-llm/deployment/README.md) is delivered under
 `examples/xa-llm`. Combine it with the existing consumer-business inputs
-to enable Chat in the same JVM. The standard archive supplies no managed
-model resources. Use the independently installed Host on a resource machine.
+to enable Chat in the same JVM. No model service or secret ships in the archive.
+The [built-in option](../../xa-llm/deployment/README.md#built-in-host) runs the
+Handler in the Runtime. The independent Host can supply the same pool from a
+resource machine.
 The verified Preview remains the source of the Host JAR for candidate packaging.
 
 Consumer enables Batch Checks and Messages by default, without starting Workers.

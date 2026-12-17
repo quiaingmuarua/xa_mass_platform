@@ -213,7 +213,7 @@ class StandardRuntime:
 
 
 @contextmanager
-def standard_runtime(args, work, markers, proof, runtime):
+def standard_runtime(args, work, markers, proof, runtime, *, built_in=None):
     root, jar, identity = runtime
     proof.update(runtime=identity, serverSha256=identity["serverJarSha256"], stage="configure-runtime")
     admin_key = "xak_" + secrets.token_urlsafe(32)
@@ -223,14 +223,18 @@ def standard_runtime(args, work, markers, proof, runtime):
     coding = getattr(args, "coding", ())
     aliases = getattr(args, "model_aliases", {})
     extended = getattr(args, "long_context", False)
-    if affinity:
+    local_only = built_in and getattr(args, "local_only", False)
+    if affinity or local_only:
         import yaml
         path = work / "inputs/llm.yaml"
         overlay = yaml.safe_load(path.read_text())
-        pools = overlay["xa"]["mass"]["worker-assembly"]["target-pools"]["pools"]
-        for name, key in (("host", "llm.hostKey"), ("provider", "llm.providerId")):
-            pools["chat-model-target"]["dimensions"].append(
-                {"name": name, "source": "worker", "property-key": key, "required": True})
+        if local_only:
+            overlay["xa"]["mass"].pop("worker-endpoints")
+        if affinity:
+            pools = overlay["xa"]["mass"]["worker-assembly"]["target-pools"]["pools"]
+            for name, key in (("host", "llm.hostKey"), ("provider", "llm.providerId")):
+                pools["chat-model-target"]["dimensions"].append(
+                    {"name": name, "source": "worker", "property-key": key, "required": True})
         path.write_text(yaml.safe_dump(overlay))
     if extended:
         settings.extend(["--xa.mass.scenarios.llm.max-request-bytes=2097152",
@@ -289,12 +293,20 @@ def standard_runtime(args, work, markers, proof, runtime):
             if experiment:
                 experiment.witness = witness
             flags = experiment.runtime_flags if experiment else ["-XX:ActiveProcessorCount=2", "-Xmx768m"]
+            if built_in:
+                settings.append("--xa.mass.scenarios.llm.built-in-host-file=" + str(built_in(gate)))
+                trust = work / "origins.p12"
+                subprocess.run(["keytool", "-importcert", "-noprompt", "-alias", "fixture", "-file", gate.ca_file,
+                                "-keystore", trust, "-storepass", "changeit"], check=True, capture_output=True)
+                flags = [*flags, f"-Djavax.net.ssl.trustStore={trust}", "-Djavax.net.ssl.trustStorePassword=changeit"]
             command = ["java", *flags, "-jar", str(jar),
                        "--spring.profiles.active=consumer", *settings, "--server.address=127.0.0.1",
                        f"--server.port={gate.config.runtime_port}",
                        "--spring.web.resources.static-locations=" + (root / "frontend/dist").as_uri() + "/"]
             server_env = dict(env, XA_MASS_REDIS_URL=url, XA_MASS_REDIS_SCOPE=scope,
                               XA_MASS_ADAPTER_PORT=str(gate.config.adapter_port), XA_LLM_WORKER_WSS=gate.websocket_url)
+            if local_only:
+                server_env.pop("XA_LLM_WORKER_WSS")
             proof["stage"] = "consumer-start"
             with (work / "server.log").open("wb") as log:
                 process = subprocess.Popen(command, cwd=work, env=server_env, stdout=log, stderr=subprocess.STDOUT)
@@ -303,6 +315,18 @@ def standard_runtime(args, work, markers, proof, runtime):
                     os.environ["SSL_CERT_FILE"] = str(gate.ca_file)
                     api = Management(gate, admin_key)
                     run = StandardRuntime(process, api, env)
+                    if built_in:
+                        def replace_stopped_config(write):
+                            nonlocal process
+                            require(api.http(run.url, "/api/v1/llm/usage?scope=global")["summary"]["active"] == 0,
+                                    "Expected drained consumers before maintenance")
+                            process.terminate()
+                            require(process.wait(timeout=30) in (0, 143, -15), "Unclean Runtime shutdown")
+                            write()
+                            run.process = process = subprocess.Popen(command, cwd=work, env=server_env,
+                                                                     stdout=log, stderr=subprocess.STDOUT)
+                            run.wait_for(run.ready, 90, "post-maintenance readiness")
+                        run.replace_stopped_config = replace_stopped_config
                     run.candidate_count = candidates if candidates is not None else 32
                     # The pinned 4.23 release used by the original capacity and coding studies predates this field.
                     legacy = identity["gitCommit"] == "e0f09222af8ee998baaaf34373a915bb8558ce5a"
@@ -313,7 +337,7 @@ def standard_runtime(args, work, markers, proof, runtime):
                     run.aliases = aliases
                     run.release422, run.lease = release422, lease
                     run.wait_for(run.ready, 90, "consumer readiness")
-                    proof["stage"] = "zero-supply"
+                    proof["stage"] = "initial-supply"
                     index = (root / "frontend/dist/index.html").read_bytes()
                     site = root / "frontend/dist/llm/index.html"
                     llm = site.read_bytes() if site.exists() else index
@@ -329,8 +353,10 @@ def standard_runtime(args, work, markers, proof, runtime):
                             and gate.request("127.0.0.1", "GET", "/llm")[0] == 404,
                             "Unexpected XA LLM page exposure")
                     run.check_businesses()
-                    require(not run.workers("chat-workers"), "Unexpected managed model Worker")
-                    proof.update(zeroWorkers=True, frontendSha256=hashlib.sha256(index).hexdigest())
+                    if not built_in:
+                        require(not run.workers("chat-workers"), "Unexpected managed model Worker")
+                        proof["zeroWorkers"] = True
+                    proof["frontendSha256"] = hashlib.sha256(index).hexdigest()
                     yield api, run, witness, gate, basic
                     require(process.poll() is None, "Runtime exited before cleanup")
                 finally:
