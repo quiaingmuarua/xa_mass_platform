@@ -339,6 +339,10 @@ and [local-only example](src/test/java/com/xa/mass/server/integration/BuiltInLoc
   to the shared dispatcher or stream definition. Each call runs on a virtual
   thread. The Adapter cannot select another Worker, retry business work, or
   release a Worker. Report loss leaves recovery to the existing lease.
+- Only a non-private streaming route returning `PASS` continues ordinary
+  dispatch. An unsupported event gets the standard `3302` failure on the
+  original Worker and forward. `SENT`, `REJECTED` and private routes never
+  fall through to ordinary dispatch.
 - Shutdown stops admission, requests stream cancellation and gives the Handler
   executor five seconds to drain before interruption. Late output is rejected.
   An unclean shutdown blocks same-JVM reuse of the affected identities until

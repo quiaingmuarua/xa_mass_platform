@@ -129,6 +129,73 @@ class WorkerStreamsTest {
         assertFalse(streams.hasActiveExecution());
     }
 
+    @Test void terminalOutputHoldsNeitherExecutionNorSlotMonitor() {
+        for (boolean success : List.of(true, false)) {
+            frames.clear();
+            var running = new AtomicReference<WorkerStreamExecution>();
+            var definition = WorkerStreamDefinition.extension("stream.sample", value -> value, (value, execution) -> {
+                running.set(execution);
+                execution.emit("text");
+                if (!success) throw new IOException("upstream");
+            });
+            var output = new WorkerStreams.Output<TextMessageClient.Connection>() {
+                @Override public boolean current(TextMessageClient.Connection binding) { return binding.current(); }
+                @Override public boolean send(TextMessageClient.Connection binding, DeliveryReport report) {
+                    if (report.dst() == TASK) {
+                        assertFalse(Thread.holdsLock(streams));
+                        assertFalse(Thread.holdsLock(running.get()));
+                        assertFalse(streams.hasActiveExecution());
+                        frames.add(report);
+                    }
+                    return true;
+                }
+            };
+            streams = new WorkerStreams<>(definition, pending::add, timer, output);
+            assertTrue(streams.accept(connection, "worker", command("a", "ctx")));
+            pending.remove().run();
+            assertEquals(1, frames.size());
+            assertEquals(success ? WORKER_COMMAND_SUCCEEDED : WORKER_COMMAND_FAILED, frames.get(0).messageType());
+        }
+    }
+
+    @Test void abortRegisteredAfterDisconnectAndExecutorShutdownStillRunsOnce() throws Exception {
+        var handlers = Executors.newSingleThreadExecutor();
+        var entered = new CountDownLatch(1);
+        var register = new CountDownLatch(1);
+        var registered = new CountDownLatch(1);
+        var exit = new CountDownLatch(1);
+        var definition = WorkerStreamDefinition.extension("stream.sample", value -> value, (value, execution) -> {
+            entered.countDown();
+            register.await(5, SECONDS);
+            execution.onCancel(() -> {
+                assertFalse(Thread.holdsLock(streams));
+                aborts.incrementAndGet();
+            });
+            registered.countDown();
+            exit.await(5, SECONDS);
+        });
+        streams = new WorkerStreams<>(definition, handlers, timer, TextMessageWorkerTransport.STREAM_OUTPUT);
+        try {
+            assertTrue(streams.accept(connection, "worker", command("a", "ctx")));
+            assertTrue(entered.await(5, SECONDS));
+            streams.disconnected(connection);
+            handlers.shutdown();
+            register.countDown();
+            assertTrue(registered.await(2, SECONDS));
+            assertTrue(streams.hasActiveExecution());
+            assertTrue(frames.isEmpty());
+            cancel(connection, "a", "ctx");
+        } finally {
+            register.countDown();
+            exit.countDown();
+            handlers.shutdown();
+            assertTrue(handlers.awaitTermination(5, SECONDS));
+        }
+        assertEquals(1, aborts.get());
+        assertFalse(streams.hasActiveExecution());
+        onlyFailure();
+    }
+
     @Test void cancellationChecksAllCoordinatesAndObservesLateRegistrationOnce() {
         start((ignored, execution) -> {
             cancel(new Connection(), "a", "ctx");

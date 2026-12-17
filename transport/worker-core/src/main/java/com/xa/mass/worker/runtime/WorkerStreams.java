@@ -27,6 +27,7 @@ import java.util.LinkedHashMap;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.Executor;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
@@ -57,7 +58,8 @@ public final class WorkerStreams<C> {
     private final ScheduledExecutorService timer;
     private Execution active;
 
-    /** Supply an asynchronous executor. Both Handler entry and abort actions run on it. */
+    /** Supply an asynchronous executor for Handler entry and aborts. During shutdown the Handler
+     * can run its own rejected abort outside both monitors. */
     public WorkerStreams(WorkerStreamDefinition<?> definition, Executor handlers, ScheduledExecutorService timer,
                          Output<C> output) {
         this.output = Objects.requireNonNull(output);
@@ -166,21 +168,34 @@ public final class WorkerStreams<C> {
         @Override public void onCancel(Runnable action) {
             synchronized (WorkerStreams.this) {
                 if (active != this || abort != null) throw new IllegalStateException("Invalid cancel registration");
-                abort = Objects.requireNonNull(action);
-                if (cancelled) dispatchAbort(action);
-                else if (!live()) cancel();
+                Objects.requireNonNull(action);
+                if (!live()) cancel();
+                abort = action;
+                if (!cancelled) return;
+            }
+            abortFromHandler(action);
+        }
+
+        private void abortFromHandler(Runnable action) {
+            try {
+                dispatchAbort(action);
+            } catch (RejectedExecutionException shutdown) {
+                // A draining executor may reject a late registration. We are already on the Handler thread.
+                runAbort(action);
             }
         }
 
         private void dispatchAbort(Runnable action) {
-            handlers.execute(() -> {
-                try {
-                    action.run();
-                } catch (RuntimeException failure) {
-                    LOG.log(Level.WARNING, "errorCode={0} operation=stream.cancel failureType={1}",
-                            new Object[]{WorkerErrorCode.EVENT_EXECUTION_FAILED.code(), failure.getClass().getName()});
-                }
-            });
+            handlers.execute(() -> runAbort(action));
+        }
+
+        private void runAbort(Runnable action) {
+            try {
+                action.run();
+            } catch (RuntimeException failure) {
+                LOG.log(Level.WARNING, "errorCode={0} operation=stream.cancel failureType={1}",
+                        new Object[]{WorkerErrorCode.EVENT_EXECUTION_FAILED.code(), failure.getClass().getName()});
+            }
         }
 
         private void expire() {
@@ -192,10 +207,6 @@ public final class WorkerStreams<C> {
         private void cancel() {
             if (cancelled) return;
             if (timeout != null) timeout.cancel(false);
-            revoke();
-        }
-
-        private void revoke() {
             cancelled = true;
             if (abort != null) dispatchAbort(abort);
         }
@@ -268,16 +279,20 @@ public final class WorkerStreams<C> {
             }
         }
 
-        private synchronized void finish(boolean success) {
+        // Wait for the last emit. Detaching the slot freezes the counters and digest.
+        private synchronized boolean seal(boolean success) {
             synchronized (WorkerStreams.this) {
                 timeout.cancel(false);
                 success = success && live();
                 if (!success) cancel();
-                // The Handler has exited. Seal the outcome before handing it to the original route.
                 active = null;
+                return success;
             }
+        }
+
+        private void finish(boolean success) {
             try {
-                if (!success) {
+                if (!seal(success)) {
                     failed(binding, workerId, command);
                     return;
                 }
@@ -286,8 +301,8 @@ public final class WorkerStreams<C> {
                         "bytes", bytes, "sha256", hash));
                 if (!output.send(binding, DeliveryReport.fromCommand(command, WORKER, workerId,
                         WORKER_COMMAND_SUCCEEDED, "", receipt))) {
-                    // The terminal was attempted. Do not send a second outcome on rejection.
-                    revoke();
+                    // The slot is sealed. Abort the original producer without replaying the terminal.
+                    if (abort != null) abortFromHandler(abort);
                 }
             } finally {
                 abort = null;

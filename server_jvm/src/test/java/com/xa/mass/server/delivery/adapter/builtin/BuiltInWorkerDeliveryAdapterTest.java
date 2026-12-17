@@ -13,14 +13,19 @@ import com.xa.mass.kernel.worker.WorkerResourceCatalog.WorkerGroupDescriptor;
 import com.xa.mass.kernel.worker.WorkerResourceCatalog.WorkerRegistrationResult;
 import com.xa.mass.server.delivery.application.WorkerDeliveryService;
 import com.xa.mass.server.delivery.application.WorkerDeliveryService.WorkerResultAppendCounts;
+import com.xa.mass.server.task.call.TaskRpcStreamService;
 import com.xa.mass.server.worker.endpoint.WorkerEndpointDirectory;
 import com.xa.mass.server.worker.endpoint.WorkerTransportType;
 import com.xa.mass.server.worker.identity.WorkerIdentityService;
 import com.xa.mass.worker.execution.WorkerEventDefinition;
 import com.xa.mass.worker.execution.WorkerEventParameterResolvers;
+import com.xa.mass.worker.execution.WorkerStreamDefinition;
+import com.xa.mass.workerdelivery.adapter.application.VerifiedRouteExtension;
+import com.xa.mass.workerdelivery.adapter.application.VerifiedRouteExtension.Dispatch;
 import com.xa.mass.workerdelivery.adapter.application.WorkerDeliveryAdapterState;
 import com.xa.mass.workerdelivery.json.Jsons;
 import java.net.URI;
+import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -129,6 +134,45 @@ class BuiltInWorkerDeliveryAdapterTest {
         adapter.close();
         assertThat(adapter.state()).isEqualTo(WorkerDeliveryAdapterState.CLOSED);
         assertThat(offline.get()).isEqualTo(count);
+    }
+
+    @ParameterizedTest @ValueSource(booleans = {false, true})
+    void onlyNonPrivatePassUsesOrdinaryUnknownEventFailure(boolean privateDelivery) throws Exception {
+        var stream = WorkerStreamDefinition.extension("chunks", value -> value, (value, execution) -> calls.incrementAndGet());
+        var declaration = BuiltInWorkers.streaming("shared", GROUP, 1, i -> Map.of(), stream);
+        var definition = new TaskRpcStreamService.Definition(stream.eventName(), GROUP, privateDelivery, 1,
+                Duration.ofSeconds(5), null);
+        when(catalog.getWorkerGroupDescriptors(List.of(GROUP))).thenReturn(Map.of(GROUP,
+                new WorkerGroupDescriptor(GROUP, Map.of(), Set.of(EVENT, stream.eventName()))));
+        var routes = mock(VerifiedRouteExtension.class);
+        var dispatched = new CountDownLatch(3);
+        when(routes.deliver(any(), any())).thenAnswer(invocation -> {
+            DeliveryCommand cmd = invocation.getArgument(1);
+            dispatched.countDown();
+            return cmd.messageType().equals(EVENT) ? Dispatch.PASS
+                    : cmd.forward().equals("sent") ? Dispatch.SENT : Dispatch.REJECTED;
+        });
+        var ordinary = command("ordinary");
+        try (var adapter = new BuiltInWorkerDeliveryAdapter(List.of(declaration), identities, catalog, delivery,
+                definition, routes)) {
+            adapter.start();
+            for (String forward : List.of("sent", "rejected")) {
+                commands.add(Map.of("w1", DeliveryCommand.create(TASK, WORKER, stream.eventName(),
+                        System.currentTimeMillis() + 10000, "{}", forward)));
+            }
+            commands.add(Map.of("w1", ordinary));
+            assertThat(dispatched.await(5, TimeUnit.SECONDS)).isTrue();
+            if (!privateDelivery) {
+                var failure = reports.poll(2, TimeUnit.SECONDS);
+                assertThat(failure).isNotNull();
+                assertThat(failure.messageType()).isEqualTo(WORKER_COMMAND_FAILED);
+                assertThat(failure.diagnosticCode()).isEqualTo("3302");
+                assertThat(failure.sourceId()).isEqualTo("w1");
+                assertThat(failure.forward()).isEqualTo(ordinary.forward());
+            }
+        }
+        assertThat(reports).isEmpty();
+        assertThat(calls.get()).isZero();
     }
 
     @Test void serviceabilityUsesInstalledRoutesAndIsIndependentOfNetworkState() throws Exception {
