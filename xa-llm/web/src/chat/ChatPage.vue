@@ -1,12 +1,26 @@
 <script setup lang="ts">
 import { computed, inject, nextTick, onMounted, ref, watch } from "vue";
-import { ChatLineRound, EditPen, Promotion, VideoPause } from "@element-plus/icons-vue";
+import { ElDrawer } from "element-plus";
+import {
+  Fold,
+  Expand,
+  ChatLineRound,
+  EditPen,
+  Promotion,
+  VideoPause
+} from "@element-plus/icons-vue";
 import type { ChatMockControls } from "./mock";
 import { chatSessionKey, INPUT_LIMIT, turnStatusText } from "./session";
 import { utf8Bytes } from "./source";
 
 defineProps<{ mock?: ChatMockControls }>();
 
+const collapsed = ref(false);
+const historyDrawer = ref(false);
+function toggleHistory() {
+  if (window.matchMedia?.("(max-width: 760px)").matches) historyDrawer.value = true;
+  else collapsed.value = !collapsed.value;
+}
 const chat = inject(chatSessionKey)!;
 const { current, conversations, selected, availability, catalog } = chat;
 const textarea = ref<HTMLTextAreaElement>();
@@ -29,6 +43,7 @@ function scrolled() {
   if (el) follow = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
 }
 function newConversation() {
+  historyDrawer.value = false;
   chat.create();
   void nextTick(() => textarea.value?.focus());
 }
@@ -75,8 +90,29 @@ const selectionLabels: Record<string, string> = {
       </button></template
     >
   </section>
-  <section v-else class="chat-workspace" aria-label="Messages Playground">
-    <aside class="chat-library" aria-label="会话列表">
+  <section
+    v-else
+    class="chat-workspace"
+    :class="{ collapsed }"
+    aria-label="Messages Playground"
+  >
+    <component
+      :is="historyDrawer ? ElDrawer : 'aside'"
+      v-bind="
+        historyDrawer
+          ? {
+              modelValue: true,
+              direction: 'ltr',
+              size: '264px',
+              title: '会话列表',
+              withHeader: false
+            }
+          : {}
+      "
+      class="chat-library"
+      aria-label="会话列表"
+      @update:model-value="historyDrawer = false"
+    >
       <header class="chat-library-heading">
         <h2>会话</h2>
         <button type="button" class="chat-new" @click="newConversation">
@@ -91,7 +127,10 @@ const selectionLabels: Record<string, string> = {
           class="chat-thread"
           data-testid="chat-conversation"
           :aria-current="item.id === selected ? 'true' : undefined"
-          @click="selected = item.id"
+          @click="
+            selected = item.id;
+            historyDrawer = false;
+          "
         >
           <ChatLineRound /><span>{{ title(item.turns[0]?.prompt) }}</span>
           <i
@@ -102,17 +141,30 @@ const selectionLabels: Record<string, string> = {
         </button>
       </div>
       <p class="chat-retention">会话仅保留在本标签页，刷新后清空。</p>
-    </aside>
+    </component>
     <div class="chat-detail">
       <header class="chat-detail-heading">
+        <button
+          type="button"
+          class="chat-new history-toggle"
+          aria-label="切换会话列表"
+          @click="toggleHistory"
+        >
+          <Expand v-if="collapsed" /><Fold v-else />
+        </button>
         <div class="chat-heading-text">
-          <h1>Messages Playground</h1>
+          <h2>对话</h2>
           <small v-if="mock">Mock 数据</small>
           <small v-else-if="current.turns.length">{{
             title(current.turns[0]?.prompt)
           }}</small>
         </div>
-        <select v-model="current.model" class="chat-model-select" aria-label="模型">
+        <select
+          v-model="current.model"
+          :disabled="busy"
+          class="chat-model-select"
+          aria-label="模型"
+        >
           <option
             v-for="model in catalog?.playgroundModels"
             :key="model"
@@ -131,7 +183,9 @@ const selectionLabels: Record<string, string> = {
         @scroll="scrolled"
       >
         <div v-if="!current.turns.length" class="chat-empty">
+          <ChatLineRound />
           <h2>发送一轮请求</h2>
+          <p>在这里测试模型的流式回答和多轮上下文。</p>
         </div>
         <article
           v-for="(turn, index) in current.turns"
@@ -290,9 +344,9 @@ const selectionLabels: Record<string, string> = {
 }
 .chat-workspace {
   display: grid;
-  grid-template-columns: minmax(147px, 172px) minmax(0, 1fr);
-  height: calc(100dvh - var(--rv-topbar-height) - 48px - var(--llm-tabs-height, 0px));
-  min-height: 430px;
+  grid-template-columns: 200px minmax(0, 1fr);
+  height: 100%;
+  min-height: 0;
   overflow: hidden;
 }
 .chat-workspace button {
@@ -330,7 +384,7 @@ const selectionLabels: Record<string, string> = {
   justify-content: space-between;
 }
 .chat-library-heading h2,
-.chat-detail-heading h1 {
+.chat-detail-heading h2 {
   margin: 0;
   font-size: 16px;
   font-weight: 650;
@@ -585,55 +639,79 @@ const selectionLabels: Record<string, string> = {
   color: var(--rv-text);
   border: 1px solid var(--rv-border-strong);
 }
-@media (max-width: 1060px) {
-  .chat-workspace {
-    grid-template-columns: 150px minmax(0, 1fr);
-    height: auto;
-  }
-  .chat-detail {
-    height: min(60dvh, 590px);
-    min-height: 340px;
-  }
+
+:global(.chat-mock-root) {
+  height: 100dvh;
+}
+:global(.llm-chat .chat-workspace) {
+  border: 0;
+  border-radius: 0;
+}
+.chat-workspace.collapsed {
+  grid-template-columns: minmax(0, 1fr);
+}
+.collapsed aside.chat-library {
+  display: none;
+}
+.chat-workspace .history-toggle {
+  padding: 6px;
+}
+.chat-library :deep(.el-drawer__body) {
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+.chat-transcript,
+.chat-composer {
+  width: min(calc(100% - 32px), 940px);
+  margin-inline: auto;
+}
+.chat-empty {
+  text-align: center;
+  color: var(--rv-text-secondary);
+}
+.chat-empty svg {
+  margin: 0 auto 14px;
+  width: 42px;
+  height: 42px;
+  color: var(--rv-primary);
+}
+.chat-empty h2 {
+  font-size: 18px;
+  color: var(--rv-text);
+}
+.chat-empty p {
+  font-size: 13px;
 }
 @media (max-width: 760px) {
-  :global(.chat-mock-root) {
-    padding: 12px;
-  }
   .chat-workspace {
-    display: flex;
-    flex-direction: column;
-    min-height: 480px;
-    height: auto;
+    grid-template-columns: minmax(0, 1fr);
   }
-  .chat-library {
-    border: 0;
-    border-bottom: 1px solid var(--rv-border);
-  }
-  .chat-library-heading {
-    min-height: 46px;
-    border: 0;
-  }
-  .chat-threads {
-    display: flex;
-    flex: none;
-    gap: 5px;
-    padding: 0 8px 8px;
-    overflow-x: auto;
-  }
-  .chat-thread {
-    width: auto;
-    max-width: 155px;
-    flex-shrink: 0;
-  }
-  .chat-retention {
-    font-size: 11px;
-    padding: 0 12px 7px;
-  }
-  .chat-detail {
-    flex: none;
+  aside.chat-library {
+    display: none;
   }
   .chat-detail-heading {
-    min-height: 44px;
+    min-height: 48px;
+  }
+  .chat-transcript {
+    width: 100%;
+    padding: 12px;
+  }
+  .chat-composer {
+    width: calc(100% - 24px);
+  }
+  .chat-heading-text small {
+    display: none;
+  }
+  .chat-model-select {
+    min-width: 0;
+    max-width: 62%;
+  }
+  .chat-detail {
+    min-height: 0;
+  }
+  :global(.chat-mock-root) {
+    padding: 10px;
   }
 }
 </style>

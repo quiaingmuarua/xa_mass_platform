@@ -7,7 +7,11 @@ import {
 } from "./task-caller";
 import { canUseConsole, installRoles } from "./access-policy";
 import { isAccessKey, setSessionAccessKey } from "./access-session";
-import { developmentUsers, type ConsoleUser } from "./development-users";
+import {
+  developmentUsers,
+  developmentRoles,
+  type ConsoleUser
+} from "./development-users";
 import {
   ApiUserDirectorySource,
   MockUserDirectorySource,
@@ -201,10 +205,20 @@ function browserStorage() {
     return undefined;
   }
 }
-export const consoleUserSource =
-  import.meta.env.VITE_RUNTIME_DATA_SOURCE === "mock"
-    ? new MockUserDirectorySource()
-    : new ApiUserDirectorySource();
+function directorySource() {
+  if (import.meta.env.VITE_RUNTIME_DATA_SOURCE !== "mock")
+    return new ApiUserDirectorySource();
+  if (import.meta.env.DEV && import.meta.env.MODE === "llm-preview")
+    return new MockUserDirectorySource(
+      developmentUsers.map((u) => ({ ...u, projectIds: [...u.projectIds, "chat"] })),
+      developmentRoles.map((r) => ({
+        ...r,
+        permissions: [...r.permissions, "chat.use"]
+      }))
+    );
+  return new MockUserDirectorySource();
+}
+export const consoleUserSource = directorySource();
 export const consoleIdentity = createConsoleIdentity(
   browserStorage(),
   [],

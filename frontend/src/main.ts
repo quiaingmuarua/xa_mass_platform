@@ -42,7 +42,6 @@ const app = createApp(App);
 const pinia = createPinia();
 
 app.use(pinia);
-app.use(router);
 [
   ElAlert,
   ElBreadcrumb,
@@ -61,4 +60,26 @@ app.use(router);
   ElTag
 ].forEach((component) => app.use(component));
 
-app.mount("#app");
+function start() {
+  app.use(router);
+  app.mount("#app");
+}
+if (
+  import.meta.env.DEV &&
+  import.meta.env.MODE === "llm-preview" &&
+  import.meta.env.VITE_RUNTIME_DATA_SOURCE === "mock"
+) {
+  void import("@/console-identity").then(async ({ consoleIdentity }) => {
+    const url = new URL(location.href);
+    const preview = url.searchParams.get("preview");
+    if (preview === "admin" || preview === "consumer") {
+      const { developmentAccessKey } = await import("@/development-users");
+      await consoleIdentity.login(
+        developmentAccessKey(preview === "admin" ? "1000" : "1001")
+      );
+      url.searchParams.delete("preview");
+      await router.replace(url.pathname + url.search);
+    }
+    start();
+  });
+} else start();

@@ -276,10 +276,24 @@ image is needed for a standalone HTTPS deployment.
 
 ## Console workspace
 
-Open `/llm`. Model resources, scheduling and read-only configuration share
-`GET /api/v1/llm/catalog` and `GET /api/v1/llm/configuration`. Configuration and
-existing Runtime observation APIs require `runtime.view`. These users see one
-row per reported Host and Provider pair. Host filters and search reuse the same
+Open `/llm` from the application switcher or Scenarios. The model catalog
+shows the Gateway Base URL, model IDs, exact aliases and client restrictions.
+Select a model to open the Playground or its integration guide. The guide
+uses credential placeholders and only offers eligible examples. The Console
+and XA LLM share a build, sign-in and theme.
+
+| Destination | Link | Additional reads |
+| --- | --- | --- |
+| Models | `/llm` | Catalog, plus configuration for observers |
+| Integration guide | `/llm?view=guide&model=…` | Uses the authorized catalog |
+| Playground | `/llm?view=chat` or `/chat` | Messages only on explicit send |
+| Providers | `/llm?view=providers` | Configuration, Worker sample, network and scheduling |
+| Scheduling | `/llm?view=scheduling` | Provider observations and candidate stock |
+| Configuration | `/llm?view=configuration` | Configuration and platform bindings |
+
+The last three destinations require `runtime.view`. Restricted links return
+consumers to Models without management reads. Providers shows one row per
+reported Host and Provider pair. Host filters and search reuse the same
 sample of up to 100 Workers. A Worker contributes one channel even if it serves
 multiple models. Missing coordinates, conflicting ordinals and inconsistent
 capabilities remain visible. Refresh replaces the sample. Connection counts
@@ -289,8 +303,7 @@ Provider edit and delete views are interaction previews. They accept no secrets,
 discard drafts on close and cannot change the Host. Model access and client
 restrictions come from the application catalog and configuration independently
 of the observed supply.
-Ordinary consumers can read the model list and open the Playground at
-`/llm?view=chat` (also linked from `/chat`). No observation creates the RPC Task.
+No observation creates the RPC Task. See [local preview](../frontend/README.md#xa-llm-workspace).
 
 ## Shared model capacity
 
@@ -298,7 +311,7 @@ Set `xa.mass.scenarios.llm.max-active-sessions` at startup (default 64, range
 1–4,096). It limits reservations across all models and callers on one Runtime.
 Both JSON and SSE hold a slot until the HTTP writer exits or a failed submission
 releases it. At capacity the application rejects new calls with HTTP 429.
-Check `maxActiveSessions` on the read-only Configuration tab or through
+Check `maxActiveSessions` on the read-only Configuration page or through
 `GET /api/v1/llm/configuration`. The setting leaves Worker count, per-Provider
 parallelism, stream buffers and the RPC supply declaration unchanged.
 The separate `candidate-count` (default 32, range 1–1,000) belongs to the shared

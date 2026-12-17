@@ -12,6 +12,7 @@
     "dev": "vite",
     "dev:mock": "vite --mode mock",
     "dev:chat": "vite --mode chat-mock --port 18509",
+    "dev:llm": "vite --mode llm-preview --port 18510",
     "build": "vue-tsc --noEmit && vite build",
     "build:demo": "vue-tsc --noEmit && vite build --mode mock",
     "preview": "vite preview",
