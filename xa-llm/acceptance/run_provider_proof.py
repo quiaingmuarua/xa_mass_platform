@@ -365,6 +365,8 @@ def deployed_application(args, work, markers, result, runtime):
         run.check_access(consumer, result)
         run.consumer_key = consumer
         supplier = prepare_supplier(api, run, witness)
+        if run.provider_affinity and getattr(args, "long_context", False):
+            run.peer_key = create_user(api, run, witness, "peer1", projects=["chat"])
         result["authenticationMode"] = "provider"
         yield api, run, gate, supplier, basic
         run.check_businesses()

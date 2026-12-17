@@ -18,9 +18,11 @@ import tools.jackson.databind.ObjectMapper;
 @Configuration(proxyBeanMethods = false)
 public class ChatScenarioConfiguration {
     private final ChatResources resources;
+    private final InMemoryCallObserver usage;
 
     ChatScenarioConfiguration(ChatResources resources) {
         this.resources = resources;
+        usage = resources.usageEnabled() ? new InMemoryCallObserver() : null;
     }
 
     @Bean ProjectDefinition chatProject() {
@@ -67,6 +69,10 @@ public class ChatScenarioConfiguration {
     }
 
     @Bean MessagesController messagesController(ChatChannel channel, ShortSseService streams, ObjectMapper mapper) {
-        return new MessagesController(channel, streams, mapper);
+        return new MessagesController(channel, streams, mapper, usage == null ? CallObserver.NOOP : usage);
+    }
+
+    @Bean UsageController usageController(ChatChannel channel) {
+        return new UsageController(channel, usage);
     }
 }

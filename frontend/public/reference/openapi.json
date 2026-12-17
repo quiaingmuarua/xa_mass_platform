@@ -1034,6 +1034,98 @@
         },
         "type" : "object"
       },
+      "RecentCall" : {
+        "properties" : {
+          "durationMs" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "finishedAt" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "firstTextMs" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "gatewayStatus" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "inputBytes" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "messageId" : {
+            "type" : "string"
+          },
+          "model" : {
+            "type" : "string"
+          },
+          "outcome" : {
+            "enum" : [ "completed", "rejected", "timeout", "upstream_error", "execution_error", "interrupted", "unknown" ],
+            "type" : "string"
+          },
+          "preferredProvider" : {
+            "type" : "string"
+          },
+          "provider" : {
+            "type" : "string"
+          },
+          "reason" : {
+            "type" : "string"
+          },
+          "receiptVerified" : {
+            "type" : "boolean"
+          },
+          "requestedModel" : {
+            "type" : "string"
+          },
+          "selection" : {
+            "type" : "string"
+          },
+          "sequence" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "startedAt" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "stopReason" : {
+            "type" : "string"
+          },
+          "streaming" : {
+            "type" : "boolean"
+          },
+          "submitted" : {
+            "type" : "boolean"
+          },
+          "terminalWritten" : {
+            "type" : "boolean"
+          },
+          "tokens" : {
+            "$ref" : "#/components/schemas/Tokens"
+          },
+          "upstreamModel" : {
+            "type" : "string"
+          },
+          "upstreamStatus" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "userId" : {
+            "type" : "string"
+          },
+          "workerId" : {
+            "type" : "string"
+          },
+          "writeFailed" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
       "RefillTarget" : {
         "additionalProperties" : false,
         "description" : "Shared Pool supply declaration. Equal normalized targets in a Group/Pool merge by MAX; target is required, including an explicit empty object. This is not a Task-private quota.",
@@ -1091,6 +1183,27 @@
           },
           "truncated" : {
             "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "Retention" : {
+        "properties" : {
+          "evicted" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "latestAt" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "oldestAt" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "retained" : {
+            "format" : "int32",
+            "type" : "integer"
           }
         },
         "type" : "object"
@@ -1639,6 +1752,57 @@
         },
         "type" : "object"
       },
+      "TokenCount" : {
+        "properties" : {
+          "samples" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "total" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "TokenCounts" : {
+        "properties" : {
+          "cacheCreation" : {
+            "$ref" : "#/components/schemas/TokenCount"
+          },
+          "cacheRead" : {
+            "$ref" : "#/components/schemas/TokenCount"
+          },
+          "input" : {
+            "$ref" : "#/components/schemas/TokenCount"
+          },
+          "output" : {
+            "$ref" : "#/components/schemas/TokenCount"
+          }
+        },
+        "type" : "object"
+      },
+      "Tokens" : {
+        "properties" : {
+          "cacheCreation" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "cacheRead" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "input" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "output" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
       "UpdateProjectRequest" : {
         "properties" : {
           "poolBindings" : {
@@ -1686,6 +1850,188 @@
         "required" : [ "displayName", "projectIds", "role" ],
         "type" : "object"
       },
+      "UsageCoverage" : {
+        "properties" : {
+          "missedPairs" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "missedUsers" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "missingUser" : {
+            "type" : "boolean"
+          },
+          "modelLimit" : {
+            "type" : "boolean"
+          }
+        },
+        "type" : "object"
+      },
+      "UsagePage" : {
+        "properties" : {
+          "active" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "coverage" : {
+            "$ref" : "#/components/schemas/UsageCoverage"
+          },
+          "enabled" : {
+            "type" : "boolean"
+          },
+          "model" : {
+            "type" : "string"
+          },
+          "nextCursor" : {
+            "type" : "string"
+          },
+          "peak" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "recent" : {
+            "items" : {
+              "$ref" : "#/components/schemas/RecentCall"
+            },
+            "type" : "array"
+          },
+          "retention" : {
+            "$ref" : "#/components/schemas/Retention"
+          },
+          "scope" : {
+            "type" : "string"
+          },
+          "snapshotAt" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "startedAt" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "summary" : {
+            "$ref" : "#/components/schemas/UsageSummary"
+          },
+          "users" : {
+            "items" : {
+              "$ref" : "#/components/schemas/UserUsage"
+            },
+            "type" : "array"
+          },
+          "view" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "UsageSummary" : {
+        "properties" : {
+          "active" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "admissionRate" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "admitted" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "averageFirstTextMs" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "averageMs" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "borrowed" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "bound" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "finished" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "firstTextSamples" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "independent" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "initial" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "outcomes" : {
+            "additionalProperties" : {
+              "format" : "int64",
+              "type" : "integer"
+            },
+            "type" : "object"
+          },
+          "partialTokens" : {
+            "$ref" : "#/components/schemas/TokenCounts"
+          },
+          "peak" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "reused" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "started" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "submitted" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "submittedCompletionRate" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "successRate" : {
+            "format" : "double",
+            "type" : "number"
+          },
+          "terminal" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "tokenOverflows" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "tokens" : {
+            "$ref" : "#/components/schemas/TokenCounts"
+          },
+          "unattributed" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "upstream" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "verified" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
       "User" : {
         "properties" : {
           "displayName" : {
@@ -1717,6 +2063,17 @@
           }
         },
         "required" : [ "displayName", "projectIds", "role", "userId" ],
+        "type" : "object"
+      },
+      "UserUsage" : {
+        "properties" : {
+          "summary" : {
+            "$ref" : "#/components/schemas/UsageSummary"
+          },
+          "userId" : {
+            "type" : "string"
+          }
+        },
         "type" : "object"
       },
       "UserView" : {
@@ -2696,6 +3053,104 @@
           "accessKey" : [ ]
         } ],
         "summary" : "Inspect the active XA LLM resource declaration",
+        "tags" : [ "Tasks" ]
+      }
+    },
+    "/api/v1/llm/usage" : {
+      "get" : {
+        "description" : "Requires chat.use and chat Project. Global reads require admin. Provider identities require runtime.view. Times are UTC epoch ms. Filters on recent calls do not affect totals.",
+        "operationId" : "page",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "scope",
+          "schema" : {
+            "default" : "me",
+            "enum" : [ "me", "global" ],
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "view",
+          "schema" : {
+            "default" : "recent",
+            "enum" : [ "recent", "users" ],
+            "type" : "string"
+          }
+        }, {
+          "description" : "Resolved model ID",
+          "in" : "query",
+          "name" : "model"
+        }, {
+          "in" : "query",
+          "name" : "outcome",
+          "schema" : {
+            "enum" : [ "completed", "rejected", "timeout", "upstream_error", "execution_error", "interrupted", "unknown" ],
+            "type" : "string"
+          }
+        }, {
+          "description" : "Exact retained Message ID",
+          "in" : "query",
+          "name" : "messageId"
+        }, {
+          "description" : "Next page of this query on this Runtime",
+          "in" : "query",
+          "name" : "cursor"
+        }, {
+          "in" : "query",
+          "name" : "limit",
+          "schema" : {
+            "default" : 50,
+            "maximum" : 100,
+            "minimum" : 1,
+            "type" : "integer"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/UsagePage"
+                }
+              }
+            },
+            "description" : "Counters, scope retention and one bounded page, or enabled=false"
+          },
+          "400" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Invalid query or expired cursor"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          }
+        },
+        "security" : [ {
+          "accessKey" : [ ]
+        } ],
+        "summary" : "Read XA LLM runtime-local usage since startup",
         "tags" : [ "Tasks" ]
       }
     },

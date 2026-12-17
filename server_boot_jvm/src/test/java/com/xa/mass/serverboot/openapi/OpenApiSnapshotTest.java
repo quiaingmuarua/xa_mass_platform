@@ -21,6 +21,10 @@ class OpenApiSnapshotTest {
                 .isEqualTo("#/components/schemas/ModelPage");
         var turn = paths.path("/api/v1/llm/v1/messages");
         assertChatResponses(paths.path("/api/v1/llm/configuration").path("get"), Set.of("200", "401", "403"));
+        var usage = paths.path("/api/v1/llm/usage").path("get");
+        assertChatResponses(usage, Set.of("200", "400", "401", "403"));
+        assertThat(usage.path("parameters").valueStream().map(x -> x.path("name").asText()).toList())
+                .containsExactlyInAnyOrder("scope", "view", "model", "outcome", "messageId", "cursor", "limit");
         assertChatResponses(catalog, Set.of("200", "401", "403"));
         assertThat(paths.has("/api/v1/chat/turns/{turnId}")).isFalse();
         assertThat(catalog.at("/responses/200/content").path("*/*").path("schema").path("$ref").asText())

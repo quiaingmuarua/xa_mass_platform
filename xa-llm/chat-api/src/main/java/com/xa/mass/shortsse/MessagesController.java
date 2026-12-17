@@ -35,7 +35,10 @@ public final class MessagesController {
     private final ShortSseService executions;
     private final ObjectMapper mapper;
 
-    MessagesController(ChatChannel channel, ShortSseService executions, ObjectMapper mapper) {
+    private final CallObserver observer;
+
+    MessagesController(ChatChannel channel, ShortSseService executions, ObjectMapper mapper, CallObserver observer) {
+        this.observer = observer;
         this.channel = channel;
         this.preferences = new ProviderAffinity(channel.providerAffinity, System::nanoTime);
         this.inputs = new MessageInputs(channel.resources.maxRequestBytes(), channel.resources.maxInflightInputBytes());
@@ -103,14 +106,29 @@ public final class MessagesController {
             caller.requirePermission("chat.use");
             caller.requireProject(ChatChannel.PROJECT);
         } catch (ServerException denied) {
-            output.error(403);
+            output.reject(403);
             return;
         }
+        var call = observer == CallObserver.NOOP ? null : new MessageObservation(observer, caller.userId());
+        try {
+            execute(caller, request, response, output, call);
+        } catch (IOException failure) {
+            if (call != null) call.fail(CallObserver.Outcome.interrupted, "input_read");
+            throw failure;
+        } finally {
+            if (call != null) call.finish(response.getStatus());
+        }
+    }
+
+    private void execute(TaskCaller caller, HttpServletRequest request, HttpServletResponse response,
+                         MessagesResponse output, MessageObservation call) throws IOException {
+        output.observation = call;
         ShortSseSessions.Session session;
         ProviderAffinity.Selection selection;
         boolean stream;
         try (var admission = inputs.new Admission()) {
             var bytes = admission.read(request);
+            if (call != null) call.inputBytes = bytes.length;
             String raw;
             var headers = new LinkedHashMap<String, String>();
             try {
@@ -118,7 +136,7 @@ public final class MessagesController {
                 var body = mapper.reader().with(tools.jackson.databind.DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY)
                         .with(tools.jackson.databind.DeserializationFeature.FAIL_ON_TRAILING_TOKENS).readTree(raw);
                 if (!body.path("model").isString()) {
-                    output.error(400);
+                    output.reject(400);
                     return;
                 }
                 String model = body.path("model").asString("");
@@ -126,11 +144,11 @@ public final class MessagesController {
                 if (resource == null || !body.path("messages").isArray()
                         || !body.path("max_tokens").isIntegralNumber() || body.path("max_tokens").asLong() < 1
                         || body.has("stream") && !body.path("stream").isBoolean()) {
-                    output.error(400);
+                    output.reject(400);
                     return;
                 }
                 if (!resource.allows(caller.userId()) || (resource.codingOnly() && !codingClient(request))) {
-                    output.error(403);
+                    output.reject(403);
                     return;
                 }
                 if (!model.equals(resource.modelId())) {
@@ -140,13 +158,18 @@ public final class MessagesController {
                 }
                 selection = preferences.select(resource, caller.identityKey(), request);
                 stream = body.path("stream").asBoolean(false);
+                if (call != null) {
+                    call.requestedModel = model;
+                    call.model = resource.modelId();
+                    call.streaming = stream;
+                }
                 for (String name : List.of("anthropic-version", "anthropic-beta", "x-claude-code-session-id",
                         "x-opencode-session", "user-agent")) {
                     var values = Collections.list(request.getHeaders(name));
                     if (!values.isEmpty()) headers.put(name, String.join(",", values));
                 }
             } catch (java.nio.charset.CharacterCodingException | tools.jackson.core.JacksonException invalid) {
-                output.error(400);
+                output.reject(400);
                 return;
             }
             var input = Map.<String, Object>of("messagesBody", raw, "headers", headers,
@@ -154,12 +177,16 @@ public final class MessagesController {
             session = executions.submit(channel.service, ChatChannel.PROJECT, caller.identityKey(), UUID.randomUUID(),
                     channel.taskId(), ChatChannel.EVENT, selection.model().selector(selection.preferred()),
                     Map.of(), () -> admission.transfer(input),
-                    id -> response.setHeader("X-XA-Message-Id", id));
+                    id -> {
+                        if (call != null) call.messageId = id;
+                        response.setHeader("X-XA-Message-Id", id);
+                    });
+            if (call != null) call.submitted = true;
         } catch (ResponseStatusException error) {
-            output.error(error.getStatusCode().value());
+            output.reject(error.getStatusCode().value());
             return;
         } catch (ServerException unavailable) {
-            output.error(503);
+            output.reject(503);
             return;
         }
         output.write(session, stream, selection, caller.hasPermission("runtime.view"));
