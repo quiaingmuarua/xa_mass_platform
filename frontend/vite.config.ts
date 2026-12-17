@@ -84,7 +84,11 @@ function proxyFor(target: string, docs = false) {
   };
 }
 
-export default defineConfig(({ mode }) => {
+export default defineConfig(({ mode, command }) => {
+  if (mode === "llm-preview") {
+    if (command !== "serve") throw new Error("llm-preview is development only");
+    process.env.VITE_RUNTIME_DATA_SOURCE = "mock";
+  }
   const env = loadEnv(mode, process.cwd(), "");
   const proxyTarget = env.VITE_RUNTIME_PROXY_TARGET || "http://127.0.0.1:18082";
 
@@ -97,6 +101,7 @@ export default defineConfig(({ mode }) => {
       },
       dedupe: [
         "vue",
+        "pinia",
         "vue-router",
         "zod",
         "element-plus",
@@ -110,7 +115,10 @@ export default defineConfig(({ mode }) => {
       strictPort: true,
       fs: { allow: [fileURLToPath(new URL(".", import.meta.url)), chatWeb] },
       watch: { ignored: developmentWatchExcludes() },
-      proxy: mode === "chat-mock" ? undefined : proxyFor(proxyTarget, true)
+      proxy:
+        mode === "chat-mock" || mode === "llm-preview"
+          ? undefined
+          : proxyFor(proxyTarget, true)
     },
     preview: {
       host: "127.0.0.1",

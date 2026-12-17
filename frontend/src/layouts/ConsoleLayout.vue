@@ -6,6 +6,7 @@ import { canUseConsole, roles } from "@/access-policy";
 import { consoleMockKey } from "@/console-mock";
 import { Connection, Menu, Moon, Sunny, View } from "@element-plus/icons-vue";
 import ConsoleNavigation from "./ConsoleNavigation.vue";
+import AppSwitch from "./AppSwitch.vue";
 import ConfigErrorView from "@/views/ConfigErrorView.vue";
 import type { RuntimeViewerConfigError } from "@/runtime-viewer/types";
 
@@ -46,7 +47,7 @@ provide(messageSessionKey, createMessageSession());
 const chat = inject(chatSessionKey, undefined);
 const mobileNavigation = ref(false);
 const taskSession = inject(taskSessionKey, undefined);
-onMounted(() => {
+function loadPlatform() {
   const probeAll = () => {
     if (canUseConsole(identity, "chat.use")) void chat?.load();
     if (canUseConsole(identity, "messages.use")) void messages.load();
@@ -63,11 +64,7 @@ onMounted(() => {
       return;
     }
     const declared = new Set(projects.map((item) => item.projectId));
-    if (
-      canUseConsole(identity, "chat.use") &&
-      (declared.has("chat") || route.name === "llm")
-    )
-      void chat?.load();
+    if (canUseConsole(identity, "chat.use") && declared.has("chat")) void chat?.load();
     if (canUseConsole(identity, "messages.use")) {
       if (declared.has("messages") || route.path.startsWith("/messages"))
         void messages.load();
@@ -79,13 +76,26 @@ onMounted(() => {
       else batchChecks.markDisabled();
     }
   });
-});
+}
 onBeforeUnmount(() => {
   messages.dispose();
   batchChecks.dispose();
 });
 const theme = useThemeStore();
 const route = useRoute();
+// Keep the existing login-scoped stores and drafts mounted across app switches.
+const llm = computed(() => route.name === "llm");
+let platformStarted = false;
+watch(
+  llm,
+  (active) => {
+    if (!active && !platformStarted) {
+      platformStarted = true;
+      loadPlatform();
+    }
+  },
+  { immediate: true }
+);
 const router = useRouter();
 function logout() {
   consoleIdentity.logout();
@@ -123,21 +133,10 @@ onMounted(() => theme.apply());
 </script>
 
 <template>
-  <div class="runtime-shell">
+  <slot v-if="llm"><router-view /></slot>
+  <div v-else class="runtime-shell">
     <aside class="runtime-sidebar" aria-label="Main navigation">
-      <div class="runtime-brand">
-        <img
-          class="runtime-brand__logo"
-          :src="'/logo.svg'"
-          alt=""
-          width="34"
-          height="34"
-        />
-        <div>
-          <strong>XA MASS</strong>
-          <span>CONSOLE</span>
-        </div>
-      </div>
+      <AppSwitch class="runtime-brand" />
 
       <ConsoleNavigation />
 
@@ -161,7 +160,7 @@ onMounted(() => theme.apply());
     </el-drawer>
 
     <div class="runtime-stage">
-      <header class="runtime-topbar" :class="{ 'llm-topbar': route.name === 'llm' }">
+      <header class="runtime-topbar">
         <el-button
           circle
           class="console-menu-toggle"
@@ -172,8 +171,7 @@ onMounted(() => theme.apply());
           <el-icon><Menu /></el-icon>
         </el-button>
         <div class="runtime-mobile-brand">
-          <img :src="'/logo.svg'" alt="" width="28" height="28" />
-          <strong>XA MASS</strong>
+          <AppSwitch />
         </div>
         <el-breadcrumb separator="/">
           <el-breadcrumb-item>{{ pageSection }}</el-breadcrumb-item>
@@ -244,28 +242,6 @@ onMounted(() => theme.apply());
   .el-button.console-menu-toggle {
     display: inline-flex;
     margin-right: 10px;
-  }
-  .llm-topbar .runtime-mobile-brand {
-    flex-shrink: 0;
-    white-space: nowrap;
-  }
-  .llm-topbar .runtime-topbar__actions {
-    margin-left: auto;
-    padding-left: 12px;
-    min-width: 0;
-  }
-  .llm-topbar .console-current-user {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    font-size: 13px;
-  }
-  .llm-topbar .source-badge {
-    display: none;
-  }
-}
-@media (max-width: 500px) {
-  .llm-topbar .runtime-mobile-brand strong {
-    display: none;
   }
 }
 </style>

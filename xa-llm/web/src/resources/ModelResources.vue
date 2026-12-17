@@ -1,20 +1,17 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, watch } from "vue";
 import { Box, Delete, EditPen, Monitor, Search } from "@element-plus/icons-vue";
-import type { ChatCatalog } from "../chat/source";
 import {
   providerSupply,
   type Observation,
   type ProviderView
 } from "../shared/observations";
-import ModelCatalog from "./ModelCatalog.vue";
 import ProviderPreview from "./ProviderPreview.vue";
 
-const props = defineProps<{ catalog: ChatCatalog; data?: Observation }>();
-defineEmits<{ use: [model: string] }>();
-const supply = computed(() => props.data?.sample && providerSupply(props.data));
+const props = defineProps<{ data: Observation }>();
+const supply = computed(() => props.data.sample && providerSupply(props.data));
 const declared = computed(
-  () => new Set(props.data?.config?.models.map((m) => m.modelId))
+  () => new Set(props.data.config?.models.map((m) => m.modelId))
 );
 const host = ref("");
 const search = ref("");
@@ -44,17 +41,17 @@ watch(supply, (next) => {
 });
 </script>
 <template>
-  <section v-if="data" class="llm-panel providers" aria-label="Provider 供给">
+  <section class="llm-panel providers" aria-label="Provider 供给">
     <header class="llm-section">
       <div class="summary">
-        <h2>Provider</h2>
+        <h2>观测 Provider</h2>
         <span class="llm-badge">{{ supply ? rows.length : "—" }}</span>
         <span v-if="supply && rows.length" class="llm-muted">
-          <b>{{ total }}</b> 个通道
+          <b>{{ total }}</b> 个通道样本
           <span v-if="connected !== undefined"> · {{ connected }} 已连接</span>
         </span>
       </div>
-      <label class="search"
+      <label class="gateway-search"
         ><Search /><input
           v-model="search"
           type="search"
@@ -67,7 +64,7 @@ watch(supply, (next) => {
       v-if="supply?.hosts.length"
       role="group"
       aria-label="筛选 Host"
-      class="host-tabs"
+      class="host-tabs gateway-tabs"
     >
       <button :aria-pressed="!host" @click="host = ''">全部 Host</button>
       <button
@@ -158,7 +155,7 @@ watch(supply, (next) => {
     <footer v-if="data.sample && supply" class="llm-foot">
       <span
         >样本 {{ data.sample.returnedCount }} / {{ data.sample.sampleLimit }} ·
-        已连接数不代表空闲并发</span
+        已连接数不代表空闲并发 · 编辑和删除仅供预览</span
       >
       <span
         v-if="data.sample.sampledCount >= data.sample.sampleLimit"
@@ -180,13 +177,11 @@ watch(supply, (next) => {
       @close="preview = undefined"
     />
   </section>
-  <ModelCatalog :catalog="catalog" :config="data?.config" @use="$emit('use', $event)" />
 </template>
 <style scoped>
 .summary,
 .host-tabs,
 .host-tabs button,
-.search,
 .provider-name,
 .ratio {
   display: flex;
@@ -211,51 +206,9 @@ watch(supply, (next) => {
   height: 15px;
   flex: none;
 }
-.search {
-  color: var(--rv-text-secondary);
-  border: 1px solid var(--rv-border-strong);
-  border-radius: 7px;
-  padding: 0 10px;
-  height: 32px;
-  width: 254px;
-}
-.search:focus-within {
-  border-color: var(--rv-primary);
-}
-.search input {
-  min-width: 0;
-  width: 100%;
-  background: none;
-  outline: 0;
-  border: 0;
-  font: inherit;
-  font-size: 13px;
-  color: var(--rv-text);
-}
-.host-tabs {
-  gap: 20px;
-  overflow-x: auto;
-  margin: 0 18px;
-}
-.host-tabs button {
-  background: none;
-  color: var(--rv-text-secondary);
-  font: inherit;
-  font-size: 13px;
-  white-space: nowrap;
-  border: 0;
-  border-bottom: 2px solid transparent;
-  cursor: pointer;
-  padding: 10px 2px;
-  outline-offset: -2px;
-}
-.host-tabs button[aria-pressed="true"] {
-  border-color: var(--rv-primary);
-  font-weight: 600;
-  color: var(--rv-primary);
-}
-.host-tabs button:hover {
-  color: var(--rv-primary);
+.providers .host-tabs {
+  padding-inline: 18px;
+  gap: 22px;
 }
 .provider-table th:nth-child(1) {
   width: 18%;
@@ -349,9 +302,6 @@ watch(supply, (next) => {
   }
 }
 @media (max-width: 580px) {
-  .search {
-    width: 100%;
-  }
   .host-tabs {
     gap: 14px;
   }

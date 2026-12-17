@@ -406,14 +406,19 @@ late preparation/call responses stay attached to their original operation.
 
 ## XA LLM workspace
 
-**Scenarios → XA LLM** opens `/llm` with the existing Console identity and
-requires `chat.use` and Project `chat`. The [application](../xa-llm/README.md#console-workspace)
-owns the horizontal navigation and all four views. The default resource view
-shows consumers their model catalog and permitted Playground links. Users with
-`runtime.view` also see the filterable Provider table with channel counts above
-the catalog, plus the scheduling and configuration views. Restricted deep links
-return consumers to the catalog without loading management data. The Console
-owns routing, login and logout.
+The brand switcher and **Scenarios → XA LLM** open `/llm` with the existing
+Console identity. Entry requires `chat.use` and Project `chat`. The
+[application](../xa-llm/README.md#console-workspace) owns its sidebar, pages
+and observations. Console owns the Router, login, theme and return destination
+within the current login. Direct entry skips unrelated platform catalog probes.
+Switching layouts keeps the current login's drafts and streams in memory.
+
+Run `pnpm dev:llm` from `frontend` and visit
+`http://127.0.0.1:18510/llm?preview=admin` or `/llm?preview=consumer`.
+This local development mode selects a public Mock identity and uses synthetic
+inventory and streams with the API proxy disabled. Its displayed Base URL
+illustrates the integration format only. Production and `dev:mock` keep their
+own identity contracts.
 
 ## Chat conversations
 

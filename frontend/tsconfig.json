@@ -21,6 +21,7 @@
       "vue-router": ["node_modules/vue-router"],
       "zod": ["node_modules/zod"],
       "vue": ["node_modules/vue"],
+      "pinia": ["node_modules/pinia"],
       "element-plus": ["node_modules/element-plus"],
       "element-plus/*": ["node_modules/element-plus/*"],
       "@element-plus/icons-vue": ["node_modules/@element-plus/icons-vue"],

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { createPinia } from "pinia";
 import { createApp, nextTick } from "vue";
 import { createMemoryHistory, createRouter } from "vue-router";
 import { runtimeViewerConfigKey } from "@/runtime-context";
@@ -300,7 +301,7 @@ describe("XA LLM model observations", () => {
     );
     const old = observed.refresh("configuration");
     api.network.mockRejectedValueOnce(new Error());
-    await observed.refresh("resources");
+    await observed.refresh("providers");
     finish(config);
     await old;
     expect(api.bindings).not.toHaveBeenCalled();
@@ -325,11 +326,12 @@ async function mount(
   view: string,
   admin = true,
   api = source(),
-  stream: ChatSource["stream"] = vi.fn()
+  stream: ChatSource["stream"] = vi.fn(),
+  directory: Awaited<ReturnType<ChatSource["catalog"]>> = catalog
 ) {
   const host = document.createElement("div");
   const session = createChatSession({
-    catalog: async () => catalog,
+    catalog: async () => directory,
     stream
   });
   const router = createRouter({
@@ -359,7 +361,7 @@ async function mount(
   });
   vi.mocked(observationSource).mockReturnValue(api);
   await router.push("/llm" + view);
-  const app = createApp(Workspace).use(router);
+  const app = createApp(Workspace).use(router).use(createPinia());
   app.provide(chatSessionKey, session);
   app.provide(runtimeViewerConfigKey, { mode: "api", apiBaseUrl: "/api" });
   app.mount(host);
@@ -368,14 +370,20 @@ async function mount(
     session.dispose();
   };
   await vi.waitFor(() =>
-    expect(host.querySelector(".llm-heading, .chat-workspace")).not.toBeNull()
+    expect(
+      host.querySelector(".llm-heading, .chat-workspace, .guide, .llm-notice button")
+    ).not.toBeNull()
   );
   return { host, api, router, session };
 }
-it("serves four independent tabs, keeps duplicate candidates and reads configuration lazily", async () => {
+it("loads only model configuration on entry and scopes each subsequent observation", async () => {
   const { host, api, router } = await mount("");
+  expect(api.configuration).toHaveBeenCalledTimes(1);
+  expect(api.preview).not.toHaveBeenCalled();
+  expect(api.network).not.toHaveBeenCalled();
+  await router.push("/llm?view=providers");
   await vi.waitFor(() => expect(host.textContent).toContain("6 个通道缺少"));
-  expect(host.querySelectorAll("nav a")).toHaveLength(4);
+  expect(host.querySelectorAll("nav a")).toHaveLength(6);
   expect(host.querySelector(".providers a")).toBeNull();
   expect(api.pool).not.toHaveBeenCalled();
   await router.push("/llm?view=scheduling");
@@ -395,13 +403,13 @@ it("serves four independent tabs, keeps duplicate candidates and reads configura
   expect(host.textContent).toContain("chat.model");
 });
 it("shows Providers without disclosing individual channel IDs or reverse lookups", async () => {
-  const { host, api } = await mount("", true, source(seven));
+  const { host, api, router } = await mount("?view=providers", true, source(seven));
   await vi.waitFor(() =>
     expect(host.querySelectorAll(".provider-table tbody tr")).toHaveLength(3)
   );
   expect(host.textContent).toContain("7 个通道");
   expect(host.textContent).not.toContain(seven[0].workerId);
-  expect(host.querySelector(".catalog")?.textContent).not.toContain("host-a");
+  expect(host.querySelector(".catalog")).toBeNull();
   expect(host.querySelector(".providers details")).toBeNull();
   const hosts = host.querySelectorAll<HTMLButtonElement>(".host-tabs button");
   hosts[2].click();
@@ -419,9 +427,12 @@ it("shows Providers without disclosing individual channel IDs or reverse lookups
   for (const read of [api.configuration, api.preview, api.network, api.scheduling])
     expect(read).toHaveBeenCalledTimes(1);
   expect(api.pool).not.toHaveBeenCalled();
+  await router.push("/llm");
+  expect(host.querySelector(".catalog")!.textContent).not.toContain("host-a");
+  expect(api.preview).toHaveBeenCalledTimes(1);
 });
 it("keeps Provider edit and delete previews disconnected from writes", async () => {
-  const { host } = await mount("", true, source(seven));
+  const { host } = await mount("?view=providers", true, source(seven));
   await vi.waitFor(() => expect(host.querySelector(".actions .danger")).not.toBeNull());
   const request = vi.spyOn(globalThis, "fetch");
   try {
@@ -463,7 +474,7 @@ it("distinguishes missing, partial and inconsistent supply from access", async (
     unreadableCount: 1
   });
   api.scheduling.mockRejectedValueOnce(new Error());
-  const { host } = await mount("", true, api);
+  const { host, router } = await mount("?view=providers", true, api);
   await vi.waitFor(() => expect(host.textContent).toContain("调度暂时不可用"));
   for (const s of [
     "已达采样上限",
@@ -474,14 +485,15 @@ it("distinguishes missing, partial and inconsistent supply from access", async (
   ])
     expect(host.textContent).toContain(s);
   expect(host.querySelector('[data-label="恢复中"]')?.textContent).toBe("—");
-  expect(host.querySelector(".catalog")?.textContent).not.toContain("retired");
+  await router.push("/llm");
+  expect(host.querySelector(".catalog")!.textContent).not.toContain("retired");
 });
 it("makes a missing network response different from zero connected Workers", async () => {
   const api = source(seven.slice(0, 6));
   api.network.mockResolvedValueOnce(
     seven.slice(0, 6).map((row) => ({ ...row, state: "unknown", readAt: now }))
   );
-  const { host } = await mount("", true, api);
+  const { host } = await mount("?view=providers", true, api);
   await vi.waitFor(() => expect(host.textContent).toContain("未观测到已连接"));
   api.network.mockRejectedValueOnce(new Error());
   host.querySelector<HTMLButtonElement>(".llm-heading button")!.click();
@@ -497,9 +509,9 @@ it("makes a missing network response different from zero connected Workers", asy
   await vi.waitFor(() => expect(host.textContent).toContain("未观测到可归属"));
   expect(api.network).toHaveBeenCalledTimes(2);
 
-  expect(host.querySelectorAll(".primary-action")).toHaveLength(2);
+  expect(host.querySelector(".catalog")).toBeNull();
 });
-it("limits consumers to catalog and Chat, retaining a live stream and draft while switching tabs", async () => {
+it("limits consumers to catalog, guide and Chat, retaining a live stream and draft while switching tabs", async () => {
   let finish!: () => void;
   const { host, router, session, api } = await mount(
     "?view=configuration",
@@ -516,7 +528,7 @@ it("limits consumers to catalog and Chat, retaining a live stream and draft whil
     }
   );
   expect(router.currentRoute.value.fullPath).toBe("/llm");
-  expect(host.querySelectorAll("nav a")).toHaveLength(2);
+  expect(host.querySelectorAll("nav a")).toHaveLength(3);
   expect(host.querySelector(".providers, .host-tabs, .editor")).toBeNull();
   expect(host.querySelector(".catalog .aliases")?.textContent).toContain(
     "claude-sonnet-5"
@@ -538,3 +550,89 @@ it("limits consumers to catalog and Chat, retaining a live stream and draft whil
   expect(api.configuration).not.toHaveBeenCalled();
   expect(api.preview).not.toHaveBeenCalled();
 });
+
+it("keeps copy, alias filtering and model-aware integration samples independent of management reads", async () => {
+  const copy = vi.fn(async () => {});
+  Object.defineProperty(navigator, "clipboard", {
+    configurable: true,
+    value: { writeText: copy }
+  });
+  try {
+    const { host, router, api } = await mount("", false, source(), vi.fn(), {
+      ...catalog,
+      models: ["small", "vendor/long", "large"],
+      playgroundModels: ["small", "vendor/long"]
+    });
+    const search = host.querySelector<HTMLInputElement>("input[type=search]")!;
+    search.value = "SONNET";
+    search.dispatchEvent(new Event("input"));
+    await nextTick();
+    expect(host.querySelectorAll("tbody tr")).toHaveLength(1);
+    host.querySelector<HTMLButtonElement>(".aliases button")!.click();
+    expect(copy).toHaveBeenCalledWith("claude-sonnet-5");
+    host.querySelector<HTMLAnchorElement>(".actions a")!.click();
+    await vi.waitFor(() => expect(router.currentRoute.value.query.model).toBe("small"));
+    const clients = () =>
+      Array.from(host.querySelectorAll<HTMLButtonElement>(".gateway-tabs button"));
+    expect(clients()).toHaveLength(5);
+    clients()[4].click();
+    await nextTick();
+    expect(host.textContent).toContain("实际调用 small");
+    await router.push({ path: "/llm", query: { view: "guide", model: "vendor/long" } });
+    clients()[3].click();
+    await nextTick();
+    const pi = JSON.parse(host.querySelector("pre")!.textContent!);
+    expect(pi.providers["xa-llm"]).toMatchObject({
+      api: "anthropic-messages",
+      authHeader: true,
+      apiKey: "$XA_MASS_API_KEY",
+      models: [{ id: "vendor/long" }]
+    });
+    expect(host.textContent).not.toContain("xak_");
+    await router.push("/llm?view=guide&model=large");
+    await nextTick();
+    expect(clients().map((c) => c.textContent)).toEqual(["Claude Code"]);
+    expect(host.textContent).toContain('ANTHROPIC_MODEL="large"');
+    expect(api.configuration).not.toHaveBeenCalled();
+    expect(api.preview).not.toHaveBeenCalled();
+  } finally {
+    Reflect.deleteProperty(navigator, "clipboard");
+  }
+});
+it("opens another conversation when a different model is chosen during streaming", async () => {
+  let finish!: () => void;
+  const stream = vi.fn(async () => {
+    await new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+  });
+  const { host, router, session } = await mount("?view=chat", false, source(), stream);
+  const original = session.current.value;
+  original.draft = "in progress";
+  const pending = session.send();
+  await router.push("/llm");
+  host.querySelectorAll<HTMLButtonElement>(".primary-action")[1].click();
+  await vi.waitFor(() => expect(session.current.value.model).toBe("large"));
+  expect(session.current.value.sessionId).not.toBe(original.sessionId);
+  expect(original.model).toBe("small");
+  expect(original.turns[0].status).toBe("streaming");
+  finish();
+  await pending;
+  expect(stream).toHaveBeenCalledTimes(1);
+  expect(original.turns[0].status).toBe("complete");
+});
+it.each(["providers", "resources", "unknown"])(
+  "normalizes inaccessible or old view %s without reading inventory",
+  async (view) => {
+    const { host, router, api } = await mount(
+      "?view=" + view,
+      false,
+      source(),
+      vi.fn(),
+      { models: [], playgroundModels: [], defaultModel: "" }
+    );
+    expect(router.currentRoute.value.fullPath).toBe("/llm");
+    expect(host.textContent).toContain("暂无已授权模型");
+    expect(api.configuration).not.toHaveBeenCalled();
+  }
+);

@@ -36,7 +36,7 @@ const authentication = ref<string>();
     @closed="$emit('close')"
   >
     <div class="editor">
-      <div class="notice">界面预览 · 修改仅在此处展示，关闭后丢弃。</div>
+      <div class="notice">只读预览 · 当前版本不支持在线修改。</div>
       <dl class="identity">
         <div>
           <dt>Host</dt>
@@ -57,7 +57,8 @@ const authentication = ref<string>();
         <el-select
           id="authentication"
           v-model="authentication"
-          placeholder="选择认证方式"
+          disabled
+          placeholder="Runtime 未提供"
           :teleported="false"
         >
           <el-option label="Bearer" value="bearer" /><el-option
@@ -76,6 +77,7 @@ const authentication = ref<string>();
         <el-select
           id="model-ids"
           v-model="models"
+          disabled
           multiple
           filterable
           allow-create
@@ -92,16 +94,17 @@ const authentication = ref<string>();
         <el-input-number
           id="parallel"
           v-model="parallel"
+          disabled
           :min="1"
           :precision="0"
-          placeholder="未读取配置"
+          placeholder="Runtime 未提供"
           controls-position="right"
         />
         <small>当前观测到 {{ provider.channels }} 个通道，所有模型共享并发额度。</small>
       </div>
     </div>
     <template #footer>
-      <el-button @click="visible = false">取消</el-button>
+      <el-button @click="visible = false">关闭</el-button>
       <el-button type="primary" disabled>保存修改</el-button>
     </template>
   </el-drawer>
@@ -117,19 +120,20 @@ const authentication = ref<string>();
     >
     <div class="remove">
       <p>
-        确认从 <strong>{{ provider.host }}</strong> 删除
+        预览从 <strong>{{ provider.host }}</strong> 删除
         <strong>{{ provider.id }}</strong
         >？
       </p>
       <p>
-        此 Provider 的所有通道将停止供给。本次样本涉及 {{ provider.channels }} 个通道{{
+        实际删除将停止此 Provider 的所有通道。本次样本涉及
+        {{ provider.channels }} 个通道{{
           provider.models.size ? "，支持 " + [...provider.models].join("、") : ""
         }}。
       </p>
-      <small>界面预览 · 删除操作尚未开放。</small>
+      <small>只读预览 · 当前版本不支持在线删除。</small>
     </div>
     <template #footer>
-      <el-button @click="visible = false">取消</el-button>
+      <el-button @click="visible = false">关闭</el-button>
       <el-button type="danger" disabled>确认删除</el-button>
     </template>
   </el-dialog>

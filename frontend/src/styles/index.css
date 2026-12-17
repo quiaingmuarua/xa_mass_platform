@@ -122,28 +122,11 @@ pre {
   border-bottom: 1px solid var(--rv-sidebar-border);
 }
 
-.runtime-brand__logo {
-  flex: 0 0 auto;
-}
-
-.runtime-brand div {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  gap: 3px;
-}
-
 .runtime-brand strong,
 .runtime-mobile-brand strong {
   font-size: 14px;
   font-weight: 700;
   letter-spacing: 0.12em;
-}
-
-.runtime-brand span {
-  color: var(--rv-sidebar-muted);
-  font-size: 10px;
-  letter-spacing: 0.08em;
 }
 
 .runtime-navigation {

@@ -1,6 +1,6 @@
 # XA LLM 应用协作约定
 
-本约定适用于 `xa-llm/`，继承[仓库根协作约定](../AGENTS.md)。XA LLM 作为 XA Mass 的独立消费应用，负责模型资源的供给、准入、调度需求与执行观测。应用 API 随 Boot 装配，工作台复用 Console，Worker Host 独立构建和交付。构建、运行和证据入口见[应用 README](README.md)。
+本约定适用于 `xa-llm/`，继承[仓库根协作约定](../AGENTS.md)。XA LLM 作为 XA Mass 的独立消费应用，对外提供 Anthropic Messages Gateway，负责模型资源的供给、准入、调度需求与执行观测。应用 API 随 Boot 装配，独立工作台与 Console 同包构建，Worker Host 独立构建和交付。构建、运行和证据入口见[应用 README](README.md)。
 
 ## 应用可以决定什么
 
@@ -26,7 +26,7 @@ Provider 身份是 `(hostKey, providerId)`。跨 Host 同名、同账号或同 K
 
 Server 和 Transport 支持流式执行。Server 负责已授权执行与路由的关联，Transport 沿已核验连接交付命令、增量、取消和终态证据。消息角色、历史、模型 ID 的含义和模型 Provider 的响应格式都由应用解释。Boot 同进程装配 Messages API 不改变这条边界。Matching 对通用属性和查询给出候选，Pacer 调度，Kernel 决定精确领取。
 
-[工作台](README.md#console-workspace)的横向导航、模型归类、调度观测和只读配置归应用。Console 负责挂载、登录和页面授权。普通消费路径只读模型目录和本人的流，管理观测额外要求 `runtime.view`。复用平台已有的有界样本和状态接口，不在浏览器推算容量、资格或失败原因。配置和候选观测不能触发执行或创建 RPC Task。
+[工作台](README.md#console-workspace)的布局、侧栏、模型接入与供给观测归应用。Console 负责挂载、应用切换、登录、主题和页面授权。普通消费路径只读模型目录和本人的流，管理观测额外要求 `runtime.view`。按页面读取有界样本，不在浏览器推算容量、资格或失败原因。导航、接入示例、配置和候选观测不能触发执行或创建 RPC Task。
 
 供给端归 [worker-host](README.md#standalone-worker-host)。Host 用固定 Provider Key 加入部署指定的唯一供给组，受信 Basic 部署单独保留。一个组只使用一种远程准入方式。身份由 Runtime 按 scope、Group、Provider 用户和注册键确认。轮换同一用户的 Key 不更换身份，跨用户或跨认证方式不承接旧 ID。不改写 Redis 身份映射。
 

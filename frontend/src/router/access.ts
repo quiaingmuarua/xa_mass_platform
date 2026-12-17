@@ -1,4 +1,6 @@
 import type { RouteLocationNormalized, Router } from "vue-router";
+import type { InjectionKey, Ref } from "vue";
+
 import {
   canUseConsole,
   consoleHome,
@@ -6,6 +8,7 @@ import {
   type ProjectAccessSubject
 } from "@/access-policy";
 import { consoleIdentity } from "@/console-identity";
+export const lastPlatformPage: InjectionKey<Ref<string>> = Symbol("platform-page");
 
 declare module "vue-router" {
   interface RouteMeta {
