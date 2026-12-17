@@ -1230,6 +1230,10 @@ def run_reference(args, result):
                 result["gatewayOnly"] = {"redis": {}}
                 gateway_only(args, work / "gateway-only", result["gatewayOnly"], runtime)
                 if args.reference_fixture:
+                    if getattr(args, "built_in_fixture", False):
+                        from builtin_proof import prove
+                        result["stage"] = "built-in"
+                        result["builtIn"] = prove(args, work, runtime, prepare_consumers, prepare_supplier)
                     result["sharedCapacity"] = shared_hosts(args, work, result, runtime)
                     result["providerAffinity"] = shared_hosts(args, work, result, runtime, routing=True)
                     if (runtime[0] / "frontend/dist/llm/index.html").is_file():
@@ -1312,9 +1316,12 @@ def main():
     mode.add_argument("--reference-fixture", action="store_true", help="Run deterministic double-model HTTP/SSE checks")
     mode.add_argument("--secondary-provider-image", help="Run the reference workload with this 1.7B Provider image")
     parser.add_argument("--messages-fixture", action="store_true")
+    parser.add_argument("--built-in-fixture", action="store_true")
     parser.add_argument("--redis-image", default="redis:7.4.10")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
+    if args.built_in_fixture and not (args.messages_fixture and args.reference_fixture):
+        parser.error("--built-in-fixture requires the standard Messages reference proof")
     if args.messages_fixture and not args.runtime_zip:
         parser.error("Use the standard Runtime and exactly one remote origin")
     if bool(args.root) == bool(args.runtime_zip) or bool(args.candidate) != bool(args.runtime_zip):

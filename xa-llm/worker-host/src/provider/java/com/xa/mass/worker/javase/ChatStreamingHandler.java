@@ -1,5 +1,7 @@
 package com.xa.mass.worker.javase;
 
+import com.xa.mass.worker.execution.WorkerEventParameterResolvers;
+import com.xa.mass.worker.execution.WorkerStreamDefinition;
 import com.xa.mass.worker.execution.WorkerStreamExecution;
 import java.io.IOException;
 import java.io.InterruptedIOException;
@@ -18,6 +20,10 @@ final class ChatStreamingHandler {
         this.calls = calls;
         this.provider = provider;
         this.http = http;
+    }
+
+    WorkerStreamDefinition<?> definition() {
+        return WorkerStreamDefinition.extension("chat.turn", WorkerEventParameterResolvers.jsonMap(), this::execute);
     }
 
     void execute(Map<String, Object> input, WorkerStreamExecution execution) throws IOException {

@@ -58,7 +58,17 @@ class DeploymentConfigurationTest {
             assertThat(config.channelId()).isEqualTo("project-rpc-llm-inference");
         });
         String prefix = "xa.mass.scenarios.llm.";
-        runner.run(ctx -> assertThat(ctx.getBean(ChatConfiguration.Settings.class).memberCreationEnabled()).isFalse());
+        runner.run(ctx -> {
+            var settings = ctx.getBean(ChatConfiguration.Settings.class);
+            assertThat(settings.memberCreationEnabled()).isFalse();
+            assertThat(settings.builtInHostFile()).isNull();
+        });
+        runner.withPropertyValues(prefix + "built-in-host-file=host.json").run(ctx ->
+                assertThat(ctx.getBean(ChatConfiguration.Settings.class).builtInHostFile()).isEqualTo("host.json"));
+        runner.withPropertyValues(prefix + "built-in-host-files=typo").run(ctx -> assertThat(ctx).hasFailed());
+        new ApplicationContextRunner().withUserConfiguration(ChatConfiguration.class)
+                .withPropertyValues(prefix + "enabled=false", prefix + "built-in-host-file=missing.json")
+                .run(ctx -> assertThat(ctx).hasNotFailed().doesNotHaveBean(ChatConfiguration.class));
         runner.withPropertyValues(prefix + "member-creation-enabled=true")
                 .run(ctx -> assertThat(ctx.getBean(ChatConfiguration.Settings.class).memberCreationEnabled()).isTrue());
         runner.withPropertyValues(prefix + "member-creation-enabled=maybe")

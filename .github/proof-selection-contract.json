@@ -67,6 +67,11 @@
       "reason": "Resource origin grouping uses the existing bounded Worker view."
     },
     {
+      "path": "xa-llm/acceptance/builtin_proof.py",
+      "lanes": ["chat_provider"],
+      "reason": "The packaged Runtime and independent Host exercise startup-only supply and shared routing."
+    },
+    {
       "path": "xa-llm/acceptance/shared_capacity.py",
       "lanes": ["chat_provider"],
       "reason": "Two independent JVMs share three slots across overlapping capability sets."
@@ -172,12 +177,12 @@
       "reason": "Chat admission and streaming still ship in the same JVM module."
     },
     {
-      "path": "xa-llm/worker-host/src/main/java/com/xa/mass/worker/javase/MessagesProvider.java",
+      "path": "xa-llm/worker-host/src/provider/java/com/xa/mass/worker/javase/MessagesProvider.java",
       "lanes": ["chat_provider", "jvm_contracts", "runtime_boundary"],
       "reason": "The Messages provider handles the same protocol for loopback and HTTPS origins."
     },
     {
-      "path": "xa-llm/worker-host/src/main/java/com/xa/mass/worker/javase/ChatStreamingHandler.java",
+      "path": "xa-llm/worker-host/src/provider/java/com/xa/mass/worker/javase/ChatStreamingHandler.java",
       "lanes": ["chat_provider", "jvm_contracts", "runtime_boundary"],
       "reason": "The application Handler consumes SDK streaming and must preserve the Runtime delivery boundary."
     },

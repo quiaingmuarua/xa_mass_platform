@@ -100,13 +100,18 @@ export function previewObservations(): ReturnType<typeof observationSource> {
   const workers = providers.flatMap((id, i) =>
     Array.from({ length: [6, 2, 1, 1, 1, 1][i] }, (_, j) => ({
       workerGroupId,
-      endpointManagerId: "local",
+      endpointManagerId: i === 0 || i === 4 ? "system-builtin" : "runtime-websocket",
       workerId: "preview-" + i + "-" + j,
       workerProperties: {
-        "llm.hostKey": i === 1 || i === 2 ? "gcp-reference" : "llm-lab",
+        "llm.hostKey":
+          i === 0 || i === 4
+            ? "runtime-main"
+            : i === 1 || i === 2
+              ? "gcp-reference"
+              : "llm-lab",
         "llm.providerId": id,
         "llm.replica": String(j + 1),
-        "chat.models": JSON.stringify([models[i]])
+        "chat.models": JSON.stringify(i === 3 ? [models[i], models[0]] : [models[i]])
       },
       platformProperties: {}
     }))
@@ -144,8 +149,8 @@ export function previewObservations(): ReturnType<typeof observationSource> {
       unreadableCount: 0,
       workers
     }),
-    network: async () =>
-      workers.map(({ workerId, endpointManagerId }) => ({
+    network: async (remote) =>
+      remote.map(({ workerId, endpointManagerId }) => ({
         workerId,
         endpointManagerId,
         state: "connected" as const,
@@ -155,7 +160,9 @@ export function previewObservations(): ReturnType<typeof observationSource> {
       workers.map(({ workerId }) => ({
         workerId,
         workerGroupId,
-        state: "hot-score-overdue" as const,
+        state: ["preview-0-4", "preview-0-5", "preview-4-0"].includes(workerId)
+          ? ("paused" as const)
+          : ("hot-score-overdue" as const),
         readAt: now()
       })),
     bindings: async () => ({
@@ -217,14 +224,14 @@ export function previewObservations(): ReturnType<typeof observationSource> {
         skippedMalformed: 0,
         capacityRefused: 0
       },
-      buckets: providers.map((id, i) => {
+      buckets: providers.map((id) => {
         const matches = workers.filter(
           (w) => w.workerProperties["llm.providerId"] === id
         );
         return {
           bucketKey: id,
           dimensions: {
-            model: JSON.stringify([models[i]]),
+            model: matches[0].workerProperties["chat.models"],
             host: matches[0].workerProperties["llm.hostKey"],
             provider: id
           },

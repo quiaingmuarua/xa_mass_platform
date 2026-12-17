@@ -42,7 +42,7 @@ class ChatWorkerHostTest {
         assertFalse(Files.exists(config.status()));
         for (String bad : List.of("/x", "x/", "x//y", "x/.", "../x", ".", "a/../b", "x?y", "x#y",
                 "x\ny", "x\\y", "a".repeat(129))) {
-            assertThrows(IllegalArgumentException.class, () -> ChatHostConfig.models(List.of(bad)));
+            assertThrows(IllegalArgumentException.class, () -> ProviderConfig.models(List.of(bad)));
         }
     }
 

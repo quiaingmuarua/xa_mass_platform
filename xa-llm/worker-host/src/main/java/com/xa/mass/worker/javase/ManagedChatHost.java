@@ -31,11 +31,9 @@ final class ManagedChatHost implements AutoCloseable {
             for (var replica : config.replicas()) {
                 var provider = providers.computeIfAbsent(replica.provider(), ignored -> new Provider());
                 provider.slots.add(new Slot(replica));
-                var source = Map.of("llm.hostKey", config.hostKey(), "llm.providerId", replica.provider(),
-                        "llm.replica", Integer.toString(replica.ordinal()));
                 builder.streamingReplica(replica.clientKey(),
-                        () -> ChatWorker.properties(replica.clientKey(), replica.upstream(), source),
-                        ChatWorker.definition(replica.upstream(), provider.http, provider.calls));
+                        () -> replica.upstream().properties(replica.clientKey(), replica.ordinal()),
+                        new ChatStreamingHandler(replica.upstream(), provider.http, provider.calls).definition());
             }
             manager = builder.build();
         } catch (RuntimeException failure) {

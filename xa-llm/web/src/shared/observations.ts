@@ -136,14 +136,16 @@ export function createObservations(source: ReturnType<typeof observationSource>)
       const group = config.workerGroupId;
       async function sampleWorkers() {
         const sample = await read("Worker 样本", () => source.preview(group, signal));
-        if (!sample) return;
+        if (!sample || signal.aborted) return;
         publish({ sample });
         const rows = sample.workers;
-        if (!rows.length) return;
+        if (!rows.length || view === "models") return;
+        const remote = rows.filter((row) => deliverySource(row) === "远程");
         await Promise.all([
-          read("Adapter 连接", () => source.network(rows, signal)).then((items) =>
-            publish({ network: items && new Map(items.map((o) => [o.workerId, o])) })
-          ),
+          remote.length &&
+            read("Adapter 连接", () => source.network(remote, signal)).then((items) =>
+              publish({ network: items && new Map(items.map((o) => [o.workerId, o])) })
+            ),
           read("Kernel 调度", () =>
             source.scheduling(
               group,
@@ -156,7 +158,7 @@ export function createObservations(source: ReturnType<typeof observationSource>)
         ]);
       }
       await Promise.all([
-        (view === "providers" || view === "scheduling") && sampleWorkers(),
+        view !== "configuration" && sampleWorkers(),
         view === "configuration" &&
           read("平台绑定", () => source.bindings(group, signal)).then((bindings) =>
             publish({ bindings })
@@ -209,6 +211,23 @@ function parseModels(value: unknown): string[] {
   }
 }
 
+export function deliverySource(worker: WorkerView) {
+  if (worker.endpointManagerId === "system-builtin") return "内置";
+  return worker.endpointManagerId ? "远程" : "未知";
+}
+
+export function modelSources(sample?: WorkerPreviewResponse) {
+  const sources = new Map<string, Set<string>>();
+  for (const row of sample?.workers ?? []) {
+    for (const id of parseModels(row.workerProperties["chat.models"])) {
+      const seen = sources.get(id) ?? new Set<string>();
+      seen.add(deliverySource(row));
+      sources.set(id, seen);
+    }
+  }
+  return sources;
+}
+
 // One row per Host-scoped Provider. Counts refer only to this preview.
 export interface ProviderView {
   key: string;
@@ -216,6 +235,7 @@ export interface ProviderView {
   id: string;
   models: Set<string>;
   channels: number;
+  source: ReturnType<typeof deliverySource> | "来源冲突";
   connected: number | undefined;
   paused: number | undefined;
   recovering: number | undefined;
@@ -229,7 +249,9 @@ export function providerSupply(data: Observation) {
   const seen = new Set<string>();
   const hosts = new Set<string>();
   let unassigned = 0;
-  for (const { workerId, workerProperties: p } of data.sample?.workers ?? []) {
+  for (const worker of data.sample?.workers ?? []) {
+    const { workerId, workerProperties: p } = worker;
+    const source = deliverySource(worker);
     if (seen.has(workerId)) continue;
     seen.add(workerId);
     const host = p["llm.hostKey"],
@@ -251,6 +273,7 @@ export function providerSupply(data: Observation) {
         host,
         id,
         models: new Set(),
+        source,
         channels: 0,
         connected: 0,
         paused: 0,
@@ -262,6 +285,7 @@ export function providerSupply(data: Observation) {
       hosts.add(host);
       ordinals.set(key, new Set());
     }
+    if (row.source !== source) row.source = "来源冲突";
     const replica = p["llm.replica"];
     if (typeof replica === "string" && /^[1-9][0-9]*$/.test(replica)) {
       const slots = ordinals.get(key)!;
@@ -279,7 +303,8 @@ export function providerSupply(data: Observation) {
     row.channels++;
     const network = data.network?.get(workerId)?.state;
     const scheduling = data.scheduling?.get(workerId)?.state;
-    if (!network) row.connected = undefined;
+    if (row.source !== "远程" || !network || network === "unknown")
+      row.connected = undefined;
     else if (row.connected !== undefined && network === "connected") row.connected++;
     if (!scheduling) row.recovering = row.paused = undefined;
     else if (row.recovering !== undefined && scheduling === "recovery")

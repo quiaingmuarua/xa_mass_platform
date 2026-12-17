@@ -158,8 +158,8 @@ acceptance. [XA Android](xa-android/README.md) supplies device capabilities.
 A standard client can call with a Base URL, Consumer key and model.
 [Provider affinity](xa-llm/README.md#session-provider-affinity) is optional.
 The API runs in Boot, the [workspace](xa-llm/README.md#console-workspace)
-shares the Console build and login, and the [Worker Host](xa-llm/README.md#standalone-worker-host)
-deploys independently.
+shares the Console build and login. Choose a [built-in Host](xa-llm/README.md#built-in-host),
+an independent [Worker Host](xa-llm/README.md#standalone-worker-host) or both in one pool.
 The [Worker Simulator](worker_simulator_jvm/README.md) supplies additional test capabilities.
 
 [Server](server_jvm/README.md#projects-and-explicit-rpc-tasks) rejects the retired `default` Project ID. Administrators

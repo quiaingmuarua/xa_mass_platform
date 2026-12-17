@@ -50,11 +50,12 @@ Chat event and the Group's enabled Pool and query function. Preview delivery
 starts the independently configured Chat Workers and the local fake upstream.
 
 The inference composition imports [local streaming RPC](../server_jvm/README.md#local-streaming-rpc)
-with a single private definition for `chat-workers`. The shipped XA LLM
-composition continues to use its WebSocket Adapter. Java applications can
-instead declare [built-in Workers](../server_jvm/README.md#built-in-adapter)
-or mix both routes in the same Group through Spring Beans. No shipped profile
-enables built-in supply by default. The independent Short SSE proof imports the same
+with a single private definition for `chat-workers`. Set the optional startup path
+`xa.mass.scenarios.llm.built-in-host-file` to install [built-in Providers](../xa-llm/deployment/README.md#built-in-host)
+with the same private definition. Only the enabled application reads this file.
+A Spring BeanRegistrar supplies one [Worker declaration](../server_jvm/README.md#built-in-adapter)
+per Provider. Invalid local credentials or undeclared models fail startup.
+No shipped profile enables built-in supply by default. The independent Short SSE proof imports the same
 Server configuration in its own process. Base Boot does not install either
 definition or scan for optional applications.
 

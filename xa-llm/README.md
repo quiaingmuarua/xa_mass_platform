@@ -11,7 +11,7 @@ one eligible Worker. The client keeps its history and runs its tools.
 | --- | --- |
 | Call a model | [Standard SDK](#standard-sdk-without-session-headers), [Claude Code](#personal-development-session) or [Desktop discovery](#desktop-gateway-and-discovery) |
 | Find my models, copy client settings or send a test turn | [XA LLM workspace](#console-workspace) at `/llm` |
-| Supply an existing model | [Standalone Worker Host](#standalone-worker-host) on Java 21. The Host needs no Consumer key or Qwen images. |
+| Supply an existing model | [Built-in Host](#built-in-host) in the Runtime, [Standalone Worker Host](#standalone-worker-host) on Java 21. The Host needs no Consumer key or Qwen images. |
 | Deploy the service | [Platform and resource machines](#deploy-on-two-machines) |
 | Understand allocation | [Capacity](#shared-model-capacity), [optional affinity](#session-provider-affinity) and [execution](#data-path-and-execution) |
 | Check an outcome | [Turn evidence](#turn-evidence), [client acceptance](acceptance/README.md#client-evidence) and [dated deployments](acceptance/README.md#public-deployment-evidence) |
@@ -171,7 +171,7 @@ keeps streams and drafts. Leaving for Console prompts before discarding work.
 
 | Destination | Link | Additional reads |
 | --- | --- | --- |
-| Models | `/llm/` | Catalog, plus configuration for observers |
+| Models | `/llm/` | Catalog, plus configuration and a Worker sample for observers |
 | Integration guide | `/llm/guide?model=…` | Uses the authorized catalog |
 | Playground | `/llm/playground` | Messages only on explicit send |
 | [Usage](#usage) | `/llm/usage` | Personal by default, global and user summaries for platform administrators |
@@ -185,7 +185,10 @@ consumers to Models without management reads. Providers shows one row per
 reported Host and Provider pair. Host filters and search reuse the same
 sample of up to 100 Workers. A Worker contributes one channel even if it serves
 multiple models. Missing coordinates, conflicting ordinals and inconsistent
-capabilities remain visible. Refresh replaces the sample. Connection counts
+capabilities remain visible. The Worker binding identifies the delivery route.
+Local routes have no network state. Remote connection totals exclude local
+Workers and remain unknown on incomplete reads. Models show sampled sources
+without reading network or scheduling details. Refresh replaces the sample. Connection counts
 cannot establish configured parallelism, spare capacity or upstream health.
 
 Scheduling shows per-model candidates when the caller can read bucket
@@ -373,7 +376,7 @@ connection. They confer no access and prove no upstream cache savings.
 | Messages entry | Validate request shape and access. Resolve an exact alias to its configured model before selection. Preserve native system instructions, tools, content blocks and generation options. |
 | XA LLM selection | Use the actual model and optional Provider preference for one Item on the lazy service-owned RPC Channel (default `project-rpc-llm-inference`). Tool results travel in a subsequent client request. |
 | XA Mass | Matching evaluates generic attributes in `chat-model-target`. Pacer dispatches, Kernel claims, Server binds the route. Only that verified route receives the private input in its Command copy. The Item holds a one-use opaque reference. |
-| [Host Handler](worker-host/src/main/java/com/xa/mass/worker/javase/ChatStreamingHandler.java) | [MessagesProvider](worker-host/src/main/java/com/xa/mass/worker/javase/MessagesProvider.java) checks the actual model, applies origin credentials and sends one HTTP request. The first ordered fragment carries private HTTP metadata, later fragments carry UTF-8 body data. Cancellation targets that Call. |
+| [Host Handler](worker-host/src/provider/java/com/xa/mass/worker/javase/ChatStreamingHandler.java) | [MessagesProvider](worker-host/src/provider/java/com/xa/mass/worker/javase/MessagesProvider.java) checks the actual model, applies origin credentials and sends one HTTP request. The first ordered fragment carries private HTTP metadata, later fragments carry UTF-8 body data. Cancellation targets that Call. |
 | HTTP writer | Interpret the native response and wait for Server receipt verification before flushing JSON or the final SSE `message_stop`. HTTP errors retain the upstream status with sanitized content. A broken committed stream can emit an error only while writable. |
 
 The [local Server streaming API](../server_jvm/README.md#local-streaming-rpc)
@@ -418,6 +421,24 @@ alongside the separate Messages and Batch Checks applications. The site shares t
 Project checks. The independent Host connects to the Server for Prepare and the Adapter
 for WSS. Only the resource machine needs the model containers or the Host installation.
 The Runtime can serve its application catalogs before that machine comes online.
+
+## Built-in Host
+
+A [startup file](deployment/README.md#built-in-host) enables one trusted Host in
+the Runtime JVM. Use a distinct stable Host key for each local and external
+installation. Both deliver the same private inference event through the same
+pool. Model queries and affinity have no Adapter preference. A local Provider
+shares one HTTP client and streaming Handler across its Workers, even for
+multiple models. Authentication and native HTTP execution come from
+`worker-host/src/provider/java`, compiled by both builds. The independent Host
+still builds from the standalone SDK. Boot has no dependency on its launcher.
+
+The local Host shares process memory, credentials and failure exposure with the
+Runtime. Choose a separate Host when the model requires machine isolation.
+The built-in Adapter registers one-based ordinals under
+`xa-llm/<hostKey>/<providerId>`. The configured count, installed routes,
+retained registrations, scheduling eligibility and in-flight calls can all differ.
+A sample can include older registrations. See the [controlled proof](acceptance/README.md#built-in-supply).
 
 ## Standalone Worker Host
 
@@ -486,7 +507,7 @@ connections independently of the configured execution window.
 See [connection liveness](acceptance/README.md#connection-liveness) for the
 gateway experiment, its evidence and the limits of local connection state.
 
-The [Chat Handler](worker-host/src/main/java/com/xa/mass/worker/javase/ChatStreamingHandler.java)
+The [Chat Handler](worker-host/src/provider/java/com/xa/mass/worker/javase/ChatStreamingHandler.java)
 registers the current HTTP Call's cancel action and emits response metadata and the native Messages body.
 Replicas sharing a Provider use one HTTP client and separate one-shot calls. For the current
 loopback endpoints, the client keeps zero idle connections. Each inference opens a fresh

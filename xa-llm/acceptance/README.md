@@ -41,6 +41,18 @@ overlapping SDK streams, isolated usage and matching Worker receipts.
 Use only disposable credentials. Never export login or issuance responses.
 See the [local SDK and browser observations](observations/2026-12-17-members/summary.md).
 
+## Built-in supply
+
+Add `--built-in-fixture` to the standard ZIP reference command with
+`--messages-fixture`. [Built-in proof](builtin_proof.py) reuses the controlled
+HTTPS origins, official SDK and isolated Redis witness. Inspect `builtIn.local`
+for the native protocol and stopped capacity change (4 → 2 → 4). Check the
+same Worker identities across starts, the eligible subset and actual concurrent
+bindings separately. The test replaces the file only after a clean process exit.
+`builtIn.mixed` verifies shared eligibility and borrowing in both directions
+with an independent WebSocket Host. These checks measure controlled occupancy,
+not sustainable throughput or an online configuration change.
+
 ## Shared capacity
 
 The existing standard Runtime command with `--reference-fixture --messages-fixture`

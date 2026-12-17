@@ -1,6 +1,7 @@
 package com.xa.mass.serverboot;
 
 import com.xa.mass.shortsse.ChatScenarioConfiguration;
+import com.xa.mass.worker.javase.BuiltInChatHost;
 import com.xa.mass.shortsse.ChatResources;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -15,7 +16,7 @@ import org.springframework.context.annotation.Import;
 
 @Configuration(proxyBeanMethods = false)
 @ConditionalOnProperty(prefix = "xa.mass.scenarios.llm", name = "enabled", havingValue = "true")
-@Import(ChatScenarioConfiguration.class)
+@Import({ChatScenarioConfiguration.class, BuiltInChatHost.class})
 @EnableConfigurationProperties(ChatConfiguration.Settings.class)
 public class ChatConfiguration {
     @ConfigurationProperties(prefix = "xa.mass.scenarios.llm", ignoreUnknownFields = false)
@@ -25,7 +26,7 @@ public class ChatConfiguration {
                     @DefaultValue("16777216") int maxInflightInputBytes,
                     @DefaultValue(ChatResources.DEFAULT_CHANNEL) String channelId,
                     @DefaultValue("true") boolean usageEnabled,
-                    @DefaultValue("false") boolean memberCreationEnabled) {}
+                    @DefaultValue("false") boolean memberCreationEnabled, String builtInHostFile) {}
 
     @Bean ChatResources llmResources(Settings settings, KernelPacerProperties pacer) {
         var lease = pacer.executionLeaseByGroup().getOrDefault("chat-workers", Duration.ofSeconds(5));

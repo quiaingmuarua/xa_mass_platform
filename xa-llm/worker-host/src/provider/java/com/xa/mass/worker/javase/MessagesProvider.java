@@ -79,6 +79,22 @@ final class MessagesProvider {
         this.key = key;
     }
 
+    MessagesProvider withKey(String secret) {
+        return new MessagesProvider(models, URI.create(endpoint), authentication, secret, hostKey, providerId);
+    }
+
+    Map<String, String> properties(String label, int ordinal) {
+        var result = new LinkedHashMap<String, String>();
+        if (hostKey != null) {
+            result.put("llm.hostKey", hostKey);
+            result.put("llm.providerId", providerId);
+            result.put("llm.replica", Integer.toString(ordinal));
+        }
+        result.put("chat.models", Jsons.toJson(models));
+        result.put("label", label);
+        return result;
+    }
+
     List<String> models() { return models; }
     String authenticationMode() { return key == null ? "none" : authentication; }
 

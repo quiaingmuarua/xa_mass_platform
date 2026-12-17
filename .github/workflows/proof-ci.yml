@@ -875,7 +875,7 @@ jobs:
           --reference-fixture
           --candidate-host build/chat-host-candidate
           --gateway-fixture build/ci-preview-input/gateway
-          --messages-fixture
+          --messages-fixture --built-in-fixture
           --output xa-llm/build/ci-provider/standard
       - name: Cache the pinned Chat Provider image
         uses: actions/cache@v6.1.0

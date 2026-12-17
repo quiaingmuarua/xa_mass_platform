@@ -290,6 +290,7 @@ void session.load();
             v-if="view === 'models'"
             :catalog="catalog"
             :config="data?.config"
+            :sample="data?.sample"
             :base="base"
             @use="changeModel"
           />

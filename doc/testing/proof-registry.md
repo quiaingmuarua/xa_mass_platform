@@ -360,6 +360,10 @@ physical effects. State and permission edge cases remain Android Host tests.
 
 ## chat_provider
 
+[Built-in supply](../../xa-llm/acceptance/README.md#built-in-supply) adds local and mixed
+execution to this same candidate proof. Verify SDK receipts, Provider identity,
+stopped reconfiguration and the active subset of retained registrations.
+
 Use the [client evidence guide](../../xa-llm/acceptance/README.md#client-evidence)
 to distinguish protocol, placement, client behavior and business outcomes.
 The [standard Runtime control](../../xa-llm/acceptance/README.md#session-routing-and-pi)
