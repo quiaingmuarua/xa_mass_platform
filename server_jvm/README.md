@@ -299,6 +299,56 @@ Rejections use `400/18001` (`403/12013` for denied permission). Self-edit is for
 - Consuming probe threads wake immediately on Pacer's best-effort `ResultObservation` (after TASK success or Dispatch-terminal failure; fallback probe intervals `50/100/250ms`). Before each Redis take, the Registry captures active waiters and acquires their fair completion gates in registration order outside its monitor: timeout first leaves the Result in Redis for a later consumer; take first delivers obtained entries before timeout marks the remainder `not_observed`. An in-flight take may delay that waiter's timeout callback until Redis returns/fails, while unrelated admissions/wakeups/timeouts never block on it; no new take starts for an already-expired waiter.
 - Accepted submission returns `200` with per-ID `succeeded | failed | not_observed` (timeout, observation saturation or shutdown mark only unresolved IDs `not_observed`, never `429`). A Dispatch-terminal failure completes its waiter without a payload; duplicate `messageId`s within one request use the latest Item and return one entry; empty takes never retract prior content. Call remains at-least-once: if submission returns `503`, retain original `messageId`s and check `results:take`.
 
+### Built-in Adapter
+
+A trusted Java application can declare [BuiltInWorkers](src/main/java/com/xa/mass/server/delivery/adapter/builtin/BuiltInWorkers.java)
+as Spring beans in a Server JVM. Keep the Group, Event, Project, Matching functions,
+Pool, refill and caller checks used for remote Workers. One Group can supply the
+same Pool through both Netty and the built-in Adapter. Selection is by capability.
+Pacer publishes the decided Command to the bound Endpoint's existing mailbox.
+
+```java
+@Bean BuiltInWorkers echoWorkers() {
+    return BuiltInWorkers.of("echo", "mixed-workers", 16,
+            ordinal -> Map.of("capability", Jsons.toJson(List.of("A"))),
+            WorkerEventDefinition.extension("echo", WorkerEventParameterResolvers.string(),
+                    input -> input));
+}
+```
+
+Declare `extension.worker.echo` in the Group. For streaming, declare a
+`WorkerStreamDefinition` with `BuiltInWorkers.streaming` and import the
+[streaming RPC assembly](#local-streaming-rpc). A private Group stays dedicated
+to its stream event across both Adapters. See the compiled [mixed example](src/test/java/com/xa/mass/server/integration/BuiltInAdapterRuntimeBoundaryTest.java)
+and [local-only example](src/test/java/com/xa/mass/server/integration/BuiltInLocalRuntimeBoundaryTest.java).
+
+- Each declaration has a unique stable name, a positive count, a non-sensitive
+  Properties function and thread-safe shared Handlers. Keep the name and Group
+  stable across restarts. One-based ordinals supply a reserved registration key
+  in the existing Group identity store. Never reuse external client keys.
+  Registration batches of up to 100 keep existing Binding, PAUSE and lease rules.
+  An incompatible Binding fails startup. Partial registration can leave reusable
+  identities. Local routes and full Properties precede readiness evidence.
+- `system-builtin` is an internal Endpoint Manager ID. It has no public URI,
+  listener, Prepare transport, Direct Call target or remote Adapter batch access.
+  Network observation returns `unknown`. Serviceability uses its existing route
+  transitions and probes for installed Handler availability. Inspect Binding,
+  scheduling and actual task receipts separately.
+- One reader consumes Worker Commands and Serviceability probes using the
+  existing delivery service with bounded idle backoff. Dispatch by Worker ID
+  to the shared dispatcher or stream definition. Each call runs on a virtual
+  thread. The Adapter cannot select another Worker, retry business work, or
+  release a Worker. Report loss leaves recovery to the existing lease.
+- Shutdown stops admission, requests stream cancellation and gives the Handler
+  executor five seconds to drain before interruption. Late output is rejected.
+  An unclean shutdown blocks same-JVM reuse of the affected identities until
+  the old executor terminates. Uncooperative code may require process restart.
+  Handlers share Runtime memory and failure exposure. Use remote Workers for
+  isolation. Changing the roster online, migrating an existing Binding and
+  automatically retiring identities on declaration removal are outside this contract.
+- With no declaration the built-in reader and executors are absent. Existing Runtime profiles keep
+  their remote supply. No additional Worker SDK process or plugin loader is required.
+
 ### Local streaming RPC
 
 A prepared RPC Task can deliver zero or more ordered UTF-8 fragments for a single
@@ -309,8 +359,9 @@ complete business response and when it has finished writing it.
 Import [TaskRpcStreamConfiguration](src/main/java/com/xa/mass/server/task/call/TaskRpcStreamConfiguration.java)
 with one fixed `TaskRpcStreamService.Definition` in the application assembly.
 Declare the extension event, verified Worker Group, private delivery requirement,
-active call limit (1–4,096), binding wait and optional overall limit. Use a local
-WebSocket Adapter and the [Java streaming Worker](../transport/java-worker/README.md#streaming-worker).
+active call limit (1–4,096), binding wait and optional overall limit. Supply
+a local WebSocket Adapter with a [Java streaming Worker](../transport/java-worker/README.md#streaming-worker),
+a matching [built-in declaration](#built-in-adapter), or both.
 Without the import there is no streaming route or deadline scan. The declaration
 does not register a Group, grant Project access or prepare a Task.
 
@@ -332,7 +383,7 @@ does not register a Group, grant Project access or prepare a Task.
 4. `cancel()` stops delivery. A separate authorized endpoint may use
    `cancel(callId, caller)`. Closing an unfinished execution requests cancellation.
    Closing after completion only releases the reservation. A blocked callback
-   retains its slot and bytes until it unwinds. The verified connection alone
+   retains its slot and bytes until it unwinds. The original verified route alone
    accepts an exit report after cancellation. Lost exit evidence leaves recovery
    to the execution lease. Consumer exit never releases a Worker directly.
 
@@ -350,7 +401,7 @@ The reader waits for the exact prefix. For [private delivery](../xa-llm/README.m
 require an empty Item payload and a dedicated Group. Supply ephemeral fields
 and a non-blocking release action at admission. Only the verified Command copy
 gets those fields once. A rejected or abandoned handoff releases them too.
-Before persistent admission Server checks the original connection, canonical
+Before persistent admission Server checks the original route, canonical
 data-free receipt and digest against received data. A failure carries only
 `null` and code `3303`. Uncorrelated results from the private Group are dropped.
 No application input, fragments or trace belong in a Result.

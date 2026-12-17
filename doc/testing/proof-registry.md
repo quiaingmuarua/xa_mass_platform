@@ -139,6 +139,17 @@ archive/expiry proof remains independent.
 
 ## runtime_boundary
 
+[Mixed delivery](../../server_jvm/src/test/java/com/xa/mass/server/integration/BuiltInAdapterRuntimeBoundaryTest.java)
+uses one TARGET and query per workload over real Redis, a local Handler and Java WebSocket Workers.
+Hold all eligible executions concurrently for ordinary RPC and finite results.
+Observe both private streams before releasing either producer, then check cancellation,
+Worker reuse and an empty receipt. Deny external delivery and Direct Call to the local address.
+[Local restart](../../server_jvm/src/test/java/com/xa/mass/server/integration/BuiltInLocalRuntimeBoundaryTest.java)
+starts two successive contexts on the same isolated scope, preserving 200 identities and PAUSE
+without a WebSocket Adapter. [Adapter tests](../../server_jvm/src/test/java/com/xa/mass/server/delivery/adapter/builtin/BuiltInWorkerDeliveryAdapterTest.java)
+check one reader with 1, 16 and 200 replicas, delivery isolation and unclean shutdown.
+These are functional and structural checks. They establish no throughput target or live resizing.
+
 [Heterogeneous dispatch](../../server_jvm/src/test/java/com/xa/mass/server/integration/HeterogeneousDispatchRuntimeBoundaryTest.java)
 uses DEFAULT Pacer, three ordinary Java WebSocket Workers and one service RPC
 channel with exact 2+1 capability targets. Exercise both serial orders across

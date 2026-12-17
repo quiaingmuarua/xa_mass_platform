@@ -13,6 +13,9 @@ public record WorkerEndpointDirectory(
         @DefaultValue Map<String, Endpoint> endpoints,
         @DefaultValue Map<WorkerTransportType, String> defaults
 ) {
+    /** Internal dispatch address. Never offered by external Prepare or Direct Call. */
+    public static final String BUILT_IN = "system-builtin";
+
     public WorkerEndpointDirectory {
         endpoints = endpoints == null ? Map.of() : endpoints;
         defaults = defaults == null ? Map.of() : Map.copyOf(defaults);
@@ -22,6 +25,7 @@ public record WorkerEndpointDirectory(
             if (id == null || id.isBlank() || endpoint == null) {
                 throw new IllegalArgumentException("Endpoint ID and configuration must be present");
             }
+            if (BUILT_IN.equals(id)) throw new IllegalArgumentException("Reserved internal Endpoint");
             if (SYSTEM_POLLING_ENDPOINT_MANAGER_ID.equals(id)
                     != (endpoint.transportType() == WorkerTransportType.POLLING)) {
                 throw new IllegalArgumentException("POLLING transport must use " + SYSTEM_POLLING_ENDPOINT_MANAGER_ID);

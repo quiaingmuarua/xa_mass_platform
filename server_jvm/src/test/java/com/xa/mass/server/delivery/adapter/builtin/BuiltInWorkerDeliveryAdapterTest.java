@@ -1,0 +1,237 @@
+package com.xa.mass.server.delivery.adapter.builtin;
+
+import static com.xa.mass.server.worker.endpoint.WorkerEndpointDirectory.BUILT_IN;
+import static com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.*;
+import static com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.DeliveryEndpoint.*;
+import static org.assertj.core.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
+
+import com.xa.mass.kernel.worker.WorkerResourceCatalog;
+import com.xa.mass.kernel.worker.WorkerResourceCatalog.RegistrationStatus;
+import com.xa.mass.kernel.worker.WorkerResourceCatalog.WorkerGroupDescriptor;
+import com.xa.mass.kernel.worker.WorkerResourceCatalog.WorkerRegistrationResult;
+import com.xa.mass.server.delivery.application.WorkerDeliveryService;
+import com.xa.mass.server.delivery.application.WorkerDeliveryService.WorkerResultAppendCounts;
+import com.xa.mass.server.worker.endpoint.WorkerEndpointDirectory;
+import com.xa.mass.server.worker.endpoint.WorkerTransportType;
+import com.xa.mass.server.worker.identity.WorkerIdentityService;
+import com.xa.mass.worker.execution.WorkerEventDefinition;
+import com.xa.mass.worker.execution.WorkerEventParameterResolvers;
+import com.xa.mass.workerdelivery.adapter.application.WorkerDeliveryAdapterState;
+import com.xa.mass.workerdelivery.json.Jsons;
+import java.net.URI;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+
+class BuiltInWorkerDeliveryAdapterTest {
+    private static final String GROUP = "workers";
+    private static final String EVENT = "extension.worker.text";
+    private final WorkerIdentityService identities = mock(WorkerIdentityService.class);
+    private final WorkerResourceCatalog catalog = mock(WorkerResourceCatalog.class);
+    private final WorkerDeliveryService delivery = mock(WorkerDeliveryService.class);
+    private final Queue<Map<String,DeliveryCommand>> commands = new ConcurrentLinkedQueue<>();
+    private final BlockingQueue<DeliveryReport> reports = new LinkedBlockingQueue<>();
+    private final AtomicInteger calls = new AtomicInteger();
+    private final AtomicInteger ready = new AtomicInteger();
+    private final AtomicInteger offline = new AtomicInteger();
+    private final CountDownLatch entered = new CountDownLatch(1);
+    private final CountDownLatch release = new CountDownLatch(1);
+    private String endpoint = BUILT_IN;
+
+    BuiltInWorkerDeliveryAdapterTest() {
+        when(identities.registerAll(eq(GROUP), anyList())).thenAnswer(invocation -> {
+            List<String> keys = invocation.getArgument(1);
+            assertThat(keys).hasSizeBetween(1, 100);
+            return keys.stream().map(key -> "w" + key.substring(key.lastIndexOf(':') + 1)).toList();
+        });
+        when(catalog.registerWorkers(eq(GROUP), anyList(), eq(BUILT_IN))).thenAnswer(invocation -> {
+            Map<String, WorkerRegistrationResult> bindings = new HashMap<>();
+            for (String id : invocation.<List<String>>getArgument(1))
+                bindings.put(id, new WorkerRegistrationResult(RegistrationStatus.NOOP, endpoint, null));
+            return bindings;
+        });
+        when(catalog.getWorkerGroupDescriptors(List.of(GROUP))).thenReturn(Map.of(GROUP,
+                new WorkerGroupDescriptor(GROUP, Map.of(), Set.of(EVENT))));
+        when(delivery.consumeBuiltInCommands()).thenAnswer(invocation -> {
+            var batch = commands.poll();
+            return batch == null ? Map.of() : batch;
+        });
+        when(delivery.appendBuiltInReports(anyList())).thenAnswer(invocation -> {
+            List<DeliveryReport> batch = invocation.getArgument(0);
+            assertThat(batch).hasSizeBetween(1, 100);
+            for (var report : batch) {
+                if (report.messageType().equals(ADAPTER_WORKER_CONNECTION_CHANGED)) {
+                    if (Jsons.parseObject(report.payload()).get("state").equals("CONNECTED")) ready.incrementAndGet();
+                    else offline.incrementAndGet();
+                } else if (report.dst() != SYSTEM) reports.add(report);
+            }
+            return new WorkerResultAppendCounts(batch.size(), 0);
+        });
+    }
+
+    private BuiltInWorkers workers(int n) {
+        return BuiltInWorkers.of("shared", GROUP, n, i -> Map.of("ordinal", Integer.toString(i)),
+                WorkerEventDefinition.extension("text", WorkerEventParameterResolvers.string(), value -> {
+                    calls.incrementAndGet();
+                    if (value.equals("fail")) throw new IllegalArgumentException("secret");
+                    if (value.equals("wait")) {
+                        entered.countDown();
+                        release.await(5, TimeUnit.SECONDS);
+                    }
+                    return value;
+                }));
+    }
+
+    private BuiltInWorkerDeliveryAdapter adapter(BuiltInWorkers... declarations) {
+        return new BuiltInWorkerDeliveryAdapter(List.of(declarations), identities, catalog, delivery, null, null);
+    }
+
+    private static DeliveryCommand command(String payload) {
+        return DeliveryCommand.create(TASK, WORKER, EVENT, System.currentTimeMillis()+10000, payload, "forward-" + payload);
+    }
+
+    @ParameterizedTest @ValueSource(ints = {1,16,200})
+    void oneReaderAndOneDefinitionAcrossReplicas(int count) throws Exception {
+        var declaration = workers(count);
+        var adapter = adapter(declaration);
+        try (adapter) {
+            adapter.start();
+            assertThat(ready.get()).isEqualTo(count);
+            long readers = Thread.getAllStackTraces().keySet().stream().filter(t -> "built-in-commands".equals(t.getName())).count();
+            assertThat(readers).isOne();
+            assertThat(calls.get()).isZero();
+            var batch = new LinkedHashMap<String,DeliveryCommand>();
+            for (int i=1; i<=count; i++) {
+                batch.put("w"+i,command("request-"+i));
+                if (batch.size()==100 || i==count) {
+                    commands.add(Map.copyOf(batch));
+                    batch.clear();
+                }
+            }
+            var seen = new HashSet<String>();
+            for (int i=0; i<count; i++) {
+                var report = reports.poll(5,TimeUnit.SECONDS);
+                assertThat(report).isNotNull();
+                assertThat(report.messageType()).isEqualTo(WORKER_COMMAND_SUCCEEDED);
+                assertThat(report.payload()).isEqualTo("request-"+report.sourceId().substring(1));
+                assertThat(report.forward()).isEqualTo("forward-"+report.payload());
+                seen.add(report.sourceId());
+            }
+            assertThat(seen).hasSize(count);
+            assertThat(calls.get()).isEqualTo(count);
+            System.out.printf("replicas=%d sharedHandlers=1 readers=%d calls=%d%n",count,readers,calls.get());
+        }
+        adapter.close();
+        assertThat(adapter.state()).isEqualTo(WorkerDeliveryAdapterState.CLOSED);
+        assertThat(offline.get()).isEqualTo(count);
+    }
+
+    @Test void serviceabilityUsesInstalledRoutesAndIsIndependentOfNetworkState() throws Exception {
+        try (var adapter = adapter(workers(1))) {
+            adapter.start();
+            String forward = "worker-serviceability:v1:" + System.currentTimeMillis();
+            commands.add(Map.of("entry:1", DeliveryCommand.create(KERNEL, ADAPTER,
+                    "platform.adapter.worker-connections.snapshot", System.currentTimeMillis() + 5000,
+                    Jsons.toJson(Map.of("workerIds", List.of("w1", "absent"))), forward)));
+            var probe = reports.poll(5, TimeUnit.SECONDS);
+            assertThat(probe.src()).isEqualTo(ADAPTER);
+            assertThat(probe.dst()).isEqualTo(KERNEL);
+            assertThat(probe.forward()).isEqualTo(forward);
+            assertThat(Jsons.parseObject(probe.payload())).containsEntry("stateByWorkerId",
+                    Map.of("w1", "CONNECTED", "absent", "UNKNOWN"));
+            assertThat(calls.get()).isZero();
+        }
+    }
+
+    @Test void busyExpiredAndUnknownCommandsCannotChangeTheDeliveryTarget() throws Exception {
+        try (var adapter = adapter(workers(2))) {
+            adapter.start();
+            commands.add(Map.of("w1",command("wait")));
+            assertThat(entered.await(5,TimeUnit.SECONDS)).isTrue();
+            commands.add(Map.of("w1",command("wait"),"unknown",command("other"),"w2",
+                    DeliveryCommand.create(TASK,WORKER,EVENT,1L,"expired","old")));
+            commands.add(Map.of("w2",command("fail")));
+            var failure = reports.poll(5,TimeUnit.SECONDS);
+            assertThat(failure.sourceId()).isEqualTo("w2");
+            assertThat(failure.messageType()).isEqualTo(WORKER_COMMAND_FAILED);
+            assertThat(failure.diagnosticCode()).isEqualTo("3303");
+            assertThat(failure.payload()).doesNotContain("secret");
+            assertThat(calls.get()).isEqualTo(2);
+            release.countDown();
+            assertThat(reports.poll(5,TimeUnit.SECONDS).sourceId()).isEqualTo("w1");
+            commands.add(Map.of("w2",command("retry-new")));
+            assertThat(reports.poll(5,TimeUnit.SECONDS).payload()).isEqualTo("retry-new");
+        } finally { release.countDown(); }
+    }
+
+    @Test void interruptedCloseDoesNotAllowAnotherInstanceToOverlapAnUncooperativeHandler() throws Exception {
+        var exited = new CountDownLatch(1);
+        var stuck = BuiltInWorkers.of("shared", GROUP, 1, i -> Map.of(),
+                WorkerEventDefinition.extension("text", WorkerEventParameterResolvers.string(), input -> {
+                    entered.countDown();
+                    try {
+                        while (release.getCount() > 0) {
+                            try {
+                                release.await();
+                            } catch (InterruptedException ignored) {
+                                // Simulate a library that ignores interrupts.
+                            }
+                        }
+                        return "late";
+                    } finally {
+                        exited.countDown();
+                    }
+                }));
+        var old = adapter(stuck);
+        try {
+            old.start();
+            commands.add(Map.of("w1", command("hold")));
+            assertThat(entered.await(5, TimeUnit.SECONDS)).isTrue();
+            var stop = new FutureTask<>(() -> {
+                Thread.currentThread().interrupt();
+                old.close();
+                return Thread.interrupted();
+            });
+            Thread.startVirtualThread(stop);
+            assertThat(stop.get(3, TimeUnit.SECONDS)).isTrue();
+            assertThat(offline.get()).isOne();
+            try (var replacement = adapter(workers(1))) {
+                assertThatThrownBy(replacement::start).hasMessageContaining("has not stopped");
+            }
+        } finally {
+            release.countDown();
+            old.close();
+        }
+        assertThat(exited.await(5, TimeUnit.SECONDS)).isTrue();
+        assertThat(reports).isEmpty();
+    }
+
+    @Test void invalidDeclarationsAndForeignBindingsNeverAdvertiseReadiness() {
+        assertThatThrownBy(() -> workers(0)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> adapter(workers(1), workers(1))).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new WorkerEndpointDirectory(Map.of(BUILT_IN,
+                new WorkerEndpointDirectory.Endpoint(WorkerTransportType.WEBSOCKET, URI.create("ws://localhost"))),
+                Map.of(WorkerTransportType.WEBSOCKET, BUILT_IN))).isInstanceOf(IllegalArgumentException.class);
+        var wrong = BuiltInWorkers.of("other", GROUP, 1, i -> Map.of(),
+                WorkerEventDefinition.extension("undefined", WorkerEventParameterResolvers.string(), value -> value));
+        try (var adapter = adapter(wrong)) {
+            assertThatThrownBy(adapter::start).isInstanceOf(IllegalArgumentException.class);
+        }
+        endpoint = "remote";
+        try (var adapter = adapter(workers(2))) {
+            assertThatThrownBy(adapter::start).isInstanceOf(IllegalStateException.class);
+        }
+        endpoint = BUILT_IN;
+        doReturn(new WorkerResultAppendCounts(0,1)).when(delivery).appendBuiltInReports(anyList());
+        try (var adapter = adapter(workers(2))) {
+            assertThatThrownBy(adapter::start).isInstanceOf(IllegalStateException.class);
+        }
+        verify(delivery, never()).consumeBuiltInCommands();
+        assertThat(ready.get()).isZero();
+    }
+}

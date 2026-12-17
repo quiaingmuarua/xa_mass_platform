@@ -16,6 +16,12 @@ every new physical connection is verified, including reconnects and replacements
 All Adapter instances share one process-lifetime JDK `HttpClient` for physical
 HTTP resources.
 
+The existing Adapter Manager can also own a [Built-in Adapter](../../server_jvm/README.md#built-in-adapter).
+Only Netty instances use this module's listener, connection verification and
+batch HTTP client. A verified streaming route binds to one physical connection
+here and one installed Handler binding on the in-process path. Neither may
+transfer an active execution to a replacement route.
+
 ## Instance Boundary
 
 Server creates one process-scoped `NettyWorkerDeliveryAdapterFactory` from

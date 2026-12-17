@@ -6,7 +6,7 @@ import static com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.Deliver
 import static com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.WORKER_COMMAND_FAILED;
 import static com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.WORKER_COMMAND_SUCCEEDED;
 
-/** Optional local consumer on a verified WebSocket route. Callbacks must not block on remote I/O. */
+/** Optional consumer on a verified physical connection or installed local binding. Callbacks must not block on remote I/O. */
 public interface VerifiedRouteExtension {
     enum Dispatch { PASS, SENT, REJECTED }
 
@@ -18,7 +18,7 @@ public interface VerifiedRouteExtension {
     void disconnected(Route route);
 
     /**
-     * One verified physical connection. Only extension-delivered TASKs use this slot.
+     * One verified route generation. Only extension-delivered TASKs use this slot.
      * Retain the original opaque correlation, never the wire input or a consumer.
      */
     abstract class Route {
@@ -26,7 +26,7 @@ public interface VerifiedRouteExtension {
         private long deadline;
 
         public abstract String workerId();
-        /** From the same Server verification of this physical connection. */
+        /** From the same Server verification of this route. */
         public abstract String verifiedGroupId();
         public abstract boolean current();
         protected abstract boolean write(DeliveryCommand command);

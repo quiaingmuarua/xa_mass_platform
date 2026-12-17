@@ -3,6 +3,7 @@ package com.xa.mass.server.runtimeview;
 import static com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.ADAPTER_COMMAND_SUCCEEDED;
 
 import com.xa.mass.server.api.v1.contract.runtimeview.WorkerNetworkObserveResponse;
+import com.xa.mass.server.worker.endpoint.WorkerEndpointDirectory;
 import com.xa.mass.server.delivery.directcall.DirectCallService;
 import com.xa.mass.server.delivery.directcall.DirectCallService.AdapterCallHandle;
 import com.xa.mass.server.delivery.directcall.DirectCallService.AdapterCallOutcome;
@@ -40,6 +41,13 @@ public final class WorkerNetworkObservationService {
             String requestId
     ) {
         requireWorkerIds(workerIds);
+        if (WorkerEndpointDirectory.BUILT_IN.equals(endpointManagerId)) {
+            var states = new LinkedHashMap<String, String>();
+            workerIds.forEach(id -> states.put(id, "unknown"));
+            var local = new DeferredResult<WorkerNetworkObserveResponse>();
+            local.setResult(new WorkerNetworkObserveResponse(endpointManagerId, Instant.now(), states));
+            return local;
+        }
         AdapterCallHandle call;
         try {
             call = directCalls.beginAdapterCall(

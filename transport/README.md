@@ -23,6 +23,10 @@ platform-state changes remain with their respective platform owners.
   -> one shared Netty connection mechanism and route registry per instance
   -> one complete protocol-specific physical Server per instance
 
+:server_jvm (built-in delivery)
+  -> process-local Adapter for trusted, statically declared Worker Handlers
+  -> ordinary Task and streaming execution with the same Worker Core
+
 :transport:worker-core
   -> Java 11 Worker execution mechanism
   -> WorkerPreparation + owner-local two-state WorkerRunController
@@ -44,7 +48,7 @@ platform-state changes remain with their respective platform owners.
 
 `transport/` groups local transport mechanisms and implementations. It does
 not change Kernel ownership. The Adapter delivers already-assigned commands;
-the Worker executes statically supplied business handlers. TASK execution and
+the Worker executes statically supplied business handlers. See [Built-in Adapter](../server_jvm/README.md#built-in-adapter) for local TASK delivery. On Netty, TASK execution and
 caller-targeted DIRECT_CALL reuse the same Delivery DTOs, Adapter Processes,
 physical connection, and Worker Dispatcher. Server owns Direct Call admission
 and correlation; the delivery owner supplies the shared Worker mailbox.

@@ -132,7 +132,9 @@ platform.adapter.worker-delivery.expired
   forward=worker-serviceability-evidence:v1
 ```
 
-One connection Report represents one exact Route availability transition. One
+One connection Report represents one exact Route availability transition.
+For [built-in delivery](../server_jvm/README.md#built-in-adapter), this evidence
+describes local Handler availability. The separate network view stays unknown. One
 delivery-expired Report accompanies the correlated command.delivery-failed TASK Report when a
 TASK-to-Worker Command misses its Adapter delivery deadline. It does not claim
 that the Channel is disconnected. Both carry no WorkerGroup, Binding,

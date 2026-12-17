@@ -22,7 +22,7 @@ final class StreamRoutes implements VerifiedRouteExtension {
     private final StreamIngress ingress;
     private final TaskRpcStreamService.Definition definition;
     private final ResultContextCodec contexts = new ResultContextCodec();
-    // Only live consumers. The physical Route independently owns terminal correlation.
+    // Only live consumers. The verified Route independently owns terminal correlation.
     private final Map<String, Attempt> consumers = new ConcurrentHashMap<>();
 
     StreamRoutes(StreamIngress ingress, TaskRpcStreamService.Definition definition) {
@@ -81,7 +81,7 @@ final class StreamRoutes implements VerifiedRouteExtension {
             if (definition.privateDelivery() && definition.group().equals(route.verifiedGroupId())) return true;
             return report.dst() == TASK && contexts.isExecutionEvent(report.forward(), definition.event());
         }
-        // The ordinary Result still follows the TASK path, fenced to this execution's connection.
+        // The ordinary Result still follows the TASK path, fenced to this execution's route.
         if (!streamData) {
             // For ordinary inputs a Result can precede local delivery of the tail. Verify at consumption.
             if (report.dst() == TASK && WORKER_COMMAND_SUCCEEDED.equals(report.messageType())
@@ -148,7 +148,7 @@ final class StreamRoutes implements VerifiedRouteExtension {
                     if (input == null) return false;
                     var wireInput = new LinkedHashMap<>(input.fields());
                     wireInput.put("streamId", streamId);
-                    // Only this ephemeral WS copy contains plaintext. Release even on write failure.
+                    // Only this ephemeral delivery contains plaintext. Release even on write failure.
                     sent = route.send(DeliveryCommand.create(command.src(), command.dst(), definition.event(), deadline,
                             Jsons.toJson(wireInput), forward));
                     return sent;

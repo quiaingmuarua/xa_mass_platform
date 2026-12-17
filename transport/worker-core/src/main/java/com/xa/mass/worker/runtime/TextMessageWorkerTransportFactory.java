@@ -18,7 +18,7 @@ public final class TextMessageWorkerTransportFactory {
     private final Function<URI, TextMessageClient> clientCreator;
     private final WorkerCommandExecutor commandDispatcher;
     private final WorkerPropertiesProvider propertiesProvider;
-    private final WorkerStreams streams;
+    private final WorkerStreams<TextMessageClient.Connection> streams;
 
     public TextMessageWorkerTransportFactory(
             Function<URI, TextMessageClient> clientCreator,
@@ -35,7 +35,7 @@ public final class TextMessageWorkerTransportFactory {
             WorkerStreamDefinition<?> stream, Executor handlers, ScheduledExecutorService timer
     ) {
         // One execution slot survives replacement of a Run as well as transparent reconnect.
-        this.streams = stream == null ? null : new WorkerStreams(stream, handlers, timer);
+        this.streams = stream == null ? null : new WorkerStreams<>(stream, handlers, timer, TextMessageWorkerTransport.STREAM_OUTPUT);
         this.propertiesProvider = Objects.requireNonNull(propertiesProvider, "propertiesProvider");
         this.clientCreator = Objects.requireNonNull(
                 clientCreator,

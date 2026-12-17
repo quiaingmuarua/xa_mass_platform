@@ -1,5 +1,9 @@
 package com.xa.mass.server.delivery.adapter;
 
+import com.xa.mass.server.delivery.adapter.builtin.BuiltInWorkerDeliveryAdapter;
+import com.xa.mass.server.delivery.adapter.builtin.BuiltInWorkers;
+import com.xa.mass.server.delivery.application.WorkerDeliveryService;
+import com.xa.mass.server.task.call.TaskRpcStreamService;
 import com.xa.mass.server.worker.endpoint.WorkerEndpointDirectory;
 import com.xa.mass.kernel.worker.WorkerResourceCatalog;
 import com.xa.mass.kernel.worker.WorkerResourceCatalog.WorkerDescriptor;
@@ -42,20 +46,30 @@ public class ServerWorkerDeliveryAdapterConfiguration {
             ServerWorkerDeliveryAdapterProperties properties,
             WorkerEndpointDirectory endpointDirectory,
             WorkerRouteVerificationBatcher routeVerifier,
-            ObjectProvider<VerifiedRouteExtension> routeExtension
+            ObjectProvider<VerifiedRouteExtension> routeExtension,
+            ObjectProvider<BuiltInWorkers> workers,
+            ObjectProvider<TaskRpcStreamService.Definition> streaming,
+            WorkerIdentityService identities, WorkerResourceCatalog catalog,
+            ObjectProvider<WorkerDeliveryService> delivery
     ) {
         WorkerDeliveryAdapterManager manager =
                 new WorkerDeliveryAdapterManager();
+        var extension = routeExtension.getIfAvailable();
         NettyWorkerDeliveryAdapterFactory factory =
                 new NettyWorkerDeliveryAdapterFactory(
                         properties.remoteBaseUrl(),
                         properties.remoteRequestTimeout(),
-                        routeVerifier, routeExtension.getIfAvailable()
+                        routeVerifier, extension
                 );
         properties.instances().forEach((adapterId, config) -> {
             requireMatchingEndpoint(adapterId, config, endpointDirectory);
             manager.register(factory.create(adapterId, config));
         });
+        var local = workers.orderedStream().toList();
+        if (!local.isEmpty()) {
+            manager.register(new BuiltInWorkerDeliveryAdapter(local, identities, catalog, delivery.getObject(),
+                    streaming.getIfAvailable(), extension));
+        }
         return manager;
     }
 

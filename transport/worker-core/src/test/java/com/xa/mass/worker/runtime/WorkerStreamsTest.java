@@ -31,7 +31,7 @@ class WorkerStreamsTest {
     private final AtomicInteger aborts = new AtomicInteger();
     private final Connection connection = new Connection();
     private final List<DeliveryReport> frames = connection.frames;
-    private WorkerStreams streams;
+    private WorkerStreams<TextMessageClient.Connection> streams;
 
     @AfterEach void close() { timer.shutdownNow(); }
 
@@ -64,7 +64,7 @@ class WorkerStreamsTest {
 
     private void start(WorkerStreamDefinition.Handler<String> producer) {
         var definition = WorkerStreamDefinition.extension("stream.sample", value -> value, producer);
-        streams = new WorkerStreams(definition, pending::add, timer);
+        streams = new WorkerStreams<>(definition, pending::add, timer, TextMessageWorkerTransport.STREAM_OUTPUT);
         assertTrue(streams.accept(connection, "worker", command("a", "ctx")));
     }
 
@@ -102,6 +102,31 @@ class WorkerStreamsTest {
             assertEquals(Map.of("lastSeq", (long) data.size(), "streamId", "a", "sha256", digest,
                     "bytes", (long) bytes.length), Jsons.parseObject(result.payload()));
         }
+    }
+
+    @Test void localOutputCanWaitForConcurrentCancelWithoutHoldingTheSlotMonitor() throws Exception {
+        var definition = WorkerStreamDefinition.extension("stream.sample", value -> value, (value, execution) -> {
+            execution.emit("first");
+            assertTrue(execution.isCancelled());
+        });
+        var output = new WorkerStreams.Output<TextMessageClient.Connection>() {
+            @Override public boolean current(TextMessageClient.Connection route) { return route.current(); }
+            @Override public boolean send(TextMessageClient.Connection route, DeliveryReport report) {
+                if (WORKER_STREAM_DATA.equals(report.messageType())) {
+                    var cancel = new Thread(() -> cancel(connection, "a", "ctx"));
+                    cancel.start();
+                    try { cancel.join(2000); }
+                    catch (InterruptedException e) { throw new AssertionError(e); }
+                    assertFalse(cancel.isAlive());
+                } else frames.add(report);
+                return true;
+            }
+        };
+        streams = new WorkerStreams<>(definition, pending::add, timer, output);
+        streams.accept(connection, "worker", command("a", "ctx"));
+        pending.remove().run();
+        onlyFailure();
+        assertFalse(streams.hasActiveExecution());
     }
 
     @Test void cancellationChecksAllCoordinatesAndObservesLateRegistrationOnce() {
@@ -180,7 +205,7 @@ class WorkerStreamsTest {
                 aborted.await(5, SECONDS);
                 returned.countDown();
             });
-            streams = new WorkerStreams(definition, handlers, timer);
+            streams = new WorkerStreams<>(definition, handlers, timer, TextMessageWorkerTransport.STREAM_OUTPUT);
             var cmd = DeliveryCommand.create(TASK, WORKER, definition.eventName(),
                     System.currentTimeMillis() + 1200, "{\"streamId\":\"a\"}", "ctx");
             streams.accept(connection, "worker", cmd);

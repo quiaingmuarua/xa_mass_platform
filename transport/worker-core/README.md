@@ -151,6 +151,12 @@ later observations do not enter that pending execution Result.
 
 ## Streaming execution
 
+[WorkerStreams](src/main/java/com/xa/mass/worker/runtime/WorkerStreams.java) shares one
+execution implementation across the text transport and [local delivery](../../server_jvm/README.md#built-in-adapter).
+An output checks the original binding and accepts a typed Report. The text
+transport owns frame encoding and socket queue limits. Local delivery enters
+the Server's bounded stream directly. Both require an asynchronous executor.
+
 [Java WebSocket Workers](../java-worker/README.md#streaming-worker) can register
 one `WorkerStreamDefinition` alongside the three built-in management events.
 The stream appears in Events Snapshot. Only a TASK Command with that exact
@@ -160,7 +166,7 @@ and submits the resolver and Handler to the injected executor. Management and
 cancel remain readable. Another execution while busy fails without queueing.
 
 The slot belongs to the logical Worker across runs. Each execution holds the
-original physical connection and opaque forward. Only the bound producer can
+original binding (physical connection or local route) and opaque forward. Only the bound producer can
 send [stream data and its receipt](../worker-delivery-contract/README.md#streaming-task).
 One output fragment is at most 32 KiB of UTF-8. A send that would take the
 socket queue above 256 KiB fails the execution. Delivery acceptance is local.
@@ -174,14 +180,15 @@ the same Handler still observes the request. The Handler must arrange to exit
 on cancellation. Its slot remains occupied until it exits, even after reconnect
 or explicit restart. An admitted invocation reports failure only at exit,
 including when cancellation suppressed entry. Rejection before admission can
-fail immediately. The exit path serializes its one terminal attempt with slot
-handoff and sends only on the original current connection before the deadline.
+fail immediately. The exit path seals a single outcome after Handler exit. Output calls run
+outside the admission monitor so a consumer may cancel synchronously. Only the
+original live binding can accept the terminal before the deadline.
 It never waits for an asynchronous abort callback to finish. A failed terminal
 send ends the attempt without replay.
 Core owns no network resources, Handler threads or scheduler.
 
 `WorkerStreamExecution.tryTrace(fields)` sends an optional application
-observation only on the live execution's connection. The SDK supplies the stream
+observation only on the live execution's route. The SDK supplies the stream
 and routing identities. Applications supply small scalar fields and own the
 allowlist. Invalid fields, a payload over 512 UTF-8 bytes, a queue that would
 exceed 128 KiB or a rejected send return false. True records local acceptance
