@@ -125,11 +125,16 @@ it("independent API clients authenticate by key and read the shared Server direc
   const refreshed = createConsoleIdentity(tabStorage, [], new ApiUserDirectorySource());
   await refreshed.load();
   expect(refreshed.requireCurrent()).toEqual(user);
-  await first.saveUser({ ...user, projectIds: ["batch-checks"] }, "userc");
+  await first.saveUser(
+    { ...user, displayName: "Renamed", projectIds: ["batch-checks"] },
+    "userc"
+  );
   await second.load(true);
+  expect(second.requireCurrent().displayName).toBe(user.displayName);
   expect(second.requireCurrent().projectIds).toEqual(["messages"]);
   second.logout();
   await second.login(key);
+  expect(second.requireCurrent().displayName).toBe("Renamed");
   expect(second.requireCurrent().projectIds).toEqual(["batch-checks"]);
   const writes = fetcher.mock.calls.filter(([, init]) => init?.method);
   expect(writes.map(([url, init]) => [url, init!.method])).toEqual([
@@ -174,6 +179,99 @@ it("does not substitute built-in Mock users on API failure and keeps 401 and 403
   await expect(
     new ApiUserDirectorySource().issueKey(ADMIN, "1001")
   ).rejects.toBeInstanceOf(TaskApiError);
+});
+
+const newRole = {
+  id: "model-reader",
+  label: "Model reader",
+  permissions: ["chat.use"],
+  home: "/llm/"
+} as const;
+
+it.each(["demotion", "permission removal"] as const)(
+  "expires the old workspace before publishing a refreshed directory after %s",
+  async (change) => {
+    const tab = storage();
+    const source = new MockUserDirectorySource();
+    const identity = createConsoleIdentity(tab, [], source);
+    await identity.login(devKey("1000"));
+    const generation = identity.generation.value;
+    const role =
+      change === "demotion"
+        ? developmentRoles[1]!
+        : {
+            ...developmentRoles[0]!,
+            permissions: developmentRoles[0]!.permissions.filter(
+              (p) => p !== "users.manage"
+            )
+          };
+    vi.spyOn(source, "authenticate").mockResolvedValue({
+      user: { ...developmentUsers[0]!, role: role.id },
+      role
+    });
+    const directory = vi.spyOn(source, "load");
+    await identity.load(true);
+    expect(directory).not.toHaveBeenCalled();
+    expect(can(identity.current.value, "users.manage")).toBe(false);
+    expect(identity.current.value).toBeNull();
+    expect(identity.generation.value).toBe(generation + 1);
+    expect(identity.users).toHaveLength(0);
+    expect(Object.keys(roles)).toHaveLength(0);
+    expect(tab.getItem(accessKeyStorageKey)).toBeNull();
+  }
+);
+
+it.each(["createRole", "save", "issueKey", "clearKey"] as const)(
+  "clears the current login and directory when %s returns 401",
+  async (method) => {
+    const tab = storage();
+    const source = new MockUserDirectorySource();
+    const identity = createConsoleIdentity(tab, [], source);
+    await identity.login(devKey("1000"));
+    const generation = identity.generation.value;
+    vi.spyOn(source, method).mockRejectedValue(new TaskApiError(401, "revoked"));
+    const write = {
+      createRole: () => identity.createRole(newRole),
+      save: () => identity.saveUser(developmentUsers[1]!, "1001"),
+      issueKey: () => identity.issueAccessKey("1001"),
+      clearKey: () => identity.clearAccessKey("1001")
+    };
+    await expect(write[method]()).rejects.toMatchObject({ status: 401 });
+    expect(identity.current.value).toBeNull();
+    expect(identity.generation.value).toBe(generation + 1);
+    expect(identity.users).toHaveLength(0);
+    expect(Object.keys(roles)).toHaveLength(0);
+    expect(tab.getItem(accessKeyStorageKey)).toBeNull();
+  }
+);
+
+it("preserves a later login on a late 401 and keeps 403 and 409 local to the operation", async () => {
+  const tab = storage();
+  const source = new MockUserDirectorySource();
+  const identity = createConsoleIdentity(tab, [], source);
+  await identity.login(devKey("1000"));
+  let reject!: (e: Error) => void;
+  const create = vi.spyOn(source, "createRole").mockImplementationOnce(
+    () =>
+      new Promise((_, rejectRequest) => {
+        reject = rejectRequest;
+      })
+  );
+  const pending = identity.createRole(newRole);
+  identity.logout();
+  await identity.login(devKey("1000"));
+  const current = identity.requireCurrent();
+  const generation = identity.generation.value;
+  reject(new TaskApiError(401, "old key"));
+  await expect(pending).rejects.toMatchObject({ status: 401 });
+  for (const status of [403, 409]) {
+    create.mockRejectedValueOnce(new TaskApiError(status, "denied"));
+    await expect(identity.createRole(newRole)).rejects.toMatchObject({ status });
+  }
+  expect(identity.requireCurrent()).toBe(current);
+  expect(identity.generation.value).toBe(generation);
+  expect(identity.users.length).toBeGreaterThan(1);
+  expect(tab.getItem(accessKeyStorageKey)).toBe(devKey("1000"));
 });
 
 it("loads only the authenticated snapshot for arbitrary role IDs and forgets the previous directory", async () => {

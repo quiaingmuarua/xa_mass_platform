@@ -188,6 +188,11 @@ multiple models. Missing coordinates, conflicting ordinals and inconsistent
 capabilities remain visible. Refresh replaces the sample. Connection counts
 cannot establish configured parallelism, spare capacity or upstream health.
 
+Scheduling shows per-model candidates when the caller can read bucket
+dimensions. Delegated observers without `platform.use` see the pool summary
+and bounded samples across models. A truncated sample keeps its full-pool
+totals. An empty pool shows zero and an unavailable read shows a dash.
+
 Provider edit and delete views are interaction previews. They accept no secrets,
 discard drafts on close and cannot change the Host. Model access and client
 restrictions come from the application catalog and configuration independently

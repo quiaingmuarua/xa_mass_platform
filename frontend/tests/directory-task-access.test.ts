@@ -137,20 +137,19 @@ it("keeps an admitted import's snapshot and denies the next operation before rea
   expect((await source.loadTask(ADMIN, taskId)).task.totalCount).toBe(1);
 });
 
-it("retains login snapshots until re-entry and rechecks runtime permissions per request", async () => {
+it("requires re-entry after a role change and rechecks runtime permissions per request", async () => {
   const directory = new MockUserDirectorySource();
   const identity = createConsoleIdentity(undefined, [], directory);
   await identity.login(devKey(A.userId));
-  const original = identity.requireCurrent();
+  const generation = identity.generation.value;
   await directory.save(
     ADMIN,
     { ...A, displayName: "A admin", role: "admin", projectIds: [] },
     A.userId
   );
   await identity.load(true);
-  expect(identity.requireCurrent()).toBe(original);
-  identity.logout();
-  await identity.load(true);
+  expect(identity.current.value).toBeNull();
+  expect(identity.generation.value).toBe(generation + 1);
   await identity.login(devKey(A.userId));
   expect(identity.requireCurrent().role).toBe("admin");
   const runtime = new MockRuntimeViewerDataSource(identity.requireCurrent(), directory);

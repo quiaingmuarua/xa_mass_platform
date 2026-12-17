@@ -66,24 +66,40 @@ export function createConsoleIdentity(
     installRoles(snapshot.roles);
     users.value = Object.freeze(snapshot.users.map((user) => freezeUser(user)));
   }
-  /**
-   * Resolves the key and loads the directory; nothing is applied when a newer login or logout happened.
-   * A refresh keeps the current login snapshot; a new login or a restored session replaces it.
-   */
+  // Keep name and Project edits login-scoped. A changed role invalidates captured callers.
   async function admit(key: string, observed: number, replaceLogin: boolean) {
     const admitted = await source.authenticate(key);
+    const current = selected.value;
+    if (observed !== epoch) return false;
+    if (!replaceLogin && current) {
+      const previous = current.access;
+      const { role, user } = admitted;
+      if (
+        current.userId !== user.userId ||
+        !previous ||
+        previous.id !== role.id ||
+        previous.taskScope !== role.taskScope ||
+        previous.projectScope !== role.projectScope ||
+        previous.permissions.length !== role.permissions.length ||
+        !previous.permissions.every((p) => role.permissions.includes(p))
+      ) {
+        forget("角色或权限已变更，请重新登录。");
+        return false;
+      }
+    }
     const snapshot = !admitted.role.permissions.includes("users.manage")
       ? { roles: [admitted.role], users: [admitted.user] }
       : await source.load(key);
     if (observed !== epoch) return false;
     applyDirectory(snapshot);
     remember(key);
-    if (replaceLogin || selected.value?.userId !== admitted.user.userId)
+    if (replaceLogin || !current)
       selected.value = freezeUser(admitted.user, admitted.role);
     return true;
   }
-  function forget() {
+  function forget(reason = "") {
     epoch++;
+    error.value = reason;
     remember(null);
     const wasLoggedIn = selected.value !== null;
     selected.value = null;
@@ -105,7 +121,7 @@ export function createConsoleIdentity(
         return true;
       } catch (cause) {
         if (cause instanceof TaskApiError && cause.status === 401) {
-          if (observed === epoch) forget();
+          if (observed === epoch) forget("访问密钥已失效，请重新登录。");
           ready.value = true;
           return true;
         }
@@ -119,16 +135,29 @@ export function createConsoleIdentity(
     })();
     return pending;
   }
-  function actor() {
+  async function write<T>(
+    send: (caller: TaskCaller) => Promise<T>,
+    publish: (result: T) => void
+  ) {
     const current = selected.value;
     if (!current || !accessKey || !canUseConsole(current, "users.manage"))
       throw new Error("当前用户没有用户管理权限");
-    return {
-      current,
-      caller: requireCaller(
-        withAccessKey({ userId: current.userId, role: current.role }, accessKey)
+    const caller = requireCaller(
+      withAccessKey({ userId: current.userId, role: current.role }, accessKey)
+    );
+    try {
+      const result = await send(caller);
+      if (selected.value === current) publish(result);
+      return result;
+    } catch (cause) {
+      if (
+        selected.value === current &&
+        cause instanceof TaskApiError &&
+        cause.status === 401
       )
-    };
+        forget("访问密钥已失效，请重新登录。");
+      throw cause;
+    }
   }
   function replaceLocal(saved: ConsoleUser) {
     epoch++;
@@ -145,35 +174,39 @@ export function createConsoleIdentity(
     loading: computed(() => loading.value),
     error: computed(() => error.value),
     load,
-    async createRole(input: NewRole) {
-      const { current, caller } = actor();
-      const saved = await source.createRole(caller, input);
-      if (selected.value === current) {
-        epoch++;
-        installRoles([...Object.values(roles).filter((r) => r.id !== saved.id), saved]);
-      }
-      return saved;
+    get canRestore() {
+      return accessKey !== null;
     },
-    async saveUser(input: ConsoleUser, existingUserId?: string) {
-      const { current, caller } = actor();
-      const saved = await source.save(caller, input, existingUserId);
-      if (selected.value === current) replaceLocal(saved);
-      return saved;
+    createRole(input: NewRole) {
+      return write(
+        (caller) => source.createRole(caller, input),
+        (saved) => {
+          epoch++;
+          installRoles([
+            ...Object.values(roles).filter((r) => r.id !== saved.id),
+            saved
+          ]);
+        }
+      );
+    },
+    saveUser(input: ConsoleUser, existingUserId?: string) {
+      return write(
+        (caller) => source.save(caller, input, existingUserId),
+        replaceLocal
+      );
     },
     /** Returns the new key once; it is not retained by the store. */
-    async issueAccessKey(userId: string) {
-      const { current, caller } = actor();
-      const issued = await source.issueKey(caller, userId);
-      const target = users.value.find((entry) => entry.userId === userId);
-      if (selected.value === current && target)
-        replaceLocal({ ...target, hasAccessKey: true });
-      return issued;
+    issueAccessKey(userId: string) {
+      return write(
+        (caller) => source.issueKey(caller, userId),
+        () => {
+          const target = users.value.find((entry) => entry.userId === userId);
+          if (target) replaceLocal({ ...target, hasAccessKey: true });
+        }
+      );
     },
-    async clearAccessKey(userId: string) {
-      const { current, caller } = actor();
-      const saved = await source.clearKey(caller, userId);
-      if (selected.value === current) replaceLocal(saved);
-      return saved;
+    clearAccessKey(userId: string) {
+      return write((caller) => source.clearKey(caller, userId), replaceLocal);
     },
     current: computed(() => selected.value),
     generation: computed(() => generation.value),

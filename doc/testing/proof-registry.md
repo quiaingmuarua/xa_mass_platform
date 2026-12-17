@@ -300,7 +300,9 @@ physical effects. State and permission edge cases remain Android Host tests.
   Host-scoped Provider channel counts, local filtering, read-only edit and deletion previews,
   alias search and copy, eligible integration examples, model selection during streaming,
   bounded samples, binding comparisons, missing and stale observations, usage scope, paging and cancellation of stale reads.
-  Console tests cover old links, Mock isolation and the restricted handoff after `/me`. Verify both applications,
+  Scheduling tests separate redacted pool totals, empty inventory and unavailable reads.
+  Console tests cover old links, Mock isolation, restricted handoff after `/me`, role changes on refresh,
+  management write revocation and late 401 responses from earlier logins. Verify both applications,
   mobile drawers and login-scoped streams in the [local preview](../../frontend/README.md#xa-llm-workspace).
 - **Boundary:** Runtime projections, Project-scoped RPC/finite Task workbench, static API Reference, access-key login/logout and key issuance, centralized role policy and login-scoped Task observations and operations. Credit account tests cover shared-directory Mock admission, manual adjustments, original-request reconciliation, pagination and late-response isolation; browser acceptance uses Mock then real Server/Redis.
 - **Required evidence:** Owner lint, type, test and build checks; a successful build alone does not replace the other checks.

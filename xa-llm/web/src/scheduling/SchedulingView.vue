@@ -11,7 +11,11 @@ import {
 } from "../shared/observations";
 import WorkerState from "../shared/WorkerState.vue";
 
-const props = defineProps<{ config: Configuration; data: Observation }>();
+const props = defineProps<{
+  config: Configuration;
+  data: Observation;
+  canViewDimensions: boolean;
+}>();
 const route = useRoute(),
   router = useRouter();
 const model = computed(
@@ -21,10 +25,12 @@ const model = computed(
 );
 const pool = computed(() => props.data.pool);
 const buckets = computed(() =>
-  pool.value ? modelBuckets(pool.value, model.value) : []
+  props.canViewDimensions && pool.value ? modelBuckets(pool.value, model.value) : []
 );
-const stock = computed(() =>
-  buckets.value.length
+const stock = computed(() => {
+  if (!props.canViewDimensions || pool.value?.summary.totalEntries === 0)
+    return pool.value?.summary;
+  return buckets.value.length
     ? buckets.value.reduce(
         (sum, b) => ({
           readyEntries: sum.readyEntries + b.readyEntries,
@@ -33,11 +39,20 @@ const stock = computed(() =>
         }),
         { readyEntries: 0, deferredEntries: 0, expiredPendingEntries: 0 }
       )
-    : undefined
-);
+    : undefined;
+});
 const candidates = computed(() => {
+  if (!props.canViewDimensions) return pool.value?.samples;
   const keys = new Set(buckets.value.map((b) => b.bucketKey));
   return pool.value?.samples.filter((row) => keys.has(row.bucketKey));
+});
+const emptyMessage = computed(() => {
+  if (!pool.value) return props.data.loading ? "正在读取候选池…" : "候选池未观测";
+  if (pool.value.summary.totalEntries === 0) return "当前候选池为空";
+  if (!props.canViewDimensions) return "本次采样未返回候选条目";
+  return stock.value
+    ? "本次采样未返回该模型的候选条目"
+    : "本次未观测到该模型对应的 Bucket";
 });
 function choose(event: Event) {
   void router.push({
@@ -77,7 +92,7 @@ function choose(event: Event) {
         <dt>候选池</dt>
         <dd>{{ config.poolName }}</dd>
       </div>
-      <div>
+      <div v-if="canViewDimensions">
         <dt>目标 Bucket</dt>
         <dd>
           <code v-for="bucket in buckets" :key="bucket.bucketKey"
@@ -93,7 +108,7 @@ function choose(event: Event) {
   </section>
   <section class="llm-panel">
     <header class="llm-section">
-      <h2>Matching 候选</h2>
+      <h2>{{ canViewDimensions ? "Matching 候选" : "全池候选" }}</h2>
       <a
         :href="
           '/runtime/workers?view=pools&group=' +
@@ -105,10 +120,17 @@ function choose(event: Event) {
       >
     </header>
     <p v-if="pool" class="llm-foot">
-      匹配到 {{ buckets.length }} 个已观测 Bucket，库存可由多个模型共享。<span
-        v-if="pool.bucketsTruncated || pool.samplesTruncated"
-        >观测已截断，仅汇总返回的 Bucket 和样本。</span
+      <template v-if="canViewDimensions"
+        >匹配到 {{ buckets.length }} 个已观测 Bucket，库存可由多个模型共享。</template
       >
+      <template v-else
+        >当前权限无法按模型区分候选。下方显示全池库存和抽样结果。</template
+      >
+      <span v-if="pool.bucketsTruncated || pool.samplesTruncated">{{
+        canViewDimensions
+          ? "观测已截断，仅汇总返回的 Bucket 和样本。"
+          : "明细已截断，库存取全池汇总。"
+      }}</span>
     </p>
     <div class="llm-metrics compact">
       <div>
@@ -133,15 +155,7 @@ function choose(event: Event) {
       </div>
     </div>
     <div v-if="!candidates?.length" class="llm-empty">
-      {{
-        !pool
-          ? data.loading
-            ? "正在读取候选池…"
-            : "候选池未观测"
-          : !stock
-            ? "本次未观测到该模型对应的 Bucket"
-            : "本次采样未返回该模型的候选条目"
-      }}
+      {{ emptyMessage }}
     </div>
     <div v-else class="llm-scroll">
       <table class="llm-table">

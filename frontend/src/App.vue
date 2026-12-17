@@ -1,11 +1,17 @@
 <script setup lang="ts">
 import zhCn from "element-plus/es/locale/lang/zh-cn";
-import { onMounted, provide } from "vue";
+import { onMounted, provide, watch } from "vue";
+import { useRouter } from "vue-router";
 import { consoleIdentity, consoleUserSource } from "@/console-identity";
 import { MockUserDirectorySource } from "@/user-directory-source";
 import { createConsoleMock, consoleMockKey } from "@/console-mock";
 import { useThemeStore } from "@/stores/theme";
 import { isPublicRoute } from "@/router/access";
+const router = useRouter();
+watch(consoleIdentity.current, (user) => {
+  if (!user && !isPublicRoute(router.currentRoute.value))
+    void router.replace({ name: "login" });
+});
 const theme = useThemeStore();
 onMounted(() => theme.apply());
 if (consoleUserSource instanceof MockUserDirectorySource)

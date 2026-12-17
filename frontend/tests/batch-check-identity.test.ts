@@ -24,7 +24,8 @@ import {
 } from "element-plus";
 import App from "../src/App.vue";
 import { consoleRoutes } from "../src/router";
-import { consoleIdentity } from "../src/console-identity";
+import { consoleIdentity, consoleUserSource } from "../src/console-identity";
+import { TaskApiError } from "@/task-caller";
 import { devKey } from "./identity-fixture";
 import { installConsoleAccess, loginDestination } from "@/router/access";
 import { MockBatchCheckTaskSource } from "../src/batch-checks/mock-task-source";
@@ -215,6 +216,39 @@ vi.mock("@/development-users", async (importOriginal) => {
 });
 
 describe("console login and shared task access", () => {
+  it("unmounts the admin workspace on a same-key demotion and allows operator re-entry", async () => {
+    const router = await mount("1000", "/?view=users");
+    const operator = await consoleUserSource.authenticate(devKey("1001"));
+    const demoted = { ...operator, user: { ...operator.user, userId: "1000" } };
+    vi.spyOn(consoleUserSource, "authenticate").mockResolvedValue(demoted);
+    await consoleIdentity.load(true);
+    await settle();
+    expect(router.currentRoute.value.fullPath).toBe("/");
+    expect(document.querySelector(".console-login")?.textContent).toContain(
+      "角色或权限已变更"
+    );
+    expect(document.querySelector(".user-management")).toBeNull();
+    await login("1000");
+    expect(router.currentRoute.value.path).toBe("/batch-checks");
+    expect(consoleIdentity.requireCurrent().role).toBe("operator");
+  });
+
+  it("returns to the login screen when a management write detects revocation", async () => {
+    const router = await mount("1000", "/?view=users");
+    vi.spyOn(consoleUserSource, "clearKey").mockRejectedValueOnce(
+      new TaskApiError(401, "revoked")
+    );
+    await expect(consoleIdentity.clearAccessKey("1001")).rejects.toMatchObject({
+      status: 401
+    });
+    await settle();
+    expect(router.currentRoute.value.fullPath).toBe("/");
+    expect(document.querySelector(".console-login")?.textContent).toContain(
+      "访问密钥已失效"
+    );
+    expect(document.querySelector(".user-management")).toBeNull();
+  });
+
   it("manages an in-memory Messages-only user, creates its task and preserves shared ownership across login", async () => {
     const create = vi.spyOn(MockMessageTaskSource.prototype, "createTask");
     const checks = vi.spyOn(MockBatchCheckTaskSource.prototype, "listTasks");

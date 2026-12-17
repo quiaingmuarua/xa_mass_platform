@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onBeforeUnmount, provide, ref, watch, inject } from "vue";
-import { useRoute, useRouter } from "vue-router";
+import { useRoute } from "vue-router";
 import { consoleIdentity } from "@/console-identity";
 import { canUseConsole, roles } from "@/access-policy";
 import { consoleMockKey } from "@/console-mock";
@@ -86,11 +86,6 @@ onBeforeUnmount(() => {
 const theme = useThemeStore();
 const route = useRoute();
 loadPlatform();
-const router = useRouter();
-function logout() {
-  consoleIdentity.logout();
-  void router.replace({ name: "login" });
-}
 watch(
   () => route.fullPath,
   () => {
@@ -171,7 +166,7 @@ onMounted(() => theme.apply());
             >{{ identity.displayName }} · {{ identity.userId }}</span
           >
           <span class="source-badge">{{ roles[identity.role].label }}</span>
-          <el-button @click="logout">退出</el-button>
+          <el-button @click="consoleIdentity.logout()">退出</el-button>
           <span
             class="source-badge"
             :class="{
