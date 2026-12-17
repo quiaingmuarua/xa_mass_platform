@@ -243,7 +243,7 @@ onBeforeUnmount(() => active?.abort());
           </form>
         </div>
         <div class="scroll">
-          <table v-if="view === 'recent' && page.recent.length">
+          <table v-if="view === 'recent' && page.recent.length" class="recent">
             <thead>
               <tr>
                 <th>结束时间</th>

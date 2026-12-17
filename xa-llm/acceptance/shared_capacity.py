@@ -490,4 +490,4 @@ def exercise_sessions(sdk, admin, stack, work, run, api, gate, markers, origins,
           and sum(r["summary"]["finished"] for r in totals) == len(turns) + 1
           and sum(len(o.calls) for o in origins.values()) == len(turns), "Usage read changed workload")
     proof.update(bodyLimit=run.input_limit, receipts=len(turns)-1,
-                 usage=dict(finished=report["summary"]["finished"], users=len(totals), verified=len(rows)))
+                 usage=dict(finished=report["summary"]["finished"], users=len(totals), correlated=len(rows)))

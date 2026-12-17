@@ -57,6 +57,9 @@ and dispatch are exercised separately through the standard Runtime archive.
 The optional XA LLM `channel-id` is a startup setting for a planned
 [inventory cutover](../xa-llm/deployment/README.md#existing-basic-hosts).
 It selects one service-owned inference Task for the deployment.
+The strictly bound `xa.mass.scenarios.llm.usage-enabled` defaults to true.
+The [application observer](../xa-llm/README.md#usage) and its read endpoint
+share one instance. Disabling collection keeps the authorized endpoint.
 
 The [combined consumer example](../distribution/server/src/main/dist/examples/consumer-business/README.md)
 supplies both businesses without repeating their enabled defaults. Existing raw
