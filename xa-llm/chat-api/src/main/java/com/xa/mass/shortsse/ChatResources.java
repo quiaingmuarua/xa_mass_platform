@@ -1,18 +1,19 @@
 package com.xa.mass.shortsse;
 
-import com.xa.mass.server.task.call.TaskRpcStreamService;
 import com.xa.mass.kernel.assignment.RefillTarget;
 import com.xa.mass.kernel.assignment.WorkerQuery;
+import com.xa.mass.server.task.call.TaskRpcStreamService;
+import com.xa.mass.server.task.directory.TaskUserId;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import com.xa.mass.server.task.directory.TaskUserId;
 
 /** The application declaration is readable before the lazy RPC channel exists. */
 public record ChatResources(String projectId, String workerGroupId, String eventCode,
                             String defaultModel, String poolName, int candidateCount,
                             int maxActiveSessions, int maxRequestBytes, int maxInflightInputBytes,
                             long executionLeaseMillis, List<Model> models, String channelId, boolean usageEnabled) {
+    static final String QUERY_FUNCTION = "worker.chat.model";
     public static final String DEFAULT_CHANNEL = "project-rpc-llm-inference";
     public record Declaration(String id, List<String> allowedUserIds, boolean codingOnly, List<String> aliases) {}
     public record Model(String modelId, String queryFunction, Map<String, List<String>> target,
@@ -59,7 +60,7 @@ public record ChatResources(String projectId, String workerGroupId, String event
             var allowed = d.allowedUserIds() == null ? null :
                     d.allowedUserIds().stream().map(TaskUserId::normalize)
                             .collect(java.util.stream.Collectors.toUnmodifiableSet());
-            return new Model(d.id(), "worker.chat.model", Map.of("model", List.of(d.id())), allowed, d.codingOnly(),
+            return new Model(d.id(), QUERY_FUNCTION, Map.of("model", List.of(d.id())), allowed, d.codingOnly(),
                     List.copyOf(aliases));
         }).toList();
         if (models.stream().noneMatch(m -> m.modelId().equals(defaultModel)))
@@ -70,7 +71,6 @@ public record ChatResources(String projectId, String workerGroupId, String event
         resources.refill(); // Apply the same count and target validation before serving the first request.
         return resources;
     }
-
 
     static boolean validName(String id) {
         return id != null && id.length() <= 128 && id.matches("(?![.]{1,2}(?:/|$))[a-zA-Z0-9_.-]+(?:/(?![.]{1,2}(?:/|$))[a-zA-Z0-9_.-]+)*");

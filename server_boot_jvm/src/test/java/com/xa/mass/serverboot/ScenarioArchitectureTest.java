@@ -46,6 +46,23 @@ class ScenarioArchitectureTest {
                             "TaskLifecycleService", "org.springframework");
     }
 
+    @Test void llmConsumesServerServicesAndSharedAssignmentInputs() throws Exception {
+        Path root = Path.of("../xa-llm/chat-api/src/main/java");
+        try (var paths = Files.walk(root)) {
+            for (Path path : paths.filter(p -> p.toString().endsWith(".java")).toList()) {
+                assertThat(withoutAssignmentInputs(Files.readString(path))).as(path.toString()).doesNotContain(
+                        "com.xa.mass.workermatching", "com.xa.mass.kernel", "com.xa.mass.workerdelivery",
+                        "io.lettuce", "org.springframework.data.redis", "io.netty.");
+            }
+        }
+    }
+
+    private static String withoutAssignmentInputs(String source) {
+        return source.replace("com.xa.mass.kernel.assignment.RefillTarget", "public-refill-target-contract")
+                .replace("com.xa.mass.kernel.assignment.EligibilityQuery", "public-refill-query-contract")
+                .replace("com.xa.mass.kernel.assignment.WorkerQuery", "public-item-query-contract");
+    }
+
     @Test void scenariosUseOnlyTheirExistingServerApplicationCapabilities() throws Exception {
         var allowed = Map.of(
                 "batch-checks-jvm", Set.of("task.access.TaskCaller", "project.ProjectDirectory", "project.ProjectTaskQueryService", "project.ProjectDefinition", "project.ProjectWorkerRequirements",
@@ -86,9 +103,7 @@ class ScenarioArchitectureTest {
                         case "message-campaigns-jvm" -> source.replaceAll("com\\.xa\\.mass\\.workermatching\\.QualifiedCountryDefinition\\b", "public-qualified-country-contract");
                         default -> source;
                     };
-                    assertThat(checked.replace("com.xa.mass.kernel.assignment.RefillTarget", "public-refill-target-contract")
-                            .replace("com.xa.mass.kernel.assignment.EligibilityQuery", "public-refill-query-contract")
-                            .replace("com.xa.mass.kernel.assignment.WorkerQuery", "public-item-query-contract")).as(path.toString()).doesNotContain("SpringApplication", "@Profile",
+                    assertThat(withoutAssignmentInputs(checked)).as(path.toString()).doesNotContain("SpringApplication", "@Profile",
                             "public static void main(", "com.xa.mass.serverboot", "io.lettuce",
                             "org.springframework.data.redis", "com.xa.mass.kernel", "com.xa.mass.workermatching",
                             "java.net.http", "RestClient", "WebClient");

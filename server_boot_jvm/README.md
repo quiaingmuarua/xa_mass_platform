@@ -290,7 +290,14 @@ for repository-independent deployment.
 .\gradlew.bat :server_boot_jvm:scenarioCompositionIntegrationTest
 ```
 
-The two composition tests build their frontend locally by default. Product CI
+[ScenarioArchitectureTest](src/test/java/com/xa/mass/serverboot/ScenarioArchitectureTest.java)
+checks that the XA LLM application consumes Server services and shared query
+inputs without reaching into scheduling, storage or delivery internals.
+[ScenarioCompositionIntegrationTest](src/test/java/com/xa/mass/serverboot/ScenarioCompositionIntegrationTest.java)
+tests real TARGET admission, startup rejection and zero-Worker readiness
+with the inference Task still absent.
+
+The composition tests build their frontend locally by default. Product CI
 passes `-PxaMassPreviewFrontend=<extracted Preview>/frontend/dist` to run the
 same tests against the verified candidate's static files.
 

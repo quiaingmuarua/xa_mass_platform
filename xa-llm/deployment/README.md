@@ -108,6 +108,25 @@ conditions. Explicit user allowlists reserve their IDs against delegation.
    other control-plane writes before reopening access. Never delete role
    rows to force a downgrade.
 
+### Resource admission
+
+With XA LLM enabled, incompatible declarations stop the shared Runtime during
+startup. No online Host, live candidate or upstream call is required. Compare
+the reported Group, function and Pool with [runtime.yaml](runtime.yaml).
+
+| Startup failure | Check under `xa.mass.worker-assembly.target-pools` |
+| --- | --- |
+| Missing or different TARGET | Enable `chat-model-target` in `groups.chat-workers.pools` and bind `worker.chat.model` to that Pool through its `function-name`. |
+| Incorrect `model` dimension | Under `pools.chat-model-target.dimensions`, set `source: worker`, `property-key: chat.models`, `required: true` and `multi-value: true`. A scalar cannot represent the Host's model array. |
+| Incomplete affinity | Supply both [Worker scalars](#optional-provider-affinity) or omit both. |
+| Rejected model query | Leave `$order` available for weighted selection. A literal dimension of that name expects a list and conflicts with the application's ordering object. |
+| Rejected refill | Verify that the Group enables the declared Pool and its shared empty-target refill. Check the application's `candidate-count` (1–1,000). |
+
+Other compatible dimensions are allowed in any order. An extra required
+attribute such as `region` can exclude every Worker that lacks it. Once Hosts
+register, inspect actual capabilities and verify a model request separately.
+A startup check cannot establish current supply or upstream health.
+
 ### Optional Provider affinity
 
 Enable [session affinity](../README.md#session-provider-affinity) on the

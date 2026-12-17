@@ -1,7 +1,9 @@
 package com.xa.mass.shortsse;
 
-import com.xa.mass.workermatching.buckets.TupleBuckets.Dimension;
-import com.xa.mass.workermatching.buckets.TupleBuckets.Source;
+import com.xa.mass.server.project.TargetPoolAdmissionService;
+import com.xa.mass.server.project.TargetPoolAdmissionService.Dimension;
+import com.xa.mass.server.project.TargetPoolAdmissionService.TargetPool;
+import java.util.Optional;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
@@ -10,6 +12,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.web.server.ResponseStatusException;
 import static org.assertj.core.api.Assertions.*;
+import static org.mockito.Mockito.*;
 
 class CodingSessionTest {
     private static final ProviderAffinity.Provider A = new ProviderAffinity.Provider("host-a", "p");
@@ -19,19 +22,55 @@ class CodingSessionTest {
         return ChatResources.declare(id, List.of(new ChatResources.Declaration(id, null, false, null)),
                 32, 64, 60000).models().getFirst();
     }
+
+    private static ChatChannel channel(List<Dimension> dimensions) {
+        var resources = ChatResources.declare("x", List.of(new ChatResources.Declaration("x", null, false, null)),
+                32, 64, 60000);
+        var config = new ChatScenarioConfiguration(resources);
+        var targets = mock(TargetPoolAdmissionService.class);
+        when(targets.targetPoolForFunction("chat-workers", "worker.chat.model"))
+                .thenReturn(Optional.of(new TargetPool("chat-model-target", dimensions)));
+        return config.llmChannel(config.chatProject(), null, targets);
+    }
+
     @Test void onlyTheCompleteWorkerDeclarationEnablesAffinity() {
-        var model = new Dimension("model", Source.WORKER, "chat.models", true, true);
-        var host = new Dimension("host", Source.WORKER, "llm.hostKey", true);
-        var provider = new Dimension("provider", Source.WORKER, "llm.providerId", true);
-        assertThat(ChatScenarioConfiguration.providerAffinity(List.of(model))).isFalse();
-        assertThat(ChatScenarioConfiguration.providerAffinity(List.of(model, provider, host))).isTrue();
+        var model = new Dimension("model", "worker", "chat.models", true, true);
+        var host = new Dimension("host", "worker", "llm.hostKey", true, false);
+        var provider = new Dimension("provider", "worker", "llm.providerId", true, false);
+        var region = new Dimension("region", "worker", "region", true, false);
+        assertThat(channel(List.of(model)).providerAffinity).isFalse();
+        assertThat(channel(List.of(region, model)).providerAffinity).isFalse();
+        assertThat(channel(List.of(provider, region, model, host)).providerAffinity).isTrue();
         for (var dims : List.of(List.of(model, host), List.of(model, provider),
-                List.of(model, host, new Dimension("provider", Source.WORKER, "wrong", true)),
-                List.of(model, host, new Dimension("provider", Source.WORKER, "llm.providerId", false)),
-                List.of(model, host, new Dimension("provider", Source.WORKER, "llm.providerId", true, true)),
-                List.of(model, host, new Dimension("provider", Source.PLATFORM, "llm.providerId", true))))
-            assertThatThrownBy(() -> ChatScenarioConfiguration.providerAffinity(dims))
-                    .isInstanceOf(IllegalArgumentException.class);
+                List.of(model, host, new Dimension("provider", "worker", "wrong", true, false)),
+                List.of(model, host, new Dimension("provider", "worker", "llm.providerId", false, false)),
+                List.of(model, host, new Dimension("provider", "worker", "llm.providerId", true, true)),
+                List.of(model, host, new Dimension("provider", "platform", "llm.providerId", true, false)),
+                List.of(model, provider, new Dimension("host", "worker", "llm.hostKey", true, true)))) {
+            assertThatIllegalArgumentException().isThrownBy(() -> channel(dims))
+                    .withMessageContaining("chat-model-target").withMessageContaining("multi-value=false");
+        }
+    }
+
+    @Test void reportsAnIncorrectPropertyWithoutDumpingArbitraryConfiguration() {
+        assertThatIllegalArgumentException()
+                .isThrownBy(() -> channel(List.of(new Dimension("model", "worker", "chat.model", true, true))))
+                .withMessageContaining("found source=worker property-key=chat.model ");
+        assertThatIllegalArgumentException()
+                .isThrownBy(() -> channel(List.of(new Dimension("model", "worker", "https://private.invalid", true, true))))
+                .withMessageNotContaining("private.invalid");
+    }
+
+    @Test void requiresTheWorkerModelCollectionEvenWithoutAffinity() {
+        for (var dim : List.of(new Dimension("other", "worker", "chat.models", true, true),
+                new Dimension("model", "worker", "chat.model", true, true),
+                new Dimension("model", "platform", "chat.models", true, true),
+                new Dimension("model", "worker", "chat.models", false, true),
+                new Dimension("model", "worker", "chat.models", true, false))) {
+            assertThatIllegalArgumentException().isThrownBy(() -> channel(List.of(dim)))
+                    .withMessageContaining("worker.chat.model").withMessageContaining("chat-workers")
+                    .withMessageContaining("property-key=chat.models").withMessageContaining("multi-value=true");
+        }
     }
 
     private static MockHttpServletRequest session(String id) {
