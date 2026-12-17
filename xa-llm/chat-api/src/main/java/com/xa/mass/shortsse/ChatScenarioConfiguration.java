@@ -3,20 +3,25 @@ package com.xa.mass.shortsse;
 import com.xa.mass.server.project.ProjectDefinition;
 import com.xa.mass.server.user.UserDirectory;
 import com.xa.mass.server.project.ProjectWorkerRequirements;
-import com.xa.mass.server.task.call.TaskRpcCallService;
+import com.xa.mass.server.task.call.TaskRpcStreamConfiguration;
+import com.xa.mass.server.task.call.TaskRpcStreamService;
 import com.xa.mass.server.task.call.TaskRpcPreparationService;
-import com.xa.mass.workerdelivery.adapter.application.VerifiedRouteExtension;
 import com.xa.mass.workermatching.WorkerMatchingCatalog;
 import com.xa.mass.workermatching.buckets.TupleBuckets;
+import java.time.Duration;
 import java.util.List;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.Map;
 import java.util.Set;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Import;
 import tools.jackson.databind.ObjectMapper;
 
 @Configuration(proxyBeanMethods = false)
+@Import(TaskRpcStreamConfiguration.class)
 public class ChatScenarioConfiguration {
     private final ChatResources resources;
     private final InMemoryCallObserver usage;
@@ -38,14 +43,20 @@ public class ChatScenarioConfiguration {
                         resources.models().stream().map(ChatResources.Model::queryFunction).collect(java.util.stream.Collectors.toSet()))));
     }
 
-    @Bean ShortSseSessions chatStreamSessions() { return new ShortSseSessions(resources.maxActiveSessions()); }
-
-    @Bean VerifiedRouteExtension chatStreamRoutes(ShortSseSessions sessions) {
-        return new ShortSseRoutes(sessions, ChatChannel.EVENT);
+    @Bean TaskRpcStreamService.Definition inferenceStream() {
+        return new TaskRpcStreamService.Definition(ChatChannel.EVENT, ChatChannel.GROUP, true,
+                resources.maxActiveSessions(), Duration.ofSeconds(5), null);
     }
 
-    @Bean ShortSseService llmExecution(ShortSseSessions sessions, TaskRpcCallService calls, ObjectMapper mapper) {
-        return new ShortSseService(sessions, calls, mapper);
+    /** The capacity study reads this opt-in log. Production owns no sampling thread. */
+    @Bean AutoCloseable capacityStudy(TaskRpcStreamService streams) {
+        if (!Boolean.getBoolean("xa.llm.measureSessions")) return () -> {};
+        var timer = Executors.newSingleThreadScheduledExecutor(
+                Thread.ofPlatform().daemon().name("llm-capacity-study").factory());
+        var logger = System.getLogger(ChatScenarioConfiguration.class.getName());
+        timer.scheduleWithFixedDelay(() -> logger.log(System.Logger.Level.INFO,
+                "LLM sessions " + streams.sample()), 0, 1, TimeUnit.SECONDS);
+        return timer::shutdownNow;
     }
 
     @Bean ChatChannel llmChannel(@Qualifier("chatProject") ProjectDefinition project,
@@ -73,7 +84,7 @@ public class ChatScenarioConfiguration {
         return new MemberController(directory, mapper);
     }
 
-    @Bean MessagesController messagesController(ChatChannel channel, ShortSseService streams, ObjectMapper mapper) {
+    @Bean MessagesController messagesController(ChatChannel channel, TaskRpcStreamService streams, ObjectMapper mapper) {
         return new MessagesController(channel, streams, mapper, usage == null ? CallObserver.NOOP : usage);
     }
 

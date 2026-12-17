@@ -1,7 +1,9 @@
 package com.xa.mass.shortsse;
 
-import com.xa.mass.workerdelivery.adapter.application.VerifiedRouteExtension;
-import com.xa.mass.server.task.call.TaskRpcCallService;
+import com.xa.mass.server.task.call.TaskRpcStreamConfiguration;
+import com.xa.mass.server.task.call.TaskRpcStreamService;
+import java.time.Duration;
+import org.springframework.context.annotation.Import;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -9,23 +11,19 @@ import tools.jackson.databind.ObjectMapper;
 
 /** Imported exclusively on the short SSE source workload's classpath. */
 @Configuration(proxyBeanMethods = false)
+@Import(TaskRpcStreamConfiguration.class)
 public class ShortSseConfiguration {
-    @Bean
-    ShortSseSessions shortSseSessions() { return new ShortSseSessions(); }
+    static final String EVENT = "extension.worker.sse.proxy";
 
     @Bean
-    VerifiedRouteExtension shortSseRoutes(ExecutionStreamIngress ingress) {
-        return new ShortSseRoutes(ingress);
+    TaskRpcStreamService.Definition proxyStream() {
+        return new TaskRpcStreamService.Definition(EVENT, "short-sse-workers", false, 64,
+                Duration.ofSeconds(10), Duration.ofSeconds(10));
     }
 
     @Bean
-    ShortSseService shortSseService(ShortSseSessions sessions, TaskRpcCallService calls, ObjectMapper mapper) {
-        return new ShortSseService(sessions, calls, mapper);
-    }
-
-    @Bean
-    ShortSseController shortSseController(ShortSseService service, ShortSseSessions sessions,
+    ShortSseController shortSseController(TaskRpcStreamService service,
             ObjectProvider<ShortSseWriteGate> writer, ObjectMapper mapper) {
-        return new ShortSseController(service, sessions, writer.getIfAvailable(() -> (id, seq) -> {}), mapper);
+        return new ShortSseController(service, writer.getIfAvailable(() -> (id, seq) -> {}), mapper);
     }
 }

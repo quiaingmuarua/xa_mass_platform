@@ -15,12 +15,12 @@
 
 | 边界 | 负责的决定与证据 |
 | --- | --- |
-| XA LLM 入口与 HTTP Writer | 解释客户端标识、请求字段和别名，校验输入并保留原生内容块、工具关联与事件顺序。区分 JSON 和 SSE，核验回执、判断业务终态并交付。 |
+| XA LLM 入口与 HTTP Writer | 解释客户端标识、请求字段和别名，校验输入并保留原生内容块、工具关联与事件顺序。区分 JSON 和 SSE，取得平台核验结果后独立判断业务终态并交付。 |
 | XA LLM 资源与选路 | 检查用户和模型准入，用解析后的实际模型表达硬条件，用可选 Provider 偏好表达局部性。资源身份、容量与候选选择不依赖消息角色、工具、缓存字段或 SSE 事件。 |
 | Host 与 Handler | Host 管理部署、Provider 配置和副本。Handler 按实际模型复核能力，发起一次上游 HTTP Call，处理认证、响应及该 Call 的取消。上游协议细节留在此边界。 |
 | XA Mass | Server 关联已授权执行与路由，Matching 处理通用属性和有界候选，Pacer 组织补给与派发，Kernel 精确领取。Transport 交付命令、增量、取消和终态证据，无需解释模型协议。 |
 
-[一次请求的执行路径](README.md#data-path-and-execution)区分平台回执、原生响应和消费者交付。HTTP Writer 核验成功前不得写出成功终态。每个已预约请求向 [Server Result 探测](../server_jvm/README.md#managed-task-call)注册一次，写入通知只加速读取。探测线程仅交接有界结果，不执行解析、网络写入或取消回调。注销等待、消费者退出和 Worker 归还分别核对。
+[一次请求的执行路径](README.md#data-path-and-execution)区分平台回执、原生响应和消费者交付。XA LLM 负责模型资源选择、推理协议、业务输入、业务响应及消费者交付。[Server 流式调用](../server_jvm/README.md#local-streaming-rpc)负责执行提交、连接关联、私有输入移交、增量完整性、回执核验和取消控制。应用只在当前消费线程处理增量，不自行装配 Adapter 路由或注册第二份 Result 等待。平台核验通过且业务响应合法后才可写出成功终态。注销等待、消费者退出和 Worker 归还分别核对。
 
 ## 资源与准入
 

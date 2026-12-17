@@ -1,5 +1,8 @@
 package com.xa.mass.shortsse;
 
+import com.xa.mass.server.task.call.TaskRpcStreamService;
+import com.xa.mass.server.api.v1.contract.task.TaskItemRequest;
+import com.xa.mass.server.error.ServerErrorCode;
 import com.xa.mass.server.error.ServerException;
 import com.xa.mass.server.task.access.TaskCaller;
 import io.swagger.v3.oas.annotations.Operation;
@@ -32,12 +35,12 @@ public final class MessagesController {
     private final MessageInputs inputs;
     private final ProviderAffinity preferences;
     private final ChatChannel channel;
-    private final ShortSseService executions;
+    private final TaskRpcStreamService executions;
     private final ObjectMapper mapper;
 
     private final CallObserver observer;
 
-    MessagesController(ChatChannel channel, ShortSseService executions, ObjectMapper mapper, CallObserver observer) {
+    MessagesController(ChatChannel channel, TaskRpcStreamService executions, ObjectMapper mapper, CallObserver observer) {
         this.observer = observer;
         this.channel = channel;
         this.preferences = new ProviderAffinity(channel.providerAffinity, System::nanoTime);
@@ -123,7 +126,7 @@ public final class MessagesController {
     private void execute(TaskCaller caller, HttpServletRequest request, HttpServletResponse response,
                          MessagesResponse output, MessageObservation call) throws IOException {
         output.observation = call;
-        ShortSseSessions.Session session;
+        TaskRpcStreamService.Execution execution;
         ProviderAffinity.Selection selection;
         boolean stream;
         try (var admission = inputs.new Admission()) {
@@ -174,9 +177,10 @@ public final class MessagesController {
             }
             var input = Map.<String, Object>of("messagesBody", raw, "headers", headers,
                     "beta", "true".equals(request.getParameter("beta")));
-            session = executions.submit(channel.service, ChatChannel.PROJECT, caller.identityKey(), UUID.randomUUID(),
-                    channel.taskId(), ChatChannel.EVENT, selection.model().selector(selection.preferred()),
-                    Map.of(), () -> admission.transfer(input),
+            var item = new TaskItemRequest(UUID.randomUUID().toString(), ChatChannel.EVENT, Map.of(),
+                    null, 5_000L, selection.model().selector(selection.preferred()));
+            execution = executions.submit(channel.service, ChatChannel.PROJECT, caller, UUID.randomUUID(),
+                    channel.taskId(), item, () -> admission.transfer(input),
                     id -> {
                         if (call != null) call.messageId = id;
                         response.setHeader("X-XA-Message-Id", id);
@@ -186,9 +190,9 @@ public final class MessagesController {
             output.reject(error.getStatusCode().value());
             return;
         } catch (ServerException unavailable) {
-            output.reject(503);
+            output.reject(unavailable.errorCode() == ServerErrorCode.STREAM_CAPACITY_EXCEEDED ? 429 : 503);
             return;
         }
-        output.write(session, stream, selection, caller.hasPermission("runtime.view"));
+        output.write(execution, stream, selection, caller.hasPermission("runtime.view"));
     }
 }

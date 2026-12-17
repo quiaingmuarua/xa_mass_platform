@@ -178,7 +178,7 @@ class World:
         seed_path.write_text(json.dumps(seed))
         self.runtime = self.launch([JAVA, "-Xmx384m", "-XX:ActiveProcessorCount=4",
                 "-Dshort.sse.proof.control=" + str(self.root), "-cp", os.environ["SHORT_SSE_SERVER_CP"],
-                "com.xa.mass.shortsse.proof.ProofRuntime", "--spring.config.additional-location=classpath:/short-sse.yaml",
+                "com.xa.mass.server.task.call.ProofRuntime", "--spring.config.additional-location=classpath:/short-sse.yaml",
                 f"--server.port={self.port}", f"--proof.ws={self.ws}", "--xa.mass.redis.scope=" + self.scope,
                 "--xa.mass.redis.url=" + REDIS, "--xa.mass.users.seed=" + seed_path.as_uri()], "runtime")
         def ready():

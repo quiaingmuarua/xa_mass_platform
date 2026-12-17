@@ -1,5 +1,7 @@
 package com.xa.mass.shortsse;
 
+import com.xa.mass.server.task.call.TaskRpcStreamService;
+import java.util.UUID;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -17,47 +19,22 @@ final class ShortSseResponse {
         this.mapper = mapper;
     }
 
-    void write(ShortSseSessions.Session session, HttpServletResponse response) throws IOException {
-        session.writerStarted();
-        try {
-            response.setContentType(MediaType.TEXT_EVENT_STREAM_VALUE);
-            response.setHeader("Cache-Control", "no-store");
-            response.setHeader("X-Accel-Buffering", "no");
-            stream(session, response);
-        } finally {
-            session.writerExited();
-            session.failed("writer_closed");
-        }
-    }
-
-    private void stream(ShortSseSessions.Session session, HttpServletResponse response) throws IOException {
+    void write(UUID callId, TaskRpcStreamService.Execution execution, HttpServletResponse response) throws IOException {
+        response.setContentType(MediaType.TEXT_EVENT_STREAM_VALUE);
+        response.setHeader("Cache-Control", "no-store");
+        response.setHeader("X-Accel-Buffering", "no");
         response.getOutputStream().write(": admitted\n\n".getBytes(StandardCharsets.UTF_8));
         response.flushBuffer();
-        while (true) {
-            try {
-                switch (session.next()) {
-                    case ShortSseSessions.Data data -> {
-                        boolean flushed = false;
-                        try {
-                            writer.beforeData(session.callId, data.seq());
-                            if (session.active()) {
-                                event(response, "data", Map.of("seq", data.seq(), "data", data.data()));
-                                flushed = true;
-                            }
-                        } finally {
-                            session.wrote(data, flushed);
-                        }
-                    }
-                    case null -> {
-                        var complete = session.complete();
-                        if (complete != null) event(response, "complete", complete);
-                        else event(response, "error", Map.of("reason", session.failure()));
-                        return;
-                    }
-                }
-            } catch (InterruptedException cancelled) {
-                session.failed("writer_interrupted");
-            }
+        try {
+            var complete = execution.consume((seq, data) -> {
+                writer.beforeData(callId, seq);
+                event(response, "data", Map.of("seq", seq, "data", data));
+            });
+            event(response, "complete", complete);
+        } catch (TaskRpcStreamService.Failure failure) {
+            event(response, "error", Map.of("reason", failure.reason()));
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
         }
     }
 

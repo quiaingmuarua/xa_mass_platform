@@ -1,5 +1,6 @@
 package com.xa.mass.shortsse;
 
+import com.xa.mass.server.task.call.TaskRpcStreamService;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -15,6 +16,7 @@ final class MessagesResponse {
     private final StringBuilder buffer = new StringBuilder();
     MessageObservation observation;
     private int status;
+    private ProviderAffinity.Provider provider;
     private boolean started, delta, stopped, failed, afterCr;
     private boolean nativeStart, reason;
     private String lastEvent;
@@ -26,24 +28,14 @@ final class MessagesResponse {
         response.setHeader("X-Accel-Buffering", "no");
     }
 
-    void write(ShortSseSessions.Session session, boolean streaming, ProviderAffinity.Selection selection,
+    void write(TaskRpcStreamService.Execution execution, boolean streaming, ProviderAffinity.Selection selection,
                boolean runtimeView) throws IOException {
         String model = selection.model().modelId();
-        ProviderAffinity.Provider provider = null;
-        session.writerStarted();
-        try {
-            boolean first = true;
-            while (true) {
-                var data = session.next();
-                if (first) {
-                    String worker = session.boundWorker();
-                    if (observation != null) observation.workerId = worker;
-                    if (worker != null) response.setHeader("X-XA-Worker-Id", worker);
-                    first = false;
-                }
-                if (data == null) break;
-                if (data.seq() == 1) {
-                    var meta = mapper.readTree(data.data());
+        try (execution) {
+            var verified = execution.consume((seq, data) -> {
+                if (seq == 1) {
+                    worker(execution);
+                    var meta = mapper.readTree(data);
                     if (selection.enabled()) {
                         if (!meta.path("hostKey").isString() || !meta.path("providerId").isString())
                             throw new InvalidResponse();
@@ -68,24 +60,17 @@ final class MessagesResponse {
                 } else if (status != 200) {
                     throw new InvalidResponse();
                 } else if (streaming) {
-                    consume(data.data());
+                    consume(data);
                 } else {
-                    if (buffer.length() + data.data().length() > LIMIT) throw new InvalidResponse();
-                    buffer.append(data.data());
+                    if (buffer.length() + data.length() > LIMIT) throw new InvalidResponse();
+                    buffer.append(data);
                 }
-                // Acknowledge consumption into the bounded HTTP writer. Success is still withheld.
-                session.wrote(data, true);
-            }
-            var verified = session.complete();
-            if (verified == null) {
-                if (observation != null) observation.failure(session.failure());
-                error("deadline".equals(session.failure()) ? 504 : 502);
-                return;
-            }
+            });
+            if (verified.lastSeq() == 0) worker(execution);
             if (observation != null) observation.receiptVerified = true;
             System.getLogger(MessagesResponse.class.getName()).log(System.Logger.Level.INFO,
                     "Messages verified messageId={0} model={1} workerId={2} upstreamStatus={3} bytes={4}",
-                    session.messageId, model, verified.workerId(), status, verified.bytes());
+                    execution.messageId(), model, verified.workerId(), status, verified.bytes());
             if (status != 200) {
                 if (observation != null && status == 0) observation.fail(CallObserver.Outcome.execution_error, "metadata");
                 error(status == 0 ? 502 : status);
@@ -111,20 +96,23 @@ final class MessagesResponse {
                     selection.delivered(provider);
                 }
             }
+        } catch (TaskRpcStreamService.Failure failure) {
+            if (status == 0) worker(execution);
+            if (observation != null) observation.failure(failure.reason());
+            error("deadline".equals(failure.reason()) ? 504 : 502);
         } catch (InterruptedException interrupted) {
-            if (observation != null) {
-                String failure = session.failure();
-                if (failure != null) observation.failure(failure);
-                else observation.fail(CallObserver.Outcome.interrupted, "interrupted");
-            }
+            if (observation != null) observation.fail(CallObserver.Outcome.interrupted, "interrupted");
             Thread.currentThread().interrupt();
         } catch (InvalidResponse | tools.jackson.core.JacksonException malformed) {
             if (observation != null) observation.fail(CallObserver.Outcome.execution_error, "protocol");
             error(502);
-        } finally {
-            session.writerExited();
-            session.failed("writer_closed");
         }
+    }
+
+    private void worker(TaskRpcStreamService.Execution execution) {
+        String worker = execution.boundWorker();
+        if (observation != null) observation.workerId = worker;
+        if (worker != null) response.setHeader("X-XA-Worker-Id", worker);
     }
 
     // Keep forwarding compatible Messages, but never learn a preference from a bare terminal record.

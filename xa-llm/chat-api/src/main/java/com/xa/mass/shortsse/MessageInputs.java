@@ -1,5 +1,6 @@
 package com.xa.mass.shortsse;
 
+import com.xa.mass.server.task.call.TaskRpcStreamService;
 import jakarta.servlet.http.HttpServletRequest;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -71,10 +72,10 @@ final class MessageInputs {
             charge = bytes;
         }
 
-        ExecutionStreamIngress.Input transfer(Map<String, Object> fields) {
+        TaskRpcStreamService.PrivateInput transfer(Map<String, Object> fields) {
             int bytes = charge;
             charge = 0;
-            return new ExecutionStreamIngress.Input(fields, () -> used.addAndGet(-bytes));
+            return new TaskRpcStreamService.PrivateInput(fields, () -> used.addAndGet(-bytes));
         }
 
         @Override public void close() {

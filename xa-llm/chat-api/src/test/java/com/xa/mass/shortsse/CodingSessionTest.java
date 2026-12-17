@@ -4,7 +4,6 @@ import com.xa.mass.workermatching.buckets.TupleBuckets.Dimension;
 import com.xa.mass.workermatching.buckets.TupleBuckets.Source;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.Test;
@@ -128,10 +127,9 @@ class CodingSessionTest {
 
     @Test void pendingBytesAreChargedOnceThroughHandoffOrTermination() throws Exception {
         var inputs = new MessageInputs(16000, 20000);
-        try (var sessions = new ShortSseSessions(); var owner = inputs.new Admission()) {
-            var session = sessions.prepare(UUID.randomUUID(), "owner", "task");
+        try (var owner = inputs.new Admission()) {
             assertThat(owner.read(body(-1, 12000))).hasSize(12000);
-            sessions.register(session, () -> owner.transfer(Map.of()), null);
+            var pending = owner.transfer(Map.of());
             assertThat(inputs.used()).isEqualTo(12000);
             for (int declared : List.of(9000, -1)) {
                 try (var another = inputs.new Admission()) {
@@ -141,8 +139,7 @@ class CodingSessionTest {
                 }
                 assertThat(inputs.used()).isEqualTo(12000);
             }
-            session.failed("deadline");
-            session.writerExited();
+            pending.close();
             assertThat(inputs.used()).isZero();
         }
         for (int declared : List.of(16001, -1, 15999)) {

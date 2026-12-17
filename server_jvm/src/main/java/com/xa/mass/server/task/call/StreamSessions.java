@@ -1,7 +1,17 @@
-package com.xa.mass.shortsse;
+package com.xa.mass.server.task.call;
 
 import com.xa.mass.kernel.delivery.ResultContextCodec;
+import com.xa.mass.server.error.ServerErrorCode;
+import com.xa.mass.server.error.ServerException;
 import com.xa.mass.server.task.call.TaskRpcCallService.Observation;
+import com.xa.mass.server.task.call.TaskRpcStreamService.Completion;
+import com.xa.mass.server.task.call.TaskRpcStreamService.ConsumerAction;
+import com.xa.mass.server.task.call.TaskRpcStreamService.Definition;
+import com.xa.mass.server.task.call.TaskRpcStreamService.Execution;
+import com.xa.mass.server.task.call.TaskRpcStreamService.Failure;
+import com.xa.mass.server.task.call.TaskRpcStreamService.PrivateInput;
+import com.xa.mass.workerdelivery.json.Jsons;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -16,15 +26,16 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.ReentrantLock;
-import org.springframework.http.HttpStatus;
-import org.springframework.web.server.ResponseStatusException;
+import java.util.function.Supplier;
 
 /** Bounded Server stream ingress. No business callbacks, network writes or adapter controls run under its lock. */
-public final class ShortSseSessions implements ExecutionStreamIngress, AutoCloseable {
+final class StreamSessions implements StreamIngress, AutoCloseable {
     static final int MAX_EVENT_BYTES = 32 * 1024;
     static final int MAX_STREAM_BYTES = 64 * 1024;
     static final int MAX_TOTAL_BYTES = 256 * 1024;
+    final Definition definition;
     private final int maxActiveSessions;
+    private boolean closed;
 
     // Capacity and identity are shared. Each stream has exactly one writer.
     private final ReentrantLock lock = new ReentrantLock();
@@ -33,54 +44,35 @@ public final class ShortSseSessions implements ExecutionStreamIngress, AutoClose
     private final java.util.Set<Session> reservations = new java.util.HashSet<>();
     private final ResultContextCodec contexts = new ResultContextCodec();
     private final ScheduledExecutorService timer = Executors.newSingleThreadScheduledExecutor(
-            Thread.ofPlatform().daemon().name("short-sse-deadlines").factory());
+            Thread.ofPlatform().daemon().name("task-stream-deadlines").factory());
     private long queued, peakQueued, peakStream, overflows, bindingsRejected, receiptsObserved;
     private long peakReservedSlots, rejectedSessions, intervalPeak;
 
-    public ShortSseSessions() {
-        this(64);
-    }
-
-    static void validateLimit(int limit) {
-        if (limit < 1 || limit > 4096) throw new IllegalArgumentException("max-active-sessions requires 1..4096");
-    }
-
-    ShortSseSessions(int limit) {
-        validateLimit(limit);
-        maxActiveSessions = limit;
+    StreamSessions(Definition definition) {
+        this.definition = definition;
+        maxActiveSessions = definition.maxActive();
         timer.scheduleWithFixedDelay(this::expire, 25, 25, TimeUnit.MILLISECONDS);
-        if (Boolean.getBoolean("xa.llm.measureSessions")) {
-            var logger = System.getLogger(ShortSseSessions.class.getName());
-            // The isolated scale study consumes cumulative counters outside the session lock.
-            timer.scheduleWithFixedDelay(() -> logger.log(System.Logger.Level.INFO,
-                    "LLM sessions " + sample()), 0, 1, TimeUnit.SECONDS);
-        }
     }
 
-    Session prepare(UUID callId, String owner, String taskId) {
-        return new Session(callId, owner, taskId);
+    Session prepare(UUID callId, String owner, String taskId, String messageId) {
+        return new Session(callId, owner, taskId, messageId);
     }
 
-    void register(Session session) {
-        register(session, null, null);
-    }
-
-    void register(Session session, Map<String, Object> privateInput) {
-        register(session, () -> new Input(privateInput, NOTHING), null);
-    }
-
-    void register(Session session, java.util.function.Supplier<Input> privateInput, Observation observation) {
+    void register(Session session, Supplier<PrivateInput> privateInput, Observation observation) {
+        // Ownership passes exactly once, even if capacity or shutdown races the supplier.
+        PrivateInput input = privateInput == null ? null : java.util.Objects.requireNonNull(privateInput.get());
         lock.lock();
         try {
-            if (calls.containsKey(session.callId)) throw new ResponseStatusException(HttpStatus.CONFLICT);
+            if (closed) throw new ServerException(ServerErrorCode.TASK_DATA_UNAVAILABLE, "stream.register", null, null);
+            if (calls.containsKey(session.callId))
+                throw new ServerException(ServerErrorCode.STREAM_CALL_CONFLICT, "stream.register", null, null);
             if (reservations.size() >= maxActiveSessions) {
                 rejectedSessions++;
-                throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS);
+                throw new ServerException(ServerErrorCode.STREAM_CAPACITY_EXCEEDED, "stream.register", null, null);
             }
             session.observation = observation;
-            session.privateInput = privateInput == null ? null : privateInput.get();
-            session.messages = privateInput != null;
-            if (session.messages) session.deadline = session.started + TimeUnit.SECONDS.toNanos(5);
+            session.privateInput = input;
+            input = null;
             reservations.add(session);
             peakReservedSlots = Math.max(peakReservedSlots, reservations.size());
             intervalPeak = Math.max(intervalPeak, reservations.size());
@@ -88,18 +80,23 @@ public final class ShortSseSessions implements ExecutionStreamIngress, AutoClose
             tokens.put(session.token, session);
         } finally {
             lock.unlock();
+            if (input != null) input.close();
         }
     }
 
     @Override
     public Binding bind(String streamId, String workerId, String forward,
             long executeBeforeMillis, Control control) {
+        // Decode once outside the shared lock. No lease is inspected or reconstructed here.
+        var context = contexts.decodeForRouting(forward).orElse(null);
         lock.lock();
         try {
             Session session = tokens.get(streamId);
             long remainingMillis = executeBeforeMillis - System.currentTimeMillis();
             if (session == null || session.control != null || remainingMillis <= 0 || session.expired()
-                    || !contexts.matchesExecution(forward, session.taskId, session.messageId, workerId)) {
+                    || context == null || !context.taskId().equals(session.taskId)
+                    || !context.messageId().equals(session.messageId) || !context.workerId().equals(workerId)
+                    || !context.workerGroupId().equals(definition.group()) || !definition.event().equals(context.messageEventName())) {
                 bindingsRejected++;
                 return null;
             }
@@ -107,7 +104,8 @@ public final class ShortSseSessions implements ExecutionStreamIngress, AutoClose
             session.control = control;
             session.workerId = workerId;
             long executionDeadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(remainingMillis);
-            session.deadline = session.messages ? executionDeadline : Math.min(session.deadline, executionDeadline);
+            session.deadline = definition.overallLimit() == null ? executionDeadline
+                    : Math.min(session.started + definition.overallLimit().toNanos(), executionDeadline);
             return session;
         } finally {
             lock.unlock();
@@ -120,7 +118,7 @@ public final class ShortSseSessions implements ExecutionStreamIngress, AutoClose
         try {
             session = calls.get(callId);
             if (session == null) return;
-            if (!session.owner.equals(owner)) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+            if (!session.owner.equals(owner)) throw new ServerException(ServerErrorCode.TASK_ACCESS_DENIED, "stream.cancel", null, null);
         } finally {
             lock.unlock();
         }
@@ -142,7 +140,7 @@ public final class ShortSseSessions implements ExecutionStreamIngress, AutoClose
         }
     }
 
-    private Map<String, Long> sample() {
+    Map<String, Long> sample() {
         lock.lock();
         try {
             var counters = new HashMap<>(snapshot());
@@ -172,31 +170,47 @@ public final class ShortSseSessions implements ExecutionStreamIngress, AutoClose
         timer.shutdownNow();
         ArrayList<Session> active;
         lock.lock();
-        try { active = new ArrayList<>(calls.values()); }
+        try { closed = true; active = new ArrayList<>(reservations); }
         finally { lock.unlock(); }
-        active.forEach(session -> session.failed("shutdown"));
+        active.forEach(session -> { session.failed("shutdown"); session.close(); });
     }
 
     record Data(long seq, String data, int charge) {}
-    record Receipt(String streamId, long lastSeq, long bytes, String sha256) {}
-    record Completion(long lastSeq, long bytes, String sha256, String workerId) {}
+    record Receipt(String streamId, long lastSeq, long bytes, String sha256) {
+        static Receipt parse(String raw) {
+            if (raw.length() > 512) return null;
+            try {
+                var fields = Jsons.parseObject(raw);
+                // A canonical round trip also excludes duplicate fields, escapes and trailing content.
+                if (fields.size() == 4 && fields.get("streamId") instanceof String id
+                        && fields.get("lastSeq") instanceof Long seq && seq >= 0
+                        && fields.get("bytes") instanceof Long size && size >= 0
+                        && fields.get("sha256") instanceof String sha && sha.matches("[0-9a-f]{64}")
+                        && raw.equals(Jsons.toJson(fields))) return new Receipt(id, seq, size, sha);
+            } catch (IllegalArgumentException malformed) {
+                return null;
+            }
+            return null;
+        }
+    }
+
     private static final Runnable NOTHING = () -> {};
 
-    final class Session implements Binding {
+    final class Session implements Binding, Execution {
         final UUID callId;
         final String owner;
         final String taskId;
-        final String messageId = UUID.randomUUID().toString();
+        final String messageId;
         final String token = UUID.randomUUID().toString();
         private final Condition readable = lock.newCondition();
         private final ArrayDeque<Data> pending = new ArrayDeque<>();
         private final MessageDigest digest;
         private final long started = System.nanoTime();
-        private long deadline = started + TimeUnit.SECONDS.toNanos(10);
+        private long deadline = started + definition.bindingWait().toNanos();
         private long sequence, bytes, charge, writing, written;
         private Control control;
         private String workerId, failure;
-        private boolean messages, finished, interruptedWrite;
+        private boolean consumed, releasing, finished, interruptedWrite;
         private Receipt receipt;
         private Observation observation;
         private Runnable pendingResult;
@@ -205,19 +219,19 @@ public final class ShortSseSessions implements ExecutionStreamIngress, AutoClose
         @Override public boolean sealReceipt(long lastSeq, long size, String sha256) {
             lock.lock();
             try {
-                if (finished || sealedDigest != null || lastSeq != sequence || size != bytes) return false;
+                if (finished || expired() || sealedDigest != null || lastSeq != sequence || size != bytes) return false;
                 sealedDigest = HexFormat.of().formatHex(digest.digest());
                 return sealedDigest.equals(sha256);
             } finally {
                 lock.unlock();
             }
         }
-        private Input privateInput;
+        private PrivateInput privateInput;
 
-        @Override public Input takePrivateInput() {
+        @Override public PrivateInput takePrivateInput() {
             lock.lock();
             try {
-                if (finished || control == null) return null;
+                if (finished || expired() || control == null) return null;
                 var input = privateInput;
                 privateInput = null;
                 return input;
@@ -227,7 +241,8 @@ public final class ShortSseSessions implements ExecutionStreamIngress, AutoClose
         }
         private Thread writer;
 
-        Session(UUID callId, String owner, String taskId) {
+        Session(UUID callId, String owner, String taskId, String messageId) {
+            this.messageId = messageId;
             this.callId = callId;
             this.owner = owner;
             this.taskId = taskId;
@@ -240,7 +255,9 @@ public final class ShortSseSessions implements ExecutionStreamIngress, AutoClose
 
         boolean expired() { return System.nanoTime() - deadline >= 0; }
 
-        String boundWorker() {
+        @Override public String messageId() { return messageId; }
+
+        @Override public String boundWorker() {
             lock.lock();
             try { return workerId; }
             finally { lock.unlock(); }
@@ -248,13 +265,13 @@ public final class ShortSseSessions implements ExecutionStreamIngress, AutoClose
 
         @Override
         public void data(long seq, String data) {
+            byte[] encoded = data.length() <= MAX_EVENT_BYTES ? data.getBytes(StandardCharsets.UTF_8) : null;
+            int size = encoded == null ? MAX_EVENT_BYTES + 1 : encoded.length;
+            int cost = size + 64; // An empty event still consumes a queue entry.
             Runnable cleanup = NOTHING;
             lock.lock();
             try {
                 if (finished) return;
-                byte[] encoded = data.length() <= MAX_EVENT_BYTES ? data.getBytes(StandardCharsets.UTF_8) : null;
-                int size = encoded == null ? MAX_EVENT_BYTES + 1 : encoded.length;
-                int cost = size + 64; // An empty event still consumes a queue entry.
                 if (expired()) cleanup = finishLocked("deadline");
                 else if (sealedDigest != null || seq != sequence + 1 || (receipt != null && seq > receipt.lastSeq())) {
                     cleanup = finishLocked("sequence");
@@ -285,7 +302,8 @@ public final class ShortSseSessions implements ExecutionStreamIngress, AutoClose
             try {
                 if (finished) return;
                 receiptsObserved++;
-                if (control == null || receipt != null || result == null || !token.equals(result.streamId())
+                if (control == null || receipt != null || definition.privateDelivery() && sealedDigest == null
+                        || result == null || !token.equals(result.streamId())
                         || result.lastSeq() < sequence || result.bytes() < bytes
                         || result.sha256() == null || !result.sha256().matches("[0-9a-f]{64}")) {
                     cleanup = finishLocked("receipt");
@@ -310,7 +328,7 @@ public final class ShortSseSessions implements ExecutionStreamIngress, AutoClose
             }
         }
 
-        /** Counts the frame as pending until the HTTP write has actually flushed. */
+        /** The current frame stays charged until the callback returns or unwinds. */
         Data next() throws InterruptedException {
             while (true) {
                 Runnable deliver;
@@ -333,16 +351,16 @@ public final class ShortSseSessions implements ExecutionStreamIngress, AutoClose
             }
         }
 
-        void wrote(Data delivered, boolean flushed) {
+        void wrote(Data delivered, boolean accepted) {
             lock.lock();
             try {
                 releaseWriteLocked();
                 if (interruptedWrite) {
-                    // Clear the cancellation signal for this write before flushing diagnostics and the terminal.
+                    // Clear our cancellation signal before the caller handles the failure.
                     Thread.interrupted();
                     interruptedWrite = false;
                 }
-                if (flushed && !finished) written = delivered.seq();
+                if (accepted && !finished) written = delivered.seq();
             } finally {
                 lock.unlock();
             }
@@ -356,7 +374,7 @@ public final class ShortSseSessions implements ExecutionStreamIngress, AutoClose
 
         private boolean allWritten() { return receipt != null && written == receipt.lastSeq(); }
 
-        /** Called by the single writer only, after all data writes completed. */
+        /** Called by the single consumer only, after all fragments were accepted. */
         Completion complete() {
             Runnable cleanup;
             Completion outcome = null;
@@ -364,10 +382,11 @@ public final class ShortSseSessions implements ExecutionStreamIngress, AutoClose
             try {
                 if (finished || !allWritten()) return null;
                 String sha = sealedDigest != null ? sealedDigest : HexFormat.of().formatHex(digest.digest());
-                if (bytes == receipt.bytes() && sha.equals(receipt.sha256()) && !expired()) {
+                boolean late = expired();
+                if (bytes == receipt.bytes() && sha.equals(receipt.sha256()) && !late) {
                     outcome = new Completion(written, bytes, sha, workerId);
                 }
-                cleanup = finishLocked(outcome == null ? "receipt" : null);
+                cleanup = finishLocked(late ? "deadline" : outcome == null ? "receipt" : null);
             } finally {
                 lock.unlock();
             }
@@ -387,18 +406,55 @@ public final class ShortSseSessions implements ExecutionStreamIngress, AutoClose
             finally { lock.unlock(); }
         }
 
-        void writerStarted() {
-            lock.lock();
-            try { writer = Thread.currentThread(); }
-            finally { lock.unlock(); }
-        }
-
-        void writerExited() {
+        @Override public Completion consume(ConsumerAction action) throws IOException, InterruptedException {
             lock.lock();
             try {
-                releaseWriteLocked();
-                writer = null;
-                reservations.remove(this);
+                if (consumed || releasing) throw new IllegalStateException("Execution is closed or already consumed");
+                consumed = true;
+                writer = Thread.currentThread();
+            } finally {
+                lock.unlock();
+            }
+            try {
+                Data frame;
+                while ((frame = next()) != null) {
+                    boolean accepted = false;
+                    try {
+                        if (active()) {
+                            action.accept(frame.seq(), frame.data());
+                            accepted = true;
+                        }
+                    } finally {
+                        wrote(frame, accepted);
+                    }
+                }
+                var verified = complete();
+                if (verified == null) throw new Failure(failure());
+                return verified;
+            } catch (InterruptedException interrupted) {
+                String reason = failure();
+                if (reason != null) throw new Failure(reason);
+                throw interrupted;
+            } finally {
+                failed("consumer_closed");
+                lock.lock();
+                try {
+                    writer = null;
+                    if (releasing) reservations.remove(this);
+                } finally {
+                    lock.unlock();
+                }
+            }
+        }
+
+        @Override public void cancel() { failed("cancelled"); }
+
+        @Override public void close() {
+            cancel();
+            lock.lock();
+            try {
+                releasing = true;
+                if (writer == null) reservations.remove(this);
             } finally {
                 lock.unlock();
             }
@@ -419,7 +475,7 @@ public final class ShortSseSessions implements ExecutionStreamIngress, AutoClose
             failure = reason;
             calls.remove(callId, this);
             tokens.remove(token, this);
-            if (privateInput != null) privateInput.close();
+            PrivateInput unclaimed = privateInput;
             privateInput = null;
             pendingResult = null;
             pending.clear();
@@ -433,7 +489,8 @@ public final class ShortSseSessions implements ExecutionStreamIngress, AutoClose
             observation = null;
             return () -> {
                 if (registration != null) registration.close();
-                // The servlet executor may reuse a writer thread once the response returns.
+                if (unclaimed != null) unclaimed.close();
+                // An executor may reuse the thread once the callback unwinds.
                 lock.lock();
                 try {
                     if (reason != null && writing != 0 && writer != null && writer != Thread.currentThread()) {

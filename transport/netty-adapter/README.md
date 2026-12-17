@@ -140,8 +140,8 @@ physical-Server policy, not Worker execution threads or per-Worker resources.
 
 ## Connection Protocol
 
-[Chat](../../xa-llm/README.md) and the source-only short SSE workload
-install a local `VerifiedRouteExtension` on their WebSocket Adapter. Each verified
+[Server streaming RPC](../../server_jvm/README.md#local-streaming-rpc)
+installs a local `VerifiedRouteExtension` on the WebSocket Adapter. Each verified
 physical connection has its own route handle. The existing Server verification
 supplies the Group from the registered Worker descriptor for that connection.
 The handle checks current ownership before writing a Command, and disconnect
@@ -156,11 +156,11 @@ Detaching a live consumer does not erase this correlation. A late control
 cannot target the next execution. Expired state is discarded on access and
 each replacement connection gets a fresh handle. Ordinary pass-through
 Commands, Direct Calls and later Item observations do not claim this slot.
-Chat rejects unexpected TASK or SERVER result payloads from its dedicated Group
-even when their execution context is missing. Properties and connection control
-retain their existing admission path. Stream framing, buffers and admission
-belong to the enabled Scenario. The standard Runtime installs no extension and takes the ordinary
-Command and Report paths below.
+For private delivery Server rejects unexpected TASK or SERVER payloads from
+the dedicated Group even when execution context is missing. Properties and
+connection control retain their existing admission path. Server owns stream
+buffers, framing and receipt checks. Assemblies without streaming take the
+ordinary Command and Report paths below.
 
 WebSocket uses:
 

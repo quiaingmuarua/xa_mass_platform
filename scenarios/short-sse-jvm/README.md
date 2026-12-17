@@ -9,9 +9,22 @@ launcher live outside the production Boot and SDK distributions.
 The Worker uses [JavaWorker.createStreaming](../../transport/java-worker/README.md#streaming-worker)
 for execution, cancellation and receipts. The fixture supplies HTTP and the
 literal SSE decoder. Its Worker source set admits only those two source files.
-The boundary task rejects the XA LLM Host and its custom WebSocket implementation
-on the Worker runtime classpath. The process writes the prepared ID and the
-caller checks the Runtime scheduling state before sending a request.
+The boundary task rejects XA LLM on the Server compile, application and proof
+classpaths and its Host on the Worker classpath. The process writes the prepared
+ID and the caller checks Runtime scheduling state before sending a request.
+
+## Java consumption example
+
+[ShortSseConfiguration](src/main/java/com/xa/mass/shortsse/ShortSseConfiguration.java)
+imports the [Server streaming contract](../../server_jvm/README.md#local-streaming-rpc)
+for one ordinary event on `short-sse-workers`.
+[ShortSseController](src/main/java/com/xa/mass/shortsse/ShortSseController.java)
+submits a fresh Item on the prepared Task with a five-second TTL.
+[ShortSseResponse](src/main/java/com/xa/mass/shortsse/ShortSseResponse.java)
+flushes one event per synchronous callback and writes the final event only
+after `consume` verifies the Result. The controller holds the execution open
+through that write. Only the source test assembly intercepts bound data or
+terminal Reports to inject faults.
 
 ## Call and execution
 
@@ -27,9 +40,9 @@ caller checks the Runtime scheduling state before sending a request.
 3. The Server checks raw Task ownership and selector admission. Before
    scheduling the Item it registers one bounded, in-memory session with a
    private stream ID. At physical delivery, the Adapter binds the first
-   eligible Command, its opaque forward and the verified connection to this
-   session. Kernel matches the Command context to the registered Task, Item
-   and Worker, returning only the identity match. Another dispatch attempt or a replacement connection cannot take
+   eligible Command to the verified connection. Server checks its original
+   forward through the Kernel routing codec against the registered Task, Item,
+   Worker, Group and event. Another dispatch attempt or a replacement connection cannot take
    it over. A caller facing uncertain submission retains the original message
    ID for reconciliation.
 4. The Worker sends one data report per complete UTF-8 SSE event while its

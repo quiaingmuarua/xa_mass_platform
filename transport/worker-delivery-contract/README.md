@@ -235,7 +235,9 @@ Correlation requires the original verified connection, the opaque nonempty
 Data is transient. A zero-fragment result has sequence and byte count zero
 and the SHA-256 of empty input. Ordinary TASK evidence and finality still
 follow their existing path. Connection replacement never transfers an
-execution. The application decides how to expose verified data to its caller.
+execution. [Local Server consumers](../../server_jvm/README.md#local-streaming-rpc)
+handle ordered fragments before final receipt verification. The application
+withholds its own success terminal until verification and business checks pass.
 
 Cancel requests an early return. It revokes further output immediately. For an
 admitted execution the Worker attempts its ordinary terminal Report only when
