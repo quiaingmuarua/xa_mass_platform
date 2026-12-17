@@ -4,6 +4,8 @@ This module owns Runtime and Scenario Preview ZIP delivery, frontend and
 documentation-site builds, diagnostic dictionaries, Preview process assembly
 and archive verification.
 
+The [4.25 release contract](RELEASE-4.25.md) covers model discovery, explicit
+aliases and upgrading a 4.24 Runtime while retaining external Hosts.
 The [4.22 release contract](RELEASE-4.22.md) covers Messages and standalone Worker Hosts.
 The [4.18 release contract](RELEASE-4.18.md) describes the existing co-located workload.
 The current Preview also produces a standalone [Chat Host candidate](../../xa-llm/acceptance/README.md#standalone-candidate)
