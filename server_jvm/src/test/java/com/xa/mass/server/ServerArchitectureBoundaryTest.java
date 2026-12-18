@@ -412,9 +412,7 @@ class ServerArchitectureBoundaryTest {
                 .contains("WorkerSchedulingService")
                 .contains("WorkerNetworkObservationService")
                 .contains("DirectCallService")
-                .contains(
-                        "platform.adapter.worker-connections.snapshot"
-                )
+                .contains("AdapterServiceability.CONNECTION_SNAPSHOT_EVENT")
                 .doesNotContain(".worker.redis")
                 .doesNotContain(".task.redis")
                 .doesNotContain("RedisWorkerResourceCatalog")

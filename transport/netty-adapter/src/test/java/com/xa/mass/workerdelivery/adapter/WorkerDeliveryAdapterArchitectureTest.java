@@ -60,6 +60,7 @@ class WorkerDeliveryAdapterArchitectureTest {
         String remote = readSources(REMOTE);
 
         assertThat(application)
+                .doesNotContain("io.netty.", "java.util.concurrent.Executor", "java.net.Socket")
                 .doesNotContain("adapter.netty")
                 .doesNotContain("ServerBootstrap")
                 .doesNotContain("ScheduledExecutorService");

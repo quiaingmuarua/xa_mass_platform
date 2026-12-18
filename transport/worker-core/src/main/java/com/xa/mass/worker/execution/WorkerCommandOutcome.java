@@ -1,6 +1,12 @@
 package com.xa.mass.worker.execution;
 
+import static com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.DeliveryEndpoint.WORKER;
+import static com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.WORKER_COMMAND_FAILED;
+import static com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.WORKER_COMMAND_SUCCEEDED;
+
 import com.xa.mass.worker.error.WorkerErrorCode;
+import com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.DeliveryCommand;
+import com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.DeliveryReport;
 import java.util.Objects;
 
 public final class WorkerCommandOutcome {
@@ -35,6 +41,12 @@ public final class WorkerCommandOutcome {
 
     public String diagnosticCode() {
         return errorCode == null ? "" : Integer.toString(errorCode.code());
+    }
+
+    /** Return to the original sender with the Command's opaque correlation intact. */
+    public DeliveryReport toReport(String workerId, DeliveryCommand command) {
+        return DeliveryReport.fromCommand(command, WORKER, workerId,
+                isSuccess() ? WORKER_COMMAND_SUCCEEDED : WORKER_COMMAND_FAILED, diagnosticCode(), payload);
     }
 
     public String payload() {

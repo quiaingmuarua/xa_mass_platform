@@ -20,6 +20,7 @@ import com.xa.mass.server.delivery.directcall.DirectCallService;
 import com.xa.mass.server.error.ServerErrorCode;
 import com.xa.mass.server.error.ServerException;
 import com.xa.mass.server.worker.scheduling.WorkerSchedulingService;
+import com.xa.mass.workerdelivery.adapter.application.AdapterServiceability;
 import com.xa.mass.workerdelivery.json.Jsons;
 import com.xa.mass.workerdelivery.protocol.WorkerDeliveryCodec;
 import com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol;
@@ -45,11 +46,9 @@ public final class WorkerDeliveryService {
     public static final int MAX_ADAPTER_RESULT_BATCH_SIZE = 100;
 
     private static final String OPAQUE_COMMAND_ENTRY_PREFIX = "entry:";
-    private static final String SERVICEABILITY_EVENT = "platform.adapter.worker-connections.snapshot";
     private static final int MAX_PROPERTIES_REPORT_BYTES = 1_000_000;
     private static final WorkerDeliveryCodec CODEC = new WorkerDeliveryCodec();
     private static final String SERVICEABILITY_FORWARD_PREFIX = "worker-serviceability:v1:";
-    private static final int SERVICEABILITY_PROBE_LIMIT = 100;
     private static final long SERVICEABILITY_COMMAND_VALIDITY_MILLIS = 5_000L;
     private static final System.Logger LOGGER = System.getLogger(WorkerDeliveryService.class.getName());
 
@@ -136,7 +135,7 @@ public final class WorkerDeliveryService {
     private DeliveryCommand consumeServiceabilityCommand(String endpointManagerId) {
         List<String> workerIds;
         try {
-            workerIds = serviceability.consumeProbeRequests(endpointManagerId, SERVICEABILITY_PROBE_LIMIT);
+            workerIds = serviceability.consumeProbeRequests(endpointManagerId, AdapterServiceability.MAX_WORKER_IDS);
         } catch (RuntimeException error) {
             logLowerPriorityFailure("workerDelivery.consumeServiceabilityCommand", endpointManagerId, error,
                     "Continuing without a Serviceability Command");
@@ -149,7 +148,7 @@ public final class WorkerDeliveryService {
         return DeliveryCommand.create(
                 DeliveryEndpoint.KERNEL,
                 DeliveryEndpoint.ADAPTER,
-                SERVICEABILITY_EVENT,
+                AdapterServiceability.CONNECTION_SNAPSHOT_EVENT,
                 Math.addExact(checkStartedAtMillis, SERVICEABILITY_COMMAND_VALIDITY_MILLIS),
                 Jsons.toJson(Map.of("workerIds", workerIds)),
                 SERVICEABILITY_FORWARD_PREFIX + checkStartedAtMillis

@@ -566,7 +566,13 @@ class TextMessageWorkerTransportTest {
         assertEquals("original-forward", observed.forward());
         assertEquals(WORKER_ID, observed.sourceId());
         assertEquals("reply", CODEC.decodeTaskOutcomeObservation(observed.payload()).opaqueResultPayload());
+        int beforeInvalid = client.sent.size();
+        assertFalse(original.report(5, 1003, null));
+        assertFalse(original.report(10, 1003, null));
+        assertFalse(original.report(9, 0, null));
+        assertFalse(original.report(9, 1003, "  "));
         assertFalse(original.report(9, 1003, "x".repeat(1_000_000)));
+        assertEquals(beforeInvalid, client.sent.size());
         client.message(CODEC.encodeDeliveryCommand(DeliveryCommand.create(DeliveryEndpoint.SERVER,
                 DeliveryEndpoint.WORKER, definition.eventName(), Long.MAX_VALUE, "input", "direct-forward")));
         assertFalse(retained.get().report(9, 1004, "direct"));

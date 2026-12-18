@@ -9,6 +9,7 @@ import com.xa.mass.server.delivery.directcall.DirectCallService.AdapterCallHandl
 import com.xa.mass.server.delivery.directcall.DirectCallService.AdapterCallOutcome;
 import com.xa.mass.server.error.ServerErrorCode;
 import com.xa.mass.server.error.ServerException;
+import com.xa.mass.workerdelivery.adapter.application.AdapterServiceability;
 import com.xa.mass.workerdelivery.json.Jsons;
 import java.time.Instant;
 import java.util.LinkedHashMap;
@@ -24,8 +25,6 @@ public final class WorkerNetworkObservationService {
 
     private static final String OPERATION =
             "runtimeView.observeWorkerNetwork";
-    private static final String CONNECTION_SNAPSHOT_EVENT =
-            "platform.adapter.worker-connections.snapshot";
     private final DirectCallService directCalls;
 
     public WorkerNetworkObservationService(DirectCallService directCalls) {
@@ -37,10 +36,15 @@ public final class WorkerNetworkObservationService {
 
     public DeferredResult<WorkerNetworkObserveResponse> observe(
             String endpointManagerId,
-            List<String> workerIds,
+            List<String> requestedIds,
             String requestId
     ) {
-        requireWorkerIds(workerIds);
+        List<String> workerIds;
+        try {
+            workerIds = AdapterServiceability.requireWorkerIds(requestedIds);
+        } catch (AdapterServiceability.InvalidPayload invalid) {
+            throw new ServerException(ServerErrorCode.MALFORMED_REQUEST, OPERATION, null, invalid);
+        }
         if (WorkerEndpointDirectory.BUILT_IN.equals(endpointManagerId)) {
             var states = new LinkedHashMap<String, String>();
             workerIds.forEach(id -> states.put(id, "unknown"));
@@ -52,7 +56,7 @@ public final class WorkerNetworkObservationService {
         try {
             call = directCalls.beginAdapterCall(
                     endpointManagerId,
-                    CONNECTION_SNAPSHOT_EVENT,
+                    AdapterServiceability.CONNECTION_SNAPSHOT_EVENT,
                     Jsons.toJson(Map.of("workerIds", workerIds)),
                     null
             );
@@ -150,24 +154,6 @@ public final class WorkerNetworkObservationService {
                     "Adapter Network state is unknown"
             );
         };
-    }
-
-    private static void requireWorkerIds(List<String> workerIds) {
-        if (workerIds == null
-                || workerIds.isEmpty()
-                || workerIds.size() > 100
-                || new LinkedHashSet<>(workerIds).size()
-                != workerIds.size()
-                || workerIds.stream().anyMatch(
-                        value -> value == null || value.isBlank()
-                )) {
-            throw new ServerException(
-                    ServerErrorCode.MALFORMED_REQUEST,
-                    OPERATION,
-                    null,
-                    null
-            );
-        }
     }
 
 }

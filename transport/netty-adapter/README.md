@@ -22,6 +22,12 @@ batch HTTP client. A verified streaming route binds to one physical connection
 here and one installed Handler binding on the in-process path. Neither may
 transfer an active execution to a replacement route.
 
+[AdapterServiceability](src/main/java/com/xa/mass/workerdelivery/adapter/application/AdapterServiceability.java)
+checks the Worker ID list, encodes route snapshots and constructs transition
+and expiry evidence for both Adapters. The Netty registry supplies its actual
+channel observations. The static Netty management map retains its own close
+and Properties operations. Only the connection snapshot accepts a KERNEL caller.
+
 ## Instance Boundary
 
 Server creates one process-scoped `NettyWorkerDeliveryAdapterFactory` from

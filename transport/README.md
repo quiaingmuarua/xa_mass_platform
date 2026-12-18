@@ -16,6 +16,7 @@ platform-state changes remain with their respective platform owners.
   -> Worker Delivery DTOs, Jsons, strict codecs
 
 :transport:netty-adapter
+  -> adapter.application shared route evidence, Probe checks and verified streaming routes
   -> stable WebSocket and Socket Adapter facades
   -> aggregate lifecycle over fixed Command and Report Dispatchers
   -> Command retry queue; four Report destination queues under one Report owner
@@ -28,7 +29,7 @@ platform-state changes remain with their respective platform owners.
   -> ordinary Task and streaming execution with the same Worker Core
 
 :transport:worker-core
-  -> Java 11 Worker execution mechanism
+  -> Java 11 Worker execution mechanism and common execution/observation reports
   -> WorkerPreparation + owner-local two-state WorkerRunController
   -> one Preparation per accepted start on an injected Control Executor
   -> synchronous WorkerCommandExecutor and TextMessageClient ports
@@ -54,7 +55,14 @@ physical connection, and Worker Dispatcher. Server owns Direct Call admission
 and correlation; the delivery owner supplies the shared Worker mailbox.
 Transport does not introduce a Direct mode field, score check, or second queue
 owner.
-Adapter management events come from one immutable `platform.adapter.*`
+Keep evidence for the same fact in one place. Adapter Application owns route
+and delivery evidence. Worker Core owns ordinary Handler replies and later
+Item observations. Each implementation controls its physical delivery,
+backpressure, lifetime and the point at which it can confirm an observation.
+Use actual reuse, dependency boundaries, runtime cost and maintenance cost
+when deciding whether shared code warrants a separate module.
+
+Netty Adapter management events come from one immutable `platform.adapter.*`
 Handler map. Java and Android Workers prepend finite `platform.worker.*`
 Definitions before Host `extension.worker.*` Definitions. Event Names describe
 capability ownership, while Command `src` remains invocation evidence. Neither

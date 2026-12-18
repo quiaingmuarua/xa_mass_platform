@@ -64,9 +64,17 @@ opaque correlation; Server admission and Kernel mechanisms own processing.
 KERNEL connection snapshot results use `platform.adapter.command.succeeded`
 with `worker-serviceability:v1:<checkStartedAtMillis>` and the existing
 `stateByWorkerId` payload. Only that exact event/correlation/schema combination
-is interpreted as a snapshot; failure is not an availability observation.
+is interpreted as a snapshot. Both Adapters reject malformed Worker ID lists
+with `platform.adapter.command.failed` and diagnostic `23004`. A lookup
+failure uses `23006`. The reply retains the original forward and carries
+`null` without any Worker states. Neither failure changes availability.
 
-No active Route or a temporarily non-writable Channel keeps Command
+The Redis mailbox and Server filter Commands already expired during acquisition.
+Only an Adapter that received a TASK and can confirm it remained undelivered
+through its deadline emits the two expiry reports. A Worker-side execution
+deadline after handoff stays with Worker execution and lease recovery.
+
+On Netty, no active Route or a temporarily non-writable Channel keeps Command
 `RETRY_LATER` internal and produces no failure Report. An `UNKNOWN` physical
 write cannot assert non-delivery. Direct Call expiry, queue exhaustion and
 shutdown retain timeout/best-effort drop semantics. Only expired TASK delivery

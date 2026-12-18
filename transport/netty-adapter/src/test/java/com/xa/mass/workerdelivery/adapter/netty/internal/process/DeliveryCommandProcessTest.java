@@ -112,6 +112,24 @@ class DeliveryCommandProcessTest {
     }
 
     @Test
+    void aFullReportLaneDoesNotSuppressTheOtherOrRequeueTheCommand() {
+        for (var full : List.of(TASK, KERNEL)) {
+            var dispatcher = acceptingReportDispatcher();
+            var offered = new ArrayList<DeliveryReport>();
+            doAnswer(invocation -> {
+                DeliveryReport report = invocation.getArgument(0);
+                offered.add(report);
+                return report.dst() == full ? DeliveryReportDispatcher.DispatchStatus.FULL
+                        : DeliveryReportDispatcher.DispatchStatus.ACCEPTED;
+            }).when(dispatcher).tryDispatch(any(DeliveryReport.class));
+            var process = process(mock(WorkerConnectionMechanism.class), dispatcher);
+            var result = process.process(List.of(new DeliveryCommandItem("worker-1", taskCommand(1_000))));
+            assertThat(result).isEqualTo(BatchProcessResult.completed());
+            assertThat(offered).extracting(DeliveryReport::dst).containsExactlyInAnyOrder(TASK, KERNEL);
+        }
+    }
+
+    @Test
     void adapterCommandUsesDispatcherAndOffersItsResult() {
         WorkerConnectionMechanism connection = mock(
                 WorkerConnectionMechanism.class

@@ -2,14 +2,11 @@ package com.xa.mass.worker.runtime;
 
 import static com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.WORKER_CONNECTION_CLOSE_EVENT_CODE;
 import static com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.WORKER_CONNECTION_IDENTIFY_EVENT_CODE;
-import static com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.WORKER_COMMAND_SUCCEEDED;
 import static com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.WORKER_STREAM_TRACE;
-import static com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.WORKER_COMMAND_FAILED;
 import static com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.WORKER_PROPERTIES_UPDATED;
 import static com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.WORKER_PROPERTIES_REPLACED;
 import static com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.DeliveryEndpoint.ADAPTER;
 import static com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.DeliveryEndpoint.WORKER;
-import static com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.WORKER_TASK_OUTCOME_OBSERVED;
 import static com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.DeliveryEndpoint.TASK;
 
 import com.xa.mass.transport.client.TextMessageClient;
@@ -17,7 +14,7 @@ import com.xa.mass.worker.error.WorkerErrorCode;
 import com.xa.mass.worker.runtime.WorkerLifecycle.ConnectionState;
 import com.xa.mass.worker.execution.WorkerCommandExecutor;
 import com.xa.mass.worker.execution.WorkerOutcomeReporter;
-import com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.TaskOutcomeObservation;
+import com.xa.mass.worker.execution.WorkerOutcomeReports;
 import com.xa.mass.worker.execution.WorkerCommandOutcome;
 import com.xa.mass.worker.execution.WorkerManagementEventDefinitions;
 import com.xa.mass.workerdelivery.json.Jsons;
@@ -193,14 +190,7 @@ final class TextMessageWorkerTransport
                 }
                 return;
             }
-            DeliveryReport report = DeliveryReport.fromCommand(
-                    command,
-                    WORKER,
-                    workerId,
-                    outcome.isSuccess() ? WORKER_COMMAND_SUCCEEDED : WORKER_COMMAND_FAILED,
-                    outcome.diagnosticCode(),
-                    outcome.payload()
-            );
+            DeliveryReport report = outcome.toReport(workerId, command);
             String encoded = codec.encodeDeliveryReport(report);
             if (!client.send(encoded)) {
                 log(
@@ -286,11 +276,8 @@ final class TextMessageWorkerTransport
                 return false;
             }
             try {
-                String encoded = codec.encodeDeliveryReport(DeliveryReport.create(
-                        WORKER, workerId, TASK, WORKER_TASK_OUTCOME_OBSERVED, "",
-                        codec.encodeTaskOutcomeObservation(new TaskOutcomeObservation(tag, time, payload)),
-                        forward));
-                if (encoded.getBytes(StandardCharsets.UTF_8).length > 1_000_000) {
+                String encoded = WorkerOutcomeReports.encoded(workerId, forward, tag, time, payload);
+                if (encoded == null) {
                     return false;
                 }
                 return client.send(encoded);
