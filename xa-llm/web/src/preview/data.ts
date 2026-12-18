@@ -5,6 +5,12 @@ import {
   type Verification
 } from "../supply/managed";
 import type { Declaration } from "../supply/summary";
+import {
+  type Directory,
+  type Definition,
+  directorySchema,
+  sameMapping
+} from "../supply/definitions";
 import { shallowRef } from "vue";
 import type { Call } from "../usage/usage";
 import { createChatMock } from "../chat/mock";
@@ -19,6 +25,9 @@ export interface Listing {
   listed: boolean;
 }
 export interface Channel {
+  anonymous?: boolean;
+  definitionId?: string;
+  definitionRevision?: number;
   host: string;
   id: string;
   endpoint: string;
@@ -136,7 +145,35 @@ function initial() {
   supply(edge, "qwen-02", "local-qwen", [h, c], 2, "self-hosted");
   supply(edge, "research-01", "research", [d, c], 2, "self-hosted");
   supply(edge, "legacy", "", [d], 1, "");
-  return { models, channels, instances, defaultModel: a };
+  const directory: Directory = {
+    revision: 1,
+    schemaVersion: 1,
+    modelProviders: Object.fromEntries(
+      models.filter((m) => m.maker).map((m) => [m.maker, { displayName: m.maker }])
+    ),
+    actualModels: Object.fromEntries(
+      models.map((m) => [m.id, { modelProvider: m.maker || undefined }])
+    ),
+    apiProviders: {}
+  };
+  for (const route of channels) {
+    for (const key of Object.keys(route.mapping)) directory.actualModels[key] ??= {};
+    if (route.id === "gateway" && route.host !== local) continue;
+    const host = route.id === "local-qwen";
+    directory.apiProviders[route.id] = {
+      displayName: host ? "Local Qwen" : route.id,
+      addressMode: host ? "host" : "fixed",
+      authentication: host ? "none" : route.auth,
+      endpoint: host ? undefined : route.endpoint,
+      modelMapping: { ...route.mapping },
+      definitionRevision: 1
+    };
+    if (route.id === "direct" || route.id === "aggregator") {
+      route.definitionId = route.id;
+      route.definitionRevision = 1;
+    }
+  }
+  return { models, channels, instances, defaultModel: a, directory };
 }
 export type Declarations = ReturnType<typeof initial>;
 export function workerId(p: Instance, ordinal: number) {
@@ -154,7 +191,24 @@ export function catalogOf(data: Declarations, manager: boolean) {
       active.filter((m) => m.aliases.length).map((m) => [m.id, m.aliases])
     ),
     modelProviders: Object.fromEntries(
-      active.filter((m) => m.maker).map((m) => [m.id, m.maker])
+      active.flatMap((m) => {
+        const value = data.directory.actualModels[m.id];
+        const maker = value ? value.modelProvider : m.maker;
+        return maker ? [[m.id, maker]] : [];
+      })
+    ),
+    modelDisplayNames: Object.fromEntries(
+      active.flatMap((m) =>
+        data.directory.actualModels[m.id]?.displayName
+          ? [[m.id, data.directory.actualModels[m.id].displayName!]]
+          : []
+      )
+    ),
+    providerDisplayNames: Object.fromEntries(
+      active.flatMap((m) => {
+        const id = data.directory.actualModels[m.id]?.modelProvider;
+        return id ? [[id, data.directory.modelProviders[id].displayName]] : [];
+      })
     ),
     canCreateMembers: manager,
     ...(manager
@@ -300,7 +354,9 @@ export function createDemo() {
     return hosts.map((hostKey) => ({
       demo: true,
       hostKey,
-      schemaVersion: 1,
+      schemaVersion: state.channels.some((c) => c.host === hostKey && c.definitionId)
+        ? 2
+        : 1,
       deployment: hostKey === local ? "built-in" : "remote",
       capturedAt: "",
       apiProviders: Object.fromEntries(
@@ -309,7 +365,12 @@ export function createDemo() {
           .map((c) => [
             c.id,
             {
-              authentication: c.endpoint.startsWith("http:") ? "none" : c.auth,
+              authentication:
+                c.anonymous || (!c.definitionId && c.endpoint.startsWith("http:"))
+                  ? "none"
+                  : c.auth,
+              definitionId: c.definitionId,
+              definitionRevision: c.definitionRevision,
               modelMapping: c.mapping
             }
           ])
@@ -343,7 +404,13 @@ export function createDemo() {
         .filter((c) => c.host === local)
         .map((c) => [
           c.id,
-          { authentication: c.auth, modelMapping: c.mapping, endpoint: c.endpoint }
+          {
+            authentication: c.auth,
+            modelMapping: c.mapping,
+            endpoint: c.endpoint,
+            definitionId: c.definitionId,
+            definitionRevision: c.definitionRevision
+          }
         ])
     );
     const providers: Management["providers"] = Object.fromEntries(
@@ -458,8 +525,78 @@ export function createDemo() {
     version++;
     return managed();
   }
+  function define(
+    kind: keyof Pick<Directory, "actualModels" | "modelProviders" | "apiProviders">,
+    id: string,
+    values: Record<string, unknown>,
+    revision: number
+  ) {
+    const d = data.value.directory;
+    if (revision !== d.revision) throw new SupplyFailure("revision_conflict");
+    if (kind === "apiProviders") {
+      const was = d.apiProviders[id];
+      values.definitionRevision = was
+        ? was.definitionRevision +
+          Number(
+            !sameMapping(
+              was.modelMapping,
+              values.modelMapping as Definition["modelMapping"]
+            )
+          )
+        : 1;
+    }
+    const directory = directorySchema.parse({
+      ...d,
+      revision: d.revision + 1,
+      [kind]: { ...d[kind], [id]: values }
+    });
+    data.value = { ...data.value, directory };
+    return directory;
+  }
+  function useDefinition(
+    host: string,
+    id: string,
+    definitionId: string,
+    endpoint: string,
+    changes: Record<string, string[]>
+  ) {
+    const state = data.value,
+      def = state.directory.apiProviders[definitionId];
+    const prior = state.channels.find((c) => c.id === id && c.host === host);
+    if (
+      prior?.definitionId &&
+      (prior.definitionId !== definitionId ||
+        (prior.definitionRevision ?? 0) >= def.definitionRevision)
+    )
+      throw new SupplyFailure("revision_conflict");
+    if (prior && def.addressMode === "fixed" && prior.endpoint !== def.endpoint)
+      throw new SupplyFailure("fixed_target");
+    const next: Channel = {
+      host,
+      id,
+      definitionId,
+      definitionRevision: def.definitionRevision,
+      auth: def.authentication === "x-api-key" ? "x-api-key" : "bearer",
+      anonymous: def.authentication === "none",
+      endpoint: def.endpoint ?? prior?.endpoint ?? endpoint,
+      mapping: { ...def.modelMapping }
+    };
+    version++;
+    data.value = {
+      ...state,
+      channels: [...state.channels.filter((c) => c.host !== host || c.id !== id), next],
+      instances: state.instances.map((p) =>
+        p.host === host && p.channel === id && Object.hasOwn(changes, p.id)
+          ? { ...p, models: changes[p.id] }
+          : p
+      )
+    };
+    return managed();
+  }
   return {
     data,
+    define,
+    useDefinition,
     records,
     reset,
     source,

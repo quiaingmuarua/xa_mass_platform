@@ -10,6 +10,7 @@ import com.xa.mass.server.task.call.TaskRpcStreamService;
 import com.xa.mass.server.user.UserDirectory;
 import com.xa.mass.worker.javase.SupplySummary;
 import com.xa.mass.worker.javase.ManagedBuiltInChatHost;
+import com.xa.mass.worker.javase.SupplyDefinitions;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
@@ -127,14 +128,24 @@ public class ChatScenarioConfiguration {
                 + ", found " + found);
     }
 
-    @Bean ModelController modelController(ChatChannel channel, UserDirectory directory,
-                                          java.util.Optional<SupplySummary> supply,
-                                          java.util.Optional<ManagedBuiltInChatHost> managed) {
-        return new ModelController(channel, directory, managed.isPresent() ? managed.get()::effective : () -> supply);
+    // The independent Host uses Gson. Keep the same v1 channel shape when Boot serializes a declaration.
+    @Bean org.springframework.boot.jackson.autoconfigure.JsonMapperBuilderCustomizer supplySummaryJson() {
+        return builder -> builder.addMixIn(SupplySummary.SupplyChannel.class, OptionalReference.class);
     }
 
-    @Bean SupplyController supplyController(java.util.Optional<ManagedBuiltInChatHost> managed) {
-        return new SupplyController(managed, resources);
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    private interface OptionalReference {}
+
+    @Bean ModelController modelController(ChatChannel channel, UserDirectory directory,
+                                          java.util.Optional<SupplySummary> supply,
+                                          java.util.Optional<ManagedBuiltInChatHost> managed,
+                                          java.util.Optional<SupplyDefinitions> definitions) {
+        return new ModelController(channel, directory, managed.isPresent() ? managed.get()::effective : () -> supply, definitions);
+    }
+
+    @Bean SupplyController supplyController(java.util.Optional<ManagedBuiltInChatHost> managed,
+                                          java.util.Optional<SupplyDefinitions> definitions) {
+        return new SupplyController(managed, resources, definitions);
     }
 
     @Bean MemberController memberController(UserDirectory directory, ObjectMapper mapper) {

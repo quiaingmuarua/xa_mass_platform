@@ -47,6 +47,81 @@ and any upstream status in Usage. Shorten history, compact tool output or remove
 attachments. A local 429 before submission can indicate concurrent byte pressure
 or occupied sessions. Token context, binding wait and output queues are separate.
 
+## Global definitions
+
+For a single Runtime, enable a separate, private, persistent directory.
+Keep the usual valid Gateway catalog, default model, group and Streaming
+assembly. No Host, managed supply or online Worker is required.
+
+```yaml
+xa:
+  mass:
+    scenarios:
+      llm:
+        definitions:
+          enabled: true
+          directory: /var/lib/xa-mass/llm-definitions
+```
+
+Default off. Use an absolute local path with a pre-existing private parent.
+Keep this path disjoint from the managed Host directory. Follow the same
+[local storage protections](#protect-and-recover-local-storage) for
+`definitions.key`, `definitions.enc` and `definitions.lock`. The encryption
+context is independent of any Host. Back up the matching files while stopped.
+If verification fails, restore this directory separately. Do not delete it
+to force initialization. Editing and new references stop. Existing installed
+Host configurations keep working. Catalog display uses the last trusted
+in-memory definition or the startup declaration when none was loaded.
+
+Sign in through the protected HTTPS workspace as a platform administrator
+with chat Project access, `chat.use` and `runtime.view`.
+
+1. Under **全局定义**, register makers and actual models. Select legacy
+   catalog entries or enter new IDs. Registration grants no access. Stable
+   IDs are permanent. This release allows additions and edits only.
+2. Create an API channel with a display name, authentication and 1–100
+   explicit actual-to-upstream names. Register missing models first.
+   For **固定公网** choose one trusted public HTTPS Messages URL on port 443.
+   For **由 Host 提供** leave the address with the deployment owner.
+   To change address policy, authentication or the public target use a new
+   definition and explicitly provision its credentials.
+3. Reference a fixed channel from the managed Host. Confirm the target and
+   add subscriptions under separate instance IDs. For a file deployment
+   select **生成供给配置** and choose a definition for each local channel.
+   A Host can use the same definition under several names, for example
+   `qwen-small` and `qwen-medium` on separate loopback ports. Confirm
+   local access and provider data terms before installation. A Host address
+   stays in the browser draft and exported file. It is never a destination
+   the managed Runtime can select on another machine.
+4. Keep channel and instance IDs stable. To link an existing channel compare
+   its full mapping, authentication and each credential flag. Managed targets
+   must match exactly. An imported summary omits the address. Check the actual
+   file on that machine before merging. A legacy channel mixing authenticated
+   and unauthenticated instances must first be split by the owner.
+
+### Adopting new mappings
+
+Saving a global mapping leaves all installed copies intact. Inspect the
+current and target versions under **Host 渠道**. Disable every instance
+on that local channel and wait for verification, active work and terminal
+sends to finish. Select replacement subsets in **查看差异与采用**. For
+example, to switch from a Flash-only mapping to a Pro-only mapping send
+`"modelsByProvider":{"subscription-01":["pro"]}` with the adoption.
+Every unchanged subset must still be valid. The managed Host validates the
+whole target snapshot, saves once and keeps instances disabled. Re-enable
+them explicitly. Check scheduling readiness and a specific Message ID.
+
+For a file Host, download the channel-link or channel-update fragment.
+Confirm original ID, version, address and credentials. Work on a backup copy.
+Merge the reference fields and replace the complete target mapping and only
+the explicitly listed instance model arrays. Preserve every other field,
+especially existing key paths and registration coordinates. For a legacy
+unauthenticated loopback link explicitly record `none` after checking all
+instances. Run the target Host's offline check before draining and stopping
+the old process. Install the checked file, restart, then re-import its
+summary. Revert to the saved complete file while stopped if needed.
+No remote propagation or per-request directory lookup occurs.
+
 ## Managed supply
 
 For a single Runtime with XA LLM enabled, choose either online management
@@ -88,7 +163,7 @@ Keep access to the Runtime listener local to the trusted gateway.
    entering a fresh upstream key, select its model subset and set one budget
    shared across those models. The Host limit of 15,000 counts all configured
    slots, including stopped instances. Save starts the instance disabled.
-   The channel, address, mapping and authentication scheme are fixed. Use
+   The installed mapping stays fixed until explicit adoption. Use
    a new channel and instance to change the destination.
 4. Optionally confirm one potentially billable check of this disabled
    instance. Choose an authorized ordinary catalog model. The Host sends a

@@ -57,7 +57,11 @@ A Spring BeanRegistrar supplies one [Worker declaration](../server_jvm/README.md
 per Provider. Invalid file credentials fail startup. Supply may precede catalog publication.
 Alternatively enable [managed supply](../xa-llm/deployment/README.md#managed-supply)
 with `xa.mass.scenarios.llm.managed-supply.enabled`, `host-key` and `directory`.
-The two modes are mutually exclusive. A managed Host can start empty. Failed
+The two modes are mutually exclusive. A managed Host can start empty.
+The optional [global definitions directory](../xa-llm/deployment/README.md#global-definitions)
+uses `xa.mass.scenarios.llm.definitions.enabled` and an independent absolute
+`definitions.directory` outside the managed storage tree. It works with
+either mode and with zero Hosts. Its failure leaves installed execution intact. Failed
 storage checks disable managed operations and admission independently of other applications.
 No shipped profile enables built-in supply by default. The independent Short SSE proof imports the same
 Server configuration in its own process. Base Boot does not install either

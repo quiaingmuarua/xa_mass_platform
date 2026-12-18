@@ -10,7 +10,11 @@ import {
   Plus,
   Search
 } from "@element-plus/icons-vue";
-import { resourceTab, resourceLink, type Tab } from "../pages";
+import DefinitionPanel from "../supply/DefinitionPanel.vue";
+import ReferenceEditor from "../supply/ReferenceEditor.vue";
+import { supplyRequest, SupplyFailure } from "../supply/managed";
+import { directorySchema, type Directory, type Reference } from "../supply/definitions";
+import { isDefinitionTab, resourceTab, resourceLink, type Tab } from "../pages";
 import { demoKey } from "../preview/key";
 import { inventory, sourceLabel, coordinate } from "./inventory";
 import type { Observation } from "../shared/observations";
@@ -34,7 +38,55 @@ const route = useRoute(),
 const edit = shallowRef<Edit>();
 const tab = computed(() => resourceTab(route.query.tab));
 const snapshots = inject(supplyKey, null);
-const emit = defineEmits<{ refresh: [] }>();
+const emit = defineEmits<{ refresh: []; changed: [] }>();
+const directoryData = shallowRef<Directory>();
+const directory = computed(() =>
+  snapshots ? (demo?.data.value.directory ?? directoryData.value) : undefined
+);
+const definitionFailure = ref("");
+const readingDefinitions = ref(false);
+const reference = ref<Reference>();
+const legacy = computed(() =>
+  Object.fromEntries(
+    (props.data.config?.models ?? [])
+      .filter((m) => m.configuredModelProvider)
+      .map((m) => [m.modelId, m.configuredModelProvider!])
+  )
+);
+let reading: AbortController | undefined;
+watch(
+  () => props.data.config,
+  async (config) => {
+    if (!snapshots || demo) return;
+    if (!config && reading) return;
+    reading?.abort();
+    const current = (reading = new AbortController());
+    readingDefinitions.value = true;
+    definitionFailure.value = "";
+    try {
+      const raw = await supplyRequest(props.base, current.signal, "/definitions");
+      if (!current.signal.aborted)
+        directoryData.value =
+          raw === undefined ? undefined : directorySchema.parse(raw);
+    } catch (e) {
+      if (!current.signal.aborted) {
+        directoryData.value = undefined;
+        definitionFailure.value =
+          e instanceof SupplyFailure ? e.message : "无法读取全局定义，请刷新重试。";
+      }
+    } finally {
+      if (reading === current) readingDefinitions.value = false;
+    }
+  },
+  { immediate: true }
+);
+onBeforeUnmount(() => reading?.abort());
+function changed(value: Directory) {
+  reading?.abort();
+  readingDefinitions.value = false;
+  directoryData.value = value;
+  emit("changed");
+}
 const manage = shallowRef<EditSupply>();
 const actual = shallowRef<Management>();
 const readFailure = ref(false);
@@ -75,10 +127,12 @@ const inv = computed(() => {
     props.data,
     active?.available
       ? [...otherHosts.value, { ...declared(active), demo: !!demo }]
-      : all
+      : all,
+    Object.keys(directory.value?.actualModels ?? {})
   );
 });
 function saved(v: Management, id: string, kind: string) {
+  reference.value = undefined;
   request?.abort();
   actual.value = v;
   manage.value = undefined;
@@ -210,6 +264,7 @@ watch(
   () => route.fullPath,
   () => {
     notice.value = "";
+    reference.value = undefined;
     manage.value = undefined;
     edit.value = undefined;
   }
@@ -313,384 +368,458 @@ const issues = computed(() => {
 });
 </script>
 <template>
-  <p v-if="readFailure" class="llm-warning">
-    在线管理读取失败，请确认 HTTPS 入口及权限后刷新。下方保留现有观察。
-  </p>
-  <section v-if="managed && tab !== 'models'" class="llm-panel managed-panel">
-    <header>
-      <div>
-        <small>{{ demo ? "本地模拟" : "在线管理" }} · 内置 Host</small>
-        <h2>{{ managed.hostKey }}</h2>
-      </div>
-      <div v-if="managed.available" class="detail-actions">
-        <button class="llm-button" @click="manage = { action: 'channel' }">
-          <Plus />新增 API 渠道
-        </button>
-        <button
-          class="solid-action"
-          :disabled="!Object.keys(managed.apiProviders).length"
-          @click="manage = { action: 'create' }"
-        >
-          <Plus />接入 Provider
-        </button>
-      </div>
-    </header>
-    <p v-if="!managed.available" class="llm-warning">
-      受管供给不可用。请检查目录权限与独占锁，停机后恢复匹配的主密钥和加密配置，再重新启动。不要覆盖原文件。
-    </p>
-    <template v-else-if="tab === 'overview' || tab === 'hosts'">
-      <div v-if="!totals.instances" class="first-supply">
-        <b>接入第一份模型资源</b
-        ><span>01 创建渠道，填写公网 Messages 地址与模型映射。</span
-        ><span>02 接入实例，选择模型并分配共享并发预算。</span>
-      </div>
-      <div v-else class="local-counts">
-        <div
-          v-for="[metric, value] in [
-            ['API 渠道', Object.keys(managed.apiProviders).length],
-            ['实例', totals.instances],
-            ['已启用预算', totals.enabled],
-            ['执行路由', totals.routes],
-            ['在途执行', totals.active]
-          ]"
-          :key="metric"
-        >
-          <small>{{ metric }}</small
-          ><strong>{{ value }}</strong>
-        </div>
-      </div>
-      <router-link
-        v-if="totals.disabled || totals.failed"
-        :to="resourceLink('instances')"
-        >查看实例 · {{ totals.disabled }} 个目标停用 ·
-        {{ totals.failed }} 个排空中或安装失败</router-link
-      >
-    </template>
-  </section>
-  <SupplyEditor
-    v-if="managed?.available && manage"
-    :view="managed"
+  <ReferenceEditor
+    v-if="reference && directory && inv.byHost.has(reference.host)"
+    :target="reference"
+    :source="inv.byHost.get(reference.host)!"
+    :managed="managed"
     :base="base"
-    :edit="manage"
-    :catalog="data.config?.models ?? []"
-    @close="manage = undefined"
+    :directory="directory"
     @saved="saved"
+    @close="reference = undefined"
   />
-  <div
-    v-if="snapshots && ['overview', 'hosts', 'instances', 'channels'].includes(tab)"
-    class="detail-actions supply-tools"
-  >
-    <small v-if="!demo && !managed && data.config">{{
-      data.config.builtInSupply === undefined
-        ? "当前版本未提供启动声明"
-        : data.config.builtInSupply === null
-          ? "未配置内置 Host"
-          : "已取得当前启动声明"
-    }}</small>
-    <button class="llm-button" :disabled="data.loading" @click="file?.click()">
-      导入校验摘要
-    </button>
-    <input
-      ref="file"
-      hidden
-      type="file"
-      accept=".json,application/json"
-      @change="accept"
+  <p v-if="definitionFailure" class="llm-warning">{{ definitionFailure }}</p>
+  <template v-if="isDefinitionTab(tab)">
+    <DefinitionPanel
+      v-if="directory && !reference"
+      :key="tab"
+      :tab="tab"
+      :base="base"
+      :directory="directory"
+      :inventory="inv"
+      :managed="managed"
+      :legacy="legacy"
+      :aliases="data.config?.models.flatMap((m) => m.aliases ?? []) ?? []"
+      @changed="changed"
+      @reference="reference = $event"
+      @configure="start()"
     />
-    <button class="solid-action" @click="start()">生成供给配置</button>
-  </div>
-  <Configure
-    v-if="configuring && !data.loading"
-    :hosts="existing"
-    :catalog="data.config?.models.map((m) => m.modelId) ?? []"
-    v-bind="context"
-    @close="
-      context = {};
-      router.replace(resourceLink('hosts'));
-    "
-  />
-  <div v-if="notice" role="status" class="llm-warning">{{ notice }}</div>
-  <div
-    v-if="!data.sample && !inv.byHost.size && tab !== 'models' && tab !== 'instances'"
-    class="llm-panel llm-empty"
-  >
-    {{ data.loading ? "正在读取资源…" : "Worker 样本暂时不可用" }}
-  </div>
+    <div v-else-if="!reference && !definitionFailure" class="llm-panel llm-empty">
+      {{
+        !snapshots
+          ? "无全局定义管理权限"
+          : readingDefinitions
+            ? "正在读取全局定义…"
+            : "当前部署未启用全局定义。请配置 definitions.enabled 和独立私有目录。"
+      }}
+    </div>
+  </template>
   <template v-else>
-    <section v-if="tab === 'overview'" class="resource-overview">
-      <section v-if="otherHosts.length" class="llm-panel supply-totals">
-        <header class="llm-section">
-          <h2>{{ managed ? "其他 Host 的配置声明" : "已取得的配置声明" }}</h2>
-          <span
-            >共
-            {{ otherHosts.reduce((n, s) => n + Object.keys(s.providers).length, 0) }}
-            个实例 · 声明并发
-            {{ otherHosts.reduce((n, s) => n + capacity(s), 0) }}</span
+    <div v-if="directory && tab === 'overview'" class="llm-panel definition-totals">
+      <b>全局定义</b
+      ><router-link :to="resourceLink('model-providers')"
+        >厂商 {{ Object.keys(directory.modelProviders).length }}</router-link
+      >
+      <router-link :to="resourceLink('actual-models')"
+        >实际模型 {{ Object.keys(directory.actualModels).length }}</router-link
+      >
+      <router-link :to="resourceLink('api-providers')"
+        >API 渠道 {{ Object.keys(directory.apiProviders).length }}</router-link
+      >
+    </div>
+    <p v-if="readFailure" class="llm-warning">
+      在线管理读取失败，请确认 HTTPS 入口及权限后刷新。下方保留现有观察。
+    </p>
+    <section v-if="managed && tab !== 'models'" class="llm-panel managed-panel">
+      <header>
+        <div>
+          <small>{{ demo ? "本地模拟" : "在线管理" }} · 内置 Host</small>
+          <h2>{{ managed.hostKey }}</h2>
+        </div>
+        <div v-if="managed.available" class="detail-actions">
+          <button
+            v-if="directory"
+            class="llm-button"
+            @click="reference = { host: managed.hostKey }"
           >
-        </header>
-        <router-link
-          v-for="s in otherHosts"
-          :key="s.hostKey"
-          class="host-row"
-          :to="resourceLink('hosts', s.hostKey)"
-          ><Monitor /><span
-            >{{ s.hostKey
-            }}<small
-              >{{ origin(s) }} · {{ Object.keys(s.apiProviders).length }} 个渠道 ·
-              {{ Object.keys(s.providers).length }} 个实例</small
-            ></span
-          ><strong>{{ capacity(s) }} <small>配置并发</small></strong></router-link
-        >
-      </section>
-      <h3 v-if="snapshots">目录与运行观察 · 当前样本</h3>
-      <p v-if="snapshots && data.sample" class="llm-muted">
-        Worker {{ data.sample.returnedCount }} / {{ data.sample.sampleLimit }} ·
-        观测到远程连接
-        {{
-          data.network
-            ? [...data.network.values()].filter((s) => s.state === "connected").length
-            : "—"
-        }}
-        · 观测到暂停
-        {{
-          data.scheduling
-            ? [...data.scheduling.values()].filter((s) => s.state === "paused").length
-            : "—"
-        }}
+            引用全局渠道
+          </button>
+          <button class="llm-button" @click="manage = { action: 'channel' }">
+            <Plus />新增 API 渠道
+          </button>
+          <button
+            class="solid-action"
+            :disabled="!Object.keys(managed.apiProviders).length"
+            @click="manage = { action: 'create' }"
+          >
+            <Plus />接入 Provider
+          </button>
+        </div>
+      </header>
+      <p v-if="!managed.available" class="llm-warning">
+        受管供给不可用。请检查目录权限与独占锁，停机后恢复匹配的主密钥和加密配置，再重新启动。不要覆盖原文件。
       </p>
-      <div class="resource-counts">
-        <router-link
-          v-for="metric in stats"
-          :key="metric.tab"
-          class="llm-panel"
-          :to="resourceLink(metric.tab)"
-        >
-          <i><component :is="metric.icon" /></i><span>{{ metric.label }}</span
-          ><strong>{{ metric.value ?? "—" }}</strong
-          ><ArrowRight />
-        </router-link>
-      </div>
-      <div class="overview-columns">
-        <div class="llm-panel">
-          <header class="llm-section">
-            <h2>模型供给覆盖</h2>
-            <router-link :to="resourceLink('models')">查看全部</router-link>
-          </header>
-          <div class="cover-row labels">
-            <span>已上架模型</span><span>渠道</span><span>实例</span
-            ><span>Worker 样本</span>
-          </div>
-          <router-link
-            v-for="m in coverage.slice(0, 12)"
-            :key="m.id"
-            class="cover-row"
-            :to="resourceLink('models', undefined, m.id)"
+      <template v-else-if="tab === 'overview' || tab === 'hosts'">
+        <div v-if="!totals.instances" class="first-supply">
+          <b>接入第一份模型资源</b
+          ><span>01 创建渠道，填写公网 Messages 地址与模型映射。</span
+          ><span>02 接入实例，选择模型并分配共享并发预算。</span>
+        </div>
+        <div v-else class="local-counts">
+          <div
+            v-for="[metric, value] in [
+              ['API 渠道', Object.keys(managed.apiProviders).length],
+              ['实例', totals.instances],
+              ['已启用预算', totals.enabled],
+              ['执行路由', totals.routes],
+              ['在途执行', totals.active]
+            ]"
+            :key="metric"
           >
-            <span>{{ m.id }}</span
-            ><span>{{ m.channels.size || "—" }}</span
-            ><span>{{ m.instances.length || "—" }}</span>
+            <small>{{ metric }}</small
+            ><strong>{{ value }}</strong>
+          </div>
+        </div>
+        <router-link
+          v-if="totals.disabled || totals.failed"
+          :to="resourceLink('instances')"
+          >查看实例 · {{ totals.disabled }} 个目标停用 ·
+          {{ totals.failed }} 个排空中或安装失败</router-link
+        >
+      </template>
+    </section>
+    <SupplyEditor
+      v-if="managed?.available && manage"
+      :view="managed"
+      :base="base"
+      :edit="manage"
+      :catalog="data.config?.models ?? []"
+      @close="manage = undefined"
+      @saved="saved"
+    />
+    <div
+      v-if="snapshots && ['overview', 'hosts', 'instances', 'channels'].includes(tab)"
+      class="detail-actions supply-tools"
+    >
+      <small v-if="!demo && !managed && data.config">{{
+        data.config.builtInSupply === undefined
+          ? "当前版本未提供启动声明"
+          : data.config.builtInSupply === null
+            ? "未配置内置 Host"
+            : "已取得当前启动声明"
+      }}</small>
+      <button class="llm-button" :disabled="data.loading" @click="file?.click()">
+        导入校验摘要
+      </button>
+      <input
+        ref="file"
+        hidden
+        type="file"
+        accept=".json,application/json"
+        @change="accept"
+      />
+      <button class="solid-action" @click="start()">生成供给配置</button>
+    </div>
+    <Configure
+      v-if="configuring && !data.loading"
+      :hosts="existing"
+      :directory="directory"
+      :catalog="data.config?.models.map((m) => m.modelId) ?? []"
+      v-bind="context"
+      @close="
+        context = {};
+        router.replace(resourceLink('hosts'));
+      "
+    />
+    <div v-if="notice" role="status" class="llm-warning">{{ notice }}</div>
+    <div
+      v-if="!data.sample && !inv.byHost.size && tab !== 'models' && tab !== 'instances'"
+      class="llm-panel llm-empty"
+    >
+      {{ data.loading ? "正在读取资源…" : "Worker 样本暂时不可用" }}
+    </div>
+    <template v-else>
+      <section v-if="tab === 'overview'" class="resource-overview">
+        <section v-if="otherHosts.length" class="llm-panel supply-totals">
+          <header class="llm-section">
+            <h2>{{ managed ? "其他 Host 的配置声明" : "已取得的配置声明" }}</h2>
             <span
-              ><i class="coverage-bar"
-                ><i
-                  :style="{
-                    width:
-                      (100 * m.samples) / Math.max(1, data.sample?.returnedCount ?? 0) +
-                      '%'
-                  }" /></i
-              >{{ m.samples || "—" }}</span
+              >共
+              {{ otherHosts.reduce((n, s) => n + Object.keys(s.providers).length, 0) }}
+              个实例 · 声明并发
+              {{ otherHosts.reduce((n, s) => n + capacity(s), 0) }}</span
             >
+          </header>
+          <router-link
+            v-for="s in otherHosts"
+            :key="s.hostKey"
+            class="host-row"
+            :to="resourceLink('hosts', s.hostKey)"
+            ><Monitor /><span
+              >{{ s.hostKey
+              }}<small
+                >{{ origin(s) }} · {{ Object.keys(s.apiProviders).length }} 个渠道 ·
+                {{ Object.keys(s.providers).length }} 个实例</small
+              ></span
+            ><strong>{{ capacity(s) }} <small>配置并发</small></strong></router-link
+          >
+        </section>
+        <h3 v-if="snapshots">目录与运行观察 · 当前样本</h3>
+        <p v-if="snapshots && data.sample" class="llm-muted">
+          Worker {{ data.sample.returnedCount }} / {{ data.sample.sampleLimit }} ·
+          观测到远程连接
+          {{
+            data.network
+              ? [...data.network.values()].filter((s) => s.state === "connected").length
+              : "—"
+          }}
+          · 观测到暂停
+          {{
+            data.scheduling
+              ? [...data.scheduling.values()].filter((s) => s.state === "paused").length
+              : "—"
+          }}
+        </p>
+        <div class="resource-counts">
+          <router-link
+            v-for="metric in stats"
+            :key="metric.tab"
+            class="llm-panel"
+            :to="resourceLink(metric.tab)"
+          >
+            <i><component :is="metric.icon" /></i><span>{{ metric.label }}</span
+            ><strong>{{ metric.value ?? "—" }}</strong
+            ><ArrowRight />
           </router-link>
         </div>
-        <div class="overview-side">
-          <section class="llm-panel">
+        <div class="overview-columns">
+          <div class="llm-panel">
             <header class="llm-section">
-              <h2>Host 分布</h2>
-              <router-link :to="resourceLink('hosts')">全部 Host</router-link>
+              <h2>模型供给覆盖</h2>
+              <router-link :to="resourceLink('models')">查看全部</router-link>
             </header>
+            <div class="cover-row labels">
+              <span>已上架模型</span><span>渠道</span><span>实例</span
+              ><span>Worker 样本</span>
+            </div>
             <router-link
-              v-for="g in [...inv.hosts.values()].slice(0, 6)"
-              :key="g.id"
-              class="host-row"
-              :to="resourceLink('hosts', g.id)"
+              v-for="m in coverage.slice(0, 12)"
+              :key="m.id"
+              class="cover-row"
+              :to="resourceLink('models', undefined, m.id)"
             >
-              <Monitor /><span
-                ><b>{{ g.id }}</b
-                ><small
-                  >{{ sourceLabel(g) }} · {{ g.instances.length }} 个实例</small
-                ></span
-              ><strong>{{ g.samples }} <small>样本</small></strong>
+              <span>{{ m.id }}</span
+              ><span>{{ m.channels.size || "—" }}</span
+              ><span>{{ m.instances.length || "—" }}</span>
+              <span
+                ><i class="coverage-bar"
+                  ><i
+                    :style="{
+                      width:
+                        (100 * m.samples) /
+                          Math.max(1, data.sample?.returnedCount ?? 0) +
+                        '%'
+                    }" /></i
+                >{{ m.samples || "—" }}</span
+              >
             </router-link>
-            <div v-if="!inv.hosts.size" class="llm-empty">未观测到 Host</div>
-          </section>
-          <section class="llm-panel">
-            <header class="llm-section"><h2>需要关注</h2></header>
-            <router-link
-              v-for="issue in issues"
-              :key="issue.text"
-              :to="issue.to"
-              class="issue-row"
-              >{{ issue.text }}<ArrowRight
-            /></router-link>
-            <div v-if="!issues.length" class="llm-empty">当前样本未发现缺口或冲突</div>
-          </section>
+          </div>
+          <div class="overview-side">
+            <section class="llm-panel">
+              <header class="llm-section">
+                <h2>Host 分布</h2>
+                <router-link :to="resourceLink('hosts')">全部 Host</router-link>
+              </header>
+              <router-link
+                v-for="g in [...inv.hosts.values()].slice(0, 6)"
+                :key="g.id"
+                class="host-row"
+                :to="resourceLink('hosts', g.id)"
+              >
+                <Monitor /><span
+                  ><b>{{ g.id }}</b
+                  ><small
+                    >{{ sourceLabel(g) }} · {{ g.instances.length }} 个实例</small
+                  ></span
+                ><strong>{{ g.samples }} <small>样本</small></strong>
+              </router-link>
+              <div v-if="!inv.hosts.size" class="llm-empty">未观测到 Host</div>
+            </section>
+            <section class="llm-panel">
+              <header class="llm-section"><h2>需要关注</h2></header>
+              <router-link
+                v-for="issue in issues"
+                :key="issue.text"
+                :to="issue.to"
+                class="issue-row"
+                >{{ issue.text }}<ArrowRight
+              /></router-link>
+              <div v-if="!issues.length" class="llm-empty">
+                当前样本未发现缺口或冲突
+              </div>
+            </section>
+          </div>
         </div>
-      </div>
-    </section>
-    <template v-else>
-      <div v-if="manager && tab !== 'hosts'" class="preview-actions">
-        <span>演示修改仅保留在本页，刷新后重置。</span>
-        <button class="solid-action" @click="create"><Plus />{{ title }}</button>
-      </div>
-      <Instances
-        v-if="tab === 'instances'"
+      </section>
+      <template v-else>
+        <div v-if="manager && tab !== 'hosts'" class="preview-actions">
+          <span>演示修改仅保留在本页，刷新后重置。</span>
+          <button class="solid-action" @click="create"><Plus />{{ title }}</button>
+        </div>
+        <Instances
+          v-if="tab === 'instances'"
+          :data="data"
+          :inventory="inv"
+          :managed="managed"
+        />
+        <section v-else class="llm-panel resource-list">
+          <header class="llm-section">
+            <div v-if="tab === 'models'" class="gateway-tabs">
+              <button
+                v-for="name in ['全部', '已上架', '未上架', '未观测到供给']"
+                :key="name"
+                :aria-pressed="filter === name"
+                @click="filter = name"
+              >
+                {{ name }}
+              </button>
+            </div>
+            <select
+              v-else-if="tab === 'channels'"
+              v-model="hostFilter"
+              aria-label="筛选 Host"
+            >
+              <option value="">全部 Host</option>
+              <option v-for="h in inv.hosts.keys()" :key="h">{{ h }}</option>
+            </select>
+            <span v-else>当前范围 {{ inv.hosts.size }} 台 Host</span>
+            <label class="gateway-search"
+              ><Search /><input
+                v-model="search"
+                type="search"
+                aria-label="搜索资源"
+                placeholder="搜索名称或模型"
+            /></label>
+          </header>
+          <table v-if="tab === 'models'" class="resource-table">
+            <thead>
+              <tr>
+                <th>实际模型</th>
+                <th>厂商</th>
+                <th>目录状态</th>
+                <th v-if="snapshots">声明实例 / 共享容量</th>
+                <th>渠道</th>
+                <th>实例</th>
+                <th>Worker 样本</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr
+                v-for="m in rows"
+                :key="m.id"
+                class="clickable"
+                @click="router.push(resourceLink('models', undefined, m.id))"
+              >
+                <td>
+                  <router-link
+                    :to="resourceLink('models', undefined, m.id)"
+                    @click.stop
+                    >{{ m.id }}</router-link
+                  >
+                </td>
+                <td data-label="厂商">{{ m.catalog?.modelProvider ?? "—" }}</td>
+                <td data-label="目录状态">
+                  <span class="llm-badge" :class="{ primary: m.catalog }">{{
+                    m.catalog ? "已上架" : "未上架"
+                  }}</span>
+                </td>
+                <td v-if="snapshots" data-label="声明实例 / 共享容量">
+                  {{ m.declared.size ? m.declared.size + " / " + m.budget : "—" }}
+                </td>
+                <td data-label="渠道">{{ m.channels.size || "—" }}</td>
+                <td data-label="实例">{{ m.instances.length || "—" }}</td>
+                <td data-label="样本">{{ m.samples || "—" }}</td>
+              </tr>
+            </tbody>
+          </table>
+          <table v-else class="resource-table">
+            <thead>
+              <tr>
+                <th>{{ tab === "hosts" ? "Host" : "API 渠道" }}</th>
+                <th v-if="tab === 'channels'">Host</th>
+                <th>执行来源</th>
+                <th v-if="tab === 'hosts'">API 渠道</th>
+                <th>关联模型</th>
+                <th>实例</th>
+                <th>Worker 样本</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr
+                v-for="g in groups"
+                :key="coordinate(g.host, g.id)"
+                class="clickable"
+                @click="router.push(resourceLink(tab, g.host, g.id))"
+              >
+                <td>
+                  <router-link :to="resourceLink(tab, g.host, g.id)" @click.stop>{{
+                    g.id
+                  }}</router-link>
+                </td>
+                <td v-if="tab === 'channels'" data-label="Host">{{ g.host }}</td>
+                <td data-label="来源">{{ sourceLabel(g) }}</td>
+                <td v-if="tab === 'hosts'" data-label="渠道">{{ g.channels.size }}</td>
+                <td data-label="关联模型">{{ g.models.size }}</td>
+                <td data-label="实例">{{ g.instances.length }}</td>
+                <td data-label="样本">{{ g.samples }}</td>
+              </tr>
+            </tbody>
+          </table>
+          <p v-if="!(tab === 'models' ? rows : groups).length" class="llm-empty">
+            当前范围没有匹配的资源
+          </p>
+        </section>
+      </template>
+      <footer v-if="data.sample && tab !== 'instances'" class="sample-note">
+        {{ demo ? "演示数据" : "观察仅覆盖当前样本" }} · Worker 样本
+        {{ data.sample.returnedCount }} / {{ data.sample.sampleLimit }}
+        <span v-if="data.sample.sampledCount >= data.sample.sampleLimit">
+          · 已达采样上限</span
+        >
+        <span v-if="data.sample.unreadableCount">
+          · {{ data.sample.unreadableCount }} 条不可读</span
+        >
+        <span v-if="inv.unassigned"> · {{ inv.unassigned }} 条缺少实例身份</span>
+        · 各模型可能共享实例容量，请勿跨模型相加。样本不代表配置容量或上游健康
+      </footer>
+      <ResourceDetail
+        v-if="focus && !edit && !configuring && !manage && !reference"
+        :key="route.fullPath"
+        :directory="directory"
+        :managed="managed"
+        :configure="!!snapshots"
+        :selected="focus"
+        :tab="tab"
         :data="data"
         :inventory="inv"
-        :managed="managed"
+        :manager="manager"
+        @reference="reference = $event"
+        @manage="manage = $event"
+        @configure="start"
+        @forget="forget"
+        @edit="edit = $event"
       />
-      <section v-else class="llm-panel resource-list">
-        <header class="llm-section">
-          <div v-if="tab === 'models'" class="gateway-tabs">
-            <button
-              v-for="name in ['全部', '已上架', '未上架', '未观测到供给']"
-              :key="name"
-              :aria-pressed="filter === name"
-              @click="filter = name"
-            >
-              {{ name }}
-            </button>
-          </div>
-          <select
-            v-else-if="tab === 'channels'"
-            v-model="hostFilter"
-            aria-label="筛选 Host"
-          >
-            <option value="">全部 Host</option>
-            <option v-for="h in inv.hosts.keys()" :key="h">{{ h }}</option>
-          </select>
-          <span v-else>当前范围 {{ inv.hosts.size }} 台 Host</span>
-          <label class="gateway-search"
-            ><Search /><input
-              v-model="search"
-              type="search"
-              aria-label="搜索资源"
-              placeholder="搜索名称或模型"
-          /></label>
-        </header>
-        <table v-if="tab === 'models'" class="resource-table">
-          <thead>
-            <tr>
-              <th>实际模型</th>
-              <th>厂商</th>
-              <th>目录状态</th>
-              <th v-if="snapshots">声明实例 / 共享容量</th>
-              <th>渠道</th>
-              <th>实例</th>
-              <th>Worker 样本</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr
-              v-for="m in rows"
-              :key="m.id"
-              class="clickable"
-              @click="router.push(resourceLink('models', undefined, m.id))"
-            >
-              <td>
-                <router-link
-                  :to="resourceLink('models', undefined, m.id)"
-                  @click.stop
-                  >{{ m.id }}</router-link
-                >
-              </td>
-              <td data-label="厂商">{{ m.catalog?.modelProvider ?? "—" }}</td>
-              <td data-label="目录状态">
-                <span class="llm-badge" :class="{ primary: m.catalog }">{{
-                  m.catalog ? "已上架" : "未上架"
-                }}</span>
-              </td>
-              <td v-if="snapshots" data-label="声明实例 / 共享容量">
-                {{ m.declared.size ? m.declared.size + " / " + m.budget : "—" }}
-              </td>
-              <td data-label="渠道">{{ m.channels.size || "—" }}</td>
-              <td data-label="实例">{{ m.instances.length || "—" }}</td>
-              <td data-label="样本">{{ m.samples || "—" }}</td>
-            </tr>
-          </tbody>
-        </table>
-        <table v-else class="resource-table">
-          <thead>
-            <tr>
-              <th>{{ tab === "hosts" ? "Host" : "API 渠道" }}</th>
-              <th v-if="tab === 'channels'">Host</th>
-              <th>执行来源</th>
-              <th v-if="tab === 'hosts'">API 渠道</th>
-              <th>关联模型</th>
-              <th>实例</th>
-              <th>Worker 样本</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr
-              v-for="g in groups"
-              :key="coordinate(g.host, g.id)"
-              class="clickable"
-              @click="router.push(resourceLink(tab, g.host, g.id))"
-            >
-              <td>
-                <router-link :to="resourceLink(tab, g.host, g.id)" @click.stop>{{
-                  g.id
-                }}</router-link>
-              </td>
-              <td v-if="tab === 'channels'" data-label="Host">{{ g.host }}</td>
-              <td data-label="来源">{{ sourceLabel(g) }}</td>
-              <td v-if="tab === 'hosts'" data-label="渠道">{{ g.channels.size }}</td>
-              <td data-label="关联模型">{{ g.models.size }}</td>
-              <td data-label="实例">{{ g.instances.length }}</td>
-              <td data-label="样本">{{ g.samples }}</td>
-            </tr>
-          </tbody>
-        </table>
-        <p v-if="!(tab === 'models' ? rows : groups).length" class="llm-empty">
-          当前范围没有匹配的资源
-        </p>
-      </section>
+      <component
+        :is="Editor"
+        v-if="manager && edit && Editor"
+        :edit="edit"
+        @close="edit = undefined"
+      />
     </template>
-    <footer v-if="data.sample && tab !== 'instances'" class="sample-note">
-      {{ demo ? "演示数据" : "观察仅覆盖当前样本" }} · Worker 样本
-      {{ data.sample.returnedCount }} / {{ data.sample.sampleLimit }}
-      <span v-if="data.sample.sampledCount >= data.sample.sampleLimit">
-        · 已达采样上限</span
-      >
-      <span v-if="data.sample.unreadableCount">
-        · {{ data.sample.unreadableCount }} 条不可读</span
-      >
-      <span v-if="inv.unassigned"> · {{ inv.unassigned }} 条缺少实例身份</span>
-      · 各模型可能共享实例容量，请勿跨模型相加。样本不代表配置容量或上游健康
-    </footer>
-    <ResourceDetail
-      v-if="focus && !edit && !configuring && !manage"
-      :key="route.fullPath"
-      :managed="managed"
-      :configure="!!snapshots"
-      :selected="focus"
-      :tab="tab"
-      :data="data"
-      :inventory="inv"
-      :manager="manager"
-      @manage="manage = $event"
-      @configure="start"
-      @forget="forget"
-      @edit="edit = $event"
-    />
-    <component
-      :is="Editor"
-      v-if="manager && edit && Editor"
-      :edit="edit"
-      @close="edit = undefined"
-    />
   </template>
 </template>
 <style scoped>
+.definition-totals {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 18px;
+  margin-bottom: 16px;
+  padding: 18px;
+}
+.definition-totals a {
+  color: var(--rv-primary);
+}
 .managed-panel {
   margin-bottom: 16px;
   padding: 20px 22px;

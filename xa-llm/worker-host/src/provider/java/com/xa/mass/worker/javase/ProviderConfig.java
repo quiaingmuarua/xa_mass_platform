@@ -55,6 +55,8 @@ record ProviderConfig(int count, URI endpoint, MessagesProvider upstream) {
                 throw invalid("apiProvider conflicts with inline settings or apiKeys");
             channel = channels.get(text(p.get("apiProvider")));
             if (channel == null) throw invalid("unknown apiProvider");
+            if (channel.definitionId != null && (token == null) != channel.authentication.equals("none"))
+                throw invalid("apiKeyFile does not match the referenced channel authentication");
             if (!channel.modelMapping.keySet().containsAll(models))
                 throw invalid("models outside apiProviders." + channel.id + ".modelMapping");
         } else {
@@ -107,23 +109,24 @@ record ProviderConfig(int count, URI endpoint, MessagesProvider upstream) {
         // Protocol JSON permits duplicate names. A private configuration may never silently replace a credential or replica.
         try (var reader = new JsonReader(new StringReader(source))) {
             reader.setStrictness(Strictness.STRICT);
-            checkKeys(reader);
+            checkKeys(reader, 0);
             if (reader.peek() != JsonToken.END_DOCUMENT) throw invalid("JSON");
             return Jsons.parseObject(source);
         } catch (IOException | RuntimeException error) { throw invalid("JSON"); }
     }
-    private static void checkKeys(JsonReader reader) throws IOException {
+    private static void checkKeys(JsonReader reader, int depth) throws IOException {
+        if (depth > 32) throw invalid("JSON depth");
         if (reader.peek() == JsonToken.BEGIN_OBJECT) {
             reader.beginObject();
             var names = new HashSet<String>();
             while (reader.hasNext()) {
                 if (!names.add(reader.nextName())) throw invalid("duplicate field");
-                checkKeys(reader);
+                checkKeys(reader, depth + 1);
             }
             reader.endObject();
         } else if (reader.peek() == JsonToken.BEGIN_ARRAY) {
             reader.beginArray();
-            while (reader.hasNext()) checkKeys(reader);
+            while (reader.hasNext()) checkKeys(reader, depth + 1);
             reader.endArray();
         } else reader.skipValue();
     }

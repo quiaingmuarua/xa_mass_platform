@@ -6,6 +6,7 @@ import com.xa.mass.server.user.UserDirectory;
 import com.xa.mass.server.error.ServerErrorCode;
 import com.xa.mass.server.error.ServerException;
 import com.xa.mass.worker.javase.SupplySummary;
+import com.xa.mass.worker.javase.SupplyDefinitions;
 import java.util.Optional;
 import com.xa.mass.server.task.access.TaskCaller;
 import io.swagger.v3.oas.annotations.Operation;
@@ -33,6 +34,8 @@ public final class ModelController {
     public record Catalog(boolean enabled, List<String> models, List<String> playgroundModels, String defaultModel,
                           @JsonInclude(JsonInclude.Include.NON_EMPTY) Map<String, List<String>> aliases,
                           @JsonInclude(JsonInclude.Include.NON_EMPTY) Map<String, String> modelProviders,
+                          @JsonInclude(JsonInclude.Include.NON_EMPTY) Map<String, String> modelDisplayNames,
+                          @JsonInclude(JsonInclude.Include.NON_EMPTY) Map<String, String> providerDisplayNames,
                           @JsonInclude(JsonInclude.Include.NON_DEFAULT) boolean canCreateMembers,
                           @JsonInclude(JsonInclude.Include.NON_NULL) List<String> memberModels,
                           @JsonInclude(JsonInclude.Include.NON_NULL) List<String> memberCodingOnlyModels) {}
@@ -48,7 +51,8 @@ public final class ModelController {
     public record ModelView(String modelId, String queryFunction, java.util.Map<String, List<String>> target,
                             boolean restricted, boolean codingOnly, boolean allowed,
                             @JsonInclude(JsonInclude.Include.NON_EMPTY) List<String> aliases,
-                            @JsonInclude(JsonInclude.Include.NON_NULL) String modelProvider) {}
+                            @JsonInclude(JsonInclude.Include.NON_NULL) String modelProvider,
+                            @JsonInclude(JsonInclude.Include.NON_NULL) String configuredModelProvider) {}
     public record Configuration(String projectId, String workerGroupId, String eventCode, String defaultModel,
                                 String poolName, int candidateCount,
                                 @Schema(minimum = "1", maximum = "4096",
@@ -83,16 +87,19 @@ public final class ModelController {
     }
 
     private final ChatChannel channel;
+    private final Optional<SupplyDefinitions> definitions;
 
     private final UserDirectory directory;
 
     private final java.util.function.Supplier<Optional<SupplySummary>> supply;
 
     ModelController(ChatChannel channel, UserDirectory directory, Optional<SupplySummary> supply) {
-        this(channel, directory, () -> supply);
+        this(channel, directory, () -> supply, Optional.empty());
     }
 
-    ModelController(ChatChannel channel, UserDirectory directory, java.util.function.Supplier<Optional<SupplySummary>> supply) {
+    ModelController(ChatChannel channel, UserDirectory directory, java.util.function.Supplier<Optional<SupplySummary>> supply,
+                    Optional<SupplyDefinitions> definitions) {
+        this.definitions = definitions;
         this.supply = supply;
         this.channel = channel;
         this.directory = directory;
@@ -116,15 +123,25 @@ public final class ModelController {
         var preferred = channel.resources.defaultModel();
         var aliases = new LinkedHashMap<String, List<String>>();
         var providers = new LinkedHashMap<String, String>();
+        var modelNames = new LinkedHashMap<String, String>();
+        var providerNames = new LinkedHashMap<String, String>();
+        var definitionsView = definitions.map(SupplyDefinitions::presentation).orElse(null);
         for (var m : visible) {
             if (!m.aliases().isEmpty()) aliases.put(m.modelId(), m.aliases());
-            if (m.modelProvider() != null) providers.put(m.modelId(), m.modelProvider());
+            var provider = definitionsView == null ? m.modelProvider() : definitionsView.provider(m);
+            if (provider != null) providers.put(m.modelId(), provider);
+            if (definitionsView != null) {
+                var model = definitionsView.actualModels().get(m.modelId());
+                if (model != null && model.displayName() != null) modelNames.put(m.modelId(), model.displayName());
+                if (provider != null && definitionsView.modelProviders().containsKey(provider))
+                    providerNames.put(provider, definitionsView.modelProviders().get(provider).displayName());
+            }
         }
         boolean create = directory.canCreateMember(caller);
         // Explicit allowlists reserve every matching ID against delegated enrollment.
         var open = create ? visible.stream().filter(m -> m.allowedUserIds() == null).toList() : List.<ChatResources.Model>of();
         return new Catalog(true, models, playground, models.contains(preferred) ? preferred :
-                playground.stream().findFirst().orElse(models.isEmpty() ? "" : models.getFirst()), aliases, providers,
+                playground.stream().findFirst().orElse(models.isEmpty() ? "" : models.getFirst()), aliases, providers, modelNames, providerNames,
                 create, create ? open.stream().filter(m -> !m.codingOnly()).map(ChatResources.Model::modelId).toList() : null,
                 create ? open.stream().filter(ChatResources.Model::codingOnly).map(ChatResources.Model::modelId).toList() : null);
     }
@@ -198,8 +215,12 @@ public final class ModelController {
             caller.requireAdmin();
         }
         var r = channel.resources;
+        var definitionsView = definitions.map(SupplyDefinitions::presentation).orElse(null);
         var views = r.models().stream().map(m -> new ModelView(m.modelId(), m.queryFunction(), m.target(),
-                m.allowedUserIds() != null, m.codingOnly(), m.allows(caller.userId()), m.aliases(), m.modelProvider())).toList();
+                m.allowedUserIds() != null, m.codingOnly(), m.allows(caller.userId()), m.aliases(),
+                definitionsView == null ? m.modelProvider() : definitionsView.provider(m),
+                include != null && definitionsView != null && !java.util.Objects.equals(m.modelProvider(),
+                        definitionsView.provider(m)) ? m.modelProvider() : null)).toList();
         return new Configuration(r.projectId(), r.workerGroupId(), r.eventCode(), r.defaultModel(), r.poolName(),
                 r.candidateCount(), r.maxActiveSessions(), r.maxRequestBytes(), r.maxInflightInputBytes(),
                 r.executionLeaseMillis(), channel.providerAffinity, views, include == null ? null : supply.get());

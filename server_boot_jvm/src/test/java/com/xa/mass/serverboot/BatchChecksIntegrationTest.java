@@ -44,7 +44,8 @@ class BatchChecksIntegrationTest {
     void creditsUseActualGroupedSeedsAndSurviveUnknownCommitsRestartAndTaskCleanup() throws Exception {
         try (var world = new World()) {
             world.fund("1001", -999900);
-            assertThat((Map<String,Object>) world.get("/v3/api-docs").get("paths"))
+            var openApi = DocumentationDelivery.openApi(world.http, world.base, CALLER);
+            assertThat((Map<String,Object>) Jsons.parseObject(openApi).get("paths"))
                     .containsKey("/api/v1/batch-checks/tasks/{taskId}/credits");
             String createdBody = Jsons.toJson(Map.of("requestId", "credit-task", "checkId", "md5-prefix"));
             var created = world.postAs("/api/v1/batch-checks/tasks", createdBody, "application/json", "1001", "operator");

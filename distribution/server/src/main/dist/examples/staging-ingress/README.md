@@ -26,9 +26,11 @@ The management allowlist includes administrator Worker connection-control GET/PU
 The exact management path `/api/v1/roles` allows GET and POST.
 Server requires user management for reads and a platform administrator for creation.
 Only GET is allowed for the exact XA LLM path `/api/v1/llm/usage`.
-Only the management origin admits the exact XA LLM supply read and the
-channel, instance, configure, enable, disable and verify POST paths. The
-Runtime separately enforces [managed supply](../../../../../../../xa-llm/deployment/README.md#managed-supply)
+Only the management origin admits the exact XA LLM supply and definition
+reads, definition edits, channel creation, reference, link and adopt operations,
+and instance creation, configure, enable, disable and verify POST paths.
+The Runtime independently checks [definition access](../../../../../../../xa-llm/deployment/README.md#global-definitions)
+and [managed supply](../../../../../../../xa-llm/deployment/README.md#managed-supply)
 authorization. Keep its listener on trusted loopback behind TLS. Management
 requests have a 128 KiB body limit, no proxy request buffering and no retries.
 Do not log request bodies or authorization headers.

@@ -247,7 +247,7 @@ function save(remove = false) {
           v-model:count="count"
           v-model:models="models"
           :candidates="candidates"
-          ><label
+          ><label v-if="!channels.find((c) => c.id === channel)?.anonymous"
             >凭据引用<select v-model="credential">
               <option v-for="key in credentials" :key="key">{{ key }}</option>
             </select></label

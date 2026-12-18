@@ -10,6 +10,7 @@ import {
   validate,
   type Existing
 } from "./draft";
+import { channelDraft, downloadJSON, type Directory } from "./definitions";
 import { validId } from "./summary";
 import MappingFields from "./MappingFields.vue";
 import InstanceFields from "./InstanceFields.vue";
@@ -19,6 +20,7 @@ const props = defineProps<{
   catalog: string[];
   host?: string;
   channel?: string;
+  directory?: Directory;
 }>();
 const emit = defineEmits<{ close: [] }>();
 const d = reactive(newDraft());
@@ -45,6 +47,24 @@ function selectHost(host: string) {
   if (h)
     d.deployment =
       h.declaration?.deployment ?? (h.sources?.has("内置") ? "built-in" : "remote");
+}
+function chooseDefinition(index: number, event: Event) {
+  const id = (event.target as HTMLSelectElement).value;
+  const original = d.channels[index];
+  if (id && props.directory)
+    d.channels[index] = channelDraft(
+      id,
+      props.directory.apiProviders[id],
+      original.id || id
+    );
+  else
+    d.channels[index] = {
+      id: original.id,
+      auth: "bearer",
+      endpoint: "",
+      pairs: [["", ""]]
+    };
+  dirty.value = true;
 }
 function moreChannel() {
   d.channels.push({ id: "", auth: "bearer", endpoint: "", pairs: [["", ""]] });
@@ -91,14 +111,7 @@ onBeforeRouteUpdate(confirmExit);
 function download() {
   const output = result.value;
   if (!output) return;
-  const url = URL.createObjectURL(
-    new Blob([output.json], { type: "application/json" })
-  );
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = output.file;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  downloadJSON(output.file, output.json);
   dirty.value = false;
 }
 async function copy() {
@@ -226,22 +239,48 @@ async function copy() {
         <p v-if="base?.declaration">已有渠道可直接在下一步选择。这里仅添加新渠道。</p>
         <fieldset v-for="(c, i) in d.channels" :key="i">
           <legend>渠道 {{ i + 1 }}</legend>
+          <label v-if="directory"
+            >渠道来源<select
+              :value="c.definitionId ?? ''"
+              @change="chooseDefinition(i, $event)"
+            >
+              <option value="">独立配置 · 兼容旧 Host</option>
+              <option v-for="(def, id) in directory.apiProviders" :key="id" :value="id">
+                {{ def.displayName }} · {{ id }} · v{{ def.definitionRevision }}
+              </option>
+            </select></label
+          >
+          <small v-if="c.definitionId"
+            >使用支持全局引用的新版本 Host。{{
+              c.fixed ? "固定目标" : "由部署者核对本机地址"
+            }}
+            · {{ c.auth }}</small
+          >
           <label
             >渠道 ID<input v-model.trim="c.id" maxlength="64" autocomplete="off"
           /></label>
           <label
             >Endpoint · Anthropic Messages<input
               v-model.trim="c.endpoint"
+              :readonly="c.fixed"
               autocomplete="off"
               placeholder="https://gateway.example.com/v1/messages"
           /></label>
-          <label v-if="!c.endpoint.startsWith('http:')"
+          <label v-if="!c.definitionId && !c.endpoint.startsWith('http:')"
             >认证方式<select v-model="c.auth">
               <option value="bearer">Bearer</option>
               <option value="x-api-key">x-api-key</option>
             </select></label
           >
-          <MappingFields v-model="c.pairs" :catalog="catalog" @changed="dirty = true" />
+          <p v-for="pair in c.definitionId ? c.pairs : []" :key="pair[0]">
+            {{ pair[0] }} → {{ pair[1] }}
+          </p>
+          <MappingFields
+            v-if="!c.definitionId"
+            v-model="c.pairs"
+            :catalog="catalog"
+            @changed="dirty = true"
+          />
           <button
             class="llm-text"
             :disabled="!!c.id && d.instances.some((p) => p.channel === c.id)"

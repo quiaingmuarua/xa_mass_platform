@@ -361,6 +361,10 @@ class BuiltInWorkerDeliveryAdapterTest {
     }
 
     @Test void interruptedCloseDoesNotAllowAnotherInstanceToOverlapAnUncooperativeHandler() throws Exception {
+        // The Handler can exit before its executor terminates. Both starts must share an ID,
+        // but a deliberately interrupted close must not leave the next test's w1 draining.
+        String workerId = "interrupted-close-worker";
+        doReturn(List.of(workerId)).when(identities).registerAll(eq(GROUP), anyList());
         var exited = new CountDownLatch(1);
         var stuck = BuiltInWorkers.of("shared", GROUP, 1, i -> Map.of(),
                 WorkerEventDefinition.extension("text", WorkerEventParameterResolvers.string(), input -> {
@@ -381,7 +385,7 @@ class BuiltInWorkerDeliveryAdapterTest {
         var old = adapter(stuck);
         try {
             old.start();
-            commands.add(Map.of("w1", command("hold")));
+            commands.add(Map.of(workerId, command("hold")));
             assertThat(entered.await(5, TimeUnit.SECONDS)).isTrue();
             var stop = new FutureTask<>(() -> {
                 Thread.currentThread().interrupt();

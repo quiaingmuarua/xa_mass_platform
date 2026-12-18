@@ -8,6 +8,8 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import java.util.List;
+import java.nio.file.Path;
+import com.xa.mass.worker.javase.SupplyDefinitions;
 import java.time.Duration;
 import org.springframework.boot.context.properties.bind.DefaultValue;
 import com.xa.mass.server.assembly.pacer.KernelPacerProperties;
@@ -27,7 +29,29 @@ public class ChatConfiguration {
                     @DefaultValue("" + ChatResources.DEFAULT_INFLIGHT_INPUT_BYTES) int maxInflightInputBytes,
                     @DefaultValue(ChatResources.DEFAULT_CHANNEL) String channelId,
                     @DefaultValue("true") boolean usageEnabled,
-                    @DefaultValue("false") boolean memberCreationEnabled, String builtInHostFile, ManagedSupply managedSupply) {}
+                    @DefaultValue("false") boolean memberCreationEnabled, String builtInHostFile, ManagedSupply managedSupply,
+                    Definitions definitions) {
+        Settings {
+            if (definitions != null && definitions.enabled()) {
+                if (definitions.directory() == null || !Path.of(definitions.directory()).isAbsolute())
+                    throw new IllegalArgumentException("Expected an absolute XA LLM definitions directory");
+                if (managedSupply != null && managedSupply.enabled() && managedSupply.directory() != null) {
+                    var a = Path.of(definitions.directory()).normalize();
+                    var b = Path.of(managedSupply.directory()).normalize();
+                    if (a.startsWith(b) || b.startsWith(a))
+                        throw new IllegalArgumentException("Choose separate XA LLM definitions and managed-supply directories");
+                }
+            }
+        }
+    }
+
+    record Definitions(boolean enabled, String directory) {}
+
+    @Bean
+    @ConditionalOnProperty(prefix = "xa.mass.scenarios.llm.definitions", name = "enabled", havingValue = "true")
+    SupplyDefinitions definitions(Settings settings, ChatResources resources) {
+        return new SupplyDefinitions(resources, Path.of(settings.definitions().directory()));
+    }
 
     record ManagedSupply(boolean enabled, String hostKey, String directory) {}
 

@@ -433,9 +433,16 @@ inventory and streams with the API proxy disabled. Its displayed Base URL
 illustrates the integration format only. Production and `dev:mock` keep their
 own identity contracts.
 
+Open `/llm/providers?tab=api-providers&preview=admin` for [global definitions](../xa-llm/deployment/README.md#global-definitions).
+Administrators use `tab=model-providers`, `tab=actual-models` and
+`tab=api-providers` independently of managed Host availability. Compare
+local references at `tab=channels`. The editor can replace a mapping and
+the affected instance subsets together. The preview keeps simulated
+definitions in memory. Real definitions persist only after explicit save.
+
 Open `/llm/providers?tab=overview&preview=admin` for the resource overview.
 Use **生成供给配置** for a browser-local deployment draft or **导入校验摘要**
-to compare an independent Host's version 1 declaration (up to 4 MiB).
+to compare an independent Host's version 1 or 2 declaration (up to 4 MiB).
 The [deployment workflow](../xa-llm/deployment/README.md#supply-configuration)
 also works in production for platform administrators with chat and runtime
 inspection access. Only the explicit copy and download actions export addresses.

@@ -151,6 +151,34 @@ class ChatTurnContractTest {
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
+    @Test void definitionLabelsOnlyEnrichAuthorizedModels(@org.junit.jupiter.api.io.TempDir java.nio.file.Path root) {
+        var r = ChatResources.declare("real", List.of(
+                new ChatResources.Declaration("real", null, false, List.of("alias"), "legacy"),
+                new ChatResources.Declaration("private", List.of(), false, List.of(), "private-maker")), 32, 64, 60000);
+        var channel = new ChatChannel(null, new ChatScenarioConfiguration(r).chatProject(), r, false);
+        try (var defs = new com.xa.mass.worker.javase.SupplyDefinitions(r, root.resolve("definitions"))) {
+            var api = new ModelController(channel, org.mockito.Mockito.mock(com.xa.mass.server.user.UserDirectory.class),
+                    Optional::empty, Optional.of(defs));
+            var user = caller("1000", List.of("chat.use"), List.of("chat"));
+            assertThat(api.catalog(user).modelProviders()).containsOnly(entry("real", "legacy"));
+            defs.change(com.xa.mass.worker.javase.SupplyDefinitions.Kind.MAKER,
+                    Map.of("revision", 0L, "operation", "create", "id", "vendor", "displayName", "Vendor"));
+            var kind = com.xa.mass.worker.javase.SupplyDefinitions.Kind.MODEL;
+            for (String id : List.of("real", "private", "unlisted"))
+                defs.change(kind, Map.of("revision", defs.read().revision(), "operation", "create",
+                        "id", id, "displayName", id + " name", "modelProvider", "vendor"));
+            var result = api.catalog(user);
+            assertThat(result.models()).containsExactly("real");
+            assertThat(result.modelDisplayNames()).containsOnly(entry("real", "real name"));
+            assertThat(result.providerDisplayNames()).containsOnly(entry("vendor", "Vendor"));
+            assertThat(result.modelProviders()).containsOnly(entry("real", "vendor"));
+            defs.change(kind, Map.of("revision", 4L, "operation", "update", "id", "real"));
+            assertThat(api.catalog(user).modelProviders()).isEmpty();
+            assertThat(api.catalog(user).providerDisplayNames()).isEmpty();
+            assertThat(channel.model("alias")).isSameAs(channel.model("real"));
+        }
+    }
+
     @Test void discoveryAndAliasShareAdmissionWithoutPreparingATask() {
         var declarations = List.of(new ChatResources.Declaration("real", null, false, List.of("desktop", "alt"), "maker"),
                 new ChatResources.Declaration("secret", List.of(), false, List.of("hidden"), "hidden-maker"),

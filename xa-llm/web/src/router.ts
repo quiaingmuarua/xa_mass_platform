@@ -1,5 +1,11 @@
 import { createRouter, createWebHistory, type RouteRecordRaw } from "vue-router";
-import { resourceTab, resourceLink, pagePaths, type Page } from "./pages";
+import {
+  isDefinitionTab,
+  resourceTab,
+  resourceLink,
+  pagePaths,
+  type Page
+} from "./pages";
 import { llmIdentity } from "./identity";
 import { canUseConsole } from "@/access-policy";
 import type { LocationQuery } from "vue-router";
@@ -15,6 +21,11 @@ function fields(page: Page, query: LocationQuery) {
   if (page === "providers") {
     const tab = resourceTab(query.tab);
     if (query.tab) values.tab = tab;
+    if (isDefinitionTab(tab))
+      take(
+        "definition",
+        tab === "actual-models" ? /^[\w./-]{1,128}$/ : /^[\w-]{1,64}$/
+      );
     if (tab === "hosts") take("action", /^configure$/);
     if (tab === "channels" || tab === "instances" || tab === "hosts")
       take("host", /^[^/\p{Cc}]{1,128}$/u);

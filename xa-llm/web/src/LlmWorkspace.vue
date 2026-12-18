@@ -37,7 +37,13 @@ import {
 import AppSwitch from "@/layouts/AppSwitch.vue";
 import { canUseConsole } from "@/access-policy";
 import { llmIdentity, captureTaskCaller } from "./identity";
-import { resourceTabs, resourceTab, resourceLink, pagePaths } from "./pages";
+import {
+  isDefinitionTab,
+  resourceTabs,
+  resourceTab,
+  resourceLink,
+  pagePaths
+} from "./pages";
 import Members from "./members/Members.vue";
 import { runtimeViewerConfigKey } from "@/runtime-context";
 import { useThemeStore } from "@/stores/theme";
@@ -85,6 +91,9 @@ const inspection = computed(() =>
 const tab = computed(() => resourceTab(route.query.tab));
 const expanded = ref(true);
 const icons = {
+  "model-providers": Box,
+  "actual-models": Collection,
+  "api-providers": Connection,
   overview: DataAnalysis,
   models: Collection,
   channels: Connection,
@@ -93,6 +102,13 @@ const icons = {
 };
 const canConfigure =
   canObserve && canUseConsole(identity, "chat.use") && identity.role === "admin";
+const executionTabs = Object.fromEntries(
+  Object.entries(resourceTabs).filter(([k]) => !isDefinitionTab(k))
+) as Pick<
+  typeof resourceTabs,
+  "models" | "overview" | "channels" | "instances" | "hosts"
+>;
+const definitionExpanded = ref(true);
 const declarations = shallowRef<Declaration[]>([]);
 const discarded = ref("");
 if (canConfigure) provide(supplyKey, declarations);
@@ -235,7 +251,7 @@ function switchApp() {
 }
 watch(inspection, (_, previous) => {
   previous?.clear();
-  void session.load(true);
+  void session.load(true, view.value === "providers");
 });
 watch([view, availability], observe, { immediate: true });
 onBeforeUnmount(() => inspection.value?.clear());
@@ -265,15 +281,37 @@ void session.load();
         <template v-for="item in visible" :key="item.id">
           <span v-if="'group' in item">{{ item.group }}</span>
           <template v-if="item.id === 'providers'">
+            <template v-if="canConfigure">
+              <button
+                class="group-toggle"
+                :aria-expanded="definitionExpanded"
+                @click="definitionExpanded = !definitionExpanded"
+              >
+                全局定义<ArrowDown />
+              </button>
+              <template v-for="(label, key) in resourceTabs" :key="key">
+                <router-link
+                  v-if="isDefinitionTab(key)"
+                  v-show="definitionExpanded"
+                  :to="resourceLink(key)"
+                  :class="{ selected: view === 'providers' && tab === key }"
+                  :aria-current="
+                    view === 'providers' && tab === key ? 'page' : undefined
+                  "
+                  @click="drawer = false"
+                  ><component :is="icons[key]" />{{ label }}</router-link
+                >
+              </template>
+            </template>
             <button
               class="group-toggle"
               :aria-expanded="expanded"
               @click="expanded = !expanded"
             >
-              资源管理<ArrowDown />
+              执行资源<ArrowDown />
             </button>
             <router-link
-              v-for="(label, key) in resourceTabs"
+              v-for="(label, key) in executionTabs"
               v-show="expanded"
               :key="key"
               :to="resourceLink(key)"
@@ -306,7 +344,12 @@ void session.load();
           <Menu />
         </button>
         <h1>
-          {{ view === "providers" ? "资源管理" : title
+          {{
+            view === "providers"
+              ? isDefinitionTab(tab)
+                ? "全局定义"
+                : "执行资源"
+              : title
           }}<span v-if="view === 'providers'" class="path-segment"
             ><span class="crumb">/</span>{{ title }}</span
           >
@@ -413,6 +456,7 @@ void session.load();
             :manager="manager"
             :base="base"
             @refresh="observe"
+            @changed="session.load(true, true)"
           />
           <Scheduling
             v-else-if="view === 'scheduling' && data?.config"

@@ -41,7 +41,7 @@ Workers, health probes, network sessions or status writer. Boot still checks
 its own project, group and target bindings. The ordinary remote check omits
 upstream mappings. Only use redirected output after a successful exit.
 
-The detailed JSON (schema version 1) contains the Host key, deployment,
+The detailed JSON (schema version 1 for unlinked files, 2 with references) contains the Host key, deployment,
 capture time, channel authentication modes and exact mappings, instance
 subsets, usage types, budgets and credential presence. Inline instances carry
 their authentication mode and use identity mappings. An unauthenticated
@@ -49,6 +49,25 @@ loopback route shows `none`. Private endpoints, key material, file names,
 custom registration keys and user data remain local. Protect this administrative
 file. Import only a remote summary, never a raw configuration. A summary is
 unsigned and establishes neither current process state nor credential validity.
+
+## Referencing global definitions
+
+An exported channel can additionally carry both `definitionId` and positive
+`definitionRevision`. Upgrade the Host before introducing these fields.
+Keep the complete local endpoint, explicit authentication and mapping in the
+file. The Host validates this snapshot offline and never fetches definitions.
+Two local channel names can reference the same definition at different ports.
+For a linked channel each instance must have its own `apiKeyFile` with
+`bearer` or `x-api-key`, including authenticated loopback HTTP. Explicit
+`none` requires HTTP at `127.0.0.1:PORT/v1/messages` and forbids credentials.
+Legacy unlinked channels retain their existing authentication rules.
+
+For an update, confirm ID, prior revision, target and authentication locally.
+Replace the entire modelMapping and only listed instance model arrays together
+in a copy. Preserve keys, budgets and registration IDs. Check the whole copy,
+drain, stop, install, restart and compare the new detailed summary. A fragment
+cannot start a Host. Neither the reference nor an offline summary authenticates
+a remote deployment.
 
 ## Share a channel across credentials
 

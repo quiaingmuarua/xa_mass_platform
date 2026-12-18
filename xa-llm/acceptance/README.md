@@ -41,6 +41,29 @@ overlapping SDK streams, isolated usage and matching Worker receipts.
 Use only disposable credentials. Never export login or issuance responses.
 See the [local SDK and browser observations](observations/2026-12-17-members/summary.md).
 
+## Global definitions
+
+Run the existing XA LLM JVM and workspace suites. SupplyControllerTest
+checks definition access without a managed Host. ManagedSupplyTest checks
+stopped, all-or-nothing adoption across disjoint sets, revision conflicts,
+no secret retargeting and independent restart. ProviderChannelTest covers
+mixed legacy credentials and strict linked loopback authentication.
+
+For the separate local browser exercise, start the standard ZIP in a private
+network with the controlled HTTPS fixture below. Register definitions before
+starting any Workers, restart and connect two managed subscriptions. Hold
+four and two simultaneous calls and follow Playground into exact Usage.
+Download a remote file from the workspace with the same fixed channel,
+two anonymous local ports and one authenticated loopback route. Use only
+synthetic keys. Check the downloaded file, start it, import its v2 summary
+and verify each target. Change a mapping and confirm the two Hosts can use
+different versions. Then replace the entire mapping and affected subsets
+together. Try one invalid subset before the valid replacement. Compare IDs
+and wait for verified routes and scheduling eligibility after restart.
+A retained registration alone cannot establish readiness. Check that losing
+the definitions key blocks new references without withdrawing installed
+supply. This exercise adds no paid calls or remote management.
+
 ## Built-in supply
 
 For a separate managed supply check, start the standard ZIP with an empty

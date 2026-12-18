@@ -65,6 +65,16 @@ class DeploymentConfigurationTest {
             assertThat(settings.memberCreationEnabled()).isFalse();
             assertThat(settings.builtInHostFile()).isNull();
         });
+        var privatePath = java.nio.file.Path.of("private-llm").toAbsolutePath();
+        runner.withPropertyValues(prefix + "definitions.enabled=true", prefix + "definitions.directory=" + privatePath)
+                .run(ctx -> {
+                    var settings = ctx.getBean(ChatConfiguration.Settings.class);
+                    assertThat(settings.definitions().enabled()).isTrue();
+                    assertThat(settings.managedSupply()).isNull();
+                });
+        runner.withPropertyValues(prefix + "definitions.enabled=true", prefix + "definitions.directory=" + privatePath,
+                prefix + "managed-supply.enabled=true", prefix + "managed-supply.directory=" + privatePath.resolve("nested"))
+                .run(ctx -> assertThat(ctx).hasFailed());
         runner.withPropertyValues(prefix + "built-in-host-file=host.json").run(ctx ->
                 assertThat(ctx.getBean(ChatConfiguration.Settings.class).builtInHostFile()).isEqualTo("host.json"));
         runner.withPropertyValues(prefix + "built-in-host-files=typo").run(ctx -> assertThat(ctx).hasFailed());

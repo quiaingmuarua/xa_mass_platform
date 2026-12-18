@@ -1,0 +1,158 @@
+import { z } from "zod";
+import { validId, validModel, validMapping, type Declaration } from "./summary";
+import { validEndpoint, type ChannelDraft } from "./draft";
+import type { Management } from "./managed";
+import type { DefinitionTab } from "../pages";
+
+const id = z.string().refine(validId),
+  model = z.string().refine(validModel);
+const label = z
+  .string()
+  .min(1)
+  .max(128)
+  .refine((v) => v.trim() !== "" && !/\p{Cc}/u.test(v));
+const channel = z
+  .strictObject({
+    displayName: label,
+    addressMode: z.enum(["host", "fixed"]),
+    authentication: z.enum(["none", "bearer", "x-api-key"]),
+    endpoint: z.string().nullish(),
+    definitionRevision: z.number().int().positive(),
+    modelMapping: z.record(model, model).refine(validMapping)
+  })
+  .refine((c) =>
+    c.addressMode === "host"
+      ? c.endpoint == null
+      : !!c.endpoint?.startsWith("https:") &&
+        validEndpoint(c.endpoint) &&
+        c.authentication !== "none"
+  );
+export const directorySchema = z
+  .strictObject({
+    schemaVersion: z.literal(1),
+    revision: z.number().int().nonnegative(),
+    modelProviders: z.record(id, z.strictObject({ displayName: label })),
+    actualModels: z.record(
+      model,
+      z.strictObject({ displayName: label.nullish(), modelProvider: id.nullish() })
+    ),
+    apiProviders: z.record(id, channel)
+  })
+  .refine(
+    (d) =>
+      Object.values(d.actualModels).every(
+        (m) => !m.modelProvider || Object.hasOwn(d.modelProviders, m.modelProvider)
+      ) &&
+      Object.values(d.apiProviders).every((c) =>
+        Object.keys(c.modelMapping).every((k) => Object.hasOwn(d.actualModels, k))
+      )
+  );
+export type Directory = z.infer<typeof directorySchema>;
+export type Definition = z.infer<typeof channel>;
+export const paths: Record<DefinitionTab, string> = {
+  "api-providers": "channels",
+  "actual-models": "models",
+  "model-providers": "model-providers"
+};
+export type Reference = { host: string; local?: string; definition?: string };
+export function channelDraft(id: string, c: Definition, local = id): ChannelDraft {
+  return {
+    id: local,
+    definitionId: id,
+    definitionRevision: c.definitionRevision,
+    fixed: c.addressMode === "fixed",
+    auth: c.authentication,
+    endpoint: c.endpoint ?? "",
+    pairs: Object.entries(c.modelMapping)
+  };
+}
+export function sameMapping(a: Record<string, string>, b: Record<string, string>) {
+  return (
+    Object.keys(a).length === Object.keys(b).length &&
+    Object.entries(a).every(([k, v]) => Object.hasOwn(b, k) && b[k] === v)
+  );
+}
+export function compare(
+  s: Declaration,
+  local: string,
+  definition: string,
+  c: Definition,
+  managed?: Management
+) {
+  const previous = s.apiProviders[local];
+  const instances = Object.entries(s.providers).filter(
+    ([, p]) => p.apiProvider === local
+  );
+  const issues: string[] = [];
+  const live = managed?.hostKey === s.hostKey ? managed : undefined;
+  if (
+    live &&
+    (c.addressMode !== "fixed" || live.apiProviders[local]?.endpoint !== c.endpoint)
+  )
+    issues.push("受管地址不同或需要由 Host 自行配置");
+  if (previous.authentication !== c.authentication) issues.push("认证方式不一致");
+  if (previous.definitionId && previous.definitionId !== definition)
+    issues.push("不可改绑其他定义");
+  const equal = sameMapping(previous.modelMapping, c.modelMapping);
+  if (!previous.definitionId && !equal) issues.push("关联要求完整模型映射一致");
+  if (
+    previous.definitionRevision &&
+    previous.definitionRevision >= c.definitionRevision
+  )
+    issues.push(
+      previous.definitionRevision === c.definitionRevision && equal
+        ? "当前已是最新版本"
+        : "版本或映射冲突，请核对实际文件"
+    );
+  for (const [id, p] of instances) {
+    if (p.credentialConfigured !== (c.authentication !== "none"))
+      issues.push(id + " · 凭据状态与认证方式不符");
+    const state = live?.providers[id];
+    if (
+      previous.definitionId &&
+      state &&
+      (state.enabled ||
+        state.verifying ||
+        state.state !== "disabled" ||
+        state.installedWorkers ||
+        state.activeExecutions)
+    )
+      issues.push(id + " · 请先停用并等待执行、终态和验证结束");
+  }
+  return { previous, instances, issues };
+}
+export function fragment(
+  local: string,
+  definition: string,
+  c: Definition,
+  adopt: boolean,
+  changes: Record<string, string[]>
+) {
+  return JSON.stringify(
+    {
+      apiProviders: {
+        [local]: {
+          definitionId: definition,
+          definitionRevision: c.definitionRevision,
+          authentication: adopt ? undefined : c.authentication,
+          modelMapping: adopt ? c.modelMapping : undefined
+        }
+      },
+      providers: Object.keys(changes).length
+        ? Object.fromEntries(
+            Object.entries(changes).map(([k, models]) => [k, { models }])
+          )
+        : undefined
+    },
+    null,
+    2
+  );
+}
+export function downloadJSON(file: string, json: string) {
+  const url = URL.createObjectURL(new Blob([json], { type: "application/json" }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = file;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}

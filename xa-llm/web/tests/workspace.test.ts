@@ -412,6 +412,10 @@ it("loads model configuration and the source sample without polling network or s
   await router.push("/llm?view=providers");
   await vi.waitFor(() => expect(host.textContent).toContain("6 个通道缺少"));
   expect(host.querySelectorAll("nav a")).toHaveLength(11);
+  for (const key of ["actual-models", "model-providers", "api-providers"])
+    expect(
+      host.querySelector('nav a[href="/llm/providers?tab=' + key + '"]')
+    ).toBeNull();
   expect(host.querySelector(".providers a")).toBeNull();
   expect(api.pool).not.toHaveBeenCalled();
   await router.push("/llm?view=scheduling");
@@ -991,4 +995,33 @@ it("locates differences on the observed Worker while preserving the shared confi
   expect(inv.models.get("small")?.budget).toBe(0);
   expect(inv.models.get("big")?.budget).toBe(2);
   expect(inv.models.get("big")?.samples).toBe(0);
+});
+
+it("allows independent definitions without an online Host only to a platform administrator", async () => {
+  const calls = vi.fn(async (raw: string) =>
+    raw.endsWith("/definitions")
+      ? new Response(
+          JSON.stringify({
+            schemaVersion: 1,
+            revision: 0,
+            modelProviders: {},
+            actualModels: {},
+            apiProviders: {}
+          })
+        )
+      : new Response(null, { status: 404 })
+  );
+  vi.spyOn(globalThis, "fetch").mockImplementation((url) => calls(String(url)));
+  const { host, router } = await mount("", true, source(), vi.fn(), catalog, "admin");
+  await router.push("/llm/providers?tab=api-providers");
+  await vi.waitFor(() => expect(host.textContent).toContain("新增 API 渠道"));
+  expect(host.querySelectorAll("nav a")).toHaveLength(14);
+  for (const key of ["actual-models", "model-providers", "api-providers"])
+    expect(
+      host.querySelector('nav a[href="/llm/providers?tab=' + key + '"]')
+    ).not.toBeNull();
+  expect(calls.mock.calls.some(([url]) => url.endsWith("/supply/definitions"))).toBe(
+    true
+  );
+  expect(host.textContent).not.toContain("接入 Provider");
 });
