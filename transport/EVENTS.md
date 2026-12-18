@@ -140,6 +140,9 @@ TASK-to-Worker Command misses its Adapter delivery deadline. It does not claim
 that the Channel is disconnected. Both carry no WorkerGroup, Binding,
 Properties, generation, or score. Several Reports may be submitted together by
 the existing [Report Dispatcher](netty-adapter/README.md#result-ingress-loop).
+The built-in reader uses the same [expiry reports](netty-adapter/src/main/java/com/xa/mass/workerdelivery/adapter/application/UndeliveredTask.java)
+and submits separate TASK and KERNEL batches through Server. A missing fixed
+route alone never authorizes an early expiry.
 Queue pressure drops best-effort evidence without
 closing the Worker Channel.
 How Kernel weighs this evidence or maps it to a scheduling coordinate is

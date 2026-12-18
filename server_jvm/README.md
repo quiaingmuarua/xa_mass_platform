@@ -339,6 +339,16 @@ and [local-only example](src/test/java/com/xa/mass/server/integration/BuiltInLoc
   to the shared dispatcher or stream definition. Each call runs on a virtual
   thread. The Adapter cannot select another Worker, retry business work, or
   release a Worker. Report loss leaves recovery to the existing lease.
+- A removed ordinal can still receive a TASK if shutdown evidence was lost.
+  A missing fixed route cannot reconnect during this run. The reader keeps
+  only the Worker ID, opaque forward and deadline until actual expiry, then
+  offers the [two delivery reports](../transport/EVENTS.md) in independent
+  TASK and KERNEL batches. The existing Serviceability policy can move a
+  stale Worker to recovery. Neither a disconnect nor a Handler failure is
+  inferred. Busy routes, uncertain sends and stream rejections stay separate.
+  The reader defers at most 100 entries and allows another 100 already due
+  from a read. Overflow, shutdown and failed publication can lose evidence.
+  This correction requires a running reader and a Command reaching it.
 - Only a non-private streaming route returning `PASS` continues ordinary
   dispatch. An unsupported event gets the standard `3302` failure on the
   original Worker and forward. `SENT`, `REJECTED` and private routes never
