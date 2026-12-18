@@ -9,6 +9,7 @@ one eligible Worker. The client keeps its history and runs its tools.
 
 | Goal | Entry |
 | --- | --- |
+| Understand demand, definitions and distributed supply | [Business architecture](#business-architecture) |
 | Call a model | [Standard SDK](#standard-sdk-without-session-headers), [Claude Code](#personal-development-session) or [Desktop discovery](#desktop-gateway-and-discovery) |
 | Find my models, copy client settings or send a test turn | [XA LLM workspace](#console-workspace) at `/llm` |
 | Supply an existing model | [Built-in Host](#built-in-host) in the Runtime, [Standalone Worker Host](#standalone-worker-host) on Java 21. The Host needs no Consumer key or Qwen images. |
@@ -16,6 +17,86 @@ one eligible Worker. The client keeps its history and runs its tools.
 | Understand allocation | [Capacity](#shared-model-capacity), [optional affinity](#session-provider-affinity) and [execution](#data-path-and-execution) |
 | Check an outcome | [Turn evidence](#turn-evidence), [client acceptance](acceptance/README.md#client-evidence) and [dated deployments](acceptance/README.md#public-deployment-evidence) |
 | Change the application | [Implementation map](#implementation) and [review rules](AGENTS.md) |
+
+## Business architecture
+
+XA LLM connects consumer demand to distributed model supply. A Gateway
+catalog entry can exist before a Worker is available. A Host can provide a
+model before publication. Both sides use the actual model ID. The diagram
+shows relationships and responsibilities. Green nodes identify shared
+definitions. Solid lines show current behavior.
+Dashed lines show a proposed consumer policy.
+
+```mermaid
+---
+config:
+  flowchart:
+    nodeSpacing: 36
+    rankSpacing: 32
+---
+flowchart TB
+    subgraph D["Demand · Consumer"]
+        U["User and client"] --> C["Gateway catalog and access"]
+        U -.-> K["Personal API key · proposed"]
+    end
+    MP["Model Provider"] -->|makes| M["Actual Model"]
+    AP["API Provider"] -->|upstream model mapping| M
+    classDef definition fill:#e4f4ee,stroke:#398465,color:#153e35
+    class MP,M,AP definition
+    subgraph S["Supply · Execution resources"]
+        H["Built-in or remote Host"] --> R["Host-local channel reference"]
+        R --> I["Provider instance / Worker declaration"]
+    end
+    C -->|authorized model| M
+    K -. "one per selected maker" .-> AP
+    R -->|references| AP
+    I -->|declared model subset| M
+    M -->|required model| Q["XA LLM · WorkerQuery"]
+    AP -. "channel · proposed" .-> Q
+    A["Session affinity"] -->|preferred instance| Q
+    Q --> X["XA Mass · Matching, Pacer and Kernel"]
+    X -->|exact claim| T["Adapter"]
+    T -->|dispatch| W["Selected Worker"]
+    I -->|shared capacity| W
+    linkStyle 1,7,11 stroke-dasharray:5 4
+```
+
+Administrators maintain [global definitions](#global-definitions) once per
+deployment. Each Host explicitly adopts a snapshot. File Hosts control access
+to local services such as Magpie and Qwen and hold their own upstream keys.
+A global `definitionId`, a Host-local `llm.apiProvider`, an instance
+`(hostKey, providerId)` and a Worker ID identify different things.
+Legacy standalone channels and inline instances can run without a global link.
+
+Configuration establishes these relationships. Each request resolves an
+authorized model and may express a [preferred instance](#session-provider-affinity).
+XA Mass selects an eligible Worker at execution time. It needs no knowledge
+of makers, subscriptions, credentials or client-specific conventions.
+[Execution](#data-path-and-execution) uses the installed mapping with no
+definition directory lookup. [Turn evidence](#turn-evidence) describes one
+call. Neither a self-reported property nor an imported offline summary can
+establish a trusted channel restriction.
+
+### Proposed personal key policy
+
+Today a platform Access Key authenticates the consumer and the supplying
+Host uses a separate upstream credential. A future personal consumption
+key could map each selected Model Provider ID to one API Provider
+`definitionId`. For example, one key could select DeepSeek Direct for
+DeepSeek, OpenCode Go for both Moonshot and Zhipu, and a local channel
+for Alibaba. OpenCode Go could also support DeepSeek. Only the assignments
+on that particular key must be unambiguous. Routing two models from the
+same maker through different channels would require separate keys.
+
+Under this proposal, resolve the maker from the actual model, then look up
+that key's channel. Check user access, key scope, publication, intended use
+and support for that specific model. Require trusted channel eligibility
+before dispatch. If no eligible supply exists, return unavailability without
+cross-channel fallback. This needs no channel priority list or persistent
+session-to-channel binding. Session affinity would remain a soft instance
+preference. Cross-model preference reuse remains open. Maker attribution
+currently affects presentation only. Before it could affect routing, changes
+would need an explicit policy for keys already in use.
 
 ## Native Messages Gateway
 
