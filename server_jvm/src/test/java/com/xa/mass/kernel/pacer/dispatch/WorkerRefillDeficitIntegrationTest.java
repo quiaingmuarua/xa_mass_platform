@@ -19,6 +19,7 @@ import com.xa.mass.kernel.task.TaskRuntime.TaskDescriptor;
 import com.xa.mass.kernel.task.TaskRuntime.TaskIdleDisposition;
 import com.xa.mass.server.testsupport.RedisTestScope;
 import com.xa.mass.workermatching.MatchingComposition;
+import com.xa.mass.workermatching.storage.FactsIndexStore;
 import com.xa.mass.workermatching.MatchingGroup;
 import io.lettuce.core.RedisClient;
 import io.lettuce.core.event.command.CommandListener;
@@ -31,6 +32,52 @@ import org.junit.jupiter.api.Test;
 /** Actual Pacer policy, Matching stock and Redis fences; no duplicate refill algorithm. */
 @Tag("redis-owner")
 class WorkerRefillDeficitIntegrationTest {
+    @Test
+    void restartDoesNotAgeOutAQueuedDisconnectWhileSupplyingOrdinaryWorkers() {
+        var scope = RedisTestScope.create("startup_disconnect");
+        var client = RedisClient.create(REDIS_URL);
+        var clock = new java.util.concurrent.atomic.AtomicLong(slotStart(System.currentTimeMillis()));
+        var pending = new java.util.concurrent.atomic.AtomicBoolean(true);
+        String group = "g";
+        var tasks = List.of(new TaskDescriptor("task", group, TaskIdleDisposition.PARK_WHEN_IDLE,
+                Map.of("priority", "0", "maxRetryTimes", "1"),
+                List.of(new RefillTarget("any", new EligibilityQuery(Map.of()), 3)), null, Map.of()));
+        try (var connection = client.connect(); var scores = new RedisWorkerScoreCore(client, scope.keyspace(), clock::get);
+                var composition = new MatchingComposition(new FactsIndexStore(client, scope.keyspace(), Map.of()),
+                        Map.of(group, new MatchingGroup(Set.of("any"), Set.of("worker.any"))), clock::get,
+                        List.of(), List.of(), List.of())) {
+            var redis = connection.sync();
+            try {
+                var matching = composition.catalog();
+                var policy = new WorkerEligibilityRefillPolicy(scores, matching, null, 100, 30_000, clock::get, pending::get);
+                var hints = new CandidateRecycleHints(System::nanoTime);
+                var key = scope.keyspace().base() + ":worker:score:" + group;
+                var ids = List.of("removed", "retained", "ordinary");
+                long old = dueOrdinaryScore(clock.get());
+                ids.forEach(id -> redis.zadd(key, old, id));
+                var prior = scores.candidateizeObservedHotScores(group, Map.of("removed", old, "retained", old));
+                long disconnect = clock.get();
+                clock.addAndGet(4700);
+                // The evidence lane has popped the report, but its policy has not applied it yet.
+                assertThat(policy.refill(List.of(group), tasks, hints)).isOne();
+                var current = readScores(redis, scope.keyspace(), group, ids);
+                for (String id : List.of("removed", "retained")) assertThat(current.get(id)).isEqualTo(prior.get(id).score());
+                assertThat(matching.take(group, Map.of("first", new WorkerQuery("worker.any", Map.of())))
+                        .get("first").workerId()).isEqualTo("ordinary");
+                clock.addAndGet(50);
+                assertThat(scores.rewriteCurrentPolarityWithinTimeFence(group, Map.of("removed", disconnect),
+                        RECOVERY_RECHECK, 0).get("removed").status()).isEqualTo(TRANSITIONED);
+                pending.set(false);
+                policy.refill(List.of(group), tasks, hints);
+                clock.addAndGet(50);
+                assertThat(policy.refill(List.of(group), tasks, hints)).isEqualTo(2);
+                var fresh = readScores(redis, scope.keyspace(), group, ids);
+                assertThat(hasPolarity(fresh.get("removed"), RECOVERY_RECHECK)).isTrue();
+                assertThat(fresh.get("retained")).isNotEqualTo(prior.get("retained").score());
+            } finally { scope.cleanup(redis); }
+        } finally { client.shutdown(); }
+    }
+
     /**
      * Dispatch rewrites a visited Task into the current Task slot, hiding it from the due
      * projection. Main must still supply its declarations to Refill; otherwise a round driven

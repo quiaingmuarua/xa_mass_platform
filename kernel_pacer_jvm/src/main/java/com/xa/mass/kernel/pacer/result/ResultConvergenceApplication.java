@@ -28,6 +28,8 @@ final class ResultConvergenceApplication {
     private final List<ResultLane> lanes;
     private final int globalMaxConcurrency;
     private volatile MetricsSink metricsSink = MetricsSink.NOOP;
+    private volatile boolean networkEvidenceCaughtUp;
+    private long startedNanos;
     private Thread dispatcher;
     private ExecutorService batchExecutor;
     private CountDownLatch stopSignal;
@@ -73,6 +75,11 @@ final class ResultConvergenceApplication {
         this.metricsSink = Objects.requireNonNull(metricsSink, "metricsSink");
     }
 
+    boolean initialNetworkEvidencePending(long maxAgeMillis) {
+        return !networkEvidenceCaughtUp
+                && System.nanoTime() - startedNanos < TimeUnit.MILLISECONDS.toNanos(maxAgeMillis);
+    }
+
     void start() {
         synchronized (lifecycleLock) {
             if (dispatcher != null || state != State.STOPPED) {
@@ -97,6 +104,8 @@ final class ResultConvergenceApplication {
             stopSignal = signal;
             batchExecutor = executor;
             dispatcher = started;
+            startedNanos = System.nanoTime();
+            networkEvidenceCaughtUp = false;
             state = State.RUNNING;
             started.start();
         }
@@ -277,6 +286,10 @@ final class ResultConvergenceApplication {
                 continue;
             }
             if (batch.isEmpty()) {
+                // A dequeue alone says nothing about the preceding batch's application.
+                if (lane.id() == ResultLaneId.NETWORK_EVIDENCE && runtime.inflight == 0 && !networkEvidenceCaughtUp) {
+                    networkEvidenceCaughtUp = true;
+                }
                 deferWhileIdle(runtime);
                 continue;
             }

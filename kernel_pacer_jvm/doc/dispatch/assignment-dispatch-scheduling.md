@@ -63,7 +63,17 @@ Each Group receives at most one batch of each operation per round.
 The observation stage records the requested raw-row limit. No Worker offset,
 extra thread, supplementary scan or durable cursor is introduced.
 Recycling and refill honor the same optional floor. DEFAULT retains no Assignment
-scan floor. Runtime Boundary keeps a fixed 1-second candidate age without reading
+scan floor. On each Pacer start the recycle budget stays zero until the
+single-flight Network Evidence lane observes an empty read with no batch in
+flight, or its existing evidence validity window expires (30 seconds). This
+includes the interval between dequeuing a previous deployment's disconnect
+and applying its polarity change. Recycling during that interval can advance
+the HOT time past the disconnect and leave a removed Worker eligible.
+Ordinary candidateization preserves time and remains available, as do Task
+dispatch and execution. The signal uses the existing consumer and creates no
+extra reads. Loss, failure or expiry of evidence still uses normal recovery.
+
+Runtime Boundary keeps a fixed 1-second candidate age without reading
 Group statistics. Production and Scenario Lab use a 30-second ceiling. With a
 positive Matching deficit, the Group's ordinary recycle age in milliseconds is
 `clamp(activeHot × 5, 1000, 30000)`. Without a shortage the ceiling applies,

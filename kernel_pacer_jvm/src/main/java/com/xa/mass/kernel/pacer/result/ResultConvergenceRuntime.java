@@ -33,14 +33,16 @@ public final class ResultConvergenceRuntime {
     private static final int BOUNDARY_RESULT_REPORT_LIMIT = 100;
 
     private final ResultConvergenceApplication application;
+    private final long evidenceMaxAgeMillis;
 
     private ResultConvergenceRuntime(
-            ResultConvergenceApplication application
+            ResultConvergenceApplication application, long evidenceMaxAgeMillis
     ) {
         this.application = Objects.requireNonNull(
                 application,
                 "application"
         );
+        this.evidenceMaxAgeMillis = evidenceMaxAgeMillis;
     }
 
     public static ResultConvergenceRuntime assemble(
@@ -164,8 +166,13 @@ public final class ResultConvergenceRuntime {
                 new ResultConvergenceApplication(
                         lanes,
                         ResultConvergenceConfig.GLOBAL_MAX_CONCURRENCY
-                )
+                ),
+                serviceabilityConfig.evidenceMaxAgeMillis()
         );
+    }
+
+    public boolean initialNetworkEvidencePending() {
+        return application.initialNetworkEvidencePending(evidenceMaxAgeMillis);
     }
 
     public void setMetricsSink(MetricsSink metricsSink) {

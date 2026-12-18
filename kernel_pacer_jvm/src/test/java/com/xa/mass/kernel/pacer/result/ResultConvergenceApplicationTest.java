@@ -24,6 +24,41 @@ import org.junit.jupiter.api.Test;
 class ResultConvergenceApplicationTest {
 
     @Test
+    void startupEvidenceNeedsAnEmptyReadAfterTheLastInFlightBatchOnEveryStart() throws Exception {
+        var reads = new AtomicInteger();
+        var applied = new AtomicInteger();
+        var release = new java.util.concurrent.Semaphore(0);
+        var app = application(1, new ResultLane(ResultLaneId.NETWORK_EVIDENCE, 1, 10, 1, 1,
+                limit -> reads.incrementAndGet() <= 2 ? List.of(report()) : List.of(),
+                batch -> {
+                    release.acquireUninterruptibly();
+                    applied.incrementAndGet();
+                }));
+        for (int run = 0; run < 2; run++) {
+            reads.set(0);
+            applied.set(0);
+            app.start();
+            try {
+                awaitCondition(() -> reads.get() == 1);
+                assertTrue(app.initialNetworkEvidencePending(30_000));
+                awaitCondition(() -> !app.initialNetworkEvidencePending(1));
+                release.release();
+                awaitCondition(() -> reads.get() == 2);
+                assertEquals(1, applied.get());
+                assertTrue(app.initialNetworkEvidencePending(30_000));
+                release.release();
+                awaitCondition(() -> !app.initialNetworkEvidencePending(30_000));
+                assertEquals(2, applied.get());
+                assertTrue(reads.get() >= 3);
+            } finally {
+                release.release(2);
+                app.stop(2_000);
+                release.drainPermits();
+            }
+        }
+    }
+
+    @Test
     void allocatesInitialCapacityByWeightedFairShare() throws Exception {
         BlockingPolicies policies = new BlockingPolicies(10);
         ResultConvergenceApplication application = application(

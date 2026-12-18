@@ -64,7 +64,7 @@ class FullCandidateRecyclePolicyTest {
     @Test void boundaryPresetSkipsSamplingAndKeepsItsFixedAge() {
         var groups = List.of("g");
         when(matching.observeRefillDeficits(anyMap())).thenReturn(Map.of("g", 1));
-        new WorkerEligibilityRefillPolicy(scores, matching, null, 100, 1_000, () -> 50_000)
+        new WorkerEligibilityRefillPolicy(scores, matching, null, 100, 1_000, () -> 50_000, () -> false)
                 .refill(groups, WorkerEligibilityRefillPolicyTest.tasks(groups), hints);
         verify(scores, never()).summarizeGroupStates(anyString());
         verify(scores).observeHotCandidateScoresBefore("g", null, 49_000, 100);

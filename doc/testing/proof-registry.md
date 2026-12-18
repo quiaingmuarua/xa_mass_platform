@@ -63,6 +63,10 @@ another recycle round. Additional future HOT identities exercise the 30-second
 ceiling alongside the independent 60-second Pool boundary. Both target orders
 retain exact acquisition after idle. The assignment fixture counts one Group
 summary per initial shortage, independent of candidate batch size.
+[Restart ordering](../../server_jvm/src/test/java/com/xa/mass/kernel/pacer/dispatch/WorkerRefillDeficitIntegrationTest.java)
+holds a disconnect between dequeue and application while ordinary supply
+continues. The removed identity reaches RECOVERY and the retained candidate
+recycles after the initial evidence pass.
 
 Server's `WorkerConnectionControlStoreIntegrationTest` proves exact-record CAS,
 concurrent control writes, release revisions, last-request reconciliation, expiry
