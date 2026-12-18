@@ -1,5 +1,7 @@
 package com.xa.mass.shortsse;
 
+import com.xa.mass.worker.javase.Consumption;
+
 import com.xa.mass.server.api.TaskCallerHttpConfiguration.Capability;
 import com.xa.mass.server.api.ApiTags;
 import com.xa.mass.server.user.UserDirectory;
@@ -38,7 +40,8 @@ public final class ModelController {
                           @JsonInclude(JsonInclude.Include.NON_EMPTY) Map<String, String> providerDisplayNames,
                           @JsonInclude(JsonInclude.Include.NON_DEFAULT) boolean canCreateMembers,
                           @JsonInclude(JsonInclude.Include.NON_NULL) List<String> memberModels,
-                          @JsonInclude(JsonInclude.Include.NON_NULL) List<String> memberCodingOnlyModels) {}
+                          @JsonInclude(JsonInclude.Include.NON_NULL) List<String> memberCodingOnlyModels,
+                          @JsonInclude(JsonInclude.Include.NON_DEFAULT) boolean consumptionEnabled) {}
     public record ModelInfo(String type, String id, @JsonProperty("display_name") String displayName,
                             @JsonProperty("created_at") String createdAt, String lifecycle) {
         static ModelInfo named(String name, String actual) {
@@ -143,7 +146,7 @@ public final class ModelController {
         return new Catalog(true, models, playground, models.contains(preferred) ? preferred :
                 playground.stream().findFirst().orElse(models.isEmpty() ? "" : models.getFirst()), aliases, providers, modelNames, providerNames,
                 create, create ? open.stream().filter(m -> !m.codingOnly()).map(ChatResources.Model::modelId).toList() : null,
-                create ? open.stream().filter(ChatResources.Model::codingOnly).map(ChatResources.Model::modelId).toList() : null);
+                create ? open.stream().filter(ChatResources.Model::codingOnly).map(ChatResources.Model::modelId).toList() : null, channel.consumption != null);
     }
 
     @Operation(summary = "List authorized Messages models and their exact aliases",
@@ -153,6 +156,7 @@ public final class ModelController {
             content = @Content(mediaType = "application/json", schema = @Schema(implementation = DiscoveryError.class)))
     @ApiResponse(responseCode = "403", description = "Chat access denied", content = @Content(mediaType = "application/json", schema = @Schema(ref = "#/components/schemas/ApiErrorResponse")))
     @Capability("chat.use")
+    @ApiResponse(responseCode = "503", description = "Consumption or definition storage unavailable")
     @GetMapping("/v1/models")
     public ModelPage models(@Parameter(hidden = true) TaskCaller caller, HttpServletRequest request,
                             HttpServletResponse response, @RequestParam(defaultValue = "20") int limit,
@@ -160,12 +164,14 @@ public final class ModelController {
                             @RequestParam(name = "before_id", required = false) String before) {
         response.setHeader("Cache-Control", "no-store");
         authorize(caller);
+        var scope = ConsumptionController.resolve(channel.consumption, caller, request, false);
         if (limit < 1 || limit > 1000 || after != null && before != null)
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         var entries = new ArrayList<ModelInfo>();
         boolean coding = MessagesController.codingClient(request);
         for (var model : channel.resources.models()) {
             if (!model.allows(caller.userId()) || model.codingOnly() && !coding) continue;
+            if (scope != null && scope.channel(model.modelId()) == null) continue;
             entries.add(ModelInfo.named(model.modelId(), model.modelId()));
             for (String alias : model.aliases()) entries.add(ModelInfo.named(alias, model.modelId()));
         }
@@ -185,6 +191,14 @@ public final class ModelController {
     private static int cursor(List<ModelInfo> entries, String id) {
         for (int i = 0; i < entries.size(); i++) if (id.equals(entries.get(i).id())) return i;
         throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+    }
+
+    @io.swagger.v3.oas.annotations.Hidden
+    @ExceptionHandler(com.xa.mass.worker.javase.ManagedBuiltInChatHost.Failure.class)
+    org.springframework.http.ResponseEntity<DiscoveryError> denied(com.xa.mass.worker.javase.ManagedBuiltInChatHost.Failure failure) {
+        return org.springframework.http.ResponseEntity.status(failure.status).header("Cache-Control", "no-store")
+                .body(new DiscoveryError("error", Map.of("type", failure.status == 403 ? "permission_error" : "api_error",
+                        "message", failure.status == 403 ? "Personal key required" : "Consumption unavailable")));
     }
 
     public record DiscoveryError(String type, Map<String, String> error) {}

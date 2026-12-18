@@ -30,7 +30,7 @@ import org.springframework.web.bind.annotation.RestController;
 public final class UsageController {
     private final ChatChannel channel;
     private final InMemoryCallObserver usage;
-    private static final Set<String> QUERY = Set.of("scope", "view", "model", "outcome", "messageId", "cursor", "limit");
+    private static final Set<String> QUERY = Set.of("scope", "view", "model", "outcome", "messageId", "consumptionKeyId", "apiProvider", "cursor", "limit");
 
     UsageController(ChatChannel channel, InMemoryCallObserver usage) {
         this.channel = channel;
@@ -48,7 +48,13 @@ public final class UsageController {
             @JsonInclude(JsonInclude.Include.NON_NULL) String upstreamRequestModel,
             Integer upstreamStatus, String upstreamModel, String stopReason, int gatewayStatus,
             boolean receiptVerified, boolean terminalWritten, boolean writeFailed,
-            Outcome outcome, String reason, CallObserver.Tokens tokens) {}
+            Outcome outcome, String reason, CallObserver.Tokens tokens,
+            @JsonInclude(JsonInclude.Include.NON_NULL) String consumptionKeyId,
+            @JsonInclude(JsonInclude.Include.NON_NULL) String consumptionKeyName,
+            @JsonInclude(JsonInclude.Include.NON_NULL) String modelProvider,
+            @JsonInclude(JsonInclude.Include.NON_NULL) String requestedApiProvider,
+            @JsonInclude(JsonInclude.Include.NON_NULL) String actualApiProvider,
+            @JsonInclude(JsonInclude.Include.NON_NULL) Long appliedDefinitionRevision) {}
     public record Retention(int retained, long evicted, Long oldestAt, Long latestAt) {}
     public record UsagePage(boolean enabled, Long startedAt, long snapshotAt, String scope, String view, String model,
             UsageSummary summary, Long active, Long peak, InMemoryCallObserver.UsageCoverage coverage,
@@ -71,7 +77,8 @@ public final class UsageController {
                 c.workerId(), c.selection(), details ? identity(c.provider()) : null,
                 details ? identity(c.preferred()) : null, details ? c.apiProvider() : null,
                 details ? c.usageType() : null, c.upstreamRequestModel(), c.upstreamStatus(), c.upstreamModel(), c.stopReason(),
-                c.gatewayStatus(), c.receiptVerified(), c.terminalWritten(), c.writeFailed(), c.outcome(), c.reason(), c.tokens());
+                c.gatewayStatus(), c.receiptVerified(), c.terminalWritten(), c.writeFailed(), c.outcome(), c.reason(), c.tokens(),
+                c.consumptionKeyId(), c.consumptionKeyName(), c.modelProvider(), c.requestedApiProvider(), c.actualApiProvider(), c.appliedDefinitionRevision());
     }
 
     @Operation(summary = "Read XA LLM runtime-local usage since startup",
@@ -82,6 +89,8 @@ public final class UsageController {
                 @Parameter(in = ParameterIn.QUERY, name = "model", description = "Resolved model ID"),
                 @Parameter(in = ParameterIn.QUERY, name = "outcome", schema = @Schema(implementation = Outcome.class)),
                 @Parameter(in = ParameterIn.QUERY, name = "messageId", description = "Exact retained Message ID"),
+                @Parameter(in = ParameterIn.QUERY, name = "consumptionKeyId", description = "Personal key ID"),
+                @Parameter(in = ParameterIn.QUERY, name = "apiProvider", description = "Requested global channel ID"),
                 @Parameter(in = ParameterIn.QUERY, name = "cursor", description = "Next page of this query on this Runtime"),
                 @Parameter(in = ParameterIn.QUERY, name = "limit", schema = @Schema(type = "integer", minimum = "1", maximum = "100", defaultValue = "50"))
             })
@@ -111,7 +120,11 @@ public final class UsageController {
         }
         String outcome = request.getParameter("outcome");
         String message = request.getParameter("messageId");
-        if (users && (outcome != null || message != null)) throw invalid();
+        String personal = request.getParameter("consumptionKeyId");
+        String channelId = request.getParameter("apiProvider");
+        if (personal != null && !personal.matches("[0-9a-f-]{36}")) throw invalid();
+        if (channelId != null && !com.xa.mass.worker.javase.ApiProviderConfig.validId(channelId)) throw invalid();
+        if (users && (outcome != null || message != null || personal != null || channelId != null)) throw invalid();
         if (message != null && !message.matches("[a-zA-Z0-9_.:-]{1,128}")) throw invalid();
         int limit;
         try {
@@ -127,7 +140,7 @@ public final class UsageController {
 
         // The cursor is a position only. Never obtain a caller, permission or filter from it.
         String key = UUID.nameUUIDFromBytes((usage.instance + "|" + caller.identityKey() + "|" + scope + "|" + view
-                + "|" + model + "|" + outcome + "|" + message).getBytes(StandardCharsets.UTF_8)) + ".";
+                + "|" + model + "|" + outcome + "|" + message + "|" + personal + "|" + channelId).getBytes(StandardCharsets.UTF_8)) + ".";
         String cursor = request.getParameter("cursor");
         if (cursor != null && !cursor.startsWith(key)) throw invalid();
         String position = cursor == null ? "" : cursor.substring(key.length());
@@ -153,6 +166,8 @@ public final class UsageController {
                     .filter(e -> (global ? e.sequence() : e.personalSequence()) < before)
                     .filter(e -> model == null || model.equals(e.call().model()))
                     .filter(e -> outcome == null || outcome.equals(e.call().outcome().name()))
+                    .filter(e -> personal == null || personal.equals(e.call().consumptionKeyId()))
+                    .filter(e -> channelId == null || channelId.equals(e.call().requestedApiProvider()))
                     .filter(e -> message == null || message.equals(e.call().messageId()))
                     .limit(limit + 1L).toList();
             boolean details = caller.hasPermission("runtime.view");

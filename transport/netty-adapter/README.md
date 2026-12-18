@@ -357,6 +357,14 @@ cancels its external side effects nor transfers its Reporter to another run.
 
 ## Worker Properties Projection
 
+The optional verified route extension sees the provider account used during
+successful verification, the exact route generation and whether the observation
+replaced the full snapshot. It may strip a reserved field and supply a qualified
+value in the report to Server. The raw properties cache remains observational.
+A patch cannot carry authorization forward from that cache across reconnects.
+The extension drops route evidence on disconnect. No route decision authorizes
+another connection or exposes the provider account as a Worker property.
+
 Each Adapter owns one `WorkerPropertiesCache` beside the Registry. It is
 not route truth: `platform.worker.properties.updated` and
 `platform.worker.properties.replaced` from the exact current verified Channel

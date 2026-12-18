@@ -14,6 +14,8 @@ import { useRoute, useRouter } from "vue-router";
 import { ElDrawer } from "element-plus";
 import {
   User,
+  Key,
+  Lock,
   Histogram,
   ChatLineRound,
   DataAnalysis,
@@ -44,6 +46,7 @@ import {
   resourceLink,
   pagePaths
 } from "./pages";
+import KeyPanel from "./consumption/KeyPanel.vue";
 import Members from "./members/Members.vue";
 import { runtimeViewerConfigKey } from "@/runtime-context";
 import { useThemeStore } from "@/stores/theme";
@@ -91,6 +94,8 @@ const inspection = computed(() =>
 const tab = computed(() => resourceTab(route.query.tab));
 const expanded = ref(true);
 const icons = {
+  "consumer-grants": Key,
+  "remote-approvals": Lock,
   "model-providers": Box,
   "actual-models": Collection,
   "api-providers": Connection,
@@ -103,7 +108,9 @@ const icons = {
 const canConfigure =
   canObserve && canUseConsole(identity, "chat.use") && identity.role === "admin";
 const executionTabs = Object.fromEntries(
-  Object.entries(resourceTabs).filter(([k]) => !isDefinitionTab(k))
+  Object.entries(resourceTabs).filter(
+    ([k]) => !isDefinitionTab(k) && !["consumer-grants", "remote-approvals"].includes(k)
+  )
 ) as Pick<
   typeof resourceTabs,
   "models" | "overview" | "channels" | "instances" | "hosts"
@@ -130,6 +137,7 @@ const pages = [
   { id: "models", title: "模型", icon: Box, group: "工作台" },
   { id: "chat", title: "Playground", icon: ChatLineRound },
   { id: "usage", title: "使用情况", icon: Histogram, group: "使用与接入" },
+  { id: "keys", title: "个人 API Key", icon: Key },
   { id: "guide", title: "接入指南", icon: Reading },
   { id: "providers", title: "资源管理", icon: Cpu, restricted: true },
   {
@@ -146,6 +154,7 @@ const visible = computed(() =>
   pages.filter(
     (p) =>
       (!("restricted" in p) || canObserve) &&
+      (p.id !== "keys" || catalog.value?.consumptionEnabled || preview) &&
       (p.id !== "members" || catalog.value?.canCreateMembers)
   )
 );
@@ -178,6 +187,9 @@ function observe() {
   if (
     availability.value !== "enabled" ||
     id === "chat" ||
+    id === "keys" ||
+    (id === "providers" &&
+      ["consumer-grants", "remote-approvals"].includes(tab.value)) ||
     id === "usage" ||
     id === "members" ||
     id === "guide"
@@ -291,7 +303,11 @@ void session.load();
               </button>
               <template v-for="(label, key) in resourceTabs" :key="key">
                 <router-link
-                  v-if="isDefinitionTab(key)"
+                  v-if="
+                    isDefinitionTab(key) ||
+                    ((catalog?.consumptionEnabled || preview) &&
+                      ['consumer-grants', 'remote-approvals'].includes(key))
+                  "
                   v-show="definitionExpanded"
                   :to="resourceLink(key)"
                   :class="{ selected: view === 'providers' && tab === key }"
@@ -399,12 +415,28 @@ void session.load();
             </button></template
           >
         </section>
+        <KeyPanel v-else-if="view === 'keys'" :base="base" mode="keys" />
+        <template
+          v-else-if="
+            view === 'providers' &&
+            (tab === 'consumer-grants' || tab === 'remote-approvals')
+          "
+        >
+          <KeyPanel
+            v-if="canConfigure && (catalog.consumptionEnabled || preview)"
+            :key="tab"
+            :mode="tab"
+            :base="base"
+          />
+          <p v-else>当前部署或账号未开放消费管理。</p>
+        </template>
         <Members v-else-if="view === 'members'" :base="base" :catalog="catalog" />
-        <ChatPage v-else-if="view === 'chat'" :mock="demo?.controls" />
+        <ChatPage v-else-if="view === 'chat'" :base="base" :mock="demo?.controls" />
         <UsageView
           v-else-if="view === 'usage'"
           :admin="identity.role === 'admin'"
           :preview="preview"
+          :consumption="catalog.consumptionEnabled"
           :observe="canObserve"
           :base="base"
           :models="catalog.models"

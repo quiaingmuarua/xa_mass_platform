@@ -113,6 +113,7 @@ For Task-ID routes, a missing Task returns `400/12002` and the wrong Task type r
 
 ### Access-key front door
 
+- An optional application credential resolver admits its own Bearer prefix only for exact operations. The filter resolves an active account from Server's current directory and attaches an opaque key ID to the request. No application credential changes the machine exemption table or carries a cached role. Clearing login access suspends these credentials.
 - `AccessKeyFilter` authenticates every `/api/**` request via exactly one `Authorization: Bearer <access key>` header; missing, malformed or unknown keys return `401/18008` with `WWW-Authenticate: Bearer` before routing (so unknown `/api/**` paths also return `401`).
 - Trusted Host Prepare and Prepare batch can omit the user key outside the configured Provider Group. Prepare requests carrying Authorization are authenticated; [Provider admission](#external-worker-providers) requires Bearer. The remaining exact machine exemptions are `commands:poll`, `workers/{workerId}/results`, `commands:consume`, and `results:append`. Static pages, `/docs`, `/reference` and actuator sit outside `/api`.
 - Each key resolves one immutable per-request `TaskCaller` snapshot (role policy + Project grants) handed to controllers via MVC argument resolver. No request can declare a user, role, grant or service identity. There is no session, password, ThreadLocal or token refresh.
@@ -391,6 +392,14 @@ complete business response and when it has finished writing it.
 
 Import [TaskRpcStreamConfiguration](src/main/java/com/xa/mass/server/task/call/TaskRpcStreamConfiguration.java)
 with one fixed `TaskRpcStreamService.Definition` in the application assembly.
+Private stream definitions may supply a route qualification policy. A full observation
+on the verified route can contribute one reserved Worker property to Matching.
+A patch or disconnect clears local authority. The input guard checks that same
+route generation before encoding and again before send. On mismatch release
+the input, signal failed delivery and never fall through to ordinary execution.
+The application owns qualification semantics. Server keeps correlation and
+the Adapter owns physical delivery.
+
 Declare the extension event, verified Worker Group, private delivery requirement,
 active call limit (1–4,096), binding wait and optional overall limit. Supply
 a local WebSocket Adapter with a [Java streaming Worker](../transport/java-worker/README.md#streaming-worker),

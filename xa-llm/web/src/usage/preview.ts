@@ -104,6 +104,10 @@ export function previewUsage(
   const list = data.filter(
     (r) =>
       (!query.has("outcome") || query.get("outcome") === r.outcome) &&
+      (!query.has("consumptionKeyId") ||
+        query.get("consumptionKeyId") === r.consumptionKeyId) &&
+      (!query.has("apiProvider") ||
+        query.get("apiProvider") === r.requestedApiProvider) &&
       (!query.has("messageId") || query.get("messageId") === r.messageId)
   );
   const users = all

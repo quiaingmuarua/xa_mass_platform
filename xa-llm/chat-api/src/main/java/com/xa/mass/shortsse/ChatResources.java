@@ -32,15 +32,20 @@ public record ChatResources(String projectId, String workerGroupId, String event
                         Set<String> allowedUserIds, boolean codingOnly, List<String> aliases, String modelProvider) {
         // Every Messages request uses ready stock. A session can only add a preference.
         WorkerQuery selector(ProviderAffinity.Provider preferred) {
+            return selector(preferred, null);
+        }
+
+        WorkerQuery selector(ProviderAffinity.Provider preferred, String channel) {
             var order = preferred == null ? Map.of("random", true)
                     : Map.of("random", true, "preferred",
                             Map.of("host", preferred.hostKey(), "provider", preferred.providerId()));
             var input = new java.util.LinkedHashMap<String, Object>(target);
+            if (channel != null) input.put("apiProvider", List.of(channel));
             input.put("$order", order);
             return new WorkerQuery(queryFunction, input);
         }
 
-        boolean allows(String userId) {
+        public boolean allows(String userId) {
             return userId != null
                     && (allowedUserIds == null || allowedUserIds.contains(userId));
         }

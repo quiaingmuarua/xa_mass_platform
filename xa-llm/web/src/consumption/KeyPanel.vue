@@ -1,0 +1,423 @@
+<script setup lang="ts">
+import { computed, ref, onMounted } from "vue";
+import { ElDrawer } from "element-plus";
+import { Plus, Refresh } from "@element-plus/icons-vue";
+import { useKeys, issued, personal, approvals, grants, type PersonalKey } from "./keys";
+import { directorySchema } from "../supply/definitions";
+import CopyValue from "../resources/CopyValue.vue";
+import { llmIdentity } from "../identity";
+import { validId } from "../supply/summary";
+import { type z } from "zod";
+const props = defineProps<{
+  base: string;
+  mode: "keys" | "consumer-grants" | "remote-approvals";
+}>();
+const { keys, choices, error, busy, run, request, load } = useKeys(props.base);
+const isKeys = props.mode === "keys",
+  isGrants = props.mode === "consumer-grants";
+const name = ref(""),
+  secret = ref(""),
+  editing = ref(false),
+  prior = ref<PersonalKey>(),
+  assignment = ref<Record<string, string>>({});
+const channelLabels = ref<Record<string, string>>({});
+const owner = ref(llmIdentity.requireCurrent().userId),
+  loaded = ref("");
+const access = ref<z.infer<typeof grants>>(),
+  remote = ref<z.infer<typeof approvals>>();
+const form = ref({
+  providerUserId: "",
+  hostKey: "",
+  apiProvider: "",
+  definitionId: ""
+});
+const makers = computed(() =>
+  [
+    ...new Set([
+      ...Object.keys(assignment.value),
+      ...Object.values(choices.value).flatMap((c) => Object.values(c.models))
+    ])
+  ].sort()
+);
+const selected = computed(() =>
+  Object.fromEntries(Object.entries(assignment.value).filter(([, v]) => v))
+);
+const allowed = (maker: string) =>
+  Object.entries(choices.value).filter(([, c]) =>
+    Object.values(c.models).includes(maker)
+  );
+const valid = computed(
+  () =>
+    name.value.trim() &&
+    Object.keys(selected.value).length > 0 &&
+    Object.entries(selected.value).every(([maker, id]) =>
+      allowed(maker).some(([v]) => v === id)
+    )
+);
+const models = (maker: string, id: string) =>
+  Object.entries(choices.value[id]?.models ?? {})
+    .filter(([, m]) => m === maker)
+    .map(([k]) => k);
+function edit(key?: PersonalKey) {
+  prior.value = key;
+  name.value = key?.name ?? "";
+  assignment.value = { ...key?.assignments };
+  editing.value = true;
+  error.value = "";
+}
+function save() {
+  if (!valid.value) return;
+  const key = prior.value;
+  if (key && !confirm("确认替换整份分配？之后的请求将使用新渠道。")) return;
+  void run(async () => {
+    const value = await request(key ? "/keys/" + key.keyId + "/configure" : "/keys", {
+      name: name.value.trim(),
+      assignments: selected.value,
+      ...(key ? { revision: key.revision } : {})
+    });
+    if (key)
+      keys.value = keys.value.map((k) =>
+        k.keyId === key.keyId ? personal.parse(value) : k
+      );
+    else {
+      const fresh = issued.parse(value);
+      secret.value = fresh.token;
+      keys.value = [fresh.key, ...keys.value];
+    }
+    editing.value = false;
+  });
+}
+function refresh() {
+  void run(async () => {
+    if (isKeys) return load();
+    const dir = directorySchema.parse(await request("/supply/definitions"));
+    channelLabels.value = Object.fromEntries(
+      Object.entries(dir.apiProviders).map(([id, c]) => [id, c.displayName])
+    );
+    if (!isGrants) remote.value = approvals.parse(await request("/supply/approvals"));
+  });
+}
+onMounted(refresh);
+function grant(write = false) {
+  if (!/^[1-9a-z][0-9a-z]{3,8}$/.test(owner.value)) {
+    error.value = "用户 ID 须为 4 至 9 位小写字母或数字，首位不能是 0";
+    return;
+  }
+  const user = owner.value;
+  if (
+    write &&
+    (!access.value ||
+      loaded.value !== user ||
+      !confirm(
+        "确认替换 " + user + " 的渠道授权？移除会阻止新调用，重新授权会恢复原分配。"
+      ))
+  )
+    return;
+  void run(async () => {
+    const data = await request(
+      "/consumption/grants/" + encodeURIComponent(user),
+      write ? { ...access.value } : undefined
+    );
+    access.value = grants.parse(data);
+    loaded.value = user;
+  });
+}
+function approve(item?: typeof form.value) {
+  if (!remote.value) return;
+  if (
+    !confirm(
+      item
+        ? "撤回后该路由不能再接收新的私有输入。继续吗？"
+        : "请确认已核验该供给账号、Host 和本地渠道的真实去向。批准后请重新连接 Host。"
+    )
+  )
+    return;
+  void run(async () => {
+    remote.value = approvals.parse(
+      await request("/supply/approvals" + (item ? "/remove" : ""), {
+        ...(item ?? form.value),
+        revision: remote.value!.revision
+      })
+    );
+  });
+}
+</script>
+<template>
+  <section class="consumer">
+    <header>
+      <div>
+        <h2>
+          {{ isKeys ? "我的消费 Key" : isGrants ? "按用户分配渠道" : "可信远程渠道" }}
+        </h2>
+        <p>
+          {{
+            isKeys
+              ? "每个厂商选一个渠道。同一渠道可以承接多个厂商。"
+              : isGrants
+                ? "授权限定个人 Key 的可选范围，模型访问权限与用途限制仍生效。"
+                : "审批仅适用于通过 Provider 账号核验的远程 Host。请先核对实际部署。"
+          }}
+        </p>
+      </div>
+      <button :disabled="busy" aria-label="刷新" @click="refresh"><Refresh /></button>
+      <button
+        v-if="isKeys"
+        class="primary"
+        :disabled="
+          busy || !!secret || !Object.keys(choices).length || keys.length >= 32
+        "
+        @click="edit()"
+      >
+        <Plus />创建 Key
+      </button>
+    </header>
+    <p v-if="error && !editing" class="llm-warning" role="alert">{{ error }}</p>
+    <template v-if="isKeys">
+      <section v-if="secret" class="one-time" role="status">
+        <strong>请立即保存，明文只显示一次</strong>
+        <p>仅用于 Messages 和模型发现。当前版本不支持单把撤销，请妥善保管。</p>
+        <code>{{ secret }}</code> <CopyValue :value="secret" label="个人 Key" /><button
+          @click="secret = ''"
+        >
+          我已保存
+        </button>
+      </section>
+      <p v-if="!busy && !error && !Object.keys(choices).length" class="notice">
+        暂无可分配渠道。请联系平台管理员为账号授权，并核对目录中模型的厂商和渠道映射。
+      </p>
+      <article v-for="key in keys" :key="key.keyId">
+        <header>
+          <div>
+            <h3>{{ key.name }}</h3>
+            <code>{{ key.keyId }}</code> <CopyValue :value="key.keyId" label="Key ID" />
+          </div>
+          <button :disabled="busy" @click="edit(key)">编辑分配</button>
+        </header>
+        <div v-for="(id, maker) in key.assignments" :key="maker" class="relation">
+          <strong>{{ maker }}</strong>
+          <span>→ {{ choices[id]?.displayName ?? id }}</span
+          ><span>{{ models(maker, id).join(" · ") || "当前不可用" }}</span>
+        </div>
+        <footer>
+          签发于 {{ new Date(key.createdAt).toLocaleString() }}
+          <router-link to="/llm/playground">在 Playground 选择</router-link
+          ><router-link to="/llm/guide">接入指南</router-link>
+        </footer>
+      </article>
+      <p v-if="!keys.length && !busy">
+        尚未创建个人 Key。可为不同客户端分配独立的渠道组合。
+      </p>
+      <aside>
+        渠道忙时不会切换到其他渠道。厂商后续新增的模型在授权、上架且渠道支持时自动可用。每人最多
+        32 把，当前不支持单独撤销。清空平台登录 Key 会暂停个人 Key，重新签发登录 Key
+        会恢复使用。
+      </aside>
+      <ElDrawer
+        v-model="editing"
+        size="min(580px,100%)"
+        :title="prior ? '编辑分配' : '创建个人 API Key'"
+        :close-on-click-modal="false"
+      >
+        <form class="consumer" @submit.prevent="save">
+          <label
+            >名称<input
+              v-model="name"
+              required
+              maxlength="64"
+              placeholder="例如 My Coding Key"
+          /></label>
+          <h3>厂商与渠道</h3>
+          <p>未分配的厂商无法使用。切换渠道会改变模型输入的去向。</p>
+          <label v-for="maker in makers" :key="maker"
+            >{{ maker }}
+            <select v-model="assignment[maker]" :aria-label="maker">
+              <option value="">不分配</option>
+              <option v-for="[id, c] in allowed(maker)" :key="id" :value="id">
+                {{ c.displayName }} · {{ id }}
+              </option>
+            </select>
+            <small v-if="assignment[maker]">{{
+              models(maker, assignment[maker]).join(" · ") || "已失效，请更换或移除"
+            }}</small></label
+          >
+          <p v-if="error" role="alert">{{ error }}</p>
+          <button class="primary" :disabled="busy || !valid">
+            {{ prior ? "确认修改" : "签发并显示一次" }}
+          </button>
+        </form></ElDrawer
+      >
+    </template>
+    <template v-else-if="isGrants">
+      <form @submit.prevent="grant()">
+        <label
+          >平台用户 ID<input v-model.trim="owner" required :disabled="busy" /></label
+        ><button :disabled="busy">读取授权</button>
+      </form>
+      <article v-if="access && loaded === owner">
+        <h3>{{ loaded }} · {{ access.channels.length }} 个渠道</h3>
+        <label v-for="(label, id) in channelLabels" :key="id" class="check"
+          ><input v-model="access.channels" type="checkbox" :value="id" />{{ label }}
+          <code>{{ id }}</code></label
+        >
+        <button class="primary" :disabled="busy" @click="grant(true)">保存授权</button>
+      </article>
+    </template>
+    <template v-else>
+      <form @submit.prevent="approve()">
+        <label
+          >Provider 用户 ID<input v-model.trim="form.providerUserId" required
+        /></label>
+        <label
+          >Host Key<input v-model.trim="form.hostKey" required maxlength="128"
+        /></label>
+        <label>Host 局部渠道 ID<input v-model="form.apiProvider" required /></label>
+        <label
+          >全局 API 渠道<select v-model="form.definitionId" required>
+            <option v-for="(label, id) in channelLabels" :key="id" :value="id">
+              {{ label }} · {{ id }}
+            </option>
+          </select></label
+        >
+        <button
+          class="primary"
+          :disabled="!remote || busy || !validId(form.apiProvider)"
+        >
+          批准关联
+        </button>
+      </form>
+      <article v-for="a in remote?.approvals" :key="JSON.stringify(a)">
+        <header>
+          <div>
+            <h3>{{ a.hostKey }} / {{ a.apiProvider }} → {{ a.definitionId }}</h3>
+            <code>{{ a.providerUserId }}</code>
+          </div>
+          <button :disabled="busy" @click="approve(a)">撤回</button>
+        </header>
+      </article>
+      <p v-if="remote && !remote.approvals.length">尚未批准任何远程渠道。</p>
+    </template>
+  </section>
+</template>
+<style scoped>
+.consumer {
+  max-width: 1000px;
+  display: grid;
+  gap: 18px;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+}
+.consumer header,
+.consumer footer,
+.consumer form:not(.consumer) {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.consumer header > div {
+  flex: 1;
+  min-width: min(240px, 100%);
+}
+.consumer h2,
+.consumer h3,
+.consumer p {
+  margin: 0;
+}
+.consumer h3 {
+  font-size: 16px;
+}
+.consumer p,
+.consumer footer,
+.consumer aside,
+.consumer small {
+  color: var(--rv-text-secondary);
+  line-height: 1.7;
+}
+.consumer p,
+.consumer code {
+  margin-top: 6px;
+}
+.consumer article,
+.one-time,
+.consumer form:not(.consumer),
+.notice {
+  padding: 20px;
+  border: 1px solid var(--rv-border);
+  border-radius: 14px;
+  background: var(--rv-surface);
+}
+.consumer form:not(.consumer) {
+  align-items: end;
+}
+.consumer label {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  flex: 1 1 160px;
+}
+.consumer .check {
+  display: flex;
+  align-items: center;
+  margin: 18px 0;
+}
+.consumer button,
+.consumer input:not([type="checkbox"]),
+.consumer select {
+  box-sizing: border-box;
+  border: 1px solid var(--rv-border);
+  background: var(--rv-surface);
+  color: inherit;
+  border-radius: 8px;
+  min-height: 38px;
+  padding: 8px 12px;
+  font: inherit;
+  min-width: 0;
+  max-width: 100%;
+}
+.consumer button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+.consumer button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.consumer svg {
+  width: 16px;
+}
+.consumer button.primary {
+  color: white;
+  background: #5047d7;
+  border-color: #5047d7;
+}
+.consumer footer,
+.relation {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--rv-border);
+}
+.relation {
+  display: grid;
+  grid-template-columns: 1fr 1.4fr 2fr;
+  gap: 12px;
+}
+.consumer a {
+  color: var(--el-color-primary);
+}
+.one-time {
+  border-color: var(--el-color-primary);
+}
+.consumer code {
+  font-size: 13px;
+}
+@media (max-width: 580px) {
+  .relation {
+    grid-template-columns: 1fr;
+  }
+  .consumer label {
+    flex-basis: 100%;
+  }
+}
+</style>

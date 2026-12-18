@@ -67,6 +67,15 @@ ADMIN_OPERATIONS = (
     ("GET", "/api/v1/messages/tasks/{taskId}/results"),
     ("POST", "/api/v1/llm/v1/messages"),
     ("POST", "/api/v1/llm/members"),
+    ("GET", "/api/v1/llm/keys"), ("POST", "/api/v1/llm/keys"),
+    ("POST", "/api/v1/llm/keys/{keyId}/configure"),
+    ("GET", "/api/v1/llm/consumption"),
+    ("GET", "/api/v1/llm/consumption/grants/{userId}"),
+    ("POST", "/api/v1/llm/consumption/grants/{userId}"),
+    ("GET", "/api/v1/llm/supply/approvals"),
+    ("POST", "/api/v1/llm/supply/approvals"),
+    ("POST", "/api/v1/llm/supply/approvals/remove"),
+    ("POST", "/api/v1/llm/playground/messages"),
     ("GET", "/api/v1/llm/supply"),
     ("GET", "/api/v1/llm/supply/definitions"),
     ("POST", "/api/v1/llm/supply/definitions/model-providers"),
@@ -97,7 +106,7 @@ ADMIN_PAGE_PATTERNS = (
     r"^(GET|HEAD):/(?:index\.html)?$",
     r"^(GET|HEAD):/(?:runtime/(?:projects|workers|tasks)|storage/tasks|api-reference|reference/error-codes)/?$",
     rf"^(GET|HEAD):/(?:llm|chat|messages(?:/tasks/{_SEGMENT})?|batch-checks(?:/tasks/{_SEGMENT})?)/?$",
-    r"^(GET|HEAD):/llm/(?:login|playground|usage|guide|members|providers|scheduling|configuration)$",
+    r"^(GET|HEAD):/llm/(?:login|playground|usage|guide|keys|members|providers|scheduling|configuration)$",
     # Vite emits static/js, static/css and static/<extension>; VitePress owns docs/assets.
     r"^(GET|HEAD):/(?:static|assets|docs|reference)/[A-Za-z0-9_./-]*$",
     r"^(GET|HEAD):/(?:favicon\.ico|favicon\.svg|logo\.svg|robots\.txt)$",
@@ -364,6 +373,10 @@ http {{
         default "";
         "~^Bearer xak_[A-Za-z0-9_-]{{8,128}}$" $http_authorization;
     }}
+    map $http_authorization $messages_access_key {{
+        default $admin_access_key;
+        "~^Bearer xllm_[A-Za-z0-9_-]{{43}}$" $http_authorization;
+    }}
     map "$http_upgrade:$http_connection" $websocket_upgrade {{
         default 0;
 {websocket}
@@ -393,7 +406,17 @@ http {{
         if ($unsafe_path) {{ return 400; }}
         if ($admin_route = 0) {{ return 404; }}
         if ($bad_admin_mutation) {{ return 403; }}
+        location = /api/v1/llm/v1/models {{
+            limit_req zone=admin_rate burst={config.admin_request_burst} nodelay;
+            {_proxy(config.runtime_port, authorization="$messages_access_key")}
+        }}
         location = /api/v1/llm/v1/messages {{
+            limit_req zone=admin_rate burst={config.admin_request_burst} nodelay;
+            client_max_body_size 32m;
+            error_page 413 = @messages_too_large;
+            {_proxy(config.runtime_port, authorization="$messages_access_key")}
+        }}
+        location = /api/v1/llm/playground/messages {{
             limit_req zone=admin_rate burst={config.admin_request_burst} nodelay;
             client_max_body_size 32m;
             error_page 413 = @messages_too_large;

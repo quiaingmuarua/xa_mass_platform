@@ -73,6 +73,59 @@
         },
         "type" : "object"
       },
+      "Approval" : {
+        "properties" : {
+          "apiProvider" : {
+            "type" : "string"
+          },
+          "definitionId" : {
+            "type" : "string"
+          },
+          "hostKey" : {
+            "type" : "string"
+          },
+          "providerUserId" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "ApprovalChange" : {
+        "properties" : {
+          "apiProvider" : {
+            "type" : "string"
+          },
+          "definitionId" : {
+            "type" : "string"
+          },
+          "hostKey" : {
+            "type" : "string"
+          },
+          "providerUserId" : {
+            "type" : "string"
+          },
+          "revision" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "Approvals" : {
+        "properties" : {
+          "approvals" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Approval"
+            },
+            "type" : "array"
+          },
+          "revision" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
       "BusinessCharge" : {
         "properties" : {
           "checkId" : {
@@ -174,6 +227,9 @@
             "type" : "object"
           },
           "canCreateMembers" : {
+            "type" : "boolean"
+          },
+          "consumptionEnabled" : {
             "type" : "boolean"
           },
           "defaultModel" : {
@@ -844,6 +900,9 @@
             },
             "type" : "object"
           },
+          "makersLocked" : {
+            "type" : "boolean"
+          },
           "modelProviders" : {
             "additionalProperties" : {
               "$ref" : "#/components/schemas/Maker"
@@ -968,6 +1027,22 @@
         },
         "type" : "object"
       },
+      "GrantList" : {
+        "properties" : {
+          "channels" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array",
+            "uniqueItems" : true
+          },
+          "revision" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
       "GroupTargetedCapabilities" : {
         "properties" : {
           "functions" : {
@@ -1050,12 +1125,55 @@
         },
         "type" : "object"
       },
+      "Issued" : {
+        "properties" : {
+          "key" : {
+            "$ref" : "#/components/schemas/PersonalKey"
+          },
+          "token" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "IssuedAccessKey" : {
         "properties" : {
           "accessKey" : {
             "type" : "string"
           },
           "userId" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "KeyChange" : {
+        "properties" : {
+          "assignments" : {
+            "additionalProperties" : {
+              "type" : "string"
+            },
+            "type" : "object"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "revision" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "KeyForm" : {
+        "properties" : {
+          "assignments" : {
+            "additionalProperties" : {
+              "type" : "string"
+            },
+            "type" : "object"
+          },
+          "name" : {
             "type" : "string"
           }
         },
@@ -1231,6 +1349,30 @@
           },
           "nextCursor" : {
             "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "PersonalKey" : {
+        "properties" : {
+          "assignments" : {
+            "additionalProperties" : {
+              "type" : "string"
+            },
+            "type" : "object"
+          },
+          "createdAt" : {
+            "type" : "string"
+          },
+          "keyId" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "revision" : {
+            "format" : "int64",
+            "type" : "integer"
           }
         },
         "type" : "object"
@@ -1502,7 +1644,20 @@
       },
       "RecentCall" : {
         "properties" : {
+          "actualApiProvider" : {
+            "type" : "string"
+          },
           "apiProvider" : {
+            "type" : "string"
+          },
+          "appliedDefinitionRevision" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "consumptionKeyId" : {
+            "type" : "string"
+          },
+          "consumptionKeyName" : {
             "type" : "string"
           },
           "durationMs" : {
@@ -1531,6 +1686,9 @@
           "model" : {
             "type" : "string"
           },
+          "modelProvider" : {
+            "type" : "string"
+          },
           "outcome" : {
             "enum" : [ "completed", "rejected", "timeout", "upstream_error", "execution_error", "interrupted", "unknown" ],
             "type" : "string"
@@ -1546,6 +1704,9 @@
           },
           "receiptVerified" : {
             "type" : "boolean"
+          },
+          "requestedApiProvider" : {
+            "type" : "string"
           },
           "requestedModel" : {
             "type" : "string"
@@ -1727,6 +1888,14 @@
               "type" : "string"
             },
             "type" : "object"
+          }
+        },
+        "type" : "object"
+      },
+      "SupplyError" : {
+        "properties" : {
+          "code" : {
+            "type" : "string"
           }
         },
         "type" : "object"
@@ -3707,6 +3876,560 @@
         "tags" : [ "Tasks" ]
       }
     },
+    "/api/v1/llm/consumption" : {
+      "get" : {
+        "description" : "chat.use and chat Project over HTTPS.",
+        "operationId" : "channels",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "additionalProperties" : {
+                    "$ref" : "#/components/schemas/Channel"
+                  },
+                  "type" : "object"
+                }
+              }
+            },
+            "description" : "Success"
+          },
+          "400" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SupplyError"
+                }
+              }
+            },
+            "description" : "Invalid request"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          },
+          "404" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SupplyError"
+                }
+              }
+            },
+            "description" : "Feature disabled or unknown resource"
+          },
+          "409" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SupplyError"
+                }
+              }
+            },
+            "description" : "Revision or identity conflict"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SupplyError"
+                }
+              }
+            },
+            "description" : "Protected storage unavailable"
+          }
+        },
+        "security" : [ {
+          "accessKey" : [ ]
+        } ],
+        "summary" : "List granted global channels and eligible model to maker mappings",
+        "tags" : [ "Tasks" ]
+      }
+    },
+    "/api/v1/llm/consumption/grants/{userId}" : {
+      "get" : {
+        "description" : "Platform admin with runtime.view, chat.use and chat Project over HTTPS.",
+        "operationId" : "grants",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "userId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/GrantList"
+                }
+              }
+            },
+            "description" : "Success"
+          },
+          "400" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SupplyError"
+                }
+              }
+            },
+            "description" : "Invalid request"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          },
+          "404" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SupplyError"
+                }
+              }
+            },
+            "description" : "Feature disabled or unknown resource"
+          },
+          "409" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SupplyError"
+                }
+              }
+            },
+            "description" : "Revision or identity conflict"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SupplyError"
+                }
+              }
+            },
+            "description" : "Protected storage unavailable"
+          }
+        },
+        "security" : [ {
+          "accessKey" : [ ]
+        } ],
+        "summary" : "Read channel grants",
+        "tags" : [ "Tasks" ]
+      },
+      "post" : {
+        "description" : "Platform admin with runtime.view, chat.use and chat Project over HTTPS.",
+        "operationId" : "grant",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "userId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/GrantList"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/GrantList"
+                }
+              }
+            },
+            "description" : "Success"
+          },
+          "400" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SupplyError"
+                }
+              }
+            },
+            "description" : "Invalid request"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          },
+          "404" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SupplyError"
+                }
+              }
+            },
+            "description" : "Feature disabled or unknown resource"
+          },
+          "409" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SupplyError"
+                }
+              }
+            },
+            "description" : "Revision or identity conflict"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SupplyError"
+                }
+              }
+            },
+            "description" : "Protected storage unavailable"
+          }
+        },
+        "security" : [ {
+          "accessKey" : [ ]
+        } ],
+        "summary" : "Replace channel grants",
+        "tags" : [ "Tasks" ]
+      }
+    },
+    "/api/v1/llm/keys" : {
+      "get" : {
+        "description" : "chat.use and chat Project over HTTPS.",
+        "operationId" : "keys",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "items" : {
+                    "$ref" : "#/components/schemas/PersonalKey"
+                  },
+                  "type" : "array"
+                }
+              }
+            },
+            "description" : "Success"
+          },
+          "400" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SupplyError"
+                }
+              }
+            },
+            "description" : "Invalid request"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          },
+          "404" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SupplyError"
+                }
+              }
+            },
+            "description" : "Feature disabled or unknown resource"
+          },
+          "409" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SupplyError"
+                }
+              }
+            },
+            "description" : "Revision or identity conflict"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SupplyError"
+                }
+              }
+            },
+            "description" : "Protected storage unavailable"
+          }
+        },
+        "security" : [ {
+          "accessKey" : [ ]
+        } ],
+        "summary" : "List own personal keys without secrets",
+        "tags" : [ "Tasks" ]
+      },
+      "post" : {
+        "description" : "chat.use and chat Project over HTTPS.",
+        "operationId" : "create_4",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/KeyForm"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Issued"
+                }
+              }
+            },
+            "description" : "Success"
+          },
+          "400" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SupplyError"
+                }
+              }
+            },
+            "description" : "Invalid request"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          },
+          "404" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SupplyError"
+                }
+              }
+            },
+            "description" : "Feature disabled or unknown resource"
+          },
+          "409" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SupplyError"
+                }
+              }
+            },
+            "description" : "Revision or identity conflict"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SupplyError"
+                }
+              }
+            },
+            "description" : "Protected storage unavailable"
+          }
+        },
+        "security" : [ {
+          "accessKey" : [ ]
+        } ],
+        "summary" : "Issue a personal key. Save the token now. It cannot be retrieved again.",
+        "tags" : [ "Tasks" ]
+      }
+    },
+    "/api/v1/llm/keys/{keyId}/configure" : {
+      "post" : {
+        "description" : "chat.use and chat Project over HTTPS.",
+        "operationId" : "configure",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "keyId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/KeyChange"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/PersonalKey"
+                }
+              }
+            },
+            "description" : "Success"
+          },
+          "400" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SupplyError"
+                }
+              }
+            },
+            "description" : "Invalid request"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          },
+          "404" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SupplyError"
+                }
+              }
+            },
+            "description" : "Feature disabled or unknown resource"
+          },
+          "409" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SupplyError"
+                }
+              }
+            },
+            "description" : "Revision or identity conflict"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SupplyError"
+                }
+              }
+            },
+            "description" : "Protected storage unavailable"
+          }
+        },
+        "security" : [ {
+          "accessKey" : [ ]
+        } ],
+        "summary" : "Change name and assignments without rotating the token",
+        "tags" : [ "Tasks" ]
+      }
+    },
     "/api/v1/llm/members" : {
       "post" : {
         "description" : "Requires enabled member creation, chat.use, chat access and chat.members.create. Never retry automatically.",
@@ -3800,6 +4523,71 @@
         "tags" : [ "Tasks" ]
       }
     },
+    "/api/v1/llm/playground/messages" : {
+      "post" : {
+        "operationId" : "playground",
+        "parameters" : [ {
+          "in" : "header",
+          "name" : "X-XA-Consumption-Key-Id",
+          "required" : true
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "type" : "object"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object"
+                }
+              },
+              "text/event-stream" : {
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            },
+            "description" : "Messages JSON or SSE"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          },
+          "default" : {
+            "description" : "Request or upstream error"
+          }
+        },
+        "security" : [ {
+          "accessKey" : [ ]
+        } ],
+        "summary" : "Run Playground with an owned personal key ID and platform login",
+        "tags" : [ "messages-controller" ]
+      }
+    },
     "/api/v1/llm/supply" : {
       "get" : {
         "description" : "Managed built-in Host only. Requires platform admin, chat.use, chat Project and runtime.view. Never retry a write or verification automatically.",
@@ -3870,6 +4658,273 @@
           "accessKey" : [ ]
         } ],
         "summary" : "Inspect managed built-in supply",
+        "tags" : [ "Tasks" ]
+      }
+    },
+    "/api/v1/llm/supply/approvals" : {
+      "get" : {
+        "description" : "Platform admin with runtime.view, chat.use and chat Project over HTTPS.",
+        "operationId" : "approvals",
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Approvals"
+                }
+              }
+            },
+            "description" : "Success"
+          },
+          "400" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SupplyError"
+                }
+              }
+            },
+            "description" : "Invalid request"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          },
+          "404" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SupplyError"
+                }
+              }
+            },
+            "description" : "Feature disabled or unknown resource"
+          },
+          "409" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SupplyError"
+                }
+              }
+            },
+            "description" : "Revision or identity conflict"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SupplyError"
+                }
+              }
+            },
+            "description" : "Protected storage unavailable"
+          }
+        },
+        "security" : [ {
+          "accessKey" : [ ]
+        } ],
+        "summary" : "List trusted remote channel bindings",
+        "tags" : [ "Tasks" ]
+      },
+      "post" : {
+        "description" : "Platform admin with runtime.view, chat.use and chat Project over HTTPS.",
+        "operationId" : "approve",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ApprovalChange"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Approvals"
+                }
+              }
+            },
+            "description" : "Success"
+          },
+          "400" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SupplyError"
+                }
+              }
+            },
+            "description" : "Invalid request"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          },
+          "404" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SupplyError"
+                }
+              }
+            },
+            "description" : "Feature disabled or unknown resource"
+          },
+          "409" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SupplyError"
+                }
+              }
+            },
+            "description" : "Revision or identity conflict"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SupplyError"
+                }
+              }
+            },
+            "description" : "Protected storage unavailable"
+          }
+        },
+        "security" : [ {
+          "accessKey" : [ ]
+        } ],
+        "summary" : "Approve a provider account and Host-local channel",
+        "tags" : [ "Tasks" ]
+      }
+    },
+    "/api/v1/llm/supply/approvals/remove" : {
+      "post" : {
+        "description" : "Platform admin with runtime.view, chat.use and chat Project over HTTPS.",
+        "operationId" : "remove",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/ApprovalChange"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Approvals"
+                }
+              }
+            },
+            "description" : "Success"
+          },
+          "400" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SupplyError"
+                }
+              }
+            },
+            "description" : "Invalid request"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          },
+          "404" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SupplyError"
+                }
+              }
+            },
+            "description" : "Feature disabled or unknown resource"
+          },
+          "409" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SupplyError"
+                }
+              }
+            },
+            "description" : "Revision or identity conflict"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SupplyError"
+                }
+              }
+            },
+            "description" : "Protected storage unavailable"
+          }
+        },
+        "security" : [ {
+          "accessKey" : [ ]
+        } ],
+        "summary" : "Withdraw a remote approval",
         "tags" : [ "Tasks" ]
       }
     },
@@ -5186,6 +6241,14 @@
           "in" : "query",
           "name" : "messageId"
         }, {
+          "description" : "Personal key ID",
+          "in" : "query",
+          "name" : "consumptionKeyId"
+        }, {
+          "description" : "Requested global channel ID",
+          "in" : "query",
+          "name" : "apiProvider"
+        }, {
           "description" : "Next page of this query on this Runtime",
           "in" : "query",
           "name" : "cursor"
@@ -5426,6 +6489,16 @@
               }
             },
             "description" : "Task caller cannot access this resource or operation"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ModelPage"
+                }
+              }
+            },
+            "description" : "Consumption or definition storage unavailable"
           }
         },
         "security" : [ {

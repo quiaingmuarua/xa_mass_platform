@@ -4,6 +4,7 @@ import {
   type EditSupply,
   type Verification
 } from "../supply/managed";
+import type { PersonalKey } from "../consumption/keys";
 import type { Declaration } from "../supply/summary";
 import {
   type Directory,
@@ -219,8 +220,16 @@ export function catalogOf(data: Declarations, manager: boolean) {
       : {})
   };
 }
-function binding(data: Declarations, model: string, index = 0) {
-  const matches = data.instances.filter((p) => !p.disabled && p.models.includes(model));
+function binding(data: Declarations, model: string, index = 0, required?: string) {
+  const matches = data.instances.filter(
+    (p) =>
+      !p.disabled &&
+      p.models.includes(model) &&
+      (!required ||
+        data.channels.some(
+          (c) => c.host === p.host && c.id === p.channel && c.definitionId === required
+        ))
+  );
   const p = matches[index % matches.length];
   if (!p) return;
   const channel = data.channels.find((c) => c.host === p.host && c.id === p.channel);
@@ -271,19 +280,105 @@ export function createDemo() {
     epoch++;
     version++;
     busy.clear();
+    personal.clear();
+    access.clear();
+    approvals = [];
     data.value = initial();
     records.value = history(data.value);
     chat.controls.selectScenario("complete");
   }
+  const personal = new Map<string, PersonalKey[]>(),
+    access = new Map<string, { revision: number; channels: string[] }>();
+  let approvals: Record<string, unknown>[] = [];
+  function consumer(
+    user: string,
+    path: string,
+    body?: Record<string, unknown>
+  ): unknown {
+    const dir = data.value.directory;
+    if (path === "/supply/definitions") return dir;
+    if (path.startsWith("/supply/approvals")) {
+      if (body) {
+        const same = (v: Record<string, unknown>) =>
+          ["providerUserId", "hostKey", "apiProvider"].every((k) => body[k] === v[k]);
+        if (path.endsWith("/remove")) approvals = approvals.filter((a) => !same(a));
+        else {
+          if (approvals.some(same)) throw new SupplyFailure("duplicate");
+          const item = { ...body };
+          delete item.revision;
+          approvals.push(item);
+        }
+      }
+      return { revision: version++, approvals };
+    }
+    const target = path.startsWith("/consumption/grants/")
+      ? decodeURIComponent(path.split("/").at(-1)!)
+      : user;
+    const allowed = access.get(target) ?? {
+      revision: 0,
+      channels: Object.keys(dir.apiProviders)
+    };
+    if (path.startsWith("/consumption/grants/")) {
+      if (body)
+        access.set(target, {
+          revision: allowed.revision + 1,
+          channels: body.channels as string[]
+        });
+      return access.get(target) ?? allowed;
+    }
+    if (path === "/consumption")
+      return Object.fromEntries(
+        allowed.channels.flatMap((id) => {
+          const channel = dir.apiProviders[id];
+          if (!channel) return [];
+          const models = Object.fromEntries(
+            data.value.models
+              .filter(
+                (m) =>
+                  m.listed &&
+                  channel.modelMapping[m.id] &&
+                  dir.actualModels[m.id]?.modelProvider
+              )
+              .map((m) => [m.id, dir.actualModels[m.id].modelProvider])
+          );
+          return Object.keys(models).length
+            ? [[id, { displayName: channel.displayName, models }]]
+            : [];
+        })
+      );
+    const keys = personal.get(user) ?? [];
+    if (!body) return keys;
+    const old = keys.find((k) => k.keyId === path.split("/")[2]);
+    const key = {
+      keyId: old?.keyId ?? crypto.randomUUID(),
+      name: String(body.name),
+      createdAt: old?.createdAt ?? new Date().toISOString(),
+      revision: (old?.revision ?? 0) + 1,
+      assignments: body.assignments as Record<string, string>
+    };
+    personal.set(user, [key, ...keys.filter((k) => k !== old)]);
+    return old ? key : { key, token: "xllm_preview".padEnd(48, "0") };
+  }
   function source(userId: string, manager: boolean, observe: boolean): ChatSource {
     return {
       catalog: async () => catalogOf(data.value, manager),
-      async stream(model, messages, signal, trace, text) {
+      async stream(model, messages, signal, trace, text, _session, keyId) {
         const startedAt = Date.now(),
           run = epoch;
         const listing = data.value.models.find((m) => m.listed && m.id === model);
         if (!listing || listing.coding) throw new Error("当前模型未开放试用");
-        const actual = binding(data.value, model);
+        const key = personal.get(userId)?.find((k) => k.keyId === keyId);
+        const maker =
+          data.value.directory.actualModels[model]?.modelProvider ?? undefined;
+        const required = maker && key?.assignments[maker];
+        if (
+          keyId &&
+          (!required ||
+            !data.value.directory.apiProviders[required]?.modelMapping[model] ||
+            (access.has(userId) && !access.get(userId)?.channels.includes(required)))
+        )
+          throw new Error("该 Key 无法使用此模型");
+        const actual = binding(data.value, model, 0, required);
         const scenario = chat.controls.scenario;
         let completed = false;
         try {
@@ -314,6 +409,15 @@ export function createDemo() {
               trace.responseModel = actual.upstreamModel;
             const row: Call = {
               ...actual,
+              ...(key
+                ? {
+                    consumptionKeyId: keyId,
+                    consumptionKeyName: key.name,
+                    requestedApiProvider: required,
+                    actualApiProvider: actual ? required : undefined,
+                    modelProvider: maker
+                  }
+                : {}),
               sequence: ++sequence,
               userId,
               startedAt,
@@ -595,6 +699,7 @@ export function createDemo() {
   }
   return {
     data,
+    consumer,
     define,
     useDefinition,
     records,

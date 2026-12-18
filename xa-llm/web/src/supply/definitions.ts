@@ -30,6 +30,7 @@ const channel = z
 export const directorySchema = z
   .strictObject({
     schemaVersion: z.literal(1),
+    makersLocked: z.boolean().optional(),
     revision: z.number().int().nonnegative(),
     modelProviders: z.record(id, z.strictObject({ displayName: label })),
     actualModels: z.record(

@@ -356,7 +356,7 @@ public final class WorkerConnectionMechanism {
             String workerId
     ) {
         try {
-            String providerUser = context.channel().attr(NettyWorkerServer.PROVIDER_USER).getAndSet(null);
+            String providerUser = context.channel().attr(NettyWorkerServer.PROVIDER_USER).get();
             routeVerifier.verify(adapterId, workerId, providerUser)
                     .whenComplete((decision, failure) ->
                             context.executor().execute(() ->
@@ -543,7 +543,11 @@ public final class WorkerConnectionMechanism {
                 propertiesCache.rollback(write);
                 return;
             }
-            reportPropertiesObserved(workerId, write.written().properties());
+            var observed = write.written().properties();
+            if (extension != null) observed = extension.observe(extensionRoute(workerId, channel), false,
+                    channel.attr(NettyWorkerServer.PROVIDER_USER).get(),
+                    WORKER_PROPERTIES_REPLACED.equals(report.messageType()), observed);
+            reportPropertiesObserved(workerId, observed);
         } catch (RuntimeException ignored) {
             // Invalid or baseline-less observations are local best-effort drops.
         }

@@ -17,8 +17,14 @@ import java.util.function.Supplier;
 public final class TaskRpcStreamService {
     /** Private delivery requires a dedicated verified group. A null overall limit follows the bound Command. */
     public record Definition(String event, String group, boolean privateDelivery, int maxActive,
-                             Duration bindingWait, Duration overallLimit) {
+                             Duration bindingWait, Duration overallLimit, RoutePolicy policy) {
+        public Definition(String event, String group, boolean privateDelivery, int maxActive,
+                          Duration bindingWait, Duration overallLimit) {
+            this(event, group, privateDelivery, maxActive, bindingWait, overallLimit, null);
+        }
+
         public Definition {
+            if (policy != null && !privateDelivery) throw new IllegalArgumentException("Expected private delivery");
             if (event == null || !event.startsWith("extension.worker.") || group == null || group.isBlank())
                 throw new IllegalArgumentException("Streaming requires a Worker extension event and group");
             validateCapacity(maxActive);
@@ -32,8 +38,20 @@ public final class TaskRpcStreamService {
         }
     }
 
+    /** Produce a qualified property only from evidence on the verified route. No remote I/O. */
+    public interface RoutePolicy {
+        String property();
+        Grant qualify(boolean local, String providerUser, Map<String, String> observed);
+    }
+    public interface Grant { String value(); }
+    public interface Guard {
+        boolean accepts(Grant grant);
+        void delivered(Grant grant);
+    }
+
     /** Ownership transfers at admission. Release must be non-blocking. Never serialize this into an Item. */
-    public record PrivateInput(Map<String, Object> fields, Runnable release) implements AutoCloseable {
+    public record PrivateInput(Map<String, Object> fields, Runnable release, Guard guard) implements AutoCloseable {
+        public PrivateInput(Map<String, Object> fields, Runnable release) { this(fields, release, null); }
         public PrivateInput {
             Objects.requireNonNull(fields);
             Objects.requireNonNull(release);

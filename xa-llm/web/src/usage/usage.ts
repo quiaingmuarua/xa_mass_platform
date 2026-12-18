@@ -46,6 +46,12 @@ export interface Call {
   upstreamStatus?: number;
   upstreamModel?: string;
   upstreamRequestModel?: string;
+  consumptionKeyId?: string;
+  consumptionKeyName?: string;
+  modelProvider?: string;
+  requestedApiProvider?: string;
+  actualApiProvider?: string;
+  appliedDefinitionRevision?: number;
   apiProvider?: string;
   usageType?: string;
   stopReason?: string;

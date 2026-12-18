@@ -75,9 +75,13 @@ final class MessageInputs {
         }
 
         TaskRpcStreamService.PrivateInput transfer(Map<String, Object> fields) {
+            return transfer(fields, null);
+        }
+
+        TaskRpcStreamService.PrivateInput transfer(Map<String, Object> fields, TaskRpcStreamService.Guard guard) {
             int bytes = charge;
             charge = 0;
-            return new TaskRpcStreamService.PrivateInput(fields, () -> used.addAndGet(-bytes));
+            return new TaskRpcStreamService.PrivateInput(fields, () -> used.addAndGet(-bytes), guard);
         }
 
         @Override public void close() {

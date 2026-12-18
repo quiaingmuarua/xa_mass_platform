@@ -1,5 +1,7 @@
 package com.xa.mass.shortsse;
 
+import com.xa.mass.worker.javase.Consumption;
+
 import com.xa.mass.server.api.TaskCallerHttpConfiguration.Capability;
 import com.xa.mass.server.task.call.TaskRpcStreamService;
 import com.xa.mass.server.api.v1.contract.task.TaskItemRequest;
@@ -89,6 +91,25 @@ public final class MessagesController {
     @Capability("chat.use")
     @PostMapping(value = "/api/v1/llm/v1/messages", consumes = MediaType.APPLICATION_JSON_VALUE)
     public void messages(TaskCaller caller, HttpServletRequest request, HttpServletResponse response) throws IOException {
+        handle(caller, request, response, false);
+    }
+
+    @Capability("chat.use")
+    @Operation(summary = "Run Playground with an owned personal key ID and platform login",
+            parameters = @Parameter(in = ParameterIn.HEADER, name = ConsumptionController.SELECTOR, required = true),
+            requestBody = @io.swagger.v3.oas.annotations.parameters.RequestBody(required = true,
+                    content = @Content(mediaType = "application/json", schema = @Schema(type = "object"))),
+            responses = {@ApiResponse(responseCode = "200", description = "Messages JSON or SSE",
+                    content = {@Content(mediaType = "application/json", schema = @Schema(type = "object")),
+                            @Content(mediaType = "text/event-stream", schema = @Schema(type = "string"))}),
+                    @ApiResponse(responseCode = "default", description = "Request or upstream error")})
+    @PostMapping(value = "/api/v1/llm/playground/messages", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public void playground(TaskCaller caller, HttpServletRequest request, HttpServletResponse response) throws IOException {
+        handle(caller, request, response, true);
+    }
+
+    private void handle(TaskCaller caller, HttpServletRequest request, HttpServletResponse response, boolean playground)
+            throws IOException {
         var output = new MessagesResponse(response, mapper);
         try {
             caller.requirePermission("chat.use");
@@ -99,7 +120,10 @@ public final class MessagesController {
         }
         var call = observer == CallObserver.NOOP ? null : new MessageObservation(observer, caller.userId());
         try {
-            execute(caller, request, response, output, call);
+            var scope = ConsumptionController.resolve(channel.consumption, caller, request, playground);
+            execute(caller, request, response, output, call, scope);
+        } catch (com.xa.mass.worker.javase.ManagedBuiltInChatHost.Failure denied) {
+            output.reject(denied.status);
         } catch (IOException failure) {
             if (call != null) call.fail(CallObserver.Outcome.interrupted, "input_read");
             throw failure;
@@ -109,10 +133,11 @@ public final class MessagesController {
     }
 
     private void execute(TaskCaller caller, HttpServletRequest request, HttpServletResponse response,
-                         MessagesResponse output, MessageObservation call) throws IOException {
+                         MessagesResponse output, MessageObservation call, Consumption.Scope scope) throws IOException {
         output.observation = call;
         TaskRpcStreamService.Execution execution;
         ProviderAffinity.Selection selection;
+        Consumption.Selection assignment;
         boolean stream;
         try (var admission = inputs.new Admission()) {
             var bytes = admission.read(request);
@@ -128,16 +153,20 @@ public final class MessagesController {
                     output.reject(400);
                     return;
                 }
-                if (!resource.allows(caller.userId()) || (resource.codingOnly() && !codingClient(request))) {
+                if (!resource.allows(caller.userId()) || (resource.codingOnly() && (!codingClient(request) || request.getHeader(ConsumptionController.SELECTOR) != null))) {
                     output.reject(403);
                     return;
                 }
+                assignment = scope == null ? null : channel.consumption.new Selection(caller.userId(), scope, resource.modelId());
+                if (call != null) call.assignment = assignment;
                 if (!model.equals(resource.modelId())) {
                     raw = resolveBody(token, raw, bytes.length, resource.modelId(), admission);
                     response.setHeader("X-XA-Requested-Model", model);
                     response.setHeader("X-XA-Resolved-Model", resource.modelId());
                 }
-                selection = preferences.select(resource, caller.identityKey(), request);
+                String affinity = caller.identityKey();
+                if (assignment != null) affinity += "|" + assignment.key.keyId() + "|" + assignment.channel;
+                selection = preferences.select(resource, affinity, request);
                 stream = token.streaming();
                 if (call != null) {
                     call.requestedModel = model;
@@ -156,9 +185,9 @@ public final class MessagesController {
             var input = Map.<String, Object>of("messagesBody", raw, "headers", headers,
                     "beta", "true".equals(request.getParameter("beta")));
             var item = new TaskItemRequest(UUID.randomUUID().toString(), ChatChannel.EVENT, Map.of(),
-                    null, 5_000L, selection.model().selector(selection.preferred()));
+                    null, 5_000L, selection.model().selector(selection.preferred(), assignment == null ? null : assignment.channel));
             execution = executions.submit(channel.service, ChatChannel.PROJECT, caller, UUID.randomUUID(),
-                    channel.taskId(), item, () -> admission.transfer(input),
+                    channel.taskId(), item, () -> admission.transfer(input, assignment),
                     id -> {
                         if (call != null) call.messageId = id;
                         response.setHeader("X-XA-Message-Id", id);

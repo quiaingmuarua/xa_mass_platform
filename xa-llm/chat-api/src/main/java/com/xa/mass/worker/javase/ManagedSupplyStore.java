@@ -38,6 +38,10 @@ final class ManagedSupplyStore implements AutoCloseable {
         this(directory, "supply", "xa-llm:supply:v1:" + host, empty);
     }
 
+    static ManagedSupplyStore consumption(Path directory, byte[] empty) throws IOException, GeneralSecurityException {
+        return new ManagedSupplyStore(directory, "consumption", "xa-llm:consumption:v1", empty);
+    }
+
     static ManagedSupplyStore definitions(Path directory, byte[] empty) throws IOException, GeneralSecurityException {
         return new ManagedSupplyStore(directory, "definitions", "xa-llm:definitions:v1", empty);
     }

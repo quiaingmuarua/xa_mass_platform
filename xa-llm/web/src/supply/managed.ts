@@ -111,6 +111,13 @@ export function declared(v: Management): Declaration {
   };
 }
 const errors: Record<string, string> = {
+  model_provider_locked:
+    "消费路由已锁定模型厂商。如需调整归属，请使用新的实际模型 ID。",
+  channel_denied: "暂无所选渠道的使用资格，请检查最新授权与模型映射。",
+  consumption_unavailable: "消费目录暂不可用，请联系管理员核对受保护存储。",
+  key_limit: "当前账号已达到 32 把个人 Key 的上限。",
+  invalid_request: "请检查输入、供给账号资格和渠道映射。",
+  unknown_user: "找不到该账号。",
   definitions_disabled: "尚未启用全局定义。",
   definitions_unavailable:
     "定义目录不可用，请恢复匹配的密钥和加密文件。已安装供给不受影响。",
@@ -172,7 +179,17 @@ export async function supplyRequest(
   body?: Record<string, unknown>,
   caller = captureTaskCaller()
 ): Promise<unknown> {
-  const response = await fetch(base + "/supply" + suffix, {
+  return workspaceRequest(base, signal, "/supply" + suffix, body, caller);
+}
+
+export async function workspaceRequest(
+  base: string,
+  signal: AbortSignal,
+  suffix: string,
+  body?: Record<string, unknown>,
+  caller = captureTaskCaller()
+): Promise<unknown> {
+  const response = await fetch(base + suffix, {
     method: body ? "POST" : "GET",
     signal: AbortSignal.any([signal, AbortSignal.timeout(35000)]),
     headers: {
@@ -185,7 +202,7 @@ export async function supplyRequest(
   });
   if (signal.aborted) throw new SupplyFailure("expired");
   if (response.status === 401) expireLogin(caller.accessKey);
-  if (response.status === 404 && !body) return;
+  if (response.status === 404 && !body && suffix.startsWith("/supply")) return;
   const json = await response.json();
   if (!response.ok) throw new SupplyFailure(json?.code);
   if (signal.aborted) throw new SupplyFailure("expired");

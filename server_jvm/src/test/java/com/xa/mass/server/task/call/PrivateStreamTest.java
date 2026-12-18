@@ -31,6 +31,45 @@ class PrivateStreamTest {
         sessions.register(session, () -> new TaskRpcStreamService.PrivateInput(fields, () -> {}), null);
     }
 
+    @Test void aClaimAndAWorkerSuppliedPropertyCannotAuthorizePrivateDelivery() {
+        var policy = new TaskRpcStreamService.RoutePolicy() {
+            public String property() { return "qualified"; }
+            public TaskRpcStreamService.Grant qualify(boolean local, String user, Map<String, String> facts) {
+                assertThat(facts).doesNotContainKey("qualified");
+                return "trusted".equals(user) ? () -> "selected" : null;
+            }
+        };
+        var definition = new TaskRpcStreamService.Definition(EVENT, GROUP, true, 8,
+                java.time.Duration.ofSeconds(5), null, policy);
+        try (var sessions = new StreamSessions(definition)) {
+            var routes = new StreamRoutes(sessions, definition);
+            var forged = Map.of("qualified", "selected");
+            for (var scenario : List.of("wrong-owner", "other-route", "patch", "revoked", "current")) {
+                var route = new Route();
+                var projected = routes.observe(route, false, scenario.equals("wrong-owner") ? null : "trusted", true, forged);
+                assertThat(projected.containsKey("qualified")).isEqualTo(!scenario.equals("wrong-owner"));
+                if (scenario.equals("patch")) routes.observe(route, false, "trusted", false, forged);
+                var target = scenario.equals("other-route") ? new Route() : route;
+                var session = sessions.prepare(UUID.randomUUID(), "user:alice", "task", UUID.randomUUID().toString());
+                var released = new java.util.concurrent.atomic.AtomicInteger();
+                var guard = new TaskRpcStreamService.Guard() {
+                    int checks;
+                    public boolean accepts(TaskRpcStreamService.Grant grant) {
+                        return "selected".equals(grant.value()) && (!scenario.equals("revoked") || ++checks == 1);
+                    }
+                    public void delivered(TaskRpcStreamService.Grant grant) { assertThat(scenario).isEqualTo("current"); }
+                };
+                sessions.register(session, () -> new TaskRpcStreamService.PrivateInput(
+                        Map.of("messages", "private"), released::incrementAndGet, guard), null);
+                boolean current = scenario.equals("current");
+                assertThat(routes.deliver(target, command(session))).isEqualTo(current ? SENT : REJECTED);
+                assertThat(target.writes).hasSize(current ? 1 : 0);
+                assertThat(released.get()).isEqualTo(1);
+                routes.disconnected(route);
+            }
+        }
+    }
+
     @Test void admissionUsesOneReservationUntilTheWriterExits() throws Exception {
         try (var sessions = sessions(4);
              var pool = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {

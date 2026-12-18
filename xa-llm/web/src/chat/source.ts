@@ -6,6 +6,7 @@ export interface Message {
   content: string;
 }
 export interface ChatCatalog {
+  consumptionEnabled?: boolean;
   canCreateMembers?: boolean;
   memberModels?: string[];
   memberCodingOnlyModels?: string[];
@@ -42,7 +43,8 @@ export interface ChatSource {
     signal: AbortSignal,
     trace: Diagnostics,
     text: (chunk: string) => void,
-    sessionId?: string
+    sessionId?: string,
+    keyId?: string
   ): Promise<void>;
 }
 export const utf8Bytes = (s: string) => new TextEncoder().encode(s).length;
@@ -155,6 +157,7 @@ export function chatApi(caller: TaskCaller, base: string): ChatSource {
       if (!response.ok) throw new TaskApiError(response.status, "无法读取模型目录");
       const {
         enabled,
+        consumptionEnabled,
         models,
         playgroundModels,
         defaultModel,
@@ -211,6 +214,7 @@ export function chatApi(caller: TaskCaller, base: string): ChatSource {
       )
         throw new Error("模型目录无效");
       return {
+        ...(consumptionEnabled === true ? { consumptionEnabled: true } : {}),
         models,
         playgroundModels,
         defaultModel,
@@ -232,21 +236,25 @@ export function chatApi(caller: TaskCaller, base: string): ChatSource {
           : {})
       };
     },
-    async stream(model, messages, signal, trace, text, sessionId) {
-      const response = await fetch(root + "/v1/messages", {
-        method: "POST",
-        headers: {
-          ...headers,
-          "Content-Type": "application/json",
-          Accept: "text/event-stream",
-          ...(sessionId ? { "X-XA-Session-Id": sessionId } : {}),
-          "anthropic-version": "2023-06-01"
-        },
-        signal,
-        redirect: "error",
-        cache: "no-store",
-        body: JSON.stringify({ model, messages, max_tokens: 1024, stream: true })
-      });
+    async stream(model, messages, signal, trace, text, sessionId, keyId) {
+      const response = await fetch(
+        root + (keyId ? "/playground/messages" : "/v1/messages"),
+        {
+          method: "POST",
+          headers: {
+            ...headers,
+            ...(keyId ? { "X-XA-Consumption-Key-Id": keyId } : {}),
+            "Content-Type": "application/json",
+            Accept: "text/event-stream",
+            ...(sessionId ? { "X-XA-Session-Id": sessionId } : {}),
+            "anthropic-version": "2023-06-01"
+          },
+          signal,
+          redirect: "error",
+          cache: "no-store",
+          body: JSON.stringify({ model, messages, max_tokens: 1024, stream: true })
+        }
+      );
       if (
         response.status === 401 &&
         response.headers.has("WWW-Authenticate") &&

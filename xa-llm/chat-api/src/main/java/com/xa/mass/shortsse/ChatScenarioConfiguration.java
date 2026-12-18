@@ -1,5 +1,7 @@
 package com.xa.mass.shortsse;
 
+import com.xa.mass.worker.javase.Consumption;
+
 import com.xa.mass.server.project.ProjectDefinition;
 import com.xa.mass.server.project.ProjectWorkerRequirements;
 import com.xa.mass.server.project.TargetPoolAdmissionService;
@@ -44,6 +46,9 @@ public class ChatScenarioConfiguration {
                 "llm.apiProvider", "llm.usageType"));
     }
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private Consumption consumption;
+
     private final ChatResources resources;
     private final InMemoryCallObserver usage;
 
@@ -66,7 +71,7 @@ public class ChatScenarioConfiguration {
 
     @Bean TaskRpcStreamService.Definition inferenceStream() {
         return new TaskRpcStreamService.Definition(ChatChannel.EVENT, ChatChannel.GROUP, true,
-                resources.maxActiveSessions(), Duration.ofSeconds(5), null);
+                resources.maxActiveSessions(), Duration.ofSeconds(5), null, consumption);
     }
 
     /** The capacity study reads this opt-in log. Production owns no sampling thread. */
@@ -93,6 +98,7 @@ public class ChatScenarioConfiguration {
 
         var dimensions = pool.dimensions();
         requireDimension(context, dimensions, "model", "chat.models", true);
+        if (consumption != null) requireDimension(context, dimensions, "apiProvider", Consumption.PROPERTY, false);
         boolean affinity = dimensions.stream().anyMatch(d -> d.name().equals("host") || d.name().equals("provider"));
         if (affinity) {
             requireDimension(context, dimensions, "host", "llm.hostKey", false);
@@ -101,7 +107,7 @@ public class ChatScenarioConfiguration {
         // Exercise the actual declarations without preparing the lazy Task or sampling supply.
         for (var model : resources.models()) {
             try {
-                targets.normalizeQuery(group, model.selector(null));
+                targets.normalizeQuery(group, model.selector(null, consumption == null ? null : "channel"));
             } catch (IllegalArgumentException invalid) {
                 throw new IllegalArgumentException(context + " to accept the model query for " + model.modelId()
                         + ". Keep $order available for candidate selection.", invalid);
@@ -112,7 +118,7 @@ public class ChatScenarioConfiguration {
         } catch (IllegalArgumentException invalid) {
             throw new IllegalArgumentException(context + " to accept the empty target for shared refill", invalid);
         }
-        return new ChatChannel(preparations, project, resources, affinity);
+        return new ChatChannel(preparations, project, resources, affinity, consumption);
     }
 
     private static void requireDimension(String context, List<Dimension> dimensions, String name,
@@ -146,6 +152,10 @@ public class ChatScenarioConfiguration {
     @Bean SupplyController supplyController(java.util.Optional<ManagedBuiltInChatHost> managed,
                                           java.util.Optional<SupplyDefinitions> definitions) {
         return new SupplyController(managed, resources, definitions);
+    }
+
+    @Bean ConsumptionController consumptionController() {
+        return new ConsumptionController(consumption);
     }
 
     @Bean MemberController memberController(UserDirectory directory, ObjectMapper mapper) {

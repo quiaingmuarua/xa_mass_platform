@@ -1,3 +1,4 @@
+import { eligible, issued, type Choices } from "@/llm/consumption/keys";
 import * as identity from "@/llm/identity";
 import { observationSource } from "@/llm/shared/observations";
 import { describe, it, expect, vi } from "vitest";
@@ -306,4 +307,54 @@ it("keeps removed and coding-only models out of preview calls", async () => {
     ).rejects.toThrow(/未开放/);
   }
   expect(demo.records.value).toHaveLength(76);
+});
+
+describe("personal consumption", () => {
+  it("intersects grants and maker selections with each exact model, independent of overlap", () => {
+    const choices: Choices = {
+      direct: { displayName: "Direct", models: { a: "one", b: "one" } },
+      gateway: { displayName: "Gateway", models: { a: "one", c: "two" } }
+    };
+    const key = {
+      keyId: crypto.randomUUID(),
+      name: "Coding",
+      createdAt: "today",
+      revision: 1,
+      assignments: { one: "gateway", two: "gateway" }
+    };
+    expect(eligible(key, choices, "a")).toBe("gateway");
+    expect(eligible(key, choices, "c")).toBe("gateway");
+    expect(eligible(key, choices, "b")).toBeUndefined();
+    expect(eligible(key, { direct: choices.direct }, "a")).toBeUndefined();
+    expect(destination("/llm/keys?token=never")).toEqual({
+      path: "/llm/keys",
+      query: {}
+    });
+  });
+  it("isolates preview accounts and records the chosen global channel", async () => {
+    const demo = createDemo(),
+      fresh = issued.parse(
+        demo.consumer("alice", "/keys", {
+          name: "One",
+          assignments: { DeepSeek: "direct" }
+        })
+      );
+    expect(demo.consumer("other", "/keys")).toEqual([]);
+    expect(JSON.stringify(demo.consumer("alice", "/keys"))).not.toContain(fresh.token);
+    const source = demo.source("alice", false, false);
+    await source.stream(
+      "deepseek-flash",
+      [{ role: "user", content: "hello" }],
+      new AbortController().signal,
+      {},
+      () => {},
+      undefined,
+      fresh.key.keyId
+    );
+    expect(
+      demo.records.value.find((c) => c.consumptionKeyId === fresh.key.keyId)
+    ).toMatchObject({ requestedApiProvider: "direct", actualApiProvider: "direct" });
+    demo.reset();
+    expect(demo.consumer("alice", "/keys")).toEqual([]);
+  });
 });

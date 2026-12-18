@@ -1,5 +1,7 @@
 package com.xa.mass.shortsse;
 
+import com.xa.mass.worker.javase.Consumption;
+
 import com.xa.mass.server.api.v1.contract.task.TaskRpcPrepareRequest;
 import com.xa.mass.server.project.ProjectDefinition;
 import com.xa.mass.server.task.access.TaskCaller;
@@ -15,11 +17,18 @@ final class ChatChannel {
     final ChatResources resources;
     final boolean providerAffinity;
     final TaskCaller service;
+    final Consumption consumption;
     private final Map<String, ChatResources.Model> byName;
     private String taskId;
 
     ChatChannel(TaskRpcPreparationService preparations, ProjectDefinition definition, ChatResources resources,
                 boolean providerAffinity) {
+        this(preparations, definition, resources, providerAffinity, null);
+    }
+
+    ChatChannel(TaskRpcPreparationService preparations, ProjectDefinition definition, ChatResources resources,
+                boolean providerAffinity, Consumption consumption) {
+        this.consumption = consumption;
         this.providerAffinity = providerAffinity;
         var index = new java.util.LinkedHashMap<String, ChatResources.Model>();
         for (var model : resources.models()) {

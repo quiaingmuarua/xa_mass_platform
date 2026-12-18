@@ -76,6 +76,27 @@ const reasons: Record<string, string> = {
         ><span v-if="call.reason">{{ reasons[call.reason] ?? call.reason }}</span
         ><span>HTTP {{ call.gatewayStatus }}</span>
       </header>
+      <template v-if="call.consumptionKeyId">
+        <h3>消费路由</h3>
+        <dl>
+          <dt>个人 Key</dt>
+          <dd>
+            {{ call.consumptionKeyName }} · {{ call.consumptionKeyId }}
+            <CopyValue label="Key ID" :value="call.consumptionKeyId" />
+          </dd>
+          <dt>模型厂商</dt>
+          <dd>{{ call.modelProvider ?? "—" }}</dd>
+          <dt>指定全局渠道</dt>
+          <dd>{{ call.requestedApiProvider ?? "—" }}</dd>
+          <dt>实际交付渠道</dt>
+          <dd>
+            {{ call.actualApiProvider ?? "未确认" }}
+            <small v-if="call.appliedDefinitionRevision"
+              >版本 {{ call.appliedDefinitionRevision }}</small
+            >
+          </dd>
+        </dl></template
+      >
       <h3>模型解析</h3>
       <dl>
         <template v-for="(title, key) in names" :key="key">

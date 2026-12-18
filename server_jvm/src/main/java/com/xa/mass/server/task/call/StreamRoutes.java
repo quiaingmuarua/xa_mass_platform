@@ -25,6 +25,28 @@ final class StreamRoutes implements VerifiedRouteExtension {
     // Only live consumers. The verified Route independently owns terminal correlation.
     private final Map<String, Attempt> consumers = new ConcurrentHashMap<>();
 
+    private final Map<Route, TaskRpcStreamService.Grant> grants = new ConcurrentHashMap<>();
+
+    @Override
+    public Map<String, String> observe(Route route, boolean local, String providerUser,
+                                        boolean replaced, Map<String, String> properties) {
+        var policy = definition.policy();
+        if (policy == null || !definition.group().equals(route.verifiedGroupId())) return properties;
+        var facts = new LinkedHashMap<>(properties);
+        facts.remove(policy.property());
+        synchronized (route) {
+            grants.remove(route);
+            if (replaced && route.current()) {
+                var grant = policy.qualify(local, providerUser, facts);
+                if (grant != null) {
+                    grants.put(route, grant);
+                    facts.put(policy.property(), grant.value());
+                }
+            }
+        }
+        return facts;
+    }
+
     StreamRoutes(StreamIngress ingress, TaskRpcStreamService.Definition definition) {
         this.ingress = ingress;
         this.definition = definition;
@@ -117,6 +139,7 @@ final class StreamRoutes implements VerifiedRouteExtension {
 
     @Override
     public void disconnected(Route route) {
+        if (definition.policy() != null) synchronized (route) { grants.remove(route); }
         // Active entries are bounded by Server admission. A reconnect always gets a distinct Route.
         for (Attempt attempt : consumers.values()) {
             if (attempt.route == route) attempt.disconnected();
@@ -150,11 +173,20 @@ final class StreamRoutes implements VerifiedRouteExtension {
             if (definition.privateDelivery()) {
                 try (var input = receiver.takePrivateInput()) {
                     if (input == null) return false;
+                    var guard = input.guard();
+                    if ((definition.policy() == null) != (guard == null)) return false;
+                    var grant = guard == null ? null : grants.get(route);
+                    if (guard != null && (grant == null || !guard.accepts(grant))) return false;
                     var wireInput = new LinkedHashMap<>(input.fields());
                     wireInput.put("streamId", streamId);
                     // Only this ephemeral delivery contains plaintext. Release even on write failure.
-                    sent = route.send(DeliveryCommand.create(command.src(), command.dst(), definition.event(), deadline,
-                            Jsons.toJson(wireInput), forward));
+                    var outbound = DeliveryCommand.create(command.src(), command.dst(), definition.event(), deadline,
+                            Jsons.toJson(wireInput), forward);
+                    synchronized (route) {
+                        if (guard != null && (grant != grants.get(route) || !guard.accepts(grant))) return false;
+                        sent = route.send(outbound);
+                        if (sent && guard != null) guard.delivered(grant);
+                    }
                     return sent;
                 }
             }

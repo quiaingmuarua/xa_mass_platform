@@ -63,6 +63,10 @@ uses `xa.mass.scenarios.llm.definitions.enabled` and an independent absolute
 `definitions.directory` outside the managed storage tree. It works with
 either mode and with zero Hosts. Its failure leaves installed execution intact. Failed
 storage checks disable managed operations and admission independently of other applications.
+[Personal consumption](../xa-llm/deployment/README.md#personal-consumption)
+is separately opt-in. It requires definitions, an independent absolute directory
+and the required scalar global channel dimension. Failure of either protected
+directory blocks scoped access even if supply remains installed.
 No shipped profile enables built-in supply by default. The independent Short SSE proof imports the same
 Server configuration in its own process. Base Boot does not install either
 definition or scan for optional applications.
