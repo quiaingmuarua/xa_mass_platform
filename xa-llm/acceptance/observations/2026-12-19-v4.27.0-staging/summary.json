@@ -1,0 +1,116 @@
+{
+  "date": "2026-12-19",
+  "timeZone": "Asia/Shanghai",
+  "status": "passed",
+  "scope": "Release Preview Runtime and ingress with two retained external Hosts",
+  "releaseId": 488149168,
+  "proof": {
+    "runId": 50328516248,
+    "attempt": 1,
+    "allJobs": 18,
+    "producerAttempt": 1,
+    "previewAttempt": 1,
+    "previewSha256": "eb2059ee7756d4e192b35b1494ab63623703842d8cde108760200b5a6c6afbd4",
+    "promotionRunId": 50334719217,
+    "verifiedAssets": 12
+  },
+  "runtime": {
+    "version": "4.27.0",
+    "commit": "cbb6875b4e3ee5f9f87688e70f4cb04413da7974",
+    "jarSha256": "ed15d05a0b6c48a96e36141d9866251cbd17baf5e2ea79290bbf02609c3e4818",
+    "archiveSha256": "e7edce5d007f842c47f6b67d87eeb868d978c4a5c490d312947b44bb122e96c0"
+  },
+  "workerHost": {
+    "version": "4.24.0",
+    "commit": "49d463cce5c2d86dbdc20f81bdd9aba5a260c561",
+    "jarSha256": "c6d18016eb5595bbe4512686af0da610d7509dfb4b0cc49b08c0be31ff17bee6",
+    "archiveSha256": "37505baf1bcbd9d30336d276588141f8c7559fad3b2f6908aa7ae24505d37d7f"
+  },
+  "workerBaseline": "2026-12-16-v4.24.0-staging/summary.json",
+  "staging": {
+    "activatedAt": "2026-12-18T16:15:49Z",
+    "acceptedAt": "2026-12-18T16:19:11Z",
+    "nginxConfSha256": "73ef5008cfd1c3926b22ae2709014b03db5f111cd0891b5c5633fff796487cde",
+    "verifyReportSha256": "89941d8c619de2ed4f58bc12b8cc1045110441968b2be53427a5e40c669c2374",
+    "canary": 50335965370,
+    "rpcItems": 300,
+    "batchRawResultsVerified": 1000,
+    "channels": 206,
+    "connected": 206,
+    "unchanged": [
+      "Both Host processes, binaries and configuration",
+      "Both retained Qwen images",
+      "Worker identities, model sets and replica associations",
+      "External LLM overlay and member creation setting",
+      "Roles, user assignments and Project grants"
+    ],
+    "candidateCount": 256,
+    "memberCreationEnabled": true,
+    "usageEnabled": true,
+    "managedSupplyEnabled": false,
+    "maxRequestBytes": 4194304,
+    "maxInflightInputBytes": 33554432
+  },
+  "qwen": {
+    "anthropicSdk": "2.20.0",
+    "sdkAutomaticRetries": 0,
+    "submitted": 4,
+    "verified": 4,
+    "terminalWritten": 4,
+    "usageMatched": 4,
+    "distinctWorkers": 3,
+    "inputTokens": 66,
+    "outputTokens": 9,
+    "calls": [
+      {
+        "model": "qwen3-0.6b",
+        "client": "SDK JSON",
+        "selection": "independent",
+        "durationMs": 685.07,
+        "inputBytes": 307200
+      },
+      {
+        "model": "qwen3-1.7b",
+        "client": "SDK SSE 1",
+        "selection": "initial",
+        "durationMs": 442.29,
+        "inputBytes": 124
+      },
+      {
+        "model": "qwen3-1.7b",
+        "client": "SDK SSE 2",
+        "selection": "reused",
+        "durationMs": 499.79,
+        "inputBytes": 246
+      },
+      {
+        "model": "qwen3-0.6b",
+        "client": "Playground SSE",
+        "selection": "initial",
+        "durationMs": 388.28,
+        "inputBytes": 124
+      }
+    ],
+    "evidence": "Four distinct Message IDs matched model, Worker, Usage, native terminal and one verified Runtime log entry each. The JSON entity was padded with whitespace to 300 KiB to exercise byte admission. The two SDK streams shared a session."
+  },
+  "browser": {
+    "client": "Chromium with Playwright",
+    "passed": [
+      "login",
+      "resource overview",
+      "sampled instances",
+      "catalog",
+      "guide",
+      "scheduling",
+      "configuration",
+      "Playground submission",
+      "Usage drill-down by Message ID"
+    ],
+    "limits": "The automation forwarded API calls through an SSH session to the public HTTPS gateway. The administrator credential stayed on GCP. The browser received the completed SSE body. This checks content and receipts, not browser streaming latency."
+  },
+  "hourly": "The accepted Runtime pin advances to 4.27.0. The retained 203 eligible identities, schedule, budget and keys stay unchanged. Evaluations between activation and baseline merge can still report 4.26.0.",
+  "notes": [
+    "The earlier candidate stopped twice at built-in acceptance in run 50313642492. A controlled restart reproduced a stale disconnect after candidate recycling. PR 299 bounded startup recycling, preserving all assertions. The exact inner timing of the older CI runs was unavailable.",
+    "The public acceptance used self-hosted Qwen only. No paid provider call was added. Managed supply remains opt-in and was not activated on GCP. Both 32 MiB paths passed in controlled Proof."
+  ]
+}

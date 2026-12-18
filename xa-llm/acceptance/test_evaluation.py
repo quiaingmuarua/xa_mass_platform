@@ -101,7 +101,8 @@ class EvaluationTest(unittest.TestCase):
     def test_hourly_deployment(self):
         report = {}
         workers = public_workers(report)
-        self.assertEqual(report["expectedDeployment"]["runtime"], "4.26.0")
+        self.assertEqual(report["expectedDeployment"]["runtime"], "4.27.0")
+        self.assertEqual(report["expectedDeployment"]["commit"], "cbb6875b4e3ee5f9f87688e70f4cb04413da7974")
         self.assertEqual(report["expectedDeployment"]["host"], "4.24.0")
         self.assertEqual(len(workers), 203)
         for model, count in ((FLASH, 200), (QWEN[0], 2), (QWEN[1], 1)):
