@@ -6,6 +6,7 @@ import com.xa.mass.server.api.v1.contract.task.TaskItemRequest;
 import com.xa.mass.server.error.ServerErrorCode;
 import com.xa.mass.server.error.ServerException;
 import com.xa.mass.server.task.access.TaskCaller;
+import com.xa.mass.worker.javase.MessagesModelToken;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.enums.ParameterIn;
@@ -58,27 +59,10 @@ public final class MessagesController {
         return sessions.size() == 1 && !sessions.getFirst().isBlank();
     }
 
-    // Called only for an admitted alias, after strict JSON validation. Character offsets are
-    // relative to the decoded String. A JSON spelling of an ASCII name is itself ASCII.
     String resolveBody(String raw, int bytes, String target, MessageInputs.Admission admission) {
-        try (var parser = mapper.createParser(raw)) {
-            parser.nextToken();
-            String field;
-            while ((field = parser.nextName()) != null) {
-                parser.nextToken();
-                if ("model".equals(field)) {
-                    int start = Math.toIntExact(parser.currentTokenLocation().getCharOffset());
-                    parser.getString(); // finish a lazily decoded string, including the closing quote
-                    int end = Math.toIntExact(parser.currentLocation().getCharOffset());
-                    int delta = target.length() + 2 - (end - start);
-                    admission.resize(bytes + delta);
-                    return new StringBuilder(raw.length() + delta).append(raw, 0, start)
-                            .append('"').append(target).append('"').append(raw, end, raw.length()).toString();
-                }
-                parser.skipChildren();
-            }
-        }
-        throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        var token = MessagesModelToken.read(raw);
+        admission.resize(bytes + token.byteDelta(target));
+        return token.replace(raw, target);
     }
 
     @Operation(summary = "Execute native Anthropic Messages on a configured model",

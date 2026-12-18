@@ -141,6 +141,15 @@ class HostArtifactTest(unittest.TestCase):
         self.assertEqual({"CHAT_SMALL_PORT": "8080", "CHAT_SMALL_SLOTS": "1",
                          "CHAT_LARGE_PORT": "8081", "CHAT_LARGE_SLOTS": "1"}, compose_environment(config))
 
+        instance = config["providers"]["provider-b"]
+        expected = compose_environment(config)
+        config["apiProviders"] = {"local": {"endpoint": instance.pop("endpoint")}}
+        instance["apiProvider"] = "local"
+        self.assertEqual(expected, compose_environment(config))
+        instance["apiProvider"] = "missing"
+        with self.assertRaises(ValueError):
+            compose_environment(config)
+
     def test_candidate_copies_verified_bytes_and_checks_both_hashes(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

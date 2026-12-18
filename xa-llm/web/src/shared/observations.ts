@@ -39,6 +39,10 @@ export const configurationSchema = z
       .array(
         z.strictObject({
           modelId: name,
+          modelProvider: z
+            .string()
+            .regex(/^[a-zA-Z0-9_-]{1,64}$/)
+            .optional(),
           aliases: z.array(name).optional(),
           queryFunction: name,
           target: z.record(name, z.array(name).min(1)),
@@ -228,11 +232,27 @@ export function modelSources(sample?: WorkerPreviewResponse) {
   return sources;
 }
 
+export function usageTypeLabel(type?: string) {
+  switch (type) {
+    case "subscription":
+      return "订阅";
+    case "pay-as-you-go":
+      return "按量";
+    case "self-hosted":
+      return "自托管";
+    default:
+      return "—";
+  }
+}
+
 // One row per Host-scoped Provider. Counts refer only to this preview.
 export interface ProviderView {
   key: string;
   host: string;
   id: string;
+  apiProvider?: string;
+  usageType?: string;
+  routeConflict: boolean;
   models: Set<string>;
   channels: number;
   source: ReturnType<typeof deliverySource> | "来源冲突";
@@ -266,12 +286,25 @@ export function providerSupply(data: Observation) {
       continue;
     }
     const key = JSON.stringify([host, id]);
+    const channel = p["llm.apiProvider"],
+      rawType = p["llm.usageType"];
+    const apiProvider =
+      typeof channel === "string" && /^[a-zA-Z0-9_-]{1,64}$/.test(channel)
+        ? channel
+        : undefined;
+    const usageType =
+      typeof rawType === "string" && usageTypeLabel(rawType) !== "—"
+        ? rawType
+        : undefined;
     let row = providers.get(key);
     if (!row) {
       row = {
         key,
         host,
         id,
+        apiProvider,
+        usageType,
+        routeConflict: false,
         models: new Set(),
         source,
         channels: 0,
@@ -284,6 +317,10 @@ export function providerSupply(data: Observation) {
       providers.set(key, row);
       hosts.add(host);
       ordinals.set(key, new Set());
+    }
+    if (row.apiProvider !== apiProvider || row.usageType !== usageType) {
+      row.routeConflict = true;
+      row.apiProvider = row.usageType = undefined;
     }
     if (row.source !== source) row.source = "来源冲突";
     const replica = p["llm.replica"];

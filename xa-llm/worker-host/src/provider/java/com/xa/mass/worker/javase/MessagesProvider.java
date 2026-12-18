@@ -51,36 +51,27 @@ final class MessagesProvider {
     private static final Set<String> FORWARDED = Set.of("anthropic-version", "anthropic-beta",
             "x-claude-code-session-id", "x-opencode-session", "user-agent");
     private final List<String> models;
-    private final String endpoint, authentication, key, hostKey, providerId;
+    private final ApiProviderConfig channel;
+    private final String endpoint, key, hostKey, providerId, usageType;
 
     MessagesProvider(List<String> models, URI endpoint, String authentication, String key) {
-        this(models, endpoint, authentication, key, null, null);
+        this(models, ApiProviderConfig.inline(models, endpoint, authentication), key, null, null, null);
     }
 
-    MessagesProvider(List<String> models, URI endpoint, String authentication, String key,
-                     String hostKey, String providerId) {
+    MessagesProvider(List<String> models, ApiProviderConfig channel, String key,
+                      String hostKey, String providerId, String usageType) {
+        if ("https".equals(channel.endpoint.getScheme()) && key == null) throw ProviderConfig.invalid("apiKeyFile");
+        this.models = List.copyOf(models);
+        this.channel = channel;
+        this.endpoint = channel.endpoint.toASCIIString();
+        this.key = key;
         this.hostKey = hostKey;
         this.providerId = providerId;
-        if (endpoint.getRawPath() != null && endpoint.getRawPath().endsWith("/v1/chat/completions"))
-            throw new IllegalArgumentException("Migrate the Provider endpoint to /v1/messages");
-        boolean local = "http".equals(endpoint.getScheme()) && "127.0.0.1".equals(endpoint.getHost())
-                && endpoint.getPort() > 0 && "/v1/messages".equals(endpoint.getRawPath());
-        if ((!local && !"https".equals(endpoint.getScheme())) || endpoint.getHost() == null
-                || endpoint.getUserInfo() != null || endpoint.getQuery() != null || endpoint.getFragment() != null
-                || endpoint.getPort() == 0 || endpoint.getPort() > 65535
-                || !endpoint.getRawPath().endsWith("/v1/messages")
-                || (!local && key == null)
-                || !Set.of("bearer", "x-api-key").contains(authentication)) {
-            throw new IllegalArgumentException("Invalid Messages endpoint or authentication");
-        }
-        this.models = List.copyOf(models);
-        this.endpoint = endpoint.toASCIIString();
-        this.authentication = authentication;
-        this.key = key;
+        this.usageType = usageType;
     }
 
     MessagesProvider withKey(String secret) {
-        return new MessagesProvider(models, URI.create(endpoint), authentication, secret, hostKey, providerId);
+        return new MessagesProvider(models, channel, secret, hostKey, providerId, usageType);
     }
 
     Map<String, String> properties(String label, int ordinal) {
@@ -89,6 +80,8 @@ final class MessagesProvider {
             result.put("llm.hostKey", hostKey);
             result.put("llm.providerId", providerId);
             result.put("llm.replica", Integer.toString(ordinal));
+            if (channel.id != null) result.put("llm.apiProvider", channel.id);
+            if (usageType != null) result.put("llm.usageType", usageType);
         }
         result.put("chat.models", Jsons.toJson(models));
         result.put("label", label);
@@ -96,26 +89,28 @@ final class MessagesProvider {
     }
 
     List<String> models() { return models; }
-    String authenticationMode() { return key == null ? "none" : authentication; }
+    String authenticationMode() { return key == null ? "none" : channel.authentication; }
 
     Request request(Map<String, Object> input, String streamId) throws IOException {
         if (!(input.get("messagesBody") instanceof String body)
                 || !(input.get("headers") instanceof Map<?, ?> headers)) throw new IOException("Missing Messages input");
-        var payload = Jsons.parseObject(body);
-        if (!(payload.get("model") instanceof String requested) || !models.contains(requested)) {
-            throw new IOException("Incorrect model binding");
-        }
-        var request = new Request.Builder().url(endpoint + (Boolean.TRUE.equals(input.get("beta")) ? "?beta=true" : ""));
+        MessagesModelToken token;
+        try { token = MessagesModelToken.read(body); }
+        catch (IllegalArgumentException invalid) { throw new IOException("Invalid Messages input"); }
+        if (!models.contains(token.model)) throw new IOException("Incorrect model binding");
+        String upstream = channel.modelMapping.get(token.model);
+        if (upstream == null) throw new IOException("Missing upstream mapping");
+        var request = new Request.Builder().tag(String.class, upstream).url(endpoint + (Boolean.TRUE.equals(input.get("beta")) ? "?beta=true" : ""));
         for (String name : FORWARDED) {
             if (headers.get(name) instanceof String value) request.header(name, value);
         }
         if (key != null) {
-            if (authentication.equals("bearer")) request.header("Authorization", "Bearer " + key);
+            if (channel.authentication.equals("bearer")) request.header("Authorization", "Bearer " + key);
             else request.header("x-api-key", key);
         }
         if (endpoint.startsWith("http://")) request.header("X-Stream-Id", streamId);
-        return request.header("Accept", Boolean.TRUE.equals(payload.get("stream")) ? "text/event-stream" : "application/json")
-                .post(once(body)).build();
+        return request.header("Accept", token.streaming ? "text/event-stream" : "application/json")
+                .post(once(token.replace(body, upstream))).build();
     }
 
     void read(Response response, Sink sink) throws IOException {
@@ -129,6 +124,10 @@ final class MessagesProvider {
         // Ordered and covered by the same receipt as the body. Never relay arbitrary error text.
         var metadata = new LinkedHashMap<String, Object>();
         metadata.put("status", status);
+        String upstream = response.request().tag(String.class);
+        if (upstream != null) metadata.put("upstreamRequestModel", upstream);
+        if (channel.id != null) metadata.put("apiProvider", channel.id);
+        if (usageType != null) metadata.put("usageType", usageType);
         if (hostKey != null) {
             metadata.put("hostKey", hostKey);
             metadata.put("providerId", providerId);

@@ -156,6 +156,12 @@
             },
             "type" : "array"
           },
+          "modelProviders" : {
+            "additionalProperties" : {
+              "type" : "string"
+            },
+            "type" : "object"
+          },
           "models" : {
             "items" : {
               "type" : "string"
@@ -752,6 +758,9 @@
           "modelId" : {
             "type" : "string"
           },
+          "modelProvider" : {
+            "type" : "string"
+          },
           "queryFunction" : {
             "type" : "string"
           },
@@ -1108,6 +1117,9 @@
       },
       "RecentCall" : {
         "properties" : {
+          "apiProvider" : {
+            "type" : "string"
+          },
           "durationMs" : {
             "format" : "double",
             "type" : "number"
@@ -1182,9 +1194,15 @@
           "upstreamModel" : {
             "type" : "string"
           },
+          "upstreamRequestModel" : {
+            "type" : "string"
+          },
           "upstreamStatus" : {
             "format" : "int32",
             "type" : "integer"
+          },
+          "usageType" : {
+            "type" : "string"
           },
           "userId" : {
             "type" : "string"

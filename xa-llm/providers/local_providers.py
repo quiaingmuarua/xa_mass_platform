@@ -16,7 +16,11 @@ def compose_environment(config):
     result, ports, replicas = {}, set(), 0
     for id_, model, prefix in (("provider-a", "qwen3-0.6b", "CHAT_SMALL"), ("provider-b", "qwen3-1.7b", "CHAT_LARGE")):
         p = providers[id_]
-        match = re.fullmatch(r"http://127\.0\.0\.1:(\d{1,5})/v1/messages", p["endpoint"])
+        channel = p.get("apiProvider")
+        if channel is not None and ("endpoint" in p or channel not in config.get("apiProviders", {})):
+            raise ValueError("Check the reference instance apiProvider")
+        source = p if channel is None else config["apiProviders"][channel]
+        match = re.fullmatch(r"http://127\.0\.0\.1:(\d{1,5})/v1/messages", source["endpoint"])
         if (p.get("models") != [model] or not match or not 1 <= int(match[1]) <= 65535 or int(match[1]) in ports
                 or type(p["maxParallel"]) is not int or not 1 <= p["maxParallel"] <= 15_000 - replicas):
             raise ValueError("Invalid reference Provider model, port or slot count")

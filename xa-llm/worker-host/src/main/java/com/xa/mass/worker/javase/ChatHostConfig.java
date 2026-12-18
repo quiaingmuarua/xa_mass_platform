@@ -13,13 +13,17 @@ import java.util.*;
 /** Capture one Runtime identity before expanding replicas. Model credentials stay upstream-local. */
 record ChatHostConfig(String hostKey, URI runtime, Path status, String authenticationMode,
                       WorkerGatewayCredential credential, List<Replica> replicas) {
-    record Replica(String provider, int ordinal, String clientKey, URI health, MessagesProvider upstream) {}
+    record Replica(String provider, int ordinal, String clientKey, URI health, MessagesProvider upstream) {
+        @Override public String toString() { return "Replica[provider=" + provider + ", ordinal=" + ordinal + "]"; }
+    }
+
+    @Override public String toString() { return "ChatHostConfig[replicas=" + replicas.size() + "]"; }
 
     static ChatHostConfig read(Path file) throws IOException {
         file = file.toAbsolutePath().normalize();
         var config = object(Files.readString(file));
         fields(config, "hostKey", "runtimeApiBaseUrl", "statusFile", "gatewayCredentialFile",
-                "providerAccessKeyFile", "providers");
+                "providerAccessKeyFile", "apiProviders", "providers");
         String host = text(config.get("hostKey"));
         if (host.contains("/")) throw invalid("hostKey");
         URI runtime;
@@ -41,6 +45,7 @@ record ChatHostConfig(String hostKey, URI runtime, Path status, String authentic
         }
         validateRuntime(runtime, credential);
         if (!(config.get("providers") instanceof Map<?, ?> providers) || providers.isEmpty()) throw invalid("providers");
+        var channels = ApiProviderConfig.read(config);
         var replicas = new ArrayList<Replica>();
         var keys = new HashSet<String>();
         for (var entry : providers.entrySet()) {
@@ -48,9 +53,9 @@ record ChatHostConfig(String hostKey, URI runtime, Path status, String authentic
             if (!(entry.getValue() instanceof Map<?, ?> p)) throw invalid("provider");
             if (p.containsKey("model")) throw invalid("replace model with a nonempty models array");
             if (p.containsKey("protocol")) throw invalid("remove protocol and configure the native /v1/messages endpoint");
-            fields(p, "endpoint", "models", "maxParallel", "awaitHealth", "clientWorkerKeys",
+            fields(p, "apiProvider", "usageType", "endpoint", "models", "maxParallel", "awaitHealth", "clientWorkerKeys",
                     "apiKeys", "apiKeyFile", "authentication");
-            var settings = ProviderConfig.read(file, host, id, p, replicas.size(), status, runtimeSecret);
+            var settings = ProviderConfig.read(file, host, id, p, channels, replicas.size(), status, runtimeSecret);
             int count = settings.count();
             if (p.containsKey("awaitHealth") && !(p.get("awaitHealth") instanceof Boolean)) throw invalid("awaitHealth");
             URI health = Boolean.TRUE.equals(p.get("awaitHealth")) ? settings.endpoint().resolve("/health") : null;

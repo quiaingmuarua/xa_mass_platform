@@ -17,18 +17,36 @@ record ProviderConfig(int count, URI endpoint, MessagesProvider upstream) {
 
     static final int MAX_REPLICAS = 15_000;
 
-    static ProviderConfig read(Path file, String host, String id, Map<?, ?> p, int allocated,
-                               Path... reserved) throws IOException {
+    static ProviderConfig read(Path file, String host, String id, Map<?, ?> p,
+                               Map<String, ApiProviderConfig> channels, int allocated, Path... reserved) {
+        if (!ApiProviderConfig.validId(id)) throw invalid("provider ID");
+        try {
+            return instance(file, host, id, p, channels, allocated, reserved);
+        } catch (InvalidSetting error) {
+            throw invalid("providers." + id + " " + error.field);
+        } catch (IOException | java.nio.file.InvalidPathException error) {
+            throw invalid("providers." + id + " apiKeyFile");
+        }
+    }
+
+    private static ProviderConfig instance(Path file, String host, String id, Map<?, ?> p,
+            Map<String, ApiProviderConfig> channels, int allocated, Path[] reserved) throws IOException {
         var models = models(p.get("models"));
-        if (!id.matches("[a-zA-Z0-9_-]{1,64}"))
-            throw invalid("Messages provider");
-        URI endpoint;
-        try { endpoint = URI.create(text(p.get("endpoint"))); }
-        catch (IllegalArgumentException invalidUri) { throw invalid("provider endpoint"); }
-        boolean remote = "https".equals(endpoint.getScheme());
-        if (remote && (!p.containsKey("apiKeyFile") || !p.containsKey("authentication"))
-                || p.containsKey("apiKeys") && p.containsKey("apiKeyFile")) throw invalid("credential source");
-        String authentication = p.containsKey("authentication") ? text(p.get("authentication")) : "bearer";
+        ApiProviderConfig channel;
+        if (p.containsKey("apiProvider")) {
+            if (p.containsKey("endpoint") || p.containsKey("authentication") || p.containsKey("apiKeys"))
+                throw invalid("apiProvider conflicts with inline settings or apiKeys");
+            channel = channels.get(text(p.get("apiProvider")));
+            if (channel == null) throw invalid("unknown apiProvider");
+            if (!channel.modelMapping.keySet().containsAll(models))
+                throw invalid("models outside apiProviders." + channel.id + ".modelMapping");
+        } else {
+            URI endpoint = ApiProviderConfig.endpoint(p);
+            channel = ApiProviderConfig.inline(models, endpoint, ApiProviderConfig.authentication(p, endpoint));
+        }
+        String usage = p.containsKey("usageType") ? text(p.get("usageType")) : null;
+        if (usage != null && !ApiProviderConfig.validUsageType(usage)) throw invalid("usageType");
+        if (p.containsKey("apiKeys") && p.containsKey("apiKeyFile")) throw invalid("credential source");
         String token = null;
         if (p.containsKey("apiKeyFile")) {
             var path = file.resolveSibling(text(p.get("apiKeyFile"))).normalize();
@@ -42,15 +60,15 @@ record ProviderConfig(int count, URI endpoint, MessagesProvider upstream) {
         if (!(p.get("maxParallel") instanceof Long n) || n < 1 || n > MAX_REPLICAS - allocated)
             throw invalid("maxParallel");
         int count = n.intValue();
-        return new ProviderConfig(count, endpoint,
-                new MessagesProvider(models, endpoint, authentication, token, host, id));
+        return new ProviderConfig(count, channel.endpoint,
+                new MessagesProvider(models, channel, token, host, id, usage));
     }
 
     static List<String> models(Object raw) {
         if (!(raw instanceof List<?> list) || list.isEmpty() || list.size() > 100) throw invalid("models");
         var unique = new TreeSet<String>();
         for (Object item : list) {
-            if (!(item instanceof String id) || !id.matches("(?=.{1,128}$)(?![.]{1,2}(?:/|$))[a-zA-Z0-9_.-]+(?:/(?![.]{1,2}(?:/|$))[a-zA-Z0-9_.-]+)*") || !unique.add(id)) {
+            if (!(item instanceof String id) || !MessagesModelToken.validName(id) || !unique.add(id)) {
                 throw invalid("models must contain distinct valid model IDs");
             }
         }
@@ -72,7 +90,11 @@ record ProviderConfig(int count, URI endpoint, MessagesProvider upstream) {
     }
 
     static final class InvalidSetting extends IllegalArgumentException {
-        InvalidSetting(String field) { super("Invalid Chat Host configuration: " + field); }
+        final String field;
+        InvalidSetting(String field) {
+            super("Invalid Chat Host configuration: " + field);
+            this.field = field;
+        }
     }
     static Map<String, Object> object(String source) {
         // Protocol JSON permits duplicate names. A private configuration may never silently replace a credential or replica.

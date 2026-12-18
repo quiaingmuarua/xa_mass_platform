@@ -26,6 +26,38 @@ model eligibility and execution receipts. Host and Provider labels in the Consol
 are declarations. Keep the same supply user, Host key, Provider IDs and replica
 order to preserve registration coordinates across restarts.
 
+## Share a channel across credentials
+
+The bundled inline example remains valid. For a shared API channel, keep the
+Host settings above and replace the `providers` section with both maps below.
+
+```json
+{
+  "apiProviders": {
+    "gateway": {
+      "endpoint": "https://provider.example.com/v1/messages",
+      "authentication": "bearer",
+      "modelMapping": {"model-a": "vendor/model-a", "model-b": "model-b"}
+    }
+  },
+  "providers": {
+    "account-01": {"apiProvider": "gateway", "models": ["model-a", "model-b"],
+      "apiKeyFile": "credentials/first.key", "maxParallel": 2, "usageType": "subscription"},
+    "account-02": {"apiProvider": "gateway", "models": ["model-a"],
+      "apiKeyFile": "credentials/second.key", "maxParallel": 1, "usageType": "subscription"}
+  }
+}
+```
+
+Use actual Runtime IDs in `models` and on the left of `modelMapping`.
+Declare each spelling explicitly, even when unchanged. Confirm the supplier
+really offers that model and every eligible account can accept the same data
+and workload. Keep each key with its instance. The Host rejects endpoint
+and authentication overrides or inline key lists on a channel reference.
+An offline check cannot validate the Runtime's catalog or supplier access.
+The standalone JAR includes Jackson Core for token offsets. It uses the
+same Messages implementation as built-in supply.
+
 Allow batched Worker Prepare and the configured WSS capacity at the Runtime
 gateway. The Host prepares up to 100 replicas of a ready Provider at a time.
 The local status file coalesces changes. Its `providers` section shows local

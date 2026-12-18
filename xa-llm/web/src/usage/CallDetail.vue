@@ -1,6 +1,13 @@
 <script setup lang="ts">
 import { ElDrawer } from "element-plus";
 import CopyValue from "../resources/CopyValue.vue";
+import { usageTypeLabel } from "../shared/observations";
+const names = {
+  requestedModel: "请求模型",
+  model: "实际模型",
+  upstreamRequestModel: "上游请求模型",
+  upstreamModel: "上游返回模型"
+} as const;
 import {
   type Call,
   choices,
@@ -60,12 +67,13 @@ const reasons: Record<string, string> = {
         <dd>{{ stamp(call.startedAt, true) }}</dd>
         <dt>结束时间</dt>
         <dd>{{ stamp(call.finishedAt, true) }}</dd>
-        <dt>请求模型</dt>
-        <dd>{{ call.requestedModel ?? "—" }}</dd>
-        <dt>实际模型</dt>
-        <dd>{{ call.model ?? "—" }}</dd>
-        <dt>上游返回模型</dt>
-        <dd>{{ call.upstreamModel ?? "—" }}</dd>
+        <template v-for="(title, key) in names" :key="key">
+          <dt>{{ title }}</dt>
+          <dd>
+            {{ call[key] ?? "—" }}
+            <CopyValue v-if="call[key]" :label="title" :value="call[key]!" />
+          </dd>
+        </template>
         <dt>输入大小</dt>
         <dd>{{ call.inputBytes == null ? "—" : number(call.inputBytes) + " B" }}</dd>
         <dt>响应方式</dt>
@@ -82,6 +90,12 @@ const reasons: Record<string, string> = {
           {{ call.workerId ?? "—" }}
           <CopyValue v-if="call.workerId" label="Worker ID" :value="call.workerId" />
         </dd>
+        <template v-if="call.apiProvider || call.usageType || call.provider">
+          <dt>API 渠道</dt>
+          <dd>{{ call.apiProvider ?? "—" }}</dd>
+          <dt>使用类型</dt>
+          <dd>{{ usageTypeLabel(call.usageType) }}</dd>
+        </template>
         <template v-if="call.provider"
           ><dt>实际 Provider</dt>
           <dd>{{ call.provider }}</dd>

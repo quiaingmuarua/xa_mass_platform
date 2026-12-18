@@ -72,7 +72,18 @@ export function previewUsage(
             ? 429
             : 200
           : undefined,
-        upstreamModel: assigned ? m : undefined,
+        upstreamRequestModel: assigned
+          ? m === models[0]
+            ? "vendor/deepseek-v4-flash"
+            : m
+          : undefined,
+        upstreamModel: assigned
+          ? m === models[0]
+            ? "deepseek-v4-flash-2026-12"
+            : m
+          : undefined,
+        apiProvider: admin && assigned ? "aggregator" : undefined,
+        usageType: admin && assigned ? "subscription" : undefined,
         stopReason: delivered ? "end_turn" : undefined,
         gatewayStatus: rejected
           ? 403

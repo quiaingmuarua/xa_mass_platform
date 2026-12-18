@@ -27,6 +27,16 @@ def docker_save(path):
 
 
 class StandaloneReleaseTest(unittest.TestCase):
+    def test_reference_resolves_only_the_selected_channel_endpoint(self):
+        url = "http://127.0.0.1:8080/v1/messages"
+        config = {"apiProviders": {"local": {"endpoint": url}}}
+        self.assertEqual(url, install.reference_endpoint(config, {"apiProvider": "local"}))
+        self.assertEqual(url, install.reference_endpoint(config, {"endpoint": url}))
+        with self.assertRaises(ValueError):
+            install.reference_endpoint(config, {"apiProvider": "local", "endpoint": url})
+        with self.assertRaises(ValueError):
+            install.reference_endpoint(config, {"apiProvider": "missing"})
+
     def test_419_basic_reinstall_keeps_registration_coordinates_and_existing_credential(self):
         sample = json.loads((PACKAGING.parent / "worker.example.json").read_text())
         existing = dict(sample, hostKey="existing-host", runtimeApiBaseUrl="https://workers.example",

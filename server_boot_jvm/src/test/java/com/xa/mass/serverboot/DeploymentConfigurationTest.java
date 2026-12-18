@@ -80,6 +80,11 @@ class DeploymentConfigurationTest {
                 prefix + "models[0].aliases[0]=claude-sonnet-5");
         aliasRunner.run(ctx -> assertThat(ctx.getBean(com.xa.mass.shortsse.ChatResources.class)
                 .models().getFirst().aliases()).containsExactly("claude-sonnet-5"));
+        aliasRunner.withPropertyValues(prefix + "models[0].model-provider=maker")
+                .run(ctx -> assertThat(ctx.getBean(com.xa.mass.shortsse.ChatResources.class)
+                        .models().getFirst().modelProvider()).isEqualTo("maker"));
+        aliasRunner.withPropertyValues(prefix + "models[0].model-provider=bad/name")
+                .run(ctx -> assertThat(ctx).hasFailed());
         aliasRunner.withPropertyValues(prefix + "models[1].id=claude-sonnet-5")
                 .run(ctx -> assertThat(ctx).hasFailed());
         runner.withPropertyValues(prefix + "channel-id=project-rpc-llm-staging",

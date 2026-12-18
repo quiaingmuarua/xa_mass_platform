@@ -4,6 +4,8 @@ import com.xa.mass.kernel.assignment.RefillTarget;
 import com.xa.mass.kernel.assignment.WorkerQuery;
 import com.xa.mass.server.task.call.TaskRpcStreamService;
 import com.xa.mass.server.task.directory.TaskUserId;
+import com.xa.mass.worker.javase.ApiProviderConfig;
+import com.xa.mass.worker.javase.MessagesModelToken;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -15,9 +17,17 @@ public record ChatResources(String projectId, String workerGroupId, String event
                             long executionLeaseMillis, List<Model> models, String channelId, boolean usageEnabled) {
     static final String QUERY_FUNCTION = "worker.chat.model";
     public static final String DEFAULT_CHANNEL = "project-rpc-llm-inference";
-    public record Declaration(String id, List<String> allowedUserIds, boolean codingOnly, List<String> aliases) {}
+    public record Declaration(String id, List<String> allowedUserIds, boolean codingOnly, List<String> aliases,
+                              String modelProvider) {
+        @org.springframework.boot.context.properties.bind.ConstructorBinding
+        public Declaration {}
+
+        public Declaration(String id, List<String> allowedUserIds, boolean codingOnly, List<String> aliases) {
+            this(id, allowedUserIds, codingOnly, aliases, null);
+        }
+    }
     public record Model(String modelId, String queryFunction, Map<String, List<String>> target,
-                        Set<String> allowedUserIds, boolean codingOnly, List<String> aliases) {
+                        Set<String> allowedUserIds, boolean codingOnly, List<String> aliases, String modelProvider) {
         // Every Messages request uses ready stock. A session can only add a preference.
         WorkerQuery selector(ProviderAffinity.Provider preferred) {
             var order = preferred == null ? Map.of("random", true)
@@ -52,6 +62,8 @@ public record ChatResources(String projectId, String workerGroupId, String event
         var models = declarations.stream().map(d -> {
             if (d == null || !validName(d.id()) || !ids.add(d.id()))
                 throw new IllegalArgumentException("Invalid or duplicate model ID");
+            if (d.modelProvider() != null && !ApiProviderConfig.validId(d.modelProvider()))
+                throw new IllegalArgumentException("Invalid model-provider for " + d.id());
             var aliases = d.aliases() == null ? List.<String>of() : d.aliases();
             for (String alias : aliases) {
                 if (!validName(alias) || !ids.add(alias))
@@ -61,7 +73,7 @@ public record ChatResources(String projectId, String workerGroupId, String event
                     d.allowedUserIds().stream().map(TaskUserId::normalize)
                             .collect(java.util.stream.Collectors.toUnmodifiableSet());
             return new Model(d.id(), QUERY_FUNCTION, Map.of("model", List.of(d.id())), allowed, d.codingOnly(),
-                    List.copyOf(aliases));
+                    List.copyOf(aliases), d.modelProvider());
         }).toList();
         if (models.stream().noneMatch(m -> m.modelId().equals(defaultModel)))
             throw new IllegalArgumentException("Default model must be declared");
@@ -73,7 +85,7 @@ public record ChatResources(String projectId, String workerGroupId, String event
     }
 
     static boolean validName(String id) {
-        return id != null && id.length() <= 128 && id.matches("(?![.]{1,2}(?:/|$))[a-zA-Z0-9_.-]+(?:/(?![.]{1,2}(?:/|$))[a-zA-Z0-9_.-]+)*");
+        return MessagesModelToken.validName(id);
     }
 
     List<RefillTarget> refill() {

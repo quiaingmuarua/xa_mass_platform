@@ -29,18 +29,19 @@ public final class BuiltInChatHost implements BeanRegistrar {
         try {
             Path file = Path.of(text(path)).toAbsolutePath().normalize();
             var config = object(Files.readString(file));
-            fields(config, "hostKey", "providers");
+            fields(config, "hostKey", "apiProviders", "providers");
             host = text(config.get("hostKey"));
             if (host.length() > 128 || host.contains("/")) throw invalid("hostKey");
             if (!(config.get("providers") instanceof Map<?, ?> declarations) || declarations.isEmpty())
                 throw invalid("providers");
+            var channels = ApiProviderConfig.read(config);
             int total = 0;
             for (var entry : declarations.entrySet()) {
                 String id = text(entry.getKey());
                 if (!(entry.getValue() instanceof Map<?, ?> p)) throw invalid("providers");
                 location = FILE + " provider #" + (providers.size() + 1);
-                fields(p, "endpoint", "models", "maxParallel", "apiKeyFile", "authentication");
-                var provider = ProviderConfig.read(file, host, id, p, total);
+                fields(p, "apiProvider", "usageType", "endpoint", "models", "maxParallel", "apiKeyFile", "authentication");
+                var provider = ProviderConfig.read(file, host, id, p, channels, total);
                 total += provider.count();
                 providers.put(id, provider);
             }

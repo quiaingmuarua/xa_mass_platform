@@ -42,6 +42,33 @@ class BuiltInChatHostTest {
         return runner.withPropertyValues(FILE + path);
     }
 
+    @Test void sharedChannelAllowsMixedInstancesButNotAliasesOrPrivateOverrides() throws Exception {
+        Files.writeString(home.resolve("key"), "private-fixture");
+        String config = """
+                {"hostKey":"here","apiProviders":{"route":{"endpoint":"https://private.example/v1/messages",
+                "authentication":"bearer","modelMapping":{"a":"vendor/a","alias":"vendor/a"}}},
+                "providers":{"inline":%s,"one":{"apiProvider":"route","models":["a"],"maxParallel":2,
+                "apiKeyFile":"key","usageType":"subscription"}}}
+                """.formatted(LOCAL);
+        var file = home.resolve("mixed.json");
+        Files.writeString(file, config);
+        runner.withPropertyValues(FILE + file).run(ctx -> {
+            assertThat(ctx).hasNotFailed();
+            assertThat(ctx.getBean(BuiltInChatHost.Host.class).clients).containsOnlyKeys("inline", "one");
+        });
+        for (String bad : List.of(config.replace("[\"a\"]", "[\"alias\"]"),
+                config.replace("\"apiProvider\":\"route\"", "\"apiProvider\":\"missing\""),
+                config.replace("\"subscription\"", "\"private-fixture\""))) {
+            Files.writeString(file, bad);
+            runner.withPropertyValues(FILE + file).run(ctx -> {
+                assertThat(ctx).hasFailed();
+                assertThat(ctx.getStartupFailure()).hasStackTraceContaining("built-in-host-file");
+                assertThat(org.springframework.core.NestedExceptionUtils.getMostSpecificCause(ctx.getStartupFailure())
+                        .getMessage()).doesNotContain("private.example", "private-fixture");
+            });
+        }
+    }
+
     @Test void optionalAndStrict() throws Exception {
         runner.run(ctx -> assertThat(ctx).doesNotHaveBean(BuiltInWorkers.class));
         for (String file : List.of("", "missing.json"))

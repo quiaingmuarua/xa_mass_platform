@@ -35,6 +35,11 @@ const models = computed(() => {
     return {
       id,
       aliases,
+      maker:
+        item?.modelProvider ??
+        (Object.hasOwn(props.catalog.modelProviders ?? {}, id)
+          ? props.catalog.modelProviders?.[id]
+          : undefined),
       allowed: grants.has(id),
       playground: playground.has(id),
       restricted: item?.restricted,
@@ -50,7 +55,7 @@ const groups = computed(() => ({
 const visible = computed(() => {
   const search = query.value.trim().toLowerCase();
   return groups.value[filter.value as keyof typeof groups.value].filter((m) =>
-    [m.id, ...m.aliases].some((id) => id.toLowerCase().includes(search))
+    [m.id, m.maker ?? "", ...m.aliases].some((id) => id.toLowerCase().includes(search))
   );
 });
 </script>
@@ -91,6 +96,7 @@ const visible = computed(() => {
         <thead>
           <tr>
             <th>模型 ID</th>
+            <th>模型厂商</th>
             <th>客户端别名</th>
             <th v-if="config">访问范围</th>
             <th>客户端</th>
@@ -122,6 +128,7 @@ const visible = computed(() => {
                 <span v-else>样本中未发现</span>
               </div>
             </td>
+            <td class="maker" data-label="模型厂商">{{ model.maker ?? "—" }}</td>
             <td class="aliases" data-label="客户端别名">
               <span v-for="alias in model.aliases" :key="alias" class="model-name"
                 ><code>{{ alias }}</code
@@ -165,7 +172,7 @@ const visible = computed(() => {
         {{ models.length ? "没有匹配的模型" : "暂无已授权模型" }}
       </div>
       <footer v-if="visible.some((m) => m.aliases.length)" class="llm-foot">
-        客户端别名仅用于兼容。请求由同一行的实际模型执行，并按实际模型计费。
+        客户端别名指向同一行的实际模型。访问权限和用量统计均按实际模型计算。
       </footer>
     </div>
   </section>
@@ -299,11 +306,13 @@ const visible = computed(() => {
     border-top: 0;
   }
   .catalog td:first-child,
+  .maker,
   .aliases,
   .access {
     grid-column: 1/-1;
   }
   .aliases,
+  .maker,
   .access {
     display: flex;
     align-items: center;

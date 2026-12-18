@@ -54,7 +54,10 @@ final class MessagesResponse {
                     response.setHeader("X-XA-Selection", choice);
                     status = meta.path("status").asInt();
                     if (status != 200 && (status < 400 || status > 599)) throw new InvalidResponse();
-                    if (observation != null) observation.metadata(status, choice, provider, selection.preferred());
+                    if (observation != null) {
+                        observation.metadata(status, choice, provider, selection.preferred());
+                        observation.upstream(meta);
+                    }
                     var id = meta.path("requestId").asString("");
                     if (id.matches("[a-zA-Z0-9_.:-]{1,128}")) response.setHeader("request-id", id);
                 } else if (status != 200) {

@@ -197,6 +197,8 @@ class StandardRuntime:
             for model in expected["models"]:
                 name = model["modelId"]
                 model["codingOnly"] = name in self.coding
+                if name in self.model_providers:
+                    model["modelProvider"] = self.model_providers[name]
                 if name in self.aliases:
                     model["aliases"] = self.aliases[name]
         require(declaration == expected, "Unexpected XA LLM application declaration")
@@ -222,6 +224,7 @@ def standard_runtime(args, work, markers, proof, runtime, *, built_in=None):
     affinity = getattr(args, "provider_affinity", False)
     coding = getattr(args, "coding", ())
     aliases = getattr(args, "model_aliases", {})
+    makers = getattr(args, "model_providers", {})
     extended = getattr(args, "long_context", False)
     local_only = built_in and getattr(args, "local_only", False)
     if affinity or local_only:
@@ -259,6 +262,8 @@ def standard_runtime(args, work, markers, proof, runtime, *, built_in=None):
             settings.append(f"--xa.mass.scenarios.llm.models[{i}].id={model}")
             for j, alias in enumerate(aliases.get(model, ())):
                 settings.append(f"--xa.mass.scenarios.llm.models[{i}].aliases[{j}]={alias}")
+            if model in makers:
+                settings.append(f"--xa.mass.scenarios.llm.models[{i}].model-provider={makers[model]}")
             if model in coding:
                 settings.append(f"--xa.mass.scenarios.llm.models[{i}].coding-only=true")
             if release422:  # Pinned, historical coding workload only.
@@ -334,7 +339,7 @@ def standard_runtime(args, work, markers, proof, runtime, *, built_in=None):
                     run.legacy, run.provider_affinity, run.coding = legacy, affinity, coding
                     run.input_limit, run.input_total = (2097152, 33554432) if extended else (262144, 16777216)
                     run.models = models
-                    run.aliases = aliases
+                    run.aliases, run.model_providers = aliases, makers
                     run.release422, run.lease = release422, lease
                     run.wait_for(run.ready, 90, "consumer readiness")
                     proof["stage"] = "initial-supply"

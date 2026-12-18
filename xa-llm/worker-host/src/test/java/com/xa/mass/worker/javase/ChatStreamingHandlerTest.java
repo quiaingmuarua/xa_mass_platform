@@ -67,7 +67,7 @@ class ChatStreamingHandlerTest {
         respond(200, PREFIX + DONE);
         var execution = new Execution();
         handler.execute(INPUT, execution);
-        assertEquals("{\"status\":200}", execution.data.getFirst());
+        assertEquals("{\"status\":200,\"upstreamRequestModel\":\"qwen3-0.6b\"}", execution.data.getFirst());
         assertEquals(PREFIX + DONE, String.join("", execution.data.subList(1, execution.data.size())));
     }
 
@@ -75,7 +75,7 @@ class ChatStreamingHandlerTest {
         respond(503, "private error");
         var execution = new Execution();
         handler.execute(INPUT, execution);
-        assertEquals(List.of("{\"status\":503}"), execution.data);
+        assertEquals(List.of("{\"status\":503,\"upstreamRequestModel\":\"qwen3-0.6b\"}"), execution.data);
         assertEquals(1, requests.get());
     }
 
