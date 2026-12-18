@@ -25,6 +25,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.Set;
 import java.util.List;
 import java.util.Map;
 import java.util.PriorityQueue;
@@ -37,7 +38,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import org.jspecify.annotations.Nullable;
 
 /** One in-process consumer of the ordinary Worker mailbox. The entry key is the scheduling decision. */
-public final class BuiltInWorkerDeliveryAdapter implements WorkerDeliveryAdapter {
+public final class BuiltInWorkerDeliveryAdapter implements WorkerDeliveryAdapter, BuiltInWorkerHost.Routes {
     private static final System.Logger LOG = System.getLogger(BuiltInWorkerDeliveryAdapter.class.getName());
     private static final int BATCH = WorkerDeliveryService.MAX_ADAPTER_RESULT_BATCH_SIZE;
     // Only unclean stops leave entries. Do not overlap an old Handler after a same-JVM restart.
@@ -48,7 +49,12 @@ public final class BuiltInWorkerDeliveryAdapter implements WorkerDeliveryAdapter
     private final WorkerDeliveryService delivery;
     private final VerifiedRouteExtension extension;
     private final boolean privateDelivery;
-    private final Map<String, Binding> routes = new LinkedHashMap<>();
+    private final Map<String, Binding> routes = new ConcurrentHashMap<>();
+    private final Map<String, Installation> managed = new ConcurrentHashMap<>();
+    private final Set<String> previous = ConcurrentHashMap.newKeySet();
+    private final Definition streaming;
+    private final BuiltInWorkerHost host;
+    private int changes;
     private final ExecutorService handlers = Executors.newVirtualThreadPerTaskExecutor();
     private final ScheduledThreadPoolExecutor timer = new ScheduledThreadPoolExecutor(1,
             Thread.ofPlatform().daemon().name("built-in-deadlines").factory());
@@ -58,6 +64,14 @@ public final class BuiltInWorkerDeliveryAdapter implements WorkerDeliveryAdapter
     public BuiltInWorkerDeliveryAdapter(List<BuiltInWorkers> declarations, WorkerIdentityService identities,
             WorkerResourceCatalog catalog, WorkerDeliveryService delivery, @Nullable Definition streaming,
             @Nullable VerifiedRouteExtension extension) {
+        this(declarations, identities, catalog, delivery, streaming, extension, null);
+    }
+
+    public BuiltInWorkerDeliveryAdapter(List<BuiltInWorkers> declarations, WorkerIdentityService identities,
+            WorkerResourceCatalog catalog, WorkerDeliveryService delivery, @Nullable Definition streaming,
+            @Nullable VerifiedRouteExtension extension, @Nullable BuiltInWorkerHost host) {
+        this.streaming = streaming;
+        this.host = host;
         this.declarations = List.copyOf(declarations);
         this.identities = identities;
         this.catalog = catalog;
@@ -68,13 +82,17 @@ public final class BuiltInWorkerDeliveryAdapter implements WorkerDeliveryAdapter
         var names = new HashSet<String>();
         for (var workers : declarations) {
             if (!names.add(workers.name)) throw new IllegalArgumentException("Duplicate built-in Worker declaration");
-            if (workers.stream != null) {
-                if (streaming == null || extension == null || !workers.streams(streaming.group(), streaming.event()))
-                    throw new IllegalArgumentException("Built-in streaming requires the matching local RPC definition");
-            } else if (streaming != null && (workers.events.contains(streaming.event())
-                    || privateDelivery && workers.group.equals(streaming.group()))) {
-                throw new IllegalArgumentException("Streaming event or private Group cannot run ordinary Handlers");
-            }
+            validate(workers);
+        }
+    }
+
+    private void validate(BuiltInWorkers workers) {
+        if (workers.stream != null) {
+            if (streaming == null || extension == null || !workers.streams(streaming.group(), streaming.event()))
+                throw new IllegalArgumentException("Built-in streaming requires the matching local RPC definition");
+        } else if (streaming != null && (workers.events.contains(streaming.event())
+                || privateDelivery && workers.group.equals(streaming.group()))) {
+            throw new IllegalArgumentException("Streaming event or private Group cannot run ordinary Handlers");
         }
     }
 
@@ -87,39 +105,179 @@ public final class BuiltInWorkerDeliveryAdapter implements WorkerDeliveryAdapter
     @Override public synchronized void start() {
         if (state != WorkerDeliveryAdapterState.REGISTERED) throw new IllegalStateException("Already started or closed");
         DRAINING.values().removeIf(ExecutorService::isTerminated);
-        for (var workers : declarations) {
-            var group = catalog.getWorkerGroupDescriptors(List.of(workers.group)).get(workers.group);
-            if (group == null || !group.eventCodes().containsAll(workers.events))
-                throw new IllegalArgumentException("Missing built-in Worker Group or event: " + workers.group);
-            for (int offset = 0; offset < workers.count; ) {
-                int size = Math.min(BATCH, workers.count - offset);
-                var keys = new ArrayList<String>(size);
-                var properties = new ArrayList<DeliveryReport>(size);
-                for (int i = 1; i <= size; i++) {
-                    keys.add("built-in:" + workers.name.length() + ":" + workers.name + ":" + (offset + i));
-                }
-                var ids = identities.registerAll(workers.group, keys);
-                var bindings = catalog.registerWorkers(workers.group, ids, BUILT_IN);
-                for (int i = 0; i < size; i++) {
-                    String id = ids.get(i);
-                    if (DRAINING.containsKey(id))
-                        throw new IllegalStateException("Previous built-in Handler has not stopped: " + id);
-                    var result = bindings.get(id);
-                    if (result == null || !(result.status() == RegistrationStatus.OK || result.status() == RegistrationStatus.NOOP)
-                            || !BUILT_IN.equals(result.endpointManagerId()) || routes.containsKey(id))
-                        throw new IllegalStateException("Built-in Worker binding conflict: " + id);
-                    var facts = WorkerDeliveryCodec.copyWorkerProperties(workers.properties.apply(offset + i + 1));
-                    routes.put(id, new Binding(id, workers));
-                    properties.add(DeliveryReport.create(ADAPTER, BUILT_IN, SYSTEM, ADAPTER_WORKER_PROPERTIES_OBSERVED,
-                            "", Jsons.toJson(Map.of("workerId", id, "properties", facts)), ""));
-                }
-                publish(properties);
-                offset += size;
-            }
-        }
+        for (var workers : declarations) register(workers, null);
         state = WorkerDeliveryAdapterState.RUNNING;
-        availability(WorkerConnectionState.CONNECTED);
-        reader.start();
+        availability(routes.values(), WorkerConnectionState.CONNECTED);
+        if (host != null) previous.addAll(host.priorDeclarations());
+        if (!routes.isEmpty() || !previous.isEmpty()) reader.start();
+        if (host != null) host.started(this);
+    }
+
+    private void register(BuiltInWorkers workers, @Nullable Installation owner) {
+        var group = catalog.getWorkerGroupDescriptors(List.of(workers.group)).get(workers.group);
+        if (group == null || !group.eventCodes().containsAll(workers.events))
+            throw new IllegalArgumentException("Missing built-in Worker Group or event: " + workers.group);
+        for (int offset = 0; offset < workers.count; ) {
+            int size = Math.min(BATCH, workers.count - offset);
+            var keys = new ArrayList<String>(size);
+            var properties = new ArrayList<DeliveryReport>(size);
+            for (int i = 1; i <= size; i++) {
+                keys.add("built-in:" + workers.name.length() + ":" + workers.name + ":" + (offset + i));
+            }
+            var ids = identities.registerAll(workers.group, keys);
+            var bindings = catalog.registerWorkers(workers.group, ids, BUILT_IN);
+            for (int i = 0; i < size; i++) {
+                String id = ids.get(i);
+                if (DRAINING.containsKey(id))
+                    throw new IllegalStateException("Previous built-in Handler has not stopped: " + id);
+                var result = bindings.get(id);
+                if (result == null || !(result.status() == RegistrationStatus.OK || result.status() == RegistrationStatus.NOOP)
+                        || !BUILT_IN.equals(result.endpointManagerId()) || routes.containsKey(id))
+                    throw new IllegalStateException("Built-in Worker binding conflict: " + id);
+                var facts = WorkerDeliveryCodec.copyWorkerProperties(workers.properties.apply(offset + i + 1));
+                var route = new Binding(id, workers, owner);
+                if (routes.putIfAbsent(id, route) != null) throw new IllegalStateException("Duplicate route");
+                if (owner != null) owner.installed.add(route);
+                properties.add(DeliveryReport.create(ADAPTER, BUILT_IN, SYSTEM, ADAPTER_WORKER_PROPERTIES_OBSERVED,
+                        "", Jsons.toJson(Map.of("workerId", id, "properties", facts)), ""));
+            }
+            publish(properties);
+            offset += size;
+        }
+    }
+
+    private synchronized void beginChange() {
+        if (state != WorkerDeliveryAdapterState.RUNNING) throw new IllegalStateException("Adapter unavailable");
+        changes++;
+    }
+
+    private synchronized void endChange() {
+        changes--;
+        notifyAll();
+    }
+
+    @Override public void install(BuiltInWorkers workers, Runnable release) {
+        var owner = new Installation(workers.name, release);
+        try {
+            beginChange();
+        } catch (RuntimeException failure) {
+            release.run();
+            throw failure;
+        }
+        try {
+            validate(workers);
+            if (host == null || workers.stream == null || !host.supports(workers.group, workers.stream.eventName())
+                    || managed.putIfAbsent(workers.name, owner) != null)
+                throw new IllegalStateException("Invalid or duplicate managed declaration");
+            register(workers, owner);
+            synchronized (this) {
+                if (state != WorkerDeliveryAdapterState.RUNNING) throw new IllegalStateException("Adapter stopping");
+                if (reader.getState() == Thread.State.NEW) reader.start();
+            }
+            owner.open();
+            availability(owner.installed, WorkerConnectionState.CONNECTED);
+            owner.ready = true;
+        } catch (RuntimeException failure) {
+            owner.stop(false);
+            owner.retire();
+            throw failure;
+        } finally {
+            endChange();
+        }
+    }
+
+    @Override public boolean withdraw(String name, boolean onlyIfIdle) {
+        beginChange();
+        try {
+            var owner = managed.get(name);
+            if (owner == null) return true;
+            if (!owner.ready || !owner.stop(onlyIfIdle)) return false;
+            owner.retire();
+            return true;
+        } finally {
+            endChange();
+        }
+    }
+
+    @Override public BuiltInWorkerHost.Observation observe(String name) {
+        var owner = managed.get(name);
+        return owner == null ? BuiltInWorkerHost.Observation.ABSENT : owner.observe();
+    }
+
+    // Synchronization only covers admission and local reference counts. A ref spans the
+    // handoff, then the complete WorkerStreams runnable (including its terminal send).
+    private final class Installation {
+        final String name;
+        final Runnable release;
+        final List<Binding> installed = new ArrayList<>();
+        long opened;
+        boolean reused;
+        volatile boolean accepting;
+        volatile boolean ready;
+        private boolean withdrawn;
+        private boolean retiring;
+        private int active;
+
+        Installation(String name, Runnable release) {
+            this.name = name;
+            this.release = release;
+        }
+
+        void open() {
+            reused = !previous.add(name);
+            opened = System.nanoTime();
+            accepting = true;
+        }
+
+        synchronized boolean enter(Binding route) {
+            if (!accepting) return false;
+            retain(route);
+            return true;
+        }
+
+        synchronized void retain(Binding route) {
+            if (route.refs++ == 0) active++;
+        }
+
+        void exit(Binding route) {
+            synchronized (this) {
+                if (--route.refs != 0 || --active != 0 || !retiring) return;
+            }
+            dispose();
+        }
+
+        synchronized boolean stop(boolean onlyIfIdle) {
+            if (withdrawn || onlyIfIdle && active != 0) return false;
+            accepting = false;
+            withdrawn = true;
+            return true;
+        }
+
+        synchronized BuiltInWorkerHost.Observation observe() {
+            return new BuiltInWorkerHost.Observation(accepting ? installed.size() : 0, active, withdrawn);
+        }
+
+        void retire() {
+            try {
+                if (opened != 0) availability(installed, WorkerConnectionState.DISCONNECTED);
+            } catch (RuntimeException failure) {
+                log("withdraw", failure);
+            }
+            synchronized (this) {
+                retiring = true;
+                if (active != 0) return;
+            }
+            dispose();
+        }
+
+        void dispose() {
+            for (var route : installed) {
+                routes.remove(route.id, route);
+                route.close();
+            }
+            try { release.run(); }
+            finally { managed.remove(name, this); }
+        }
     }
 
     private void publish(List<DeliveryReport> batch) {
@@ -127,9 +285,10 @@ public final class BuiltInWorkerDeliveryAdapter implements WorkerDeliveryAdapter
             throw new IllegalStateException("Built-in Worker evidence rejected");
     }
 
-    private void availability(WorkerConnectionState status) {
+    private void availability(Iterable<Binding> bindings, WorkerConnectionState status) {
         var batch = new ArrayList<DeliveryReport>(BATCH);
-        for (var id : routes.keySet()) {
+        for (var route : bindings) {
+            var id = route.id;
             batch.add(AdapterServiceability.connectionChanged(BUILT_IN, id, status, System.currentTimeMillis()));
             if (batch.size() == BATCH) {
                 publish(batch);
@@ -204,7 +363,7 @@ public final class BuiltInWorkerDeliveryAdapter implements WorkerDeliveryAdapter
         }
         if (command.src() != TASK || command.dst() != WORKER || command.forward().isEmpty()) return;
         Binding route = routes.get(id);
-        if (expired || route == null || !route.current()) {
+        if (expired || route == null || !route.current() || route.owner != null && !route.owner.enter(route)) {
             // At most one deferred batch plus already expired entries from the current read.
             if (pending.size() < (expired ? 2 * BATCH : BATCH)) {
                 pending.add(new UndeliveredTask(id, command));
@@ -214,13 +373,21 @@ public final class BuiltInWorkerDeliveryAdapter implements WorkerDeliveryAdapter
             }
             return;
         }
+        try {
+            dispatch(route, command);
+        } finally {
+            if (route.owner != null) route.owner.exit(route);
+        }
+    }
+
+    private void dispatch(Binding route, DeliveryCommand command) {
         if (route.streams != null) {
             // A private route never falls through to ordinary delivery.
             if (extension.deliver(route, command) != VerifiedRouteExtension.Dispatch.PASS || privateDelivery) return;
         }
         if (route.busy.compareAndSet(false, true)) {
             try {
-                handlers.execute(() -> route.execute(command));
+                route.submit(() -> route.execute(command));
             } catch (RuntimeException rejected) {
                 route.busy.set(false);
                 throw rejected;
@@ -233,7 +400,7 @@ public final class BuiltInWorkerDeliveryAdapter implements WorkerDeliveryAdapter
             var states = new LinkedHashMap<String, WorkerConnectionState>();
             for (String id : AdapterServiceability.parseWorkerIds(command.payload())) {
                 Binding route = routes.get(id);
-                states.put(id, route != null && route.current()
+                states.put(id, route != null && route.current() && (route.owner == null || route.owner.accepting)
                         ? WorkerConnectionState.CONNECTED : WorkerConnectionState.UNKNOWN);
             }
             return DeliveryReport.fromCommand(command, ADAPTER, BUILT_IN, ADAPTER_COMMAND_SUCCEEDED,
@@ -270,10 +437,36 @@ public final class BuiltInWorkerDeliveryAdapter implements WorkerDeliveryAdapter
         final AtomicBoolean busy = new AtomicBoolean();
         volatile boolean closed;
 
-        Binding(String id, BuiltInWorkers workers) {
+        final Installation owner;
+        volatile int refs;
+
+        Binding(String id, BuiltInWorkers workers, Installation owner) {
+            this.owner = owner;
             this.id = id;
             this.workers = workers;
-            this.streams = workers.stream == null ? null : new WorkerStreams<>(workers.stream, handlers, timer, output);
+            this.streams = workers.stream == null ? null : new WorkerStreams<>(workers.stream,
+                    owner == null ? handlers : this::submit, timer, output);
+        }
+
+        private void submit(Runnable work) {
+            if (owner == null) {
+                handlers.execute(work);
+                return;
+            }
+            owner.retain(this);
+            try {
+                handlers.execute(() -> {
+                    try { work.run(); }
+                    finally { owner.exit(this); }
+                });
+            } catch (RuntimeException failure) {
+                owner.exit(this);
+                throw failure;
+            }
+        }
+
+        @Override public long admissionStartNanos() {
+            return owner != null && owner.reused ? owner.opened : 0L;
         }
         @Override public String workerId() { return id; }
         @Override public String verifiedGroupId() { return workers.group; }
@@ -332,6 +525,9 @@ public final class BuiltInWorkerDeliveryAdapter implements WorkerDeliveryAdapter
         state = WorkerDeliveryAdapterState.STOPPING;
         boolean interrupted = false;
         try {
+            while (changes != 0) {
+                try { wait(); } catch (InterruptedException e) { interrupted = true; }
+            }
             if (running) {
                 try {
                     reader.join(1000);
@@ -351,14 +547,18 @@ public final class BuiltInWorkerDeliveryAdapter implements WorkerDeliveryAdapter
             handlers.shutdownNow();
             if (running && !handlers.isTerminated()) {
                 for (var route : routes.values()) {
-                    if (route.busy.get() || route.streams != null && route.streams.hasActiveExecution())
+                    if (route.refs != 0 || route.busy.get() || route.streams != null && route.streams.hasActiveExecution())
                         DRAINING.put(route.id, handlers);
                 }
             }
             timer.shutdownNow();
             try {
                 routes.values().forEach(Binding::close);
-                if (running) availability(WorkerConnectionState.DISCONNECTED);
+                for (var owner : List.copyOf(managed.values())) {
+                    if (owner.stop(false)) owner.retire();
+                }
+                if (running) availability(routes.values().stream().filter(r -> r.owner == null).toList(),
+                        WorkerConnectionState.DISCONNECTED);
             } finally {
                 if (interrupted) Thread.currentThread().interrupt();
             }

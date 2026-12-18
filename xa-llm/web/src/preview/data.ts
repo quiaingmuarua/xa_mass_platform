@@ -1,3 +1,9 @@
+import {
+  SupplyFailure,
+  type Management,
+  type EditSupply,
+  type Verification
+} from "../supply/managed";
 import type { Declaration } from "../supply/summary";
 import { shallowRef } from "vue";
 import type { Call } from "../usage/usage";
@@ -20,6 +26,8 @@ export interface Channel {
   mapping: Record<string, string>;
 }
 export interface Instance {
+  disabled?: boolean;
+  draining?: boolean;
   workerPrefix: string;
   host: string;
   id: string;
@@ -158,7 +166,7 @@ export function catalogOf(data: Declarations, manager: boolean) {
   };
 }
 function binding(data: Declarations, model: string, index = 0) {
-  const matches = data.instances.filter((p) => p.models.includes(model));
+  const matches = data.instances.filter((p) => !p.disabled && p.models.includes(model));
   const p = matches[index % matches.length];
   if (!p) return;
   const channel = data.channels.find((c) => c.host === p.host && c.id === p.channel);
@@ -200,11 +208,15 @@ function history(data: Declarations) {
 export function createDemo() {
   const data = shallowRef(initial());
   const chat = createChatMock();
+  let version = 0;
+  const busy = new Set<string>();
   let sequence = 6000;
   let epoch = 0;
   const records = shallowRef<Call[]>(history(data.value));
   function reset() {
     epoch++;
+    version++;
+    busy.clear();
     data.value = initial();
     records.value = history(data.value);
     chat.controls.selectScenario("complete");
@@ -324,6 +336,138 @@ export function createDemo() {
       )
     }));
   }
-  return { data, records, reset, source, supplies, controls: chat.controls };
+  function managed(): Management {
+    const state = data.value;
+    const apiProviders: Management["apiProviders"] = Object.fromEntries(
+      state.channels
+        .filter((c) => c.host === local)
+        .map((c) => [
+          c.id,
+          { authentication: c.auth, modelMapping: c.mapping, endpoint: c.endpoint }
+        ])
+    );
+    const providers: Management["providers"] = Object.fromEntries(
+      state.instances
+        .filter((p) => p.host === local)
+        .map((p): [string, Management["providers"][string]] => [
+          p.id,
+          {
+            apiProvider: p.channel,
+            models: p.models,
+            maxParallel: p.count,
+            credentialConfigured: true,
+            usageType: (p.usage ||
+              null) as Management["providers"][string]["usageType"],
+            enabled: !p.disabled,
+            verifying: false,
+            state: p.draining ? "draining" : p.disabled ? "disabled" : "enabled",
+            installedWorkers: p.disabled ? 0 : p.count,
+            activeExecutions: busy.has(p.id) ? 1 : 0
+          }
+        ])
+    );
+    return {
+      hostKey: local,
+      available: true,
+      apiProviders,
+      providers,
+      revision: version,
+      capturedAt: ""
+    };
+  }
+  function simulate(id: string) {
+    if (busy.has(id)) busy.delete(id);
+    else busy.add(id);
+    data.value = {
+      ...data.value,
+      instances: data.value.instances.map((p) =>
+        p.host === local && p.id === id ? { ...p, draining: false } : p
+      )
+    };
+  }
+  function modify(
+    edit: EditSupply,
+    body: Record<string, unknown>
+  ): Management | Verification {
+    const state = data.value;
+    const id = edit.id ?? String(body.id);
+    const action = edit.action;
+    if (body.revision !== version) throw new SupplyFailure("revision_conflict");
+    const current = managed();
+    if (action === "verify") {
+      const p = current.providers[id],
+        model = String(body.model);
+      return {
+        passed: true,
+        status: 200,
+        model,
+        upstreamRequestModel: current.apiProviders[p.apiProvider].modelMapping[model],
+        upstreamModel: "demo-result",
+        durationMillis: 82,
+        result: "verified"
+      };
+    }
+    if (action === "channel") {
+      if (Object.hasOwn(current.apiProviders, id)) throw new SupplyFailure("duplicate");
+      data.value = {
+        ...state,
+        channels: [
+          ...state.channels,
+          {
+            host: local,
+            id,
+            auth: body.authentication as Channel["auth"],
+            mapping: body.modelMapping as Channel["mapping"],
+            endpoint: String(body.endpoint)
+          }
+        ]
+      };
+    } else {
+      const old = state.instances.find((p) => p.host === local && p.id === id);
+      if (action === "create" && old) throw new SupplyFailure("duplicate");
+      if (busy.has(id) && action !== "disable") throw new SupplyFailure("busy");
+      const p: Instance = old
+        ? { ...old }
+        : {
+            host: local,
+            id,
+            workerPrefix: crypto.randomUUID().slice(0, -5),
+            count: 1,
+            usage: "",
+            channel: String(body.apiProvider),
+            models: [],
+            credential: "",
+            disabled: true
+          };
+      if (action === "disable" || action === "enable") {
+        p.disabled = action === "disable";
+        p.draining = p.disabled && busy.has(id);
+      } else {
+        p.count = Number(body.maxParallel);
+        p.models = body.models as string[];
+        p.usage = String(body.usageType ?? "");
+        if (body.demoCredential) p.credential = String(body.demoCredential);
+      }
+      data.value = {
+        ...state,
+        instances: old
+          ? state.instances.map((x) => (x === old ? p : x))
+          : [...state.instances, p]
+      };
+    }
+    version++;
+    return managed();
+  }
+  return {
+    data,
+    records,
+    reset,
+    source,
+    supplies,
+    managed,
+    modify,
+    simulate,
+    controls: chat.controls
+  };
 }
 export type Demo = ReturnType<typeof createDemo>;

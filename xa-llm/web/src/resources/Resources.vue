@@ -18,6 +18,8 @@ import Instances from "./ModelResources.vue";
 import ResourceDetail from "./ResourceDetail.vue";
 import type { Edit } from "../preview/edit";
 import "./resources.css";
+import SupplyEditor from "../supply/SupplyEditor.vue";
+import { online, declared, type Management, type EditSupply } from "../supply/managed";
 import { supplyKey, readSummary, capacity, origin } from "../supply/summary";
 import Configure from "../supply/Configure.vue";
 import { onBeforeUnmount } from "vue";
@@ -25,14 +27,77 @@ const Editor =
   import.meta.env.DEV && import.meta.env.MODE === "llm-preview"
     ? defineAsyncComponent(() => import("../preview/Editor.vue"))
     : undefined;
-const props = defineProps<{ data: Observation; manager: boolean }>();
+const props = defineProps<{ data: Observation; manager: boolean; base: string }>();
 const demo = inject(demoKey, null);
 const route = useRoute(),
   router = useRouter();
 const edit = shallowRef<Edit>();
 const tab = computed(() => resourceTab(route.query.tab));
 const snapshots = inject(supplyKey, null);
-const inv = computed(() => inventory(props.data, snapshots?.value));
+const emit = defineEmits<{ refresh: [] }>();
+const manage = shallowRef<EditSupply>();
+const actual = shallowRef<Management>();
+const readFailure = ref(false);
+const readingManaged = ref(false);
+const managed = computed(() => (snapshots && demo ? demo.managed() : actual.value));
+let request: AbortController | undefined;
+watch(
+  () => props.data.config,
+  async (config) => {
+    if (!snapshots || demo || !config) return;
+    request?.abort();
+    const current = (request = new AbortController());
+    readingManaged.value = true;
+    readFailure.value = false;
+    try {
+      const result = await online(props.base, current.signal)();
+      if (!current.signal.aborted)
+        actual.value = result && "providers" in result ? result : undefined;
+    } catch {
+      if (!current.signal.aborted) {
+        readFailure.value = true;
+        actual.value = undefined;
+      }
+    } finally {
+      if (current === request) readingManaged.value = false;
+    }
+  },
+  { immediate: true }
+);
+onBeforeUnmount(() => request?.abort());
+const otherHosts = computed(() =>
+  (snapshots?.value ?? []).filter((s) => s.hostKey !== managed.value?.hostKey)
+);
+const inv = computed(() => {
+  const active = managed.value;
+  const all = snapshots?.value ?? [];
+  return inventory(
+    props.data,
+    active?.available
+      ? [...otherHosts.value, { ...declared(active), demo: !!demo }]
+      : all
+  );
+});
+function saved(v: Management, id: string, kind: string) {
+  request?.abort();
+  actual.value = v;
+  manage.value = undefined;
+  void router.push(
+    resourceLink(kind === "channels" ? "channels" : "instances", v.hostKey, id)
+  );
+  emit("refresh");
+}
+const totals = computed(() => {
+  const ps = Object.values(managed.value?.providers ?? {});
+  return {
+    instances: ps.length,
+    enabled: ps.reduce((n, p) => n + (p.enabled ? p.maxParallel : 0), 0),
+    routes: ps.reduce((n, p) => n + p.installedWorkers, 0),
+    active: ps.reduce((n, p) => n + p.activeExecutions, 0),
+    disabled: ps.filter((p) => !p.enabled).length,
+    failed: ps.filter((p) => p.state === "failed" || p.state === "draining").length
+  };
+});
 const existing = computed(() =>
   [...inv.value.hosts.values()].map((h) => ({
     ...h,
@@ -64,6 +129,8 @@ async function accept() {
     const next = await readSummary(selected);
     if (!active) return;
     const prior = inv.value.byHost.get(next.hostKey);
+    if (next.hostKey === managed.value?.hostKey)
+      throw new Error("与受管 Host 重名，请核对身份。");
     if (
       (prior && !prior.importedAt) ||
       inv.value.hosts.get(next.hostKey)?.sources.has("内置")
@@ -143,14 +210,17 @@ watch(
   () => route.fullPath,
   () => {
     notice.value = "";
+    manage.value = undefined;
     edit.value = undefined;
   }
 );
 watch(
-  [focus, () => props.data.loading, () => props.data.sample, id],
+  [focus, readingManaged, () => props.data.loading, () => props.data.sample, id],
   () => {
     if (
       !props.data.loading &&
+      !readingManaged.value &&
+      !readFailure.value &&
       props.data.sample &&
       id.value &&
       !focus.value &&
@@ -243,11 +313,74 @@ const issues = computed(() => {
 });
 </script>
 <template>
+  <p v-if="readFailure" class="llm-warning">
+    在线管理读取失败，请确认 HTTPS 入口及权限后刷新。下方保留现有观察。
+  </p>
+  <section v-if="managed && tab !== 'models'" class="llm-panel managed-panel">
+    <header>
+      <div>
+        <small>{{ demo ? "本地模拟" : "在线管理" }} · 内置 Host</small>
+        <h2>{{ managed.hostKey }}</h2>
+      </div>
+      <div v-if="managed.available" class="detail-actions">
+        <button class="llm-button" @click="manage = { action: 'channel' }">
+          <Plus />新增 API 渠道
+        </button>
+        <button
+          class="solid-action"
+          :disabled="!Object.keys(managed.apiProviders).length"
+          @click="manage = { action: 'create' }"
+        >
+          <Plus />接入 Provider
+        </button>
+      </div>
+    </header>
+    <p v-if="!managed.available" class="llm-warning">
+      受管供给不可用。请检查目录权限与独占锁，停机后恢复匹配的主密钥和加密配置，再重新启动。不要覆盖原文件。
+    </p>
+    <template v-else-if="tab === 'overview' || tab === 'hosts'">
+      <div v-if="!totals.instances" class="first-supply">
+        <b>接入第一份模型资源</b
+        ><span>01 创建渠道，填写公网 Messages 地址与模型映射。</span
+        ><span>02 接入实例，选择模型并分配共享并发预算。</span>
+      </div>
+      <div v-else class="local-counts">
+        <div
+          v-for="[metric, value] in [
+            ['API 渠道', Object.keys(managed.apiProviders).length],
+            ['实例', totals.instances],
+            ['已启用预算', totals.enabled],
+            ['执行路由', totals.routes],
+            ['在途执行', totals.active]
+          ]"
+          :key="metric"
+        >
+          <small>{{ metric }}</small
+          ><strong>{{ value }}</strong>
+        </div>
+      </div>
+      <router-link
+        v-if="totals.disabled || totals.failed"
+        :to="resourceLink('instances')"
+        >查看实例 · {{ totals.disabled }} 个目标停用 ·
+        {{ totals.failed }} 个排空中或安装失败</router-link
+      >
+    </template>
+  </section>
+  <SupplyEditor
+    v-if="managed?.available && manage"
+    :view="managed"
+    :base="base"
+    :edit="manage"
+    :catalog="data.config?.models ?? []"
+    @close="manage = undefined"
+    @saved="saved"
+  />
   <div
     v-if="snapshots && ['overview', 'hosts', 'instances', 'channels'].includes(tab)"
     class="detail-actions supply-tools"
   >
-    <small v-if="!demo && data.config">{{
+    <small v-if="!demo && !managed && data.config">{{
       data.config.builtInSupply === undefined
         ? "当前版本未提供启动声明"
         : data.config.builtInSupply === null
@@ -285,16 +418,18 @@ const issues = computed(() => {
   </div>
   <template v-else>
     <section v-if="tab === 'overview'" class="resource-overview">
-      <section v-if="snapshots?.length" class="llm-panel supply-totals">
+      <section v-if="otherHosts.length" class="llm-panel supply-totals">
         <header class="llm-section">
-          <h2>已取得的配置声明</h2>
+          <h2>{{ managed ? "其他 Host 的配置声明" : "已取得的配置声明" }}</h2>
           <span
-            >共 {{ inv.declarations.size }} 个实例 · 声明并发
-            {{ snapshots.reduce((n, s) => n + capacity(s), 0) }}</span
+            >共
+            {{ otherHosts.reduce((n, s) => n + Object.keys(s.providers).length, 0) }}
+            个实例 · 声明并发
+            {{ otherHosts.reduce((n, s) => n + capacity(s), 0) }}</span
           >
         </header>
         <router-link
-          v-for="s in snapshots"
+          v-for="s in otherHosts"
           :key="s.hostKey"
           class="host-row"
           :to="resourceLink('hosts', s.hostKey)"
@@ -406,7 +541,12 @@ const issues = computed(() => {
         <span>演示修改仅保留在本页，刷新后重置。</span>
         <button class="solid-action" @click="create"><Plus />{{ title }}</button>
       </div>
-      <Instances v-if="tab === 'instances'" :data="data" :inventory="inv" />
+      <Instances
+        v-if="tab === 'instances'"
+        :data="data"
+        :inventory="inv"
+        :managed="managed"
+      />
       <section v-else class="llm-panel resource-list">
         <header class="llm-section">
           <div v-if="tab === 'models'" class="gateway-tabs">
@@ -528,14 +668,16 @@ const issues = computed(() => {
       · 各模型可能共享实例容量，请勿跨模型相加。样本不代表配置容量或上游健康
     </footer>
     <ResourceDetail
-      v-if="focus && !edit && !configuring"
+      v-if="focus && !edit && !configuring && !manage"
       :key="route.fullPath"
+      :managed="managed"
       :configure="!!snapshots"
       :selected="focus"
       :tab="tab"
       :data="data"
       :inventory="inv"
       :manager="manager"
+      @manage="manage = $event"
       @configure="start"
       @forget="forget"
       @edit="edit = $event"
@@ -548,3 +690,50 @@ const issues = computed(() => {
     />
   </template>
 </template>
+<style scoped>
+.managed-panel {
+  margin-bottom: 16px;
+  padding: 20px 22px;
+  display: grid;
+  gap: 18px;
+  overflow-wrap: anywhere;
+}
+.managed-panel header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+}
+.managed-panel h2 {
+  margin: 5px 0 0;
+  font-size: 19px;
+}
+.managed-panel small {
+  color: var(--rv-text-secondary);
+  font-weight: 500;
+}
+.local-counts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: 16px;
+  border-top: 1px solid var(--rv-border);
+  padding-top: 16px;
+}
+.local-counts strong {
+  display: block;
+  font-size: 23px;
+  margin-top: 6px;
+  font-variant-numeric: tabular-nums;
+}
+.first-supply {
+  display: grid;
+  gap: 10px;
+  background: var(--rv-bg);
+  padding: 18px;
+  border-radius: 10px;
+}
+.managed-panel svg {
+  width: 15px;
+}
+</style>

@@ -2,6 +2,7 @@ package com.xa.mass.serverboot;
 
 import com.xa.mass.shortsse.ChatScenarioConfiguration;
 import com.xa.mass.worker.javase.BuiltInChatHost;
+import com.xa.mass.worker.javase.ManagedBuiltInChatHost;
 import com.xa.mass.shortsse.ChatResources;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -26,7 +27,18 @@ public class ChatConfiguration {
                     @DefaultValue("16777216") int maxInflightInputBytes,
                     @DefaultValue(ChatResources.DEFAULT_CHANNEL) String channelId,
                     @DefaultValue("true") boolean usageEnabled,
-                    @DefaultValue("false") boolean memberCreationEnabled, String builtInHostFile) {}
+                    @DefaultValue("false") boolean memberCreationEnabled, String builtInHostFile, ManagedSupply managedSupply) {}
+
+    record ManagedSupply(boolean enabled, String hostKey, String directory) {}
+
+    @Bean
+    @ConditionalOnProperty(prefix = "xa.mass.scenarios.llm.managed-supply", name = "enabled", havingValue = "true")
+    ManagedBuiltInChatHost managedHost(Settings settings, ChatResources resources) {
+        if (settings.builtInHostFile() != null)
+            throw new IllegalArgumentException("Choose either managed-supply or built-in-host-file");
+        var supply = settings.managedSupply();
+        return new ManagedBuiltInChatHost(resources, supply.hostKey(), supply.directory());
+    }
 
     @Bean ChatResources llmResources(Settings settings, KernelPacerProperties pacer) {
         var lease = pacer.executionLeaseByGroup().getOrDefault("chat-workers", Duration.ofSeconds(5));

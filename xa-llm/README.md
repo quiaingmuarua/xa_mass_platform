@@ -30,7 +30,7 @@ a Session ID. Keep registration credentials and supplier keys on the Host.
 | `GET /v1/models` | Client-eligible models and exact aliases. Discovery requires no Worker or inference Task. |
 | `POST /v1/messages` | One JSON or SSE inference request. The client supplies history, including tool results. |
 | `GET /catalog` | Personal workspace catalog, including authorized coding-only models. `playgroundModels` is the subset eligible for Playground. |
-| `GET /configuration` | Deployment declarations and this caller's access flags. Also requires `runtime.view`. Only platform administrators with this access can request `?include=supply` for the built-in startup declaration. |
+| `GET /configuration` | Deployment declarations and this caller's access flags. Also requires `runtime.view`. Only platform administrators with this access can request `?include=supply` for the effective built-in declaration. |
 
 The first two routes serve Messages clients. The other two are XA LLM
 application reads. A catalog entry establishes admission only. Check the
@@ -219,7 +219,7 @@ opens instances by default and accepts these shareable views:
 | `tab=instances` | Provider instances, select `host` and `instance` |
 | `tab=hosts` | Observed Hosts, select `host` |
 
-Production resource views are read-only. They reuse one observation across tabs
+Production resource views reuse one observation across tabs
 and refresh on entry or explicit request. A missing row can be outside the
 sample. A reported capability outside the catalog is unlisted. Unknown inline
 channels retain their original instance identities. Actual channel mappings,
@@ -230,13 +230,41 @@ No observation creates the RPC Task. See [local preview](../frontend/README.md#x
 From **资源总览** or **Hosts**, administrators with `chat.use`, chat Project access
 and `runtime.view` can [generate deployable supply files](deployment/README.md#supply-configuration)
 locally and compare declarations with observed Workers. The explicit configuration
-read returns `builtInSupply` from startup or JSON null when disabled. The default
+read returns `builtInSupply` from the startup file or installed managed instances,
+and JSON null when no supply is installed. The default
 response omits this field. Unsupported include values return 400 and insufficient
 access returns 403. Detailed reads use `Cache-Control: no-store`. Remote summaries
 stay in the importing administrator's tab until removal, logout or reload.
 Use the model's scheduling view for candidate coverage and the Playground
 Message ID for the exact Usage entry. Later changes to mappings leave historical
 execution evidence intact.
+
+### Managed instance operations
+
+With [managed supply](deployment/README.md#managed-supply) enabled, the same
+platform administrators can connect a new key from **资源总览**. The dedicated
+HTTPS view exposes the fixed destination to these administrators. The existing
+configuration summary continues to omit addresses and credentials. All operations
+require `chat.use`, access to Project `chat`, `runtime.view` and administrator status.
+The management view returns enabled intent, installed count, active slots,
+drain and verification state independently of Worker sampling.
+
+| Relative path | Local effect |
+| --- | --- |
+| `GET /supply` | Read the managed Host and revision. Disabled management returns 404. |
+| `POST /supply/channels` | Add an immutable channel with explicit mappings. |
+| `POST /supply/instances` | Save a disabled instance with one write-only upstream key. |
+| `POST /supply/instances/{id}/verify` | Make one optional, potentially billable check while stopped. Read the result even on HTTP 200. |
+| `POST /supply/instances/{id}/enable` | Save enabled intent and install routes, or retry a failed installation. |
+| `POST /supply/instances/{id}/disable` | Stop new intake. A 202 response means executions are still draining. |
+| `POST /supply/instances/{id}/configure` | Replace the key, capacity, model subset or usage type while stopped or atomically idle. |
+
+POST bodies are JSON up to 128 KiB with the current `revision`. The single
+writer rejects concurrent edits and stale revisions with 409. A verification
+reserves only its instance during the network call. Refresh on conflicts,
+storage or installation errors (503) and ambiguous outcomes. Explicitly check
+whether the new intent was saved before taking any further action. No query
+parameters or automatic retries. Keep the key out of diagnostic output.
 
 ## Member access
 
@@ -489,7 +517,8 @@ The Runtime can serve its application catalogs before that machine comes online.
 
 ## Built-in Host
 
-A [startup file](deployment/README.md#built-in-host) enables one trusted Host in
+Choose a [startup file](deployment/README.md#built-in-host) or
+[managed supply](deployment/README.md#managed-supply) for one trusted Host in
 the Runtime JVM. Use a distinct stable Host key for each local and external
 installation. Both deliver the same private inference event through the same
 pool. Model queries and affinity have no Adapter preference. A local Provider

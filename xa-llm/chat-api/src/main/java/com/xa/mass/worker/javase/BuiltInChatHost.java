@@ -27,6 +27,13 @@ public final class BuiltInChatHost implements BeanRegistrar {
                 spec -> spec.supplier(ctx -> ctx.bean(name, Host.class).workers.get(id))));
     }
 
+    static BuiltInWorkers workers(String group, String host, String id, ProviderConfig p, OkHttpClient http) {
+        var handler = new ChatStreamingHandler(p.upstream(), http, new ChatStreamingHandler.Calls());
+        String prefix = host + "/" + id;
+        return BuiltInWorkers.streaming("xa-llm/" + prefix, group, p.count(),
+                ordinal -> p.upstream().properties(prefix + "/" + ordinal, ordinal), handler.definition());
+    }
+
     static final class Host implements AutoCloseable {
         final Map<String, BuiltInWorkers> workers = new LinkedHashMap<>();
         final Map<String, OkHttpClient> clients = new LinkedHashMap<>();
@@ -36,10 +43,7 @@ public final class BuiltInChatHost implements BeanRegistrar {
                 providers.forEach((id, p) -> {
                     var http = MessagesProvider.http();
                     clients.put(id, http);
-                    var handler = new ChatStreamingHandler(p.upstream(), http, new ChatStreamingHandler.Calls());
-                    String prefix = host + "/" + id;
-                    workers.put(id, BuiltInWorkers.streaming("xa-llm/" + prefix, workerGroupId, p.count(),
-                            ordinal -> p.upstream().properties(prefix + "/" + ordinal, ordinal), handler.definition()));
+                    workers.put(id, workers(workerGroupId, host, id, p, http));
                 });
             } catch (RuntimeException failure) {
                 close();

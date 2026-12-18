@@ -139,6 +139,10 @@ final class StreamRoutes implements VerifiedRouteExtension {
             this.deadline = deadline;
         }
 
+        @Override public long admissionStartNanos() {
+            return route.admissionStartNanos();
+        }
+
         synchronized boolean start(StreamIngress.Binding receiver, DeliveryCommand command) {
             binding = receiver;
             if (closed || System.currentTimeMillis() >= deadline || !route.current()

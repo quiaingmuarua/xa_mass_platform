@@ -1,0 +1,82 @@
+package com.xa.mass.shortsse;
+
+import static org.assertj.core.api.Assertions.*;
+import static org.mockito.Mockito.*;
+
+import com.xa.mass.server.error.ServerException;
+import com.xa.mass.server.task.access.TaskCaller;
+import com.xa.mass.server.user.UserDirectory;
+import com.xa.mass.worker.javase.ManagedBuiltInChatHost;
+import com.xa.mass.worker.javase.ManagedBuiltInChatHost.Failure;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Optional;
+import org.junit.jupiter.api.Test;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
+
+class SupplyControllerTest {
+    private static final List<String> ACCESS = List.of("chat.use", "runtime.view");
+    private static final List<String> CHAT = List.of("chat");
+    private final TaskCaller admin = caller("admin", ACCESS, CHAT);
+    private final ManagedBuiltInChatHost host = mock(ManagedBuiltInChatHost.class);
+    private final ChatResources resources = ChatResources.declare("a", List.of(
+            new ChatResources.Declaration("a", null, false, List.of("alias")),
+            new ChatResources.Declaration("code", null, true, null),
+            new ChatResources.Declaration("restricted", List.of(), false, null)), 32, 64, 60000);
+    private final SupplyController controller = new SupplyController(Optional.of(host), resources);
+    private final MockHttpServletResponse response = new MockHttpServletResponse();
+
+    private static TaskCaller caller(String role, List<String> permissions, List<String> projects) {
+        return TaskCaller.fromDirectory(new UserDirectory.User("reader", "Test", role, projects),
+                new UserDirectory.Role(role, "Test", permissions, "own", "assigned", "/llm"));
+    }
+
+    private static MockHttpServletRequest request(String json) {
+        var request = new MockHttpServletRequest();
+        request.setSecure(true);
+        request.setContent(json.getBytes(StandardCharsets.UTF_8));
+        return request;
+    }
+
+    @Test void bothReadsAndWritesRequireAllFourGrants() {
+        for (var identity : List.of(caller("operator", ACCESS, CHAT), caller("llm-admin", ACCESS, CHAT),
+                caller("admin", List.of("chat.use"), CHAT), caller("admin", List.of("runtime.view"), CHAT),
+                caller("admin", ACCESS, List.of()))) {
+            assertThatThrownBy(() -> controller.supply(identity, request(""), response)).isInstanceOf(ServerException.class);
+            assertThatThrownBy(() -> controller.createInstance(identity, request("{}"), response)).isInstanceOf(ServerException.class);
+        }
+        assertThat(response.getHeader("Cache-Control")).isEqualTo("no-store");
+        assertThatThrownBy(() -> new SupplyController(Optional.empty(), resources).supply(admin, request(""), response))
+                .isInstanceOf(Failure.class).hasMessageContaining("not_managed");
+        verifyNoInteractions(host);
+    }
+
+    @Test void rejectsInsecureOrAmbiguousInputBeforeAccessingCredentials() {
+        var remote = request("");
+        remote.setRemoteAddr("192.0.2.1");
+        remote.setSecure(false);
+        remote.addHeader("X-Forwarded-Proto", "https");
+        var cross = request("");
+        cross.addHeader("Sec-Fetch-Site", "cross-site");
+        var query = request("");
+        query.setQueryString("private=hidden");
+        for (var bad : List.of(remote, cross, query, request(" ".repeat(131073)),
+                request("{\"apiKey\":\"hidden\",\"apiKey\":\"test\"}"))) {
+            assertThatThrownBy(() -> controller.createInstance(admin, bad, response))
+                    .isInstanceOf(Failure.class).hasMessageNotContaining("hidden");
+        }
+        verifyNoInteractions(host);
+    }
+
+    @Test void verificationRequiresAnAllowedOrdinaryActualModel() {
+        for (var model : List.of("alias", "code", "restricted", "future")) {
+            var body = request("{\"revision\":2,\"model\":\"" + model + "\"}");
+            assertThatThrownBy(() -> controller.verifyInstance(admin, "one", body, response))
+                    .isInstanceOf(Failure.class).hasMessageContaining("model_denied");
+        }
+        verifyNoInteractions(host);
+        controller.verifyInstance(admin, "one", request("{\"revision\":2,\"model\":\"a\"}"), response);
+        verify(host).apply(ManagedBuiltInChatHost.Operation.VERIFY, "one", java.util.Map.of("revision", 2L, "model", "a"));
+    }
+}

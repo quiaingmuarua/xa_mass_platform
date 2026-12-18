@@ -67,6 +67,13 @@ ADMIN_OPERATIONS = (
     ("GET", "/api/v1/messages/tasks/{taskId}/results"),
     ("POST", "/api/v1/llm/v1/messages"),
     ("POST", "/api/v1/llm/members"),
+    ("GET", "/api/v1/llm/supply"),
+    ("POST", "/api/v1/llm/supply/channels"),
+    ("POST", "/api/v1/llm/supply/instances"),
+    ("POST", "/api/v1/llm/supply/instances/{id}/verify"),
+    ("POST", "/api/v1/llm/supply/instances/{id}/enable"),
+    ("POST", "/api/v1/llm/supply/instances/{id}/disable"),
+    ("POST", "/api/v1/llm/supply/instances/{id}/configure"),
     ("GET", "/api/v1/llm/usage"),
     ("GET", "/api/v1/llm/v1/models"),
     ("GET", "/api/v1/llm/catalog"), ("GET", "/api/v1/llm/configuration"),
@@ -379,6 +386,13 @@ http {{
         if ($unsafe_path) {{ return 400; }}
         if ($admin_route = 0) {{ return 404; }}
         if ($bad_admin_mutation) {{ return 403; }}
+        location ^~ /api/v1/llm/supply {{
+            limit_req zone=admin_rate burst={config.admin_request_burst} nodelay;
+            client_max_body_size 128k;
+            client_body_buffer_size 128k;
+            proxy_request_buffering off;
+            {_proxy(config.runtime_port, authorization="$admin_access_key")}
+        }}
         location / {{
             limit_req zone=admin_rate burst={config.admin_request_burst} nodelay;
             {_proxy(config.runtime_port, authorization="$admin_access_key")}

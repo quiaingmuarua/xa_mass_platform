@@ -82,7 +82,7 @@ export function previewObservations(
   const settings = catalogOf(data, false);
   let remaining = 100;
   const workers = data.instances.flatMap((p) => {
-    const count = Math.min(remaining, p.count);
+    const count = p.disabled ? 0 : Math.min(remaining, p.count);
     remaining -= count;
     const models = JSON.stringify(p.models);
     return Array.from({ length: count }, (_, j) => ({

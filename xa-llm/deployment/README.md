@@ -14,6 +14,99 @@ Runtime itself. Both modes can serve the same model pool.
 Keep these credentials separate. A platform supply user authenticates Worker
 registration. A Host's logical Provider declares models and shared parallelism.
 
+## Managed supply
+
+For a single Runtime with XA LLM enabled, choose either online management
+or the startup file below. Independent Hosts can continue serving the pool.
+Enable online access once in the deployment overlay. Give the Runtime user a
+private persistent directory on a local filesystem with locking and atomic
+rename. The parent must exist. The last directory can be created on first use.
+
+```yaml
+xa:
+  mass:
+    scenarios:
+      llm:
+        managed-supply:
+          enabled: true
+          host-key: runtime-main
+          directory: /var/lib/xa-mass/llm-managed
+```
+
+Use a stable, unique Host key. Keep the directory outside the distribution,
+static assets and log collection. Use owner-only permissions (0700 for the
+directory and 0600 for files on POSIX). Do not share the directory across
+Runtimes. No access key or initial Provider file is required for this Host.
+Keep access to the Runtime listener local to the trusted gateway.
+
+### Connect an instance
+
+1. Sign in over HTTPS as a platform administrator with Project `chat`,
+   `chat.use` and `runtime.view`. Open **资源总览**. Check the managed Host key.
+2. Add an API channel. Enter a public HTTPS DNS name on port 443 and a
+   complete path ending in `/v1/messages`. Choose Bearer or x-api-key and
+   give each actual model its exact upstream name. Include identity mappings.
+   The server checks the address at creation and checks all resolved addresses
+   on connection. It rejects private, local and special destinations, IP
+   literals, URL credentials, queries and fragments. Proxy use, redirects and
+   automatic retries are disabled. Review the destination and the supplier's
+   data terms yourself. Public reachability alone does not establish trust.
+3. Add an instance on that channel. Confirm the full destination before
+   entering a fresh upstream key, select its model subset and set one budget
+   shared across those models. The Host limit of 15,000 counts all configured
+   slots, including stopped instances. Save starts the instance disabled.
+   The channel, address, mapping and authentication scheme are fixed. Use
+   a new channel and instance to change the destination.
+4. Optionally confirm one potentially billable check of this disabled
+   instance. Choose an authorized ordinary catalog model. The Host sends a
+   fixed non-streaming Messages request with a budget of eight output tokens,
+   a 15 s call timeout and a 64 KiB response limit. Only the check result and
+   model evidence are shown. This direct check bypasses Task creation and
+   Usage. It does not enable the instance. Do not repeat an uncertain request
+   without checking with the supplier. Unlisted and coding-only supply can
+   still be configured and enabled.
+5. Confirm the address and enable. Compare installed routes, Worker samples
+   and scheduling observations separately. Try Playground and follow the
+   Message ID into Usage to identify the selected instance. Other instances
+   for the same actual model remain eligible, including remote ones.
+
+### Change or stop an instance
+
+Change a key, the selected models, usage type or budget in one save when
+idle. A busy conflict keeps service running. To stop explicitly, disable
+the instance, refresh until draining finishes and then edit. A running
+stream retains its old configuration through terminal delivery. A late
+dispatch can fail during maintenance. Re-enable separately after a stopped
+edit. Idle edits of an enabled instance restore service on success. Shrinking
+keeps historical Worker IDs and manual pauses. Existing registrations can
+outnumber installed routes. A stopped or disconnected route can remain a
+candidate until availability evidence or lease recovery converges.
+
+The server checks the displayed revision on each operation. Refresh after
+conflicts and uncertain results. A saved enable intent can have a failed
+installation. Check Group admission and storage, then explicitly retry enable
+or disable the intent. Startup restores enabled instances without validation
+calls. No background reconciler modifies the stored configuration.
+
+### Protect and recover local storage
+
+An empty directory initializes an independent random key in `supply.key`,
+an authenticated AES-256-GCM document in `supply.enc` and a file lock
+`supply.lock`. The Host identity and format version are authenticated.
+Transactions replace the encrypted file atomically. Protect the entire
+directory. Anyone able to read both files or the running process may recover
+credentials. Stop the Runtime to take a consistent protected backup, and
+protect the key separately from the encrypted configuration.
+
+Startup and management access check storage integrity. Ordinary inference
+does no file polling. On detecting an invalid pair, permissions or ownership,
+the Host stops accepting new work and rejects edits. Remote supply and other
+applications can continue. Stop the Runtime, preserve the damaged directory,
+restore the matching files and lock path under the original Host key and
+owner, then restart and check enabled instances. A lost master key cannot be
+reconstructed. If no backup exists, revoke affected credentials and provision
+a fresh empty directory deliberately. Never clear a directory as a repair step.
+
 ## Supply configuration
 
 In **资源总览 → 生成供给配置**, choose a new Host or additions to a known
@@ -43,7 +136,7 @@ For a new remote Host put the Provider Access Key in `credentials/runtime.key`
 or the trusted Basic JSON in `credentials/gateway.json`. Credential-free Runtime
 access is for loopback HTTP development. Keep the generated status file
 `worker-status.json` separate. Enable health waiting only for an origin that
-implements the expected health endpoint. Never supply any secret to the browser.
+implements the expected health endpoint. Never enter secrets in the file generator.
 
 Run the [target Host's local check](../worker-host/packaging/chat_host_assets/README.md#offline-declarations)
 on the complete staged file. Stop intake, drain active executions and stop

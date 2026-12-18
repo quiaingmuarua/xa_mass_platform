@@ -49,6 +49,23 @@ class StreamSessionsTest {
         }
     }
 
+    @Test void aReinstalledRouteRejectsAllEarlierSessionsBeforePrivateTransfer() {
+        var before = sessions.prepare(UUID.randomUUID(), "owner", "task", "before");
+        var during = sessions.prepare(UUID.randomUUID(), "owner", "task", "during");
+        long start = System.nanoTime();
+        var after = sessions.prepare(UUID.randomUUID(), "owner", "task", "after");
+        var control = mock(StreamIngress.Control.class);
+        org.mockito.Mockito.when(control.admissionStartNanos()).thenReturn(start);
+        for (var session : java.util.List.of(before, during, after)) {
+            sessions.register(session, null, () -> {});
+            var binding = sessions.bind(session.token, "w", forward("task", session.messageId, "w"),
+                    System.currentTimeMillis() + 4000, control);
+            if (session == after) assertThat(binding).isSameAs(after);
+            else assertThat(binding).isNull();
+            session.close();
+        }
+    }
+
     @Test void onlyTheWriterDecodesTheReceiptAndCancellationDropsLateResults() throws Exception {
         var closed = new java.util.concurrent.atomic.AtomicInteger();
         var session = sessions.prepare(UUID.randomUUID(), "owner", "task", UUID.randomUUID().toString());

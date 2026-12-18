@@ -10,7 +10,7 @@ import java.util.function.IntFunction;
 
 /**
  * A Spring declaration of stable, one-based replicas. The Handler is shared and must be thread-safe.
- * The properties function runs once per replica at startup. Only publish non-sensitive capability values.
+ * The properties function runs once per replica when installed. Only publish non-sensitive capability values.
  */
 public final class BuiltInWorkers {
     final String name;

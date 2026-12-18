@@ -8,6 +8,9 @@ interface StreamIngress {
     Binding bind(String streamId, String workerId, String forward, long executeBeforeMillis, Control control);
 
     interface Control extends Runnable {
+        /** Pure local check. No locking, callbacks or I/O during the binding decision. */
+        default long admissionStartNanos() { return 0L; }
+
         /** Cancel on the exact route that received the Command, then forget the binding. */
         @Override void run();
 

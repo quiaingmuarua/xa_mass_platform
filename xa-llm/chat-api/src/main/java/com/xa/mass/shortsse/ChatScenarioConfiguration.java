@@ -9,6 +9,7 @@ import com.xa.mass.server.task.call.TaskRpcStreamConfiguration;
 import com.xa.mass.server.task.call.TaskRpcStreamService;
 import com.xa.mass.server.user.UserDirectory;
 import com.xa.mass.worker.javase.SupplySummary;
+import com.xa.mass.worker.javase.ManagedBuiltInChatHost;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
@@ -127,8 +128,13 @@ public class ChatScenarioConfiguration {
     }
 
     @Bean ModelController modelController(ChatChannel channel, UserDirectory directory,
-                                          java.util.Optional<SupplySummary> supply) {
-        return new ModelController(channel, directory, supply);
+                                          java.util.Optional<SupplySummary> supply,
+                                          java.util.Optional<ManagedBuiltInChatHost> managed) {
+        return new ModelController(channel, directory, managed.isPresent() ? managed.get()::effective : () -> supply);
+    }
+
+    @Bean SupplyController supplyController(java.util.Optional<ManagedBuiltInChatHost> managed) {
+        return new SupplyController(managed, resources);
     }
 
     @Bean MemberController memberController(UserDirectory directory, ObjectMapper mapper) {

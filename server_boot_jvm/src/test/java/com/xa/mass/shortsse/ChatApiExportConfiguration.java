@@ -25,6 +25,10 @@ public class ChatApiExportConfiguration {
         return new ModelController(mock(ChatChannel.class), mock(com.xa.mass.server.user.UserDirectory.class), java.util.Optional.empty());
     }
 
+    @Bean SupplyController supplyDocumentation() {
+        return new SupplyController(java.util.Optional.empty(), mock(ChatResources.class));
+    }
+
     @Bean MemberController memberDocumentation(ObjectMapper mapper) {
         return new MemberController(mock(com.xa.mass.server.user.UserDirectory.class), mapper);
     }

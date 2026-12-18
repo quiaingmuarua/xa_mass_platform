@@ -31,6 +31,23 @@ record ProviderConfig(int count, URI endpoint, MessagesProvider upstream) {
 
     private static ProviderConfig instance(Path file, String host, String id, Map<?, ?> p,
             Map<String, ApiProviderConfig> channels, int allocated, Path[] reserved) throws IOException {
+        String token = null;
+        if (p.containsKey("apiKeyFile")) {
+            var path = file.resolveSibling(text(p.get("apiKeyFile"))).normalize();
+            if (sameFile(file, path) || !Files.isRegularFile(path) || Files.size(path) > 4096) throw invalid("apiKeyFile");
+            for (Path other : reserved) {
+                if (other != null && sameFile(other, path)) throw invalid("apiKeyFile");
+            }
+            token = Files.readString(path).replaceFirst("\\r?\\n\\z", "");
+        }
+        return configured(host, id, p, channels, allocated, token);
+    }
+
+    static ProviderConfig configured(String host, String id, Map<?, ?> p,
+                                     Map<String, ApiProviderConfig> channels, int allocated, String token) {
+        if (!ApiProviderConfig.validId(id)) throw invalid("provider ID");
+        if (token != null && (token.isEmpty() || token.length() > 4096
+                || !token.chars().allMatch(c -> c > 32 && c < 127))) throw invalid("apiKeyFile");
         var models = models(p.get("models"));
         ApiProviderConfig channel;
         if (p.containsKey("apiProvider")) {
@@ -47,16 +64,6 @@ record ProviderConfig(int count, URI endpoint, MessagesProvider upstream) {
         String usage = p.containsKey("usageType") ? text(p.get("usageType")) : null;
         if (usage != null && !ApiProviderConfig.validUsageType(usage)) throw invalid("usageType");
         if (p.containsKey("apiKeys") && p.containsKey("apiKeyFile")) throw invalid("credential source");
-        String token = null;
-        if (p.containsKey("apiKeyFile")) {
-            var path = file.resolveSibling(text(p.get("apiKeyFile"))).normalize();
-            if (sameFile(file, path) || !Files.isRegularFile(path) || Files.size(path) > 4096) throw invalid("apiKeyFile");
-            for (Path other : reserved) {
-                if (other != null && sameFile(other, path)) throw invalid("apiKeyFile");
-            }
-            token = Files.readString(path).replaceFirst("\\r?\\n\\z", "");
-            if (token.isEmpty() || !token.chars().allMatch(c -> c > 32 && c < 127)) throw invalid("apiKeyFile");
-        }
         if (!(p.get("maxParallel") instanceof Long n) || n < 1 || n > MAX_REPLICAS - allocated)
             throw invalid("maxParallel");
         int count = n.intValue();

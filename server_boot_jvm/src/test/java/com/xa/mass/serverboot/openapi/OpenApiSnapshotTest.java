@@ -2,6 +2,7 @@ package com.xa.mass.serverboot.openapi;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
@@ -17,6 +18,12 @@ class OpenApiSnapshotTest {
         JsonNode paths = reference.path("paths");
         assertThat(reference.at("/components/schemas/SupplySummary/type").valueStream()
                 .map(JsonNode::asText).toList()).containsExactlyInAnyOrder("object", "null");
+        var managed = paths.path("/api/v1/llm/supply/instances").path("post");
+        assertThat(managed.path("responses").propertyNames()).contains("201", "400", "401", "403", "404", "409", "503");
+        for (var input : List.of("CreateInstance", "ConfigureInstance"))
+            assertThat(reference.at("/components/schemas/" + input + "/properties/apiKey/writeOnly").asBoolean()).isTrue();
+        assertThat(reference.at("/components/schemas/Instance/properties").propertyNames())
+                .contains("enabled", "installedWorkers", "credentialConfigured").doesNotContain("apiKey", "endpoint");
         var catalog = paths.path("/api/v1/llm/catalog").path("get");
         var members = paths.path("/api/v1/llm/members").path("post");
         assertThat(members.path("responses").propertyNames()).contains("201","400","401","403","404","409","503");

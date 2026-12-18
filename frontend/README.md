@@ -441,8 +441,19 @@ also works in production for platform administrators with chat and runtime
 inspection access. Only the explicit copy and download actions export addresses.
 The workspace never posts drafts or imported files. Leave the editor to discard
 the draft. Reloading or signing out also clears imported declarations.
-Production supplies the built-in startup snapshot on the existing configuration
+Production supplies the effective built-in snapshot on the configuration
 read. The development editor separately changes synthetic resources.
+
+For [online supply](../xa-llm/deployment/README.md#managed-supply) the same
+administrators have a separate managed panel. Review the fixed HTTPS target
+before saving a password-field key, checking an instance or enabling it.
+Only explicit creation and replacement send the secret. Clear it on completion
+and discard it on exit. The browser stores no upstream credentials. A check
+can be billed even if the response is lost. Refresh after uncertain results.
+An idle save preserves enabled intent. On a busy conflict, stop intake and wait
+for the current executions to drain before editing. Reload to inspect the
+current state. The preview uses synthetic credential choices and simulated
+drain and verification results. It never sends management requests.
 Use `preview=viewer` for a read-only observer. Only observers load supply samples.
 Local rows show scheduling without issuing network probes. Retained
 registrations and paused rows provide no guarantee of available capacity.
