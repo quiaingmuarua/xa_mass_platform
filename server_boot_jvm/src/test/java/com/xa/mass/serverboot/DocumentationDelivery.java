@@ -1,5 +1,6 @@
 package com.xa.mass.serverboot;
 
+import com.xa.mass.server.task.access.TaskCaller;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -13,9 +14,18 @@ import java.util.regex.Pattern;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** Finite static-delivery assertions shared by the existing Boot composition proofs. */
+/** Live API description and static documentation checks for Boot composition proofs. */
 final class DocumentationDelivery {
     private DocumentationDelivery() { }
+
+    static String openApi(HttpClient client, URI base, TaskCaller caller) throws Exception {
+        // Springdoc builds the entire description on first access in each fresh context.
+        // Keep the proof client's 10s budget here and the shorter GET budgets on business routes.
+        var request = TaskObservations.request(base, "/v3/api-docs", caller).build();
+        var response = client.send(request, HttpResponse.BodyHandlers.ofString());
+        assertThat(response.statusCode()).as("/v3/api-docs").isEqualTo(200);
+        return response.body();
+    }
 
     static void verify(HttpClient client, URI base) throws Exception {
         Path frontend = Path.of(System.getProperty("xa.mass.test.frontend"));

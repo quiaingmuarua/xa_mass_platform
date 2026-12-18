@@ -219,7 +219,7 @@ class ScenarioCompositionIntegrationTest {
                         .containsEntry("models", chatReference ? List.of("qwen3-0.6b", "qwen3-1.7b") : List.of("preview-chat"))
                         .containsEntry("defaultModel", chatReference ? "qwen3-0.6b" : "preview-chat");
             }
-            String openapi = get(client, base, "/v3/api-docs").body();
+            String openapi = DocumentationDelivery.openApi(client, base, CALLER);
             assertThat(openapi).doesNotContain("/api/v1/sms/");
             assertThat(openapi.contains("/api/v1/messages/catalog")).isEqualTo(preview);
             assertThat(openapi.contains("/api/v1/batch-checks/catalog")).isEqualTo(preview);
