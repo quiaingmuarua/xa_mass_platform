@@ -4,7 +4,10 @@ export type Mode = "built-in" | "remote";
 export type ChannelDraft = {
   id: string;
   endpoint: string;
-  auth: "bearer" | "x-api-key";
+  auth: "bearer" | "x-api-key" | "none";
+  definitionId?: string;
+  definitionRevision?: number;
+  fixed?: boolean;
   pairs: string[][];
 };
 export type InstanceDraft = {
@@ -69,7 +72,7 @@ export function channelChoices(d: Draft, base?: Declaration) {
   for (const c of d.channels)
     choices.set(c.id, {
       models: c.pairs.map(([name]) => name),
-      key: c.endpoint.startsWith("https:")
+      key: c.definitionId ? c.auth !== "none" : c.endpoint.startsWith("https:")
     });
   return choices;
 }
@@ -102,6 +105,13 @@ export function validate(d: Draft, step: number, known: Existing[], add: boolean
   for (const c of d.channels) {
     if (!validId(c.id) || base?.channels.has(c.id))
       return "请填写未占用的渠道 ID，限 1–64 位字母、数字、下划线或短横线";
+    if (
+      c.definitionId &&
+      (!validId(c.definitionId) ||
+        !c.definitionRevision ||
+        (c.auth === "none" && !c.endpoint.startsWith("http:")))
+    )
+      return "免认证渠道只能使用本机回环地址，请核对引用和认证";
     if (!validEndpoint(c.endpoint))
       return "请填写 HTTPS 或 127.0.0.1 回环的 /v1/messages 地址，不能包含凭据或查询参数";
     if (
@@ -161,7 +171,10 @@ export function generate(d: Draft, known: Existing[], add: boolean) {
       c.id,
       {
         endpoint: c.endpoint,
-        authentication: c.endpoint.startsWith("https:") ? c.auth : undefined,
+        authentication:
+          c.definitionId || c.endpoint.startsWith("https:") ? c.auth : undefined,
+        definitionId: c.definitionId,
+        definitionRevision: c.definitionRevision,
         modelMapping: Object.fromEntries(c.pairs)
       }
     ])

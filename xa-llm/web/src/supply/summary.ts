@@ -23,7 +23,12 @@ export const validMapping = (mapping: Record<string, string>) => {
 const id = z.string().refine(validId);
 const model = z.string().refine(validModel);
 const auth = z.enum(["bearer", "x-api-key", "none"]);
+export const referenceFields = {
+  definitionId: id.nullish(),
+  definitionRevision: z.number().int().positive().nullish()
+};
 const channel = z.strictObject({
+  ...referenceFields,
   authentication: auth,
   modelMapping: z.record(model, model).refine(validMapping)
 });
@@ -41,7 +46,7 @@ const provider = z.strictObject({
 });
 export const summarySchema = z
   .strictObject({
-    schemaVersion: z.literal(1),
+    schemaVersion: z.union([z.literal(1), z.literal(2)]),
     hostKey: z
       .string()
       .regex(/^[^/\p{Cc}]{1,128}$/u)
@@ -54,6 +59,11 @@ export const summarySchema = z
   .refine((s) => {
     const entries = Object.values(s.providers);
     return (
+      Object.values(s.apiProviders).every(
+        (c) => (c.definitionId == null) === (c.definitionRevision == null)
+      ) &&
+      (s.schemaVersion === 2) ===
+        Object.values(s.apiProviders).some((c) => !!c.definitionId) &&
       entries.length > 0 &&
       entries.reduce((n, p) => n + p.maxParallel, 0) <= 15000 &&
       entries.every((p) => {
@@ -68,7 +78,9 @@ export const summarySchema = z
           c &&
           p.authentication == null &&
           p.models.every((m) => Object.hasOwn(c.modelMapping, m)) &&
-          (c.authentication !== "none" || !p.credentialConfigured)
+          (c.definitionId
+            ? p.credentialConfigured === (c.authentication !== "none")
+            : c.authentication !== "none" || !p.credentialConfigured)
         );
       })
     );
@@ -103,5 +115,7 @@ export async function readSummary(file: File): Promise<Declaration> {
   } catch {
     /* Never forward parser diagnostics or file contents. */
   }
-  throw new Error("请选择独立 Host 生成的版本 1 脱敏摘要。请勿导入原始配置或凭据。");
+  throw new Error(
+    "请选择独立 Host 生成的版本 1 或 2 脱敏摘要。请勿导入原始配置或凭据。"
+  );
 }

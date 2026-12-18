@@ -11,6 +11,8 @@ export interface ChatCatalog {
   memberCodingOnlyModels?: string[];
   aliases?: Record<string, string[]>;
   modelProviders?: Record<string, string>;
+  modelDisplayNames?: Record<string, string>;
+  providerDisplayNames?: Record<string, string>;
   models: string[];
   playgroundModels: string[];
   defaultModel: string;
@@ -158,6 +160,8 @@ export function chatApi(caller: TaskCaller, base: string): ChatSource {
         defaultModel,
         aliases,
         modelProviders,
+        modelDisplayNames,
+        providerDisplayNames,
         canCreateMembers,
         memberModels,
         memberCodingOnlyModels
@@ -178,6 +182,21 @@ export function chatApi(caller: TaskCaller, base: string): ChatSource {
                 typeof maker === "string" &&
                 /^[a-zA-Z0-9_-]{1,64}$/.test(maker)
             ))) ||
+        [modelDisplayNames, providerDisplayNames].some(
+          (values, i) =>
+            values !== undefined &&
+            (!values ||
+              typeof values !== "object" ||
+              Array.isArray(values) ||
+              !Object.entries(values).every(
+                ([key, v]) =>
+                  typeof v === "string" &&
+                  v.length <= 128 &&
+                  (i === 0
+                    ? models.includes(key)
+                    : Object.values(modelProviders ?? {}).includes(key))
+              ))
+        ) ||
         (aliases !== undefined &&
           (!aliases ||
             typeof aliases !== "object" ||
@@ -197,6 +216,8 @@ export function chatApi(caller: TaskCaller, base: string): ChatSource {
         defaultModel,
         aliases,
         modelProviders,
+        modelDisplayNames,
+        providerDisplayNames,
         ...(canCreateMembers === true
           ? {
               canCreateMembers: true,

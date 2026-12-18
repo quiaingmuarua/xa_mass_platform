@@ -52,6 +52,25 @@ class SupplyControllerTest {
         verifyNoInteractions(host);
     }
 
+    @Test void definitionsOnlyWithoutManagedHost(@org.junit.jupiter.api.io.TempDir java.nio.file.Path root) {
+        var dir = root.resolve("global");
+        for (int i = 0; i < 2; i++) {
+            try (var defs = new com.xa.mass.worker.javase.SupplyDefinitions(resources, dir)) {
+                var api = new SupplyController(Optional.empty(), resources, Optional.of(defs));
+                if (i == 0) {
+                    var input = request("""
+                        {"revision":0,"operation":"create","id":"maker","displayName":"Example"}
+                        """);
+                    assertThat(api.defineMaker(admin, input, response).getStatusCode().value()).isEqualTo(201);
+                }
+                assertThat(api.directory(admin, request(""), response).modelProviders()).containsOnlyKeys("maker");
+                assertThatThrownBy(() -> api.supply(admin, request(""), response)).hasMessageContaining("not_managed");
+                assertThatThrownBy(() -> api.directory(caller("operator", ACCESS, CHAT), request(""), response))
+                        .isInstanceOf(ServerException.class);
+            }
+        }
+    }
+
     @Test void rejectsInsecureOrAmbiguousInputBeforeAccessingCredentials() {
         var remote = request("");
         remote.setRemoteAddr("192.0.2.1");

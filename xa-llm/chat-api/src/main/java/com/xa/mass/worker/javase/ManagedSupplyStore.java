@@ -24,6 +24,7 @@ final class ManagedSupplyStore implements AutoCloseable {
     private static final Set<Path> OWNED = ConcurrentHashMap.newKeySet();
     private static final int MAX_BYTES = 16 * 1024 * 1024;
     private static final SecureRandom RANDOM = new SecureRandom();
+    private final String name;
     private final byte[] associated;
     private final Path dir, master, document, sentinel;
     private final boolean posix;
@@ -34,15 +35,25 @@ final class ManagedSupplyStore implements AutoCloseable {
     private byte[] key, fingerprint;
 
     ManagedSupplyStore(Path directory, String host, byte[] empty) throws IOException, GeneralSecurityException {
-        associated = ("xa-llm:supply:v1:" + host).getBytes(StandardCharsets.UTF_8);
+        this(directory, "supply", "xa-llm:supply:v1:" + host, empty);
+    }
+
+    static ManagedSupplyStore definitions(Path directory, byte[] empty) throws IOException, GeneralSecurityException {
+        return new ManagedSupplyStore(directory, "definitions", "xa-llm:definitions:v1", empty);
+    }
+
+    private ManagedSupplyStore(Path directory, String name, String context, byte[] empty)
+            throws IOException, GeneralSecurityException {
+        this.name = name;
+        associated = context.getBytes(StandardCharsets.UTF_8);
         if (!directory.isAbsolute()) throw new IOException();
         dir = directory.normalize();
         user = dir.getFileSystem().getUserPrincipalLookupService()
                 .lookupPrincipalByName(System.getProperty("user.name"));
         posix = dir.getFileSystem().supportedFileAttributeViews().contains("posix");
-        master = dir.resolve("supply.key");
-        document = dir.resolve("supply.enc");
-        sentinel = dir.resolve("supply.lock");
+        master = dir.resolve(name + ".key");
+        document = dir.resolve(name + ".enc");
+        sentinel = dir.resolve(name + ".lock");
         if (!OWNED.add(dir)) throw new IOException();
         try {
             if (Files.notExists(dir, NOFOLLOW_LINKS)) Files.createDirectory(dir, permissions(true));
@@ -150,7 +161,7 @@ final class ManagedSupplyStore implements AutoCloseable {
         if (encrypted.length > MAX_BYTES - 13) throw new IOException();
         byte[] bytes = ByteBuffer.allocate(encrypted.length + 13).put((byte) 1).put(nonce).put(encrypted).array();
         var next = digest(bytes);
-        var pending = Files.createTempFile(dir, "supply-", ".tmp", permissions(false));
+        var pending = Files.createTempFile(dir, name + "-", ".tmp", permissions(false));
         try {
             check(pending, false);
             forceWrite(pending, bytes);

@@ -111,6 +111,77 @@ class ManagedSupplyTest {
         }
     }
 
+    @Test void disjointAdoptionIsOneStoppedSnapshotAndCannotRetargetSecrets() throws Exception {
+        var r = ChatResources.declare("actual", List.of(new ChatResources.Declaration("actual", null, false,
+                List.of("alias"))), 32, 64, 60000);
+        var path = root.resolve("definitions");
+        var routes = mock(BuiltInWorkerHost.Routes.class);
+        when(routes.observe(anyString())).thenReturn(BuiltInWorkerHost.Observation.ABSENT);
+        try (var ignored = new ManagedSupplyStore(dir(), HOST, EMPTY.getBytes(java.nio.charset.StandardCharsets.UTF_8))) {}
+        try (var defs = new SupplyDefinitions(r, path); var host = open()) {
+            host.started(routes);
+            var model = SupplyDefinitions.Kind.MODEL;
+            var channel = SupplyDefinitions.Kind.CHANNEL;
+            for (String id : List.of("actual", "future", "pro"))
+                defs.change(model, Map.of("id", id, "revision", defs.read().revision(), "operation", "create"));
+            assertThatThrownBy(() -> defs.change(model, Map.of("id", "alias", "revision", 3L, "operation", "create")))
+                    .hasMessageContaining("alias_conflict");
+            var input = new java.util.HashMap<>(Map.<String,Object>of("displayName", "Gateway", "operation", "create",
+                    "id", "global", "addressMode", "fixed", "authentication", "bearer", "revision", 3L,
+                    "endpoint", "https://managed.example.test/v1/messages",
+                    "modelMapping", Map.of("actual", "v/name", "future", "v/future")));
+            defs.change(channel, input);
+            assertThatThrownBy(() -> defs.change(channel, input)).hasMessageContaining("revision_conflict");
+            for (long i = 0; i < 2; i++) host.apply(CREATE, null, Map.of("revision", i, "id", "p"+i,
+                    "apiProvider", "direct", "apiKey", SECRET+i, "maxParallel", 2L, "models", List.of("actual")));
+            host.apply(LINK, "direct", Map.of("definitionId", "global", "revision", 2L, "definitionRevision", 1L), defs);
+            input.put("operation", "update");
+            input.put("revision", 4L);
+            input.put("displayName", "New name");
+            assertThat(defs.change(channel, input).apiProviders().get("global").definitionRevision()).isOne();
+            input.put("revision", 5L);
+            input.put("endpoint", "https://different.example.test/v1/messages");
+            assertThatThrownBy(() -> defs.change(channel, input)).hasMessageContaining("fixed_target");
+            input.put("endpoint", "https://managed.example.test/v1/messages");
+            input.put("modelMapping", Map.of("pro", "new/pro"));
+            defs.change(channel, input);
+            var changes = new java.util.HashMap<>(Map.<String,Object>of("revision", 3L, "definitionId", "global",
+                    "currentDefinitionRevision", 1L, "definitionRevision", 2L));
+            for (var invalid : List.of(Map.of(), Map.of("p0", List.of("pro")), Map.of("missing", List.of("pro")),
+                    Map.of("p0", List.of("pro"), "p1", List.of("actual")))) {
+                changes.put("modelsByProvider", invalid);
+                assertThatThrownBy(() -> host.apply(ADOPT, "direct", changes, defs)).isInstanceOf(IllegalArgumentException.class);
+                assertThat(host.view().revision()).isEqualTo(3);
+                assertThat(host.view().providers().get("p0").models()).containsExactly("actual");
+            }
+            changes.put("modelsByProvider", Map.of("p0", List.of("pro"), "p1", List.of("pro")));
+            for (var busy : List.of(new BuiltInWorkerHost.Observation(0, 0, true),
+                    new BuiltInWorkerHost.Observation(0, 1, false), new BuiltInWorkerHost.Observation(1, 0, false))) {
+                when(routes.observe(anyString())).thenReturn(busy);
+                assertThatThrownBy(() -> host.apply(ADOPT, "direct", changes, defs)).hasMessageContaining("busy");
+            }
+            when(routes.observe(anyString())).thenReturn(BuiltInWorkerHost.Observation.ABSENT);
+            host.apply(ADOPT, "direct", changes, defs);
+            assertThat(host.view().revision()).isEqualTo(4);
+            assertThatThrownBy(() -> host.apply(ADOPT, "direct", changes, defs)).hasMessageContaining("revision_conflict");
+            verify(routes, never()).install(any(), any());
+        }
+        try (var defs = new SupplyDefinitions(r, path); var host = open()) {
+            host.started(routes);
+            assertThat(defs.read().apiProviders().get("global").definitionRevision()).isEqualTo(2);
+            assertThat(host.view().apiProviders().get("direct").definitionRevision()).isEqualTo(2);
+            assertThat(host.view().providers().values()).hasSize(2).allSatisfy(p -> {
+                assertThat(p.models()).containsExactly("pro");
+                assertThat(p.maxParallel()).isEqualTo(2);
+                assertThat(p.enabled()).isFalse();
+            });
+            Files.delete(path.resolve("definitions.key"));
+            assertThatThrownBy(defs::read).hasMessageContaining("definitions_unavailable");
+            assertThat(defs.presentation().actualModels()).containsKey("pro");
+            assertThat(host.view().available()).isTrue();
+        }
+    }
+
     @Test void onlyCheckedPublicDestinationsAndNoRedirectsOrProxy() throws Exception {
         var publicIp = InetAddress.getByName("93.184.216.34");
         for (String ip : List.of("127.0.0.1", "10.0.0.1", "169.254.169.254", "100.64.0.1", "0.0.0.0", "192.168.0.1",

@@ -30,7 +30,11 @@ export interface Supply {
   samples: number;
 }
 export const coordinate = (host: string, id: string) => JSON.stringify([host, id]);
-export function inventory(data: Observation, sources: Declaration[] = []) {
+export function inventory(
+  data: Observation,
+  sources: Declaration[] = [],
+  actualModels: string[] = []
+) {
   const observed = providerSupply(data);
   const channels = new Map<string, Group>(),
     hosts = new Map<string, Group>(),
@@ -76,6 +80,7 @@ export function inventory(data: Observation, sources: Declaration[] = []) {
       });
     return models.get(id)!;
   }
+  for (const id of actualModels) supply(id);
   for (const m of data.config?.models ?? []) supply(m.modelId).catalog = m;
   const rows = new Map(observed.providers.map((p) => [p.key, p]));
   for (const [host, snapshot] of byHost) {

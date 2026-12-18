@@ -131,3 +131,26 @@ describe("managed built-in supply", () => {
     expect(JSON.stringify(opts.headers)).not.toContain("synthetic-only");
   });
 });
+
+it("separates global edits, adopted local mappings and reset", () => {
+  const d = createDemo(),
+    original = d.data.value.directory.apiProviders.direct;
+  const updated = {
+    ...original,
+    modelMapping: { "deepseek-flash": "revised", "deepseek-pro": "p2" }
+  };
+  d.define("apiProviders", "direct", updated, d.data.value.directory.revision);
+  expect(d.managed().apiProviders.direct.modelMapping).toEqual(original.modelMapping);
+  for (const id of ["direct-01", "direct-02"])
+    d.modify({ action: "disable", id }, { revision: d.managed().revision });
+  d.useDefinition("runtime-main", "direct", "direct", "", {
+    "direct-01": ["deepseek-pro"]
+  });
+  expect(d.managed().providers["direct-01"]).toMatchObject({
+    enabled: false,
+    models: ["deepseek-pro"]
+  });
+  expect(d.managed().apiProviders.direct.definitionRevision).toBe(2);
+  d.reset();
+  expect(d.managed().apiProviders.direct.modelMapping).toEqual(original.modelMapping);
+});

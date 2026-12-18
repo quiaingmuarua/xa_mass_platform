@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Close, Plus } from "@element-plus/icons-vue";
-defineProps<{ catalog?: string[] }>();
+defineProps<{ catalog?: string[]; definitions?: boolean }>();
 const rows = defineModel<string[][]>({ required: true });
 const emit = defineEmits<{ changed: [] }>();
 </script>
@@ -32,7 +32,13 @@ const emit = defineEmits<{ changed: [] }>();
       <Close />
     </button>
     <small v-if="catalog && pair[0]">{{
-      catalog.includes(pair[0]) ? "已上架" : "未上架 · 可提前供给"
+      catalog.includes(pair[0])
+        ? definitions
+          ? "已登记"
+          : "已上架"
+        : definitions
+          ? "尚未登记"
+          : "未上架 · 可提前供给"
     }}</small>
     <button
       v-if="catalog && pair[0]"

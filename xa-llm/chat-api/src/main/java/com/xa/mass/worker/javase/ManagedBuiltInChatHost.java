@@ -27,7 +27,11 @@ public final class ManagedBuiltInChatHost implements BuiltInWorkerHost, AutoClos
     private volatile Snapshot saved;
     private volatile boolean available;
 
-    public record Channel(String endpoint, String authentication, Map<String, String> modelMapping) {
+    public record Channel(String endpoint, String authentication, Map<String, String> modelMapping,
+                          @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+                          String definitionId,
+                          @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+                          Long definitionRevision) {
         @Override public String toString() { return "Channel[redacted]"; }
     }
     public record Instance(String apiProvider, String usageType, List<String> models, int maxParallel,
@@ -94,7 +98,7 @@ public final class ManagedBuiltInChatHost implements BuiltInWorkerHost, AutoClos
 
     private static Map<String, Channel> channels(Map<String, ApiProviderConfig> channels) {
         var result = new TreeMap<String, Channel>();
-        channels.forEach((id, c) -> result.put(id, new Channel(c.endpoint.toASCIIString(), c.authentication, c.modelMapping)));
+        channels.forEach((id, c) -> result.put(id, new Channel(c.endpoint.toASCIIString(), c.authentication, c.modelMapping, c.definitionId, c.definitionRevision)));
         return result;
     }
 
@@ -206,12 +210,16 @@ public final class ManagedBuiltInChatHost implements BuiltInWorkerHost, AutoClos
                 Optional.of(SupplySummary.capture(host, "built-in", current.channels, providers));
     }
 
-    public enum Operation { CHANNEL, CREATE, CONFIGURE, ENABLE, DISABLE, VERIFY }
+    public enum Operation { REFERENCE, LINK, ADOPT, CHANNEL, CREATE, CONFIGURE, ENABLE, DISABLE, VERIFY }
 
     public static Map<String, Object> parse(String json) { return object(json); }
 
     // A conflicting management request never waits for a disk operation or another Host installation.
     public Object apply(Operation op, String id, Map<String, Object> input) {
+        return apply(op, id, input, null);
+    }
+
+    public Object apply(Operation op, String id, Map<String, Object> input, SupplyDefinitions definitions) {
         if (!writing.compareAndSet(false, true)) throw new Failure(409, "management_busy");
         String model;
         ProviderConfig verifyingProvider;
@@ -220,8 +228,13 @@ public final class ManagedBuiltInChatHost implements BuiltInWorkerHost, AutoClos
             if (routes == null) throw new Failure(503, "host_unavailable");
             if (!(input.get("revision") instanceof Long revision)) throw invalid("revision");
             if (revision != saved.revision) throw new Failure(409, "revision_conflict");
-            if (op == Operation.CHANNEL || op == Operation.CREATE) id = text(input.get("id"));
+            if (op == Operation.CHANNEL || op == Operation.CREATE || op == Operation.REFERENCE) id = text(input.get("id"));
             if (!ApiProviderConfig.validId(id)) throw invalid("id");
+            if (op == Operation.REFERENCE || op == Operation.LINK || op == Operation.ADOPT) {
+                if (definitions == null) throw new Failure(404, "definitions_disabled");
+                reference(op, id, input, definitions);
+                return view();
+            }
             if (op == Operation.CHANNEL) {
                 fields(input, "revision", "id", "endpoint", "authentication", "modelMapping");
                 if (saved.channels.containsKey(id)) throw new Failure(409, "duplicate");
@@ -255,6 +268,60 @@ public final class ManagedBuiltInChatHost implements BuiltInWorkerHost, AutoClos
         } finally { writing.set(false); }
         try { return verify(verifyingProvider, model, ManagedOrigin.client()); }
         finally { verifying.remove(id); }
+    }
+
+    // Under the existing Host writer. Replacement changes only the selected channel and its model subsets.
+    private void reference(Operation op, String id, Map<String, Object> input, SupplyDefinitions definitions) {
+        var previous = saved.channels.get(id);
+        var specs = new LinkedHashMap<>(saved.specs);
+        switch (op) {
+            case REFERENCE -> {
+                fields(input, "id", "revision", "definitionId", "definitionRevision");
+                if (previous != null) throw new Failure(409, "duplicate");
+            }
+            case LINK -> fields(input, "revision", "definitionId", "definitionRevision");
+            case ADOPT -> fields(input, "revision", "definitionId", "definitionRevision",
+                    "currentDefinitionRevision", "modelsByProvider");
+            default -> throw invalid("operation");
+        }
+        var target = definitions.fixed(id, input);
+        if (op == Operation.REFERENCE) {
+            try { ManagedOrigin.resolve(Dns.SYSTEM, target.endpoint.getHost()); }
+            catch (UnknownHostException denied) { throw new Failure(400, "address"); }
+        } else {
+            if (previous == null) throw new Failure(404, "unknown_channel");
+            if (!previous.endpoint.toASCIIString().equals(target.endpoint.toASCIIString())
+                    || !previous.authentication.equals(target.authentication)) throw new Failure(409, "fixed_target");
+            if (op == Operation.LINK) {
+                if (previous.definitionId != null || !previous.modelMapping.equals(target.modelMapping))
+                    throw new Failure(409, "incompatible_channel");
+            } else {
+                if (!target.definitionId.equals(previous.definitionId)
+                        || !previous.definitionRevision.equals(input.get("currentDefinitionRevision"))
+                        || previous.definitionRevision >= target.definitionRevision)
+                    throw new Failure(409, "revision_conflict");
+                for (var entry : specs.entrySet()) {
+                    if (!id.equals(entry.getValue().get("apiProvider"))) continue;
+                    var provider = entry.getKey();
+                    var route = observe(provider);
+                    if (saved.enabled(provider) || route.accepting() != 0 || route.active() != 0
+                            || route.draining() || verifying.contains(provider)) throw new Failure(409, "busy");
+                }
+                if (!(input.getOrDefault("modelsByProvider", Map.of()) instanceof Map<?, ?> changes))
+                    throw invalid("modelsByProvider");
+                changes.forEach((key, value) -> {
+                    String provider = text(key);
+                    var before = saved.specs.get(provider);
+                    if (before == null || !id.equals(before.get("apiProvider"))) throw invalid("provider");
+                    var updated = new LinkedHashMap<>(before);
+                    updated.put("models", models(value));
+                    specs.put(provider, Map.copyOf(updated));
+                });
+            }
+        }
+        var channels = new LinkedHashMap<>(saved.channels);
+        channels.put(id, target);
+        save(snapshot(saved.revision + 1, channels, specs), null);
     }
 
     private void change(Operation op, String id, Map<String, Object> input, Map<String, Object> prior, Observation route) {

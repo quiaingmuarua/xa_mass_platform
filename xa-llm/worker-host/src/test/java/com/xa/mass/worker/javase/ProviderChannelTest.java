@@ -36,6 +36,27 @@ class ProviderChannelTest {
         return Map.of("headers", Map.of("x-api-key", "consumer-secret"), "messagesBody", body);
     }
 
+    @Test void linkedLocalAuthenticationIsCheckedForEveryInstance() throws Exception {
+        var old = CONFIG.replace("https://private.example/tenant", "http://127.0.0.1:8080")
+                .replace(",\"apiKeyFile\":\"two.key\"", "");
+        var legacy = read(old).supply();
+        assertEquals(1, legacy.schemaVersion());
+        assertTrue(legacy.providers().get("one").credentialConfigured());
+        assertFalse(legacy.providers().get("two").credentialConfigured());
+        String linked = old.replace("\"shared\":{", "\"shared\":{\"definitionId\":\"gateway\",\"definitionRevision\":3,");
+        assertThrows(IllegalArgumentException.class, () -> read(linked));
+        var none = linked.replace("x-api-key","none");
+        assertThrows(IllegalArgumentException.class, () -> read(none));
+        var valid = none.replace("\"apiKeyFile\":\"one.key\",", "");
+        var summary = read(valid).supply();
+        assertEquals(2, summary.schemaVersion());
+        assertEquals("none", summary.apiProviders().get("shared").authentication());
+        assertEquals(3L, summary.apiProviders().get("shared").definitionRevision());
+        assertThrows(IllegalArgumentException.class, () -> read(valid.replace("http://127.0.0.1:8080", "https://example.com")));
+        assertThrows(IllegalArgumentException.class, () -> read(valid.replace("\"definitionRevision\":3,", "")));
+        assertThrows(IllegalArgumentException.class, () -> read(valid.replace("none", "bearer")));
+    }
+
     @Test void sameChannelKeepsInstanceCredentialsAndModelSubsetsSeparate() throws Exception {
         var config = read(CONFIG);
         assertEquals(List.of("test/one/1", "test/one/2", "test/two/1", "test/old/1"),

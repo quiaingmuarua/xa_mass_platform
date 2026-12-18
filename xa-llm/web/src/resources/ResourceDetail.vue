@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { capacity, origin } from "../supply/summary";
+import type { Directory, Reference } from "../supply/definitions";
 import { demoKey } from "../preview/key";
 import { states, type Management, type EditSupply } from "../supply/managed";
 import { computed, inject } from "vue";
@@ -18,6 +19,7 @@ import {
 import WorkerState from "../shared/WorkerState.vue";
 import CopyValue from "./CopyValue.vue";
 const props = defineProps<{
+  directory?: Directory;
   selected: ProviderView | Group | Supply;
   tab: Tab;
   inventory: Inventory;
@@ -28,6 +30,7 @@ const props = defineProps<{
 }>();
 const demo = inject(demoKey, null);
 defineEmits<{
+  reference: [Reference];
   manage: [EditSupply];
   edit: [Edit];
   configure: [string, string?];
@@ -112,6 +115,42 @@ const supported = computed(() => p.value?.models ?? group.value?.models);
         <h2>{{ selected.id }}</h2>
         <CopyValue label="资源链接" :value="link" />
       </div>
+      <div v-if="directory && group" class="detail-actions">
+        <template v-if="tab === 'channels' && group.declaration">
+          <router-link
+            v-if="group.declaration.definitionId"
+            :to="
+              resourceLink('api-providers', undefined, group.declaration.definitionId)
+            "
+            >{{ group.declaration.definitionId }} · 已采用 v{{
+              group.declaration.definitionRevision
+            }}
+            / 当前
+            {{
+              directory.apiProviders[group.declaration.definitionId]
+                ?.definitionRevision ?? "未知"
+            }}</router-link
+          >
+          <button
+            class="llm-button"
+            @click="$emit('reference', { host: group.host, local: group.id })"
+          >
+            {{ group.declaration.definitionId ? "查看差异与采用" : "关联全局渠道" }}
+          </button>
+        </template>
+        <button
+          v-if="tab === 'hosts' && (local || snapshot?.demo)"
+          class="llm-button"
+          @click="$emit('reference', { host: group.host })"
+        >
+          引用全局渠道
+        </button>
+      </div>
+      <router-link
+        v-if="directory && supply && Object.hasOwn(directory.actualModels, supply.id)"
+        :to="resourceLink('actual-models', undefined, supply.id)"
+        >查看实际模型定义</router-link
+      >
       <section v-if="local && live && p" class="management">
         <h3>在线管理 · {{ states[live.state] }}</h3>
         <dl class="detail-facts">

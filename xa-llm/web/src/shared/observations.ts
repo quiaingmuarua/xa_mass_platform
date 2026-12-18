@@ -42,6 +42,10 @@ export const configurationSchema = z
       .array(
         z.strictObject({
           modelId: name,
+          configuredModelProvider: z
+            .string()
+            .regex(/^[a-zA-Z0-9_-]{1,64}$/)
+            .optional(),
           modelProvider: z
             .string()
             .regex(/^[a-zA-Z0-9_-]{1,64}$/)

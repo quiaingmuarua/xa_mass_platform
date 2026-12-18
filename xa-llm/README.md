@@ -244,6 +244,37 @@ Use the model's scheduling view for candidate coverage and the Playground
 Message ID for the exact Usage entry. Later changes to mappings leave historical
 execution evidence intact.
 
+### Global definitions
+
+The optional [definitions directory](deployment/README.md#global-definitions)
+holds model makers, actual model IDs and API channel rules. Administrators
+can maintain it before connecting a Host. Publication, aliases, access lists
+and coding restrictions remain startup settings. The catalog exposes names
+only for authorized models. A registered model supplies the effective maker,
+including an explicitly unknown one. Unregistered models retain the startup
+value. The administrator's configuration view flags differences.
+
+The following operations under `/api/v1/llm/supply` require the same
+administrator and HTTPS checks as managed instances. They can run with zero
+Workers. The first four need only the definitions directory.
+
+| Operation | Effect |
+| --- | --- |
+| GET `/definitions` | Read the administrator snapshot and directory revision. |
+| POST `/definitions/model-providers` | Register a maker or edit its display name. |
+| POST `/definitions/models` | Register or edit the display name and optional maker of an actual model. |
+| POST `/definitions/channels` | Create a channel or edit its name and complete mapping. |
+| POST `/channels/reference` | Install the selected fixed definition under a local channel name. |
+| POST `/channels/{id}/link` | Associate a matching managed channel without reinstalling its instances. |
+| POST `/channels/{id}/adopt` | Replace the mapping and explicitly selected instance model sets while stopped. |
+
+Definition edits send `operation` (`create` or `update`), stable `id`,
+the directory `revision` and complete editable fields. Channel operations
+send the Host revision, `definitionId` and target `definitionRevision`.
+Adoption adds `currentDefinitionRevision` and optional `modelsByProvider`.
+Only mapping changes advance the execution version. Use the [API reference](../server_jvm/README.md#api-reference-and-response-contract)
+for the individual bodies. A conflict requires a fresh read and confirmation.
+
 ### Managed instance operations
 
 With [managed supply](deployment/README.md#managed-supply) enabled, the same
@@ -257,7 +288,7 @@ drain and verification state independently of Worker sampling.
 | Relative path | Local effect |
 | --- | --- |
 | `GET /supply` | Read the managed Host and revision. Disabled management returns 404. |
-| `POST /supply/channels` | Add an immutable channel with explicit mappings. |
+| `POST /supply/channels` | Add a standalone local channel with explicit mappings. |
 | `POST /supply/instances` | Save a disabled instance with one write-only upstream key. |
 | `POST /supply/instances/{id}/verify` | Make one optional, potentially billable check while stopped. Read the result even on HTTP 200. |
 | `POST /supply/instances/{id}/enable` | Save enabled intent and install routes, or retry a failed installation. |
@@ -357,8 +388,8 @@ subsequent history, even when the next request selects a different model.
 
 [Channel configuration](deployment/README.md#api-channels-and-resource-instances)
 separates a Host's reusable API endpoint, authentication mode and model spelling
-from each instance's key, model subset and parallelism. The model maker comes
-from the catalog. All three can differ. The execution identity remains
+from each instance's key, model subset and parallelism. The effective model maker comes
+from actual model registration or the legacy catalog. All three can differ. The execution identity remains
 `(hostKey, providerId)`, even when two accounts use the same channel.
 
 The Gateway publishes and authorizes catalog entries independently of supply.

@@ -85,12 +85,12 @@ export function createChatSession(source?: ChatSource) {
     selected.value = conversation.id;
   }
   create();
-  async function load(retry = false) {
+  async function load(retry = false, preserveView = false) {
     if (!source || disposed || probe || (!retry && availability.value !== "loading"))
       return;
     probe = new AbortController();
     const timeout = setTimeout(() => probe?.abort(), 5000);
-    availability.value = "loading";
+    if (!preserveView) availability.value = "loading";
     try {
       const config = await source.catalog(probe.signal);
       if (!disposed) {

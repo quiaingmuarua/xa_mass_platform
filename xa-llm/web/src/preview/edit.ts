@@ -48,6 +48,10 @@ export function changeChannel(
     !blocked.length,
     "以下实例仍在使用该渠道或映射，请先调整实例 " + blocked.map((p) => p.id).join("、")
   );
+  check(
+    remove || !prior?.definitionId,
+    "此渠道已关联定义，请在全局定义中修改映射并采用。"
+  );
   const channels = data.channels.filter((x) => x !== prior);
   if (!remove) channels.push(c);
   return { ...data, channels };
@@ -84,11 +88,13 @@ export function changeInstance(
     Number.isInteger(p.count) && p.count > 0 && p.count + occupied <= 15000,
     "并发预算必须为正整数，每台 Host 合计最多 15000"
   );
-  check(
-    p.credential &&
-      !data.instances.some((x) => x !== prior && x.credential === p.credential),
-    "请选择一份独立的模拟凭据"
-  );
+  if (route?.anonymous) p = { ...p, credential: "" };
+  else
+    check(
+      p.credential &&
+        !data.instances.some((x) => x !== prior && x.credential === p.credential),
+      "请选择一份独立的模拟凭据"
+    );
   return {
     ...data,
     instances: prior

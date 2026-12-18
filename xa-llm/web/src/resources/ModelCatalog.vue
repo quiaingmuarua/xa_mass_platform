@@ -140,7 +140,11 @@ function tone(name: string | undefined) {
             <span v-if="m.maker">{{ m.maker.slice(0, 1).toUpperCase() }}</span
             ><Grid v-else />
           </div>
-          <span class="maker">{{ m.maker ?? "厂商未知" }}</span>
+          <span class="maker">{{
+            (m.maker && catalog.providerDisplayNames?.[m.maker]) ??
+            m.maker ??
+            "厂商未知"
+          }}</span>
           <span v-if="m.id === catalog.defaultModel" class="llm-badge primary"
             >默认</span
           >
@@ -151,6 +155,9 @@ function tone(name: string | undefined) {
           }}</router-link
           ><CopyValue label="模型 ID" :value="m.id" />
         </div>
+        <small v-if="catalog.modelDisplayNames?.[m.id]">{{
+          catalog.modelDisplayNames[m.id]
+        }}</small>
         <div class="aliases">
           <span v-for="alias in m.aliases" :key="alias"
             >别名 <code>{{ alias }}</code

@@ -1,7 +1,13 @@
 import { z } from "zod";
 import { callerHeaders } from "@/task-caller";
 import { captureTaskCaller, expireLogin } from "../identity";
-import { validId, validMapping, validModel, type Declaration } from "./summary";
+import {
+  referenceFields,
+  validId,
+  validMapping,
+  validModel,
+  type Declaration
+} from "./summary";
 const id = z.string().refine(validId);
 const instance = z.strictObject({
   apiProvider: id,
@@ -24,6 +30,7 @@ export const managementSchema = z
     apiProviders: z.record(
       id,
       z.strictObject({
+        ...referenceFields,
         endpoint: z.string().startsWith("https://"),
         authentication: z.enum(["bearer", "x-api-key"]),
         modelMapping: z.record(z.string(), z.string()).refine(validMapping)
@@ -73,7 +80,7 @@ export type EditSupply = {
 };
 export function declared(v: Management): Declaration {
   return {
-    schemaVersion: 1,
+    schemaVersion: Object.values(v.apiProviders).some((c) => c.definitionId) ? 2 : 1,
     hostKey: v.hostKey,
     capturedAt: v.capturedAt,
     deployment: "built-in",
@@ -81,7 +88,12 @@ export function declared(v: Management): Declaration {
     apiProviders: Object.fromEntries(
       Object.entries(v.apiProviders).map(([id, c]) => [
         id,
-        { authentication: c.authentication, modelMapping: c.modelMapping }
+        {
+          authentication: c.authentication,
+          modelMapping: c.modelMapping,
+          definitionId: c.definitionId,
+          definitionRevision: c.definitionRevision
+        }
       ])
     ),
     providers: Object.fromEntries(
@@ -99,6 +111,15 @@ export function declared(v: Management): Declaration {
   };
 }
 const errors: Record<string, string> = {
+  definitions_disabled: "尚未启用全局定义。",
+  definitions_unavailable:
+    "定义目录不可用，请恢复匹配的密钥和加密文件。已安装供给不受影响。",
+  incompatible_channel: "当前映射不同或已有引用，无法直接关联。",
+  fixed_target: "请核对固定地址与认证方式。更换目标需要新建定义。",
+  alias_conflict: "该 ID 已用于客户端别名。",
+  invalid_definition: "请检查名称、认证方式及模型引用。",
+  host_address: "此渠道由 Host 提供地址，请使用文件部署。",
+  request_too_large: "本次修改超过 128 KiB，请缩小变更范围。",
   busy: "当前实例正在执行、排空或验证。原配置未变，可稍后再试。",
   revision_conflict: "配置已由其他操作更新，请关闭后刷新并重新确认。",
   management_busy: "其他管理操作尚未完成，请刷新状态后再试。",
@@ -130,24 +151,43 @@ export function online(base: string, signal: AbortSignal) {
         : edit.action === "create"
           ? "/instances"
           : "/instances/" + encodeURIComponent(edit.id!) + "/" + edit.action;
-    const response = await fetch(base + "/supply" + suffix, {
-      method: edit ? "POST" : "GET",
-      signal: AbortSignal.any([signal, AbortSignal.timeout(35000)]),
-      headers: {
-        ...callerHeaders(caller),
-        ...(edit ? { "Content-Type": "application/json" } : {})
-      },
-      redirect: "error",
-      cache: "no-store",
-      body: edit ? JSON.stringify(body) : undefined
-    });
-    if (signal.aborted) throw new SupplyFailure("expired");
-    if (response.status === 401) expireLogin(caller.accessKey);
-    if (response.status === 404 && !edit) return;
-    const json = await response.json();
-    if (!response.ok) throw new SupplyFailure(json?.code);
+    const json = await supplyRequest(
+      base,
+      signal,
+      suffix,
+      edit ? (body ?? {}) : undefined,
+      caller
+    );
+    if (json === undefined) return;
     return edit?.action === "verify"
       ? verification.parse(json)
       : managementSchema.parse(json);
   };
+}
+
+export async function supplyRequest(
+  base: string,
+  signal: AbortSignal,
+  suffix: string,
+  body?: Record<string, unknown>,
+  caller = captureTaskCaller()
+): Promise<unknown> {
+  const response = await fetch(base + "/supply" + suffix, {
+    method: body ? "POST" : "GET",
+    signal: AbortSignal.any([signal, AbortSignal.timeout(35000)]),
+    headers: {
+      ...callerHeaders(caller),
+      ...(body ? { "Content-Type": "application/json" } : {})
+    },
+    redirect: "error",
+    cache: "no-store",
+    body: body ? JSON.stringify(body) : undefined
+  });
+  if (signal.aborted) throw new SupplyFailure("expired");
+  if (response.status === 401) expireLogin(caller.accessKey);
+  if (response.status === 404 && !body) return;
+  const json = await response.json();
+  if (!response.ok) throw new SupplyFailure(json?.code);
+  if (signal.aborted) throw new SupplyFailure("expired");
+  return json;
 }

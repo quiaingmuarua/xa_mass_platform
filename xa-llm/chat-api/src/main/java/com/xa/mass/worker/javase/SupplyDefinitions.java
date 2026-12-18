@@ -1,0 +1,186 @@
+package com.xa.mass.worker.javase;
+
+import static com.xa.mass.worker.javase.ProviderConfig.*;
+
+import com.google.gson.Gson;
+import com.xa.mass.shortsse.ChatResources;
+import com.xa.mass.worker.javase.ManagedBuiltInChatHost.Failure;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.util.*;
+import java.util.stream.Collectors;
+
+/** Deployment definitions. No Worker, installed route or secret belongs to this directory. */
+public final class SupplyDefinitions implements AutoCloseable {
+    public enum Kind { MAKER, MODEL, CHANNEL }
+    public record Maker(String displayName) {}
+    public record ActualModel(String displayName, String modelProvider) {}
+    public record ApiProvider(String displayName, String addressMode, String endpoint, String authentication,
+                              Map<String, String> modelMapping, long definitionRevision) {
+        public ApiProvider { modelMapping = Map.copyOf(modelMapping); }
+        @Override public String toString() { return "ApiProvider[redacted]"; }
+    }
+    public record Directory(int schemaVersion, long revision, Map<String, Maker> modelProviders,
+                            Map<String, ActualModel> actualModels, Map<String, ApiProvider> apiProviders) {
+        public Directory {
+            modelProviders = Map.copyOf(modelProviders);
+            actualModels = Map.copyOf(actualModels);
+            apiProviders = Map.copyOf(apiProviders);
+        }
+        public String provider(ChatResources.Model model) {
+            var registered = actualModels.get(model.modelId());
+            return registered == null ? model.modelProvider() : registered.modelProvider();
+        }
+        @Override public String toString() { return "Directory[revision=" + revision + "]"; }
+    }
+
+    private static final Gson JSON = new Gson();
+    private final Set<String> aliases;
+    private final ManagedSupplyStore store;
+    private volatile Directory saved = new Directory(1, 0, Map.of(), Map.of(), Map.of());
+    private boolean healthy;
+
+    public SupplyDefinitions(ChatResources resources, Path directory) {
+        aliases = resources.models().stream().flatMap(model -> model.aliases().stream()).collect(Collectors.toSet());
+        ManagedSupplyStore opened = null;
+        try {
+            opened = ManagedSupplyStore.definitions(directory, encode(saved));
+            var loaded = JSON.fromJson(new String(opened.load(), StandardCharsets.UTF_8), Directory.class);
+            validate(loaded);
+            saved = loaded;
+            healthy = true;
+        } catch (Exception failure) {
+            if (opened != null) opened.close();
+            opened = null;
+            unavailable();
+        }
+        store = opened;
+    }
+
+    private static byte[] encode(Directory directory) {
+        return JSON.toJson(directory).getBytes(StandardCharsets.UTF_8);
+    }
+
+    private static String label(Object raw) {
+        var value = text(raw);
+        if (value.length() > 128) throw invalid("displayName");
+        return value;
+    }
+
+    private static void validate(Directory directory) {
+        if (directory.schemaVersion != 1 || directory.revision < 0) throw invalid("document");
+        directory.modelProviders.forEach((id, maker) -> {
+            if (!ApiProviderConfig.validId(id)) throw invalid("modelProvider");
+            label(maker.displayName);
+        });
+        directory.actualModels.forEach((id, model) -> {
+            if (!MessagesModelToken.validName(id) ||
+                    model.modelProvider != null && !directory.modelProviders.containsKey(model.modelProvider))
+                throw invalid("actualModel");
+            if (model.displayName != null) label(model.displayName);
+        });
+        directory.apiProviders.forEach((id, channel) -> {
+            if (!ApiProviderConfig.validId(id) || channel.definitionRevision < 1 ||
+                    !directory.actualModels.keySet().containsAll(channel.modelMapping.keySet()))
+                throw invalid("apiProvider");
+            label(channel.displayName);
+            ApiProviderConfig.mapping(Map.of("modelMapping", channel.modelMapping));
+            if ("fixed".equals(channel.addressMode)) {
+                ManagedOrigin.validate(ApiProviderConfig.endpoint(Map.of("endpoint", channel.endpoint)));
+            } else if (!"host".equals(channel.addressMode) || channel.endpoint != null) {
+                throw invalid("addressMode");
+            }
+            if (!Set.of("bearer", "x-api-key").contains(channel.authentication)
+                    && !("host".equals(channel.addressMode) && "none".equals(channel.authentication)))
+                throw invalid("authentication");
+        });
+    }
+
+    private void unavailable() {
+        healthy = false;
+        System.getLogger(SupplyDefinitions.class.getName()).log(System.Logger.Level.WARNING,
+                "XA LLM definitions unavailable. Check protected storage and restore the matching files.");
+    }
+
+    /** Catalog presentation only. Never consult storage on the inference path. */
+    public Directory presentation() { return saved; }
+
+    public synchronized Directory read() {
+        if (healthy) try {
+            store.verify();
+            return saved;
+        } catch (Exception failure) { unavailable(); }
+        throw new Failure(503, "definitions_unavailable");
+    }
+
+    ApiProviderConfig fixed(String localId, Map<String, Object> input) {
+        var id = text(input.get("definitionId"));
+        var c = read().apiProviders.get(id);
+        if (c == null) throw new Failure(404, "unknown_definition");
+        if (!Long.valueOf(c.definitionRevision).equals(input.get("definitionRevision")))
+            throw new Failure(409, "revision_conflict");
+        if (!"fixed".equals(c.addressMode)) throw new Failure(400, "host_address");
+        return new ApiProviderConfig(localId, java.net.URI.create(c.endpoint), c.authentication,
+                c.modelMapping, id, c.definitionRevision);
+    }
+
+    public synchronized Directory change(Kind kind, Map<String, Object> input) {
+        var current = read();
+        if (!(input.get("revision") instanceof Long version)) throw invalid("revision");
+        if (current.revision != version) throw new Failure(409, "revision_conflict");
+        var id = text(input.get("id"));
+        var exists = switch (kind) {
+            case MAKER -> current.modelProviders.containsKey(id);
+            case MODEL -> current.actualModels.containsKey(id);
+            case CHANNEL -> current.apiProviders.containsKey(id);
+        };
+        switch (text(input.get("operation"))) {
+            case "create" -> { if (exists) throw new Failure(409, "duplicate"); }
+            case "update" -> { if (!exists) throw new Failure(404, "unknown_definition"); }
+            default -> throw invalid("operation");
+        }
+        var makers = new HashMap<>(current.modelProviders);
+        var models = new HashMap<>(current.actualModels);
+        var channels = new HashMap<>(current.apiProviders);
+        switch (kind) {
+            case MAKER -> {
+                fields(input, "revision", "operation", "id", "displayName");
+                makers.put(id, new Maker(label(input.get("displayName"))));
+            }
+            case MODEL -> {
+                fields(input, "revision", "operation", "id", "displayName", "modelProvider");
+                if (!exists && aliases.contains(id)) throw new Failure(409, "alias_conflict");
+                models.put(id, new ActualModel(input.containsKey("displayName") ? label(input.get("displayName")) : null,
+                        input.containsKey("modelProvider") ? text(input.get("modelProvider")) : null));
+            }
+            case CHANNEL -> {
+                fields(input, "revision", "operation", "id", "displayName", "addressMode",
+                        "endpoint", "authentication", "modelMapping");
+                var mode = text(input.get("addressMode"));
+                var auth = text(input.get("authentication"));
+                String endpoint = input.containsKey("endpoint") ? text(input.get("endpoint")) : null;
+                if (mode.equals("fixed") && endpoint == null) throw invalid("endpoint");
+                var mapping = ApiProviderConfig.mapping(input);
+                var old = channels.get(id);
+                if (old != null && (!Objects.equals(old.endpoint, endpoint) || !old.addressMode.equals(mode)
+                        || !old.authentication.equals(auth))) throw new Failure(409, "fixed_target");
+                long revision = old == null ? 1 : old.definitionRevision + (old.modelMapping.equals(mapping) ? 0 : 1);
+                channels.put(id, new ApiProvider(label(input.get("displayName")), mode, endpoint, auth, mapping, revision));
+            }
+        }
+        var next = new Directory(1, current.revision + 1, makers, models, channels);
+        validate(next);
+        try { store.write(encode(next)); }
+        catch (Exception error) {
+            read();
+            throw new Failure(503, "save_failed");
+        }
+        saved = next;
+        return next;
+    }
+
+    @Override public synchronized void close() {
+        healthy = false;
+        if (store != null) store.close();
+    }
+}

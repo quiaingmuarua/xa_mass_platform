@@ -12,10 +12,19 @@ export const pagePaths = {
 export type Page = keyof typeof pagePaths;
 export const oldPaths = ["/llm", "/chat", "/chat/"];
 export const sitePaths = [...Object.values(pagePaths), ...oldPaths] as string[];
+export const definitionTabs = {
+  "model-providers": "模型厂商",
+  "actual-models": "实际模型",
+  "api-providers": "API 渠道"
+} as const;
+export type DefinitionTab = keyof typeof definitionTabs;
+export const isDefinitionTab = (key: string): key is DefinitionTab =>
+  Object.hasOwn(definitionTabs, key);
 export const resourceTabs = {
+  ...definitionTabs,
   overview: "资源总览",
   models: "模型供给",
-  channels: "API 渠道",
+  channels: "Host 渠道",
   instances: "Provider 实例",
   hosts: "Hosts"
 } as const;
@@ -29,7 +38,14 @@ export function resourceLink(tab: Tab, host?: string, id?: string) {
   const query: Record<string, string> = { tab };
   if (host) query.host = host;
   if (id)
-    query[tab === "models" ? "model" : tab === "channels" ? "channel" : "instance"] =
-      id;
+    query[
+      isDefinitionTab(tab)
+        ? "definition"
+        : tab === "models"
+          ? "model"
+          : tab === "channels"
+            ? "channel"
+            : "instance"
+    ] = id;
   return { path: pagePaths.providers, query };
 }

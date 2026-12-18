@@ -8,7 +8,8 @@ import java.util.Map;
 /** Administrative projection only. Never retain a transport, origin, credential or private config. */
 public record SupplySummary(int schemaVersion, String hostKey, String deployment, String capturedAt,
                             Map<String, SupplyChannel> apiProviders, Map<String, SupplyInstance> providers) {
-    public record SupplyChannel(String authentication, Map<String, String> modelMapping) {
+    public record SupplyChannel(String authentication, Map<String, String> modelMapping,
+                                String definitionId, Long definitionRevision) {
         public SupplyChannel { modelMapping = Map.copyOf(modelMapping); }
     }
 
@@ -34,9 +35,10 @@ public record SupplySummary(int schemaVersion, String hostKey, String deployment
         instances.values().stream().filter(SupplyInstance::credentialConfigured)
                 .forEach(p -> authenticated.add(p.apiProvider()));
         channels.forEach((id, c) -> routes.put(id, new SupplyChannel(
-                "http".equals(c.endpoint.getScheme()) && !authenticated.contains(id)
-                        ? "none" : c.authentication, c.modelMapping)));
-        return new SupplySummary(1, host, deployment, Instant.now().toString(), routes, instances);
+                c.definitionId == null && "http".equals(c.endpoint.getScheme()) && !authenticated.contains(id)
+                        ? "none" : c.authentication, c.modelMapping, c.definitionId, c.definitionRevision)));
+        int version = channels.values().stream().anyMatch(c -> c.definitionId != null) ? 2 : 1;
+        return new SupplySummary(version, host, deployment, Instant.now().toString(), routes, instances);
     }
 
     Map<String, Object> basic(String mode) {

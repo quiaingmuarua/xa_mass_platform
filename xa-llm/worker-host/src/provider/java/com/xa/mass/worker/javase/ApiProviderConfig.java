@@ -15,6 +15,8 @@ public final class ApiProviderConfig {
     private static final Set<String> TYPES = Set.of("subscription", "pay-as-you-go", "self-hosted");
 
     final String id;
+    final String definitionId;
+    final Long definitionRevision;
     final URI endpoint;
     final String authentication;
     final Map<String, String> modelMapping;
@@ -22,14 +24,21 @@ public final class ApiProviderConfig {
     public static boolean validId(String value) { return value != null && ID.matcher(value).matches(); }
     public static boolean validUsageType(String value) { return value != null && TYPES.contains(value); }
 
-    private ApiProviderConfig(String id, URI endpoint, String authentication, Map<String, String> mapping) {
+    ApiProviderConfig(String id, URI endpoint, String authentication, Map<String, String> mapping,
+                      String definitionId, Long definitionRevision) {
+        if ((definitionId != null || definitionRevision != null)
+                && (!validId(definitionId) || definitionRevision == null || definitionRevision < 1))
+            throw invalid("definition reference");
+        this.definitionId = definitionId;
+        this.definitionRevision = definitionRevision;
         boolean local = "http".equals(endpoint.getScheme()) && "127.0.0.1".equals(endpoint.getHost())
                 && endpoint.getPort() > 0 && "/v1/messages".equals(endpoint.getRawPath());
         if ((!local && !"https".equals(endpoint.getScheme())) || endpoint.getHost() == null
                 || endpoint.getUserInfo() != null || endpoint.getQuery() != null || endpoint.getFragment() != null
                 || endpoint.getPort() == 0 || endpoint.getPort() > 65535
                 || !endpoint.getRawPath().endsWith("/v1/messages")) throw invalid("endpoint must use /v1/messages");
-        if (!Set.of("bearer", "x-api-key").contains(authentication)) throw invalid("authentication");
+        if (!Set.of("bearer", "x-api-key").contains(authentication)
+                && !(definitionId != null && local && "none".equals(authentication))) throw invalid("authentication");
         this.id = id;
         this.endpoint = endpoint;
         this.authentication = authentication;
@@ -39,7 +48,7 @@ public final class ApiProviderConfig {
     static ApiProviderConfig inline(List<String> models, URI endpoint, String authentication) {
         var mapping = new LinkedHashMap<String, String>();
         models.forEach(name -> mapping.put(name, name));
-        return new ApiProviderConfig(null, endpoint, authentication, mapping);
+        return new ApiProviderConfig(null, endpoint, authentication, mapping, null, null);
     }
 
     static Map<String, ApiProviderConfig> read(Map<String, Object> config) {
@@ -50,27 +59,35 @@ public final class ApiProviderConfig {
             String id = text(entry.getKey());
             if (!validId(id) || !(entry.getValue() instanceof Map<?, ?> spec)) throw invalid("apiProviders ID or object");
             try {
-                fields(spec, "endpoint", "authentication", "modelMapping");
+                fields(spec, "endpoint", "authentication", "modelMapping", "definitionId", "definitionRevision");
                 var endpoint = endpoint(spec);
-                if (!(spec.get("modelMapping") instanceof Map<?, ?> raw) || raw.isEmpty() || raw.size() > 100)
-                    throw invalid("modelMapping");
-                var mapping = new LinkedHashMap<String, String>();
-                raw.forEach((key, value) -> {
-                    if (!(key instanceof String model) || !(value instanceof String upstream)
-                            || !MessagesModelToken.validName(model) || !MessagesModelToken.validName(upstream))
-                        throw invalid("modelMapping name");
-                    mapping.put(model, upstream);
-                });
-                for (String upstream : mapping.values()) {
-                    String next = mapping.get(upstream);
-                    if (next != null && !upstream.equals(next)) throw invalid("modelMapping chain");
-                }
-                result.put(id, new ApiProviderConfig(id, endpoint, authentication(spec, endpoint), mapping));
+                boolean linked = spec.containsKey("definitionId") || spec.containsKey("definitionRevision");
+                String definition = linked ? text(spec.get("definitionId")) : null;
+                Long revision = spec.get("definitionRevision") instanceof Long n ? n : null;
+                String auth = linked ? text(spec.get("authentication")) : authentication(spec, endpoint);
+                result.put(id, new ApiProviderConfig(id, endpoint, auth, mapping(spec), definition, revision));
             } catch (InvalidSetting error) {
                 throw invalid("apiProviders." + id + " " + error.field);
             }
         }
         return Map.copyOf(result);
+    }
+
+    static Map<String, String> mapping(Map<?, ?> spec) {
+        if (!(spec.get("modelMapping") instanceof Map<?, ?> raw) || raw.isEmpty() || raw.size() > 100)
+            throw invalid("modelMapping");
+        var mapping = new LinkedHashMap<String, String>();
+        raw.forEach((key, value) -> {
+            if (!(key instanceof String model) || !(value instanceof String upstream)
+                    || !MessagesModelToken.validName(model) || !MessagesModelToken.validName(upstream))
+                throw invalid("modelMapping name");
+            mapping.put(model, upstream);
+        });
+        for (String upstream : mapping.values()) {
+            String next = mapping.get(upstream);
+            if (next != null && !upstream.equals(next)) throw invalid("modelMapping chain");
+        }
+        return Map.copyOf(mapping);
     }
 
     static URI endpoint(Map<?, ?> spec) {

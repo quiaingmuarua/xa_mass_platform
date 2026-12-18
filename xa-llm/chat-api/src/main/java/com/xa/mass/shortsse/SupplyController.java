@@ -4,6 +4,7 @@ import com.xa.mass.server.api.ApiTags;
 import com.xa.mass.server.api.TaskCallerHttpConfiguration.Capability;
 import com.xa.mass.server.task.access.TaskCaller;
 import com.xa.mass.worker.javase.ManagedBuiltInChatHost;
+import com.xa.mass.worker.javase.SupplyDefinitions;
 import com.xa.mass.worker.javase.ManagedBuiltInChatHost.Failure;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -33,8 +34,15 @@ public final class SupplyController {
     private static final int MAX_BYTES = 131072;
     private final Optional<ManagedBuiltInChatHost> host;
     private final ChatResources resources;
+    private final Optional<SupplyDefinitions> definitions;
 
     SupplyController(Optional<ManagedBuiltInChatHost> host, ChatResources resources) {
+        this(host, resources, Optional.empty());
+    }
+
+    SupplyController(Optional<ManagedBuiltInChatHost> host, ChatResources resources,
+                     Optional<SupplyDefinitions> definitions) {
+        this.definitions = definitions;
         this.host = host;
         this.resources = resources;
     }
@@ -56,38 +64,48 @@ public final class SupplyController {
     public record SupplyRevision(long revision) {}
     public record SupplyError(String code) {}
 
-    private ManagedBuiltInChatHost authorize(TaskCaller caller, HttpServletRequest request, HttpServletResponse response) {
+    private void authorize(TaskCaller caller, HttpServletRequest request, HttpServletResponse response) {
         response.setHeader("Cache-Control", "no-store");
         caller.requirePermission("chat.use");
         caller.requireProject(ChatChannel.PROJECT);
         caller.requirePermission("runtime.view");
         caller.requireAdmin();
-        if (host.isEmpty()) throw new Failure(404, "not_managed");
         if (request.getQueryString() != null) throw new Failure(400, "invalid_request");
         boolean proxy = Set.of("127.0.0.1", "0:0:0:0:0:0:0:1", "::1").contains(request.getRemoteAddr())
                 && "https".equals(request.getHeader("X-Forwarded-Proto"));
         if (!request.isSecure() && !proxy || "cross-site".equalsIgnoreCase(request.getHeader("Sec-Fetch-Site")))
             throw new Failure(403, "secure_origin_required");
-        return host.get();
+    }
+
+    private ManagedBuiltInChatHost managed() {
+        return host.orElseThrow(() -> new Failure(404, "not_managed"));
+    }
+
+    private SupplyDefinitions definitions() {
+        return definitions.orElseThrow(() -> new Failure(404, "definitions_disabled"));
     }
 
     @GetMapping
     @Capability("runtime.view")
     @Operation(summary = "Inspect managed built-in supply", description = ADMIN)
     public ManagedBuiltInChatHost.View supply(@Parameter(hidden = true) TaskCaller caller, HttpServletRequest request, HttpServletResponse response) {
-        return authorize(caller, request, response).view();
+        authorize(caller, request, response);
+        return managed().view();
     }
 
     private ResponseEntity<?> execute(TaskCaller caller, HttpServletRequest request, HttpServletResponse response,
                                       ManagedBuiltInChatHost.Operation op, String id) {
-        var managed = authorize(caller, request, response);
+        authorize(caller, request, response);
+        var managed = managed();
         try {
-            byte[] bytes = request.getInputStream().readNBytes(MAX_BYTES + 1);
-            if (bytes.length > MAX_BYTES) throw new Failure(400, "request_too_large");
-            var input = ManagedBuiltInChatHost.parse(StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString());
+            var input = input(request);
             if (op == ManagedBuiltInChatHost.Operation.VERIFY && resources.models().stream().noneMatch(model ->
                     model.modelId().equals(input.get("model")) && model.allows(caller.userId()) && !model.codingOnly()))
                 throw new Failure(403, "model_denied");
+            if (op == ManagedBuiltInChatHost.Operation.REFERENCE || op == ManagedBuiltInChatHost.Operation.LINK ||
+                    op == ManagedBuiltInChatHost.Operation.ADOPT)
+                return ResponseEntity.status(op == ManagedBuiltInChatHost.Operation.REFERENCE ? 201 : 200)
+                        .body(managed.apply(op, id, input, definitions()));
             Object result = managed.apply(op, id, input);
             int status = op == ManagedBuiltInChatHost.Operation.CHANNEL || op == ManagedBuiltInChatHost.Operation.CREATE ? 201 : 200;
             if (op == ManagedBuiltInChatHost.Operation.DISABLE && result instanceof ManagedBuiltInChatHost.View view
@@ -95,6 +113,46 @@ public final class SupplyController {
             return ResponseEntity.status(status).body(result);
         } catch (IllegalArgumentException | IOException invalid) {
             throw new Failure(400, "invalid_supply");
+        }
+    }
+
+    private static Map<String, Object> input(HttpServletRequest request) throws IOException {
+        byte[] bytes = request.getInputStream().readNBytes(MAX_BYTES + 1);
+        if (bytes.length > MAX_BYTES) throw new Failure(400, "request_too_large");
+        return ManagedBuiltInChatHost.parse(StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString());
+    }
+
+    private static final String DEFINITION_ACCESS = "Independent XA LLM definitions. Requires platform admin, chat.use, chat Project and runtime.view over HTTPS.";
+    public record DefineMaker(long revision, String operation, String id, String displayName) {}
+    public record DefineModel(long revision, String operation, String id, String displayName, String modelProvider) {}
+    public record DefineChannel(long revision, String operation, String id, String displayName, String addressMode,
+                                String endpoint, String authentication, Map<String,String> modelMapping) {
+        @Override public String toString() { return "DefineChannel[redacted]"; }
+    }
+    public record ChannelReference(long revision, String id, String definitionId, long definitionRevision) {}
+    public record ChannelLink(long revision, String definitionId, long definitionRevision) {}
+    public record ChannelAdoption(long revision, String definitionId, long currentDefinitionRevision,
+                                  long definitionRevision, Map<String, List<String>> modelsByProvider) {}
+
+    @GetMapping("/definitions")
+    @Capability("runtime.view")
+    @Operation(summary = "Inspect XA LLM global definitions", description = DEFINITION_ACCESS)
+    public SupplyDefinitions.Directory directory(@Parameter(hidden = true) TaskCaller caller,
+            HttpServletRequest request, HttpServletResponse response) {
+        authorize(caller, request, response);
+        return definitions().read();
+    }
+
+    private ResponseEntity<SupplyDefinitions.Directory> define(TaskCaller caller, HttpServletRequest request,
+            HttpServletResponse response, SupplyDefinitions.Kind kind) {
+        authorize(caller, request, response);
+        var directory = definitions();
+        try {
+            var input = input(request);
+            var changed = directory.change(kind, input);
+            return ResponseEntity.status("create".equals(input.get("operation")) ? 201 : 200).body(changed);
+        } catch (IllegalArgumentException | IOException invalid) {
+            throw new Failure(400, "invalid_definition");
         }
     }
 
@@ -175,5 +233,83 @@ public final class SupplyController {
     public ResponseEntity<?> verifyInstance(@Parameter(hidden = true) TaskCaller caller,
             @PathVariable String id, HttpServletRequest request, HttpServletResponse response) {
         return execute(caller, request, response, ManagedBuiltInChatHost.Operation.VERIFY, id);
+    }
+
+    @Capability("runtime.view")
+    @PostMapping(value = "/definitions/model-providers", consumes = "application/json")
+    @Operation(summary = "Create or edit model provider", description = DEFINITION_ACCESS,
+            requestBody = @RequestBody(required = true, content = @Content(mediaType = "application/json",
+                    schema = @Schema(implementation = DefineMaker.class))))
+    @ApiResponse(responseCode = "200", description = "Saved configuration",
+            content = @Content(schema = @Schema(implementation = SupplyDefinitions.Directory.class)))
+    @ApiResponse(responseCode = "201", description = "Saved configuration",
+            content = @Content(schema = @Schema(implementation = SupplyDefinitions.Directory.class)))
+    public ResponseEntity<SupplyDefinitions.Directory> defineMaker(@Parameter(hidden = true) TaskCaller caller,
+            HttpServletRequest request, HttpServletResponse response) {
+        return define(caller, request, response, SupplyDefinitions.Kind.MAKER);
+    }
+
+    @Capability("runtime.view")
+    @PostMapping(value = "/definitions/models", consumes = "application/json")
+    @Operation(summary = "Create or edit actual model", description = DEFINITION_ACCESS,
+            requestBody = @RequestBody(required = true, content = @Content(mediaType = "application/json",
+                    schema = @Schema(implementation = DefineModel.class))))
+    @ApiResponse(responseCode = "200", description = "Saved configuration",
+            content = @Content(schema = @Schema(implementation = SupplyDefinitions.Directory.class)))
+    @ApiResponse(responseCode = "201", description = "Saved configuration",
+            content = @Content(schema = @Schema(implementation = SupplyDefinitions.Directory.class)))
+    public ResponseEntity<SupplyDefinitions.Directory> defineModel(@Parameter(hidden = true) TaskCaller caller,
+            HttpServletRequest request, HttpServletResponse response) {
+        return define(caller, request, response, SupplyDefinitions.Kind.MODEL);
+    }
+
+    @Capability("runtime.view")
+    @PostMapping(value = "/definitions/channels", consumes = "application/json")
+    @Operation(summary = "Create or edit API provider", description = DEFINITION_ACCESS,
+            requestBody = @RequestBody(required = true, content = @Content(mediaType = "application/json",
+                    schema = @Schema(implementation = DefineChannel.class))))
+    @ApiResponse(responseCode = "200", description = "Saved configuration",
+            content = @Content(schema = @Schema(implementation = SupplyDefinitions.Directory.class)))
+    @ApiResponse(responseCode = "201", description = "Saved configuration",
+            content = @Content(schema = @Schema(implementation = SupplyDefinitions.Directory.class)))
+    public ResponseEntity<SupplyDefinitions.Directory> defineChannel(@Parameter(hidden = true) TaskCaller caller,
+            HttpServletRequest request, HttpServletResponse response) {
+        return define(caller, request, response, SupplyDefinitions.Kind.CHANNEL);
+    }
+
+    @Capability("runtime.view")
+    @PostMapping(value = "/channels/reference", consumes = "application/json")
+    @Operation(summary = "Install fixed definition on Host", description = ADMIN,
+            requestBody = @RequestBody(required = true, content = @Content(mediaType = "application/json",
+                    schema = @Schema(implementation = ChannelReference.class))))
+    @ApiResponse(responseCode = "201", description = "Saved configuration",
+            content = @Content(schema = @Schema(implementation = ManagedBuiltInChatHost.View.class)))
+    public ResponseEntity<?> channelReference(@Parameter(hidden = true) TaskCaller caller,
+            HttpServletRequest request, HttpServletResponse response) {
+        return execute(caller, request, response, ManagedBuiltInChatHost.Operation.REFERENCE, null);
+    }
+
+    @Capability("runtime.view")
+    @PostMapping(value = "/channels/{id}/link", consumes = "application/json")
+    @Operation(summary = "Link identical local channel", description = ADMIN,
+            requestBody = @RequestBody(required = true, content = @Content(mediaType = "application/json",
+                    schema = @Schema(implementation = ChannelLink.class))))
+    @ApiResponse(responseCode = "200", description = "Saved configuration",
+            content = @Content(schema = @Schema(implementation = ManagedBuiltInChatHost.View.class)))
+    public ResponseEntity<?> channelLink(@Parameter(hidden = true) TaskCaller caller,
+            @PathVariable String id, HttpServletRequest request, HttpServletResponse response) {
+        return execute(caller, request, response, ManagedBuiltInChatHost.Operation.LINK, id);
+    }
+
+    @Capability("runtime.view")
+    @PostMapping(value = "/channels/{id}/adopt", consumes = "application/json")
+    @Operation(summary = "Adopt mapping and model subsets while stopped", description = ADMIN,
+            requestBody = @RequestBody(required = true, content = @Content(mediaType = "application/json",
+                    schema = @Schema(implementation = ChannelAdoption.class))))
+    @ApiResponse(responseCode = "200", description = "Saved configuration",
+            content = @Content(schema = @Schema(implementation = ManagedBuiltInChatHost.View.class)))
+    public ResponseEntity<?> channelAdoption(@Parameter(hidden = true) TaskCaller caller,
+            @PathVariable String id, HttpServletRequest request, HttpServletResponse response) {
+        return execute(caller, request, response, ManagedBuiltInChatHost.Operation.ADOPT, id);
     }
 }

@@ -1,3 +1,10 @@
+import {
+  channelDraft,
+  compare,
+  fragment,
+  directorySchema,
+  type Definition
+} from "../src/supply/definitions";
 import { expect, it, vi } from "vitest";
 import { newDraft, generate, validate, type Existing } from "../src/supply/draft";
 import {
@@ -196,4 +203,100 @@ it("does not credit unused routes or infer worker counts from a declaration", ()
   expect(inv.models.get("a")?.budget).toBe(400);
   expect(inv.models.get("a")?.samples).toBe(0);
   expect(inv.models.get("future")?.supported).toHaveLength(4);
+});
+
+it("uses the same definition twice and keeps authenticated and anonymous loopback deployments distinct", () => {
+  const d = draft();
+  const definition: Definition = {
+    displayName: "Local",
+    addressMode: "host",
+    authentication: "bearer",
+    modelMapping: { a: "u" },
+    definitionRevision: 2
+  };
+  const small = channelDraft("qwen", definition, "gateway");
+  small.endpoint = "http://127.0.0.1:9000/v1/messages";
+  d.channels = [
+    small,
+    { ...small, id: "other", endpoint: "http://127.0.0.1:9001/v1/messages" }
+  ];
+  d.instances = [{ ...d.instances[0], channel: "gateway", models: ["a"], id: "first" }];
+  const generated = JSON.parse(generate(d, [], false).json);
+  expect(generated.providers.first.apiKeyFile).toBe("credentials/upstream-first.key");
+  expect(generated.apiProviders.other).toMatchObject({
+    definitionId: "qwen",
+    definitionRevision: 2,
+    authentication: "bearer"
+  });
+  d.channels[0].auth = "none";
+  expect(
+    JSON.parse(generate(d, [], false).json).providers.first.apiKeyFile
+  ).toBeUndefined();
+  d.channels[0].endpoint = "https://example.com/v1/messages";
+  expect(validate(d, 4, [], false)).toBeTruthy();
+});
+it("rejects mixed credentials for a link and builds a minimal complete replacement fragment", () => {
+  const d: Definition = {
+    ...channel,
+    displayName: "Gateway",
+    addressMode: "host",
+    definitionRevision: 3
+  };
+  const mixed = {
+    ...summary,
+    providers: { first: instance, second: { ...instance, credentialConfigured: false } }
+  };
+  expect(compare(mixed, "gateway", "global", d).issues.join()).toContain("second");
+  const linked = {
+    ...mixed,
+    schemaVersion: 2,
+    apiProviders: {
+      gateway: { ...channel, definitionId: "global", definitionRevision: 2 }
+    }
+  };
+  expect(summarySchema.safeParse(linked).success).toBe(false);
+  const valid = { ...linked, providers: { first: instance } };
+  expect(summarySchema.safeParse(valid).success).toBe(true);
+  expect(summarySchema.safeParse({ ...valid, schemaVersion: 1 }).success).toBe(false);
+  const update = JSON.parse(
+    fragment("gateway", "global", { ...d, modelMapping: { pro: "up/pro" } }, true, {
+      first: ["pro"]
+    })
+  );
+  expect(update).toEqual({
+    apiProviders: {
+      gateway: {
+        definitionId: "global",
+        definitionRevision: 3,
+        modelMapping: { pro: "up/pro" }
+      }
+    },
+    providers: { first: { models: ["pro"] } }
+  });
+});
+it("never trusts local endpoints or dangling references in global data", () => {
+  const c = {
+    displayName: "Local",
+    addressMode: "host",
+    authentication: "none",
+    modelMapping: { a: "a" },
+    definitionRevision: 1
+  };
+  const d = {
+    schemaVersion: 1,
+    revision: 2,
+    modelProviders: {},
+    actualModels: { a: {} },
+    apiProviders: { qwen: c }
+  };
+  expect(directorySchema.safeParse(d).success).toBe(true);
+  for (const invalid of [
+    { ...d, actualModels: {} },
+    {
+      ...d,
+      apiProviders: { qwen: { ...c, endpoint: "http://127.0.0.1:9000/v1/messages" } }
+    },
+    { ...d, apiKey: "no" }
+  ])
+    expect(directorySchema.safeParse(invalid).success).toBe(false);
 });
