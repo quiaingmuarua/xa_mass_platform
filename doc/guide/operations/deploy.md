@@ -58,7 +58,9 @@ GitHub CI 负责构建与 proof，主机消费已发布制品，不构建源码�
 `upgrade_host.py preflight`，将当前安装、启动目标、文件指纹、未结束操作和恢复点与现场记录对齐。
 缺失的历史指纹用对应版本的制品证据核对。若有未结束操作，先联系原操作者。
 外置 Host 部署处于 `pending` 时接续原验收或回退；已通过且恢复点仍在时，先核对归档再清理。
-已清理的稳定环境可按[4.26 升级约定](../../../distribution/server/RELEASE-4.26.md#upgrade-from-425)或后续目标版本契约推进。
+已清理的 4.26 环境按[4.27 升级约定](../../../distribution/server/RELEASE-4.27.md#upgrade-from-426)推进。
+核对现场成员开关、模型权限和输入额度，保留已有外置 Host。受管供给需另行启用。
+从 4.25 升级见[4.26 升级约定](../../../distribution/server/RELEASE-4.26.md#upgrade-from-425)。
 真实安装、当前服务健康和业务回执分别核对。不要从本地工作目录推定状态。
 
 ### 接管 XA LLM

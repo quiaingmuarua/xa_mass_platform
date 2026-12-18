@@ -87,7 +87,8 @@ def verify_llm(base, admin_key, requester, failures):
     """Read application boundaries without submitting an Item or returning user data."""
     initial = len(failures)
     scripts = {}
-    pages = ("/", "/llm/", "/llm/login", "/llm/playground", "/llm/usage", "/llm/guide", "/llm/members")
+    pages = ("/", "/llm/", "/llm/login", "/llm/playground", "/llm/usage", "/llm/guide", "/llm/members",
+             "/llm/providers?tab=overview", "/llm/providers?tab=instances", "/llm/scheduling", "/llm/configuration")
     for route in pages:
         code, html = requester(base + route)
         title = "XA Mass · Worker Runtime" if route == "/" else "XA LLM"
@@ -105,11 +106,25 @@ def verify_llm(base, admin_key, requester, failures):
                 failures.append("Missing application script")
     if requester(base + "/llm/undeclared")[0] != 404:
         failures.append("Undeclared LLM page was reachable")
+    limits = {}
+
+    def configuration(obj):
+        request, total = obj.get("maxRequestBytes"), obj.get("maxInflightInputBytes")
+        if (type(request) is not int or type(total) is not int or not 1 <= request <= 32 * 1024**2
+                or not request <= total <= 256 * 1024**2 or "builtInSupply" not in obj):
+            return False
+        supply = obj["builtInSupply"]
+        if supply is not None and (not isinstance(supply, dict) or supply.get("deployment") != "built-in"):
+            return False
+        limits.update(maxRequestBytes=request, maxInflightInputBytes=total, builtInSupplyPresent=supply is not None)
+        return True
+
     checks = {
         "/me": lambda obj: bool(obj.get("userId")),
         "/llm/catalog": lambda obj: obj.get("enabled") is True and isinstance(obj.get("models"), list),
         "/llm/v1/models": lambda obj: isinstance(obj.get("data"), list),
         "/llm/usage": lambda obj: obj.get("scope") == "me" and obj.get("enabled") is True,
+        "/llm/configuration?include=supply": configuration,
     }
     for route, valid in checks.items():
         url = base + "/api/v1" + route
@@ -123,9 +138,9 @@ def verify_llm(base, admin_key, requester, failures):
             obj = None
         if status != 200 or not isinstance(obj, dict) or not valid(obj):
             failures.append(f"Invalid authenticated response at {route}")
-        if route == "/llm/usage" and "no-store" not in metadata.get("cache-control", "").lower():
-            failures.append("Expected no-store for Usage")
-    return {"passed": len(failures) == initial, "pages": list(pages), "reads": list(checks)}
+        if route in ("/llm/usage", "/llm/configuration?include=supply") and "no-store" not in metadata.get("cache-control", "").lower():
+            failures.append(f"Expected no-store at {route}")
+    return {"passed": len(failures) == initial, "pages": list(pages), "reads": list(checks), **limits}
 
 
 def verify_upgrade(

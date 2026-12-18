@@ -4,6 +4,8 @@ This module owns Runtime and Scenario Preview ZIP delivery, frontend and
 documentation-site builds, diagnostic dictionaries, Preview process assembly
 and archive verification.
 
+The [4.27 release contract](RELEASE-4.27.md) covers online Provider onboarding,
+the resource workspace, Messages limits and the retained Host upgrade from 4.26.
 The [4.26 release contract](RELEASE-4.26.md) covers the independent XA LLM site,
 usage, resource admission and the retained external Host upgrade from 4.25.
 The [4.25 release contract](RELEASE-4.25.md) covers model discovery, explicit
@@ -432,8 +434,10 @@ For pending acceptance resume verification or run
 `python3 upgrade_host.py rollback --backup-dir "$backup" --actor "$actor"`
 and reconcile pins and Workers. Rollback restores switch files, not business data.
 
-The optional site smoke reads two distinct entry scripts, deep links, identity,
-catalog, discovery and personal usage. Independently check the two Host inventories,
+The optional site smoke reads both entry scripts, workspace deep links, identity,
+catalog, discovery, personal usage and the administrator supply view. It records
+the effective Messages byte budgets and presence of built-in supply without
+copying the supply declaration. Independently check the two Host inventories,
 verified Runtime identities, public browser interaction, business receipts and
 the actual [standing fleet result](#hourly-staging-canary). The operator attests
 these checks. The CLI does not query GitHub or infer them from readiness.
