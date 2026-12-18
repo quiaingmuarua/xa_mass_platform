@@ -146,9 +146,13 @@ Observe both private streams before releasing either producer, then check cancel
 Worker reuse and an empty receipt. Deny external delivery and Direct Call to the local address.
 [Local restart](../../server_jvm/src/test/java/com/xa/mass/server/integration/BuiltInLocalRuntimeBoundaryTest.java)
 starts two successive contexts on the same isolated scope, preserving 200 identities and PAUSE
-without a WebSocket Adapter. [Adapter tests](../../server_jvm/src/test/java/com/xa/mass/server/delivery/adapter/builtin/BuiltInWorkerDeliveryAdapterTest.java)
+without a WebSocket Adapter. [Lost disconnect](../../server_jvm/src/test/java/com/xa/mass/server/integration/BuiltInOfflineDeliveryRuntimeBoundaryTest.java)
+removes actual shutdown evidence before DEFAULT can apply it. Restart with
+2 → 1 → 2 local Workers. Observe a stale claim, expiry and recovery, continued
+service on the retained slot and successful reuse of the restored identity.
+[Adapter tests](../../server_jvm/src/test/java/com/xa/mass/server/delivery/adapter/builtin/BuiltInWorkerDeliveryAdapterTest.java)
 check one reader with 1, 16 and 200 replicas, ordinary event failures on non-private
-stream routes, delivery isolation and unclean shutdown. [Worker stream tests](../../transport/worker-core/src/test/java/com/xa/mass/worker/runtime/WorkerStreamsTest.java)
+stream routes, independent expiry batches, delivery isolation and unclean shutdown. [Worker stream tests](../../transport/worker-core/src/test/java/com/xa/mass/worker/runtime/WorkerStreamsTest.java)
 cover late abort registration during shutdown and terminal output outside both monitors.
 These are functional and structural checks. They establish no throughput target or live resizing.
 

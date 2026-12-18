@@ -11,6 +11,7 @@ import com.xa.mass.server.error.ServerErrorCode;
 import com.xa.mass.server.task.call.TaskRpcStreamService.Definition;
 import com.xa.mass.server.worker.identity.WorkerIdentityService;
 import com.xa.mass.worker.runtime.WorkerStreams;
+import com.xa.mass.workerdelivery.adapter.application.UndeliveredTask;
 import com.xa.mass.workerdelivery.adapter.application.VerifiedRouteExtension;
 import com.xa.mass.workerdelivery.adapter.application.WorkerDeliveryAdapter;
 import com.xa.mass.workerdelivery.adapter.application.WorkerDeliveryAdapterState;
@@ -18,10 +19,12 @@ import com.xa.mass.workerdelivery.json.Jsons;
 import com.xa.mass.workerdelivery.protocol.WorkerDeliveryCodec;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.PriorityQueue;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -138,16 +141,19 @@ public final class BuiltInWorkerDeliveryAdapter implements WorkerDeliveryAdapter
     }
 
     private void consume() {
+        // Reader-local. A missing fixed route cannot reconnect. Keep only correlation until the real deadline.
+        var pending = new PriorityQueue<>(Comparator.comparingLong(UndeliveredTask::deadline));
         long backoff = 1;
         boolean unavailable = false;
         while (state == WorkerDeliveryAdapterState.RUNNING) {
             try {
+                reportExpired(pending);
                 var commands = delivery.consumeBuiltInCommands();
                 unavailable = false;
                 for (var entry : commands.entrySet()) {
                     if (state != WorkerDeliveryAdapterState.RUNNING) return;
                     try {
-                        deliver(entry.getKey(), entry.getValue());
+                        deliver(entry.getKey(), entry.getValue(), pending);
                     } catch (RuntimeException failed) {
                         log("deliver", failed);
                     }
@@ -169,9 +175,30 @@ public final class BuiltInWorkerDeliveryAdapter implements WorkerDeliveryAdapter
         }
     }
 
-    private void deliver(String id, DeliveryCommand command) {
-        if (command.executeBeforeMillis() <= System.currentTimeMillis()) return;
-        if (command.dst() == ADAPTER && command.src() == KERNEL
+    private void reportExpired(PriorityQueue<UndeliveredTask> pending) {
+        if (pending.isEmpty()) return;
+        long now = System.currentTimeMillis();
+        if (pending.peek().deadline() > now) return;
+        var failures = new ArrayList<DeliveryReport>();
+        var evidence = new ArrayList<DeliveryReport>();
+        while (!pending.isEmpty() && pending.peek().deadline() <= now && failures.size() < BATCH) {
+            var expired = pending.remove();
+            failures.add(expired.failure(BUILT_IN));
+            evidence.add(expired.evidence(BUILT_IN, now));
+        }
+        // Admission is independent. A lost TASK report must not suppress route evidence.
+        for (var batch : List.of(failures, evidence)) {
+            try {
+                publish(batch);
+            } catch (RuntimeException failed) {
+                log("expiry." + batch.getFirst().dst(), failed);
+            }
+        }
+    }
+
+    private void deliver(String id, DeliveryCommand command, PriorityQueue<UndeliveredTask> pending) {
+        boolean expired = command.executeBeforeMillis() <= System.currentTimeMillis();
+        if (!expired && command.dst() == ADAPTER && command.src() == KERNEL
                 && "platform.adapter.worker-connections.snapshot".equals(command.messageType())) {
             var states = new LinkedHashMap<String, String>();
             var ids = (List<?>) Jsons.parseObject(command.payload()).get("workerIds");
@@ -183,9 +210,18 @@ public final class BuiltInWorkerDeliveryAdapter implements WorkerDeliveryAdapter
                     "", Jsons.toJson(Map.of("stateByWorkerId", states)))));
             return;
         }
+        if (command.src() != TASK || command.dst() != WORKER || command.forward().isEmpty()) return;
         Binding route = routes.get(id);
-        if (route == null || !route.current() || command.src() != TASK || command.dst() != WORKER
-                || command.forward().isEmpty()) return;
+        if (expired || route == null || !route.current()) {
+            // At most one deferred batch plus already expired entries from the current read.
+            if (pending.size() < (expired ? 2 * BATCH : BATCH)) {
+                pending.add(new UndeliveredTask(id, command));
+            } else {
+                LOG.log(System.Logger.Level.WARNING, "adapterId={0} operation=builtIn.expiry pending limit reached, evidence dropped",
+                        BUILT_IN);
+            }
+            return;
+        }
         if (route.streams != null) {
             // A private route never falls through to ordinary delivery.
             if (extension.deliver(route, command) != VerifiedRouteExtension.Dispatch.PASS || privateDelivery) return;

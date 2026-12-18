@@ -1,33 +1,25 @@
 package com.xa.mass.workerdelivery.adapter.netty.internal.process;
 
-import static com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.ADAPTER_COMMAND_DELIVERY_FAILED;
-import static com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.ADAPTER_WORKER_DELIVERY_EXPIRED;
-
 import static com.xa.mass.workerdelivery.adapter.netty.internal.connection.WorkerConnectionMechanism.DeliveryAttempt.RETRY_LATER;
 import static com.xa.mass.workerdelivery.adapter.netty.internal.connection.WorkerConnectionMechanism.DeliveryAttempt.UNKNOWN;
 import static com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.DeliveryEndpoint.ADAPTER;
-import static com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.DeliveryEndpoint.KERNEL;
 import static com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.DeliveryEndpoint.SERVER;
 import static com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.DeliveryEndpoint.TASK;
 import static com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.DeliveryEndpoint.WORKER;
 
+import com.xa.mass.workerdelivery.adapter.application.UndeliveredTask;
 import com.xa.mass.workerdelivery.adapter.application.WorkerDeliveryAdapterErrorCode;
 import com.xa.mass.workerdelivery.adapter.netty.internal.connection.WorkerConnectionMechanism;
-import com.xa.mass.workerdelivery.json.Jsons;
 import com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.DeliveryCommand;
 import com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.DeliveryReport;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.function.LongSupplier;
 
 /** Processes one acquired Command batch without owning its consumption lane. */
 public final class DeliveryCommandProcess
         implements AdapterBatchProcessor<DeliveryCommandItem> {
-
-    private static final String WORKER_SERVICEABILITY_EVIDENCE_FORWARD =
-            "worker-serviceability-evidence:v1";
 
     private static final System.Logger LOGGER = System.getLogger(
             DeliveryCommandProcess.class.getName()
@@ -134,38 +126,14 @@ public final class DeliveryCommandProcess
             DeliveryCommandItem item,
             long observedAtMillis
     ) {
-        DeliveryReport rejection = DeliveryReport.fromCommand(
-                item.command(),
-                ADAPTER,
-                adapterId,
-                ADAPTER_COMMAND_DELIVERY_FAILED,
-                Integer.toString(
-                        WorkerDeliveryAdapterErrorCode.COMMAND_EXPIRED.code()
-                ),
-                Jsons.toJson(Map.of(
-                        "workerId", item.entryKey(),
-                        "reason", "DEADLINE_EXCEEDED"
-                ))
-        );
-        DeliveryReport evidence = DeliveryReport.create(
-                ADAPTER,
-                adapterId,
-                KERNEL,
-                ADAPTER_WORKER_DELIVERY_EXPIRED,
-                "",
-                Jsons.toJson(Map.of(
-                        "workerId", item.entryKey(),
-                        "observedAtMillis", observedAtMillis
-                )),
-                WORKER_SERVICEABILITY_EVIDENCE_FORWARD
-        );
+        var expired = new UndeliveredTask(item.entryKey(), item.command());
         offerReport(
-                rejection,
+                expired.failure(adapterId),
                 item.entryKey(),
                 "Expired TASK rejection was dropped"
         );
         offerReport(
-                evidence,
+                expired.evidence(adapterId, observedAtMillis),
                 item.entryKey(),
                 "Expired TASK serviceability evidence was dropped"
         );

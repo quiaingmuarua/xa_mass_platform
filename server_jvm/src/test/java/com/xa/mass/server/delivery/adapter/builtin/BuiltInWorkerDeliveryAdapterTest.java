@@ -192,6 +192,70 @@ class BuiltInWorkerDeliveryAdapterTest {
         }
     }
 
+    @Test void missingRouteWaitsForDeadlineAndDoesNotDelayOrReplaceAnotherCommand() throws Exception {
+        try (var adapter = adapter(workers(1))) {
+            adapter.start();
+            long deadline = System.currentTimeMillis() + 600;
+            commands.add(Map.of("old", DeliveryCommand.create(TASK, WORKER, EVENT, deadline, "secret", "original")));
+            commands.add(Map.of("w1", command("live")));
+            assertThat(reports.poll(5, TimeUnit.SECONDS).payload()).isEqualTo("live");
+            var failed = reports.poll(5, TimeUnit.SECONDS);
+            assertThat(System.currentTimeMillis()).isGreaterThanOrEqualTo(deadline);
+            assertExpiry(failed, reports.poll(5, TimeUnit.SECONDS), "old", "original", deadline);
+            assertThat(calls).hasValue(1);
+            assertThat(offline).hasValue(0);
+            assertThat(reports).isEmpty();
+        }
+    }
+
+    private static void assertExpiry(DeliveryReport failure, DeliveryReport evidence,
+                                     String workerId, String forward, long deadline) {
+        assertThat(failure.src()).isEqualTo(ADAPTER);
+        assertThat(failure.sourceId()).isEqualTo(BUILT_IN);
+        assertThat(failure.dst()).isEqualTo(TASK);
+        assertThat(failure.messageType()).isEqualTo(ADAPTER_COMMAND_DELIVERY_FAILED);
+        assertThat(failure.diagnosticCode()).isEqualTo("23002");
+        assertThat(failure.forward()).isEqualTo(forward);
+        assertThat(Jsons.parseObject(failure.payload())).isEqualTo(
+                Map.of("workerId", workerId, "reason", "DEADLINE_EXCEEDED"));
+        assertThat(evidence.src()).isEqualTo(ADAPTER);
+        assertThat(evidence.sourceId()).isEqualTo(BUILT_IN);
+        assertThat(evidence.dst()).isEqualTo(KERNEL);
+        assertThat(evidence.messageType()).isEqualTo(ADAPTER_WORKER_DELIVERY_EXPIRED);
+        assertThat(evidence.forward()).isEqualTo("worker-serviceability-evidence:v1");
+        var data = Jsons.parseObject(evidence.payload());
+        assertThat(data).containsOnlyKeys("workerId", "observedAtMillis").containsEntry("workerId", workerId);
+        assertThat(((Number) data.get("observedAtMillis")).longValue()).isGreaterThanOrEqualTo(deadline);
+    }
+
+    @Test void rejectedTaskBatchStillReportsAllExpiredRoutesWithoutReplay() throws Exception {
+        try (var adapter = adapter(workers(1))) {
+            adapter.start();
+            doThrow(new IllegalStateException("rejected")).when(delivery).appendBuiltInReports(
+                    argThat(batch -> batch.getFirst().dst() == TASK));
+            // A full deferred batch must not suppress already expired Commands.
+            var pending = new HashMap<String, DeliveryCommand>();
+            for (int i = 0; i < 100; i++) pending.put("missing-" + i, command("unroutable"));
+            commands.add(pending);
+            commands.add(Map.of("overflow", command("not-delivered"),
+                    "direct", DeliveryCommand.create(SERVER, WORKER, EVENT, 1L, "ignored", "server")));
+            var batch = new HashMap<String, DeliveryCommand>();
+            for (int i = 0; i < 100; i++)
+                batch.put("old-" + i, DeliveryCommand.create(TASK, WORKER, EVENT, 1L, "secret", "ref-" + i));
+            commands.add(batch);
+            var ids = new HashSet<String>();
+            for (int i = 0; i < batch.size(); i++) {
+                var report = reports.poll(5, TimeUnit.SECONDS);
+                assertThat(report.messageType()).isEqualTo(ADAPTER_WORKER_DELIVERY_EXPIRED);
+                ids.add((String) Jsons.parseObject(report.payload()).get("workerId"));
+            }
+            assertThat(ids).isEqualTo(batch.keySet());
+            verify(delivery).appendBuiltInReports(argThat(b -> b.size() == 100 && b.getFirst().dst() == TASK));
+            verify(delivery).appendBuiltInReports(argThat(b -> b.size() == 100 && b.getFirst().dst() == KERNEL));
+            assertThat(calls).hasValue(0);
+        }
+    }
+
     @Test void busyExpiredAndUnknownCommandsCannotChangeTheDeliveryTarget() throws Exception {
         try (var adapter = adapter(workers(2))) {
             adapter.start();
@@ -199,6 +263,7 @@ class BuiltInWorkerDeliveryAdapterTest {
             assertThat(entered.await(5,TimeUnit.SECONDS)).isTrue();
             commands.add(Map.of("w1",command("wait"),"unknown",command("other"),"w2",
                     DeliveryCommand.create(TASK,WORKER,EVENT,1L,"expired","old")));
+            assertExpiry(reports.poll(5, TimeUnit.SECONDS), reports.poll(5, TimeUnit.SECONDS), "w2", "old", 1L);
             commands.add(Map.of("w2",command("fail")));
             var failure = reports.poll(5,TimeUnit.SECONDS);
             assertThat(failure.sourceId()).isEqualTo("w2");
