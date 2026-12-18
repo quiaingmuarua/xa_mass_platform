@@ -43,6 +43,19 @@ See the [local SDK and browser observations](observations/2026-12-17-members/sum
 
 ## Built-in supply
 
+The channel check also verifies the administrator's startup declaration,
+restricted access and isolation of origin credentials and addresses. For a
+browser deployment check, use a private standard Runtime with no initial supply.
+Download both configurations from the workspace into isolated directories and
+provide synthetic keys there. Run both local checks on the exact downloads.
+Start a second standard Runtime and standalone Host against controlled HTTPS
+fixtures. Compare the startup snapshot and imported remote summary with Worker
+properties. Verify independent keys under simultaneous streams and follow a
+Playground Message ID to Usage. Merge only new fragment entries while stopped.
+Check old IDs after restart and compare a stale summary against a reduced
+deployment with retained registrations. Keep this interactive check separate
+from the automated channel fixture.
+
 Add `--built-in-fixture` to the standard ZIP reference command with
 `--messages-fixture`. [Built-in proof](builtin_proof.py) reuses the controlled
 HTTPS origins, official SDK and isolated Redis witness. Inspect `builtIn.local`

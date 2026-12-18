@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { supplyKey, origin } from "../supply/summary";
+import { computed, inject } from "vue";
 import { resourceLink } from "../pages";
 import { ElDrawer } from "element-plus";
 import CopyValue from "../resources/CopyValue.vue";
@@ -28,6 +29,18 @@ const props = defineProps<{
 const identity = computed(() => {
   const pair = props.call.provider?.split("/");
   return props.observe && pair?.length === 2 ? pair : undefined;
+});
+const sources = inject(supplyKey, null);
+const current = computed(() => {
+  const pair = identity.value;
+  const s = sources?.value.find((s) => s.hostKey === pair?.[0]);
+  if (!s || !pair || !Object.hasOwn(s.providers, pair[1])) return;
+  const p = s.providers[pair[1]];
+  if (!props.call.model || !p.models.includes(props.call.model)) return;
+  const name = p.apiProvider
+    ? s.apiProviders[p.apiProvider].modelMapping[props.call.model]
+    : props.call.model;
+  return { name, source: origin(s) };
 });
 defineEmits<{ close: [] }>();
 const reasons: Record<string, string> = {
@@ -105,6 +118,19 @@ const reasons: Record<string, string> = {
           <dt>使用类型</dt>
           <dd>{{ usageTypeLabel(call.usageType) }}</dd>
         </template>
+        <template v-if="current"
+          ><dt>{{ current.source }}</dt>
+          <dd>
+            {{ current.name }}
+            <p
+              v-if="
+                call.upstreamRequestModel && call.upstreamRequestModel !== current.name
+              "
+            >
+              当前声明与历史执行不同
+            </p>
+          </dd></template
+        >
         <template v-if="observe && call.provider"
           ><dt>实际 Provider</dt>
           <dd>

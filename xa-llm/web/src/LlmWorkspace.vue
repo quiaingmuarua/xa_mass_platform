@@ -1,5 +1,15 @@
 <script setup lang="ts">
-import { computed, inject, onBeforeUnmount, ref, watch, watchEffect } from "vue";
+import { supplyKey, type Declaration } from "./supply/summary";
+import {
+  computed,
+  inject,
+  provide,
+  shallowRef,
+  onBeforeUnmount,
+  ref,
+  watch,
+  watchEffect
+} from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { ElDrawer } from "element-plus";
 import {
@@ -81,6 +91,11 @@ const icons = {
   instances: Cpu,
   hosts: Monitor
 };
+const canConfigure =
+  canObserve && canUseConsole(identity, "chat.use") && identity.role === "admin";
+const declarations = shallowRef<Declaration[]>([]);
+const discarded = ref("");
+if (canConfigure) provide(supplyKey, declarations);
 const manager = !!demo && preview && identity.role === "admin";
 function resetDemo() {
   if (
@@ -89,6 +104,7 @@ function resetDemo() {
     !window.confirm("重置演示数据会清空本页的会话、配置改动及模拟调用。继续吗？")
   )
     return;
+  declarations.value = [];
   demo.reset();
   session.reset();
   void router.replace(resourceLink("overview"));
@@ -151,8 +167,26 @@ function observe() {
     id === "guide"
   )
     inspection.value?.clear();
-  else if (inspection.value) void inspection.value.refresh(id);
+  else if (inspection.value)
+    void inspection.value.refresh(id, canConfigure && id === "providers");
 }
+watch(
+  () => [view.value, data.value?.config, demo?.data.value] as const,
+  ([page, config]) => {
+    if (!canConfigure || page !== "providers") return;
+    const local =
+      demo?.supplies() ?? (config?.builtInSupply ? [config.builtInSupply] : []);
+    const conflict = declarations.value.find(
+      (s) => s.importedAt && local.some((h) => h.hostKey === s.hostKey)
+    );
+    if (conflict) discarded.value = conflict.hostKey;
+    const offline = declarations.value.filter(
+      (s) => s.importedAt && !local.some((h) => h.hostKey === s.hostKey)
+    );
+    declarations.value = [...local, ...offline];
+  },
+  { immediate: true }
+);
 function logout() {
   llmIdentity.logout();
   void router.replace({ name: "login" });
@@ -369,6 +403,10 @@ void session.load();
             :base="base"
             @use="changeModel"
           />
+          <p v-if="discarded && view === 'providers'" class="llm-warning" role="alert">
+            已移除与当前内置声明重名的远程对照 {{ discarded }}，请核对 Host
+            身份。<button class="llm-text" @click="discarded = ''">知道了</button>
+          </p>
           <Providers
             v-else-if="view === 'providers' && data"
             :data="data"

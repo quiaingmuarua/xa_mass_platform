@@ -1,3 +1,4 @@
+import type { Declaration } from "../supply/summary";
 import { shallowRef } from "vue";
 import type { Call } from "../usage/usage";
 import { createChatMock } from "../chat/mock";
@@ -166,7 +167,12 @@ function binding(data: Declarations, model: string, index = 0) {
     workerId: workerId(p, 1),
     provider: p.host + "/" + p.id,
     apiProvider: p.channel || undefined,
-    usageType: p.usage || undefined,
+    usageType:
+      p.usage === "subscription" ||
+      p.usage === "pay-as-you-go" ||
+      p.usage === "self-hosted"
+        ? p.usage
+        : undefined,
     upstreamRequestModel,
     upstreamModel: upstreamRequestModel.split("/").at(-1) + "-demo"
   };
@@ -277,6 +283,47 @@ export function createDemo() {
       }
     };
   }
-  return { data, records, reset, source, controls: chat.controls };
+  function supplies(): Declaration[] {
+    const state = data.value;
+    return hosts.map((hostKey) => ({
+      demo: true,
+      hostKey,
+      schemaVersion: 1,
+      deployment: hostKey === local ? "built-in" : "remote",
+      capturedAt: "",
+      apiProviders: Object.fromEntries(
+        state.channels
+          .filter((c) => c.host === hostKey)
+          .map((c) => [
+            c.id,
+            {
+              authentication: c.endpoint.startsWith("http:") ? "none" : c.auth,
+              modelMapping: c.mapping
+            }
+          ])
+      ),
+      providers: Object.fromEntries(
+        state.instances
+          .filter((p) => p.host === hostKey)
+          .map((p): [string, Declaration["providers"][string]] => [
+            p.id,
+            {
+              apiProvider: p.channel || undefined,
+              authentication: p.channel ? undefined : "none",
+              models: p.models,
+              usageType:
+                p.usage === "subscription" ||
+                p.usage === "pay-as-you-go" ||
+                p.usage === "self-hosted"
+                  ? p.usage
+                  : undefined,
+              maxParallel: p.count,
+              credentialConfigured: !!p.credential
+            }
+          ])
+      )
+    }));
+  }
+  return { data, records, reset, source, supplies, controls: chat.controls };
 }
 export type Demo = ReturnType<typeof createDemo>;

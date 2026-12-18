@@ -15,6 +15,7 @@ function fields(page: Page, query: LocationQuery) {
   if (page === "providers") {
     const tab = resourceTab(query.tab);
     if (query.tab) values.tab = tab;
+    if (tab === "hosts") take("action", /^configure$/);
     if (tab === "channels" || tab === "instances" || tab === "hosts")
       take("host", /^[^/\p{Cc}]{1,128}$/u);
     if (values.host && tab === "instances") take("instance", /^[\w-]{1,64}$/);

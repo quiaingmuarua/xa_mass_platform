@@ -26,6 +26,30 @@ model eligibility and execution receipts. Host and Provider labels in the Consol
 are declarations. Keep the same supply user, Host key, Provider IDs and replica
 order to preserve registration coordinates across restarts.
 
+## Offline declarations
+
+```sh
+java -jar llm-worker.jar --config worker.json --check
+java -jar llm-worker.jar --config worker.json --check --supply-summary > supply-summary.json
+java -jar llm-worker.jar --config builtin.json --check --built-in
+java -jar llm-worker.jar --config builtin.json --check --built-in --supply-summary
+```
+
+Use the JAR matching the target deployment. Both extra options require
+`--check`. The check reads the actual local credential files. It starts no
+Workers, health probes, network sessions or status writer. Boot still checks
+its own project, group and target bindings. The ordinary remote check omits
+upstream mappings. Only use redirected output after a successful exit.
+
+The detailed JSON (schema version 1) contains the Host key, deployment,
+capture time, channel authentication modes and exact mappings, instance
+subsets, usage types, budgets and credential presence. Inline instances carry
+their authentication mode and use identity mappings. An unauthenticated
+loopback route shows `none`. Private endpoints, key material, file names,
+custom registration keys and user data remain local. Protect this administrative
+file. Import only a remote summary, never a raw configuration. A summary is
+unsigned and establishes neither current process state nor credential validity.
+
 ## Share a channel across credentials
 
 The bundled inline example remains valid. For a shared API channel, keep the

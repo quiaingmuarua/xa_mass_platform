@@ -6,12 +6,8 @@ export interface Edit {
   id?: string;
   channel?: string;
 }
-const validId = (s: string) => /^[a-zA-Z0-9_-]{1,64}$/.test(s);
-const validModel = (s: string) =>
-  s.length <= 128 &&
-  s
-    .split("/")
-    .every((part) => part !== "." && part !== ".." && /^[a-zA-Z0-9_.-]+$/.test(part));
+import { validId, validModel, validMapping } from "../supply/summary";
+import { validEndpoint } from "../supply/draft";
 function check(ok: unknown, message: string): asserts ok {
   if (!ok) throw new Error(message);
 }
@@ -32,19 +28,8 @@ export function changeChannel(
     "当前 Host 内的渠道 ID 必须唯一"
   );
   if (!remove) {
-    const url = URL.canParse(c.endpoint) ? new URL(c.endpoint) : null;
     check(
-      url &&
-        !url.username &&
-        !url.password &&
-        !url.search &&
-        !url.hash &&
-        url.pathname.endsWith("/v1/messages") &&
-        (url.protocol === "https:" ||
-          (url.protocol === "http:" &&
-            url.hostname === "127.0.0.1" &&
-            url.port &&
-            url.pathname === "/v1/messages")),
+      validEndpoint(c.endpoint),
       "请填写 HTTPS 或本机回环的 Messages 地址，不能包含凭据或查询参数"
     );
     const entries = Object.entries(c.mapping);
@@ -54,10 +39,7 @@ export function changeChannel(
         entries.every(([k, v]) => validModel(k) && validModel(v)),
       "请填写 1–100 组有效模型名，分段名称可用 / 分隔"
     );
-    check(
-      entries.every(([, v]) => !Object.hasOwn(c.mapping, v) || c.mapping[v] === v),
-      "上游名称不能继续映射到其他模型"
-    );
+    check(validMapping(c.mapping), "上游名称不能继续映射到其他模型");
   }
   const blocked = used.filter(
     (p) => remove || p.models.some((id) => !Object.hasOwn(c.mapping, id))

@@ -70,6 +70,17 @@ def channels(args, work, runtime, consumers, supplier, inspect=None):
             standard_runtime(settings, work, keys, proof, runtime, built_in=configure))
         user = consumers(api, run, witness)
         run.check_access(user, proof)
+        detail = "/api/v1/llm/configuration?include=supply"
+        check(gate.request("localhost", "GET", detail)[0] == 401
+              and gate.request("localhost", "GET", detail, user)[0] == 403, "Supply visibility")
+        supply = api.http(run.url, detail)["builtInSupply"]
+        check(supply["deployment"] == "built-in" and supply["hostKey"] == "local"
+              and supply["apiProviders"] == {"direct": {"modelMapping": routes["direct"], "authentication": "bearer"}}
+              and set(supply["providers"]) == {"direct-01", "direct-02"}
+              and sum(p["maxParallel"] for p in supply["providers"].values()) == 3
+              and all(p["credentialConfigured"] for p in supply["providers"].values())
+              and not any(k in json.dumps(supply) for k in ("endpoint", "apiKeyFile", ".key", *keys.values())),
+              "Built-in supply disclosure or missing declaration")
         check(api.http(run.url, "/api/v1/llm/catalog", key=user)["modelProviders"] == makers, "Catalog makers")
         host = CandidateHost(work, args.candidate_host, gate, supplier(api, run, witness), {}, {}, api, run)
         stack.callback(host.stop)

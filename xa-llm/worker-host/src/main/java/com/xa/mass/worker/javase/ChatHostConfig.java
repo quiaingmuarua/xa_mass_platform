@@ -12,7 +12,7 @@ import java.util.*;
 
 /** Capture one Runtime identity before expanding replicas. Model credentials stay upstream-local. */
 record ChatHostConfig(String hostKey, URI runtime, Path status, String authenticationMode,
-                      WorkerGatewayCredential credential, List<Replica> replicas) {
+                      WorkerGatewayCredential credential, List<Replica> replicas, SupplySummary supply) {
     record Replica(String provider, int ordinal, String clientKey, URI health, MessagesProvider upstream) {
         @Override public String toString() { return "Replica[provider=" + provider + ", ordinal=" + ordinal + "]"; }
     }
@@ -20,6 +20,10 @@ record ChatHostConfig(String hostKey, URI runtime, Path status, String authentic
     @Override public String toString() { return "ChatHostConfig[replicas=" + replicas.size() + "]"; }
 
     static ChatHostConfig read(Path file) throws IOException {
+        return read(file, true);
+    }
+
+    static ChatHostConfig read(Path file, boolean expand) throws IOException {
         file = file.toAbsolutePath().normalize();
         var config = object(Files.readString(file));
         fields(config, "hostKey", "runtimeApiBaseUrl", "statusFile", "gatewayCredentialFile",
@@ -47,6 +51,8 @@ record ChatHostConfig(String hostKey, URI runtime, Path status, String authentic
         if (!(config.get("providers") instanceof Map<?, ?> providers) || providers.isEmpty()) throw invalid("providers");
         var channels = ApiProviderConfig.read(config);
         var replicas = new ArrayList<Replica>();
+        var instances = new LinkedHashMap<String, SupplySummary.SupplyInstance>();
+        int total = 0;
         var keys = new HashSet<String>();
         for (var entry : providers.entrySet()) {
             String id = text(entry.getKey());
@@ -55,8 +61,9 @@ record ChatHostConfig(String hostKey, URI runtime, Path status, String authentic
             if (p.containsKey("protocol")) throw invalid("remove protocol and configure the native /v1/messages endpoint");
             fields(p, "apiProvider", "usageType", "endpoint", "models", "maxParallel", "awaitHealth", "clientWorkerKeys",
                     "apiKeys", "apiKeyFile", "authentication");
-            var settings = ProviderConfig.read(file, host, id, p, channels, replicas.size(), status, runtimeSecret);
+            var settings = ProviderConfig.read(file, host, id, p, channels, total, status, runtimeSecret);
             int count = settings.count();
+            total += count;
             if (p.containsKey("awaitHealth") && !(p.get("awaitHealth") instanceof Boolean)) throw invalid("awaitHealth");
             URI health = Boolean.TRUE.equals(p.get("awaitHealth")) ? settings.endpoint().resolve("/health") : null;
             for (int i = 0; i < count; i++) {
@@ -67,27 +74,19 @@ record ChatHostConfig(String hostKey, URI runtime, Path status, String authentic
                 if (p.containsKey("apiKeys")) {
                     String secret = p.get("apiKeys") instanceof String shared ? text(shared) : indexed(p.get("apiKeys"), i, count);
                     if (!secret.chars().allMatch(c -> c >= 32 && c <= 126)) throw invalid("Provider credential");
-                    upstream = upstream.withKey(secret);
+                    if (expand || i == 0) upstream = upstream.withKey(secret);
                 }
-                replicas.add(new Replica(id, i + 1, key, health, upstream));
+                if (i == 0) instances.put(id, upstream.declaration(count));
+                if (expand) replicas.add(new Replica(id, i + 1, key, health, upstream));
             }
         }
         return new ChatHostConfig(host, runtime, status, provider ? "provider" : basic ? "basic" : "local",
-                credential, List.copyOf(replicas));
+                credential, List.copyOf(replicas), SupplySummary.capture(host, "remote", channels, instances));
     }
 
     // Use an explicit allowlist. Replica configuration contains private files and upstream secrets.
     Map<String, Object> summary() {
-        var providers = new LinkedHashMap<String, Object>();
-        for (var r : replicas) {
-            var summary = new LinkedHashMap<String, Object>();
-            summary.put("models", r.upstream().models());
-            summary.put("authentication", r.upstream().authenticationMode());
-            summary.put("maxParallel", r.ordinal());
-            providers.put(r.provider(), summary);
-        }
-        return Map.of("hostKey", hostKey, "authenticationMode", authenticationMode,
-                "workers", replicas.size(), "providers", providers);
+        return supply.basic(authenticationMode);
     }
 
     static void validateRuntime(URI runtime, WorkerGatewayCredential credential) {

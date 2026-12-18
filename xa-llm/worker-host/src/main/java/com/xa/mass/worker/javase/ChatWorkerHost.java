@@ -17,14 +17,27 @@ import java.util.concurrent.*;
 /** Independent Chat replica lifecycles in one JVM. Runtime alone grants execution eligibility. */
 public final class ChatWorkerHost {
 
+    static String supplyJson(SupplySummary supply) {
+        return new com.google.gson.Gson().toJson(supply);
+    }
+
     public static void main(String[] args) throws Exception {
-        boolean check = args.length == 3 && "--check".equals(args[2]);
-        if ((!check && args.length != 2) || !"--config".equals(args[0])) {
-            throw new IllegalArgumentException("Expected --config worker.json [--check]");
+        var flags = args.length < 2 ? List.<String>of() : Arrays.asList(args).subList(2, args.length);
+        boolean check = flags.contains("--check");
+        boolean detailed = flags.contains("--supply-summary");
+        if (args.length < 2 || !"--config".equals(args[0]) || (!check && !flags.isEmpty())
+                || !Set.of("--check", "--built-in", "--supply-summary").containsAll(flags)
+                || new HashSet<>(flags).size() != flags.size()) {
+            throw new IllegalArgumentException("Expected --config file [--check [--built-in] [--supply-summary]]");
+        }
+        if (flags.contains("--built-in")) {
+            var supply = BuiltInHostConfig.read(args[1]).supply();
+            System.out.println(detailed ? supplyJson(supply) : Jsons.toJson(supply.basic("built-in")));
+            return;
         }
         ChatHostConfig config;
         try {
-            config = ChatHostConfig.read(Path.of(args[1]));
+            config = ChatHostConfig.read(Path.of(args[1]), !check);
         } catch (ProviderConfig.InvalidSetting invalid) {
             throw invalid;
         } catch (IOException | RuntimeException invalid) {
@@ -32,7 +45,7 @@ public final class ChatWorkerHost {
             throw new IllegalArgumentException("Check worker.json, Runtime URL, Provider endpoints and credential files");
         }
         if (check) {
-            System.out.println(Jsons.toJson(config.summary()));
+            System.out.println(detailed ? supplyJson(config.supply()) : Jsons.toJson(config.summary()));
             return;
         }
         var main = Thread.currentThread();

@@ -3,6 +3,10 @@ package com.xa.mass.shortsse;
 import com.xa.mass.server.api.TaskCallerHttpConfiguration.Capability;
 import com.xa.mass.server.api.ApiTags;
 import com.xa.mass.server.user.UserDirectory;
+import com.xa.mass.server.error.ServerErrorCode;
+import com.xa.mass.server.error.ServerException;
+import com.xa.mass.worker.javase.SupplySummary;
+import java.util.Optional;
 import com.xa.mass.server.task.access.TaskCaller;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -50,12 +54,36 @@ public final class ModelController {
                                 @Schema(minimum = "1", maximum = "4096",
                                         description = "Runtime-wide admission limit shared by JSON and SSE requests.")
                                 int maxActiveSessions, int maxRequestBytes, int maxInflightInputBytes,
-                                long executionLeaseMillis, boolean providerAffinity, List<ModelView> models) {}
+                                long executionLeaseMillis, boolean providerAffinity, List<ModelView> models,
+                                @JsonInclude(JsonInclude.Include.NON_NULL)
+                                @Schema(implementation = SupplySummary.class,
+                                        description = "Only with include=supply. Null when no built-in Host is configured.")
+                                Optional<SupplySummary> builtInSupply) {}
+    // In OpenAPI 3.1 a nullable sibling of $ref cannot widen its object-only target.
+    static final class SupplySchema implements org.springdoc.core.customizers.OpenApiCustomizer {
+        @Override public void customise(io.swagger.v3.oas.models.OpenAPI document) {
+            var schemas = document.getComponents().getSchemas();
+            io.swagger.v3.oas.models.media.Schema<?> supply = schemas.get("SupplySummary");
+            if (supply == null) return;
+            supply.setType(null);
+            supply.setTypes(new java.util.LinkedHashSet<>(List.of("object", "null")));
+            io.swagger.v3.oas.models.media.Schema<?> instance = schemas.get("SupplyInstance");
+            for (var name : List.of("apiProvider", "authentication", "usageType")) {
+                io.swagger.v3.oas.models.media.Schema<?> optional = instance.getProperties().get(name);
+                optional.setType(null);
+                optional.setTypes(new java.util.LinkedHashSet<>(List.of("string", "null")));
+            }
+        }
+    }
+
     private final ChatChannel channel;
 
     private final UserDirectory directory;
 
-    ModelController(ChatChannel channel, UserDirectory directory) {
+    private final Optional<SupplySummary> supply;
+
+    ModelController(ChatChannel channel, UserDirectory directory, Optional<SupplySummary> supply) {
+        this.supply = supply;
         this.channel = channel;
         this.directory = directory;
     }
@@ -142,19 +170,28 @@ public final class ModelController {
     }
 
     @Operation(summary = "Inspect the active XA LLM resource declaration",
-            description = "Requires chat.use, the chat Project and runtime.view. Does not prepare a Task or sample Workers.")
+            description = "Requires chat.use, the chat Project and runtime.view. include=supply additionally requires platform admin. No Task preparation or Worker sampling.")
+    @ApiResponse(responseCode = "400", description = "Invalid include", content = @Content(mediaType = "application/json", schema = @Schema(ref = "#/components/schemas/ApiErrorResponse")))
     @ApiResponse(responseCode = "200", description = "Configured selection and refill targets")
     @ApiResponse(responseCode = "403", description = "Resource inspection denied", content = @Content(mediaType = "application/json", schema = @Schema(ref = "#/components/schemas/ApiErrorResponse")))
     @Capability("runtime.view")
     @GetMapping("/configuration")
-    public Configuration configuration(@Parameter(hidden = true) TaskCaller caller) {
+    public Configuration configuration(@Parameter(hidden = true) TaskCaller caller,
+            @Parameter(schema = @Schema(allowableValues = "supply"))
+            @RequestParam(name = "include", required = false) String include, HttpServletResponse response) {
         authorize(caller);
         caller.requirePermission("runtime.view");
+        if (include != null) {
+            response.setHeader("Cache-Control", "no-store");
+            if (!"supply".equals(include))
+                throw new ServerException(ServerErrorCode.INVALID_TASK_DATA_REQUEST, "llm.configuration", null, null);
+            caller.requireAdmin();
+        }
         var r = channel.resources;
         var views = r.models().stream().map(m -> new ModelView(m.modelId(), m.queryFunction(), m.target(),
                 m.allowedUserIds() != null, m.codingOnly(), m.allows(caller.userId()), m.aliases(), m.modelProvider())).toList();
         return new Configuration(r.projectId(), r.workerGroupId(), r.eventCode(), r.defaultModel(), r.poolName(),
                 r.candidateCount(), r.maxActiveSessions(), r.maxRequestBytes(), r.maxInflightInputBytes(),
-                r.executionLeaseMillis(), channel.providerAffinity, views);
+                r.executionLeaseMillis(), channel.providerAffinity, views, include == null ? null : supply);
     }
 }

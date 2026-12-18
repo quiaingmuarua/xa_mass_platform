@@ -920,3 +920,57 @@ it("starts admin usage at me, paginates by cursor and never combines users with 
   await vi.waitFor(() => expect(host.textContent).not.toContain("用户汇总"));
   expect(api.preview).not.toHaveBeenCalled();
 });
+it.each(["operator", "llm-admin", "admin"])(
+  "gates detailed supply and local tools for %s",
+  async (role) => {
+    const { host, api } = await mount(
+      "/providers?tab=hosts",
+      true,
+      source(),
+      vi.fn(),
+      catalog,
+      role
+    );
+    await vi.waitFor(() =>
+      expect(api.configuration).toHaveBeenCalledWith(
+        expect.anything(),
+        role === "admin"
+      )
+    );
+    expect(!!host.querySelector(".supply-tools")).toBe(role === "admin");
+  }
+);
+it("locates differences on the observed Worker while preserving the shared configured capacity", async () => {
+  const w = replicaRow("east", "first", "3", ["small"]);
+  const { inventory } = await import("../src/resources/inventory");
+  const inv = inventory(
+    { loading: false, errors: [], sample: { ...sample, workers: [w, w] } },
+    [
+      {
+        schemaVersion: 1,
+        deployment: "remote",
+        hostKey: "east",
+        capturedAt: "2026-01-01T00:00:00Z",
+        apiProviders: {
+          gateway: { authentication: "bearer", modelMapping: { big: "vendor/big" } }
+        },
+        providers: {
+          first: {
+            models: ["big"],
+            apiProvider: "gateway",
+            usageType: "subscription",
+            maxParallel: 2,
+            credentialConfigured: true
+          }
+        }
+      }
+    ]
+  );
+  expect(inv.hosts.get("east")?.samples).toBe(1);
+  expect(inv.differences.get(w.workerId)?.join()).toMatch(
+    /渠道.*使用类型.*模型.*副本序号/
+  );
+  expect(inv.models.get("small")?.budget).toBe(0);
+  expect(inv.models.get("big")?.budget).toBe(2);
+  expect(inv.models.get("big")?.samples).toBe(0);
+});

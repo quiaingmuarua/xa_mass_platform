@@ -1,0 +1,202 @@
+import { capacity, validId, validMapping, type Declaration } from "./summary";
+
+export type Mode = "built-in" | "remote";
+export type ChannelDraft = {
+  id: string;
+  endpoint: string;
+  auth: "bearer" | "x-api-key";
+  pairs: string[][];
+};
+export type InstanceDraft = {
+  id: string;
+  channel: string;
+  usage: string;
+  count: number;
+  models: string[];
+  awaitHealth: boolean;
+};
+export type Draft = {
+  deployment: Mode;
+  host: string;
+  runtime: string;
+  access: "provider" | "basic" | "local";
+  channels: ChannelDraft[];
+  instances: InstanceDraft[];
+};
+export type Existing = {
+  id: string;
+  sources?: Set<string>;
+  channels: Set<string>;
+  instances: { id: string }[];
+  declaration?: Declaration;
+};
+export function newDraft(): Draft {
+  return {
+    deployment: "built-in",
+    host: "",
+    runtime: "",
+    access: "provider",
+    channels: [],
+    instances: []
+  };
+}
+export function address(value: string) {
+  if (
+    !/^https?:\/\/[^/?#@]+(?:\/[^?#]*)?$/.test(value) ||
+    /[\s\\]/.test(value) ||
+    !URL.canParse(value)
+  )
+    return;
+  const url = new URL(value);
+  if (url.port === "0" || url.username || url.password || !url.hostname) return;
+  return url;
+}
+export function validEndpoint(value: string) {
+  const url = address(value);
+  return (
+    !!url &&
+    ((url.protocol === "https:" && value.endsWith("/v1/messages")) ||
+      /^http:\/\/127\.0\.0\.1:\d+\/v1\/messages$/.test(value))
+  );
+}
+export function channelChoices(d: Draft, base?: Declaration) {
+  const choices = new Map(
+    Object.entries(base?.apiProviders ?? {}).map(([id, c]) => [
+      id,
+      { models: Object.keys(c.modelMapping), key: c.authentication !== "none" }
+    ])
+  );
+  for (const c of d.channels)
+    choices.set(c.id, {
+      models: c.pairs.map(([name]) => name),
+      key: c.endpoint.startsWith("https:")
+    });
+  return choices;
+}
+const unique = (names: string[]) => new Set(names).size === names.length;
+export const pathFor = (id: string) => "credentials/upstream-" + id + ".key";
+
+export function validate(d: Draft, step: number, known: Existing[], add: boolean) {
+  const base = known.find((h) => h.id === d.host);
+  if (!/^[^/\p{Cc}]{1,128}$/u.test(d.host) || !d.host.trim())
+    return "请填写有效的 Host Key，最多 128 个字符";
+  if (!add && base) return "已有同名 Host，请改用新增片段，保留原注册身份";
+  if (add && !base) return "请选择当前的 Host";
+  if (!add && d.deployment === "remote") {
+    const url = address(d.runtime);
+    if (
+      !url ||
+      !/^https?:\/\/[^/]+\/?$/.test(d.runtime) ||
+      (d.access === "local"
+        ? url.protocol !== "http:" ||
+          !["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)
+        : url.protocol !== "https:")
+    )
+      return "请填写 HTTPS 根地址，本地开发请选择 HTTP 回环地址";
+  }
+  if (step < 2) return "";
+  const previous = base?.declaration;
+  if (!d.channels.length && !Object.keys(previous?.apiProviders ?? {}).length)
+    return "请先添加渠道。只有完整声明中的已有渠道可以复用";
+  if (!unique(d.channels.map((c) => c.id))) return "渠道 ID 重复";
+  for (const c of d.channels) {
+    if (!validId(c.id) || base?.channels.has(c.id))
+      return "请填写未占用的渠道 ID，限 1–64 位字母、数字、下划线或短横线";
+    if (!validEndpoint(c.endpoint))
+      return "请填写 HTTPS 或 127.0.0.1 回环的 /v1/messages 地址，不能包含凭据或查询参数";
+    if (
+      !unique(c.pairs.map(([name]) => name)) ||
+      !validMapping(Object.fromEntries(c.pairs))
+    )
+      return "请填写 1–100 组有效映射，实际模型不可重复，不允许链式映射";
+  }
+  const routes = channelChoices(d, previous);
+  if (step < 3) return "";
+  if (!d.instances.length && !(add && d.channels.length)) return "请至少添加一个实例";
+  if (base?.declaration && base.declaration.deployment !== d.deployment)
+    return "部署方式与已有声明不一致";
+  const ids = [
+    ...new Set((base?.instances.map((p) => p.id) ?? []).map((id) => id.toLowerCase()))
+  ];
+  if (!unique([...ids, ...d.instances.map((p) => p.id)].map((v) => v.toLowerCase())))
+    return "实例 ID 或凭据文件名冲突，请检查大小写";
+  for (const p of d.instances) {
+    if (!validId(p.id)) return "实例 ID 限 1–64 位字母、数字、下划线或短横线";
+    const c = routes.get(p.channel);
+    if (
+      !c ||
+      !p.models.length ||
+      !unique(p.models) ||
+      !p.models.every((m) => c.models.includes(m))
+    )
+      return "请核对 " + p.id + " 的渠道和模型子集，至少选择一个模型";
+    if (!Number.isInteger(p.count) || p.count < 1) return "并发预算必须是正整数";
+  }
+  if (
+    d.instances.reduce((a, p) => a + p.count, previous ? capacity(previous) : 0) > 15000
+  )
+    return "每台 Host 配置并发合计最多 15000";
+  return "";
+}
+
+export function generate(d: Draft, known: Existing[], add: boolean) {
+  const error = validate(d, 4, known, add);
+  if (error) throw new Error(error);
+  const remote = d.deployment === "remote";
+  const routes = channelChoices(d, known.find((h) => h.id === d.host)?.declaration);
+  const files: string[] = [];
+  const runtime: Record<string, string> = {};
+  if (!add && remote) {
+    runtime.runtimeApiBaseUrl = d.runtime;
+    runtime.statusFile = "worker-status.json";
+    if (d.access !== "local") {
+      const basic = d.access === "basic";
+      const file = basic ? "credentials/gateway.json" : "credentials/runtime.key";
+      runtime[basic ? "gatewayCredentialFile" : "providerAccessKeyFile"] = file;
+      files.push(file);
+    }
+  }
+  const apiProviders = Object.fromEntries(
+    d.channels.map((c) => [
+      c.id,
+      {
+        endpoint: c.endpoint,
+        authentication: c.endpoint.startsWith("https:") ? c.auth : undefined,
+        modelMapping: Object.fromEntries(c.pairs)
+      }
+    ])
+  );
+  const providers = Object.fromEntries(
+    d.instances.map((p) => {
+      const apiKeyFile = routes.get(p.channel)?.key ? pathFor(p.id) : undefined;
+      if (apiKeyFile) files.push(apiKeyFile);
+      return [
+        p.id,
+        {
+          apiProvider: p.channel,
+          apiKeyFile,
+          usageType: p.usage || undefined,
+          models: p.models,
+          maxParallel: p.count,
+          awaitHealth: remote && p.awaitHealth ? true : undefined
+        }
+      ];
+    })
+  );
+  const config = {
+    ...(!add ? { hostKey: d.host, ...runtime } : {}),
+    apiProviders: d.channels.length ? apiProviders : undefined,
+    providers: d.instances.length ? providers : undefined
+  };
+  const prefix = remote ? "worker" : "builtin";
+  return {
+    files,
+    json: JSON.stringify(config, null, 2) + "\n",
+    file: prefix + (add ? ".additions.fragment" : "") + ".json",
+    check:
+      "java -jar llm-worker.jar --config " +
+      prefix +
+      ".json --check" +
+      (remote ? "" : " --built-in")
+  };
+}

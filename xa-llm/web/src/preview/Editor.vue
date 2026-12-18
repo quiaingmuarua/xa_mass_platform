@@ -2,12 +2,13 @@
 import { computed, inject, ref } from "vue";
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRouter } from "vue-router";
 import { ElDrawer } from "element-plus";
-import { Close, Plus } from "@element-plus/icons-vue";
+import MappingFields from "../supply/MappingFields.vue";
+import InstanceFields from "../supply/InstanceFields.vue";
 import { demoKey } from "./key";
 import { hosts } from "./data";
 import { changeChannel, changeInstance, changeListing, type Edit } from "./edit";
 import { resourceLink } from "../pages";
-import { usageTypeLabel } from "../shared/observations";
+
 const { edit } = defineProps<{ edit: Edit }>();
 const emit = defineEmits<{ close: [] }>();
 const router = useRouter();
@@ -232,34 +233,7 @@ function save(remove = false) {
             <option value="x-api-key">x-api-key</option>
           </select></label
         >
-        <h3>模型映射</h3>
-        <div class="map-pair"><b>实际模型</b><b>上游请求模型</b></div>
-        <div v-for="(pair, i) in mapping" :key="i" class="map-pair">
-          <input v-model="pair[0]" aria-label="实际模型" required maxlength="128" />
-          <input v-model="pair[1]" aria-label="上游请求模型" required maxlength="128" />
-          <button
-            type="button"
-            class="llm-text"
-            aria-label="移除映射"
-            @click="
-              mapping.splice(i, 1);
-              dirty = true;
-            "
-          >
-            <Close />
-          </button>
-        </div>
-        <button
-          class="llm-button"
-          type="button"
-          :disabled="mapping.length >= 100"
-          @click="
-            mapping.push(['', '']);
-            dirty = true;
-          "
-        >
-          <Plus />添加模型映射
-        </button>
+        <MappingFields v-model="mapping" @changed="dirty = true" />
       </template>
       <template v-else>
         <label
@@ -268,38 +242,17 @@ function save(remove = false) {
             <option v-for="c in channels" :key="c.id">{{ c.id }}</option>
           </select></label
         >
-        <label
-          >使用类型<select v-model="usage">
-            <option value="">未声明</option>
-            <option
-              v-for="u in ['subscription', 'pay-as-you-go', 'self-hosted']"
-              :key="u"
-              :value="u"
-            >
-              {{ usageTypeLabel(u) }}
-            </option>
-          </select></label
+        <InstanceFields
+          v-model:usage="usage"
+          v-model:count="count"
+          v-model:models="models"
+          :candidates="candidates"
+          ><label
+            >凭据引用<select v-model="credential">
+              <option v-for="key in credentials" :key="key">{{ key }}</option>
+            </select></label
+          ></InstanceFields
         >
-        <label
-          >凭据引用<select v-model="credential">
-            <option v-for="key in credentials" :key="key">{{ key }}</option>
-          </select></label
-        >
-        <label
-          >并发预算<input
-            v-model.number="count"
-            type="number"
-            min="1"
-            max="15000"
-            required
-        /></label>
-        <fieldset>
-          <legend>供给模型 · 共享并发预算</legend>
-          <label v-for="m in candidates" :key="m" class="choice"
-            ><input v-model="models" type="checkbox" :value="m" />{{ m }}</label
-          >
-          <small v-if="!candidates.length">请先为该 Host 创建渠道和模型映射。</small>
-        </fieldset>
       </template>
     </form>
     <template #footer>

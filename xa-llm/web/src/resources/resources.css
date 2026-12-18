@@ -421,3 +421,20 @@
     flex-basis: 100%;
   }
 }
+.supply-tools {
+  justify-content: flex-end;
+  margin: 0 0 16px;
+}
+.supply-tools small {
+  margin-right: auto;
+  color: var(--rv-text-secondary);
+}
+.supply-totals {
+  padding: 16px 20px;
+}
+.xa-detail .draft .map-pair svg {
+  width: 16px;
+}
+.xa-detail .draft {
+  grid-template-columns: minmax(0, 1fr);
+}

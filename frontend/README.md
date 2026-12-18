@@ -434,6 +434,15 @@ illustrates the integration format only. Production and `dev:mock` keep their
 own identity contracts.
 
 Open `/llm/providers?tab=overview&preview=admin` for the resource overview.
+Use **生成供给配置** for a browser-local deployment draft or **导入校验摘要**
+to compare an independent Host's version 1 declaration (up to 4 MiB).
+The [deployment workflow](../xa-llm/deployment/README.md#supply-configuration)
+also works in production for platform administrators with chat and runtime
+inspection access. Only the explicit copy and download actions export addresses.
+The workspace never posts drafts or imported files. Leave the editor to discard
+the draft. Reloading or signing out also clears imported declarations.
+Production supplies the built-in startup snapshot on the existing configuration
+read. The development editor separately changes synthetic resources.
 Use `preview=viewer` for a read-only observer. Only observers load supply samples.
 Local rows show scheduling without issuing network probes. Retained
 registrations and paused rows provide no guarantee of available capacity.
