@@ -59,8 +59,7 @@ public final class MessagesController {
         return sessions.size() == 1 && !sessions.getFirst().isBlank();
     }
 
-    String resolveBody(String raw, int bytes, String target, MessageInputs.Admission admission) {
-        var token = MessagesModelToken.read(raw);
+    String resolveBody(MessagesModelToken token, String raw, int bytes, String target, MessageInputs.Admission admission) {
         admission.resize(bytes + token.byteDelta(target));
         return token.replace(raw, target);
     }
@@ -83,7 +82,7 @@ public final class MessagesController {
                             },
                             content = {@Content(mediaType = "application/json", schema = @Schema(type = "object")),
                                     @Content(mediaType = "text/event-stream", schema = @Schema(type = "string"))}),
-                    @ApiResponse(responseCode = "413", description = "Input exceeds maxRequestBytes"),
+                    @ApiResponse(responseCode = "413", description = "Messages input exceeds maxRequestBytes before or after alias resolution, or upstream rejected size"),
                     @ApiResponse(responseCode = "429", description = "Session or input budget exhausted, or upstream rate limit"),
                     @ApiResponse(responseCode = "default", description = "Request or upstream error")
             })
@@ -122,17 +121,10 @@ public final class MessagesController {
             var headers = new LinkedHashMap<String, String>();
             try {
                 raw = StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString();
-                var body = mapper.reader().with(tools.jackson.databind.DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY)
-                        .with(tools.jackson.databind.DeserializationFeature.FAIL_ON_TRAILING_TOKENS).readTree(raw);
-                if (!body.path("model").isString()) {
-                    output.reject(400);
-                    return;
-                }
-                String model = body.path("model").asString("");
+                var token = MessagesModelToken.readRequest(raw);
+                String model = token.model();
                 var resource = channel.model(model);
-                if (resource == null || !body.path("messages").isArray()
-                        || !body.path("max_tokens").isIntegralNumber() || body.path("max_tokens").asLong() < 1
-                        || body.has("stream") && !body.path("stream").isBoolean()) {
+                if (resource == null) {
                     output.reject(400);
                     return;
                 }
@@ -141,12 +133,12 @@ public final class MessagesController {
                     return;
                 }
                 if (!model.equals(resource.modelId())) {
-                    raw = resolveBody(raw, bytes.length, resource.modelId(), admission);
+                    raw = resolveBody(token, raw, bytes.length, resource.modelId(), admission);
                     response.setHeader("X-XA-Requested-Model", model);
                     response.setHeader("X-XA-Resolved-Model", resource.modelId());
                 }
                 selection = preferences.select(resource, caller.identityKey(), request);
-                stream = body.path("stream").asBoolean(false);
+                stream = token.streaming();
                 if (call != null) {
                     call.requestedModel = model;
                     call.model = resource.modelId();
@@ -157,7 +149,7 @@ public final class MessagesController {
                     var values = Collections.list(request.getHeaders(name));
                     if (!values.isEmpty()) headers.put(name, String.join(",", values));
                 }
-            } catch (java.nio.charset.CharacterCodingException | tools.jackson.core.JacksonException invalid) {
+            } catch (java.nio.charset.CharacterCodingException | IllegalArgumentException invalid) {
                 output.reject(400);
                 return;
             }
@@ -173,7 +165,8 @@ public final class MessagesController {
                     });
             if (call != null) call.submitted = true;
         } catch (ResponseStatusException error) {
-            output.reject(error.getStatusCode().value());
+            if (error.getStatusCode().value() == 413) output.oversize(channel.resources.maxRequestBytes());
+            else output.reject(error.getStatusCode().value());
             return;
         } catch (ServerException unavailable) {
             output.reject(unavailable.errorCode() == ServerErrorCode.STREAM_CAPACITY_EXCEEDED ? 429 : 503);

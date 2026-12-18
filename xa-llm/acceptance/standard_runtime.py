@@ -239,8 +239,10 @@ def standard_runtime(args, work, markers, proof, runtime, *, built_in=None):
                 pools["chat-model-target"]["dimensions"].append(
                     {"name": name, "source": "worker", "property-key": key, "required": True})
         path.write_text(yaml.safe_dump(overlay))
-    if extended:
-        settings.extend(["--xa.mass.scenarios.llm.max-request-bytes=2097152",
+    # Keep the historical 2 MiB override in the coding and shared-capacity controls.
+    input_limit = getattr(args, "input_limit", 2097152 if extended else None)
+    if input_limit is not None:
+        settings.extend([f"--xa.mass.scenarios.llm.max-request-bytes={input_limit}",
                          "--xa.mass.scenarios.llm.max-inflight-input-bytes=33554432"])
     release422 = identity.get("version") == "4.22.0"
     models = getattr(args, "model_targets", None)
@@ -337,7 +339,7 @@ def standard_runtime(args, work, markers, proof, runtime, *, built_in=None):
                     legacy = identity["gitCommit"] == "e0f09222af8ee998baaaf34373a915bb8558ce5a"
                     run.session_limit = scale["sessions"] if scale else None if legacy else 64
                     run.legacy, run.provider_affinity, run.coding = legacy, affinity, coding
-                    run.input_limit, run.input_total = (2097152, 33554432) if extended else (262144, 16777216)
+                    run.input_limit, run.input_total = input_limit or 4194304, 33554432
                     run.models = models
                     run.aliases, run.model_providers = aliases, makers
                     run.release422, run.lease = release422, lease

@@ -184,7 +184,16 @@ final class MessagesResponse {
         error(code);
     }
 
+    void oversize(int limit) throws IOException {
+        if (observation != null) observation.rejected(413);
+        error(413, "XA LLM Messages input exceeds " + limit + " bytes. Shorten the conversation or reduce attachments.");
+    }
+
     void error(int code) throws IOException {
+        error(code, "Messages request failed (HTTP " + code + ")");
+    }
+
+    private void error(int code, String detail) throws IOException {
         String type = switch (code) {
             case 400 -> "invalid_request_error";
             case 401 -> "authentication_error";
@@ -196,7 +205,7 @@ final class MessagesResponse {
             default -> "api_error";
         };
         String json = mapper.writeValueAsString(Map.of("type", "error",
-                "error", Map.of("type", type, "message", "Messages request failed (HTTP " + code + ")")));
+                "error", Map.of("type", type, "message", detail)));
         if (response.isCommitted()) send("event: error\ndata: " + json + "\n\n");
         else {
             response.setStatus(code);

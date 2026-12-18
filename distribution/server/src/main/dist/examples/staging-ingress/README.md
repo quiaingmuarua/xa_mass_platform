@@ -94,6 +94,12 @@ application provisioning is a separate Host concern; this example installs no Wo
 
 ## Admission and limits
 
+Only the exact POST route `/api/v1/llm/v1/messages` accepts bodies up to
+32 MiB. Larger bodies receive HTTP 413 with a JSON `request_too_large` error.
+The Runtime enforces its own [input budget](../../../../../../../xa-llm/README.md#messages-input-admission)
+(default 4 MiB). The general ingress limit remains 16 MiB. The managed supply
+route stays at 128 KiB.
+
 The administrator hostname admits only listed current API operations and Console,
 documentation and static-asset GET/HEAD paths. The Console and documentation load
 without credentials; every listed API operation still requires a Runtime access key. Direct Call remains administrative.

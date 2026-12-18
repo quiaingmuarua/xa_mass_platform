@@ -77,7 +77,18 @@ it("keeps streams and logout scoped to this login", async () => {
   expect(session.conversations.value).toHaveLength(0);
 });
 it("bounds complete pairs and preserves incomplete output only in the UI", () => {
-  expect(() => contextFor([], "你".repeat(1500))).toThrow();
+  const question = "你".repeat(21845) + "!";
+  expect(contextFor([], question)[0]?.content).toBe(question);
+  expect(() => contextFor([], question + "!")).toThrow(/64 KiB/);
+  const pair = {
+    prompt: question,
+    reply: "x".repeat(32768),
+    status: "complete" as const
+  };
+  expect(contextFor([pair, pair], question)).toHaveLength(5);
+  expect(
+    contextFor([{ ...pair, reply: pair.reply + "!" }, pair], question)
+  ).toHaveLength(3);
   expect(
     contextFor([{ prompt: "prompt", reply: "partial", status: "incomplete" }], "next")
   ).toHaveLength(1);

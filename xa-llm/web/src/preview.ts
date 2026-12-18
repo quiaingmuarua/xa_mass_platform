@@ -114,8 +114,8 @@ export function previewObservations(
       candidateCount: 32,
       providerAffinity: true,
       maxActiveSessions: 64,
-      maxRequestBytes: 262144,
-      maxInflightInputBytes: 16777216,
+      maxRequestBytes: 4194304,
+      maxInflightInputBytes: 33554432,
       executionLeaseMillis: 60000,
       models: settings.models.map((modelId) => ({
         modelId,

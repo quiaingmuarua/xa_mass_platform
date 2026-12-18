@@ -22,6 +22,11 @@ const dimensions = computed(
     props.data.bindings?.targetPools.find((p) => p.poolName === props.config.poolName)
       ?.dimensions
 );
+function inputSize(bytes: number) {
+  return bytes % 1048576 === 0
+    ? `${bytes / 1048576} MiB`
+    : `${bytes.toLocaleString()} 字节`;
+}
 </script>
 <template>
   <section class="llm-panel">
@@ -84,8 +89,8 @@ const dimensions = computed(
     </div>
     <footer class="llm-foot">
       Provider 亲和{{ config.providerAffinity ? "已启用" : "未启用" }} · 单次输入上限
-      {{ config.maxRequestBytes.toLocaleString() }} 字节 · 在途输入预算
-      {{ config.maxInflightInputBytes.toLocaleString() }} 字节 · 实例会话上限
+      {{ inputSize(config.maxRequestBytes) }} · 在途输入预算
+      {{ inputSize(config.maxInflightInputBytes) }} · 实例会话上限
       {{ config.maxActiveSessions }}（JSON 与 SSE 共享） · 全池共享补给目标
       {{ config.candidateCount }} · 执行租约
       {{ config.executionLeaseMillis / 1000 }} 秒。候选数量不代表空闲执行容量。

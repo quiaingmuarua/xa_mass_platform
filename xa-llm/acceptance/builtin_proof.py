@@ -36,7 +36,7 @@ def channels(args, work, runtime, consumers, supplier, inspect=None):
     unlisted, unsupplied = "supply-only", "catalog-only"
     makers = {A: "maker-a", B: "maker-b"}
     settings = Namespace(**dict(vars(args), model_targets=[(A, 6), (B, 2), (C, 2), (unsupplied, 0)], provider_affinity=True,
-                                long_context=True, model_aliases={A: [alias]}, model_providers=makers, coding=(B,)))
+                                input_limit=32 * 1024 * 1024, model_aliases={A: [alias]}, model_providers=makers, coding=(B,)))
     routes = {"direct": {A: "upstream-a", B: "upstream-b", unlisted: "future"},
               "gateway": {A: "vendor/upstream-a", C: "vendor/upstream-c", unlisted: "vendor/future"}}
     ids, origins, fixtures = {}, {}, {}
@@ -82,7 +82,8 @@ def channels(args, work, runtime, consumers, supplier, inspect=None):
               and not any(k in json.dumps(supply) for k in ("endpoint", "apiKeyFile", ".key", *keys.values())),
               "Built-in supply disclosure or missing declaration")
         check(api.http(run.url, "/api/v1/llm/catalog", key=user)["modelProviders"] == makers, "Catalog makers")
-        host = CandidateHost(work, args.candidate_host, gate, supplier(api, run, witness), {}, {}, api, run)
+        # This fixture also exercises the opt-in 32 MiB transfer, with the packaged Worker service heap.
+        host = CandidateHost(work, args.candidate_host, gate, supplier(api, run, witness), {}, {}, api, run, heap_mib=256)
         stack.callback(host.stop)
         host.config.update(configure(gate, "gateway", host.dir))
         host.aliases = {"gateway-01": ("r1", "r2"), "gateway-02": ("r3",)}
@@ -177,7 +178,8 @@ def channels(args, work, runtime, consumers, supplier, inspect=None):
                   and row["upstreamRequestModel"] == routes[route][A] and row["upstreamModel"] == "origin-reported-name"
                   and row["apiProvider"] == route and row["usageType"] == "self-hosted"
                   and row["provider"] == ("local/" if route == "direct" else "remote/") + ids[wid], "Usage correlation")
-        count = len(receipts) + 3
+        proof["largeInput"] = verify_long_channels(run, gate, api, user, routes, origins, ids, keys["input"])
+        count = len(receipts) + 3 + len(proof["largeInput"])
         check(sum(len(f[0]) for f in fixtures.values()) == count and all(not o.unexpected for o in origins.values()),
               "Unexpected submission count")
         proof.update(verifiedStreams=len(receipts), submissions=count, instances=4, simultaneousWorkers=6,
@@ -206,7 +208,7 @@ def scenario(args, work, runtime, consumers, supplier, mixed, inspect=None):
     proof = {"redis": {}, "stage": "setup"}
     keys = {k: secrets.token_hex(24) for k in ("left", "right", "input", "native", "session")}
     targets = [(A, 2), (B, 3)] if mixed else [(A, 4), (B, 6), (C, 2), (FIXTURE_MODEL, 1)]
-    settings = Namespace(**vars(args), model_targets=targets, provider_affinity=mixed, long_context=True,
+    settings = Namespace(**vars(args), model_targets=targets, provider_affinity=mixed,
                          local_only=not mixed, model_aliases={A: ["claude-sonnet-5"]})
     origins = {"left": Origin([A, B]), "right": Origin([B] if mixed else [B, C])}
     host_key = "runtime-main"
@@ -321,19 +323,66 @@ def scenario(args, work, runtime, consumers, supplier, mixed, inspect=None):
     return proof
 
 
+def verify_long_channels(run, gate, api, user, routes, origins, ids, marker):
+    """The same maximum-size attachment reaches the two exclusive routes once, byte-verified."""
+    path = "/api/v1/llm/v1/messages"
+    headers = {"Content-Type": "application/json", "anthropic-version": "2023-06-01",
+               "User-Agent": "claude-cli/1", "x-claude-code-session-id": uuid4().hex}
+    # Expect allows the gateway to refuse the oversized entity before the upload starts.
+    code, data, response = gate.request("localhost", "POST", path, user, headers={
+        **headers, "Expect": "100-continue", "Content-Length": str(run.input_limit + 1)})
+    check(code == 413 and json.loads(data)["error"]["type"] == "request_too_large"
+          and "x-xa-message-id" not in {k.lower() for k in response}, "Oversize gateway boundary")
+    results = {}
+    for model, channel in ((B, "direct"), (C, "gateway")):
+        prompt = marker + uuid4().hex
+        body = dict(model=model, max_tokens=32, stream=channel == "gateway", messages=[
+            dict(role="user", content=[dict(type="image", source=dict(type="base64", media_type="image/png", data=""))]),
+            dict(role="assistant", content="Read completed"), dict(role="user", content=prompt)])
+        raw = json.dumps(body, separators=(",", ":")).encode()
+        raw = raw.replace(b'"data":""', b'"data":"' + b"A" * (run.input_limit - len(raw)) + b'"')
+        check(len(raw) == run.input_limit, "Long request fixture size")
+        expected = sha256(raw.replace(json.dumps(model).encode(), json.dumps(routes[channel][model]).encode(), 1))
+        status, data, response = gate.request("localhost", "POST", path, user, headers=headers, body=raw)
+        meta = {k.lower(): v for k, v in response.items()}
+        check(status == 200 and (b"message_stop" in data if body["stream"] else json.loads(data)["stop_reason"] == "end_turn"),
+              f"Large {channel} input returned HTTP {status}")
+        instance = channel + "-01"
+        check(ids[meta["x-xa-worker-id"]] == instance and
+              origins[instance].calls[prompt].digest == expected.digest(), "Large input changed or misrouted")
+        mid = meta["x-xa-message-id"]
+        def complete():
+            entries = api.http(run.url, "/api/v1/llm/usage?messageId=" + mid, key=user)["recent"]
+            return len(entries) == 1 and entries[0]["messageId"] == mid and entries[0]["receiptVerified"] and (
+                entries[0]["terminalWritten"] and entries[0]["inputBytes"] == len(raw))
+        run.wait_for(complete, 10, "Large input receipt and Usage")
+        results[channel] = dict(bytes=len(raw), streaming=body["stream"], digestMatched=True, receipt=True)
+    return results
+
+
 def verify_input_limit(run, gate, marker, origin, workers):
     prompt = marker + uuid4().hex
-    body = dict(model=A, messages=[dict(role="user", content=prompt)], max_tokens=32, system="")
-    raw = json.dumps(body, separators=(",", ":")).encode()
-    raw = raw[:-2] + b"x" * (run.input_limit - len(raw)) + raw[-2:]
+    body = dict(model=A, max_tokens=32, messages=[
+        dict(role="user", content="工具输入 😀"),
+        dict(role="assistant", content=[dict(type="tool_use", id="tool_1", name="read", input={})]),
+        dict(role="user", content=[dict(type="tool_result", tool_use_id="tool_1", content="PAD")]),
+        dict(role="user", content=prompt)])
+    raw = json.dumps(body, separators=(",", ":"), ensure_ascii=False).encode()
+    count = run.input_limit - len(raw) + 3
+    raw = raw.replace(b"PAD", b'\\"' * (count // 2) + b"x" * (count % 2))
+    check(len(raw) == run.input_limit, "Tool result fixture size")
     for payload, expected in [(raw, 200), (raw + b" ", 413)]:
-        code, _, headers = gate.request("localhost", "POST", "/api/v1/llm/v1/messages", run.consumer_key,
-                                       headers={"Content-Type": "application/json", "anthropic-version": "2023-06-01"},
-                                       body=payload)
+        code, response, headers = gate.request("localhost", "POST", "/api/v1/llm/v1/messages", run.consumer_key,
+                                              headers={"Content-Type": "application/json", "anthropic-version": "2023-06-01"},
+                                              body=payload)
         check(code == expected, "Input budget changed")
         if expected == 200:
             check({k.lower(): v for k, v in headers.items()}["x-xa-worker-id"] in workers
                   and origin.calls[prompt].digest == sha256(raw).digest(), "Large input changed in transit")
+        else:
+            error = json.loads(response)["error"]
+            check(error["type"] == "request_too_large" and str(run.input_limit) in error["message"]
+                  and "x-xa-message-id" not in {k.lower() for k in headers}, "Runtime 413 size or submission")
     check(not origin.unexpected, "Oversized input reached origin")
 
 

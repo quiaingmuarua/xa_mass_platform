@@ -486,7 +486,9 @@ infer Worker termination after that point.
 
 Switching conversations or tabs preserves drafts and active requests in this login.
 Refresh and logout clear in-memory history. The Playground sends up to eight preceding
-complete pairs and 32 KiB of UTF-8 text including a new question of up to 4 KiB.
+complete pairs and 256 KiB of UTF-8 text including a new question of up to 64 KiB.
+These text limits apply to Playground. The [Messages API](../xa-llm/README.md#messages-input-admission)
+counts the complete JSON request and defaults to 4 MiB per request and 32 MiB in flight.
 For local UI development run `pnpm dev:chat` in `frontend` and open
 `/chat-mock.html` on port 18509. Its local Messages fixture covers completion,
 HTTP 503 and dropped streams.

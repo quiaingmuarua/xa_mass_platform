@@ -113,15 +113,20 @@ Client retries and auxiliary calls are independent requests.
 ### Messages input admission
 
 Each Runtime shares two byte limits across JSON and SSE. Under `xa.mass.scenarios.llm`,
-`max-request-bytes` defaults to 262144 and accepts 1 through 2097152.
-`max-inflight-input-bytes` defaults to 16777216 and must cover one maximum request,
-up to 268435456. The read-only Configuration shows both effective values.
+`max-request-bytes` defaults to 4194304 (4 MiB) and accepts 1 through 33554432 (32 MiB).
+`max-inflight-input-bytes` defaults to 33554432 (32 MiB) and must cover one maximum request,
+up to 268435456 (256 MiB). The read-only Configuration shows both effective values.
+The limit counts the full UTF-8 JSON entity including tool history, image encodings
+and whitespace. It applies again after resolving a client alias. Catalog permissions
+and upstream limits still apply. See [long requests](deployment/README.md#long-messages)
+for sizing and migration.
 Reserve a known length before reading, or charge each bounded chunk before retaining
 it. Oversize requests return 413. Budget exhaustion returns 429 before Item
 submission. Ownership follows private input through the one-shot verified route send
 or earlier cleanup. Execution slots stay charged until the writer exits.
-Budget UTF-8 entity bytes separately from heap, HTTP buffering and the escaped
-Command. Nested JSON quoting can substantially amplify temporary allocations.
+The gateway scans the JSON token stream with duplicate checks at every depth
+and retains the original text for delivery. Budget UTF-8 entity bytes separately
+from heap, HTTP buffering and the escaped Command. Nested JSON quoting can substantially amplify temporary allocations.
 
 The writer buffers at most 1,048,576 UTF-16 code units per pending SSE
 record or JSON response, separately from transport queue limits. The application

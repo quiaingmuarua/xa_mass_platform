@@ -386,6 +386,17 @@ http {{
         if ($unsafe_path) {{ return 400; }}
         if ($admin_route = 0) {{ return 404; }}
         if ($bad_admin_mutation) {{ return 403; }}
+        location = /api/v1/llm/v1/messages {{
+            limit_req zone=admin_rate burst={config.admin_request_burst} nodelay;
+            client_max_body_size 32m;
+            error_page 413 = @messages_too_large;
+            {_proxy(config.runtime_port, authorization="$admin_access_key")}
+        }}
+        location @messages_too_large {{
+            default_type application/json;
+            add_header Cache-Control no-store always;
+            return 413 '{{"type":"error","error":{{"type":"request_too_large","message":"Messages input exceeds 33554432 bytes at ingress."}}}}';
+        }}
         location ^~ /api/v1/llm/supply {{
             limit_req zone=admin_rate burst={config.admin_request_burst} nodelay;
             client_max_body_size 128k;

@@ -197,7 +197,8 @@ class ChatTurnContractTest {
             var inputs = new MessageInputs(bytes.length + 3, bytes.length + 3);
             try (var a = inputs.new Admission()) {
                 a.read(req);
-                assertThat(endpoint.resolveBody(json, bytes.length, "real", a)).isEqualTo(prefix + "\"real\"" + suffix);
+                assertThat(endpoint.resolveBody(com.xa.mass.worker.javase.MessagesModelToken.readRequest(json),
+                        json, bytes.length, "real", a)).isEqualTo(prefix + "\"real\"" + suffix);
             }
             var next = new org.springframework.mock.web.MockHttpServletRequest();
             next.setContent(new byte[bytes.length + 3]);
@@ -300,7 +301,7 @@ class ChatTurnContractTest {
                 boolean stream = !cause.equals("json");
                 request.setContent(switch (cause) {
                     case "input" -> new byte[]{'{'};
-                    case "oversize" -> new byte[262145];
+                    case "oversize" -> new byte[ChatResources.DEFAULT_REQUEST_BYTES + 1];
                     default -> mapper.writeValueAsBytes(Map.of("model", cause.equals("deny") ? "secret" : "alias",
                             "stream", stream, "messages", List.of(), "max_tokens", 10));
                 });
