@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { computed } from "vue";
+import { resourceLink } from "../pages";
 import { ElDrawer } from "element-plus";
 import CopyValue from "../resources/CopyValue.vue";
 import { usageTypeLabel } from "../shared/observations";
@@ -17,7 +19,16 @@ import {
   duration,
   tokenNames
 } from "./usage";
-defineProps<{ call: Call; global: boolean }>();
+const props = defineProps<{
+  call: Call;
+  global: boolean;
+  observe: boolean;
+  preview: boolean;
+}>();
+const identity = computed(() => {
+  const pair = props.call.provider?.split("/");
+  return props.observe && pair?.length === 2 ? pair : undefined;
+});
 defineEmits<{ close: [] }>();
 const reasons: Record<string, string> = {
   input: "输入格式或模型无效",
@@ -43,34 +54,29 @@ const reasons: Record<string, string> = {
   <ElDrawer
     title="调用详情"
     :model-value="true"
-    size="min(480px,100%)"
+    size="min(560px,100%)"
     @close="$emit('close')"
   >
     <div class="usage-detail">
       <header>
-        <strong>{{ results[call.outcome] }}</strong
+        <strong>{{ preview ? "模拟 · " : "" }}{{ results[call.outcome] }}</strong
         ><span v-if="call.reason">{{ reasons[call.reason] ?? call.reason }}</span
         ><span>HTTP {{ call.gatewayStatus }}</span>
       </header>
-      <h3>请求</h3>
+      <h3>模型解析</h3>
       <dl>
-        <template v-if="global"
-          ><dt>用户</dt>
-          <dd>{{ call.userId }}</dd></template
-        >
-        <dt>Message ID</dt>
-        <dd>
-          {{ call.messageId ?? "—" }}
-          <CopyValue v-if="call.messageId" label="Message ID" :value="call.messageId" />
-        </dd>
-        <dt>开始时间</dt>
-        <dd>{{ stamp(call.startedAt, true) }}</dd>
-        <dt>结束时间</dt>
-        <dd>{{ stamp(call.finishedAt, true) }}</dd>
         <template v-for="(title, key) in names" :key="key">
           <dt>{{ title }}</dt>
           <dd>
-            {{ call[key] ?? "—" }}
+            <router-link
+              v-if="key === 'model' && call.model"
+              :to="
+                observe
+                  ? resourceLink('models', undefined, call.model)
+                  : { path: '/llm/', query: { model: call.model } }
+              "
+              >{{ call.model }}</router-link
+            ><template v-else>{{ call[key] ?? "—" }}</template>
             <CopyValue v-if="call[key]" :label="title" :value="call[key]!" />
           </dd>
         </template>
@@ -85,20 +91,37 @@ const reasons: Record<string, string> = {
       <dl>
         <dt>选择结果</dt>
         <dd>{{ call.selection ? choices[call.selection] : "—" }}</dd>
-        <dt>Worker ID</dt>
-        <dd>
-          {{ call.workerId ?? "—" }}
-          <CopyValue v-if="call.workerId" label="Worker ID" :value="call.workerId" />
-        </dd>
-        <template v-if="call.apiProvider || call.usageType || call.provider">
+        <template
+          v-if="observe && (call.apiProvider || call.usageType || call.provider)"
+        >
           <dt>API 渠道</dt>
-          <dd>{{ call.apiProvider ?? "—" }}</dd>
+          <dd>
+            <router-link
+              v-if="identity && call.apiProvider"
+              :to="resourceLink('channels', identity[0], call.apiProvider)"
+              >{{ call.apiProvider }}</router-link
+            ><template v-else>{{ call.apiProvider ?? "—" }}</template>
+          </dd>
           <dt>使用类型</dt>
           <dd>{{ usageTypeLabel(call.usageType) }}</dd>
         </template>
-        <template v-if="call.provider"
+        <template v-if="observe && call.provider"
           ><dt>实际 Provider</dt>
-          <dd>{{ call.provider }}</dd>
+          <dd>
+            <router-link
+              v-if="identity"
+              :to="resourceLink('instances', identity[0], identity[1])"
+              >{{ call.provider }}</router-link
+            ><template v-else>{{ call.provider }}</template>
+          </dd>
+          <template v-if="identity"
+            ><dt>Host</dt>
+            <dd>
+              <router-link :to="resourceLink('hosts', identity[0])">{{
+                identity[0]
+              }}</router-link>
+            </dd></template
+          >
           <dt>首选 Provider</dt>
           <dd>{{ call.preferredProvider ?? "—" }}</dd></template
         >
@@ -133,6 +156,27 @@ const reasons: Record<string, string> = {
           ><dt>{{ label }}</dt>
           <dd>{{ number(call.tokens[key]) }}</dd></template
         >
+      </dl>
+      <h3>技术信息</h3>
+      <dl>
+        <template v-if="global"
+          ><dt>用户</dt>
+          <dd>{{ call.userId }}</dd></template
+        >
+        <dt>Message ID</dt>
+        <dd>
+          {{ call.messageId ?? "—" }}
+          <CopyValue v-if="call.messageId" label="Message ID" :value="call.messageId" />
+        </dd>
+        <dt>开始时间</dt>
+        <dd>{{ stamp(call.startedAt, true) }}</dd>
+        <dt>结束时间</dt>
+        <dd>{{ stamp(call.finishedAt, true) }}</dd>
+        <dt>Worker ID</dt>
+        <dd>
+          {{ call.workerId ?? "—" }}
+          <CopyValue v-if="call.workerId" label="Worker ID" :value="call.workerId" />
+        </dd>
       </dl>
     </div>
   </ElDrawer>
@@ -173,5 +217,12 @@ small {
 dd {
   margin: 0;
   overflow-wrap: anywhere;
+}
+a {
+  color: var(--rv-primary);
+  text-decoration: none;
+}
+a:hover {
+  text-decoration: underline;
 }
 </style>

@@ -7,7 +7,7 @@ import { llmIdentity } from "@/llm/identity";
 import { siteRoutes } from "@/llm/router";
 import { chatSessionKey, createChatSession } from "@/llm/chat/session";
 import type { ChatSource } from "@/llm/chat/source";
-import { previewUsage } from "@/llm/usage/preview";
+import { previewUsage, sampleCalls } from "@/llm/usage/preview";
 import Workspace from "@/llm/LlmWorkspace.vue";
 import {
   alignment,
@@ -393,7 +393,7 @@ it("loads model configuration and the source sample without polling network or s
   expect(api.scheduling).not.toHaveBeenCalled();
   await router.push("/llm?view=providers");
   await vi.waitFor(() => expect(host.textContent).toContain("6 个通道缺少"));
-  expect(host.querySelectorAll("nav a")).toHaveLength(7);
+  expect(host.querySelectorAll("nav a")).toHaveLength(11);
   expect(host.querySelector(".providers a")).toBeNull();
   expect(api.pool).not.toHaveBeenCalled();
   await router.push("/llm?view=scheduling");
@@ -573,33 +573,24 @@ it("never asks the network API about a pure built-in sample", async () => {
   expect(api.scheduling).toHaveBeenCalledOnce();
   expect(host.textContent).not.toContain("远程已连接");
 });
-it("keeps Provider edit and delete previews disconnected from writes", async () => {
-  const { host } = await mount("?view=providers", true, source(seven));
-  await vi.waitFor(() => expect(host.querySelector(".actions .danger")).not.toBeNull());
+it("keeps production Provider details read-only across tabs and never loads new samples for links", async () => {
+  const { host, router, api } = await mount("?view=providers", true, source(seven));
+  await vi.waitFor(() =>
+    expect(host.querySelector(".provider-table .actions a")).not.toBeNull()
+  );
   const request = vi.spyOn(globalThis, "fetch");
-  try {
-    host.querySelector<HTMLButtonElement>(".provider-table .actions button")!.click();
-    await vi.waitFor(() => expect(document.querySelector(".editor")).not.toBeNull());
-    expect(document.querySelector<HTMLInputElement>("#provider-secret")?.disabled).toBe(
-      true
-    );
-    expect(
-      document.querySelector<HTMLButtonElement>(
-        ".el-drawer__footer .el-button--primary"
-      )?.disabled
-    ).toBe(true);
-    host.querySelector<HTMLButtonElement>(".provider-table .danger")!.click();
-    await vi.waitFor(() =>
-      expect(document.querySelector(".remove-title")).not.toBeNull()
-    );
-    expect(
-      document.querySelector<HTMLButtonElement>(".el-dialog__footer .el-button--danger")
-        ?.disabled
-    ).toBe(true);
-    expect(request).not.toHaveBeenCalled();
-  } finally {
-    request.mockRestore();
-  }
+  host.querySelector<HTMLAnchorElement>(".provider-table .actions a")!.click();
+  await vi.waitFor(() => expect(host.querySelector(".worker-row")).not.toBeNull());
+  expect(host.textContent).toContain(seven[0].workerId);
+  expect(
+    host.querySelector(".editor,.remove,.preview-actions,#provider-secret")
+  ).toBeNull();
+  expect(host.textContent).not.toContain("配置并发");
+  for (const tab of ["hosts", "overview", "channels", "models", "instances"])
+    await router.push("/llm/providers?tab=" + tab);
+  for (const read of [api.configuration, api.preview, api.network, api.scheduling])
+    expect(read).toHaveBeenCalledOnce();
+  expect(request).not.toHaveBeenCalled();
 });
 it("distinguishes missing, partial and inconsistent supply from access", async () => {
   const workers = [
@@ -676,7 +667,7 @@ it("limits consumers to catalog, usage, guide and Chat, retaining a live stream 
   expect(host.querySelector(".catalog .aliases")?.textContent).toContain(
     "claude-sonnet-5"
   );
-  expect(host.querySelectorAll(".catalog tbody tr")).toHaveLength(models.length);
+  expect(host.querySelectorAll(".catalog .model-card")).toHaveLength(models.length);
   session.current.value.draft = "测试";
   host.querySelectorAll<HTMLButtonElement>(".primary-action")[1].click();
   await vi.waitFor(() => expect(router.currentRoute.value.name).toBe("chat"));
@@ -710,7 +701,7 @@ it("keeps copy, alias filtering and model-aware integration samples independent 
     search.value = "SONNET";
     search.dispatchEvent(new Event("input"));
     await nextTick();
-    expect(host.querySelectorAll("tbody tr")).toHaveLength(1);
+    expect(host.querySelectorAll(".catalog .model-card")).toHaveLength(1);
     host.querySelector<HTMLButtonElement>(".aliases button")!.click();
     expect(copy).toHaveBeenCalledWith("claude-sonnet-5");
     host.querySelector<HTMLAnchorElement>(".actions a")!.click();
@@ -854,6 +845,48 @@ it("loads personal usage only on entry and aborts a pending page on departure", 
   expect(signal?.aborted).toBe(true);
 });
 
+it("opens only the exact personal Usage record from a shared call link", async () => {
+  const record = {
+    ...sampleCalls(models)[0],
+    provider: "private-host/p1",
+    apiProvider: "route"
+  };
+  const id = record.messageId!;
+  const calls = vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementation(async (url) =>
+      Response.json(
+        previewUsage(new URL(String(url)).searchParams, true, models, [record])
+      )
+    );
+  const { host, api, router } = await mount(
+    "/usage?messageId=" + id + "&scope=global",
+    false
+  );
+  await vi.waitFor(() =>
+    expect(host.querySelector(".usage-detail")?.textContent).toContain(id)
+  );
+  expect(host.querySelector(".usage-detail")?.textContent).not.toContain(
+    "实际 Provider"
+  );
+  expect(calls).toHaveBeenCalledOnce();
+  expect(String(calls.mock.calls[0][0])).toContain(
+    "scope=me&view=recent&messageId=" + id
+  );
+  await router.push("/llm/usage?messageId=missing");
+  await vi.waitFor(() => expect(host.textContent).toContain("未找到匹配调用"));
+  expect(host.querySelector(".usage-detail")).toBeNull();
+  expect(api.preview).not.toHaveBeenCalled();
+});
+it("keeps a missing resource in context without searching outside the current sample", async () => {
+  const { api, host, router } = await mount(
+    "/providers?tab=instances&host=missing&instance=one",
+    "restricted"
+  );
+  await vi.waitFor(() => expect(host.textContent).toContain("本次样本没有找到该对象"));
+  expect(router.currentRoute.value.query).toEqual({ tab: "instances" });
+  expect(api.preview).toHaveBeenCalledOnce();
+});
 it("starts admin usage at me, paginates by cursor and never combines users with personal filters", async () => {
   const calls = vi
     .spyOn(globalThis, "fetch")

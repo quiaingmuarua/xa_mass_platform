@@ -1,3 +1,4 @@
+import { demoKey } from "./preview/key";
 import { createApp } from "vue";
 import { createPinia } from "pinia";
 import "element-plus/es/components/drawer/style/css";
@@ -31,6 +32,8 @@ async function start() {
     }
   }
   const app = createApp(App);
+  if (import.meta.env.DEV && previewMode)
+    app.provide(demoKey, (await import("./preview/data")).createDemo());
   app.use(createPinia()).use(router);
   await router.isReady();
   app.mount("#app");

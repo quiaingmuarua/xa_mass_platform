@@ -34,12 +34,13 @@ async function login(key = raw.value.trim()) {
     busy.value = false;
   }
 }
-async function demoLogin(id: "admin" | "llm-admin" | "member") {
+async function demoLogin(id: "admin" | "viewer" | "llm-admin" | "member") {
   if (import.meta.env.DEV && previewMode)
     await login((await import("../preview")).previewKeys[id]);
 }
 const demo = [
   ["admin", "平台管理员"],
+  ["viewer", "资源观察员"],
   ["llm-admin", "应用管理员"],
   ["member", "普通成员"]
 ] as const;
@@ -54,7 +55,13 @@ const demo = [
         <img src="/logo.svg" height="42" width="42" alt="" />XA LLM
       </div>
       <h1>登录模型工作台</h1>
-      <p>使用团队管理员提供的访问密钥。</p>
+      <p>
+        {{
+          previewMode
+            ? "使用下方演示身份，数据只保留在当前页面。"
+            : "使用团队管理员提供的访问密钥。"
+        }}
+      </p>
       <form @submit.prevent="login()">
         <label for="key">Access Key</label>
         <div class="field">
@@ -239,5 +246,13 @@ svg {
   background: var(--rv-primary-soft);
   color: var(--rv-primary);
   border-radius: 7px;
+}
+.demo > div {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.demo button {
+  min-height: 36px;
 }
 </style>

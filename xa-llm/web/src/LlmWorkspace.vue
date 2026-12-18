@@ -6,7 +6,13 @@ import {
   User,
   Histogram,
   ChatLineRound,
+  DataAnalysis,
+  Collection,
+  Connection,
   Cpu,
+  Monitor,
+  ArrowDown,
+  RefreshLeft,
   DataLine,
   RefreshRight,
   SetUp,
@@ -21,7 +27,7 @@ import {
 import AppSwitch from "@/layouts/AppSwitch.vue";
 import { canUseConsole } from "@/access-policy";
 import { llmIdentity, captureTaskCaller } from "./identity";
-import { pagePaths } from "./pages";
+import { resourceTabs, resourceTab, resourceLink, pagePaths } from "./pages";
 import Members from "./members/Members.vue";
 import { runtimeViewerConfigKey } from "@/runtime-context";
 import { useThemeStore } from "@/stores/theme";
@@ -29,7 +35,7 @@ import { chatSessionKey } from "./chat/session";
 import UsageView from "./usage/UsageView.vue";
 import ChatPage from "./chat/ChatPage.vue";
 import ModelCatalog from "./resources/ModelCatalog.vue";
-import Providers from "./resources/ModelResources.vue";
+import Providers from "./resources/Resources.vue";
 import Guide from "./resources/Guide.vue";
 import Scheduling from "./scheduling/SchedulingView.vue";
 import Configuration from "./configuration/ConfigurationView.vue";
@@ -38,6 +44,8 @@ import "./shared/workspace.css";
 import "./shared/layout.css";
 import { previewObservations } from "./preview";
 
+import { demoKey } from "./preview/key";
+const demo = inject(demoKey, null);
 const route = useRoute();
 const router = useRouter();
 const session = inject(chatSessionKey)!;
@@ -55,28 +63,52 @@ const preview =
   import.meta.env.DEV &&
   import.meta.env.MODE === "llm-preview" &&
   runtime?.mode === "mock";
-const inspection = !canObserve
-  ? undefined
-  : runtime?.mode === "api"
-    ? createObservations(observationSource(runtime, captureTaskCaller()))
-    : import.meta.env.DEV && preview
-      ? createObservations(previewObservations())
-      : undefined;
+const inspection = computed(() =>
+  !canObserve
+    ? undefined
+    : runtime?.mode === "api"
+      ? createObservations(observationSource(runtime, captureTaskCaller()))
+      : import.meta.env.DEV && preview && demo
+        ? createObservations(previewObservations(demo.data.value))
+        : undefined
+);
+const tab = computed(() => resourceTab(route.query.tab));
+const expanded = ref(true);
+const icons = {
+  overview: DataAnalysis,
+  models: Collection,
+  channels: Connection,
+  instances: Cpu,
+  hosts: Monitor
+};
+const manager = !!demo && preview && identity.role === "admin";
+function resetDemo() {
+  if (
+    !demo ||
+    !manager ||
+    !window.confirm("重置演示数据会清空本页的会话、配置改动及模拟调用。继续吗？")
+  )
+    return;
+  demo.reset();
+  session.reset();
+  void router.replace(resourceLink("overview"));
+}
+
 const pages = [
-  { id: "models", title: "模型", icon: Box, group: "Gateway" },
-  { id: "providers", title: "Providers", icon: Cpu, restricted: true },
+  { id: "models", title: "模型", icon: Box, group: "工作台" },
   { id: "chat", title: "Playground", icon: ChatLineRound },
-  { id: "usage", title: "使用情况", icon: Histogram, group: "Activity" },
-  { id: "guide", title: "接入指南", icon: Reading, group: "Developer" },
-  { id: "members", title: "成员开通", icon: User, group: "Management" },
+  { id: "usage", title: "使用情况", icon: Histogram, group: "使用与接入" },
+  { id: "guide", title: "接入指南", icon: Reading },
+  { id: "providers", title: "资源管理", icon: Cpu, restricted: true },
   {
     id: "scheduling",
     title: "调度观测",
     icon: DataLine,
-    group: "System",
+    group: "运行观测",
     restricted: true
   },
-  { id: "configuration", title: "配置观测", icon: SetUp, restricted: true }
+  { id: "configuration", title: "配置观测", icon: SetUp, restricted: true },
+  { id: "members", title: "成员开通", icon: User, group: "管理" }
 ] as const;
 const visible = computed(() =>
   pages.filter(
@@ -87,8 +119,11 @@ const visible = computed(() =>
 );
 const page = computed(() => visible.value.find((p) => p.id === route.name) ?? pages[0]);
 const view = computed(() => page.value.id);
+const title = computed(() =>
+  view.value === "providers" ? resourceTabs[tab.value] : page.value.title
+);
 const drawer = ref(false);
-const data = computed(() => inspection?.state.value);
+const data = computed(() => inspection.value?.state.value);
 const readAt = computed(
   () =>
     data.value?.pool?.observedAt ??
@@ -115,8 +150,8 @@ function observe() {
     id === "members" ||
     id === "guide"
   )
-    inspection?.clear();
-  else if (inspection) void inspection.refresh(id);
+    inspection.value?.clear();
+  else if (inspection.value) void inspection.value.refresh(id);
 }
 function logout() {
   llmIdentity.logout();
@@ -129,7 +164,7 @@ watch(
   }
 );
 watchEffect(() => {
-  document.title = page.value.title + " · XA LLM";
+  document.title = title.value + " · XA LLM";
   if (
     availability.value === "enabled" &&
     route.name !== view.value &&
@@ -164,8 +199,12 @@ function switchApp() {
   session.dispose();
   window.location.assign(consoleTarget);
 }
+watch(inspection, (_, previous) => {
+  previous?.clear();
+  void session.load(true);
+});
 watch([view, availability], observe, { immediate: true });
-onBeforeUnmount(() => inspection?.clear());
+onBeforeUnmount(() => inspection.value?.clear());
 void session.load();
 </script>
 
@@ -191,7 +230,27 @@ void session.load();
       <nav aria-label="XA LLM 导航">
         <template v-for="item in visible" :key="item.id">
           <span v-if="'group' in item">{{ item.group }}</span>
+          <template v-if="item.id === 'providers'">
+            <button
+              class="group-toggle"
+              :aria-expanded="expanded"
+              @click="expanded = !expanded"
+            >
+              资源管理<ArrowDown />
+            </button>
+            <router-link
+              v-for="(label, key) in resourceTabs"
+              v-show="expanded"
+              :key="key"
+              :to="resourceLink(key)"
+              :aria-current="view === 'providers' && tab === key ? 'page' : undefined"
+              :class="{ selected: view === 'providers' && tab === key }"
+              @click="drawer = false"
+              ><component :is="icons[key]" />{{ label }}</router-link
+            >
+          </template>
           <router-link
+            v-else
             :to="pagePaths[item.id]"
             :aria-current="view === item.id ? 'page' : undefined"
             :class="{ selected: view === item.id }"
@@ -212,9 +271,23 @@ void session.load();
         >
           <Menu />
         </button>
-        <h1>{{ page.title }}</h1>
+        <h1>
+          {{ view === "providers" ? "资源管理" : title
+          }}<span v-if="view === 'providers'" class="path-segment"
+            ><span class="crumb">/</span>{{ title }}</span
+          >
+        </h1>
         <span v-if="preview" class="gateway-mock">本地预览</span>
         <span class="gateway-spacer"></span>
+        <button
+          v-if="manager"
+          class="reset-demo"
+          aria-label="重置演示数据"
+          title="重置演示数据"
+          @click="resetDemo"
+        >
+          <RefreshLeft />
+        </button>
         <button
           :aria-label="theme.dark ? '切换到浅色' : '切换到深色'"
           @click="theme.toggle"
@@ -250,11 +323,12 @@ void session.load();
           >
         </section>
         <Members v-else-if="view === 'members'" :base="base" :catalog="catalog" />
-        <ChatPage v-else-if="view === 'chat'" />
+        <ChatPage v-else-if="view === 'chat'" :mock="demo?.controls" />
         <UsageView
           v-else-if="view === 'usage'"
           :admin="identity.role === 'admin'"
           :preview="preview"
+          :observe="canObserve"
           :base="base"
           :models="catalog.models"
         />
@@ -266,7 +340,7 @@ void session.load();
                 view === "models"
                   ? "模型目录"
                   : view === "providers"
-                    ? "模型供给"
+                    ? title
                     : view === "scheduling"
                       ? "调度详情"
                       : "应用配置"
@@ -289,12 +363,17 @@ void session.load();
           <ModelCatalog
             v-if="view === 'models'"
             :catalog="catalog"
+            :observe="canObserve"
             :config="data?.config"
             :sample="data?.sample"
             :base="base"
             @use="changeModel"
           />
-          <Providers v-else-if="view === 'providers' && data" :data="data" />
+          <Providers
+            v-else-if="view === 'providers' && data"
+            :data="data"
+            :manager="manager"
+          />
           <Scheduling
             v-else-if="view === 'scheduling' && data?.config"
             :key="data.config.poolName"

@@ -1,0 +1,309 @@
+import * as identity from "@/llm/identity";
+import { observationSource } from "@/llm/shared/observations";
+import { describe, it, expect, vi } from "vitest";
+import { destination } from "@/llm/router";
+import { resourceLink } from "@/llm/pages";
+import { createDemo, workerId, catalogOf } from "@/llm/preview/data";
+import { changeListing, changeInstance, changeChannel } from "@/llm/preview/edit";
+import { previewObservations, previewAccount, previewKeys } from "@/llm/preview";
+import { previewUsage } from "@/llm/usage/preview";
+import { inventory, coordinate } from "@/llm/resources/inventory";
+import { createObservations } from "@/llm/shared/observations";
+import { createChatSession } from "@/llm/chat/session";
+
+describe("workspace navigation", () => {
+  it("round-trips known resources and discards unrelated return parameters", () => {
+    expect(
+      destination("/llm/providers?tab=instances&host=lab&instance=one&secret=hidden")
+    ).toEqual(resourceLink("instances", "lab", "one"));
+    expect(destination("/llm/providers?tab=channels&host=lab&channel=direct")).toEqual(
+      resourceLink("channels", "lab", "direct")
+    );
+    expect(destination("/llm/providers?tab=models&model=vendor%2Fflash")).toEqual(
+      resourceLink("models", undefined, "vendor/flash")
+    );
+    expect(destination("/llm/providers?tab=unknown&instance=one")).toEqual(
+      resourceLink("instances")
+    );
+    expect(destination("/llm/usage?messageId=demo-id&scope=global")).toEqual({
+      path: "/llm/usage",
+      query: { messageId: "demo-id" }
+    });
+    expect(destination("/llm/usage?messageId=bad%2Fid")).toEqual({
+      path: "/llm/usage",
+      query: {}
+    });
+  });
+  it("gives the observer a separate read-only profile", async () => {
+    const viewer = await previewAccount(previewKeys.viewer);
+    expect(viewer.role.permissions).toEqual([
+      "chat.use",
+      "runtime.view",
+      "console.view"
+    ]);
+    expect(
+      (await previewAccount(previewKeys["llm-admin"])).role.permissions
+    ).not.toContain("runtime.view");
+  });
+});
+
+describe("document-local resource declarations", () => {
+  const channel = { type: "channels" as const, host: "llm-lab", id: "aggregator" };
+  const instance = { type: "instances" as const };
+  const listing = { type: "models" as const };
+  it("keeps the catalog independent and preserves historical bindings across edits", async () => {
+    const demo = createDemo();
+    const data = demo.data.value;
+    const route = {
+      host: "llm-lab",
+      id: "studio",
+      endpoint: "https://example.com/v1/messages",
+      mapping: { studio: "vendor/demo", extra: "extra" },
+      auth: "bearer" as const
+    };
+    const p = {
+      ...data.instances[0],
+      id: "studio-1",
+      channel: route.id,
+      models: ["studio"],
+      count: 2,
+      credential: "模拟凭据 100",
+      workerPrefix: "demo-"
+    };
+    const listingData = {
+      id: "studio",
+      maker: "Example",
+      aliases: ["public-studio"],
+      listed: true,
+      coding: false
+    };
+    const created = changeChannel(data, route, { type: "channels" });
+    const supplied = changeInstance(created, p, instance);
+    expect(catalogOf(supplied, false).models).not.toContain("studio");
+    expect(supplied.instances.at(-1)?.models).toEqual(["studio"]);
+    demo.data.value = changeListing(supplied, listingData, listing, false);
+    const owner = demo.source("alice", false, false);
+    expect(
+      (await owner.catalog(new AbortController().signal))?.playgroundModels
+    ).toContain("studio");
+    vi.useFakeTimers();
+    try {
+      const stream = owner.stream(
+        "studio",
+        [],
+        new AbortController().signal,
+        {},
+        vi.fn()
+      );
+      demo.data.value = changeChannel(
+        demo.data.value,
+        { ...route, mapping: { studio: "vendor/new", extra: "extra" } },
+        { type: "channels", host: route.host, id: route.id }
+      );
+      await vi.runAllTimersAsync();
+      await stream;
+      const first = demo.records.value[0];
+      expect(first).toMatchObject({
+        outcome: "completed",
+        upstreamRequestModel: "vendor/demo",
+        provider: "llm-lab/studio-1",
+        workerId: workerId(p, 1)
+      });
+      const q = new URLSearchParams({ scope: "global", messageId: first.messageId! });
+      const personal = previewUsage(q, false, [], demo.records.value, "alice", false);
+      if (!personal.enabled) throw Error();
+      expect(personal.scope).toBe("me");
+      expect(personal.recent).toHaveLength(1);
+      for (const key of ["apiProvider", "provider", "preferredProvider", "usageType"])
+        expect(personal.recent[0]).not.toHaveProperty(key);
+      expect(JSON.stringify(personal.recent)).not.toContain("studio-1");
+      const next = owner.stream(
+        "studio",
+        [],
+        new AbortController().signal,
+        {},
+        vi.fn()
+      );
+      await vi.runAllTimersAsync();
+      await next;
+      expect(demo.records.value[0].upstreamRequestModel).toBe("vendor/new");
+      const old = changeListing(
+        demo.data.value,
+        { ...listingData, listed: false },
+        { ...listing, id: "studio" },
+        false
+      );
+      expect(old.instances).toBe(supplied.instances);
+      expect(catalogOf(old, false).models).not.toContain("studio");
+      const restored = changeListing(
+        old,
+        listingData,
+        { ...listing, id: "studio" },
+        false
+      );
+      expect(restored.instances.at(-1)).toBe(p);
+      expect(demo.records.value[1]).toBe(first);
+      demo.reset();
+      expect(demo.data.value).toEqual(
+        expect.objectContaining({ defaultModel: data.defaultModel })
+      );
+      expect(demo.records.value).not.toContain(first);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it("prevents invalid references and cross-account edits", () => {
+    const d = createDemo().data.value,
+      c = d.channels.find((c) => c.id === channel.id)!,
+      p = d.instances[0];
+    expect(() => changeChannel(d, c, channel, true)).toThrow(/primary/);
+    expect(() => changeChannel(d, { ...c, mapping: { x: "y" } }, channel)).toThrow(
+      /primary/
+    );
+    expect(() =>
+      changeChannel(
+        d,
+        { ...c, endpoint: "https://secret@example.com/v1/messages" },
+        channel
+      )
+    ).toThrow();
+    expect(() => changeInstance(d, { ...p, id: "unique" }, instance)).toThrow(/凭据/);
+    expect(() =>
+      changeInstance(d, { ...p, id: "unique", models: ["missing"] }, instance)
+    ).toThrow(/模型/);
+    expect(() => changeInstance(d, p, instance)).toThrow(/唯一/);
+    expect(() =>
+      changeListing(
+        d,
+        { ...d.models[0], listed: false },
+        { ...listing, id: d.defaultModel },
+        false
+      )
+    ).toThrow(/默认/);
+    expect(() =>
+      changeListing(
+        d,
+        { ...d.models[1], aliases: [d.defaultModel] },
+        { ...listing, id: d.models[1].id },
+        false
+      )
+    ).toThrow(/别名/);
+    const route = { ...c, id: "isolated" };
+    const added = changeChannel(d, route, { type: "channels" });
+    expect(
+      changeChannel(added, route, { ...channel, id: "isolated" }, true).channels
+    ).toEqual(d.channels);
+    const changed = changeInstance(
+      d,
+      { ...p, count: 7 },
+      { ...instance, host: p.host, id: p.id }
+    );
+    expect(changed.instances[0].count).toBe(7);
+    expect(changed.instances[1]).toBe(d.instances[1]);
+    expect(
+      changeInstance(changed, p, { ...instance, host: p.host, id: p.id }, true)
+        .instances
+    ).not.toContainEqual(changed.instances[0]);
+  });
+  it("preserves Host-scoped identities and counts bounded unique Worker evidence", async () => {
+    const d = createDemo().data.value;
+    const source = createObservations(previewObservations(d));
+    await source.refresh("providers");
+    const sample = source.state.value.sample!;
+    const inv = inventory({
+      ...source.state.value,
+      sample: { ...sample, workers: [...sample.workers, sample.workers[0]] }
+    });
+    expect(inv.hosts.size).toBe(3);
+    expect(inv.channels.size).toBe(6);
+    expect(inv.instances.filter((p) => p.id === "gateway-01")).toHaveLength(2);
+    expect(inv.channels.get(coordinate("llm-lab", "gateway"))!.models).not.toContain(
+      "future-model"
+    );
+    expect(inv.channels.get(coordinate("runtime-main", "gateway"))!.models).toContain(
+      "future-model"
+    );
+    expect(inv.models.get("future-model")?.catalog).toBeUndefined();
+    expect(inv.models.get("mistral-small")?.samples).toBe(0);
+    expect(inv.models.get("deepseek-flash")?.samples).toBe(23);
+    expect(inv.instances.reduce((n, p) => n + p.channels, 0)).toBe(
+      sample.workers.length
+    );
+    d.instances[0].count = 15000;
+    const large = createObservations(previewObservations(d));
+    await large.refresh("providers");
+    expect(large.state.value.sample?.workers).toHaveLength(100);
+    expect(inventory(large.state.value).instances).toHaveLength(1);
+  });
+  it("reports an unbound preview turn and resolves it after supply arrives", async () => {
+    const demo = createDemo(),
+      d = demo.data.value,
+      source = demo.source("alice", false, false);
+    const id = "mistral-small";
+    await expect(
+      source.stream(id, [], new AbortController().signal, {}, vi.fn())
+    ).rejects.toThrow(/绑定超时/);
+    expect(demo.records.value[0]).toMatchObject({
+      model: id,
+      outcome: "timeout",
+      reason: "binding"
+    });
+    expect(demo.records.value[0].workerId).toBeUndefined();
+    const p = d.instances.at(-1)!;
+    const c = { ...d.channels.at(-1)!, id: "new", mapping: { [id]: id } };
+    demo.data.value = changeInstance(
+      changeChannel(d, c, { type: "channels" }),
+      { ...p, models: [id], channel: c.id },
+      { type: "instances", id: p.id, host: p.host }
+    );
+    const session = createChatSession(source);
+    await session.load();
+    session.current.value.model = id;
+    session.current.value.draft = "hello";
+    const pending = session.send();
+    session.remove(session.current.value.id);
+    await pending;
+    expect(demo.records.value[0]).toMatchObject({
+      model: id,
+      outcome: "interrupted",
+      workerId: workerId(p, 1)
+    });
+    expect(session.current.value.turns).toHaveLength(0);
+    session.dispose();
+  });
+});
+it("applies only a current unauthorized configuration read to the captured login", async () => {
+  const expire = vi.spyOn(identity, "expireLogin").mockImplementation(() => {});
+  const fetcher = vi.spyOn(globalThis, "fetch");
+  try {
+    const api = observationSource(
+      { mode: "api", apiBaseUrl: "/api" },
+      { userId: "me01", role: "operator", accessKey: "xak_fixture_43" }
+    );
+    for (const status of [403, 401]) {
+      fetcher.mockResolvedValueOnce(new Response(null, { status }));
+      await expect(api.configuration(new AbortController().signal)).rejects.toThrow();
+      expect(expire).toHaveBeenCalledTimes(status === 401 ? 1 : 0);
+    }
+    const old = new AbortController();
+    fetcher.mockImplementationOnce(async () => {
+      old.abort();
+      return new Response(null, { status: 401 });
+    });
+    await expect(api.configuration(old.signal)).rejects.toThrow();
+    expect(expire).toHaveBeenCalledExactlyOnceWith("xak_fixture_43");
+  } finally {
+    expire.mockRestore();
+    fetcher.mockRestore();
+  }
+});
+it("keeps removed and coding-only models out of preview calls", async () => {
+  const demo = createDemo(),
+    source = demo.source("alice", false, false);
+  for (const id of ["future-model", "qwen-coder", "claude-sonnet-5"]) {
+    await expect(
+      source.stream(id, [], new AbortController().signal, {}, vi.fn())
+    ).rejects.toThrow(/未开放/);
+  }
+  expect(demo.records.value).toHaveLength(76);
+});

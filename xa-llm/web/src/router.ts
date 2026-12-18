@@ -1,9 +1,32 @@
 import { createRouter, createWebHistory, type RouteRecordRaw } from "vue-router";
-import { pagePaths, type Page } from "./pages";
+import { resourceTab, resourceLink, pagePaths, type Page } from "./pages";
 import { llmIdentity } from "./identity";
+import { canUseConsole } from "@/access-policy";
+import type { LocationQuery } from "vue-router";
 import Login from "./login/Login.vue";
 const LlmWorkspace = () => import("./LlmWorkspace.vue");
 
+function fields(page: Page, query: LocationQuery) {
+  const values: Record<string, string> = {};
+  function take(key: string, rule: RegExp) {
+    const value = query[key];
+    if (typeof value === "string" && rule.test(value)) values[key] = value;
+  }
+  if (page === "providers") {
+    const tab = resourceTab(query.tab);
+    if (query.tab) values.tab = tab;
+    if (tab === "channels" || tab === "instances" || tab === "hosts")
+      take("host", /^[^/\p{Cc}]{1,128}$/u);
+    if (values.host && tab === "instances") take("instance", /^[\w-]{1,64}$/);
+    if (values.host && tab === "channels") take("channel", /^[\w-]{1,64}$/);
+    if (tab !== "models") return values;
+  } else if (!["guide", "models", "scheduling", "usage", "chat"].includes(page))
+    return values;
+  if (page === "guide") take("client", /^claude$/);
+  if (page === "usage") take("messageId", /^[a-zA-Z0-9_.:-]{1,128}$/);
+  if (!values.messageId) take("model", /^[a-zA-Z0-9_./-]{1,128}$/);
+  return values;
+}
 export const siteRoutes: RouteRecordRaw[] = [
   { path: "/chat", alias: "/chat/", redirect: pagePaths.chat },
   {
@@ -14,7 +37,7 @@ export const siteRoutes: RouteRecordRaw[] = [
         Object.hasOwn(pagePaths, old) && old !== "login" ? (old as Page) : "models";
       return {
         path: pagePaths[page],
-        query: typeof to.query.model === "string" ? { model: to.query.model } : {}
+        query: fields(page, to.query)
       };
     }
   },
@@ -31,19 +54,33 @@ export const router = createRouter({
   routes: siteRoutes
 });
 export function destination(value: unknown) {
+  if (
+    value == null &&
+    llmIdentity.current.value &&
+    canUseConsole(llmIdentity.current.value, "runtime.view")
+  )
+    return resourceLink("overview");
   if (typeof value !== "string" || !value.startsWith("/llm/")) return pagePaths.models;
   const target = router.resolve(value);
   return target.name && target.name !== "login"
     ? {
         path: target.path,
-        query:
-          typeof target.query.model === "string" ? { model: target.query.model } : {}
+        query: fields(target.name as Page, target.query)
       }
     : pagePaths.models;
 }
 router.beforeEach((to) => {
   if (!llmIdentity.current.value && to.name !== "login")
-    return { path: pagePaths.login, query: { redirect: to.fullPath }, replace: true };
+    return {
+      path: pagePaths.login,
+      query: {
+        redirect: router.resolve({
+          path: to.path,
+          query: fields(to.name as Page, to.query)
+        }).fullPath
+      },
+      replace: true
+    };
   if (llmIdentity.current.value && to.name === "login")
     return destination(to.query.redirect);
 });

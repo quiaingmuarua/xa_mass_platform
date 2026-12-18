@@ -433,10 +433,21 @@ inventory and streams with the API proxy disabled. Its displayed Base URL
 illustrates the integration format only. Production and `dev:mock` keep their
 own identity contracts.
 
-Open `/llm/providers?preview=admin` for a mixed sample. Filter by Host to
-inspect local or remote rows. Only observers load model supply samples.
+Open `/llm/providers?tab=overview&preview=admin` for the resource overview.
+Use `preview=viewer` for a read-only observer. Only observers load supply samples.
 Local rows show scheduling without issuing network probes. Retained
 registrations and paused rows provide no guarantee of available capacity.
+
+To exercise the document-local preview, open Hosts, pick a Host and create a
+channel with a synthetic Messages endpoint and an explicit model mapping.
+Add two instances using separate simulated credentials. Follow a model into
+supply, publish it, try it in Playground, then open the linked Usage entry.
+Editing a mapping affects later calls. Withdrawing a model preserves the
+instances. A model published before supply shows a simulated binding timeout.
+Log out and choose a member in the same document to verify the catalog and
+personal visibility. Reset from the preview administrator toolbar or reload
+to restore the fixtures. Never enter a real key or private endpoint. There
+is no Host connection, scheduling simulation or persistent resource write.
 
 Open `/llm/usage?preview=admin` for synthetic personal and global usage.
 Use `preview=consumer` for personal access. Append `&usage=off`, `empty`,
@@ -448,7 +459,8 @@ contract](../xa-llm/README.md#usage) defines coverage, retention and access.
 Select **Playground** or follow `/chat` to `/llm/playground`. Requests use the platform
 identity and native Messages. Select a model in the header. The visible diagnostics
 include the request and Worker IDs when present, client timing, token counts and
-stop reason. Only a stream ending in message_stop can complete a turn.
+stop reason. Expand the execution details or open personal Usage for a recorded
+Message ID. Only a stream ending in message_stop can complete a turn.
 **停止接收** closes the reader and preserves the visible prefix. The browser cannot
 infer Worker termination after that point.
 

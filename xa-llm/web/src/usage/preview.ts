@@ -9,114 +9,96 @@ const loaded = Date.now();
 const outcomes = Object.keys(results) as Outcome[];
 
 const pageSize = 12;
+export function sampleCalls(models: string[]): Call[] {
+  const all = ["1000", "alice", "llmci"];
+  return Array.from({ length: 76 }, (_, i) => {
+    const status = Math.floor(i / 3) % 13;
+    const outcome: Outcome =
+      status % 2 === 0 ? "completed" : outcomes[(status + 1) / 2];
+    const rejected = outcome === "rejected";
+    const m = rejected ? undefined : models[Math.floor(i / 3) % models.length];
+    const end = loaded - 8000 - 34913 * i;
+    const ms = rejected ? 8 : 1280 + i * 119;
+    const selected = (["reused", "independent", "initial", "borrowed"] as const)[i % 4];
+    const delivered = outcome === "completed";
+    const assigned = !rejected && outcome !== "timeout" && outcome !== "unknown";
+    return {
+      sequence: 5230 - i,
+      userId: all[i % 3],
+      startedAt: end - ms,
+      finishedAt: end,
+      durationMs: ms,
+      firstTextMs: assigned && i % 5 !== 4 ? 318 + 7 * i : null,
+      requestedModel: m === "deepseek-flash" ? "claude-sonnet-5" : m,
+      model: m,
+      streaming: m ? i % 5 !== 4 : undefined,
+      inputBytes: 10548 + 457 * i,
+      messageId: rejected
+        ? undefined
+        : "e9251fcb-4745-4bd8-a693-" + String(5230 - i).padStart(12, "0"),
+      submitted: !rejected && outcome !== "unknown",
+      selection: assigned ? selected : undefined,
+      upstreamStatus: assigned ? (outcome === "upstream_error" ? 429 : 200) : undefined,
+      stopReason: delivered ? "end_turn" : undefined,
+      gatewayStatus: rejected
+        ? 403
+        : outcome === "timeout"
+          ? 504
+          : outcome === "upstream_error"
+            ? 429
+            : delivered || outcome === "interrupted"
+              ? 200
+              : 502,
+      receiptVerified: delivered,
+      terminalWritten: delivered,
+      writeFailed: outcome === "interrupted",
+      outcome,
+      reason: (
+        {
+          rejected: "model_access",
+          execution_error: "receipt",
+          upstream_error: "upstream_http",
+          interrupted: "delivery",
+          timeout: "binding",
+          unknown: "result"
+        } as Partial<Record<Outcome, string>>
+      )[outcome],
+      tokens: {
+        input: assigned ? 12421 + i * 318 : null,
+        output: delivered ? 216 + i : null,
+        cacheRead: assigned && i % 3 === 0 ? 8064 : null,
+        cacheCreation: i % 4 === 0 ? 0 : null
+      }
+    };
+  });
+}
+
 export function previewUsage(
   query: URLSearchParams,
   admin: boolean,
-  models: string[]
+  models: string[],
+  records?: Call[],
+  user = admin ? "1000" : "alice",
+  observe = admin
 ): UsageResult {
   const preview = new URLSearchParams(location.search).get("usage");
   if (preview === "off") return { enabled: false };
   if (preview === "error") throw new Error("preview");
-  const scope = query.get("scope") === "global" ? "global" : "me";
-  const view = query.get("view") === "users" ? "users" : "recent";
+  const scope = admin && query.get("scope") === "global" ? "global" : "me";
+  const view = scope === "global" && query.get("view") === "users" ? "users" : "recent";
   const model = query.get("model") || undefined;
   const from = Number(query.get("cursor") ?? 0);
-  const user = admin ? "1000" : "1001";
-  const all = ["1000", "1001", "llmci"];
-  const sample: Call[] = Array.from(
-    { length: preview === "empty" ? 0 : 76 },
-    (_, i) => {
-      const status = Math.floor(i / 3) % 13;
-      const outcome: Outcome =
-        status % 2 === 0 ? "completed" : outcomes[(status + 1) / 2];
-      const rejected = outcome === "rejected";
-      const m = rejected ? undefined : models[Math.floor(i / 3) % models.length];
-      const end = loaded - 8000 - 34913 * i;
-      const ms = rejected ? 8 : 1280 + i * 119;
-      const selected = (["reused", "independent", "initial", "borrowed"] as const)[
-        i % 4
-      ];
-      const delivered = outcome === "completed";
-      const assigned = !rejected && outcome !== "timeout" && outcome !== "unknown";
-      const provider = i % 2 === 0 ? "lab / primary" : "lab / backup";
-      return {
-        sequence: 5230 - i,
-        userId: all[i % 3],
-        startedAt: end - ms,
-        finishedAt: end,
-        durationMs: ms,
-        firstTextMs: assigned && i % 5 !== 4 ? 318 + 7 * i : null,
-        requestedModel: m === models[0] ? "claude-sonnet-5" : m,
-        model: m,
-        streaming: m ? i % 5 !== 4 : undefined,
-        inputBytes: 10548 + 457 * i,
-        messageId: rejected
-          ? undefined
-          : "e9251fcb-4745-4bd8-a693-" + String(5230 - i).padStart(12, "0"),
-        submitted: !rejected && outcome !== "unknown",
-        workerId: assigned
-          ? "018fa98e-aab4-7000-a000-" + String(400 + i).padStart(12, "0")
-          : undefined,
-        selection: assigned ? selected : undefined,
-        provider: admin && assigned ? provider : undefined,
-        preferredProvider:
-          admin && assigned
-            ? selected === "reused"
-              ? provider
-              : selected === "borrowed"
-                ? "lab / primary"
-                : undefined
-            : undefined,
-        upstreamStatus: assigned
-          ? outcome === "upstream_error"
-            ? 429
-            : 200
-          : undefined,
-        upstreamRequestModel: assigned
-          ? m === models[0]
-            ? "vendor/deepseek-v4-flash"
-            : m
-          : undefined,
-        upstreamModel: assigned
-          ? m === models[0]
-            ? "deepseek-v4-flash-2026-12"
-            : m
-          : undefined,
-        apiProvider: admin && assigned ? "aggregator" : undefined,
-        usageType: admin && assigned ? "subscription" : undefined,
-        stopReason: delivered ? "end_turn" : undefined,
-        gatewayStatus: rejected
-          ? 403
-          : outcome === "timeout"
-            ? 504
-            : outcome === "upstream_error"
-              ? 429
-              : delivered || outcome === "interrupted"
-                ? 200
-                : 502,
-        receiptVerified: delivered,
-        terminalWritten: delivered,
-        writeFailed: outcome === "interrupted",
-        outcome,
-        reason: (
-          {
-            rejected: "model_access",
-            execution_error: "receipt",
-            upstream_error: "upstream_http",
-            interrupted: "delivery",
-            timeout: "binding",
-            unknown: "result"
-          } as Partial<Record<Outcome, string>>
-        )[outcome],
-        tokens: {
-          input: assigned ? 12421 + i * 318 : null,
-          output: delivered ? 216 + i : null,
-          cacheRead: assigned && i % 3 === 0 ? 8064 : null,
-          cacheCreation: i % 4 === 0 ? 0 : null
-        }
-      };
-    }
-  );
+  const sample = preview === "empty" ? [] : (records ?? sampleCalls(models));
+  const all = [...new Set(sample.map((row) => row.userId))];
+  function visible(row: Call) {
+    if (observe) return row;
+    const copy = { ...row };
+    delete copy.apiProvider;
+    delete copy.usageType;
+    delete copy.provider;
+    delete copy.preferredProvider;
+    return copy;
+  }
   const scopeRows = sample.filter((r) => scope === "global" || r.userId === user);
   const data = scopeRows.filter((r) => !model || r.model === model);
   const list = data.filter(
@@ -153,7 +135,7 @@ export function previewUsage(
       latestAt: scopeRows[0]?.finishedAt
     },
     users: view === "users" ? users : [],
-    recent: view === "recent" ? list.slice(from, from + pageSize) : [],
+    recent: view === "recent" ? list.slice(from, from + pageSize).map(visible) : [],
     nextCursor:
       view === "recent" && from + pageSize < list.length
         ? String(from + pageSize)
