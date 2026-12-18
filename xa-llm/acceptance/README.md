@@ -53,6 +53,19 @@ bindings separately. The test replaces the file only after a clean process exit.
 with an independent WebSocket Host. These checks measure controlled occupancy,
 not sustainable throughput or an online configuration change.
 
+The additional `builtIn.channels` run installs four independent test keys on
+two HTTPS routes. It holds all six Workers, frees one on the other route,
+checks a forced borrow and restores the preferred instance while work remains
+active. Inspect nine verified streams, three successful JSON submissions,
+the rejected coding request, per-instance peaks and the Redis marker check.
+Both Hosts advertise `supply-only`, which stays out of discovery and is
+rejected before RPC preparation. `catalog-only` stays visible with no matching
+Worker and reaches the binding deadline. Both probes send zero requests to
+the origins. Each origin checks the authentication header and the model spelling.
+The test correlates actual Worker and original alias with the selected key,
+raw body digest, reported response model and restricted Usage projection.
+This demonstrates occupancy and routing under controlled conditions only.
+
 ## Shared capacity
 
 The existing standard Runtime command with `--reference-fixture --messages-fixture`

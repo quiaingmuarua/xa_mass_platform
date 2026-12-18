@@ -10,7 +10,7 @@ No model image or build tools are required for a remote Messages provider.
    upstream Messages key in `credentials/upstream.key`. Restrict both files
    to the service user. Paths are relative to the configuration file.
 3. Set the full upstream endpoint ending in `/v1/messages`, choose `bearer` or
-   `x-api-key`, and list the exact model IDs admitted by the Runtime. For a
+   `x-api-key`, and list the actual model IDs this instance can supply. For a
    same-machine gateway use `http://127.0.0.1:3425/v1/messages` and omit
    `awaitHealth` unless the origin serves `/health`. Distribute the available
    concurrency across Providers. Each shares `maxParallel` slots across its models.
@@ -25,6 +25,40 @@ The check validates local inputs only. Inspect the Runtime for verified connecti
 model eligibility and execution receipts. Host and Provider labels in the Console
 are declarations. Keep the same supply user, Host key, Provider IDs and replica
 order to preserve registration coordinates across restarts.
+
+## Share a channel across credentials
+
+The bundled inline example remains valid. For a shared API channel, keep the
+Host settings above and replace the `providers` section with both maps below.
+
+```json
+{
+  "apiProviders": {
+    "gateway": {
+      "endpoint": "https://provider.example.com/v1/messages",
+      "authentication": "bearer",
+      "modelMapping": {"model-a": "vendor/model-a", "model-b": "model-b"}
+    }
+  },
+  "providers": {
+    "account-01": {"apiProvider": "gateway", "models": ["model-a", "model-b"],
+      "apiKeyFile": "credentials/first.key", "maxParallel": 2, "usageType": "subscription"},
+    "account-02": {"apiProvider": "gateway", "models": ["model-a"],
+      "apiKeyFile": "credentials/second.key", "maxParallel": 1, "usageType": "subscription"}
+  }
+}
+```
+
+Use stable actual IDs in `models` and on the left of `modelMapping`.
+They may be registered before publication. The Gateway catalog controls
+discovery, aliases and access independently of Host configuration.
+Declare each spelling explicitly, even when unchanged. Confirm the supplier
+really offers that model and every eligible account can accept the same data
+and workload. Keep each key with its instance. The Host rejects endpoint
+and authentication overrides or inline key lists on a channel reference.
+An offline check cannot validate the Runtime's catalog or supplier access.
+The standalone JAR includes Jackson Core for token offsets. It uses the
+same Messages implementation as built-in supply.
 
 Allow batched Worker Prepare and the configured WSS capacity at the Runtime
 gateway. The Host prepares up to 100 replicas of a ready Provider at a time.

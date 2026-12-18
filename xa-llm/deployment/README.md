@@ -46,8 +46,8 @@ For a model listening locally, a minimal private `builtin.json` is
 }
 ```
 
-For a remote API, substitute its actual model IDs in the Gateway catalog
-and add a Provider entry such as the following inside `providers`.
+For a remote API, declare the models this instance supplies inside `providers`.
+Publish the desired subset separately in the Gateway catalog.
 
 ```json
 {
@@ -78,6 +78,80 @@ and a service-readable mode 0600 file. Keep the files outside extracted
 artifacts and static content. Never use Consumer or registration keys here.
 Remote Host transport, per-replica key and health-wait fields are rejected.
 A bad declaration fails startup. Startup sends no inference or health probes.
+
+### API channels and resource instances
+
+Both Host types accept the following fields alongside their existing Host settings.
+A channel ID is local to this file. A Provider ID still identifies an instance
+within the Host. This example uses synthetic endpoints and three separately
+provisioned keys.
+
+```json
+{
+  "hostKey": "local-supply",
+  "apiProviders": {
+    "direct": {
+      "endpoint": "https://direct.example.com/anthropic/v1/messages",
+      "authentication": "bearer",
+      "modelMapping": {"model-a": "origin-a", "model-b": "model-b"}
+    },
+    "gateway": {
+      "endpoint": "https://gateway.example.com/v1/messages",
+      "authentication": "x-api-key",
+      "modelMapping": {"model-a": "vendor/origin-a"}
+    }
+  },
+  "providers": {
+    "direct-01": {"apiProvider": "direct", "models": ["model-a", "model-b"],
+      "apiKeyFile": "secrets/direct.key", "maxParallel": 2, "usageType": "pay-as-you-go"},
+    "gateway-01": {"apiProvider": "gateway", "models": ["model-a"],
+      "apiKeyFile": "secrets/first.key", "maxParallel": 1, "usageType": "subscription"},
+    "gateway-02": {"apiProvider": "gateway", "models": ["model-a"],
+      "apiKeyFile": "secrets/second.key", "maxParallel": 1, "usageType": "subscription"}
+  }
+}
+```
+
+Use this as a private built-in file, or copy both maps into the [external Host configuration](../worker-host/packaging/chat_host_assets/README.md)
+while retaining its Runtime origin, registration credentials and status settings.
+Stop admission, drain work and stop the affected process before changing files.
+Retain the original Host and instance IDs, replica order and registration mode.
+Changing to a channel reference alone preserves registration identity.
+
+- Set at most 100 exact entries per channel. Every actual model needs an explicit
+  upstream spelling, including identical names. Keys and values follow the
+  [model ID rules](../README.md#shared-model-capacity). Lookup happens once,
+  without wildcard matching, chaining or a default model.
+- Each instance opts into a nonempty subset of its channel mapping through
+  `models`. Missing mappings fail startup on both Host types. A valid model
+  outside the Gateway catalog can register on either. Verify intended overlap
+  by actual ID when publishing a model. Aliases apply only to client requests.
+  A typo can leave the intended model without supply. Workers serving only
+  unlisted IDs can still fill shared inventory, so check matching candidates
+  for each published model. Keep Provider and Worker identities when changing
+  only the catalog. Apply static configuration changes by restarting the
+  affected process.
+- Keep credentials on instances. Each HTTPS instance needs its own
+  `apiKeyFile`. Additional keys use separate instances. Assigning the same
+  key twice can overcommit a supplier budget. A reference and inline
+  `endpoint`, `authentication` or `apiKeys` cannot coexist on one instance.
+- Existing inline instances can coexist with references and keep identity
+  mapping. The legacy per-replica `apiKeys` option stays limited to the
+  external inline configuration. No file is rewritten during startup.
+- A channel ID uses the same format as a Provider ID. Optional `usageType`
+  accepts `subscription`, `pay-as-you-go` or `self-hosted`. These labels
+  describe the resource without changing selection, authorization or billing.
+- Verify that **all** instances of one actual model are interchangeable for
+  every authorized caller, including data handling, purpose and acceptable
+  cost. For incompatible conditions use separate actual IDs with their own
+  admission rules and separate instance model sets. Two IDs can explicitly
+  map to the same upstream name. Client headers alone cannot enforce supplier
+  permissions.
+
+At startup check channel references, endpoint and authentication mode, mapping
+coverage, credential paths and instance model declarations. A rejected declaration
+requires a configuration correction. Passing those checks says nothing about
+current capacity or the semantic equivalence of a supplier's model names.
 
 ### Changing a deployment
 

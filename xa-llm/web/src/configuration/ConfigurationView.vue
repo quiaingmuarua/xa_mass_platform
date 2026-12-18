@@ -43,11 +43,18 @@ const dimensions = computed(
         <dd>{{ config.defaultModel }}</dd>
       </div>
     </dl>
+    <p class="llm-foot">
+      调度按实际模型 ID 匹配，同一 ID
+      下的实例可能互相借用。请确认用途、数据处理和授权条件兼容，条件不同时应分别声明实际模型
+      ID。
+    </p>
     <div class="llm-scroll">
       <table class="llm-table">
         <thead>
           <tr>
             <th>模型 ID</th>
+            <th>模型厂商</th>
+            <th>入口别名</th>
             <th>查询函数</th>
             <th>目标条件</th>
             <th>本账号访问</th>
@@ -56,6 +63,8 @@ const dimensions = computed(
         <tbody>
           <tr v-for="m in config.models" :key="m.modelId">
             <td>{{ m.modelId }}</td>
+            <td>{{ m.modelProvider ?? "—" }}</td>
+            <td>{{ m.aliases?.join("、") || "—" }}</td>
             <td>{{ m.queryFunction }}</td>
             <td>{{ targetText(m) }}</td>
             <td>

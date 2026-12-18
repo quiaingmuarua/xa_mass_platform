@@ -45,6 +45,9 @@ export interface Call {
   preferredProvider?: string;
   upstreamStatus?: number;
   upstreamModel?: string;
+  upstreamRequestModel?: string;
+  apiProvider?: string;
+  usageType?: string;
   stopReason?: string;
   gatewayStatus: number;
   receiptVerified: boolean;

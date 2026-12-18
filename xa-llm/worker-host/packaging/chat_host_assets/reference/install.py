@@ -121,6 +121,15 @@ def runtime_credential(config, *, first, basic_file=None, provider_file=None):
     return target, data
 
 
+def reference_endpoint(config, instance):
+    channel = instance.get("apiProvider")
+    if channel is None:
+        return instance["endpoint"]
+    if "endpoint" in instance or channel not in config.get("apiProviders", {}):
+        raise ValueError("Check the reference instance apiProvider")
+    return config["apiProviders"][channel]["endpoint"]
+
+
 def install(args):
     import grp
     if os.geteuid() != 0 or platform.machine() not in ("x86_64","amd64"):
@@ -150,7 +159,8 @@ def install(args):
                                           provider_file=args.provider_access_key_file)
     compose = raw(HERE/"reference/compose.json")
     for id_, service in compose["services"].items():
-        p = config["providers"][id_]; uri = urlsplit(p["endpoint"])
+        p = config["providers"][id_]
+        uri = urlsplit(reference_endpoint(config, p))
         if "model" in p:
             raise ValueError("Update worker.json before installation: replace each model with a singleton models array")
         if "protocol" in p or uri.path != "/v1/messages":

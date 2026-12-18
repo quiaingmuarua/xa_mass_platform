@@ -14,8 +14,180 @@ from standard_runtime import standard_runtime
 
 
 def prove(args, work, runtime, consumers, supplier):
-    return {name: scenario(args, work / name, runtime, consumers, supplier, name == "mixed")
-            for name in ("local", "mixed")}
+    results = {name: scenario(args, work / name, runtime, consumers, supplier, name == "mixed")
+               for name in ("local", "mixed")}
+    results["channels"] = channels(args, work / "channels", runtime, consumers, supplier)
+    return results
+
+
+def ready(run, api, expected):
+    def observed():
+        pool = api.http(run.url, "/api/v1/runtime-view/worker-groups/chat-workers/pools:observe",
+                        {"poolName": "chat-model-target", "sampleLimit": 16})
+        return expected <= {r["workerId"] for r in pool["samples"] if r["ready"] and not r["expiredPending"]}
+    run.wait_for(observed, 15, "ready supply before affinity check")
+
+
+def channels(args, work, runtime, consumers, supplier, inspect=None):
+    """Six seats, four independent keys, two HTTPS channels using native Messages."""
+    work.mkdir(mode=0o700)
+    proof = {"redis": {}, "stage": "channels"}
+    alias = "claude-sonnet-5"
+    unlisted, unsupplied = "supply-only", "catalog-only"
+    makers = {A: "maker-a", B: "maker-b"}
+    settings = Namespace(**dict(vars(args), model_targets=[(A, 6), (B, 2), (C, 2), (unsupplied, 0)], provider_affinity=True,
+                                long_context=True, model_aliases={A: [alias]}, model_providers=makers, coding=(B,)))
+    routes = {"direct": {A: "upstream-a", B: "upstream-b", unlisted: "future"},
+              "gateway": {A: "vendor/upstream-a", C: "vendor/upstream-c", unlisted: "vendor/future"}}
+    ids, origins, fixtures = {}, {}, {}
+    keys = {f"{route}-0{n}": secrets.token_hex(24) for route in routes for n in (1, 2)}
+    keys.update(input=secrets.token_hex(24), session=uuid4().hex)
+    with ExitStack() as stack:
+        def configure(gate, route="direct", directory=work):
+            providers, instances = {}, {}
+            for name in (route + "-01", route + "-02"):
+                models = sorted(routes[route]) if name.endswith("01") else [A]
+                origins[name] = Origin([routes[route][m] for m in models])
+                instances[keys[name]] = origins[name]
+                key = directory / (name + ".key")
+                key.write_text(keys[name])
+                key.chmod(0o600)
+                providers[name] = dict(apiProvider=route, models=models, apiKeyFile=key.name,
+                                       maxParallel=2 if name.endswith("01") else 1, usageType="self-hosted")
+            url, fixtures[route] = stack.enter_context(upstream(gate, None, keys["input"], instances=instances,
+                                                                api_key=route == "gateway"))
+            spec = dict(endpoint=url, authentication="bearer" if route == "direct" else "x-api-key",
+                        modelMapping=routes[route])
+            config = dict(hostKey="local" if route == "direct" else "remote", apiProviders={route: spec},
+                          providers=providers)
+            if route == "gateway":
+                return config
+            file = work / "builtin.json"
+            file.write_text(json.dumps(config))
+            return file
+
+        api, run, witness, gate, _ = stack.enter_context(
+            standard_runtime(settings, work, keys, proof, runtime, built_in=configure))
+        user = consumers(api, run, witness)
+        run.check_access(user, proof)
+        check(api.http(run.url, "/api/v1/llm/catalog", key=user)["modelProviders"] == makers, "Catalog makers")
+        host = CandidateHost(work, args.candidate_host, gate, supplier(api, run, witness), {}, {}, api, run)
+        stack.callback(host.stop)
+        host.config.update(configure(gate, "gateway", host.dir))
+        host.aliases = {"gateway-01": ("r1", "r2"), "gateway-02": ("r3",)}
+        host.start_host(preserve=False)
+        host.connected(("r1", "r2", "r3"))
+        for worker in run.workers("chat-workers"):
+            facts = worker["workerProperties"]
+            name, route = facts["llm.providerId"], facts["llm.apiProvider"]
+            check(name.startswith(route + "-") and facts["llm.usageType"] == "self-hosted"
+                  and json.loads(facts["chat.models"]) == (sorted(routes[route]) if name.endswith("01") else [A]),
+                  "Worker published the wrong model identity")
+            ids[worker["workerId"]] = name
+        check(len(ids) == 6 and set(ids.values()) == set(origins), "Incomplete channel roster")
+
+        def route_for(worker):
+            return ids[worker].split("-")[0]
+
+        sdk = stack.enter_context(client(run.url, api.key))
+        check([m.id for m in sdk.models.list(limit=1000).data] == [A, alias, C, unsupplied], "Discovery followed supply")
+
+        def probe(model):
+            raw = json.dumps(dict(model=model, messages=[dict(role="user", content=uuid4().hex)], max_tokens=32))
+            status, _, headers = gate.request("localhost", "POST", "/api/v1/llm/v1/messages", user,
+                headers={"Content-Type": "application/json", "anthropic-version": "2023-06-01"}, body=raw)
+            return status, {key.lower() for key in headers}
+
+        status, headers = probe(unlisted)
+        check(status == 400 and "x-xa-message-id" not in headers and not api.http(run.url, "/api/v1/projects/chat/tasks")["tasks"]
+              and not any(f[0] for f in fixtures.values()), "Unlisted supply created work")
+        status, headers = probe(unsupplied)
+        check(status == 504 and "x-xa-message-id" in headers and "x-xa-worker-id" not in headers
+              and not any(f[0] for f in fixtures.values()), "Catalog-only model escaped its binding deadline")
+        proof.update(unlistedRejected=True, unsuppliedDeadline=True, probeUpstreamCalls=0)
+        receipts = []
+        wire = {wid: (origins[name], routes[route_for(wid)][A]) for wid, name in ids.items()}
+
+        @contextmanager
+        def turn(requested=A, session=None, kind="independent"):
+            with hold(sdk, keys, origins, requested, ids, session=session, kind=kind, wire=wire) as row:
+                receipts.append((*row, requested))
+                yield row[0]
+
+        with turn(alias, keys["session"], "initial") as preferred:
+            pass
+        with ExitStack() as live:
+            held = {}
+            for _ in ids:
+                seat = live.enter_context(ExitStack())
+                held[seat.enter_context(turn())] = seat
+            check(held.keys() == ids.keys(), "Expected six simultaneous bindings")
+            for name, origin in origins.items():
+                check(origin.active == (2 if name.endswith("01") else 1), "Instance capacity mismatch")
+            free = next(w for w in held if route_for(w) != route_for(preferred))
+            held[free].close()
+            ready(run, api, {free})
+            with turn(A, keys["session"], "borrowed") as borrowed:
+                check(borrowed == free, "Borrow escaped available capacity")
+            # Keep demand active during refill. An idle Task need not replenish all six seats.
+            held[preferred].close()
+            ready(run, api, {preferred})
+            with turn(A, keys["session"], "reused") as again:
+                check(ids[again] == ids[preferred], "Alias and actual model lost affinity")
+
+        for requested, route in ((B, "direct"), (C, "gateway")):
+            marker = uuid4().hex
+            raw = ('{ "model":"%s", "messages":[{"role":"user","content":"%s"}],'
+                   '"max_tokens":32,"extra":{"model":"untouched","num":1.20e+1}}' % (requested, marker)).encode()
+            headers = {"Content-Type": "application/json", "anthropic-version": "2023-06-01"}
+            if requested == B:
+                check(gate.request("localhost", "POST", "/api/v1/llm/v1/messages", user,
+                                   headers=headers, body=raw)[0] == 403, "Missing coding restriction")
+                headers.update({"User-Agent": "claude-cli/1", "x-claude-code-session-id": uuid4().hex})
+            status, data, _ = gate.request("localhost", "POST", "/api/v1/llm/v1/messages", user,
+                                           headers=headers, body=raw)
+            sent = raw.replace(json.dumps(requested).encode(), json.dumps(routes[route][requested]).encode(), 1)
+            check(status == 200 and json.loads(data)["model"] == "origin-reported-name"
+                  and origins[route + "-01"].calls[marker].digest == sha256(sent).digest(), "Raw model token isolation")
+        with client(run.url, user) as ordinary:
+            message = ordinary.messages.create(model=A, messages=[dict(role="user", content=uuid4().hex)], max_tokens=32)
+            check(message.model == "origin-reported-name" and message.stop_reason == "end_turn", "Native JSON")
+        path = "/api/v1/llm/usage"
+        run.wait_for(lambda: api.http(run.url, path + "?scope=global")["summary"]["active"] == 0, 10, "Usage settlement")
+        personal = api.http(run.url, path, key=user)["recent"]
+        check(all(not {"provider", "preferredProvider", "apiProvider", "usageType"}.intersection(r) for r in personal)
+              and any(r.get("upstreamRequestModel") and r["model"] == A for r in personal), "Usage visibility")
+        rows = {r["messageId"]: r for r in api.http(run.url, path + "?model=" + A)["recent"]}
+        for wid, mid, kind, requested in receipts:
+            row = rows[mid]
+            route = route_for(wid)
+            check(row["workerId"] == wid and row["selection"] == kind and row["receiptVerified"]
+                  and row["terminalWritten"] and row["requestedModel"] == requested and row["model"] == A
+                  and row["upstreamRequestModel"] == routes[route][A] and row["upstreamModel"] == "origin-reported-name"
+                  and row["apiProvider"] == route and row["usageType"] == "self-hosted"
+                  and row["provider"] == ("local/" if route == "direct" else "remote/") + ids[wid], "Usage correlation")
+        count = len(receipts) + 3
+        check(sum(len(f[0]) for f in fixtures.values()) == count and all(not o.unexpected for o in origins.values()),
+              "Unexpected submission count")
+        proof.update(verifiedStreams=len(receipts), submissions=count, instances=4, simultaneousWorkers=6,
+                     peakByInstance={k: v.peak for k, v in origins.items()}, mixedBorrowAndReturn=True)
+        api.http(run.url, "/api/v1/roles", dict(id="route-viewer", label="Viewer",
+                 permissions=["chat.use", "runtime.view"]), expected=201)
+        api.http(run.url, "/api/v1/users", dict(userId="view1", displayName="Viewer",
+                 role="route-viewer", projectIds=["chat"]))
+        run.viewer_key = api.http(run.url, "/api/v1/users/view1/access-key", method="POST")["accessKey"]
+        witness.add_credentials({"viewer": run.viewer_key})
+        api.http(run.url, path + "?scope=global", key=run.viewer_key, expected=403)
+        sample = api.http(run.url, "/api/v1/runtime-view/worker-groups/chat-workers/workers:preview",
+                          100, key=run.viewer_key)["workers"]
+        check(len(sample) == 6 and all(not w["platformProperties"] and set(w["workerProperties"]) ==
+              {"llm.hostKey", "llm.providerId", "llm.replica", "chat.models", "llm.apiProvider", "llm.usageType"}
+              for w in sample), "Invalid observer metadata projection")
+        if inspect:
+            inspect(api, run, gate)
+        check(not any(value in (work / "server.log").read_text() for value in keys.values()), "Secrets in logs")
+    proof.update(passed=True, stage="complete")
+    return proof
 
 
 def scenario(args, work, runtime, consumers, supplier, mixed, inspect=None):
@@ -155,7 +327,7 @@ def verify_input_limit(run, gate, marker, origin, workers):
 
 
 @contextmanager
-def hold(sdk, keys, origins, model, expected, *, session=None, kind="independent"):
+def hold(sdk, keys, origins, model, expected, *, session=None, kind="independent", wire=None):
     prompt = keys["input"] + uuid4().hex + "-hold"
     with sdk.messages.create(model=model, messages=[dict(role="user", content=prompt)], max_tokens=32,
                              stream=True, extra_headers={"X-XA-Session-Id": session} if session else {}) as stream:
@@ -166,6 +338,9 @@ def hold(sdk, keys, origins, model, expected, *, session=None, kind="independent
         check(next(events).type == "message_start" and any(
             e.type == "content_block_delta" and e.delta.text == "首段" for e in events), "Missing early prefix")
         slot, = [origin.calls[prompt] for origin in origins.values() if prompt in origin.calls]
+        if wire:
+            origin, model = wire[worker]
+            check(origin.calls.get(prompt) is slot, "Worker used a different instance key")
         check(not slot.ended.is_set() and slot.model == model, "Wrong or completed upstream")
         try:
             yield worker, headers["x-xa-message-id"], kind
@@ -192,13 +367,6 @@ def check_capacity(run, api, sdk, keys, ids, origins, mixed, proof):
         # Hold real requests to force the first choice. Keep one call active while the pool refills.
         sid, other = keys["session"], uuid4().hex
 
-        def ready(expected):
-            def observed():
-                pool = api.http(run.url, "/api/v1/runtime-view/worker-groups/chat-workers/pools:observe",
-                                {"poolName": "chat-model-target", "sampleLimit": 16})
-                return expected <= {r["workerId"] for r in pool["samples"] if r["ready"] and not r["expiredPending"]}
-            run.wait_for(observed, 10, "ready supply before affinity check")
-
         @contextmanager
         def turn(allowed, session=None, kind="independent", model=B):
             with hold(sdk, keys, origins, model, allowed, session=session, kind=kind) as row:
@@ -210,19 +378,19 @@ def check_capacity(run, api, sdk, keys, ids, origins, mixed, proof):
             with turn(right, sid, "initial"):
                 pass
         with turn(left, model=A) as anchor:
-            ready(right | (left - {anchor}))
+            ready(run, api, right | (left - {anchor}))
             with turn(right, sid, "reused"):
                 with turn(left, other, "initial"):
                     pass
-                ready(left - {anchor})
+                ready(run, api, left - {anchor})
                 with turn(left, sid, "borrowed"):
                     pass
         with turn(left, model=A), turn(left, model=A):
-            ready(right)
+            ready(run, api, right)
             with turn(right, other, "borrowed"):
                 pass
         with turn(left, model=A) as anchor:
-            ready(right | (left - {anchor}))
+            ready(run, api, right | (left - {anchor}))
             with turn(right, sid, "reused"), turn(left, other, "reused"):
                 pass
     else:

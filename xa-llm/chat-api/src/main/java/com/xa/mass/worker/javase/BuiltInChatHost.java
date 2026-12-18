@@ -9,7 +9,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.Map;
-import java.util.stream.Collectors;
 import okhttp3.OkHttpClient;
 import org.springframework.beans.factory.BeanRegistrar;
 import org.springframework.beans.factory.BeanRegistry;
@@ -29,18 +28,19 @@ public final class BuiltInChatHost implements BeanRegistrar {
         try {
             Path file = Path.of(text(path)).toAbsolutePath().normalize();
             var config = object(Files.readString(file));
-            fields(config, "hostKey", "providers");
+            fields(config, "hostKey", "apiProviders", "providers");
             host = text(config.get("hostKey"));
             if (host.length() > 128 || host.contains("/")) throw invalid("hostKey");
             if (!(config.get("providers") instanceof Map<?, ?> declarations) || declarations.isEmpty())
                 throw invalid("providers");
+            var channels = ApiProviderConfig.read(config);
             int total = 0;
             for (var entry : declarations.entrySet()) {
                 String id = text(entry.getKey());
                 if (!(entry.getValue() instanceof Map<?, ?> p)) throw invalid("providers");
                 location = FILE + " provider #" + (providers.size() + 1);
-                fields(p, "endpoint", "models", "maxParallel", "apiKeyFile", "authentication");
-                var provider = ProviderConfig.read(file, host, id, p, total);
+                fields(p, "apiProvider", "usageType", "endpoint", "models", "maxParallel", "apiKeyFile", "authentication");
+                var provider = ProviderConfig.read(file, host, id, p, channels, total);
                 total += provider.count();
                 providers.put(id, provider);
             }
@@ -50,7 +50,7 @@ public final class BuiltInChatHost implements BeanRegistrar {
             throw new IllegalArgumentException(location + ": check JSON, endpoint, authentication and credential files");
         }
         var name = beans.registerBean(Host.class, spec -> spec.supplier(ctx ->
-                new Host(ctx.bean(ChatResources.class), host, providers)));
+                new Host(ctx.bean(ChatResources.class).workerGroupId(), host, providers)));
         providers.keySet().forEach(id -> beans.registerBean(BuiltInWorkers.class,
                 spec -> spec.supplier(ctx -> ctx.bean(name, Host.class).workers.get(id))));
     }
@@ -59,19 +59,14 @@ public final class BuiltInChatHost implements BeanRegistrar {
         final Map<String, BuiltInWorkers> workers = new LinkedHashMap<>();
         final Map<String, OkHttpClient> clients = new LinkedHashMap<>();
 
-        Host(ChatResources resources, String host, Map<String, ProviderConfig> providers) {
-            var models = resources.models().stream().map(ChatResources.Model::modelId).collect(Collectors.toSet());
-            providers.forEach((id, p) -> {
-                if (!models.containsAll(p.upstream().models()))
-                    throw new IllegalArgumentException(FILE + " provider " + id + " requires declared model IDs in models");
-            });
+        Host(String workerGroupId, String host, Map<String, ProviderConfig> providers) {
             try {
                 providers.forEach((id, p) -> {
                     var http = MessagesProvider.http();
                     clients.put(id, http);
                     var handler = new ChatStreamingHandler(p.upstream(), http, new ChatStreamingHandler.Calls());
                     String prefix = host + "/" + id;
-                    workers.put(id, BuiltInWorkers.streaming("xa-llm/" + prefix, resources.workerGroupId(), p.count(),
+                    workers.put(id, BuiltInWorkers.streaming("xa-llm/" + prefix, workerGroupId, p.count(),
                             ordinal -> p.upstream().properties(prefix + "/" + ordinal, ordinal), handler.definition()));
                 });
             } catch (RuntimeException failure) {

@@ -1,5 +1,6 @@
 package com.xa.mass.shortsse;
 
+import com.xa.mass.worker.javase.ApiProviderConfig;
 import java.util.concurrent.atomic.AtomicLong;
 import tools.jackson.databind.JsonNode;
 import static com.xa.mass.shortsse.CallObserver.Outcome;
@@ -16,7 +17,7 @@ final class MessageObservation {
     String requestedModel, model, messageId, workerId, selection;
     ProviderAffinity.Provider provider, preferred;
     boolean submitted, receiptVerified, terminalWritten, writeFailed;
-    private String upstreamModel, stopReason, reason;
+    private String upstreamRequestModel, upstreamModel, apiProvider, usageType, stopReason, reason;
     private Outcome outcome;
     private Long firstText, input, output, read, creation;
 
@@ -77,6 +78,15 @@ final class MessageObservation {
         if (status >= 400) fail(Outcome.upstream_error, "upstream_http");
     }
 
+    void upstream(JsonNode metadata) {
+        var request = metadata.path("upstreamRequestModel");
+        var channel = metadata.path("apiProvider");
+        var usage = metadata.path("usageType");
+        if (request.isString() && ChatResources.validName(request.asString())) upstreamRequestModel = request.asString();
+        if (channel.isString() && ApiProviderConfig.validId(channel.asString())) apiProvider = channel.asString();
+        if (usage.isString() && ApiProviderConfig.validUsageType(usage.asString())) usageType = usage.asString();
+    }
+
     private static Long token(JsonNode value, Long previous) {
         if (!value.isIntegralNumber() || !value.canConvertToLong()) return previous;
         long n = value.asLong();
@@ -116,7 +126,8 @@ final class MessageObservation {
             if (outcome == null) fail(Outcome.unknown, submitted ? "result" : "submission");
             observer.onFinished(new CallObserver.Finished(userId, startedAt, System.currentTimeMillis(),
                     System.nanoTime() - start, firstText, requestedModel, model, streaming, inputBytes,
-                    messageId, submitted, workerId, selection, provider, preferred, upstreamStatus, upstreamModel,
+                    messageId, submitted, workerId, selection, provider, preferred, upstreamStatus,
+                    upstreamRequestModel, upstreamModel, apiProvider, usageType,
                     stopReason, status, receiptVerified, terminalWritten, writeFailed, outcome, reason,
                     new CallObserver.Tokens(input, output, read, creation)));
         } catch (RuntimeException ignored) {

@@ -43,6 +43,9 @@ public final class UsageController {
             Integer inputBytes, String messageId, boolean submitted, String workerId, String selection,
             @JsonInclude(JsonInclude.Include.NON_NULL) String provider,
             @JsonInclude(JsonInclude.Include.NON_NULL) String preferredProvider,
+            @JsonInclude(JsonInclude.Include.NON_NULL) String apiProvider,
+            @JsonInclude(JsonInclude.Include.NON_NULL) String usageType,
+            @JsonInclude(JsonInclude.Include.NON_NULL) String upstreamRequestModel,
             Integer upstreamStatus, String upstreamModel, String stopReason, int gatewayStatus,
             boolean receiptVerified, boolean terminalWritten, boolean writeFailed,
             Outcome outcome, String reason, CallObserver.Tokens tokens) {}
@@ -66,7 +69,8 @@ public final class UsageController {
                 c.firstTextNanos() == null ? null : c.firstTextNanos() / 1e6,
                 c.requestedModel(), c.model(), c.streaming(), c.inputBytes(), c.messageId(), c.submitted(),
                 c.workerId(), c.selection(), details ? identity(c.provider()) : null,
-                details ? identity(c.preferred()) : null, c.upstreamStatus(), c.upstreamModel(), c.stopReason(),
+                details ? identity(c.preferred()) : null, details ? c.apiProvider() : null,
+                details ? c.usageType() : null, c.upstreamRequestModel(), c.upstreamStatus(), c.upstreamModel(), c.stopReason(),
                 c.gatewayStatus(), c.receiptVerified(), c.terminalWritten(), c.writeFailed(), c.outcome(), c.reason(), c.tokens());
     }
 

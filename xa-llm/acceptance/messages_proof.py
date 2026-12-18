@@ -19,7 +19,7 @@ def check(ok, reason):
 
 
 @contextmanager
-def upstream(gate, token, marker, *, capacity=None, coding=None):
+def upstream(gate, token, marker, *, capacity=None, coding=None, instances=None, api_key=False):
     """Only synthetic inputs. Force transport boundaries inside native events."""
     requests = []
     closed = threading.Event()
@@ -35,19 +35,30 @@ def upstream(gate, token, marker, *, capacity=None, coding=None):
             case = body["messages"][-1]["content"]
             # Only the dedicated forwarding check has a native client session.
             expected_session = marker if case == "reported-name" else None
-            if (self.headers.get("Authorization") != ("Bearer " + token if token else None)
-                    or self.headers.get("x-api-key") or not self.headers.get("anthropic-version")
+            origin = capacity
+            expected_key = token
+            if instances is not None:
+                expected_key = (self.headers.get("x-api-key") if api_key else
+                                self.headers.get("Authorization", "").removeprefix("Bearer "))
+                origin = instances.get(expected_key)
+                if not origin or self.path not in ("/v1/messages", "/v1/messages?beta=true"):
+                    requests.append(None)
+                    self.send_error(403)
+                    return
+            if (self.headers.get("Authorization") != ("Bearer " + expected_key if expected_key and not api_key else None)
+                    or self.headers.get("x-api-key") != (expected_key if api_key else None)
+                    or not self.headers.get("anthropic-version")
                     or self.headers.get("x-xa-session-id") is not None
-                    or (coding is None and capacity is None and (
+                    or (coding is None and origin is None and (
                         body["model"] != FIXTURE_MODEL or self.headers.get("x-claude-code-session-id") is not None
                         or self.headers.get("x-opencode-session") != expected_session))):
                 self.send_error(403)
                 return
             requests.append(body)
-            if capacity is None:
+            if origin is None:
                 self.respond(body, case, None)
             else:
-                with capacity.call(body["model"], case, raw) as slot:
+                with origin.call(body["model"], case, raw) as slot:
                     self.respond(body, case, slot)
 
         def respond(self, body, case, slot):
@@ -59,7 +70,7 @@ def upstream(gate, token, marker, *, capacity=None, coding=None):
                            usage=dict(input_tokens=2, output_tokens=0))
             if case == "tool":
                 message["usage"].update(cache_read_input_tokens=128, cache_creation_input_tokens=32)
-            if case == "reported-name":
+            if case == "reported-name" or instances is not None:
                 message["model"] = "origin-reported-name"
             stream = body.get("stream")
             self.send_response(200)

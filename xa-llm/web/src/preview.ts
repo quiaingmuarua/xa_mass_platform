@@ -11,6 +11,13 @@ const models = [
   "copilot/claude-haiku-4.5"
 ];
 const aliases = { "deepseek-flash": ["claude-sonnet-5"] };
+const modelProviders: Record<string, string> = {
+  "deepseek-flash": "DeepSeek",
+  "qwen3-0.6b": "Qwen",
+  "qwen3-1.7b": "Qwen",
+  "claude-haiku-5-5": "Anthropic",
+  "google/models/gemini-3.1-flash-lite": "Google"
+};
 const coding = "claude-haiku-5-5";
 
 import { TaskApiError } from "@/task-caller";
@@ -79,6 +86,7 @@ export function previewChat(canCreateMembers = false) {
       ...(canCreateMembers ? { memberModels: [], memberCodingOnlyModels: [] } : {}),
       models,
       aliases,
+      modelProviders,
       defaultModel: models[0],
       playgroundModels: models.filter((id) => id !== coding)
     })
@@ -110,6 +118,24 @@ export function previewObservations(): ReturnType<typeof observationSource> {
               ? "gcp-reference"
               : "llm-lab",
         "llm.providerId": id,
+        ...(i === 5
+          ? {}
+          : {
+              "llm.apiProvider": [
+                "direct",
+                "local-qwen",
+                "local-qwen",
+                "aggregator",
+                "gateway"
+              ][i],
+              "llm.usageType": [
+                "pay-as-you-go",
+                "self-hosted",
+                "self-hosted",
+                "subscription",
+                "subscription"
+              ][i]
+            }),
         "llm.replica": String(j + 1),
         "chat.models": JSON.stringify(i === 3 ? [models[i], models[0]] : [models[i]])
       },
@@ -132,6 +158,7 @@ export function previewObservations(): ReturnType<typeof observationSource> {
       executionLeaseMillis: 60000,
       models: models.map((modelId) => ({
         modelId,
+        modelProvider: modelProviders[modelId],
         aliases: modelId === models[0] ? aliases["deepseek-flash"] : [],
         queryFunction: functionName,
         target: { model: [modelId] },

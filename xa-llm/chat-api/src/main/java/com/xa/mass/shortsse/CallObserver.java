@@ -12,7 +12,8 @@ interface CallObserver {
                     String requestedModel, String model, Boolean streaming, Integer inputBytes,
                     String messageId, boolean submitted, String workerId, String selection,
                     ProviderAffinity.Provider provider, ProviderAffinity.Provider preferred,
-                    Integer upstreamStatus, String upstreamModel, String stopReason, int gatewayStatus,
+                    Integer upstreamStatus, String upstreamRequestModel, String upstreamModel,
+                    String apiProvider, String usageType, String stopReason, int gatewayStatus,
                     boolean receiptVerified, boolean terminalWritten, boolean writeFailed,
                     Outcome outcome, String reason, Tokens tokens) {}
 

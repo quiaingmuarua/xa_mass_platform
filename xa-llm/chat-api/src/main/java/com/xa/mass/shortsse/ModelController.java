@@ -28,6 +28,7 @@ import org.springframework.web.bind.annotation.*;
 public final class ModelController {
     public record Catalog(boolean enabled, List<String> models, List<String> playgroundModels, String defaultModel,
                           @JsonInclude(JsonInclude.Include.NON_EMPTY) Map<String, List<String>> aliases,
+                          @JsonInclude(JsonInclude.Include.NON_EMPTY) Map<String, String> modelProviders,
                           @JsonInclude(JsonInclude.Include.NON_DEFAULT) boolean canCreateMembers,
                           @JsonInclude(JsonInclude.Include.NON_NULL) List<String> memberModels,
                           @JsonInclude(JsonInclude.Include.NON_NULL) List<String> memberCodingOnlyModels) {}
@@ -42,7 +43,8 @@ public final class ModelController {
                             @JsonProperty("first_id") String firstId, @JsonProperty("last_id") String lastId) {}
     public record ModelView(String modelId, String queryFunction, java.util.Map<String, List<String>> target,
                             boolean restricted, boolean codingOnly, boolean allowed,
-                            @JsonInclude(JsonInclude.Include.NON_EMPTY) List<String> aliases) {}
+                            @JsonInclude(JsonInclude.Include.NON_EMPTY) List<String> aliases,
+                            @JsonInclude(JsonInclude.Include.NON_NULL) String modelProvider) {}
     public record Configuration(String projectId, String workerGroupId, String eventCode, String defaultModel,
                                 String poolName, int candidateCount,
                                 @Schema(minimum = "1", maximum = "4096",
@@ -75,12 +77,16 @@ public final class ModelController {
         var playground = visible.stream().filter(m -> !m.codingOnly()).map(ChatResources.Model::modelId).toList();
         var preferred = channel.resources.defaultModel();
         var aliases = new LinkedHashMap<String, List<String>>();
-        for (var m : visible) if (!m.aliases().isEmpty()) aliases.put(m.modelId(), m.aliases());
+        var providers = new LinkedHashMap<String, String>();
+        for (var m : visible) {
+            if (!m.aliases().isEmpty()) aliases.put(m.modelId(), m.aliases());
+            if (m.modelProvider() != null) providers.put(m.modelId(), m.modelProvider());
+        }
         boolean create = directory.canCreateMember(caller);
         // Explicit allowlists reserve every matching ID against delegated enrollment.
         var open = create ? visible.stream().filter(m -> m.allowedUserIds() == null).toList() : List.<ChatResources.Model>of();
         return new Catalog(true, models, playground, models.contains(preferred) ? preferred :
-                playground.stream().findFirst().orElse(models.isEmpty() ? "" : models.getFirst()), aliases,
+                playground.stream().findFirst().orElse(models.isEmpty() ? "" : models.getFirst()), aliases, providers,
                 create, create ? open.stream().filter(m -> !m.codingOnly()).map(ChatResources.Model::modelId).toList() : null,
                 create ? open.stream().filter(ChatResources.Model::codingOnly).map(ChatResources.Model::modelId).toList() : null);
     }
@@ -146,7 +152,7 @@ public final class ModelController {
         caller.requirePermission("runtime.view");
         var r = channel.resources;
         var views = r.models().stream().map(m -> new ModelView(m.modelId(), m.queryFunction(), m.target(),
-                m.allowedUserIds() != null, m.codingOnly(), m.allows(caller.userId()), m.aliases())).toList();
+                m.allowedUserIds() != null, m.codingOnly(), m.allows(caller.userId()), m.aliases(), m.modelProvider())).toList();
         return new Configuration(r.projectId(), r.workerGroupId(), r.eventCode(), r.defaultModel(), r.poolName(),
                 r.candidateCount(), r.maxActiveSessions(), r.maxRequestBytes(), r.maxInflightInputBytes(),
                 r.executionLeaseMillis(), channel.providerAffinity, views);

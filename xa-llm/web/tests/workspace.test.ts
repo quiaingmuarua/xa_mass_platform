@@ -35,7 +35,8 @@ const catalog = {
   models,
   playgroundModels: models,
   defaultModel: "small",
-  aliases: { small: ["claude-sonnet-5"] }
+  aliases: { small: ["claude-sonnet-5"] },
+  modelProviders: { small: "ExampleMaker" }
 };
 const config: Configuration = {
   projectId: "chat",
@@ -467,6 +468,47 @@ it("distinguishes an empty pool from an unavailable observation for a restricted
   expect(host.textContent).not.toContain("匹配到 0");
 });
 
+it("keeps channel filters local and reports inconsistent instance metadata", async () => {
+  const sample = seven.map((row, i) => ({
+    ...row,
+    workerProperties: {
+      ...row.workerProperties,
+      "llm.apiProvider": i < 3 ? "shared" : "alternate",
+      "llm.usageType": "self-hosted"
+    }
+  }));
+  const { host, api } = await mount("?view=providers", true, source(sample));
+  await vi.waitFor(() =>
+    expect(host.querySelectorAll(".provider-table tbody tr")).toHaveLength(3)
+  );
+  const channel = host.querySelector<HTMLSelectElement>(
+    'select[aria-label="筛选 API 渠道"]'
+  )!;
+  channel.value = "shared";
+  channel.dispatchEvent(new Event("change"));
+  await nextTick();
+  expect(host.querySelectorAll(".provider-table tbody tr")).toHaveLength(1);
+  expect(host.querySelector(".route")?.textContent).toContain("自托管");
+  expect(api.preview).toHaveBeenCalledTimes(1);
+  sample[1].workerProperties["llm.apiProvider"] = "contradiction";
+  const observation = {
+    loading: false,
+    errors: [],
+    sample: {
+      workerGroupId: group,
+      workers: sample,
+      generatedAt: new Date().toISOString(),
+      sampleLimit: 100,
+      sampledCount: 7,
+      returnedCount: 7,
+      unreadableCount: 0
+    }
+  };
+  const conflict = providerSupply(observation).providers[0];
+  expect(conflict.routeConflict).toBe(true);
+  expect(conflict.apiProvider).toBeUndefined();
+});
+
 it("shows Providers without disclosing individual channel IDs or reverse lookups", async () => {
   const { host, api, router } = await mount("?view=providers", true, source(seven));
   await vi.waitFor(() =>
@@ -579,7 +621,7 @@ it("distinguishes missing, partial and inconsistent supply from access", async (
   for (const s of [
     "已达采样上限",
     "1 条记录不可读",
-    "未准入",
+    "retired · 未上架",
     "通道编号冲突",
     "模型声明不一致"
   ])
@@ -630,6 +672,7 @@ it("limits consumers to catalog, usage, guide and Chat, retaining a live stream 
   expect(router.currentRoute.value.fullPath).toBe("/llm/");
   expect(host.querySelectorAll("nav a")).toHaveLength(4);
   expect(host.querySelector(".providers, .host-tabs, .editor")).toBeNull();
+  expect(host.querySelector(".catalog .maker")?.textContent).toBe("ExampleMaker");
   expect(host.querySelector(".catalog .aliases")?.textContent).toContain(
     "claude-sonnet-5"
   );

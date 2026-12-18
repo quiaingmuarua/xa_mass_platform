@@ -42,6 +42,44 @@ class BuiltInChatHostTest {
         return runner.withPropertyValues(FILE + path);
     }
 
+    @Test void sharedChannelChecksItsOwnMappingIndependentlyOfTheCatalog() throws Exception {
+        Files.writeString(home.resolve("key"), "private-fixture");
+        String config = """
+                {"hostKey":"here","apiProviders":{"route":{"endpoint":"https://private.example/v1/messages",
+                "authentication":"bearer","modelMapping":{"a":"vendor/a","future":"vendor/future"}}},
+                "providers":{"inline":%s,"one":{"apiProvider":"route","models":["a","future"],"maxParallel":2,
+                "apiKeyFile":"key","usageType":"subscription"}}}
+                """.formatted(LOCAL);
+        var file = home.resolve("mixed.json");
+        Files.writeString(file, config);
+        runner.withPropertyValues(FILE + file).run(ctx -> {
+            assertThat(ctx).hasNotFailed();
+            assertThat(ctx.getBean(BuiltInChatHost.Host.class).clients).containsOnlyKeys("inline", "one");
+        });
+        for (String bad : List.of(config.replace("vendor/future", "bad:name"),
+                config.replace("[\"a\",\"future\"]", "[\"b\"]"),
+                config.replace("[\"a\",\"future\"]", "[\"alias\"]"),
+                config.replace("\"apiProvider\":\"route\"", "\"apiProvider\":\"missing\""),
+                config.replace("\"subscription\"", "\"private-fixture\""))) {
+            Files.writeString(file, bad);
+            runner.withPropertyValues(FILE + file).run(ctx -> {
+                assertThat(ctx).hasFailed();
+                assertThat(ctx.getStartupFailure()).hasStackTraceContaining("built-in-host-file");
+                assertThat(org.springframework.core.NestedExceptionUtils.getMostSpecificCause(ctx.getStartupFailure())
+                        .getMessage()).doesNotContain("private.example", "private-fixture");
+            });
+        }
+    }
+
+    @Test void inlineSupplySurvivesCatalogChangesWithoutPublishingItsModels() throws Exception {
+        config("\"future\":" + LOCAL.replace("[\"a\",\"b\"]", "[\"future\"]")).run(ctx -> {
+            assertThat(ctx).hasNotFailed();
+            assertThat(ctx.getBean(BuiltInChatHost.Host.class).clients).containsOnlyKeys("future");
+            assertThat(ctx.getBean(ChatResources.class).models()).extracting(ChatResources.Model::modelId)
+                    .containsExactly("a", "b");
+        });
+    }
+
     @Test void optionalAndStrict() throws Exception {
         runner.run(ctx -> assertThat(ctx).doesNotHaveBean(BuiltInWorkers.class));
         for (String file : List.of("", "missing.json"))
@@ -76,7 +114,7 @@ class BuiltInChatHostTest {
         for (String bad : List.of(REMOTE.replace("https:", "http:"), REMOTE.replace("v1/messages", "v1/chat/completions"),
                 REMOTE.replace("apiKeyFile", "apiKeys"), REMOTE.replace("x-api-key", "unsupported"),
                 REMOTE.replace("\"key\"", "\"missing\""), REMOTE.replace("\"key\"", "\"builtin.json\""),
-                REMOTE.replace("\"b\"", "\"alias\""), REMOTE.replace("\"b\"", "\"other\""),
+                REMOTE.replace("\"b\"", "\"bad:name\""), REMOTE.replace("\"b\"", "\"../other\""),
                 LOCAL.replace(":1,", ":0,"), LOCAL.replace(":1,", ":15000,"), LOCAL.replace(":1,", ":1.5,"),
                 LOCAL.replace("\"b\"", "\"a\""), LOCAL.replace("{", "{\"maxParallel\":2,"),
                 LOCAL.replace("{", "{\"apiKeys\":\"fixture_private_key\","))) {

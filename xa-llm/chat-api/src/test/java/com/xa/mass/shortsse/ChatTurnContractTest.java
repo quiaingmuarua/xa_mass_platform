@@ -152,8 +152,8 @@ class ChatTurnContractTest {
     }
 
     @Test void discoveryAndAliasShareAdmissionWithoutPreparingATask() {
-        var declarations = List.of(new ChatResources.Declaration("real", null, false, List.of("desktop", "alt")),
-                new ChatResources.Declaration("secret", List.of(), false, List.of("hidden")),
+        var declarations = List.of(new ChatResources.Declaration("real", null, false, List.of("desktop", "alt"), "maker"),
+                new ChatResources.Declaration("secret", List.of(), false, List.of("hidden"), "hidden-maker"),
                 new ChatResources.Declaration("coding", null, true, List.of("coding-client")));
         var resources = ChatResources.declare("real", declarations, 32, 64, 60000);
         var channel = new ChatChannel(null, new ChatScenarioConfiguration(resources).chatProject(), resources, false);
@@ -164,6 +164,7 @@ class ChatTurnContractTest {
         assertThat(channel.model("desktop")).isSameAs(channel.model("real"));
         assertThat(channel.model("Desktop")).isNull();
         assertThat(catalog.catalog(user).aliases()).doesNotContainKey("secret");
+        assertThat(catalog.catalog(user).modelProviders()).isEqualTo(Map.of("real", "maker"));
         var page = catalog.models(user, request, response, 2, null, null);
         assertThat(page.data()).extracting(ModelController.ModelInfo::id).containsExactly("real", "desktop");
         assertThat(page.hasMore()).isTrue();

@@ -417,7 +417,10 @@ late preparation/call responses stay attached to their original operation.
 
 The brand switcher and **Scenarios → XA LLM** navigate to `/llm/`.
 One Vite build emits `index.html` and `llm/index.html`. The [site](../xa-llm/README.md#console-workspace)
-owns login, routing and Playground lifetime. It shares the current tab key
+owns login, routing and Playground lifetime. The catalog shows declared model
+makers. Providers groups sampled Workers by Host and instance, with local
+channel and source filters. Usage shows each model spelling. Channel and usage
+type follow the Server's resource observation permissions. The site shares the current tab key
 and theme. A site page change preserves drafts and streams. Switching apps
 leaves the document and discards the conversation after confirmation.
 

@@ -3,6 +3,7 @@ import { computed, ref, shallowRef, watch } from "vue";
 import { Box, Delete, EditPen, Monitor, Search } from "@element-plus/icons-vue";
 import {
   providerSupply,
+  usageTypeLabel,
   type Observation,
   type ProviderView
 } from "../shared/observations";
@@ -15,14 +16,28 @@ const declared = computed(
 );
 const host = ref("");
 const search = ref("");
+const channel = ref("");
+const source = ref("");
+const channels = computed(() =>
+  [
+    ...new Set(
+      supply.value?.providers.flatMap((p) => (p.apiProvider ? [p.apiProvider] : []))
+    )
+  ].sort()
+);
+const sources = computed(() =>
+  [...new Set(supply.value?.providers.map((p) => p.source))].sort()
+);
 const rows = computed(() => {
   const query = search.value.trim().toLowerCase();
   return (
     supply.value?.providers.filter(
       (p) =>
         (!host.value || host.value === p.host) &&
+        (!channel.value || channel.value === p.apiProvider) &&
+        (!source.value || source.value === p.source) &&
         (!query ||
-          [p.host, p.id, ...p.models].some((value) =>
+          [p.host, p.id, p.apiProvider ?? "", ...p.models].some((value) =>
             value.toLowerCase().includes(query)
           ))
     ) ?? []
@@ -38,6 +53,8 @@ const connected = computed(() =>
 const preview = shallowRef<{ provider: ProviderView; action: "edit" | "delete" }>();
 watch(supply, (next) => {
   if (next && !next.hosts.includes(host.value)) host.value = "";
+  if (!channels.value.includes(channel.value)) channel.value = "";
+  if (!sources.value.some((s) => s === source.value)) source.value = "";
   preview.value = undefined;
 });
 </script>
@@ -52,14 +69,24 @@ watch(supply, (next) => {
           <span v-if="connected !== undefined"> · 远程已连接 {{ connected }}</span>
         </span>
       </div>
-      <label class="gateway-search"
-        ><Search /><input
-          v-model="search"
-          type="search"
-          aria-label="筛选 Provider"
-          placeholder="搜索 Host、Provider 或模型"
-          autocomplete="off"
-      /></label>
+      <div class="filters">
+        <select v-model="channel" aria-label="筛选 API 渠道">
+          <option value="">全部渠道</option>
+          <option v-for="key in channels" :key="key" :value="key">{{ key }}</option>
+        </select>
+        <select v-model="source" aria-label="筛选执行来源">
+          <option value="">全部来源</option>
+          <option v-for="key in sources" :key="key" :value="key">{{ key }}</option>
+        </select>
+        <label class="gateway-search"
+          ><Search /><input
+            v-model="search"
+            type="search"
+            aria-label="筛选 Provider"
+            placeholder="搜索实例、渠道或模型"
+            autocomplete="off"
+        /></label>
+      </div>
     </header>
     <div
       v-if="supply?.hosts.length"
@@ -92,10 +119,10 @@ watch(supply, (next) => {
     <table v-else class="resource-table provider-table">
       <thead>
         <tr>
-          <th>Provider</th>
-          <th>Host</th>
+          <th>Provider 实例 / Host</th>
+          <th>API 渠道</th>
           <th>支持模型</th>
-          <th>已登记</th>
+          <th>采样通道</th>
           <th>已连接</th>
           <th>恢复中</th>
           <th>已暂停</th>
@@ -114,17 +141,28 @@ watch(supply, (next) => {
               }"
               >{{ p.source }}</span
             >
+            <span class="host-key">{{ p.host }}</span>
             <small v-if="p.conflict" class="llm-badge warning">通道编号冲突</small>
           </td>
-          <td class="host-key">{{ p.host }}</td>
+          <td class="route">
+            <small v-if="p.routeConflict" class="llm-badge warning"
+              >渠道或使用类型不一致</small
+            >
+            <template v-else>
+              <span class="channel-name">{{ p.apiProvider ?? "—" }}</span>
+              <span class="usage-type">{{ usageTypeLabel(p.usageType) }}</span>
+            </template>
+          </td>
           <td class="models">
             <span
               v-for="model in p.models"
               :key="model"
               class="llm-badge"
-              :class="declared.has(model) ? 'primary' : 'warning'"
+              :class="{ primary: declared.has(model) }"
               >{{ model
-              }}<template v-if="!declared.has(model)"> · 未准入</template></span
+              }}<template v-if="data.config && !declared.has(model)">
+                · 未上架</template
+              ></span
             >
             <small v-if="!p.models.size" class="llm-badge warning">模型声明无效</small>
             <small v-if="p.inconsistent" class="llm-badge warning"
@@ -208,7 +246,31 @@ watch(supply, (next) => {
 .summary b {
   color: var(--rv-text);
 }
+.filters {
+  min-width: 0;
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.filters select {
+  color: var(--rv-text);
+  background: var(--rv-surface);
+  font: inherit;
+  font-size: 13px;
+  border: 1px solid var(--rv-border-strong);
+  border-radius: 7px;
+  height: 34px;
+  padding-inline: 9px;
+  max-width: min(155px, 42vw);
+  text-overflow: ellipsis;
+}
+.filters .gateway-search {
+  min-width: 0;
+  flex: 1 1 185px;
+}
 .providers .llm-section {
+  flex-wrap: wrap;
+  gap: 10px;
   border: 0;
   padding: 14px 18px 6px;
   min-height: auto;
@@ -223,13 +285,13 @@ watch(supply, (next) => {
   gap: 22px;
 }
 .provider-table th:nth-child(1) {
-  width: 18%;
+  width: 22%;
 }
 .provider-table th:nth-child(2) {
   width: 14%;
 }
 .provider-table th:nth-child(3) {
-  width: 24%;
+  width: 20%;
 }
 .delivery {
   margin-top: 5px;
@@ -239,7 +301,15 @@ watch(supply, (next) => {
   width: 18px;
   height: 18px;
 }
+.usage-type {
+  display: block;
+  margin-top: 5px;
+  color: var(--rv-text-secondary);
+  font-size: 12px;
+}
 .host-key {
+  margin-left: 6px;
+  font-size: 12px;
   color: var(--rv-text-secondary);
 }
 .models .llm-badge {
@@ -291,9 +361,22 @@ watch(supply, (next) => {
   .provider-table tr {
     grid-template-columns: 0.9fr 1.4fr 1fr 1fr;
   }
-  .provider-table .host-key {
-    grid-column: 1/3;
+  .provider-table .route {
+    grid-column: 1/-1;
     grid-row: 2;
+    display: flex;
+    gap: 8px;
+    align-items: baseline;
+  }
+  .provider-table .route::before {
+    content: "API 渠道";
+    color: var(--rv-text-secondary);
+    font-size: 12px;
+    flex: none;
+  }
+  .provider-table .usage-type {
+    flex: none;
+    margin: 0;
   }
   .provider-table td:first-child {
     grid-column: 1/3;
@@ -303,7 +386,7 @@ watch(supply, (next) => {
   }
   .provider-table .actions {
     grid-column: 3/-1;
-    grid-row: 1/3;
+    grid-row: 1;
     align-self: start;
   }
   .provider-table td[data-label] {
@@ -319,12 +402,27 @@ watch(supply, (next) => {
   }
 }
 @media (max-width: 580px) {
+  .filters {
+    width: 100%;
+  }
+  .filters select {
+    flex: 1;
+    max-width: calc(50% - 4px);
+  }
+  .filters .gateway-search {
+    flex-basis: 100%;
+  }
   .host-tabs {
     gap: 14px;
   }
+  .summary {
+    flex-wrap: wrap;
+  }
   .summary .llm-muted {
-    margin-left: 2px;
-    padding-left: 8px;
+    flex-basis: 100%;
+    margin: 0;
+    padding: 0;
+    border: 0;
   }
 }
 </style>

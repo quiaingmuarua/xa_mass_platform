@@ -17,7 +17,7 @@ import "element-plus/es/components/input-number/style/css";
 import "element-plus/es/components/option/style/css";
 import "element-plus/es/components/select/style/css";
 import { WarningFilled } from "@element-plus/icons-vue";
-import type { ProviderView } from "../shared/observations";
+import { usageTypeLabel, type ProviderView } from "../shared/observations";
 
 const props = defineProps<{ provider: ProviderView; action: "edit" | "delete" }>();
 defineEmits<{ close: [] }>();
@@ -53,7 +53,36 @@ const authentication = ref<string>();
           <dt>Provider ID</dt>
           <dd>{{ provider.id }}</dd>
         </div>
+        <div>
+          <dt>API 渠道</dt>
+          <dd>{{ provider.apiProvider ?? "—" }}</dd>
+        </div>
+        <div>
+          <dt>使用类型</dt>
+          <dd>{{ usageTypeLabel(provider.usageType) }}</dd>
+        </div>
+        <div>
+          <dt>执行来源</dt>
+          <dd>{{ provider.source }}</dd>
+        </div>
+        <div>
+          <dt>采样通道</dt>
+          <dd>{{ provider.channels }}</dd>
+        </div>
+        <div>
+          <dt>恢复中 / 已暂停</dt>
+          <dd>{{ provider.recovering ?? "—" }} / {{ provider.paused ?? "—" }}</dd>
+        </div>
+        <div>
+          <dt>远程已连接</dt>
+          <dd>
+            {{ provider.source === "内置" ? "不适用" : (provider.connected ?? "—") }}
+          </dd>
+        </div>
       </dl>
+      <small v-if="provider.routeConflict || provider.conflict || provider.inconsistent"
+        >副本声明存在冲突，请核对 Host 配置。</small
+      >
       <h3>上游连接</h3>
       <div>
         <label for="messages-endpoint">Messages 地址</label>

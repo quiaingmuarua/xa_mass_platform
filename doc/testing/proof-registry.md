@@ -376,6 +376,11 @@ physical effects. State and permission edge cases remain Android Host tests.
 [Built-in supply](../../xa-llm/acceptance/README.md#built-in-supply) adds local and mixed
 execution to this same candidate proof. Verify SDK receipts, Provider identity,
 stopped reconfiguration and the active subset of retained registrations.
+The same proof exercises two Host-local API channels, four instance keys and
+six overlapping seats. Require original and upstream model names, byte-preserving
+outbound replacement, access-filtered metadata, borrow/return evidence and
+zero origin requests for unlisted supply and a listed model without supply
+from the [channel fixture](../../xa-llm/acceptance/builtin_proof.py).
 
 Use the [client evidence guide](../../xa-llm/acceptance/README.md#client-evidence)
 to distinguish protocol, placement, client behavior and business outcomes.

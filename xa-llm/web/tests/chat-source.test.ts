@@ -51,6 +51,24 @@ function install(wire: string) {
   vi.stubGlobal("fetch", fetcher);
   return fetcher;
 }
+it("projects optional model makers for visible model IDs only", async () => {
+  const catalog = {
+    enabled: true,
+    models: [model],
+    defaultModel: model,
+    playgroundModels: [model]
+  };
+  const read = (makers?: Record<string, string>) => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Response.json({ ...catalog, modelProviders: makers }))
+    );
+    return chatApi(OPERATOR_A, "/api").catalog(new AbortController().signal);
+  };
+  expect((await read())?.modelProviders).toBeUndefined();
+  expect((await read({ [model]: "Example" }))?.modelProviders?.[model]).toBe("Example");
+  await expect(read({ hidden: "private" })).rejects.toThrow("模型目录无效");
+});
 it("uses the captured Bearer and parses native SSE across UTF-8 boundaries", async () => {
   const fetcher = install(start + event("ping", { type: "ping" }) + delta + end);
   const trace: Diagnostics = {};

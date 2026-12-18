@@ -50,6 +50,9 @@ class UsageTest {
         call.workerId = "worker";
         call.metadata(200, "reused", new ProviderAffinity.Provider("private-host", "p"),
                 new ProviderAffinity.Provider("private-host", "p"));
+        call.upstream(JSON.readTree("""
+                {"upstreamRequestModel":"vendor/name","apiProvider":"service","usageType":"subscription"}
+                """));
         call.receiptVerified = call.terminalWritten = call.submitted = true;
         call.finish(200);
     }
@@ -61,7 +64,11 @@ class UsageTest {
         var first = page(ME, "limit", "1");
         assertThat(first.summary().finished()).isEqualTo(2);
         assertThat(first.recent()).hasSize(1);
-        assertThat(JSON.writeValueAsString(first)).doesNotContain("private-host", "preferredProvider");
+        assertThat(first.recent().getFirst().upstreamRequestModel()).isEqualTo("vendor/name");
+        assertThat(JSON.writeValueAsString(first)).doesNotContain("private-host", "preferredProvider", "apiProvider", "usageType");
+        var details = page(VIEWER).recent().getFirst();
+        assertThat(details.apiProvider()).isEqualTo("service");
+        assertThat(details.usageType()).isEqualTo("subscription");
         assertThat(first.recent().getFirst().userId()).isEqualTo("1001");
         assertThat(page(VIEWER).recent().getFirst().provider()).isEqualTo("private-host/p");
         String other = page(VIEWER).recent().getFirst().messageId();
@@ -72,7 +79,7 @@ class UsageTest {
         assertThat(page(ME, "model", "model", "outcome", "rejected").summary().finished()).isEqualTo(3);
         var all = page(ADMIN, "scope", "global");
         assertThat(all.summary().finished()).isEqualTo(4);
-        assertThat(JSON.writeValueAsString(all)).doesNotContain("private-host");
+        assertThat(JSON.writeValueAsString(all)).doesNotContain("private-host", "apiProvider", "usageType");
         var ids = page(ADMIN, "scope", "global", "view", "users", "limit", "1");
         assertThat(ids.users().getFirst().userId()).isEqualTo("1001");
         assertThat(page(ADMIN, "scope", "global", "view", "users", "cursor", ids.nextCursor())
@@ -89,6 +96,28 @@ class UsageTest {
         assertThatThrownBy(() -> empty.page(ME, req, new MockHttpServletResponse())).isInstanceOf(ServerException.class);
         assertThat(new UsageController(channel, null).page(ME, new MockHttpServletRequest(),
                 new MockHttpServletResponse()).enabled()).isFalse();
+    }
+
+    @Test void missingAndInvalidOptionalFactsCannotChangeBusinessOrAccounting() {
+        for (String meta : List.of("{}", """
+                {"upstreamRequestModel":"../bad","apiProvider":"in/valid","usageType":"hidden"}
+                """, """
+                {"upstreamRequestModel":42,"apiProvider":["not a name"],"usageType":null}
+                """)) {
+            var call = new MessageObservation(memory, "1002");
+            call.model = "model";
+            call.submitted = call.receiptVerified = call.terminalWritten = true;
+            call.upstream(JSON.readTree(meta));
+            call.finish(200);
+        }
+        var result = page(VIEWER, "model", "model");
+        assertThat(result.summary().finished()).isEqualTo(3);
+        assertThat(result.recent()).allSatisfy(row -> {
+            assertThat(row.upstreamRequestModel()).isNull();
+            assertThat(row.apiProvider()).isNull();
+            assertThat(row.usageType()).isNull();
+            assertThat(row.outcome()).isEqualTo(CallObserver.Outcome.completed);
+        });
     }
 
     @Test void lastValidNativeCumulativeFieldWinsAndPartialEvidenceStaysSeparate() {

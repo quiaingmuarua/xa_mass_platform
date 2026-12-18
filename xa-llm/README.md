@@ -160,7 +160,12 @@ For general-purpose models use the [standard SDK example](#standard-sdk-without-
 ## Console workspace
 
 Open `/llm/` directly or from the application switcher or Scenarios. The model catalog
-shows the Gateway Base URL, model IDs, exact aliases and client restrictions.
+shows the Gateway Base URL, model IDs, optional model makers, exact aliases and client restrictions.
+The Runtime catalog accepts `model-provider` on a model, for example
+`{id: model-a, model-provider: ExampleMaker}`. Use 1–64 ASCII letters,
+digits, underscores or hyphens. The workspace returns declared makers for visible
+actual IDs in the optional `modelProviders` map. Native discovery keeps its
+existing response and ordering. Missing makers stay unknown.
 Select a model to open the Playground or its integration guide. The guide
 uses credential placeholders and only offers eligible examples. The Console
 and XA LLM share a build, theme and current-tab key. The site has its own
@@ -182,7 +187,8 @@ keeps streams and drafts. Leaving for Console prompts before discarding work.
 
 The last three destinations require `runtime.view`. Restricted links return
 consumers to Models without management reads. Providers shows one row per
-reported Host and Provider pair. Host filters and search reuse the same
+reported Host and Provider pair. Optional `llm.apiProvider` and `llm.usageType`
+describe each instance. Channel, source and Host filters and search reuse the same
 sample of up to 100 Workers. A Worker contributes one channel even if it serves
 multiple models. Missing coordinates, conflicting ordinals and inconsistent
 capabilities remain visible. The Worker binding identifies the delivery route.
@@ -253,6 +259,14 @@ verified receipt and a flushed native terminal response with a stop reason.
 A write failure can follow an upstream error. An HTTP 200 alone proves neither
 completion nor client receipt. See [turn evidence](#turn-evidence).
 
+Each retained call distinguishes the client's `requestedModel`, the authorized
+`model`, the Host's `upstreamRequestModel` and the native response's
+`upstreamModel`. The Host reports the chosen upstream spelling with HTTP
+metadata. Older Hosts and attempts without that evidence leave it unknown.
+Only readers with `runtime.view` can also see `apiProvider`, `usageType` and
+instance identities, including in the administrator's global view. Only
+actual model IDs form model totals.
+
 Success and admission rates use finished requests. Submitted completion
 uses confirmed submissions. Average duration covers completed requests.
 First text measures the first flushed nonempty SSE text delta among calls
@@ -278,6 +292,21 @@ subsequent history, even when the next request selects a different model.
 
 ## Shared model capacity
 
+[Channel configuration](deployment/README.md#api-channels-and-resource-instances)
+separates a Host's reusable API endpoint, authentication mode and model spelling
+from each instance's key, model subset and parallelism. The model maker comes
+from the catalog. All three can differ. The execution identity remains
+`(hostKey, providerId)`, even when two accounts use the same channel.
+
+The Gateway publishes and authorizes catalog entries independently of supply.
+Each entry currently uses the actual model ID as its primary name. A client
+alias resolves to that ID before scheduling. Neither Host follows aliases or
+consults the catalog to decide which capabilities to register. A Provider can
+advertise a model before publication and retain it after withdrawal. Its ID
+remains observable in Worker samples with `runtime.view`. Registration alone
+never makes it discoverable or callable through Messages. A listed model
+remains discoverable without Workers and a call can reach its binding deadline.
+
 Set `xa.mass.scenarios.llm.max-active-sessions` at startup (default 64, range
 1–4,096). It limits reservations across all models and callers on one Runtime.
 Both JSON and SSE hold a slot until the HTTP writer exits or a failed submission
@@ -291,8 +320,12 @@ Channel declaration. Use a fresh test scope for changes to that declaration.
 Use exact, case-sensitive IDs up to 128 characters. Each slash-separated segment
 contains letters from the ASCII alphabet, digits, underscores, dots or hyphens.
 Empty segments, `.` and `..` are invalid. The full ID (for example
-`google/models/gemini-flash-lite-latest`) goes into the query and the original
-Messages body. A different name reported by an upstream remains visible in the
+`google/models/gemini-flash-lite-latest`) goes into the query and private handoff.
+After binding, the Handler checks the instance's model set and uses its channel
+mapping to change only the top-level model string. An identical name sends the
+original text, preserving escapes. With a different name the new token can grow
+by at most 127 bytes in the outbound HTTP body. The Runtime still meters raw
+and alias-resolved input before private handoff. A different name reported by an upstream remains visible in the
 Playground and does not establish model equivalence.
 
 Each Provider declares a nonempty `models` array of up to 100 distinct model IDs.
@@ -312,7 +345,9 @@ receipt provides evidence for one execution.
 For example, two Workers supporting A and B plus one supporting B and C give A
 two eligible Workers, B three and C one. There are three slots in total. The shared empty-target refill maintains one inventory goal. No model has a reserved share.
 Count distinct Workers once across capabilities. A full candidate inventory can
-still omit a rare model. The Providers page is a separate, bounded Worker sample.
+still omit a rare model. Workers offering only unpublished IDs can also occupy
+this inventory. A request still requires its exact actual model. The Providers
+page is a separate, bounded Worker sample.
 
 Use one Provider for a shared budget. When splitting the same upstream across
 Hosts or Providers, allocate parallelism explicitly. Change the model set and
@@ -376,7 +411,7 @@ connection. They confer no access and prove no upstream cache savings.
 | Messages entry | Validate request shape and access. Resolve an exact alias to its configured model before selection. Preserve native system instructions, tools, content blocks and generation options. |
 | XA LLM selection | Use the actual model and optional Provider preference for one Item on the lazy service-owned RPC Channel (default `project-rpc-llm-inference`). Tool results travel in a subsequent client request. |
 | XA Mass | Matching evaluates generic attributes in `chat-model-target`. Pacer dispatches, Kernel claims, Server binds the route. Only that verified route receives the private input in its Command copy. The Item holds a one-use opaque reference. |
-| [Host Handler](worker-host/src/provider/java/com/xa/mass/worker/javase/ChatStreamingHandler.java) | [MessagesProvider](worker-host/src/provider/java/com/xa/mass/worker/javase/MessagesProvider.java) checks the actual model, applies origin credentials and sends one HTTP request. The first ordered fragment carries private HTTP metadata, later fragments carry UTF-8 body data. Cancellation targets that Call. |
+| [Host Handler](worker-host/src/provider/java/com/xa/mass/worker/javase/ChatStreamingHandler.java) | [MessagesProvider](worker-host/src/provider/java/com/xa/mass/worker/javase/MessagesProvider.java) checks the actual model, resolves the channel spelling, applies the instance's credential and sends one HTTP request. The first ordered fragment carries private HTTP metadata, later fragments carry UTF-8 body data. Cancellation targets that Call. |
 | HTTP writer | Interpret the native response and wait for Server receipt verification before flushing JSON or the final SSE `message_stop`. HTTP errors retain the upstream status with sanitized content. A broken committed stream can emit an error only while writable. |
 
 The [local Server streaming API](../server_jvm/README.md#local-streaming-rpc)
@@ -533,7 +568,8 @@ at Call exit and cannot establish when a remote supplier freed capacity.
 `socket_open` means the SDK locally accepted Identify on the open socket. `disconnected`
 records observed physical loss. Verify admission and model properties independently on the Runtime.
 Removing this file leaves identity intact.
-File paths resolve relative to the configuration. Keep that directory private. `apiKeys` can be
+File paths resolve relative to the configuration. Keep that directory private.
+For legacy inline loopback instances, `apiKeys` can be
 one bearer string or one string per replica in order. Omit it on unauthenticated loopback origins. These model keys never authenticate Worker registration. Separate machines can
 share a supply user with distinct Host keys. Use separate users for independent revocation.
 Within a scope and Group, a Provider user's registration keys preserve IDs across restarts
