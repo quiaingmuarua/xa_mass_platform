@@ -314,6 +314,19 @@ Record actual five-second outcomes even when generation ends incomplete.
 Read each record against its own commit and topology. A later pass does not
 clear earlier pending cases or establish a new deployment of main.
 
+The [2026-12-19 v4.27.0 cutover](observations/2026-12-19-v4.27.0-staging/summary.json)
+retained both 4.24 Host processes, 206 verified identities, membership and
+model access. Runtime now admits 4 MiB per request and 32 MiB in flight.
+Three SDK requests and one Playground submission to self-hosted Qwen included
+a 300 KiB JSON body and a follow-up with Provider reuse. Each matched personal
+Usage and a verified Runtime receipt. The
+[standing fleet canary](https://github.com/quiaingmuarua/xa_mass_platform/actions/runs/50335965370)
+verified 300 RPC and 1,000 Batch Checks results. Managed supply stayed off.
+The earlier candidate timed out during built-in acceptance. A local replay
+reproduced a stopped-resize timeout. The
+[replacement Proof](https://github.com/quiaingmuarua/xa_mass_platform/actions/runs/50328516248)
+passed all 18 jobs on the final commit.
+
 The [2026-12-17 v4.26.0 cutover](observations/2026-12-17-v4.26.0-staging/summary.json)
 retained the two v4.24 Host processes, Qwen containers and all 206 verified
 Worker identities. Chromium exercised both sites and the original Playground
@@ -911,7 +924,7 @@ the [capacity experiment](capacity/README.md) for concurrent load.
   contract. knownSavingsCny prices observed reads against equivalent uncached input.
 - The isolated run checks capabilities, the two Worker identities, Redis witness
   and Runtime verified log records. Public runs compare response headers with
-  the [current deployment](observations/2026-12-17-v4.26.0-staging/summary.json)
+  the [current deployment](observations/2026-12-19-v4.27.0-staging/summary.json)
   and its [retained Worker identities](observations/2026-12-16-v4.24.0-staging/summary.json).
   Each Provider lists SHA-256 identities in one-based replica order, covering
   200 Flash channels and the three Qwen channels available to llmci. The public
