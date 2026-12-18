@@ -10,6 +10,12 @@ import static com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.WORKER_
 public interface VerifiedRouteExtension {
     enum Dispatch { PASS, SENT, REJECTED }
 
+    /** Project a complete observation for the current route. Patches can inherit an older cached baseline. */
+    default java.util.Map<String, String> observe(Route route, boolean local, String providerUser,
+            boolean replaced, java.util.Map<String, String> properties) {
+        return properties;
+    }
+
     Dispatch deliver(Route route, DeliveryCommand command);
 
     /** True when the report was consumed locally. False continues normal report admission. */

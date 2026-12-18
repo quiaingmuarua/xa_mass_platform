@@ -64,12 +64,16 @@ public final class SupplyController {
     public record SupplyRevision(long revision) {}
     public record SupplyError(String code) {}
 
-    private void authorize(TaskCaller caller, HttpServletRequest request, HttpServletResponse response) {
+    static void authorize(TaskCaller caller, HttpServletRequest request, HttpServletResponse response) {
+        consumer(caller, request, response);
+        caller.requirePermission("runtime.view");
+        caller.requireAdmin();
+    }
+
+    static void consumer(TaskCaller caller, HttpServletRequest request, HttpServletResponse response) {
         response.setHeader("Cache-Control", "no-store");
         caller.requirePermission("chat.use");
         caller.requireProject(ChatChannel.PROJECT);
-        caller.requirePermission("runtime.view");
-        caller.requireAdmin();
         if (request.getQueryString() != null) throw new Failure(400, "invalid_request");
         boolean proxy = Set.of("127.0.0.1", "0:0:0:0:0:0:0:1", "::1").contains(request.getRemoteAddr())
                 && "https".equals(request.getHeader("X-Forwarded-Proto"));
@@ -116,7 +120,7 @@ public final class SupplyController {
         }
     }
 
-    private static Map<String, Object> input(HttpServletRequest request) throws IOException {
+    static Map<String, Object> input(HttpServletRequest request) throws IOException {
         byte[] bytes = request.getInputStream().readNBytes(MAX_BYTES + 1);
         if (bytes.length > MAX_BYTES) throw new Failure(400, "request_too_large");
         return ManagedBuiltInChatHost.parse(StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString());

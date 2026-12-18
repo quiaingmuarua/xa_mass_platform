@@ -3,6 +3,7 @@ export const pagePaths = {
   chat: "/llm/playground",
   usage: "/llm/usage",
   guide: "/llm/guide",
+  keys: "/llm/keys",
   members: "/llm/members",
   providers: "/llm/providers",
   scheduling: "/llm/scheduling",
@@ -22,6 +23,8 @@ export const isDefinitionTab = (key: string): key is DefinitionTab =>
   Object.hasOwn(definitionTabs, key);
 export const resourceTabs = {
   ...definitionTabs,
+  "consumer-grants": "用户渠道授权",
+  "remote-approvals": "远程渠道审批",
   overview: "资源总览",
   models: "模型供给",
   channels: "Host 渠道",

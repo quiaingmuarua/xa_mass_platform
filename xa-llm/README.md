@@ -24,8 +24,9 @@ XA LLM connects consumer demand to distributed model supply. A Gateway
 catalog entry can exist before a Worker is available. A Host can provide a
 model before publication. Both sides use the actual model ID. The diagram
 shows relationships and responsibilities. Green nodes identify shared
-definitions. Solid lines show current behavior.
-Dashed lines show a proposed consumer policy.
+definitions. The key assignment applies only in [personal key mode](#personal-api-keys).
+The diagram shows configured relationships. A request uses in-memory
+snapshots and the selected Host executes its installed mapping.
 
 ```mermaid
 ---
@@ -37,10 +38,13 @@ config:
 flowchart TB
     subgraph D["Demand · Consumer"]
         U["User and client"] --> C["Gateway catalog and access"]
-        U -.-> K["Personal API key · proposed"]
+        U --> K["Personal API key"]
+        K --> F["Key assignments · maker ID → channel definition ID"]
     end
-    MP["Model Provider"] -->|makes| M["Actual Model"]
-    AP["API Provider"] -->|upstream model mapping| M
+    subgraph B["Definitions · Shared business identities"]
+        MP["Model Provider"] -->|makes| M["Actual Model"]
+        AP["API Provider"] -->|upstream model mapping| M
+    end
     classDef definition fill:#e4f4ee,stroke:#398465,color:#153e35
     class MP,M,AP definition
     subgraph S["Supply · Execution resources"]
@@ -48,17 +52,17 @@ flowchart TB
         R --> I["Provider instance / Worker declaration"]
     end
     C -->|authorized model| M
-    K -. "one per selected maker" .-> AP
+    MP -->|lookup by maker| F
+    F -->|one per selected maker| AP
     R -->|references| AP
     I -->|declared model subset| M
     M -->|required model| Q["XA LLM · WorkerQuery"]
-    AP -. "channel · proposed" .-> Q
+    F -->|required global channel| Q
     A["Session affinity"] -->|preferred instance| Q
     Q --> X["XA Mass · Matching, Pacer and Kernel"]
     X -->|exact claim| T["Adapter"]
     T -->|dispatch| W["Selected Worker"]
     I -->|shared capacity| W
-    linkStyle 1,7,11 stroke-dasharray:5 4
 ```
 
 Administrators maintain [global definitions](#global-definitions) once per
@@ -66,43 +70,76 @@ deployment. Each Host explicitly adopts a snapshot. File Hosts control access
 to local services such as Magpie and Qwen and hold their own upstream keys.
 A global `definitionId`, a Host-local `llm.apiProvider`, an instance
 `(hostKey, providerId)` and a Worker ID identify different things.
-Legacy standalone channels and inline instances can run without a global link.
+Unlinked instances remain eligible only in the default model-only mode.
 
 Configuration establishes these relationships. Each request resolves an
 authorized model and may express a [preferred instance](#session-provider-affinity).
 XA Mass selects an eligible Worker at execution time. It needs no knowledge
 of makers, subscriptions, credentials or client-specific conventions.
 [Execution](#data-path-and-execution) uses the installed mapping with no
-definition directory lookup. [Turn evidence](#turn-evidence) describes one
+file or network lookup for definitions. [Turn evidence](#turn-evidence) describes one
 call. Neither a self-reported property nor an imported offline summary can
 establish a trusted channel restriction.
 
-### Proposed personal key policy
+### Personal API keys
 
-Today a platform Access Key authenticates the consumer and the supplying
-Host uses a separate upstream credential. A future personal consumption
-key could map each selected Model Provider ID to one API Provider
-`definitionId`. For example, one key could select DeepSeek Direct for
-DeepSeek, OpenCode Go for both Moonshot and Zhipu, and a local channel
-for Alibaba. OpenCode Go could also support DeepSeek. Only the assignments
-on that particular key must be unambiguous. Routing two models from the
-same maker through different channels would require separate keys.
+With [consumption enabled](deployment/README.md#personal-consumption), sign in
+with the platform Access Key and open **个人 API Key** at `/llm/keys`. Ask an
+administrator to grant channels if none are available. Select one global API
+Provider per chosen Model Provider. For example, use DeepSeek Direct for
+DeepSeek, OpenCode Go for both Moonshot and Zhipu, and a local Qwen channel
+for Alibaba. OpenCode Go may also support DeepSeek. Only the assignments
+on one key must be unambiguous. Use separate keys for different routes to
+two models by the same maker.
 
-Under this proposal, resolve the maker from the actual model, then look up
-that key's channel. Check user access, key scope, publication, intended use
-and support for that specific model. Require trusted channel eligibility
-before dispatch. If no eligible supply exists, return unavailability without
-cross-channel fallback. This needs no channel priority list or persistent
-session-to-channel binding. Session affinity would remain a soft instance
-preference. Cross-model preference reuse remains open. Maker attribution
-currently affects presentation only. Before it could affect routing, changes
-would need an explicit policy for keys already in use.
+Save the `xllm_` secret immediately. Use it as the Bearer token for
+`GET /v1/models` and `POST /v1/messages` only. Keep the platform `xak_`
+key for the workspace, and keep supplier credentials on the Host. The SDK
+example below uses the environment variable `XA_MASS_API_KEY` for whichever
+consumer credential this deployment accepts. Leave other SDK credentials
+unset. The gateway rejects mixed credentials.
+
+| Operation under `/api/v1/llm` with platform login | Effect |
+| --- | --- |
+| GET `/consumption` | Granted global channel names and accessible actual model to maker mappings. No address, Host or upstream name. |
+| GET / POST `/keys` | List your key metadata or issue one with `name` and `assignments`. Only issuance returns the secret. |
+| POST `/keys/{keyId}/configure` | Submit the current `revision`, name and complete assignments. A conflict requires an explicit reload. |
+| POST `/playground/messages` | Standard Messages with `X-XA-Consumption-Key-Id` identifying a key you own. Only ordinary models are available here. |
+| GET / POST `/consumption/grants/{userId}` | Administrators read or replace the granted channel IDs at the current revision. |
+| GET / POST `/supply/approvals`, POST `/supply/approvals/remove` | Administrators inspect, approve or withdraw remote channel bindings. |
+
+Each key permits 1–100 assignments. An account can issue up to 32 keys.
+This version has no per-key deletion, rotation, expiry or revocation. Treat
+every issued token as long-lived. Editing assignments preserves the token.
+Clearing platform access suspends all that user's tokens. Reissuing login
+access restores them, including a lost token. For exposure, withdraw the
+user's channel grants and keep them withdrawn. Do not rely on login key
+rotation as remediation. Requests already delivered can finish.
+
+Discovery and admission resolve the exact alias to an authorized actual ID,
+check workload restrictions and use its registered maker. The startup maker
+label alone confers no route. A key sees a model only if its maker assignment
+still has a user grant and the selected definition supports that model.
+This includes newly published eligible models. Discovery needs no Worker.
+Unknown model names return 400. An invalid credential returns 401. A denied
+route returns 403 before submission. A failed protected store returns 503.
+Missing capacity can reach the 504 binding deadline. There is no cross-channel
+fallback. Session locality is scoped to the key ID and selected global channel
+in addition to caller, session and actual model.
+
+Recent Usage accepts `consumptionKeyId` and `apiProvider` (requested global
+definition) filters. Totals keep their existing scope. Each admitted selection
+captures the key ID, name, maker and requested definition at call time.
+`actualApiProvider` and `appliedDefinitionRevision` identify the qualified
+route that accepted the private send. Check the independent upstream and
+terminal receipts for the outcome. Host-local provider details still require
+`runtime.view`.
 
 ## Native Messages Gateway
 
 **Anthropic Messages is the only inference protocol supported today.**
 Use the HTTPS Base URL `https://<console>/api/v1/llm`, your XA Mass
-Consumer key as a Bearer token and an authorized model ID. The caller needs
+consumer credential (platform login by default, personal Key in strict mode) as a Bearer token and an authorized model ID. The caller needs
 `chat.use`, Project `chat` and model access. Ordinary requests work without
 a Session ID. Keep registration credentials and supplier keys on the Host.
 
@@ -333,7 +370,7 @@ can maintain it before connecting a Host. Publication, aliases, access lists
 and coding restrictions remain startup settings. The catalog exposes names
 only for authorized models. A registered model supplies the effective maker,
 including an explicitly unknown one. Unregistered models retain the startup
-value. The administrator's configuration view flags differences.
+value for display. Only a registered maker can participate in personal key routing. The administrator's configuration view flags differences.
 
 The following operations under `/api/v1/llm/supply` require the same
 administrator and HTTPS checks as managed instances. They can run with zero
@@ -584,7 +621,7 @@ connection. They confer no access and prove no upstream cache savings.
 | Step | Decision and evidence |
 | --- | --- |
 | Messages entry | Validate request shape and access. Resolve an exact alias to its configured model before selection. Preserve native system instructions, tools, content blocks and generation options. |
-| XA LLM selection | Use the actual model and optional Provider preference for one Item on the lazy service-owned RPC Channel (default `project-rpc-llm-inference`). Tool results travel in a subsequent client request. |
+| XA LLM selection | Use the actual model, required global channel in personal mode and optional Provider preference for one Item on the lazy service-owned RPC Channel (default `project-rpc-llm-inference`). Tool results travel in a subsequent client request. |
 | XA Mass | Matching evaluates generic attributes in `chat-model-target`. Pacer dispatches, Kernel claims, Server binds the route. Only that verified route receives the private input in its Command copy. The Item holds a one-use opaque reference. |
 | [Host Handler](worker-host/src/provider/java/com/xa/mass/worker/javase/ChatStreamingHandler.java) | [MessagesProvider](worker-host/src/provider/java/com/xa/mass/worker/javase/MessagesProvider.java) checks the actual model, resolves the channel spelling, applies the instance's credential and sends one HTTP request. The first ordered fragment carries private HTTP metadata, later fragments carry UTF-8 body data. Cancellation targets that Call. |
 | HTTP writer | Interpret the native response and wait for Server receipt verification before flushing JSON or the final SSE `message_stop`. HTTP errors retain the upstream status with sanitized content. A broken committed stream can emit an error only while writable. |

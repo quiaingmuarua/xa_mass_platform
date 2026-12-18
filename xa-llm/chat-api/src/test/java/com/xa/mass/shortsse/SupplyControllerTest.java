@@ -98,4 +98,35 @@ class SupplyControllerTest {
         controller.verifyInstance(admin, "one", request("{\"revision\":2,\"model\":\"a\"}"), response);
         verify(host).apply(ManagedBuiltInChatHost.Operation.VERIFY, "one", java.util.Map.of("revision", 2L, "model", "a"));
     }
+
+    @Test void consumptionManagementRequiresOwnerLoginAndAdminGrantsHaveSeparateAuthority() {
+        var access = mock(com.xa.mass.worker.javase.Consumption.class);
+        var control = new ConsumptionController(access);
+        var member = caller("llm-member", List.of("chat.use"), CHAT);
+        for (var limited : List.of(member, caller("llm-admin", ACCESS, CHAT),
+                caller("observer", ACCESS, CHAT), caller("admin", List.of("chat.use"), CHAT),
+                caller("admin", ACCESS, List.of()))) {
+            assertThatThrownBy(() -> control.grants(limited,"alice",request(""),response))
+                    .isInstanceOf(ServerException.class);
+            assertThatThrownBy(() -> control.approvals(limited,request(""),response))
+                    .isInstanceOf(ServerException.class);
+        }
+        verifyNoInteractions(access);
+        var insecure = request("");
+        insecure.setSecure(false);
+        assertThatThrownBy(() -> control.keys(member,insecure,response)).isInstanceOf(Failure.class);
+        control.keys(member,request(""),response);
+        verify(access).keys("reader");
+        assertThat(response.getHeader("Cache-Control")).isEqualTo("no-store");
+        control.grants(admin,"alice",request(""),response);
+        verify(access).grants("alice");
+        var playback = request("");
+        playback.addHeader(ConsumptionController.SELECTOR,"ref");
+        ConsumptionController.resolve(access,member,playback,true);
+        verify(access).scope("reader","ref");
+        assertThatThrownBy(() -> ConsumptionController.resolve(access,admin,playback,false)).isInstanceOf(Failure.class);
+        playback.addHeader(ConsumptionController.SELECTOR,"extra");
+        assertThatThrownBy(() -> ConsumptionController.resolve(access,member,playback,true)).isInstanceOf(Failure.class);
+        assertThatThrownBy(() -> ConsumptionController.resolve(access,admin,request(""),false)).isInstanceOf(Failure.class);
+    }
 }

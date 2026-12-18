@@ -483,6 +483,14 @@ contract](../xa-llm/README.md#usage) defines coverage, retention and access.
 
 ## Chat conversations
 
+In [personal mode](../xa-llm/README.md#personal-api-keys), open **个人 API Key**
+at `/llm/keys`. Only issuance displays a token. Selecting an owned ID in Playground
+uses the platform login and the private workspace Messages operation. Changing keys
+after a turn starts a new conversation. Usage shows the historical selection and
+qualified delivery. Administrators can grant channels and approve remote bindings
+under **全局定义**. Try `/llm/keys?preview=admin` in the local preview. Synthetic
+accounts begin with demo channels so existing unscoped simulations remain available.
+
 Select **Playground** or follow `/chat` to `/llm/playground`. Requests use the platform
 identity and native Messages. Select a model in the header. The visible diagnostics
 include the request and Worker IDs when present, client timing, token counts and

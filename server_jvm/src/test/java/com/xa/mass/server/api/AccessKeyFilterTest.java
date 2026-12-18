@@ -48,6 +48,30 @@ class AccessKeyFilterTest {
                 .andExpect(status().isOk()).andExpect(content().string("1000"));
     }
 
+    @Test void applicationCredentialOfAdministratorIsConfinedAndUsesCurrentAccount() throws Exception {
+        var users = TaskCallers.directory(new UserDirectory.User("1000", "Admin", "admin", List.of()));
+        var filter = new AccessKeyFilter(users, JsonMapper.builder().build());
+        filter.application(new AccessKeyFilter.ApplicationKey() {
+            public String prefix() { return "example_"; }
+            public boolean admits(String method, String path) {
+                return method.equals("GET") && path.equals("/api/v1/whoami");
+            }
+            public Identity resolve(String token) {
+                return token.equals("example_valid") ? new Identity("1000", "ref") : null;
+            }
+        });
+        var client = MockMvcBuilders.standaloneSetup(new Routes())
+                .setCustomArgumentResolvers(TaskCallerHttpConfiguration.resolver()).addFilters(filter).build();
+        String auth = "Bearer example_valid";
+        client.perform(get("/api/v1/whoami").header("Authorization", auth))
+                .andExpect(status().isOk()).andExpect(content().string("1000"))
+                .andExpect(request().attribute(AccessKeyFilter.APPLICATION_KEY, "ref"));
+        for (var rejected : List.of(post("/api/v1/worker-groups/g:register"), post("/api/v1/whoami"),
+                get("/api/v1/whoami;x"), get("/api/v1/whoami").header("x-api-key", "conflict"),
+                get("/api/v1/whoami").header("Authorization", auth)))
+            client.perform(rejected.header("Authorization", auth)).andExpect(status().isUnauthorized());
+    }
+
     @Test void openApiTemplatesUseTheSameExemptionTable() {
         assertThat(AccessKeyFilter.exemptTemplate("POST", "/api/v1/worker-groups/{workerGroupId}/workers:prepare-batch")).isTrue();
         assertThat(AccessKeyFilter.exemptTemplate("POST", "/api/v1/worker-delivery/endpoint-managers/{endpointManagerId}/direct-calls")).isFalse();
@@ -76,7 +100,13 @@ class AccessKeyFilterTest {
             client.perform(post("/api/v1/worker-groups/trusted/workers:prepare")).andExpect(status().isOk());
             client.perform(post("/api/v1/worker-groups/trusted/workers:prepare").header("Authorization", "Bearer invalid"))
                     .andExpect(status().isUnauthorized());
+            assertThat(users.activeProvider("1002")).isTrue();
+            users.clearAccessKey(admin, "1002");
+            assertThat(users.activeProvider("1002")).isFalse();
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> users.applicationCaller("1002"))
+                    .isInstanceOf(com.xa.mass.server.error.ServerException.class);
             var replacement = users.issueAccessKey(admin, "1002").accessKey();
+            assertThat(users.applicationCaller("1002").userId()).isEqualTo("1002");
             client.perform(get(path).header("Authorization", "Bearer " + TaskCallers.devKey("1002")))
                     .andExpect(status().isUnauthorized());
             client.perform(get(path).header("Authorization", "Bearer " + replacement))

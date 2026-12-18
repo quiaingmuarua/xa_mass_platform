@@ -41,6 +41,23 @@ public final class AccessKeyFilter extends OncePerRequestFilter {
             new Exemption("POST", "/api/v1/worker-delivery/endpoint-managers/{endpointManagerId}/commands:consume"),
             new Exemption("POST", "/api/v1/worker-delivery/endpoint-managers/{endpointManagerId}/results:append"));
 
+    public static final String APPLICATION_KEY = AccessKeyFilter.class.getName() + ".applicationKey";
+
+    /** A scoped credential cannot authenticate any other operation, even for an administrator. */
+    public interface ApplicationKey {
+        record Identity(String userId, String keyId) {}
+        String prefix();
+        boolean admits(String method, String path);
+        Identity resolve(String token);
+    }
+
+    private ApplicationKey application;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void application(ApplicationKey application) {
+        this.application = application;
+    }
+
     private final UserDirectory directory;
     private final ObjectMapper mapper;
     private final WorkerProviderAdmission providers;
@@ -82,7 +99,12 @@ public final class AccessKeyFilter extends OncePerRequestFilter {
         }
         if ("POST".equals(request.getMethod()) && (providers.requiresKey(path)
                 || request.getHeader("Authorization") != null && isPrepare(path))) return false;
-        return exemptRequest(request.getMethod(), path);
+        if (!exemptRequest(request.getMethod(), path)) return false;
+        if (application != null && request.getHeader("Authorization") != null) {
+            String value = bearer(request);
+            return value != null && !value.startsWith(application.prefix());
+        }
+        return true;
     }
 
     static boolean isPrepare(String path) {
@@ -95,7 +117,29 @@ public final class AccessKeyFilter extends OncePerRequestFilter {
             throws ServletException, IOException {
         final TaskCaller caller;
         try {
-            caller = directory.authenticate(bearer(request));
+            String token = bearer(request);
+            if (application != null && token != null && token.startsWith(application.prefix())) {
+                String path = request.getRequestURI().substring(request.getContextPath().length());
+                if (!application.admits(request.getMethod(), path) || request.getHeader("x-api-key") != null) {
+                    reject(request, response, ServerErrorCode.UNAUTHENTICATED, 401);
+                    return;
+                }
+                ApplicationKey.Identity key;
+                try {
+                    key = application.resolve(token);
+                } catch (IllegalStateException unavailable) {
+                    reject(request, response, ServerErrorCode.USER_DIRECTORY_UNAVAILABLE, 503);
+                    return;
+                }
+                if (key == null) {
+                    reject(request, response, ServerErrorCode.UNAUTHENTICATED, 401);
+                    return;
+                }
+                caller = directory.applicationCaller(key.userId());
+                request.setAttribute(APPLICATION_KEY, key.keyId());
+            } else {
+                caller = directory.authenticate(token);
+            }
         } catch (ServerException failure) {
             if (failure.errorCode() != ServerErrorCode.UNAUTHENTICATED) throw failure;
             reject(request, response, ServerErrorCode.UNAUTHENTICATED, HttpServletResponse.SC_UNAUTHORIZED);

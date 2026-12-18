@@ -25,6 +25,7 @@ export interface Turn {
 interface Conversation {
   id: number;
   sessionId: string;
+  keyId?: string;
   model: string;
   draft: string;
   turns: Turn[];
@@ -118,6 +119,7 @@ export function createChatSession(source?: ChatSource) {
       disposed ||
       availability.value !== "enabled" ||
       !catalog.value?.playgroundModels.includes(c.model) ||
+      (catalog.value.consumptionEnabled && !c.keyId) ||
       !c.draft.trim() ||
       utf8Bytes(c.draft) > INPUT_LIMIT ||
       c.turns.at(-1)?.status === "streaming"
@@ -149,7 +151,8 @@ export function createChatSession(source?: ChatSource) {
           turn.trace.firstDataMs ??= elapsed();
           turn.reply += text;
         },
-        c.sessionId
+        c.sessionId,
+        c.keyId
       );
       if (!controller.signal.aborted) turn.status = "complete";
     } catch (error) {

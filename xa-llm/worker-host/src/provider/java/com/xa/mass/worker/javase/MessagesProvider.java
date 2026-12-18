@@ -51,7 +51,7 @@ final class MessagesProvider {
     private static final Set<String> FORWARDED = Set.of("anthropic-version", "anthropic-beta",
             "x-claude-code-session-id", "x-opencode-session", "user-agent");
     private final List<String> models;
-    private final ApiProviderConfig channel;
+    final ApiProviderConfig channel;
     private final String endpoint, key, hostKey, providerId, usageType;
 
     MessagesProvider(List<String> models, URI endpoint, String authentication, String key) {
@@ -74,12 +74,21 @@ final class MessagesProvider {
         return new MessagesProvider(models, channel, secret, hostKey, providerId, usageType);
     }
 
+    /** Decode the same canonical model list published by both Host types. */
+    static List<String> advertisedModels(Map<String, String> properties) {
+        return ProviderConfig.models(Jsons.parseArray(ProviderConfig.text(properties.get("chat.models"))));
+    }
+
     Map<String, String> properties(String label, int ordinal) {
         var result = new LinkedHashMap<String, String>();
         if (hostKey != null) {
             result.put("llm.hostKey", hostKey);
             result.put("llm.providerId", providerId);
             result.put("llm.replica", Integer.toString(ordinal));
+            if (channel.definitionId != null) {
+                result.put("llm.definitionId", channel.definitionId);
+                result.put("llm.definitionRevision", channel.definitionRevision.toString());
+            }
             if (channel.id != null) result.put("llm.apiProvider", channel.id);
             if (usageType != null) result.put("llm.usageType", usageType);
         }

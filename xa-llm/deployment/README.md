@@ -47,6 +47,81 @@ and any upstream status in Usage. Shorten history, compact tool output or remove
 attachments. A local 429 before submission can indicate concurrent byte pressure
 or occupied sessions. Token context, binding wait and output queues are separate.
 
+## Personal consumption
+
+Default deployments use platform login for Messages. To cut a single
+Runtime over to [personal API keys](../README.md#personal-api-keys), first
+configure global definitions, publish models, assign each actual model to
+its maker and explicitly adopt a global reference on each participating
+Host. Plan client credentials and a maintenance window. Drain old calls and
+use a fresh isolated runtime scope when changing the TARGET schema. Keep
+existing state for rollback. Never flush a shared Redis.
+
+Add the following settings to the existing enabled LLM overlay, using
+separate absolute private directories outside the managed Host tree.
+
+```yaml
+xa:
+  mass:
+    scenarios:
+      llm:
+        definitions:
+          enabled: true
+          directory: /var/lib/xa-mass/llm-definitions
+        consumption:
+          enabled: true
+          directory: /var/lib/xa-mass/llm-consumption
+```
+
+Append this scalar to
+`xa.mass.worker-assembly.target-pools.pools.chat-model-target.dimensions`.
+Keep the existing model dimension and any affinity pair.
+
+```yaml
+- name: apiProvider
+  source: worker
+  property-key: llm.qualifiedApiProvider
+  required: true
+```
+
+1. Restart with matching Runtime, Host and [HTTPS ingress](../../distribution/server/src/main/dist/examples/staging-ingress/README.md).
+   Personal mode replaces platform credentials on the two external inference
+   operations. It leaves workspace login unchanged. The first activation
+   permanently locks nonempty maker relationships in the definitions store,
+   including after switching back. Assigning a previously unknown maker
+   remains possible. Use a new actual ID to change an existing attribution.
+2. A platform administrator with `chat.use`, chat Project and `runtime.view`
+   grants channels to a known user under **用户渠道授权**. Grants start empty.
+   Removing one stops new use. Regranting restores matching assignments.
+3. Built-in supply uses the installed reference, fixed target and authentication
+   checks. For host-address channels the file owner controls the destination.
+   For remote Workers use authenticated Provider WSS. Verify the real Host and
+   destination out of band before approving the tuple (Provider user ID, Host
+   Key, local channel ID) for one global ID under **远程渠道审批**. Reconnect to
+   publish a full snapshot. Basic credentials, raw Worker labels and an offline
+   summary alone cannot qualify a remote route. Approval delegates trust to the
+   provider account. It cannot attest to the remote process or its outgoing HTTP.
+4. Check the model and selected channel together. A linked Host advertises
+   `llm.definitionId` and `llm.definitionRevision`. The verified route projects
+   the reserved matching property. Only full snapshots qualify. An older applied
+   version can still serve a model supported by both the current definition and
+   the installed subset. The Host uses its adopted spelling. A patch invalidates
+   this route's qualification until another full observation.
+5. Verify with the exact key, an ordinary model and its Usage receipt. Inventory
+   can retain stale registrations after approval withdrawal. A stale claim may
+   fail delivery, but the Server checks the current approval and assignment
+   again before handing over input. It never retries on a different channel.
+
+Keep `consumption.key` and `consumption.enc` together in a protected backup.
+The lock enforces one local writer. The document holds token hashes, ownership,
+assignments, grants and approvals. Keep its matching definitions and platform
+accounts. Management verifies file integrity. Inference reads immutable memory
+only. Loss or corruption detected at startup or during management closes
+consumption until recovery and restart. Never restore a stale authorization
+snapshot without reconciling withdrawn grants. Disable the feature only with
+an explicit return to the original model-only policy and compatible pool
+configuration. Other applications continue independently.
+
 ## Global definitions
 
 For a single Runtime, enable a separate, private, persistent directory.

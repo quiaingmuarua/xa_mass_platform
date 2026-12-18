@@ -18,7 +18,9 @@ import type { ChatMockControls } from "./mock";
 import { chatSessionKey, INPUT_LIMIT, turnStatusText } from "./session";
 import { utf8Bytes } from "./source";
 
-defineProps<{ mock?: ChatMockControls }>();
+import { useKeys, eligible } from "../consumption/keys";
+const props = defineProps<{ mock?: ChatMockControls; base?: string }>();
+const { keys, choices, error, run, load } = useKeys(props.base ?? "");
 
 const collapsed = ref(false);
 const historyDrawer = ref(false);
@@ -28,6 +30,29 @@ function toggleHistory() {
 }
 const chat = inject(chatSessionKey)!;
 const { current, conversations, selected, availability, catalog } = chat;
+const chosen = computed(() => keys.value.find((k) => k.keyId === current.value.keyId));
+const options = computed(
+  () =>
+    catalog.value?.playgroundModels.filter((m) =>
+      chosen.value
+        ? eligible(chosen.value, choices.value, m)
+        : !catalog.value?.consumptionEnabled
+    ) ?? []
+);
+const requiresKey = computed(() => !!catalog.value?.consumptionEnabled);
+const routed = computed(
+  () => chosen.value && eligible(chosen.value, choices.value, current.value.model)
+);
+onMounted(() => {
+  if (requiresKey.value || (props.mock && props.base)) void run(load);
+});
+function selectKey(event: Event) {
+  const keyId = (event.target as HTMLSelectElement).value;
+  if (current.value.turns.length) chat.create();
+  current.value.keyId = keyId || undefined;
+  if (!options.value.includes(current.value.model))
+    current.value.model = options.value[0] ?? "";
+}
 const textarea = ref<HTMLTextAreaElement>();
 const transcript = ref<HTMLElement>();
 const latest = computed(() => current.value.turns.at(-1));
@@ -164,6 +189,22 @@ const selectionLabels: Record<string, string> = {
       <p class="chat-retention">会话仅保留在本标签页，刷新后清空。</p>
     </component>
     <div class="chat-detail">
+      <div v-if="requiresKey || keys.length" class="personal-row">
+        <label
+          >个人 Key
+          <select :disabled="busy" :value="current.keyId || ''" @change="selectKey">
+            <option value="" :disabled="requiresKey">
+              {{ requiresKey ? "选择个人 Key" : "普通模拟" }}
+            </option>
+            <option v-for="k in keys" :key="k.keyId" :value="k.keyId">
+              {{ k.name }} · {{ k.keyId.slice(0, 8) }}
+            </option>
+          </select></label
+        >
+        <span>{{ error || routed || (requiresKey ? "请选择可用 Key" : "") }}</span>
+        <small v-if="current.turns.length">切换 Key 将新建会话</small
+        ><router-link to="/llm/keys">管理 Key</router-link>
+      </div>
       <header class="chat-detail-heading">
         <button
           type="button"
@@ -188,11 +229,7 @@ const selectionLabels: Record<string, string> = {
           aria-label="模型"
           class="model-picker"
         >
-          <ElOption
-            v-for="model in catalog?.playgroundModels"
-            :key="model"
-            :value="model"
-            :label="model"
+          <ElOption v-for="model in options" :key="model" :value="model" :label="model"
             ><span>{{ model }}</span
             ><small> {{ catalog?.modelProviders?.[model] }}</small></ElOption
           ></ElSelect
@@ -359,7 +396,12 @@ const selectionLabels: Record<string, string> = {
             v-else
             type="submit"
             class="chat-send"
-            :disabled="!current.model || !current.draft.trim() || oversized"
+            :disabled="
+              (requiresKey && !routed) ||
+              !current.model ||
+              !current.draft.trim() ||
+              oversized
+            "
           >
             <Promotion />发送
           </button>
@@ -536,6 +578,26 @@ const selectionLabels: Record<string, string> = {
   padding: 14px 16px;
   font-size: 12px;
   color: var(--rv-text-secondary);
+}
+.personal-row {
+  padding: 10px 14px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-size: 13px;
+}
+.personal-row select {
+  max-width: min(240px, 60vw);
+  border: 1px solid var(--rv-border);
+  color: inherit;
+  background: var(--rv-surface);
+  padding: 7px;
+  border-radius: 7px;
+}
+.personal-row a {
+  margin-left: auto;
+  color: var(--el-color-primary);
 }
 .chat-detail {
   display: flex;
@@ -763,6 +825,26 @@ const selectionLabels: Record<string, string> = {
   .chat-model-select {
     min-width: 0;
     max-width: 62%;
+  }
+  .personal-row {
+    padding: 10px 14px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    font-size: 13px;
+  }
+  .personal-row select {
+    max-width: min(240px, 60vw);
+    border: 1px solid var(--rv-border);
+    color: inherit;
+    background: var(--rv-surface);
+    padding: 7px;
+    border-radius: 7px;
+  }
+  .personal-row a {
+    margin-left: auto;
+    color: var(--el-color-primary);
   }
   .chat-detail {
     min-height: 0;

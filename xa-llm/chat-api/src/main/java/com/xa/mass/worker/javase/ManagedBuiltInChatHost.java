@@ -59,7 +59,14 @@ public final class ManagedBuiltInChatHost implements BuiltInWorkerHost, AutoClos
         boolean enabled(String id) { return Boolean.TRUE.equals(specs.get(id).get("enabled")); }
     }
 
+    private final Consumption consumption;
+
     public ManagedBuiltInChatHost(ChatResources resources, String host, String directory) {
+        this(resources, host, directory, null);
+    }
+
+    public ManagedBuiltInChatHost(ChatResources resources, String host, String directory, Consumption consumption) {
+        this.consumption = consumption;
         if (host == null || host.length() > 128 || host.contains("/") || host.isBlank()
                 || host.chars().anyMatch(Character::isISOControl) || directory == null || directory.isBlank())
             throw new IllegalArgumentException("Expected managed-supply host-key and private directory");
@@ -145,7 +152,7 @@ public final class ManagedBuiltInChatHost implements BuiltInWorkerHost, AutoClos
 
     private void install(String id) {
         var http = ManagedOrigin.client();
-        var workers = BuiltInChatHost.workers(resources.workerGroupId(), host, id, saved.providers.get(id), http);
+        var workers = BuiltInChatHost.workers(resources.workerGroupId(), host, id, saved.providers.get(id), http, consumption);
         try { routes.install(workers, () -> MessagesProvider.close(http)); }
         catch (RuntimeException failed) { throw new Failure(503, "install_failed"); }
     }
@@ -293,6 +300,12 @@ public final class ManagedBuiltInChatHost implements BuiltInWorkerHost, AutoClos
             if (!previous.endpoint.toASCIIString().equals(target.endpoint.toASCIIString())
                     || !previous.authentication.equals(target.authentication)) throw new Failure(409, "fixed_target");
             if (op == Operation.LINK) {
+                if (consumption != null) for (var entry : specs.entrySet()) {
+                    if (!id.equals(entry.getValue().get("apiProvider"))) continue;
+                    var route = observe(entry.getKey());
+                    if (saved.enabled(entry.getKey()) || route.draining() || verifying.contains(entry.getKey()))
+                        throw new Failure(409, "busy");
+                }
                 if (previous.definitionId != null || !previous.modelMapping.equals(target.modelMapping))
                     throw new Failure(409, "incompatible_channel");
             } else {

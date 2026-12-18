@@ -41,6 +41,29 @@ overlapping SDK streams, isolated usage and matching Worker receipts.
 Use only disposable credentials. Never export login or issuance responses.
 See the [local SDK and browser observations](observations/2026-12-17-members/summary.md).
 
+## Personal consumption
+
+Use a fresh scoped Redis, standard Runtime ZIP, its rendered HTTPS gateway,
+the matching Host JAR and controlled Messages origins. Enable the
+[personal mode overlay](../deployment/README.md#personal-consumption).
+Keep actual model A on both channels, B on the first and C on the second.
+Use different origin keys and spellings with identical Host-local channel
+and instance IDs across a managed built-in Host and a Provider-authenticated
+remote Host. Assign A/B's maker to the first definition and C's to the second.
+Issue another key assigning the first maker to the second channel.
+
+Check that the platform login alone cannot call or discover models. Personal
+tokens cannot list keys. Exercise both discovery and the SDK with Bearer only.
+Before connecting the second Host, A on the second key times out while B is
+denied before submission. Check zero origin requests. Approve and connect the
+remote Host. Verify the exact origin credential and body model for each route.
+Hold the only slot on one channel, leave the other idle and require a binding
+timeout with no extra origin request. Withdraw remote approval on a live route
+and check no additional delivery. Withdraw and restore the user grant, then
+restart and verify the retained token. Use Playground SSE and its Message ID
+to compare the selected definition, applied revision, receipt and terminal
+delivery. Keep credentials, headers and raw bodies out of proof records.
+
 ## Global definitions
 
 Run the existing XA LLM JVM and workspace suites. SupplyControllerTest

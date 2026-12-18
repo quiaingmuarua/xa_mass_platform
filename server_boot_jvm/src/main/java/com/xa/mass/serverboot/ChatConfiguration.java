@@ -10,6 +10,9 @@ import org.springframework.context.annotation.Bean;
 import java.util.List;
 import java.nio.file.Path;
 import com.xa.mass.worker.javase.SupplyDefinitions;
+import com.xa.mass.worker.javase.Consumption;
+import com.xa.mass.server.user.UserDirectory;
+import org.springframework.beans.factory.ObjectProvider;
 import java.time.Duration;
 import org.springframework.boot.context.properties.bind.DefaultValue;
 import com.xa.mass.server.assembly.pacer.KernelPacerProperties;
@@ -30,8 +33,21 @@ public class ChatConfiguration {
                     @DefaultValue(ChatResources.DEFAULT_CHANNEL) String channelId,
                     @DefaultValue("true") boolean usageEnabled,
                     @DefaultValue("false") boolean memberCreationEnabled, String builtInHostFile, ManagedSupply managedSupply,
-                    Definitions definitions) {
+                    Definitions definitions, Definitions consumption) {
         Settings {
+            if (consumption != null && consumption.enabled()) {
+                if (definitions == null || !definitions.enabled() || consumption.directory() == null
+                        || !Path.of(consumption.directory()).isAbsolute())
+                    throw new IllegalArgumentException("Consumption requires definitions and an absolute private directory");
+                var path = Path.of(consumption.directory()).normalize();
+                for (String other : new String[]{ definitions.directory(),
+                        managedSupply != null && managedSupply.enabled() ? managedSupply.directory() : null }) {
+                    if (other == null) continue;
+                    var reserved = Path.of(other).toAbsolutePath().normalize();
+                    if (reserved.startsWith(path) || path.startsWith(reserved))
+                        throw new IllegalArgumentException("Consumption requires a separate private directory");
+                }
+            }
             if (definitions != null && definitions.enabled()) {
                 if (definitions.directory() == null || !Path.of(definitions.directory()).isAbsolute())
                     throw new IllegalArgumentException("Expected an absolute XA LLM definitions directory");
@@ -53,15 +69,22 @@ public class ChatConfiguration {
         return new SupplyDefinitions(resources, Path.of(settings.definitions().directory()));
     }
 
+    @Bean
+    @ConditionalOnProperty(prefix = "xa.mass.scenarios.llm.consumption", name = "enabled", havingValue = "true")
+    Consumption consumption(Settings settings, SupplyDefinitions definitions, ChatResources resources,
+                            ObjectProvider<UserDirectory> users) {
+        return new Consumption(Path.of(settings.consumption().directory()), definitions, resources, users::getObject);
+    }
+
     record ManagedSupply(boolean enabled, String hostKey, String directory) {}
 
     @Bean
     @ConditionalOnProperty(prefix = "xa.mass.scenarios.llm.managed-supply", name = "enabled", havingValue = "true")
-    ManagedBuiltInChatHost managedHost(Settings settings, ChatResources resources) {
+    ManagedBuiltInChatHost managedHost(Settings settings, ChatResources resources, ObjectProvider<Consumption> consumption) {
         if (settings.builtInHostFile() != null)
             throw new IllegalArgumentException("Choose either managed-supply or built-in-host-file");
         var supply = settings.managedSupply();
-        return new ManagedBuiltInChatHost(resources, supply.hostKey(), supply.directory());
+        return new ManagedBuiltInChatHost(resources, supply.hostKey(), supply.directory(), consumption.getIfAvailable());
     }
 
     @Bean ChatResources llmResources(Settings settings, KernelPacerProperties pacer) {

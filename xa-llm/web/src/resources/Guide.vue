@@ -116,7 +116,11 @@ else:
     <div v-if="!model" class="llm-empty">暂无已授权模型</div>
     <template v-else>
       <p class="credential">
-        请使用自己的 XA Mass 消费密钥。命令和代码从环境变量
+        <template v-if="catalog.consumptionEnabled"
+          >使用 <router-link to="/llm/keys">个人 API Key</router-link> 作为
+          Bearer。平台登录密钥不能调用模型。请在分配的渠道下确认该模型可用。</template
+        >
+        <template v-else>请使用自己的 XA Mass 消费密钥。</template>命令和代码从环境变量
         <code>XA_MASS_API_KEY</code> 读取密钥。
       </p>
       <p v-if="codingOnly" class="llm-warning">此模型仅限获授权的编码客户端使用。</p>

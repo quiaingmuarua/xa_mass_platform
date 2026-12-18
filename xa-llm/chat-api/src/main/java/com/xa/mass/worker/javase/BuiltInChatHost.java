@@ -22,28 +22,37 @@ public final class BuiltInChatHost implements BeanRegistrar {
         var supply = config.supply();
         beans.registerBean(SupplySummary.class, spec -> spec.supplier(ctx -> supply));
         var name = beans.registerBean(Host.class, spec -> spec.supplier(ctx ->
-                new Host(ctx.bean(ChatResources.class).workerGroupId(), supply.hostKey(), providers)));
+                new Host(ctx.bean(ChatResources.class).workerGroupId(), supply.hostKey(), providers, ctx.beanProvider(Consumption.class).getIfAvailable())));
         providers.keySet().forEach(id -> beans.registerBean(BuiltInWorkers.class,
                 spec -> spec.supplier(ctx -> ctx.bean(name, Host.class).workers.get(id))));
     }
 
-    static BuiltInWorkers workers(String group, String host, String id, ProviderConfig p, OkHttpClient http) {
+    static BuiltInWorkers workers(String group, String host, String id, ProviderConfig p, OkHttpClient http,
+                                  Consumption consumption) {
+        boolean eligible = consumption == null || consumption.trusted(p.upstream());
         var handler = new ChatStreamingHandler(p.upstream(), http, new ChatStreamingHandler.Calls());
         String prefix = host + "/" + id;
         return BuiltInWorkers.streaming("xa-llm/" + prefix, group, p.count(),
-                ordinal -> p.upstream().properties(prefix + "/" + ordinal, ordinal), handler.definition());
+                ordinal -> {
+                    var facts = p.upstream().properties(prefix + "/" + ordinal, ordinal);
+                    if (eligible) return facts;
+                    var restricted = new LinkedHashMap<>(facts);
+                    restricted.remove("llm.definitionId");
+                    restricted.remove("llm.definitionRevision");
+                    return restricted;
+                }, handler.definition());
     }
 
     static final class Host implements AutoCloseable {
         final Map<String, BuiltInWorkers> workers = new LinkedHashMap<>();
         final Map<String, OkHttpClient> clients = new LinkedHashMap<>();
 
-        Host(String workerGroupId, String host, Map<String, ProviderConfig> providers) {
+        Host(String workerGroupId, String host, Map<String, ProviderConfig> providers, Consumption consumption) {
             try {
                 providers.forEach((id, p) -> {
                     var http = MessagesProvider.http();
                     clients.put(id, http);
-                    workers.put(id, workers(workerGroupId, host, id, p, http));
+                    workers.put(id, workers(workerGroupId, host, id, p, http, consumption));
                 });
             } catch (RuntimeException failure) {
                 close();

@@ -21,7 +21,7 @@ public final class SupplyDefinitions implements AutoCloseable {
         @Override public String toString() { return "ApiProvider[redacted]"; }
     }
     public record Directory(int schemaVersion, long revision, Map<String, Maker> modelProviders,
-                            Map<String, ActualModel> actualModels, Map<String, ApiProvider> apiProviders) {
+                            Map<String, ActualModel> actualModels, Map<String, ApiProvider> apiProviders, boolean makersLocked) {
         public Directory {
             modelProviders = Map.copyOf(modelProviders);
             actualModels = Map.copyOf(actualModels);
@@ -37,8 +37,8 @@ public final class SupplyDefinitions implements AutoCloseable {
     private static final Gson JSON = new Gson();
     private final Set<String> aliases;
     private final ManagedSupplyStore store;
-    private volatile Directory saved = new Directory(1, 0, Map.of(), Map.of(), Map.of());
-    private boolean healthy;
+    private volatile Directory saved = new Directory(1, 0, Map.of(), Map.of(), Map.of(), false);
+    private volatile boolean healthy;
 
     public SupplyDefinitions(ChatResources resources, Path directory) {
         aliases = resources.models().stream().flatMap(model -> model.aliases().stream()).collect(Collectors.toSet());
@@ -113,6 +113,16 @@ public final class SupplyDefinitions implements AutoCloseable {
         throw new Failure(503, "definitions_unavailable");
     }
 
+    public Directory routing() {
+        if (!healthy) throw new Failure(503, "definitions_unavailable");
+        return saved;
+    }
+
+    synchronized void lockMakers() {
+        var d = read();
+        if (!d.makersLocked) save(new Directory(1, d.revision + 1, d.modelProviders, d.actualModels, d.apiProviders, true));
+    }
+
     ApiProviderConfig fixed(String localId, Map<String, Object> input) {
         var id = text(input.get("definitionId"));
         var c = read().apiProviders.get(id);
@@ -150,6 +160,9 @@ public final class SupplyDefinitions implements AutoCloseable {
             case MODEL -> {
                 fields(input, "revision", "operation", "id", "displayName", "modelProvider");
                 if (!exists && aliases.contains(id)) throw new Failure(409, "alias_conflict");
+                if (current.makersLocked && exists && models.get(id).modelProvider != null
+                        && !models.get(id).modelProvider.equals(input.get("modelProvider")))
+                    throw new Failure(409, "model_provider_locked");
                 models.put(id, new ActualModel(input.containsKey("displayName") ? label(input.get("displayName")) : null,
                         input.containsKey("modelProvider") ? text(input.get("modelProvider")) : null));
             }
@@ -168,7 +181,10 @@ public final class SupplyDefinitions implements AutoCloseable {
                 channels.put(id, new ApiProvider(label(input.get("displayName")), mode, endpoint, auth, mapping, revision));
             }
         }
-        var next = new Directory(1, current.revision + 1, makers, models, channels);
+        return save(new Directory(1, current.revision + 1, makers, models, channels, current.makersLocked));
+    }
+
+    private Directory save(Directory next) {
         validate(next);
         try { store.write(encode(next)); }
         catch (Exception error) {

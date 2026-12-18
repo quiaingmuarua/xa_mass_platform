@@ -15,7 +15,8 @@ interface CallObserver {
                     Integer upstreamStatus, String upstreamRequestModel, String upstreamModel,
                     String apiProvider, String usageType, String stopReason, int gatewayStatus,
                     boolean receiptVerified, boolean terminalWritten, boolean writeFailed,
-                    Outcome outcome, String reason, Tokens tokens) {}
+                    Outcome outcome, String reason, Tokens tokens,
+                    String consumptionKeyId, String consumptionKeyName, String modelProvider, String requestedApiProvider, String actualApiProvider, Long appliedDefinitionRevision) {}
 
     default void onStarted(String userId, long startedAt) {}
     default void onFinished(Finished call) {}

@@ -48,7 +48,16 @@ class ProviderChannelTest {
         var none = linked.replace("x-api-key","none");
         assertThrows(IllegalArgumentException.class, () -> read(none));
         var valid = none.replace("\"apiKeyFile\":\"one.key\",", "");
-        var summary = read(valid).supply();
+        var linkedConfig = read(valid);
+        var props = linkedConfig.replicas().getFirst().upstream().properties("test", 1);
+        assertEquals("shared", props.get("llm.apiProvider"));
+        assertEquals("gateway", props.get("llm.definitionId"));
+        assertEquals("3", props.get("llm.definitionRevision"));
+        assertFalse(props.containsKey("llm.qualifiedApiProvider"));
+        assertEquals(List.of("b", "real"), MessagesProvider.advertisedModels(props));
+        assertThrows(IllegalArgumentException.class, () -> MessagesProvider.advertisedModels(
+                Map.of("chat.models", "[\"real\",\"real\"]")));
+        var summary = linkedConfig.supply();
         assertEquals(2, summary.schemaVersion());
         assertEquals("none", summary.apiProviders().get("shared").authentication());
         assertEquals(3L, summary.apiProviders().get("shared").definitionRevision());
@@ -66,6 +75,7 @@ class ProviderChannelTest {
         var props = first.properties("test", 1);
         assertEquals("shared", props.get("llm.apiProvider"));
         assertEquals("subscription", props.get("llm.usageType"));
+        assertFalse(props.containsKey("llm.definitionId"));
         assertEquals("[\"b\",\"real\"]", props.get("chat.models"));
         assertFalse(second.properties("test", 1).containsKey("llm.usageType"));
         assertFalse(config.replicas().getLast().upstream().properties("test", 1).containsKey("llm.apiProvider"));

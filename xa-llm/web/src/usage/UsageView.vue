@@ -25,6 +25,7 @@ const props = defineProps<{
   observe: boolean;
   preview: boolean;
   models: string[];
+  consumption?: boolean;
 }>();
 const demo = inject(demoKey, null);
 const route = useRoute(),
@@ -40,6 +41,10 @@ const scope = ref("me"),
   view = ref("recent"),
   outcome = ref(""),
   search = ref(""),
+  personal = ref(""),
+  provider = ref(""),
+  keyFilter = ref(""),
+  providerFilter = ref(""),
   messageId = ref("");
 watch(
   () => route.fullPath,
@@ -47,6 +52,7 @@ watch(
     scope.value = "me";
     view.value = "recent";
     outcome.value = "";
+    personal.value = provider.value = keyFilter.value = providerFilter.value = "";
     search.value = messageId.value = target.value;
     model.value =
       !target.value &&
@@ -80,6 +86,8 @@ async function read(stack: string[] = []) {
   const query = new URLSearchParams({ scope: scope.value, view: view.value });
   if (model.value) query.set("model", model.value);
   if (view.value === "recent") {
+    if (personal.value) query.set("consumptionKeyId", personal.value);
+    if (provider.value) query.set("apiProvider", provider.value);
     if (outcome.value) query.set("outcome", outcome.value);
     if (messageId.value) query.set("messageId", messageId.value);
   }
@@ -122,14 +130,22 @@ function switchScope(value: string) {
   if (scope.value === value) return;
   scope.value = value;
   view.value = "recent";
+  personal.value = provider.value = keyFilter.value = providerFilter.value = "";
   model.value = search.value = messageId.value = outcome.value = "";
 }
 function submit() {
-  if (search.value.trim() === messageId.value) void read();
-  else messageId.value = search.value.trim();
+  if (
+    keyFilter.value.trim() === personal.value &&
+    providerFilter.value.trim() === provider.value &&
+    search.value.trim() === messageId.value
+  )
+    void read();
+  personal.value = keyFilter.value.trim();
+  provider.value = providerFilter.value.trim();
+  messageId.value = search.value.trim();
 }
 watch(
-  [scope, model, view, outcome, messageId],
+  [scope, model, view, outcome, messageId, personal, provider],
   () => {
     snapshot.value = undefined;
     void read();
@@ -273,6 +289,21 @@ onBeforeUnmount(() => active?.abort());
             </button>
           </div>
           <form v-if="view === 'recent'" @submit.prevent="submit">
+            <template v-if="consumption || preview">
+              <input
+                v-model="keyFilter"
+                placeholder="个人 Key ID"
+                aria-label="个人 Key ID"
+                maxlength="36"
+                pattern="[0-9a-f\-]{36}"
+              />
+              <input
+                v-model="providerFilter"
+                placeholder="指定全局渠道 ID"
+                aria-label="指定全局渠道 ID"
+                maxlength="64"
+              />
+            </template>
             <select v-model="outcome" aria-label="筛选结果">
               <option value="">全部结果</option>
               <option v-for="(v, k) in results" :key="k" :value="k">{{ v }}</option>

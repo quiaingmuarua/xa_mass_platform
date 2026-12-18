@@ -120,6 +120,8 @@ final class MessageObservation {
             firstText = System.nanoTime() - start;
     }
 
+    com.xa.mass.worker.javase.Consumption.Selection assignment;
+
     void finish(int status) {
         try {
             if (outcome == null && receiptVerified && terminalWritten) outcome = Outcome.completed;
@@ -129,7 +131,11 @@ final class MessageObservation {
                     messageId, submitted, workerId, selection, provider, preferred, upstreamStatus,
                     upstreamRequestModel, upstreamModel, apiProvider, usageType,
                     stopReason, status, receiptVerified, terminalWritten, writeFailed, outcome, reason,
-                    new CallObserver.Tokens(input, output, read, creation)));
+                    new CallObserver.Tokens(input, output, read, creation),
+                    assignment == null ? null : assignment.key.keyId(), assignment == null ? null : assignment.key.name(),
+                    assignment == null ? null : assignment.maker, assignment == null ? null : assignment.channel,
+                    assignment == null ? null : assignment.actualChannel(),
+                    assignment == null ? null : assignment.appliedRevision()));
         } catch (RuntimeException ignored) {
             warn();
         }

@@ -138,6 +138,8 @@ public final class BuiltInWorkerDeliveryAdapter implements WorkerDeliveryAdapter
                 var route = new Binding(id, workers, owner);
                 if (routes.putIfAbsent(id, route) != null) throw new IllegalStateException("Duplicate route");
                 if (owner != null) owner.installed.add(route);
+                if (route.streams != null)
+                    facts = extension.observe(route, true, null, true, facts);
                 properties.add(DeliveryReport.create(ADAPTER, BUILT_IN, SYSTEM, ADAPTER_WORKER_PROPERTIES_OBSERVED,
                         "", Jsons.toJson(Map.of("workerId", id, "properties", facts)), ""));
             }

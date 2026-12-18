@@ -228,6 +228,19 @@ public final class UserDirectory implements AutoCloseable {
         return TaskCaller.fromDirectory(entry.user(), snapshot.effectiveRoles().get(entry.user().role()));
     }
 
+    /** Resolve the current owner of an application credential. Clearing platform access suspends it. */
+    public synchronized TaskCaller applicationCaller(String userId) {
+        var entry = snapshot.users().get(userId);
+        if (entry == null || entry.accessKeySha256() == null) throw unauthenticated();
+        return TaskCaller.fromDirectory(entry.user(), snapshot.effectiveRoles().get(entry.user().role()));
+    }
+
+    /** A route checks this immutable projection without waiting behind directory persistence. */
+    public boolean activeProvider(String userId) {
+        var entry = snapshot.users().get(userId);
+        return entry != null && entry.user().workerProvider() && entry.accessKeySha256() != null;
+    }
+
     /** One request's immutable identity and grants, resolved from its access key under the same gate as writes. */
     public synchronized TaskCaller authenticate(@Nullable String accessKey) {
         if (accessKey == null || !ACCESS_KEY.matcher(accessKey).matches()) {

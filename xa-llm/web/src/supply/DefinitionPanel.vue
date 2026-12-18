@@ -457,14 +457,22 @@ async function save(extra?: "actual-models" | "model-providers", extraId?: strin
         </template>
         <template v-else-if="!makers">
           <label
-            >模型厂商<select v-model="maker">
+            >模型厂商<select
+              v-model="maker"
+              :disabled="
+                !!directory.makersLocked && !!directory.actualModels[id]?.modelProvider
+              "
+            >
               <option value="">暂未指定</option>
               <option v-for="(m, k) in directory.modelProviders" :key="k" :value="k">
                 {{ m.displayName }} · {{ k }}
               </option>
             </select></label
           >
-          <label
+          <p v-if="directory.makersLocked && directory.actualModels[id]?.modelProvider">
+            消费路由已锁定此模型的厂商。更换厂商请登记新的模型 ID。
+          </p>
+          <label v-else
             >就地登记厂商<input
               v-model.trim="newMaker"
               placeholder="厂商 ID，名称可稍后修改"

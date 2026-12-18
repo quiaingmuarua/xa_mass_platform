@@ -25,12 +25,14 @@ class StagingIngressTest(unittest.TestCase):
     def test_only_messages_accepts_large_bodies_and_keeps_auth_and_no_retry(self):
         text = render(configuration())
         self.assertIn("client_max_body_size 16m;", text)
-        self.assertEqual(text.count("client_max_body_size 32m;"), 1)
-        route = text.split("location = /api/v1/llm/v1/messages {", 1)[1].split("\n        }", 1)[0]
-        for directive in ("client_max_body_size 32m;", "proxy_next_upstream off;",
-                          "proxy_set_header Authorization $admin_access_key;", "limit_req zone=admin_rate",
-                          "error_page 413 = @messages_too_large;"):
-            self.assertIn(directive, route)
+        self.assertEqual(text.count("client_max_body_size 32m;"), 2)
+        self.assertEqual(text.count("proxy_set_header Authorization $messages_access_key;"), 2)
+        for prefix, key in (("v1", "$messages_access_key"), ("playground", "$admin_access_key")):
+            route = text.split(f"location = /api/v1/llm/{prefix}/messages {{", 1)[1].split("\n        }", 1)[0]
+            for directive in ("client_max_body_size 32m;", "proxy_next_upstream off;",
+                              f"proxy_set_header Authorization {key};", "limit_req zone=admin_rate",
+                              "error_page 413 = @messages_too_large;"):
+                self.assertIn(directive, route)
         error = text.split("location @messages_too_large {", 1)[1].split("return 413 '", 1)[1].split("';", 1)[0]
         self.assertEqual(json.loads(error)["error"]["type"], "request_too_large")
 
