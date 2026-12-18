@@ -423,9 +423,7 @@ const issues = computed(() => {
           <h2>{{ managed ? "其他 Host 的配置声明" : "已取得的配置声明" }}</h2>
           <span
             >共
-            {{
-              otherHosts.reduce((n, s) => n + Object.keys(s.providers).length, 0)
-            }}
+            {{ otherHosts.reduce((n, s) => n + Object.keys(s.providers).length, 0) }}
             个实例 · 声明并发
             {{ otherHosts.reduce((n, s) => n + capacity(s), 0) }}</span
           >
