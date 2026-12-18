@@ -158,9 +158,11 @@ watch(supply, (next) => {
               v-for="model in p.models"
               :key="model"
               class="llm-badge"
-              :class="declared.has(model) ? 'primary' : 'warning'"
+              :class="{ primary: declared.has(model) }"
               >{{ model
-              }}<template v-if="!declared.has(model)"> · 未准入</template></span
+              }}<template v-if="data.config && !declared.has(model)">
+                · 未上架</template
+              ></span
             >
             <small v-if="!p.models.size" class="llm-badge warning">模型声明无效</small>
             <small v-if="p.inconsistent" class="llm-badge warning"

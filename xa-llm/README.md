@@ -298,6 +298,15 @@ from each instance's key, model subset and parallelism. The model maker comes
 from the catalog. All three can differ. The execution identity remains
 `(hostKey, providerId)`, even when two accounts use the same channel.
 
+The Gateway publishes and authorizes catalog entries independently of supply.
+Each entry currently uses the actual model ID as its primary name. A client
+alias resolves to that ID before scheduling. Neither Host follows aliases or
+consults the catalog to decide which capabilities to register. A Provider can
+advertise a model before publication and retain it after withdrawal. Its ID
+remains observable in Worker samples with `runtime.view`. Registration alone
+never makes it discoverable or callable through Messages. A listed model
+remains discoverable without Workers and a call can reach its binding deadline.
+
 Set `xa.mass.scenarios.llm.max-active-sessions` at startup (default 64, range
 1–4,096). It limits reservations across all models and callers on one Runtime.
 Both JSON and SSE hold a slot until the HTTP writer exits or a failed submission
@@ -336,7 +345,9 @@ receipt provides evidence for one execution.
 For example, two Workers supporting A and B plus one supporting B and C give A
 two eligible Workers, B three and C one. There are three slots in total. The shared empty-target refill maintains one inventory goal. No model has a reserved share.
 Count distinct Workers once across capabilities. A full candidate inventory can
-still omit a rare model. The Providers page is a separate, bounded Worker sample.
+still omit a rare model. Workers offering only unpublished IDs can also occupy
+this inventory. A request still requires its exact actual model. The Providers
+page is a separate, bounded Worker sample.
 
 Use one Provider for a shared budget. When splitting the same upstream across
 Hosts or Providers, allocate parallelism explicitly. Change the model set and

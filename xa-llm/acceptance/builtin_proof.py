@@ -33,11 +33,12 @@ def channels(args, work, runtime, consumers, supplier, inspect=None):
     work.mkdir(mode=0o700)
     proof = {"redis": {}, "stage": "channels"}
     alias = "claude-sonnet-5"
+    unlisted, unsupplied = "supply-only", "catalog-only"
     makers = {A: "maker-a", B: "maker-b"}
-    settings = Namespace(**dict(vars(args), model_targets=[(A, 6), (B, 2), (C, 2)], provider_affinity=True,
+    settings = Namespace(**dict(vars(args), model_targets=[(A, 6), (B, 2), (C, 2), (unsupplied, 0)], provider_affinity=True,
                                 long_context=True, model_aliases={A: [alias]}, model_providers=makers, coding=(B,)))
-    routes = {"direct": {A: "upstream-a", B: "upstream-b"},
-              "gateway": {A: "vendor/upstream-a", C: "vendor/upstream-c"}}
+    routes = {"direct": {A: "upstream-a", B: "upstream-b", unlisted: "future"},
+              "gateway": {A: "vendor/upstream-a", C: "vendor/upstream-c", unlisted: "vendor/future"}}
     ids, origins, fixtures = {}, {}, {}
     keys = {f"{route}-0{n}": secrets.token_hex(24) for route in routes for n in (1, 2)}
     keys.update(input=secrets.token_hex(24), session=uuid4().hex)
@@ -52,7 +53,7 @@ def channels(args, work, runtime, consumers, supplier, inspect=None):
                 key.write_text(keys[name])
                 key.chmod(0o600)
                 providers[name] = dict(apiProvider=route, models=models, apiKeyFile=key.name,
-                                       maxParallel=len(models), usageType="self-hosted")
+                                       maxParallel=2 if name.endswith("01") else 1, usageType="self-hosted")
             url, fixtures[route] = stack.enter_context(upstream(gate, None, keys["input"], instances=instances,
                                                                 api_key=route == "gateway"))
             spec = dict(endpoint=url, authentication="bearer" if route == "direct" else "x-api-key",
@@ -89,7 +90,21 @@ def channels(args, work, runtime, consumers, supplier, inspect=None):
             return ids[worker].split("-")[0]
 
         sdk = stack.enter_context(client(run.url, api.key))
-        check([m.id for m in sdk.models.list(limit=1000).data] == [A, alias, C], "Discovery leaked a route or coding model")
+        check([m.id for m in sdk.models.list(limit=1000).data] == [A, alias, C, unsupplied], "Discovery followed supply")
+
+        def probe(model):
+            raw = json.dumps(dict(model=model, messages=[dict(role="user", content=uuid4().hex)], max_tokens=32))
+            status, _, headers = gate.request("localhost", "POST", "/api/v1/llm/v1/messages", user,
+                headers={"Content-Type": "application/json", "anthropic-version": "2023-06-01"}, body=raw)
+            return status, {key.lower() for key in headers}
+
+        status, headers = probe(unlisted)
+        check(status == 400 and "x-xa-message-id" not in headers and not api.http(run.url, "/api/v1/projects/chat/tasks")["tasks"]
+              and not any(f[0] for f in fixtures.values()), "Unlisted supply created work")
+        status, headers = probe(unsupplied)
+        check(status == 504 and "x-xa-message-id" in headers and "x-xa-worker-id" not in headers
+              and not any(f[0] for f in fixtures.values()), "Catalog-only model escaped its binding deadline")
+        proof.update(unlistedRejected=True, unsuppliedDeadline=True, probeUpstreamCalls=0)
         receipts = []
         wire = {wid: (origins[name], routes[route_for(wid)][A]) for wid, name in ids.items()}
 

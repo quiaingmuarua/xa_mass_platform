@@ -621,7 +621,7 @@ it("distinguishes missing, partial and inconsistent supply from access", async (
   for (const s of [
     "已达采样上限",
     "1 条记录不可读",
-    "未准入",
+    "retired · 未上架",
     "通道编号冲突",
     "模型声明不一致"
   ])

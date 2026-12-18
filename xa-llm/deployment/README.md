@@ -46,8 +46,8 @@ For a model listening locally, a minimal private `builtin.json` is
 }
 ```
 
-For a remote API, substitute its actual model IDs in the Gateway catalog
-and add a Provider entry such as the following inside `providers`.
+For a remote API, declare the models this instance supplies inside `providers`.
+Publish the desired subset separately in the Gateway catalog.
 
 ```json
 {
@@ -122,10 +122,15 @@ Changing to a channel reference alone preserves registration identity.
   upstream spelling, including identical names. Keys and values follow the
   [model ID rules](../README.md#shared-model-capacity). Lookup happens once,
   without wildcard matching, chaining or a default model.
-- Each instance explicitly opts into a nonempty subset through `models`.
-  The built-in Host checks that these are actual Runtime model IDs. Verify the
-  external Host against the Runtime catalog separately. Adding a channel
-  mapping alone grants no supply or user access.
+- Each instance opts into a nonempty subset of its channel mapping through
+  `models`. Missing mappings fail startup on both Host types. A valid model
+  outside the Gateway catalog can register on either. Verify intended overlap
+  by actual ID when publishing a model. Aliases apply only to client requests.
+  A typo can leave the intended model without supply. Workers serving only
+  unlisted IDs can still fill shared inventory, so check matching candidates
+  for each published model. Keep Provider and Worker identities when changing
+  only the catalog. Apply static configuration changes by restarting the
+  affected process.
 - Keep credentials on instances. Each HTTPS instance needs its own
   `apiKeyFile`. Additional keys use separate instances. Assigning the same
   key twice can overcommit a supplier budget. A reference and inline

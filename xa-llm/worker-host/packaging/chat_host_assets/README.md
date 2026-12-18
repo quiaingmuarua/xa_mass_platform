@@ -10,7 +10,7 @@ No model image or build tools are required for a remote Messages provider.
    upstream Messages key in `credentials/upstream.key`. Restrict both files
    to the service user. Paths are relative to the configuration file.
 3. Set the full upstream endpoint ending in `/v1/messages`, choose `bearer` or
-   `x-api-key`, and list the exact model IDs admitted by the Runtime. For a
+   `x-api-key`, and list the actual model IDs this instance can supply. For a
    same-machine gateway use `http://127.0.0.1:3425/v1/messages` and omit
    `awaitHealth` unless the origin serves `/health`. Distribute the available
    concurrency across Providers. Each shares `maxParallel` slots across its models.
@@ -49,7 +49,9 @@ Host settings above and replace the `providers` section with both maps below.
 }
 ```
 
-Use actual Runtime IDs in `models` and on the left of `modelMapping`.
+Use stable actual IDs in `models` and on the left of `modelMapping`.
+They may be registered before publication. The Gateway catalog controls
+discovery, aliases and access independently of Host configuration.
 Declare each spelling explicitly, even when unchanged. Confirm the supplier
 really offers that model and every eligible account can accept the same data
 and workload. Keep each key with its instance. The Host rejects endpoint
