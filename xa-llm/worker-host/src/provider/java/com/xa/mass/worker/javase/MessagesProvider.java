@@ -74,6 +74,11 @@ final class MessagesProvider {
         return new MessagesProvider(models, channel, secret, hostKey, providerId, usageType);
     }
 
+    /** Decode the same canonical model list published by both Host types. */
+    static List<String> advertisedModels(Map<String, String> properties) {
+        return ProviderConfig.models(Jsons.parseArray(ProviderConfig.text(properties.get("chat.models"))));
+    }
+
     Map<String, String> properties(String label, int ordinal) {
         var result = new LinkedHashMap<String, String>();
         if (hostKey != null) {

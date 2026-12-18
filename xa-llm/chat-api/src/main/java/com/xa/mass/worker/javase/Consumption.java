@@ -322,8 +322,7 @@ public final class Consumption implements ApplicationKey, TaskRpcStreamService.R
                 if (approval == null || !approval.definitionId.equals(id) || !accounts().activeProvider(providerUser))
                     return null;
             }
-            var models = ProviderConfig.models(com.xa.mass.workerdelivery.json.Jsons.parseArray(
-                    text(facts.get("chat.models"))));
+            var models = MessagesProvider.advertisedModels(facts);
             return new Route(id, version, Set.copyOf(models), approval);
         } catch (Failure | IllegalArgumentException invalid) { return null; }
     }

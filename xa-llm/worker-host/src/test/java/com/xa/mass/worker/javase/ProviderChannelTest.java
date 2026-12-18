@@ -54,6 +54,9 @@ class ProviderChannelTest {
         assertEquals("gateway", props.get("llm.definitionId"));
         assertEquals("3", props.get("llm.definitionRevision"));
         assertFalse(props.containsKey("llm.qualifiedApiProvider"));
+        assertEquals(List.of("b", "real"), MessagesProvider.advertisedModels(props));
+        assertThrows(IllegalArgumentException.class, () -> MessagesProvider.advertisedModels(
+                Map.of("chat.models", "[\"real\",\"real\"]")));
         var summary = linkedConfig.supply();
         assertEquals(2, summary.schemaVersion());
         assertEquals("none", summary.apiProviders().get("shared").authentication());
