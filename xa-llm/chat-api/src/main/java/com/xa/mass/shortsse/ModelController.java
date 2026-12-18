@@ -80,9 +80,13 @@ public final class ModelController {
 
     private final UserDirectory directory;
 
-    private final Optional<SupplySummary> supply;
+    private final java.util.function.Supplier<Optional<SupplySummary>> supply;
 
     ModelController(ChatChannel channel, UserDirectory directory, Optional<SupplySummary> supply) {
+        this(channel, directory, () -> supply);
+    }
+
+    ModelController(ChatChannel channel, UserDirectory directory, java.util.function.Supplier<Optional<SupplySummary>> supply) {
         this.supply = supply;
         this.channel = channel;
         this.directory = directory;
@@ -192,6 +196,6 @@ public final class ModelController {
                 m.allowedUserIds() != null, m.codingOnly(), m.allows(caller.userId()), m.aliases(), m.modelProvider())).toList();
         return new Configuration(r.projectId(), r.workerGroupId(), r.eventCode(), r.defaultModel(), r.poolName(),
                 r.candidateCount(), r.maxActiveSessions(), r.maxRequestBytes(), r.maxInflightInputBytes(),
-                r.executionLeaseMillis(), channel.providerAffinity, views, include == null ? null : supply);
+                r.executionLeaseMillis(), channel.providerAffinity, views, include == null ? null : supply.get());
     }
 }

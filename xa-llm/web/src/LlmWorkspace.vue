@@ -408,9 +408,11 @@ void session.load();
             身份。<button class="llm-text" @click="discarded = ''">知道了</button>
           </p>
           <Providers
-            v-else-if="view === 'providers' && data"
+            v-if="view === 'providers' && data"
             :data="data"
             :manager="manager"
+            :base="base"
+            @refresh="observe"
           />
           <Scheduling
             v-else-if="view === 'scheduling' && data?.config"
@@ -425,7 +427,7 @@ void session.load();
             :config="data.config"
             :catalog="catalog"
           />
-          <div v-else class="llm-panel llm-empty">
+          <div v-else-if="view !== 'models'" class="llm-panel llm-empty">
             {{ data?.loading ? "正在读取应用声明…" : "应用声明不可用" }}
           </div>
         </template>

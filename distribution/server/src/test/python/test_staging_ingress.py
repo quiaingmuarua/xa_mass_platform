@@ -22,6 +22,19 @@ def configuration(**changes):
 
 
 class StagingIngressTest(unittest.TestCase):
+    def test_supply_operations_are_bounded_admin_only_without_replay_or_disk_buffering(self):
+        text = render(configuration())
+        self.assertIn(("GET", "/api/v1/llm/supply"), ADMIN_OPERATIONS)
+        for action in ("enable", "disable", "configure", "verify"):
+            self.assertIn(("POST", "/api/v1/llm/supply/instances/{id}/" + action), ADMIN_OPERATIONS)
+        location = text.split("location ^~ /api/v1/llm/supply {", 1)[1].split("\n        }", 1)[0]
+        for directive in ("client_max_body_size 128k", "client_body_buffer_size 128k",
+                          "proxy_request_buffering off", "proxy_next_upstream off", "proxy_buffering off",
+                          "proxy_set_header Authorization $admin_access_key"):
+            self.assertIn(directive, location)
+        self.assertNotIn("$request_body", text)
+        self.assertEqual(text.count("location ^~ /api/v1/llm/supply"), 1)
+
     def test_storage_page_is_an_explicit_admin_page_without_widening_routes(self):
         def admitted(method, path):
             return any(re.fullmatch(pattern, method + ":" + path) for pattern in ADMIN_PAGE_PATTERNS)

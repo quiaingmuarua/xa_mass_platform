@@ -74,9 +74,14 @@ export const summarySchema = z
     );
   });
 export type Summary = z.infer<typeof summarySchema>;
-export type Declaration = Summary & { importedAt?: string; demo?: boolean };
+export type Declaration = Summary & {
+  managed?: boolean;
+  importedAt?: string;
+  demo?: boolean;
+};
 export const supplyKey: InjectionKey<Ref<Declaration[]>> = Symbol("supply");
 export function origin(s: Declaration) {
+  if (s.managed) return "当前受管配置";
   return s.demo
     ? "演示配置"
     : s.deployment === "remote"

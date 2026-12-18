@@ -1,0 +1,356 @@
+package com.xa.mass.worker.javase;
+
+import static com.xa.mass.worker.javase.ProviderConfig.*;
+
+import com.google.gson.Gson;
+import com.xa.mass.server.delivery.adapter.builtin.BuiltInWorkerHost;
+import com.xa.mass.shortsse.ChatResources;
+import java.io.IOException;
+import java.net.UnknownHostException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.time.Instant;
+import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import okhttp3.Dns;
+
+/** Single local configuration writer. Execution never calls back into the management plane. */
+public final class ManagedBuiltInChatHost implements BuiltInWorkerHost, AutoCloseable {
+    private final ChatResources resources;
+    private final String host;
+    private final AtomicBoolean writing = new AtomicBoolean();
+    private final Set<String> verifying = ConcurrentHashMap.newKeySet();
+    private final ManagedSupplyStore store;
+    private volatile Routes routes;
+    private volatile Snapshot saved;
+    private volatile boolean available;
+
+    public record Channel(String endpoint, String authentication, Map<String, String> modelMapping) {
+        @Override public String toString() { return "Channel[redacted]"; }
+    }
+    public record Instance(String apiProvider, String usageType, List<String> models, int maxParallel,
+                           boolean credentialConfigured, boolean enabled, int installedWorkers,
+                           int activeExecutions, String state, boolean verifying) {}
+    public record View(String hostKey, long revision, boolean available, String capturedAt,
+                       Map<String, Channel> apiProviders, Map<String, Instance> providers) {}
+    public record Verification(boolean passed, String result, int status, String model,
+                               String upstreamRequestModel, String upstreamModel, long durationMillis) {}
+
+    public static final class Failure extends RuntimeException {
+        public final int status;
+        public final String reason;
+        public Failure(int status, String reason) {
+            super("errorCode=" + reason + " operation=llm.supply");
+            this.status = status;
+            this.reason = reason;
+        }
+    }
+
+    private record Snapshot(long revision, Map<String, ApiProviderConfig> channels,
+                            Map<String, Map<String, Object>> specs, Map<String, ProviderConfig> providers,
+                            String capturedAt) {
+        @Override public String toString() { return "Supply[revision=" + revision + "]"; }
+        boolean enabled(String id) { return Boolean.TRUE.equals(specs.get(id).get("enabled")); }
+    }
+
+    public ManagedBuiltInChatHost(ChatResources resources, String host, String directory) {
+        if (host == null || host.length() > 128 || host.contains("/") || host.isBlank()
+                || host.chars().anyMatch(Character::isISOControl) || directory == null || directory.isBlank())
+            throw new IllegalArgumentException("Expected managed-supply host-key and private directory");
+        this.resources = resources;
+        this.host = host;
+        ManagedSupplyStore opened = null;
+        try {
+            opened = new ManagedSupplyStore(Path.of(directory), host, encode(0, Map.of(), Map.of()));
+            var raw = object(new String(opened.load(), StandardCharsets.UTF_8));
+            fields(raw, "schemaVersion", "hostKey", "revision", "apiProviders", "providers");
+            if (!host.equals(raw.get("hostKey")) || !Long.valueOf(1).equals(raw.get("schemaVersion"))
+                    || !(raw.get("revision") instanceof Long version) || version < 0
+                    || !(raw.get("providers") instanceof Map<?, ?> providers) || !raw.containsKey("apiProviders"))
+                throw invalid("document");
+            var specs = new LinkedHashMap<String, Map<String, Object>>();
+            providers.forEach((k, v) -> {
+                if (!(v instanceof Map<?, ?> spec)) throw invalid("provider");
+                var copy = new LinkedHashMap<String, Object>();
+                spec.forEach((name, value) -> copy.put(text(name), value));
+                specs.put(text(k), Map.copyOf(copy));
+            });
+            saved = snapshot(version, ApiProviderConfig.read(raw), specs);
+            available = true;
+        } catch (Exception failure) {
+            if (opened != null) opened.close();
+            opened = null;
+            warn("open");
+        }
+        store = opened;
+    }
+
+    private static void warn(String operation) {
+        System.getLogger(ManagedBuiltInChatHost.class.getName()).log(System.Logger.Level.WARNING,
+                "Managed supply unavailable during " + operation + ". Check protected storage and registration.");
+    }
+
+    private static Map<String, Channel> channels(Map<String, ApiProviderConfig> channels) {
+        var result = new TreeMap<String, Channel>();
+        channels.forEach((id, c) -> result.put(id, new Channel(c.endpoint.toASCIIString(), c.authentication, c.modelMapping)));
+        return result;
+    }
+
+    private byte[] encode(long version, Map<String, ApiProviderConfig> channels, Map<String, Map<String, Object>> specs) {
+        return new Gson().toJson(Map.of("schemaVersion", 1, "hostKey", host, "revision", version,
+                "apiProviders", channels(channels), "providers", specs)).getBytes(StandardCharsets.UTF_8);
+    }
+
+    private Snapshot snapshot(long version, Map<String, ApiProviderConfig> channels, Map<String, Map<String, Object>> specs) {
+        channels.values().forEach(c -> ManagedOrigin.validate(c.endpoint));
+        var providers = new LinkedHashMap<String, ProviderConfig>();
+        int total = 0;
+        for (var e : specs.entrySet()) {
+            var p = e.getValue();
+            fields(p, "apiProvider", "models", "maxParallel", "apiKey", "usageType", "enabled");
+            if (!p.containsKey("apiProvider") || !(p.get("enabled") instanceof Boolean)) throw invalid("instance");
+            var config = configured(host, e.getKey(), p, channels, total, text(p.get("apiKey")));
+            total += config.count();
+            providers.put(e.getKey(), config);
+        }
+        return new Snapshot(version, Map.copyOf(channels), Map.copyOf(specs), Map.copyOf(providers),
+                Instant.now().toString());
+    }
+
+    @Override public boolean supports(String group, String event) {
+        return resources.workerGroupId().equals(group) && resources.eventCode().equals(event);
+    }
+
+    @Override public Set<String> priorDeclarations() {
+        var names = new HashSet<String>();
+        if (available) saved.providers.keySet().forEach(id -> names.add(name(id)));
+        return names;
+    }
+
+    @Override public void started(Routes adapter) {
+        routes = adapter;
+        if (available) for (var id : saved.providers.keySet()) {
+            if (saved.enabled(id)) try { install(id); }
+            catch (RuntimeException unavailable) { warn("restore"); }
+        }
+    }
+
+    private String name(String id) { return "xa-llm/" + host + "/" + id; }
+
+    private void install(String id) {
+        var http = ManagedOrigin.client();
+        var workers = BuiltInChatHost.workers(resources.workerGroupId(), host, id, saved.providers.get(id), http);
+        try { routes.install(workers, () -> MessagesProvider.close(http)); }
+        catch (RuntimeException failed) { throw new Failure(503, "install_failed"); }
+    }
+
+    private Observation observe(String id) {
+        return routes == null ? Observation.ABSENT : routes.observe(name(id));
+    }
+
+    private void failClosed() {
+        available = false;
+        if (routes != null && saved != null) for (String id : saved.providers.keySet()) {
+            try { routes.withdraw(name(id), false); }
+            catch (RuntimeException unavailable) { warn("withdraw"); }
+        }
+        warn("storage");
+    }
+
+    private void checkStore() {
+        if (!available) throw new Failure(503, "storage_unavailable");
+        try { store.verify(); }
+        catch (Exception error) {
+            failClosed();
+            throw new Failure(503, "storage_unavailable");
+        }
+    }
+
+    private void inspectStore() {
+        if (available && writing.compareAndSet(false, true)) {
+            try { checkStore(); }
+            catch (Failure unavailable) { /* management views expose the disabled state */ }
+            finally { writing.set(false); }
+        }
+    }
+
+    public View view() {
+        inspectStore();
+        if (!available) return new View(host, 0, false, "", Map.of(), Map.of());
+        var current = saved;
+        var instances = new TreeMap<String, Instance>();
+        current.providers.forEach((id, p) -> {
+            var running = observe(id);
+            boolean enabled = current.enabled(id);
+            String state = running.draining() ? "draining" : !enabled ? "disabled"
+                    : running.accepting() == p.count() ? "enabled" : writing.get() ? "enabling" : "failed";
+            var instance = p.upstream().declaration(p.count());
+            instances.put(id, new Instance(instance.apiProvider(), instance.usageType(), instance.models(), p.count(),
+                    true, enabled, running.accepting(), running.active(), state, verifying.contains(id)));
+        });
+        return new View(host, current.revision, true, current.capturedAt, channels(current.channels), instances);
+    }
+
+    public Optional<SupplySummary> effective() {
+        inspectStore();
+        if (!available) return Optional.empty();
+        var current = saved;
+        var providers = new LinkedHashMap<String, SupplySummary.SupplyInstance>();
+        current.providers.forEach((id, p) -> {
+            if (current.enabled(id) && observe(id).accepting() == p.count())
+                providers.put(id, p.upstream().declaration(p.count()));
+        });
+        return providers.isEmpty() ? Optional.empty() :
+                Optional.of(SupplySummary.capture(host, "built-in", current.channels, providers));
+    }
+
+    public enum Operation { CHANNEL, CREATE, CONFIGURE, ENABLE, DISABLE, VERIFY }
+
+    public static Map<String, Object> parse(String json) { return object(json); }
+
+    // A conflicting management request never waits for a disk operation or another Host installation.
+    public Object apply(Operation op, String id, Map<String, Object> input) {
+        if (!writing.compareAndSet(false, true)) throw new Failure(409, "management_busy");
+        String model;
+        ProviderConfig verifyingProvider;
+        try {
+            checkStore();
+            if (routes == null) throw new Failure(503, "host_unavailable");
+            if (!(input.get("revision") instanceof Long revision)) throw invalid("revision");
+            if (revision != saved.revision) throw new Failure(409, "revision_conflict");
+            if (op == Operation.CHANNEL || op == Operation.CREATE) id = text(input.get("id"));
+            if (!ApiProviderConfig.validId(id)) throw invalid("id");
+            if (op == Operation.CHANNEL) {
+                fields(input, "revision", "id", "endpoint", "authentication", "modelMapping");
+                if (saved.channels.containsKey(id)) throw new Failure(409, "duplicate");
+                var raw = new LinkedHashMap<>(input);
+                raw.remove("revision");
+                raw.remove("id");
+                var channel = ApiProviderConfig.read(Map.of("apiProviders", Map.of(id, raw))).get(id);
+                ManagedOrigin.validate(channel.endpoint);
+                try { ManagedOrigin.resolve(Dns.SYSTEM, channel.endpoint.getHost()); }
+                catch (UnknownHostException denied) { throw new Failure(400, "address"); }
+                var channels = new LinkedHashMap<>(saved.channels);
+                channels.put(id, channel);
+                save(snapshot(revision + 1, channels, saved.specs), null);
+                return view();
+            }
+            var prior = saved.specs.get(id);
+            if (op == Operation.CREATE && prior != null) throw new Failure(409, "duplicate");
+            if (op != Operation.CREATE && prior == null) throw new Failure(404, "unknown_instance");
+            var route = observe(id);
+            if (route.draining() && op != Operation.DISABLE || verifying.contains(id)) throw new Failure(409, "busy");
+            if (op != Operation.VERIFY) {
+                change(op, id, input, prior, route);
+                return view();
+            }
+            fields(input, "revision", "model");
+            model = text(input.get("model"));
+            verifyingProvider = saved.providers.get(id);
+            if (saved.enabled(id) || !verifyingProvider.upstream().models().contains(model))
+                throw new Failure(409, "not_verifiable");
+            verifying.add(id);
+        } finally { writing.set(false); }
+        try { return verify(verifyingProvider, model, ManagedOrigin.client()); }
+        finally { verifying.remove(id); }
+    }
+
+    private void change(Operation op, String id, Map<String, Object> input, Map<String, Object> prior, Observation route) {
+        var p = new LinkedHashMap<String, Object>();
+        switch (op) {
+            case CREATE, CONFIGURE -> {
+                if (op == Operation.CREATE) {
+                    fields(input, "revision", "id", "models", "usageType", "apiProvider", "apiKey", "maxParallel");
+                    p.put("enabled", false);
+                } else {
+                    fields(input, "revision", "models", "usageType", "apiKey", "maxParallel");
+                    p.putAll(prior);
+                }
+                p.putAll(input);
+                p.remove("revision");
+                p.remove("id");
+                if ("".equals(p.get("usageType"))) p.remove("usageType");
+                if (p.containsValue(null)) throw invalid("instance");
+            }
+            case ENABLE, DISABLE -> {
+                fields(input, "revision");
+                if (saved.enabled(id) == (op == Operation.ENABLE)) {
+                    if (op == Operation.ENABLE && route.accepting() == 0) install(id);
+                    return;
+                }
+                p.putAll(prior);
+                p.put("enabled", op == Operation.ENABLE);
+            }
+            default -> throw invalid("action");
+        }
+        var specs = new LinkedHashMap<>(saved.specs);
+        specs.put(id, Map.copyOf(p));
+        var next = snapshot(saved.revision + 1, saved.channels, specs);
+        boolean live = route.accepting() > 0;
+        if (live && !routes.withdraw(name(id), op != Operation.DISABLE)) throw new Failure(409, "busy");
+        save(next, live ? id : null);
+        if (next.enabled(id)) install(id);
+    }
+
+    private void save(Snapshot next, String restore) {
+        try {
+            store.write(encode(next.revision, next.channels, next.specs));
+            saved = next;
+        } catch (Exception error) {
+            checkStore();
+            if (restore != null && !observe(restore).draining()) install(restore);
+            throw new Failure(503, "save_failed");
+        }
+    }
+
+    static Verification verify(ProviderConfig p, String model, okhttp3.OkHttpClient client) {
+        long start = System.nanoTime();
+        String upstream = null, reported = null, result = "invalid_response";
+        int status = 0;
+        try {
+            String body = new Gson().toJson(Map.of("model", model, "messages",
+                    List.of(Map.of("role", "user", "content", "Reply OK")), "max_tokens", 8));
+            var request = p.upstream().request(Map.of("messagesBody", body, "headers",
+                    Map.of("anthropic-version", "2023-06-01")), "");
+            upstream = request.tag(String.class);
+            var call = client.newCall(request);
+            call.timeout().timeout(15, TimeUnit.SECONDS);
+            try (var response = call.execute()) {
+                status = response.code();
+                if (status == 200) {
+                    var source = response.body().source();
+                    if (!source.request(65537)) {
+                        var message = object(response.body().string());
+                        if ("message".equals(message.get("type")) && message.get("content") instanceof List<?>
+                                && message.get("stop_reason") instanceof String stop && !stop.isBlank()
+                                && response.header("content-type", "").split(";")[0].trim().equalsIgnoreCase("application/json")) {
+                            result = "verified";
+                            if (message.get("model") instanceof String value && MessagesModelToken.validName(value)
+                                    && !value.equals(request.header("x-api-key"))
+                                    && !("Bearer " + value).equals(request.header("Authorization")))
+                                reported = value;
+                        }
+                    }
+                } else result = switch (status) {
+                    case 401, 403 -> "authentication";
+                    case 404 -> "not_found";
+                    case 429 -> "rate_limit";
+                    default -> status >= 500 ? "upstream" : "rejected";
+                };
+            }
+        } catch (UnknownHostException error) { result = "address"; }
+        catch (java.io.InterruptedIOException timeout) { result = "timeout"; }
+        catch (IOException error) { result = "network"; }
+        catch (RuntimeException malformed) { result = "invalid_response"; }
+        finally { MessagesProvider.close(client); }
+        return new Verification(result.equals("verified"), result, status, model, upstream, reported,
+                TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start));
+    }
+
+    @Override public void close() {
+        available = false;
+        if (store != null) store.close();
+    }
+}

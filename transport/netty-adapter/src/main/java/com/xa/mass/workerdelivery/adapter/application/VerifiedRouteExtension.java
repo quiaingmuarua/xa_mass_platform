@@ -29,6 +29,9 @@ public interface VerifiedRouteExtension {
         /** From the same Server verification of this route. */
         public abstract String verifiedGroupId();
         public abstract boolean current();
+
+        /** Local configuration replacements can exclude earlier Server sessions before input transfer. */
+        public long admissionStartNanos() { return 0L; }
         protected abstract boolean write(DeliveryCommand command);
         public abstract void close();
 

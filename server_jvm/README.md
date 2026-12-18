@@ -344,7 +344,7 @@ and [local-only example](src/test/java/com/xa/mass/server/integration/BuiltInLoc
   thread. The Adapter cannot select another Worker, retry business work, or
   release a Worker. Report loss leaves recovery to the existing lease.
 - A removed ordinal can still receive a TASK if shutdown evidence was lost.
-  A missing fixed route cannot reconnect during this run. The reader keeps
+  A missing route never receives a replay on later installation. The reader keeps
   only the Worker ID, opaque forward and deadline until actual expiry, then
   offers the [two delivery reports](../transport/EVENTS.md) in independent
   TASK and KERNEL batches. The existing Serviceability policy can move a
@@ -362,9 +362,24 @@ and [local-only example](src/test/java/com/xa/mass/server/integration/BuiltInLoc
   An unclean shutdown blocks same-JVM reuse of the affected identities until
   the old executor terminates. Uncooperative code may require process restart.
   Handlers share Runtime memory and failure exposure. Use remote Workers for
-  isolation. Changing the roster online, migrating an existing Binding and
-  automatically retiring identities on declaration removal are outside this contract.
-- With no declaration the built-in reader and executors are absent. Existing Runtime profiles keep
+  isolation. Existing Bindings and registered identities survive removal.
+- An optional [BuiltInWorkerHost](src/main/java/com/xa/mass/server/delivery/adapter/builtin/BuiltInWorkerHost.java)
+  can install and withdraw named streaming declarations for the configured
+  Group and Event. Installation shares the batch path above. The first install
+  starts the reader. Prior declarations also start it to observe late delivery.
+  A failed installation closes partial routes and releases their local resources.
+  A successful idle-only withdrawal checks local occupancy and stops intake
+  under the same per-installation lock. A busy conflict leaves admission open.
+  Explicit withdrawal stops new TASK intake and reports unavailable routes.
+  Existing DATA, abort and terminal paths remain bound through the last
+  executor callback. Release follows drain, including the terminal send after
+  WorkerStreams clears its active slot. Handler code and I/O stay outside
+  the admission lock. No automatic PAUSE, resume, new claim or replacement selection.
+  Reinstalling a known declaration sets a local monotonic lower bound on
+  stream admission. Server rejects earlier Sessions before transferring private
+  input, including Sessions created during withdrawal. New declarations,
+  static routes and remote connections keep normal binding semantics.
+- With neither a declaration nor a Host the built-in reader and executors are absent. Existing Runtime profiles keep
   their remote supply. No additional Worker SDK process or plugin loader is required.
 
 ### Local streaming RPC

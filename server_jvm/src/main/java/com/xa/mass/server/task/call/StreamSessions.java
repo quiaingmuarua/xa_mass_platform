@@ -88,12 +88,14 @@ final class StreamSessions implements StreamIngress, AutoCloseable {
     public Binding bind(String streamId, String workerId, String forward,
             long executeBeforeMillis, Control control) {
         // Decode once outside the shared lock. No lease is inspected or reconstructed here.
+        long earliest = control.admissionStartNanos();
         var context = contexts.decodeForRouting(forward).orElse(null);
         lock.lock();
         try {
             Session session = tokens.get(streamId);
             long remainingMillis = executeBeforeMillis - System.currentTimeMillis();
             if (session == null || session.control != null || remainingMillis <= 0 || session.expired()
+                    || earliest != 0 && session.started - earliest < 0
                     || context == null || !context.taskId().equals(session.taskId)
                     || !context.messageId().equals(session.messageId) || !context.workerId().equals(workerId)
                     || !context.workerGroupId().equals(definition.group()) || !definition.event().equals(context.messageEventName())) {

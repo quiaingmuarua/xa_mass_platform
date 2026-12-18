@@ -54,7 +54,11 @@ with a single private definition for `chat-workers`. Set the optional startup pa
 `xa.mass.scenarios.llm.built-in-host-file` to install [built-in Providers](../xa-llm/deployment/README.md#built-in-host)
 with the same private definition. Only the enabled application reads this file.
 A Spring BeanRegistrar supplies one [Worker declaration](../server_jvm/README.md#built-in-adapter)
-per Provider. Invalid local credentials or undeclared models fail startup.
+per Provider. Invalid file credentials fail startup. Supply may precede catalog publication.
+Alternatively enable [managed supply](../xa-llm/deployment/README.md#managed-supply)
+with `xa.mass.scenarios.llm.managed-supply.enabled`, `host-key` and `directory`.
+The two modes are mutually exclusive. A managed Host can start empty. Failed
+storage checks disable managed operations and admission independently of other applications.
 No shipped profile enables built-in supply by default. The independent Short SSE proof imports the same
 Server configuration in its own process. Base Boot does not install either
 definition or scan for optional applications.

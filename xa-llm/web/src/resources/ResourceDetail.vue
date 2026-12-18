@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { capacity, origin } from "../supply/summary";
-import { computed } from "vue";
+import { demoKey } from "../preview/key";
+import { states, type Management, type EditSupply } from "../supply/managed";
+import { computed, inject } from "vue";
 import { useRouter } from "vue-router";
 import { ElDrawer } from "element-plus";
 import { ArrowRight, Plus } from "@element-plus/icons-vue";
@@ -21,9 +23,16 @@ const props = defineProps<{
   inventory: Inventory;
   data: Observation;
   manager: boolean;
+  managed?: Management;
   configure: boolean;
 }>();
-defineEmits<{ edit: [Edit]; configure: [string, string?]; forget: [string] }>();
+const demo = inject(demoKey, null);
+defineEmits<{
+  manage: [EditSupply];
+  edit: [Edit];
+  configure: [string, string?];
+  forget: [string];
+}>();
 const router = useRouter();
 const link = computed(() => {
   const item = props.selected;
@@ -35,6 +44,18 @@ const link = computed(() => {
   return new URL(router.resolve(target).href, location.origin).href;
 });
 const p = computed(() => ("workers" in props.selected ? props.selected : undefined));
+const local = computed(() =>
+  props.managed?.available &&
+  "host" in props.selected &&
+  props.selected.host === props.managed.hostKey
+    ? props.managed
+    : undefined
+);
+const live = computed(() =>
+  p.value && local.value && Object.hasOwn(local.value.providers, p.value.id)
+    ? local.value.providers[p.value.id]
+    : undefined
+);
 const instance = computed(() =>
   p.value ? props.inventory.declarations.get(p.value.key) : undefined
 );
@@ -91,7 +112,97 @@ const supported = computed(() => p.value?.models ?? group.value?.models);
         <h2>{{ selected.id }}</h2>
         <CopyValue label="资源链接" :value="link" />
       </div>
-      <div v-if="configure && group" class="detail-actions">
+      <section v-if="local && live && p" class="management">
+        <h3>在线管理 · {{ states[live.state] }}</h3>
+        <dl class="detail-facts">
+          <dt>上游地址</dt>
+          <dd>
+            <code>{{ local.apiProviders[live.apiProvider].endpoint }}</code>
+          </dd>
+          <dt>执行路由 / 在途</dt>
+          <dd>{{ live.installedWorkers }} / {{ live.activeExecutions }}</dd>
+          <dt>模型映射</dt>
+          <dd>
+            <div v-for="m in live.models" :key="m">
+              {{ m }} → {{ local.apiProviders[live.apiProvider].modelMapping[m] }}
+            </div>
+          </dd>
+        </dl>
+        <p v-if="live.state === 'failed'" class="llm-warning">
+          已保存，安装失败。请核对 Worker 绑定及存储后重试或停用。
+        </p>
+        <p v-if="live.state === 'draining'">
+          已停止接收，待在途执行和终态提交退出后可维护。
+        </p>
+        <div
+          v-if="
+            !live.verifying && live.state !== 'draining' && live.state !== 'enabling'
+          "
+          class="detail-actions"
+        >
+          <button
+            v-if="!live.enabled"
+            class="llm-button"
+            @click="$emit('manage', { action: 'verify', id: p.id })"
+          >
+            验证上游
+          </button>
+          <button
+            v-if="!live.enabled || live.state === 'failed'"
+            class="solid-action"
+            @click="$emit('manage', { action: 'enable', id: p.id })"
+          >
+            {{ live.enabled ? "重试安装" : "启用实例" }}
+          </button>
+          <button
+            v-if="live.state !== 'failed'"
+            class="llm-button"
+            @click="$emit('manage', { action: 'configure', id: p.id })"
+          >
+            编辑配置
+          </button>
+          <button
+            v-if="live.state !== 'failed'"
+            class="llm-button"
+            @click="$emit('manage', { action: 'configure', id: p.id, replace: true })"
+          >
+            替换 Key
+          </button>
+          <button
+            v-if="live.enabled"
+            class="llm-button"
+            @click="$emit('manage', { action: 'disable', id: p.id })"
+          >
+            停用实例
+          </button>
+        </div>
+        <button
+          v-if="demo && (live.enabled || live.state === 'draining')"
+          class="llm-text"
+          @click="demo.simulate(p.id)"
+        >
+          {{ live.activeExecutions ? "模拟执行完成" : "模拟繁忙" }}
+        </button>
+      </section>
+      <div v-if="local && group" class="detail-actions">
+        <button
+          v-if="tab === 'hosts'"
+          class="llm-button"
+          @click="$emit('manage', { action: 'channel' })"
+        >
+          新增 API 渠道
+        </button>
+        <template v-if="tab === 'channels' && group.declaration"
+          ><code>{{ local.apiProviders[group.id].endpoint }}</code
+          ><button
+            class="solid-action"
+            @click="$emit('manage', { action: 'create', channel: group.id })"
+          >
+            接入 Provider
+          </button></template
+        >
+      </div>
+      <div v-if="configure && group && !local" class="detail-actions">
         <button
           v-if="tab === 'hosts' || group.declaration"
           class="solid-action"
@@ -131,7 +242,7 @@ const supported = computed(() => p.value?.models ?? group.value?.models);
         </p>
       </template>
       <p v-if="configure && p && !instance">当前没有对应声明</p>
-      <div v-if="manager && !snapshot?.importedAt" class="detail-actions">
+      <div v-if="manager && !snapshot?.importedAt && !local" class="detail-actions">
         <button
           v-if="p"
           class="llm-button"

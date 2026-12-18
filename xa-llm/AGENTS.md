@@ -45,9 +45,11 @@
 
 Host 配置声明说明部署者提供哪些资源，Worker 与调度观察说明平台看到了什么，调用回执说明某次执行发生了什么。三类证据按原有身份关联。渠道支持的模型只有被实例选中才有声明容量，多个模型共享同一个实例预算。
 
-[供给配置工具](deployment/README.md#supply-configuration)只在当前管理员页面内生成部署输入和核对脱敏声明。凭据留在目标主机。部署者负责文件交付、校验、停机生效及恢复。低频运营允许人工步骤，引入在线同步或自动控制前先说明实际运营成本和现有方式的缺口。
+[文件配置工具](deployment/README.md#supply-configuration)只在当前管理员页面内生成部署输入和核对脱敏声明。该模式的凭据留在目标主机，部署者负责文件交付、校验、停机生效及恢复。独立 Host 仍由部署者管理。
 
-[内置 Host](README.md#built-in-host) 与独立 Host 共享 Provider 校验、能力字段和模型执行代码。内置 Provider 共用线程安全的 Handler 和 HTTP Client，每份容量保持独立 Worker 身份。Adapter 运行中配置固定。只有停止接收新 Command 且活跃执行清空后，才允许替换配置并重新启动。注册身份可以长期保留，实际供给以当前装配、调度资格和执行证据分别核对。不要通过自动暂停、恢复、删除身份或另设并发限制来同步配置。
+[受管供给](deployment/README.md#managed-supply)限一个显式开启的 Runtime 内置 Host，与启动文件互斥。只有同时具备平台管理员、chat 项目、`chat.use` 和 `runtime.view` 的调用者可管理。只在专用管理视图显示固定目标。密钥只写，加密保存，禁止进入观察结果、日志、Worker 属性和浏览器持久化。一次指定实例的验证需要主动确认，可能计费，独立于正常推理和调度。工作台演示继续只用模拟凭据。
+
+[内置 Host](README.md#built-in-host) 与独立 Host 共享 Provider 校验、能力字段和模型执行代码。内置 Provider 共用线程安全的 Handler 和 HTTP Client，每份容量保持独立 Worker 身份。每次安装的执行配置固定。受管实例必须先停接并排空到终态发送退出，才允许替换配置。空闲修改复用同一路径，繁忙时保持原服务。注册身份可以长期保留，实际供给以当前装配、调度资格和执行证据分别核对。不要通过自动暂停、恢复、删除身份或另设并发限制来同步配置。
 
 [独立子站](README.md#console-workspace)拥有登录、路由、导航、Playground 生命周期和成员开通流程，与 Console 共用构建、主题及当前标签页的访问密钥。成员登录只读取本人身份和授权模型。跨应用离开前提示清空对话、草稿及停止接收。Playground 仅使用 `playgroundModels`。全局[用量](README.md#usage)要求平台管理员，资源观测与 Provider 身份另需 `runtime.view`。按 Worker ID 去重并注明采样范围，不从样本推算空闲容量或上游健康。浏览、复制和观测不创建推理 Task。
 

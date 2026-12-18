@@ -402,6 +402,100 @@ class BuiltInWorkerDeliveryAdapterTest {
         assertThat(reports).isEmpty();
     }
 
+    @Test void managedWithdrawalCoversAdmissionHandlerAndTerminalHandoff() throws Exception {
+        var inside = new CountDownLatch(1);
+        var admit = new CountDownLatch(1);
+        var terminal = new CountDownLatch(1);
+        var send = new CountDownLatch(1);
+        var retired = new CountDownLatch(1);
+        var seen = new AtomicReference<VerifiedRouteExtension.Route>();
+        var stream = WorkerStreamDefinition.extension("text", value -> value, (value, execution) -> {
+            entered.countDown();
+            release.await(8, TimeUnit.SECONDS);
+        });
+        var definition = new TaskRpcStreamService.Definition(EVENT, GROUP, true, 12, Duration.ofSeconds(5), null);
+        var host = mock(BuiltInWorkerHost.class);
+        when(host.supports(GROUP, EVENT)).thenReturn(true);
+        var extension = mock(VerifiedRouteExtension.class);
+        when(extension.deliver(any(), any())).thenAnswer(call -> {
+            VerifiedRouteExtension.Route route = call.getArgument(0);
+            seen.set(route);
+            inside.countDown();
+            admit.await(8, TimeUnit.SECONDS);
+            return route.send(call.getArgument(1)) ? Dispatch.SENT : Dispatch.REJECTED;
+        });
+        when(extension.receive(any(), any())).thenAnswer(call -> {
+            terminal.countDown();
+            send.await(8, TimeUnit.SECONDS);
+            return true;
+        });
+        try (var adapter = new BuiltInWorkerDeliveryAdapter(List.of(), identities, catalog, delivery,
+                definition, extension, host)) {
+            adapter.start();
+            verify(host).started(adapter);
+            verifyNoInteractions(identities);
+            var workers = BuiltInWorkers.streaming("dynamic", GROUP, 200, i -> Map.of(), stream);
+            adapter.install(workers, retired::countDown);
+            assertThat(adapter.observe("dynamic").accepting()).isEqualTo(200);
+            assertThatThrownBy(() -> adapter.install(workers, () -> {})).isInstanceOf(IllegalStateException.class);
+            commands.add(Map.of("w1", command("{\"streamId\":\"first\"}")));
+            assertThat(inside.await(5, TimeUnit.SECONDS)).isTrue();
+            assertThat(adapter.withdraw("dynamic", true)).isFalse();
+            admit.countDown();
+            assertThat(entered.await(5, TimeUnit.SECONDS)).isTrue();
+            assertThat(adapter.withdraw("dynamic", true)).isFalse();
+            assertThat(offline).hasValue(0);
+            release.countDown();
+            assertThat(terminal.await(5, TimeUnit.SECONDS)).isTrue();
+            assertThat(adapter.withdraw("dynamic", true)).isFalse();
+            assertThat(adapter.withdraw("dynamic", false)).isTrue();
+            assertThat(adapter.observe("dynamic")).isEqualTo(new BuiltInWorkerHost.Observation(0, 1, true));
+            assertThat(seen.get().current()).isTrue();
+            assertThat(seen.get().admissionStartNanos()).isZero();
+            assertThat(retired.getCount()).isOne();
+            assertThat(offline).hasValue(200);
+            send.countDown();
+            assertThat(retired.await(5, TimeUnit.SECONDS)).isTrue();
+            assertThat(seen.get().current()).isFalse();
+            long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
+            while (adapter.observe("dynamic").draining() && System.nanoTime() < until) Thread.onSpinWait();
+            var old = seen.get();
+            adapter.install(workers, () -> {});
+            commands.add(Map.of("w1", command("{\"streamId\":\"second\"}")));
+            verify(extension, timeout(5000).times(2)).deliver(any(), any());
+            assertThat(seen.get()).isNotSameAs(old);
+            assertThat(seen.get().admissionStartNanos()).isNotZero();
+        } finally {
+            admit.countDown();
+            release.countDown();
+            send.countDown();
+        }
+    }
+
+    @Test void failedManagedBatchCanReinstallWithoutRetainingRoutes() {
+        var stream = WorkerStreamDefinition.extension("text", value -> value, (value, execution) -> {});
+        var definition = new TaskRpcStreamService.Definition(EVENT, GROUP, true, 12, Duration.ofSeconds(5), null);
+        var host = mock(BuiltInWorkerHost.class);
+        when(host.supports(GROUP, EVENT)).thenReturn(true);
+        var released = new AtomicInteger();
+        try (var adapter = new BuiltInWorkerDeliveryAdapter(List.of(), identities, catalog, delivery,
+                definition, mock(VerifiedRouteExtension.class), host)) {
+            adapter.start();
+            var broken = BuiltInWorkers.streaming("dynamic", GROUP, 200, i -> {
+                if (i == 105) throw new IllegalArgumentException();
+                return Map.of();
+            }, stream);
+            assertThatThrownBy(() -> adapter.install(broken, released::incrementAndGet))
+                    .isInstanceOf(IllegalArgumentException.class);
+            assertThat(released).hasValue(1);
+            assertThat(ready).hasValue(0);
+            assertThat(adapter.observe("dynamic")).isEqualTo(BuiltInWorkerHost.Observation.ABSENT);
+            adapter.install(BuiltInWorkers.streaming("dynamic", GROUP, 200, i -> Map.of(), stream), released::incrementAndGet);
+            assertThat(adapter.withdraw("dynamic", true)).isTrue();
+            assertThat(released).hasValue(2);
+        }
+    }
+
     @Test void invalidDeclarationsAndForeignBindingsNeverAdvertiseReadiness() {
         assertThatThrownBy(() -> workers(0)).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> adapter(workers(1), workers(1))).isInstanceOf(IllegalArgumentException.class);

@@ -154,7 +154,10 @@ physical-Server policy, not Worker execution threads or per-Worker resources.
 
 [Server streaming RPC](../../server_jvm/README.md#local-streaming-rpc)
 installs a local `VerifiedRouteExtension` on the WebSocket Adapter. Each verified
-physical connection has its own route handle. The existing Server verification
+physical connection has its own route handle. Its admission time bound defaults
+to zero. A reinstalled [local route](../../server_jvm/README.md#built-in-adapter)
+can supply a process-local monotonic bound for Server's Session check. This
+value never travels on the wire. The existing Server verification
 supplies the Group from the registered Worker descriptor for that connection.
 The handle checks current ownership before writing a Command, and disconnect
 notifies the extension for that connection. The extension may consume a report

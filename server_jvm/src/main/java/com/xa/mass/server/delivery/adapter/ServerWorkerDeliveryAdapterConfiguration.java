@@ -2,6 +2,7 @@ package com.xa.mass.server.delivery.adapter;
 
 import com.xa.mass.server.delivery.adapter.builtin.BuiltInWorkerDeliveryAdapter;
 import com.xa.mass.server.delivery.adapter.builtin.BuiltInWorkers;
+import com.xa.mass.server.delivery.adapter.builtin.BuiltInWorkerHost;
 import com.xa.mass.server.delivery.application.WorkerDeliveryService;
 import com.xa.mass.server.task.call.TaskRpcStreamService;
 import com.xa.mass.server.worker.endpoint.WorkerEndpointDirectory;
@@ -48,6 +49,7 @@ public class ServerWorkerDeliveryAdapterConfiguration {
             WorkerRouteVerificationBatcher routeVerifier,
             ObjectProvider<VerifiedRouteExtension> routeExtension,
             ObjectProvider<BuiltInWorkers> workers,
+            ObjectProvider<BuiltInWorkerHost> hosts,
             ObjectProvider<TaskRpcStreamService.Definition> streaming,
             WorkerIdentityService identities, WorkerResourceCatalog catalog,
             ObjectProvider<WorkerDeliveryService> delivery
@@ -66,9 +68,10 @@ public class ServerWorkerDeliveryAdapterConfiguration {
             manager.register(factory.create(adapterId, config));
         });
         var local = workers.orderedStream().toList();
-        if (!local.isEmpty()) {
+        var host = hosts.getIfAvailable();
+        if (!local.isEmpty() || host != null) {
             manager.register(new BuiltInWorkerDeliveryAdapter(local, identities, catalog, delivery.getObject(),
-                    streaming.getIfAvailable(), extension));
+                    streaming.getIfAvailable(), extension, host));
         }
         return manager;
     }

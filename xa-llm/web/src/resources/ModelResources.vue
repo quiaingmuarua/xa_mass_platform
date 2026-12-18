@@ -2,10 +2,33 @@
 import { computed, ref, watch } from "vue";
 import { Box, ArrowRight, Monitor, Search } from "@element-plus/icons-vue";
 import { usageTypeLabel, type Observation } from "../shared/observations";
+import { states, type Management } from "../supply/managed";
 import type { Inventory } from "./inventory";
 import { resourceLink } from "../pages";
 
-const props = defineProps<{ data: Observation; inventory: Inventory }>();
+const props = defineProps<{
+  data: Observation;
+  inventory: Inventory;
+  managed?: Management;
+}>();
+function online(host: string, id: string) {
+  const m = props.managed;
+  return m && m.hostKey === host && Object.hasOwn(m.providers, id)
+    ? m.providers[id]
+    : undefined;
+}
+function managementLabel(host: string, id: string) {
+  const v = online(host, id);
+  return v
+    ? states[v.state] +
+        " · " +
+        v.maxParallel +
+        " / " +
+        v.installedWorkers +
+        " / " +
+        v.activeExecutions
+    : "—";
+}
 const usage = ref("");
 const supply = computed(() =>
   props.data.sample || props.inventory.declarations.size > 0
@@ -136,6 +159,7 @@ watch(supply, (next) => {
           <th>Provider 实例 / Host</th>
           <th>API 渠道</th>
           <th>支持模型</th>
+          <th v-if="managed">状态 · 预算 / 路由 / 在途</th>
           <th>采样通道</th>
           <th>已连接</th>
           <th>恢复中</th>
@@ -162,6 +186,7 @@ watch(supply, (next) => {
             >
             <span class="host-key">{{ p.host }}</span>
             <small v-if="!p.channels">仅有声明 · 未观测</small>
+            <small v-if="managed && !online(p.host, p.id)">外部管理或历史身份</small>
             <small
               v-else-if="p.workers.some((w) => inventory.differences.has(w.workerId))"
               class="llm-badge warning"
@@ -193,6 +218,9 @@ watch(supply, (next) => {
             <small v-if="p.inconsistent" class="llm-badge warning"
               >模型声明不一致</small
             >
+          </td>
+          <td v-if="managed" data-label="状态 · 预算 / 路由 / 在途">
+            {{ managementLabel(p.host, p.id) }}
           </td>
           <td class="stat" data-label="登记">{{ p.channels }}</td>
           <td class="capacity" data-label="连接">

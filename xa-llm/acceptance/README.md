@@ -43,6 +43,25 @@ See the [local SDK and browser observations](observations/2026-12-17-members/sum
 
 ## Built-in supply
 
+For a separate managed supply check, start the standard ZIP with an empty
+private directory and an isolated Redis scope. Use an isolated network with
+no external routes, controlled DNS and a trusted test HTTPS origin on 443.
+Keep production destination checks enabled. Use synthetic credentials only.
+Check administrator access, observer refusal and denial on the Worker origin.
+Create an immutable channel and a disabled instance through the production
+workspace. Verify a single direct check with zero Task or Usage entries,
+then enable and follow a Playground Message ID into real Usage.
+
+Keep one request active while adding a second key. Hold six concurrent
+streams across four and two slots and compare credentials at the origin.
+Check stable identities across an idle 4 → 2 → 4 change. Verify a busy
+edit leaves the revision and service unchanged. Explicitly stop, drain,
+rotate the key and change the model subset. On restart check enabled and
+stopped intents, including zero automatic supplier calls. Remove the test
+master key and verify fail-closed behavior while a remote Host and other
+applications remain available. Check for synthetic secret markers and
+clean the isolated scope. These local checks supplement the file-based CI lane.
+
 The channel check also verifies the administrator's startup declaration,
 restricted access and isolation of origin credentials and addresses. For a
 browser deployment check, use a private standard Runtime with no initial supply.

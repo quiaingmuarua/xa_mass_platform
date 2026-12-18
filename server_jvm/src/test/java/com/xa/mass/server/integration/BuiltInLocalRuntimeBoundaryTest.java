@@ -12,6 +12,7 @@ import com.xa.mass.kernel.worker.WorkerResourceCatalog;
 import com.xa.mass.server.api.v1.contract.task.TaskItemRequest;
 import com.xa.mass.server.api.v1.contract.task.TaskRpcPrepareRequest;
 import com.xa.mass.server.delivery.adapter.builtin.BuiltInWorkers;
+import com.xa.mass.server.delivery.adapter.builtin.BuiltInWorkerHost;
 import com.xa.mass.server.project.ProjectDefinition;
 import com.xa.mass.server.task.access.TaskCaller;
 import com.xa.mass.server.task.call.TaskRpcPreparationService;
@@ -56,18 +57,37 @@ class BuiltInLocalRuntimeBoundaryTest {
             return new TaskRpcStreamService.Definition(EVENT, GROUP, false, 8, Duration.ofSeconds(8), null);
         }
 
-        @Bean BuiltInWorkers localWorkers() {
+        @Bean @org.springframework.context.annotation.Profile("!managed") BuiltInWorkers localWorkers() {
             return BuiltInWorkers.streaming("text", GROUP, 200, n -> Map.of("ordinal", Integer.toString(n)),
                     WorkerStreamDefinition.extension("chunks", WorkerEventParameterResolvers.jsonMap(),
                             (input, execution) -> execution.emit((String) input.get("text"))));
         }
     }
 
+    @TestConfiguration(proxyBeanMethods = false)
+    static class Managed implements BuiltInWorkerHost {
+        private Routes routes;
+        @Override public void started(Routes adapter) { routes = adapter; }
+        @Override public boolean supports(String group, String event) { return GROUP.equals(group) && EVENT.equals(event); }
+    }
+
+    @Test void zeroCapacityCanInstallWithdrawAndReinstallPausedIdentitiesWithoutNetwork() throws Exception {
+        var scope = RedisTestScope.create("local_managed");
+        try {
+            var first = run(scope, null, true);
+            assertThat(run(scope, first.get("1"), true)).isEqualTo(first);
+        } finally {
+            var client = RedisClient.create(REDIS_URL);
+            try (var connection = client.connect()) { scope.cleanup(connection.sync()); }
+            finally { client.shutdown(); }
+        }
+    }
+
     @Test void localStreamingRestoresAllOrdinalsAndKeepsPausedWorkersPaused() throws Exception {
         var scope = RedisTestScope.create("local_stream");
         try {
-            var first = run(scope, null);
-            assertThat(run(scope, first.get("1"))).isEqualTo(first);
+            var first = run(scope, null, false);
+            assertThat(run(scope, first.get("1"), false)).isEqualTo(first);
         } finally {
             var client = RedisClient.create(REDIS_URL);
             try (var connection = client.connect()) {
@@ -78,12 +98,25 @@ class BuiltInLocalRuntimeBoundaryTest {
         }
     }
 
-    private Map<String,String> run(RedisTestScope scope, String paused) throws Exception {
-        try (var ctx = new SpringApplicationBuilder(ServerTestConfiguration.class, Application.class).profiles("test").run(
+    private Map<String,String> run(RedisTestScope scope, String paused, boolean managed) throws Exception {
+        var app = new SpringApplicationBuilder(ServerTestConfiguration.class, Application.class).profiles("test");
+        if (managed) app.sources(Managed.class).profiles("managed");
+        try (var ctx = app.run(
                 "--server.port=0", "--xa.mass.redis.url=" + REDIS_URL, "--xa.mass.redis.scope=" + scope.scope(),
                 "--xa.mass.kernel-pacer.enabled=true", "--xa.mass.worker-matching.groups[" + GROUP + "].pools[0]=any",
                 "--xa.mass.worker-matching.groups[" + GROUP + "].functions[0]=worker.any",
                 "--xa.mass.worker-assembly.group-config-json=" + Jsons.toJson(Map.of(GROUP, Map.of("eventCodes", List.of(EVENT)))))) {
+            if (managed) {
+                var routes = ctx.getBean(Managed.class).routes;
+                assertThat(routes.observe("text")).isEqualTo(BuiltInWorkerHost.Observation.ABSENT);
+                if (paused == null) assertThat(ctx.getBean(WorkerResourceCatalog.class)
+                        .sampleWorkerDescriptors(GROUP, 201)).isEmpty();
+                var declaration = new Application().localWorkers();
+                routes.install(declaration, () -> {});
+                assertThat(routes.observe("text").accepting()).isEqualTo(200);
+                assertThat(routes.withdraw("text", true)).isTrue();
+                routes.install(declaration, () -> {});
+            }
             var workers = ctx.getBean(WorkerResourceCatalog.class).sampleWorkerDescriptors(GROUP, 201);
             assertThat(workers).hasSize(200);
             assertThat(workers.values()).allSatisfy(w -> assertThat(w.endpointManagerId()).isEqualTo(BUILT_IN));
