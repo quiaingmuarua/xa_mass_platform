@@ -85,13 +85,14 @@ class VerifyUpgradeTest(unittest.TestCase):
     def test_two_sites_and_private_llm_reads(self):
         console = '<title>XA Mass · Worker Runtime</title><script src="/static/js/main-a.js"></script>'
         llm = '<title>XA LLM</title><script type="module" src="/static/js/llm-b.js"></script>'
+        configuration = "/llm/configuration?include=supply"
         replies = {"/me": {"userId": "private-user"}, "/llm/catalog": {"enabled": True, "models": []},
                    "/llm/v1/models": {"data": []}, "/llm/usage": {"enabled": True, "scope": "me"}}
         def get(url, *, headers=None, response_headers=None):
             if url.startswith("/api/v1"):
                 if not headers:
                     return 401, ""
-                if fault != "cache":
+                if fault != "cache" and not (fault == "supply-cache" and url.endswith(configuration)):
                     response_headers["cache-control"] = "no-store"
                 if url.endswith("usage") and fault == "usage":
                     return 404, ""
@@ -102,12 +103,31 @@ class VerifyUpgradeTest(unittest.TestCase):
                 return 404, ""
             return 200, console if url == "/" or fault == "shared" else llm
 
-        for fault in ("shared", "/llm/usage", "asset", "usage", "cache", None):
+        for fault in ("shared", "/llm/usage", "/llm/providers?tab=instances", "/llm/scheduling", "/llm/configuration",
+                      "asset", "usage", "cache", "supply-cache", "missing", "oversize", "too-small", "remote", None):
             with self.subTest(fault=fault):
+                config = {"maxRequestBytes": 4194304, "maxInflightInputBytes": 33554432,
+                          "builtInSupply": {"deployment": "built-in", "hostKey": "private-host"}}
+                if fault == "missing":
+                    del config["builtInSupply"]
+                if fault == "oversize":
+                    config["maxRequestBytes"] = 33554433
+                    config["maxInflightInputBytes"] = 67108864
+                if fault == "too-small":
+                    config["maxInflightInputBytes"] = 262144
+                if fault == "remote":
+                    config["builtInSupply"]["deployment"] = "remote"
+                replies[configuration] = config
                 failures = []
                 report = mod.verify_llm("", "private-key", get, failures)
                 self.assertEqual(report["passed"], fault is None)
                 self.assertNotIn("private-", json.dumps([report, failures]))
+        self.assertTrue(report["builtInSupplyPresent"])
+        config["builtInSupply"] = None
+        report = mod.verify_llm("", "private-key", get, [])
+        self.assertTrue(report["passed"])
+        self.assertFalse(report["builtInSupplyPresent"])
+        self.assertEqual((report["maxRequestBytes"], report["maxInflightInputBytes"]), (4194304, 33554432))
 
     def test_verify_upgrade_fails_when_pool_route_404_or_fleet_degraded(self):
         report = mod.verify_upgrade(

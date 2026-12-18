@@ -546,6 +546,14 @@ send one request per declared model, then compare Worker IDs and provider metric
 
 ## Existing Basic Hosts
 
+For the [4.26 to 4.27 Runtime upgrade](../../distribution/server/RELEASE-4.27.md#upgrade-from-426),
+retain the deployed Basic Hosts, their keys, the existing Channel and current
+access policy. Omit `--llm-config`. Review [input budgets](#long-messages),
+the ingress and the effective configuration after restart. Upgrading Runtime
+alone leaves the Host binaries unchanged. Use the matching Host release for
+new channel mappings, detailed CLI checks and the tested long-input path.
+Enabling [managed supply](#managed-supply) is a separate operator decision.
+
 For the [4.25 to 4.26 Runtime upgrade](../../distribution/server/RELEASE-4.26.md#upgrade-from-425),
 keep both verified v4.24 Hosts and omit `--llm-config`. Check
 [resource admission](#resource-admission) before switching and treat
