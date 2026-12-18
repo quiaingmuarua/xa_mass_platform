@@ -19,6 +19,7 @@ import com.xa.mass.server.worker.endpoint.WorkerTransportType;
 import com.xa.mass.server.worker.identity.WorkerIdentityService;
 import com.xa.mass.worker.execution.WorkerEventDefinition;
 import com.xa.mass.worker.execution.WorkerEventParameterResolvers;
+import com.xa.mass.worker.execution.WorkerOutcomeReporter;
 import com.xa.mass.worker.execution.WorkerStreamDefinition;
 import com.xa.mass.workerdelivery.adapter.application.VerifiedRouteExtension;
 import com.xa.mass.workerdelivery.adapter.application.VerifiedRouteExtension.Dispatch;
@@ -29,6 +30,7 @@ import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -175,6 +177,59 @@ class BuiltInWorkerDeliveryAdapterTest {
         assertThat(calls.get()).isZero();
     }
 
+    @Test void retainedObservationFollowsTheOriginalTaskAndCannotMoveToTheNextRun() throws Exception {
+        var retained = new AtomicReference<WorkerOutcomeReporter>();
+        var declaration = BuiltInWorkers.of("shared", GROUP, 1, i -> Map.of(),
+                WorkerEventDefinition.extension("text", WorkerEventParameterResolvers.string(),
+                        (input, reporter) -> { retained.set(reporter); return "sent"; }));
+        try (var adapter = adapter(declaration)) {
+            adapter.start();
+            commands.add(Map.of("w1", command("original")));
+            assertThat(reports.poll(5, TimeUnit.SECONDS).messageType()).isEqualTo("platform.worker.command.succeeded");
+            var first = retained.get();
+            commands.add(Map.of("w1", command("later")));
+            assertThat(reports.poll(5, TimeUnit.SECONDS).forward()).isEqualTo("forward-later");
+            assertThat(first.report(5, 10, null)).isFalse();
+            assertThat(first.report(9, 0, null)).isFalse();
+            assertThat(first.report(9, 10, " ")).isFalse();
+            assertThat(first.report(9, 10, "界".repeat(333_334))).isFalse();
+            assertThat(first.report(9, 10, "ok")).isTrue();
+            var observed = reports.poll(5, TimeUnit.SECONDS);
+            assertThat(observed.messageType()).isEqualTo("platform.worker.task-outcome.observed");
+            assertThat(observed.sourceId()).isEqualTo("w1");
+            assertThat(observed.forward()).isEqualTo("forward-original");
+            assertThat(Jsons.parseObject(observed.payload())).isEqualTo(
+                    Map.of("tag", 9L, "observedAtMillis", 10L, "opaqueResultPayload", "ok"));
+        }
+        try (var next = adapter(workers(1))) {
+            next.start();
+            assertThat(retained.get().report(6, 11, null)).isFalse();
+            assertThat(reports).isEmpty();
+        }
+    }
+
+    @Test void malformedKernelProbeNeverInventsStatesOrOpensServerControls() throws Exception {
+        try (var adapter = adapter(workers(1))) {
+            adapter.start();
+            String event = "platform.adapter.worker-connections.snapshot";
+            commands.add(Map.of("direct", DeliveryCommand.create(SERVER, ADAPTER, event,
+                    Long.MAX_VALUE, "{\"workerIds\":[\"w1\"]}", "server")));
+            commands.add(Map.of("other", DeliveryCommand.create(KERNEL, ADAPTER,
+                    "platform.adapter.worker-connections.close-current", Long.MAX_VALUE, "{}", "kernel")));
+            for (var payload : List.of("bad", "{\"workerIds\":[]}", "{\"workerIds\":[\"w1\",\"w1\"]}",
+                    "{\"workerIds\":[\"w1\"],\"extra\":true}")) {
+                commands.add(Map.of("entry", DeliveryCommand.create(KERNEL, ADAPTER, event, Long.MAX_VALUE, payload, "probe")));
+                var failed = reports.poll(5, TimeUnit.SECONDS);
+                assertThat(failed.messageType()).isEqualTo("platform.adapter.command.failed");
+                assertThat(failed.diagnosticCode()).isEqualTo("23004");
+                assertThat(failed.forward()).isEqualTo("probe");
+                assertThat(failed.payload()).isEqualTo("null");
+                assertThat(failed.dst()).isEqualTo(KERNEL);
+            }
+            assertThat(calls).hasValue(0);
+        }
+    }
+
     @Test void serviceabilityUsesInstalledRoutesAndIsIndependentOfNetworkState() throws Exception {
         try (var adapter = adapter(workers(1))) {
             adapter.start();
@@ -188,6 +243,15 @@ class BuiltInWorkerDeliveryAdapterTest {
             assertThat(probe.forward()).isEqualTo(forward);
             assertThat(Jsons.parseObject(probe.payload())).containsEntry("stateByWorkerId",
                     Map.of("w1", "CONNECTED", "absent", "UNKNOWN"));
+            var ids = java.util.stream.IntStream.rangeClosed(1, 100).mapToObj(i -> "w" + i).toList();
+            commands.add(Map.of("entry:2", DeliveryCommand.create(KERNEL, ADAPTER,
+                    "platform.adapter.worker-connections.snapshot", Long.MAX_VALUE,
+                    Jsons.toJson(Map.of("workerIds", ids)), "full-batch")));
+            var full = reports.poll(5, TimeUnit.SECONDS);
+            assertThat(full.forward()).isEqualTo("full-batch");
+            var states = (Map<?, ?>) Jsons.parseObject(full.payload()).get("stateByWorkerId");
+            assertThat(states).hasSize(100);
+            ids.forEach(id -> assertThat(states.get(id)).isEqualTo(id.equals("w1") ? "CONNECTED" : "UNKNOWN"));
             assertThat(calls.get()).isZero();
         }
     }
@@ -230,9 +294,9 @@ class BuiltInWorkerDeliveryAdapterTest {
 
     @Test void rejectedTaskBatchStillReportsAllExpiredRoutesWithoutReplay() throws Exception {
         try (var adapter = adapter(workers(1))) {
-            adapter.start();
             doThrow(new IllegalStateException("rejected")).when(delivery).appendBuiltInReports(
                     argThat(batch -> batch.getFirst().dst() == TASK));
+            adapter.start();
             // A full deferred batch must not suppress already expired Commands.
             var pending = new HashMap<String, DeliveryCommand>();
             for (int i = 0; i < 100; i++) pending.put("missing-" + i, command("unroutable"));
@@ -253,6 +317,24 @@ class BuiltInWorkerDeliveryAdapterTest {
             verify(delivery).appendBuiltInReports(argThat(b -> b.size() == 100 && b.getFirst().dst() == TASK));
             verify(delivery).appendBuiltInReports(argThat(b -> b.size() == 100 && b.getFirst().dst() == KERNEL));
             assertThat(calls).hasValue(0);
+        }
+    }
+
+    @Test void failedExpiryEvidenceDoesNotReplayOrBlockNewCommands() throws Exception {
+        var attempted = new CountDownLatch(1);
+        try (var adapter = adapter(workers(1))) {
+            doAnswer(call -> {
+                attempted.countDown();
+                throw new IllegalStateException("unavailable");
+            }).when(delivery).appendBuiltInReports(argThat(batch ->
+                    batch.getFirst().messageType().equals(ADAPTER_WORKER_DELIVERY_EXPIRED)));
+            adapter.start();
+            commands.add(Map.of("w1", DeliveryCommand.create(TASK, WORKER, EVENT, 1, "expired", "old")));
+            assertThat(attempted.await(5, TimeUnit.SECONDS)).isTrue();
+            assertThat(reports.poll(5, TimeUnit.SECONDS).forward()).isEqualTo("old");
+            commands.add(Map.of("w1", command("live")));
+            assertThat(reports.poll(5, TimeUnit.SECONDS).payload()).isEqualTo("live");
+            assertThat(calls).hasValue(1);
         }
     }
 

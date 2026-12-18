@@ -334,6 +334,10 @@ and [local-only example](src/test/java/com/xa/mass/server/integration/BuiltInLoc
   Network observation returns `unknown`. Serviceability uses its existing route
   transitions and probes for installed Handler availability. Inspect Binding,
   scheduling and actual task receipts separately.
+  Only the KERNEL connection snapshot reaches the built-in Probe. It shares
+  [Adapter input checks and evidence](../transport/EVENTS.md) with Netty.
+  An installed current binding answers CONNECTED, an absent one UNKNOWN.
+  Only observed transitions generate availability reports.
 - One reader consumes Worker Commands and Serviceability probes using the
   existing delivery service with bounded idle backoff. Dispatch by Worker ID
   to the shared dispatcher or stream definition. Each call runs on a virtual

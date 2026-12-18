@@ -1,7 +1,7 @@
-package com.xa.mass.workerdelivery.adapter.netty.internal.connection;
+package com.xa.mass.workerdelivery.adapter.application;
 
 /**
- * Best-effort point-in-time projection of one Worker route inside an Adapter.
+ * Best-effort point-in-time projection of one Worker route on a remote connection or local binding.
  *
  * <p>This is neither Worker lifecycle truth nor scheduling eligibility.
  */

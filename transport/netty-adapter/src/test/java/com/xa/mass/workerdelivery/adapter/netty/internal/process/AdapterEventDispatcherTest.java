@@ -11,7 +11,8 @@ import static org.mockito.Mockito.when;
 
 import com.xa.mass.workerdelivery.adapter.application.WorkerDeliveryAdapterErrorCode;
 import com.xa.mass.workerdelivery.adapter.netty.internal.connection.WorkerConnectionMechanism;
-import com.xa.mass.workerdelivery.adapter.netty.internal.connection.WorkerConnectionState;
+import com.xa.mass.workerdelivery.adapter.application.AdapterServiceability;
+import com.xa.mass.workerdelivery.adapter.application.WorkerConnectionState;
 import com.xa.mass.workerdelivery.adapter.netty.internal.connection.WorkerPropertiesObservation;
 import com.xa.mass.workerdelivery.json.Jsons;
 import com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.DeliveryCommand;
@@ -169,6 +170,23 @@ class AdapterEventDispatcherTest {
     }
 
     @Test
+    void invalidProbeAndLookupFailureRetainDifferentDiagnosticsAndTheOriginalForward() {
+        var connections = mock(WorkerConnectionMechanism.class);
+        when(connections.connectionStates(List.of("w"))).thenThrow(new IllegalArgumentException("internal"));
+        var dispatcher = AdapterEventDispatcher.defaults("a", connections);
+        for (boolean valid : List.of(false, true)) {
+            var command = DeliveryCommand.create(KERNEL, ADAPTER, "platform.adapter.worker-connections.snapshot",
+                    Long.MAX_VALUE, valid ? "{\"workerIds\":[\"w\"]}" : "{\"workerIds\":[\"w\",\"w\"]}", "probe");
+            var result = dispatcher.dispatch(command);
+            assertThat(result.messageType()).isEqualTo("platform.adapter.command.failed");
+            assertThat(result.forward()).isEqualTo("probe");
+            assertThat(result.dst()).isEqualTo(KERNEL);
+            assertThat(result.payload()).isEqualTo("null");
+            assertThat(result.diagnosticCode()).isEqualTo(valid ? "23006" : "23004");
+        }
+    }
+
+    @Test
     void kernelCanOnlyExecuteTheWorkerConnectionSnapshot() {
         WorkerConnectionMechanism connections = mock(
                 WorkerConnectionMechanism.class
@@ -186,7 +204,7 @@ class AdapterEventDispatcherTest {
         DeliveryCommand snapshot = DeliveryCommand.create(
                 KERNEL,
                 ADAPTER,
-                AdapterEventDispatcher.CONNECTION_SNAPSHOT_EVENT,
+                AdapterServiceability.CONNECTION_SNAPSHOT_EVENT,
                 System.currentTimeMillis() + 10_000,
                 "{\"workerIds\":[\"worker-1\"]}",
                 "worker-serviceability:v1:123"

@@ -3,19 +3,19 @@ package com.xa.mass.workerdelivery.adapter.netty.internal.connection;
 import static com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.WORKER_COMMAND_SUCCEEDED;
 import static com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.WORKER_COMMAND_FAILED;
 import static com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.WORKER_TASK_OUTCOME_OBSERVED;
-import static com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.ADAPTER_WORKER_CONNECTION_CHANGED;
 import static com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.ADAPTER_WORKER_PROPERTIES_OBSERVED;
 import static com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.WORKER_PROPERTIES_REPLACED;
 import static com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.WORKER_PROPERTIES_UPDATED;
 import static com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.WORKER_CONNECTION_CLOSE_EVENT_CODE;
 import static com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.WORKER_CONNECTION_IDENTIFY_EVENT_CODE;
 import static com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.DeliveryEndpoint.ADAPTER;
-import static com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.DeliveryEndpoint.KERNEL;
 import static com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.DeliveryEndpoint.SERVER;
 import static com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.DeliveryEndpoint.SYSTEM;
 import static com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.DeliveryEndpoint.TASK;
 import static com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.DeliveryEndpoint.WORKER;
 
+import com.xa.mass.workerdelivery.adapter.application.AdapterServiceability;
+import com.xa.mass.workerdelivery.adapter.application.WorkerConnectionState;
 import com.xa.mass.workerdelivery.adapter.application.WorkerDeliveryAdapterErrorCode;
 import com.xa.mass.workerdelivery.adapter.application.VerifiedRouteExtension;
 import com.xa.mass.workerdelivery.adapter.application.WorkerRouteVerifier;
@@ -57,8 +57,6 @@ public final class WorkerConnectionMechanism {
             AttributeKey.valueOf(WorkerConnectionMechanism.class, "verifiedGroup");
     private static final AttributeKey<VerifiedRouteExtension.Route> EXTENSION_ROUTE =
             AttributeKey.valueOf(WorkerConnectionMechanism.class, "extensionRoute");
-    private static final String WORKER_SERVICEABILITY_EVIDENCE_FORWARD =
-            "worker-serviceability-evidence:v1";
 
     private static final System.Logger LOGGER = System.getLogger(
             WorkerConnectionMechanism.class.getName()
@@ -253,7 +251,7 @@ public final class WorkerConnectionMechanism {
                 continue;
             }
             invalidatePropertiesIfRouteForgotten(workerId);
-            reportConnectionChanged(workerId, "DISCONNECTED");
+            reportConnectionChanged(workerId, WorkerConnectionState.DISCONNECTED);
             boolean active = channel.isActive();
             networkServer.closeConnection(
                     channel,
@@ -280,7 +278,7 @@ public final class WorkerConnectionMechanism {
         WorkerRouteRegistry.Revocation revoked = routes.revoke(workerId);
         propertiesCache.invalidate(workerId);
         if (revoked.activeChannel() != null) {
-            reportConnectionChanged(workerId, "DISCONNECTED");
+            reportConnectionChanged(workerId, WorkerConnectionState.DISCONNECTED);
         }
         RuntimeException failure = null;
         for (Channel channel : new Channel[] {revoked.activeChannel(), revoked.pendingChannel()}) {
@@ -418,7 +416,7 @@ public final class WorkerConnectionMechanism {
             return;
         }
         if (activation.becameAvailable()) {
-            reportConnectionChanged(workerId, "CONNECTED");
+            reportConnectionChanged(workerId, WorkerConnectionState.CONNECTED);
         }
         closeReplaced(activation.replacedChannel());
         requestPropertiesSnapshot(workerId, channel);
@@ -626,7 +624,7 @@ public final class WorkerConnectionMechanism {
         boolean disconnected = routes.deactivate(workerId, channel);
         invalidatePropertiesIfRouteForgotten(workerId);
         if (disconnected) {
-            reportConnectionChanged(workerId, "DISCONNECTED");
+            reportConnectionChanged(workerId, WorkerConnectionState.DISCONNECTED);
         }
         networkServer.closeConnection(channel, reason);
     }
@@ -644,26 +642,14 @@ public final class WorkerConnectionMechanism {
 
     private void reportDisconnected(String workerId) {
         if (workerId != null) {
-            reportConnectionChanged(workerId, "DISCONNECTED");
+            reportConnectionChanged(workerId, WorkerConnectionState.DISCONNECTED);
         }
     }
 
-    private void reportConnectionChanged(String workerId, String state) {
+    private void reportConnectionChanged(String workerId, WorkerConnectionState state) {
         try {
-            DeliveryReport evidence = DeliveryReport.create(
-                    ADAPTER,
-                    adapterId,
-                    KERNEL,
-                    ADAPTER_WORKER_CONNECTION_CHANGED,
-                    "",
-                    Jsons.toJson(Map.of(
-                            "workerId", workerId,
-                            "state", state,
-                            "observedAtMillis", System.currentTimeMillis()
-                    )),
-                    WORKER_SERVICEABILITY_EVIDENCE_FORWARD
-            );
-            reportDispatcher.tryDispatch(evidence);
+            reportDispatcher.tryDispatch(AdapterServiceability.connectionChanged(
+                    adapterId, workerId, state, System.currentTimeMillis()));
         } catch (RuntimeException error) {
             LOGGER.log(
                     System.Logger.Level.WARNING,

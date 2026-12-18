@@ -58,13 +58,17 @@ class PollingWorkerTransportTest {
             client.submitFailures = 1;
             assertFalse(retained.get().report(8, 1000, null));
             assertTrue(transport.hasPendingResult());
+            assertFalse(retained.get().report(6, -1, null));
+            assertFalse(retained.get().report(7, 1001, "界".repeat(333_334)));
             assertTrue(retained.get().report(9, 1001, "reply"));
             assertTrue(transport.runOnce());
             assertFalse(transport.hasPendingResult());
             assertEquals(1, client.pollCount);
             assertEquals(2, client.submittedResults.size());
-            assertEquals("platform.worker.task-outcome.observed",
-                    CODEC.decodeDeliveryReport(client.submittedResults.get(0)).messageType());
+            var observed = CODEC.decodeDeliveryReport(client.submittedResults.get(0));
+            assertEquals("platform.worker.task-outcome.observed", observed.messageType());
+            assertEquals("forward", observed.forward());
+            assertEquals("reply", CODEC.decodeTaskOutcomeObservation(observed.payload()).opaqueResultPayload());
             assertEquals("platform.worker.command.succeeded",
                     CODEC.decodeDeliveryReport(client.submittedResults.get(1)).messageType());
         } finally {

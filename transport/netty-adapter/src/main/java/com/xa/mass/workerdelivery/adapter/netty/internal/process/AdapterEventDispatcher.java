@@ -7,6 +7,8 @@ import static com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.Deliver
 import static com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.DeliveryEndpoint.KERNEL;
 import static com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.DeliveryEndpoint.SERVER;
 
+import com.xa.mass.workerdelivery.adapter.application.AdapterServiceability;
+import com.xa.mass.workerdelivery.adapter.application.AdapterServiceability.InvalidPayload;
 import com.xa.mass.workerdelivery.adapter.application.WorkerDeliveryAdapterErrorCode;
 import com.xa.mass.workerdelivery.adapter.netty.internal.connection.WorkerConnectionMechanism;
 import com.xa.mass.workerdelivery.adapter.netty.internal.connection.WorkerPropertiesObservation;
@@ -15,12 +17,10 @@ import com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.DeliveryComman
 import com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.DeliveryReport;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
 import java.util.regex.Pattern;
 
 /** Static local event dispatch for Adapter-targeted commands. */
@@ -33,8 +33,6 @@ public final class AdapterEventDispatcher {
             );
 
     static final String PROBE_EVENT = "platform.adapter.probe";
-    static final String CONNECTION_SNAPSHOT_EVENT =
-            "platform.adapter.worker-connections.snapshot";
     static final String CLOSE_CURRENT_EVENT =
             "platform.adapter.worker-connections.close-current";
     static final String WORKER_PROPERTIES_SNAPSHOT_EVENT =
@@ -62,18 +60,12 @@ public final class AdapterEventDispatcher {
                     "reachable", true
             ));
         });
-        handlers.put(CONNECTION_SNAPSHOT_EVENT, payload -> {
-            Map<String, String> encoded = new LinkedHashMap<>();
-            connections.connectionStates(parseWorkerIds(payload))
-                    .forEach((workerId, state) -> encoded.put(
-                            workerId,
-                            state.name()
-                    ));
-            return Jsons.toJson(Map.of("stateByWorkerId", encoded));
-        });
+        handlers.put(AdapterServiceability.CONNECTION_SNAPSHOT_EVENT, payload ->
+                AdapterServiceability.snapshotPayload(connections.connectionStates(
+                        AdapterServiceability.parseWorkerIds(payload))));
         handlers.put(CLOSE_CURRENT_EVENT, payload -> {
             Map<String, String> encoded = new LinkedHashMap<>();
-            connections.closeCurrentConnections(parseWorkerIds(payload))
+            connections.closeCurrentConnections(AdapterServiceability.parseWorkerIds(payload))
                     .forEach((workerId, outcome) -> encoded.put(
                             workerId,
                             outcome.wireValue()
@@ -82,7 +74,7 @@ public final class AdapterEventDispatcher {
         });
         handlers.put(WORKER_PROPERTIES_SNAPSHOT_EVENT, payload -> {
             Map<String, Object> encoded = new LinkedHashMap<>();
-            connections.workerProperties(parseWorkerIds(payload))
+            connections.workerProperties(AdapterServiceability.parseWorkerIds(payload))
                     .forEach((workerId, observation) -> encoded.put(
                             workerId,
                             encodeProperties(observation)
@@ -143,7 +135,7 @@ public final class AdapterEventDispatcher {
         Objects.requireNonNull(command, "command");
         boolean serverEvent = command.src() == SERVER;
         boolean kernelSnapshot = command.src() == KERNEL
-                && CONNECTION_SNAPSHOT_EVENT.equals(command.messageType());
+                && AdapterServiceability.CONNECTION_SNAPSHOT_EVENT.equals(command.messageType());
         if (command.dst() != ADAPTER
                 || (!serverEvent && !kernelSnapshot)) {
             return result(
@@ -169,7 +161,7 @@ public final class AdapterEventDispatcher {
                         "Adapter event result must be present"
                 );
             }
-        } catch (InvalidAdapterEventPayloadException error) {
+        } catch (InvalidPayload error) {
             return result(
                     command,
                     WorkerDeliveryAdapterErrorCode.ADAPTER_COMMAND_INVALID,
@@ -221,52 +213,10 @@ public final class AdapterEventDispatcher {
 
     private static void requireNullPayload(String payload) {
         if (!"null".equals(payload)) {
-            throw new InvalidAdapterEventPayloadException(
+            throw new InvalidPayload(
                     "Adapter event payload must be null"
             );
         }
-    }
-
-    private static List<String> parseWorkerIds(String payload) {
-        Map<String, Object> parsed;
-        try {
-            parsed = Jsons.parseObject(payload);
-        } catch (RuntimeException error) {
-            throw new InvalidAdapterEventPayloadException(
-                    "Adapter event payload must be a JSON object",
-                    error
-            );
-        }
-        if (parsed.size() != 1 || !parsed.containsKey("workerIds")) {
-            throw new InvalidAdapterEventPayloadException(
-                    "Adapter event payload must contain only workerIds"
-            );
-        }
-        Object rawWorkerIds = parsed.get("workerIds");
-        if (!(rawWorkerIds instanceof List<?> values)
-                || values.isEmpty()
-                || values.size() > 100) {
-            throw new InvalidAdapterEventPayloadException(
-                    "workerIds must contain between 1 and 100 entries"
-            );
-        }
-        List<String> workerIds = new ArrayList<>(values.size());
-        Set<String> unique = new HashSet<>();
-        for (Object value : values) {
-            if (!(value instanceof String workerId)
-                    || workerId.isBlank()) {
-                throw new InvalidAdapterEventPayloadException(
-                        "workerIds must contain non-blank strings"
-                );
-            }
-            if (!unique.add(workerId)) {
-                throw new InvalidAdapterEventPayloadException(
-                        "workerIds must be unique"
-                );
-            }
-            workerIds.add(workerId);
-        }
-        return List.copyOf(workerIds);
     }
 
     private static Map<String, Object> encodeProperties(
@@ -281,20 +231,5 @@ public final class AdapterEventDispatcher {
     @FunctionalInterface
     interface AdapterEventHandler {
         String execute(String payload) throws Exception;
-    }
-
-    private static final class InvalidAdapterEventPayloadException
-            extends IllegalArgumentException {
-
-        private InvalidAdapterEventPayloadException(String message) {
-            super(message);
-        }
-
-        private InvalidAdapterEventPayloadException(
-                String message,
-                Throwable cause
-        ) {
-            super(message, cause);
-        }
     }
 }

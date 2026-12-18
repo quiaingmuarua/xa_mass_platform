@@ -1,23 +1,19 @@
 package com.xa.mass.worker.transport.polling;
 
 import static com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.DeliveryEndpoint.WORKER;
-import static com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.WORKER_COMMAND_SUCCEEDED;
-import static com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.WORKER_COMMAND_FAILED;
-import static com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.WORKER_TASK_OUTCOME_OBSERVED;
 import static com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.DeliveryEndpoint.TASK;
 
 import com.xa.mass.worker.error.WorkerErrorCode;
 import com.xa.mass.worker.error.WorkerException;
 import com.xa.mass.worker.execution.WorkerCommandExecutor;
 import com.xa.mass.worker.execution.WorkerOutcomeReporter;
-import com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.TaskOutcomeObservation;
+import com.xa.mass.worker.execution.WorkerOutcomeReports;
 import com.xa.mass.worker.execution.WorkerCommandOutcome;
 import com.xa.mass.transport.client.WorkerPointClient;
 import com.xa.mass.workerdelivery.protocol.WorkerDeliveryCodec;
 import com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.DeliveryCommand;
 import com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.DeliveryReport;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Optional;
 import java.util.logging.Level;
@@ -81,14 +77,7 @@ public final class PollingWorkerTransport implements AutoCloseable {
             return false;
         }
         WorkerCommandOutcome outcome = result.get();
-        pendingResult = DeliveryReport.fromCommand(
-                command,
-                WORKER,
-                workerId,
-                outcome.isSuccess() ? WORKER_COMMAND_SUCCEEDED : WORKER_COMMAND_FAILED,
-                outcome.diagnosticCode(),
-                outcome.payload()
-        );
+        pendingResult = outcome.toReport(workerId, command);
         submitPendingResult(pendingResult);
         return true;
     }
@@ -130,11 +119,8 @@ public final class PollingWorkerTransport implements AutoCloseable {
                 return false;
             }
             try {
-                String encoded = codec.encodeDeliveryReport(DeliveryReport.create(
-                        WORKER, workerId, TASK, WORKER_TASK_OUTCOME_OBSERVED, "",
-                        codec.encodeTaskOutcomeObservation(new TaskOutcomeObservation(tag, time, payload)),
-                        forward));
-                if (encoded.getBytes(StandardCharsets.UTF_8).length > 1_000_000) {
+                String encoded = WorkerOutcomeReports.encoded(workerId, forward, tag, time, payload);
+                if (encoded == null) {
                     return false;
                 }
                 client.submitResult(workerId, encoded);

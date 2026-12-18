@@ -197,6 +197,12 @@ allowlist. Invalid fields, a payload over 512 UTF-8 bytes, a queue that would
 exceed 128 KiB or a rejected send return false. True records local acceptance
 only. Traces never increment sequence, affect the receipt or request a retry.
 
+Ordinary Text Message, Polling and built-in Handlers use
+[WorkerCommandOutcome.toReport](src/main/java/com/xa/mass/worker/execution/WorkerCommandOutcome.java)
+to reply to the original Command sender with its opaque forward, event,
+diagnostic and payload. A missing outcome produces no reply. Properties
+management and stream terminal receipts retain their own contracts.
+
 ## Later Task Outcome Observations
 
 The existing single-argument Handler remains an ordinary RPC Handler. A Host
@@ -234,6 +240,13 @@ and Worker send path; the Handler never parses Task, Item or Lease coordinates.
 The exact event is `platform.worker.task-outcome.observed`, with WORKER source
 and TASK destination. Non-TASK calls receive an unavailable Reporter returning
 false, so DIRECT_CALL remains one response.
+
+[WorkerOutcomeReports](src/main/java/com/xa/mass/worker/execution/WorkerOutcomeReports.java)
+encodes the entire observation once and checks the 1,000,000-byte UTF-8
+limit including the envelope and forward. Network senders use the checked
+frame. In-process delivery uses the original checked report object.
+A retained callback keeps the original forward and send path without
+retaining the input Command.
 
 Reporting runs on the caller's thread and returns local acceptance, not delivery
 or processing acknowledgement. Invalid input, oversize frames, closed/stopped

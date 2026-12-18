@@ -4,16 +4,16 @@ import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import com.github.benmanes.caffeine.cache.Expiry;
 import com.github.benmanes.caffeine.cache.Ticker;
+import com.xa.mass.workerdelivery.adapter.application.AdapterServiceability;
+import com.xa.mass.workerdelivery.adapter.application.WorkerConnectionState;
 import io.netty.channel.Channel;
 import io.netty.util.AttributeKey;
 import java.time.Duration;
 import java.util.Collections;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -185,7 +185,7 @@ public final class WorkerRouteRegistry {
     Map<String, WorkerConnectionState> connectionStates(
             List<String> workerIds
     ) {
-        List<String> requiredWorkerIds = requireWorkerIds(workerIds);
+        List<String> requiredWorkerIds = AdapterServiceability.requireWorkerIds(workerIds);
         Map<String, WorkerConnectionState> states = new LinkedHashMap<>();
         for (String workerId : requiredWorkerIds) {
             states.put(workerId, connectionState(quietRoute(workerId)));
@@ -194,7 +194,7 @@ public final class WorkerRouteRegistry {
     }
 
     Map<String, Channel> detachActiveChannels(List<String> workerIds) {
-        List<String> requiredWorkerIds = requireWorkerIds(workerIds);
+        List<String> requiredWorkerIds = AdapterServiceability.requireWorkerIds(workerIds);
         Map<String, Channel> detached = new LinkedHashMap<>();
         for (String workerId : requiredWorkerIds) {
             AtomicReference<Channel> removed = new AtomicReference<>();
@@ -336,26 +336,6 @@ public final class WorkerRouteRegistry {
             throw new IllegalArgumentException("workerId must be non-blank");
         }
         return workerId;
-    }
-
-    private static List<String> requireWorkerIds(List<String> workerIds) {
-        if (workerIds == null
-                || workerIds.isEmpty()
-                || workerIds.size() > 100) {
-            throw new IllegalArgumentException(
-                    "workerIds must contain between 1 and 100 entries"
-            );
-        }
-        Set<String> unique = new HashSet<>();
-        for (String workerId : workerIds) {
-            String requiredWorkerId = requireWorkerId(workerId);
-            if (!unique.add(requiredWorkerId)) {
-                throw new IllegalArgumentException(
-                        "workerIds must be unique"
-                );
-            }
-        }
-        return List.copyOf(workerIds);
     }
 
     enum IdentityAdmissionKind {

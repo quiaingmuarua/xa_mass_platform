@@ -15,6 +15,15 @@ execution lane or historical secret audit.
 
 ## jvm_contracts
 
+[Adapter evidence](../../transport/netty-adapter/src/test/java/com/xa/mass/workerdelivery/adapter/application/AdapterServiceabilityTest.java)
+checks bounded Probe input, the three snapshot states, observed transitions and
+separate TASK and KERNEL expiry reports. Netty and built-in delivery tests
+exercise their own admission failures and route lookups.
+[Worker replies](../../transport/worker-core/src/test/java/com/xa/mass/worker/execution/WorkerOutcomeReportsTest.java)
+check sender correlation, ordinary results and exact whole-frame UTF-8 limits.
+Transport tests retain the distinct reconnect, Polling pending result and
+local shutdown cases.
+
 Shared Task admission is a Server Owner claim: access-key authenticated callers, stored ownership/input ownership, request-correlated creation, full-batch statistics preflight and guarded finite approval. Scenario proofs retain business conversion/content oracles while using the common Task management routes. No session authentication, operation-history store or historical migration is claimed.
 
 **Primary Owner:** each touched JVM module; CI aggregates their deterministic

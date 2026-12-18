@@ -1,9 +1,7 @@
 package com.xa.mass.workerdelivery.adapter.application;
 
 import static com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.ADAPTER_COMMAND_DELIVERY_FAILED;
-import static com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.ADAPTER_WORKER_DELIVERY_EXPIRED;
 import static com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.DeliveryEndpoint.ADAPTER;
-import static com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.DeliveryEndpoint.KERNEL;
 import static com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.DeliveryEndpoint.TASK;
 
 import com.xa.mass.workerdelivery.json.Jsons;
@@ -34,8 +32,6 @@ public final class UndeliveredTask {
     }
 
     public DeliveryReport evidence(String adapterId, long observedAtMillis) {
-        return DeliveryReport.create(ADAPTER, adapterId, KERNEL, ADAPTER_WORKER_DELIVERY_EXPIRED, "",
-                Jsons.toJson(Map.of("workerId", workerId, "observedAtMillis", observedAtMillis)),
-                "worker-serviceability-evidence:v1");
+        return AdapterServiceability.deliveryExpired(adapterId, workerId, observedAtMillis);
     }
 }

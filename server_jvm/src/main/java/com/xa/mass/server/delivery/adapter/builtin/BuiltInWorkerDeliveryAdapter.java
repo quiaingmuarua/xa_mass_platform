@@ -10,14 +10,17 @@ import com.xa.mass.server.delivery.application.WorkerDeliveryService;
 import com.xa.mass.server.error.ServerErrorCode;
 import com.xa.mass.server.task.call.TaskRpcStreamService.Definition;
 import com.xa.mass.server.worker.identity.WorkerIdentityService;
+import com.xa.mass.worker.execution.WorkerOutcomeReports;
 import com.xa.mass.worker.runtime.WorkerStreams;
+import com.xa.mass.workerdelivery.adapter.application.AdapterServiceability;
 import com.xa.mass.workerdelivery.adapter.application.UndeliveredTask;
 import com.xa.mass.workerdelivery.adapter.application.VerifiedRouteExtension;
+import com.xa.mass.workerdelivery.adapter.application.WorkerConnectionState;
 import com.xa.mass.workerdelivery.adapter.application.WorkerDeliveryAdapter;
+import com.xa.mass.workerdelivery.adapter.application.WorkerDeliveryAdapterErrorCode;
 import com.xa.mass.workerdelivery.adapter.application.WorkerDeliveryAdapterState;
 import com.xa.mass.workerdelivery.json.Jsons;
 import com.xa.mass.workerdelivery.protocol.WorkerDeliveryCodec;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -37,8 +40,6 @@ import org.jspecify.annotations.Nullable;
 public final class BuiltInWorkerDeliveryAdapter implements WorkerDeliveryAdapter {
     private static final System.Logger LOG = System.getLogger(BuiltInWorkerDeliveryAdapter.class.getName());
     private static final int BATCH = WorkerDeliveryService.MAX_ADAPTER_RESULT_BATCH_SIZE;
-    private static final String EVIDENCE = "worker-serviceability-evidence:v1";
-    private static final WorkerDeliveryCodec CODEC = new WorkerDeliveryCodec();
     // Only unclean stops leave entries. Do not overlap an old Handler after a same-JVM restart.
     private static final Map<String, ExecutorService> DRAINING = new ConcurrentHashMap<>();
     private final List<BuiltInWorkers> declarations;
@@ -117,7 +118,7 @@ public final class BuiltInWorkerDeliveryAdapter implements WorkerDeliveryAdapter
             }
         }
         state = WorkerDeliveryAdapterState.RUNNING;
-        availability("CONNECTED");
+        availability(WorkerConnectionState.CONNECTED);
         reader.start();
     }
 
@@ -126,12 +127,10 @@ public final class BuiltInWorkerDeliveryAdapter implements WorkerDeliveryAdapter
             throw new IllegalStateException("Built-in Worker evidence rejected");
     }
 
-    private void availability(String status) {
+    private void availability(WorkerConnectionState status) {
         var batch = new ArrayList<DeliveryReport>(BATCH);
         for (var id : routes.keySet()) {
-            batch.add(DeliveryReport.create(ADAPTER, BUILT_IN, KERNEL, ADAPTER_WORKER_CONNECTION_CHANGED, "",
-                    Jsons.toJson(Map.of("workerId", id, "state", status, "observedAtMillis", System.currentTimeMillis())),
-                    EVIDENCE));
+            batch.add(AdapterServiceability.connectionChanged(BUILT_IN, id, status, System.currentTimeMillis()));
             if (batch.size() == BATCH) {
                 publish(batch);
                 batch = new ArrayList<>(BATCH);
@@ -199,15 +198,8 @@ public final class BuiltInWorkerDeliveryAdapter implements WorkerDeliveryAdapter
     private void deliver(String id, DeliveryCommand command, PriorityQueue<UndeliveredTask> pending) {
         boolean expired = command.executeBeforeMillis() <= System.currentTimeMillis();
         if (!expired && command.dst() == ADAPTER && command.src() == KERNEL
-                && "platform.adapter.worker-connections.snapshot".equals(command.messageType())) {
-            var states = new LinkedHashMap<String, String>();
-            var ids = (List<?>) Jsons.parseObject(command.payload()).get("workerIds");
-            for (var worker : ids) {
-                Binding route = routes.get(worker);
-                states.put((String) worker, route != null && route.current() ? "CONNECTED" : "UNKNOWN");
-            }
-            publish(List.of(DeliveryReport.fromCommand(command, ADAPTER, BUILT_IN, ADAPTER_COMMAND_SUCCEEDED,
-                    "", Jsons.toJson(Map.of("stateByWorkerId", states)))));
+                && AdapterServiceability.CONNECTION_SNAPSHOT_EVENT.equals(command.messageType())) {
+            publish(List.of(probe(command)));
             return;
         }
         if (command.src() != TASK || command.dst() != WORKER || command.forward().isEmpty()) return;
@@ -233,6 +225,27 @@ public final class BuiltInWorkerDeliveryAdapter implements WorkerDeliveryAdapter
                 route.busy.set(false);
                 throw rejected;
             }
+        }
+    }
+
+    private DeliveryReport probe(DeliveryCommand command) {
+        try {
+            var states = new LinkedHashMap<String, WorkerConnectionState>();
+            for (String id : AdapterServiceability.parseWorkerIds(command.payload())) {
+                Binding route = routes.get(id);
+                states.put(id, route != null && route.current()
+                        ? WorkerConnectionState.CONNECTED : WorkerConnectionState.UNKNOWN);
+            }
+            return DeliveryReport.fromCommand(command, ADAPTER, BUILT_IN, ADAPTER_COMMAND_SUCCEEDED,
+                    "", AdapterServiceability.snapshotPayload(states));
+        } catch (RuntimeException failure) {
+            var code = failure instanceof AdapterServiceability.InvalidPayload
+                    ? WorkerDeliveryAdapterErrorCode.ADAPTER_COMMAND_INVALID
+                    : WorkerDeliveryAdapterErrorCode.ADAPTER_EVENT_EXECUTION_FAILED;
+            LOG.log(System.Logger.Level.WARNING, "errorCode={0} operation=builtIn.probe failureType={1}",
+                    code.code(), failure.getClass().getName());
+            return DeliveryReport.fromCommand(command, ADAPTER, BUILT_IN, ADAPTER_COMMAND_FAILED,
+                    Integer.toString(code.code()), "null");
         }
     }
 
@@ -284,19 +297,15 @@ public final class BuiltInWorkerDeliveryAdapter implements WorkerDeliveryAdapter
                 String forward = command.forward();
                 var result = workers.dispatcher.execute(command, (tag, time, payload) -> {
                     try {
-                        var observation = DeliveryReport.create(WORKER, id, TASK, WORKER_TASK_OUTCOME_OBSERVED, "",
-                                CODEC.encodeTaskOutcomeObservation(new TaskOutcomeObservation(tag, time, payload)), forward);
-                        return CODEC.encodeDeliveryReport(observation).getBytes(StandardCharsets.UTF_8).length <= 1_000_000
-                                && report(observation);
+                        if (!current()) return false;
+                        var observation = WorkerOutcomeReports.local(id, forward, tag, time, payload);
+                        return observation != null && report(observation);
                     } catch (RuntimeException rejected) {
                         return false;
                     }
                 });
                 if (result.isEmpty()) return;
-                var outcome = result.get();
-                terminal = DeliveryReport.fromCommand(command, WORKER, id,
-                        outcome.isSuccess() ? WORKER_COMMAND_SUCCEEDED : WORKER_COMMAND_FAILED,
-                        outcome.diagnosticCode(), outcome.payload());
+                terminal = result.get().toReport(id, command);
             } catch (RuntimeException failed) {
                 log("execute", failed);
                 return;
@@ -349,7 +358,7 @@ public final class BuiltInWorkerDeliveryAdapter implements WorkerDeliveryAdapter
             timer.shutdownNow();
             try {
                 routes.values().forEach(Binding::close);
-                if (running) availability("DISCONNECTED");
+                if (running) availability(WorkerConnectionState.DISCONNECTED);
             } finally {
                 if (interrupted) Thread.currentThread().interrupt();
             }

@@ -15,6 +15,7 @@ import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 
 import com.github.benmanes.caffeine.cache.Ticker;
+import com.xa.mass.workerdelivery.adapter.application.WorkerConnectionState;
 import com.xa.mass.workerdelivery.adapter.application.VerifiedRouteExtension;
 import com.xa.mass.workerdelivery.adapter.application.WorkerRouteVerifier;
 import com.xa.mass.workerdelivery.adapter.application.WorkerRouteVerifier.Decision;
