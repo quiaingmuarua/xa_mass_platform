@@ -62,9 +62,24 @@ cleared when their Group leaves the roots, and advance before fallible work.
 Each Group receives at most one batch of each operation per round.
 The observation stage records the requested raw-row limit. No Worker offset,
 extra thread, supplementary scan or durable cursor is introduced.
-Recycling and refill honor the same optional floor; DEFAULT retains no Assignment
-scan floor. Runtime Boundary uses 1-second candidate age; production and Scenario Lab
-use 30 seconds. This is distinct from Pool TTL and Serviceability HOT staleness.
+Recycling and refill honor the same optional floor. DEFAULT retains no Assignment
+scan floor. Runtime Boundary keeps a fixed 1-second candidate age without reading
+Group statistics. Production and Scenario Lab use a 30-second ceiling. With a
+positive Matching deficit, the Group's ordinary recycle age in milliseconds is
+`clamp(activeHot × 5, 1000, 30000)`. Without a shortage the ceiling applies,
+so satisfied inventory avoids unnecessary turnover. The cutoff covers the
+Group's entire candidate lane, including resident stock for other targets.
+
+Only Groups visited by the recycle rotation with a positive deficit sample
+`summarizeGroupStates`. Each read is one Redis read-only script on the Group
+score key. The HOT count includes both marks and future execution holds, and
+excludes paused, recovery and cold identities. It estimates scheduling scale,
+not idle capacity. Each SchedulerRun caches the computed age for five seconds
+of monotonic time per continuously present Group. A failed sample keeps the last
+age (initially 30 seconds) for another five seconds. Removing a Group from the
+refill roots drops its sample. No timer, Worker scan or Item read is involved.
+
+This age is distinct from Pool TTL and Serviceability HOT staleness.
 Age uses the retained HOT time. A long-idle Worker can be recycled one round
 after admission. [Advancing that time](../../../kernel_jvm/doc/score/worker-score-band-scheduling.md#candidate-generation-and-execution)
 would supersede pending network evidence.
@@ -91,7 +106,9 @@ Matching's immutable `RefillOutcome` separates actual admissions from capacity
 deferrals that entered no Pool. Pacer records the latter with the original opaque
 fence, Group and a monotonic deadline 10 seconds after receipt. It never interprets
 business eligibility, app, country or lease time. This is a lossy acceleration of
-ordinary 30-second recycling, not another execution lease or reliable retry path.
+ordinary aging. A shortage may end before the hint is due, so the 10-second
+hint remains independent of the sampled age. If ordinary recycling wins first,
+the original hint cannot change the newer generation.
 The 1-second Runtime Boundary preset uses ordinary recycling only.
 
 `SchedulerRun` owns one `CandidateRecycleHints` structure, with at most 1,000

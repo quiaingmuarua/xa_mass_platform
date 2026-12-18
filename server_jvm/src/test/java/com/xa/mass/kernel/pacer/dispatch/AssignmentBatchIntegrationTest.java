@@ -67,10 +67,10 @@ class AssignmentBatchIntegrationTest {
             var refill = new WorkerEligibilityRefillPolicy(f.workerScores, f.matching.catalog(), null, limit, System::currentTimeMillis);
             f.commands.clear();
             assertThat(refill.refill(List.of("g"), List.of(task), new CandidateRecycleHints(System::nanoTime))).isEqualTo(limit);
-            // Two bounded head reads and one candidateization Lua, also at 1,000 identities.
+            // The first shortage adds one Group summary, independent of batch size.
             assertThat(Collections.frequency(f.commands, "ZRANGEBYSCORE")).isEqualTo(2);
             assertThat(Collections.frequency(f.commands, "EVAL")).isEqualTo(1);
-            assertThat(Collections.frequency(f.commands, "EVAL_RO")).isEqualTo(function.equals("worker.assignment.available") ? 1 : 0);
+            assertThat(Collections.frequency(f.commands, "EVAL_RO")).isEqualTo(function.equals("worker.assignment.available") ? 2 : 1);
             var observed = new ArrayList<WorkerObservation>();
             f.commands.clear();
             assertThat(f.dispatch(limit, observed, System::currentTimeMillis).dispatchTasks(List.of(f.observed(task)))).isEqualTo(limit);

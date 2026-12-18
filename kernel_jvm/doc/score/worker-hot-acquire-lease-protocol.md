@@ -41,7 +41,8 @@ old fences and prevent the same old head from immediately recycling again.
 Both reads honor Assignment's optional startup floor, Group rotation and raw-row
 budgets. No Worker cursor or new thread exists.
 
-Default candidate age is 30 seconds; Pool local TTL is independently 60 seconds.
+[Pacer](../../../kernel_pacer_jvm/doc/dispatch/assignment-dispatch-scheduling.md#candidate-generation-boundary)
+supplies the Group age cutoff. Pool local TTL is independently 60 seconds.
 Pool TTL starts at actual admission, not from T. An offer cannot renew a resident
 fence. After confirmed recycle Pacer asks Matching to discard the exact old
 generation. Loss or a racing take leaves the same strict acquisition check. Capacity

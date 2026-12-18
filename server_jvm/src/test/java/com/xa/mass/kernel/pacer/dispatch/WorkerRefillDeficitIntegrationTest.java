@@ -153,15 +153,17 @@ class WorkerRefillDeficitIntegrationTest {
                 }
                 matchingComposition.properties().upsertWorkerFactsBatch(group, facts);
                 var pacer = new WorkerEligibilityRefillPolicy(scores, matching, null, 100, () -> sampled);
-                assertThat(pacer.refill(List.of(group), List.of(countryTask), new CandidateRecycleHints(System::nanoTime))).isEqualTo(12);
+                var hints = new CandidateRecycleHints(System::nanoTime);
+                assertThat(pacer.refill(List.of(group), List.of(countryTask), hints)).isEqualTo(12);
                 var before = readScores(redis, scope.keyspace(), group, List.copyOf(facts.keySet()));
                 assertThat(before.values()).allMatch(score -> mark(score) == 1);
                 assertThat(scores.observeDueHotScoreCandidates(group, null, 100)).isEmpty();
 
                 commands.clear();
-                assertThat(pacer.refill(List.of(group), List.of(countryTask, messagingTask), new CandidateRecycleHints(System::nanoTime))).isZero();
+                assertThat(pacer.refill(List.of(group), List.of(countryTask, messagingTask), hints)).isZero();
                 // Only the aged and ordinary heads are read: no retained qualification or Score write.
                 assertThat(commands.stream().filter("ZRANGEBYSCORE"::equals).count()).isEqualTo(2);
+                assertThat(commands).doesNotContain("EVAL_RO", "EVAL");
                 assertThat(readScores(redis, scope.keyspace(), group, List.copyOf(facts.keySet()))).isEqualTo(before);
                 assertThat(matching.take(group, Map.of("messaging", new WorkerQuery("worker.messaging.available",
                         Map.of("country", List.of("US")))))).isEmpty();

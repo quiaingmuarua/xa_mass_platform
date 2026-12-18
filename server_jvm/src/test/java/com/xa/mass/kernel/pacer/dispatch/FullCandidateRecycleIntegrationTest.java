@@ -137,6 +137,8 @@ class FullCandidateRecycleIntegrationTest {
                 long ordinary = dueOrdinaryScore(clock.get());
                 String key = scope.keyspace().base() + ":worker:score:g";
                 facts.keySet().forEach(id -> redis.zadd(key, ordinary, id));
+                // Keep ordinary aging above the ten-second full-deferral deadline.
+                addBusyHotWorkers(redis, scope.keyspace(), "g", clock.get());
                 long residentFence = scores.candidateizeObservedHotScores("g", Map.of("resident", ordinary)).get("resident").score();
                 assertThat(matching.catalog().refill("g", targets, Map.of("resident", residentFence)).admittedWorkerIds()).containsExactly("resident");
                 var policy = new WorkerEligibilityRefillPolicy(scores, matching.catalog(), null, 100, clock::get);
