@@ -51,6 +51,22 @@ function install(wire: string) {
   vi.stubGlobal("fetch", fetcher);
   return fetcher;
 }
+it("explains an oversized request without echoing an upstream body or retrying", async () => {
+  const fetcher = vi.fn(async () => new Response("private detail", { status: 413 }));
+  vi.stubGlobal("fetch", fetcher);
+  const trace: Diagnostics = {};
+  await expect(
+    chatApi(OPERATOR_A, "/api").stream(
+      model,
+      request,
+      new AbortController().signal,
+      trace,
+      vi.fn()
+    )
+  ).rejects.toThrow(/^HTTP 413 .*新建会话/);
+  expect(trace.status).toBe(413);
+  expect(fetcher).toHaveBeenCalledTimes(1);
+});
 it("projects optional model makers for visible model IDs only", async () => {
   const catalog = {
     enabled: true,

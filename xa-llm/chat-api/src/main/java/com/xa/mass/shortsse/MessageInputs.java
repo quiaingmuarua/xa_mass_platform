@@ -11,6 +11,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 /** Instance-local bytes held during HTTP ingestion and the one-shot handoff to a verified route. */
 final class MessageInputs {
+    static final int MAX_REQUEST_BYTES = 32 * 1024 * 1024;
     private final int limit, total;
     private final AtomicLong used = new AtomicLong();
 
@@ -21,7 +22,8 @@ final class MessageInputs {
     }
 
     static void validate(int limit, int total) {
-        if (limit < 1 || limit > 2 * 1024 * 1024) throw new IllegalArgumentException("max-request-bytes requires 1..2097152");
+        if (limit < 1 || limit > MAX_REQUEST_BYTES)
+            throw new IllegalArgumentException("max-request-bytes requires 1.." + MAX_REQUEST_BYTES);
         if (total < limit || total > 256 * 1024 * 1024)
             throw new IllegalArgumentException("max-inflight-input-bytes must cover a request and be at most 268435456");
     }

@@ -35,7 +35,7 @@ export const configurationSchema = z
     candidateCount: z.number().int().positive(),
     providerAffinity: z.boolean(),
     maxActiveSessions: z.number().int().min(1).max(4096),
-    maxRequestBytes: z.number().int().min(1).max(2097152),
+    maxRequestBytes: z.number().int().min(1).max(33554432),
     maxInflightInputBytes: z.number().int().min(1).max(268435456),
     executionLeaseMillis: z.number().int().positive(),
     models: z

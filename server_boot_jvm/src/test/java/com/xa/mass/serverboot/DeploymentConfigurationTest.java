@@ -55,6 +55,8 @@ class DeploymentConfigurationTest {
             var config = ctx.getBean(com.xa.mass.shortsse.ChatResources.class);
             assertThat(config.usageEnabled()).isTrue();
             assertThat(config.maxActiveSessions()).isEqualTo(64);
+            assertThat(config.maxRequestBytes()).isEqualTo(4_194_304);
+            assertThat(config.maxInflightInputBytes()).isEqualTo(33_554_432);
             assertThat(config.channelId()).isEqualTo("project-rpc-llm-inference");
         });
         String prefix = "xa.mass.scenarios.llm.";
@@ -103,7 +105,10 @@ class DeploymentConfigurationTest {
             assertThat(config.maxRequestBytes()).isEqualTo(2097152);
             assertThat(config.maxInflightInputBytes()).isEqualTo(33554432);
         });
-        for (var bad : java.util.List.of("max-request-bytes=0", "max-request-bytes=2097153",
+        runner.withPropertyValues(prefix + "max-request-bytes=33554432").run(ctx ->
+                assertThat(ctx.getBean(com.xa.mass.shortsse.ChatResources.class).maxRequestBytes()).isEqualTo(33_554_432));
+        for (var bad : java.util.List.of("max-request-bytes=0", "max-request-bytes=33554433",
+                "max-inflight-input-bytes=4194303",
                 "max-inflight-input-bytes=10", "max-inflight-input-bytes=268435457", "max-request-byte=2048"))
             runner.withPropertyValues(prefix + bad).run(ctx -> assertThat(ctx).hasFailed());
         for (var limit : java.util.List.of("1", "256", "4096")) {

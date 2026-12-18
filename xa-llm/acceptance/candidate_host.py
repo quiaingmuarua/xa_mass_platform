@@ -70,7 +70,7 @@ def stop_process(process):
 class CandidateHost:
     aliases = {"provider-a": ("alpha", "beta"), "provider-b": ("gamma",)}
 
-    def __init__(self, work, candidate, gateway, credential, roots, secrets, module, run):
+    def __init__(self, work, candidate, gateway, credential, roots, secrets, module, run, *, heap_mib=128):
         self.dir = work / "installed-host"
         self.dir.mkdir(mode=0o700)
         self.run, self.module = run, module
@@ -97,7 +97,7 @@ class CandidateHost:
         trust = self.dir / "fixture.p12"
         subprocess.run(["keytool", "-importcert", "-noprompt", "-alias", "fixture", "-file", str(gateway.ca_file),
                         "-keystore", str(trust), "-storepass", "changeit"], check=True, capture_output=True)
-        self.java = [shutil.which("java"), "-XX:ActiveProcessorCount=2", "-Xmx128m",
+        self.java = [shutil.which("java"), "-XX:ActiveProcessorCount=2", f"-Xmx{heap_mib}m",
                      f"-Djavax.net.ssl.trustStore={trust}", "-Djavax.net.ssl.trustStorePassword=changeit"]
         self.processes = []
         self.scheduling = []

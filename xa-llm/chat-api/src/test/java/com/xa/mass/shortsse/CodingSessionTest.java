@@ -156,6 +156,54 @@ class CodingSessionTest {
         assertThat(cache.size()).isEqualTo(1);
     }
 
+    @Test void strictAdmissionScansNestedContentAndRejectsInvalidTypesAndTrailingData() {
+        String request = "{\"model\":\"chat\",\"messages\":[{\"model\":\"inner\"}],\"max_tokens\":1,\"stream\":true}";
+        var token = com.xa.mass.worker.javase.MessagesModelToken.readRequest(request);
+        assertThat(token.model()).isEqualTo("chat");
+        assertThat(token.streaming()).isTrue();
+        for (var bad : List.of(request + "{}", request.substring(0, request.length() - 1),
+                request.replace("true", "0"), request.replace("1,", "1.0,"), request.replace("1,", "0,"),
+                request.replace("\"max_tokens\":1,", ""), request.replace("[{\"model\":\"inner\"}]", "{}"),
+                request.replace("\"model\":\"inner\"", "\"n\":1,\"\\u006e\":2"),
+                request.replace("\"inner\"", "\"\\u00XX\""),
+                request.replace("\"stream\"", "\"stream\":true,\"stream\""),
+                request.replace("\"model\"", "\"id\":4,\"model\":\"x\",\"model\""))) {
+            assertThatThrownBy(() -> com.xa.mass.worker.javase.MessagesModelToken.readRequest(bad))
+                    .isInstanceOf(IllegalArgumentException.class);
+        }
+    }
+
+    @Test void defaultBudgetFitsEightFullRequestsAndRecoversOnPrivateHandoffCleanup() throws Exception {
+        int size = 4 * 1024 * 1024;
+        var inputs = new MessageInputs(ChatResources.DEFAULT_REQUEST_BYTES, ChatResources.DEFAULT_INFLIGHT_INPUT_BYTES);
+        var held = new java.util.ArrayList<com.xa.mass.server.task.call.TaskRpcStreamService.PrivateInput>();
+        try {
+            for (int i = 0; i < 8; i++) {
+                try (var slot = inputs.new Admission()) {
+                    assertThat(slot.read(body(i == 0 ? -1 : size, size))).hasSize(size);
+                    held.add(slot.transfer(Map.of()));
+                }
+            }
+            assertThat(inputs.used()).isEqualTo(32 * 1024 * 1024);
+            try (var denied = inputs.new Admission()) {
+                assertThatThrownBy(() -> denied.read(body(1, 1)))
+                        .isInstanceOfSatisfying(ResponseStatusException.class,
+                                e -> assertThat(e.getStatusCode().value()).isEqualTo(429));
+            }
+        } finally {
+            held.forEach(com.xa.mass.server.task.call.TaskRpcStreamService.PrivateInput::close);
+        }
+        assertThat(inputs.used()).isZero();
+        for (var declared : List.of(size + 1, -1)) {
+            try (var denied = inputs.new Admission()) {
+                assertThatThrownBy(() -> denied.read(body(declared, size + 1)))
+                        .isInstanceOfSatisfying(ResponseStatusException.class,
+                                e -> assertThat(e.getStatusCode().value()).isEqualTo(413));
+            }
+            assertThat(inputs.used()).isZero();
+        }
+    }
+
     private static MockHttpServletRequest body(int length, int actual) {
         var request = new MockHttpServletRequest() {
             @Override public long getContentLengthLong() { return length; }

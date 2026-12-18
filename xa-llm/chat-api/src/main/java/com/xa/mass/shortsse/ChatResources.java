@@ -15,6 +15,8 @@ public record ChatResources(String projectId, String workerGroupId, String event
                             String defaultModel, String poolName, int candidateCount,
                             int maxActiveSessions, int maxRequestBytes, int maxInflightInputBytes,
                             long executionLeaseMillis, List<Model> models, String channelId, boolean usageEnabled) {
+    public static final int DEFAULT_REQUEST_BYTES = 4 * 1024 * 1024;
+    public static final int DEFAULT_INFLIGHT_INPUT_BYTES = 32 * 1024 * 1024;
     static final String QUERY_FUNCTION = "worker.chat.model";
     public static final String DEFAULT_CHANNEL = "project-rpc-llm-inference";
     public record Declaration(String id, List<String> allowedUserIds, boolean codingOnly, List<String> aliases,
@@ -46,7 +48,8 @@ public record ChatResources(String projectId, String workerGroupId, String event
 
     public static ChatResources declare(String defaultModel, List<Declaration> declarations,
                                         int candidateCount, int maxActiveSessions, long executionLeaseMillis) {
-        return declare(defaultModel, declarations, candidateCount, maxActiveSessions, 262144, 16777216,
+        return declare(defaultModel, declarations, candidateCount, maxActiveSessions,
+                DEFAULT_REQUEST_BYTES, DEFAULT_INFLIGHT_INPUT_BYTES,
                 executionLeaseMillis, DEFAULT_CHANNEL, true);
     }
 

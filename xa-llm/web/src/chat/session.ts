@@ -29,8 +29,8 @@ interface Conversation {
   draft: string;
   turns: Turn[];
 }
-const INPUT_LIMIT = 4 * 1024;
-const CONTEXT_LIMIT = 32 * 1024;
+const INPUT_LIMIT = 64 * 1024;
+const CONTEXT_LIMIT = 256 * 1024;
 
 export function contextFor(
   turns: Pick<Turn, "status" | "prompt" | "reply">[],
@@ -38,7 +38,7 @@ export function contextFor(
 ): Message[] {
   let size = utf8Bytes(prompt);
   if (!prompt.trim() || size > INPUT_LIMIT)
-    throw new Error("输入须为 4 KiB 以内的文本");
+    throw new Error(`输入须为 ${INPUT_LIMIT / 1024} KiB 以内的文本`);
   const messages: Message[] = [{ role: "user", content: prompt }];
   for (let i = turns.length - 1; i >= 0 && messages.length < 17; i--) {
     const prior = turns[i]!;

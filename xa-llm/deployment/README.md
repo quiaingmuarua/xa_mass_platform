@@ -14,6 +14,39 @@ Runtime itself. Both modes can serve the same model pool.
 Keep these credentials separate. A platform supply user authenticates Worker
 registration. A Host's logical Provider declares models and shared parallelism.
 
+## Long Messages
+
+The default [Messages input budget](../README.md#messages-input-admission) is
+4 MiB per entity and 32 MiB total during admission and delivery. This admits
+eight full-size inputs together when all other admission checks pass. Existing
+explicit byte settings remain effective. If only the total is configured below
+4 MiB, explicitly set a smaller per-request limit before upgrading.
+
+For a dedicated long-context installation, the following optional overlay
+allows a single 32 MiB request with the default total budget.
+
+```yaml
+xa:
+  mass:
+    scenarios:
+      llm:
+        max-request-bytes: 33554432
+        max-inflight-input-bytes: 33554432
+```
+
+Apply at startup and check the effective values in Configuration. Re-render the
+packaged ingress when upgrading. Its Messages path accepts up to 32 MiB.
+Review any outer proxy limits and the actual upstream before increasing budgets.
+The JSON wire envelope can expand substantially with quotes and backslashes.
+Allow heap headroom on the Runtime and every eligible remote Host. Test one
+representative request on each path before adding concurrency. The input budget
+ends at handoff. It provides no bound on retained Worker-side requests.
+
+For HTTP 413, check the gateway size error, whether XA LLM issued a Message ID
+and any upstream status in Usage. Shorten history, compact tool output or remove
+attachments. A local 429 before submission can indicate concurrent byte pressure
+or occupied sessions. Token context, binding wait and output queues are separate.
+
 ## Managed supply
 
 For a single Runtime with XA LLM enabled, choose either online management

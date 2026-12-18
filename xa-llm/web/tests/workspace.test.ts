@@ -217,6 +217,24 @@ function source(workers: WorkerView[] = rows) {
 }
 
 describe("XA LLM model observations", () => {
+  it("accepts old, default and extended Messages limits within the aggregate budget", () => {
+    for (const bytes of [262144, 4194304, 33554432, 33554433]) {
+      const limits = {
+        ...config,
+        maxRequestBytes: bytes,
+        maxInflightInputBytes: 67108864
+      };
+      expect(configurationSchema.safeParse(limits).success).toBe(bytes <= 33554432);
+    }
+    expect(
+      configurationSchema.safeParse({
+        ...config,
+        maxRequestBytes: 33554432,
+        maxInflightInputBytes: 33554431
+      }).success
+    ).toBe(false);
+  });
+
   it("counts distinct channels once per host-scoped Provider and never by model", () => {
     const group = providerSupply({
       loading: false,

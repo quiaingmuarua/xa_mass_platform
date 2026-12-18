@@ -53,7 +53,13 @@ public final class ModelController {
                                 String poolName, int candidateCount,
                                 @Schema(minimum = "1", maximum = "4096",
                                         description = "Runtime-wide admission limit shared by JSON and SSE requests.")
-                                int maxActiveSessions, int maxRequestBytes, int maxInflightInputBytes,
+                                int maxActiveSessions,
+                                @Schema(minimum = "1", maximum = "" + MessageInputs.MAX_REQUEST_BYTES,
+                                        defaultValue = "" + ChatResources.DEFAULT_REQUEST_BYTES)
+                                int maxRequestBytes,
+                                @Schema(minimum = "1", maximum = "268435456",
+                                        defaultValue = "" + ChatResources.DEFAULT_INFLIGHT_INPUT_BYTES)
+                                int maxInflightInputBytes,
                                 long executionLeaseMillis, boolean providerAffinity, List<ModelView> models,
                                 @JsonInclude(JsonInclude.Include.NON_NULL)
                                 @Schema(implementation = SupplySummary.class,

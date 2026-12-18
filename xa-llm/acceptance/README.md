@@ -88,7 +88,14 @@ not sustainable throughput or an online configuration change.
 The additional `builtIn.channels` run installs four independent test keys on
 two HTTPS routes. It holds all six Workers, frees one on the other route,
 checks a forced borrow and restores the preferred instance while work remains
-active. Inspect nine verified streams, three successful JSON submissions,
+active. The local-only case checks a quote-heavy 4 MiB tool history at the default and the next byte.
+The channel case opts into 32 MiB, checks a gateway refusal above the limit
+and sends one exact-limit synthetic attachment on each exclusive route.
+Verify origin digests, installed identities, input bytes and Usage receipts
+for local JSON and remote SSE. This case uses a 768 MiB Runtime heap and the packaged standalone service’s
+256 MiB Worker heap. The other small remote fixtures
+retain their 128 MiB heap. This is a transfer check, with no throughput claim.
+Inspect nine affinity streams, three ordinary JSON submissions, two large inputs,
 the rejected coding request, per-instance peaks and the Redis marker check.
 Both Hosts advertise `supply-only`, which stays out of discovery and is
 rejected before RPC preparation. `catalog-only` stays visible with no matching
@@ -650,7 +657,7 @@ Worker properties, concurrent first success, Stop, model and caller
 isolation, per-Provider peaks and role-scoped headers. End the held call
 before reconnecting Host B with a third slot. All three slots must then
 serve the original session. Verify the same Task, unique successful receipts,
-raw input digests up to 2 MiB and 413 above it.
+raw input digests up to the explicit 2 MiB compatibility limit and 413 above it.
 
 After drain, `providerAffinity.usage` reconciles retained Message IDs with
 the existing SDK, origin and receipt evidence. Two ordinary clients see only

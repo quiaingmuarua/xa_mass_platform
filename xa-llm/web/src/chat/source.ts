@@ -69,6 +69,8 @@ export async function readReply(
   trace.selection = response.headers.get("x-xa-selection") ?? undefined;
   trace.workerId = response.headers.get("x-xa-worker-id") ?? undefined;
   trace.requestId = response.headers.get("request-id") ?? undefined;
+  if (response.status === 413)
+    throw new Error("HTTP 413 · 请求过大，请缩短输入或新建会话以减少历史内容。");
   if (!response.ok) throw new Error("HTTP " + response.status);
   if (
     !response.body ||

@@ -23,8 +23,8 @@ public class ChatConfiguration {
     @ConfigurationProperties(prefix = "xa.mass.scenarios.llm", ignoreUnknownFields = false)
     record Settings(boolean enabled, String defaultModel, List<ChatResources.Declaration> models,
                     @DefaultValue("32") int candidateCount, @DefaultValue("64") int maxActiveSessions,
-                    @DefaultValue("262144") int maxRequestBytes,
-                    @DefaultValue("16777216") int maxInflightInputBytes,
+                    @DefaultValue("" + ChatResources.DEFAULT_REQUEST_BYTES) int maxRequestBytes,
+                    @DefaultValue("" + ChatResources.DEFAULT_INFLIGHT_INPUT_BYTES) int maxInflightInputBytes,
                     @DefaultValue(ChatResources.DEFAULT_CHANNEL) String channelId,
                     @DefaultValue("true") boolean usageEnabled,
                     @DefaultValue("false") boolean memberCreationEnabled, String builtInHostFile, ManagedSupply managedSupply) {}

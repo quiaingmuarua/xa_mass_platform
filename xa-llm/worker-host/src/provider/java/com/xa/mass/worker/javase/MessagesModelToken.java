@@ -3,11 +3,14 @@ package com.xa.mass.worker.javase;
 import java.util.regex.Pattern;
 import tools.jackson.core.JacksonException;
 import tools.jackson.core.JsonToken;
+import tools.jackson.core.StreamReadFeature;
 import tools.jackson.core.json.JsonFactory;
 
 /** Offsets in the decoded original text. Other fields, including tool input, remain byte-for-byte intact. */
 public final class MessagesModelToken {
     private static final JsonFactory JSON = JsonFactory.builder().build();
+    private static final JsonFactory INGRESS = JsonFactory.builder()
+            .enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION).build();
     private static final Pattern NAME = Pattern.compile("(?![.]{1,2}(?:/|$))[a-zA-Z0-9_.-]+(?:/(?![.]{1,2}(?:/|$))[a-zA-Z0-9_.-]+)*");
     final String model;
     final boolean streaming;
@@ -25,7 +28,20 @@ public final class MessagesModelToken {
     }
 
     public static MessagesModelToken read(String raw) {
-        try (var parser = JSON.createParser(raw)) {
+        return read(raw, false);
+    }
+
+    public String model() { return model; }
+    public boolean streaming() { return streaming; }
+
+    /** Check the entire JSON stream once, without materializing message history or attachment strings. */
+    public static MessagesModelToken readRequest(String raw) {
+        return read(raw, true);
+    }
+
+    private static MessagesModelToken read(String raw, boolean admission) {
+        try (var parser = (admission ? INGRESS : JSON).createParser(raw)) {
+            boolean messages = false, maxTokens = false;
             if (parser.nextToken() != JsonToken.START_OBJECT) throw invalid();
             String model = null;
             Boolean stream = null;
@@ -42,8 +58,16 @@ public final class MessagesModelToken {
                 } else if ("stream".equals(name)) {
                     if (stream != null || token != JsonToken.VALUE_TRUE && token != JsonToken.VALUE_FALSE) throw invalid();
                     stream = token == JsonToken.VALUE_TRUE;
+                } else if (admission && "messages".equals(name)) {
+                    if (token != JsonToken.START_ARRAY) throw invalid();
+                    messages = true;
+                    parser.skipChildren();
+                } else if (admission && "max_tokens".equals(name)) {
+                    if (token != JsonToken.VALUE_NUMBER_INT || parser.getLongValue() < 1) throw invalid();
+                    maxTokens = true;
                 } else parser.skipChildren();
             }
+            if (admission && (!messages || !maxTokens)) throw invalid();
             if (model == null || parser.currentToken() != JsonToken.END_OBJECT || parser.nextToken() != null) throw invalid();
             return new MessagesModelToken(model, Boolean.TRUE.equals(stream), start, end);
         } catch (JacksonException malformed) {

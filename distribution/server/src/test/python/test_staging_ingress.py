@@ -22,6 +22,18 @@ def configuration(**changes):
 
 
 class StagingIngressTest(unittest.TestCase):
+    def test_only_messages_accepts_large_bodies_and_keeps_auth_and_no_retry(self):
+        text = render(configuration())
+        self.assertIn("client_max_body_size 16m;", text)
+        self.assertEqual(text.count("client_max_body_size 32m;"), 1)
+        route = text.split("location = /api/v1/llm/v1/messages {", 1)[1].split("\n        }", 1)[0]
+        for directive in ("client_max_body_size 32m;", "proxy_next_upstream off;",
+                          "proxy_set_header Authorization $admin_access_key;", "limit_req zone=admin_rate",
+                          "error_page 413 = @messages_too_large;"):
+            self.assertIn(directive, route)
+        error = text.split("location @messages_too_large {", 1)[1].split("return 413 '", 1)[1].split("';", 1)[0]
+        self.assertEqual(json.loads(error)["error"]["type"], "request_too_large")
+
     def test_supply_operations_are_bounded_admin_only_without_replay_or_disk_buffering(self):
         text = render(configuration())
         self.assertIn(("GET", "/api/v1/llm/supply"), ADMIN_OPERATIONS)

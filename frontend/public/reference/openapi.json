@@ -222,11 +222,17 @@
             "type" : "integer"
           },
           "maxInflightInputBytes" : {
+            "default" : 33554432,
             "format" : "int32",
+            "maximum" : 268435456,
+            "minimum" : 1,
             "type" : "integer"
           },
           "maxRequestBytes" : {
+            "default" : 4194304,
             "format" : "int32",
+            "maximum" : 33554432,
+            "minimum" : 1,
             "type" : "integer"
           },
           "models" : {
@@ -4417,7 +4423,7 @@
             "description" : "Task caller cannot access this resource or operation"
           },
           "413" : {
-            "description" : "Input exceeds maxRequestBytes"
+            "description" : "Messages input exceeds maxRequestBytes before or after alias resolution, or upstream rejected size"
           },
           "429" : {
             "description" : "Session or input budget exhausted, or upstream rate limit"

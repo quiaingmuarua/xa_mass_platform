@@ -327,7 +327,7 @@ const selectionLabels: Record<string, string> = {
         />
         <div class="chat-controls">
           <small v-if="oversized" id="chat-input-error" role="alert"
-            >消息超过 4 KiB，请缩短后再发送。</small
+            >消息超过 {{ INPUT_LIMIT / 1024 }} KiB，请缩短后再发送。</small
           >
           <label v-else-if="mock" class="chat-mock-controls">
             <span>模拟场景</span>
