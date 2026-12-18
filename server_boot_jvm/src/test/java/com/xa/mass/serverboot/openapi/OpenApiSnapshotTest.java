@@ -13,7 +13,10 @@ class OpenApiSnapshotTest {
     @Test
     void committedReferenceMatchesThePlatformAndChatAnnotations() throws Exception {
         String generated = OpenApiSnapshotExporter.snapshot();
-        JsonNode paths = JsonMapper.builder().build().readTree(generated).path("paths");
+        JsonNode reference = JsonMapper.builder().build().readTree(generated);
+        JsonNode paths = reference.path("paths");
+        assertThat(reference.at("/components/schemas/SupplySummary/type").valueStream()
+                .map(JsonNode::asText).toList()).containsExactlyInAnyOrder("object", "null");
         var catalog = paths.path("/api/v1/llm/catalog").path("get");
         var members = paths.path("/api/v1/llm/members").path("post");
         assertThat(members.path("responses").propertyNames()).contains("201","400","401","403","404","409","503");
@@ -24,7 +27,7 @@ class OpenApiSnapshotTest {
         assertThat(discovery.at("/responses/200/content/*~1*/schema/$ref").asText())
                 .isEqualTo("#/components/schemas/ModelPage");
         var turn = paths.path("/api/v1/llm/v1/messages");
-        assertChatResponses(paths.path("/api/v1/llm/configuration").path("get"), Set.of("200", "401", "403"));
+        assertChatResponses(paths.path("/api/v1/llm/configuration").path("get"), Set.of("200", "400", "401", "403"));
         var usage = paths.path("/api/v1/llm/usage").path("get");
         assertChatResponses(usage, Set.of("200", "400", "401", "403"));
         assertThat(usage.path("parameters").valueStream().map(x -> x.path("name").asText()).toList())

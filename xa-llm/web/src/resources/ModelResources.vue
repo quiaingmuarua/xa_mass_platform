@@ -7,13 +7,14 @@ import { resourceLink } from "../pages";
 
 const props = defineProps<{ data: Observation; inventory: Inventory }>();
 const usage = ref("");
-const supply = computed(
-  () =>
-    props.data.sample && {
-      providers: props.inventory.instances,
-      hosts: [...props.inventory.hosts.keys()].sort(),
-      unassigned: props.inventory.unassigned
-    }
+const supply = computed(() =>
+  props.data.sample || props.inventory.declarations.size > 0
+    ? {
+        providers: props.inventory.instances,
+        hosts: [...props.inventory.hosts.keys()].sort(),
+        unassigned: props.inventory.unassigned
+      }
+    : undefined
 );
 const declared = computed(
   () => new Set(props.data.config?.models.map((m) => m.modelId))
@@ -160,6 +161,12 @@ watch(supply, (next) => {
               >{{ p.source }}</span
             >
             <span class="host-key">{{ p.host }}</span>
+            <small v-if="!p.channels">仅有声明 · 未观测</small>
+            <small
+              v-else-if="p.workers.some((w) => inventory.differences.has(w.workerId))"
+              class="llm-badge warning"
+              >与声明不同</small
+            >
             <small v-if="p.conflict" class="llm-badge warning">通道编号冲突</small>
           </td>
           <td class="route">

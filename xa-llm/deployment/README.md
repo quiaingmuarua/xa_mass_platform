@@ -14,6 +14,50 @@ Runtime itself. Both modes can serve the same model pool.
 Keep these credentials separate. A platform supply user authenticates Worker
 registration. A Host's logical Provider declares models and shared parallelism.
 
+## Supply configuration
+
+In **资源总览 → 生成供给配置**, choose a new Host or additions to a known
+Host. Platform administrators need chat Project access, `chat.use` and
+`runtime.view`. For a new Host choose the deployment, set the Host key and
+add native Messages channels. Enter each actual model and its exact upstream
+name, including identical names. Unlisted IDs are valid. Each instance selects
+a subset and shares one budget across those models. Confirm equivalent terms
+for all instances serving the same ID. Review the JSON and deployment notes
+before downloading. Treat private addresses and model maps as sensitive.
+
+For an existing Host use **生成新增片段**. To reference an existing channel,
+first obtain its full declaration, then select **生成新增实例片段** in channel
+details. With only Worker evidence, add a new channel explicitly. Back up the
+private file and prepare a separate copy. Insert only absent members from
+`builtin.additions.fragment.json` or `worker.additions.fragment.json` into
+`apiProviders` and `providers`. Never replace an existing object or use a
+fragment as a complete file. Preserve access mode, custom Worker keys, previous
+credentials, health settings, status file and registration coordinates.
+Check for collisions even on case-insensitive filesystems. The browser cannot
+know every existing file or registration.
+
+Place each HTTPS origin key in `credentials/upstream-<providerId>.key`
+relative to the configuration file, readable only by the service account.
+An unauthenticated local model uses `http://127.0.0.1:PORT/v1/messages`.
+For a new remote Host put the Provider Access Key in `credentials/runtime.key`
+or the trusted Basic JSON in `credentials/gateway.json`. Credential-free Runtime
+access is for loopback HTTP development. Keep the generated status file
+`worker-status.json` separate. Enable health waiting only for an origin that
+implements the expected health endpoint. Never supply any secret to the browser.
+
+Run the [target Host's local check](../worker-host/packaging/chat_host_assets/README.md#offline-declarations)
+on the complete staged file. Stop intake, drain active executions and stop
+the process before installing the file. For built-in supply set
+`xa.mass.scenarios.llm.built-in-host-file` and restart the Runtime. For remote
+supply run `java -jar llm-worker.jar --config worker.json`. On failure restore
+the previous file and matching credential references while stopped and restart.
+
+In **Hosts** refresh the startup declaration or import the independent Host's
+`supply-summary.json`. Check Host, channel, enabled models and replica ordinals.
+Historical registrations may remain. No sample or connection count establishes
+current candidate coverage. Check scheduling separately and verify one authorized
+Messages call via Playground and its Usage record before relying on a new route.
+
 ## Built-in Host
 
 For local delivery with no external model Worker, use the consumer inputs

@@ -88,6 +88,11 @@ final class MessagesProvider {
         return result;
     }
 
+    SupplySummary.SupplyInstance declaration(int count) {
+        return new SupplySummary.SupplyInstance(channel.id, channel.id == null ? authenticationMode() : null,
+                usageType, models, count, key != null);
+    }
+
     List<String> models() { return models; }
     String authenticationMode() { return key == null ? "none" : channel.authentication; }
 

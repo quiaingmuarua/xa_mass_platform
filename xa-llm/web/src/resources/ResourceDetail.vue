@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { capacity, origin } from "../supply/summary";
 import { computed } from "vue";
 import { useRouter } from "vue-router";
 import { ElDrawer } from "element-plus";
@@ -20,8 +21,9 @@ const props = defineProps<{
   inventory: Inventory;
   data: Observation;
   manager: boolean;
+  configure: boolean;
 }>();
-defineEmits<{ edit: [Edit] }>();
+defineEmits<{ edit: [Edit]; configure: [string, string?]; forget: [string] }>();
 const router = useRouter();
 const link = computed(() => {
   const item = props.selected;
@@ -51,6 +53,29 @@ const conflicts = computed(() =>
     (r) => r.inconsistent || r.conflict || r.routeConflict || r.source === "来源冲突"
   )
 );
+const snapshot = computed(() =>
+  "host" in props.selected ? props.inventory.byHost.get(props.selected.host) : undefined
+);
+const mismatches = computed(() =>
+  related.value.flatMap((r) =>
+    r.workers.filter((w) => props.inventory.differences.has(w.workerId))
+  )
+);
+function declaredCount(model: string) {
+  return related.value.filter(
+    (i) =>
+      group.value?.declared.has(i.key) &&
+      props.inventory.declarations.get(i.key)?.models.includes(model)
+  ).length;
+}
+const declaredModels = computed(
+  () =>
+    new Set(
+      related.value.flatMap(
+        (p) => props.inventory.declarations.get(p.key)?.models ?? []
+      )
+    )
+);
 const supported = computed(() => p.value?.models ?? group.value?.models);
 </script>
 <template>
@@ -66,7 +91,47 @@ const supported = computed(() => p.value?.models ?? group.value?.models);
         <h2>{{ selected.id }}</h2>
         <CopyValue label="资源链接" :value="link" />
       </div>
-      <div v-if="manager" class="detail-actions">
+      <div v-if="configure && group" class="detail-actions">
+        <button
+          v-if="tab === 'hosts' || group.declaration"
+          class="solid-action"
+          @click="
+            $emit('configure', group.host, tab === 'channels' ? group.id : undefined)
+          "
+        >
+          {{ tab === "channels" ? "生成新增实例片段" : "生成新增片段" }}
+        </button>
+        <button
+          v-if="tab === 'hosts' && snapshot?.importedAt"
+          class="llm-button"
+          @click="$emit('forget', group.host)"
+        >
+          移除对照
+        </button>
+      </div>
+      <template v-if="snapshot">
+        <h3>
+          {{ origin(snapshot) }} ·
+          {{ snapshot.deployment === "remote" ? "独立 Host" : "内置 Host" }}
+        </h3>
+        <small v-if="!snapshot.demo" :title="snapshot.capturedAt"
+          >采集于 {{ new Date(snapshot.capturedAt).toLocaleString() }}</small
+        >
+        <p v-if="snapshot.importedAt">
+          导入于
+          {{
+            new Date(snapshot.importedAt).toLocaleString()
+          }}。离线检查只代表当时的文件，无法确认当前部署、在线状态或凭据有效性。
+        </p>
+        <p v-if="tab === 'hosts'">声明模型 · {{ [...declaredModels].join("、") }}</p>
+        <p v-if="tab === 'hosts'">
+          {{ Object.keys(snapshot.apiProviders).length }} 个渠道 ·
+          {{ Object.keys(snapshot.providers).length }} 个实例 · 配置并发
+          {{ capacity(snapshot) }}
+        </p>
+      </template>
+      <p v-if="configure && p && !instance">当前没有对应声明</p>
+      <div v-if="manager && !snapshot?.importedAt" class="detail-actions">
         <button
           v-if="p"
           class="llm-button"
@@ -141,9 +206,46 @@ const supported = computed(() => p.value?.models ?? group.value?.models);
             >
           </dd>
         </template>
+        <template v-if="configure"
+          ><dt>配置供给</dt>
+          <dd>
+            {{
+              supply.declared.size
+                ? supply.declared.size + " 个实例 · 共享容量 " + supply.budget
+                : "当前声明中未见实例"
+            }}
+          </dd>
+          <dt>支持渠道</dt>
+          <dd class="detail-actions">
+            <router-link
+              v-for="c in supply.supported"
+              :key="JSON.stringify([c.host, c.id])"
+              :to="resourceLink('channels', c.host, c.id)"
+              >{{ c.host }} / {{ c.id }}</router-link
+            >{{ supply.supported.length ? "" : "—" }}
+          </dd></template
+        >
         <dt>Worker 样本</dt>
         <dd>{{ !data.sample ? "未观测" : supply.samples || "未观测到供给" }}</dd>
       </dl>
+      <section v-if="supply && configure">
+        <h3>配置供给 · 实例共享预算</h3>
+        <template v-for="r in related" :key="r.key"
+          ><div v-if="supply.declared.has(r.key)" class="link-row">
+            <router-link :to="resourceLink('instances', r.host, r.id)"
+              >{{ r.host }} / {{ r.id }}</router-link
+            >
+            <small
+              >{{ origin(inventory.byHost.get(r.host)!) }} ·
+              {{ inventory.declarations.get(r.key)?.maxParallel }} 份</small
+            >
+          </div></template
+        >
+        <p class="llm-muted">
+          配置和连接无法证明候选库存覆盖。绑定超时请先检查调度观测，再按 Message ID
+          核对实际调用与上游响应。
+        </p>
+      </section>
       <dl v-if="p" class="detail-facts">
         <dt>Host</dt>
         <dd>
@@ -163,9 +265,35 @@ const supported = computed(() => p.value?.models ?? group.value?.models);
         <dd>{{ p.source }}</dd>
         <template v-if="instance"
           ><dt>配置并发</dt>
-          <dd>{{ instance.count }} · 全部模型共享</dd>
-          <dt>演示凭据</dt>
-          <dd>{{ instance.credential }}</dd></template
+          <dd>{{ instance.maxParallel }} · 全部模型共享</dd>
+          <dt>声明渠道</dt>
+          <dd>
+            <router-link
+              v-if="instance.apiProvider"
+              :to="resourceLink('channels', p.host, instance.apiProvider)"
+              >{{ instance.apiProvider }}</router-link
+            ><template v-else>内联 · 同名映射 · {{ instance.authentication }}</template>
+          </dd>
+          <dt>声明使用类型</dt>
+          <dd>{{ usageTypeLabel(instance.usageType ?? undefined) }}</dd>
+          <dt>声明模型</dt>
+          <dd>{{ instance.models.join("、") }}</dd>
+          <dt>凭据状态</dt>
+          <dd>{{ instance.credentialConfigured ? "检查时已配置" : "未配置" }}</dd>
+          <dt>核对结果</dt>
+          <dd>
+            {{
+              !p.channels
+                ? "未观测到对应身份"
+                : mismatches.length
+                  ? "观察到差异，请核对下方 Worker"
+                  : "已采样渠道、使用类型和模型一致"
+            }}{{
+              p.channels && instance.maxParallel > p.channels
+                ? " · 样本未覆盖全部声明副本"
+                : ""
+            }}
+          </dd></template
         >
         <dt>Worker 样本</dt>
         <dd>{{ p.channels }}</dd>
@@ -185,12 +313,12 @@ const supported = computed(() => p.value?.models ?? group.value?.models);
           <dt>协议</dt>
           <dd>Anthropic Messages</dd>
           <dt>数据来源</dt>
-          <dd>{{ group.declaration ? "演示配置" : "Worker 样本" }}</dd>
+          <dd>
+            {{ group.declaration && snapshot ? origin(snapshot) : "Worker 样本" }}
+          </dd>
           <template v-if="group.declaration"
-            ><dt>Endpoint</dt>
-            <dd>{{ group.declaration.endpoint }}</dd>
-            <dt>认证方式</dt>
-            <dd>{{ group.declaration.auth }}</dd></template
+            ><dt>认证方式</dt>
+            <dd>{{ group.declaration.authentication }}</dd></template
           >
         </template>
         <dt>执行来源</dt>
@@ -210,19 +338,27 @@ const supported = computed(() => p.value?.models ?? group.value?.models);
         >
       </dl>
       <section v-if="group?.declaration">
-        <h3>模型映射 · 演示配置</h3>
-        <div v-for="(name, id) in group.declaration.mapping" :key="id" class="link-row">
+        <h3>完整模型映射</h3>
+        <div
+          v-for="(name, id) in group.declaration.modelMapping"
+          :key="id"
+          class="link-row"
+        >
           <router-link
             v-if="inventory.models.has(String(id))"
             :to="resourceLink('models', undefined, String(id))"
             >{{ id }}</router-link
           ><span v-else>{{ id }}</span> <ArrowRight /><code>{{ name }}</code
           ><small
-            >{{ related.filter((i) => i.models.has(String(id))).length }} 个实例</small
-          >
+            >{{
+              declaredCount(String(id))
+                ? declaredCount(String(id)) + " 个声明实例"
+                : "渠道支持，暂无实例声明"
+            }}
+          </small>
         </div>
       </section>
-      <section v-else-if="supported">
+      <section v-else-if="supported?.size && (!p || p.channels)">
         <h3>已观测模型</h3>
         <div class="detail-actions">
           <router-link
@@ -244,11 +380,13 @@ const supported = computed(() => p.value?.models ?? group.value?.models);
             :to="resourceLink('channels', item.host, item.apiProvider)"
             >{{ item.apiProvider }}</router-link
           >
-          <small>{{ item.channels }} 个样本</small>
+          <small>{{
+            item.channels ? item.channels + " 个实例样本" : "未观测到对应身份"
+          }}</small>
         </div>
         <p v-if="!related.length" class="llm-muted">当前范围没有关联实例</p>
       </section>
-      <section v-if="p || tab === 'hosts' || conflicts">
+      <section v-if="p || tab === 'hosts' || conflicts || mismatches.length">
         <h3>Worker 明细</h3>
         <template v-for="item in related" :key="item.key">
           <div v-for="w in item.workers" :key="w.workerId" class="worker-row">
@@ -257,7 +395,13 @@ const supported = computed(() => p.value?.models ?? group.value?.models);
                 >{{ item.id }} · 副本
                 {{ w.workerProperties["llm.replica"] ?? "—" }}</small
               ><code>{{ w.workerId }}</code>
-              <small v-if="conflicts"
+              <small v-if="inventory.differences.has(w.workerId)" class="llm-warning"
+                >{{
+                  inventory.differences.get(w.workerId)?.join("、")
+                }}
+                与声明不同</small
+              >
+              <small v-if="conflicts || inventory.differences.has(w.workerId)"
                 >{{ w.workerProperties["llm.apiProvider"] ?? "—" }} ·
                 {{ w.workerProperties["llm.usageType"] ?? "—" }} ·
                 {{ w.workerProperties["chat.models"] }}</small

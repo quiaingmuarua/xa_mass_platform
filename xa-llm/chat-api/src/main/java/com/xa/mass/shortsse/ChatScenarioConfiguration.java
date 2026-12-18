@@ -8,6 +8,7 @@ import com.xa.mass.server.task.call.TaskRpcPreparationService;
 import com.xa.mass.server.task.call.TaskRpcStreamConfiguration;
 import com.xa.mass.server.task.call.TaskRpcStreamService;
 import com.xa.mass.server.user.UserDirectory;
+import com.xa.mass.worker.javase.SupplySummary;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
@@ -21,7 +22,7 @@ import org.springframework.context.annotation.Import;
 import tools.jackson.databind.ObjectMapper;
 
 @Configuration(proxyBeanMethods = false)
-@Import(TaskRpcStreamConfiguration.class)
+@Import({TaskRpcStreamConfiguration.class, ModelController.SupplySchema.class})
 public class ChatScenarioConfiguration {
     public static UserDirectory.ApplicationRoles roles(boolean enabled, @org.jspecify.annotations.Nullable ChatResources resources) {
         var reserved = enabled ? java.util.Objects.requireNonNull(resources).models().stream()
@@ -125,8 +126,9 @@ public class ChatScenarioConfiguration {
                 + ", found " + found);
     }
 
-    @Bean ModelController modelController(ChatChannel channel, UserDirectory directory) {
-        return new ModelController(channel, directory);
+    @Bean ModelController modelController(ChatChannel channel, UserDirectory directory,
+                                          java.util.Optional<SupplySummary> supply) {
+        return new ModelController(channel, directory, supply);
     }
 
     @Bean MemberController memberController(UserDirectory directory, ObjectMapper mapper) {

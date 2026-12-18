@@ -30,7 +30,7 @@ a Session ID. Keep registration credentials and supplier keys on the Host.
 | `GET /v1/models` | Client-eligible models and exact aliases. Discovery requires no Worker or inference Task. |
 | `POST /v1/messages` | One JSON or SSE inference request. The client supplies history, including tool results. |
 | `GET /catalog` | Personal workspace catalog, including authorized coding-only models. `playgroundModels` is the subset eligible for Playground. |
-| `GET /configuration` | Deployment declarations and this caller's access flags. Also requires `runtime.view`. No user lists or live capacity. |
+| `GET /configuration` | Deployment declarations and this caller's access flags. Also requires `runtime.view`. Only platform administrators with this access can request `?include=supply` for the built-in startup declaration. |
 
 The first two routes serve Messages clients. The other two are XA LLM
 application reads. A catalog entry establishes admission only. Check the
@@ -226,6 +226,17 @@ channels retain their original instance identities. Actual channel mappings,
 credential configuration and concurrency budgets cannot be inferred from the
 sample or Usage. The development preview alone provides simulated editors.
 No observation creates the RPC Task. See [local preview](../frontend/README.md#xa-llm-workspace).
+
+From **资源总览** or **Hosts**, administrators with `chat.use`, chat Project access
+and `runtime.view` can [generate deployable supply files](deployment/README.md#supply-configuration)
+locally and compare declarations with observed Workers. The explicit configuration
+read returns `builtInSupply` from startup or JSON null when disabled. The default
+response omits this field. Unsupported include values return 400 and insufficient
+access returns 403. Detailed reads use `Cache-Control: no-store`. Remote summaries
+stay in the importing administrator's tab until removal, logout or reload.
+Use the model's scheduling view for candidate coverage and the Playground
+Message ID for the exact Usage entry. Later changes to mappings leave historical
+execution evidence intact.
 
 ## Member access
 

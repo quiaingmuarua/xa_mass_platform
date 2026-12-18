@@ -197,6 +197,13 @@ class ScenarioCompositionIntegrationTest {
             var config = get(client, base, "/api/v1/llm/configuration");
             assertThat(config.statusCode()).isEqualTo(preview ? 200 : 404);
             if (preview) {
+                assertThat(config.body()).doesNotContain("builtInSupply");
+                var detail = get(client, base, "/api/v1/llm/configuration?include=supply");
+                assertThat(detail.statusCode()).isEqualTo(200);
+                assertThat(detail.body()).contains("\"builtInSupply\":null");
+                assertThat(detail.headers().firstValue("Cache-Control")).contains("no-store");
+                for (String value : List.of("bad", "", "supply&include=supply"))
+                    assertThat(get(client, base, "/api/v1/llm/configuration?include=" + value).statusCode()).isEqualTo(400);
                 assertThat(config.body()).contains("\"providerAffinity\":" + chatReference)
                         .contains("worker.chat.model", "candidateCount", "\"maxActiveSessions\":64")
                         .doesNotContain("allowedUserIds")

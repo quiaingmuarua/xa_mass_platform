@@ -1,5 +1,6 @@
 import { shallowRef } from "vue";
 import { expireLogin } from "../identity";
+import { summarySchema } from "../supply/summary";
 import { z } from "zod";
 import { callerHeaders, type TaskCaller } from "@/task-caller";
 import { createRuntimeViewerDataSource } from "@/runtime-viewer/data-source";
@@ -25,6 +26,7 @@ import type {
 const name = z.string().min(1);
 export const configurationSchema = z
   .strictObject({
+    builtInSupply: summarySchema.refine((s) => s.deployment === "built-in").nullish(),
     projectId: name,
     workerGroupId: name,
     eventCode: name,
@@ -75,9 +77,11 @@ export function observationSource(config: RuntimeViewerConfig, caller: TaskCalle
   const status = createWorkerStatusDataSource(config);
   const pools = createWorkerPoolObservationSource(config);
   return {
-    async configuration(signal: AbortSignal) {
+    async configuration(signal: AbortSignal, detailed = false) {
       const res = await fetch(
-        config.apiBaseUrl.replace(/\/$/, "") + "/v1/llm/configuration",
+        config.apiBaseUrl.replace(/\/$/, "") +
+          "/v1/llm/configuration" +
+          (detailed ? "?include=supply" : ""),
         {
           headers: callerHeaders(caller),
           signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]),
@@ -120,7 +124,7 @@ export function createObservations(source: ReturnType<typeof observationSource>)
     request?.abort();
     state.value = { errors: [], loading: false };
   }
-  async function refresh(view: ObservationView) {
+  async function refresh(view: ObservationView, detailed = false) {
     clear();
     request = new AbortController();
     const signal = request.signal;
@@ -136,7 +140,7 @@ export function createObservations(source: ReturnType<typeof observationSource>)
       }
     }
     publish({ loading: true });
-    const config = await read("应用声明", () => source.configuration(signal));
+    const config = await read("应用声明", () => source.configuration(signal, detailed));
     if (config) {
       publish({ config });
       const group = config.workerGroupId;

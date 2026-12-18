@@ -8,6 +8,7 @@ import static org.mockito.Mockito.mock;
 
 /** Export the product controller's real annotated contract without starting its Redis-backed workload. */
 @TestConfiguration(proxyBeanMethods = false)
+@org.springframework.context.annotation.Import(ModelController.SupplySchema.class)
 public class ChatApiExportConfiguration {
     @Bean MessagesController messagesApiDocumentation(ObjectMapper mapper) {
         var resources = ChatResources.declare("example",
@@ -21,7 +22,7 @@ public class ChatApiExportConfiguration {
     }
 
     @Bean ModelController modelDocumentation() {
-        return new ModelController(mock(ChatChannel.class), mock(com.xa.mass.server.user.UserDirectory.class));
+        return new ModelController(mock(ChatChannel.class), mock(com.xa.mass.server.user.UserDirectory.class), java.util.Optional.empty());
     }
 
     @Bean MemberController memberDocumentation(ObjectMapper mapper) {

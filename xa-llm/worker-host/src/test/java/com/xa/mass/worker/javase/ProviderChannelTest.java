@@ -57,6 +57,38 @@ class ProviderChannelTest {
             assertFalse(privateData.contains(hidden));
     }
 
+    @Test void offlineDeclarationsKeepUnusedRoutesAndNeverExposeFilesOrReplicaKeys() throws Exception {
+        String input = CONFIG.replace("\"shared\":{", """
+                "unused":{"endpoint":"https://private.example/v1/messages","authentication":"bearer",
+                "modelMapping":{"future":"vendor/future"}},"shared":{
+                """).replace("Parallel\":2", "Parallel\":200");
+        read(input);
+        var file = directory.resolve("worker.json");
+        var checked = ChatHostConfig.read(file, false);
+        assertTrue(checked.replicas().isEmpty());
+        var summary = checked.supply();
+        assertEquals(200, summary.providers().get("one").maxParallel());
+        assertEquals(3, summary.providers().size());
+        assertEquals("vendor/future", summary.apiProviders().get("unused").modelMapping().get("future"));
+        assertNull(summary.providers().get("old").apiProvider());
+        assertFalse(summary.providers().get("old").credentialConfigured());
+        assertTrue(summary.providers().get("two").credentialConfigured());
+        assertThrows(UnsupportedOperationException.class, () -> summary.providers().clear());
+        assertFalse(Jsons.toJson(checked.summary()).contains("vendor/"));
+        var builtIn = input.replaceFirst(",\"runtimeApiBaseUrl\".*?,\"statusFile\":\"status.json\"", "")
+                .replace(",\"awaitHealth\":true", "");
+        var localFile = Files.writeString(directory.resolve("builtin.json"), builtIn);
+        var local = BuiltInHostConfig.read(localFile.toString()).supply();
+        assertEquals(summary.apiProviders(), local.apiProviders());
+        assertEquals(summary.providers(), local.providers());
+        for (String hidden : List.of("private.example", "one.key", "key-one", "key-two", "127.0.0.1", "status.json"))
+            assertFalse((ChatWorkerHost.supplyJson(summary) + ChatWorkerHost.supplyJson(local)).contains(hidden));
+        assertFalse(Files.exists(directory.resolve("status.json")));
+        for (String option : List.of("--supply-summary", "--built-in"))
+            assertThrows(IllegalArgumentException.class, () -> ChatWorkerHost.main(
+                    new String[]{"--config", file.toString(), option}));
+    }
+
     @Test void onlyTheTopLevelTokenChangesAndSameNameUsesTheOriginalText() throws Exception {
         var provider = read(CONFIG).replicas().getFirst().upstream();
         String extra = "\"tools\":[{\"model\":\"real\",\"k\":1.2300e+2,\"n\":1234567890123456789012345678}],"

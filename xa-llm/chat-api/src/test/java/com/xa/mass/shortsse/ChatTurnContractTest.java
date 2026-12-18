@@ -133,7 +133,7 @@ class ChatTurnContractTest {
                 new ChatResources.Declaration("local", null, false, null));
         var resources = ChatResources.declare("local", models, 32, 64, 60000);
         var channel = new ChatChannel(null, new ChatScenarioConfiguration(resources).chatProject(), resources, false);
-        var controller = new ModelController(channel, org.mockito.Mockito.mock(com.xa.mass.server.user.UserDirectory.class));
+        var controller = new ModelController(channel, org.mockito.Mockito.mock(com.xa.mass.server.user.UserDirectory.class), java.util.Optional.empty());
         var owner = caller("owner", List.of("chat.use"), List.of("chat"));
         assertThat(controller.catalog(owner).models()).containsExactly("remote", "local");
         assertThat(controller.catalog(owner).defaultModel()).isEqualTo("local");
@@ -141,7 +141,7 @@ class ChatTurnContractTest {
                 Map.of("model", List.of("remote"), "$order", Map.of("random", true)));
         assertThat(resources.refill()).extracting("count").containsExactly(32);
         assertThat(resources.refill().getFirst().target().query()).isEmpty();
-        assertThatThrownBy(() -> controller.configuration(owner)).isInstanceOf(ServerException.class);
+        assertThatThrownBy(() -> controller.configuration(owner, null, new org.springframework.mock.web.MockHttpServletResponse())).isInstanceOf(ServerException.class);
         assertThatThrownBy(() -> controller.catalog(caller("other", List.of(), List.of("chat")))).isInstanceOf(ServerException.class);
         assertThatThrownBy(() -> controller.catalog(caller("other", List.of("chat.use"), List.of()))).isInstanceOf(ServerException.class);
         assertThatThrownBy(() -> ChatResources.declare("unknown", models, 32, 64, 60000)).isInstanceOf(IllegalArgumentException.class);
@@ -157,7 +157,7 @@ class ChatTurnContractTest {
                 new ChatResources.Declaration("coding", null, true, List.of("coding-client")));
         var resources = ChatResources.declare("real", declarations, 32, 64, 60000);
         var channel = new ChatChannel(null, new ChatScenarioConfiguration(resources).chatProject(), resources, false);
-        var catalog = new ModelController(channel, org.mockito.Mockito.mock(com.xa.mass.server.user.UserDirectory.class));
+        var catalog = new ModelController(channel, org.mockito.Mockito.mock(com.xa.mass.server.user.UserDirectory.class), java.util.Optional.empty());
         var user = caller("1000", List.of("chat.use"), List.of("chat"));
         var request = new org.springframework.mock.web.MockHttpServletRequest();
         var response = new org.springframework.mock.web.MockHttpServletResponse();
@@ -233,7 +233,7 @@ class ChatTurnContractTest {
                 new ChatResources.Declaration("coding", List.of("1000"), true, List.of("code-alias")));
         var resources = ChatResources.declare("public", declarations, 32, 64, 60000);
         var channel = new ChatChannel(null, new ChatScenarioConfiguration(resources).chatProject(), resources, false);
-        var catalog = new ModelController(channel, org.mockito.Mockito.mock(com.xa.mass.server.user.UserDirectory.class));
+        var catalog = new ModelController(channel, org.mockito.Mockito.mock(com.xa.mass.server.user.UserDirectory.class), java.util.Optional.empty());
         var owner = caller("1000", List.of("chat.use", "runtime.view"), List.of("chat"));
         var other = com.xa.mass.server.task.access.TaskCaller.fromDirectory(
                 new com.xa.mass.server.user.UserDirectory.User("accept4", "Test", "admin", List.of()),
@@ -243,7 +243,17 @@ class ChatTurnContractTest {
         assertThat(catalog.catalog(owner).playgroundModels()).containsExactly("public", "personal");
         assertThat(catalog.catalog(other).models()).containsExactly("public");
         var mapper = new tools.jackson.databind.ObjectMapper();
-        assertThat(mapper.writeValueAsString(catalog.configuration(other))).doesNotContain("1000", "allowedUserIds");
+        var configResponse = new org.springframework.mock.web.MockHttpServletResponse();
+        assertThat(mapper.writeValueAsString(catalog.configuration(other, null, configResponse)))
+                .doesNotContain("1000", "allowedUserIds", "builtInSupply");
+        assertThatThrownBy(() -> catalog.configuration(owner, "supply", configResponse)).isInstanceOf(ServerException.class);
+        for (String role : List.of("llm-admin", "operator", "admin")) {
+            var caller = com.xa.mass.server.task.access.TaskCaller.fromDirectory(
+                    new com.xa.mass.server.user.UserDirectory.User("reader", "Test", role, List.of("chat")),
+                    new com.xa.mass.server.user.UserDirectory.Role(role, "Test", role.equals("admin")
+                            ? List.of("chat.use") : List.of("chat.use", "runtime.view"), "own", "assigned", "/llm"));
+            assertThatThrownBy(() -> catalog.configuration(caller, "supply", configResponse)).isInstanceOf(ServerException.class);
+        }
         assertThat(resources.refill()).isEqualTo(ChatResources.declare("public", declarations.subList(0, 1),
                 32, 64, 60000).refill());
         var endpoint = new MessagesController(channel, null, mapper, CallObserver.NOOP);

@@ -179,6 +179,10 @@
       },
       "Configuration" : {
         "properties" : {
+          "builtInSupply" : {
+            "$ref" : "#/components/schemas/SupplySummary",
+            "description" : "Only with include=supply. Null when no built-in Host is configured."
+          },
           "candidateCount" : {
             "format" : "int32",
             "type" : "integer"
@@ -1325,6 +1329,77 @@
         "type" : "object"
       },
       "StreamingResponseBody" : { },
+      "SupplyChannel" : {
+        "properties" : {
+          "authentication" : {
+            "type" : "string"
+          },
+          "modelMapping" : {
+            "additionalProperties" : {
+              "type" : "string"
+            },
+            "type" : "object"
+          }
+        },
+        "type" : "object"
+      },
+      "SupplyInstance" : {
+        "properties" : {
+          "apiProvider" : {
+            "type" : [ "string", "null" ]
+          },
+          "authentication" : {
+            "type" : [ "string", "null" ]
+          },
+          "credentialConfigured" : {
+            "type" : "boolean"
+          },
+          "maxParallel" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "models" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          },
+          "usageType" : {
+            "type" : [ "string", "null" ]
+          }
+        },
+        "type" : "object"
+      },
+      "SupplySummary" : {
+        "properties" : {
+          "apiProviders" : {
+            "additionalProperties" : {
+              "$ref" : "#/components/schemas/SupplyChannel"
+            },
+            "type" : "object"
+          },
+          "capturedAt" : {
+            "type" : "string"
+          },
+          "deployment" : {
+            "type" : "string"
+          },
+          "hostKey" : {
+            "type" : "string"
+          },
+          "providers" : {
+            "additionalProperties" : {
+              "$ref" : "#/components/schemas/SupplyInstance"
+            },
+            "type" : "object"
+          },
+          "schemaVersion" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "type" : [ "object", "null" ]
+      },
       "TargetPoolDimension" : {
         "properties" : {
           "multiValue" : {
@@ -3105,8 +3180,17 @@
     },
     "/api/v1/llm/configuration" : {
       "get" : {
-        "description" : "Requires chat.use, the chat Project and runtime.view. Does not prepare a Task or sample Workers.",
+        "description" : "Requires chat.use, the chat Project and runtime.view. include=supply additionally requires platform admin. No Task preparation or Worker sampling.",
         "operationId" : "configuration",
+        "parameters" : [ {
+          "in" : "query",
+          "name" : "include",
+          "required" : false,
+          "schema" : {
+            "enum" : [ "supply" ],
+            "type" : "string"
+          }
+        } ],
         "responses" : {
           "200" : {
             "content" : {
@@ -3117,6 +3201,16 @@
               }
             },
             "description" : "Configured selection and refill targets"
+          },
+          "400" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Invalid include"
           },
           "401" : {
             "content" : {
