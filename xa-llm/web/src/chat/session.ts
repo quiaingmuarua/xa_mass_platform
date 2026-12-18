@@ -173,6 +173,21 @@ export function createChatSession(source?: ChatSource) {
     turn.status = "stopped";
     active.abort();
   }
+  function reset() {
+    for (const controller of requests.values()) controller.abort();
+    requests.clear();
+    conversations.value = [];
+    create();
+  }
+  function remove(id: number) {
+    const index = conversations.value.findIndex((c) => c.id === id);
+    if (index === -1) return;
+    const c = conversations.value[index]!;
+    for (const turn of c.turns) stop(turn);
+    conversations.value.splice(index, 1);
+    if (!conversations.value.length) create();
+    else if (selected.value === id) selected.value = conversations.value[0]!.id;
+  }
   function dispose() {
     disposed = true;
     probe?.abort();
@@ -189,6 +204,8 @@ export function createChatSession(source?: ChatSource) {
     availability,
     create,
     send,
+    remove,
+    reset,
     stop,
     load,
     dispose

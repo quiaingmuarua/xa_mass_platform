@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { computed, ref, shallowRef, watch, onBeforeUnmount } from "vue";
+import { useRoute, useRouter } from "vue-router";
+import { demoKey } from "../preview/key";
+import { computed, inject, ref, shallowRef, watch, onBeforeUnmount } from "vue";
 import { RefreshRight, Search, ArrowRight } from "@element-plus/icons-vue";
 import { captureTaskCaller } from "../identity";
 import CallDetail from "./CallDetail.vue";
@@ -20,15 +22,45 @@ import {
 const props = defineProps<{
   base: string;
   admin: boolean;
+  observe: boolean;
   preview: boolean;
   models: string[];
 }>();
+const demo = inject(demoKey, null);
+const route = useRoute(),
+  router = useRouter();
+const target = computed(() =>
+  typeof route.query.messageId === "string" &&
+  /^[a-zA-Z0-9_.:-]{1,128}$/.test(route.query.messageId)
+    ? route.query.messageId
+    : ""
+);
 const scope = ref("me"),
   model = ref(""),
   view = ref("recent"),
   outcome = ref(""),
   search = ref(""),
   messageId = ref("");
+watch(
+  () => route.fullPath,
+  () => {
+    scope.value = "me";
+    view.value = "recent";
+    outcome.value = "";
+    search.value = messageId.value = target.value;
+    model.value =
+      !target.value &&
+      typeof route.query.model === "string" &&
+      props.models.includes(route.query.model)
+        ? route.query.model
+        : "";
+  },
+  { immediate: true }
+);
+function close() {
+  focused.value = undefined;
+  if (target.value) void router.replace("/llm/usage");
+}
 const global = computed(() => scope.value === "global");
 const snapshot = shallowRef<UsageResult>();
 const page = computed(() => (snapshot.value?.enabled ? snapshot.value : null));
@@ -54,11 +86,25 @@ async function read(stack: string[] = []) {
   if (stack.length) query.set("cursor", stack[stack.length - 1]);
   try {
     const value =
-      import.meta.env.DEV && props.preview
-        ? previewUsage(query, props.admin, props.models)
+      import.meta.env.DEV && props.preview && demo
+        ? previewUsage(
+            query,
+            props.admin,
+            props.models,
+            demo.records.value,
+            captureTaskCaller().userId,
+            props.observe
+          )
         : await fetchUsage(props.base, captureTaskCaller(), query, signal);
     if (signal.aborted) return;
     snapshot.value = value;
+    if (
+      value.enabled &&
+      target.value &&
+      target.value === messageId.value &&
+      !global.value
+    )
+      focused.value = value.recent.find((r) => r.messageId === target.value);
     previous.value = stack;
   } catch (e) {
     if (signal.aborted) return;
@@ -94,6 +140,7 @@ onBeforeUnmount(() => active?.abort());
 </script>
 <template>
   <div class="usage" :aria-busy="busy">
+    <p v-if="demo" class="llm-muted">模拟调用 · 仅用于本地演示</p>
     <div class="llm-heading">
       <div v-if="admin" class="switch">
         <button :aria-pressed="!global" @click="switchScope('me')">我的使用</button>
@@ -327,7 +374,7 @@ onBeforeUnmount(() => active?.abort());
               view === "users"
                 ? "暂无用户统计"
                 : messageId || outcome || model
-                  ? "保留的明细中未找到匹配调用"
+                  ? "保留的明细中未找到匹配调用。请确认查询范围，或在请求完成后刷新。"
                   : "暂无调用记录"
             }}
           </div>
@@ -361,7 +408,9 @@ onBeforeUnmount(() => active?.abort());
         v-if="focused"
         :call="focused"
         :global="global"
-        @close="focused = undefined"
+        :observe="observe"
+        :preview="!!demo"
+        @close="close"
       />
     </template>
   </div>

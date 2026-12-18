@@ -202,10 +202,29 @@ dimensions. Delegated observers without `platform.use` see the pool summary
 and bounded samples across models. A truncated sample keeps its full-pool
 totals. An empty pool shows zero and an unavailable read shows a dash.
 
-Provider edit and delete views are interaction previews. They accept no secrets,
-discard drafts on close and cannot change the Host. Model access and client
-restrictions come from the application catalog and configuration independently
-of the observed supply.
+The Models page offers cards, a compact list, maker and purpose filters and a
+detail view. A model may be authorized without a matching Worker. Playground
+links to personal Usage by Message ID. A missing record can still be pending,
+outside retention or outside the caller's scope. Refresh explicitly to retry.
+
+After login without a return destination, observers enter the resource overview.
+Direct visits to `/llm/` always open Models. The existing `/llm/providers` path
+opens instances by default and accepts these shareable views:
+
+| Query | Scope and optional detail |
+| --- | --- |
+| `tab=overview` | Published model coverage and observed Hosts |
+| `tab=models` | Union of catalog and sampled actual IDs, select `model` |
+| `tab=channels` | Host-local channels, select `host` and `channel` |
+| `tab=instances` | Provider instances, select `host` and `instance` |
+| `tab=hosts` | Observed Hosts, select `host` |
+
+Production resource views are read-only. They reuse one observation across tabs
+and refresh on entry or explicit request. A missing row can be outside the
+sample. A reported capability outside the catalog is unlisted. Unknown inline
+channels retain their original instance identities. Actual channel mappings,
+credential configuration and concurrency budgets cannot be inferred from the
+sample or Usage. The development preview alone provides simulated editors.
 No observation creates the RPC Task. See [local preview](../frontend/README.md#xa-llm-workspace).
 
 ## Member access

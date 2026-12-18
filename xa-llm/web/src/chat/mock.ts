@@ -64,7 +64,7 @@ export function createChatMock() {
           status: scenario === "upstream" ? 503 : 200,
           headers: {
             "Content-Type": "text/event-stream",
-            "X-XA-Worker-Id": "mock-worker",
+            "X-XA-Worker-Id": trace.workerId ?? "mock-worker",
             "X-XA-Message-Id": crypto.randomUUID()
           }
         }),

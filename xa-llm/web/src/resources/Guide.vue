@@ -21,7 +21,7 @@ const clients = computed(() =>
     ? ["Claude Code"]
     : ["Anthropic SDK", "cURL", "Claude Code", "Pi", "Claude Desktop"]
 );
-const client = ref(clients.value[0]);
+const client = ref(route.query.client === "claude" ? "Claude Code" : clients.value[0]);
 watch(clients, (v) => {
   if (!v.includes(client.value)) client.value = v[0];
 });
@@ -178,6 +178,13 @@ else:
           <pre><code>{{snippet}}</code></pre>
         </div>
       </template>
+      <p v-if="aliases.length">
+        入口别名 {{ aliases.join("、") }} 解析为 {{ model }}。
+      </p>
+      <p v-if="!codingOnly">
+        普通 Messages 调用无需 Session。连续请求可以通过 X-XA-Session-Id
+        传入稳定会话标识。
+      </p>
       <details>
         <summary>常见问题</summary>
         <p>
@@ -185,7 +192,7 @@ else:
           ID、别名及客户端限制。
         </p>
         <p>
-          413 时缩短输入。429
+          504 时核对执行截止和模型供给。413 时缩短输入。429
           时检查请求频率和在途容量。流中断时，先确认执行结果，避免重复提交计费。
         </p>
       </details>

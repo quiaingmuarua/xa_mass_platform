@@ -1,0 +1,282 @@
+import { shallowRef } from "vue";
+import type { Call } from "../usage/usage";
+import { createChatMock } from "../chat/mock";
+import type { ChatSource } from "../chat/source";
+import { sampleCalls } from "../usage/preview";
+
+export interface Listing {
+  id: string;
+  maker: string;
+  aliases: string[];
+  coding: boolean;
+  listed: boolean;
+}
+export interface Channel {
+  host: string;
+  id: string;
+  endpoint: string;
+  auth: "bearer" | "x-api-key";
+  mapping: Record<string, string>;
+}
+export interface Instance {
+  workerPrefix: string;
+  host: string;
+  id: string;
+  channel: string;
+  models: string[];
+  count: number;
+  credential: string;
+  usage: string;
+}
+export const hosts = ["runtime-main", "llm-lab", "edge-node"];
+const [local, lab, edge] = hosts;
+function initial() {
+  const a = "deepseek-flash",
+    b = "deepseek-pro",
+    c = "qwen3-1.7b",
+    d = "qwen3-0.6b",
+    e = "claude-haiku-5-5",
+    f = "google/models/gemini-3.1-flash-lite",
+    g = "copilot/claude-haiku-4.5",
+    h = "qwen-coder",
+    i = "mistral-small";
+  const models: Listing[] = [
+    [a, "DeepSeek"],
+    [b, "DeepSeek"],
+    [c, "Qwen"],
+    [d, "Qwen"],
+    [e, "Anthropic"],
+    [f, "Google"],
+    [g, "Anthropic"],
+    [h, "Qwen"],
+    [i, "Mistral"]
+  ].map(([id, maker]) => ({
+    id,
+    maker,
+    aliases: id === a ? ["claude-sonnet-5"] : [],
+    coding: id === e || id === h,
+    listed: true
+  }));
+  const channels: Channel[] = [];
+  const instances: Instance[] = [];
+  function route(
+    host: string,
+    id: string,
+    mapping: Record<string, string>,
+    auth: Channel["auth"] = "bearer"
+  ) {
+    channels.push({
+      host,
+      id,
+      mapping,
+      auth,
+      endpoint: "https://" + id + ".example.com/v1/messages"
+    });
+  }
+  route(local, "direct", { [a]: "deepseek-v4-flash", [b]: "deepseek-v4-pro" });
+  route(local, "gateway", {
+    [f]: f,
+    [a]: "vendor/deepseek-v4-flash",
+    "future-model": "vendor/future"
+  });
+  route(
+    lab,
+    "aggregator",
+    {
+      [a]: "vendor/deepseek-v4-flash",
+      [b]: "vendor/deepseek-v4-pro",
+      [e]: "anthropic/haiku",
+      [g]: "vendor/claude-haiku"
+    },
+    "x-api-key"
+  );
+  route(lab, "gateway", { [f]: "google/flash", [g]: g });
+  route(edge, "local-qwen", {
+    [c]: c,
+    [d]: d,
+    [h]: "qwen/coder",
+    "qwen-next": "qwen/next"
+  });
+  route(edge, "research", { [c]: "qwen/1.7b", [d]: "qwen/0.6b" });
+  function supply(
+    host: string,
+    id: string,
+    channel: string,
+    models: string[],
+    count: number,
+    usage: string
+  ) {
+    instances.push({
+      workerPrefix: crypto.randomUUID().slice(0, -5),
+      host,
+      id,
+      channel,
+      models,
+      count,
+      usage,
+      credential: "模拟凭据 " + String(instances.length + 1).padStart(2, "0")
+    });
+  }
+  supply(lab, "primary", "aggregator", [a, b, e], 5, "subscription");
+  supply(lab, "backup", "aggregator", [a, g], 3, "subscription");
+  supply(lab, "gateway-01", "gateway", [f, g], 4, "pay-as-you-go");
+  supply(local, "direct-01", "direct", [a, b], 8, "pay-as-you-go");
+  supply(local, "direct-02", "direct", [a], 4, "pay-as-you-go");
+  supply(local, "gateway-01", "gateway", [a, f, "future-model"], 3, "subscription");
+  supply(edge, "qwen-01", "local-qwen", [c, d, "qwen-next"], 3, "self-hosted");
+  supply(edge, "qwen-02", "local-qwen", [h, c], 2, "self-hosted");
+  supply(edge, "research-01", "research", [d, c], 2, "self-hosted");
+  supply(edge, "legacy", "", [d], 1, "");
+  return { models, channels, instances, defaultModel: a };
+}
+export type Declarations = ReturnType<typeof initial>;
+export function workerId(p: Instance, ordinal: number) {
+  return p.workerPrefix + String(ordinal).padStart(5, "0");
+}
+export function catalogOf(data: Declarations, manager: boolean) {
+  const active = data.models.filter((m) => m.listed);
+  const models = active.map((m) => m.id),
+    playgroundModels = active.filter((m) => !m.coding).map((m) => m.id);
+  return {
+    models,
+    defaultModel: data.defaultModel,
+    playgroundModels,
+    aliases: Object.fromEntries(
+      active.filter((m) => m.aliases.length).map((m) => [m.id, m.aliases])
+    ),
+    modelProviders: Object.fromEntries(
+      active.filter((m) => m.maker).map((m) => [m.id, m.maker])
+    ),
+    canCreateMembers: manager,
+    ...(manager
+      ? {
+          memberModels: playgroundModels,
+          memberCodingOnlyModels: active.filter((m) => m.coding).map((m) => m.id)
+        }
+      : {})
+  };
+}
+function binding(data: Declarations, model: string, index = 0) {
+  const matches = data.instances.filter((p) => p.models.includes(model));
+  const p = matches[index % matches.length];
+  if (!p) return;
+  const channel = data.channels.find((c) => c.host === p.host && c.id === p.channel);
+  const upstreamRequestModel = channel?.mapping[model] ?? model;
+  return {
+    workerId: workerId(p, 1),
+    provider: p.host + "/" + p.id,
+    apiProvider: p.channel || undefined,
+    usageType: p.usage || undefined,
+    upstreamRequestModel,
+    upstreamModel: upstreamRequestModel.split("/").at(-1) + "-demo"
+  };
+}
+function history(data: Declarations) {
+  const models = data.models
+    .filter((m) => m.listed && binding(data, m.id))
+    .map((m) => m.id);
+  return sampleCalls(models).map((row, i) => {
+    if (!row.upstreamStatus || !row.model) return row;
+    const actual = binding(data, row.model, i)!;
+    return {
+      ...row,
+      ...actual,
+      preferredProvider:
+        row.selection === "reused"
+          ? actual.provider
+          : row.selection === "borrowed"
+            ? binding(data, row.model, i + 1)?.provider
+            : undefined
+    };
+  });
+}
+// One volatile scenario per preview document. Snapshot call facts at dispatch.
+export function createDemo() {
+  const data = shallowRef(initial());
+  const chat = createChatMock();
+  let sequence = 6000;
+  let epoch = 0;
+  const records = shallowRef<Call[]>(history(data.value));
+  function reset() {
+    epoch++;
+    data.value = initial();
+    records.value = history(data.value);
+    chat.controls.selectScenario("complete");
+  }
+  function source(userId: string, manager: boolean, observe: boolean): ChatSource {
+    return {
+      catalog: async () => catalogOf(data.value, manager),
+      async stream(model, messages, signal, trace, text) {
+        const startedAt = Date.now(),
+          run = epoch;
+        const listing = data.value.models.find((m) => m.listed && m.id === model);
+        if (!listing || listing.coding) throw new Error("当前模型未开放试用");
+        const actual = binding(data.value, model);
+        const scenario = chat.controls.scenario;
+        let completed = false;
+        try {
+          if (!actual) {
+            trace.messageId = crypto.randomUUID();
+            trace.status = 504;
+            throw new Error("模拟请求等待绑定超时，当前没有支持该模型的实例");
+          }
+          trace.workerId = actual.workerId;
+          await chat.source.stream(model, messages, signal, trace, text);
+          completed = true;
+        } finally {
+          if (run === epoch) {
+            const finishedAt = Date.now();
+            const outcome = completed
+              ? "completed"
+              : signal.aborted
+                ? "interrupted"
+                : !actual
+                  ? "timeout"
+                  : scenario === "upstream"
+                    ? "upstream_error"
+                    : "execution_error";
+            trace.workerId = actual?.workerId;
+            trace.provider = observe ? actual?.provider : undefined;
+            trace.selection = actual ? "independent" : undefined;
+            if (actual && scenario !== "upstream")
+              trace.responseModel = actual.upstreamModel;
+            const row: Call = {
+              ...actual,
+              sequence: ++sequence,
+              userId,
+              startedAt,
+              finishedAt,
+              durationMs: finishedAt - startedAt,
+              firstTextMs: trace.firstDataMs,
+              requestedModel: model,
+              model,
+              streaming: true,
+              messageId: trace.messageId,
+              submitted: true,
+              selection: actual ? "independent" : undefined,
+              upstreamStatus: actual ? trace.status : undefined,
+              upstreamModel:
+                scenario === "upstream" ? undefined : actual?.upstreamModel,
+              stopReason: trace.stopReason,
+              gatewayStatus: trace.status ?? 502,
+              receiptVerified: completed,
+              terminalWritten: completed,
+              writeFailed: false,
+              outcome,
+              reason: !actual ? "binding" : undefined,
+              tokens: {
+                input: trace.inputTokens ?? null,
+                output: trace.outputTokens ?? null,
+                cacheCreation: null,
+                cacheRead: null
+              }
+            };
+            records.value = [row, ...records.value].slice(0, 1000);
+          }
+        }
+      }
+    };
+  }
+  return { data, records, reset, source, controls: chat.controls };
+}
+export type Demo = ReturnType<typeof createDemo>;

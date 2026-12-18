@@ -1,16 +1,20 @@
 <script setup lang="ts">
-import { computed, ref, shallowRef, watch } from "vue";
-import { Box, Delete, EditPen, Monitor, Search } from "@element-plus/icons-vue";
-import {
-  providerSupply,
-  usageTypeLabel,
-  type Observation,
-  type ProviderView
-} from "../shared/observations";
-import ProviderPreview from "./ProviderPreview.vue";
+import { computed, ref, watch } from "vue";
+import { Box, ArrowRight, Monitor, Search } from "@element-plus/icons-vue";
+import { usageTypeLabel, type Observation } from "../shared/observations";
+import type { Inventory } from "./inventory";
+import { resourceLink } from "../pages";
 
-const props = defineProps<{ data: Observation }>();
-const supply = computed(() => props.data.sample && providerSupply(props.data));
+const props = defineProps<{ data: Observation; inventory: Inventory }>();
+const usage = ref("");
+const supply = computed(
+  () =>
+    props.data.sample && {
+      providers: props.inventory.instances,
+      hosts: [...props.inventory.hosts.keys()].sort(),
+      unassigned: props.inventory.unassigned
+    }
+);
 const declared = computed(
   () => new Set(props.data.config?.models.map((m) => m.modelId))
 );
@@ -35,6 +39,7 @@ const rows = computed(() => {
       (p) =>
         (!host.value || host.value === p.host) &&
         (!channel.value || channel.value === p.apiProvider) &&
+        (!usage.value || p.usageType === usage.value) &&
         (!source.value || source.value === p.source) &&
         (!query ||
           [p.host, p.id, p.apiProvider ?? "", ...p.models].some((value) =>
@@ -50,19 +55,17 @@ const connected = computed(() =>
     ? remote.value.reduce((sum, p) => sum + (p.connected ?? 0), 0)
     : undefined
 );
-const preview = shallowRef<{ provider: ProviderView; action: "edit" | "delete" }>();
 watch(supply, (next) => {
   if (next && !next.hosts.includes(host.value)) host.value = "";
   if (!channels.value.includes(channel.value)) channel.value = "";
   if (!sources.value.some((s) => s === source.value)) source.value = "";
-  preview.value = undefined;
 });
 </script>
 <template>
   <section class="llm-panel providers" aria-label="Provider 供给">
     <header class="llm-section">
       <div class="summary">
-        <h2>观测 Provider</h2>
+        <h2>实例</h2>
         <span class="llm-badge">{{ supply ? rows.length : "—" }}</span>
         <span v-if="supply && rows.length" class="llm-muted">
           <b>{{ total }}</b> 个通道样本
@@ -73,6 +76,16 @@ watch(supply, (next) => {
         <select v-model="channel" aria-label="筛选 API 渠道">
           <option value="">全部渠道</option>
           <option v-for="key in channels" :key="key" :value="key">{{ key }}</option>
+        </select>
+        <select v-model="usage" aria-label="筛选使用类型">
+          <option value="">全部类型</option>
+          <option
+            v-for="v in ['subscription', 'pay-as-you-go', 'self-hosted']"
+            :key="v"
+            :value="v"
+          >
+            {{ usageTypeLabel(v) }}
+          </option>
         </select>
         <select v-model="source" aria-label="筛选执行来源">
           <option value="">全部来源</option>
@@ -126,11 +139,16 @@ watch(supply, (next) => {
           <th>已连接</th>
           <th>恢复中</th>
           <th>已暂停</th>
-          <th>操作</th>
+          <th></th>
         </tr>
       </thead>
       <tbody>
-        <tr v-for="p in rows" :key="p.key">
+        <tr
+          v-for="p in rows"
+          :key="p.key"
+          class="clickable"
+          @click="$router.push(resourceLink('instances', p.host, p.id))"
+        >
           <td>
             <strong class="provider-name"><Box />{{ p.id }}</strong>
             <span
@@ -185,19 +203,12 @@ watch(supply, (next) => {
           <td class="stat" data-label="恢复中">{{ p.recovering ?? "—" }}</td>
           <td class="stat" data-label="已暂停">{{ p.paused ?? "—" }}</td>
           <td class="actions">
-            <button
-              :aria-label="'编辑 ' + p.host + ' / ' + p.id"
-              @click="preview = { provider: p, action: 'edit' }"
-            >
-              <EditPen />编辑
-            </button>
-            <button
-              class="danger"
-              :aria-label="'删除 ' + p.host + ' / ' + p.id"
-              @click="preview = { provider: p, action: 'delete' }"
-            >
-              <Delete />删除
-            </button>
+            <router-link
+              :to="resourceLink('instances', p.host, p.id)"
+              :aria-label="'查看 ' + p.host + ' / ' + p.id"
+              @click.stop
+              >详情 <ArrowRight
+            /></router-link>
           </td>
         </tr>
       </tbody>
@@ -205,7 +216,7 @@ watch(supply, (next) => {
     <footer v-if="data.sample && supply" class="llm-foot">
       <span
         >样本 {{ data.sample.returnedCount }} / {{ data.sample.sampleLimit }} ·
-        登记数含历史身份，实际容量取决于当前部署和调度状态 · 编辑和删除仅供预览</span
+        登记数含历史身份，实际容量取决于当前部署和调度状态</span
       >
       <span
         v-if="data.sample.sampledCount >= data.sample.sampleLimit"
@@ -220,12 +231,6 @@ watch(supply, (next) => {
       >
       <span v-if="connected === 0 && rows.length">本次未观测到已连接的远程通道</span>
     </footer>
-    <ProviderPreview
-      v-if="preview"
-      :provider="preview.provider"
-      :action="preview.action"
-      @close="preview = undefined"
-    />
   </section>
 </template>
 <style scoped>

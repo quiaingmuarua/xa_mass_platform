@@ -1,4 +1,5 @@
 import { shallowRef } from "vue";
+import { expireLogin } from "../identity";
 import { z } from "zod";
 import { callerHeaders, type TaskCaller } from "@/task-caller";
 import { createRuntimeViewerDataSource } from "@/runtime-viewer/data-source";
@@ -83,6 +84,7 @@ export function observationSource(config: RuntimeViewerConfig, caller: TaskCalle
           cache: "no-store"
         }
       );
+      if (res.status === 401 && !signal.aborted) expireLogin(caller.accessKey);
       if (!res.ok) throw new Error("无法读取应用声明");
       return configurationSchema.parse(await res.json());
     },
@@ -188,7 +190,7 @@ export function targetText(model: Model) {
       .join(" · ") || "任意属性"
   );
 }
-function parseModels(value: unknown): string[] {
+export function parseModels(value: unknown): string[] {
   if (typeof value !== "string") return [];
   try {
     const ids: unknown = JSON.parse(value);
@@ -254,6 +256,7 @@ export interface ProviderView {
   usageType?: string;
   routeConflict: boolean;
   models: Set<string>;
+  workers: WorkerView[];
   channels: number;
   source: ReturnType<typeof deliverySource> | "来源冲突";
   connected: number | undefined;
@@ -265,6 +268,7 @@ export interface ProviderView {
 
 export function providerSupply(data: Observation) {
   const providers = new Map<string, ProviderView>();
+  const samplesByModel = new Map<string, number>();
   const ordinals = new Map<string, Set<string>>();
   const seen = new Set<string>();
   const hosts = new Set<string>();
@@ -274,6 +278,9 @@ export function providerSupply(data: Observation) {
     const source = deliverySource(worker);
     if (seen.has(workerId)) continue;
     seen.add(workerId);
+    const models = parseModels(p["chat.models"]);
+    for (const model of models)
+      samplesByModel.set(model, (samplesByModel.get(model) ?? 0) + 1);
     const host = p["llm.hostKey"],
       id = p["llm.providerId"];
     if (
@@ -307,6 +314,7 @@ export function providerSupply(data: Observation) {
         routeConflict: false,
         models: new Set(),
         source,
+        workers: [],
         channels: 0,
         connected: 0,
         paused: 0,
@@ -329,7 +337,6 @@ export function providerSupply(data: Observation) {
       if (slots.has(replica)) row.conflict = true;
       slots.add(replica);
     }
-    const models = parseModels(p["chat.models"]);
     if (
       row.channels &&
       (models.length !== row.models.size ||
@@ -337,6 +344,7 @@ export function providerSupply(data: Observation) {
     )
       row.inconsistent = true;
     for (const model of models) row.models.add(model);
+    row.workers.push(worker);
     row.channels++;
     const network = data.network?.get(workerId)?.state;
     const scheduling = data.scheduling?.get(workerId)?.state;
@@ -350,6 +358,7 @@ export function providerSupply(data: Observation) {
   }
   return {
     hosts: [...hosts].sort(),
+    samplesByModel,
     unassigned,
     providers: [...providers.values()].sort(
       (a, b) => a.host.localeCompare(b.host) || a.id.localeCompare(b.id)

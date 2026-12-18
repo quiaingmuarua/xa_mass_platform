@@ -1,7 +1,12 @@
 <script setup lang="ts">
 import { computed, inject, nextTick, onMounted, ref, watch } from "vue";
+import CopyValue from "../resources/CopyValue.vue";
+import { ElSelect, ElOption } from "element-plus";
+import "element-plus/es/components/select/style/css";
+import "element-plus/es/components/option/style/css";
 import { ElDrawer } from "element-plus";
 import {
+  Delete,
   Fold,
   Expand,
   ChatLineRound,
@@ -47,6 +52,20 @@ function newConversation() {
   chat.create();
   void nextTick(() => textarea.value?.focus());
 }
+function remove(id: number) {
+  if (window.confirm("删除这段会话？正在生成的回复会停止。")) chat.remove(id);
+}
+watch(
+  () => current.value.draft,
+  () =>
+    nextTick(() => {
+      const box = textarea.value;
+      if (box) {
+        box.style.height = "auto";
+        box.style.height = Math.min(188, Math.max(54, box.scrollHeight)) + "px";
+      }
+    })
+);
 function submit() {
   follow = true;
   void chat.send();
@@ -120,25 +139,27 @@ const selectionLabels: Record<string, string> = {
         </button>
       </header>
       <div class="chat-threads">
-        <button
-          v-for="item in conversations"
-          :key="item.id"
-          type="button"
-          class="chat-thread"
-          data-testid="chat-conversation"
-          :aria-current="item.id === selected ? 'true' : undefined"
-          @click="
-            selected = item.id;
-            historyDrawer = false;
-          "
-        >
-          <ChatLineRound /><span>{{ title(item.turns[0]?.prompt) }}</span>
-          <i
-            v-if="item.turns.at(-1)?.status === 'streaming'"
-            class="chat-live"
-            aria-label="生成中"
-          />
-        </button>
+        <div v-for="item in conversations" :key="item.id" class="thread-line">
+          <button
+            type="button"
+            class="chat-thread"
+            data-testid="chat-conversation"
+            :aria-current="item.id === selected ? 'true' : undefined"
+            @click="
+              selected = item.id;
+              historyDrawer = false;
+            "
+          >
+            <ChatLineRound /><span>{{ title(item.turns[0]?.prompt) }}</span>
+            <i
+              v-if="item.turns.at(-1)?.status === 'streaming'"
+              class="chat-live"
+              aria-label="生成中"
+            /></button
+          ><button class="delete-thread" aria-label="删除会话" @click="remove(item.id)">
+            <Delete />
+          </button>
+        </div>
       </div>
       <p class="chat-retention">会话仅保留在本标签页，刷新后清空。</p>
     </component>
@@ -154,25 +175,28 @@ const selectionLabels: Record<string, string> = {
         </button>
         <div class="chat-heading-text">
           <h2>对话</h2>
-          <small v-if="mock">Mock 数据</small>
+          <small v-if="mock">模拟对话</small>
           <small v-else-if="current.turns.length">{{
             title(current.turns[0]?.prompt)
           }}</small>
         </div>
-        <select
+        <ElSelect
           v-model="current.model"
           :disabled="busy"
-          class="chat-model-select"
+          filterable
+          placeholder="搜索模型"
           aria-label="模型"
+          class="model-picker"
         >
-          <option
+          <ElOption
             v-for="model in catalog?.playgroundModels"
             :key="model"
             :value="model"
-          >
-            {{ model }}
-          </option>
-        </select>
+            :label="model"
+            ><span>{{ model }}</span
+            ><small> {{ catalog?.modelProviders?.[model] }}</small></ElOption
+          ></ElSelect
+        >
       </header>
       <div
         ref="transcript"
@@ -184,8 +208,14 @@ const selectionLabels: Record<string, string> = {
       >
         <div v-if="!current.turns.length" class="chat-empty">
           <ChatLineRound />
-          <h2>发送一轮请求</h2>
-          <p>在这里测试模型的流式回答和多轮上下文。</p>
+          <h2>开始新对话</h2>
+          <p>
+            {{
+              current.model
+                ? "使用 " + current.model + " 进行流式对话"
+                : "暂无可试用的模型"
+            }}
+          </p>
         </div>
         <article
           v-for="(turn, index) in current.turns"
@@ -214,46 +244,70 @@ const selectionLabels: Record<string, string> = {
               </div>
             </div>
             <div class="chat-payload">
-              <span>输出</span>
+              <span
+                >输出 <CopyValue v-if="turn.reply" :value="turn.reply" label="回答"
+              /></span>
               <div class="chat-text" data-testid="chat-assistant-message">
-                {{ turn.reply }}
+                <template v-if="turn.status === 'streaming'">{{ turn.reply }}</template>
+                <template v-else>
+                  <template v-for="(part, i) in turn.reply.split('```')" :key="i">
+                    <pre v-if="i % 2"><code>{{part}}</code></pre>
+                    <template v-else>{{ part }}</template></template
+                  >
+                </template>
               </div>
               <span v-if="!turn.reply" class="chat-execution">
                 {{ turn.status === "streaming" ? "等待首段" : "未收到输出" }}
               </span>
             </div>
-            <div class="chat-execution diagnostics">
-              <span v-if="turn.trace.firstDataMs !== undefined"
-                >首段 {{ turn.trace.firstDataMs }} ms</span
+            <div class="chat-meta">
+              <details>
+                <summary>执行详情</summary>
+                <div class="chat-execution diagnostics">
+                  <span v-if="turn.trace.firstDataMs !== undefined"
+                    >首段 {{ turn.trace.firstDataMs }} ms</span
+                  >
+                  <span v-if="turn.trace.responseModel"
+                    >响应模型 {{ turn.trace.responseModel }}</span
+                  >
+                  <span v-if="turn.trace.stopReason">{{ turn.trace.stopReason }}</span>
+                  <span v-if="turn.trace.inputTokens !== undefined"
+                    >输入 {{ turn.trace.inputTokens }} tokens</span
+                  >
+                  <span v-if="turn.trace.outputTokens !== undefined"
+                    >输出 {{ turn.trace.outputTokens }} tokens</span
+                  >
+                  <span v-if="turn.trace.cacheRead !== undefined"
+                    >缓存读取 {{ turn.trace.cacheRead }} tokens</span
+                  >
+                  <span v-if="turn.trace.cacheWrite !== undefined"
+                    >缓存写入 {{ turn.trace.cacheWrite }} tokens</span
+                  >
+                  <span v-if="turn.trace.preferredProvider"
+                    >首选 {{ turn.trace.preferredProvider }}</span
+                  >
+                  <span v-if="turn.trace.provider"
+                    >Provider {{ turn.trace.provider }}</span
+                  >
+                  <span v-if="turn.trace.selection" data-testid="chat-selection">
+                    {{ selectionLabels[turn.trace.selection ?? ""] ?? "未知" }}</span
+                  >
+                  <code v-if="turn.trace.workerId" data-testid="chat-worker"
+                    >Worker {{ turn.trace.workerId }}</code
+                  >
+                  <code v-if="turn.trace.messageId"
+                    >请求 {{ turn.trace.messageId }}</code
+                  >
+                  <code v-if="turn.trace.requestId"
+                    >上游 {{ turn.trace.requestId }}</code
+                  >
+                </div>
+              </details>
+              <router-link
+                v-if="turn.trace.messageId"
+                :to="{ path: '/llm/usage', query: { messageId: turn.trace.messageId } }"
+                >查看本次调用</router-link
               >
-              <span v-if="turn.trace.responseModel"
-                >响应模型 {{ turn.trace.responseModel }}</span
-              >
-              <span v-if="turn.trace.stopReason">{{ turn.trace.stopReason }}</span>
-              <span v-if="turn.trace.inputTokens !== undefined"
-                >输入 {{ turn.trace.inputTokens }} tokens</span
-              >
-              <span v-if="turn.trace.outputTokens !== undefined"
-                >输出 {{ turn.trace.outputTokens }} tokens</span
-              >
-              <span v-if="turn.trace.cacheRead !== undefined"
-                >缓存读取 {{ turn.trace.cacheRead }} tokens</span
-              >
-              <span v-if="turn.trace.cacheWrite !== undefined"
-                >缓存写入 {{ turn.trace.cacheWrite }} tokens</span
-              >
-              <span v-if="turn.trace.preferredProvider"
-                >首选 {{ turn.trace.preferredProvider }}</span
-              >
-              <span v-if="turn.trace.provider">Provider {{ turn.trace.provider }}</span>
-              <span v-if="turn.trace.selection" data-testid="chat-selection">
-                {{ selectionLabels[turn.trace.selection ?? ""] ?? "未知" }}</span
-              >
-              <code v-if="turn.trace.workerId" data-testid="chat-worker"
-                >Worker {{ turn.trace.workerId }}</code
-              >
-              <code v-if="turn.trace.messageId">请求 {{ turn.trace.messageId }}</code>
-              <code v-if="turn.trace.requestId">上游 {{ turn.trace.requestId }}</code>
             </div>
             <code v-if="turn.reason" class="chat-execution">{{ turn.reason }}</code>
           </div>
@@ -305,7 +359,7 @@ const selectionLabels: Record<string, string> = {
             v-else
             type="submit"
             class="chat-send"
-            :disabled="!current.draft.trim() || oversized"
+            :disabled="!current.model || !current.draft.trim() || oversized"
           >
             <Promotion />发送
           </button>
@@ -508,9 +562,10 @@ const selectionLabels: Record<string, string> = {
   font-weight: 600;
 }
 .chat-turn {
-  margin-bottom: 12px;
-  border: 1px solid var(--rv-border);
-  border-radius: 9px;
+  margin: 0 auto 24px;
+  max-width: 820px;
+  padding: 10px 0 22px;
+  border-bottom: 1px solid var(--rv-border);
 }
 .chat-turn-head {
   display: flex;
@@ -536,16 +591,18 @@ const selectionLabels: Record<string, string> = {
 }
 .chat-turn-content {
   display: grid;
-  gap: 9px;
-  padding: 10px 11px;
+  gap: 22px;
+  padding: 20px 12px 0;
 }
 .chat-payload {
   display: grid;
-  grid-template-columns: 34px minmax(0, 1fr);
+  grid-template-columns: 56px minmax(0, 1fr);
   align-items: baseline;
   gap: 0 5px;
 }
 .chat-payload > span {
+  display: flex;
+  align-items: center;
   color: var(--rv-text-secondary);
   font-size: 12px;
 }
@@ -555,8 +612,8 @@ const selectionLabels: Record<string, string> = {
 .chat-text {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  font-size: 14px;
-  line-height: 1.55;
+  font-size: 15px;
+  line-height: 1.75;
 }
 .chat-text:empty {
   display: none;
@@ -713,5 +770,67 @@ const selectionLabels: Record<string, string> = {
   :global(.chat-mock-root) {
     padding: 10px;
   }
+}
+.thread-line,
+.chat-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+.thread-line .chat-thread {
+  min-width: 0;
+  flex: 1;
+}
+.delete-thread {
+  border: 0;
+  background: none;
+  color: var(--rv-text-secondary);
+  padding: 6px;
+  cursor: pointer;
+  border-radius: 6px;
+}
+.delete-thread:hover {
+  background: var(--rv-border);
+}
+.delete-thread svg {
+  width: 14px;
+}
+.chat-meta {
+  font-size: 12px;
+  color: var(--rv-text-secondary);
+  align-items: flex-start;
+  flex-wrap: wrap;
+}
+.chat-meta summary {
+  cursor: pointer;
+}
+.chat-text pre {
+  white-space: pre-wrap;
+  background: var(--rv-bg);
+  padding: 14px;
+  line-height: 1.65;
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+.chat-turn-content {
+  overflow-wrap: anywhere;
+}
+.model-picker {
+  width: min(320px, 55%);
+}
+.chat-empty p {
+  overflow-wrap: anywhere;
+}
+.chat-meta details {
+  min-width: 0;
+  max-width: 100%;
+}
+.chat-meta .diagnostics {
+  margin-top: 10px;
+  padding: 12px;
+  background: var(--rv-bg);
+  border-radius: 8px;
 }
 </style>

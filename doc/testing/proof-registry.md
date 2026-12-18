@@ -323,9 +323,15 @@ physical effects. State and permission edge cases remain Android Host tests.
 
 - **Primary Owner:** [Frontend](../../frontend/README.md).
 - **XA LLM.** [Workspace tests](../../xa-llm/web/tests/workspace.test.ts) cover role-scoped reads,
-  Host-scoped Provider channel counts, local filtering, read-only edit and deletion previews,
+  Host-scoped Provider channel counts, local filtering, read-only production details,
   alias search and copy, eligible integration examples, model selection during streaming,
   bounded samples, binding comparisons, missing and stale observations, usage scope, paging and cancellation of stale reads.
+  [Resource experience](../../xa-llm/web/tests/resource-experience.test.ts) checks
+  safe return links, channel isolation, bounded samples, publication independent
+  of supply, preview-only edits and immutable personal call evidence.
+  Verify both creation orders, mapping changes, withdrawal and restoration,
+  personal Usage links and identity changes in the interactive preview. Use
+  the controlled Runtime for actual reads, redaction and stream correlation.
   Scheduling tests separate redacted pool totals, empty inventory and unavailable reads.
   Console tests cover old links, Mock isolation, restricted handoff after `/me`, role changes on refresh,
   management write revocation and late 401 responses from earlier logins. Verify both applications,
