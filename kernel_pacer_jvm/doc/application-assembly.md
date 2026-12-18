@@ -338,6 +338,11 @@ Result Convergence
 -> Dispatch Convergence
 ```
 
+On every start Result Convergence reports whether initial network evidence
+may still be in flight. [Refill](dispatch/assignment-dispatch-scheduling.md#candidate-generation-boundary)
+defers only candidate recycling during this bounded interval. Neither application
+waits for the other to start or for an external signal.
+
 Shutdown is strictly reversed. Result Convergence and Dispatch Convergence
 share one shutdown deadline. Dispatch shutdown interrupts and joins its Main
 Scheduler thread; the Scheduler then interrupts outstanding virtual Producer

@@ -213,6 +213,7 @@ public final class KernelPacerRuntime {
                         serviceability,
                         new ResultContextCodec(),
                         workerMatching,
+                        resultConvergence::initialNetworkEvidencePending,
                         workerObservations,
                         resultObservations
                 );

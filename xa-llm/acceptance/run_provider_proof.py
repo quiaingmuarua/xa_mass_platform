@@ -1233,7 +1233,8 @@ def run_reference(args, result):
                     if getattr(args, "built_in_fixture", False):
                         from builtin_proof import prove
                         result["stage"] = "built-in"
-                        result["builtIn"] = prove(args, work, runtime, prepare_consumers, prepare_supplier)
+                        result["builtIn"] = {}
+                        prove(args, work, runtime, prepare_consumers, prepare_supplier, result["builtIn"])
                     result["sharedCapacity"] = shared_hosts(args, work, result, runtime)
                     result["providerAffinity"] = shared_hosts(args, work, result, runtime, routing=True)
                     if (runtime[0] / "frontend/dist/llm/index.html").is_file():

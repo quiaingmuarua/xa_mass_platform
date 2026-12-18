@@ -13,11 +13,11 @@ from shared_capacity import A, B, C, Origin
 from standard_runtime import standard_runtime
 
 
-def prove(args, work, runtime, consumers, supplier):
-    results = {name: scenario(args, work / name, runtime, consumers, supplier, name == "mixed")
-               for name in ("local", "mixed")}
+def prove(args, work, runtime, consumers, supplier, results):
+    for name in ("local", "mixed"):
+        results[name] = {"redis": {}, "stage": "setup"}
+        scenario(args, work / name, runtime, consumers, supplier, name == "mixed", proof=results[name])
     results["channels"] = channels(args, work / "channels", runtime, consumers, supplier)
-    return results
 
 
 def ready(run, api, expected):
@@ -203,9 +203,10 @@ def channels(args, work, runtime, consumers, supplier, inspect=None):
     return proof
 
 
-def scenario(args, work, runtime, consumers, supplier, mixed, inspect=None):
+def scenario(args, work, runtime, consumers, supplier, mixed, inspect=None, *, proof=None):
     work.mkdir(mode=0o700)
-    proof = {"redis": {}, "stage": "setup"}
+    if proof is None:
+        proof = {"redis": {}, "stage": "setup"}
     keys = {k: secrets.token_hex(24) for k in ("left", "right", "input", "native", "session")}
     targets = [(A, 2), (B, 3)] if mixed else [(A, 4), (B, 6), (C, 2), (FIXTURE_MODEL, 1)]
     settings = Namespace(**vars(args), model_targets=targets, provider_affinity=mixed,
@@ -300,10 +301,14 @@ def scenario(args, work, runtime, consumers, supplier, mixed, inspect=None):
                 expected_ids = set(ids["left"][:count])
                 def eligible():
                     states = run.observe("/worker-groups/chat-workers/workers:scheduling-observe", local)
+                    proof["resizeObservation"] = {
+                        name: [states.get(worker) for worker in ids[name]] for name in ("left", "right")}
                     return ({i for i in ids["left"] if states.get(i) == "hot-score-overdue"} == expected_ids
                             and all(states.get(i) in ("cold", "recovery") for i in ids["left"][count:])
                             and all(states.get(i) == "hot-score-overdue" for i in ids["right"]))
                 run.wait_for(eligible, 25, "eligibility of the current deployment only")
+                proof.pop("resizeObservation")
+                proof["stage"] = f"stopped-capacity-{count}"
                 with client(run.url, api.key) as fresh:
                     saturate(fresh, keys, origins, A, expected_ids)
                     saturate(fresh, keys, origins, C, set(ids["right"]))

@@ -81,6 +81,9 @@ HTTPS origins, official SDK and isolated Redis witness. Inspect `builtIn.local`
 for the native protocol and stopped capacity change (4 → 2 → 4). Check the
 same Worker identities across starts, the eligible subset and actual concurrent
 bindings separately. The test replaces the file only after a clean process exit.
+On a stopped resize timeout, inspect the last `builtIn.local.resizeObservation`
+in replica order alongside the stage. The existing 25-second eligibility check
+requires withdrawn replicas to be cold or in recovery before any capacity probe.
 `builtIn.mixed` verifies shared eligibility and borrowing in both directions
 with an independent WebSocket Host. These checks measure controlled occupancy,
 not sustainable throughput or an online configuration change.

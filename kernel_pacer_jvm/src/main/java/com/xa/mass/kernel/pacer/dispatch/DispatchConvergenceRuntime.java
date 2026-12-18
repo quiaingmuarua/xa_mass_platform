@@ -17,6 +17,7 @@ import com.xa.mass.kernel.worker.WorkerResourceCatalog;
 import java.time.Duration;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
 /**
@@ -58,6 +59,7 @@ public final class DispatchConvergenceRuntime {
             WorkerServiceabilityRuntime serviceability,
             ResultContextCodec resultContextCodec,
             WorkerMatching workerMatching,
+            BooleanSupplier initialNetworkEvidencePending,
             Consumer<WorkerObservation> workerObservations,
             Consumer<ResultObservation> resultObservations
     ) {
@@ -84,7 +86,7 @@ public final class DispatchConvergenceRuntime {
                 new WorkerCandidateSelectionPolicy(workerCatalog, workerMatching);
         WorkerEligibilityRefillPolicy refill=new WorkerEligibilityRefillPolicy(workerScores, workerMatching, assignmentHotFloor, assignmentBatchLimit,
                 maxCandidateAgeMillisForPreset(preset),
-                System::currentTimeMillis);
+                System::currentTimeMillis, initialNetworkEvidencePending);
         TaskInitializationPolicy initialization =
                 new TaskInitializationPolicy(
                         itemScores,

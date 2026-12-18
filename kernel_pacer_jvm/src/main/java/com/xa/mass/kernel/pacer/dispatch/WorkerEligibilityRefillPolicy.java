@@ -11,6 +11,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.BooleanSupplier;
 import java.util.function.LongSupplier;
 
 /** Pacer changes the candidate lane before Matching qualifies a bounded Group batch. */
@@ -23,17 +24,20 @@ final class WorkerEligibilityRefillPolicy {
     private final Long hotFloorMillis;
     private final LongSupplier clock;
     private final long maxAgeMillis;
+    private final BooleanSupplier initialNetworkEvidencePending;
     private final int assignmentBatchLimit;
     private String lastAttemptedGroup;
     private String lastRecycledGroup;
 
     WorkerEligibilityRefillPolicy(WorkerScoreCore scores, WorkerMatching index,
             Long hotFloorMillis, int assignmentBatchLimit, LongSupplier clock) {
-        this(scores, index, hotFloorMillis, assignmentBatchLimit, CandidateRecycleHints.MAX_AGE_MILLIS, clock);
+        this(scores, index, hotFloorMillis, assignmentBatchLimit, CandidateRecycleHints.MAX_AGE_MILLIS, clock, () -> false);
     }
 
     WorkerEligibilityRefillPolicy(WorkerScoreCore scores, WorkerMatching index,
-            Long hotFloorMillis, int assignmentBatchLimit, long maxAgeMillis, LongSupplier clock) {
+            Long hotFloorMillis, int assignmentBatchLimit, long maxAgeMillis, LongSupplier clock,
+            BooleanSupplier initialNetworkEvidencePending) {
+        this.initialNetworkEvidencePending = Objects.requireNonNull(initialNetworkEvidencePending);
         if (maxAgeMillis <= 0) throw new IllegalArgumentException("maxAgeMillis must be positive");
         this.maxAgeMillis = maxAgeMillis;
         this.assignmentBatchLimit = assignmentBatchLimit;
@@ -58,7 +62,10 @@ final class WorkerEligibilityRefillPolicy {
         collected.forEach((group, declarations) -> targets.put(group, List.copyOf(declarations)));
         var deficits = index.observeRefillDeficits(Collections.unmodifiableMap(targets));
         int recycleStart = lastRecycledGroup == null ? 0 : (groups.indexOf(lastRecycledGroup) + 1) % groups.size();
-        int budget = ROUND_BUDGET, recycleBudget = ROUND_BUDGET, admitted = 0;
+        // Recycling advances HOT time and can fence out a queued disconnect from the previous run.
+        // Ordinary candidateization preserves time and can continue during startup.
+        int recycleBudget = initialNetworkEvidencePending.getAsBoolean() ? 0 : ROUND_BUDGET;
+        int budget = ROUND_BUDGET, admitted = 0;
         for (int n = 0; n < groups.size() && (budget > 0 || recycleBudget > 0); n++) {
             // Independent rotations, interleaved so a later failure preserves earlier supply.
             if (recycleBudget > 0) {
