@@ -339,8 +339,9 @@ Pool/Group diagnostics. Nothing repairs or resets stored values.
 
 Storage/JSON decoding failure admits none of this Pool's batch; earlier admissions
 by other Pools remain committed. Rejection never polls replacements, renews a fence,
-returns an identity hint or rolls back candidateization. Existing 30-second candidate
-aging and ordinary refill remain responsible for recovery. Time alone does not fill
+returns an identity hint or rolls back candidateization. Pacer's
+[Group candidate aging](../kernel_pacer_jvm/doc/dispatch/assignment-dispatch-scheduling.md#candidate-generation-boundary)
+and ordinary refill remain responsible for recovery. Time alone does not fill
 the Pool, and no immediate execution at a window boundary is promised.
 
 Any and declared window consumers share `EmptyInputPoolQueryFunction`, accepting

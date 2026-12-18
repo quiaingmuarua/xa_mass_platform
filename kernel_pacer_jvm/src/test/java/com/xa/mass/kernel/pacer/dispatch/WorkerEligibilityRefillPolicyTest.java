@@ -30,6 +30,9 @@ class WorkerEligibilityRefillPolicyTest {
     final java.util.concurrent.atomic.AtomicLong clock=new java.util.concurrent.atomic.AtomicLong(1000);
     final WorkerEligibilityRefillPolicy policy=new WorkerEligibilityRefillPolicy(scores,index,500L,100,clock::get);
 
+    @BeforeEach void smallGroup() {
+        when(scores.summarizeGroupStates(anyString())).thenReturn(new WorkerScoreCore.GroupStateSummary(10,10,0,0,0,0));
+    }
 
     static WorkerScoreTransitionResult changed(long score) {
         return new WorkerScoreTransitionResult(WorkerScoreTransitionStatus.TRANSITIONED,score);
@@ -57,6 +60,7 @@ class WorkerEligibilityRefillPolicyTest {
         assertEquals(1,policy.refill(List.of("g"),tasks, new CandidateRecycleHints(System::nanoTime)));
         var order=inOrder(scores,index);
         order.verify(index).observeRefillDeficits(Map.of("g",targets));
+        order.verify(scores).summarizeGroupStates("g");
         order.verify(scores).observeDueHotScoreCandidates("g",500L,100);
         order.verify(scores).candidateizeObservedHotScores("g", Map.of("w",10L));
         order.verify(index).refill("g",targets,Map.ofEntries(Map.entry("w", (long) (20L))));
@@ -76,6 +80,7 @@ class WorkerEligibilityRefillPolicyTest {
         verify(index).refill("g",targets,Map.ofEntries(Map.entry("w", (long) (20L))));
         verify(scores,times(1)).observeDueHotScoreCandidates("g",500L,100);
         verify(scores,times(1)).candidateizeObservedHotScores("g", observed);
+        verify(scores).summarizeGroupStates("g");
         verify(scores,atLeastOnce()).observeHotCandidateScoresBefore(eq("g"),eq(500L),anyLong(),eq(100));
         verifyNoMoreInteractions(scores);
     }
@@ -91,6 +96,7 @@ class WorkerEligibilityRefillPolicyTest {
         order.verify(scores).candidateizeObservedHotScores("g", Map.of("new", 10L));
         order.verify(index).refill("g", targets, Map.of("new", 20L));
         verify(index, times(1)).observeRefillDeficits(anyMap());
+        verify(scores).summarizeGroupStates("g");
         verify(scores).observeHotCandidateScoresBefore(eq("g"), eq(500L), anyLong(), eq(100));
         verifyNoMoreInteractions(index, scores);
     }
@@ -100,6 +106,7 @@ class WorkerEligibilityRefillPolicyTest {
         assertEquals(0, policy.refill(List.of("g"), tasks, new CandidateRecycleHints(System::nanoTime)));
         verify(scores).observeHotCandidateScoresBefore(eq("g"), eq(500L), anyLong(), eq(100));
         verify(scores).observeDueHotScoreCandidates("g", 500L, 1);
+        verify(scores).summarizeGroupStates("g");
         verifyNoMoreInteractions(scores);
         verify(index).observeRefillDeficits(Map.of("g", targets));
         verifyNoMoreInteractions(index);
@@ -144,6 +151,7 @@ class WorkerEligibilityRefillPolicyTest {
         verify(index).observeRefillDeficits(Map.of("g",targets));
         verify(scores).observeHotCandidateScoresBefore(eq("g"),eq(500L),anyLong(),eq(100));
         if(limit>0) {
+            verify(scores).summarizeGroupStates("g");
             verify(scores).observeDueHotScoreCandidates("g",500L,limit);
             verify(scores).candidateizeObservedHotScores("g",Map.of("w",10L));
             verify(index).refill("g",targets,Map.of("w",20L));
@@ -200,13 +208,16 @@ class WorkerEligibilityRefillPolicyTest {
         when(index.observeRefillDeficits(anyMap())).thenReturn(Map.of("g",20));
         new WorkerEligibilityRefillPolicy(scores,index,500L,1000,clock::get).refill(List.of("g"),tasks, new CandidateRecycleHints(System::nanoTime));
         verify(scores).observeDueHotScoreCandidates("g",500L,20);
+        verify(scores).summarizeGroupStates("g");
         verify(scores).observeHotCandidateScoresBefore(eq("g"),eq(500L),anyLong(),eq(100));
         verifyNoMoreInteractions(scores);
     }
 
     @Test void noMatchKeepsTheSingleCandidateizationWithoutRenewalOrRelease() {
         oneIssuedWorker();
+        when(scores.summarizeGroupStates("g")).thenThrow(new IllegalStateException("stats unavailable"));
         assertEquals(0,policy.refill(List.of("g"),tasks, new CandidateRecycleHints(System::nanoTime)));
+        verify(scores).summarizeGroupStates("g");
         verify(index).refill("g",targets,Map.ofEntries(Map.entry("w", (long) (20L))));
         verify(scores).observeDueHotScoreCandidates("g",500L,100);
         verify(scores).candidateizeObservedHotScores("g", Map.of("w",10L));
@@ -218,6 +229,7 @@ class WorkerEligibilityRefillPolicyTest {
         oneIssuedWorker();
         when(index.refill(eq("g"), anyList(), anyMap())).thenThrow(new IllegalStateException("projection"));
         assertThrows(IllegalStateException.class,()->policy.refill(List.of("g"),tasks, new CandidateRecycleHints(System::nanoTime)));
+        verify(scores).summarizeGroupStates("g");
         verify(scores).observeDueHotScoreCandidates("g",500L,100);
         verify(scores).candidateizeObservedHotScores("g", Map.of("w",10L));
         verify(scores,atLeastOnce()).observeHotCandidateScoresBefore(eq("g"),eq(500L),anyLong(),eq(100));
@@ -278,9 +290,11 @@ class WorkerEligibilityRefillPolicyTest {
             return Map.of(observed.keySet().iterator().next(),changed(20L));
         });
         when(index.refill(eq("g"), anyList(), anyMap())).thenReturn(new RefillOutcome(List.of(), List.of())).thenThrow(new IllegalStateException("projection")).thenReturn(new RefillOutcome(List.of(), List.of()));
-        policy.refill(List.of("g"),tasks, new CandidateRecycleHints(System::nanoTime));
-        assertThrows(IllegalStateException.class,()->policy.refill(List.of("g"),tasks, new CandidateRecycleHints(System::nanoTime)));
-        policy.refill(List.of("g"),tasks, new CandidateRecycleHints(System::nanoTime));
+        var hints = new CandidateRecycleHints(System::nanoTime);
+        policy.refill(List.of("g"),tasks, hints);
+        assertThrows(IllegalStateException.class,()->policy.refill(List.of("g"),tasks, hints));
+        policy.refill(List.of("g"),tasks, hints);
+        verify(scores).summarizeGroupStates("g");
         verify(scores,times(3)).observeDueHotScoreCandidates("g",500L,100);
         for(String id:List.of("a","b","c")) {
             verify(index).refill("g",targets,Map.ofEntries(Map.entry(id, (long) (20L))));

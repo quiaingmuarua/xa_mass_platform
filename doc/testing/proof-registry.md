@@ -56,9 +56,13 @@ contracts and architecture guards.
 ## redis_owner
 
 The [idle supply fixture](../../server_jvm/src/test/java/com/xa/mass/kernel/pacer/dispatch/IdleCandidateSupplyIntegrationTest.java)
-uses production candidate aging and a controlled clock with real Redis. Cross the
-30-second recycle and 60-second Pool boundaries in both target orders. A requalified
-Worker must remain available for exact acquisition while its old fence fails.
+uses production candidate aging and a controlled clock with real Redis. A later
+target can acquire a previously rejected Worker after the small Group's one-second
+age and the next due slot. The old fence fails and the new execution hold survives
+another recycle round. Additional future HOT identities exercise the 30-second
+ceiling alongside the independent 60-second Pool boundary. Both target orders
+retain exact acquisition after idle. The assignment fixture counts one Group
+summary per initial shortage, independent of candidate batch size.
 
 Server's `WorkerConnectionControlStoreIntegrationTest` proves exact-record CAS,
 concurrent control writes, release revisions, last-request reconciliation, expiry

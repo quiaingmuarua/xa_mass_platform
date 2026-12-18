@@ -15,7 +15,6 @@ import java.util.function.LongSupplier;
 
 /** Pacer changes the candidate lane before Matching qualifies a bounded Group batch. */
 final class WorkerEligibilityRefillPolicy {
-    static final long CANDIDATE_RECYCLE_AFTER_MILLIS = 30_000;
     private static final int RECYCLE_GROUP_BUDGET = 100;
     private static final int ROUND_BUDGET = 1_000;
 
@@ -23,20 +22,20 @@ final class WorkerEligibilityRefillPolicy {
     private final WorkerMatching index;
     private final Long hotFloorMillis;
     private final LongSupplier clock;
-    private final long recycleAfterMillis;
+    private final long maxAgeMillis;
     private final int assignmentBatchLimit;
     private String lastAttemptedGroup;
     private String lastRecycledGroup;
 
     WorkerEligibilityRefillPolicy(WorkerScoreCore scores, WorkerMatching index,
             Long hotFloorMillis, int assignmentBatchLimit, LongSupplier clock) {
-        this(scores, index, hotFloorMillis, assignmentBatchLimit, CANDIDATE_RECYCLE_AFTER_MILLIS, clock);
+        this(scores, index, hotFloorMillis, assignmentBatchLimit, CandidateRecycleHints.MAX_AGE_MILLIS, clock);
     }
 
     WorkerEligibilityRefillPolicy(WorkerScoreCore scores, WorkerMatching index,
-            Long hotFloorMillis, int assignmentBatchLimit, long recycleAfterMillis, LongSupplier clock) {
-        if (recycleAfterMillis <= 0) throw new IllegalArgumentException("recycleAfterMillis must be positive");
-        this.recycleAfterMillis = recycleAfterMillis;
+            Long hotFloorMillis, int assignmentBatchLimit, long maxAgeMillis, LongSupplier clock) {
+        if (maxAgeMillis <= 0) throw new IllegalArgumentException("maxAgeMillis must be positive");
+        this.maxAgeMillis = maxAgeMillis;
         this.assignmentBatchLimit = assignmentBatchLimit;
         this.scores = Objects.requireNonNull(scores);
         this.index = Objects.requireNonNull(index);
@@ -66,8 +65,14 @@ final class WorkerEligibilityRefillPolicy {
                 String recycledGroup = groups.get((recycleStart + n) % groups.size());
                 lastRecycledGroup = recycledGroup;
                 recycleBudget -= RECYCLE_GROUP_BUDGET;
-                long cutoff = Math.max(0, clock.getAsLong() - recycleAfterMillis);
-                var due = recycleAfterMillis > CandidateRecycleHints.DELAY_MILLIS
+                // Do not churn satisfied stock. Supply and recycle can visit different Groups.
+                long ageMillis = maxAgeMillis;
+                if (maxAgeMillis > CandidateRecycleHints.MIN_AGE_MILLIS && deficits.getOrDefault(recycledGroup, 0) > 0) {
+                    ageMillis = Math.min(maxAgeMillis, hints.shortageAgeMillis(recycledGroup, scores));
+                }
+                long cutoff = Math.max(0, clock.getAsLong() - ageMillis);
+                // A shortage can disappear before a full-deferral hint comes due.
+                var due = maxAgeMillis > CandidateRecycleHints.DELAY_MILLIS
                         ? hints.pollDue(recycledGroup, RECYCLE_GROUP_BUDGET / 2) : Map.<String, Long>of();
                 int ordinaryLimit = RECYCLE_GROUP_BUDGET - due.size();
                 long recycleStarted = DispatchStageEvent.start();
@@ -119,7 +124,7 @@ final class WorkerEligibilityRefillPolicy {
                 if (!candidates.isEmpty()) {
                     var outcome = index.refill(group, targets.get(group), candidates);
                     added = outcome.admittedWorkerIds().size();
-                    if (recycleAfterMillis > CandidateRecycleHints.DELAY_MILLIS)
+                    if (maxAgeMillis > CandidateRecycleHints.DELAY_MILLIS)
                         hints.offer(group, candidates, outcome.fullDeferredWorkerIds());
                 }
             }

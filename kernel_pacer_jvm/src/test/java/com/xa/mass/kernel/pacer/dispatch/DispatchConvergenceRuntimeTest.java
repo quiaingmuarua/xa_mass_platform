@@ -20,13 +20,13 @@ class DispatchConvergenceRuntimeTest {
     }
 
     @Test
-    void runtimeBoundaryCandidateAgeOutlastsSeveralRefillRounds() {
+    void runtimeBoundaryFixesTheMinimumAgeWhileOtherPresetsAllowTheFullRange() {
         assertEquals(1_000, DispatchConvergenceRuntime
-                .candidateRecycleAfterMillisForPreset(PolicyPreset.RUNTIME_BOUNDARY_PROOF));
+                .maxCandidateAgeMillisForPreset(PolicyPreset.RUNTIME_BOUNDARY_PROOF));
         for (PolicyPreset preset : List.of(PolicyPreset.DEFAULT,
                 PolicyPreset.SERVICEABILITY_DEFAULT, PolicyPreset.SCENARIO_LAB)) {
             assertEquals(30_000, DispatchConvergenceRuntime
-                    .candidateRecycleAfterMillisForPreset(preset));
+                    .maxCandidateAgeMillisForPreset(preset));
         }
     }
 

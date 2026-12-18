@@ -43,6 +43,15 @@ public final class WorkerScoreRedisFixture {
         return millis / WorkerScoreEncoding.SLOT_MILLIS * WorkerScoreEncoding.SLOT_MILLIS;
     }
 
+    /** Exercise the 30 s ceiling without adding due Workers to the fixture's supply. */
+    public static void addBusyHotWorkers(RedisCommands<String, String> redis, RedisKeyspace keyspace,
+                                         String group, long now) {
+        long future = dueOrdinaryScore(now + 600_000);
+        redis.zadd(keyspace.base() + ":worker:score:" + group, java.util.stream.IntStream.range(0, 6000)
+                .mapToObj(i -> io.lettuce.core.ScoredValue.just(future, "busy-" + i))
+                .toArray(io.lettuce.core.ScoredValue[]::new));
+    }
+
     public static long dueOrdinaryScore(long millis) {
         return WorkerScoreEncoding.absoluteScore(millis / WorkerScoreEncoding.SLOT_MILLIS - 100, 0);
     }
