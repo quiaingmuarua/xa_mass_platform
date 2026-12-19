@@ -20,6 +20,7 @@ const props = defineProps<{
   catalog: string[];
   host?: string;
   channel?: string;
+  definition?: string;
   directory?: Directory;
 }>();
 const emit = defineEmits<{ close: [] }>();
@@ -80,6 +81,15 @@ function moreInstance(channel = routes.value.keys().next().value ?? "") {
     awaitHealth: false
   });
   dirty.value = true;
+}
+if (
+  props.definition &&
+  props.directory &&
+  Object.hasOwn(props.directory.apiProviders, props.definition)
+) {
+  d.channels.push(
+    channelDraft(props.definition, props.directory.apiProviders[props.definition])
+  );
 }
 if (props.host) {
   selectHost(props.host);

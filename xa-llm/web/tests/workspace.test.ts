@@ -490,6 +490,16 @@ it("distinguishes an empty pool from an unavailable observation for a restricted
   expect(host.textContent).not.toContain("匹配到 0");
 });
 
+async function tableView(host: HTMLElement) {
+  await vi.waitFor(() =>
+    expect(host.querySelectorAll(".services .account")).toHaveLength(3)
+  );
+  const button = [...host.querySelectorAll("button")].find(
+    (b) => b.textContent === "表格"
+  )!;
+  button.click();
+  await nextTick();
+}
 it("keeps channel filters local and reports inconsistent instance metadata", async () => {
   const sample = seven.map((row, i) => ({
     ...row,
@@ -500,6 +510,7 @@ it("keeps channel filters local and reports inconsistent instance metadata", asy
     }
   }));
   const { host, api } = await mount("?view=providers", true, source(sample));
+  await tableView(host);
   await vi.waitFor(() =>
     expect(host.querySelectorAll(".provider-table tbody tr")).toHaveLength(3)
   );
@@ -533,6 +544,7 @@ it("keeps channel filters local and reports inconsistent instance metadata", asy
 
 it("shows Providers without disclosing individual channel IDs or reverse lookups", async () => {
   const { host, api, router } = await mount("?view=providers", true, source(seven));
+  await tableView(host);
   await vi.waitFor(() =>
     expect(host.querySelectorAll(".provider-table tbody tr")).toHaveLength(3)
   );
@@ -597,6 +609,7 @@ it("never asks the network API about a pure built-in sample", async () => {
 });
 it("keeps production Provider details read-only across tabs and never loads new samples for links", async () => {
   const { host, router, api } = await mount("?view=providers", true, source(seven));
+  await tableView(host);
   await vi.waitFor(() =>
     expect(host.querySelector(".provider-table .actions a")).not.toBeNull()
   );
@@ -631,6 +644,10 @@ it("distinguishes missing, partial and inconsistent supply from access", async (
   api.scheduling.mockRejectedValueOnce(new Error());
   const { host, router } = await mount("?view=providers", true, api);
   await vi.waitFor(() => expect(host.textContent).toContain("调度暂时不可用"));
+  expect(host.querySelector(".services")?.textContent).toContain("模型声明不一致");
+  expect(host.querySelector(".services")?.textContent).toContain("通道编号冲突");
+  [...host.querySelectorAll("button")].find((b) => b.textContent === "表格")!.click();
+  await nextTick();
   for (const s of [
     "已达采样上限",
     "1 条记录不可读",
@@ -997,6 +1014,77 @@ it("locates differences on the observed Worker while preserving the shared confi
   expect(inv.models.get("big")?.samples).toBe(0);
 });
 
+it("keeps an empty managed Host actionable and stops at a stale reference without asking for an upstream key", async () => {
+  const writes: string[] = [];
+  const channel = {
+    displayName: "Vendor",
+    addressMode: "fixed",
+    authentication: "bearer",
+    endpoint: "https://vendor.example.com/v1/messages",
+    definitionRevision: 7,
+    modelMapping: { small: "vendor/small" }
+  };
+  const directory = {
+    schemaVersion: 1,
+    revision: 14,
+    modelProviders: { Maker: { displayName: "Maker" } },
+    actualModels: { small: { modelProvider: "Maker" } },
+    apiProviders: { vendor: channel }
+  };
+  const online = {
+    hostKey: "main",
+    available: true,
+    revision: 2,
+    capturedAt: now,
+    apiProviders: {},
+    providers: {}
+  };
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (url, options) => {
+    const path = String(url);
+    if (options?.method === "POST") {
+      writes.push(path);
+      expect(JSON.parse(String(options.body))).toEqual({
+        revision: 2,
+        id: "vendor",
+        definitionId: "vendor",
+        definitionRevision: 7
+      });
+      return Response.json({ code: "revision_conflict" }, { status: 409 });
+    }
+    return Response.json(path.endsWith("/definitions") ? directory : online);
+  });
+  const { host } = await mount(
+    "?view=providers",
+    true,
+    source(),
+    vi.fn(),
+    { ...catalog, consumptionEnabled: true },
+    "admin"
+  );
+  const find = (text: string) =>
+    [...host.querySelectorAll("button")].find((b) => b.textContent?.includes(text));
+  await vi.waitFor(() => expect(find("接入 Provider")?.disabled).toBe(false));
+  find("接入 Provider")!.click();
+  await vi.waitFor(() => expect(find("Vendor")).toBeDefined());
+  find("Vendor")!.click();
+  const next = async () => {
+    await vi.waitFor(() =>
+      expect(host.querySelector("#register-service")).not.toBeNull()
+    );
+    host
+      .querySelector("#register-service")!
+      .dispatchEvent(new Event("submit", { cancelable: true }));
+    await nextTick();
+  };
+  await next();
+  expect(writes).toEqual([]);
+  await next();
+  await vi.waitFor(() => expect(host.textContent).toContain("配置已由其他操作更新"));
+  await next();
+  expect(writes).toHaveLength(1);
+  expect(writes[0]).toMatch(/\/supply\/channels\/reference$/);
+  expect(host.querySelector("input[type=password]")).toBeNull();
+});
 it("allows independent definitions without an online Host only to a platform administrator", async () => {
   const calls = vi.fn(async (raw: string) =>
     raw.endsWith("/definitions")
@@ -1014,7 +1102,7 @@ it("allows independent definitions without an online Host only to a platform adm
   vi.spyOn(globalThis, "fetch").mockImplementation((url) => calls(String(url)));
   const { host, router } = await mount("", true, source(), vi.fn(), catalog, "admin");
   await router.push("/llm/providers?tab=api-providers");
-  await vi.waitFor(() => expect(host.textContent).toContain("新增 API 渠道"));
+  await vi.waitFor(() => expect(host.textContent).toContain("新建全局 API 渠道"));
   expect(host.querySelectorAll("nav a")).toHaveLength(15);
   for (const key of ["actual-models", "model-providers", "api-providers", "desktop"])
     expect(

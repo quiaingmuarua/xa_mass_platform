@@ -38,6 +38,17 @@ const channels = z.record(
   })
 );
 export type PersonalKey = z.infer<typeof personal>;
+export type KeySeed = { channel: string; models: string[] };
+export function requestedAssignments(seed: KeySeed, choices: Choices) {
+  const offered = Object.hasOwn(choices, seed.channel)
+    ? choices[seed.channel].models
+    : {};
+  return Object.fromEntries(
+    seed.models
+      .filter((model) => Object.hasOwn(offered, model))
+      .map((model) => [offered[model], seed.channel])
+  );
+}
 export type Choices = z.infer<typeof channels>;
 export function eligible(key: PersonalKey, choices: Choices, model: string) {
   return Object.entries(key.assignments).find(

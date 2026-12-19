@@ -1,0 +1,114 @@
+.xa-picker.el-dialog {
+  padding: 22px;
+  border-radius: 18px;
+  background: var(--rv-surface);
+}
+.xa-picker .el-dialog__title {
+  font-weight: 650;
+  color: var(--rv-text);
+}
+.service-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  flex: none;
+  border-radius: 12px;
+  font:
+    700 18px/1 ui-monospace,
+    monospace;
+  color: var(--rv-primary);
+  background: var(--rv-primary-soft);
+}
+.service-icon[data-tone="1"] {
+  background: var(--rv-success-soft);
+  color: var(--rv-success);
+}
+.service-icon[data-tone="2"] {
+  background: color-mix(in srgb, #b85e2a 12%, var(--rv-surface));
+  color: color-mix(in srgb, #b85e2a 75%, var(--rv-text));
+}
+.connect-actions {
+  position: relative;
+}
+.connect-actions summary {
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--rv-text-secondary);
+}
+.connect-actions > div {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: 0;
+  z-index: 4;
+  display: grid;
+  width: min(260px, 72vw);
+  padding: 16px;
+  gap: 12px;
+  background: var(--rv-surface);
+  border: 1px solid var(--rv-border);
+  border-radius: 12px;
+  box-shadow: 0 8px 22px #15183218;
+}
+.connect-actions small {
+  line-height: 1.6;
+}
+.llm.connect-form,
+.connect-block {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  line-height: 1.65;
+}
+.connect-form .fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 224px), 1fr));
+  gap: 12px;
+}
+.connect-block {
+  border-radius: 14px;
+  background: var(--rv-bg);
+  border: 1px solid var(--rv-border);
+  padding: 16px;
+  gap: 10px;
+}
+.connect-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.connect-row > :first-child {
+  margin-right: auto;
+}
+.connect-crumb,
+.connect-form small {
+  color: var(--rv-text-secondary);
+  font-size: 13px;
+}
+.connect-form :is(p, h3) {
+  margin: 0;
+}
+.connect-form h3 {
+  font-size: 16px;
+}
+.connect-form a {
+  color: var(--rv-primary);
+}
+.connect-form button svg {
+  width: 16px;
+}
+.connect-form input:read-only {
+  background: var(--rv-bg);
+}
+@media (max-width: 640px) {
+  .connect-actions > div {
+    right: auto;
+    left: 0;
+  }
+  .connect-form button {
+    white-space: normal;
+  }
+}

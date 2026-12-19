@@ -16,19 +16,32 @@ import {
 } from "./managed";
 import type { Model } from "../shared/observations";
 
+import { suggestId } from "./onboarding";
 class InputError extends Error {}
 const props = defineProps<{
   view: Management;
   edit: EditSupply;
   catalog: Model[];
   base: string;
+  adding?: { name: string; usage?: string; model?: string; candidates: string[] };
+  back?: boolean;
+  versionDiff?: boolean;
 }>();
-const emit = defineEmits<{ close: []; saved: [Management, string, string] }>();
+const emit = defineEmits<{
+  close: [];
+  previous: [];
+  verified: [boolean];
+  refresh: [];
+  saved: [Management, string, string];
+}>();
 const demo = inject(demoKey, null);
 const controller = new AbortController();
 const initial = props.view;
 const { action } = props.edit;
-const id = ref(props.edit.id ?? "");
+const id = ref(
+  props.edit.id ??
+    (props.adding ? suggestId(props.edit.channel!, initial.providers) : "")
+);
 const old = props.edit.id ? initial.providers[props.edit.id] : undefined;
 const channel = ref(
   old?.apiProvider ?? props.edit.channel ?? Object.keys(initial.apiProviders)[0] ?? ""
@@ -42,8 +55,13 @@ const endpoint = ref("");
 const auth = ref("bearer");
 const pairs = ref([["", ""]]);
 const count = ref(old?.maxParallel ?? 1);
-const usage = ref(old?.usageType ?? "");
-const models = ref([...(old?.models ?? [])]);
+const usage = ref(old?.usageType ?? props.adding?.usage ?? "");
+const models = ref([
+  ...(old?.models ??
+    (props.adding?.model && props.adding.candidates.includes(props.adding.model)
+      ? [props.adding.model]
+      : []))
+]);
 const allowed = props.catalog.filter(
   (m) => m.allowed && !m.codingOnly && old?.models.includes(m.modelId)
 );
@@ -60,8 +78,8 @@ const verification = ref<Verification>();
 const editing = action === "create" || action === "configure";
 const needsKey = action === "create" || props.edit.replace;
 const title = {
-  channel: "新增 API 渠道",
-  create: "接入 Provider",
+  channel: "新建 Host 本地渠道",
+  create: props.adding ? "添加账号 · " + props.adding.name : "接入 Provider",
   enable: "启用实例",
   disable: "停用实例",
   verify: "验证上游",
@@ -176,17 +194,19 @@ async function submit(stop = false) {
     dirty.value = false;
     if ("passed" in result) {
       verification.value = result;
+      emit("verified", result.passed);
       return;
     }
-    ElMessage.success(
-      edit.action === "channel"
-        ? "渠道已创建"
-        : edit.action === "create"
-          ? "实例已保存，默认停用"
-          : stop
-            ? "已停止接收，请排空后重新编辑"
-            : "已更新，请核对当前路由"
-    );
+    if (!props.adding)
+      ElMessage.success(
+        edit.action === "channel"
+          ? "渠道已创建"
+          : edit.action === "create"
+            ? "实例已保存，默认停用"
+            : stop
+              ? "已停止接收，请排空后重新编辑"
+              : "已更新，请核对当前路由"
+      );
     emit(
       "saved",
       result,
@@ -201,13 +221,14 @@ async function submit(stop = false) {
       action === "configure" &&
       !!old?.enabled;
     stale.value =
-      e instanceof SupplyFailure &&
-      [
-        "revision_conflict",
-        "install_failed",
-        "save_failed",
-        "storage_unavailable"
-      ].includes(e.code);
+      !(e instanceof SupplyFailure || e instanceof InputError) ||
+      (e instanceof SupplyFailure &&
+        [
+          "revision_conflict",
+          "install_failed",
+          "save_failed",
+          "storage_unavailable"
+        ].includes(e.code));
     error.value =
       e instanceof SupplyFailure || e instanceof InputError
         ? e.message
@@ -222,6 +243,7 @@ async function submit(stop = false) {
   <ElDrawer
     class="xa-detail"
     :title="title"
+    :close-on-click-modal="false"
     :model-value="true"
     size="min(600px,100%)"
     :before-close="close"
@@ -270,7 +292,7 @@ async function submit(stop = false) {
         />
       </template>
       <template v-else>
-        <label v-if="action === 'create'"
+        <label v-if="action === 'create' && !adding"
           >API 渠道<select
             v-model="channel"
             @change="
@@ -285,11 +307,15 @@ async function submit(stop = false) {
           </select></label
         >
         <div class="target">
+          <span v-if="versionDiff" class="llm-warning"
+            >当前使用 Host 已采用的旧版映射，个人 Key
+            只可选两版共同支持的模型。升级请前往 Host 渠道。</span
+          >
           <b>{{ channel }} · {{ route?.authentication }}</b
           ><code>{{ route?.endpoint }}</code
           ><small>此目标将接收该实例的凭据及模型输入，请核对完整地址。</small>
         </div>
-        <label
+        <label v-if="!adding"
           >实例 ID<input
             v-model.trim="id"
             :readonly="!!old"
@@ -315,16 +341,23 @@ async function submit(stop = false) {
               :spellcheck="false"
               placeholder="提交后无法回读"
           /></label>
-          <small v-if="needsKey"
-            >Key 只用于本实例。提交后清空输入框，替换操作不会在供应商侧撤销旧
-            Key。</small
+          <small v-if="needsKey && !demo"
+            >Key 只用于本实例，提交后清空输入框。<template v-if="edit.replace"
+              >请在供应商侧撤销旧 Key。</template
+            ></small
           >
           <InstanceFields
             v-model:models="models"
             v-model:count="count"
             v-model:usage="usage"
-            :candidates="Object.keys(route?.modelMapping ?? {})"
-          />
+            :advanced="!!adding"
+            :candidates="adding?.candidates ?? Object.keys(route?.modelMapping ?? {})"
+          >
+            <template v-if="adding" #identity
+              ><label>实例 ID<input v-model.trim="id" maxlength="64" required /></label
+            ></template>
+          </InstanceFields>
+          <small v-if="adding">实例 ID · {{ id }}</small>
           <small>{{
             old?.enabled
               ? "仅在实例空闲时自动停接、修改、恢复。繁忙时保持原服务。"
@@ -389,6 +422,22 @@ async function submit(stop = false) {
       <div class="detail-actions">
         <button class="llm-text" :disabled="saving" @click="close">
           {{ verification ? "完成" : "取消" }}
+        </button>
+        <button v-if="stale" class="llm-button" @click="emit('refresh')">
+          刷新核对
+        </button>
+        <button
+          v-if="back && !stale"
+          class="llm-button"
+          :disabled="saving"
+          @click="
+            if (discard()) {
+              key = '';
+              $emit('previous');
+            }
+          "
+        >
+          返回服务选择
         </button>
         <button v-if="busy" class="llm-button" :disabled="saving" @click="submit(true)">
           放弃修改，停用并排空

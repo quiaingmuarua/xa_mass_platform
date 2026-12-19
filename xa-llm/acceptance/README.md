@@ -64,6 +64,29 @@ restart and verify the retained token. Use Playground SSE and its Message ID
 to compare the selected definition, applied revision, receipt and terminal
 delivery. Keep credentials, headers and raw bodies out of proof records.
 
+### Provider onboarding in the browser
+
+Use an isolated standard Runtime with personal mode and an empty managed
+Host. Publish two ordinary test IDs. Prepare a controlled HTTPS Messages
+origin with distinct synthetic credentials. Use the production workspace
+to create the maker, actual models, channel, local reference and disabled
+account. Confirm zero upstream submissions before the explicit check.
+Verify, enable, grant the channel to the current administrator and issue a
+key. Select a model offered by the account. Check the streamed reply and
+the Usage receipt for that Message ID.
+
+Add another account to the installed service with the other exclusive model.
+The only writes for adding and enabling it should be instance creation and
+enablement. Confirm the second credential at the origin with the SDK. Add
+another channel for that model, grant it separately and issue another key.
+Check both origins and hold the selected route busy to rule out fallback.
+Never use a live subscription for this check.
+
+In the local preview use the Go preset to check coding-only filtering,
+authorization before key issuance, client setup and independent accounts.
+Exercise stale revisions and unknown responses separately. A failed write
+must leave earlier registrations discoverable without resending credentials.
+
 ## Global definitions
 
 Run the existing XA LLM JVM and workspace suites. SupplyControllerTest

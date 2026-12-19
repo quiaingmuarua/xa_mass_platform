@@ -123,7 +123,15 @@ const declarations = shallowRef<Declaration[]>([]);
 const discarded = ref("");
 if (canConfigure) provide(supplyKey, declarations);
 const manager = !!demo && preview && identity.role === "admin";
-function resetDemo() {
+import type { KeySeed } from "./consumption/keys";
+const seed = shallowRef<KeySeed>();
+function issue(value: KeySeed) {
+  seed.value = value;
+  void router.push("/llm/keys").then((failure) => {
+    if (failure) seed.value = undefined;
+  });
+}
+function resetDemo(empty = false) {
   if (
     !demo ||
     !manager ||
@@ -131,7 +139,8 @@ function resetDemo() {
   )
     return;
   declarations.value = [];
-  demo.reset();
+  demo.reset(empty);
+  seed.value = undefined;
   session.reset();
   void router.replace(resourceLink("overview"));
 }
@@ -266,6 +275,7 @@ function switchApp() {
 }
 watch(inspection, (_, previous) => {
   previous?.clear();
+  if (view.value === "providers") observe();
   void session.load(true, view.value === "providers");
 });
 watch([view, availability], observe, { immediate: true });
@@ -381,7 +391,7 @@ void session.load();
           class="reset-demo"
           aria-label="重置演示数据"
           title="重置演示数据"
-          @click="resetDemo"
+          @click="resetDemo()"
         >
           <RefreshLeft />
         </button>
@@ -419,7 +429,13 @@ void session.load();
             </button></template
           >
         </section>
-        <KeyPanel v-else-if="view === 'keys'" :base="base" mode="keys" />
+        <KeyPanel
+          v-else-if="view === 'keys'"
+          :seed="seed"
+          :base="base"
+          mode="keys"
+          @consumed="seed = undefined"
+        />
         <template
           v-else-if="
             view === 'providers' &&
@@ -488,9 +504,12 @@ void session.load();
           </p>
           <Providers
             v-if="view === 'providers' && data"
+            :personal="preview || !!catalog.consumptionEnabled"
             :data="data"
             :manager="manager"
             :base="base"
+            @issue="issue"
+            @empty="resetDemo(true)"
             @refresh="observe"
             @changed="session.load(true, true)"
           />

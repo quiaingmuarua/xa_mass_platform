@@ -87,6 +87,15 @@ establish a trusted channel restriction.
 
 ### Personal API keys
 
+In **个人 API Key → 创建 Key**, select makers first. Each maker with
+multiple eligible channels requires an explicit choice. For a channel
+covering several makers, expand **按渠道快速选择厂商** and remove any makers
+you do not want. Review the destinations and currently eligible models
+before issuing. The assignment applies to a global channel, including
+other qualified instances and future eligible models. Editing an assignment
+changes where subsequent prompts can go. Replace or remove unavailable
+assignments explicitly.
+
 With [consumption enabled](deployment/README.md#personal-consumption), sign in
 with the platform Access Key and open **个人 API Key** at `/llm/keys`. Ask an
 administrator to grant channels if none are available. Select one global API
@@ -431,6 +440,30 @@ Only mapping changes advance the execution version. Use the [API reference](../s
 for the individual bodies. A conflict requires a fresh read and confirmation.
 
 ### Managed instance operations
+
+Use **Provider 实例 → 接入 Provider** even on an empty managed Host.
+The workspace lists installed services, reusable global definitions,
+three [setup presets](deployment/README.md#provider-setup-presets) and a
+custom Messages option. Confirm actual model IDs, their makers and upstream
+names. Review the proposed registrations before creating the global channel
+and referencing it on this Host. Each confirmed save is independent.
+After a partial save, refresh and resume from the existing objects.
+
+For a second subscription, choose **添加账号** on the same Host and service.
+Check the complete HTTPS destination, enter the upstream secret, select
+the model subset and set a shared budget. Expand **高级设置** to edit the
+suggested instance ID or usage type. The instance starts disabled. An optional
+check can incur a charge. Enable separately and inspect the installed routes.
+The grouped view separates disabled accounts and shows budgets and sampled
+Workers independently. **表格** retains the detailed observations.
+
+In personal mode, grant yourself the channel only after reviewing its full
+scope. Existing assignments can become usable again. Use **用户渠道授权**
+for other users. Issue a new personal key or open the guide with an eligible
+key. Save its one-time secret before leaving. In Playground, start an ordinary
+turn and use the Message ID in Usage to check the actual channel and model.
+For a coding-only model, use the Claude Code guide. For unlisted supply, a
+deployment operator must still publish the model in the Gateway configuration.
 
 With [managed supply](deployment/README.md#managed-supply) enabled, the same
 platform administrators can connect a new key from **资源总览**. The dedicated
