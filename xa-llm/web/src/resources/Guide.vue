@@ -1,588 +1,840 @@
 <script setup lang="ts">
-import { computed, ref, watch, inject, onMounted } from "vue";
+import { computed, inject, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import type { ChatCatalog } from "../chat/source";
-import CopyValue from "./CopyValue.vue";
-import { useKeys, eligible } from "../consumption/keys";
-import { demoKey } from "../preview/key";
+import { ArrowDown, Refresh, Search, Plus, Key, Check } from "@element-plus/icons-vue";
 import { chatSessionKey } from "../chat/session";
-const props = defineProps<{ base: string; catalog: ChatCatalog }>();
-const router = useRouter(),
-  route = useRoute();
+import type { ChatCatalog } from "../chat/source";
+import {
+  clients,
+  guideModels,
+  forKey,
+  channelFor,
+  type Client,
+  type GuideModel,
+  type GuideIntent
+} from "../consumption/access";
+import { useKeys } from "../consumption/keys";
+import { useJourney } from "../shared/journey";
+import { demoKey } from "../preview/key";
+import CopyValue from "./CopyValue.vue";
+import GuideConfig from "./GuideConfig.vue";
+
+const props = defineProps<{
+  base: string;
+  catalog: ChatCatalog;
+  initialSelection?: string[];
+}>();
+const journey = useJourney();
+const route = useRoute(),
+  router = useRouter();
+const demo = inject(demoKey, null);
+const personal = computed(() => !!demo || !!props.catalog.consumptionEnabled);
+const { keys, choices, error, busy, load, run } = useKeys(props.base);
 const session = inject(chatSessionKey)!;
-const personal = !!inject(demoKey, null) || props.catalog.consumptionEnabled;
-const { keys, choices, run, load, error, busy } = useKeys(props.base);
-const keyId = ref("");
-const key = computed(() => keys.value.find((k) => keyId.value === k.keyId));
-const model = computed(() => {
-  const target = route.query.model;
-  if (typeof target === "string" && props.catalog.models.includes(target))
-    return target;
-  const k = key.value;
-  return (
-    (k && props.catalog.models.find((id) => eligible(k, choices.value, id))) ||
-    props.catalog.defaultModel
-  );
+const loaded = ref(!personal.value);
+function refresh(includeCatalog = false) {
+  void run(async () => {
+    await Promise.all([load(), includeCatalog ? session.load(true, true) : undefined]);
+    loaded.value = true;
+  });
+}
+onMounted(() => {
+  if (personal.value) refresh();
 });
-const makerOf = (id: string) => props.catalog.modelProviders?.[id] ?? "";
-const maker = computed(() => makerOf(model.value));
-const makers = computed(() => [...new Set(props.catalog.models.map(makerOf))]);
-const makerModels = computed(() =>
-  props.catalog.models.filter((id) => makerOf(id) === maker.value)
+
+const target = computed(() => String(route.query.model ?? ""));
+const targetMaker = computed(() => props.catalog.modelProviders?.[target.value] ?? "");
+const missing = computed(
+  () => !!target.value && !props.catalog.models.includes(target.value)
 );
 const codingOnly = computed(
-  () => !props.catalog.playgroundModels.includes(model.value)
+  () =>
+    !!target.value &&
+    !missing.value &&
+    !props.catalog.playgroundModels.includes(target.value)
 );
-const aliases = computed(() => props.catalog.aliases?.[model.value] ?? []);
-const clients = computed(() =>
+const client = computed<Client>(() =>
   codingOnly.value
-    ? ["Claude Code"]
-    : ["Anthropic SDK", "cURL", "Claude Code", "Pi", "Claude Desktop"]
+    ? "claude"
+    : typeof route.query.client === "string" &&
+        Object.hasOwn(clients, route.query.client)
+      ? (route.query.client as Client)
+      : "claude"
 );
-const clientNames: Record<string, string> = {
-  sdk: "Anthropic SDK",
-  http: "cURL",
-  pi: "Pi",
-  claude: "Claude Code",
-  desktop: "Claude Desktop"
-};
-const client = ref("");
-const native = ref(false);
-const desktop = computed(() => client.value === "Claude Desktop");
-const mappings = computed(() =>
-  makerModels.value.flatMap((id) =>
-    (props.catalog.desktopAliases?.[id] ?? []).map((name) => ({ name, id }))
+const desktop = computed(() => client.value === "desktop");
+const mapped = computed(
+  () => desktop.value && personal.value && route.query.native !== "1"
+);
+const pinned = computed(() => String(route.query.keyId ?? ""));
+const scope = computed(() => String(route.query.maker ?? targetMaker.value));
+const makerName = (id: string) =>
+  props.catalog.providerDisplayNames?.[id] || id || "厂商未登记";
+const channelName = (id: string) => choices.value[id]?.displayName || id;
+const candidates = computed(() => guideModels(props.catalog, client.value));
+const forClient = (m: GuideModel) => !mapped.value || !!m.desktop.length;
+const suitable = (m: GuideModel) =>
+  forClient(m) &&
+  (!scope.value || m.maker === scope.value) &&
+  (!target.value || m.id === target.value);
+const grants = computed(() => {
+  const result = new Map<string, Set<string>>();
+  for (const c of Object.values(choices.value))
+    for (const [id, maker] of Object.entries(c.models)) {
+      if (!result.has(maker)) result.set(maker, new Set());
+      result.get(maker)!.add(id);
+    }
+  return result;
+});
+const authorized = computed(() =>
+  candidates.value.filter(
+    (m) => !personal.value || grants.value.get(m.maker)?.has(m.id)
   )
 );
-const mapped = computed(
+const options = computed(() =>
+  keys.value.map((key) => {
+    const models = forKey(candidates.value, choices.value, key);
+    return {
+      key,
+      models,
+      count: models.filter(forClient).length,
+      valid: models.some(suitable)
+    };
+  })
+);
+const available = computed(() => options.value.filter((o) => o.valid));
+const selected = computed(() =>
+  pinned.value
+    ? options.value.find((o) => o.key.keyId === pinned.value)
+    : available.value.length === 1
+      ? available.value[0]
+      : undefined
+);
+const key = computed(() => selected.value?.key);
+const visible = computed(() =>
+  personal.value ? (selected.value?.models ?? []) : candidates.value
+);
+const makers = computed(() => {
+  const ids = new Set(
+    (key.value ? visible.value : authorized.value).map((m) => m.maker).filter(Boolean)
+  );
+  if (scope.value) ids.add(scope.value);
+  return [...ids];
+});
+const mappedMakers = computed(() => [
+  ...new Set(visible.value.filter(forClient).map((m) => m.maker))
+]);
+const maker = computed(
   () =>
-    desktop.value && !native.value && mappings.value.some((m) => m.id === model.value)
+    scope.value ||
+    (mapped.value && mappedMakers.value.length === 1 ? mappedMakers.value[0] : "")
 );
-const url = computed(() =>
-  mapped.value ? props.base + "/desktop/" + maker.value : props.base
+const subset = ref<string[] | undefined>(props.initialSelection?.slice());
+const targetOnly = computed(
+  () => !!target.value && subset.value?.length === 1 && subset.value[0] === target.value
 );
-const channel = computed(
-  () => key.value && eligible(key.value, choices.value, model.value)
-);
-function reason(id: string) {
-  if (!personal) return "";
-  if (error.value) return error.value;
-  if (busy.value) return "正在读取渠道授权…";
-  if (!makerOf(id)) return "模型缺少厂商归属";
-  if (!Object.keys(choices.value).length) return "暂无获准的模型渠道，请联系管理员";
-  if (!keys.value.length) return "请先创建个人 Key";
-  if (!key.value) return "请先选择本人有效的个人 Key";
-  const assigned = key.value.assignments[makerOf(id)];
-  if (!assigned) return "当前 Key 未分配该厂商";
-  if (!Object.hasOwn(choices.value, assigned)) return "当前渠道不可用，请核对授权";
-  return eligible(key.value, choices.value, id) ? "" : "所选渠道未提供此模型";
-}
-const unavailable = computed(() => reason(model.value));
-watch(
-  () => route.query.keyId,
-  (v) => {
-    keyId.value = typeof v === "string" ? v : "";
-  },
-  { immediate: true }
-);
-watch(
-  [clients, () => route.query.client],
-  ([list, id]) => {
-    const intended = typeof id === "string" ? clientNames[id] : null;
-    client.value = intended && list.includes(intended) ? intended : list[0];
-  },
-  { immediate: true }
-);
-watch(model, () => {
-  native.value = false;
+const selectionChanged = ref(false);
+const full = computed(() => {
+  if (target.value && !targetMaker.value && route.query.maker === undefined)
+    return visible.value.filter((m) => m.id === target.value);
+  return visible.value.filter((m) => !maker.value || m.maker === maker.value);
 });
-onMounted(() => {
-  if (personal) void run(load);
-});
-function navigate(id: string, kind = client.value) {
-  client.value = kind;
-  const target = Object.keys(clientNames).find((k) => clientNames[k] === kind);
-  void router.push({
-    path: "/llm/guide",
-    query: { model: id, client: target, keyId: key.value?.keyId }
-  });
-}
-function pickKey(e: Event) {
-  const id = (e.target as HTMLSelectElement).value;
-  const pinned = model.value;
-  keyId.value = id;
-  void router.replace({
-    path: "/llm/guide",
-    query: { ...route.query, model: pinned, keyId: key.value?.keyId }
-  });
-}
-function tryModel() {
-  if (codingOnly.value || unavailable.value) return;
-  const c = session.current.value;
-  if (c.turns.length || c.draft || c.keyRevoked) session.create();
-  session.current.value.model = model.value;
-  session.current.value.keyId = key.value?.keyId;
-  void router.push("/llm/playground");
-}
-const env = computed(() => (personal ? "XA_LLM_API_KEY" : "XA_MASS_API_KEY"));
-const template = computed(() => {
-  const url = props.base;
-  const id = JSON.stringify(model.value);
-  const payload = JSON.stringify({
-    model: model.value,
-    max_tokens: 128,
-    messages: [{ role: "user", content: "你好" }]
-  });
-  switch (client.value) {
-    case "cURL":
-      return `curl -sS "${url}/v1/models" -H "Authorization: Bearer $XA_MASS_API_KEY"
-
-curl -sS "${url}/v1/messages" \\
-  -H "Authorization: Bearer $XA_MASS_API_KEY" \\
-  -H "Content-Type: application/json" \\
-  -H "anthropic-version: 2023-06-01" \\
-  -d '${payload}'`;
-    case "Claude Code":
-      return `export ANTHROPIC_BASE_URL="${url}"
-export ANTHROPIC_AUTH_TOKEN="$XA_MASS_API_KEY"
-export ANTHROPIC_MODEL=${id}
-claude`;
-    case "Pi":
-      return JSON.stringify(
-        {
-          providers: {
-            "xa-llm": {
-              baseUrl: url,
-              api: "anthropic-messages",
-              apiKey: "$XA_MASS_API_KEY",
-              authHeader: true,
-              models: [{ id: model.value }]
-            }
-          }
-        },
-        null,
-        2
-      );
-    default:
-      return `import os
-from anthropic import Anthropic
-
-client = Anthropic(
-    base_url="${url}",
-    auth_token=os.environ["XA_MASS_API_KEY"],
-    max_retries=0,
-)
-request = dict(model=${id}, max_tokens=128,
-               messages=[{"role": "user", "content": "你好"}])
-
-# 两种方式任选一种
-streaming = False
-if streaming:
-    with client.messages.stream(**request) as stream:
-        for text in stream.text_stream:
-            print(text, end="", flush=True)
-else:
-    print(client.messages.create(**request).content)`;
+const included = computed(() => full.value.filter(forClient));
+const problem = computed(() => {
+  if (missing.value)
+    return "原目标 " + target.value + " 已不在本人目录中，请返回模型页核对资格。";
+  if (!props.catalog.models.length)
+    return "暂无获准访问的模型。请联系管理员核对上架和授权。";
+  if (!candidates.value.length) return "当前目录只有仅编码模型，请使用 Claude Code。";
+  if (personal.value) {
+    if (error.value) return "读取个人 Key 或渠道授权失败，请刷新后核对。";
+    if (!loaded.value) return "正在读取个人 Key 和渠道授权…";
+    if (pinned.value && !key.value) return "指定的 Key 已撤销或失效，请重新选择。";
+    if (mapped.value && !authorized.value.some(suitable))
+      return "当前范围没有可用的 Desktop 兼容名称。请核对映射和授权，或主动使用 Native。";
+    if (!authorized.value.some(suitable))
+      return "没有覆盖当前范围的已授权渠道，请联系管理员核对厂商、模型和渠道授权。";
+    if (key.value && !selected.value?.valid)
+      return "所选 Key 无法用于当前范围，请核对分配、用途和渠道覆盖。";
+    if (!key.value)
+      return available.value.length
+        ? "有 " + available.value.length + " 把 Key 符合条件，请选择本次接入身份。"
+        : "请先创建一把符合当前范围的个人 Key。";
   }
+  if (mapped.value && !maker.value)
+    return "请为 Desktop 选择一个厂商。不同厂商可能使用相同的兼容名称。";
+  if (!included.value.length) return "当前筛选范围没有适用模型。";
+  return "";
 });
-const snippet = computed(() => template.value.replaceAll("XA_MASS_API_KEY", env.value));
+const canCreate = computed(
+  () =>
+    personal.value &&
+    loaded.value &&
+    !error.value &&
+    !missing.value &&
+    authorized.value.some(suitable)
+);
+const search = ref("");
+const query = computed(() => search.value.trim().toLowerCase());
+const groups = computed(() => {
+  const grouped = new Map<string, GuideModel[]>();
+  for (const m of included.value) {
+    if (
+      query.value &&
+      ![
+        m.id,
+        m.name,
+        m.maker,
+        makerName(m.maker),
+        ...(mapped.value ? m.desktop : m.aliases)
+      ].some((s) => s.toLowerCase().includes(query.value))
+    )
+      continue;
+    if (!grouped.has(m.maker)) grouped.set(m.maker, []);
+    grouped.get(m.maker)!.push(m);
+  }
+  return [...grouped];
+});
+const channels = computed(
+  () =>
+    new Set(included.value.map((m) => key.value?.assignments[m.maker]).filter(Boolean))
+);
+const pi = computed(() => client.value === "pi");
+const output = computed(() => {
+  if (problem.value) return [];
+  if (!pi.value || !subset.value) return included.value;
+  const ids = new Set(subset.value);
+  return included.value.filter((m) => ids.has(m.id));
+});
+const removed = computed(() =>
+  mapped.value ? full.value.filter((m) => !m.desktop.length) : []
+);
+const folded = ref(new Set<string>());
+function toggle(id: string) {
+  if (folded.value.has(id)) folded.value.delete(id);
+  else folded.value.add(id);
+}
+watch(
+  [included, loaded, busy, error],
+  () => {
+    if (!loaded.value || busy.value || error.value || !pi.value || !subset.value)
+      return;
+    const allowed = new Set(included.value.map((m) => m.id));
+    const next = subset.value.filter((id) => allowed.has(id));
+    if (next.length !== subset.value.length) {
+      subset.value = next;
+      selectionChanged.value = true;
+    }
+  },
+  { immediate: true }
+);
+watch([client, scope, target, pinned], () => {
+  search.value = "";
+  folded.value.clear();
+});
+function mode(value: "all" | "one" | "custom") {
+  if (value === "custom" && subset.value && !targetOnly.value) return;
+  selectionChanged.value = false;
+  subset.value =
+    value === "all"
+      ? undefined
+      : value === "one"
+        ? [target.value]
+        : included.value.map((m) => m.id);
+}
+const step = computed(() =>
+  client.value === "pi"
+    ? "静态模型清单"
+    : mapped.value
+      ? "厂商兼容映射"
+      : desktop.value
+        ? "Native 入口"
+        : "模型发现"
+);
+function navigate(change: Record<string, string | undefined>) {
+  const q: Record<string, string | undefined> = {
+    model: target.value || undefined,
+    maker: typeof route.query.maker === "string" ? route.query.maker : undefined,
+    keyId: pinned.value || undefined,
+    native: route.query.native === "1" ? "1" : undefined,
+    client: client.value,
+    ...change
+  };
+  if (
+    "maker" in change &&
+    change.maker &&
+    target.value &&
+    targetMaker.value !== change.maker
+  )
+    delete q.model;
+  if (change.client && change.client !== "desktop") delete q.native;
+  void router.push({ path: "/llm/guide", query: q });
+}
+function createKey() {
+  const goal: GuideIntent = {
+    destination: "guide",
+    client: client.value,
+    keyId: key.value?.keyId ?? (pinned.value || undefined),
+    maker: maker.value || (target.value ? "" : undefined),
+    model: target.value || undefined,
+    selectedModels: pi.value ? subset.value?.slice() : undefined,
+    native: desktop.value && !mapped.value
+  };
+  journey.createFor(goal);
+}
+function tryModel(id: string) {
+  const m = output.value.find((item) => item.id === id);
+  if (!m || m.coding || busy.value) return;
+  const channel =
+    key.value && channelFor(key.value.assignments, choices.value, id, m.maker);
+  if (personal.value && !channel) return;
+  journey.play({ model: id, keyId: key.value?.keyId, channel });
+}
 </script>
 <template>
   <section class="guide">
-    <h2>接入 Anthropic Messages</h2>
-    <p class="intro">
-      选择客户端和实际模型，核对请求将使用的渠道。此页只生成接入说明。
-    </p>
-    <div class="gateway-tabs" role="group" aria-label="接入客户端">
+    <header class="heading">
+      <div>
+        <h2>接入指南</h2>
+        <p>选择客户端，准备一组可以一起使用的模型。</p>
+      </div>
       <button
-        v-for="name in clients"
-        :key="name"
-        :aria-pressed="client === name"
-        @click="navigate(model, name)"
+        v-if="personal"
+        class="llm-button"
+        :disabled="busy"
+        @click="refresh(true)"
       >
-        {{ name }}
+        <Refresh />{{ busy ? "读取中…" : "刷新资格" }}
       </button>
+    </header>
+    <div class="gateway-tabs" role="group" aria-label="接入客户端">
+      <template v-for="(title, id) in clients" :key="id"
+        ><button
+          v-if="!codingOnly || id === 'claude'"
+          :aria-pressed="client === id"
+          :aria-label="title"
+          @click="navigate({ client: id })"
+        >
+          <span v-if="id === 'sdk'" class="sdk-name">Anthropic </span
+          >{{ id === "sdk" ? "SDK" : title }}
+        </button></template
+      >
     </div>
-    <div v-if="!model" class="llm-empty">暂无已授权模型</div>
-    <template v-else>
-      <section class="setup">
-        <div class="selectors">
-          <label v-if="personal"
-            >个人 Key<select
-              aria-label="接入 Key"
-              :value="key?.keyId ?? ''"
-              @change="pickKey"
-            >
-              <option value="">选择个人 Key</option>
-              <option v-for="item in keys" :key="item.keyId" :value="item.keyId">
-                {{ item.name }} · {{ item.keyId.slice(0, 8) }}
-              </option>
-            </select></label
-          >
-          <label
-            >模型厂商<select
-              aria-label="接入厂商"
-              :value="maker"
-              @change="
-                navigate(
-                  catalog.models.find(
-                    (id) => makerOf(id) === ($event.target as HTMLSelectElement).value
-                  )!
-                )
-              "
-            >
-              <option v-for="m in makers" :key="m" :value="m">
-                {{ catalog.providerDisplayNames?.[m] || m || "未登记" }}
-              </option>
-            </select></label
-          >
-          <label
-            >实际模型<select
-              :value="model"
-              aria-label="接入模型"
-              @change="navigate(($event.target as HTMLSelectElement).value)"
-            >
-              <option v-for="id in makerModels" :key="id" :value="id">{{ id }}</option>
-            </select></label
-          >
+    <div class="layout">
+      <div class="llm-panel scope">
+        <div class="section-heading">
+          <h3>接入身份</h3>
+          <router-link v-if="personal" to="/llm/keys">管理 Key</router-link>
         </div>
-        <div class="eligibility">
-          <span v-if="unavailable">{{ unavailable }}</span>
-          <template v-else
-            ><span class="ok">具备调用资格</span>
-            <span v-if="channel"
-              >消费渠道 <strong>{{ choices[channel]?.displayName }}</strong>
-              <code v-if="choices[channel]?.displayName !== channel">{{
-                channel
-              }}</code></span
-            ></template
+        <p v-if="target" class="focus">
+          当前目标 <b>{{ target }}</b
+          ><button
+            class="llm-text"
+            @click="navigate({ model: undefined, maker: undefined })"
           >
-          <span>{{ codingOnly ? "仅编码用途" : "通用 Messages" }}</span>
-          <router-link v-if="personal" to="/llm/keys">管理个人 Key</router-link>
-        </div>
-      </section>
-      <p v-if="codingOnly" class="llm-warning">
-        此模型仅限符合资格的编码客户端使用。Desktop 路径不会授予编码权限。
-      </p>
-      <template v-if="desktop">
-        <div class="desktop-heading">
-          <h3>Desktop 兼容</h3>
-          <label v-if="mappings.some((m) => m.id === model)"
-            ><input v-model="native" type="checkbox" /> 使用已有 Native 配置</label
-          >
-        </div>
-        <p v-if="!mapped && !native">
-          所选模型没有已启用的兼容名称。下方提供 Native 入口，Desktop 可能过滤此模型。
+            解除限定
+          </button>
         </p>
-        <template v-if="mapped">
-          <div class="alias-grid">
-            <strong>客户端名称</strong><strong>实际模型</strong
-            ><strong>当前资格</strong>
-            <template v-for="item in mappings" :key="item.name">
-              <code>{{ item.name }}</code
-              ><button @click="navigate(item.id)">{{ item.id }}</button>
-              <span>{{
-                reason(item.id) ||
-                (!catalog.playgroundModels.includes(item.id)
-                  ? "仅编码客户端"
-                  : "可接入")
-              }}</span>
-            </template>
-          </div>
-          <p class="llm-warning">
-            非 Claude 目标为实验性兼容。选择器可能仅显示 Claude 名称，实际调用
-            {{
-              model
-            }}。能力、上下文与费用取决于实际模型和渠道。管理员调整映射后请新建会话。
-          </p>
-        </template>
-      </template>
-      <div class="guide-fields">
-        <div>
-          Gateway Base URL · {{ mapped ? "Desktop" : "Native" }}
-          <div>
-            <code>{{ url }}</code
-            ><CopyValue label="Base URL" :value="url" />
-          </div>
-        </div>
-        <div>
-          认证方式
-          <div>Bearer</div>
-        </div>
-      </div>
-      <p class="credential">
-        <template v-if="personal"
-          >请使用签发时保存的个人 API Key。平台登录密钥仅供登录和管理。</template
+        <label v-if="personal"
+          >个人 API Key
+          <select
+            aria-label="接入 Key"
+            :value="key?.keyId ?? pinned"
+            :disabled="busy || !options.length"
+            @change="
+              navigate({
+                keyId: ($event.target as HTMLSelectElement).value || undefined
+              })
+            "
+          >
+            <option value="" disabled>
+              {{
+                !loaded ? "正在读取…" : options.length ? "选择个人 Key" : "暂无个人 Key"
+              }}
+            </option>
+            <option v-if="pinned && !key" :value="pinned" disabled>
+              原 Key 已失效
+            </option>
+            <option
+              v-for="item in options"
+              :key="item.key.keyId"
+              :value="item.key.keyId"
+              :disabled="!item.valid"
+            >
+              {{ item.key.name }} ·
+              {{
+                item.valid
+                  ? Object.keys(item.key.assignments).length +
+                    " 个厂商 · " +
+                    item.count +
+                    " 个模型"
+                  : "当前不适用"
+              }}
+              · {{ item.key.keyId.slice(0, 8) }}
+            </option>
+          </select></label
         >
-        <template v-else>请使用自己的 XA Mass 消费密钥。</template>
-        <template v-if="!desktop"
-          >示例从环境变量 <code>{{ env }}</code> 读取密钥。</template
+        <p v-else>使用当前平台账号的消费凭据，无需创建个人 Key。</p>
+        <label
+          >模型厂商
+          <select
+            aria-label="接入厂商"
+            :value="maker"
+            :disabled="busy || !makers.length"
+            @change="navigate({ maker: ($event.target as HTMLSelectElement).value })"
+          >
+            <option value="" :disabled="mapped">
+              {{ mapped ? "请选择映射厂商" : "全部授权厂商" }}
+            </option>
+            <option v-for="id in makers" :key="id" :value="id">
+              {{ makerName(id)
+              }}{{
+                mapped && !authorized.some((m) => m.maker === id && m.desktop.length)
+                  ? " · 暂无映射"
+                  : ""
+              }}
+            </option>
+          </select></label
         >
-      </p>
-      <div v-if="unavailable" class="llm-empty">
-        完成授权和 Key 分配后可查看接入步骤。
-      </div>
-      <template v-else-if="desktop">
-        <ol>
-          <li>
-            打开 Developer → Configure Third-Party Inference，选择 Gateway 和 Static API
-            key。
-          </li>
-          <li>
-            填写上方 Base URL，保留完整路径。选择 Bearer 并输入已保存的个人消费凭据。
-          </li>
-          <li>留空手动模型清单，启用自动发现。Test connection 和辅助请求可能计费。</li>
-          <li>保存并重启，使用新会话验证。通过使用情况核对实际模型和渠道。</li>
-        </ol>
-        <p v-if="!mapped && aliases.length" class="llm-warning">
-          客户端别名 {{ aliases.join("、") }} 实际调用
-          {{ model }}，按实际模型计费。选择器可能只显示 Claude 名称。
+        <label v-if="desktop && personal" class="check"
+          ><input
+            type="checkbox"
+            :checked="!mapped"
+            @change="navigate({ native: mapped ? '1' : undefined })"
+          />使用已有 Native 配置</label
+        >
+        <p v-if="(scope || target) && !mapped" class="hint">
+          厂商筛选只影响预览、清单和示例。Native 发现仍按{{
+            personal ? "整把 Key" : "账号"
+          }}的权限返回模型。
         </p>
-      </template>
-      <template v-else>
-        <p v-if="client === 'Pi'">
-          将示例合并到 <code>~/.pi/agent/models.json</code>，运行
-          <code>pi --provider xa-llm --model {{ model }}</code
-          >。这是配置参考，请核对本机版本和
-          <a
-            href="https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/models-configuration.md"
-            target="_blank"
-            rel="noreferrer"
-            >Pi 配置说明</a
-          >。
+        <p v-if="codingOnly" class="hint">
+          当前目标仅限编码。请保留合规客户端的会话标识。
         </p>
-        <p v-if="client === 'Claude Code'">
-          在新的终端会话中按
-          <a
-            href="https://code.claude.com/docs/en/llm-gateway-connect"
-            target="_blank"
-            rel="noreferrer"
-            >Claude Code 网关说明</a
-          >设置环境。模型需支持工具调用，辅助请求也需要相应的模型授权。
+        <p v-if="problem" role="status" class="notice">
+          {{ problem }} <router-link v-if="missing" to="/llm/">返回模型页</router-link>
         </p>
-        <div class="snippet">
-          <header>
-            {{
-              client === "Anthropic SDK"
-                ? "Python · anthropic"
-                : client === "Pi"
-                  ? "JSON · models.json"
-                  : "Bash"
-            }}<CopyValue :value="snippet" label="代码" />
-          </header>
-          <pre><code>{{snippet}}</code></pre>
-        </div>
-      </template>
-      <p v-if="!mapped && aliases.length">
-        入口别名 {{ aliases.join("、") }} 解析为 {{ model }}。
-      </p>
-      <p v-if="!codingOnly">
-        普通 Messages 调用无需 Session。连续请求可以通过 X-XA-Session-Id
-        传入稳定会话标识。
-      </p>
-      <div class="next">
         <button
-          v-if="!codingOnly"
-          class="llm-button"
-          :disabled="!!unavailable"
-          @click="tryModel"
+          v-if="canCreate"
+          :class="problem && !available.length ? 'solid-action' : 'llm-text new-key'"
+          :disabled="busy || keys.length >= 32"
+          @click="createKey"
         >
-          进入 Playground
+          <Plus />{{
+            keys.length >= 32
+              ? "已达到 Key 数量上限"
+              : target
+                ? "为 " + target + " 创建 Key"
+                : maker
+                  ? "为 " + makerName(maker) + " 创建 Key"
+                  : "创建个人 API Key"
+          }}
         </button>
-        <router-link :to="{ path: '/llm/usage', query: { model } }"
-          >查看使用情况</router-link
+        <template v-if="!problem">
+          <div class="range">
+            <div class="section-heading">
+              <h3>接入范围</h3>
+              <span class="ready"><Check />具备调用资格</span>
+            </div>
+            <p class="summary">
+              {{ new Set(included.map((m) => m.maker).filter(Boolean)).size }} 个厂商 ·
+              {{ included.length }} 个模型<template v-if="personal">
+                · {{ channels.size }} 个渠道</template
+              >
+            </p>
+            <div v-if="pi" class="modes">
+              <button :aria-pressed="!subset" @click="mode('all')">全部模型</button>
+              <button v-if="target" :aria-pressed="targetOnly" @click="mode('one')">
+                仅当前目标
+              </button>
+              <button :aria-pressed="!!subset && !targetOnly" @click="mode('custom')">
+                自定义范围
+              </button>
+            </div>
+            <p v-if="pi && selectionChanged" role="status">
+              已移除超出当前范围的选择，请核对清单。
+            </p>
+            <label v-if="included.length > 4" class="finder"
+              ><Search /><input
+                v-model="search"
+                aria-label="搜索接入模型"
+                type="search"
+                placeholder="搜索模型、厂商或别名"
+            /></label>
+            <p v-if="!groups.length">没有匹配项。搜索不改变配置范围。</p>
+            <section v-for="[id, items] in groups" :key="id" class="model-group">
+              <button
+                type="button"
+                class="group-title"
+                :aria-expanded="!folded.has(id)"
+                @click="toggle(id)"
+              >
+                <ArrowDown /><b>{{ makerName(id) }}</b
+                ><span>{{ items.length }}</span
+                ><small v-if="key">{{ channelName(key.assignments[id]) }}</small>
+              </button>
+              <template v-if="!folded.has(id)">
+                <div
+                  v-for="m in items"
+                  :key="m.id"
+                  class="model-row"
+                  :class="{ highlight: m.id === target }"
+                >
+                  <input
+                    v-if="pi && subset"
+                    v-model="subset"
+                    type="checkbox"
+                    :aria-label="'清单包含 ' + m.id"
+                    :value="m.id"
+                    @change="selectionChanged = false"
+                  />
+                  <div>
+                    <b>{{ m.name }}</b>
+                    <small v-if="m.id === target" class="tag">当前目标</small>
+                    <code v-if="m.name !== m.id">{{ m.id }}</code>
+                    <small v-if="m.coding">仅编码 · 需有效会话</small>
+                    <template v-if="mapped"
+                      ><small v-for="alias in m.desktop" :key="alias"
+                        >{{ alias }} → {{ m.id }}</small
+                      ></template
+                    >
+                    <template v-else>
+                      <small v-if="m.aliases.length"
+                        >入口别名 {{ m.aliases.join("、") }}</small
+                      >
+                      <small v-if="client === 'claude'">{{
+                        [m.id, ...m.aliases].some((name) =>
+                          /claude|anthropic/i.test(name)
+                        )
+                          ? "名称符合发现筛选条件"
+                          : "可能被过滤，可用 ID 启动"
+                      }}</small>
+                    </template>
+                  </div>
+                  <CopyValue :value="m.id" label="模型 ID" /></div
+              ></template>
+            </section>
+            <small v-if="removed.length"
+              >{{
+                removed.map((m) => m.id).join("、")
+              }}
+              缺少启用的兼容映射，未包含在此入口中。</small
+            >
+            <small class="hint"
+              >范围按目录授权和用途计算，实际可执行情况以调用结果为准。</small
+            >
+          </div></template
         >
       </div>
-      <details>
-        <summary>常见问题</summary>
-        <p>
-          401 或 403 时检查消费密钥、项目和模型权限。模型未识别时，核对实际
-          ID、别名及客户端限制。
-        </p>
-        <p>
-          504 时核对执行截止和模型供给。413 时缩短输入。429
-          时检查请求频率和在途容量。流中断时，先确认执行结果，避免重复提交计费。
-        </p>
-      </details>
-    </template>
+      <div class="llm-panel config">
+        <div class="section-heading">
+          <h3>接入配置</h3>
+          <span class="tag">{{ step }}</span>
+        </div>
+        <div v-if="!output.length" class="empty">
+          <Key /><b>{{ problem ? "准备接入配置" : "尚未选择模型" }}</b>
+          <p>
+            {{
+              problem
+                ? "确认接入身份和模型范围后，这里将生成 " +
+                  clients[client] +
+                  " 的配置。"
+                : "请在自定义范围中勾选模型，或主动切换到全部模型。"
+            }}
+          </p>
+        </div>
+        <GuideConfig
+          v-else
+          :key="client"
+          :client="client"
+          :models="output"
+          :env="personal ? 'XA_LLM_API_KEY' : 'XA_MASS_API_KEY'"
+          :base="mapped ? base + '/desktop/' + maker : base"
+          :mapped="mapped"
+          :target="target"
+          :busy="busy"
+          :preview="!!demo"
+          @play="tryModel"
+        />
+      </div>
+    </div>
   </section>
 </template>
 <style scoped>
 .guide {
-  max-width: 960px;
+  max-width: 1200px;
+  display: grid;
+  gap: 18px;
+  color: var(--rv-text);
   font-size: 14px;
-  line-height: 1.65;
+  line-height: 1.55;
   overflow-wrap: anywhere;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
 }
-.guide h2 {
-  font-size: 22px;
-  letter-spacing: -0.5px;
-}
-.guide-fields {
-  display: flex;
-  gap: 16px 32px;
-  flex-wrap: wrap;
-  align-items: start;
-  border-bottom: 1px solid var(--rv-border);
-  padding: 18px 0;
-}
-.guide-fields > *,
-.credential {
-  color: var(--rv-text-secondary);
-  font-size: 13px;
-  max-width: 100%;
-}
-.guide-fields > div > div,
-.guide-fields select {
-  display: flex;
-  align-items: center;
-  color: var(--rv-text);
-  min-height: 34px;
-  gap: 5px;
-  margin-top: 6px;
-  max-width: 100%;
-}
-.guide-fields select {
-  width: 280px;
-  font-size: 14px;
-}
-.guide-fields code {
-  user-select: all;
-}
-.guide .gateway-tabs {
-  border-bottom: 1px solid var(--rv-border);
-  margin: 12px 0 16px;
-}
-.guide .llm-warning {
-  padding: 12px 16px;
-}
-.guide ol {
-  padding-left: 22px;
-}
-.guide li {
-  padding: 5px 0;
-}
-.snippet {
-  color: var(--rv-text);
-  background: color-mix(in srgb, var(--rv-bg) 64%, var(--rv-surface));
-  border: 1px solid var(--rv-border-strong);
-  border-radius: 10px;
-  font-size: 13px;
-}
-.snippet header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 8px 16px;
-  border-bottom: 1px solid var(--rv-border);
-  color: var(--rv-text-secondary);
-}
-pre {
-  overflow: auto;
-  padding: 16px 18px;
+h2,
+h3,
+p {
   margin: 0;
 }
-summary {
-  cursor: pointer;
-  font-weight: 600;
-  padding-top: 20px;
+h2 {
+  font-size: 23px;
 }
-.intro {
-  color: var(--rv-text-secondary);
+h3 {
+  font-size: 16px;
 }
-.setup {
-  padding: 20px;
-  border-radius: 14px;
-  background: var(--rv-surface);
-  border: 1px solid var(--rv-border);
-}
-.selectors {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr));
-  gap: 16px;
-}
-.selectors label {
-  display: grid;
-  gap: 6px;
-  min-width: 0;
-  font-size: 13px;
-  color: var(--rv-text-secondary);
-}
-.selectors select {
-  font: inherit;
-  font-size: 14px;
-  color: var(--rv-text);
-  background: var(--rv-surface);
-  padding: 9px;
-  border-radius: 8px;
-  border: 1px solid var(--rv-border);
-  min-width: 0;
-  max-width: 100%;
-}
-.eligibility,
-.next,
-.desktop-heading {
+.heading,
+.section-heading,
+.ready,
+.focus,
+.check,
+.group-title,
+.model-row,
+.modes,
+.new-key {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 12px 22px;
+  gap: 8px;
 }
-.eligibility {
+.heading,
+.section-heading {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.heading p,
+p,
+.model-group small,
+.hint,
+.summary,
+.empty {
+  color: var(--rv-text-secondary);
+}
+svg {
+  width: 16px;
+  flex: none;
+}
+p,
+.new-key,
+.section-heading a {
   font-size: 13px;
-  margin-top: 18px;
 }
-.next {
-  margin: 16px 0;
-}
-.ok,
-.alias-grid button,
 .guide a {
-  color: var(--el-color-primary);
+  color: var(--rv-primary);
+  text-decoration: none;
 }
-.eligibility a,
-.desktop-heading label {
-  margin-left: auto;
-}
-.alias-grid {
-  display: grid;
-  grid-template-columns: 1.1fr 1fr 1fr;
-  background: var(--rv-surface);
-  border-radius: 10px;
-  border: 1px solid var(--rv-border);
-  font-size: 13px;
-}
-.alias-grid > * {
-  text-align: left;
-  min-width: 0;
-  padding: 12px;
-  overflow-wrap: anywhere;
-}
-.alias-grid button {
-  border: 0;
-  background: transparent;
-  font: inherit;
-  cursor: pointer;
-}
-.alias-grid button:hover {
+.guide a:hover {
   text-decoration: underline;
 }
-.alias-grid strong {
-  background: var(--rv-bg);
+.gateway-tabs {
+  justify-self: start;
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+.layout {
+  display: grid;
+  grid-template-columns: minmax(335px, 0.8fr) minmax(0, 1.2fr);
+  align-items: start;
+  gap: 18px;
+}
+.scope,
+.config,
+.range {
+  display: grid;
+  align-content: start;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  gap: 15px;
+}
+.scope,
+.config {
+  padding: 22px;
+}
+.scope label:not(.check) {
+  display: grid;
+  gap: 6px;
   font-weight: 500;
+  font-size: 13px;
+}
+select,
+.finder input {
+  display: block;
+  box-sizing: border-box;
+  min-width: 0;
+  width: 100%;
+  padding: 0 10px;
+  height: 38px;
+  background: var(--rv-surface);
+  border: 1px solid var(--rv-border);
+  border-radius: 8px;
+  color: var(--rv-text);
+  font: inherit;
+}
+.finder {
+  position: relative;
+}
+.finder svg {
+  position: absolute;
+  left: 10px;
+  top: 11px;
   color: var(--rv-text-secondary);
 }
-@media (max-width: 540px) {
-  .setup {
-    padding: 14px;
+.finder input {
+  padding-left: 33px;
+}
+.notice,
+.focus,
+.tag {
+  background: var(--rv-primary-soft);
+  padding: 10px 12px;
+  border-radius: 8px;
+  color: var(--rv-text);
+}
+.focus {
+  flex-wrap: wrap;
+}
+.focus button {
+  margin-left: auto;
+}
+.notice {
+  line-height: 1.65;
+}
+.new-key {
+  justify-self: start;
+}
+.tag {
+  font-size: 12px;
+  padding: 3px 8px;
+  color: var(--rv-primary);
+}
+.ready {
+  font-size: 12px;
+  color: var(--el-color-success);
+  gap: 3px;
+}
+.range {
+  border-top: 1px solid var(--rv-border);
+  padding-top: 18px;
+  gap: 9px;
+}
+.group-title,
+.modes button {
+  font: inherit;
+  cursor: pointer;
+  color: inherit;
+  background: none;
+  border: 0;
+  text-align: left;
+}
+.modes {
+  font-size: 12px;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 8px;
+  flex-wrap: wrap;
+  background: var(--rv-bg);
+}
+.modes button {
+  flex: auto;
+  padding: 6px;
+  text-align: center;
+  border-radius: 6px;
+}
+.modes button[aria-pressed="true"] {
+  color: var(--rv-primary);
+  background: var(--rv-surface);
+}
+.group-title {
+  width: 100%;
+  padding: 10px 0;
+  flex-wrap: wrap;
+}
+.group-title svg {
+  width: 13px;
+}
+.group-title[aria-expanded="false"] svg {
+  transform: rotate(-90deg);
+}
+.group-title span {
+  font-size: 12px;
+  color: var(--rv-text-secondary);
+}
+.group-title small {
+  margin-left: auto;
+}
+.model-group + .model-group {
+  border-top: 1px solid var(--rv-border);
+}
+.model-row {
+  padding: 7px 4px 7px 21px;
+  align-items: flex-start;
+  border-radius: 7px;
+}
+input[type="checkbox"] {
+  accent-color: var(--rv-primary);
+}
+.model-row > div {
+  flex: 1;
+  min-width: 0;
+}
+.model-row b {
+  font-size: 13px;
+  font-weight: 500;
+}
+.model-row small:not(.tag),
+.model-row code {
+  display: block;
+  font-size: 12px;
+}
+.model-row.highlight {
+  background: var(--rv-primary-soft);
+}
+.empty {
+  text-align: center;
+  display: grid;
+  justify-items: center;
+  gap: 9px;
+  padding: 65px 15px;
+}
+.empty svg {
+  width: 32px;
+  margin-bottom: 6px;
+}
+.empty b {
+  font-size: 16px;
+  color: var(--rv-text);
+}
+@media (max-width: 1010px) {
+  .layout {
+    grid-template-columns: minmax(0, 1fr);
   }
-  .alias-grid > * {
-    padding: 8px 6px;
+  .scope,
+  .config {
+    padding: 16px;
   }
-  .guide .gateway-tabs {
-    flex-wrap: wrap;
+  .heading p {
+    max-width: 56vw;
   }
-  .eligibility a {
-    margin-left: 0;
+}
+@media (max-width: 560px) {
+  .guide {
+    gap: 14px;
+  }
+  .heading p {
+    display: none;
+  }
+  .gateway-tabs {
+    gap: 2px;
+    width: 100%;
+    justify-content: space-between;
+  }
+  .gateway-tabs button {
+    font-size: 12px;
+    padding-inline: 3px;
+  }
+  .sdk-name {
+    display: none;
+  }
+  .model-row {
+    padding-left: 8px;
   }
 }
 </style>

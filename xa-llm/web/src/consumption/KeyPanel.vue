@@ -1,4 +1,11 @@
 <script setup lang="ts">
+import {
+  clients,
+  coversRequest,
+  requestedModels,
+  type ConnectionIntent
+} from "./access";
+import { useJourney } from "../shared/journey";
 import { onBeforeRouteLeave, useRouter } from "vue-router";
 import { label as identityLabel } from "../supply/onboarding";
 import { requestedAssignments, type KeySeed } from "./keys";
@@ -16,6 +23,7 @@ const session = inject(chatSessionKey)!;
 const emit = defineEmits<{ consumed: [] }>();
 const props = defineProps<{
   seed?: KeySeed;
+  intent?: ConnectionIntent;
   base: string;
   mode: "keys" | "consumer-grants" | "remote-approvals";
 }>();
@@ -23,6 +31,52 @@ const { keys, choices, error, busy, run, request, load } = useKeys(props.base);
 const isKeys = props.mode === "keys",
   isGrants = props.mode === "consumer-grants";
 const router = useRouter();
+const journey = useJourney();
+const goal = props.mode === "keys" ? props.intent : undefined;
+const targetMaker = computed(() =>
+  goal?.model
+    ? session.catalog.value?.modelProviders?.[goal.model]
+    : goal?.destination === "guide"
+      ? goal.maker || undefined
+      : undefined
+);
+const purpose = computed(() =>
+  goal?.destination === "guide" ? clients[goal.client] : "Playground"
+);
+const focus = computed(() => goal?.model || targetMaker.value || "全部厂商");
+const requiredModels = computed(() =>
+  goal && session.catalog.value ? requestedModels(session.catalog.value, goal) : []
+);
+function permitted(maker: string, id: string) {
+  if (!goal || maker !== targetMaker.value) return true;
+  return coversRequest(requiredModels.value, choices.value, { [maker]: id });
+}
+function resume(key?: PersonalKey) {
+  if (!goal) return;
+  clear();
+  const keyId = key?.keyId ?? goal.keyId;
+  if (goal.destination === "guide") {
+    void router.replace({
+      path: "/llm/guide",
+      query: {
+        model: goal.model,
+        maker: goal.maker,
+        keyId,
+        client: goal.client,
+        native: goal.native ? "1" : undefined
+      }
+    });
+  } else if (key) {
+    journey.play({
+      model: goal.model,
+      keyId: key.keyId,
+      channel: key.assignments[targetMaker.value!]
+    });
+  } else void router.replace("/llm/playground");
+}
+function closeGoal() {
+  if (goal && !delivered.value && !busy.value) resume();
+}
 const delivered = ref<PersonalKey>();
 const visible = ref(false);
 function clear() {
@@ -65,15 +119,17 @@ const selected = computed(() =>
   Object.fromEntries(Object.entries(assignment.value).filter(([, v]) => v))
 );
 const allowed = (maker: string) => [...(routesByMaker.value.get(maker)?.keys() ?? [])];
+const legal = (maker: string) => allowed(maker).filter((id) => permitted(maker, id));
 const shortcut = ref("");
 const checked = (maker: string) => Object.hasOwn(assignment.value, maker);
 const makerName = (maker: string) =>
   identityLabel(session.catalog.value?.providerDisplayNames?.[maker], maker);
 const channelName = (id: string) => identityLabel(choices.value[id]?.displayName, id);
 function toggle(maker: string) {
+  if (maker === targetMaker.value) return;
   if (checked(maker)) delete assignment.value[maker];
   else {
-    const list = allowed(maker);
+    const list = legal(maker);
     assignment.value = {
       ...assignment.value,
       [maker]: list.length === 1 ? list[0] : ""
@@ -83,7 +139,9 @@ function toggle(maker: string) {
 function quick() {
   const c = choices.value[shortcut.value];
   if (!c) return;
-  const makers = [...new Set(Object.values(c.models))];
+  const makers = [...new Set(Object.values(c.models))].filter((m) =>
+    permitted(m, shortcut.value)
+  );
   const conflicts = makers.filter(
     (m) => checked(m) && assignment.value[m] && assignment.value[m] !== shortcut.value
   );
@@ -106,6 +164,7 @@ function quick() {
 const valid = computed(
   () =>
     name.value.trim() &&
+    (!goal || coversRequest(requiredModels.value, choices.value, selected.value)) &&
     Object.keys(selected.value).length > 0 &&
     Object.keys(selected.value).length <= 100 &&
     Object.keys(selected.value).length === Object.keys(assignment.value).length &&
@@ -133,17 +192,17 @@ function targets(key: PersonalKey) {
       session.catalog.value?.playgroundModels.includes(m) &&
       session.catalog.value.desktopAliases?.[m]?.length
   );
-  return { ordinary, desktop, first: offered[0] };
+  return { ordinary, desktop };
 }
 function play(key: PersonalKey) {
   const m = targets(key).ordinary;
   if (!m || !mayLeave()) return;
   clear();
-  const c = session.current.value;
-  if (c.turns.length || c.draft || c.keyRevoked) session.create();
-  session.current.value.keyId = key.keyId;
-  session.current.value.model = m;
-  void router.push("/llm/playground");
+  journey.play({
+    model: m,
+    keyId: key.keyId,
+    channel: key.assignments[session.catalog.value?.modelProviders?.[m] ?? ""]
+  });
 }
 function mayLeave() {
   return !secret.value || window.confirm("已保存个人 Key？离开后无法再次查看明文。");
@@ -160,7 +219,9 @@ function edit(key?: PersonalKey) {
   error.value = "";
 }
 function save() {
-  if (!valid.value) return;
+  if (!valid.value || busy.value) return;
+  const pendingName = name.value.trim();
+  const assignments = { ...selected.value };
   const key = prior.value;
   if (key) {
     const changes = [
@@ -181,9 +242,24 @@ function save() {
       return;
   }
   void run(async () => {
+    if (goal) {
+      const current = targetMaker.value;
+      await Promise.all([load(), session.load(true, true)]);
+      if (
+        pendingName !== name.value.trim() ||
+        JSON.stringify(assignments) !== JSON.stringify(selected.value) ||
+        session.availability.value !== "enabled" ||
+        !valid.value ||
+        current !== targetMaker.value ||
+        keys.value.length >= 32
+      ) {
+        error.value = "目标模型或渠道资格已变化，或已达 Key 上限。请返回原任务核对。";
+        return;
+      }
+    }
     const value = await request(key ? "/keys/" + key.keyId + "/configure" : "/keys", {
-      name: name.value.trim(),
-      assignments: selected.value,
+      name: pendingName,
+      assignments,
       ...(key ? { revision: key.revision } : {})
     });
     if (key)
@@ -211,6 +287,31 @@ function refresh() {
   });
 }
 onMounted(() => {
+  if (goal) {
+    void run(async () => {
+      await load();
+      const maker = targetMaker.value;
+      if (
+        !requiredModels.value.some((m) =>
+          allowed(m.maker).some((id) => choices.value[id].models[m.id] === m.maker)
+        ) ||
+        keys.value.length >= 32
+      ) {
+        error.value =
+          keys.value.length >= 32
+            ? "已达 32 把 Key 上限。请先检查已有 Key。"
+            : "当前接入范围暂无可用渠道，请返回核对授权和用途。";
+        return;
+      }
+      edit();
+      if (maker) {
+        const list = legal(maker);
+        assignment.value = { [maker]: list.length === 1 ? list[0] : "" };
+      }
+      name.value = ((maker ? focus.value + " · " : "") + purpose.value).slice(0, 64);
+    });
+    return;
+  }
   const seed = props.seed;
   if (!seed) {
     refresh();
@@ -320,7 +421,7 @@ function approve(item?: typeof form.value) {
       </div>
       <button :disabled="busy" aria-label="刷新" @click="refresh"><Refresh /></button>
       <button
-        v-if="isKeys"
+        v-if="isKeys && !goal"
         class="primary"
         :disabled="
           busy || !!secret || !Object.keys(choices).length || keys.length >= 32
@@ -332,17 +433,36 @@ function approve(item?: typeof form.value) {
     </header>
     <p v-if="error && !editing" class="llm-warning" role="alert">{{ error }}</p>
     <template v-if="isKeys">
+      <button v-if="goal && !secret && !editing" :disabled="busy" @click="resume()">
+        返回 {{ goal.model || purpose }}
+      </button>
       <section v-if="secret" class="one-time" role="status">
         <strong>请立即保存，明文只显示一次</strong>
         <p>仅用于 Messages 和模型发现。妥善保管，遗失后请立即撤销。</p>
         <div class="delivery">
           <code>{{ visible ? secret : "xllm_••••••••••••••••••••••••••" }}</code>
           <button @click="visible = !visible">{{ visible ? "隐藏" : "显示" }}</button>
-          <CopyValue :value="secret" label="个人 Key" /><button @click="clear">
+          <CopyValue :value="secret" label="个人 Key" /><button
+            v-if="!goal"
+            @click="clear"
+          >
             我已保存
           </button>
         </div>
-        <footer v-if="delivered">
+        <footer v-if="goal && delivered">
+          <strong
+            >{{ purpose }} · {{ focus
+            }}<template v-if="targetMaker">
+              → {{ channelName(delivered.assignments[targetMaker]) }}</template
+            ></strong
+          >
+          <button class="primary" @click="resume(delivered)">
+            我已保存，{{
+              goal.destination === "playground" ? "继续试用" : "继续配置客户端"
+            }}
+          </button>
+        </footer>
+        <footer v-else-if="delivered">
           <router-link
             v-for="client in ['claude', 'desktop', 'sdk'].filter(
               (c) =>
@@ -357,12 +477,10 @@ function approve(item?: typeof form.value) {
               query: {
                 client,
                 keyId: delivered.keyId,
-                model:
-                  client === 'desktop'
-                    ? targets(delivered).desktop
-                    : client === 'sdk'
-                      ? targets(delivered).ordinary
-                      : targets(delivered).first
+                maker:
+                  preferred.length && Object.keys(delivered.assignments).length === 1
+                    ? Object.keys(delivered.assignments)[0]
+                    : undefined
               }
             }"
             >{{
@@ -381,7 +499,7 @@ function approve(item?: typeof form.value) {
       <p v-if="!busy && !error && !Object.keys(choices).length" class="notice">
         暂无可分配渠道。请联系平台管理员为账号授权，并核对目录中模型的厂商和渠道映射。
       </p>
-      <article v-for="key in keys" :key="key.keyId">
+      <article v-for="key in goal ? [] : keys" :key="key.keyId">
         <header>
           <div>
             <h3>{{ key.name }}</h3>
@@ -406,7 +524,7 @@ function approve(item?: typeof form.value) {
           ><router-link
             :to="{
               path: '/llm/guide',
-              query: { keyId: key.keyId, model: targets(key).first }
+              query: { keyId: key.keyId }
             }"
             >接入客户端</router-link
           >
@@ -428,8 +546,19 @@ function approve(item?: typeof form.value) {
         size="min(580px,100%)"
         :title="prior ? '编辑分配' : '创建个人 API Key'"
         :close-on-click-modal="false"
+        :show-close="!busy"
+        :close-on-press-escape="!busy"
+        @close="closeGoal"
       >
-        <form class="consumer" @submit.prevent="save">
+        <form
+          id="key-assignment"
+          class="consumer"
+          @keydown.enter="
+            ($event.target as HTMLElement).tagName === 'INPUT' &&
+            $event.preventDefault()
+          "
+          @submit.prevent="save"
+        >
           <label
             >名称<input
               v-model="name"
@@ -437,25 +566,79 @@ function approve(item?: typeof form.value) {
               maxlength="64"
               placeholder="例如 My Coding Key"
           /></label>
-          <h3>选择模型厂商</h3>
-          <div class="maker-grid">
-            <button
-              v-for="(maker, i) in makers"
-              :key="maker"
-              type="button"
-              :aria-pressed="checked(maker)"
-              @click="toggle(maker)"
-            >
-              <span class="service-icon" :data-tone="i % 3">{{
-                maker.slice(0, 1).toUpperCase()
-              }}</span>
-              <span
-                ><b>{{ makerName(maker) }}</b
-                ><small>{{ allowed(maker).length }} 个渠道</small></span
-              ><b v-if="checked(maker)">✓</b>
-            </button>
+          <div v-if="goal" class="review">
+            <b>本次目标 · {{ focus }} · {{ purpose }}</b>
+            <p v-if="goal.model">
+              为 {{ targetMaker }} 选择一个支持该模型的渠道。也可以额外分配其他厂商。
+            </p>
+            <p v-else>
+              请选择{{
+                targetMaker ? "该厂商的" : "一个或多个厂商的"
+              }}渠道，至少覆盖一个符合当前接入条件的模型。
+            </p>
           </div>
-          <details>
+          <fieldset v-for="maker in Object.keys(assignment)" :key="maker">
+            <legend>{{ makerName(maker) }} · 选择一个渠道</legend>
+            <p
+              v-if="assignment[maker] && !models(maker, assignment[maker]).length"
+              class="llm-warning"
+            >
+              原渠道 {{ assignment[maker] }} 当前不可用，请更换或移除此厂商。
+            </p>
+            <label
+              v-for="id in allowed(maker)"
+              :key="id"
+              class="channel-choice"
+              :class="{ chosen: assignment[maker] === id }"
+            >
+              <input
+                v-model="assignment[maker]"
+                type="radio"
+                :disabled="!permitted(maker, id)"
+                :name="maker"
+                :value="id"
+              />
+              <span
+                >{{ channelName(id)
+                }}<small
+                  >{{ models(maker, id).join(" · ") }}
+                  {{
+                    !permitted(maker, id) ? " · 不支持 " + (goal?.model || purpose) : ""
+                  }}</small
+                ></span
+              >
+            </label>
+            <button v-if="maker !== targetMaker" type="button" @click="toggle(maker)">
+              移除此厂商
+            </button>
+          </fieldset>
+          <details
+            v-if="!goal || makers.some((m) => m !== targetMaker)"
+            :open="!targetMaker"
+            class="other-makers"
+          >
+            <summary>
+              {{ targetMaker ? "添加其他模型厂商（可选）" : "选择模型厂商" }}
+            </summary>
+            <div class="maker-grid">
+              <button
+                v-for="(maker, i) in makers.filter((m) => m !== targetMaker)"
+                :key="maker"
+                type="button"
+                :aria-pressed="checked(maker)"
+                @click="toggle(maker)"
+              >
+                <span class="service-icon" :data-tone="i % 3">{{
+                  maker.slice(0, 1).toUpperCase()
+                }}</span>
+                <span
+                  ><b>{{ makerName(maker) }}</b
+                  ><small>{{ allowed(maker).length }} 个渠道</small></span
+                ><b v-if="checked(maker)">✓</b>
+              </button>
+            </div>
+          </details>
+          <details v-if="!targetMaker">
             <summary>按渠道快速选择厂商</summary>
             <div class="delivery">
               <select v-model="shortcut" aria-label="快捷分配渠道">
@@ -474,33 +657,7 @@ function approve(item?: typeof form.value) {
               }}，可在上方取消部分厂商。</small
             >
           </details>
-          <fieldset v-for="maker in Object.keys(assignment)" :key="maker">
-            <legend>{{ makerName(maker) }} · 选择一个渠道</legend>
-            <p
-              v-if="assignment[maker] && !models(maker, assignment[maker]).length"
-              class="llm-warning"
-            >
-              原渠道 {{ assignment[maker] }} 当前不可用，请更换或移除此厂商。
-            </p>
-            <label
-              v-for="id in allowed(maker)"
-              :key="id"
-              class="channel-choice"
-              :class="{ chosen: assignment[maker] === id }"
-            >
-              <input
-                v-model="assignment[maker]"
-                type="radio"
-                :name="maker"
-                :value="id"
-              />
-              <span
-                >{{ channelName(id)
-                }}<small>{{ models(maker, id).join(" · ") }}</small></span
-              >
-            </label>
-            <button type="button" @click="toggle(maker)">移除此厂商</button>
-          </fieldset>
+
           <section class="review">
             <b
               >{{ Object.keys(assignment).length }} 个厂商 ·
@@ -516,11 +673,27 @@ function approve(item?: typeof form.value) {
               不绑定单一账号。</small
             >
           </section>
-          <p v-if="error" role="alert">{{ error }}</p>
-          <button class="primary" :disabled="busy || !valid">
-            {{ prior ? "确认修改" : "签发并显示一次" }}
-          </button>
-        </form></ElDrawer
+        </form>
+        <template #footer
+          ><p v-if="error" role="alert" class="llm-warning">{{ error }}</p>
+          <p
+            v-else-if="goal && !coversRequest(requiredModels, choices, selected)"
+            role="status"
+          >
+            还需选择一个覆盖当前接入范围的渠道
+          </p>
+          <div class="consumer key-actions">
+            <button type="button" :disabled="busy" @click="editing = false">取消</button
+            ><button
+              class="primary"
+              type="submit"
+              form="key-assignment"
+              :disabled="busy || !valid"
+            >
+              {{ prior ? "确认修改" : "签发并显示一次" }}
+            </button>
+          </div></template
+        ></ElDrawer
       >
     </template>
     <template v-else-if="isGrants">
@@ -575,6 +748,24 @@ function approve(item?: typeof form.value) {
   </section>
 </template>
 <style scoped>
+.other-makers > summary {
+  font-weight: 600;
+  cursor: pointer;
+}
+.other-makers[open] > summary {
+  margin-bottom: 12px;
+}
+.channel-choice:has(input:disabled) {
+  color: var(--rv-text-secondary);
+  cursor: not-allowed;
+  background: var(--rv-bg);
+}
+.consumer.key-actions {
+  display: flex;
+  gap: 10px;
+  justify-content: flex-end;
+}
+
 .consumer button.revoke {
   margin-left: auto;
   color: var(--el-color-danger);
@@ -728,6 +919,10 @@ fieldset {
   border: 1px solid var(--rv-border);
   padding: 12px;
   border-radius: 12px;
+}
+.channel-choice:has(input:disabled) {
+  opacity: 0.65;
+  cursor: not-allowed;
 }
 .consumer .channel-choice {
   display: flex;

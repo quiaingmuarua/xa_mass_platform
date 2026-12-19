@@ -204,7 +204,8 @@ For Claude Code with a coding-only model use the [separate launch example](#pers
 ### Desktop gateway and discovery
 
 In personal mode, select **接入指南 → Claude Desktop**. Pick your personal
-key, model maker and actual model. The URL segment is the global maker ID.
+key and model maker. Review the compatibility names and their actual targets
+as a group. The URL segment is the global maker ID.
 Use the exact case shown and omit the trailing `/v1`. For example, at
 `https://runtime.example.com/api/v1/llm/desktop/deepseek` a profile can expose
 `claude-sonnet-5` as a client name for `deepseek-flash`. Another maker can
@@ -342,11 +343,29 @@ login at `/llm/login`, router and conversations. It resolves the caller through
 links and `/chat` lead to the corresponding pages. Moving within the site
 keeps streams and drafts. Leaving for Console prompts before discarding work.
 
+The guide starts with Claude Code. For [gateway discovery](https://code.claude.com/docs/en/llm-gateway-protocol#model-discovery)
+it sets `CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY=1`. The picker filters names
+and discovery can lack coding-session headers. The guide also offers explicit
+startup by actual ID. Pi gets a [static model list](https://docs.pi.dev/latest/models-configuration)
+of eligible ordinary IDs, without duplicate aliases. Regenerate it after changes.
+SDK and HTTP examples list models before offering an optional Messages example.
+Filtering by maker changes local lists and examples. Native discovery still uses
+the full credential scope and the caller's actual headers.
+
+In personal consumption mode the guide and Playground check the user's
+keys and authorized channels for the selected scope. A single eligible
+key is preselected. With multiple matches the user chooses. A targeted
+issuance checks coverage again before saving and returns to the chosen
+client, maker scope and optional target after the user acknowledges the one-time token. An invalid
+explicit key requires another choice. Switching model, key or observed
+channel preserves a conversation with messages or a draft. A new conversation
+starts empty unless the user asks to copy the unsent draft. Sending is explicit.
+
 | Destination | Link | Additional reads |
 | --- | --- | --- |
 | Models | `/llm/` | Catalog, plus configuration and a Worker sample for observers |
-| Integration guide | `/llm/guide?model=…` | Uses the authorized catalog |
-| Playground | `/llm/playground` | Messages only on explicit send |
+| Integration guide | `/llm/guide?model=…` | Catalog and, in personal mode, keys and authorized channels |
+| Playground | `/llm/playground` | Keys and authorized channels in personal mode, Messages on explicit send |
 | [Usage](#usage) | `/llm/usage` | Personal by default, global and user summaries for platform administrators |
 | [Member creation](#member-access) | `/llm/members` | Only when the caller's catalog includes `canCreateMembers: true` |
 | Providers | `/llm/providers` | Configuration, Worker sample, network and scheduling |

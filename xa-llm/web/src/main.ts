@@ -32,8 +32,11 @@ async function start() {
     }
   }
   const app = createApp(App);
-  if (import.meta.env.DEV && previewMode)
-    app.provide(demoKey, (await import("./preview/data")).createDemo());
+  if (import.meta.env.DEV && previewMode) {
+    const data = (await import("./preview/data")).createDemo();
+    if (key === (await import("./preview")).previewKeys.empty) data.reset(true);
+    app.provide(demoKey, data);
+  }
   app.use(createPinia()).use(router);
   await router.isReady();
   app.mount("#app");

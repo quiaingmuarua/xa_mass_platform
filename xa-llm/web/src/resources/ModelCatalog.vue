@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { useJourney } from "../shared/journey";
+import { computed, toRefs } from "vue";
 import {
   ArrowRight,
   Search,
@@ -29,10 +30,7 @@ const props = defineProps<{
 }>();
 defineEmits<{ use: [model: string] }>();
 const sources = computed(() => modelSources(props.sample));
-const query = ref("");
-const filter = ref("全部模型");
-const list = ref(false);
-const maker = ref("");
+const { query, filter, list, maker } = toRefs(useJourney().filters.models);
 const route = useRoute();
 const models = computed(() => {
   const grants = new Set(props.catalog.models);
@@ -56,10 +54,10 @@ const models = computed(() => {
     };
   });
 });
-const groups = computed(() => ({
+const groups = computed<Record<string, typeof models.value>>(() => ({
   全部模型: models.value,
-  已授权: models.value.filter((m) => m.allowed),
-  可试用: models.value.filter((m) => m.playground),
+  ...(props.observe ? { 本人已授权: models.value.filter((m) => m.allowed) } : {}),
+  支持试用: models.value.filter((m) => m.playground),
   仅编码: models.value.filter((m) => m.codingOnly)
 }));
 const visible = computed(() => {
@@ -67,9 +65,13 @@ const visible = computed(() => {
   return groups.value[filter.value as keyof typeof groups.value].filter(
     (m) =>
       (!maker.value || maker.value === m.maker) &&
-      [m.id, m.maker ?? "", ...m.aliases].some((id) =>
-        id.toLowerCase().includes(search)
-      )
+      [
+        m.id,
+        m.maker ?? "",
+        props.catalog.modelDisplayNames?.[m.id] ?? "",
+        props.catalog.providerDisplayNames?.[m.maker ?? ""] ?? "",
+        ...m.aliases
+      ].some((id) => id.toLowerCase().includes(search))
   );
 });
 
@@ -168,9 +170,18 @@ function tone(name: string | undefined) {
           <span class="usage-mode">{{
             !m.allowed ? "未授权" : m.codingOnly ? "仅编码客户端" : "标准 Messages"
           }}</span>
+          <router-link
+            v-if="!m.allowed && observe"
+            :to="resourceLink('models', undefined, m.id)"
+            >查看模型供给</router-link
+          >
           <div v-if="m.allowed" class="actions">
-            <router-link :to="{ path: '/llm/guide', query: { model: m.id } }"
-              ><Reading />接入</router-link
+            <router-link
+              :to="{
+                path: '/llm/guide',
+                query: { model: m.id, client: m.codingOnly ? 'claude' : undefined }
+              }"
+              ><Reading />{{ m.codingOnly ? "配置 Claude Code" : "接入" }}</router-link
             >
             <button
               v-if="m.playground"

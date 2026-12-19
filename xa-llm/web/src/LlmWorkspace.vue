@@ -11,7 +11,12 @@ import {
   watchEffect
 } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { ElDrawer } from "element-plus";
+import { journeyKey, listState } from "./shared/journey";
+import { provideKeys } from "./consumption/keys";
+import type { ConnectionIntent } from "./consumption/access";
+import type { Destination } from "./chat/session";
+import "element-plus/es/components/dialog/style/css";
+import { ElDialog, ElDrawer } from "element-plus";
 import {
   User,
   Key,
@@ -92,6 +97,9 @@ const inspection = computed(() =>
         : undefined
 );
 const tab = computed(() => resourceTab(route.query.tab));
+const activeTab = computed(() =>
+  tab.value === "model-providers" ? "actual-models" : tab.value
+);
 const expanded = ref(true);
 const icons = {
   desktop: Monitor,
@@ -124,7 +132,47 @@ const discarded = ref("");
 if (canConfigure) provide(supplyKey, declarations);
 const manager = !!demo && preview && identity.role === "admin";
 import type { KeySeed } from "./consumption/keys";
+const consumption = provideKeys();
+const filters = listState();
+const intent = shallowRef<ConnectionIntent>();
+const guideSelection = shallowRef<string[]>();
+const pending = shallowRef<Destination>();
 const seed = shallowRef<KeySeed>();
+function play(target: Destination) {
+  const c = session.current.value;
+  if (
+    !target.keyId &&
+    target.model === c.model &&
+    !c.keyRevoked &&
+    view.value !== "chat"
+  ) {
+    void router.push(pagePaths.chat);
+    return;
+  }
+  if (c.draft && session.switching(target)) {
+    pending.value = target;
+    return;
+  }
+  session.switchTo(target);
+  if (view.value !== "chat") void router.push(pagePaths.chat);
+}
+function chooseDraft(copy: boolean) {
+  if (!pending.value) return;
+  session.switchTo(pending.value, copy);
+  pending.value = undefined;
+  if (view.value !== "chat") void router.push(pagePaths.chat);
+}
+provide(journeyKey, {
+  play,
+  filters,
+  createFor(value) {
+    intent.value = value;
+    void router.push(pagePaths.keys).then((f) => {
+      if (f) intent.value = undefined;
+    });
+  }
+});
+
 function issue(value: KeySeed) {
   seed.value = value;
   void router.push("/llm/keys").then((failure) => {
@@ -139,12 +187,31 @@ function resetDemo(empty = false) {
   )
     return;
   declarations.value = [];
+  resetFilters();
   demo.reset(empty);
   seed.value = undefined;
   session.reset();
   void router.replace(resourceLink("overview"));
 }
 
+function resetFilters() {
+  guideSelection.value = undefined;
+  consumption.clear();
+  intent.value = undefined;
+  pending.value = undefined;
+  seed.value = undefined;
+  const defaults = listState();
+  Object.assign(filters.models, defaults.models);
+  Object.assign(filters.providers, defaults.providers);
+  positions.clear();
+}
+function resetConsumer() {
+  if (!demo || !confirm("重置当前体验账号的模拟 Key、会话和调用记录？")) return;
+  demo.resetConsumer(identity.userId);
+  session.reset();
+  resetFilters();
+  void router.replace(pagePaths.models);
+}
 const pages = [
   { id: "models", title: "模型", icon: Box, group: "工作台" },
   { id: "chat", title: "Playground", icon: ChatLineRound },
@@ -173,10 +240,35 @@ const visible = computed(() =>
 const page = computed(() => visible.value.find((p) => p.id === route.name) ?? pages[0]);
 const view = computed(() => page.value.id);
 const title = computed(() =>
-  view.value === "providers" ? resourceTabs[tab.value] : page.value.title
+  view.value === "providers" ? resourceTabs[activeTab.value] : page.value.title
 );
 const drawer = ref(false);
 const data = computed(() => inspection.value?.state.value);
+const main = ref<HTMLElement>();
+const positions = new Map<string, number>();
+const listPage = computed(() =>
+  view.value === "models" ? "models" : view.value === "providers" ? activeTab.value : ""
+);
+watch(listPage, (next, prev) => {
+  if (prev && main.value) positions.set(prev, main.value.scrollTop);
+  if (next)
+    requestAnimationFrame(() => {
+      if (listPage.value === next && main.value)
+        main.value.scrollTop = positions.get(next) ?? 0;
+    });
+});
+watch(view, (next) => {
+  pending.value = undefined;
+  if (next !== "keys") {
+    guideSelection.value =
+      next === "guide" && intent.value?.destination === "guide"
+        ? intent.value.selectedModels
+        : undefined;
+    intent.value = undefined;
+    seed.value = undefined;
+  }
+});
+
 const readAt = computed(
   () =>
     data.value?.pool?.observedAt ??
@@ -189,10 +281,7 @@ const base = new URL(
 ).href;
 function changeModel(model: string) {
   if (!catalog.value?.playgroundModels.includes(model)) return;
-  const c = session.current.value;
-  if (c.model !== model && c.turns.at(-1)?.status === "streaming") session.create();
-  session.current.value.model = model;
-  void router.push(pagePaths.chat);
+  play({ model });
 }
 function observe() {
   const id = view.value;
@@ -284,6 +373,25 @@ void session.load();
 </script>
 
 <template>
+  <ElDialog
+    v-if="pending"
+    title="保留原会话，切换到新会话"
+    width="min(460px,94vw)"
+    :model-value="true"
+    @close="pending = undefined"
+  >
+    <p>
+      当前会话有未发送的草稿。切换到
+      {{ pending.model }} 后，原消息和草稿会留在原会话。复制只带入草稿，不会自动发送。
+    </p>
+    <template #footer
+      ><div class="detail-actions">
+        <button class="llm-text" @click="pending = undefined">取消</button
+        ><button class="llm-button" @click="chooseDraft(true)">复制草稿到新会话</button
+        ><button class="solid-action" @click="chooseDraft(false)">开始空白会话</button>
+      </div></template
+    >
+  </ElDialog>
   <div class="gateway">
     <component
       :is="drawer ? ElDrawer : 'aside'"
@@ -317,16 +425,16 @@ void session.load();
               <template v-for="(label, key) in resourceTabs" :key="key">
                 <router-link
                   v-if="
-                    isDefinitionTab(key) ||
+                    (isDefinitionTab(key) && key !== 'model-providers') ||
                     key === 'desktop' ||
                     ((catalog?.consumptionEnabled || preview) &&
                       ['consumer-grants', 'remote-approvals'].includes(key))
                   "
                   v-show="definitionExpanded"
                   :to="resourceLink(key)"
-                  :class="{ selected: view === 'providers' && tab === key }"
+                  :class="{ selected: view === 'providers' && activeTab === key }"
                   :aria-current="
-                    view === 'providers' && tab === key ? 'page' : undefined
+                    view === 'providers' && activeTab === key ? 'page' : undefined
                   "
                   @click="drawer = false"
                   ><component :is="icons[key]" />{{ label }}</router-link
@@ -345,8 +453,10 @@ void session.load();
               v-show="expanded"
               :key="key"
               :to="resourceLink(key)"
-              :aria-current="view === 'providers' && tab === key ? 'page' : undefined"
-              :class="{ selected: view === 'providers' && tab === key }"
+              :aria-current="
+                view === 'providers' && activeTab === key ? 'page' : undefined
+              "
+              :class="{ selected: view === 'providers' && activeTab === key }"
               @click="drawer = false"
               ><component :is="icons[key]" />{{ label }}</router-link
             >
@@ -387,11 +497,11 @@ void session.load();
         <span v-if="preview" class="gateway-mock">本地预览</span>
         <span class="gateway-spacer"></span>
         <button
-          v-if="manager"
+          v-if="manager || (preview && ['first', 'guide'].includes(identity.userId))"
           class="reset-demo"
           aria-label="重置演示数据"
           title="重置演示数据"
-          @click="resetDemo()"
+          @click="manager ? resetDemo() : resetConsumer()"
         >
           <RefreshLeft />
         </button>
@@ -408,6 +518,7 @@ void session.load();
         <button aria-label="退出登录" @click="logout"><SwitchButton /></button>
       </header>
       <main
+        ref="main"
         class="llm"
         :class="{ 'llm-chat': view === 'chat' && availability === 'enabled' }"
       >
@@ -432,6 +543,7 @@ void session.load();
         <KeyPanel
           v-else-if="view === 'keys'"
           :seed="seed"
+          :intent="intent"
           :base="base"
           mode="keys"
           @consumed="seed = undefined"
@@ -461,7 +573,12 @@ void session.load();
           :base="base"
           :models="catalog.models"
         />
-        <Guide v-else-if="view === 'guide'" :base="base" :catalog="catalog" />
+        <Guide
+          v-else-if="view === 'guide'"
+          :initial-selection="guideSelection"
+          :base="base"
+          :catalog="catalog"
+        />
         <template v-else>
           <header class="llm-heading">
             <h2>

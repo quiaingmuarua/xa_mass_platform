@@ -1,10 +1,20 @@
 <script setup lang="ts">
-import { computed, inject, ref, onBeforeUnmount, shallowRef } from "vue";
+import {
+  computed,
+  inject,
+  nextTick,
+  watch,
+  ref,
+  onBeforeUnmount,
+  shallowRef
+} from "vue";
 import { onBeforeRouteLeave, onBeforeRouteUpdate } from "vue-router";
 import { ElDrawer } from "element-plus";
 import { Plus, Close } from "@element-plus/icons-vue";
 import { demoKey } from "../preview/key";
-import { inspect, type Preset, type Pair } from "./onboarding";
+import { inspect } from "./onboarding";
+import ServiceModels from "./ServiceModels.vue";
+import { resolveReference, type Preset, type SuggestedPair } from "./references";
 import { validId } from "./summary";
 import { declared, SupplyFailure, type Management } from "./managed";
 import { validEndpoint } from "./draft";
@@ -23,14 +33,24 @@ const props = defineProps<{
   personal: boolean;
   model?: string;
   preset?: Preset;
+  draft?: ServiceDraft;
   definition?: string;
   local?: string;
 }>();
+export type ServiceDraft = {
+  pairs: SuggestedPair[];
+  title: string;
+  id: string;
+  hostId: string;
+  endpoint: string;
+  auth: string;
+  custom: boolean;
+};
 const emit = defineEmits<{
   close: [];
-  back: [];
+  back: [ServiceDraft];
   changed: [Directory];
-  ready: [Management, string];
+  ready: [Management, string, string[]];
   refresh: [];
 }>();
 const demo = inject(demoKey, null);
@@ -62,7 +82,7 @@ function makerOf(model: string) {
     ? directory.value.actualModels[model].modelProvider
     : undefined;
 }
-function pair(actual = "", upstream = ""): Pair {
+function pair(actual = "", upstream = ""): SuggestedPair {
   return {
     actual,
     upstream,
@@ -81,9 +101,87 @@ const locked =
         )
       )
     : (existing?.modelMapping ?? prior?.modelMapping);
-const pairs = ref(
-  locked ? Object.entries(locked).map(([a, b]) => pair(a, b)) : [pair(props.model)]
+const pairs = ref<SuggestedPair[]>(
+  locked
+    ? Object.entries(locked).map(([a, b]) => pair(a, b))
+    : preset.value
+      ? []
+      : [pair(props.model)]
 );
+const advanced = ref(false);
+const extra = ref<HTMLDetailsElement>();
+const form = ref<HTMLFormElement>();
+if (props.draft) {
+  const d = props.draft;
+  if (d.custom) preset.value = undefined;
+  title.value = d.title;
+  id.value = d.id;
+  hostId.value = d.hostId;
+  endpoint.value = d.endpoint;
+  auth.value = d.auth as typeof auth.value;
+  pairs.value = d.pairs;
+} else if (preset.value && props.model) {
+  for (const m of preset.value.models) {
+    const candidate = resolveReference(
+      m,
+      props.directory.actualModels,
+      props.catalog,
+      preset.value.coding
+    );
+    if (!candidate.conflict && candidate.actual === props.model)
+      pairs.value = [candidate];
+  }
+}
+function expand(focus = true) {
+  advanced.value = true;
+  if (focus)
+    void nextTick(() => {
+      const field =
+        extra.value?.querySelector<HTMLInputElement>(
+          "input:invalid, input[aria-invalid=true]"
+        ) ?? extra.value?.querySelector<HTMLInputElement>("input:not([readonly])");
+      field?.focus();
+    });
+}
+function alternatives(row: SuggestedPair) {
+  const service = preset.value;
+  const item = service?.models.find((m) => m.id === row.reference);
+  if (!item || !service) return [];
+  const ref = resolveReference(
+    item,
+    directory.value.actualModels,
+    props.catalog,
+    service.coding
+  );
+  if (!ref.conflict) return [];
+  return ref.related.map((id) => {
+    const local = byId.get(id);
+    const maker = makerOf(id) ?? local?.modelProvider;
+    const reason =
+      maker && maker !== item.maker
+        ? "厂商不同"
+        : local && local.codingOnly !== service.coding
+          ? "用途不同"
+          : "";
+    return {
+      id,
+      reason,
+      description: !local ? "未上架" : local.codingOnly ? "仅编码" : "通用"
+    };
+  });
+}
+function actualChanged(i: number, value: string) {
+  const old = pairs.value[i];
+  const next = pair(value);
+  pairs.value[i] = old.reference
+    ? { ...old, actual: value, maker: next.maker || old.maker }
+    : next;
+}
+function addRow() {
+  pairs.value.push(pair());
+  dirty.value = true;
+  expand();
+}
 const review = ref(false),
   busy = ref(false),
   error = ref(""),
@@ -100,6 +198,24 @@ const pending = computed(() =>
 );
 const conflicts = computed(() => {
   const errors = [...pending.value.problems];
+  for (const row of pairs.value) {
+    const item = preset.value?.models.find((m) => m.id === row.reference);
+    if (item && row.actual) {
+      if (
+        byId.get(row.actual)?.modelProvider &&
+        byId.get(row.actual)?.modelProvider !== item.maker
+      )
+        errors.push(row.actual + " 的目录厂商不同，请核对实际模型");
+      const maker = makerOf(row.actual) ?? row.maker;
+      if (maker !== item.maker)
+        errors.push(row.actual + " 的厂商不同，请另选实际模型或移除此项");
+      if (
+        byId.has(row.actual) &&
+        byId.get(row.actual)?.codingOnly !== preset.value?.coding
+      )
+        errors.push(row.actual + " 的使用条件不同，请确认独立的实际模型 ID");
+    }
+  }
   if (!validId(id.value) || !title.value.trim() || !validId(localId.value))
     errors.push("请填写服务名称、渠道 ID 和本机 ID");
   if (!existing && Object.hasOwn(directory.value.apiProviders, id.value))
@@ -138,6 +254,13 @@ const definitions = computed(() =>
       c.authentication === auth.value
   )
 );
+watch(
+  conflicts,
+  (problems) => {
+    if (preset.value && problems.length && pairs.value.length) expand(false);
+  },
+  { immediate: true }
+);
 const write = definitionWriter(props.base, abort.signal, demo);
 function allowExit() {
   return (
@@ -148,14 +271,28 @@ function allowExit() {
 onBeforeRouteLeave(allowExit);
 onBeforeRouteUpdate(allowExit);
 function close(back = false) {
-  if (!allowExit()) return;
-  if (back) emit("back");
+  if (busy.value || (!back && !allowExit())) return;
+  if (back)
+    emit("back", {
+      pairs: pairs.value,
+      title: title.value,
+      id: id.value,
+      hostId: hostId.value,
+      endpoint: endpoint.value,
+      auth: auth.value,
+      custom: !preset.value
+    });
   else emit("close");
 }
 async function submit() {
-  if (busy.value || error.value || conflicts.value.length) return;
+  if (busy.value || error.value) return;
+  if (conflicts.value.length) {
+    expand();
+    return;
+  }
   if (!review.value) {
     review.value = true;
+    void nextTick(() => form.value?.scrollIntoView?.({ block: "start" }));
     return;
   }
   const change = pending.value;
@@ -199,7 +336,7 @@ async function submit() {
       );
     if (installed) {
       dirty.value = false;
-      emit("ready", initial, localId.value);
+      emit("ready", initial, localId.value, []);
       return;
     }
     if (!existing)
@@ -234,7 +371,7 @@ async function submit() {
     );
     if (!abort.signal.aborted) {
       dirty.value = false;
-      emit("ready", result, localId.value);
+      emit("ready", result, localId.value, locked ? [] : Object.keys(change.mapping));
     }
   } catch (e) {
     if (!abort.signal.aborted)
@@ -268,7 +405,11 @@ async function submit() {
   >
     <form
       id="register-service"
+      ref="form"
       class="llm editor connect-form"
+      @keydown.enter="
+        ($event.target as HTMLElement).tagName === 'INPUT' && $event.preventDefault()
+      "
       @submit.prevent="submit"
       @input="dirty = true"
       @change="dirty = true"
@@ -290,6 +431,7 @@ async function submit() {
             class="llm-text"
             @click="
               preset = undefined;
+              advanced = true;
               title = '';
               id = '';
               dirty = true;
@@ -298,151 +440,202 @@ async function submit() {
             改为自定义服务
           </button>
         </div>
-        <div class="fields">
-          <label
-            >服务名称<input
-              v-model.trim="title"
-              :readonly="!!existing || !!preset"
-              maxlength="128"
-              required
-              placeholder="服务显示名称"
-          /></label>
-          <label
-            >全局渠道 ID<input
-              v-model.trim="id"
-              :readonly="!!existing"
-              maxlength="64"
-              required
-              placeholder="service-id"
-          /></label>
-        </div>
-        <label
-          >完整 Messages 地址<input
-            v-model.trim="endpoint"
-            :readonly="!!locked || !!preset"
-            type="url"
-            placeholder="https://gateway.example.com/v1/messages"
-            required
-            autocomplete="off"
-        /></label>
-        <div class="fields">
-          <label
-            >认证方式<select v-model="auth" :disabled="!!locked || !!preset">
-              <option value="bearer">Bearer</option>
-              <option value="x-api-key">x-api-key</option>
-            </select></label
-          >
-          <label
-            >Host 本地渠道 ID<input
-              v-model.trim="hostId"
-              :readonly="!!prior"
-              :placeholder="id || '默认与全局 ID 相同'"
-              maxlength="64"
-          /></label>
-        </div>
-        <small>创建后目标和认证方式固定。地址中请勿填写密钥。</small>
-        <p v-if="!existing && definitions.length" class="llm-warning">
-          已有相同目标和认证方式的渠道
-          {{
-            definitions.map(([k]) => k).join("、")
-          }}。可返回选择复用，继续将创建独立定义。
-        </p>
-        <h3>模型范围</h3>
-        <small>请选择实际模型并核对上游名称。渠道映射不会自动上架或授权模型。</small>
-        <datalist id="connect-models">
-          <option v-for="key in known" :key="key" :value="key" />
-        </datalist>
-        <datalist id="connect-makers">
-          <option v-for="(maker, k) in directory.modelProviders" :key="k" :value="k">
-            {{ maker.displayName }}
-          </option>
-        </datalist>
-        <section v-for="(row, i) in pairs" :key="i" class="connect-block">
+        <ServiceModels
+          v-if="preset"
+          v-model="pairs"
+          :preset="preset"
+          :directory="directory"
+          :catalog="catalog"
+          @changed="dirty = true"
+          @resolve="expand"
+        />
+        <button
+          v-if="preset"
+          class="llm-button"
+          type="button"
+          :disabled="pairs.length >= 100"
+          @click="addRow"
+        >
+          <Plus />添加未收录模型
+        </button>
+        <details
+          ref="extra"
+          :class="{ technical: !!preset }"
+          :open="!preset || advanced"
+          @toggle="advanced = ($event.target as HTMLDetailsElement).open"
+        >
+          <summary v-if="preset">高级设置 · 渠道身份、地址与模型映射</summary>
+          <summary v-else>服务配置</summary>
           <div class="fields">
             <label
-              >实际模型 ID<input
-                v-model.trim="row.actual"
-                list="connect-models"
-                :readonly="!!locked"
-                required
-                placeholder="选择或填写新 ID"
-                @input="
-                  pairs[i] = pair(($event.target as HTMLInputElement).value.trim())
-                "
-            /></label>
-            <label
-              >上游请求模型<input
-                v-model.trim="row.upstream"
-                :readonly="!!locked"
-                required
-                placeholder="供应商的模型名称"
-            /></label>
-          </div>
-          <div class="connect-row">
-            <small
-              >{{
-                !byId.has(row.actual)
-                  ? "未上架 · 可提前供给"
-                  : byId.get(row.actual)?.codingOnly
-                    ? "已上架 · 仅编码"
-                    : "已上架 · 通用"
-              }}
-              {{ makerOf(row.actual) ? " · 厂商 " + makerOf(row.actual) : "" }}</small
-            >
-            <template v-if="!locked"
-              ><button
-                class="llm-text"
-                type="button"
-                @click="
-                  row.upstream = row.actual;
-                  dirty = true;
-                "
-              >
-                填入同名
-              </button>
-              <button
-                class="llm-text"
-                type="button"
-                aria-label="移除模型"
-                @click="
-                  pairs.splice(i, 1);
-                  dirty = true;
-                "
-              >
-                <Close /></button
-            ></template>
-          </div>
-          <div v-if="row.actual && !makerOf(row.actual)" class="fields">
-            <label
-              >模型厂商 ID<input
-                v-model.trim="row.maker"
-                list="connect-makers"
-                required
-                maxlength="64"
-                placeholder="选择或登记厂商"
-            /></label>
-            <label
-              v-if="row.maker && !Object.hasOwn(directory.modelProviders, row.maker)"
-              >新厂商显示名<input
-                v-model.trim="row.makerName"
-                :placeholder="row.maker"
+              >服务名称<input
+                v-model.trim="title"
+                :readonly="!!existing || !!preset"
                 maxlength="128"
+                required
+                placeholder="服务显示名称"
+            /></label>
+            <label
+              >全局渠道 ID<input
+                v-model.trim="id"
+                :readonly="!!existing"
+                :aria-invalid="!existing && Object.hasOwn(directory.apiProviders, id)"
+                maxlength="64"
+                required
+                placeholder="service-id"
             /></label>
           </div>
-        </section>
-        <button
-          v-if="!locked"
-          type="button"
-          class="llm-button"
-          :disabled="pairs.length >= 100"
-          @click="
-            pairs.push(pair());
-            dirty = true;
-          "
+          <label
+            >完整 Messages 地址<input
+              v-model.trim="endpoint"
+              :readonly="!!locked || !!preset"
+              type="url"
+              placeholder="https://gateway.example.com/v1/messages"
+              required
+              autocomplete="off"
+          /></label>
+          <div class="fields">
+            <label
+              >认证方式<select v-model="auth" :disabled="!!locked || !!preset">
+                <option value="bearer">Bearer</option>
+                <option value="x-api-key">x-api-key</option>
+              </select></label
+            >
+            <label
+              >Host 本地渠道 ID<input
+                v-model.trim="hostId"
+                :readonly="!!prior"
+                :aria-invalid="!prior && Object.hasOwn(initial.apiProviders, localId)"
+                :placeholder="id || '默认与全局 ID 相同'"
+                maxlength="64"
+            /></label>
+          </div>
+          <small>创建后目标和认证方式固定。地址中请勿填写密钥。</small>
+          <p v-if="!existing && definitions.length" class="llm-warning">
+            已有相同目标和认证方式的渠道
+            {{
+              definitions.map(([k]) => k).join("、")
+            }}。可返回选择复用，继续将创建独立定义。
+          </p>
+          <h3>{{ preset ? "本次模型映射" : "模型范围" }}</h3>
+          <small>请选择实际模型并核对上游名称。渠道映射不会自动上架或授权模型。</small>
+          <datalist id="connect-models">
+            <option v-for="key in known" :key="key" :value="key" />
+          </datalist>
+          <datalist id="connect-makers">
+            <option v-for="(maker, k) in directory.modelProviders" :key="k" :value="k">
+              {{ maker.displayName }}
+            </option>
+          </datalist>
+          <section v-for="(row, i) in pairs" :key="i" class="connect-block">
+            <template v-if="row.reference && alternatives(row).length">
+              <strong>请为 {{ row.reference }} 确认实际模型，也可填写新 ID</strong>
+              <button
+                v-for="choice in alternatives(row)"
+                :key="choice.id"
+                class="llm-button"
+                type="button"
+                :disabled="!!choice.reason"
+                :aria-pressed="choice.id === row.actual"
+                @click="
+                  actualChanged(i, choice.id);
+                  dirty = true;
+                "
+              >
+                {{ choice.id }} · {{ choice.description }} {{ choice.reason }}
+              </button>
+            </template>
+            <div class="fields">
+              <label
+                >实际模型 ID<input
+                  v-model.trim="row.actual"
+                  list="connect-models"
+                  :readonly="!!locked"
+                  required
+                  placeholder="选择或填写新 ID"
+                  @input="
+                    actualChanged(i, ($event.target as HTMLInputElement).value.trim())
+                  "
+              /></label>
+              <label
+                >上游请求模型<input
+                  v-model.trim="row.upstream"
+                  :readonly="!!locked"
+                  required
+                  placeholder="供应商的模型名称"
+              /></label>
+            </div>
+            <div class="connect-row">
+              <small v-if="row.actual"
+                >{{
+                  !byId.has(row.actual)
+                    ? "未上架 · 可提前供给"
+                    : byId.get(row.actual)?.codingOnly
+                      ? "已上架 · 仅编码"
+                      : "已上架 · 通用"
+                }}
+                {{ makerOf(row.actual) ? " · 厂商 " + makerOf(row.actual) : "" }}</small
+              >
+              <template v-if="!locked"
+                ><button
+                  class="llm-text"
+                  type="button"
+                  @click="
+                    row.upstream = row.actual;
+                    dirty = true;
+                  "
+                >
+                  填入同名
+                </button>
+                <button
+                  class="llm-text"
+                  type="button"
+                  aria-label="移除模型"
+                  @click="
+                    pairs.splice(i, 1);
+                    dirty = true;
+                  "
+                >
+                  <Close /></button
+              ></template>
+            </div>
+            <div v-if="row.actual && !makerOf(row.actual)" class="fields">
+              <label
+                >模型厂商 ID<input
+                  v-model.trim="row.maker"
+                  list="connect-makers"
+                  required
+                  maxlength="64"
+                  placeholder="选择或登记厂商"
+              /></label>
+              <label
+                v-if="row.maker && !Object.hasOwn(directory.modelProviders, row.maker)"
+                >新厂商显示名<input
+                  v-model.trim="row.makerName"
+                  :placeholder="row.maker"
+                  maxlength="128"
+              /></label>
+            </div>
+          </section>
+          <button
+            v-if="!locked && !preset"
+            type="button"
+            class="llm-button"
+            :disabled="pairs.length >= 100"
+            @click="
+              pairs.push(pair());
+              dirty = true;
+            "
+          >
+            <Plus />添加模型
+          </button>
+        </details>
+        <small v-if="preset && !pairs.length"
+          >勾选本次要接入的模型。只有选中的映射会被登记。</small
         >
-          <Plus />添加模型
-        </button>
-        <div v-if="conflicts.length" class="llm-muted">{{ conflicts[0] }}</div>
+        <div v-else-if="conflicts.length" role="alert" class="llm-warning">
+          {{ conflicts[0] }}
+        </div>
       </template>
       <template v-else>
         <section class="connect-block">
@@ -504,3 +697,24 @@ async function submit() {
     >
   </ElDrawer>
 </template>
+<style scoped>
+details {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+details > summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+details:not(.technical) > summary {
+  display: none;
+}
+details.technical > summary {
+  font-weight: 500;
+  color: var(--rv-primary);
+}
+details > * + * {
+  margin-top: 12px;
+}
+</style>

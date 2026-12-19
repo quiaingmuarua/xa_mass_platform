@@ -150,7 +150,7 @@ function initial() {
     revision: 1,
     schemaVersion: 2,
     desktopMappings: {
-      DeepSeek: { enabled: true, models: { "claude-sonnet-5": a } },
+      DeepSeek: { enabled: true, models: { "claude-sonnet-5": a, "claude-opus-5": b } },
       Qwen: { enabled: false, models: { "claude-sonnet-5": c } }
     },
     modelProviders: Object.fromEntries(
@@ -161,12 +161,23 @@ function initial() {
     ),
     apiProviders: {}
   };
+  const labels = new Map([
+    [a, "DeepSeek Flash"],
+    [b, "DeepSeek Pro"],
+    [c, "Qwen 3 1.7B"],
+    [d, "Qwen 3 0.6B"]
+  ]);
+  for (const [model, name] of labels) directory.actualModels[model].displayName = name;
   for (const route of channels) {
     for (const key of Object.keys(route.mapping)) directory.actualModels[key] ??= {};
     if (route.id === "gateway" && route.host !== local) continue;
     const host = route.id === "local-qwen";
     directory.apiProviders[route.id] = {
-      displayName: host ? "Local Qwen" : route.id,
+      displayName: host
+        ? "Local Qwen"
+        : route.id === "direct"
+          ? "DeepSeek Direct"
+          : route.id,
       addressMode: host ? "host" : "fixed",
       authentication: host ? "none" : route.auth,
       endpoint: host ? undefined : route.endpoint,
@@ -294,11 +305,18 @@ export function createDemo() {
     busy.clear();
     personal.clear();
     access.clear();
+    resetGuide();
     approvals = [];
     const state = initial();
     if (empty) {
       state.channels = state.channels.filter((c) => c.host !== local);
       state.instances = state.instances.filter((p) => p.host !== local);
+      for (const [id, maker] of [
+        ["glm-5.3-coding", "Zhipu"],
+        ["kimi-k3.1-pro-coding", "Moonshot"]
+      ]) {
+        state.models.push({ id, maker, aliases: [], coding: true, listed: true });
+      }
       state.models.push({
         id: "flash-coding",
         maker: "",
@@ -315,6 +333,31 @@ export function createDemo() {
   const personal = new Map<string, PersonalKey[]>(),
     access = new Map<string, { revision: number; channels: string[] }>();
   let approvals: Record<string, unknown>[] = [];
+  // This fixture has access to the coding-only Anthropic entry, but not the other subscription.
+  function visibleTo(user: string, m: Listing) {
+    return m.listed && (user !== "guide" || m.id !== "copilot/claude-haiku-4.5");
+  }
+  function resetGuide() {
+    const plans: [string, Record<string, string>][] = [
+      ["开发与研究", { DeepSeek: "direct", Qwen: "local-qwen" }],
+      ["Flash 轻量账号", { DeepSeek: "gateway" }],
+      ["编码专用", { Anthropic: "aggregator" }],
+      ["已失去渠道授权", { Mistral: "retired" }]
+    ];
+    personal.set(
+      "guide",
+      plans.map(([name, assignments], i) => ({
+        name,
+        assignments,
+        revision: 1,
+        keyId: "0000000" + (i + 1) + "-0000-4000-8000-000000000000",
+        createdAt: new Date().toISOString()
+      }))
+    );
+    access.delete("guide");
+    records.value = records.value.filter((r) => r.userId !== "guide");
+  }
+  resetGuide();
   function consumer(
     user: string,
     path: string,
@@ -362,7 +405,7 @@ export function createDemo() {
             data.value.models
               .filter(
                 (m) =>
-                  m.listed &&
+                  visibleTo(user, m) &&
                   channel.modelMapping[m.id] &&
                   dir.actualModels[m.id]?.modelProvider
               )
@@ -404,16 +447,31 @@ export function createDemo() {
   }
   function source(userId: string, manager: boolean, observe: boolean): ChatSource {
     return {
-      catalog: async () => catalogOf(data.value, manager),
+      catalog: async () => ({
+        ...catalogOf(
+          userId === "guide"
+            ? {
+                ...data.value,
+                models: data.value.models.filter((m) => visibleTo(userId, m))
+              }
+            : data.value,
+          manager
+        ),
+        consumptionEnabled: userId === "first" || userId === "guide" || undefined
+      }),
       async stream(model, messages, signal, trace, text, _session, keyId) {
         const startedAt = Date.now(),
           run = epoch;
-        const listing = data.value.models.find((m) => m.listed && m.id === model);
+        const listing = data.value.models.find(
+          (m) => visibleTo(userId, m) && m.id === model
+        );
         if (!listing || listing.coding) throw new Error("当前模型未开放试用");
         const key = personal.get(userId)?.find((k) => k.keyId === keyId);
         const maker =
           data.value.directory.actualModels[model]?.modelProvider ?? undefined;
         const required = maker && key?.assignments[maker];
+        if ((userId === "first" || userId === "guide") && !key)
+          throw new Error("请选择支持此模型的个人 Key");
         if (
           keyId &&
           (!required ||
@@ -754,6 +812,17 @@ export function createDemo() {
     useDefinition,
     records,
     reset,
+    resetConsumer(user = "first") {
+      epoch++;
+      chat.controls.selectScenario("complete");
+      if (user === "guide") {
+        resetGuide();
+        return;
+      }
+      personal.delete("first");
+      access.delete("first");
+      records.value = records.value.filter((r) => r.userId !== "first");
+    },
     source,
     supplies,
     managed,

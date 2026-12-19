@@ -23,7 +23,9 @@ import Instances from "./ModelResources.vue";
 import ResourceDetail from "./ResourceDetail.vue";
 import type { Edit } from "../preview/edit";
 import "./resources.css";
-import ConnectProvider from "../supply/ConnectProvider.vue";
+const ConnectProvider = defineAsyncComponent(
+  () => import("../supply/ConnectProvider.vue")
+);
 import type { Start } from "../supply/onboarding";
 import type { KeySeed } from "../consumption/keys";
 import SupplyEditor from "../supply/SupplyEditor.vue";
@@ -35,6 +37,8 @@ const Editor =
   import.meta.env.DEV && import.meta.env.MODE === "llm-preview"
     ? defineAsyncComponent(() => import("../preview/Editor.vue"))
     : undefined;
+import { useJourney } from "../shared/journey";
+const { providers: filters } = useJourney().filters;
 const props = defineProps<{
   data: Observation;
   manager: boolean;
@@ -449,7 +453,7 @@ const issues = computed(() => {
     />
     <DefinitionPanel
       v-else-if="tab !== 'desktop' && directory && !reference && !connecting"
-      :key="tab"
+      :key="tab === 'model-providers' ? 'actual-models' : tab"
       :tab="tab"
       :base="base"
       :directory="directory"
@@ -477,11 +481,9 @@ const issues = computed(() => {
   <template v-else>
     <div v-if="directory && tab === 'overview'" class="llm-panel definition-totals">
       <b>全局定义</b
-      ><router-link :to="resourceLink('model-providers')"
-        >厂商 {{ Object.keys(directory.modelProviders).length }}</router-link
-      >
-      <router-link :to="resourceLink('actual-models')"
-        >实际模型 {{ Object.keys(directory.actualModels).length }}</router-link
+      ><router-link :to="resourceLink('actual-models')"
+        >厂商 {{ Object.keys(directory.modelProviders).length }} · 实际模型
+        {{ Object.keys(directory.actualModels).length }}</router-link
       >
       <router-link :to="resourceLink('api-providers')"
         >API 渠道 {{ Object.keys(directory.apiProviders).length }}</router-link
@@ -495,6 +497,13 @@ const issues = computed(() => {
         <div>
           <small>{{ demo ? "本地模拟" : "在线管理" }} · 内置 Host</small>
           <h2>{{ managed.hostKey }}</h2>
+          <small
+            v-if="
+              tab === 'instances' && filters.host && filters.host !== managed.hostKey
+            "
+            >列表正在筛选 {{ filters.host }}。在线接入仅操作 {{ managed.hostKey }}，远程
+            Host 请生成部署配置。</small
+          >
         </div>
         <div v-if="managed.available" class="detail-actions">
           <details

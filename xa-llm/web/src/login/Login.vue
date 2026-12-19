@@ -1,12 +1,15 @@
 <script setup lang="ts">
-import { ref, onMounted } from "vue";
+import { ref, inject, onMounted } from "vue";
 import { useRoute, useRouter } from "vue-router";
+import type { previewKeys } from "../preview";
+import { demoKey } from "../preview/key";
 import { View, Hide, Moon, Sunny, Key, Right } from "@element-plus/icons-vue";
 import { useThemeStore } from "@/stores/theme";
 import { isAccessKey } from "@/access-session";
 import { llmIdentity, loginError, previewMode, storedKey } from "../identity";
 
 import { destination } from "../router";
+const scenario = inject(demoKey, null);
 const route = useRoute(),
   router = useRouter(),
   theme = useThemeStore();
@@ -16,7 +19,7 @@ const raw = ref(""),
 const error = ref(llmIdentity.restoreError ? loginError(llmIdentity.restoreError) : "");
 llmIdentity.restoreError = undefined;
 onMounted(() => (document.title = "登录 · XA LLM"));
-async function login(key = raw.value.trim()) {
+async function login(key = raw.value.trim(), guide = false) {
   if (busy.value) return;
   if (!isAccessKey(key)) {
     error.value = "请输入有效的 Access Key";
@@ -27,22 +30,33 @@ async function login(key = raw.value.trim()) {
   try {
     await llmIdentity.login(key);
     raw.value = "";
-    await router.replace(destination(route.query.redirect));
+    await router.replace(
+      guide && !route.query.redirect
+        ? { path: "/llm/guide", query: { client: "pi" } }
+        : destination(route.query.redirect)
+    );
   } catch (e) {
     error.value = loginError(e);
   } finally {
     busy.value = false;
   }
 }
-async function demoLogin(id: "admin" | "viewer" | "llm-admin" | "member") {
-  if (import.meta.env.DEV && previewMode)
-    await login((await import("../preview")).previewKeys[id]);
+async function demoLogin(id: keyof typeof previewKeys) {
+  if (import.meta.env.DEV && previewMode) {
+    if (id === "empty") scenario?.reset(true);
+    if (id === "consumer") scenario?.resetConsumer();
+    if (id === "guide") scenario?.resetConsumer("guide");
+    await login((await import("../preview")).previewKeys[id], id === "guide");
+  }
 }
 const demo = [
   ["admin", "平台管理员"],
   ["viewer", "资源观察员"],
   ["llm-admin", "应用管理员"],
-  ["member", "普通成员"]
+  ["member", "普通成员"],
+  ["empty", "空受管 Host"],
+  ["consumer", "新消费者"],
+  ["guide", "多渠道接入"]
 ] as const;
 </script>
 <template>
@@ -93,7 +107,7 @@ const demo = [
         </button>
       </form>
       <div v-if="previewMode" class="demo">
-        <small>本地预览 · 选择体验身份</small>
+        <small>本地预览 · 空 Host 重置演示配置，新消费者重置个人 Key</small>
         <div>
           <button
             v-for="[id, label] in demo"

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, inject, onBeforeUnmount, ref } from "vue";
 import { onBeforeRouteLeave, onBeforeRouteUpdate } from "vue-router";
+import { type resourceLink } from "../pages";
 import { ElDrawer, ElMessage } from "element-plus";
 import { demoKey } from "../preview/key";
 import MappingFields from "./MappingFields.vue";
@@ -18,18 +19,33 @@ import type { Model } from "../shared/observations";
 
 import { suggestId } from "./onboarding";
 class InputError extends Error {}
+export type AccountDraft = {
+  id: string;
+  count: number;
+  usage: string;
+  models: string[];
+};
 const props = defineProps<{
   view: Management;
   edit: EditSupply;
   catalog: Model[];
   base: string;
-  adding?: { name: string; usage?: string; model?: string; candidates: string[] };
+  adding?: {
+    models?: string[];
+    draft?: AccountDraft;
+    name: string;
+    usage?: string;
+    model?: string;
+    candidates: string[];
+  };
   back?: boolean;
+  guided?: boolean;
+  definitionLink?: ReturnType<typeof resourceLink>;
   versionDiff?: boolean;
 }>();
 const emit = defineEmits<{
   close: [];
-  previous: [];
+  previous: [AccountDraft];
   verified: [boolean];
   refresh: [];
   saved: [Management, string, string];
@@ -38,8 +54,10 @@ const demo = inject(demoKey, null);
 const controller = new AbortController();
 const initial = props.view;
 const { action } = props.edit;
+const draft = props.adding?.draft;
 const id = ref(
-  props.edit.id ??
+  draft?.id ??
+    props.edit.id ??
     (props.adding ? suggestId(props.edit.channel!, initial.providers) : "")
 );
 const old = props.edit.id ? initial.providers[props.edit.id] : undefined;
@@ -54,10 +72,13 @@ const route = computed(() =>
 const endpoint = ref("");
 const auth = ref("bearer");
 const pairs = ref([["", ""]]);
-const count = ref(old?.maxParallel ?? 1);
-const usage = ref(old?.usageType ?? props.adding?.usage ?? "");
+const count = ref(old?.maxParallel ?? draft?.count ?? 1);
+const usage = ref(old?.usageType ?? draft?.usage ?? props.adding?.usage ?? "");
 const models = ref([
   ...(old?.models ??
+    (draft?.models ?? props.adding?.models)?.filter((m) =>
+      props.adding!.candidates.includes(m)
+    ) ??
     (props.adding?.model && props.adding.candidates.includes(props.adding.model)
       ? [props.adding.model]
       : []))
@@ -66,8 +87,15 @@ const allowed = props.catalog.filter(
   (m) => m.allowed && !m.codingOnly && old?.models.includes(m.modelId)
 );
 const model = ref(allowed[0]?.modelId ?? "");
+const visible = ref(false);
 const key = ref("");
-const credential = ref("演示凭据 A");
+const credential = ref(
+  "演示凭据 " +
+    "ABCD"[
+      Object.values(initial.providers).filter((p) => p.apiProvider === channel.value)
+        .length % 4
+    ]
+);
 const confirmed = ref(false);
 const saving = ref(false),
   dirty = ref(false),
@@ -186,6 +214,7 @@ async function submit(stop = false) {
   try {
     const body = input(edit);
     key.value = "";
+    visible.value = false;
     const result = demo
       ? demo.modify(edit, body)
       : await online(props.base, controller.signal)(edit, body);
@@ -197,7 +226,7 @@ async function submit(stop = false) {
       emit("verified", result.passed);
       return;
     }
-    if (!props.adding)
+    if (!props.guided && !props.adding)
       ElMessage.success(
         edit.action === "channel"
           ? "渠道已创建"
@@ -325,7 +354,7 @@ async function submit(stop = false) {
         /></label>
         <template v-if="editing">
           <label v-if="needsKey && demo"
-            >演示凭据<select v-model="credential">
+            >演示凭据<select v-model="credential" aria-label="演示凭据">
               <option v-for="letter in ['A', 'B', 'C', 'D']" :key="letter">
                 演示凭据 {{ letter }}
               </option>
@@ -334,13 +363,21 @@ async function submit(stop = false) {
           <label v-else-if="needsKey"
             >上游 API Key<input
               v-model="key"
-              type="password"
+              :type="visible ? 'text' : 'password'"
               required
               autocomplete="new-password"
               autocapitalize="off"
               :spellcheck="false"
               placeholder="提交后无法回读"
           /></label>
+          <button
+            v-if="needsKey && !demo"
+            class="llm-text"
+            type="button"
+            @click="visible = !visible"
+          >
+            {{ visible ? "隐藏" : "显示" }} API Key
+          </button>
           <small v-if="needsKey && !demo"
             >Key 只用于本实例，提交后清空输入框。<template v-if="edit.replace"
               >请在供应商侧撤销旧 Key。</template
@@ -354,10 +391,25 @@ async function submit(stop = false) {
             :candidates="adding?.candidates ?? Object.keys(route?.modelMapping ?? {})"
           >
             <template v-if="adding" #identity
-              ><label>实例 ID<input v-model.trim="id" maxlength="64" required /></label
+              ><label
+                >实例 ID<input
+                  v-model.trim="id"
+                  maxlength="64"
+                  required
+                  pattern="[A-Za-z0-9_\-]{1,64}"
+                  @invalid="
+                    ($event.target as HTMLInputElement)
+                      .closest('details')
+                      ?.setAttribute('open', '')
+                  " /></label
             ></template>
           </InstanceFields>
-          <small v-if="adding">实例 ID · {{ id }}</small>
+          <small v-if="adding"
+            >实例 ID · {{ id }}
+            <router-link v-if="definitionLink" :to="definitionLink"
+              >编辑渠道映射</router-link
+            ></small
+          >
           <small>{{
             old?.enabled
               ? "仅在实例空闲时自动停接、修改、恢复。繁忙时保持原服务。"
@@ -431,10 +483,9 @@ async function submit(stop = false) {
           class="llm-button"
           :disabled="saving"
           @click="
-            if (discard()) {
-              key = '';
-              $emit('previous');
-            }
+            key = '';
+            confirmed = false;
+            $emit('previous', { id, count, usage, models: [...models] });
           "
         >
           返回服务选择
