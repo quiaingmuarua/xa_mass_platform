@@ -138,6 +138,24 @@ public final class SupplyController {
     public record ChannelAdoption(long revision, String definitionId, long currentDefinitionRevision,
                                   long definitionRevision, Map<String, List<String>> modelsByProvider) {}
 
+    public record DesktopChange(long revision, boolean enabled, Map<String, String> models, boolean confirmChange) {}
+
+    @Capability("runtime.view")
+    @PostMapping(value = "/definitions/desktop/{modelProvider:[a-zA-Z0-9_-]{1,64}}", consumes = "application/json")
+    @Operation(summary = "Replace the ordered Desktop mappings for one model provider", description = DEFINITION_ACCESS,
+            requestBody = @RequestBody(required = true, content = @Content(mediaType = "application/json",
+                    schema = @Schema(implementation = DesktopChange.class))))
+    @ApiResponse(responseCode = "200", description = "Updated global definitions")
+    public SupplyDefinitions.Directory desktop(@Parameter(hidden = true) TaskCaller caller,
+            @PathVariable String modelProvider, HttpServletRequest request, HttpServletResponse response) {
+        authorize(caller, request, response);
+        try {
+            return definitions().desktop(modelProvider, input(request));
+        } catch (IllegalArgumentException | IOException invalid) {
+            throw new Failure(400, "invalid_desktop_mapping");
+        }
+    }
+
     @GetMapping("/definitions")
     @Capability("runtime.view")
     @Operation(summary = "Inspect XA LLM global definitions", description = DEFINITION_ACCESS)

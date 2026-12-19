@@ -38,6 +38,10 @@ config:
 flowchart TB
     subgraph D["Demand · Consumer"]
         U["User and client"] --> C["Gateway catalog and access"]
+        U --> N["Native ID or global alias"]
+        U --> D1["Desktop · maker and compatibility name"]
+        D1 -->|exact mapping within maker| C
+        N --> C
         U --> K["Personal API key"]
         K --> F["Key assignments · maker ID → channel definition ID"]
     end
@@ -92,8 +96,8 @@ for Alibaba. OpenCode Go may also support DeepSeek. Only the assignments
 on one key must be unambiguous. Use separate keys for different routes to
 two models by the same maker.
 
-Save the `xllm_` secret immediately. Use it as the Bearer token for
-`GET /v1/models` and `POST /v1/messages` only. Keep the platform `xak_`
+Save the `xllm_` secret immediately. Use it as the Bearer token only for
+model discovery and Messages on the Native or enabled Desktop paths. Keep the platform `xak_`
 key for the workspace, and keep supplier credentials on the Host. The SDK
 example below uses the environment variable `XA_MASS_API_KEY` for whichever
 consumer credential this deployment accepts. Leave other SDK credentials
@@ -104,17 +108,23 @@ unset. The gateway rejects mixed credentials.
 | GET `/consumption` | Granted global channel names and accessible actual model to maker mappings. No address, Host or upstream name. |
 | GET / POST `/keys` | List your key metadata or issue one with `name` and `assignments`. Only issuance returns the secret. |
 | POST `/keys/{keyId}/configure` | Submit the current `revision`, name and complete assignments. A conflict requires an explicit reload. |
+| POST `/keys/{keyId}/revoke` | Send the current key revision with your platform login to permanently revoke one of your keys. Returns 204. |
 | POST `/playground/messages` | Standard Messages with `X-XA-Consumption-Key-Id` identifying a key you own. Only ordinary models are available here. |
 | GET / POST `/consumption/grants/{userId}` | Administrators read or replace the granted channel IDs at the current revision. |
 | GET / POST `/supply/approvals`, POST `/supply/approvals/remove` | Administrators inspect, approve or withdraw remote channel bindings. |
 
-Each key permits 1–100 assignments. An account can issue up to 32 keys.
-This version has no per-key deletion, rotation, expiry or revocation. Treat
-every issued token as long-lived. Editing assignments preserves the token.
-Clearing platform access suspends all that user's tokens. Reissuing login
-access restores them, including a lost token. For exposure, withdraw the
-user's channel grants and keep them withdrawn. Do not rely on login key
-rotation as remediation. Requests already delivered can finish.
+Each key permits 1–100 assignments. An account can hold up to 32 active keys.
+To retire a token, choose **永久撤销** and check the name, ID and affected
+channels. The saved snapshot removes that credential, frees one slot and leaves
+other keys and retained Usage intact. Automatic expiry and rotation are not
+available. Editing a key keeps its secret. Clearing platform access suspends
+all remaining keys and reissuing login access restores only those keys.
+
+Revocation prevents new authentication, submission and private delivery
+authorization. A send that passed the last delivery check may finish. If the
+response is lost, reload the key list before taking further action. Restoring
+an older authorization backup can undo withdrawals. Reconcile revocations
+before reopening traffic.
 
 Discovery and admission resolve the exact alias to an authorized actual ID,
 check workload restrictions and use its registered maker. The startup maker
@@ -127,7 +137,7 @@ Missing capacity can reach the 504 binding deadline. There is no cross-channel
 fallback. Session locality is scoped to the key ID and selected global channel
 in addition to caller, session and actual model.
 
-Recent Usage accepts `consumptionKeyId` and `apiProvider` (requested global
+Recent Usage accepts `entrypoint`, `consumptionKeyId` and `apiProvider` (requested global
 definition) filters. Totals keep their existing scope. Each admitted selection
 captures the key ID, name, maker and requested definition at call time.
 `actualApiProvider` and `appliedDefinitionRevision` identify the qualified
@@ -183,6 +193,32 @@ cache-creation usage as evidence. A stable session ID neither enables nor proves
 For Claude Code with a coding-only model use the [separate launch example](#personal-development-session).
 
 ### Desktop gateway and discovery
+
+In personal mode, select **接入指南 → Claude Desktop**. Pick your personal
+key, model maker and actual model. The URL segment is the global maker ID.
+Use the exact case shown and omit the trailing `/v1`. For example, at
+`https://runtime.example.com/api/v1/llm/desktop/deepseek` a profile can expose
+`claude-sonnet-5` as a client name for `deepseek-flash`. Another maker can
+reuse that client name. Switching keys can change the serving channel without
+changing the URL. Only names explicitly listed within this profile resolve.
+The native provider response keeps its original model name.
+
+| Under `/api/v1/llm` | Contract |
+| --- | --- |
+| GET `/desktop/{modelProvider}/v1/models` | Eligible compatibility names in configuration order, filtered before pagination. No Worker lookup. |
+| POST `/desktop/{modelProvider}/v1/messages` | Personal Bearer key, the same admission, workload checks, input budgets, scheduling and JSON or SSE execution as Native. |
+| POST `/supply/definitions/desktop/{modelProvider}` | Administrators replace a maker's mappings using the current directory revision. See [activation and rollback](deployment/README.md#desktop-mappings). |
+
+**Non-Claude targets are experimental.** Explain the real model, channel,
+data conditions and cost before use. A picker label implies no particular
+tools, reasoning, cache behavior or context window. After changing targets,
+start a new session. Old tool results and thinking signatures can be incompatible.
+The [Windows controlled check](acceptance/README.md#desktop-gateway) distinguishes
+client behavior from provider capabilities and direct TLS. A Desktop URL grants
+no special coding eligibility. Unknown mappings return 400, inaccessible models
+return 403 and inactive profiles return 404 for authenticated requests.
+
+#### Existing Native setup
 
 In [Claude Desktop's Gateway setup](https://claude.com/docs/third-party/claude-desktop/gateway)
 select Static API key, use the XA Mass Consumer key with Bearer authentication,
@@ -336,6 +372,7 @@ opens instances by default and accepts these shareable views:
 
 | Query | Scope and optional detail |
 | --- | --- |
+| `tab=desktop` | Administrator Desktop compatibility by maker, with changes confirmed before saving |
 | `tab=overview` | Published model coverage and observed Hosts |
 | `tab=models` | Union of catalog and sampled actual IDs, select `model` |
 | `tab=channels` | Host-local channels, select `host` and `channel` |
@@ -459,6 +496,7 @@ history and cursors. Every read requires `chat.use` and the chat Project.
 | --- | --- |
 | `scope=me` (default) or `global` | Current caller only, or administrator only. Provider identities separately require `runtime.view`. |
 | `view=recent` (default) or `users` | Newest completion first, or global user summaries in user ID order. Follow `nextCursor` as `cursor` with the same filters. Limit 1–100, default 50. |
+| `entrypoint` | Filter recent rows by `native`, `desktop` or `playground`. `desktopModelProvider` records the requested maker. The matched path identifies the entrypoint, independently of client software. |
 | `model` | Filter totals and rows by the resolved model. Aliases share totals. Model counts settle on finish. Active and peak always span all models. |
 | `messageId`, `outcome` | Exact filters on retained calls only. See the [public contract](../frontend/public/reference/openapi.json). |
 

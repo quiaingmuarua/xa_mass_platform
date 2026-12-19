@@ -235,6 +235,15 @@
           "defaultModel" : {
             "type" : "string"
           },
+          "desktopAliases" : {
+            "additionalProperties" : {
+              "items" : {
+                "type" : "string"
+              },
+              "type" : "array"
+            },
+            "type" : "object"
+          },
           "enabled" : {
             "type" : "boolean"
           },
@@ -798,6 +807,41 @@
         },
         "type" : "object"
       },
+      "DesktopChange" : {
+        "properties" : {
+          "confirmChange" : {
+            "type" : "boolean"
+          },
+          "enabled" : {
+            "type" : "boolean"
+          },
+          "models" : {
+            "additionalProperties" : {
+              "type" : "string"
+            },
+            "type" : "object"
+          },
+          "revision" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "DesktopMapping" : {
+        "properties" : {
+          "enabled" : {
+            "type" : "boolean"
+          },
+          "models" : {
+            "additionalProperties" : {
+              "type" : "string"
+            },
+            "type" : "object"
+          }
+        },
+        "type" : "object"
+      },
       "DimensionView" : {
         "properties" : {
           "multiValue" : {
@@ -897,6 +941,12 @@
           "apiProviders" : {
             "additionalProperties" : {
               "$ref" : "#/components/schemas/ApiProvider"
+            },
+            "type" : "object"
+          },
+          "desktopMappings" : {
+            "additionalProperties" : {
+              "$ref" : "#/components/schemas/DesktopMapping"
             },
             "type" : "object"
           },
@@ -1175,6 +1225,15 @@
           },
           "name" : {
             "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "KeyRevision" : {
+        "properties" : {
+          "revision" : {
+            "format" : "int64",
+            "type" : "integer"
           }
         },
         "type" : "object"
@@ -1660,9 +1719,15 @@
           "consumptionKeyName" : {
             "type" : "string"
           },
+          "desktopModelProvider" : {
+            "type" : "string"
+          },
           "durationMs" : {
             "format" : "double",
             "type" : "number"
+          },
+          "entrypoint" : {
+            "type" : "string"
           },
           "finishedAt" : {
             "format" : "int64",
@@ -4152,6 +4217,227 @@
         "tags" : [ "Tasks" ]
       }
     },
+    "/api/v1/llm/desktop/{modelProvider}/v1/messages" : {
+      "post" : {
+        "description" : "Requires an assigned personal Bearer key, enabled maker mapping, chat.use and the chat Project. Replies with JSON or the original Messages event stream.",
+        "operationId" : "desktop_1",
+        "parameters" : [ {
+          "description" : "Optional client conversation ID scoped to this caller and model. Does not grant access.",
+          "in" : "header",
+          "name" : "X-XA-Session-Id"
+        }, {
+          "in" : "path",
+          "name" : "modelProvider",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "type" : "object"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object"
+                }
+              },
+              "text/event-stream" : {
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            },
+            "description" : "Messages JSON or SSE",
+            "headers" : {
+              "X-XA-Preferred-Provider" : {
+                "description" : "Prior hostKey/providerId for runtime.view callers",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              },
+              "X-XA-Provider" : {
+                "description" : "Percent-encoded hostKey/providerId for runtime.view callers",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              },
+              "X-XA-Requested-Model" : {
+                "description" : "Admitted client alias, when used",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              },
+              "X-XA-Resolved-Model" : {
+                "description" : "Execution model for this alias",
+                "schema" : {
+                  "type" : "string"
+                },
+                "style" : "simple"
+              },
+              "X-XA-Selection" : {
+                "description" : "Selection only, before final receipt",
+                "schema" : {
+                  "enum" : [ "initial", "reused", "borrowed", "independent" ],
+                  "type" : "string"
+                },
+                "style" : "simple"
+              }
+            }
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          },
+          "413" : {
+            "description" : "Messages input exceeds maxRequestBytes before or after alias resolution, or upstream rejected size"
+          },
+          "429" : {
+            "description" : "Session or input budget exhausted, or upstream rate limit"
+          },
+          "default" : {
+            "description" : "Request or upstream error"
+          }
+        },
+        "security" : [ {
+          "accessKey" : [ ]
+        } ],
+        "summary" : "Execute Messages through an experimental Desktop name",
+        "tags" : [ "messages-controller" ]
+      }
+    },
+    "/api/v1/llm/desktop/{modelProvider}/v1/models" : {
+      "get" : {
+        "description" : "Personal Bearer key only. Desktop mapping order. No Worker availability check. Unknown release dates use the Unix epoch.",
+        "operationId" : "desktopModels",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "modelProvider",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "limit",
+          "required" : false,
+          "schema" : {
+            "default" : 20,
+            "format" : "int32",
+            "type" : "integer"
+          }
+        }, {
+          "in" : "query",
+          "name" : "after_id",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "in" : "query",
+          "name" : "before_id",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ModelPage"
+                }
+              }
+            },
+            "description" : "Authorized model list"
+          },
+          "400" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/DiscoveryError"
+                }
+              }
+            },
+            "description" : "Invalid pagination"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          },
+          "404" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ModelPage"
+                }
+              }
+            },
+            "description" : "Desktop mapping disabled"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ModelPage"
+                }
+              }
+            },
+            "description" : "Consumption or definition storage unavailable"
+          }
+        },
+        "security" : [ {
+          "accessKey" : [ ]
+        } ],
+        "summary" : "Discover authorized Desktop names for one model provider",
+        "tags" : [ "Tasks" ]
+      }
+    },
     "/api/v1/llm/keys" : {
       "get" : {
         "description" : "chat.use and chat Project over HTTPS.",
@@ -4427,6 +4713,100 @@
           "accessKey" : [ ]
         } ],
         "summary" : "Change name and assignments without rotating the token",
+        "tags" : [ "Tasks" ]
+      }
+    },
+    "/api/v1/llm/keys/{keyId}/revoke" : {
+      "post" : {
+        "description" : "Requires platform login over HTTPS. Already authorized deliveries may complete.",
+        "operationId" : "revoke",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "keyId",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/KeyRevision"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "204" : {
+            "description" : "Credential removed from the active snapshot"
+          },
+          "400" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SupplyError"
+                }
+              }
+            },
+            "description" : "Invalid request"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          },
+          "404" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SupplyError"
+                }
+              }
+            },
+            "description" : "Feature disabled or unknown resource"
+          },
+          "409" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SupplyError"
+                }
+              }
+            },
+            "description" : "Revision or identity conflict"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SupplyError"
+                }
+              }
+            },
+            "description" : "Protected storage unavailable"
+          }
+        },
+        "security" : [ {
+          "accessKey" : [ ]
+        } ],
+        "summary" : "Permanently revoke your own personal key",
         "tags" : [ "Tasks" ]
       }
     },
@@ -5492,6 +5872,107 @@
         "tags" : [ "Tasks" ]
       }
     },
+    "/api/v1/llm/supply/definitions/desktop/{modelProvider}" : {
+      "post" : {
+        "description" : "Independent XA LLM definitions. Requires platform admin, chat.use, chat Project and runtime.view over HTTPS.",
+        "operationId" : "desktop",
+        "parameters" : [ {
+          "in" : "path",
+          "name" : "modelProvider",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/DesktopChange"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Directory"
+                }
+              }
+            },
+            "description" : "Updated global definitions"
+          },
+          "400" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Directory"
+                }
+              }
+            },
+            "description" : "Invalid supply input"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          },
+          "404" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Directory"
+                }
+              }
+            },
+            "description" : "Online management disabled or instance missing"
+          },
+          "409" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Directory"
+                }
+              }
+            },
+            "description" : "Revision, identity or activity conflict"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Directory"
+                }
+              }
+            },
+            "description" : "Storage or installation unavailable"
+          }
+        },
+        "security" : [ {
+          "accessKey" : [ ]
+        } ],
+        "summary" : "Replace the ordered Desktop mappings for one model provider",
+        "tags" : [ "Tasks" ]
+      }
+    },
     "/api/v1/llm/supply/definitions/model-providers" : {
       "post" : {
         "description" : "Independent XA LLM definitions. Requires platform admin, chat.use, chat Project and runtime.view over HTTPS.",
@@ -6248,6 +6729,13 @@
           "description" : "Requested global channel ID",
           "in" : "query",
           "name" : "apiProvider"
+        }, {
+          "in" : "query",
+          "name" : "entrypoint",
+          "schema" : {
+            "enum" : [ "native", "desktop", "playground" ],
+            "type" : "string"
+          }
         }, {
           "description" : "Next page of this query on this Runtime",
           "in" : "query",

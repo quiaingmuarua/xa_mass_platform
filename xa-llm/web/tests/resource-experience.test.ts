@@ -358,3 +358,70 @@ describe("personal consumption", () => {
     expect(demo.consumer("alice", "/keys")).toEqual([]);
   });
 });
+
+describe("Desktop gateway and personal key lifecycle", () => {
+  it("keeps the maker action scoped and only round-trips an opaque reference in the guide", () => {
+    const keyId = crypto.randomUUID();
+    expect(
+      destination(
+        "/llm/guide?client=desktop&keyId=" +
+          keyId +
+          "&token=xllm_ignore&model=deepseek-flash"
+      )
+    ).toEqual({
+      path: "/llm/guide",
+      query: { keyId, client: "desktop", model: "deepseek-flash" }
+    });
+    expect(destination("/llm/guide?client=unknown&keyId=xllm_never")).toEqual({
+      path: "/llm/guide",
+      query: {}
+    });
+    expect(destination("/llm/providers?tab=desktop&keyId=hidden")).toEqual(
+      resourceLink("desktop")
+    );
+  });
+  it("changes only the requested maker and keeps Native aliases distinct", () => {
+    const demo = createDemo();
+    const d = demo.data.value.directory;
+    const change = {
+      ...d,
+      revision: d.revision + 1,
+      desktopMappings: {
+        ...d.desktopMappings,
+        Qwen: { enabled: true, models: { "claude-sonnet-5": "qwen3-1.7b" } }
+      }
+    };
+    demo.desktop(change);
+    const catalog = catalogOf(demo.data.value, false);
+    expect(catalog.desktopAliases["qwen3-1.7b"]).toEqual(["claude-sonnet-5"]);
+    expect(catalog.desktopAliases["deepseek-flash"]).toEqual(["claude-sonnet-5"]);
+    expect(catalog.aliases["qwen3-1.7b"]).toBeUndefined();
+    expect(() =>
+      demo.desktop({
+        ...change,
+        revision: change.revision + 1,
+        desktopMappings: { DeepSeek: { enabled: true, models: { bad: "qwen3-1.7b" } } }
+      })
+    ).toThrow();
+    expect(() => demo.desktop(change)).toThrow();
+  });
+  it("checks owner and revision on permanent removal and leaves the other key active", () => {
+    const demo = createDemo(),
+      form = { name: "First", assignments: { DeepSeek: "direct" } };
+    const first = issued.parse(demo.consumer("alice", "/keys", form)).key;
+    const other = issued.parse(
+      demo.consumer("alice", "/keys", { ...form, name: "Second" })
+    ).key;
+    const revoke = "/keys/" + first.keyId + "/revoke";
+    expect(() => demo.consumer("bobby", revoke, { revision: 1 })).toThrow();
+    expect(() => demo.consumer("alice", revoke, { revision: 2 })).toThrow();
+    demo.consumer("alice", revoke, { revision: 1 });
+    expect(demo.consumer("alice", "/keys")).toEqual([other]);
+    expect(() =>
+      demo.consumer("alice", revoke.replace("revoke", "configure"), {
+        ...form,
+        revision: 1
+      })
+    ).toThrow();
+  });
+});

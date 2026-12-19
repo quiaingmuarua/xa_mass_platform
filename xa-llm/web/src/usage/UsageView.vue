@@ -40,6 +40,7 @@ const scope = ref("me"),
   model = ref(""),
   view = ref("recent"),
   outcome = ref(""),
+  entrypoint = ref(""),
   search = ref(""),
   personal = ref(""),
   provider = ref(""),
@@ -51,7 +52,7 @@ watch(
   () => {
     scope.value = "me";
     view.value = "recent";
-    outcome.value = "";
+    outcome.value = entrypoint.value = "";
     personal.value = provider.value = keyFilter.value = providerFilter.value = "";
     search.value = messageId.value = target.value;
     model.value =
@@ -86,6 +87,7 @@ async function read(stack: string[] = []) {
   const query = new URLSearchParams({ scope: scope.value, view: view.value });
   if (model.value) query.set("model", model.value);
   if (view.value === "recent") {
+    if (entrypoint.value) query.set("entrypoint", entrypoint.value);
     if (personal.value) query.set("consumptionKeyId", personal.value);
     if (provider.value) query.set("apiProvider", provider.value);
     if (outcome.value) query.set("outcome", outcome.value);
@@ -131,7 +133,7 @@ function switchScope(value: string) {
   scope.value = value;
   view.value = "recent";
   personal.value = provider.value = keyFilter.value = providerFilter.value = "";
-  model.value = search.value = messageId.value = outcome.value = "";
+  model.value = search.value = messageId.value = outcome.value = entrypoint.value = "";
 }
 function submit() {
   if (
@@ -145,7 +147,7 @@ function submit() {
   messageId.value = search.value.trim();
 }
 watch(
-  [scope, model, view, outcome, messageId, personal, provider],
+  [scope, model, view, outcome, messageId, personal, provider, entrypoint],
   () => {
     snapshot.value = undefined;
     void read();
@@ -304,6 +306,12 @@ onBeforeUnmount(() => active?.abort());
                 maxlength="64"
               />
             </template>
+            <select v-model="entrypoint" aria-label="筛选接入入口">
+              <option value="">全部入口</option>
+              <option value="native">Native</option>
+              <option value="desktop">Desktop 兼容</option>
+              <option value="playground">Playground</option>
+            </select>
             <select v-model="outcome" aria-label="筛选结果">
               <option value="">全部结果</option>
               <option v-for="(v, k) in results" :key="k" :value="k">{{ v }}</option>

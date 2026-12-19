@@ -26,6 +26,7 @@ interface Conversation {
   id: number;
   sessionId: string;
   keyId?: string;
+  keyRevoked?: boolean;
   model: string;
   draft: string;
   turns: Turn[];
@@ -120,6 +121,7 @@ export function createChatSession(source?: ChatSource) {
       availability.value !== "enabled" ||
       !catalog.value?.playgroundModels.includes(c.model) ||
       (catalog.value.consumptionEnabled && !c.keyId) ||
+      c.keyRevoked ||
       !c.draft.trim() ||
       utf8Bytes(c.draft) > INPUT_LIMIT ||
       c.turns.at(-1)?.status === "streaming"

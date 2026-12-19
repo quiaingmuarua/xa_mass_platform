@@ -122,6 +122,35 @@ snapshot without reconciling withdrawn grants. Disable the feature only with
 an explicit return to the original model-only policy and compatible pool
 configuration. Other applications continue independently.
 
+## Desktop mappings
+
+Use a matched Gateway, ingress and workspace version. Back up the definitions
+directory before the first edit. A v1 document starts with no mappings. Saving
+the first one upgrades it to v2. Even clearing the last mapping keeps v2.
+Older Runtimes reject v2. For rollback stop the Runtime and restore matching
+definition files. Check changed authorizations and revoked keys before
+restoring any old consumption snapshot.
+
+1. Enable [personal consumption](#personal-consumption) for public access to
+   the maker paths. Open **全局定义 → Desktop 兼容** as a platform administrator
+   with `chat.use`, chat Project and `runtime.view`. Use the same protected HTTPS
+   management entrance as for [global definitions](#global-definitions).
+2. Select a maker. Enter up to 100 exact names and choose registered actual
+   model IDs from that maker. Several names may refer to one model. The same
+   name can mean something else under a different maker. Publication, workload,
+   grants, channel support and inventory remain independent.
+3. Save with the current directory `revision`, `enabled` and the complete
+   ordered `models` object for this maker. For example, under `deepseek` the
+   object could be `{"claude-sonnet-5":"deepseek-flash"}`. Set `confirmChange`
+   only after reviewing old and new targets for a change, removal or shutdown.
+   Conflict responses require a reload. No wildcard, alias chain or implicit
+   fallback is accepted. Disable with mappings retained to pause. Disable and
+   submit an empty map to remove. Referenced models cannot change maker.
+4. Give users the [client setup](../README.md#desktop-gateway-and-discovery).
+   Review experimental non-Claude targets and notify users before a change.
+   Existing authorized calls retain their resolved model. New turns resolve
+   again. Start a new conversation after reassignment.
+
 ## Global definitions
 
 For a single Runtime, enable a separate, private, persistent directory.

@@ -491,6 +491,15 @@ qualified delivery. Administrators can grant channels and approve remote binding
 under **全局定义**. Try `/llm/keys?preview=admin` in the local preview. Synthetic
 accounts begin with demo channels so existing unscoped simulations remain available.
 
+Open **接入指南** from a model or key. In personal mode `/llm/guide` accepts
+an owned `keyId`, a visible `model` and `client=desktop`, `claude`, `sdk`,
+`pi` or `http`. Examples read `XA_LLM_API_KEY` from the client environment.
+The catalog exposes enabled Desktop names by authorized model via
+`desktopAliases`. Use **全局定义 → Desktop 兼容** for administrator changes.
+The [Desktop mapping contract](../xa-llm/deployment/README.md#desktop-mappings)
+explains activation and rollback. Revoking a key clears its selection in
+open conversations. Choose another explicitly. Usage preserves past details.
+
 Select **Playground** or follow `/chat` to `/llm/playground`. Requests use the platform
 identity and native Messages. Select a model in the header. The visible diagnostics
 include the request and Worker IDs when present, client timing, token counts and

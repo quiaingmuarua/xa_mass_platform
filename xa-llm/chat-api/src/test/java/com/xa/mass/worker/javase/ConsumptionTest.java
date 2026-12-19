@@ -122,4 +122,107 @@ class ConsumptionTest {
             assertThat(select.accepts(c.qualify(true,null,facts))).isFalse();
         }
     }
+    @Test void exactDesktopMethodsAndNoCredentialEscapes() {
+        try (var definitions = definitions(); var c = open(definitions)) {
+            String root = "/api/v1/llm/desktop/";
+            assertThat(c.admits("POST", root+"maker-1/v1/messages")).isTrue();
+            assertThat(c.admits("GET", root+"Maker_B/v1/models")).isTrue();
+            for (var id : List.of("", "x/y", "..", "x%2fy", "%41", "x;y", "x.y", "x".repeat(65))) {
+                assertThat(c.admits("POST", root+id+"/v1/messages")).isFalse();
+                assertThat(c.admits("GET", root+id+"/v1/models")).isFalse();
+            }
+            assertThat(c.admits("POST", root+"one/v1/models")).isFalse();
+            assertThat(c.admits("GET", root+"one/v1/messages")).isFalse();
+            assertThat(c.admits("GET", root+"one/v1/models/")).isFalse();
+            assertThat(c.admits("POST", "/api/v1/llm/keys/ref/revoke")).isFalse();
+        }
+    }
+
+    @Test void revocationFencesPendingPrivateDeliveryAndSurvivesRestart() {
+        String lost, retained;
+        try (var definitions = definitions(); var c = open(definitions)) {
+            configure(definitions);
+            c.grant("alice", Map.of("revision",0L,"channels",List.of("direct")));
+            var input = Map.<String,Object>of("name","Editor","assignments",Map.of("one","direct"));
+            var first = c.issue("alice",null,input);
+            var second = c.issue("alice",null,input);
+            String id = first.key().keyId();
+            lost = first.token();
+            retained = second.token();
+            var selection = c.new Selection("alice", c.scope("alice",id), "flash");
+            var route = c.qualify(true,null,Map.of("llm.definitionId","direct",
+                    "llm.definitionRevision","1","chat.models","[\"flash\"]"));
+            assertThat(selection.accepts(route)).isTrue();
+            assertThatThrownBy(() -> c.revoke("bobby",id,Map.of("revision",1L))).hasMessageContaining("key_required");
+            assertThatThrownBy(() -> c.revoke("alice",id,Map.of("revision",2L))).hasMessageContaining("revision_conflict");
+            assertThat(c.resolve(first.token())).isNotNull();
+            c.revoke("alice",id,Map.of("revision",1L));
+            assertThat(selection.accepts(route)).isFalse();
+            assertThatThrownBy(selection::requireActive).hasMessageContaining("channel_denied");
+            assertThat(c.resolve(lost)).isNull();
+            assertThat(c.keys("alice")).containsExactly(second.key());
+            assertThatThrownBy(() -> c.issue("alice",id,Map.of("revision",1L,"name","revive",
+                    "assignments",Map.of("one","direct")))).hasMessageContaining("key_required");
+        }
+        try (var definitions = definitions(); var c = open(definitions)) {
+            c.grant("alice",Map.of("revision",1L,"channels",List.of()));
+            c.grant("alice",Map.of("revision",2L,"channels",List.of("direct")));
+            assertThat(c.resolve(lost)).isNull();
+            assertThat(c.resolve(retained)).isNotNull();
+        }
+    }
+
+    @Test void v1MigrationIsExplicitAndDesktopMappingOrderOwnershipAndConfirmationSurviveRestart() {
+        try (var defs = definitions()) {
+            configure(defs);
+            assertThat(defs.read().schemaVersion()).isEqualTo(1);
+            var models = new java.util.LinkedHashMap<String,String>();
+            models.put("z","flash");
+            models.put("a","pro");
+            models.put("also-flash","flash");
+            var before = defs.read().revision();
+            var next = defs.desktop("one",Map.of("revision",before,"enabled",true,"models",models));
+            assertThat(next.schemaVersion()).isEqualTo(2);
+            assertThatThrownBy(() -> defs.desktop("one",Map.of("revision",before,"enabled",false,
+                    "models",models,"confirmChange",true))).hasMessageContaining("revision_conflict");
+            for (var target : List.of("code","alias","missing")) {
+                assertThatThrownBy(() -> defs.desktop("one",Map.of("revision",next.revision(),"enabled",true,
+                        "models",Map.of("a",target),"confirmChange",true))).isInstanceOf(IllegalArgumentException.class);
+            }
+            assertThatThrownBy(() -> defs.desktop("one",Map.of("revision",next.revision(),"enabled",false,
+                    "models",models))).hasMessageContaining("confirm_desktop_change");
+            assertThatThrownBy(() -> defs.desktop("one",Map.of("revision",next.revision(),"enabled",true,
+                    "models",Map.of("z","pro")))).hasMessageContaining("confirm_desktop_change");
+            assertThatThrownBy(() -> defs.change(SupplyDefinitions.Kind.MODEL,Map.of("revision",next.revision(),
+                    "operation","update","id","flash","modelProvider","two"))).isInstanceOf(IllegalArgumentException.class);
+            assertThat(defs.read()).isEqualTo(next);
+            defs.desktop("two",Map.of("revision",next.revision(),"enabled",true,"models",Map.of("z","code")));
+        }
+        try (var defs = definitions(); var c = open(defs)) {
+            var after = defs.read();
+            assertThat(after.schemaVersion()).isEqualTo(2);
+            assertThat(after.desktopMappings().get("one").models().keySet()).containsExactly("z","a","also-flash");
+            assertThat(after.desktopMappings().get("two").models().get("z")).isEqualTo("code");
+            var disabled = defs.desktop("one",Map.of("revision",after.revision(),"enabled",false,
+                    "confirmChange",true,"models",Map.of("z","pro")));
+            assertThat(disabled.desktopMappings().get("one").enabled()).isFalse();
+            assertThat(defs.desktop("one",Map.of("revision",disabled.revision(),"enabled",false,
+                    "confirmChange",true,"models",Map.of())).desktopMappings()).containsOnlyKeys("two");
+            assertThat(c.channels("alice")).isEmpty();
+        }
+    }
+
+    @Test void onlyActiveKeysOccupyThePerOwnerLimit() {
+        try (var definitions = definitions(); var c = open(definitions)) {
+            configure(definitions);
+            c.grant("alice", Map.of("revision",0L,"channels",List.of("direct")));
+            var form = Map.<String,Object>of("name","Test","assignments",Map.of("one","direct"));
+            var first = c.issue("alice",null,form);
+            for (int n=1; n<32; n++) c.issue("alice",null,form);
+            assertThatThrownBy(() -> c.issue("alice",null,form)).hasMessageContaining("key_limit");
+            c.revoke("alice",first.key().keyId(),Map.of("revision",1L));
+            assertThat(c.issue("alice",null,form).key().keyId()).isNotEqualTo(first.key().keyId());
+            assertThat(c.keys("alice")).hasSize(32);
+        }
+    }
 }

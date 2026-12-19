@@ -120,6 +120,8 @@ final class MessageObservation {
             firstText = System.nanoTime() - start;
     }
 
+    String entrypoint;
+    String desktopModelProvider;
     com.xa.mass.worker.javase.Consumption.Selection assignment;
 
     void finish(int status) {
@@ -135,7 +137,7 @@ final class MessageObservation {
                     assignment == null ? null : assignment.key.keyId(), assignment == null ? null : assignment.key.name(),
                     assignment == null ? null : assignment.maker, assignment == null ? null : assignment.channel,
                     assignment == null ? null : assignment.actualChannel(),
-                    assignment == null ? null : assignment.appliedRevision()));
+                    assignment == null ? null : assignment.appliedRevision(), entrypoint, desktopModelProvider));
         } catch (RuntimeException ignored) {
             warn();
         }

@@ -50,6 +50,7 @@ function selectKey(event: Event) {
   const keyId = (event.target as HTMLSelectElement).value;
   if (current.value.turns.length) chat.create();
   current.value.keyId = keyId || undefined;
+  current.value.keyRevoked = false;
   if (!options.value.includes(current.value.model))
     current.value.model = options.value[0] ?? "";
 }
@@ -189,7 +190,8 @@ const selectionLabels: Record<string, string> = {
       <p class="chat-retention">会话仅保留在本标签页，刷新后清空。</p>
     </component>
     <div class="chat-detail">
-      <div v-if="requiresKey || keys.length" class="personal-row">
+      <div v-if="requiresKey || keys.length || current.keyRevoked" class="personal-row">
+        <span v-if="current.keyRevoked">原 Key 已撤销，请选择新 Key 开始新会话。</span>
         <label
           >个人 Key
           <select :disabled="busy" :value="current.keyId || ''" @change="selectKey">
@@ -397,6 +399,7 @@ const selectionLabels: Record<string, string> = {
             type="submit"
             class="chat-send"
             :disabled="
+              current.keyRevoked ||
               (requiresKey && !routed) ||
               !current.model ||
               !current.draft.trim() ||

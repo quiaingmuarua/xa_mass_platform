@@ -76,6 +76,20 @@ const reasons: Record<string, string> = {
         ><span v-if="call.reason">{{ reasons[call.reason] ?? call.reason }}</span
         ><span>HTTP {{ call.gatewayStatus }}</span>
       </header>
+      <dl v-if="call.entrypoint">
+        <dt>接入入口</dt>
+        <dd>
+          {{
+            { native: "Native", desktop: "Desktop 兼容", playground: "Playground" }[
+              call.entrypoint
+            ]
+          }}
+        </dd>
+        <template v-if="call.desktopModelProvider"
+          ><dt>入口模型厂商</dt>
+          <dd>{{ call.desktopModelProvider }}</dd></template
+        >
+      </dl>
       <template v-if="call.consumptionKeyId">
         <h3>消费路由</h3>
         <dl>

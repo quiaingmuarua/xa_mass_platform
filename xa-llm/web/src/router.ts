@@ -34,7 +34,10 @@ function fields(page: Page, query: LocationQuery) {
     if (tab !== "models") return values;
   } else if (!["guide", "models", "scheduling", "usage", "chat"].includes(page))
     return values;
-  if (page === "guide") take("client", /^claude$/);
+  if (page === "guide") {
+    take("client", /^(claude|desktop|sdk|http|pi)$/);
+    take("keyId", /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+  }
   if (page === "usage") take("messageId", /^[a-zA-Z0-9_.:-]{1,128}$/);
   if (!values.messageId) take("model", /^[a-zA-Z0-9_./-]{1,128}$/);
   return values;

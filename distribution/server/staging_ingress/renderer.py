@@ -66,6 +66,10 @@ ADMIN_OPERATIONS = (
     ("POST", "/api/v1/messages/tasks/{taskId}/recipients:import"),
     ("GET", "/api/v1/messages/tasks/{taskId}/results"),
     ("POST", "/api/v1/llm/v1/messages"),
+    ("POST", "/api/v1/llm/desktop/{modelProvider}/v1/messages"),
+    ("GET", "/api/v1/llm/desktop/{modelProvider}/v1/models"),
+    ("POST", "/api/v1/llm/keys/{keyId}/revoke"),
+    ("POST", "/api/v1/llm/supply/definitions/desktop/{modelProvider}"),
     ("POST", "/api/v1/llm/members"),
     ("GET", "/api/v1/llm/keys"), ("POST", "/api/v1/llm/keys"),
     ("POST", "/api/v1/llm/keys/{keyId}/configure"),
@@ -101,6 +105,7 @@ ADMIN_OPERATIONS = (
     ("POST", "/api/v1/batch-checks/tasks/{taskId}/results:export"),
 )
 
+_MAKER = "[a-zA-Z0-9_-]{1,64}"
 _SEGMENT = "[A-Za-z0-9_.:-]+"
 ADMIN_PAGE_PATTERNS = (
     r"^(GET|HEAD):/(?:index\.html)?$",
@@ -120,7 +125,8 @@ _PATH = re.compile(r"/[A-Za-z0-9_./-]+\Z")
 def operation_pattern(method: str, path: str) -> str:
     parts = re.split(r"(\{[^}]+\})", path)
     return "^" + method + ":" + "".join(
-        _SEGMENT if part.startswith("{") else re.escape(part) for part in parts
+        _MAKER if part == "{modelProvider}" else _SEGMENT if part.startswith("{") else re.escape(part)
+        for part in parts
     ) + "$"
 
 
@@ -406,11 +412,11 @@ http {{
         if ($unsafe_path) {{ return 400; }}
         if ($admin_route = 0) {{ return 404; }}
         if ($bad_admin_mutation) {{ return 403; }}
-        location = /api/v1/llm/v1/models {{
+        location ~ "^/api/v1/llm/(?:desktop/{_MAKER}/)?v1/models$" {{
             limit_req zone=admin_rate burst={config.admin_request_burst} nodelay;
             {_proxy(config.runtime_port, authorization="$messages_access_key")}
         }}
-        location = /api/v1/llm/v1/messages {{
+        location ~ "^/api/v1/llm/(?:desktop/{_MAKER}/)?v1/messages$" {{
             limit_req zone=admin_rate burst={config.admin_request_burst} nodelay;
             client_max_body_size 32m;
             error_page 413 = @messages_too_large;
@@ -426,6 +432,13 @@ http {{
             default_type application/json;
             add_header Cache-Control no-store always;
             return 413 '{{"type":"error","error":{{"type":"request_too_large","message":"Messages input exceeds 33554432 bytes at ingress."}}}}';
+        }}
+        location ^~ /api/v1/llm/keys {{
+            limit_req zone=admin_rate burst={config.admin_request_burst} nodelay;
+            client_max_body_size 128k;
+            client_body_buffer_size 128k;
+            proxy_request_buffering off;
+            {_proxy(config.runtime_port, authorization="$admin_access_key")}
         }}
         location ^~ /api/v1/llm/supply {{
             limit_req zone=admin_rate burst={config.admin_request_burst} nodelay;

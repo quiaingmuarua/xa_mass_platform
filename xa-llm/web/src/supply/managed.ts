@@ -111,6 +111,8 @@ export function declared(v: Management): Declaration {
   };
 }
 const errors: Record<string, string> = {
+  invalid_desktop_mapping: "请核对兼容名和已登记的同厂商实际模型。",
+  confirm_desktop_change: "请确认停用、删除或改指对已有客户端的影响。",
   model_provider_locked:
     "消费路由已锁定模型厂商。如需调整归属，请使用新的实际模型 ID。",
   channel_denied: "暂无所选渠道的使用资格，请检查最新授权与模型映射。",
@@ -202,6 +204,7 @@ export async function workspaceRequest(
   });
   if (signal.aborted) throw new SupplyFailure("expired");
   if (response.status === 401) expireLogin(caller.accessKey);
+  if (response.status === 204 && suffix.endsWith("/revoke")) return;
   if (response.status === 404 && !body && suffix.startsWith("/supply")) return;
   const json = await response.json();
   if (!response.ok) throw new SupplyFailure(json?.code);

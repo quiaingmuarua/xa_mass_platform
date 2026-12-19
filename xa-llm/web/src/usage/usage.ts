@@ -46,6 +46,8 @@ export interface Call {
   upstreamStatus?: number;
   upstreamModel?: string;
   upstreamRequestModel?: string;
+  entrypoint?: "native" | "desktop" | "playground";
+  desktopModelProvider?: string;
   consumptionKeyId?: string;
   consumptionKeyName?: string;
   modelProvider?: string;

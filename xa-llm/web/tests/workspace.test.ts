@@ -412,7 +412,7 @@ it("loads model configuration and the source sample without polling network or s
   await router.push("/llm?view=providers");
   await vi.waitFor(() => expect(host.textContent).toContain("6 个通道缺少"));
   expect(host.querySelectorAll("nav a")).toHaveLength(11);
-  for (const key of ["actual-models", "model-providers", "api-providers"])
+  for (const key of ["actual-models", "model-providers", "api-providers", "desktop"])
     expect(
       host.querySelector('nav a[href="/llm/providers?tab=' + key + '"]')
     ).toBeNull();
@@ -1015,8 +1015,8 @@ it("allows independent definitions without an online Host only to a platform adm
   const { host, router } = await mount("", true, source(), vi.fn(), catalog, "admin");
   await router.push("/llm/providers?tab=api-providers");
   await vi.waitFor(() => expect(host.textContent).toContain("新增 API 渠道"));
-  expect(host.querySelectorAll("nav a")).toHaveLength(14);
-  for (const key of ["actual-models", "model-providers", "api-providers"])
+  expect(host.querySelectorAll("nav a")).toHaveLength(15);
+  for (const key of ["actual-models", "model-providers", "api-providers", "desktop"])
     expect(
       host.querySelector('nav a[href="/llm/providers?tab=' + key + '"]')
     ).not.toBeNull();

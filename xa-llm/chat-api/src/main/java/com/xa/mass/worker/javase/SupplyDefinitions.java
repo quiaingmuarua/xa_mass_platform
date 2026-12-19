@@ -20,12 +20,21 @@ public final class SupplyDefinitions implements AutoCloseable {
         public ApiProvider { modelMapping = Map.copyOf(modelMapping); }
         @Override public String toString() { return "ApiProvider[redacted]"; }
     }
+    /** An ordered namespace per maker. Client labels never participate in supply qualification. */
+    public record DesktopMapping(boolean enabled, Map<String, String> models) {
+        public DesktopMapping {
+            models = Collections.unmodifiableMap(new LinkedHashMap<>(models));
+        }
+    }
+
     public record Directory(int schemaVersion, long revision, Map<String, Maker> modelProviders,
-                            Map<String, ActualModel> actualModels, Map<String, ApiProvider> apiProviders, boolean makersLocked) {
+                            Map<String, ActualModel> actualModels, Map<String, ApiProvider> apiProviders, boolean makersLocked,
+                            Map<String, DesktopMapping> desktopMappings) {
         public Directory {
             modelProviders = Map.copyOf(modelProviders);
             actualModels = Map.copyOf(actualModels);
             apiProviders = Map.copyOf(apiProviders);
+            desktopMappings = schemaVersion == 1 && desktopMappings == null ? Map.of() : Map.copyOf(desktopMappings);
         }
         public String provider(ChatResources.Model model) {
             var registered = actualModels.get(model.modelId());
@@ -37,7 +46,7 @@ public final class SupplyDefinitions implements AutoCloseable {
     private static final Gson JSON = new Gson();
     private final Set<String> aliases;
     private final ManagedSupplyStore store;
-    private volatile Directory saved = new Directory(1, 0, Map.of(), Map.of(), Map.of(), false);
+    private volatile Directory saved = new Directory(1, 0, Map.of(), Map.of(), Map.of(), false, Map.of());
     private volatile boolean healthy;
 
     public SupplyDefinitions(ChatResources resources, Path directory) {
@@ -68,7 +77,17 @@ public final class SupplyDefinitions implements AutoCloseable {
     }
 
     private static void validate(Directory directory) {
-        if (directory.schemaVersion != 1 || directory.revision < 0) throw invalid("document");
+        if ((directory.schemaVersion != 1 && directory.schemaVersion != 2) || directory.revision < 0
+                || directory.schemaVersion == 1 && !directory.desktopMappings.isEmpty()) throw invalid("document");
+        directory.desktopMappings.forEach((maker, mapping) -> {
+            if (!directory.modelProviders.containsKey(maker) || mapping.models.isEmpty() || mapping.models.size() > 100)
+                throw invalid("desktopMappings");
+            mapping.models.forEach((alias, id) -> {
+                var model = directory.actualModels.get(id);
+                if (!MessagesModelToken.validName(alias) || model == null || !maker.equals(model.modelProvider))
+                    throw invalid("desktopModel");
+            });
+        });
         directory.modelProviders.forEach((id, maker) -> {
             if (!ApiProviderConfig.validId(id)) throw invalid("modelProvider");
             label(maker.displayName);
@@ -120,7 +139,8 @@ public final class SupplyDefinitions implements AutoCloseable {
 
     synchronized void lockMakers() {
         var d = read();
-        if (!d.makersLocked) save(new Directory(1, d.revision + 1, d.modelProviders, d.actualModels, d.apiProviders, true));
+        if (!d.makersLocked) save(new Directory(d.schemaVersion, d.revision + 1, d.modelProviders,
+                d.actualModels, d.apiProviders, true, d.desktopMappings));
     }
 
     ApiProviderConfig fixed(String localId, Map<String, Object> input) {
@@ -181,7 +201,30 @@ public final class SupplyDefinitions implements AutoCloseable {
                 channels.put(id, new ApiProvider(label(input.get("displayName")), mode, endpoint, auth, mapping, revision));
             }
         }
-        return save(new Directory(1, current.revision + 1, makers, models, channels, current.makersLocked));
+        return save(new Directory(current.schemaVersion, current.revision + 1, makers, models, channels,
+                current.makersLocked, current.desktopMappings));
+    }
+
+    public synchronized Directory desktop(String maker, Map<String, Object> input) {
+        var current = read();
+        fields(input, "revision", "enabled", "models", "confirmChange");
+        if (!current.modelProviders.containsKey(maker) || !(input.get("revision") instanceof Long version)
+                || !(input.get("enabled") instanceof Boolean enabled)
+                || !(input.get("models") instanceof Map<?, ?> raw) || raw.size() > 100
+                || enabled && raw.isEmpty() || !(input.getOrDefault("confirmChange", false) instanceof Boolean))
+            throw invalid("desktopMappings");
+        if (version != current.revision) throw new Failure(409, "revision_conflict");
+        var models = new LinkedHashMap<String, String>();
+        raw.forEach((alias, id) -> models.put(text(alias), text(id)));
+        var previous = current.desktopMappings.get(maker);
+        if (previous != null && !Boolean.TRUE.equals(input.get("confirmChange"))
+                && (previous.enabled && !enabled || !models.entrySet().containsAll(previous.models.entrySet())))
+            throw new Failure(409, "confirm_desktop_change");
+        var all = new HashMap<>(current.desktopMappings);
+        if (models.isEmpty()) all.remove(maker);
+        else all.put(maker, new DesktopMapping(enabled, models));
+        return save(new Directory(2, current.revision + 1, current.modelProviders, current.actualModels,
+                current.apiProviders, current.makersLocked, all));
     }
 
     private Directory save(Directory next) {

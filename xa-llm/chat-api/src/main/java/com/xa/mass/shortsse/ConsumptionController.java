@@ -110,6 +110,21 @@ public final class ConsumptionController {
         return enabled().issue(caller.userId(), keyId, SupplyController.input(request)).key();
     }
 
+    public record KeyRevision(long revision) {}
+
+    @Capability("chat.use")
+    @PostMapping(value = "/keys/{keyId}/revoke", consumes = "application/json")
+    @Operation(summary = "Permanently revoke your own personal key", description = "Requires platform login over HTTPS. Already authorized deliveries may complete.",
+            requestBody = @RequestBody(required = true, content = @Content(mediaType = "application/json",
+                    schema = @Schema(implementation = KeyRevision.class))))
+    @ApiResponse(responseCode = "204", description = "Credential removed from the active snapshot")
+    public ResponseEntity<Void> revoke(@Parameter(hidden = true) TaskCaller caller,
+            @PathVariable String keyId, HttpServletRequest request, HttpServletResponse response) throws IOException {
+        SupplyController.consumer(caller, request, response);
+        enabled().revoke(caller.userId(), keyId, SupplyController.input(request));
+        return ResponseEntity.noContent().build();
+    }
+
     @Capability("runtime.view")
     @GetMapping("/consumption/grants/{userId}")
     @Operation(summary = "Read channel grants", description = "Platform admin with runtime.view, chat.use and chat Project over HTTPS.")
