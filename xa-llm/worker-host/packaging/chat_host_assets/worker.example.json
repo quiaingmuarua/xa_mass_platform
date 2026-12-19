@@ -8,7 +8,7 @@
       "endpoint": "https://provider.example.com/v1/messages",
       "authentication": "bearer",
       "apiKeyFile": "./credentials/upstream.key",
-      "models": ["google/models/gemini-flash-lite-latest", "google/models/gemini-flash-latest"],
+      "models": ["gemini-3.1-flash-lite", "claude-haiku-4.5"],
       "maxParallel": 2
     }
   }

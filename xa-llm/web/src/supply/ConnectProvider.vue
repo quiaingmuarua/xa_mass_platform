@@ -243,6 +243,7 @@ function details(tab: "instances" | "channels") {
     :key="action?.action ?? 'create'"
     :base="base"
     :view="view"
+    :directory="directory"
     :catalog="catalog"
     :edit="action ?? { action: 'create', channel }"
     :adding="

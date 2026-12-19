@@ -4,6 +4,7 @@ import { onBeforeRouteLeave, onBeforeRouteUpdate } from "vue-router";
 import { type resourceLink } from "../pages";
 import { ElDrawer, ElMessage } from "element-plus";
 import { demoKey } from "../preview/key";
+import type { Directory } from "./definitions";
 import MappingFields from "./MappingFields.vue";
 import InstanceFields from "./InstanceFields.vue";
 import { validId, validMapping } from "./summary";
@@ -29,6 +30,7 @@ const props = defineProps<{
   view: Management;
   edit: EditSupply;
   catalog: Model[];
+  directory?: Directory;
   base: string;
   adding?: {
     models?: string[];
@@ -83,6 +85,15 @@ const models = ref([
       ? [props.adding.model]
       : []))
 ]);
+const modelInfo = computed(() => new Map(props.catalog.map((m) => [m.modelId, m])));
+function modelLabel(id: string) {
+  const definition = props.directory?.actualModels[id];
+  const maker = definition?.modelProvider;
+  const name = maker
+    ? (props.directory?.modelProviders[maker]?.displayName ?? maker)
+    : modelInfo.value.get(id)?.modelProvider;
+  return [definition?.displayName, name ?? "厂商未指定"].filter(Boolean).join(" · ");
+}
 const allowed = props.catalog.filter(
   (m) => m.allowed && !m.codingOnly && old?.models.includes(m.modelId)
 );
@@ -449,10 +460,24 @@ async function submit(stop = false) {
         </template>
         <template v-if="action === 'enable' || editing">
           <div v-if="models.length" class="mapping">
-            <code v-for="m in models" :key="m"
-              >{{ m }} → {{ route?.modelMapping[m] }}</code
-            >
+            <div v-for="m in models" :key="m">
+              <code>{{ m }} → {{ route?.modelMapping[m] }}</code>
+              <small
+                >{{ modelLabel(m) }} ·
+                {{
+                  modelInfo.has(m)
+                    ? modelInfo.get(m)?.codingOnly
+                      ? "仅编码"
+                      : "通用 Messages"
+                    : "未上架"
+                }}</small
+              >
+            </div>
           </div>
+          <small
+            >同一实际模型的供给可能共同参与调度。若用途、用户范围或数据处理条件不同，请使用独立实际模型
+            ID。</small
+          >
           <label class="choice"
             ><input
               v-model="confirmed"
@@ -521,7 +546,8 @@ async function submit(stop = false) {
   border-radius: 10px;
   overflow-wrap: anywhere;
 }
-.mapping {
+.mapping,
+.mapping > div {
   display: grid;
   gap: 5px;
   overflow-wrap: anywhere;

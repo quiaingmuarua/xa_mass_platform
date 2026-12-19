@@ -85,6 +85,26 @@ file or network lookup for definitions. [Turn evidence](#turn-evidence) describe
 call. Neither a self-reported property nor an imported offline summary can
 establish a trusted channel restriction.
 
+### Actual model identity
+
+Use one stable ID for the catalog entry, Worker capability, model grant,
+session preference and Usage grouping. Register the maker explicitly. In
+**厂商与模型**, keep a namespace such as `organization/model` when it identifies
+the model itself. In **API 渠道**, filter registered models by maker and check
+the purpose next to each mapping. For example, Anthropic's
+`claude-haiku-4.5` might use `copilot/claude-haiku-4.5` on one channel and
+`vendor/haiku-45` on another. A client alias resolves on entry. The upstream
+response supplies its own name for that call.
+
+Only combine supply after confirming equivalent versions, permitted users,
+client workloads, data destinations and commercial terms. Platform credentials
+match by model. Personal keys additionally require a trusted global channel.
+Keep incompatible resources on distinct IDs in **both** modes, for example
+`flash` and `flash-coding` with `coding-only: true` on the latter. Restrict
+each instance to its own subset even if both use the same outbound name.
+Subscription labels, name prefixes and affinity confer no access. A change
+of ID requires a [coordinated deployment](deployment/README.md#model-id-cutover).
+
 ### Personal API keys
 
 In **个人 API Key → 创建 Key**, select makers first. Each maker with
@@ -622,7 +642,7 @@ Channel declaration. Use a fresh test scope for changes to that declaration.
 Use exact, case-sensitive IDs up to 128 characters. Each slash-separated segment
 contains letters from the ASCII alphabet, digits, underscores, dots or hyphens.
 Empty segments, `.` and `..` are invalid. The full ID (for example
-`google/models/gemini-flash-lite-latest`) goes into the query and private handoff.
+`organization/model-version`) goes into the query and private handoff.
 After binding, the Handler checks the instance's model set and uses its channel
 mapping to change only the top-level model string. An identical name sends the
 original text, preserving escapes. With a different name the new token can grow

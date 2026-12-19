@@ -715,8 +715,9 @@ sidecar. Verify the ZIP, unpack it and follow its root README. Check the
 configuration with `java -jar llm-worker.jar --config worker.json --check`.
 A gateway on the same machine can use `http://127.0.0.1:3425/v1/messages`
 with a separate Gateway key file and `awaitHealth: false`. Use the exact
-IDs from the gateway for both the Runtime model list and the chosen Worker
-subset. The model directory alone cannot confirm inference access.
+actual IDs in the Runtime model list and the chosen Worker subset. Map each
+one to the exact gateway spelling in `apiProviders.<channel>.modelMapping`.
+The model directory alone cannot confirm inference access.
 
 ### Exact client names
 
@@ -735,6 +736,83 @@ arrays to clear names. The following example assumes a single installed model.
 Check the dry run before activation. Existing grants, usage restrictions, Worker
 properties and the shared inference Channel stay unchanged. Use a Runtime with
 alias support. Older releases including 4.24.0 do not bind this field.
+
+### Model ID cutover
+
+This optional maintenance procedure covers **only** the following pair in an
+installed external Basic deployment using platform credentials. Use a new,
+verified Release with an operator supporting this input. No same-version
+rewrite, provider-key migration or live switch is available.
+
+| Host instance | Old ID and retained upstream request | New ID | Maker |
+| --- | --- | --- | --- |
+| `github-copilot` | `copilot/claude-haiku-4.5` | `claude-haiku-4.5` | Anthropic |
+| `google-free` | `google/models/gemini-3.1-flash-lite` | `gemini-3.1-flash-lite` | Google |
+
+1. Check the full installed catalog, exact versions, makers, destinations,
+   aliases, grants and purposes. Confirm both makers in global definitions,
+   including when the startup catalog omits the label. Check every Host
+   locally. A sample of 100 Workers cannot exclude another supply source.
+   Stop for an unknown maker, incompatible supply, existing target ID, or
+   global channel or Desktop mapping still referring to an old ID. Review
+   [eligibility](../README.md#actual-model-identity) independently of names.
+   Keep Haiku 5.5 and coding restrictions separate.
+2. Save private recovery copies of the Host files, Worker IDs and registration
+   coordinates, and record the original definition labels. In the Host's
+   private directory run the reviewed [operator helper](../../distribution/server/chat_reference.py)
+   locally, with an absolute path to the helper if needed.
+
+```sh
+java -jar llm-worker.jar --config worker.json --check --supply-summary
+python chat_reference.py migrate-model-ids --config worker.json --output worker.candidate.json
+java -jar llm-worker.jar --config worker.candidate.json --check --supply-summary
+```
+
+Use a verified Host JAR supporting mappings and summaries. The helper creates
+a new sibling file only. Secure the directory and check permissions. It opens
+no key files. Normalize inline `apiKeys` separately before copying a deployment.
+An affected inline instance gets its own unlinked channel with its instance
+ID. A collision stops conversion. Preserve omitted authentication on unlinked
+loopback HTTP without a key. Explicit `none` is reserved for a linked local
+channel. An existing unlinked channel keeps the original outbound values.
+Unknown mappings, linked target channels, unexpected instances and mixed
+old/new capabilities require manual review. Compare both files locally for
+identical endpoints, auth, file references, health options, all registration
+keys in order, capacity and unrelated entries. Keep the check results private.
+
+3. Pass exactly this file to the [upgrade operator](../../distribution/server/README.md)
+   with `--chat-external-host --llm-config renames.json --dry-run` alongside
+   the usual verified Release and Proof arguments. Check the installed hashes,
+   summary, new default and planned pair before proceeding. Keep alias changes
+   separate.
+
+```json
+{"modelRenames":[
+  {"from":"copilot/claude-haiku-4.5","to":"claude-haiku-4.5"},
+  {"from":"google/models/gemini-3.1-flash-lite","to":"gemini-3.1-flash-lite"}
+]}
+```
+
+4. Register both new actual IDs under the verified makers through the
+   workbench. Close external inference admission, drain requests and stop
+   the affected Host. Run the same upgrade without `--dry-run`. Preserve
+   the recovery point, Runtime scope, Group, Channel and inventory. Install
+   the checked Host candidate in place and restart. Leave Redis and Worker
+   registrations intact.
+5. Before reopening, compare Worker IDs, properties, discovery, model count,
+   grants, usage restrictions, route, credentials and capacity. Check JSON
+   and streaming receipts against the retained upstream names. Each old
+   client spelling must return HTTP 400 with zero origin calls. Update
+   client model settings, Pi lists, scripts and pinned defaults. Start fresh
+   sessions. There is no alias, history rewrite or affinity migration. Mark
+   each unused old definition's display name `已停用 · 请使用 <new ID>`
+   through the workbench. This label carries no access semantics.
+6. On any mismatch, unexpected call or failed execution, keep admission closed.
+   Stop the new Host, use the upgrade recovery point to roll back Runtime and
+   Gateway, restore the original Host file and restart. Restore old display
+   names with the normal definition editor. Verify the original catalog,
+   permissions, identities and receipts before reopening. Unpublished new
+   definitions may remain. Never edit protected definition storage directly.
 
 ### Optional Qwen reference installation
 

@@ -66,7 +66,7 @@ class PublicBaselineTest(unittest.TestCase):
                         sources={w: [name, p, n] for w, p, n, m in rows})
         a = machine("reference", [("1", "provider-a", 1, A), ("2", "provider-a", 2, A),
                                   ("3", "provider-b", 1, B)])
-        b = machine("llm-lab-magpie", [(digest(p), p, 1, m) for p, m in baseline.EXTERNAL.items()])
+        b = machine("llm-lab-magpie", [(digest(p), p, 1, m.actual) for p, m in baseline.EXTERNAL.items()])
         runtime = dict(version="v", commit="c", models=a["models"] | b["models"], sources=a["sources"] | b["sources"])
         return runtime, a, b
 
@@ -109,6 +109,18 @@ class PublicBaselineTest(unittest.TestCase):
             with self.subTest(faulty=faulty), self.assertRaises(ProofFailure):
                 baseline.verify_fleet(runtime, host, lab)
 
+    def test_external_response_is_not_proof_of_upstream_request(self):
+        _, _, lab = self.fleet()
+        with tempfile.TemporaryDirectory() as tmp, patch("public_baseline.snapshot", return_value={"lab": lab}), \
+                patch("public_baseline.sdk_measure") as send:
+            args = SimpleNamespace(output=Path(tmp), external=["github-copilot"])
+            send.return_value = dict(outcome="complete", workerId="github-copilot", responseModel="copilot/claude-haiku-4.5")
+            result = dict(pending=[])
+            baseline.external_turns(args, None, result)
+            self.assertFalse(result["pending"])
+            self.assertEqual(result["external"][0]["expectedActualModel"], "claude-haiku-4.5")
+            self.assertIsNone(result["external"][0]["upstreamRequestModel"])
+
     def test_external_turn_uses_one_exact_worker_and_reserves_attempt(self):
         _, _, lab = self.fleet()
         with tempfile.TemporaryDirectory() as tmp, patch("public_baseline.snapshot", return_value={"lab":lab}), \
@@ -119,6 +131,8 @@ class PublicBaselineTest(unittest.TestCase):
             result = dict(pending=[])
             baseline.external_turns(args, None, result)
             self.assertTrue(result["pending"])
+            self.assertEqual(send.call_args.args[1], "gemini-3.1-flash-lite")
+            self.assertIsNone(result["external"][0]["upstreamRequestModel"])
             self.assertEqual(send.call_args.args[3], {digest(provider)})
             self.assertEqual(send.call_args.kwargs["max_tokens"], 64)
             with self.assertRaises(FileExistsError):
