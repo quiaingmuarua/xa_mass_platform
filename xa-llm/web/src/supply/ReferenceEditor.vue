@@ -6,18 +6,13 @@ import { demoKey } from "../preview/key";
 import { resourceLink } from "../pages";
 import {
   compare,
+  applyReference,
   downloadJSON,
   fragment,
   type Directory,
   type Reference
 } from "./definitions";
-import {
-  states,
-  managementSchema,
-  supplyRequest,
-  SupplyFailure,
-  type Management
-} from "./managed";
+import { states, SupplyFailure, type Management } from "./managed";
 import { validId, origin, type Declaration } from "./summary";
 import { validEndpoint } from "./draft";
 const props = defineProps<{
@@ -128,35 +123,19 @@ async function confirm() {
   }
   saving.value = true;
   try {
-    const suffix = previous
-      ? "/channels/" + encodeURIComponent(local) + (adopt ? "/adopt" : "/link")
-      : "/channels/reference";
-    const body = {
-      revision: hostRevision,
-      definitionId: definition.value,
-      definitionRevision: def.definitionRevision,
-      ...(!previous
-        ? { id: local }
-        : adopt
-          ? {
-              currentDefinitionRevision: previous.definitionRevision,
-              modelsByProvider: updates.value
-            }
-          : {})
-    };
-    if (new TextEncoder().encode(JSON.stringify(body)).length > 131072)
-      throw new SupplyFailure("request_too_large");
-    const result = demo
-      ? demo.useDefinition(
-          props.source.hostKey,
-          local,
-          definition.value,
-          endpoint.value,
-          updates.value
-        )
-      : managementSchema.parse(
-          await supplyRequest(props.base, signal.signal, suffix, body)
-        );
+    const result = await applyReference(
+      props.base,
+      signal.signal,
+      demo,
+      props.source.hostKey,
+      hostRevision,
+      local,
+      definition.value,
+      def,
+      endpoint.value,
+      previous,
+      updates.value
+    );
     if (!signal.signal.aborted) {
       if (live.value) emit("saved", result, local, "channels");
       else {

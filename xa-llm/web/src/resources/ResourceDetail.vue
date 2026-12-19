@@ -32,6 +32,7 @@ const demo = inject(demoKey, null);
 defineEmits<{
   reference: [Reference];
   manage: [EditSupply];
+  supply: [string];
   edit: [Edit];
   configure: [string, string?];
   forget: [string];
@@ -115,6 +116,13 @@ const supported = computed(() => p.value?.models ?? group.value?.models);
         <h2>{{ selected.id }}</h2>
         <CopyValue label="资源链接" :value="link" />
       </div>
+      <button
+        v-if="tab === 'models' && managed?.available"
+        class="solid-action"
+        @click="$emit('supply', selected.id)"
+      >
+        添加供给
+      </button>
       <div v-if="directory && group" class="detail-actions">
         <template v-if="tab === 'channels' && group.declaration">
           <router-link
@@ -227,9 +235,9 @@ const supported = computed(() => p.value?.models ?? group.value?.models);
         <button
           v-if="tab === 'hosts'"
           class="llm-button"
-          @click="$emit('manage', { action: 'channel' })"
+          @click="$emit('manage', { action: 'create' })"
         >
-          新增 API 渠道
+          接入 Provider
         </button>
         <template v-if="tab === 'channels' && group.declaration"
           ><code>{{ local.apiProviders[group.id].endpoint }}</code
@@ -237,7 +245,7 @@ const supported = computed(() => p.value?.models ?? group.value?.models);
             class="solid-action"
             @click="$emit('manage', { action: 'create', channel: group.id })"
           >
-            接入 Provider
+            添加账号
           </button></template
         >
       </div>

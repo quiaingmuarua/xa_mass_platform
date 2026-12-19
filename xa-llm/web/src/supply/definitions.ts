@@ -1,7 +1,13 @@
 import { z } from "zod";
 import { validId, validModel, validMapping, type Declaration } from "./summary";
 import { validEndpoint, type ChannelDraft } from "./draft";
-import type { Management } from "./managed";
+import {
+  managementSchema,
+  supplyRequest,
+  SupplyFailure,
+  type Management
+} from "./managed";
+import type { Demo } from "../preview/data";
 import type { DefinitionTab } from "../pages";
 
 const id = z.string().refine(validId),
@@ -173,4 +179,67 @@ export function downloadJSON(file: string, json: string) {
   a.download = file;
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export function definitionWriter(base: string, signal: AbortSignal, demo: Demo | null) {
+  return async (
+    tab: DefinitionTab,
+    id: string,
+    data: Record<string, unknown>,
+    revision: number,
+    create: boolean
+  ) => {
+    const key =
+      tab === "model-providers"
+        ? "modelProviders"
+        : tab === "actual-models"
+          ? "actualModels"
+          : "apiProviders";
+    if (demo) return demo.define(key, id, data, revision);
+    return directorySchema.parse(
+      await supplyRequest(base, signal, "/definitions/" + paths[tab], {
+        operation: create ? "create" : "update",
+        id,
+        revision,
+        ...data
+      })
+    );
+  };
+}
+
+export async function applyReference(
+  base: string,
+  signal: AbortSignal,
+  demo: Demo | null,
+  host: string,
+  revision: number | undefined,
+  local: string,
+  definition: string,
+  def: Definition,
+  endpoint: string,
+  previous?: Declaration["apiProviders"][string],
+  updates: Record<string, string[]> = {}
+) {
+  const adopt = !!previous?.definitionId;
+  const suffix = previous
+    ? "/channels/" + encodeURIComponent(local) + (adopt ? "/adopt" : "/link")
+    : "/channels/reference";
+  const body = {
+    revision,
+    definitionId: definition,
+    definitionRevision: def.definitionRevision,
+    ...(!previous
+      ? { id: local }
+      : adopt
+        ? {
+            currentDefinitionRevision: previous.definitionRevision,
+            modelsByProvider: updates
+          }
+        : {})
+  };
+  if (new TextEncoder().encode(JSON.stringify(body)).length > 131072)
+    throw new SupplyFailure("request_too_large");
+  return demo
+    ? demo.useDefinition(host, local, definition, endpoint, updates)
+    : managementSchema.parse(await supplyRequest(base, signal, suffix, body));
 }

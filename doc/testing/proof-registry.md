@@ -340,6 +340,11 @@ physical effects. State and permission edge cases remain Android Host tests.
   [Resource experience](../../xa-llm/web/tests/resource-experience.test.ts) checks
   safe return links, channel isolation, bounded samples, publication independent
   of supply, preview-only edits and immutable personal call evidence.
+  [Provider onboarding](../../xa-llm/web/tests/provider-onboarding.test.ts)
+  checks preset targets, staged model identities, independent accounts,
+  explicit grants and the channel-wide key scope. The separate
+  [controlled browser check](../../xa-llm/acceptance/README.md#provider-onboarding-in-the-browser)
+  follows production setup through the Host, Playground, SDK and Usage.
   Verify both creation orders, mapping changes, withdrawal and restoration,
   personal Usage links and identity changes in the interactive preview. Use
   the controlled Runtime for actual reads, redaction and stream correlation.

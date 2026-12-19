@@ -4,7 +4,7 @@ import {
   type EditSupply,
   type Verification
 } from "../supply/managed";
-import type { PersonalKey } from "../consumption/keys";
+import type { PersonalKey, Choices } from "../consumption/keys";
 import type { Declaration } from "../supply/summary";
 import {
   type Directory,
@@ -288,17 +288,30 @@ export function createDemo() {
   let sequence = 6000;
   let epoch = 0;
   const records = shallowRef<Call[]>(history(data.value));
-  function reset() {
+  function reset(empty = false) {
     epoch++;
     version++;
     busy.clear();
     personal.clear();
     access.clear();
     approvals = [];
-    data.value = initial();
-    records.value = history(data.value);
+    const state = initial();
+    if (empty) {
+      state.channels = state.channels.filter((c) => c.host !== local);
+      state.instances = state.instances.filter((p) => p.host !== local);
+      state.models.push({
+        id: "flash-coding",
+        maker: "",
+        aliases: [],
+        coding: true,
+        listed: true
+      });
+    }
+    data.value = state;
+    records.value = empty ? [] : history(data.value);
     chat.controls.selectScenario("complete");
   }
+  const seededChannels = Object.keys(data.value.directory.apiProviders);
   const personal = new Map<string, PersonalKey[]>(),
     access = new Map<string, { revision: number; channels: string[] }>();
   let approvals: Record<string, unknown>[] = [];
@@ -328,9 +341,11 @@ export function createDemo() {
       : user;
     const allowed = access.get(target) ?? {
       revision: 0,
-      channels: Object.keys(dir.apiProviders)
+      channels: seededChannels
     };
     if (path.startsWith("/consumption/grants/")) {
+      if (body && body.revision !== allowed.revision)
+        throw new SupplyFailure("revision_conflict");
       if (body)
         access.set(target, {
           revision: allowed.revision + 1,
@@ -370,6 +385,13 @@ export function createDemo() {
       );
       return;
     }
+    const available = consumer(user, "/consumption") as Choices;
+    if (
+      !Object.entries(body.assignments as Record<string, string>).every(([maker, id]) =>
+        Object.values(available[id]?.models ?? {}).includes(maker)
+      )
+    )
+      throw new SupplyFailure("channel_denied");
     const key = {
       keyId: old?.keyId ?? crypto.randomUUID(),
       name: String(body.name),
@@ -396,7 +418,7 @@ export function createDemo() {
           keyId &&
           (!required ||
             !data.value.directory.apiProviders[required]?.modelMapping[model] ||
-            (access.has(userId) && !access.get(userId)?.channels.includes(required)))
+            !(access.get(userId)?.channels ?? seededChannels).includes(required))
         )
           throw new Error("该 Key 无法使用此模型");
         const actual = binding(data.value, model, 0, required);

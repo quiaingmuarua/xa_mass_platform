@@ -451,6 +451,14 @@ the draft. Reloading or signing out also clears imported declarations.
 Production supplies the effective built-in snapshot on the configuration
 read. The development editor separately changes synthetic resources.
 
+For a first-run walkthrough open **Provider 实例 → 高级操作 → 演示空 Host**
+as the preview administrator. Choose **接入 Provider → OpenCode Go**. Map
+`flash-coding` to a synthetic upstream name and select DeepSeek as the maker.
+Save an account with a simulated credential, enable it and review the
+separate personal grant. New channels start outside the preview users'
+seed grants. Open the personal key form and follow the Claude Code guide.
+Use the top reset button to return to the mixed Host fixture.
+
 For [online supply](../xa-llm/deployment/README.md#managed-supply) the same
 administrators have a separate managed panel. Review the fixed HTTPS target
 before saving a password-field key, checking an instance or enabling it.

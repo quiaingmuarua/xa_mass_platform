@@ -5,15 +5,9 @@ import { Plus, Search, ArrowRight } from "@element-plus/icons-vue";
 import { useRoute, useRouter } from "vue-router";
 import { definitionTabs, resourceLink, type DefinitionTab } from "../pages";
 import { demoKey } from "../preview/key";
-import { supplyRequest, SupplyFailure, type Management } from "./managed";
+import { SupplyFailure, type Management } from "./managed";
 import type { Inventory } from "../resources/inventory";
-import {
-  directorySchema,
-  paths,
-  sameMapping,
-  type Directory,
-  type Reference
-} from "./definitions";
+import { definitionWriter, sameMapping, type Directory } from "./definitions";
 import { validId, validMapping, validModel, origin } from "./summary";
 import { validEndpoint } from "./draft";
 import MappingFields from "./MappingFields.vue";
@@ -29,8 +23,8 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{
   changed: [Directory];
-  reference: [Reference];
-  configure: [];
+  connect: [string];
+  configure: [string];
 }>();
 const demo = inject(demoKey, null);
 const route = useRoute(),
@@ -226,25 +220,13 @@ async function save(extra?: "actual-models" | "model-providers", extraId?: strin
   saving.value = true;
   error.value = "";
   try {
-    const result = demo
-      ? demo.define(
-          extra === "actual-models"
-            ? "actualModels"
-            : extra === "model-providers"
-              ? "modelProviders"
-              : kind.value,
-          key,
-          data,
-          revision.value
-        )
-      : directorySchema.parse(
-          await supplyRequest(props.base, signal.signal, "/definitions/" + paths[tab], {
-            operation: creating.value || extra ? "create" : "update",
-            id: key,
-            revision: revision.value,
-            ...data
-          })
-        );
+    const result = await definitionWriter(props.base, signal.signal, demo)(
+      tab,
+      key,
+      data,
+      revision.value,
+      creating.value || !!extra
+    );
     if (signal.signal.aborted) return;
     revision.value = result.revision;
     emit("changed", result);
@@ -282,7 +264,9 @@ async function save(extra?: "actual-models" | "model-providers", extraId?: strin
               : "登记模型身份与厂商。上架、用途及用户授权由 Gateway 单独管理。"
         }}</span>
       </div>
-      <button class="solid-action" @click="open()"><Plus />新增 {{ label }}</button>
+      <button class="solid-action" @click="open()">
+        <Plus />{{ channels ? "新建全局 API 渠道" : "新增 " + label }}
+      </button>
     </div>
     <div class="def-tools">
       <label
@@ -550,11 +534,13 @@ async function save(extra?: "actual-models" | "model-providers", extraId?: strin
           <button
             v-if="managed?.available && current.addressMode === 'fixed'"
             class="solid-action"
-            @click="emit('reference', { host: managed.hostKey, definition: selected })"
+            @click="emit('connect', selected)"
           >
-            引用到 {{ managed.hostKey }}
+            接入此服务 · {{ managed.hostKey }}
           </button>
-          <button class="llm-button" @click="emit('configure')">生成 Host 文件</button>
+          <button class="llm-button" @click="emit('configure', selected)">
+            生成 Host 文件
+          </button>
         </template>
         <template v-else>
           <router-link

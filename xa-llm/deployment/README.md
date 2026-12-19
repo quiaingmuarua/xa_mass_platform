@@ -226,6 +226,34 @@ the old process. Install the checked file, restart, then re-import its
 summary. Revert to the saved complete file while stopped if needed.
 No remote propagation or per-request directory lookup occurs.
 
+## Provider setup presets
+
+The workspace suggests these fixed Messages destinations and authentication
+methods for new global definitions. Review them against the provider's
+current instructions before entering any credentials.
+
+| Service | Full target | Authentication |
+| --- | --- | --- |
+| [OpenCode Go](https://opencode.ai/docs/console/harnesses/claude-code/) | `https://opencode.ai/inference/go/anthropic/v1/messages` | Bearer |
+| [DeepSeek](https://api-docs.deepseek.com/guides/anthropic_api) | `https://api.deepseek.com/anthropic/v1/messages` | Bearer |
+| [Anthropic](https://platform.claude.com/docs/en/api/overview) | `https://api.anthropic.com/v1/messages` | x-api-key with a Developer API key |
+
+Presets supply initial form values. They do not fetch vendor catalogs, test
+keys, check balances, approve usage or update installed channels. Maintain
+the short list with the workspace tests. Use **自定义服务** for another target.
+Confirm the upstream name for each actual ID and check the resource's
+permitted users, data handling and use. Prefer an existing definition and
+Host reference when appropriate. A matching display name alone proves nothing.
+
+The Go preset accepts published coding-only IDs and unpublished supply.
+Use dedicated coding IDs, retain the original coding client's session and
+review [subscription conditions and balance settings](https://opencode.ai/docs/console/go/).
+Before publishing staged supply, enforce the intended use in Gateway settings.
+The preset does not add a Server policy. Skip the ordinary verification
+request for coding-only service. For local Magpie or Qwen use the existing
+Host-address definition and file deployment flow. Never move a local secret
+into a public channel just to simplify setup.
+
 ## Managed supply
 
 For a single Runtime with XA LLM enabled, choose either online management

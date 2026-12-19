@@ -23,6 +23,9 @@ import Instances from "./ModelResources.vue";
 import ResourceDetail from "./ResourceDetail.vue";
 import type { Edit } from "../preview/edit";
 import "./resources.css";
+import ConnectProvider from "../supply/ConnectProvider.vue";
+import type { Start } from "../supply/onboarding";
+import type { KeySeed } from "../consumption/keys";
 import SupplyEditor from "../supply/SupplyEditor.vue";
 import { online, declared, type Management, type EditSupply } from "../supply/managed";
 import { supplyKey, readSummary, capacity, origin } from "../supply/summary";
@@ -32,14 +35,19 @@ const Editor =
   import.meta.env.DEV && import.meta.env.MODE === "llm-preview"
     ? defineAsyncComponent(() => import("../preview/Editor.vue"))
     : undefined;
-const props = defineProps<{ data: Observation; manager: boolean; base: string }>();
+const props = defineProps<{
+  data: Observation;
+  manager: boolean;
+  base: string;
+  personal: boolean;
+}>();
 const demo = inject(demoKey, null);
 const route = useRoute(),
   router = useRouter();
 const edit = shallowRef<Edit>();
 const tab = computed(() => resourceTab(route.query.tab));
 const snapshots = inject(supplyKey, null);
-const emit = defineEmits<{ refresh: []; changed: [] }>();
+const emit = defineEmits<{ refresh: []; changed: []; issue: [KeySeed]; empty: [] }>();
 const directoryData = shallowRef<Directory>();
 const directory = computed(() =>
   snapshots ? (demo?.data.value.directory ?? directoryData.value) : undefined
@@ -86,7 +94,34 @@ function changed(value: Directory) {
   reading?.abort();
   readingDefinitions.value = false;
   directoryData.value = value;
+  if (!connecting.value) emit("changed");
+}
+const connecting = shallowRef<{
+  start: Start;
+  catalog: NonNullable<Observation["config"]>["models"];
+}>();
+function connect(seed: Start = {}) {
+  if (!props.data.config) return;
+  if (directory.value)
+    connecting.value = { start: seed, catalog: props.data.config.models };
+  else if (!props.personal)
+    manage.value = {
+      action:
+        seed.channel || Object.keys(managed.value?.apiProviders ?? {}).length
+          ? "create"
+          : "channel",
+      channel: seed.channel
+    };
+}
+function finish() {
+  connecting.value = undefined;
+  manage.value = undefined;
+  emit("refresh");
   emit("changed");
+}
+function updateHost(next: Management) {
+  request?.abort();
+  actual.value = next;
 }
 const manage = shallowRef<EditSupply>();
 const actual = shallowRef<Management>();
@@ -162,9 +197,11 @@ const existing = computed(() =>
 const configuring = computed(
   () => !!snapshots && route.query.action === "configure" && tab.value === "hosts"
 );
-const context = shallowRef<{ host?: string; channel?: string }>({});
-function start(host?: string, channel?: string) {
-  context.value = { host, channel };
+const context = shallowRef<{ host?: string; channel?: string; definition?: string }>(
+  {}
+);
+function start(host?: string, channel?: string, definition?: string) {
+  context.value = { host, channel, definition };
   void router.push({
     path: "/llm/providers",
     query: { tab: "hosts", action: "configure" }
@@ -265,6 +302,7 @@ watch(
   () => route.fullPath,
   () => {
     notice.value = "";
+    connecting.value = undefined;
     reference.value = undefined;
     manage.value = undefined;
     edit.value = undefined;
@@ -369,6 +407,27 @@ const issues = computed(() => {
 });
 </script>
 <template>
+  <ConnectProvider
+    v-if="connecting && directory && managed?.available"
+    :start="connecting.start"
+    :view="managed"
+    :directory="directory"
+    :base="base"
+    :personal="personal"
+    :catalog="connecting.catalog"
+    @issue="
+      emit('changed');
+      emit('issue', $event);
+    "
+    @file="
+      connecting = undefined;
+      start(undefined, undefined, $event);
+    "
+    @close="finish"
+    @updated="updateHost"
+    @changed="changed"
+    @refresh="finish"
+  />
   <ReferenceEditor
     v-if="reference && directory && inv.byHost.has(reference.host)"
     :target="reference"
@@ -389,7 +448,7 @@ const issues = computed(() => {
       @changed="changed"
     />
     <DefinitionPanel
-      v-else-if="tab !== 'desktop' && directory && !reference"
+      v-else-if="tab !== 'desktop' && directory && !reference && !connecting"
       :key="tab"
       :tab="tab"
       :base="base"
@@ -399,10 +458,13 @@ const issues = computed(() => {
       :legacy="legacy"
       :aliases="data.config?.models.flatMap((m) => m.aliases ?? []) ?? []"
       @changed="changed"
-      @reference="reference = $event"
-      @configure="start()"
+      @connect="connect({ definition: $event })"
+      @configure="start(undefined, undefined, $event)"
     />
-    <div v-else-if="!reference && !definitionFailure" class="llm-panel llm-empty">
+    <div
+      v-else-if="!reference && !connecting && !definitionFailure"
+      class="llm-panel llm-empty"
+    >
       {{
         !snapshots
           ? "无全局定义管理权限"
@@ -435,20 +497,55 @@ const issues = computed(() => {
           <h2>{{ managed.hostKey }}</h2>
         </div>
         <div v-if="managed.available" class="detail-actions">
-          <button
-            v-if="directory"
-            class="llm-button"
-            @click="reference = { host: managed.hostKey }"
+          <details
+            class="connect-actions"
+            @click="
+              ($event.target as HTMLElement).closest('button') &&
+              (($event.currentTarget as HTMLDetailsElement).open = false)
+            "
           >
-            引用全局渠道
-          </button>
-          <button class="llm-button" @click="manage = { action: 'channel' }">
-            <Plus />新增 API 渠道
-          </button>
+            <summary>高级操作</summary>
+            <div>
+              <button
+                v-if="directory"
+                class="llm-text"
+                @click="reference = { host: managed.hostKey }"
+              >
+                引用全局渠道
+              </button>
+              <button class="llm-text" @click="manage = { action: 'channel' }">
+                新建 Host 本地渠道
+              </button>
+              <small v-if="personal"
+                >仅本机渠道需要先关联全局定义才能用于个人 Key。</small
+              >
+              <template v-if="tab === 'instances'">
+                <button
+                  class="llm-text"
+                  :disabled="data.loading"
+                  @click="file?.click()"
+                >
+                  导入校验摘要
+                </button>
+                <button class="llm-text" @click="start()">生成供给配置</button>
+                <button v-if="manager" class="llm-text" @click="create">
+                  模拟新增实例
+                </button>
+              </template>
+              <button v-if="manager" class="llm-text" @click="emit('empty')">
+                演示空 Host
+              </button>
+            </div>
+          </details>
           <button
             class="solid-action"
-            :disabled="!Object.keys(managed.apiProviders).length"
-            @click="manage = { action: 'create' }"
+            :disabled="
+              !!connecting ||
+              !data.config ||
+              readingDefinitions ||
+              (personal && !directory)
+            "
+            @click="connect()"
           >
             <Plus />接入 Provider
           </button>
@@ -457,11 +554,17 @@ const issues = computed(() => {
       <p v-if="!managed.available" class="llm-warning">
         受管供给不可用。请检查目录权限与独占锁，停机后恢复匹配的主密钥和加密配置，再重新启动。不要覆盖原文件。
       </p>
-      <template v-else-if="tab === 'overview' || tab === 'hosts'">
+      <template v-else-if="tab === 'overview' || tab === 'hosts' || !totals.instances">
         <div v-if="!totals.instances" class="first-supply">
-          <b>接入第一份模型资源</b
-          ><span>01 创建渠道，填写公网 Messages 地址与模型映射。</span
-          ><span>02 接入实例，选择模型并分配共享并发预算。</span>
+          <b>接入你的第一个模型服务</b
+          ><span
+            >使用 API Key 添加模型资源 · OpenCode Go、DeepSeek、Anthropic 或自定义
+            Messages</span
+          >
+          <small
+            >✓ 受管 Host · {{ directory ? "✓ 全局渠道定义" : "未启用全局定义" }} ·
+            {{ personal ? "✓ 个人 API Key" : "平台登录模式" }}</small
+          >
         </div>
         <div v-else class="local-counts">
           <div
@@ -492,11 +595,13 @@ const issues = computed(() => {
       :base="base"
       :edit="manage"
       :catalog="data.config?.models ?? []"
+      @refresh="finish"
       @close="manage = undefined"
       @saved="saved"
     />
     <div
       v-if="snapshots && ['overview', 'hosts', 'instances', 'channels'].includes(tab)"
+      v-show="tab !== 'instances' || !managed?.available"
       class="detail-actions supply-tools"
     >
       <small v-if="!demo && !managed && data.config">{{
@@ -660,15 +765,20 @@ const issues = computed(() => {
         </div>
       </section>
       <template v-else>
-        <div v-if="manager && tab !== 'hosts'" class="preview-actions">
+        <div
+          v-if="manager && tab !== 'hosts' && tab !== 'instances'"
+          class="preview-actions"
+        >
           <span>演示修改仅保留在本页，刷新后重置。</span>
-          <button class="solid-action" @click="create"><Plus />{{ title }}</button>
+          <button class="solid-action" @click="create"><Plus />模拟{{ title }}</button>
         </div>
         <Instances
           v-if="tab === 'instances'"
           :data="data"
           :inventory="inv"
+          :directory="directory"
           :managed="managed"
+          @add="connect({ channel: $event })"
         />
         <section v-else class="llm-panel resource-list">
           <header class="llm-section">
@@ -791,7 +901,7 @@ const issues = computed(() => {
         · 各模型可能共享实例容量，请勿跨模型相加。样本不代表配置容量或上游健康
       </footer>
       <ResourceDetail
-        v-if="focus && !edit && !configuring && !manage && !reference"
+        v-if="focus && !connecting && !edit && !configuring && !manage && !reference"
         :key="route.fullPath"
         :directory="directory"
         :managed="managed"
@@ -802,7 +912,12 @@ const issues = computed(() => {
         :inventory="inv"
         :manager="manager"
         @reference="reference = $event"
-        @manage="manage = $event"
+        @manage="
+          $event.action === 'create'
+            ? connect({ channel: $event.channel })
+            : (manage = $event)
+        "
+        @supply="connect({ model: $event })"
         @configure="start"
         @forget="forget"
         @edit="edit = $event"
