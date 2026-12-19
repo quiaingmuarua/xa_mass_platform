@@ -461,6 +461,16 @@ does not register a Group, grant Project access or prepare a Task.
    accepts an exit report after cancellation. Lost exit evidence leaves recovery
    to the execution lease. Consumer exit never releases a Worker directly.
 
+Local DATA delivery and private receipt checks may wait for the same Server
+ingress lock as the consumer. [Worker output](../transport/worker-core/README.md#streaming-execution)
+and [route attempts](src/main/java/com/xa/mass/server/task/call/StreamRoutes.java)
+use separate reentrant locks so these waits can release a Java 21 virtual
+thread's carrier. Each attempt serializes start, success, cancellation and
+disconnect. Accepting a verified success and detaching its consumer happen
+together. Cancellation and disconnect detach once before sending the control
+or notifying the Session. Session cleanup calls the route after releasing
+the ingress lock.
+
 The binding wait starts at submission preparation. After binding, use the remaining
 Command lifetime capped by any overall limit measured from the same start.
 Neither limit changes Item TTL or the execution lease. A single 25 ms scan checks

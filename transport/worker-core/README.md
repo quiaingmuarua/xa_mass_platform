@@ -172,19 +172,27 @@ One output fragment is at most 32 KiB of UTF-8. A send that would take the
 socket queue above 256 KiB fails the execution. Delivery acceptance is local.
 The receiver independently checks the actual data and correlated TASK Result.
 
+Each execution serializes DATA, trace output and sealing with its own
+`ReentrantLock`. A local send may wait for Server ingress on a Java 21
+virtual thread. Holding a Java monitor across that wait would pin the
+carrier needed by the consumer. Cancellation uses the separate Worker
+slot monitor and never waits for the output lock.
+
 The original deadline includes 250 ms reserved for result submission. The
 platform timer revokes output even when the Handler is blocked. A matching
 cancel, deadline, failure or connection loss requests the registered abort
 action once on the injected executor. A late registration still observes
 cancellation. If shutdown rejects the submission during registration or
-terminal rejection, the Handler thread runs the abort outside both monitors.
+terminal rejection, the Handler thread runs the abort outside both locks.
 The Handler must arrange to exit
 on cancellation. Its slot remains occupied until it exits, even after reconnect
 or explicit restart. An admitted invocation reports failure only at exit,
 including when cancellation suppressed entry. Rejection before admission can
 fail immediately. After Handler exit, the last emit completes before the slot
-is detached and the digest and counters become immutable. Success and failure
-terminals are sent outside both the slot and execution monitors. A consumer can
+is detached and the digest and counters become immutable. The Handler then
+removes its deadline and sends the terminal outside both locks. A revoked
+Handler retains at most its original timer until expiry or exit. The timer
+checks execution identity and cannot revoke a successor. A consumer can
 cancel synchronously during DATA delivery. Only the original live binding can
 accept the terminal before the deadline. A failed terminal send ends the
 attempt without replay.
