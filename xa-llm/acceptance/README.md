@@ -383,6 +383,17 @@ Record actual five-second outcomes even when generation ends incomplete.
 Read each record against its own commit and topology. A later pass does not
 clear earlier pending cases or establish a new deployment of main.
 
+The [2026-12-19 v4.28.0 cutover](observations/2026-12-19-v4.28.0-staging/summary.json)
+upgraded Runtime, the workspace and ingress. Both v4.24 Basic Hosts retained
+their processes, configurations and 206 verified Worker identities. Existing
+platform credentials still serve discovery and Messages. Personal consumption
+and managed supply stayed off. All three SDK calls and the Playground call
+to self-hosted Qwen matched personal Usage and verified Runtime receipts.
+The [standing fleet canary](https://github.com/quiaingmuarua/xa_mass_platform/actions/runs/50473114133)
+verified 300 RPC results and 1,000 raw Batch Checks results. The
+[release proof](https://github.com/quiaingmuarua/xa_mass_platform/actions/runs/50467595340)
+passed all 18 jobs on attempt 2. The record preserves the earlier failures.
+
 The [2026-12-19 v4.27.0 cutover](observations/2026-12-19-v4.27.0-staging/summary.json)
 retained both 4.24 Host processes, 206 verified identities, membership and
 model access. Runtime now admits 4 MiB per request and 32 MiB in flight.
@@ -1018,7 +1029,7 @@ the [capacity experiment](capacity/README.md) for concurrent load.
   contract. knownSavingsCny prices observed reads against equivalent uncached input.
 - The isolated run checks capabilities, the two Worker identities, Redis witness
   and Runtime verified log records. Public runs compare response headers with
-  the [current deployment](observations/2026-12-19-v4.27.0-staging/summary.json)
+  the [current deployment](observations/2026-12-19-v4.28.0-staging/summary.json)
   and its [retained Worker identities](observations/2026-12-16-v4.24.0-staging/summary.json).
   Each Provider lists SHA-256 identities in one-based replica order, covering
   200 Flash channels and the three Qwen channels available to llmci. The public

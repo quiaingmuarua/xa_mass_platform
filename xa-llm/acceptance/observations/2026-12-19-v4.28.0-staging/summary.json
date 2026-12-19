@@ -1,0 +1,118 @@
+{
+  "date": "2026-12-19",
+  "timeZone": "Asia/Shanghai",
+  "status": "passed",
+  "scope": "Release Preview Runtime, workspace and ingress with two retained Basic Hosts",
+  "releaseId": 488958292,
+  "proof": {
+    "runId": 50467595340,
+    "attempt": 2,
+    "allJobs": 18,
+    "runtimeProducerAttempt": 1,
+    "producerAttempt": 2,
+    "previewAttempt": 1,
+    "chatConsumerAttempt": 2,
+    "previewSha256": "40ab961a9eb6403ef731c1c4b2073083a7dc4021ffbe8f6035d85e38292c0ee8",
+    "promotionRunId": 50472052568,
+    "verifiedAssets": 12
+  },
+  "runtime": {
+    "version": "4.28.0",
+    "commit": "8de80e9b576f2eeec01dac4cc885b6ffeebce25b",
+    "jarSha256": "1b4072a13235f59e80c3a58e4aba2a8818bcc149e5fbdfff89bb36c2708dd21f",
+    "archiveSha256": "fbfa6810dcc5ce89dddb7abe4dadbbe541da745f5b79ebed51c68663b5e2f4d6"
+  },
+  "workerHost": {
+    "version": "4.24.0",
+    "commit": "49d463cce5c2d86dbdc20f81bdd9aba5a260c561",
+    "jarSha256": "c6d18016eb5595bbe4512686af0da610d7509dfb4b0cc49b08c0be31ff17bee6",
+    "archiveSha256": "37505baf1bcbd9d30336d276588141f8c7559fad3b2f6908aa7ae24505d37d7f"
+  },
+  "workerBaseline": "2026-12-16-v4.24.0-staging/summary.json",
+  "staging": {
+    "activatedAt": "2026-12-19T09:52:31Z",
+    "acceptedAt": "2026-12-19T09:57:49Z",
+    "nginxConfSha256": "b8540373c7b0ac97a121d49ecac3086441ed06eddfe89e08fbcb7b4e06535e25",
+    "verifyReportSha256": "154a0109c4bc2867ead3ab29d187b82716facb0876300dd00b82b78c80af146c",
+    "canary": 50473114133,
+    "rpcItems": 300,
+    "batchRawResultsVerified": 1000,
+    "channels": 206,
+    "connected": 206,
+    "unchanged": [
+      "Both Host processes, binaries, configurations and Qwen image IDs",
+      "Worker identities, models and replicas",
+      "Runtime scope, LLM overlay, platform login, users, project grants and roles"
+    ],
+    "candidateCount": 256,
+    "memberCreationEnabled": true,
+    "usageEnabled": true,
+    "personalConsumptionEnabled": false,
+    "managedSupplyEnabled": false,
+    "maxRequestBytes": 4194304,
+    "maxInflightInputBytes": 33554432
+  },
+  "qwen": {
+    "anthropicSdk": "2.20.0",
+    "sdkAutomaticRetries": 0,
+    "submitted": 4,
+    "verified": 4,
+    "terminalWritten": 4,
+    "usageMatched": 4,
+    "distinctWorkers": 3,
+    "inputTokens": 45,
+    "outputTokens": 12,
+    "calls": [
+      {
+        "model": "qwen3-0.6b",
+        "client": "SDK JSON",
+        "selection": "independent",
+        "durationMs": 749.863,
+        "inputBytes": 307200
+      },
+      {
+        "model": "qwen3-1.7b",
+        "client": "SDK SSE 1",
+        "selection": "initial",
+        "durationMs": 708.001,
+        "inputBytes": 108
+      },
+      {
+        "model": "qwen3-1.7b",
+        "client": "SDK SSE 2",
+        "selection": "reused",
+        "durationMs": 563.121,
+        "inputBytes": 188
+      },
+      {
+        "model": "qwen3-0.6b",
+        "client": "Playground SSE",
+        "selection": "initial",
+        "durationMs": 394.123,
+        "inputBytes": 110
+      }
+    ],
+    "evidence": "Each distinct Message ID matched the model, Worker, completed personal Usage, verified receipt, terminal write and exactly one Runtime verification log entry. The JSON request included whitespace padding. The two SDK streams shared a session."
+  },
+  "browser": {
+    "client": "Chromium with Playwright",
+    "passed": [
+      "login",
+      "/llm/providers?tab=overview",
+      "/llm/providers?tab=instances",
+      "/llm/",
+      "/llm/guide",
+      "/llm/scheduling",
+      "/llm/configuration",
+      "/llm/playground",
+      "Playground Qwen and verified Usage"
+    ],
+    "limits": "The browser loaded public assets. Browser and SDK API calls used an SSH bridge to the public HTTPS gateway. Administrator credentials stayed on GCP. Responses were buffered before client consumption. No browser streaming latency claim."
+  },
+  "hourly": "Runtime baseline advances to 4.28.0. Retain the 203 authorized identities, credentials, budget and schedule. Evaluations between activation and the baseline merge can still identify 4.27.0.",
+  "notes": [
+    "Main push run 50465278042 missed the 15-second finite country result assertion. The same commit passed the isolated Redis test and the full 37-test Runtime Boundary suite. The failure log does not identify which country transition failed.",
+    "Manual run 50467595340 attempt 1 ended with RuntimeError in the built-in phase after local and mixed cases passed. No complete channels result was recorded. The precise failed assertion is unknown. The failed-job rerun passed with the same Runtime and Preview producers.",
+    "The public acceptance exercised self-hosted Qwen only. Personal consumption and Desktop mappings were not activated on GCP."
+  ]
+}
