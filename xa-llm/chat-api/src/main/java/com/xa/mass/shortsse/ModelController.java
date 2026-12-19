@@ -41,7 +41,8 @@ public final class ModelController {
                           @JsonInclude(JsonInclude.Include.NON_DEFAULT) boolean canCreateMembers,
                           @JsonInclude(JsonInclude.Include.NON_NULL) List<String> memberModels,
                           @JsonInclude(JsonInclude.Include.NON_NULL) List<String> memberCodingOnlyModels,
-                          @JsonInclude(JsonInclude.Include.NON_DEFAULT) boolean consumptionEnabled) {}
+                          @JsonInclude(JsonInclude.Include.NON_DEFAULT) boolean consumptionEnabled,
+                          @JsonInclude(JsonInclude.Include.NON_EMPTY) Map<String, List<String>> desktopAliases) {}
     public record ModelInfo(String type, String id, @JsonProperty("display_name") String displayName,
                             @JsonProperty("created_at") String createdAt, String lifecycle) {
         static ModelInfo named(String name, String actual) {
@@ -140,13 +141,22 @@ public final class ModelController {
                     providerNames.put(provider, definitionsView.modelProviders().get(provider).displayName());
             }
         }
+        var desktopAliases = new LinkedHashMap<String, List<String>>();
+        if (channel.consumption != null && definitionsView != null) {
+            definitionsView.desktopMappings().forEach((maker, mapping) -> {
+                if (mapping.enabled()) mapping.models().forEach((name, id) -> {
+                    if (maker.equals(providers.get(id)))
+                        desktopAliases.computeIfAbsent(id, ignored -> new ArrayList<>()).add(name);
+                });
+            });
+        }
         boolean create = directory.canCreateMember(caller);
         // Explicit allowlists reserve every matching ID against delegated enrollment.
         var open = create ? visible.stream().filter(m -> m.allowedUserIds() == null).toList() : List.<ChatResources.Model>of();
         return new Catalog(true, models, playground, models.contains(preferred) ? preferred :
                 playground.stream().findFirst().orElse(models.isEmpty() ? "" : models.getFirst()), aliases, providers, modelNames, providerNames,
                 create, create ? open.stream().filter(m -> !m.codingOnly()).map(ChatResources.Model::modelId).toList() : null,
-                create ? open.stream().filter(ChatResources.Model::codingOnly).map(ChatResources.Model::modelId).toList() : null, channel.consumption != null);
+                create ? open.stream().filter(ChatResources.Model::codingOnly).map(ChatResources.Model::modelId).toList() : null, channel.consumption != null, desktopAliases);
     }
 
     @Operation(summary = "List authorized Messages models and their exact aliases",
@@ -162,6 +172,28 @@ public final class ModelController {
                             HttpServletResponse response, @RequestParam(defaultValue = "20") int limit,
                             @RequestParam(name = "after_id", required = false) String after,
                             @RequestParam(name = "before_id", required = false) String before) {
+        return discover(caller, request, response, limit, after, before, null);
+    }
+
+    @Operation(summary = "Discover authorized Desktop names for one model provider",
+            description = "Personal Bearer key only. Desktop mapping order. No Worker availability check. Unknown release dates use the Unix epoch.")
+    @ApiResponse(responseCode = "200", description = "Authorized model list")
+    @ApiResponse(responseCode = "400", description = "Invalid pagination",
+            content = @Content(mediaType = "application/json", schema = @Schema(implementation = DiscoveryError.class)))
+    @ApiResponse(responseCode = "403", description = "Chat access denied", content = @Content(mediaType = "application/json", schema = @Schema(ref = "#/components/schemas/ApiErrorResponse")))
+    @Capability("chat.use")
+    @ApiResponse(responseCode = "503", description = "Consumption or definition storage unavailable")
+    @ApiResponse(responseCode = "404", description = "Desktop mapping disabled")
+    @GetMapping("/desktop/{modelProvider:[a-zA-Z0-9_-]{1,64}}/v1/models")
+    public ModelPage desktopModels(@PathVariable String modelProvider, @Parameter(hidden = true) TaskCaller caller, HttpServletRequest request,
+                            HttpServletResponse response, @RequestParam(defaultValue = "20") int limit,
+                            @RequestParam(name = "after_id", required = false) String after,
+                            @RequestParam(name = "before_id", required = false) String before) {
+        return discover(caller, request, response, limit, after, before, modelProvider);
+    }
+
+    private ModelPage discover(TaskCaller caller, HttpServletRequest request, HttpServletResponse response,
+                               int limit, String after, String before, String maker) {
         response.setHeader("Cache-Control", "no-store");
         authorize(caller);
         var scope = ConsumptionController.resolve(channel.consumption, caller, request, false);
@@ -169,11 +201,19 @@ public final class ModelController {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         var entries = new ArrayList<ModelInfo>();
         boolean coding = MessagesController.codingClient(request);
-        for (var model : channel.resources.models()) {
-            if (!model.allows(caller.userId()) || model.codingOnly() && !coding) continue;
-            if (scope != null && scope.channel(model.modelId()) == null) continue;
-            entries.add(ModelInfo.named(model.modelId(), model.modelId()));
-            for (String alias : model.aliases()) entries.add(ModelInfo.named(alias, model.modelId()));
+        if (maker == null) {
+            for (var model : channel.resources.models()) {
+                if (!ClientModels.allows(model, caller.userId(), coding, scope)) continue;
+                entries.add(ModelInfo.named(model.modelId(), model.modelId()));
+                for (String alias : model.aliases()) entries.add(ModelInfo.named(alias, model.modelId()));
+            }
+        } else {
+            var mappings = ClientModels.desktop(scope, maker);
+            for (var name : mappings.keySet()) {
+                var target = ClientModels.resolve(channel, mappings, name);
+                if (ClientModels.allows(target, caller.userId(), coding, scope))
+                    entries.add(ModelInfo.named(name, target.modelId()));
+            }
         }
         int start = 0, end = entries.size();
         if (before != null) {
@@ -197,8 +237,8 @@ public final class ModelController {
     @ExceptionHandler(com.xa.mass.worker.javase.ManagedBuiltInChatHost.Failure.class)
     org.springframework.http.ResponseEntity<DiscoveryError> denied(com.xa.mass.worker.javase.ManagedBuiltInChatHost.Failure failure) {
         return org.springframework.http.ResponseEntity.status(failure.status).header("Cache-Control", "no-store")
-                .body(new DiscoveryError("error", Map.of("type", failure.status == 403 ? "permission_error" : "api_error",
-                        "message", failure.status == 403 ? "Personal key required" : "Consumption unavailable")));
+                .body(new DiscoveryError("error", Map.of("type", failure.status == 403 ? "permission_error" : failure.status == 404 ? "not_found_error" : "api_error",
+                        "message", failure.status == 403 ? "Personal key required" : failure.status == 404 ? "Desktop unavailable" : "Consumption unavailable")));
     }
 
     public record DiscoveryError(String type, Map<String, String> error) {}

@@ -11,6 +11,7 @@ export interface ChatCatalog {
   memberModels?: string[];
   memberCodingOnlyModels?: string[];
   aliases?: Record<string, string[]>;
+  desktopAliases?: Record<string, string[]>;
   modelProviders?: Record<string, string>;
   modelDisplayNames?: Record<string, string>;
   providerDisplayNames?: Record<string, string>;
@@ -162,6 +163,7 @@ export function chatApi(caller: TaskCaller, base: string): ChatSource {
         playgroundModels,
         defaultModel,
         aliases,
+        desktopAliases,
         modelProviders,
         modelDisplayNames,
         providerDisplayNames,
@@ -200,16 +202,19 @@ export function chatApi(caller: TaskCaller, base: string): ChatSource {
                     : Object.values(modelProviders ?? {}).includes(key))
               ))
         ) ||
-        (aliases !== undefined &&
-          (!aliases ||
-            typeof aliases !== "object" ||
-            Array.isArray(aliases) ||
-            !Object.entries(aliases).every(
-              ([id, names]) =>
-                models.includes(id) &&
-                Array.isArray(names) &&
-                names.every((name) => typeof name === "string" && name.length)
-            ))) ||
+        [aliases, desktopAliases].some(
+          (mapping) =>
+            mapping !== undefined &&
+            (!mapping ||
+              typeof mapping !== "object" ||
+              Array.isArray(mapping) ||
+              !Object.entries(mapping).every(
+                ([id, names]) =>
+                  models.includes(id) &&
+                  Array.isArray(names) &&
+                  names.every((name) => typeof name === "string" && name.length)
+              ))
+        ) ||
         (models.length ? !models.includes(defaultModel) : defaultModel !== "")
       )
         throw new Error("模型目录无效");
@@ -219,6 +224,7 @@ export function chatApi(caller: TaskCaller, base: string): ChatSource {
         playgroundModels,
         defaultModel,
         aliases,
+        desktopAliases,
         modelProviders,
         modelDisplayNames,
         providerDisplayNames,

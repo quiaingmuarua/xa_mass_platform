@@ -132,9 +132,14 @@ public final class Consumption implements ApplicationKey, TaskRpcStreamService.R
 
     @Override public String prefix() { return "xllm_"; }
 
+    private static final java.util.regex.Pattern DESKTOP = java.util.regex.Pattern.compile(
+            "/api/v1/llm/desktop/[a-zA-Z0-9_-]{1,64}/v1/(models|messages)");
+
     @Override public boolean admits(String method, String path) {
-        return method.equals("GET") && path.equals("/api/v1/llm/v1/models")
-                || method.equals("POST") && path.equals("/api/v1/llm/v1/messages");
+        if (method.equals("GET") && path.equals("/api/v1/llm/v1/models")
+                || method.equals("POST") && path.equals("/api/v1/llm/v1/messages")) return true;
+        var match = DESKTOP.matcher(path);
+        return match.matches() && method.equals(match.group(1).equals("models") ? "GET" : "POST");
     }
 
     private static String hash(String value) {
@@ -219,6 +224,15 @@ public final class Consumption implements ApplicationKey, TaskRpcStreamService.R
         keys.put(id, new Credential(owner, prior == null ? hash(token) : prior.hash, key));
         save(new State(1, state.grants, keys, state.remote));
         return new Issued(key, token);
+    }
+
+    public synchronized void revoke(String owner, String id, Map<String, Object> input) {
+        fields(input, "revision");
+        var state = read();
+        version(input, owned(state, owner, id).revision);
+        var keys = new HashMap<>(state.keys);
+        keys.remove(id);
+        save(new State(1, state.grants, keys, state.remote));
     }
 
     public GrantList grants(String owner) {
@@ -342,13 +356,26 @@ public final class Consumption implements ApplicationKey, TaskRpcStreamService.R
             if (channel == null) throw new Failure(403, "channel_denied");
         }
 
+        private boolean authorized(Snapshot index) {
+            var credential = index.state.keys.get(key.keyId);
+            if (credential == null || !owner.equals(credential.owner)) return false;
+            var fresh = new Scope(credential.key,
+                    index.state.grants.getOrDefault(owner, EMPTY), definitions.routing());
+            return channel.equals(fresh.channel(model));
+        }
+
+        /** A slow client may still be uploading the body at revocation time. */
+        public void requireActive() {
+            if (!authorized(snapshot())) throw new Failure(403, "channel_denied");
+        }
+
         @Override public boolean accepts(TaskRpcStreamService.Grant grant) {
             if (!(grant instanceof Route r) || !channel.equals(r.value) || !r.models.contains(model)) return false;
-            var fresh = scope(owner, key.keyId);
-            if (!channel.equals(fresh.channel(model))) return false;
+            var index = current;
+            if (index == null || !authorized(index)) return false;
             var a = r.approval;
             // Object identity fences a removed approval even if an identical tuple is re-added later.
-            return a == null || snapshot().providers.get(List.of(a.providerUserId, a.hostKey, a.apiProvider)) == a
+            return a == null || index.providers.get(List.of(a.providerUserId, a.hostKey, a.apiProvider)) == a
                     && accounts().activeProvider(a.providerUserId);
         }
 

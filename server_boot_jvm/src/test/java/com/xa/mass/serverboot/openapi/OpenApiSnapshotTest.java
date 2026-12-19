@@ -38,12 +38,17 @@ class OpenApiSnapshotTest {
                 .isEqualTo("X-XA-Consumption-Key-Id");
         assertThat(reference.at("/components/schemas/PersonalKey/properties").propertyNames())
                 .contains("assignments", "keyId", "revision").doesNotContain("hash", "token");
+        assertThat(paths.path("/api/v1/llm/desktop/{modelProvider}/v1/models").has("get")).isTrue();
+        assertThat(paths.path("/api/v1/llm/desktop/{modelProvider}/v1/messages").path("post")
+                .at("/responses/200/content/text~1event-stream/schema/type").asText()).isEqualTo("string");
+        assertThat(paths.path("/api/v1/llm/keys/{keyId}/revoke").path("post").path("responses").has("204")).isTrue();
+        assertThat(paths.path("/api/v1/llm/supply/definitions/desktop/{modelProvider}").has("post")).isTrue();
         var turn = paths.path("/api/v1/llm/v1/messages");
         assertChatResponses(paths.path("/api/v1/llm/configuration").path("get"), Set.of("200", "400", "401", "403"));
         var usage = paths.path("/api/v1/llm/usage").path("get");
         assertChatResponses(usage, Set.of("200", "400", "401", "403"));
         assertThat(usage.path("parameters").valueStream().map(x -> x.path("name").asText()).toList())
-                .containsExactlyInAnyOrder("scope", "view", "model", "outcome", "messageId", "consumptionKeyId", "apiProvider", "cursor", "limit");
+                .containsExactlyInAnyOrder("scope", "view", "model", "outcome", "messageId", "consumptionKeyId", "apiProvider", "entrypoint", "cursor", "limit");
         assertChatResponses(catalog, Set.of("200", "401", "403"));
         assertThat(paths.has("/api/v1/chat/turns/{turnId}")).isFalse();
         assertThat(catalog.at("/responses/200/content").path("*/*").path("schema").path("$ref").asText())

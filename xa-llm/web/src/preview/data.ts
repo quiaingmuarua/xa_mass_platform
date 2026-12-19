@@ -148,7 +148,11 @@ function initial() {
   supply(edge, "legacy", "", [d], 1, "");
   const directory: Directory = {
     revision: 1,
-    schemaVersion: 1,
+    schemaVersion: 2,
+    desktopMappings: {
+      DeepSeek: { enabled: true, models: { "claude-sonnet-5": a } },
+      Qwen: { enabled: false, models: { "claude-sonnet-5": c } }
+    },
     modelProviders: Object.fromEntries(
       models.filter((m) => m.maker).map((m) => [m.maker, { displayName: m.maker }])
     ),
@@ -187,6 +191,14 @@ export function catalogOf(data: Declarations, manager: boolean) {
   return {
     models,
     defaultModel: data.defaultModel,
+    desktopAliases: Object.fromEntries(
+      active.map((m) => [
+        m.id,
+        Object.values(data.directory.desktopMappings ?? {}).flatMap((v) =>
+          v.enabled ? Object.keys(v.models).filter((k) => v.models[k] === m.id) : []
+        )
+      ])
+    ),
     playgroundModels,
     aliases: Object.fromEntries(
       active.filter((m) => m.aliases.length).map((m) => [m.id, m.aliases])
@@ -349,6 +361,15 @@ export function createDemo() {
     const keys = personal.get(user) ?? [];
     if (!body) return keys;
     const old = keys.find((k) => k.keyId === path.split("/")[2]);
+    if (path !== "/keys" && (!old || old.revision !== body.revision))
+      throw new SupplyFailure("revision_conflict");
+    if (old && path.endsWith("/revoke")) {
+      personal.set(
+        user,
+        keys.filter((k) => k !== old)
+      );
+      return;
+    }
     const key = {
       keyId: old?.keyId ?? crypto.randomUUID(),
       name: String(body.name),
@@ -418,6 +439,7 @@ export function createDemo() {
                     modelProvider: maker
                   }
                 : {}),
+              entrypoint: "playground",
               sequence: ++sequence,
               userId,
               startedAt,
@@ -657,6 +679,11 @@ export function createDemo() {
     data.value = { ...data.value, directory };
     return directory;
   }
+  function desktop(directory: Directory) {
+    if (directory.revision !== data.value.directory.revision + 1)
+      throw new SupplyFailure("revision_conflict");
+    data.value = { ...data.value, directory: directorySchema.parse(directory) };
+  }
   function useDefinition(
     host: string,
     id: string,
@@ -699,6 +726,7 @@ export function createDemo() {
   }
   return {
     data,
+    desktop,
     consumer,
     define,
     useDefinition,

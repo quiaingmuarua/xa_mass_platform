@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, onMounted } from "vue";
+import { computed, ref, onMounted, inject } from "vue";
 import { ElDrawer } from "element-plus";
 import { Plus, Refresh } from "@element-plus/icons-vue";
 import { useKeys, issued, personal, approvals, grants, type PersonalKey } from "./keys";
@@ -8,6 +8,8 @@ import CopyValue from "../resources/CopyValue.vue";
 import { llmIdentity } from "../identity";
 import { validId } from "../supply/summary";
 import { type z } from "zod";
+import { chatSessionKey } from "../chat/session";
+const session = inject(chatSessionKey)!;
 const props = defineProps<{
   base: string;
   mode: "keys" | "consumer-grants" | "remote-approvals";
@@ -98,6 +100,33 @@ function refresh() {
   });
 }
 onMounted(refresh);
+function revoke(key: PersonalKey) {
+  const impact = Object.entries(key.assignments)
+    .map(([maker, id]) => maker + " → " + id)
+    .join("\n");
+  if (
+    !confirm(
+      "永久撤销「" +
+        key.name +
+        "」？\n" +
+        key.keyId +
+        "\n" +
+        impact +
+        "\n使用它的客户端将失去访问资格。其他 Key 和已完成调用保留。此操作无法恢复。"
+    )
+  )
+    return;
+  void run(async () => {
+    await request("/keys/" + key.keyId + "/revoke", { revision: key.revision });
+    keys.value = keys.value.filter((k) => k.keyId !== key.keyId);
+    secret.value = "";
+    for (const c of session.conversations.value)
+      if (c.keyId === key.keyId) {
+        c.keyId = undefined;
+        c.keyRevoked = true;
+      }
+  });
+}
 function grant(write = false) {
   if (!/^[1-9a-z][0-9a-z]{3,8}$/.test(owner.value)) {
     error.value = "用户 ID 须为 4 至 9 位小写字母或数字，首位不能是 0";
@@ -175,7 +204,7 @@ function approve(item?: typeof form.value) {
     <template v-if="isKeys">
       <section v-if="secret" class="one-time" role="status">
         <strong>请立即保存，明文只显示一次</strong>
-        <p>仅用于 Messages 和模型发现。当前版本不支持单把撤销，请妥善保管。</p>
+        <p>仅用于 Messages 和模型发现。妥善保管，遗失后请立即撤销。</p>
         <code>{{ secret }}</code> <CopyValue :value="secret" label="个人 Key" /><button
           @click="secret = ''"
         >
@@ -201,7 +230,10 @@ function approve(item?: typeof form.value) {
         <footer>
           签发于 {{ new Date(key.createdAt).toLocaleString() }}
           <router-link to="/llm/playground">在 Playground 选择</router-link
-          ><router-link to="/llm/guide">接入指南</router-link>
+          ><router-link :to="{ path: '/llm/guide', query: { keyId: key.keyId } }"
+            >接入客户端</router-link
+          >
+          <button class="revoke" :disabled="busy" @click="revoke(key)">永久撤销</button>
         </footer>
       </article>
       <p v-if="!keys.length && !busy">
@@ -209,8 +241,8 @@ function approve(item?: typeof form.value) {
       </p>
       <aside>
         渠道忙时不会切换到其他渠道。厂商后续新增的模型在授权、上架且渠道支持时自动可用。每人最多
-        32 把，当前不支持单独撤销。清空平台登录 Key 会暂停个人 Key，重新签发登录 Key
-        会恢复使用。
+        32 把有效 Key。清空平台登录 Key 会暂停个人 Key，重新签发登录 Key 仅恢复未撤销的
+        Key。
       </aside>
       <ElDrawer
         v-model="editing"
@@ -299,6 +331,11 @@ function approve(item?: typeof form.value) {
   </section>
 </template>
 <style scoped>
+.consumer button.revoke {
+  margin-left: auto;
+  color: var(--el-color-danger);
+  border: none;
+}
 .consumer {
   max-width: 1000px;
   display: grid;

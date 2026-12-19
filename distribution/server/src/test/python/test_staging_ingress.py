@@ -27,14 +27,29 @@ class StagingIngressTest(unittest.TestCase):
         self.assertIn("client_max_body_size 16m;", text)
         self.assertEqual(text.count("client_max_body_size 32m;"), 2)
         self.assertEqual(text.count("proxy_set_header Authorization $messages_access_key;"), 2)
-        for prefix, key in (("v1", "$messages_access_key"), ("playground", "$admin_access_key")):
-            route = text.split(f"location = /api/v1/llm/{prefix}/messages {{", 1)[1].split("\n        }", 1)[0]
+        for location, key in (('~ "^/api/v1/llm/(?:desktop/[a-zA-Z0-9_-]{1,64}/)?v1/messages$"', "$messages_access_key"),
+                              ("= /api/v1/llm/playground/messages", "$admin_access_key")):
+            route = text.split(f"location {location} {{", 1)[1].split("\n        }", 1)[0]
             for directive in ("client_max_body_size 32m;", "proxy_next_upstream off;",
                               f"proxy_set_header Authorization {key};", "limit_req zone=admin_rate",
                               "error_page 413 = @messages_too_large;"):
                 self.assertIn(directive, route)
         error = text.split("location @messages_too_large {", 1)[1].split("return 413 '", 1)[1].split("';", 1)[0]
         self.assertEqual(json.loads(error)["error"]["type"], "request_too_large")
+
+    def test_desktop_paths_admit_only_one_exact_maker_and_two_methods(self):
+        def admitted(method, path):
+            return any(re.fullmatch(operation_pattern(m, p), method + ":/api/v1/llm/desktop/" + path)
+                       for m, p in ADMIN_OPERATIONS)
+        for method, tail in [("GET", "models"), ("POST", "messages")]:
+            self.assertTrue(admitted(method, "a_1-B/v1/" + tail))
+            self.assertFalse(admitted("POST" if method == "GET" else "GET", "a/v1/" + tail))
+            for maker in ("", "a.b", "a%2Fb", "a/b", "a;b", "a" * 65, ".."):
+                self.assertFalse(admitted(method, maker + "/v1/" + tail))
+            self.assertFalse(admitted(method, "a/v1/" + tail + "/"))
+        self.assertIn("location ^~ /api/v1/llm/keys {", render(configuration()))
+        self.assertIn(("POST", "/api/v1/llm/keys/{keyId}/revoke"), ADMIN_OPERATIONS)
+        self.assertIn(("POST", "/api/v1/llm/supply/definitions/desktop/{modelProvider}"), ADMIN_OPERATIONS)
 
     def test_supply_operations_are_bounded_admin_only_without_replay_or_disk_buffering(self):
         text = render(configuration())

@@ -94,6 +94,7 @@ const inspection = computed(() =>
 const tab = computed(() => resourceTab(route.query.tab));
 const expanded = ref(true);
 const icons = {
+  desktop: Monitor,
   "consumer-grants": Key,
   "remote-approvals": Lock,
   "model-providers": Box,
@@ -109,7 +110,9 @@ const canConfigure =
   canObserve && canUseConsole(identity, "chat.use") && identity.role === "admin";
 const executionTabs = Object.fromEntries(
   Object.entries(resourceTabs).filter(
-    ([k]) => !isDefinitionTab(k) && !["consumer-grants", "remote-approvals"].includes(k)
+    ([k]) =>
+      !isDefinitionTab(k) &&
+      !["consumer-grants", "remote-approvals", "desktop"].includes(k)
   )
 ) as Pick<
   typeof resourceTabs,
@@ -305,6 +308,7 @@ void session.load();
                 <router-link
                   v-if="
                     isDefinitionTab(key) ||
+                    key === 'desktop' ||
                     ((catalog?.consumptionEnabled || preview) &&
                       ['consumer-grants', 'remote-approvals'].includes(key))
                   "
@@ -362,7 +366,7 @@ void session.load();
         <h1>
           {{
             view === "providers"
-              ? isDefinitionTab(tab)
+              ? isDefinitionTab(tab) || tab === "desktop"
                 ? "全局定义"
                 : "执行资源"
               : title

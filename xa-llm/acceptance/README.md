@@ -678,6 +678,31 @@ The controlled Preview also checks the exact history hashes received after a pau
 
 ## Desktop gateway
 
+Run Desktop discovery against two enabled makers sharing one alias. Keep
+the first URL constant while switching keys. Then keep the key constant
+and change the URL. Check the exact origin credential, model, request
+count and independent Usage receipts. Reject raw IDs, Native aliases,
+unavailable grants and unsupported models before submission. Change a
+target with confirmation and compare historical records. Revoke one key,
+restart and verify that only the other key remains active.
+
+In the controlled Windows 19.28495.1.0 check for slice 48 the picker showed
+Sonnet 5. The same discovered `claude-sonnet-5` sent to maker `first`
+resolved to A on Direct, then A on Gateway with a second key. Changing
+the maker to `second` resolved to C on Gateway. Desktop initiated model
+discovery and a one-token connection check. Chat and Code displayed
+fixture text. A separate streaming fixture returned scripted Read and Edit
+requests for one temporary file. It saw the expected read result and edit
+reply. The file contained the expected change. Stop closed the upstream
+stream and a subsequent turn completed. The first short response finished
+before Stop could be confirmed, so the cancellation check used a paced stream.
+
+This was a local client check with a disposable profile, a loopback-only
+relay, certificate-checked HTTPS ingress and synthetic credentials. The
+streaming relay used fresh fixture credentials for its isolated Runtime.
+It establishes neither direct Desktop TLS nor any real model's tool quality.
+The packaged dual-Host check is separate. Keep live paid traffic out of CI.
+
 Use [the independent Consumer setup](../README.md#desktop-gateway-and-discovery).
 The existing shared-capacity proof calls the SDK model list before inference,
 then uses an alias for the first selection and the actual model on the next

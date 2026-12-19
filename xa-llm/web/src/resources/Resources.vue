@@ -10,6 +10,7 @@ import {
   Plus,
   Search
 } from "@element-plus/icons-vue";
+import DesktopPanel from "../supply/DesktopPanel.vue";
 import DefinitionPanel from "../supply/DefinitionPanel.vue";
 import ReferenceEditor from "../supply/ReferenceEditor.vue";
 import { supplyRequest, SupplyFailure } from "../supply/managed";
@@ -379,9 +380,16 @@ const issues = computed(() => {
     @close="reference = undefined"
   />
   <p v-if="definitionFailure" class="llm-warning">{{ definitionFailure }}</p>
-  <template v-if="isDefinitionTab(tab)">
+  <template v-if="isDefinitionTab(tab) || tab === 'desktop'">
+    <DesktopPanel
+      v-if="tab === 'desktop' && directory"
+      :directory="directory"
+      :base="base"
+      :published="data.config?.models.map((m) => m.modelId)"
+      @changed="changed"
+    />
     <DefinitionPanel
-      v-if="directory && !reference"
+      v-else-if="tab !== 'desktop' && directory && !reference"
       :key="tab"
       :tab="tab"
       :base="base"

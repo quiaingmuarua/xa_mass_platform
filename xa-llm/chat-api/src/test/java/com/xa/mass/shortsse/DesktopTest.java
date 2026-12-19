@@ -1,0 +1,89 @@
+package com.xa.mass.shortsse;
+
+import static org.assertj.core.api.Assertions.*;
+import static org.mockito.Mockito.*;
+import com.xa.mass.server.api.AccessKeyFilter;
+import com.xa.mass.server.task.access.TaskCaller;
+import com.xa.mass.server.task.call.TaskRpcStreamService;
+import com.xa.mass.server.user.UserDirectory;
+import com.xa.mass.worker.javase.Consumption;
+import com.xa.mass.worker.javase.ManagedBuiltInChatHost.Failure;
+import com.xa.mass.worker.javase.SupplyDefinitions;
+import java.util.*;
+import org.junit.jupiter.api.Test;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
+import tools.jackson.databind.ObjectMapper;
+
+class DesktopTest {
+    private final ChatResources resources = ChatResources.declare("flash", List.of(
+            new ChatResources.Declaration("flash", null, false, List.of("native","retired")),
+            new ChatResources.Declaration("hidden", List.of(), false, null),
+            new ChatResources.Declaration("unsupported", null, false, null),
+            new ChatResources.Declaration("coding", null, true, null)),32,64,60000);
+    private final TaskCaller caller = TaskCaller.fromDirectory(
+            new UserDirectory.User("alice","Test","llm-member",List.of("chat")),
+            new UserDirectory.Role("llm-member","Test",List.of("chat.use"),"own","assigned","/llm"));
+    private final Consumption access = mock(Consumption.class);
+    private final ChatChannel channel = new ChatChannel(null,new ChatScenarioConfiguration(resources).chatProject(),
+            resources,false,access);
+    private final UserDirectory users = mock(UserDirectory.class);
+    private final SupplyDefinitions definitions = mock(SupplyDefinitions.class);
+    private final ModelController catalog = new ModelController(channel,users,Optional::empty,Optional.of(definitions));
+    private final MockHttpServletRequest request = new MockHttpServletRequest();
+    private final MockHttpServletResponse response = new MockHttpServletResponse();
+
+    private void assigned() {
+        var mappings = new LinkedHashMap<String,String>();
+        mappings.put("z","flash");
+        mappings.put("not-listed","retired");
+        mappings.put("private","hidden");
+        mappings.put("no-route","unsupported");
+        mappings.put("dev","coding");
+        mappings.put("a","flash");
+        var registered = new HashMap<String,SupplyDefinitions.ActualModel>();
+        for (String target : mappings.values())
+            registered.put(target,new SupplyDefinitions.ActualModel(null,"maker"));
+        var directory = new SupplyDefinitions.Directory(2,1L,Map.of("maker",new SupplyDefinitions.Maker("Maker")),
+                registered,Map.of("global",new SupplyDefinitions.ApiProvider("G","host",null,"none",
+                Map.of("flash","a","coding","b","hidden","c","retired","d"),1L)),true,
+                Map.of("maker",new SupplyDefinitions.DesktopMapping(true,mappings)));
+        when(definitions.presentation()).thenReturn(directory);
+        when(access.scope("alice","key")).thenReturn(new Consumption.Scope(
+                new Consumption.PersonalKey("key","Test",1L,"",Map.of("maker","global")),
+                new Consumption.GrantList(1L,Set.of("global")),directory));
+        request.setAttribute(AccessKeyFilter.APPLICATION_KEY,"key");
+    }
+
+    @Test void discoveryFiltersBeforePagingWithoutConsultingSupplyOrResolvingANativeAlias() {
+        assigned();
+        var first = catalog.desktopModels("maker",caller,request,response,1,null,null);
+        assertThat(first.data()).extracting(ModelController.ModelInfo::id).containsExactly("z");
+        var last = catalog.desktopModels("maker",caller,request,response,1,"z",null);
+        assertThat(last.data()).extracting(ModelController.ModelInfo::id).containsExactly("a");
+        assertThat(catalog.models(caller,request,response,100,null,null).data())
+                .extracting(ModelController.ModelInfo::id).containsExactly("flash","native","retired");
+        assertThat(catalog.catalog(caller).desktopAliases()).doesNotContainKeys("hidden","retired");
+        request.addHeader("User-Agent","claude-cli/1.0");
+        request.addHeader("x-claude-code-session-id","session");
+        assertThat(catalog.desktopModels("maker",caller,request,response,100,null,null).data())
+                .extracting(ModelController.ModelInfo::id).containsExactly("z","dev","a");
+        assertThatThrownBy(() -> catalog.desktopModels("other",caller,request,response,1,null,null))
+                .isInstanceOfSatisfying(Failure.class,failure -> assertThat(failure.status).isEqualTo(404));
+    }
+
+    @Test void rawNamesUnauthorizedAndCodingOnlyFailBeforeSubmission() throws Exception {
+        assigned();
+        var executions = mock(TaskRpcStreamService.class);
+        var controller = new MessagesController(channel,executions,new ObjectMapper(),CallObserver.NOOP);
+        for (var name : List.of("native","flash","not-listed","dev","private","no-route")) {
+            var out = new MockHttpServletResponse();
+            var input = new MockHttpServletRequest();
+            input.setAttribute(AccessKeyFilter.APPLICATION_KEY,"key");
+            input.setContent(("{\"model\":\""+name+"\",\"max_tokens\":4,\"messages\":[]}").getBytes());
+            controller.desktop("maker",caller,input,out);
+            assertThat(out.getStatus()).as(name).isEqualTo(List.of("native","flash","not-listed").contains(name)?400:403);
+        }
+        verifyNoInteractions(executions);
+    }
+}

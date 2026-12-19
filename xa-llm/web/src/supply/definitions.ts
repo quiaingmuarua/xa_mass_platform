@@ -27,9 +27,16 @@ const channel = z
         validEndpoint(c.endpoint) &&
         c.authentication !== "none"
   );
+const desktop = z.strictObject({
+  enabled: z.boolean(),
+  models: z
+    .record(model, model)
+    .refine((v) => Object.keys(v).length > 0 && Object.keys(v).length <= 100)
+});
 export const directorySchema = z
   .strictObject({
-    schemaVersion: z.literal(1),
+    schemaVersion: z.union([z.literal(1), z.literal(2)]),
+    desktopMappings: z.record(id, desktop).optional(),
     makersLocked: z.boolean().optional(),
     revision: z.number().int().nonnegative(),
     modelProviders: z.record(id, z.strictObject({ displayName: label })),
@@ -41,6 +48,16 @@ export const directorySchema = z
   })
   .refine(
     (d) =>
+      (d.schemaVersion === 1
+        ? !Object.keys(d.desktopMappings ?? {}).length
+        : !!d.desktopMappings) &&
+      Object.entries(d.desktopMappings ?? {}).every(
+        ([maker, mapping]) =>
+          Object.hasOwn(d.modelProviders, maker) &&
+          Object.values(mapping.models).every(
+            (target) => d.actualModels[target]?.modelProvider === maker
+          )
+      ) &&
       Object.values(d.actualModels).every(
         (m) => !m.modelProvider || Object.hasOwn(d.modelProviders, m.modelProvider)
       ) &&

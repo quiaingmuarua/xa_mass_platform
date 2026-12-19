@@ -103,6 +103,7 @@ export function previewUsage(
   const data = scopeRows.filter((r) => !model || r.model === model);
   const list = data.filter(
     (r) =>
+      (!query.has("entrypoint") || r.entrypoint === query.get("entrypoint")) &&
       (!query.has("outcome") || query.get("outcome") === r.outcome) &&
       (!query.has("consumptionKeyId") ||
         query.get("consumptionKeyId") === r.consumptionKeyId) &&

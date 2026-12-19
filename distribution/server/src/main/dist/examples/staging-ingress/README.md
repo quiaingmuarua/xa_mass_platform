@@ -99,7 +99,10 @@ application provisioning is a separate Host concern; this example installs no Wo
 Personal Bearer tokens (`xllm_`) pass only to model discovery and external Messages.
 Key management, grants, remote approvals and Playground use platform login.
 The Runtime enforces [personal mode](../../../../../../../xa-llm/deployment/README.md#personal-consumption).
-Only POST `/api/v1/llm/v1/messages` and `/api/v1/llm/playground/messages` accept bodies up to
+Personal mode also accepts GET `/api/v1/llm/desktop/{modelProvider}/v1/models`
+and POST `/api/v1/llm/desktop/{modelProvider}/v1/messages`. The maker is a
+single case-sensitive ID, 1–64 ASCII letters, digits, underscores or hyphens.
+Only POST to those Desktop Messages paths, `/api/v1/llm/v1/messages` and `/api/v1/llm/playground/messages` accepts bodies up to
 32 MiB. Larger bodies receive HTTP 413 with a JSON `request_too_large` error.
 The Runtime enforces its own [input budget](../../../../../../../xa-llm/README.md#messages-input-admission)
 (default 4 MiB). The general ingress limit remains 16 MiB. The managed supply
