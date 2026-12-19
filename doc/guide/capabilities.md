@@ -46,6 +46,11 @@ Status: current capability guide with explicitly dated evidence.
 
 ## XA LLM 的执行与评估
 
+2026-12-19 的 [4.28 公网验收](../../xa-llm/acceptance/observations/2026-12-19-v4.28.0-staging/summary.json)
+核对了新版工作台、网关和 206 个外置 Worker。两款自托管 Qwen 共完成 4 次调用，
+包括 300 KiB JSON、同会话追问和 Playground 到 Usage 的调用追溯。
+现网沿用平台认证和外置 Basic 接入，个人消费模式留待单独迁移。Hourly 继续检查原有 203 个身份。
+
 2026-12-19 的 [4.27 公网验收](../../xa-llm/acceptance/README.md#public-deployment-evidence)
 核对了新版工作台、两台 4.24 Host 的 206 个 Worker 和两款自托管 Qwen 的 4 次调用。
 其中一笔 JSON 用空白填充到 300 KiB，超过旧版默认字节上限。工作台通过 Message ID
