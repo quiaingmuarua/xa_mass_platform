@@ -87,7 +87,7 @@ def verify_llm(base, admin_key, requester, failures):
     """Read application boundaries without submitting an Item or returning user data."""
     initial = len(failures)
     scripts = {}
-    pages = ("/", "/llm/", "/llm/login", "/llm/playground", "/llm/usage", "/llm/guide", "/llm/members",
+    pages = ("/", "/llm/", "/llm/login", "/llm/playground", "/llm/usage", "/llm/guide", "/llm/keys", "/llm/members",
              "/llm/providers?tab=overview", "/llm/providers?tab=instances", "/llm/scheduling", "/llm/configuration")
     for route in pages:
         code, html = requester(base + route)
@@ -119,9 +119,16 @@ def verify_llm(base, admin_key, requester, failures):
         limits.update(maxRequestBytes=request, maxInflightInputBytes=total, builtInSupplyPresent=supply is not None)
         return True
 
+    def catalog(obj):
+        # Retained Basic Hosts use platform authentication for external inference.
+        # The catalog omits the flag when personal consumption is disabled.
+        if obj.get("consumptionEnabled", False) is not False:
+            failures.append("Expected platform authentication for the retained Basic Host upgrade")
+        return obj.get("enabled") is True and isinstance(obj.get("models"), list)
+
     checks = {
         "/me": lambda obj: bool(obj.get("userId")),
-        "/llm/catalog": lambda obj: obj.get("enabled") is True and isinstance(obj.get("models"), list),
+        "/llm/catalog": catalog,
         "/llm/v1/models": lambda obj: isinstance(obj.get("data"), list),
         "/llm/usage": lambda obj: obj.get("scope") == "me" and obj.get("enabled") is True,
         "/llm/configuration?include=supply": configuration,
