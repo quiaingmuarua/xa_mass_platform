@@ -24,9 +24,34 @@ const usage = defineModel<string>("usage", { required: true });
     >
   </details>
   <slot />
-  <label
-    >并发预算<input v-model.number="count" type="number" min="1" max="15000" required
-  /></label>
+  <div class="count">
+    <label
+      >共享并发预算<input
+        v-model.number="count"
+        type="number"
+        min="1"
+        max="15000"
+        required
+    /></label>
+    <button
+      class="llm-button"
+      type="button"
+      aria-label="减少并发"
+      :disabled="count <= 1"
+      @click="count--"
+    >
+      −
+    </button>
+    <button
+      class="llm-button"
+      type="button"
+      aria-label="增加并发"
+      :disabled="count >= 15000"
+      @click="count++"
+    >
+      +
+    </button>
+  </div>
   <fieldset>
     <legend>供给模型 · 共享并发预算</legend>
     <label v-for="m in candidates" :key="m" class="choice"
@@ -38,6 +63,19 @@ const usage = defineModel<string>("usage", { required: true });
   </fieldset>
 </template>
 <style scoped>
+.count {
+  display: flex;
+  gap: 8px;
+  align-items: flex-end;
+}
+.count label {
+  min-width: 0;
+  flex: 1;
+}
+.count button {
+  height: 40px;
+  font-size: 18px;
+}
 details:not(.advanced) {
   display: contents;
 }

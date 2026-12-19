@@ -18,9 +18,12 @@ import type { ChatMockControls } from "./mock";
 import { chatSessionKey, INPUT_LIMIT, turnStatusText } from "./session";
 import { utf8Bytes } from "./source";
 
+import { useJourney } from "../shared/journey";
+import { decide, explanation } from "../consumption/access";
 import { useKeys, eligible } from "../consumption/keys";
 const props = defineProps<{ mock?: ChatMockControls; base?: string }>();
-const { keys, choices, error, run, load } = useKeys(props.base ?? "");
+const journey = useJourney();
+const { keys, choices, error, run, load, busy: reading } = useKeys(props.base ?? "");
 
 const collapsed = ref(false);
 const historyDrawer = ref(false);
@@ -30,29 +33,121 @@ function toggleHistory() {
 }
 const chat = inject(chatSessionKey)!;
 const { current, conversations, selected, availability, catalog } = chat;
-const chosen = computed(() => keys.value.find((k) => k.keyId === current.value.keyId));
-const options = computed(
-  () =>
-    catalog.value?.playgroundModels.filter((m) =>
-      chosen.value
-        ? eligible(chosen.value, choices.value, m)
-        : !catalog.value?.consumptionEnabled
-    ) ?? []
-);
+const options = computed(() => catalog.value?.playgroundModels ?? []);
 const requiresKey = computed(() => !!catalog.value?.consumptionEnabled);
-const routed = computed(
-  () => chosen.value && eligible(chosen.value, choices.value, current.value.model)
+const available = computed(() =>
+  keys.value.filter((k) => eligible(k, choices.value, current.value.model))
 );
+const ready = ref(false);
+function refresh() {
+  if (reading.value) return;
+  ready.value = false;
+  void run(async () => {
+    await load();
+    ready.value = true;
+  });
+}
 onMounted(() => {
-  if (requiresKey.value || (props.mock && props.base)) void run(load);
+  if (requiresKey.value || (props.mock && props.base)) refresh();
 });
+const access = computed(() => {
+  const c = current.value;
+  if (!catalog.value || !options.value.includes(c.model))
+    return "此模型已不支持试用，请选择其他模型。";
+  if (c.keyRevoked) return "原 Key 已撤销，请选择其他 Key 或创建新 Key。";
+  if (!requiresKey.value && !c.keyId) return "";
+  if (error.value) return error.value;
+  if (!ready.value || reading.value) return "正在核对个人 Key…";
+  const decision = decide(
+    { ...catalog.value, consumptionEnabled: true },
+    c.model,
+    keys.value,
+    choices.value,
+    c.keyId
+  );
+  if (decision.state !== "ready") return explanation(decision);
+  if (c.channel && c.channel !== decision.channel)
+    return (
+      "渠道已改变，从 " + c.channel + " 到 " + decision.channel + "。请确认后另开会话。"
+    );
+  if (!c.keyId || !c.channel) return "请选择 Key，确认新的输入去向。";
+  return "";
+});
+const routed = computed(() => {
+  const c = current.value;
+  return available.value.find((k) => k.keyId === c.keyId)?.assignments[
+    catalog.value?.modelProviders?.[c.model] ?? ""
+  ];
+});
+const otherKeys = computed(() =>
+  keys.value
+    .filter((k) => !available.value.includes(k))
+    .map((k) => ({
+      key: k,
+      reason: catalog.value
+        ? explanation(
+            decide(
+              { ...catalog.value, consumptionEnabled: true },
+              current.value.model,
+              keys.value,
+              choices.value,
+              k.keyId
+            )
+          )
+        : ""
+    }))
+);
+const channelChanged = computed(
+  () =>
+    !!current.value.channel && !!routed.value && current.value.channel !== routed.value
+);
+const canCreate = computed(
+  () =>
+    options.value.includes(current.value.model) &&
+    Object.values(choices.value).some((c) =>
+      Object.hasOwn(c.models, current.value.model)
+    )
+);
+function target(model: string, keyId?: string) {
+  if (!catalog.value) return { model };
+  if (keyId) {
+    const k = keys.value.find((item) => item.keyId === keyId);
+    return { model, keyId, channel: k && eligible(k, choices.value, model) };
+  }
+  const result = decide(catalog.value, model, keys.value, choices.value);
+  return result.state === "ready" && ready.value
+    ? { model, keyId: result.keyId, channel: result.channel }
+    : { model };
+}
+watch(
+  [current, ready, available],
+  () => {
+    const c = current.value;
+    if (
+      !c ||
+      !ready.value ||
+      !requiresKey.value ||
+      c.keyRevoked ||
+      c.turns.length ||
+      c.keyId
+    )
+      return;
+    const next = target(c.model);
+    if (next.keyId) {
+      c.keyId = next.keyId;
+      c.channel = next.channel;
+    }
+  },
+  { immediate: true }
+);
 function selectKey(event: Event) {
-  const keyId = (event.target as HTMLSelectElement).value;
-  if (current.value.turns.length) chat.create();
-  current.value.keyId = keyId || undefined;
-  current.value.keyRevoked = false;
-  if (!options.value.includes(current.value.model))
-    current.value.model = options.value[0] ?? "";
+  const input = event.target as HTMLSelectElement;
+  const next = target(current.value.model, input.value || undefined);
+  input.value = current.value.keyId ?? "";
+  journey.play(next);
+}
+function changeModel(model: string) {
+  if (model !== current.value.model) journey.play(target(model));
 }
 const textarea = ref<HTMLTextAreaElement>();
 const transcript = ref<HTMLElement>();
@@ -93,6 +188,7 @@ watch(
     })
 );
 function submit() {
+  if (access.value) return;
   follow = true;
   void chat.send();
 }
@@ -190,20 +286,59 @@ const selectionLabels: Record<string, string> = {
       <p class="chat-retention">会话仅保留在本标签页，刷新后清空。</p>
     </component>
     <div class="chat-detail">
-      <div v-if="requiresKey || keys.length || current.keyRevoked" class="personal-row">
-        <span v-if="current.keyRevoked">原 Key 已撤销，请选择新 Key 开始新会话。</span>
+      <div
+        v-if="requiresKey || keys.length || current.keyRevoked || current.keyId"
+        class="personal-row"
+      >
         <label
           >个人 Key
-          <select :disabled="busy" :value="current.keyId || ''" @change="selectKey">
+          <select
+            aria-label="使用个人 Key"
+            :disabled="busy || reading"
+            :value="current.keyId || ''"
+            @change="selectKey"
+          >
             <option value="" :disabled="requiresKey">
               {{ requiresKey ? "选择个人 Key" : "普通模拟" }}
             </option>
-            <option v-for="k in keys" :key="k.keyId" :value="k.keyId">
-              {{ k.name }} · {{ k.keyId.slice(0, 8) }}
+            <option v-for="k in available" :key="k.keyId" :value="k.keyId">
+              {{ k.name }} ·
+              {{ choices[eligible(k, choices, current.model)!]?.displayName }} ·
+              {{ k.keyId.slice(0, 8) }}
             </option>
-          </select></label
+          </select>
+        </label>
+        <span v-if="!access || current.turns.length" role="status">{{
+          access || (routed ? "渠道 · " + choices[routed]?.displayName : "普通模拟")
+        }}</span>
+        <button
+          v-if="channelChanged"
+          class="llm-button"
+          @click="journey.play(target(current.model, current.keyId))"
         >
-        <span>{{ error || routed || (requiresKey ? "请选择可用 Key" : "") }}</span>
+          确认新渠道
+        </button>
+        <button
+          v-if="error || (access && ready)"
+          :disabled="reading"
+          class="llm-text"
+          @click="refresh"
+        >
+          {{ error ? "重新读取" : "刷新资格" }}
+        </button>
+        <button
+          v-if="current.turns.length && canCreate && ready && !!access"
+          class="llm-button primary-action"
+          @click="
+            journey.createFor({
+              model: current.model,
+              destination: 'playground',
+              keyId: current.keyId
+            })
+          "
+        >
+          为 {{ current.model }} 创建 Key
+        </button>
         <small v-if="current.turns.length">切换 Key 将新建会话</small
         ><router-link to="/llm/keys">管理 Key</router-link>
       </div>
@@ -224,12 +359,13 @@ const selectionLabels: Record<string, string> = {
           }}</small>
         </div>
         <ElSelect
-          v-model="current.model"
+          :model-value="current.model"
           :disabled="busy"
           filterable
           placeholder="搜索模型"
           aria-label="模型"
           class="model-picker"
+          @change="changeModel"
         >
           <ElOption v-for="model in options" :key="model" :value="model" :label="model"
             ><span>{{ model }}</span
@@ -247,8 +383,30 @@ const selectionLabels: Record<string, string> = {
       >
         <div v-if="!current.turns.length" class="chat-empty">
           <ChatLineRound />
-          <h2>开始新对话</h2>
-          <p>
+          <h2>{{ access ? "准备使用 " + current.model : "开始新对话" }}</h2>
+          <template v-if="access"
+            ><p role="status">{{ access }}</p>
+            <button
+              v-if="canCreate && ready && !channelChanged"
+              class="solid-action"
+              @click="
+                journey.createFor({
+                  model: current.model,
+                  destination: 'playground',
+                  keyId: current.keyId
+                })
+              "
+            >
+              为 {{ current.model }} 创建 Key
+            </button>
+            <details v-if="otherKeys.length && ready">
+              <summary>其他 Key 暂不可用 · {{ otherKeys.length }}</summary>
+              <p v-for="item in otherKeys" :key="item.key.keyId">
+                {{ item.key.name }} · {{ item.reason }}
+              </p>
+            </details>
+          </template>
+          <p v-else>
             {{
               current.model
                 ? "使用 " + current.model + " 进行流式对话"
@@ -343,7 +501,7 @@ const selectionLabels: Record<string, string> = {
                 </div>
               </details>
               <router-link
-                v-if="turn.trace.messageId"
+                v-if="turn.trace.messageId && turn.status !== 'streaming'"
                 :to="{ path: '/llm/usage', query: { messageId: turn.trace.messageId } }"
                 >查看本次调用</router-link
               >
@@ -398,13 +556,7 @@ const selectionLabels: Record<string, string> = {
             v-else
             type="submit"
             class="chat-send"
-            :disabled="
-              current.keyRevoked ||
-              (requiresKey && !routed) ||
-              !current.model ||
-              !current.draft.trim() ||
-              oversized
-            "
+            :disabled="!!access || !current.model || !current.draft.trim() || oversized"
           >
             <Promotion />发送
           </button>
@@ -415,6 +567,29 @@ const selectionLabels: Record<string, string> = {
 </template>
 
 <style scoped>
+.personal-row,
+.chat-empty {
+  overflow-wrap: anywhere;
+}
+.chat-empty details {
+  margin: 12px 0;
+}
+.chat-empty summary {
+  cursor: pointer;
+}
+.chat-empty button {
+  justify-self: center;
+  max-width: 100%;
+  white-space: normal;
+}
+.personal-row button {
+  cursor: pointer;
+}
+.personal-row label {
+  min-width: 0;
+  max-width: 100%;
+}
+
 .diagnostics {
   display: flex;
   flex-wrap: wrap;
@@ -591,7 +766,7 @@ const selectionLabels: Record<string, string> = {
   font-size: 13px;
 }
 .personal-row select {
-  max-width: min(240px, 60vw);
+  max-width: min(360px, 60vw);
   border: 1px solid var(--rv-border);
   color: inherit;
   background: var(--rv-surface);

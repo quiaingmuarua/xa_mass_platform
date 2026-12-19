@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { inject, onBeforeUnmount, ref } from "vue";
+import { inject, onBeforeUnmount, ref, provide, type InjectionKey } from "vue";
 import { demoKey } from "../preview/key";
 import { workspaceRequest, SupplyFailure } from "../supply/managed";
 import { llmIdentity } from "../identity";
@@ -55,26 +55,68 @@ export function eligible(key: PersonalKey, choices: Choices, model: string) {
     ([maker, id]) => choices[id]?.models?.[model] === maker
   )?.[1];
 }
+function newSnapshot() {
+  const keys = ref<PersonalKey[]>([]),
+    choices = ref<Choices>({});
+  const abort = new AbortController();
+  let pending: Promise<void> | undefined;
+  let generation = 0;
+  function clear() {
+    generation++;
+    pending = undefined;
+    keys.value = [];
+    choices.value = {};
+  }
+  function load(request: (path: string) => Promise<unknown>) {
+    if (!pending) {
+      const id = generation;
+      pending = Promise.all([request("/keys"), request("/consumption")])
+        .then(([mine, available]) => {
+          const list = z.array(personal).parse(mine),
+            allowed = channels.parse(available);
+          if (id === generation && !abort.signal.aborted) {
+            keys.value = list;
+            choices.value = allowed;
+          }
+        })
+        .finally(() => {
+          if (id === generation) pending = undefined;
+        });
+    }
+    return pending;
+  }
+  onBeforeUnmount(() => {
+    abort.abort();
+    clear();
+  });
+  return { keys, choices, load, clear, signal: abort.signal };
+}
+const snapshot: InjectionKey<ReturnType<typeof newSnapshot>> =
+  Symbol("personal consumption");
+export function provideKeys() {
+  const data = newSnapshot();
+  provide(snapshot, data);
+  return data;
+}
 export function useKeys(base: string) {
   const demo = inject(demoKey, null),
     owner = llmIdentity.current.value?.userId ?? "";
   const abort = new AbortController();
-  const keys = ref<PersonalKey[]>([]),
-    choices = ref<Choices>({}),
-    error = ref(""),
+  const data = inject(snapshot, null) ?? newSnapshot();
+  const { keys, choices } = data;
+  const error = ref(""),
     busy = ref(false);
   onBeforeUnmount(() => abort.abort());
   async function request(path: string, body?: Record<string, unknown>) {
     if (import.meta.env.DEV && demo) return demo.consumer(owner, path, body);
     return workspaceRequest(base, abort.signal, path, body);
   }
-  async function load() {
-    const [mine, available] = await Promise.all([
-      request("/keys"),
-      request("/consumption")
-    ]);
-    keys.value = z.array(personal).parse(mine);
-    choices.value = channels.parse(available);
+  function load() {
+    return data.load(async (path) =>
+      import.meta.env.DEV && demo
+        ? demo.consumer(owner, path)
+        : workspaceRequest(base, data.signal, path)
+    );
   }
   async function run(fn: () => Promise<void>) {
     if (busy.value) return;

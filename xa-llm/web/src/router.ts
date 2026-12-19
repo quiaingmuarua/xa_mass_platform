@@ -35,6 +35,9 @@ function fields(page: Page, query: LocationQuery) {
   } else if (!["guide", "models", "scheduling", "usage", "chat"].includes(page))
     return values;
   if (page === "guide") {
+    take("native", /^1$/);
+    // An explicit empty maker widens a focused model link to all makers.
+    take("maker", /^[a-zA-Z0-9_-]{0,64}$/);
     take("client", /^(claude|desktop|sdk|http|pi)$/);
     take("keyId", /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
   }

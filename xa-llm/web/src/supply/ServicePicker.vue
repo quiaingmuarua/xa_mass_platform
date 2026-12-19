@@ -5,16 +5,53 @@ import "element-plus/es/components/dialog/style/css";
 import { Search, ArrowRight, Plus } from "@element-plus/icons-vue";
 import type { Management } from "./managed";
 import type { Directory } from "./definitions";
-import { label, presets, type Preset } from "./onboarding";
-const props = defineProps<{ view: Management; directory: Directory; model?: string }>();
+import { label } from "./onboarding";
+import { keywords, presets, type Preset, type ReferenceModel } from "./references";
+const props = defineProps<{
+  memory: { query: string; top: number };
+  view: Management;
+  directory: Directory;
+  model?: string;
+}>();
 const emit = defineEmits<{
+  remember: [state: { query: string; top: number }];
   close: [];
   create: [preset?: Preset];
   local: [id: string];
   global: [id: string];
   file: [string];
 }>();
-const search = ref("");
+const search = ref(props.memory.query);
+const pane = ref<HTMLElement>();
+const input = ref<HTMLInputElement>();
+function restore() {
+  input.value?.focus({ preventScroll: true });
+  if (pane.value) pane.value.scrollTop = props.memory.top;
+}
+function navigate(event: KeyboardEvent) {
+  if (
+    event.isComposing ||
+    !pane.value ||
+    !["ArrowDown", "ArrowUp", "Enter"].includes(event.key)
+  )
+    return;
+  const buttons = [...pane.value.querySelectorAll("button")];
+  const i = buttons.findIndex((b) => b === event.target);
+  if (event.key === "Enter" && event.target === input.value) {
+    event.preventDefault();
+    buttons[0]?.click();
+  }
+  if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+    event.preventDefault();
+    const next =
+      event.key === "ArrowDown" ? i + 1 : i === -1 ? buttons.length - 1 : i - 1;
+    if (next === -1) input.value?.focus();
+    else buttons[(next + buttons.length) % buttons.length]?.focus();
+  }
+}
+function remember() {
+  emit("remember", { query: search.value, top: pane.value?.scrollTop ?? 0 });
+}
 const groups = computed(() => {
   const query = search.value.trim().toLowerCase();
   const installed = new Set<string>();
@@ -25,6 +62,7 @@ const groups = computed(() => {
     action: () => void;
     tag: string;
     matched: boolean;
+    hit?: string;
   };
   const local: Item[] = [],
     global: Item[] = [],
@@ -32,19 +70,27 @@ const groups = computed(() => {
   function add(
     target: Item[],
     item: Omit<Item, "matched">,
-    mapping: Record<string, string> = {}
+    mapping: Record<string, string> = {},
+    refs: readonly ReferenceModel[] = []
   ) {
+    function names(id: string) {
+      const maker = props.directory.actualModels[id]?.modelProvider;
+      return maker ? [maker, props.directory.modelProviders[maker]?.displayName] : [];
+    }
+    const hit = query
+      ? (refs.find((m) => keywords(m).some((k) => k.toLowerCase().includes(query)))
+          ?.name ??
+        Object.entries(mapping).find(([m, up]) =>
+          [m, up, ...names(m)].some((k) => k?.toLowerCase().includes(query))
+        )?.[0])
+      : undefined;
     if (
-      [
-        item.title,
-        item.id,
-        item.detail,
-        ...Object.keys(mapping),
-        ...Object.values(mapping)
-      ].some((s) => s.toLowerCase().includes(query))
+      hit ||
+      [item.title, item.id, item.detail].some((s) => s.toLowerCase().includes(query))
     )
       target.push({
         ...item,
+        hit,
         matched: !!props.model && Object.hasOwn(mapping, props.model)
       });
   }
@@ -59,8 +105,13 @@ const groups = computed(() => {
       {
         id,
         title: label(def ? def.displayName : undefined, id),
-        detail: (counts.get(id) ?? 0) + " 份账号 · " + (c.definitionId ?? "仅本机"),
-        tag: c.definitionId ? "添加账号" : "核对关联",
+        detail:
+          (counts.get(id) ?? 0) + " 份账号 · " + (c.definitionId ?? "本地 · 未关联"),
+        tag: c.definitionId
+          ? def && def.definitionRevision !== c.definitionRevision
+            ? "旧版 · 核对差异"
+            : "添加账号"
+          : "核对关联",
         action: () => emit("local", id)
       },
       c.modelMapping
@@ -73,8 +124,11 @@ const groups = computed(() => {
       {
         id,
         title: label(c.displayName, id),
-        detail: Object.keys(c.modelMapping).length + " 个映射",
-        tag: c.addressMode === "fixed" ? "引用" : "文件部署",
+        detail:
+          Object.keys(c.modelMapping).length +
+          " 个映射" +
+          (Object.hasOwn(props.view.apiProviders, id) ? " · 同名本地配置待核对" : ""),
+        tag: c.addressMode === "fixed" ? "接入此 Host" : "文件部署",
         action: () =>
           c.addressMode === "fixed" ? emit("global", id) : emit("file", id)
       },
@@ -85,13 +139,19 @@ const groups = computed(() => {
     const existing = Object.values(props.directory.apiProviders).some(
       (c) => c.endpoint === p.endpoint && c.authentication === p.auth
     );
-    add(defaults, {
-      id: p.id,
-      title: p.name,
-      detail: p.description,
-      tag: existing ? "另建定义" : "预设",
-      action: () => emit("create", p)
-    });
+    if (existing) continue;
+    add(
+      defaults,
+      {
+        id: p.id,
+        title: p.name,
+        detail: p.description,
+        tag: "配置服务",
+        action: () => emit("create", p)
+      },
+      {},
+      p.models
+    );
   }
   return [
     { title: "此 Host 已配置", items: local },
@@ -108,19 +168,22 @@ const groups = computed(() => {
     :model-value="true"
     :before-close="() => emit('close')"
     align-center
+    @opened="restore"
   >
-    <div class="pick">
+    <div ref="pane" class="pick" @keydown="navigate" @click.capture="remember">
       <div class="pick-context">
         {{ view.hostKey }} · 内置 Host <span v-if="model"> · {{ model }}</span>
       </div>
       <label
         ><Search /><input
+          ref="input"
           v-model="search"
           autofocus
           autocomplete="off"
           type="search"
           aria-label="搜索服务"
-          placeholder="搜索服务、渠道或模型"
+          placeholder="搜索服务、厂商、渠道或模型"
+          @input="pane?.scrollTo({ top: 0 })"
       /></label>
       <section v-for="group in groups" :key="group.title">
         <h3>{{ group.title }}</h3>
@@ -138,6 +201,7 @@ const groups = computed(() => {
               ><b>{{ item.title }}</b
               ><small
                 >{{ item.detail }} · {{ item.tag }}
+                {{ item.hit ? " · " + item.hit : "" }}
                 {{ item.matched ? " · 匹配" : "" }}</small
               ></span
             >
@@ -161,6 +225,22 @@ const groups = computed(() => {
   padding: 2px;
   overflow-wrap: anywhere;
   color: var(--rv-text);
+}
+.pick > label,
+.custom {
+  position: sticky;
+  z-index: 1;
+  background: var(--rv-surface);
+}
+.pick > label {
+  top: 0;
+}
+.pick > .custom {
+  bottom: 0;
+  background: var(--rv-surface);
+}
+.grid button {
+  scroll-margin-block: 74px;
 }
 .pick-context,
 small {
@@ -195,6 +275,7 @@ small {
   display: block;
   margin-top: 4px;
 }
+button:focus-visible,
 button:hover,
 label:focus-within {
   border-color: var(--rv-primary);

@@ -434,8 +434,11 @@ illustrates the integration format only. Production and `dev:mock` keep their
 own identity contracts.
 
 Open `/llm/providers?tab=api-providers&preview=admin` for [global definitions](../xa-llm/deployment/README.md#global-definitions).
-Administrators use `tab=model-providers`, `tab=actual-models` and
-`tab=api-providers` independently of managed Host availability. Compare
+Administrators use **厂商与模型** (`tab=actual-models`) to browse and create
+models grouped by maker, including empty makers and unassigned models.
+Existing `tab=model-providers` links open the same list with maker details
+when requested. Both this list and **API 渠道** (`tab=api-providers`)
+work independently of managed Host availability. Compare
 local references at `tab=channels`. The editor can replace a mapping and
 the affected instance subsets together. The preview keeps simulated
 definitions in memory. Real definitions persist only after explicit save.
@@ -451,13 +454,20 @@ the draft. Reloading or signing out also clears imported declarations.
 Production supplies the effective built-in snapshot on the configuration
 read. The development editor separately changes synthetic resources.
 
-For a first-run walkthrough open **Provider 实例 → 高级操作 → 演示空 Host**
-as the preview administrator. Choose **接入 Provider → OpenCode Go**. Map
-`flash-coding` to a synthetic upstream name and select DeepSeek as the maker.
-Save an account with a simulated credential, enable it and review the
-separate personal grant. New channels start outside the preview users'
-seed grants. Open the personal key form and follow the Claude Code guide.
-Use the top reset button to return to the mixed Host fixture.
+For a first-run walkthrough open `/llm/providers?tab=instances&preview=empty`
+or choose **空受管 Host** at login. In **接入 Provider** select DeepSeek
+Official, check Flash and Pro and review both mappings. The first account
+inherits the selection. Choose a simulated credential and budget, save and
+enable separately. Try **添加账号** for a second Flash-only account or
+OpenCode Go for coding-only models from multiple makers. A new channel
+requires a separate personal grant. The administrator reset restores the
+mixed Host fixture.
+
+Open `/llm/?preview=consumer` for a new consumer without personal keys.
+Try `deepseek-pro` or start its client guide. Choose a channel that covers
+Pro and acknowledge the one-time demo token to resume. The consumer reset
+clears this user's keys, conversations and calls. The member fixture keeps
+the original simulation without requiring a personal key in Playground.
 
 For [online supply](../xa-llm/deployment/README.md#managed-supply) the same
 administrators have a separate managed panel. Review the fixed HTTPS target
@@ -499,9 +509,17 @@ qualified delivery. Administrators can grant channels and approve remote binding
 under **全局定义**. Try `/llm/keys?preview=admin` in the local preview. Synthetic
 accounts begin with demo channels so existing unscoped simulations remain available.
 
+Try `/llm/guide?client=pi&preview=guide` or **多渠道接入** at login.
+Select **开发与研究** to compare a two-maker Pi configuration with a
+single-maker filter. Other fixture keys have narrower, coding-only or
+unavailable coverage. **新消费者** still starts without any keys.
+
 Open **接入指南** from a model or key. In personal mode `/llm/guide` accepts
-an owned `keyId`, a visible `model` and `client=desktop`, `claude`, `sdk`,
-`pi` or `http`. Examples read `XA_LLM_API_KEY` from the client environment.
+an owned `keyId`, a visible `model`, an optional `maker` and `client=desktop`,
+`claude`, `sdk`, `pi` or `http`. A key starts with all eligible makers. A model
+starts with its maker and retains the original target during issuance. A
+custom Pi selection stays in document memory. An empty selection suppresses
+export. Examples read `XA_LLM_API_KEY` from the client environment.
 The catalog exposes enabled Desktop names by authorized model via
 `desktopAliases`. Use **全局定义 → Desktop 兼容** for administrator changes.
 The [Desktop mapping contract](../xa-llm/deployment/README.md#desktop-mappings)

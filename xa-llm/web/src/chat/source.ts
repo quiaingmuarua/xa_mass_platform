@@ -76,6 +76,12 @@ export async function readReply(
   trace.requestId = response.headers.get("request-id") ?? undefined;
   if (response.status === 413)
     throw new Error("HTTP 413 · 请求过大，请缩短输入或新建会话以减少历史内容。");
+  if (response.status === 401)
+    throw new Error("HTTP 401 · 请核对登录状态，必要时重新登录。");
+  if (response.status === 403)
+    throw new Error(
+      "HTTP 403 · 请求被拒绝，请核对模型资格、客户端用途和个人 Key 的渠道分配。"
+    );
   if (!response.ok) throw new Error("HTTP " + response.status);
   if (
     !response.body ||

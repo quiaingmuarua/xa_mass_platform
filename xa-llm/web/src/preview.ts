@@ -8,7 +8,9 @@ export const previewKeys = {
   viewer: "xak_dev_viewer",
   "llm-admin": "xak_dev_owner",
   member: "xak_dev_alice",
-  consumer: "xak_dev_alice"
+  consumer: "xak_dev_first",
+  guide: "xak_dev_guide",
+  empty: "xak_dev_empty"
 };
 const temporary = new Map<string, { userId: string; displayName: string }>();
 async function previewHash(key: string) {
@@ -18,9 +20,19 @@ async function previewHash(key: string) {
 export async function previewAccount(key: string): Promise<AuthenticatedUser> {
   const viewer = key === previewKeys.viewer;
   const created = temporary.get(await previewHash(key));
-  const admin = key === previewKeys.admin,
+  const consumer = key === previewKeys.consumer,
+    guide = key === previewKeys.guide;
+  const admin = key === previewKeys.admin || key === previewKeys.empty,
     owner = key === previewKeys["llm-admin"];
-  if (!admin && !viewer && !owner && key !== previewKeys.member && !created)
+  if (
+    !consumer &&
+    !guide &&
+    !admin &&
+    !viewer &&
+    !owner &&
+    key !== previewKeys.member &&
+    !created
+  )
     throw new TaskApiError(401, "无效的预览密钥");
   const id = viewer ? "viewer" : admin ? "admin" : owner ? "llm-admin" : "llm-member";
   const label = viewer
@@ -29,12 +41,26 @@ export async function previewAccount(key: string): Promise<AuthenticatedUser> {
       ? "平台管理员"
       : owner
         ? "应用管理员"
-        : "团队成员";
+        : guide
+          ? "多渠道接入"
+          : consumer
+            ? "新消费者"
+            : "团队成员";
   return {
     user: {
       userId:
         created?.userId ??
-        (viewer ? "viewer" : admin ? "1000" : owner ? "owner" : "alice"),
+        (viewer
+          ? "viewer"
+          : admin
+            ? "1000"
+            : owner
+              ? "owner"
+              : guide
+                ? "guide"
+                : consumer
+                  ? "first"
+                  : "alice"),
       displayName: created?.displayName ?? label,
       role: id,
       projectIds: admin ? [] : ["chat"]
@@ -64,7 +90,7 @@ export async function previewAccount(key: string): Promise<AuthenticatedUser> {
 }
 export async function previewCreate(userId: string, displayName: string) {
   if (
-    ["1000", "owner", "alice", "viewer"].includes(userId) ||
+    ["1000", "owner", "alice", "viewer", "first"].includes(userId) ||
     [...temporary.values()].some((u) => u.userId === userId)
   )
     throw new TaskApiError(409, "用户 ID 不可用于开通");

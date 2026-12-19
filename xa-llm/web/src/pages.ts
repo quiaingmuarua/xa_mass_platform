@@ -23,6 +23,7 @@ export const isDefinitionTab = (key: string): key is DefinitionTab =>
   Object.hasOwn(definitionTabs, key);
 export const resourceTabs = {
   ...definitionTabs,
+  "actual-models": "厂商与模型",
   desktop: "Desktop 兼容",
   "consumer-grants": "用户渠道授权",
   "remote-approvals": "远程渠道审批",

@@ -4,39 +4,6 @@ import type { Management } from "./managed";
 import type { Model } from "../shared/observations";
 
 export type Start = { channel?: string; definition?: string; model?: string };
-export const presets = [
-  {
-    id: "opencode-go",
-    name: "OpenCode Go",
-    description: "编码订阅",
-    usage: "subscription",
-    auth: "bearer",
-    endpoint: "https://opencode.ai/inference/go/anthropic/v1/messages",
-    docs: "https://opencode.ai/docs/console/go/",
-    coding: true
-  },
-  {
-    id: "deepseek-direct",
-    name: "DeepSeek Official",
-    description: "官方 API",
-    usage: "pay-as-you-go",
-    auth: "bearer",
-    endpoint: "https://api.deepseek.com/anthropic/v1/messages",
-    docs: "https://api-docs.deepseek.com/guides/anthropic_api",
-    coding: false
-  },
-  {
-    id: "anthropic-direct",
-    name: "Anthropic Official",
-    description: "官方 API",
-    usage: "pay-as-you-go",
-    auth: "x-api-key",
-    endpoint: "https://api.anthropic.com/v1/messages",
-    docs: "https://platform.claude.com/docs/en/api/overview",
-    coding: false
-  }
-] as const;
-export type Preset = (typeof presets)[number];
 export function suggestId(channel: string, providers: Management["providers"]) {
   for (let i = 1; ; i++) {
     const suffix = "-" + String(i).padStart(2, "0");

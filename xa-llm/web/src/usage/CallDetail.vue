@@ -50,16 +50,16 @@ const reasons: Record<string, string> = {
   input_budget: "输入预算不足",
   session_limit: "会话额度不足",
   execution: "执行",
-  binding: "等待绑定",
-  interrupted: "中断",
+  binding: "等待绑定截止，本次未取得执行资源",
+  interrupted: "传输中断，已收到的内容可能不完整",
   delivery: "消费者写出",
   protocol: "响应协议",
   result: "终态未确认",
   submission: "提交未确认",
   receipt: "执行回执",
-  upstream_http: "上游 HTTP",
+  upstream_http: "上游 HTTP 请求未成功，请核对上游响应状态",
   upstream_event: "上游错误事件",
-  cancelled: "取消",
+  cancelled: "已取消，客户端停止接收",
   buffer_limit: "写出缓冲上限"
 };
 </script>

@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, ref, shallowRef, inject, watch } from "vue";
+import { computed, ref, shallowRef, reactive, inject, watch } from "vue";
 import { ElDrawer } from "element-plus";
 import { useRouter } from "vue-router";
+import { useJourney } from "../shared/journey";
 import { resourceLink } from "../pages";
 import { llmIdentity } from "../identity";
 import { demoKey } from "../preview/key";
@@ -12,13 +13,14 @@ import {
   requestedAssignments,
   type KeySeed
 } from "../consumption/keys";
-import { presets, label, type Preset, type Start } from "./onboarding";
+import { presets, type Preset } from "./references";
+import { label, type Start } from "./onboarding";
 import { sameMapping, type Directory } from "./definitions";
 import { states, type Management, type EditSupply } from "./managed";
 import type { Model } from "../shared/observations";
 import ServicePicker from "./ServicePicker.vue";
-import RegisterService from "./RegisterService.vue";
-import SupplyEditor from "./SupplyEditor.vue";
+import RegisterService, { type ServiceDraft } from "./RegisterService.vue";
+import SupplyEditor, { type AccountDraft } from "./SupplyEditor.vue";
 import "./connect.css";
 const props = defineProps<{
   directory: Directory;
@@ -41,6 +43,13 @@ const demo = inject(demoKey, null);
 const { busy, error, keys, choices, request, load, run } = useKeys(props.base);
 const stage = ref<"pick" | "register" | "status" | "link" | "account">("pick");
 const target = shallowRef<{ local?: string; definition?: string; preset?: Preset }>({});
+const picker = reactive({ query: "", top: 0 });
+const drafts = new Map<string, ServiceDraft>();
+const accounts = new Map<string, AccountDraft>();
+const selected = new Map<string, string[]>();
+const draftId = computed(() =>
+  JSON.stringify([target.value.preset?.id, target.value.local, target.value.definition])
+);
 const action = shallowRef<EditSupply>();
 const channel = ref("");
 const id = ref("");
@@ -68,12 +77,18 @@ const canIssue = computed(
 );
 const matches = computed(() =>
   keys.value.flatMap((key) => {
-    const model = seed.value.models.find(
+    const offered = seed.value.models.filter(
       (m) => eligible(key, choices.value, m) === defId.value
     );
-    return model ? [{ key, model }] : [];
+    const byMaker = new Map<string, string>();
+    for (const model of offered) {
+      const maker = choices.value[defId.value!]?.models[model];
+      if (maker && !byMaker.has(maker)) byMaker.set(maker, model);
+    }
+    return byMaker.size ? [{ key, byMaker }] : [];
   })
 );
+const journey = useJourney();
 const models = computed(() => new Map(props.catalog.map((m) => [m.modelId, m])));
 const linkOptions = computed(() =>
   Object.entries(props.directory.apiProviders).filter(
@@ -122,9 +137,11 @@ function global(id: string) {
 }
 if (props.start.channel) local(props.start.channel);
 else if (props.start.definition) global(props.start.definition);
-function saved(v: Management, key: string, kind: string) {
+function saved(v: Management, key: string, kind: string, models: string[] = []) {
   emit("updated", v);
   if (kind === "channels") {
+    drafts.delete(draftId.value);
+    if (models.length) selected.set(key, models);
     channel.value = key;
     stage.value = "account";
     return;
@@ -189,9 +206,11 @@ function details(tab: "instances" | "channels") {
 <template>
   <ServicePicker
     v-if="stage === 'pick'"
+    :memory="picker"
     :view="view"
     :directory="directory"
     :model="start.model"
+    @remember="Object.assign(picker, $event)"
     @create="register({ preset: $event })"
     @local="local"
     @global="global"
@@ -201,6 +220,7 @@ function details(tab: "instances" | "channels") {
   <RegisterService
     v-else-if="stage === 'register'"
     v-bind="target"
+    :draft="drafts.get(draftId)"
     :base="base"
     :view="view"
     :directory="directory"
@@ -208,8 +228,13 @@ function details(tab: "instances" | "channels") {
     :catalog="catalog"
     :personal="personal"
     @changed="emit('changed', $event)"
-    @ready="(v, key) => saved(v, key, 'channels')"
-    @back="pick"
+    @ready="(v, key, models) => saved(v, key, 'channels', models)"
+    @back="
+      (draft) => {
+        drafts.set(draftId, draft);
+        pick();
+      }
+    "
     @close="emit('close')"
     @refresh="emit('refresh')"
   />
@@ -226,6 +251,8 @@ function details(tab: "instances" | "channels") {
         : {
             name,
             model: start.model,
+            models: selected.get(channel),
+            draft: accounts.get(channel),
             candidates,
             usage: presets.find(
               (p) => p.endpoint === route.endpoint && p.auth === route.authentication
@@ -233,9 +260,18 @@ function details(tab: "instances" | "channels") {
           }
     "
     :back="!action"
+    guided
     :version-diff="versionDiff"
+    :definition-link="
+      defId ? resourceLink('api-providers', undefined, defId) : undefined
+    "
     @saved="saved"
-    @previous="pick"
+    @previous="
+      (draft) => {
+        accounts.set(channel, draft);
+        pick();
+      }
+    "
     @verified="verified = $event"
     @close="action ? (action = undefined) : emit('close')"
     @refresh="emit('refresh')"
@@ -272,22 +308,26 @@ function details(tab: "instances" | "channels") {
       </template>
       <template v-else-if="stage === 'status' && instance">
         <section class="connect-block">
-          <strong>{{ id }} · {{ states[instance.state] }}</strong>
+          <strong>{{ name }} · {{ states[instance.state] }}</strong>
+          <small>{{ id }} · {{ instance.models.length }} 个模型</small>
           <span
             >✓ 已保存账号 · 共享预算 {{ instance.maxParallel }} · 已安装
             {{ instance.installedWorkers }} 条执行路由</span
           >
-          <span
-            >✓ 已引用 {{ defId || "本机渠道" }}
-            <template v-if="versionDiff"> · 与全局定义版本不同</template></span
-          >
-          <code>{{ route.endpoint }}</code>
-          <small
-            >上游验证 ·
-            {{
-              verified == null ? "未在本次流程验证" : verified ? "通过" : "未通过"
-            }}。安装路由无法证明当前空闲或真实请求已成功。</small
-          >
+          <details>
+            <summary>查看目标与验证状态</summary>
+            <span
+              >✓ 已引用 {{ defId || "本机渠道" }}
+              <template v-if="versionDiff"> · 与全局定义版本不同</template></span
+            >
+            <code>{{ route.endpoint }}</code>
+            <small
+              >上游验证 ·
+              {{
+                verified == null ? "未在本次流程验证" : verified ? "通过" : "未通过"
+              }}。安装路由无法证明当前空闲或真实请求已成功。</small
+            >
+          </details>
           <div v-if="instance.state === 'disabled'" class="connect-row">
             <button
               v-if="
@@ -298,7 +338,7 @@ function details(tab: "instances" | "channels") {
               class="llm-button"
               @click="action = { action: 'verify', id }"
             >
-              验证上游
+              验证上游（可选，可能计费）
             </button>
             <button class="solid-action" @click="action = { action: 'enable', id }">
               启用实例
@@ -308,34 +348,52 @@ function details(tab: "instances" | "channels") {
             查看实例与运行观察 →
           </button>
         </section>
-        <h3>模型服务</h3>
-        <div v-for="m in instance.models" :key="m" class="connect-row">
-          <b>{{ m }}</b
-          ><small
-            >{{
-              !models.has(m)
-                ? "未上架 · 核对部署目录并重启"
-                : !models.get(m)?.allowed
-                  ? "本人未获准，联系管理员"
-                  : !directory.actualModels[m]?.modelProvider && personal
-                    ? "请在实际模型中补齐厂商"
-                    : models.get(m)?.codingOnly
-                      ? "仅编码 · 请使用 Claude Code"
-                      : "已上架 · 通用"
-            }}{{
-              def && !Object.hasOwn(def.modelMapping, m) ? " · 最新渠道已不支持" : ""
-            }}</small
+        <p v-if="instance.state === 'failed'" class="llm-warning">
+          执行路由安装失败，请查看实例状态并核对配置。
+        </p>
+        <p v-else-if="!instance.models.some((m) => models.has(m))">
+          已保留供给。请在部署目录上架对应模型。
+        </p>
+        <p v-else-if="!instance.models.some((m) => models.get(m)?.allowed)">
+          本人暂无这些模型的使用资格，请联系管理员。
+        </p>
+        <details :open="instance.state !== 'enabled'">
+          <summary>模型服务与上架条件</summary>
+          <div v-for="m in instance.models" :key="m" class="connect-row">
+            <b>{{ m }}</b
+            ><small
+              >{{
+                !models.has(m)
+                  ? "未上架 · 核对部署目录并重启"
+                  : !models.get(m)?.allowed
+                    ? "本人未获准，联系管理员"
+                    : !directory.actualModels[m]?.modelProvider && personal
+                      ? "请在实际模型中补齐厂商"
+                      : models.get(m)?.codingOnly
+                        ? "仅编码 · 请使用 Claude Code"
+                        : "已上架 · 通用"
+              }}{{
+                def && !Object.hasOwn(def.modelMapping, m) ? " · 最新渠道已不支持" : ""
+              }}</small
+            >
+          </div>
+          <small
+            v-if="
+              !instance.models.some(
+                (m) => models.get(m)?.allowed && !models.get(m)?.codingOnly
+              )
+            "
+            >没有本人可验证的普通模型。仅编码模型需要通过合规编码客户端验收。</small
           >
-        </div>
-        <small
+        </details>
+        <template
           v-if="
-            !instance.models.some(
-              (m) => models.get(m)?.allowed && !models.get(m)?.codingOnly
-            )
+            personal &&
+            defId &&
+            instance.state === 'enabled' &&
+            instance.models.some((m) => models.get(m)?.allowed)
           "
-          >没有本人可验证的普通模型。仅编码模型需要通过合规编码客户端验收。</small
         >
-        <template v-if="personal && defId">
           <h3>个人消费</h3>
           <p v-if="error" role="alert" class="llm-warning">
             {{ error }} <button class="llm-text" @click="refresh">刷新核对</button>
@@ -343,24 +401,39 @@ function details(tab: "instances" | "channels") {
           <small v-else-if="busy || granted === undefined">正在核对授权…</small>
           <template v-else-if="!granted">
             <span>本人尚未获得 {{ defId }} 的渠道授权。</span
-            ><button class="llm-button" @click="grant">为本人授权</button>
+            ><button class="solid-action" :disabled="busy" @click="grant">
+              为本人授权
+            </button>
           </template>
           <template v-else>
             <span>✓ 本人已获渠道授权 · {{ matches.length }} 把 Key 可用于所选模型</span>
-            <router-link
-              v-for="{ key, model } in matches"
-              :key="key.keyId"
-              :to="{
-                path: '/llm/guide',
-                query: {
-                  keyId: key.keyId,
-                  model,
-                  client: models.get(model)?.codingOnly ? 'claude' : undefined
-                }
-              }"
-              >{{ key.name }} · {{ model }} → 接入指南</router-link
+            <template v-for="{ key, byMaker } in matches" :key="key.keyId">
+              <div v-for="[maker, model] in byMaker" :key="maker" class="connect-row">
+                <button
+                  v-if="!models.get(model)?.codingOnly"
+                  class="solid-action"
+                  @click="journey.play({ model, keyId: key.keyId, channel: defId })"
+                >
+                  试用 {{ model }}
+                </button>
+                <router-link
+                  :to="{
+                    path: '/llm/guide',
+                    query: {
+                      keyId: key.keyId,
+                      maker,
+                      client: models.get(model)?.codingOnly ? 'claude' : undefined
+                    }
+                  }"
+                  >{{ key.name }} · {{ maker }} → 接入指南</router-link
+                >
+              </div></template
             >
-            <button v-if="canIssue" class="solid-action" @click="emit('issue', seed)">
+            <button
+              v-if="canIssue"
+              :class="matches.length ? 'llm-button' : 'solid-action'"
+              @click="emit('issue', seed)"
+            >
               为此服务创建个人 API Key
             </button>
             <small v-else>尚无可分配模型，请核对上架、厂商归属及模型授权。</small>

@@ -1,13 +1,15 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createPinia } from "pinia";
 import { createApp, nextTick } from "vue";
-import { createMemoryHistory, createRouter } from "vue-router";
+import { createMemoryHistory, createRouter, RouterView } from "vue-router";
 import { runtimeViewerConfigKey } from "@/runtime-context";
 import { llmIdentity } from "@/llm/identity";
 import { siteRoutes } from "@/llm/router";
 import { chatSessionKey, createChatSession } from "@/llm/chat/session";
 import type { ChatSource } from "@/llm/chat/source";
 import { previewUsage, sampleCalls } from "@/llm/usage/preview";
+import { demoKey } from "@/llm/preview/key";
+import { createDemo, type Demo } from "@/llm/preview/data";
 import Workspace from "@/llm/LlmWorkspace.vue";
 import {
   alignment,
@@ -351,7 +353,8 @@ async function mount(
   api = source(),
   stream: ChatSource["stream"] = vi.fn(),
   directory: Awaited<ReturnType<ChatSource["catalog"]>> = catalog,
-  role = "operator"
+  role = "operator",
+  demo?: Demo
 ) {
   const host = document.createElement("div");
   const session = createChatSession({
@@ -388,8 +391,11 @@ async function mount(
   });
   vi.mocked(observationSource).mockReturnValue(api);
   await router.push("/llm" + view);
-  const app = createApp(Workspace).use(router).use(createPinia());
+  const app = createApp(demo ? RouterView : Workspace)
+    .use(router)
+    .use(createPinia());
   app.provide(chatSessionKey, session);
+  if (demo) app.provide(demoKey, demo);
   app.provide(runtimeViewerConfigKey, { mode: "api", apiBaseUrl: "/api" });
   app.mount(host);
   release = () => {
@@ -707,8 +713,16 @@ it("limits consumers to catalog, usage, guide and Chat, retaining a live stream 
     "claude-sonnet-5"
   );
   expect(host.querySelectorAll(".catalog .model-card")).toHaveLength(models.length);
-  session.current.value.draft = "测试";
+  const original = session.current.value;
+  original.draft = "测试";
   host.querySelectorAll<HTMLButtonElement>(".primary-action")[1].click();
+  await vi.waitFor(() => expect(host.textContent).toContain("复制草稿到新会话"));
+  expect(session.current.value).toBe(original);
+  Array.from(host.querySelectorAll("button"))
+    .find((b) => b.textContent?.includes("复制草稿到新会话"))!
+    .click();
+  expect(session.current.value).not.toBe(original);
+  expect(original.draft).toBe("测试");
   await vi.waitFor(() => expect(router.currentRoute.value.name).toBe("chat"));
   expect(session.current.value.draft).toBe("测试");
   const pending = session.send();
@@ -724,6 +738,178 @@ it("limits consumers to catalog, usage, guide and Chat, retaining a live stream 
   expect(api.preview).not.toHaveBeenCalled();
 });
 
+it.each(["playground", "desktop"])(
+  "signs only for the original model and resumes %s without sending",
+  async (destination) => {
+    const demo = createDemo();
+    const stream = vi.fn();
+    const catalog = await demo
+      .source("first", false, false)
+      .catalog(new AbortController().signal);
+    const path =
+      destination === "desktop" ? "/guide?model=deepseek-pro&client=desktop" : "/";
+    const { host, router, session, api } = await mount(
+      path,
+      false,
+      source(),
+      stream,
+      catalog,
+      "llm-member",
+      demo
+    );
+    const button = (text: string) =>
+      Array.from(host.querySelectorAll("button")).find((b) =>
+        b.textContent?.includes(text)
+      );
+    if (destination === "playground") {
+      const card = Array.from(host.querySelectorAll(".model-card")).find((c) =>
+        c.textContent?.includes("deepseek-pro")
+      )!;
+      card.querySelector<HTMLButtonElement>(".primary-action")!.click();
+    }
+    await vi.waitFor(() => expect(button("为 deepseek-pro 创建 Key")).toBeDefined());
+    button("为 deepseek-pro 创建 Key")!.click();
+    const radio = (v: string) =>
+      host.querySelector<HTMLInputElement>('input[type="radio"][value="' + v + '"]');
+    await vi.waitFor(() => expect(radio("gateway")?.disabled).toBe(true));
+    expect(button("签发并显示一次")?.disabled).toBe(true);
+    radio("direct")!.checked = true;
+    radio("direct")!.dispatchEvent(new Event("change"));
+    await nextTick();
+    expect(button("签发并显示一次")?.disabled).toBe(false);
+    host
+      .querySelector("#key-assignment")!
+      .dispatchEvent(new Event("submit", { cancelable: true }));
+    await vi.waitFor(() => expect(button("我已保存，继续")).toBeDefined());
+    button("我已保存，继续")!.click();
+    await vi.waitFor(() =>
+      expect(router.currentRoute.value.name).toBe(
+        destination === "desktop" ? "guide" : "chat"
+      )
+    );
+    if (destination === "desktop") {
+      expect(router.currentRoute.value.query).toMatchObject({
+        model: "deepseek-pro",
+        client: "desktop",
+        keyId: expect.any(String)
+      });
+    } else
+      expect(session.current.value).toMatchObject({
+        model: "deepseek-pro",
+        keyId: expect.any(String),
+        channel: "direct"
+      });
+    expect(router.currentRoute.value.fullPath).not.toContain("xllm_");
+    expect(stream).not.toHaveBeenCalled();
+    expect(api.configuration).not.toHaveBeenCalled();
+  }
+);
+it.each([true, false])(
+  "returns from Pi issuance with the original maker scope, with no implicit model (single maker %s)",
+  async (limited) => {
+    const demo = createDemo();
+    const initial = await demo
+      .source("first", false, false)
+      .catalog(new AbortController().signal);
+    const stream = vi.fn();
+    const { host, router, api } = await mount(
+      "/guide?client=pi" + (limited ? "&maker=DeepSeek" : ""),
+      false,
+      source(),
+      stream,
+      initial,
+      "llm-member",
+      demo
+    );
+    const click = (text: string) =>
+      Array.from(host.querySelectorAll("button"))
+        .find((b) => b.textContent?.includes(text))!
+        .click();
+    await vi.waitFor(() =>
+      expect(host.querySelector(".scope .solid-action")).not.toBeNull()
+    );
+    host.querySelector<HTMLButtonElement>(".scope .solid-action")!.click();
+    await vi.waitFor(() => expect(host.querySelector(".maker-grid")).not.toBeNull());
+    if (!limited) {
+      click("DeepSeek");
+      await nextTick();
+    }
+    const direct = host.querySelector<HTMLInputElement>('input[value="direct"]')!;
+    direct.checked = true;
+    direct.dispatchEvent(new Event("change"));
+    await nextTick();
+    host
+      .querySelector("#key-assignment")!
+      .dispatchEvent(new Event("submit", { cancelable: true }));
+    await vi.waitFor(() => expect(host.querySelector(".one-time")).not.toBeNull());
+    click("我已保存，继续配置客户端");
+    await vi.waitFor(() => expect(host.querySelector(".guide pre")).not.toBeNull());
+    expect(router.currentRoute.value.query).toMatchObject({
+      client: "pi",
+      keyId: expect.any(String)
+    });
+    expect(router.currentRoute.value.query.maker).toBe(
+      limited ? "DeepSeek" : undefined
+    );
+    expect(router.currentRoute.value.query.model).toBeUndefined();
+    const providers = JSON.parse(host.querySelector("pre")!.textContent!).providers;
+    expect(providers["xa-llm"].models.map((m: { id: string }) => m.id)).toEqual([
+      "deepseek-flash",
+      "deepseek-pro"
+    ]);
+    expect(stream).not.toHaveBeenCalled();
+    expect(api.configuration).not.toHaveBeenCalled();
+    expect(host.textContent).not.toContain("xllm_");
+  }
+);
+it("respects a pinned key, hides stale output and never expands an empty Pi subset", async () => {
+  const demo = createDemo();
+  const directory = await demo
+    .source("first", false, false)
+    .catalog(new AbortController().signal);
+  const result = demo.consumer("", "/keys", {
+    name: "First",
+    assignments: { DeepSeek: "direct", Qwen: "local-qwen" }
+  }) as { key: { keyId: string } };
+  const first = result.key.keyId;
+  demo.consumer("", "/keys", { name: "Second", assignments: { DeepSeek: "gateway" } });
+  const { host, router } = await mount(
+    "/guide?client=pi",
+    false,
+    source(),
+    vi.fn(),
+    directory,
+    "llm-member",
+    demo
+  );
+  await vi.waitFor(() => expect(host.textContent).toContain("2 把 Key"));
+  expect(host.querySelector("pre")).toBeNull();
+  await router.push("/llm/guide?client=pi&model=deepseek-pro&keyId=" + first);
+  await vi.waitFor(() =>
+    expect(host.querySelector("pre")?.textContent).toContain("deepseek-flash")
+  );
+  expect(host.querySelector("pre")?.textContent).not.toContain("qwen3");
+  const button = (text: string) =>
+    Array.from(host.querySelectorAll("button")).find((b) =>
+      b.textContent?.includes(text)
+    )!;
+  button("自定义范围").click();
+  await nextTick();
+  for (const check of host.querySelectorAll<HTMLInputElement>(".model-row input")) {
+    check.checked = false;
+    check.dispatchEvent(new Event("change"));
+    await nextTick();
+  }
+  expect(host.querySelector("pre")).toBeNull();
+  button("全部模型").click();
+  await nextTick();
+  expect(host.querySelector("pre")).not.toBeNull();
+  demo.consumer("", "/keys/" + first + "/revoke", { revision: 1 });
+  button("刷新资格").click();
+  await vi.waitFor(() => expect(host.textContent).toContain("已撤销或失效"));
+  expect(host.querySelector("pre")).toBeNull();
+  expect(router.currentRoute.value.query.keyId).toBe(first);
+});
 it("keeps copy, alias filtering and model-aware integration samples independent of management reads", async () => {
   const copy = vi.fn(async () => {});
   Object.defineProperty(navigator, "clipboard", {
@@ -748,12 +934,15 @@ it("keeps copy, alias filtering and model-aware integration samples independent 
     const clients = () =>
       Array.from(host.querySelectorAll<HTMLButtonElement>(".gateway-tabs button"));
     expect(clients()).toHaveLength(5);
-    clients()[4].click();
-    await nextTick();
-    expect(host.textContent).toContain("实际调用 small");
+    clients()
+      .find((c) => c.textContent === "Claude Desktop")!
+      .click();
+    await vi.waitFor(() => expect(host.textContent).toContain("实际调用 small"));
     await router.push({ path: "/llm", query: { view: "guide", model: "vendor/long" } });
-    clients()[3].click();
-    await nextTick();
+    clients()
+      .find((c) => c.textContent === "Pi")!
+      .click();
+    await vi.waitFor(() => expect(router.currentRoute.value.query.client).toBe("pi"));
     const pi = JSON.parse(host.querySelector("pre")!.textContent!);
     expect(pi.providers["xa-llm"]).toMatchObject({
       api: "anthropic-messages",
@@ -1085,6 +1274,66 @@ it("keeps an empty managed Host actionable and stops at a stale reference withou
   expect(writes[0]).toMatch(/\/supply\/channels\/reference$/);
   expect(host.querySelector("input[type=password]")).toBeNull();
 });
+it("groups definitions once, retains empty makers and unassigned models and honours both detail links", async () => {
+  const directory = {
+    schemaVersion: 1,
+    revision: 0,
+    modelProviders: {
+      alpha: { displayName: "Maker One" },
+      beta: { displayName: "Maker Two" }
+    },
+    actualModels: {
+      small: { modelProvider: "alpha" },
+      large: {},
+      extra: { modelProvider: "alpha", displayName: "Future" }
+    },
+    apiProviders: {}
+  };
+  const fetch = vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementation(async (url) =>
+      String(url).endsWith("/definitions")
+        ? new Response(JSON.stringify(directory))
+        : new Response(null, { status: 404 })
+    );
+  const { host, router } = await mount("", true, source(), vi.fn(), catalog, "admin");
+  await router.push("/llm/providers?tab=model-providers");
+  await vi.waitFor(() =>
+    expect(host.querySelectorAll(".maker-section")).toHaveLength(3)
+  );
+  const group = () => host.querySelector('.maker-section[aria-label="Maker One"]')!;
+  expect(group().querySelectorAll(".model")).toHaveLength(2);
+  expect(
+    host.querySelector('.maker-section[aria-label="Maker Two"]')?.textContent
+  ).toContain("尚未登记模型");
+  expect(
+    host.querySelector('.maker-section[aria-label="未归属厂商"]')?.textContent
+  ).toContain("large");
+  const before = fetch.mock.calls.length;
+  group().querySelector<HTMLButtonElement>(".toggle")!.click();
+  await nextTick();
+  expect(group().querySelectorAll(".model")).toHaveLength(0);
+  const input = host.querySelector<HTMLInputElement>(".def-tools input")!;
+  input.value = "future";
+  input.dispatchEvent(new Event("input"));
+  await nextTick();
+  expect(group().querySelectorAll(".model")).toHaveLength(1);
+  await router.push("/llm/providers?tab=model-providers&definition=alpha");
+  await vi.waitFor(() => expect(host.textContent).toContain("修改模型厂商"));
+  await router.push("/llm/providers?tab=actual-models&definition=extra");
+  await vi.waitFor(() => expect(host.textContent).toContain("修改实际模型"));
+  await router.push("/llm/providers?tab=actual-models");
+  expect(host.querySelector<HTMLInputElement>(".def-tools input")?.value).toBe(
+    "future"
+  );
+  group().querySelector<HTMLButtonElement>(".add")!.click();
+  await vi.waitFor(() =>
+    expect(
+      host.querySelector<HTMLSelectElement>(".definition-form select")?.value
+    ).toBe("alpha")
+  );
+  expect(fetch.mock.calls).toHaveLength(before);
+});
 it("allows independent definitions without an online Host only to a platform administrator", async () => {
   const calls = vi.fn(async (raw: string) =>
     raw.endsWith("/definitions")
@@ -1103,8 +1352,11 @@ it("allows independent definitions without an online Host only to a platform adm
   const { host, router } = await mount("", true, source(), vi.fn(), catalog, "admin");
   await router.push("/llm/providers?tab=api-providers");
   await vi.waitFor(() => expect(host.textContent).toContain("新建全局 API 渠道"));
-  expect(host.querySelectorAll("nav a")).toHaveLength(15);
-  for (const key of ["actual-models", "model-providers", "api-providers", "desktop"])
+  expect(host.querySelectorAll("nav a")).toHaveLength(14);
+  expect(
+    host.querySelector('nav a[href="/llm/providers?tab=model-providers"]')
+  ).toBeNull();
+  for (const key of ["actual-models", "api-providers", "desktop"])
     expect(
       host.querySelector('nav a[href="/llm/providers?tab=' + key + '"]')
     ).not.toBeNull();

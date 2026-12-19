@@ -1,0 +1,24 @@
+import { inject, reactive, type InjectionKey } from "vue";
+import type { ConnectionIntent } from "../consumption/access";
+import type { Destination } from "../chat/session";
+export function listState() {
+  return reactive({
+    models: { query: "", filter: "全部模型", maker: "", list: false },
+    providers: {
+      table: false,
+      host: "",
+      search: "",
+      channel: "",
+      usage: "",
+      status: "",
+      source: "",
+      folded: false
+    }
+  });
+}
+export const journeyKey: InjectionKey<{
+  play: (target: Destination) => void;
+  createFor: (intent: ConnectionIntent) => void;
+  filters: ReturnType<typeof listState>;
+}> = Symbol("workspace journey");
+export const useJourney = () => inject(journeyKey)!;

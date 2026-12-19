@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { useJourney } from "../shared/journey";
+import { computed, toRefs, watch } from "vue";
 import { Box, ArrowRight, Monitor, Search } from "@element-plus/icons-vue";
 import { usageTypeLabel, type Observation } from "../shared/observations";
 import { states, type Management } from "../supply/managed";
@@ -34,14 +35,14 @@ function managementLabel(host: string, id: string) {
     : "—";
 }
 defineEmits<{ add: [channel: string] }>();
-const table = ref(false);
-const status = ref("");
+const { table, status, host, channel, search, usage, source, folded } = toRefs(
+  useJourney().filters.providers
+);
 function service(host: string, id: string) {
   const key = props.inventory.channels.get(coordinate(host, id))?.declaration
     ?.definitionId;
   return key ? label(props.directory?.apiProviders[key]?.displayName, id) : id;
 }
-const usage = ref("");
 const supply = computed(() =>
   props.data.sample || props.inventory.declarations.size > 0
     ? {
@@ -54,10 +55,6 @@ const supply = computed(() =>
 const declared = computed(
   () => new Set(props.data.config?.models.map((m) => m.modelId))
 );
-const host = ref("");
-const search = ref("");
-const channel = ref("");
-const source = ref("");
 const channels = computed(() =>
   [
     ...new Set(
@@ -156,6 +153,7 @@ const connected = computed(() =>
     : undefined
 );
 watch(supply, (next) => {
+  if (!next || props.data.loading) return;
   if (next && !next.hosts.includes(host.value)) host.value = "";
   if (!channels.value.includes(channel.value)) channel.value = "";
   if (!sources.value.some((s) => s === source.value)) source.value = "";
@@ -227,8 +225,23 @@ watch(supply, (next) => {
       </button>
     </div>
     <div v-if="!table && sections.length" class="services">
+      <button
+        v-if="sections.some(([, g]) => g.disabled)"
+        type="button"
+        class="llm-text"
+        :aria-expanded="!folded"
+        @click="folded = !folded"
+      >
+        {{ folded ? "展开" : "收起" }}已停用账号 ·
+        {{
+          sections
+            .filter(([, g]) => g.disabled)
+            .reduce((n, [, g]) => n + g.rows.length, 0)
+        }}
+      </button>
       <article
         v-for="[key, g] in sections"
+        v-show="!folded || !g.disabled || status === 'disabled'"
         :key="key"
         :class="{ inactive: g.disabled }"
       >

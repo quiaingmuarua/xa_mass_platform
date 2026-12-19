@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import { createDemo } from "@/llm/preview/data";
-import { inspect, suggestId, presets, label } from "@/llm/supply/onboarding";
+import { presets } from "@/llm/supply/references";
+import { inspect, suggestId, label } from "@/llm/supply/onboarding";
 import { applyReference, definitionWriter } from "@/llm/supply/definitions";
 import {
   requestedAssignments,

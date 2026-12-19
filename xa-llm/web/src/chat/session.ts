@@ -22,12 +22,11 @@ export interface Turn {
   trace: Diagnostics;
   reason?: string;
 }
-interface Conversation {
+export type Destination = { model: string; keyId?: string; channel?: string };
+interface Conversation extends Destination {
   id: number;
   sessionId: string;
-  keyId?: string;
   keyRevoked?: boolean;
-  model: string;
   draft: string;
   turns: Turn[];
 }
@@ -99,7 +98,11 @@ export function createChatSession(source?: ChatSource) {
         catalog.value = config;
         if (config) {
           for (const conversation of conversations.value) {
-            if (!config.playgroundModels.includes(conversation.model))
+            if (
+              !conversation.model &&
+              !conversation.turns.length &&
+              !conversation.draft
+            )
               conversation.model = initialModel(config);
           }
         }
@@ -113,6 +116,26 @@ export function createChatSession(source?: ChatSource) {
     }
   }
 
+  function switching(to: Destination) {
+    const c = current.value;
+    return (
+      !!c.keyRevoked ||
+      c.model !== to.model ||
+      c.keyId !== to.keyId ||
+      c.channel !== to.channel
+    );
+  }
+  function switchTo(to: Destination, copyDraft = false) {
+    const old = current.value;
+    if (!switching(to)) return;
+    if (old.turns.length || old.draft || old.keyRevoked) create();
+    const c = current.value;
+    c.model = to.model;
+    c.keyId = to.keyId;
+    c.channel = to.channel;
+    c.keyRevoked = false;
+    if (copyDraft) c.draft = old.draft;
+  }
   async function send() {
     const c = current.value;
     if (
@@ -209,6 +232,8 @@ export function createChatSession(source?: ChatSource) {
     availability,
     create,
     send,
+    switching,
+    switchTo,
     remove,
     reset,
     stop,

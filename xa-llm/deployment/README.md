@@ -238,6 +238,14 @@ current instructions before entering any credentials.
 | [DeepSeek](https://api-docs.deepseek.com/guides/anthropic_api) | `https://api.deepseek.com/anthropic/v1/messages` | Bearer |
 | [Anthropic](https://platform.claude.com/docs/en/api/overview) | `https://api.anthropic.com/v1/messages` | x-api-key with a Developer API key |
 
+The [workspace reference list](../web/src/supply/references.ts) supplies
+reviewed model suggestions for new channels. Only checked mappings and
+explicit manual entries go into the proposed definition. Verify the local
+model identity, maker, allowed use and upstream name in the review step.
+Resolve ambiguous identities in **高级设置**. The first account inherits
+the selection and may narrow it. Subsequent accounts choose a subset of
+the adopted mapping. Changing the reference list never updates a deployment.
+
 Presets supply initial form values. They do not fetch vendor catalogs, test
 keys, check balances, approve usage or update installed channels. Maintain
 the short list with the workspace tests. Use **自定义服务** for another target.

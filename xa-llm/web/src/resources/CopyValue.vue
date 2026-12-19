@@ -2,7 +2,7 @@
 import { ref, onBeforeUnmount } from "vue";
 import { CopyDocument, Check } from "@element-plus/icons-vue";
 
-const props = defineProps<{ value: string; label: string }>();
+const props = defineProps<{ value: string; label: string; caption?: boolean }>();
 const status = ref("");
 let timer: ReturnType<typeof setTimeout> | undefined;
 async function copy() {
@@ -23,10 +23,12 @@ onBeforeUnmount(() => clearTimeout(timer));
     :aria-label="'复制' + label"
     :title="'复制' + label"
     class="copy-value"
+    :class="{ caption }"
     @click="copy"
   >
     <Check v-if="status === '已复制'" /><CopyDocument v-else />
-    <span aria-live="polite">{{ status }}</span>
+    <span v-if="caption" aria-live="polite">{{ status || "复制" + label }}</span
+    ><span v-else aria-live="polite">{{ status }}</span>
   </button>
 </template>
 <style scoped>
@@ -53,7 +55,22 @@ onBeforeUnmount(() => clearTimeout(timer));
   width: 15px;
   height: 15px;
 }
-.copy-value span:not(:empty) {
+.copy-value.caption {
+  display: inline-flex;
+  gap: 5px;
+  justify-content: center;
+  padding: 5px 9px;
+  opacity: 1;
+  color: var(--rv-primary);
+  background: var(--rv-primary-soft);
+  font-size: 12px;
+  font-weight: 500;
+}
+.copy-value.caption:hover {
+  background: var(--rv-primary);
+  color: var(--rv-surface);
+}
+.copy-value:not(.caption) span:not(:empty) {
   z-index: 3;
   position: absolute;
   bottom: 100%;
