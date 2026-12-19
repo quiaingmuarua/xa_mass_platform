@@ -331,6 +331,52 @@ describe("personal consumption", () => {
       query: {}
     });
   });
+  it("keeps provider spellings at the upstream boundary in preview", async () => {
+    const demo = createDemo();
+    const { key } = issued.parse(
+      demo.consumer("alice", "/keys", {
+        name: "One service",
+        assignments: { Anthropic: "aggregator", Google: "aggregator" }
+      })
+    );
+    const source = demo.source("alice", false, false);
+    for (const [model, upstream] of [
+      ["claude-haiku-4.5", "copilot/claude-haiku-4.5"],
+      ["gemini-3.1-flash-lite", "google/models/gemini-3.1-flash-lite"]
+    ] as const) {
+      await source.stream(
+        model,
+        [{ role: "user", content: "hello" }],
+        new AbortController().signal,
+        {},
+        vi.fn(),
+        undefined,
+        key.keyId
+      );
+      expect(
+        demo.records.value.find(
+          (r) => r.consumptionKeyId === key.keyId && r.model === model
+        )
+      ).toMatchObject({
+        requestedModel: model,
+        upstreamRequestModel: upstream,
+        upstreamModel: model + "-demo",
+        actualApiProvider: "aggregator",
+        receiptVerified: true
+      });
+      await expect(
+        source.stream(
+          upstream,
+          [],
+          new AbortController().signal,
+          {},
+          vi.fn(),
+          undefined,
+          key.keyId
+        )
+      ).rejects.toThrow();
+    }
+  });
   it("isolates preview accounts and records the chosen global channel", async () => {
     const demo = createDemo(),
       fresh = issued.parse(

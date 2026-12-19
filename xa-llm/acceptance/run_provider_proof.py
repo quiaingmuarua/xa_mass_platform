@@ -1235,6 +1235,9 @@ def run_reference(args, result):
                         result["stage"] = "built-in"
                         result["builtIn"] = {}
                         prove(args, work, runtime, prepare_consumers, prepare_supplier, result["builtIn"])
+                        from model_identity_proof import prove as prove_identity
+                        result["stage"] = "model-identity"
+                        result["modelIdentity"] = prove_identity(args, work, runtime, create_user)
                     result["sharedCapacity"] = shared_hosts(args, work, result, runtime)
                     result["providerAffinity"] = shared_hosts(args, work, result, runtime, routing=True)
                     if (runtime[0] / "frontend/dist/llm/index.html").is_file():

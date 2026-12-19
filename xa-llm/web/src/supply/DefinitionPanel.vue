@@ -381,8 +381,15 @@ async function save(extra?: "actual-models" | "model-providers", extraId?: strin
     >
       <div v-if="editing" class="llm editor definition-form">
         <label
-          >稳定 ID<input v-model.trim="id" :disabled="!creating" autocomplete="off"
+          >{{ objectTab === "actual-models" ? "实际模型 ID" : "稳定 ID"
+          }}<input v-model.trim="id" :disabled="!creating" autocomplete="off"
         /></label>
+        <small v-if="objectTab === 'actual-models' && creating"
+          >使用稳定的模型 ID。渠道专用名称填在 API 渠道的上游请求模型中。<template
+            v-if="id.includes('/')"
+            >请核对斜杠前的名称是否属于模型本身。独立的模型命名空间可以保留。</template
+          ></small
+        >
         <label
           >显示名称<input
             v-model.trim="name"
@@ -425,6 +432,8 @@ async function save(extra?: "actual-models" | "model-providers", extraId?: strin
           <MappingFields
             v-model="pairs"
             :catalog="Object.keys(directory.actualModels)"
+            :directory="directory"
+            :supply="inventory.models"
             definitions
           />
           <button

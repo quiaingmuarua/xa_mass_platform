@@ -424,6 +424,13 @@ type follow the Server's resource observation permissions. The site shares the c
 and theme. A site page change preserves drafts and streams. Switching apps
 leaves the document and discards the conversation after confirmation.
 
+The maker view accepts namespaced IDs. Filter the channel mapping suggestions by
+maker and check the catalog purpose before reusing a model. In the preview,
+a personal key assigned to `aggregator` for Anthropic can call `claude-haiku-4.5`.
+Pi uses that ID. Usage shows the outbound `copilot/claude-haiku-4.5` separately.
+Follow the [model identity rules](../xa-llm/README.md#actual-model-identity)
+when adding more supply.
+
 Run `pnpm dev:llm` from `frontend` and visit
 `http://127.0.0.1:18510/llm/login`. Pick a fixture there or use
 `/llm/?preview=admin`, `/llm/members?preview=llm-admin` or `/llm/?preview=member`.

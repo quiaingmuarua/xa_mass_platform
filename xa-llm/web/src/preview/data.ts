@@ -55,8 +55,8 @@ function initial() {
     c = "qwen3-1.7b",
     d = "qwen3-0.6b",
     e = "claude-haiku-5-5",
-    f = "google/models/gemini-3.1-flash-lite",
-    g = "copilot/claude-haiku-4.5",
+    f = "gemini-3.1-flash-lite",
+    g = "claude-haiku-4.5",
     h = "qwen-coder",
     i = "mistral-small";
   const models: Listing[] = [
@@ -94,7 +94,7 @@ function initial() {
   }
   route(local, "direct", { [a]: "deepseek-v4-flash", [b]: "deepseek-v4-pro" });
   route(local, "gateway", {
-    [f]: f,
+    [f]: "google/models/gemini-3.1-flash-lite",
     [a]: "vendor/deepseek-v4-flash",
     "future-model": "vendor/future"
   });
@@ -105,11 +105,12 @@ function initial() {
       [a]: "vendor/deepseek-v4-flash",
       [b]: "vendor/deepseek-v4-pro",
       [e]: "anthropic/haiku",
-      [g]: "vendor/claude-haiku"
+      [f]: "google/models/gemini-3.1-flash-lite",
+      [g]: "copilot/claude-haiku-4.5"
     },
     "x-api-key"
   );
-  route(lab, "gateway", { [f]: "google/flash", [g]: g });
+  route(lab, "gateway", { [f]: "google/flash", [g]: "vendor/haiku-45" });
   route(edge, "local-qwen", {
     [c]: c,
     [d]: d,
@@ -137,7 +138,7 @@ function initial() {
     });
   }
   supply(lab, "primary", "aggregator", [a, b, e], 5, "subscription");
-  supply(lab, "backup", "aggregator", [a, g], 3, "subscription");
+  supply(lab, "backup", "aggregator", [a, g, f], 3, "subscription");
   supply(lab, "gateway-01", "gateway", [f, g], 4, "pay-as-you-go");
   supply(local, "direct-01", "direct", [a, b], 8, "pay-as-you-go");
   supply(local, "direct-02", "direct", [a], 4, "pay-as-you-go");
@@ -162,6 +163,8 @@ function initial() {
     apiProviders: {}
   };
   const labels = new Map([
+    [f, "Gemini 3.1 Flash Lite"],
+    [g, "Claude Haiku 4.5"],
     [a, "DeepSeek Flash"],
     [b, "DeepSeek Pro"],
     [c, "Qwen 3 1.7B"],
@@ -335,7 +338,7 @@ export function createDemo() {
   let approvals: Record<string, unknown>[] = [];
   // This fixture has access to the coding-only Anthropic entry, but not the other subscription.
   function visibleTo(user: string, m: Listing) {
-    return m.listed && (user !== "guide" || m.id !== "copilot/claude-haiku-4.5");
+    return m.listed && (user !== "guide" || m.id !== "claude-haiku-4.5");
   }
   function resetGuide() {
     const plans: [string, Record<string, string>][] = [

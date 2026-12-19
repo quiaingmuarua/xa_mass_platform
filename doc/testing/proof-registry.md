@@ -404,6 +404,13 @@ outbound replacement, access-filtered metadata, borrow/return evidence and
 zero origin requests for unlisted supply and a listed model without supply
 from the [channel fixture](../../xa-llm/acceptance/builtin_proof.py).
 
+The [model identity proof](../../xa-llm/acceptance/README.md#model-identity)
+starts the offline candidate, checks retained Worker IDs, JSON and SSE
+outbound names, and rejects old names. Require zero extra origin calls
+on model or channel isolation failures under deterministic occupancy.
+[Operator regressions](../../distribution/server/src/test/python/test_chat_upgrade_host.py)
+cover the closed rename pair, private files, dry run and rollback.
+
 Use the [client evidence guide](../../xa-llm/acceptance/README.md#client-evidence)
 to distinguish protocol, placement, client behavior and business outcomes.
 The [standard Runtime control](../../xa-llm/acceptance/README.md#session-routing-and-pi)

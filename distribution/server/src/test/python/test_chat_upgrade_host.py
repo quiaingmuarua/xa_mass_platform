@@ -180,6 +180,167 @@ class ChatUpgradeTest(unittest.TestCase):
                         mod.stop_local_chat()
                 self.assertEqual([worker] if accepted else [], resets)
 
+    def test_private_model_candidate_preserves_routes_and_registration(self):
+        source, output = self.root / "worker.json", self.root / "worker.candidate.json"
+        config = self.migration_fixture()
+        bundle.write_json(source, config)
+        original = source.read_bytes()
+        report = bundle.migrate_model_ids(source, output)
+        self.assertEqual(original, source.read_bytes())
+        if os.name == "posix":
+            self.assertEqual(S_IMODE(output.stat().st_mode), 0o600)
+        self.assertEqual(report["maxParallel"], {"google-free": 1, "github-copilot": 2})
+        self.assertNotIn("private-marker", json.dumps(report))
+        actual = bundle.read_json(output)
+        self.assertEqual(actual["providers"]["other"], config["providers"]["other"])
+        for provider, (old, new, _) in bundle.MODEL_CUTOVER.items():
+            instance = actual["providers"][provider]
+            self.assertEqual(instance["models"], [new])
+            channel = actual["apiProviders"][instance["apiProvider"]]
+            self.assertEqual(channel["modelMapping"], {new: old})
+            instance["models"] = [old]
+        inline = actual["providers"]["github-copilot"]
+        local = actual["apiProviders"].pop(inline.pop("apiProvider"))
+        inline["endpoint"] = local["endpoint"]
+        actual["apiProviders"]["original"]["modelMapping"] = config["apiProviders"]["original"]["modelMapping"]
+        self.assertEqual(actual, config)
+        saved = output.read_bytes()
+        for path in (source, output, self.root / "private-marker.key", self.root / "state.json",
+                     self.root / "runtime.json", self.root / "nonexistent" / "different.json"):
+            with self.assertRaises(ValueError):
+                bundle.migrate_model_ids(source, path)
+        self.assertEqual(saved, output.read_bytes())
+        with self.assertRaises(ValueError):
+            bundle.migrate_model_ids(output, self.root / "second.json")
+
+    @staticmethod
+    def migration_fixture():
+        return dict(hostKey="fixture", runtimeApiBaseUrl="https://private-marker.invalid",
+                    gatewayCredentialFile="runtime.json", statusFile="state.json",
+                    apiProviders={"original": dict(endpoint="https://private-marker.invalid/v1/messages",
+                        authentication="x-api-key", modelMapping={"google/models/gemini-3.1-flash-lite":
+                                                                  "google/models/gemini-3.1-flash-lite"})},
+                    providers={
+                        "github-copilot": dict(endpoint="http://127.0.0.1:10001/v1/messages", awaitHealth=False,
+                                              models=["copilot/claude-haiku-4.5"], maxParallel=2,
+                                              clientWorkerKeys=["private-marker-one", "private-marker-two"]),
+                        "google-free": dict(apiProvider="original", apiKeyFile="private-marker.key",
+                                           models=["google/models/gemini-3.1-flash-lite"], maxParallel=1),
+                        "other": dict(endpoint="http://127.0.0.1:10002/v1/messages", models=["other"], maxParallel=1)})
+
+    def test_reject_unreviewed_routes_without_leaking_or_creating_candidates(self):
+        source, output = self.root / "worker.json", self.root / "worker.candidate.json"
+        old, new, _ = bundle.MODEL_CUTOVER["google-free"]
+        for mutate in (
+                lambda c: c.update(unknown="private-marker"),
+                lambda c: c.update(providerAccessKeyFile="private-marker"),
+                lambda c: c["providers"].pop("google-free"),
+                lambda c: c["providers"]["other"].update(models=[new]),
+                lambda c: c["providers"]["other"].update(models=[old]),
+                lambda c: c["providers"]["github-copilot"].update(apiKeys="private-marker"),
+                lambda c: c["providers"]["github-copilot"].update(apiKeys=["private-marker"]*2),
+                lambda c: c["providers"]["google-free"].update(models=[old, old]),
+                lambda c: c["providers"]["google-free"].pop("apiKeyFile"),
+                lambda c: c["providers"]["github-copilot"].update(authentication="none"),
+                lambda c: c["apiProviders"].update({"github-copilot": {}}),
+                lambda c: c["apiProviders"]["original"].update(definitionId="private-marker", definitionRevision=1),
+                lambda c: c["apiProviders"]["original"]["modelMapping"].update({old: "private-marker"}),
+                lambda c: c["apiProviders"]["original"]["modelMapping"].update({"another": new}),
+                lambda c: c["apiProviders"]["original"]["modelMapping"].update({new: old}),
+                lambda c: c["apiProviders"]["original"].update(unknown=True)):
+            with self.subTest(mutate=mutate):
+                config = self.migration_fixture()
+                mutate(config)
+                bundle.write_json(source, config)
+                saved = source.read_bytes()
+                with self.assertRaises(ValueError) as caught:
+                    bundle.migrate_model_ids(source, output)
+                self.assertNotIn("private-marker", str(caught.exception))
+                self.assertFalse(output.exists())
+                self.assertEqual(saved, source.read_bytes())
+        source.write_text('{"providers":{"a":"private-marker","a":{}}}')
+        with self.assertRaisesRegex(ValueError, "duplicate"):
+            bundle.migrate_model_ids(source, output)
+        self.assertFalse(output.exists())
+
+    def test_model_rename_is_a_closed_pair(self):
+        a, b = bundle.MODEL_RENAMES
+        target = bundle.MODEL_RENAMES[a]
+        rows = [{"from": old, "to": new} for old, new in bundle.MODEL_RENAMES.items()]
+        for models, changes in (
+                ([{"id": a}], rows), ([{"id": a}, {"id": a}, {"id": b}], rows),
+                ([{"id": a}, {"id": b}, {"id": target}], rows),
+                ([{"id": a}, {"id": b, "aliases": [target]}], rows),
+                ([{"id": a, "model-provider": "other"}, {"id": b}], rows),
+                ([{"id": a}, {"id": b}], rows[:1]),
+                ([{"id": a}, {"id": b}], [rows[0], rows[0]]),
+                ([{"id": a}, {"id": b}], [rows[0], dict(rows[1], to=target)]),
+                ([{"id": a}, {"id": b}], [rows[0], dict(rows[1], to="arbitrary")]),
+                ([{"id": a}, {"id": b}], [rows[0], {**rows[1], "coding-only": False}])):
+            with self.assertRaises(ValueError):
+                bundle.rename_catalog({"enabled": True, "channel-id": "channel", "default-model": a,
+                                       "models": models}, changes)
+
+    @unittest.skipUnless(os.name == "posix", "Release Preview runs on Linux")
+    def test_model_rename_dry_run_activation_and_restore(self):
+        paths, args, _ = self.external_fixture()
+        mod.cmd_upgrade(paths, args)
+        prior = bundle.read_json(paths.deployment_json)
+        a, b = bundle.MODEL_RENAMES
+        original = {"enabled": True, "channel-id": "existing", "candidate-count": 32,
+                    "default-model": b, "models": [{"id": a, "model-provider": "Anthropic",
+                        "aliases": ["original-alias"], "allowed-user-ids": ["alice"]},
+                        {"id": "unchanged", "coding-only": True}, {"id": b}]}
+        host = prior["chatExternalHost"]
+        host.update(publicAcceptance="passed", sourcesByWorkerIdSha256={"source": "kept"},
+                    llm=dict(defaultModel=b, channelId="existing", modelCount=3, aliasCount=1))
+        env = mod.external_files(paths)[4]
+        declaration = json.loads(json.dumps(bundle.RUNTIME_OVERRIDES))
+        declaration["xa"]["mass"]["scenarios"]["llm"] = original
+        before = "SPRING_APPLICATION_JSON='" + json.dumps(declaration) + "'\n"
+        env.write_text(before)
+        prior["configurationSha256"][str(env)] = mod.sha256_file(env)
+        bundle.write_json(paths.deployment_json, prior)
+        args.tag, args.zip = "v4.29.0", self.root / "candidate.zip"
+        args.sha256 = _make_runtime_zip(args.zip, "4.29.0")
+        args.llm_config = self.root / "renames.json"
+        migration = dict(modelRenames=[{"from": k, "to": v} for k, v in bundle.MODEL_RENAMES.items()])
+        bundle.write_json(args.llm_config, dict(migration, models=[]))
+        with self.assertRaises(ValueError):
+            mod.llm_overlay(paths, prior, args.llm_config)
+        bundle.write_json(args.llm_config, migration)
+        for field, invalid in (("aliasCount", 0), ("candidateCount", 1), ("channelId", "other"),
+                               ("defaultModel", a), ("modelCount", 4)):
+            with patch.dict(host["llm"], {field: invalid}), self.assertRaises(ValueError):
+                mod.llm_overlay(paths, prior, args.llm_config)
+        args.dry_run = True
+        preview = mod.cmd_upgrade(paths, args)["llm"]
+        self.assertEqual(preview["modelRenames"], bundle.MODEL_RENAMES)
+        self.assertEqual(env.read_text(), before)
+        args.dry_run = False
+        result = mod.cmd_upgrade(paths, args)
+        actual = json.loads(env.read_text().split("'", 1)[1][:-2])
+        expected = json.loads(json.dumps(declaration))
+        llm = expected["xa"]["mass"]["scenarios"]["llm"]
+        llm["default-model"] = bundle.MODEL_RENAMES[b]
+        llm["models"][0]["id"] = bundle.MODEL_RENAMES[a]
+        llm["models"][2]["id"] = bundle.MODEL_RENAMES[b]
+        self.assertEqual(actual, expected)
+        record = bundle.read_json(paths.deployment_json)["chatExternalHost"]
+        self.assertEqual(record["llm"]["defaultModel"], llm["default-model"])
+        self.assertEqual(record["sourcesByWorkerIdSha256"], host["sourcesByWorkerIdSha256"])
+        args.backup_dir = Path(result["backupDirectory"])
+        mod.cmd_rollback(paths, args)
+        self.assertEqual(env.read_text(), before)
+        self.assertEqual(bundle.read_json(paths.deployment_json), prior)
+        args.tag, args.zip = "v4.30.0", self.root / "failed.zip"
+        args.sha256 = _make_runtime_zip(args.zip, "4.30.0")
+        self.ready.side_effect = [RuntimeError("not ready"), None]
+        with self.assertRaisesRegex(RuntimeError, "not ready"):
+            mod.cmd_upgrade(paths, args)
+        self.assertEqual(env.read_text(), before)
+        self.assertEqual(bundle.read_json(paths.deployment_json), prior)
+
     def external_fixture(self):
         paths = self.paths()
         old = paths.releases_dir / "v4.18.0" / "runtime"
