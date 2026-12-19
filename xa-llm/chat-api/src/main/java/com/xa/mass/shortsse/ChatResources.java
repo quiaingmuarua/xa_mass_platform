@@ -19,6 +19,9 @@ public record ChatResources(String projectId, String workerGroupId, String event
     public static final int DEFAULT_INFLIGHT_INPUT_BYTES = 32 * 1024 * 1024;
     static final String QUERY_FUNCTION = "worker.chat.model";
     public static final String DEFAULT_CHANNEL = "project-rpc-llm-inference";
+    public record Rotation(@org.springframework.boot.context.properties.bind.DefaultValue("false") boolean enabled,
+                           @org.springframework.boot.context.properties.bind.DefaultValue("6h") java.time.Duration interval) {}
+
     public record Declaration(String id, List<String> allowedUserIds, boolean codingOnly, List<String> aliases,
                               String modelProvider) {
         @org.springframework.boot.context.properties.bind.ConstructorBinding

@@ -197,6 +197,24 @@ Check both receipts, a saturated selected channel with an idle alternative,
 and revoked access. These controls test distinct model IDs and channel
 selection. They do not grant different instance permissions on one ID.
 
+## Inference Task rotation
+
+For the [rotation policy](../deployment/README.md#inference-task-rotation)
+add `--rotation-fixture` to the packaged Runtime command with
+`--messages-fixture --reference-fixture` and its verified Host and gateway.
+This opt-in [real-time control](rotation_proof.py) adds several minutes to a
+run. The fixed channel assertions for all other cases stay enabled.
+
+Use a one-minute interval, zero closing grace and a private Redis. Run
+three batches of 100 successful SDK calls, alternating built-in and remote
+Workers. Keep one real stream open through a switch. Check the new request,
+held stream, distinct physical Tasks, retained Worker identities and 303
+total origin calls including warmup. The old Message ID ages out of the
+personal 100-row view and remains available in the 1,000-row global view.
+Compare the Redis memory samples with the per-key cost test separately.
+UNLINK removes the keys before asynchronous frees necessarily complete.
+RSS is not an immediate reclamation guarantee.
+
 ## Shared capacity
 
 The existing standard Runtime command with `--reference-fixture --messages-fixture`

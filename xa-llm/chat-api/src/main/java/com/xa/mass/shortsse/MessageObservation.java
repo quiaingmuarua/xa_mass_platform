@@ -14,7 +14,7 @@ final class MessageObservation {
     private final CallObserver observer;
     Integer inputBytes, upstreamStatus;
     Boolean streaming;
-    String requestedModel, model, messageId, workerId, selection;
+    String requestedModel, model, messageId, taskId, workerId, selection;
     ProviderAffinity.Provider provider, preferred;
     boolean submitted, receiptVerified, terminalWritten, writeFailed;
     private String upstreamRequestModel, upstreamModel, apiProvider, usageType, stopReason, reason;
@@ -130,7 +130,7 @@ final class MessageObservation {
             if (outcome == null) fail(Outcome.unknown, submitted ? "result" : "submission");
             observer.onFinished(new CallObserver.Finished(userId, startedAt, System.currentTimeMillis(),
                     System.nanoTime() - start, firstText, requestedModel, model, streaming, inputBytes,
-                    messageId, submitted, workerId, selection, provider, preferred, upstreamStatus,
+                    messageId, taskId, submitted, workerId, selection, provider, preferred, upstreamStatus,
                     upstreamRequestModel, upstreamModel, apiProvider, usageType,
                     stopReason, status, receiptVerified, terminalWritten, writeFailed, outcome, reason,
                     new CallObserver.Tokens(input, output, read, creation),

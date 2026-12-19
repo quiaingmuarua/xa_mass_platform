@@ -6,7 +6,9 @@ import com.xa.mass.server.project.ProjectDefinition;
 import com.xa.mass.server.project.ProjectWorkerRequirements;
 import com.xa.mass.server.project.TargetPoolAdmissionService;
 import com.xa.mass.server.project.TargetPoolAdmissionService.Dimension;
-import com.xa.mass.server.task.call.TaskRpcPreparationService;
+import com.xa.mass.server.task.call.ServiceTaskRotation;
+import com.xa.mass.server.task.access.TaskCaller;
+import com.xa.mass.server.api.v1.contract.task.TaskRpcPrepareRequest;
 import com.xa.mass.server.task.call.TaskRpcStreamConfiguration;
 import com.xa.mass.server.task.call.TaskRpcStreamService;
 import com.xa.mass.server.user.UserDirectory;
@@ -49,6 +51,9 @@ public class ChatScenarioConfiguration {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private Consumption consumption;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private ChatResources.Rotation rotation = new ChatResources.Rotation(false, Duration.ofHours(6));
+
     private final ChatResources resources;
     private final InMemoryCallObserver usage;
 
@@ -86,7 +91,7 @@ public class ChatScenarioConfiguration {
     }
 
     @Bean ChatChannel llmChannel(@Qualifier("chatProject") ProjectDefinition project,
-            TaskRpcPreparationService preparations, TargetPoolAdmissionService targets) {
+            ServiceTaskRotation rotations, TargetPoolAdmissionService targets) {
         String group = resources.workerGroupId();
         String function = ChatResources.QUERY_FUNCTION;
         String context = "XA LLM group=" + group + " function=" + function
@@ -118,7 +123,10 @@ public class ChatScenarioConfiguration {
         } catch (IllegalArgumentException invalid) {
             throw new IllegalArgumentException(context + " to accept the empty target for shared refill", invalid);
         }
-        return new ChatChannel(preparations, project, resources, affinity, consumption);
+        var request = new TaskRpcPrepareRequest(ChatChannel.PROJECT, group, null, Map.of(), resources.refill());
+        var tasks = rotations.bind(TaskCaller.forProjectService(project), resources.channelId(), request,
+                rotation.enabled(), rotation.interval());
+        return new ChatChannel(tasks, project, resources, affinity, consumption);
     }
 
     private static void requireDimension(String context, List<Dimension> dimensions, String name,

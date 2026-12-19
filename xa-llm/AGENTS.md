@@ -11,6 +11,8 @@
 
 ## 协议与资源边界
 
+- [推理任务轮换](deployment/README.md#inference-task-rotation)保持单个逻辑 Channel 和一个接入位置。每轮使用新的物理 Task ID，另一位置完成退役后才能继续轮换。应用持有请求使用登记至最终交付结束，Server 核对服务身份和接入切换，Kernel 原子核对 PARK、无 ACTIVE 并封住输入和初始化。时间到期只触发尝试。沿用整 Task 回收，不在消费路径逐条删历史，不自动重放请求。
+
 **Anthropic Messages 是当前唯一支持的推理业务协议。** 直接实现原生合同，不建设多协议框架、中间推理 DTO、协议转换层或专用客户端协议。Host、Provider、Worker、资源管理、Session 亲和和调度各有独立业务语义。审查时追问每个字段由谁解释、用于作出什么决定。
 
 | 边界 | 负责的决定与证据 |

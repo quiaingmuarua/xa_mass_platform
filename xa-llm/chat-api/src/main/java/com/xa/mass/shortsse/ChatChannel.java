@@ -2,31 +2,32 @@ package com.xa.mass.shortsse;
 
 import com.xa.mass.worker.javase.Consumption;
 
-import com.xa.mass.server.api.v1.contract.task.TaskRpcPrepareRequest;
+import com.xa.mass.server.task.call.ServiceTaskRotation;
 import com.xa.mass.server.project.ProjectDefinition;
 import com.xa.mass.server.task.access.TaskCaller;
-import com.xa.mass.server.task.call.TaskRpcPreparationService;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 import java.util.Map;
 
-/** A single service-owned RPC Task admits Messages Items; each HTTP request keeps its actual caller. */
-final class ChatChannel {
+/** One logical inference channel, independent of its physical Task lifetime. */
+final class ChatChannel implements org.springframework.context.SmartLifecycle {
     static final String PROJECT = "chat";
     static final String GROUP = "chat-workers";
     static final String EVENT = "extension.worker.chat.turn";
-    private final TaskRpcPreparationService preparations;
+    private final ServiceTaskRotation.Channel tasks;
     final ChatResources resources;
     final boolean providerAffinity;
     final TaskCaller service;
     final Consumption consumption;
     private final Map<String, ChatResources.Model> byName;
-    private String taskId;
+    private volatile ScheduledExecutorService maintenance;
 
-    ChatChannel(TaskRpcPreparationService preparations, ProjectDefinition definition, ChatResources resources,
+    ChatChannel(ServiceTaskRotation.Channel tasks, ProjectDefinition definition, ChatResources resources,
                 boolean providerAffinity) {
-        this(preparations, definition, resources, providerAffinity, null);
+        this(tasks, definition, resources, providerAffinity, null);
     }
 
-    ChatChannel(TaskRpcPreparationService preparations, ProjectDefinition definition, ChatResources resources,
+    ChatChannel(ServiceTaskRotation.Channel tasks, ProjectDefinition definition, ChatResources resources,
                 boolean providerAffinity, Consumption consumption) {
         this.consumption = consumption;
         this.providerAffinity = providerAffinity;
@@ -36,7 +37,7 @@ final class ChatChannel {
             for (String alias : model.aliases()) index.put(alias, model);
         }
         byName = Map.copyOf(index);
-        this.preparations = preparations;
+        this.tasks = tasks;
         this.resources = resources;
         service = TaskCaller.forProjectService(definition);
     }
@@ -45,11 +46,32 @@ final class ChatChannel {
         return byName.get(id);
     }
 
-    synchronized String taskId() {
-        if (taskId == null) {
-            taskId = preparations.prepareServiceChannel(service, PROJECT, resources.channelId(),
-                    new TaskRpcPrepareRequest(PROJECT, GROUP, null, Map.of(), resources.refill())).taskId();
-        }
-        return taskId;
+    ServiceTaskRotation.Lifecycle lifecycle() { return tasks.observe(); }
+
+    ServiceTaskRotation.Use acquire() { return tasks.acquire(); }
+
+    @Override public synchronized void start() {
+        if (maintenance != null) return;
+        var timer = java.util.concurrent.Executors.newSingleThreadScheduledExecutor(
+                Thread.ofPlatform().daemon().name("llm-task-rotation").factory());
+        maintenance = timer;
+        timer.scheduleWithFixedDelay(() -> {
+            if (!tasks.maintain()) timer.shutdown();
+        }, 0, 60, TimeUnit.SECONDS);
     }
+
+    @Override public synchronized void stop() {
+        var timer = maintenance;
+        if (timer == null) return;
+        timer.shutdown();
+        try {
+            if (!timer.awaitTermination(5, TimeUnit.SECONDS)) timer.shutdownNow();
+        } catch (InterruptedException interrupted) {
+            timer.shutdownNow();
+            Thread.currentThread().interrupt();
+        }
+        maintenance = null;
+    }
+
+    @Override public boolean isRunning() { return maintenance != null; }
 }

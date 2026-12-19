@@ -79,9 +79,12 @@ independently of Task closure. Stock invalidation never reopens scheduling.
 ## Redis Shape
 
 The descriptor HASH has exactly `workerGroupId`, `idleDisposition`,
-`configJson`, `refillJson`, `metadataJson`, `dataPhase`, plus optional `name` and
-`frozenAtMillis`. Creation writes dataPhase=OPEN; business descriptor fields remain
-create-only, while Kernel retention changes only dataPhase and frozenAtMillis. refillJson is an
+`configJson`, `refillJson`, `metadataJson`, `dataPhase`, plus optional `name`,
+`frozenAtMillis` and `rpcRetired`. Creation writes dataPhase=OPEN. Business
+descriptor fields remain create-only. Retention changes dataPhase and frozenAtMillis.
+Only [idle RPC retirement](../score/task-score-band-scheduling.md#terminal-retention-observation)
+can set `rpcRetired=1` on a PARK_WHEN_IDLE descriptor. This marker rejects new
+input and Item initialization until the descriptor is deleted. refillJson is an
 array of `{poolName,target,count}`, with an empty refill array allowed.
 metadataJson encodes only a string Map (absent means empty). Missing required scheduling fields, retired
 ruleId/refillTargetsJson, invalid targets/counts and corrupt JSON fail reading.

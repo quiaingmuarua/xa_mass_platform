@@ -415,6 +415,13 @@ late preparation/call responses stay attached to their original operation.
 
 ## XA LLM workspace
 
+**运行观测 → 配置观测** requests `configuration?include=lifecycle` with
+the existing runtime observation grant. It shows the maintenance snapshot
+and local users of each physical Task. It cannot switch or delete Tasks.
+The development preview offers synthetic states for the same view.
+Authorized Usage details can include the original Task ID after cleanup.
+See [inference rotation](../xa-llm/deployment/README.md#inference-task-rotation).
+
 The brand switcher and **Scenarios → XA LLM** navigate to `/llm/`.
 One Vite build emits `index.html` and `llm/index.html`. The [site](../xa-llm/README.md#console-workspace)
 owns login, routing and Playground lifetime. The catalog shows declared model

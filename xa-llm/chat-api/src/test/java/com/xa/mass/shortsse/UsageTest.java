@@ -47,6 +47,7 @@ class UsageTest {
         call.model = model;
         call.requestedModel = "alias";
         call.messageId = UUID.randomUUID().toString();
+        call.taskId = "rpc-observer-only";
         call.workerId = "worker";
         call.metadata(200, "reused", new ProviderAffinity.Provider("private-host", "p"),
                 new ProviderAffinity.Provider("private-host", "p"));
@@ -67,6 +68,8 @@ class UsageTest {
         assertThat(first.recent().getFirst().upstreamRequestModel()).isEqualTo("vendor/name");
         assertThat(JSON.writeValueAsString(first)).doesNotContain("private-host", "preferredProvider", "apiProvider", "usageType");
         var details = page(VIEWER).recent().getFirst();
+        assertThat(first.recent().getFirst().taskId()).isNull();
+        assertThat(details.taskId()).isEqualTo("rpc-observer-only");
         assertThat(details.apiProvider()).isEqualTo("service");
         assertThat(details.usageType()).isEqualTo("subscription");
         assertThat(first.recent().getFirst().userId()).isEqualTo("1001");

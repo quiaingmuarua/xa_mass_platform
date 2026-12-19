@@ -533,6 +533,7 @@ export function createDemo() {
               model,
               streaming: true,
               messageId: trace.messageId,
+              taskId: observe ? "rpc-demo-current" : undefined,
               submitted: true,
               selection: actual ? "independent" : undefined,
               upstreamStatus: actual ? trace.status : undefined,

@@ -1238,6 +1238,10 @@ def run_reference(args, result):
                         from model_identity_proof import prove as prove_identity
                         result["stage"] = "model-identity"
                         result["modelIdentity"] = prove_identity(args, work, runtime, create_user)
+                    if getattr(args, "rotation_fixture", False):
+                        from rotation_proof import exercise_rotation
+                        result["stage"] = "service-task-rotation"
+                        result["taskRotation"] = exercise_rotation(args, work / "rotation", runtime, prepare_supplier)
                     result["sharedCapacity"] = shared_hosts(args, work, result, runtime)
                     result["providerAffinity"] = shared_hosts(args, work, result, runtime, routing=True)
                     if (runtime[0] / "frontend/dist/llm/index.html").is_file():
@@ -1321,9 +1325,12 @@ def main():
     mode.add_argument("--secondary-provider-image", help="Run the reference workload with this 1.7B Provider image")
     parser.add_argument("--messages-fixture", action="store_true")
     parser.add_argument("--built-in-fixture", action="store_true")
+    parser.add_argument("--rotation-fixture", action="store_true", help="Run three physical Task generations on real timers")
     parser.add_argument("--redis-image", default="redis:7.4.10")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
+    if args.rotation_fixture and not (args.messages_fixture and args.reference_fixture):
+        parser.error("--rotation-fixture requires the standard Messages reference proof")
     if args.built_in_fixture and not (args.messages_fixture and args.reference_fixture):
         parser.error("--built-in-fixture requires the standard Messages reference proof")
     if args.messages_fixture and not args.runtime_zip:

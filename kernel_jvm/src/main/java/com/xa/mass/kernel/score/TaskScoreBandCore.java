@@ -100,6 +100,11 @@ public interface TaskScoreBandCore {
             long observedScore
     );
 
+    /** Conditional close of an idle RPC Task, fencing both future input and delayed Item initialization. */
+    default TaskScoreTransitionResult retireParkedRpc(String taskId, long observedScore) {
+        throw new com.xa.mass.kernel.KernelOperationNotImplementedException("TaskScoreBandCore", "retireParkedRpc");
+    }
+
     /** Stable keyset traversal, including when the previous page has been deleted. */
     default TerminalTaskPage scanTerminalTasks(long terminatedBeforeMillis, String cursor, int limit) {
         throw new com.xa.mass.kernel.KernelOperationNotImplementedException("TaskScoreBandCore", "scanTerminalTasks");

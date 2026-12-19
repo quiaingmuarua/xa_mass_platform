@@ -33,7 +33,7 @@ public class ChatConfiguration {
                     @DefaultValue(ChatResources.DEFAULT_CHANNEL) String channelId,
                     @DefaultValue("true") boolean usageEnabled,
                     @DefaultValue("false") boolean memberCreationEnabled, String builtInHostFile, ManagedSupply managedSupply,
-                    Definitions definitions, Definitions consumption) {
+                    Definitions definitions, Definitions consumption, @DefaultValue ChatResources.Rotation taskRotation) {
         Settings {
             if (consumption != null && consumption.enabled()) {
                 if (definitions == null || !definitions.enabled() || consumption.directory() == null
@@ -86,6 +86,8 @@ public class ChatConfiguration {
         var supply = settings.managedSupply();
         return new ManagedBuiltInChatHost(resources, supply.hostKey(), supply.directory(), consumption.getIfAvailable());
     }
+
+    @Bean ChatResources.Rotation llmTaskRotation(Settings settings) { return settings.taskRotation(); }
 
     @Bean ChatResources llmResources(Settings settings, KernelPacerProperties pacer) {
         var lease = pacer.executionLeaseByGroup().getOrDefault("chat-workers", Duration.ofSeconds(5));

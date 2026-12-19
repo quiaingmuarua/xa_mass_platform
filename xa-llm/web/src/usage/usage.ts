@@ -38,6 +38,7 @@ export interface Call {
   streaming?: boolean | null;
   inputBytes?: number;
   messageId?: string;
+  taskId?: string;
   submitted: boolean;
   workerId?: string;
   selection?: Choice;

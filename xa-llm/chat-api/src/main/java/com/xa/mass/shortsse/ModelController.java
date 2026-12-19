@@ -72,7 +72,9 @@ public final class ModelController {
                                 @JsonInclude(JsonInclude.Include.NON_NULL)
                                 @Schema(implementation = SupplySummary.class,
                                         description = "Only with include=supply. Null when no built-in Host is configured.")
-                                Optional<SupplySummary> builtInSupply) {}
+                                Optional<SupplySummary> builtInSupply,
+                                @JsonInclude(JsonInclude.Include.NON_NULL)
+                                com.xa.mass.server.task.call.ServiceTaskRotation.Lifecycle lifecycle) {}
     // In OpenAPI 3.1 a nullable sibling of $ref cannot widen its object-only target.
     static final class SupplySchema implements org.springdoc.core.customizers.OpenApiCustomizer {
         @Override public void customise(io.swagger.v3.oas.models.OpenAPI document) {
@@ -251,32 +253,34 @@ public final class ModelController {
     }
 
     @Operation(summary = "Inspect the active XA LLM resource declaration",
-            description = "Requires chat.use, the chat Project and runtime.view. include=supply additionally requires platform admin. No Task preparation or Worker sampling.")
+            description = "Requires chat.use, the chat Project and runtime.view. include=lifecycle reads the local maintenance snapshot. include=supply additionally requires platform admin. No Task preparation or Worker sampling.")
     @ApiResponse(responseCode = "400", description = "Invalid include", content = @Content(mediaType = "application/json", schema = @Schema(ref = "#/components/schemas/ApiErrorResponse")))
     @ApiResponse(responseCode = "200", description = "Configured selection and refill targets")
     @ApiResponse(responseCode = "403", description = "Resource inspection denied", content = @Content(mediaType = "application/json", schema = @Schema(ref = "#/components/schemas/ApiErrorResponse")))
     @Capability("runtime.view")
     @GetMapping("/configuration")
     public Configuration configuration(@Parameter(hidden = true) TaskCaller caller,
-            @Parameter(schema = @Schema(allowableValues = "supply"))
+            @Parameter(schema = @Schema(allowableValues = {"supply", "lifecycle"}))
             @RequestParam(name = "include", required = false) String include, HttpServletResponse response) {
         authorize(caller);
         caller.requirePermission("runtime.view");
         if (include != null) {
             response.setHeader("Cache-Control", "no-store");
-            if (!"supply".equals(include))
+            if (!"supply".equals(include) && !"lifecycle".equals(include))
                 throw new ServerException(ServerErrorCode.INVALID_TASK_DATA_REQUEST, "llm.configuration", null, null);
-            caller.requireAdmin();
+            if ("supply".equals(include)) caller.requireAdmin();
         }
         var r = channel.resources;
         var definitionsView = definitions.map(SupplyDefinitions::presentation).orElse(null);
         var views = r.models().stream().map(m -> new ModelView(m.modelId(), m.queryFunction(), m.target(),
                 m.allowedUserIds() != null, m.codingOnly(), m.allows(caller.userId()), m.aliases(),
                 definitionsView == null ? m.modelProvider() : definitionsView.provider(m),
-                include != null && definitionsView != null && !java.util.Objects.equals(m.modelProvider(),
+                "supply".equals(include) && definitionsView != null && !java.util.Objects.equals(m.modelProvider(),
                         definitionsView.provider(m)) ? m.modelProvider() : null)).toList();
         return new Configuration(r.projectId(), r.workerGroupId(), r.eventCode(), r.defaultModel(), r.poolName(),
                 r.candidateCount(), r.maxActiveSessions(), r.maxRequestBytes(), r.maxInflightInputBytes(),
-                r.executionLeaseMillis(), channel.providerAffinity, views, include == null ? null : supply.get());
+                r.executionLeaseMillis(), channel.providerAffinity, views,
+                "supply".equals(include) ? supply.get() : null,
+                "lifecycle".equals(include) ? channel.lifecycle() : null);
     }
 }

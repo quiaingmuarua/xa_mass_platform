@@ -132,6 +132,10 @@ derived from the other, and both owners commit independently:
   expiry/recovery; later business observations never release that lease again.
 
 Task scheduling lifecycle and Item outcome observation lifecycle are independent.
+The service retirement marker on a parked RPC Task seals append and initialization
+only. Both existing scripts read that field with the data phase. This adds no
+submission round trip. The exact park, zero ACTIVE check and marker write share
+one [close operation](../score/task-score-band-scheduling.md#terminal-retention-observation).
 While the Task data phase is OPEN, valid monotonic observations can continue after
 execution or Task closure. Finite Task retention freezes this window after the
 Server-configured grace period; closure itself does not immediately freeze it. No Task reopen or new execution lease is needed.

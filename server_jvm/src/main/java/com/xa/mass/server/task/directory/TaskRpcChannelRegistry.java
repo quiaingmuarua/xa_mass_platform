@@ -61,6 +61,60 @@ public class TaskRpcChannelRegistry implements AutoCloseable {
 
     public record Claim(String key, String taskId) {}
 
+    // A separate, single service record survives retiring Task directory removal.
+    // Its identity excludes the mutable declaration so a configuration change cannot hide an old Task.
+    public enum Phase { SINGLE, PREPARING, RETIRING }
+
+    public record ServiceSlot(String fingerprint, long revision, String current, String other, Phase phase) {
+        public ServiceSlot {
+            if (revision < 1 || !fingerprint.matches("[a-f0-9]{64}") || phase == null
+                    || (phase == Phase.SINGLE) != other.isEmpty() || current.equals(other)
+                    || current.isEmpty() && phase != Phase.PREPARING)
+                throw new IllegalArgumentException("Invalid RPC service slot");
+        }
+        public ServiceSlot next(String serving, String second, Phase state) {
+            return new ServiceSlot(fingerprint, Math.incrementExact(revision), serving, second, state);
+        }
+    }
+
+    private static final String PUBLISH = """
+            local prior = redis.call('HGET', KEYS[1], 'revision')
+            if ARGV[1] == '0' then
+              if redis.call('EXISTS', KEYS[1]) == 1 then return 0 end
+            elseif prior ~= ARGV[1] or redis.call('HGET', KEYS[1], 'fingerprint') ~= ARGV[2]
+                or redis.call('HGET', KEYS[1], 'current') ~= ARGV[3]
+                or redis.call('HGET', KEYS[1], 'other') ~= ARGV[4]
+                or redis.call('HGET', KEYS[1], 'phase') ~= ARGV[5] then return 0 end
+            redis.call('HSET', KEYS[1], 'fingerprint', ARGV[2], 'revision', ARGV[6],
+                       'current', ARGV[7], 'other', ARGV[8], 'phase', ARGV[9])
+            return 1
+            """;
+
+    private String serviceKey(String project, String owner) {
+        return space.base() + ":server:rpc-service:" + identity(project, owner);
+    }
+
+    public @Nullable ServiceSlot readService(String project, String owner) {
+        var row = connection().sync().hgetall(serviceKey(project, owner));
+        if (row.isEmpty()) return null;
+        if (row.size() != 5) throw new IllegalStateException("Invalid RPC service slot");
+        return new ServiceSlot(row.get("fingerprint"), Long.parseLong(row.get("revision")),
+                row.get("current"), row.get("other"), Phase.valueOf(row.get("phase")));
+    }
+
+    public void publishService(String project, String owner, @Nullable ServiceSlot previous, ServiceSlot next) {
+        if (previous != null && !previous.fingerprint().equals(next.fingerprint()))
+            throw new IllegalArgumentException("RPC service configuration changed");
+        Long changed = connection().sync().eval(PUBLISH, ScriptOutputType.INTEGER,
+                new String[]{serviceKey(project, owner)}, previous == null ? "0" : Long.toString(previous.revision()),
+                next.fingerprint(), previous == null ? "" : previous.current(), previous == null ? "" : previous.other(),
+                previous == null ? "" : previous.phase().name(), Long.toString(next.revision()),
+                next.current(), next.other(), next.phase().name());
+        if (changed == null || changed != 1)
+            throw new ServerException(ServerErrorCode.TASK_STATE_CONFLICT, "taskRpc.publish",
+                    "RPC service identity changed", null);
+    }
+
     /** Creates the real candidate identity without reserving any durable channel state. */
     public Claim candidate(String projectId, String ownerUserId, String workerGroupId, String poolKey) {
         return new Claim(identity(projectId, ownerUserId, workerGroupId, poolKey),

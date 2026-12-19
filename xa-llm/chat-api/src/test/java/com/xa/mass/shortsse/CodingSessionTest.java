@@ -30,7 +30,7 @@ class CodingSessionTest {
         var targets = mock(TargetPoolAdmissionService.class);
         when(targets.targetPoolForFunction("chat-workers", "worker.chat.model"))
                 .thenReturn(Optional.of(new TargetPool("chat-model-target", dimensions)));
-        return config.llmChannel(config.chatProject(), null, targets);
+        return config.llmChannel(config.chatProject(), org.mockito.Mockito.mock(com.xa.mass.server.task.call.ServiceTaskRotation.class), targets);
     }
 
     @Test void onlyTheCompleteWorkerDeclarationEnablesAffinity() {

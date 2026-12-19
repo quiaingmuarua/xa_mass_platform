@@ -204,9 +204,56 @@ public final class TaskRpcPreparationService {
         return owner;
     }
 
+    record ServicePlan(TaskCaller caller, String owner, String logical, TaskRpcPrepareRequest request,
+                       List<RefillTarget> refill, String fingerprint) {
+        TaskDescriptor expected(String id, TaskDescriptor task) {
+            return descriptor(caller, owner, id, null, request, refill, task);
+        }
+
+        void verify(String id, TaskDescriptor task) {
+            caller.requireInput(task, owner);
+            if (TaskAttribution.require(task.metadata()).userId() != null)
+                throw failure(ServerErrorCode.TASK_ACCESS_DENIED, REGISTER_OPERATION, "Expected service attribution", null);
+            requireEquivalent(expected(id, task), task, REGISTER_OPERATION);
+        }
+    }
+
+    ServicePlan servicePlan(TaskCaller caller, String logical, TaskRpcPrepareRequest request) {
+        String project = request.projectId();
+        if (!caller.isService() || logical.isBlank() || request.ownerUserId() != null || !request.metadata().isEmpty())
+            throw failure(ServerErrorCode.TASK_ACCESS_DENIED, REGISTER_OPERATION, "Expected project service", null);
+        caller.requireProject(project);
+        projects.requireInputOwner(project, project);
+        projects.requireWorkerGroup(project, request.workerGroupId());
+        requireWorkerGroup(request.workerGroupId(), REGISTER_OPERATION);
+        var targets = normalizeRefill(request);
+        requireProjectChannelAuthorization(project, request.workerGroupId(), resolveSinglePoolKey(targets), targets);
+        String fingerprint = digest("service/v1", project, logical,
+                channelFingerprint(request.workerGroupId(), request.name(), request.metadata(), targets));
+        return new ServicePlan(caller, project, logical, request, targets, fingerprint);
+    }
+
+    // Only the durably reserved preparation identity may resume a Score-only PRE_REVIEW.
+    void prepareReserved(ServicePlan plan, TaskRpcChannelRegistry.ServiceSlot slot) {
+        operations.taskMutation(slot.other(), () -> {
+            if (slot.phase() != TaskRpcChannelRegistry.Phase.PREPARING || !slot.fingerprint().equals(plan.fingerprint())
+                    || !slot.equals(channels.readService(plan.owner(), plan.owner())))
+                throw unavailable(REGISTER_OPERATION, "Unconfirmed service reservation", null);
+            var existing = loadDescriptor(slot.other(), REGISTER_OPERATION);
+            if (existing != null) plan.verify(slot.other(), existing);
+            return prepareObserved(plan.caller(), plan.owner(), slot.other(), null, plan.request(), plan.refill(), true);
+        });
+    }
+
     private TaskCreateResponse prepareObserved(
             TaskCaller owner, String inputOwner, String taskId, @Nullable String channelKey,
             TaskRpcPrepareRequest request, List<RefillTarget> normalizedRefill) {
+        return prepareObserved(owner, inputOwner, taskId, channelKey, request, normalizedRefill, channelKey != null);
+    }
+
+    private TaskCreateResponse prepareObserved(
+            TaskCaller owner, String inputOwner, String taskId, @Nullable String channelKey,
+            TaskRpcPrepareRequest request, List<RefillTarget> normalizedRefill, boolean reserved) {
         TaskDescriptor existing = loadDescriptor(taskId, REGISTER_OPERATION);
         if (existing != null) {
             owner.requireInput(existing, inputOwner);
@@ -216,8 +263,8 @@ public final class TaskRpcPreparationService {
             try {
                 var state = scores.getScoreStates(List.of(taskId)).get(taskId);
                 boolean indexed = directory.contains(request.projectId(), taskId);
-                // Only a retained raw channel claim can re-enter Kernel's PRE_REVIEW creation recovery.
-                if (indexed || (state != null && (channelKey == null || state.band() != TaskScoreBand.PRE_REVIEW))) {
+                // Only a retained registration can re-enter Kernel's PRE_REVIEW creation recovery.
+                if (indexed || (state != null && (!reserved || state.band() != TaskScoreBand.PRE_REVIEW))) {
                     throw new IllegalStateException("RPC identity has incomplete Task resources");
                 }
             } catch (RuntimeException failure) {

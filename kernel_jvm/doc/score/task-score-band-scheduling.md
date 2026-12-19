@@ -126,6 +126,7 @@ start_observed_pre_review_task(
 promote_observed_initial_tasks(observed_initial_scores_by_task_id)
 close_score(task_id)
 close_observed_score(task_id, observed_score)
+retire_parked_rpc(task_id, observed_score)
 ```
 
 RUNNING pacing operations:
@@ -234,6 +235,15 @@ INITIAL lies below the private park coordinate, so both release calls are
 owner no-ops for an INITIAL Task. Its new Item is discovered by Initialization.
 
 ## Terminal Retention Observation
+
+For a drained service RPC Task, `retireParkedRpc` accepts only the observed
+idle park. A bounded same-Task Lua transition confirms the exact park, OPEN
+RPC descriptor and zero ACTIVE Items using the Item Score Owner's range.
+It marks the descriptor `rpcRetired=1` and sets the terminal Score from
+the Task Score Owner clock. A changed Score or an ACTIVE Item defers retirement.
+The marker fences delayed input and initialization, including an initializer
+arriving after the caller lost confirmation of a batch. The ordinary close,
+park, pause and Result paths retain their existing semantics.
 
 `closeScore` and `closeObservedScore` construct the terminal value from the injected
 Owner clock. Repeated closure preserves the first value. `TaskScoreState.terminatedAtMillis()`

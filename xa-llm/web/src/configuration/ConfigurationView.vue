@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
+import TaskLifecycle from "./TaskLifecycle.vue";
 import { Lock } from "@element-plus/icons-vue";
 import type { ChatCatalog } from "../chat/source";
 import {
@@ -29,6 +30,7 @@ function inputSize(bytes: number) {
 }
 </script>
 <template>
+  <TaskLifecycle :snapshot="config.lifecycle" />
   <section class="llm-panel">
     <header class="llm-section">
       <h2>应用声明</h2>

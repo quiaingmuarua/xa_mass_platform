@@ -234,7 +234,39 @@ Rejections use `400/18001` (`403/12013` for denied permission). Self-edit is for
   - The Registry generates an in-memory candidate ID and slot key before reservation. Server constructs the complete Descriptor, including stamped attribution and channel metadata, before the first persistent slot write; invalid input cannot reserve an unreachable channel. The single-active slot is a raw management policy, not a Kernel/Group invariant, cumulative resource quota or Scenario channel identity.
   - In-process Project Scenarios (such as Chat) use JVM-only `prepareServiceChannel(serviceCaller, inputOwner, taskId, request)` requiring `caller.isService()`.
   - Serializes per Task via `OperationGuard.taskMutation`. Separate Owner commits: slot reservation → Kernel creation → Server directory confirmation → Kernel approval (subject to the 100 `RUNNING`+parked soft limit, which can leave a re-preparable `PRE_REVIEW` Task). Only confirmed approval returns `200 {taskId}`; `503` retains the reserved slot for explicit retry.
-  - A matching current raw slot can resume Kernel creation when the Descriptor is missing, the Project directory has no member, and Score is absent or `PRE_REVIEW`. Other Score bands, an existing directory member or an uncertain read remain unavailable. Service channels without this persistent raw claim do not repair Score-only identities. Existing Descriptors still require stored ownership and complete configuration equality before directory confirmation and approval.
+  - A matching current raw slot can resume Kernel creation when the Descriptor is missing, the Project directory has no member, and Score is absent or `PRE_REVIEW`. Other Score bands, an existing directory member or an uncertain read remain unavailable. Service channels need their own confirmed PREPARING reservation for Score-only recovery. Existing Descriptors still require stored ownership and complete configuration equality before directory confirmation and approval.
+
+### Rotating service Tasks
+
+[ServiceTaskRotation](src/main/java/com/xa/mass/server/task/call/ServiceTaskRotation.java)
+binds a single in-process Project service per Project on one active Runtime.
+It verifies the service caller, Project and input owner, Group, normalized
+refill and channel declaration. The Project service has no user attribution.
+The ordinary raw RPC slot and public approval/close rules remain unchanged.
+
+The Server owns one HASH under `xa_mass:<scope>:server:rpc-service:<digest>`
+per participating Project and input owner. A fingerprint binds the logical
+channel, Project and fixed Task declaration. The record holds a revision,
+current Task ID, other Task ID and phase. A conditional write compares all
+previous fields. Reserve a fresh physical ID in PREPARING before creation.
+Approve and check it before publishing the replacement. RETIRING keeps the
+previous ID through the entire purge. SINGLE keeps only the serving ID.
+Read back uncertain writes. Never retry a business submission during recovery.
+An absent first registration can adopt the exact configured legacy identity.
+
+The local intake lock couples selection with a per-Task use count spanning
+submission, the receipt and final consumer output. Provisioning and retirement
+are serialized outside this lock. Only the recorded other Task with zero uses
+can reach the [Kernel retirement operation](../kernel_jvm/doc/score/task-score-band-scheduling.md#terminal-retention-observation).
+Confirm idle park, valid service ownership and no ACTIVE Item. An ordinary
+close or a delay alone cannot establish these conditions. The gate removes
+the immutable submission cache entry and calls the same closed RPC maintenance
+under the existing Task operation guard after the configured grace. This
+targeted work is authorized by the service registration independently of
+the global scheduled sweep. It writes no SQLite history. Confirm absence of
+the descriptor, Score and directory member before releasing the other slot,
+including after an interrupted PURGING operation. Keep the surviving record
+when rotation is turned off. See [XA LLM deployment](../xa-llm/deployment/README.md#inference-task-rotation).
 
 ### Task attribution and directory
 

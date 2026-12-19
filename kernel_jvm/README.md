@@ -153,6 +153,13 @@ files and application associations; Kernel starts no maintenance thread.
 
 ## RPC Terminal Item Retention
 
+For whole-Task retirement of a drained service channel, Server can request
+the [conditional idle RPC close](doc/score/task-score-band-scheduling.md#terminal-retention-observation).
+This is a same-Task exception across Task Score, Item Score and descriptor
+storage. Kernel atomically verifies PARK and absence of ACTIVE Items and seals
+admission. Server owns service identity, local consumption, timing and purge.
+Pacer keeps its existing idle and recovery responsibilities.
+
 Server's existing maintenance Owner may select parked raw RPC Tasks and ask the
 Score Owners for bounded terminal candidates. Task Score owns private parked
 classification. Item Score owns per-tag time-range interpretation and opaque

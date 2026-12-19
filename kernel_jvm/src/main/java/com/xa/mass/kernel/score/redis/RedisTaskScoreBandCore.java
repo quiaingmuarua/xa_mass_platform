@@ -1,6 +1,7 @@
 package com.xa.mass.kernel.score.redis;
 
 import com.xa.mass.kernel.redis.RedisKeyspace;
+import com.xa.mass.kernel.redis.TaskRedisKeys;
 import com.xa.mass.kernel.score.TaskScoreBandCore;
 import io.lettuce.core.RedisClient;
 import io.lettuce.core.ScoredValue;
@@ -484,6 +485,32 @@ public final class RedisTaskScoreBandCore
                 .add("", "-1", NOOP, "", "")
                 .add("0", "", WRITE, Long.toString(-endedAt), "");
         return rewriteInterval(taskId, "invalid", rules);
+    }
+
+    // PARK is reusable. A timed-out initializer may still arrive after a local drain.
+    // Seal only the two admission writes. Late receipts keep the ordinary OPEN grace.
+    private static final String RETIRE_RPC = """
+            local task = redis.call('HMGET', KEYS[2], 'dataPhase', 'idleDisposition', 'rpcRetired')
+            if task[1] ~= 'OPEN' or task[2] ~= 'PARK_WHEN_IDLE' or task[3] then return -1 end
+            if tonumber(redis.call('ZSCORE', KEYS[1], ARGV[1])) ~= tonumber(ARGV[2]) then return 0 end
+            if redis.call('ZCOUNT', KEYS[3], ARGV[3], ARGV[4]) ~= 0 then return 0 end
+            redis.call('HSET', KEYS[2], 'rpcRetired', '1')
+            redis.call('ZADD', KEYS[1], 'XX', ARGV[5], ARGV[1])
+            return 1
+            """;
+
+    @Override
+    public TaskScoreTransitionResult retireParkedRpc(String taskId, long observedScore) {
+        requireNonBlank(taskId, "taskId");
+        long now = currentTimeMillis.getAsLong();
+        if (now <= 1 || now > MAX_TIME_MILLIS || observedScore != idleParkScore())
+            return transition(TaskScoreTransitionStatus.INVALID);
+        Long changed = commands().eval(RETIRE_RPC, ScriptOutputType.INTEGER,
+                new String[]{scoreKey(), TaskRedisKeys.descriptor(keyspace, taskId), TaskRedisKeys.itemScores(keyspace, taskId)},
+                taskId, Long.toString(observedScore), Long.toString(RedisTaskItemScoreBandCore.activeMinimum()),
+                Long.toString(RedisTaskItemScoreBandCore.activeMaximum()), Long.toString(-now));
+        if (changed == 1) return transition(TaskScoreTransitionStatus.TRANSITIONED, -now);
+        return transition(changed == 0 ? TaskScoreTransitionStatus.STALE : TaskScoreTransitionStatus.INVALID);
     }
 
     @Override
