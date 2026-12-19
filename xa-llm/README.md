@@ -176,6 +176,15 @@ terminal receipts for the outcome. Host-local provider details still require
 
 ## Native Messages Gateway
 
+The logical inference Channel can span [successive physical Tasks](deployment/README.md#inference-task-rotation).
+One Task receives new Items. A second may be preparing or draining. Both use
+the same Group, Pool, model constraints and refill. A request holds its
+physical identity through submission, private delivery, receipt verification
+and final output. A switch preserves independent Message IDs, cancellation,
+personal grants and session preferences. It never resubmits the prompt.
+Usage keeps the physical ID for runtime observers within the existing in-memory
+history limit, even after the Task itself has been purged.
+
 **Anthropic Messages is the only inference protocol supported today.**
 Use the HTTPS Base URL `https://<console>/api/v1/llm`, your XA Mass
 consumer credential (platform login by default, personal Key in strict mode) as a Bearer token and an authorized model ID. The caller needs

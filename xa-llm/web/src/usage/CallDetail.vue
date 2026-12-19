@@ -233,6 +233,13 @@ const reasons: Record<string, string> = {
         <dd>{{ stamp(call.startedAt, true) }}</dd>
         <dt>结束时间</dt>
         <dd>{{ stamp(call.finishedAt, true) }}</dd>
+        <template v-if="call.taskId">
+          <dt>推理 Task</dt>
+          <dd>
+            {{ call.taskId }} <CopyValue label="Task ID" :value="call.taskId" />
+            <small>调用时的任务，当前可能已回收。</small>
+          </dd>
+        </template>
         <dt>Worker ID</dt>
         <dd>
           {{ call.workerId ?? "—" }}

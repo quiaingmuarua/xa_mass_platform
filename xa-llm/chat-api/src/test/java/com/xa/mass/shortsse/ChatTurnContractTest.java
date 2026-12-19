@@ -3,7 +3,7 @@ package com.xa.mass.shortsse;
 import com.xa.mass.server.error.ServerErrorCode;
 import com.xa.mass.server.error.ServerException;
 import com.xa.mass.server.project.TargetPoolAdmissionService;
-import com.xa.mass.server.task.call.TaskRpcPreparationService;
+import com.xa.mass.server.task.call.ServiceTaskRotation;
 import com.xa.mass.server.task.call.TaskRpcStreamService;
 import java.util.Optional;
 import java.util.List;
@@ -97,7 +97,7 @@ class ChatTurnContractTest {
                 new ChatResources.Declaration("b", List.of("private1"), true, null)), 17, 64, 60000);
         var config = new ChatScenarioConfiguration(resources);
         var targets = org.mockito.Mockito.mock(TargetPoolAdmissionService.class);
-        var rpc = org.mockito.Mockito.mock(TaskRpcPreparationService.class);
+        var rpc = org.mockito.Mockito.mock(ServiceTaskRotation.class);
         var model = new TargetPoolAdmissionService.Dimension("model", "worker", "chat.models", true, true);
         var pool = new TargetPoolAdmissionService.TargetPool("chat-model-target", List.of(model));
         org.mockito.Mockito.when(targets.targetPoolForFunction("chat-workers", "worker.chat.model"))
@@ -109,13 +109,16 @@ class ChatTurnContractTest {
             org.mockito.Mockito.verify(targets).normalizeQuery("chat-workers", actual.selector(null));
         org.mockito.Mockito.verify(targets).normalizeRefill("chat-workers", resources.refill());
         org.mockito.Mockito.verifyNoMoreInteractions(targets);
-        org.mockito.Mockito.verifyNoInteractions(rpc);
+        org.mockito.Mockito.verify(rpc).bind(org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.eq(resources.channelId()), org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.eq(false), org.mockito.ArgumentMatchers.eq(java.time.Duration.ofHours(6)));
+        org.mockito.Mockito.verifyNoMoreInteractions(rpc);
 
         org.mockito.Mockito.when(targets.normalizeRefill("chat-workers", resources.refill()))
                 .thenThrow(new IllegalArgumentException("unavailable Pool"));
         assertThatIllegalArgumentException().isThrownBy(() -> config.llmChannel(config.chatProject(), rpc, targets))
                 .withMessageContaining("refill").withMessageNotContaining("private1");
-        org.mockito.Mockito.verifyNoInteractions(rpc);
+        org.mockito.Mockito.verifyNoMoreInteractions(rpc);
     }
 
     @Test void missingTargetMetadataCannotSilentlyDisableAffinity() {
@@ -261,7 +264,8 @@ class ChatTurnContractTest {
                 new ChatResources.Declaration("personal", List.of("1000"), false, null),
                 new ChatResources.Declaration("coding", List.of("1000"), true, List.of("code-alias")));
         var resources = ChatResources.declare("public", declarations, 32, 64, 60000);
-        var channel = new ChatChannel(null, new ChatScenarioConfiguration(resources).chatProject(), resources, false);
+        var tasks = org.mockito.Mockito.mock(ServiceTaskRotation.Channel.class);
+        var channel = new ChatChannel(tasks, new ChatScenarioConfiguration(resources).chatProject(), resources, false);
         var catalog = new ModelController(channel, org.mockito.Mockito.mock(com.xa.mass.server.user.UserDirectory.class), java.util.Optional.empty());
         var owner = caller("1000", List.of("chat.use", "runtime.view"), List.of("chat"));
         var other = com.xa.mass.server.task.access.TaskCaller.fromDirectory(
@@ -275,6 +279,15 @@ class ChatTurnContractTest {
         var configResponse = new org.springframework.mock.web.MockHttpServletResponse();
         assertThat(mapper.writeValueAsString(catalog.configuration(other, null, configResponse)))
                 .doesNotContain("1000", "allowedUserIds", "builtInSupply");
+        org.mockito.Mockito.when(tasks.observe()).thenReturn(new ServiceTaskRotation.Lifecycle(true, 21600000L,
+                resources.channelId(), "NOT_CREATED", null, null, null, 0, null, 0, null, null, null, null, null, 1));
+        assertThat(catalog.configuration(owner, "lifecycle", configResponse).lifecycle().state()).isEqualTo("NOT_CREATED");
+        assertThat(configResponse.getHeader("Cache-Control")).isEqualTo("no-store");
+        assertThatThrownBy(() -> catalog.configuration(caller("1000", List.of("chat.use"), List.of("chat")),
+                "lifecycle", configResponse)).isInstanceOf(ServerException.class);
+        assertThatThrownBy(() -> catalog.configuration(owner, "supply,lifecycle", configResponse)).isInstanceOf(ServerException.class);
+        org.mockito.Mockito.verify(tasks).observe();
+        org.mockito.Mockito.verifyNoMoreInteractions(tasks);
         assertThatThrownBy(() -> catalog.configuration(owner, "supply", configResponse)).isInstanceOf(ServerException.class);
         for (String role : List.of("llm-admin", "operator", "admin")) {
             var caller = com.xa.mass.server.task.access.TaskCaller.fromDirectory(
@@ -320,7 +333,9 @@ class ChatTurnContractTest {
         for (var observer : List.of(CallObserver.NOOP, real, faulty)) {
             var actual = new java.util.HashMap<String, String>();
             var live = org.mockito.Mockito.spy(new ChatChannel(null, new ChatScenarioConfiguration(resources).chatProject(), resources, true));
-            org.mockito.Mockito.doReturn("task").when(live).taskId();
+            var use = org.mockito.Mockito.mock(ServiceTaskRotation.Use.class);
+            org.mockito.Mockito.when(use.taskId()).thenReturn("task");
+            org.mockito.Mockito.doReturn(use).when(live).acquire();
             var executions = org.mockito.Mockito.mock(TaskRpcStreamService.class);
             var endpoint = new MessagesController(live, executions, mapper, observer);
             for (String cause : List.of("deny", "input", "oversize", "quota", "deadline", "cancelled",
@@ -344,6 +359,11 @@ class ChatTurnContractTest {
                     }
                 };
                 var opened = new java.util.concurrent.atomic.AtomicReference<Turn>();
+                org.mockito.Mockito.clearInvocations(use);
+                org.mockito.Mockito.doAnswer(inv -> {
+                    if (opened.get() != null) assertThat(opened.get().closed).isTrue();
+                    return null;
+                }).when(use).close();
                 org.mockito.Mockito.reset(executions);
                 org.mockito.Mockito.doAnswer(inv -> {
                     if (cause.equals("quota")) throw new ServerException(
@@ -370,6 +390,8 @@ class ChatTurnContractTest {
                     assertThatThrownBy(() -> endpoint.messages(user, request, response)).isInstanceOf(java.io.UncheckedIOException.class);
                 else endpoint.messages(user, request, response);
                 if (opened.get() != null) assertThat(opened.get().closed).isTrue();
+                org.mockito.Mockito.verify(use, org.mockito.Mockito.times(
+                        opened.get() != null || cause.equals("quota") ? 1 : 0)).close();
                 actual.put(cause, response.getStatus() + ":" + response.getContentAsString());
             }
             if (observer == CallObserver.NOOP) expected.putAll(actual);

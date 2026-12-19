@@ -141,6 +141,15 @@ replication or credit refund.
 
 ### RPC terminal Item retention proof
 
+For [rotating service Tasks](../../server_jvm/README.md#rotating-service-tasks),
+RpcTaskRetentionServiceRedisIntegrationTest delays the real initializer
+across both sides of the atomic PARK close. ServiceTaskRotationRedisIntegrationTest
+checks ownership, intake references, approval saturation, pause, lost replies,
+interrupted creation and purge, disabled recovery and three 10,000-Item
+generations on Redis. Each old Task loses its keys and directory entry.
+The separate [real-time SDK control](../../xa-llm/acceptance/README.md#inference-task-rotation)
+checks the cross-generation stream, receipt visibility and physical Worker IDs.
+
 RpcRetentionScoreRedisIntegrationTest owns parked/terminal keyset traversal,
 equal-Score pages, deleted predecessors, corrupted-row budgets and 100ms per-tag
 age boundaries. RpcItemRetentionRedisIntegrationTest owns exact observed-Score

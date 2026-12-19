@@ -24,8 +24,41 @@ import type {
 } from "@/worker-status/types";
 
 const name = z.string().min(1);
+const instant = z.number().int().nonnegative().nullish();
+export const lifecycleSchema = z.strictObject({
+  enabled: z.boolean(),
+  channelId: name,
+  intervalMillis: z.number().int().positive(),
+  state: z.enum([
+    "DISABLED",
+    "NOT_CREATED",
+    "SERVING",
+    "PREPARING",
+    "DRAINING",
+    "WAITING_FOR_PURGE",
+    "PURGING",
+    "DEFERRED",
+    "BLOCKED",
+    "UNAVAILABLE"
+  ]),
+  currentTaskId: name.nullish(),
+  currentUses: z.number().int().nonnegative(),
+  otherTaskId: name.nullish(),
+  otherUses: z.number().int().nonnegative(),
+  createdAt: instant,
+  nextRotationAt: instant,
+  closedAt: instant,
+  purgeAt: instant,
+  switchedAt: instant,
+  drainedAt: instant,
+  purgedAt: instant,
+  observedAt: z.number().int().nonnegative()
+});
+export type Lifecycle = z.infer<typeof lifecycleSchema>;
+
 export const configurationSchema = z
   .strictObject({
+    lifecycle: lifecycleSchema.optional(),
     builtInSupply: summarySchema.refine((s) => s.deployment === "built-in").nullish(),
     projectId: name,
     workerGroupId: name,
@@ -81,11 +114,15 @@ export function observationSource(config: RuntimeViewerConfig, caller: TaskCalle
   const status = createWorkerStatusDataSource(config);
   const pools = createWorkerPoolObservationSource(config);
   return {
-    async configuration(signal: AbortSignal, detailed = false) {
+    async configuration(signal: AbortSignal, detailed: boolean | "lifecycle" = false) {
       const res = await fetch(
         config.apiBaseUrl.replace(/\/$/, "") +
           "/v1/llm/configuration" +
-          (detailed ? "?include=supply" : ""),
+          (detailed === "lifecycle"
+            ? "?include=lifecycle"
+            : detailed
+              ? "?include=supply"
+              : ""),
         {
           headers: callerHeaders(caller),
           signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]),
@@ -144,7 +181,9 @@ export function createObservations(source: ReturnType<typeof observationSource>)
       }
     }
     publish({ loading: true });
-    const config = await read("应用声明", () => source.configuration(signal, detailed));
+    const config = await read("应用声明", () =>
+      source.configuration(signal, view === "configuration" ? "lifecycle" : detailed)
+    );
     if (config) {
       publish({ config });
       const group = config.workerGroupId;

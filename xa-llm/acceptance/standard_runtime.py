@@ -221,6 +221,10 @@ def standard_runtime(args, work, markers, proof, runtime, *, built_in=None, cata
     admin_key = "xak_" + secrets.token_urlsafe(32)
     basic = ("example", secrets.token_hex(24))
     settings = configure(root, work, admin_key)
+    if getattr(args, "rotate_service", False):
+        settings.extend(["--xa.mass.scenarios.llm.task-rotation.enabled=true",
+                         "--xa.mass.scenarios.llm.task-rotation.interval=1m",
+                         "--xa.mass.task-retention.grace=0s"])
     affinity = getattr(args, "provider_affinity", False)
     coding = getattr(args, "coding", ())
     aliases = getattr(args, "model_aliases", {})

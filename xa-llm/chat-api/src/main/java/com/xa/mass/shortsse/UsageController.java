@@ -40,7 +40,8 @@ public final class UsageController {
     public record UserUsage(String userId, UsageSummary summary) {}
     public record RecentCall(long sequence, String userId, long startedAt, long finishedAt,
             double durationMs, Double firstTextMs, String requestedModel, String model, Boolean streaming,
-            Integer inputBytes, String messageId, boolean submitted, String workerId, String selection,
+            Integer inputBytes, String messageId, @JsonInclude(JsonInclude.Include.NON_NULL) String taskId,
+            boolean submitted, String workerId, String selection,
             @JsonInclude(JsonInclude.Include.NON_NULL) String provider,
             @JsonInclude(JsonInclude.Include.NON_NULL) String preferredProvider,
             @JsonInclude(JsonInclude.Include.NON_NULL) String apiProvider,
@@ -75,7 +76,7 @@ public final class UsageController {
         return new RecentCall(global ? entry.sequence() : entry.personalSequence(), c.userId(),
                 c.startedAt(), c.finishedAt(), c.durationNanos() / 1e6,
                 c.firstTextNanos() == null ? null : c.firstTextNanos() / 1e6,
-                c.requestedModel(), c.model(), c.streaming(), c.inputBytes(), c.messageId(), c.submitted(),
+                c.requestedModel(), c.model(), c.streaming(), c.inputBytes(), c.messageId(), details ? c.taskId() : null, c.submitted(),
                 c.workerId(), c.selection(), details ? identity(c.provider()) : null,
                 details ? identity(c.preferred()) : null, details ? c.apiProvider() : null,
                 details ? c.usageType() : null, c.upstreamRequestModel(), c.upstreamStatus(), c.upstreamModel(), c.stopReason(),

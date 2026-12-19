@@ -74,13 +74,16 @@ public final class RedisTaskResourceCatalog
                     "idleDisposition",
                     "configJson",
                     "refillJson", "dataPhase"
-            )) || !Set.of("workerGroupId", "idleDisposition", "configJson", "refillJson", "name", "metadataJson", "dataPhase", "frozenAtMillis")
+            )) || !Set.of("workerGroupId", "idleDisposition", "configJson", "refillJson", "name", "metadataJson", "dataPhase", "frozenAtMillis", "rpcRetired")
                     .containsAll(fields.keySet())) {
                 throw new IllegalArgumentException(
                         "Task descriptor fields are invalid"
                 );
             }
             com.xa.mass.kernel.task.TaskRuntime.TaskDataPhase.valueOf(required(fields, "dataPhase"));
+            if (fields.containsKey("rpcRetired") && (!"1".equals(fields.get("rpcRetired"))
+                    || !"PARK_WHEN_IDLE".equals(fields.get("idleDisposition"))))
+                throw new IllegalArgumentException("Invalid RPC retirement marker");
             String workerGroupId = required(
                     fields,
                     "workerGroupId"

@@ -105,6 +105,57 @@ class RpcTaskRetentionServiceRedisIntegrationTest {
         runtime.appendItems(task, List.of(new TaskItem(id, "event", clock.get(), Map.of("input", id), 1,
                 clock.get() + Duration.ofDays(2).toMillis(), new WorkerQuery("workerId", "w"))));
     }
+    @Test void retireIsAtomicWithInitializationEvenAfterAnUnconfirmedSubmission() {
+        for (boolean before : List.of(true, false)) {
+            String task = "rpc-" + before;
+            create(task, TaskIdleDisposition.PARK_WHEN_IDLE, raw());
+            park(task);
+            var one = List.of(task);
+            var delayed = new java.util.concurrent.atomic.AtomicReference<Runnable>();
+            doAnswer(call -> {
+                delayed.set(() -> {
+                    try { call.callRealMethod(); }
+                    catch (Throwable failed) { throw new AssertionError(failed); }
+                });
+                throw new IllegalStateException("unconfirmed initialization");
+            }).when(items).initializeItemScores(eq(task), anyMap(), anyInt());
+            var submit = new com.xa.mass.kernel.task.DefaultTaskCallItemSubmission(scores, runtime);
+            var item = new TaskItem("late", "event", NOW, Map.of(), 1, NOW + 5000, new WorkerQuery("workerId", "w"));
+            assertThat(submit.submit(task, List.of(item)).itemResults().get("late").status())
+                    .isEqualTo(TaskItemAppendStatus.RETRYABLE);
+            park(task);
+            long park = scores.getScoreStates(one).get(task).score();
+            assertThat(items.hasActiveItems(one).get(task)).isFalse();
+            if (before) delayed.get().run();
+            var retired = scores.retireParkedRpc(task, park);
+            if (!before) delayed.get().run();
+            assertThat(items.hasActiveItems(one).get(task)).isEqualTo(before);
+            assertThat(scores.getScoreStates(one).get(task).isIdleParked()).isEqualTo(before);
+            if (before) {
+                assertThat(retired.status().name()).isEqualTo("STALE");
+                items.promoteItemOutcomes(task, Map.of("late", new TaskItemOutcomeTarget(6, NOW)));
+                assertThat(scores.retireParkedRpc(task, park).status().name()).isEqualTo("TRANSITIONED");
+            } else {
+                assertThat(retired.status().name()).isEqualTo("TRANSITIONED");
+            }
+            assertThat(runtime.appendItems(task, List.of(item)).get("late").status())
+                    .isEqualTo(TaskItemAppendStatus.NOT_FOUND);
+            assertThat(scores.getScoreStates(one).get(task).band()).isEqualTo(TaskScoreBand.TERMINAL);
+        }
+    }
+
+    @Test void retirementRejectsFiniteAndChangedScores() {
+        create("finite", TaskIdleDisposition.CLOSE_WHEN_IDLE, raw());
+        park("finite");
+        var park = scores.getScoreStates(List.of("finite")).get("finite").score();
+        assertThat(scores.retireParkedRpc("finite", park).status().name()).isEqualTo("INVALID");
+        create("rpc", TaskIdleDisposition.PARK_WHEN_IDLE, raw());
+        park("rpc");
+        scores.tryReleaseIdlePark("rpc");
+        assertThat(scores.retireParkedRpc("rpc", park).status().name()).isEqualTo("STALE");
+        assertThat(scores.getScoreStates(List.of("rpc")).get("rpc").band()).isEqualTo(TaskScoreBand.RUNNING_VISIBLE);
+    }
+
     private void terminal(String task, String id, long ageMillis) {
         append(task, id);
         long time = clock.get() - ageMillis;

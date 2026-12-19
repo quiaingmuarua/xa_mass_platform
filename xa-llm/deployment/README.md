@@ -875,6 +875,62 @@ A generic Host needs the ZIP, its checksum and Java 21. Run the offline
 check before enabling the packaged systemd unit. Check access to external
 resources and effective consumer grants before making the supply available.
 
+## Inference Task rotation
+
+The optional policy bounds the number of managed Tasks for one logical
+inference service on a **single active Runtime**. Default settings leave the
+fixed Task in place. To enable rotation on the next boot, add these settings
+to the existing XA LLM declaration.
+
+```yaml
+xa:
+  mass:
+    scenarios:
+      llm:
+        task-rotation:
+          enabled: true
+          interval: 6h
+```
+
+The default interval is six hours. Use at least one minute and, when enabled,
+more than `xa.mass.task-retention.grace` (default one hour). A 60-second
+fixed-delay maintenance check compares the persisted Task creation time
+with the interval. An empty installation stays lazy. A wholly unused Task
+does not force another generation. The first activation can adopt the
+configured fixed Task only after verifying the complete service declaration.
+Keep the same logical `channel-id`, Group, Pool, refill and Redis scope.
+Unrelated older Tasks are outside the registration.
+
+Allow room for a second RUNNING Task during the handover. Parked and paused
+Tasks consume seats under the existing soft limit of 100. A failed approval
+retains the current intake and the same preparation ID. Once the new Task is
+published, existing calls retain the previous ID until they finish. The
+[Server](../../server_jvm/README.md#rotating-service-tasks) waits for idle
+retirement, then observes the close grace and purges the whole Task even if
+the global background retention sweep is off. The sweep settings of other
+Projects stay unchanged. No changes to the Worker Hosts are required.
+
+Use **运行观测 → 配置观测** or `GET /api/v1/llm/configuration?include=lifecycle`
+with chat access and `runtime.view` to compare the logical Channel, Tasks,
+local uses and maintenance observation time. A due time is an estimate.
+When maintenance is deferred, check client output, outstanding submissions,
+ACTIVE Items, manual pauses, RUNNING seats and Redis health. Keep the current
+service available where its identity is confirmed. Resolve ownership or
+declaration conflicts before restarting. Never remove an individual Redis
+key to force progress. The two-Task limit allows the serving Task to grow
+while cleanup is blocked. Size memory using observed request rate, Item
+size, drain time, grace and delayed memory release.
+
+To stop future switches set `enabled: false`. Restart on the same scope.
+The Runtime still restores the registered current identity and completes
+outstanding retirement, including a previously reserved but unused Task.
+An older binary cannot resume that registration. For a rollback close
+ingress, drain and stop the service, preserve the deployment and registration
+evidence, and restore a verified pre-rotation recovery point with the matching
+fixed channel. If no safe recovery point exists, keep this version with
+rotation disabled. Do not run two active Runtime processes against the same
+service or restore a partial Redis snapshot.
+
 ## Native Messages
 
 Use `xa.mass.scenarios.llm` in the supplied overlay. The local example declares

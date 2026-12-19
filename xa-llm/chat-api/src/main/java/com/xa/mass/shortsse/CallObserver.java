@@ -10,7 +10,7 @@ interface CallObserver {
 
     record Finished(String userId, long startedAt, long finishedAt, long durationNanos, Long firstTextNanos,
                     String requestedModel, String model, Boolean streaming, Integer inputBytes,
-                    String messageId, boolean submitted, String workerId, String selection,
+                    String messageId, String taskId, boolean submitted, String workerId, String selection,
                     ProviderAffinity.Provider provider, ProviderAffinity.Provider preferred,
                     Integer upstreamStatus, String upstreamRequestModel, String upstreamModel,
                     String apiProvider, String usageType, String stopReason, int gatewayStatus,

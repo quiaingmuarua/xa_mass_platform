@@ -74,8 +74,9 @@ public final class RedisTaskItemScoreBandCore
             return results
             """;
     private static final String INITIALIZE_BATCH_SCRIPT = """
-            if redis.call('HGET', KEYS[2], 'dataPhase') ~= 'OPEN' then return {} end
-            local rpc = redis.call('HGET', KEYS[2], 'idleDisposition') == 'PARK_WHEN_IDLE'
+            local admission = redis.call('HMGET', KEYS[2], 'dataPhase', 'rpcRetired', 'idleDisposition')
+            if admission[1] ~= 'OPEN' or admission[2] then return {} end
+            local rpc = admission[3] == 'PARK_WHEN_IDLE'
             local results = {}
             for i = 1, #ARGV, 2 do
               local score, id = ARGV[i], ARGV[i + 1]
@@ -377,6 +378,9 @@ public final class RedisTaskItemScoreBandCore
         );
     }
 
+    static long activeMinimum() { return score(ACTIVE_TAG, MIN_TIME_SLOT, MIN_REMAINING_BUDGET); }
+    static long activeMaximum() { return score(ACTIVE_TAG, MAX_TIME_SLOT, MAX_REMAINING_BUDGET); }
+
     @Override
     public Map<String, Boolean> hasActiveItems(List<String> taskIds) {
         if (taskIds == null) {
@@ -385,15 +389,7 @@ public final class RedisTaskItemScoreBandCore
         if (taskIds.isEmpty()) {
             return Map.of();
         }
-        return hasItemsInRange(
-                taskIds,
-                score(ACTIVE_TAG, MIN_TIME_SLOT, MIN_REMAINING_BUDGET),
-                score(
-                        ACTIVE_TAG,
-                        MAX_TIME_SLOT,
-                        MAX_REMAINING_BUDGET
-                )
-        );
+        return hasItemsInRange(taskIds, activeMinimum(), activeMaximum());
     }
 
     @Override

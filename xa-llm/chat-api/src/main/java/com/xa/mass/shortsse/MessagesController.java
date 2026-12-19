@@ -169,7 +169,6 @@ public final class MessagesController {
     private void execute(TaskCaller caller, HttpServletRequest request, HttpServletResponse response,
                          MessagesResponse output, MessageObservation call, Consumption.Scope scope,
                          Map<String, String> desktop, boolean playground) throws IOException {
-        TaskRpcStreamService.Execution execution;
         ProviderAffinity.Selection selection;
         Consumption.Selection assignment;
         boolean stream;
@@ -222,13 +221,19 @@ public final class MessagesController {
             if (assignment != null) assignment.requireActive();
             var item = new TaskItemRequest(UUID.randomUUID().toString(), ChatChannel.EVENT, Map.of(),
                     null, 5_000L, selection.model().selector(selection.preferred(), assignment == null ? null : assignment.channel));
-            execution = executions.submit(channel.service, ChatChannel.PROJECT, caller, UUID.randomUUID(),
-                    channel.taskId(), item, () -> admission.transfer(input, assignment),
-                    id -> {
-                        if (call != null) call.messageId = id;
-                        response.setHeader("X-XA-Message-Id", id);
-                    });
-            if (call != null) call.submitted = true;
+            try (var use = channel.acquire()) {
+                var execution = executions.submit(channel.service, ChatChannel.PROJECT, caller, UUID.randomUUID(),
+                        use.taskId(), item, () -> admission.transfer(input, assignment),
+                        id -> {
+                            if (call != null) {
+                                call.messageId = id;
+                                call.taskId = use.taskId();
+                            }
+                            response.setHeader("X-XA-Message-Id", id);
+                        });
+                if (call != null) call.submitted = true;
+                output.write(execution, stream, selection, caller.hasPermission("runtime.view"));
+            }
         } catch (ResponseStatusException error) {
             if (error.getStatusCode().value() == 413) output.oversize(channel.resources.maxRequestBytes());
             else output.reject(error.getStatusCode().value());
@@ -237,6 +242,5 @@ public final class MessagesController {
             output.reject(unavailable.errorCode() == ServerErrorCode.STREAM_CAPACITY_EXCEEDED ? 429 : 503);
             return;
         }
-        output.write(execution, stream, selection, caller.hasPermission("runtime.view"));
     }
 }

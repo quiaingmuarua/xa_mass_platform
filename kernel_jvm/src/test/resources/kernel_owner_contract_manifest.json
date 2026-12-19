@@ -126,6 +126,7 @@
       "preview_score_states",
       "promote_observed_initial_tasks",
       "release_observed_score_hold",
+      "retire_parked_rpc",
       "rewrite_same_band_time_millis",
       "scan_non_terminal_tasks",
       "scan_parked_tasks",

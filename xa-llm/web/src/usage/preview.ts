@@ -93,6 +93,7 @@ export function previewUsage(
   function visible(row: Call) {
     if (observe) return row;
     const copy = { ...row };
+    delete copy.taskId;
     delete copy.apiProvider;
     delete copy.usageType;
     delete copy.provider;

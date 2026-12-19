@@ -409,6 +409,42 @@ async function mount(
   );
   return { host, api, router, session };
 }
+it("loads the lifecycle projection only on configuration and displays the held generation", async () => {
+  const api = source();
+  const lifecycle = {
+    enabled: true,
+    intervalMillis: 21600000,
+    channelId: "project-rpc-llm-one",
+    state: "DEFERRED",
+    currentTaskId: "rpc-live",
+    currentUses: 3,
+    otherTaskId: "rpc-old",
+    otherUses: 1,
+    observedAt: Date.now()
+  };
+  api.configuration.mockResolvedValueOnce(
+    configurationSchema.parse({ ...config, lifecycle })
+  );
+  const { host } = await mount("/configuration", "restricted", api);
+  await vi.waitFor(() => expect(host.textContent).toContain("轮换已推迟"));
+  expect(host.textContent).toContain("rpc-live");
+  expect(host.textContent).toContain("rpc-old");
+  expect(api.configuration).toHaveBeenCalledExactlyOnceWith(
+    expect.anything(),
+    "lifecycle"
+  );
+  expect(host.querySelector(".rotation select")).toBeNull();
+  for (const bad of [
+    { state: "OTHER" },
+    { currentUses: -1 },
+    { credentials: "forbidden" }
+  ]) {
+    expect(
+      configurationSchema.safeParse({ ...config, lifecycle: { ...lifecycle, ...bad } })
+        .success
+    ).toBe(false);
+  }
+});
 it("loads model configuration and the source sample without polling network or scheduling on entry", async () => {
   const { host, api, router } = await mount("");
   expect(api.configuration).toHaveBeenCalledTimes(1);

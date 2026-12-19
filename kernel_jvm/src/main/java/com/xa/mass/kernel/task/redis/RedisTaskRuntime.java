@@ -177,7 +177,8 @@ public final class RedisTaskRuntime implements TaskRuntime, AutoCloseable {
             """;
 
     private static final String APPEND_ITEMS_SCRIPT = """
-            if redis.call('HGET', KEYS[2], 'dataPhase') ~= 'OPEN' then return 0 end
+            local admission = redis.call('HMGET', KEYS[2], 'dataPhase', 'rpcRetired')
+            if admission[1] ~= 'OPEN' or admission[2] then return 0 end
             redis.call('HSET', KEYS[1], unpack(ARGV))
             return 1
             """;
