@@ -103,7 +103,7 @@ class VerifyUpgradeTest(unittest.TestCase):
                 return 404, ""
             return 200, console if url == "/" or fault == "shared" else llm
 
-        for fault in ("shared", "/llm/usage", "/llm/providers?tab=instances", "/llm/scheduling", "/llm/configuration",
+        for fault in ("shared", "/llm/usage", "/llm/keys", "/llm/providers?tab=instances", "/llm/scheduling", "/llm/configuration",
                       "asset", "usage", "cache", "supply-cache", "missing", "oversize", "too-small", "remote", None):
             with self.subTest(fault=fault):
                 config = {"maxRequestBytes": 4194304, "maxInflightInputBytes": 33554432,
@@ -128,6 +128,13 @@ class VerifyUpgradeTest(unittest.TestCase):
         self.assertTrue(report["passed"])
         self.assertFalse(report["builtInSupplyPresent"])
         self.assertEqual((report["maxRequestBytes"], report["maxInflightInputBytes"]), (4194304, 33554432))
+        for mode in (False, True, "false", None):
+            with self.subTest(consumptionEnabled=mode):
+                replies["/llm/catalog"]["consumptionEnabled"] = mode
+                failures = []
+                report = mod.verify_llm("", "private-key", get, failures)
+                self.assertEqual(report["passed"], mode is False)
+                self.assertNotIn("private-", json.dumps([report, failures]))
 
     def test_verify_upgrade_fails_when_pool_route_404_or_fleet_degraded(self):
         report = mod.verify_upgrade(

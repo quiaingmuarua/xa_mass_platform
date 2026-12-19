@@ -761,6 +761,12 @@ send one request per declared model, then compare Worker IDs and provider metric
 
 ## Existing Basic Hosts
 
+For the [4.27 to 4.28 Runtime upgrade](../../distribution/server/RELEASE-4.28.md#upgrade-from-427),
+keep the current platform credentials, TARGET schema and external Basic
+Hosts. Re-render the ingress and verify discovery and Messages with the
+existing client identity. Schedule [personal consumption](#personal-consumption)
+separately. Basic authentication cannot qualify a remote channel for personal keys.
+
 For the [4.26 to 4.27 Runtime upgrade](../../distribution/server/RELEASE-4.27.md#upgrade-from-426),
 retain the deployed Basic Hosts, their keys, the existing Channel and current
 access policy. Omit `--llm-config`. Review [input budgets](#long-messages),
