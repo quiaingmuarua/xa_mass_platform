@@ -71,8 +71,15 @@ a remote deployment.
 
 ## Share a channel across credentials
 
-The bundled inline example remains valid. For a shared API channel, keep the
-Host settings above and replace the `providers` section with both maps below.
+Keep resources with different allowed uses on distinct actual IDs even when
+the upstream names match. Before switching a candidate, run the offline check
+on both files from the same private directory. Compare identity, model subsets,
+mapping values, credential references and capacity. Keep the originals for
+rollback. Never send the complete files or keys to the workbench.
+
+The bundled inline example assumes the upstream accepts each actual ID
+unchanged. For different spellings or a shared channel keep the Host
+settings above and replace the `providers` section with both maps below.
 
 ```json
 {
@@ -80,13 +87,16 @@ Host settings above and replace the `providers` section with both maps below.
     "gateway": {
       "endpoint": "https://provider.example.com/v1/messages",
       "authentication": "bearer",
-      "modelMapping": {"model-a": "vendor/model-a", "model-b": "model-b"}
+      "modelMapping": {
+        "claude-haiku-4.5": "copilot/claude-haiku-4.5",
+        "gemini-3.1-flash-lite": "google/models/gemini-3.1-flash-lite"
+      }
     }
   },
   "providers": {
-    "account-01": {"apiProvider": "gateway", "models": ["model-a", "model-b"],
+    "account-01": {"apiProvider": "gateway", "models": ["claude-haiku-4.5", "gemini-3.1-flash-lite"],
       "apiKeyFile": "credentials/first.key", "maxParallel": 2, "usageType": "subscription"},
-    "account-02": {"apiProvider": "gateway", "models": ["model-a"],
+    "account-02": {"apiProvider": "gateway", "models": ["claude-haiku-4.5"],
       "apiKeyFile": "credentials/second.key", "maxParallel": 1, "usageType": "subscription"}
   }
 }

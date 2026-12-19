@@ -603,6 +603,7 @@ const issues = computed(() => {
       :view="managed"
       :base="base"
       :edit="manage"
+      :directory="directory"
       :catalog="data.config?.models ?? []"
       @refresh="finish"
       @close="manage = undefined"

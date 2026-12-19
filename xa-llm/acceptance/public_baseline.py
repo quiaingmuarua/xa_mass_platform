@@ -1,6 +1,7 @@
 """Manual staging workload. Run from a trusted operator machine with a temporary consumer key."""
 import argparse
 from collections import Counter
+from typing import NamedTuple
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -24,8 +25,17 @@ from run_provider_proof import (MODEL as A, LARGE_MODEL as B, ProofFailure,
 
 URL = "https://staging.xamass.net"
 PROVIDERS = {A: "provider-a", B: "provider-b"}
-EXTERNAL = {"google-free": "google/models/gemini-3.1-flash-lite",
-            "github-copilot": "copilot/claude-haiku-4.5"}
+class External(NamedTuple):
+    actual: str
+    upstream_request: str
+    upstream_response: str
+
+
+EXTERNAL = {
+    "google-free": External("gemini-3.1-flash-lite", "google/models/gemini-3.1-flash-lite",
+                            "google/models/gemini-3.1-flash-lite"),
+    "github-copilot": External("claude-haiku-4.5", "copilot/claude-haiku-4.5", "copilot/claude-haiku-4.5"),
+}
 SSH = ["ssh", "-oBatchMode=yes", "-oStrictHostKeyChecking=yes", "-oConnectTimeout=10"]
 SHORT = "请只回答一个字：好。"
 LONG = "请用中文逐行列出一百个城市，每行包含一个城市的详细特色，持续输出。"
@@ -94,7 +104,7 @@ def snapshot(args):
 
 def verify_fleet(runtime, host, lab, pair=None, direct=None):
     from coding_host import SUPPLY, MODELS
-    other = {p: (m, 1) for p, m in EXTERNAL.items()}
+    other = {p: (m.actual, 1) for p, m in EXTERNAL.items()}
     if pair:
         require(all(runtime.get(k) == v for k, v in pair["runtime"].items()), "Runtime differs from release")
     for name in direct or ():
@@ -134,10 +144,14 @@ def external_turns(args, client, evidence):
     evidence["lab"] = lab
     rows = evidence["external"] = []
     for provider in args.external:
-        model = EXTERNAL[provider]
+        expected = EXTERNAL[provider]
+        model = expected.actual
         eligible = {wid for wid, ids in lab["models"].items() if model in ids}
         require(len(eligible) == 1, "Unexpected external supply")
-        row = dict(provider=provider, model=model, maxTokens=64, observedAt=now(), terminal="unknown")
+        # This SDK observer cannot see the outbound request. Keep expectations separate from evidence.
+        row = dict(provider=provider, model=model, maxTokens=64, observedAt=now(), terminal="unknown",
+                   expectedActualModel=model, expectedUpstreamRequestModel=expected.upstream_request,
+                   expectedUpstreamResponseModel=expected.upstream_response, upstreamRequestModel=None)
         rows.append(row)
         with (args.output / (provider + ".submitted")).open("x") as marker:
             marker.write(row["observedAt"])
@@ -154,7 +168,7 @@ def external_turns(args, client, evidence):
         row["terminal"] = response["outcome"]
         if response["workerId"]:
             row["workerIdSha256"] = digest(response["workerId"])
-        if row["terminal"] != "complete" or row["responseModel"] != model:
+        if row["terminal"] != "complete" or row["responseModel"] != expected.upstream_response:
             evidence["pending"].append(provider + ":unconfirmed")
 
 

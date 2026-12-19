@@ -518,7 +518,10 @@ async function submit() {
             }}。可返回选择复用，继续将创建独立定义。
           </p>
           <h3>{{ preset ? "本次模型映射" : "模型范围" }}</h3>
-          <small>请选择实际模型并核对上游名称。渠道映射不会自动上架或授权模型。</small>
+          <small
+            >请选择稳定的实际模型
+            ID，渠道专用名称只填在上游请求模型中。映射不会自动上架或授权模型。</small
+          >
           <datalist id="connect-models">
             <option v-for="key in known" :key="key" :value="key" />
           </datalist>
@@ -643,8 +646,14 @@ async function submit() {
           ><code>{{ endpoint }}</code
           ><span>{{ auth }} · {{ initial.hostKey }} / {{ localId }}</span>
           <div v-for="p in pairs" :key="p.actual">
-            {{ p.maker }} · {{ p.actual }} → {{ p.upstream }}
-            {{ pending.unpublished.has(p.actual) ? "（未上架）" : "" }}
+            {{ p.maker }} · {{ p.actual }} → {{ p.upstream }} ·
+            {{
+              pending.unpublished.has(p.actual)
+                ? "未上架"
+                : byId.get(p.actual)?.codingOnly
+                  ? "仅编码"
+                  : "通用 Messages"
+            }}
           </div>
         </section>
         <h3>本次操作</h3>

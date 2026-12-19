@@ -215,7 +215,7 @@ class StandardRuntime:
 
 
 @contextmanager
-def standard_runtime(args, work, markers, proof, runtime, *, built_in=None):
+def standard_runtime(args, work, markers, proof, runtime, *, built_in=None, catalog=None, personal=False):
     root, jar, identity = runtime
     proof.update(runtime=identity, serverSha256=identity["serverJarSha256"], stage="configure-runtime")
     admin_key = "xak_" + secrets.token_urlsafe(32)
@@ -227,10 +227,24 @@ def standard_runtime(args, work, markers, proof, runtime, *, built_in=None):
     makers = getattr(args, "model_providers", {})
     extended = getattr(args, "long_context", False)
     local_only = built_in and getattr(args, "local_only", False)
-    if affinity or local_only:
+    basic_host = catalog is not None and not personal
+    if affinity or local_only or catalog is not None:
         import yaml
         path = work / "inputs/llm.yaml"
         overlay = yaml.safe_load(path.read_text())
+        if catalog is not None:
+            mass = overlay["xa"]["mass"]
+            mass["scenarios"]["llm"] = catalog
+            settings.append("--xa.mass.kernel-pacer.execution-lease-by-group.chat-workers=60s")
+            if basic_host:
+                mass.pop("worker-provider")
+            else:
+                pool = mass["worker-assembly"]["target-pools"]["pools"]["chat-model-target"]
+                pool["dimensions"].append({"name": "apiProvider", "source": "worker",
+                                           "property-key": "llm.qualifiedApiProvider", "required": True})
+                for feature in ("definitions", "consumption"):
+                    settings.extend([f"--xa.mass.scenarios.llm.{feature}.enabled=true",
+                                     f"--xa.mass.scenarios.llm.{feature}.directory={work / feature}"])
         if local_only:
             overlay["xa"]["mass"].pop("worker-endpoints")
         if affinity:
@@ -272,7 +286,7 @@ def standard_runtime(args, work, markers, proof, runtime, *, built_in=None):
                 settings.append(f"--xa.mass.scenarios.llm.models[{i}].refill-count={count}")
     env = {k: os.environ[k] for k in ("PATH", "JAVA_HOME", "LANG", "HOME") if k in os.environ}
     gate = worker_gateway(work, independent_ports(), args.gateway_fixture, trusted_group="example-workers",
-                          trusted_credentials=(basic,))
+                          trusted_credentials=(basic,), basic=basic if basic_host else None)
     experiment = getattr(args, "capacity_experiment", None)
     scale = getattr(experiment, "scale", None)
     if scale:
@@ -322,7 +336,7 @@ def standard_runtime(args, work, markers, proof, runtime, *, built_in=None):
                     os.environ["SSL_CERT_FILE"] = str(gate.ca_file)
                     api = Management(gate, admin_key)
                     run = StandardRuntime(process, api, env)
-                    if built_in:
+                    if built_in or basic_host:
                         def replace_stopped_config(write):
                             nonlocal process
                             require(api.http(run.url, "/api/v1/llm/usage?scope=global")["summary"]["active"] == 0,

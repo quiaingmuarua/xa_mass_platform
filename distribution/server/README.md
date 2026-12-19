@@ -390,7 +390,11 @@ standardizes single-operator `operations.log` lock checks, SHA256/manifest verif
 WAL-safe SQLite online backups, default Nginx staging-ingress re-rendering with diff and
 `nginx -t` validation, atomic symlink/`start-runtime` switching, and structured updates to
 `release.json`/`deployment.json`/`operations.log` (with `--dry-run` and post-acceptance
-`cleanup`). For the [4.23 inventory cutover](RELEASE-4.24.md#upgrade-from-423)
+`cleanup`). A verified external Basic deployment may use the explicit
+[model ID cutover](../../xa-llm/deployment/README.md#model-id-cutover)
+with a new Release. The operator changes the installed Gateway catalog only.
+The independent Host owner prepares and switches its own candidate separately.
+For the [4.23 inventory cutover](RELEASE-4.24.md#upgrade-from-423)
 supply only the new Channel, inventory count and affinity choice. The verified
 model and role declarations are retained. For the [4.22 external Basic migration](RELEASE-4.23.md#upgrade-from-422)
 supply the full LLM catalog with `--llm-config`. Keep the verified 4.22 Host binaries. The [4.20 cutover](RELEASE-4.20.md#release-preview-upgrade-from-418)

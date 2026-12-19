@@ -177,6 +177,26 @@ The test correlates actual Worker and original alias with the selected key,
 raw body digest, reported response model and restricted Usage projection.
 This demonstrates occupancy and routing under controlled conditions only.
 
+## Model identity
+
+The standard ZIP command with `--built-in-fixture` also runs
+[model_identity_proof.py](model_identity_proof.py). The Basic case uses
+synthetic credentials, a local HTTPS origin, an isolated Redis and a packaged
+standalone Host. It stops the Host, applies the operator's catalog transform
+while Runtime is stopped, checks the generated sibling with the Host CLI and
+starts that exact file. Compare registrations, model properties, discovery,
+JSON body digests, SDK streams and Usage across the restart. Old client names
+must be rejected without origin traffic. Distribution's Python tests cover
+the upgrade dry run, activation failure and recovery separately.
+
+In both credential modes hold the only ordinary slot open while an idle
+coding slot maps to the same upstream model. Verify a deadline without
+another origin call and an authorized coding turn. In personal mode use
+two approved channels with the same actual ID and distinct outbound names.
+Check both receipts, a saturated selected channel with an idle alternative,
+and revoked access. These controls test distinct model IDs and channel
+selection. They do not grant different instance permissions on one ID.
+
 ## Shared capacity
 
 The existing standard Runtime command with `--reference-fixture --messages-fixture`
@@ -527,6 +547,11 @@ requests 100 records and rejects a full sample. [The baseline](public_baseline.p
 also checks a fixed topology and release pair. Do not use it to certify the
 206-channel deployment or lower the coverage requirement. For the larger
 fleet, see the [installation checks](#operating-hourly).
+
+The external cases expect the [new actual IDs](../deployment/README.md#model-id-cutover).
+An SDK response verifies the returned spelling only. The observer records the
+expected outbound name separately and leaves the observed request name unknown.
+Use an authorized Usage receipt or the controlled origin to check that field.
 
 For an authorized matching deployment, use a Python 3.11+ environment with
 `pip install -r acceptance/requirements.txt` from

@@ -336,6 +336,10 @@ const supported = computed(() => p.value?.models ?? group.value?.models);
         副本声明不一致，请对照下方 Worker 核对配置。
       </p>
       <dl v-if="supply" class="detail-facts">
+        <template v-if="directory?.actualModels[supply.id]?.displayName">
+          <dt>模型名称</dt>
+          <dd>{{ directory.actualModels[supply.id].displayName }}</dd>
+        </template>
         <dt>目录状态</dt>
         <dd>{{ model ? "已上架" : "未上架" }}</dd>
         <template v-if="model">
@@ -379,7 +383,10 @@ const supported = computed(() => p.value?.models ?? group.value?.models);
               v-for="c in supply.supported"
               :key="JSON.stringify([c.host, c.id])"
               :to="resourceLink('channels', c.host, c.id)"
-              >{{ c.host }} / {{ c.id }}</router-link
+              >{{ c.host }} / {{ c.id
+              }}<template v-if="c.declaration">
+                → {{ c.declaration.modelMapping[supply.id] }}</template
+              ></router-link
             >{{ supply.supported.length ? "" : "—" }}
           </dd></template
         >
@@ -388,6 +395,9 @@ const supported = computed(() => p.value?.models ?? group.value?.models);
       </dl>
       <section v-if="supply && configure">
         <h3>配置供给 · 实例共享预算</h3>
+        <p class="llm-muted">
+          同一实际模型的供给可能共同参与调度。使用条件不同的资源应分开登记。
+        </p>
         <template v-for="r in related" :key="r.key"
           ><div v-if="supply.declared.has(r.key)" class="link-row">
             <router-link :to="resourceLink('instances', r.host, r.id)"

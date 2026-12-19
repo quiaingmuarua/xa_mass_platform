@@ -526,7 +526,7 @@ def llm_overlay(paths: HostPaths, prior: dict, config_file: Path) -> tuple[str, 
     raw = env.read_text().strip()
     if not raw.startswith(prefix) or not raw.endswith("'"):
         raise ValueError("Unexpected external environment format")
-    previous = json.loads(raw[len(prefix):-1])
+    previous = chat_reference.strict_json(raw[len(prefix):-1])
     declaration = json.loads(json.dumps(chat_reference.RUNTIME_OVERRIDES))
     mass = declaration["xa"]["mass"]
     current = previous["xa"]["mass"]
@@ -534,7 +534,29 @@ def llm_overlay(paths: HostPaths, prior: dict, config_file: Path) -> tuple[str, 
     expected = json.loads(json.dumps(mass))
     expected["scenarios"]["llm"] = old
     expected["kernel-pacer"] = {"execution-lease-by-group": {chat_reference.GROUP: "60s"}}
-    config = chat_reference.read_json(config_file)
+    try:
+        config = chat_reference.strict_json(config_file.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError):
+        raise ValueError("Cannot read private LLM input") from None
+    if isinstance(config, dict) and set(config) == {"modelRenames"}:
+        summary = record.get("llm", {})
+        if (not isinstance(summary, dict) or not isinstance(old, dict)
+                or not isinstance(old.get("models"), list)
+                or summary.get("modelCount") != len(old["models"])
+                or summary.get("defaultModel") != old.get("default-model")
+                or summary.get("channelId") != old.get("channel-id")
+                or summary.get("candidateCount", old.get("candidate-count")) != old.get("candidate-count")
+                or summary.get("authenticationMode", "basic") != "basic"):
+            raise ValueError("Installed LLM summary does not match catalog")
+        chat_reference.rename_catalog(old, config["modelRenames"])
+        if ("aliasCount" in summary and
+                summary["aliasCount"] != sum(len(m.get("aliases", [])) for m in old["models"])):
+            raise ValueError("Installed alias count does not match catalog")
+        summary = dict(summary, defaultModel=old["default-model"], modelRenames=chat_reference.MODEL_RENAMES)
+        rendered = json.dumps(previous, separators=(",", ":"), allow_nan=False)
+        if "'" in rendered:
+            raise ValueError("Unsafe external environment quoting")
+        return prefix + rendered + "'\n", summary
     if "channel-id" in old and isinstance(config, dict) and set(config) == {"models"}:
         # Only a full list of the existing names and their desired aliases. Preserve all policies.
         rows = config["models"]
@@ -1023,7 +1045,8 @@ def cmd_upgrade(paths: HostPaths, args: argparse.Namespace) -> dict:
             if external:
                 result.update(chatMode="external", detachLocalServices=detach)
             if llm:
-                result["llm"] = llm[1]
+                result["llm"] = ({k: llm[1][k] for k in ("modelCount", "defaultModel", "modelRenames")}
+                                 if "modelRenames" in llm[1] else llm[1])
             if nginx_diff:
                 sys.stderr.write(nginx_diff + "\n")
             print(json.dumps(result, indent=2, ensure_ascii=False))
@@ -1139,7 +1162,10 @@ def cmd_upgrade(paths: HostPaths, args: argparse.Namespace) -> dict:
                 "recoveryPoint": backup_dir.name,
             }
             if llm:
-                updated_deployment["chatExternalHost"]["llm"] = llm[1]
+                summary = dict(llm[1])
+                if summary.pop("modelRenames", None) and "sourcesByWorkerIdSha256" in retained:
+                    updated_deployment["chatExternalHost"]["sourcesByWorkerIdSha256"] = retained["sourcesByWorkerIdSha256"]
+                updated_deployment["chatExternalHost"]["llm"] = summary
             elif retained:
                 for key in ("llm", "sourcesByWorkerIdSha256"):
                     if key in retained:
@@ -1320,7 +1346,7 @@ def build_parser() -> argparse.ArgumentParser:
     up.add_argument("--reason", required=True)
     up.add_argument("--readiness-timeout", type=int, default=60)
     mode = up.add_mutually_exclusive_group()
-    up.add_argument("--llm-config", type=Path, help="Migrate a verified 4.22 or 4.23 external Basic overlay")
+    up.add_argument("--llm-config", type=Path, help="Migrate a verified external Basic overlay, set aliases or apply the reviewed model ID cutover")
     mode.add_argument("--chat-external-host", action="store_true", help="Retain Basic Chat with an independent Host")
     mode.add_argument("--chat-reference-bundle", type=Path, help="Verified companion directory from the release Proof")
     up.add_argument("--chat-producer-attempt", type=int, help="Original Chat Provider attempt if carried through a rerun")
