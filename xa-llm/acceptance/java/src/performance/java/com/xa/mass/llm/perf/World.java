@@ -299,7 +299,7 @@ final class World implements AutoCloseable {
         String output = tail(log, pos);
         check(secrets.stream().noneMatch(output::contains), "log_disclosure");
         String ingress = plan.candidates == null ? "" : tail(probes, probe);
-        Batch batch = new Batch(attempts, calls, start + warm, start + warm + seconds, direct);
+        Batch batch = new Batch(attempts, calls, start, warm, seconds, direct);
         batch.reconcile(this, output, ingress);
         receipts += num(batch.proof, "receipts");
         return batch;
@@ -310,10 +310,8 @@ final class World implements AutoCloseable {
     }
 
     Batch fixed(Job job, int cap, boolean direct, boolean interrupt) throws Exception {
-        Batch b = batch(job.guard(), job.seconds() + job.recovery(), direct,
+        return batch(job.guard(), job.seconds() + job.recovery(), direct,
                 start -> generator.run(job, start, cap, direct, interrupt));
-        b.verifyPlan(job, b.start - job.guard());
-        return b;
     }
 
     Batch baseline(List<Generator.Load> loads, int warm, int seconds, boolean direct, boolean sdk)

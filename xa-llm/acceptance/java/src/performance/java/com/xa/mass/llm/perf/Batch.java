@@ -13,17 +13,19 @@ final class Batch {
     record Receipt(String model, String worker, int status) {}
     final List<Attempt> rows;
     final Map<String, OriginServer.Observation> calls;
-    final double start, end;
+    final double base, start, end;
     final boolean direct;
     final JsonObject proof = obj();
     final List<List<Attempt>> groups = new ArrayList<>();
     List<JsonObject> sessions;
-    Batch(List<Attempt> rows, Map<String, OriginServer.Observation> calls, double start, double end,
-            boolean direct) {
+    Batch(List<Attempt> rows, Map<String, OriginServer.Observation> calls, double base, double warm,
+            double seconds, boolean direct) {
         this.rows = rows;
         this.calls = calls;
-        this.start = start;
-        this.end = end;
+        // The scored window cannot recover the generator's exact clock by subtracting warm.
+        this.base = base;
+        start = base + warm;
+        end = start + seconds;
         this.direct = direct;
         for (var r : rows) {
             if (r.step == 0)
@@ -38,11 +40,12 @@ final class Batch {
         }
     }
 
-    void verifyPlan(Job job, double base) {
+    void verifyPlan(Job job) {
         Map<String, List<Attempt>> index = new HashMap<>();
         for (var g : groups)
             check(index.put(g.getFirst().task, g) == null, "duplicate_task");
         Map<Integer, String> prior = new HashMap<>();
+        int position = 0;
         for (var p : job.plan()) {
             var group = index.remove(p.id());
             String session = p.parent() < 0 ? p.id() : prior.remove(p.parent());
@@ -53,10 +56,20 @@ final class Batch {
                 String cid = job.multi() ? (p.parent() < 0 ? "" : session + "/") + p.id() + "." + p.kind() + "."
                                 + r.step + "." + job.speed()
                                          : p.id();
-                check(cid.equals(r.cid) && r.due == base + p.due()
-                                && Objects.equals(r.session, job.multi() ? session : null),
-                        "wrong_position");
+                double expected = base + p.due();
+                String mismatch = !cid.equals(r.cid) ? "wrong_request_id"
+                        : r.due != expected ? "wrong_due"
+                        : !Objects.equals(r.session, job.multi() ? session : null) ? "wrong_session" : null;
+                if (mismatch != null) {
+                    proof.addProperty("position", position);
+                    proof.addProperty("step", r.step);
+                    double delta = (r.due - expected) * 1e9;
+                    if (Double.isFinite(delta))
+                        proof.addProperty("dueDeltaNs", delta);
+                    throw new Failure(mismatch);
+                }
             }
+            position++;
         }
 
         check(index.isEmpty(), "unplanned_position");

@@ -12,6 +12,8 @@ final class Delivery {
     final Performance perf;
     final boolean smoke, interrupt;
     final List<JsonObject> cases = new ArrayList<>(), worlds = new ArrayList<>();
+    private String phase = "setup";
+    JsonObject current = obj();
 
     Delivery(Performance perf) {
         this.perf = perf;
@@ -111,14 +113,42 @@ final class Delivery {
                 && d(lag, "p99") <= 100 && d(sender, "p99") <= 100;
     }
 
-    Batch batch(World w, int rate, int span, int guard, int recovery, int speed, boolean multi, boolean direct,
-            boolean fault) throws Exception {
-        return w.fixed(new Job(rate, span, guard, recovery, speed, 4, multi, w.marker + "-" + System.nanoTime()),
-                256, direct, fault);
+    // Persist only between batches. Keep the aggregate, never the request or response ledger.
+    void checkpoint(String phase) {
+        this.phase = phase;
+        current = obj();
+        snapshot(null);
+    }
+
+    void snapshot(Exception failure) {
+        try {
+            var world = worlds.isEmpty() ? obj() : worlds.getLast();
+            var reason = failure == null ? "incomplete"
+                    : failure instanceof Failure ? failure.getMessage() : "measurement_failed";
+            var windows = new JsonArray();
+            cases.forEach(windows::add);
+            var progress = obj("run", Publication.failureRecord(), "experiment", str(world, "name"), "phase",
+                    phase, "reason", reason, "batch", current, "windows", windows);
+            if (world.has("direct"))
+                progress.add("calibration", world.get("direct"));
+            write(perf.out.resolve("progress.json"), Publication.diagnostics(progress));
+        } catch (Exception ignored) {
+            System.err.println("Diagnostic snapshot unavailable");
+        }
+    }
+
+    Batch batch(World w, String phase, int rate, int span, int guard, int recovery, int speed, boolean multi,
+            boolean direct, boolean fault) throws Exception {
+        checkpoint(phase);
+        var job = new Job(rate, span, guard, recovery, speed, 4, multi, w.marker + "-" + System.nanoTime());
+        var batch = w.fixed(job, 256, direct, fault);
+        current = batch.proof;
+        batch.verifyPlan(job);
+        return batch;
     }
 
     JsonObject preflight(World w, boolean multi) throws Exception {
-        var pre = batch(w, smoke ? 1 : 5, 10, 0, 0, 10, true, false, false);
+        var pre = batch(w, "precheck", smoke ? 1 : 5, 10, 0, 0, 10, true, false, false);
         check(smoke || pre.proof.getAsJsonObject("paths").keySet().equals(Set.of("local", "remote")),
                 "cold_paths");
         w.identity.add("precheck", pre.proof);
@@ -126,7 +156,8 @@ final class Delivery {
         if (!smoke)
             Thread.sleep(30000);
         int rate = multi ? (smoke ? 1 : 40) : (smoke ? 50 : num(SPEC.getAsJsonObject("short"), "calibration"));
-        var control = batch(w, rate, smoke ? 5 : multi ? 45 : 20, 0, 0, smoke ? 10 : 1, multi, true, false);
+        var control = batch(w, "calibration", rate, smoke ? 5 : multi ? 45 : 20, 0, 0, smoke ? 10 : 1, multi,
+                true, false);
         var proof = control.proof;
         proof.addProperty("rate", rate);
         proof.add("senderMs", ms(lag(control.rows)));
@@ -156,7 +187,8 @@ final class Delivery {
         int speed = smoke ? 10 : 1;
         boolean fault = interrupt && name.equals("main");
         System.err.printf("Measuring %s at %d/s for %ds%n", name, rate, span);
-        var batch = batch(w, rate, span, guard, overload ? (smoke ? 10 : 180) : 0, speed, !shorts, false, fault);
+        var batch = batch(w, name, rate, span, guard, overload ? (smoke ? 10 : 180) : 0, speed, !shorts,
+                false, fault);
         double start = batch.start, end = start + span;
         if (guard > 0) {
             Map<String, Integer> before = new TreeMap<>(), after = new TreeMap<>();
@@ -198,18 +230,28 @@ final class Delivery {
     }
 
     void run() throws Exception {
+        try {
+            execute();
+        } catch (Exception failure) {
+            snapshot(failure);
+            throw failure;
+        }
+    }
+
+    private void execute() throws Exception {
         var spec = spec(smoke, interrupt);
         write(perf.out.resolve("workload.json"), spec);
         for (boolean multi : List.of(true, false)) {
             var identity = obj("name", multi ? "tasks" : "short");
             worlds.add(identity);
+            checkpoint("setup");
             try (var w = new World(perf.bridge, plan(smoke), perf.out, identity)) {
                 w.start();
                 var idle = preflight(w, multi);
                 identity.add("idle", idle);
                 if (multi) {
                     if (!smoke)
-                        identity.add("warmup", batch(w, 10, 20, 0, 0, 1, true, false, false).proof);
+                        identity.add("warmup", batch(w, "warmup", 10, 20, 0, 0, 1, true, false, false).proof);
                     var main = measure(w, "main", idle);
                     var direction = branch(main, smoke);
                     if (direction != null) {
@@ -218,12 +260,14 @@ final class Delivery {
                     }
                 } else
                     measure(w, "short", idle);
+                checkpoint("cleanup");
                 w.finish();
             } finally {
                 write(perf.out.resolve("worlds.json"), worlds);
             }
         }
 
+        checkpoint("publication");
         Publication.publish(perf, spec, worlds, cases);
     }
 }

@@ -316,6 +316,70 @@ final class Publication {
         return actual;
     }
 
+    static JsonObject failureRecord() {
+        return obj("schemaVersion", 2, "status", "failed", "eligible", false, "commit",
+                env("GITHUB_SHA", "unknown"), "runId", env("GITHUB_RUN_ID", "local"), "attempt",
+                env("GITHUB_RUN_ATTEMPT", "1"), "event", env("GITHUB_EVENT_NAME", "local"));
+    }
+
+    private static JsonObject numbers(JsonObject source, String... names) {
+        var out = obj();
+        for (String name : names)
+            if (source.get(name) instanceof JsonPrimitive value && value.isNumber()
+                    && Double.isFinite(value.getAsDouble()))
+                out.add(name, value);
+        return out;
+    }
+
+    // Rebuild a bounded summary on both sides of the private directory. Never pass through free text.
+    static JsonObject diagnostics(JsonObject progress) {
+        var run = failureRecord();
+        String experiment = str(progress, "experiment"), phase = str(progress, "phase");
+        String reason = str(progress, "reason");
+        check(run.equals(progress.get("run")) && Set.of("tasks", "short").contains(experiment)
+                        && Set.of("setup", "precheck", "calibration", "warmup", "main", "up", "down", "overload",
+                                "short", "cleanup", "publication").contains(phase),
+                "invalid_progress");
+        if (!Set.of("incomplete", "wrong_request_id", "wrong_due", "wrong_session", "missing_position",
+                    "duplicate_task", "unplanned_position", "continuation").contains(reason))
+            reason = "measurement_failed";
+        var batch = numbers(progress.getAsJsonObject("batch"), "position", "step", "dueDeltaNs", "offered",
+                "taskCount", "withMessage", "provider", "receipts", "complete");
+        var windows = new JsonArray();
+        for (var element : progress.getAsJsonArray("windows")) {
+            var row = element.getAsJsonObject();
+            String name = str(row, "case");
+            check(windows.size() < 7 && Set.of("main", "up", "down", "overload", "recovery", "short-1",
+                    "short-2", "short-3").contains(name), "invalid_progress");
+            var result = numbers(row, "planned", "successful", "completeInside", "effective", "additionalFirstP99");
+            result.addProperty("case", name);
+            windows.add(result);
+        }
+        var out = obj("run", run, "experiment", experiment, "phase", phase, "reason", reason, "batch", batch,
+                "windows", windows);
+        if (progress.has("calibration")) {
+            var direct = progress.getAsJsonObject("calibration");
+            var calibration = numbers(direct, "rate", "offered", "complete");
+            for (String name : List.of("senderMs", "lagMs"))
+                calibration.add(name, numbers(direct.getAsJsonObject(name), "p99"));
+            out.add("calibration", calibration);
+        }
+        return out;
+    }
+
+    private static void stageDiagnostics(Path input, JsonObject summary) {
+        var path = input.resolve("progress.json");
+        try {
+            if (Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS) && Files.size(path) <= 16384) {
+                var data = diagnostics(read(path));
+                data.remove("run");
+                summary.add("diagnostics", data);
+            }
+        } catch (IOException | RuntimeException ignored) {
+            System.err.println("Discarded invalid diagnostic snapshot");
+        }
+    }
+
     static void stage(Path input, Path dest) throws Exception {
         Files.createDirectory(dest);
         try {
@@ -326,13 +390,23 @@ final class Publication {
         } catch (Exception e) {
             for (String name : FILES)
                 Files.deleteIfExists(dest.resolve(name));
-            JsonObject failure = obj("schemaVersion", 2, "status", "failed", "eligible", false, "commit",
-                    env("GITHUB_SHA", "unknown"), "runId", env("GITHUB_RUN_ID", "local"), "attempt",
-                    env("GITHUB_RUN_ATTEMPT", "1"));
-            for (String name : List.of("run-record.json", "summary.json"))
-                write(dest.resolve(name), failure);
-            Files.writeString(dest.resolve("summary.md"),
-                    "Incomplete or unverified experiment. Check the failed job step.\n");
+            var failure = failureRecord();
+            write(dest.resolve("run-record.json"), failure);
+            stageDiagnostics(input, failure);
+            write(dest.resolve("summary.json"), failure);
+            String message = "Incomplete or unverified experiment. Check the failed job step.\n";
+            if (failure.has("diagnostics")) {
+                var data = failure.getAsJsonObject("diagnostics");
+                message += "\n**" + str(data, "experiment") + " / " + str(data, "phase") + "** · `"
+                        + str(data, "reason") + "`\n\nDiagnostic only, excluded from scoring and history.\n";
+                if (data.has("calibration"))
+                    message += "\n- Calibration `" + data.get("calibration") + "`\n";
+                if (!data.getAsJsonObject("batch").isEmpty())
+                    message += "\n- Current batch `" + data.get("batch") + "`\n";
+                for (var window : data.getAsJsonArray("windows"))
+                    message += "\n- Completed window `" + window + "`\n";
+            }
+            Files.writeString(dest.resolve("summary.md"), message);
             throw e;
         }
     }

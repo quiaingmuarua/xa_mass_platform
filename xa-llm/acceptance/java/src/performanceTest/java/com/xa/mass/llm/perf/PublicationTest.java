@@ -3,6 +3,7 @@ package com.xa.mass.llm.perf;
 import java.nio.file.*;
 import java.util.*;
 import com.google.gson.*;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -11,6 +12,56 @@ import static com.xa.mass.llm.perf.Data.*;
 
 /** Pass and miss are generated from the old verdict vectors, without deploying services. */
 class PublicationTest {
+    @Test
+    void failedMeasurementKeepsOnlyCurrentRunAggregates(@TempDir Path dir) throws Exception {
+        var cli = new Performance(
+                new String[] {"--suite", "delivery", "--source-dir", ".", "--output", dir.toString()});
+        var delivery = new Delivery(cli);
+        var world = deployment(Delivery.spec(false, false), true);
+        delivery.worlds.add(world);
+        delivery.cases.add(obj("case", "main", "successful", 17982, "planned", 18000, "trace", "private"));
+        delivery.checkpoint("up");
+        var path = dir.resolve("progress.json");
+        assertEquals("incomplete", str(read(path), "reason"));
+        delivery.current = obj("position", 4, "step", 1, "dueDeltaNs", -0.0000568, "offered", 99, "receipts", 85,
+                "sessionId", "private");
+        delivery.snapshot(new Failure("wrong_due"));
+        var snapshot = read(path);
+        assertFalse(snapshot.toString().contains("private"));
+        snapshot.addProperty("secret", "private");
+        snapshot.getAsJsonObject("batch").addProperty("workerId", "private");
+        snapshot.getAsJsonObject("batch").addProperty("complete", "private");
+        write(path, snapshot);
+        var dest = dir.resolve("failed");
+        assertThrows(Failure.class, () -> Publication.stage(dir, dest));
+        var record = read(dest.resolve("run-record.json"));
+        assertFalse(Publication.eligible(record));
+        assertFalse(record.has("diagnostics"));
+        var data = read(dest.resolve("summary.json")).getAsJsonObject("diagnostics");
+        assertEquals("up", str(data, "phase"));
+        assertEquals("tasks", str(data, "experiment"));
+        assertEquals("wrong_due", str(data, "reason"));
+        assertEquals(85, num(data.getAsJsonObject("batch"), "receipts"));
+        assertEquals(-0.0000568, d(data.getAsJsonObject("batch"), "dueDeltaNs"));
+        assertEquals(50, num(data.getAsJsonObject("calibration").getAsJsonObject("senderMs"), "p99"));
+        assertEquals(17982, num(data.getAsJsonArray("windows").get(0).getAsJsonObject(), "successful"));
+        assertTrue(Files.readString(dest.resolve("summary.md")).contains("wrong_due"));
+        for (String name : List.of("summary.json", "run-record.json", "summary.md"))
+            assertFalse(Files.readString(dest.resolve(name)).contains("private"));
+        assertThrows(Failure.class, () -> Publication.gate(dest));
+
+        snapshot.getAsJsonObject("run").addProperty("attempt", "previous");
+        write(path, snapshot);
+        var stale = dir.resolve("stale");
+        assertThrows(Failure.class, () -> Publication.stage(dir, stale));
+        assertFalse(read(stale.resolve("summary.json")).has("diagnostics"));
+        Files.delete(path);
+        Files.createSymbolicLink(path, dest.resolve("summary.json"));
+        var linked = dir.resolve("linked");
+        assertThrows(Failure.class, () -> Publication.stage(dir, linked));
+        assertFalse(read(linked.resolve("summary.json")).has("diagnostics"));
+    }
+
     static JsonObject deployment(JsonObject spec, boolean tasks) {
         var counters = obj();
         for (String role : List.of("runtime", "host", "nginx", "redis"))
