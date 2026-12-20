@@ -215,7 +215,8 @@ class StandardRuntime:
 
 
 @contextmanager
-def standard_runtime(args, work, markers, proof, runtime, *, built_in=None, catalog=None, personal=False):
+def standard_runtime(args, work, markers, proof, runtime, *, built_in=None, catalog=None, personal=False,
+                     collect_redis_only=False):
     root, jar, identity = runtime
     proof.update(runtime=identity, serverSha256=identity["serverJarSha256"], stage="configure-runtime")
     admin_key = "xak_" + secrets.token_urlsafe(32)
@@ -316,7 +317,8 @@ def standard_runtime(args, work, markers, proof, runtime, *, built_in=None, cata
     scope = "test_llm_" + secrets.token_hex(10)
     budget = getattr(experiment, "budget", None)
     with isolated_redis(work, getattr(args, "redis_image", "redis:7.4.10"), budget=budget) as (redis, url), gate:
-        with RedisWitness(redis, dict(markers, administrator=admin_key, trusted=basic[1]), proof["redis"]) as witness:
+        with RedisWitness(redis, dict(markers, administrator=admin_key, trusted=basic[1]), proof["redis"],
+                          collect_only=collect_redis_only) as witness:
             if experiment:
                 experiment.witness = witness
             flags = experiment.runtime_flags if experiment else ["-XX:ActiveProcessorCount=2", "-Xmx768m"]

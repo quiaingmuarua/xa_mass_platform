@@ -10,15 +10,98 @@ import tempfile
 import time
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 import zipfile
 
 import consume_release
+import gateway_process
+import run_provider_proof
 from adapter_relay import adapter_relay
+from builtin_proof import verify_unbound
 from run_provider_proof import LARGE_MODEL, ProofFailure, check_silent_loss, prompt_hash, provider_idle_gaps, recovery_pair
 from candidate_host import digest as file_digest, stage
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "providers"))
 from local_providers import compose_environment
+
+
+class UnboundRequestTest(unittest.TestCase):
+    def check_outcome(self, status, outcome, reason, *, origin_calls=0, headers=None, **changes):
+        row = dict(messageId="mid", model="flash", submitted=True, workerId=None, upstreamStatus=None,
+                   gatewayStatus=status, durationMs=5000, outcome=outcome, reason=reason,
+                   receiptVerified=False, terminalWritten=False, writeFailed=False)
+        row.update(changes)
+        api = Mock()
+        api.http.side_effect = [{"recent": []}, {"recent": [row]}]
+
+        def wait_for(predicate, seconds, description):
+            self.assertFalse(predicate())
+            self.assertTrue(predicate())
+
+        run = SimpleNamespace(url="fixture", wait_for=wait_for)
+        evidence = {}
+        verify_unbound(run, api, "flash", status, {"X-XA-Message-Id": "mid"} if headers is None else headers,
+                       origin_calls, evidence)
+        api.http.assert_called_with("fixture", "/api/v1/llm/usage?scope=global&messageId=mid")
+        self.assertEqual(evidence["http"], status)
+        self.assertEqual(evidence["reason"], reason)
+
+    def test_either_timer_can_end_an_unbound_request(self):
+        self.check_outcome(504, "timeout", "binding")
+        self.check_outcome(502, "execution_error", "execution")
+
+    def test_status_alone_cannot_establish_isolation(self):
+        for changes in (dict(origin_calls=1), dict(headers={}),
+                        dict(headers={"x-xa-message-id": "mid", "x-xa-worker-id": "worker"}),
+                        dict(messageId="other"), dict(model="other"), dict(submitted=False),
+                        dict(workerId="worker"), dict(upstreamStatus=502), dict(durationMs=4999),
+                        dict(gatewayStatus=504), dict(receiptVerified=True), dict(terminalWritten=True),
+                        dict(writeFailed=True)):
+            with self.subTest(changes=changes), self.assertRaises(RuntimeError):
+                self.check_outcome(502, "execution_error", "execution", **changes)
+        for args in ((502, "timeout", "binding"), (504, "timeout", "execution"),
+                     (502, "execution_error", "protocol"), (503, "execution_error", "execution")):
+            with self.subTest(args=args), self.assertRaises(RuntimeError):
+                self.check_outcome(*args)
+
+
+class GatewayProcessTest(unittest.TestCase):
+    def test_standard_gateway_failure_never_falls_back_to_release_control(self):
+        args = SimpleNamespace(runtime_zip=Path("runtime.zip"), reference_fixture=True, messages_fixture=True)
+        with (patch.object(run_provider_proof, "verified_runtime"),
+              patch.object(run_provider_proof, "gateway_only") as release,
+              patch.object(run_provider_proof, "java_gateway_only", side_effect=RuntimeError("failed")) as java):
+            with self.assertRaisesRegex(RuntimeError, "failed"):
+                run_provider_proof.run_reference(args, {})
+        java.assert_called_once()
+        release.assert_not_called()
+
+    def test_java_exit_and_fresh_receipt_are_both_required(self):
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            process = Mock()
+            process.wait.return_value = 0
+            receipt = work / "result.json"
+            with self.assertRaises(FileNotFoundError):
+                gateway_process.finished(process, work, {}, "current")
+            for code, run_id, passed, stage in (
+                (0, "stale", True, "complete"), (1, "current", True, "complete"),
+                (0, "current", False, "complete"), (0, "current", True, "accounting"),
+            ):
+                with self.subTest(code=code, run_id=run_id, stage=stage):
+                    process.wait.return_value = code
+                    gateway_process.private_json(receipt, dict(runId=run_id, passed=passed, stage=stage))
+                    result = {}
+                    with self.assertRaises(RuntimeError):
+                        gateway_process.finished(process, work, result, "current")
+                    self.assertFalse(result.get("passed"))
+
+    def test_exit_before_shutdown_handoff_cannot_be_a_success(self):
+        with tempfile.TemporaryDirectory() as directory:
+            for code in (0, 1, -9):
+                process = Mock()
+                process.poll.return_value = code
+                with self.assertRaises(RuntimeError):
+                    gateway_process.wait_signal(process, Path(directory), "done.json", "run", 1)
 
 
 class AdapterRelayTest(unittest.TestCase):
