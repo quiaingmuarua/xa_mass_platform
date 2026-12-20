@@ -10,15 +10,57 @@ import tempfile
 import time
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 import zipfile
 
 import consume_release
+import gateway_process
+import run_provider_proof
 from adapter_relay import adapter_relay
 from run_provider_proof import LARGE_MODEL, ProofFailure, check_silent_loss, prompt_hash, provider_idle_gaps, recovery_pair
 from candidate_host import digest as file_digest, stage
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "providers"))
 from local_providers import compose_environment
+
+
+class GatewayProcessTest(unittest.TestCase):
+    def test_standard_gateway_failure_never_falls_back_to_release_control(self):
+        args = SimpleNamespace(runtime_zip=Path("runtime.zip"), reference_fixture=True, messages_fixture=True)
+        with (patch.object(run_provider_proof, "verified_runtime"),
+              patch.object(run_provider_proof, "gateway_only") as release,
+              patch.object(run_provider_proof, "java_gateway_only", side_effect=RuntimeError("failed")) as java):
+            with self.assertRaisesRegex(RuntimeError, "failed"):
+                run_provider_proof.run_reference(args, {})
+        java.assert_called_once()
+        release.assert_not_called()
+
+    def test_java_exit_and_fresh_receipt_are_both_required(self):
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            process = Mock()
+            process.wait.return_value = 0
+            receipt = work / "result.json"
+            with self.assertRaises(FileNotFoundError):
+                gateway_process.finished(process, work, {}, "current")
+            for code, run_id, passed, stage in (
+                (0, "stale", True, "complete"), (1, "current", True, "complete"),
+                (0, "current", False, "complete"), (0, "current", True, "accounting"),
+            ):
+                with self.subTest(code=code, run_id=run_id, stage=stage):
+                    process.wait.return_value = code
+                    gateway_process.private_json(receipt, dict(runId=run_id, passed=passed, stage=stage))
+                    result = {}
+                    with self.assertRaises(RuntimeError):
+                        gateway_process.finished(process, work, result, "current")
+                    self.assertFalse(result.get("passed"))
+
+    def test_exit_before_shutdown_handoff_cannot_be_a_success(self):
+        with tempfile.TemporaryDirectory() as directory:
+            for code in (0, 1, -9):
+                process = Mock()
+                process.poll.return_value = code
+                with self.assertRaises(RuntimeError):
+                    gateway_process.wait_signal(process, Path(directory), "done.json", "run", 1)
 
 
 class AdapterRelayTest(unittest.TestCase):

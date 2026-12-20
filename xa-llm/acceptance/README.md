@@ -144,8 +144,8 @@ Check old IDs after restart and compare a stale summary against a reduced
 deployment with retained registrations. Keep this interactive check separate
 from the automated channel fixture.
 
-Add `--built-in-fixture` to the standard ZIP reference command with
-`--messages-fixture`. [Built-in proof](builtin_proof.py) reuses the controlled
+Add `--built-in-fixture` to the [standard ZIP reference command](#native-messages)
+with `--messages-fixture` and `--gateway-cli`. [Built-in proof](builtin_proof.py) reuses the controlled
 HTTPS origins, official SDK and isolated Redis witness. Inspect `builtIn.local`
 for the native protocol and stopped capacity change (4 → 2 → 4). Check the
 same Worker identities across starts, the eligible subset and actual concurrent
@@ -201,7 +201,8 @@ selection. They do not grant different instance permissions on one ID.
 
 For the [rotation policy](../deployment/README.md#inference-task-rotation)
 add `--rotation-fixture` to the packaged Runtime command with
-`--messages-fixture --reference-fixture` and its verified Host and gateway.
+`--messages-fixture --reference-fixture`, the [Java launcher](#native-messages)
+and its verified Host and gateway.
 This opt-in [real-time control](rotation_proof.py) adds several minutes to a
 run. The fixed channel assertions for all other cases stay enabled.
 
@@ -217,7 +218,7 @@ RSS is not an immediate reclamation guarantee.
 
 ## Shared capacity
 
-The existing standard Runtime command with `--reference-fixture --messages-fixture`
+The [standard Runtime command](#native-messages) with `--reference-fixture --messages-fixture`
 also runs [two independent candidate JVMs](shared_capacity.py) in a separate
 isolated scope. Check `sharedCapacity` in `standard/summary.json`. Each origin
 accepts only its own secret. The controlled streams hold their first visible
@@ -739,8 +740,66 @@ the tested paths to the local fake upstream.
 
 ## Native Messages
 
-Install `anthropic==2.20.0` in the runner environment. Add `--messages-fixture`
-to the standard Runtime `--reference-fixture` command. A separate JVM serving
+### Independent Java consumer
+
+Build the [standalone application](java/build.gradle) from the repository root.
+Its runtime classpath includes the official Anthropic Java SDK and no XA Mass
+application modules. The ZIP is a local and CI tool. It is not a Release asset.
+
+```sh
+./gradlew -p xa-llm/acceptance/java clean test installDist distZip
+unzip xa-llm/acceptance/java/build/distributions/xa-llm-check.zip -d "$DEST"
+```
+
+Use Java 21 and a private file containing a single consumer Bearer credential.
+Set `BASE_URL` to the [HTTPS Messages base](../README.md#standard-sdk-without-session-headers)
+ending in `/api/v1/llm`. Choose an authorized ordinary model. Both commands make
+real requests, with automatic retries disabled.
+
+```sh
+"$DEST/xa-llm-check/bin/xa-llm-check" check --base-url "$BASE_URL" --model "$MODEL" --key-file "$KEY_FILE" --output check.json
+"$DEST/xa-llm-check/bin/xa-llm-check" tools --base-url "$BASE_URL" --model "$MODEL" --key-file "$KEY_FILE" --output tools.json
+```
+
+`check` requires a text delta, a completed answer and the native stream terminal.
+It leaves tools untested. `tools` accepts one fixed `read` call with `n=1`, returns
+synthetic data and requires a final answer. It cannot read files or run commands.
+A model that chooses to answer directly gives `not_observed`. Exit 0 means the
+selected check passed, 1 means a request or assertion failed, and 2 means the
+check could not establish a result. Inspect the safe stage and failure category.
+These checks do not establish answer quality, capacity or Provider affinity.
+
+### Standard Runtime candidate
+
+The [Chat Provider job](../../.github/workflows/proof-ci.yml) uses the same
+installed consumer. Add `--messages-fixture --gateway-cli
+xa-llm/acceptance/java/build/install/xa-llm-check/bin/xa-llm-check` to the
+standard Runtime `--reference-fixture` command. Keep `anthropic==2.20.0`
+for the independent Python controls. Use `--redis-image ''` to start an owned
+local redis-server instead of the default private container.
+
+[Python](gateway_process.py) prepares the verified binaries, accounts, private
+Redis, ingress and Host. The [Java proof](java/src/main/java/com/xa/mass/llm/check/GatewayProof.java)
+starts a loopback HTTPS origin, drives the SDK and checks the actual Worker,
+request history, Usage and privacy. The first text releases a long stream.
+An early EOF must fail even after HTTP 200. Cancellation requires a peer close
+at the origin before the same Worker serves another call. Java waits for
+shutdown and sealed Redis counters before returning a verdict. A missing CLI,
+incomplete observation or missing result fails the run.
+
+In `standard/summary.json`, check `gatewayOnly.messages.sdkLanguage` and
+`gatewayOnly.messages.sdk` for Java. Expect nine origin calls and ten Usage rows
+including one local model rejection. The count covers JSON, a long stream,
+two tool turns, local and upstream rejections, truncation, cancellation, reuse
+and the separate session-header case. The first tool call streams signed
+thinking and split input. The follow-up carries the original blocks and linked
+result and ends in JSON. The top-level Python SDK version continues to identify
+the other controls. [Release Consumer](consume_release.py) independently runs
+the Python proof against its own selected assets.
+
+### Other Python SDK controls
+
+In the mixed Host control a separate JVM serving
 the Messages model shares the Group with three Qwen replicas. The fixture
 uses a local HTTPS origin and a generated token. It verifies early streaming,
 a response exceeding ten seconds, native tool round trips, a rejected model,

@@ -19,7 +19,7 @@ USAGE = "/api/v1/llm/usage"
 def member_world(args, work, runtime, supplier, proof):
     work.mkdir()
     markers = {name: secrets.token_hex(24) for name in ("input", A, B, C)}
-    settings = SimpleNamespace(gateway_fixture=args.gateway_fixture, members_fixture=True,
+    settings = SimpleNamespace(gateway_fixture=args.gateway_fixture, redis_image=args.redis_image, members_fixture=True,
                                model_targets=[(A, 2), (B, 1), (C, 1)], model_aliases={C: ["private-alias"]})
     with standard_runtime(settings, work, markers, proof, runtime) as (api, run, witness, gate, _), ExitStack() as stack:
         host = CandidateHost(work, args.candidate_host, gate, supplier(api, run, witness), {}, {}, api, run)

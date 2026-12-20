@@ -864,6 +864,10 @@ jobs:
           --candidate-host build/chat-host-candidate
           --gateway-fixture build/ci-preview-input/gateway
           --output xa-llm/build/ci-provider/reference
+      - name: Build and test the independent Java Messages consumer
+        run: |
+          ./gradlew -p xa-llm/acceptance/java test installDist distZip
+          unzip -q xa-llm/acceptance/java/build/distributions/xa-llm-check.zip -d "$RUNNER_TEMP"
       - name: Prove overlapping model capacity across two Hosts and mixed origins
         run: >-
           python xa-llm/acceptance/run_provider_proof.py
@@ -876,6 +880,7 @@ jobs:
           --candidate-host build/chat-host-candidate
           --gateway-fixture build/ci-preview-input/gateway
           --messages-fixture --built-in-fixture
+          --gateway-cli "$RUNNER_TEMP/xa-llm-check/bin/xa-llm-check"
           --output xa-llm/build/ci-provider/standard
       - name: Cache the pinned Chat Provider image
         uses: actions/cache@v6.1.0

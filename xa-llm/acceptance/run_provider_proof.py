@@ -1166,7 +1166,15 @@ def live_cases(chat, roots, containers, marker, result):
                                  "peakProcessing": peak, "turns": active_turns}
 
 
+def java_gateway_only(args, work, result, runtime):
+    from gateway_process import run_gateway
+    from messages_proof import FIXTURE_MODEL
+    selected = argparse.Namespace(**vars(args), model_targets=[(FIXTURE_MODEL, 1)])
+    run_gateway(selected, work, result, runtime, create_user)
+
+
 def gateway_only(args, work, result, runtime):
+    """Independent Release Consumer control. Its release receipt pins the Python SDK."""
     from messages_proof import FIXTURE_MODEL, messages_proof
     work.mkdir()
     markers = {"input": secrets.token_hex(24), "messagesCredential": secrets.token_hex(28)}
@@ -1221,7 +1229,8 @@ def run_reference(args, result):
     marker = "chat-reference-" + secrets.token_hex(16)
     keys = {model: "chat-provider-" + secrets.token_hex(16) for model in (MODEL, LARGE_MODEL)}
     with tempfile.TemporaryDirectory(prefix="xa-chat-reference-") as directory, ExitStack() as stack:
-        work = Path(directory)
+        # Managed definitions require a canonical directory (macOS /var and /tmp are symlinks).
+        work = Path(directory).resolve()
         runtime = None
         if args.runtime_zip:
             result["stage"] = "verify-runtime"
@@ -1229,7 +1238,10 @@ def run_reference(args, result):
             if args.messages_fixture:
                 result["stage"] = "gateway-only"
                 result["gatewayOnly"] = {"redis": {}}
-                gateway_only(args, work / "gateway-only", result["gatewayOnly"], runtime)
+                if args.reference_fixture:
+                    java_gateway_only(args, work / "gateway-only", result["gatewayOnly"], runtime)
+                else:
+                    gateway_only(args, work / "gateway-only", result["gatewayOnly"], runtime)
                 if args.reference_fixture:
                     if getattr(args, "built_in_fixture", False):
                         from builtin_proof import prove
@@ -1325,6 +1337,7 @@ def main():
     mode.add_argument("--reference-fixture", action="store_true", help="Run deterministic double-model HTTP/SSE checks")
     mode.add_argument("--secondary-provider-image", help="Run the reference workload with this 1.7B Provider image")
     parser.add_argument("--messages-fixture", action="store_true")
+    parser.add_argument("--gateway-cli", type=Path, help="Installed Java xa-llm-check launcher for standard Messages")
     parser.add_argument("--built-in-fixture", action="store_true")
     parser.add_argument("--rotation-fixture", action="store_true", help="Run three physical Task generations on real timers")
     parser.add_argument("--redis-image", default="redis:7.4.10")
@@ -1336,6 +1349,8 @@ def main():
         parser.error("--built-in-fixture requires the standard Messages reference proof")
     if args.messages_fixture and not args.runtime_zip:
         parser.error("Use the standard Runtime and exactly one remote origin")
+    if args.reference_fixture and args.messages_fixture and not args.gateway_cli:
+        parser.error("Standard Messages proof requires --gateway-cli")
     if bool(args.root) == bool(args.runtime_zip) or bool(args.candidate) != bool(args.runtime_zip):
         parser.error("Specify a Preview --root or a --runtime-zip and --candidate pair")
     if args.runtime_zip and not args.candidate_host:

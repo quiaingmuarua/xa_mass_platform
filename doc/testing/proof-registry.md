@@ -411,6 +411,15 @@ physical effects. State and permission edge cases remain Android Host tests.
 
 ## chat_provider
 
+The [standard Messages proof](../../xa-llm/acceptance/README.md#native-messages)
+builds the independent Java 21 consumer. Its `gatewayOnly` check uses the
+candidate Runtime and a single independent Host over HTTPS and WSS. Require
+early text, signed tool history, rejection, truncated-stream failure, confirmed
+cancellation and reuse. Match nine origin requests to ten Usage rows including
+one local rejection. The Java verdict requires a sealed Redis privacy observation
+after shutdown. The built-in and mixed Host controls retain Python SDK coverage.
+Chat Release Consumer verifies its own artifacts and Python SDK evidence.
+
 [Built-in supply](../../xa-llm/acceptance/README.md#built-in-supply) adds local and mixed
 execution to this same candidate proof. Verify SDK receipts, Provider identity,
 stopped reconfiguration and the active subset of retained registrations.
