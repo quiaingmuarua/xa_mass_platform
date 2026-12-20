@@ -17,7 +17,7 @@ before concluding that performance or recovery held steady.
 | A delivered product or Android application | Product Coexistence runs its business assertions on one verified Preview ZIP. Android APK Assembly builds the external app; [Android Worker Proof](integrations/android-worker-proof/README.md) exercises it on the Emulator. |
 | Behavior under load, faults or prolonged execution | [Loaded Recovery](integrations/worker-loaded-recovery/README.md), [Convergence Health](integrations/worker-convergence-health/README.md), the 1k Dynamic Matching run and Scenario Nightly cover recovery, perturbation and retention. Worker Call Performance measures trends, A/B comparisons and explicitly selected external workloads. |
 | The deployed service | Public Runtime Acceptance checks standing-fleet RPC and Batch Checks hourly. Nightly, a fresh runner supplies Java and Android Workers, executes invoices and completes two routed Tasks across one App outage. |
-| Model workload outcomes | [XA LLM Hourly](xa-llm/acceptance/README.md#quality-and-cost) independently records natural dispatch, task correctness, reference cost and cache usage. Only controlled evaluation runs in Proof CI. |
+| Model workload outcomes | [Chat Provider](doc/testing/proof-registry.md#chat_provider) runs offline evaluator tests and a cross-Host coding task with a scripted model in Proof CI. [XA LLM Hourly](xa-llm/acceptance/README.md#quality-and-cost) measures natural dispatch, task correctness, reference cost and cache usage in live runs. A [manual Hourly run](.github/workflows/xa-llm-hourly.yml) with `live=false` runs the full controlled evaluation. |
 | Messages streaming capacity | [Local release-pair experiment](xa-llm/acceptance/capacity/README.md) for calibrated application-level throughput, contention and resource attribution. [Selection](#ci-gate) places deterministic checks in one job. |
 | Mixed delivery and short streams | [Streaming Performance](xa-llm/acceptance/capacity/README.md#mixed-delivery-nightly) rebuilds main for an independent Nightly. Both experiments use 2 CPUs, 4 GiB and an assignment batch of 200. Check the whole-task and 1,000 QPS gates, resource limits and measured cohorts before comparing runs. Only deterministic checks run in PRs. |
 | Scaling application sessions and Worker supply | [Local XA LLM sweep](xa-llm/acceptance/capacity/README.md#scale-exploration) uses verified source inputs and fresh confirmation runs. Keep the fixed Nightly and real model evaluation separate. |
@@ -425,6 +425,23 @@ retains historical public results and their limits.
 
 ## Proof Quality
 
+Design recurring CI for **proof density**. As the system matures, raise the
+acceptance standard. Ask which important failures a realistic task can now
+expose and how an independent observer verifies what the consumer received.
+The [selection rules](#selection-decision) help choose an economical check
+for a particular change. Reducing code size, test count or elapsed time is
+not a CI design goal. Stronger evidence can justify more code or a longer run.
+
+When introducing a stronger proof, identify which earlier checks it replaces.
+For each failure the old proof could catch, verify that the new task or a
+focused Owner test can still detect it under the required conditions and
+across the relevant boundaries. Preserve the evidence needed to diagnose it.
+Once covered, retire redundant checks and their unused fixtures. Moving them
+to Nightly or adding selection rules leaves the duplication in place.
+Keep checks for distinct risks such as architecture violations, malformed
+DTOs, races and Redis atomicity even when the same happy path runs end to end.
+State any coverage deliberately dropped and why.
+
 The Runtime Distribution Linux job includes the optional staging ingress proof:
 real HTTP/2-enabled Nginx 1.19.7+ with a trusted test CA, API Bearer forwarding, the Worker Basic realm, denied internal routes,
 credential/connection limits and actual restart revocation. Its JDK 21 transport
@@ -472,11 +489,6 @@ invalid implementation:
 - Worker Loaded Capacity + Recovery Stability records resource evidence and
   thresholds without claiming functional correctness for every offered
   connection.
-
-Delete or merge a test only when Owner, claim, failure model, evidence boundary
-and failure diagnostics are all the same. Keep unique architecture guards,
-strict DTO contracts, concurrency races, Redis atomicity and real process
-boundaries even if their happy paths overlap.
 
 ## Shared Infrastructure
 
