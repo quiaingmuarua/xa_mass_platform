@@ -44,15 +44,13 @@ def stage(archive, receipt, dest):
     (dest / "manifest.json").write_text(json.dumps(identity, indent=2) + "\n", encoding="utf-8")
 
 
-def worker_gateway(work, ports, fixture, *, basic=None, trusted_group="demo-sim", trusted_credentials=()):
+def worker_gateway(work, ports, fixture, *, trusted_group="demo-sim", trusted_credentials=()):
     if not (fixture / "staging_ingress/gateway.py").is_file():
         raise ValueError("Missing staging ingress fixture")
     sys.path.insert(0, str(fixture.resolve()))
     from staging_ingress.gateway import Gateway
     if Path(sys.modules[Gateway.__module__].__file__).resolve() != (fixture / "staging_ingress/gateway.py").resolve():
         raise ValueError("Gateway was not loaded from the selected fixture")
-    if basic is not None:
-        return Gateway(work / "gateway", *ports, worker_groups=("chat-workers",), legacy_credentials=(basic,))
     return Gateway(work / "gateway", *ports, worker_groups=(trusted_group,), provider_group="chat-workers",
                    legacy_credentials=trusted_credentials)
 
@@ -83,14 +81,9 @@ class CandidateHost:
         self.config = json.loads((self.dir / "worker.example.json").read_text())
         self.config.update(hostKey="standalone-proof", runtimeApiBaseUrl=gateway.worker_url)
         self.status = self.dir / self.config["statusFile"]
-        if gateway.config.provider_group:
-            self.mode = "provider"
-            self.config["providerAccessKeyFile"] = "provider.key"
-            self.write_key(credential)
-        else:
-            self.mode = "basic"
-            self.config["gatewayCredentialFile"] = "gateway.json"
-            self.write("gateway.json", {"keyId": credential[0], "secret": credential[1]})
+        self.config["providerAccessKeyFile"] = "provider.key"
+        with os.fdopen(os.open(self.dir / "provider.key", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as file:
+            file.write(credential + "\n")
         for id_, p in self.config["providers"].items() if roots else ():
             model, = p["models"]
             p.update(endpoint=roots[model] + "/v1/messages", apiKeys=secrets[model])
@@ -100,13 +93,7 @@ class CandidateHost:
         self.java = [shutil.which("java"), "-XX:ActiveProcessorCount=2", f"-Xmx{heap_mib}m",
                      f"-Djavax.net.ssl.trustStore={trust}", "-Djavax.net.ssl.trustStorePassword=changeit"]
         self.processes = []
-        self.scheduling = []
         self.log = self.dir / "host.log"
-
-    def write_key(self, key):
-        path = self.dir / "provider.key"
-        with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as file:
-            file.write(key + "\n")
 
     def write(self, name, data):
         path = self.dir / name
@@ -114,10 +101,10 @@ class CandidateHost:
             json.dump(data, file)
         return path
 
-    def start(self, *args):
+    def start_host(self):
+        command = [*self.java, "-jar", self.jar, "--config", self.write("worker.json", self.config)]
         with self.log.open("ab") as log:
-            child = subprocess.Popen([*self.java, *map(str, args)], cwd=self.dir, env=self.run.environment,
-                                     stdout=log, stderr=subprocess.STDOUT)
+            child = subprocess.Popen(command, cwd=self.dir, env=self.run.environment, stdout=log, stderr=subprocess.STDOUT)
         self.processes.append(child)
 
     def stop(self):
@@ -138,43 +125,10 @@ class CandidateHost:
             return predicate()
         self.run.wait_for(alive, 30 if deadline is None else deadline - time.monotonic(), description)
 
-    def legacy(self):
-        ready = {}
-        lib = self.dir.parent / "legacy-attachment/worker/lib"
-        lib.mkdir(parents=True)
-        deployed = lib / "xa-mass-chat-worker.jar"
-        shutil.copyfile(self.jar, deployed)
-        if digest(deployed) != digest(self.jar):
-            raise RuntimeError("Legacy attachment did not retain the candidate JAR")
-        for id_, names in self.aliases.items():
-            p = self.config["providers"][id_]
-            for alias in names:
-                path = self.write(alias + ".json", dict(endpoint=p["endpoint"], model=p["models"][0], apiKey=p["apiKeys"],
-                                  providerId=id_, gatewayCredentialFile="gateway.json"))
-                ready[alias] = self.dir / (alias + "-ready.json")
-                self.start("-cp", lib / "*", "com.xa.mass.worker.javase.ChatWorker", self.config["runtimeApiBaseUrl"],
-                           "preview-chat-" + alias, path, ready[alias])
-        def connected():
-            ids = {k: json.loads(v.read_text())["workerId"] for k, v in ready.items()}
-            if len(set(ids.values())) == 3 and self.run.network_connected(list(ids.values())):
-                self.run.chat_workers = ids
-                return True
-        self.wait(connected, "old four-argument Worker connections")
-        return dict(self.run.chat_workers)
-
-    def start_host(self, *, preserve):
-        for id_, names in self.aliases.items():
-            p = self.config["providers"][id_]
-            if preserve:
-                p["clientWorkerKeys"] = ["preview-chat-" + alias for alias in names]
-            else:
-                p.pop("clientWorkerKeys", None)
-        self.start("-jar", self.jar, "--config", self.write("worker.json", self.config))
-
-    def connected(self, aliases=("alpha", "beta", "gamma"), *, on_connected=None, deadline=None, progress=None):
+    def connected(self, aliases=("alpha", "beta", "gamma"), *, deadline=None, progress=None):
         def observed():
             snapshot = json.loads(self.status.read_text())
-            if snapshot.get("authenticationMode") != self.mode or snapshot["hostKey"] != self.config["hostKey"]:
+            if snapshot.get("authenticationMode") != "provider" or snapshot["hostKey"] != self.config["hostKey"]:
                 raise RuntimeError("Candidate reported unexpected Host identity")
             rows = snapshot["replicas"]
             ids = {}
@@ -201,21 +155,15 @@ class CandidateHost:
                 self.run.chat_workers.update(ids)
                 return True
         self.wait(observed, "verified candidate Worker routes", deadline)
-        if on_connected:
-            on_connected()
         # Connection and Matching Properties can arrive before a preserved recovery
         # hold becomes due. Observe the Owner projection before sending a new proof turn.
         wanted = [self.run.chat_workers[a] for a in aliases]
-        observation = {"workers": wanted}
-        self.scheduling.append(observation)
-        began = time.monotonic()
+
         def due():
             states = {}
             for offset in range(0, len(wanted), 100):
                 states.update(self.module.http(self.run.url, "/api/v1/runtime-view/worker-groups/chat-workers/workers:scheduling-observe",
                                                wanted[offset:offset+100])["statesByWorkerId"])
-            observation.setdefault("firstStates", states)
-            observation["elapsedMillis"] = round((time.monotonic() - began) * 1000)
             return all(states.get(worker) == "hot-score-overdue" for worker in wanted)
         self.wait(due, "reconnected Workers to become due for new execution", deadline)
         return {alias: self.run.chat_workers[alias] for alias in aliases}
@@ -224,9 +172,6 @@ class CandidateHost:
         self.stop()
         self.run.wait_for(lambda: all(not self.run.network_connected([w]) for w in ids.values()), 20,
                           "every previous Worker route to close")
-        # Same Server clock as pool sample admittedAt; an old sample cannot prove new supply.
-        self.run.chat_pool_epoch = self.module.http(self.run.url, "/api/v1/runtime-view/worker-groups/chat-workers/pools:observe",
-                                                    {"poolName": "chat-model-target"})["observedAt"]
         self.status.unlink(missing_ok=True)
 
 

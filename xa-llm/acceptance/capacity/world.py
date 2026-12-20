@@ -150,7 +150,7 @@ class Environment:
                                       host.write("worker.json", host.config), "--check"],
                                      cwd=host.dir, capture_output=True, env=run.environment, timeout=20, check=True)
             require(json.loads(checked.stdout)["workers"] == row["seats"], "Offline Host check")
-            host.start_host(preserve=False)
+            host.start_host()
             pid = pids["host-" + name] = host.processes[0].pid
             if self.budget:
                 self.budget.verify("host", pid)

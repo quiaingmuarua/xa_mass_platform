@@ -1,12 +1,15 @@
 """Real-time, three-generation rotation control for the packaged Runtime."""
-from argparse import Namespace
-from contextlib import ExitStack
+from argparse import ArgumentParser, Namespace
+from contextlib import ExitStack, contextmanager
 import json
+from pathlib import Path
 import secrets
+import tempfile
 import time
 from uuid import uuid4
 
-from builtin_proof import hold
+from archives import runtime_inputs, verified_runtime
+from run_provider_proof import prepare_supplier
 from candidate_host import CandidateHost
 from messages_proof import check, upstream
 from sdk_evidence import client, measure
@@ -14,7 +17,28 @@ from shared_capacity import Origin
 from standard_runtime import standard_runtime
 
 
-def exercise_rotation(args, work, runtime, supplier):
+@contextmanager
+def hold(sdk, keys, origin, worker):
+    prompt = keys["input"] + uuid4().hex + "-hold"
+    with sdk.messages.create(model="local", messages=[dict(role="user", content=prompt)], max_tokens=32,
+                             stream=True) as stream:
+        headers = stream.response.headers
+        check(headers["x-xa-worker-id"] == worker and headers["x-xa-selection"] == "independent", "Rotation route")
+        events = iter(stream)
+        check(next(events).type == "message_start" and any(
+            e.type == "content_block_delta" and e.delta.text == "首段" for e in events), "Missing early prefix")
+        slot = origin.calls[prompt]
+        check(not slot.ended.is_set() and slot.model == "local", "Wrong or completed upstream")
+        try:
+            yield headers["x-xa-message-id"]
+        finally:
+            slot.release.set()
+            tail = list(events)
+            check(tail and tail[-1].type == "message_stop" and slot.ended.wait(5)
+                  and slot.outcome == "complete", "Missing native terminal")
+
+
+def exercise_rotation(args, work, runtime):
     work.mkdir(mode=0o700)
     proof = {"redis": {}, "rounds": []}
     settings = Namespace(gateway_fixture=args.gateway_fixture, redis_image=args.redis_image,
@@ -36,12 +60,12 @@ def exercise_rotation(args, work, runtime, supplier):
 
         api, run, witness, gate, _ = stack.enter_context(standard_runtime(
             settings, work, keys, proof, runtime, built_in=builtin))
-        token = supplier(api, run, witness)
+        token = prepare_supplier(api, run, witness)
         host = CandidateHost(work, args.candidate_host, gate, token, {}, {}, api, run)
         stack.callback(host.stop)
         host.config.update(providers={"remote": provider(gate, host.dir, "remote")})
         host.aliases = {"remote": ("remote",)}
-        host.start_host(preserve=False)
+        host.start_host()
         remote = host.connected(("remote",))["remote"]
         sdk = stack.enter_context(client(run.url, api.key))
 
@@ -101,7 +125,7 @@ def exercise_rotation(args, work, runtime, supplier):
         tick = until(lambda s: s["observedAt"] > first["observedAt"], 75)
         check(tick["currentTaskId"] == a, "First rotation was premature")
         time.sleep(max(0, tick["observedAt"] / 1000 + 48 - time.time()))
-        with hold(sdk, keys, origins, "local", {ids["local"]}) as (_, message, _):
+        with hold(sdk, keys, origins["local"], ids["local"]) as message:
             second = until(lambda s: s["currentTaskId"] != a, 35)
             b = second["currentTaskId"]
             check(second["otherTaskId"] == a and second["otherUses"] == 1 and tasks() == {a, b},
@@ -125,3 +149,15 @@ def exercise_rotation(args, work, runtime, supplier):
         check(calls == 303 and all(not o.unexpected and not o.active for o in origins.values()), "Unexpected calls")
         proof.update(secondPurge=memory(), passed=True, generations=3, workers=len(ids), upstreamCalls=calls, crossedStream=True)
     return proof
+
+
+if __name__ == "__main__":
+    parser = ArgumentParser(description=__doc__)
+    runtime_inputs(parser)
+    parser.add_argument("--candidate-host", type=Path, required=True)
+    parser.add_argument("--gateway-fixture", type=Path, required=True)
+    parser.add_argument("--redis-image", default="redis:7.4.10")
+    args = parser.parse_args()
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp).resolve()
+        print(json.dumps(exercise_rotation(args, root / "rotation", verified_runtime(args, root / "runtime"))))

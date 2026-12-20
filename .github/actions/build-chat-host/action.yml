@@ -1,0 +1,41 @@
+name: Build Chat Host
+description: Verify the selected SDK and build XA LLM once outside the checkout.
+inputs:
+  sdk_attempt:
+    description: Original producer attempt, or empty for a staged standalone SDK
+    required: false
+  sdk_sha256:
+    description: Digest from the SDK producer
+    required: true
+  version:
+    description: Selected SDK version
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: actions/download-artifact@v8.0.0
+      if: inputs.sdk_attempt != ''
+      with:
+        name: xa-mass-worker-sdk-${{ inputs.sdk_attempt }}
+        path: build/preview-sdk
+    - uses: actions/download-artifact@v8.0.0
+      if: inputs.sdk_attempt != ''
+      with:
+        name: distribution-candidate-${{ inputs.sdk_attempt }}
+        path: build/preview-sdk
+    - name: Build the application outside the platform checkout
+      shell: bash
+      env:
+        SDK_SHA256: ${{ inputs.sdk_sha256 }}
+        VERSION: ${{ inputs.version }}
+      run: |
+        input="$PWD/build/preview-sdk"
+        app=$(mktemp -d)
+        trap 'rm -rf "$app"' EXIT
+        git archive HEAD xa-llm | tar -x -C "$app"
+        sdk="$input/xa-mass-worker-sdk-$VERSION.zip"
+        jq -e --arg sha "$SDK_SHA256" --arg commit "$GITHUB_SHA" --arg v "$VERSION" \
+          '.archives.sdk.sha256 == $sha and .gitCommit == $commit and .version == $v' "$input/candidate.json"
+        python "$app/xa-llm/run_consumer.py" build-host --sdk-zip "$sdk" --candidate "$input/candidate.json" \
+          --work-dir "$RUNNER_TEMP/xa-llm-build"
+        PYTHONPATH="$app/xa-llm" python -c 'import run_consumer, sys; from pathlib import Path; run_consumer.validate_build(Path(sys.argv[1]))' "$RUNNER_TEMP/xa-llm-build"

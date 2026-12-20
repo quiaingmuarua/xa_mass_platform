@@ -369,8 +369,8 @@ no Command or its current run ends normally.
 
 The liveness tests compare TCP-only and Ping-enabled sockets against a stalled
 peer, observe a missing-Pong timeout, exercise cancellation and isolate one
-silent peer among 128 open sockets. The [application proof](../../xa-llm/acceptance/README.md#connection-liveness)
-uses the production interval through Nginx. The ordinary Worker regression
+silent peer among 128 open sockets. The [installed application](../../xa-llm/acceptance/README.md#connection-liveness)
+checks the original routes after an idle interval. The ordinary Worker regression
 keeps a synchronous reader occupied for 65 seconds.
 
 The focused test includes 128 simultaneous local WebSockets, verifies that

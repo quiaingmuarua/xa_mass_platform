@@ -14,7 +14,7 @@ import java.util.concurrent.TimeUnit;
 
 import static com.xa.mass.llm.check.Main.require;
 
-/** One ordered Messages workload for each deployment, using the actual SDK and route headers. */
+/** Independent Release Consumer protocol and route checks. */
 final class NativeMessages {
     private final JsonObject input, report, evidence;
     private final String worker, model, marker;

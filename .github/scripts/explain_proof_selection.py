@@ -15,17 +15,15 @@ from check_proof_selection import EXPECTED_FILTERS, ROOT, lane_matches, load_fil
 
 def prerequisites(lanes: set[str]) -> dict[str, bool]:
     apk = bool(lanes & {"android_consumer", "android_emulator"})
-    preview = bool(lanes & {"chat_provider", "product_coexistence"})
+    preview = "product_coexistence" in lanes
     return {
         "android_apk": apk,
-        "candidate_distributions": apk or preview or bool(lanes & {"independent_consumer", "runtime_distribution"}),
+        "candidate_distributions": apk or preview or bool(lanes & {"chat_provider", "independent_consumer", "runtime_distribution"}),
         "candidate_preview": preview,
     }
 
 
 def capacity_checks_owner(lanes: set[str]) -> str:
-    if "chat_provider" in lanes:
-        return "chat-provider"
     return "changes" if "llm_capacity_checks" in lanes else "skipped"
 
 

@@ -220,8 +220,8 @@ require main. No production secrets are used. Actions retains the reviewed
 aggregates for 90 days. PRs run deterministic checks with
 `./gradlew -p xa-llm/acceptance/java performanceTest installPerformance`
 and `python -B -m unittest discover -s xa-llm/acceptance -p test_capacity.py`.
-The selection job runs them on performance-only changes. Chat Provider
-owns them when selected. Neither path imposes throughput gates on PRs.
+The selection job runs the checks once, including when Chat Provider also runs.
+PRs have no throughput gate.
 
 ```sh
 gh workflow run xa-llm-streaming-performance.yml --ref main

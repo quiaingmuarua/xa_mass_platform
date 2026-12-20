@@ -81,18 +81,22 @@ final class Evidence {
 
     // The observer increments totals before publishing history. Never assume an idle page is complete.
     static JsonArray window(JsonObject page, long before) {
+        return window(page, before, 10);
+    }
+
+    static JsonArray window(JsonObject page, long before, int count) {
         var summary = page.getAsJsonObject("summary");
         long delta = summary.get("finished").getAsLong() - before;
-        require(delta >= 0 && delta <= 10, "usage_total");
+        require(delta >= 0 && delta <= count, "usage_total");
         var recent = new JsonArray();
         long last = Long.MAX_VALUE;
         for (var element : page.getAsJsonArray("recent")) {
             long sequence = element.getAsJsonObject().get("sequence").getAsLong();
-            require(sequence < last && sequence <= before + 10, "usage_sequence");
+            require(sequence < last && sequence <= before + count, "usage_sequence");
             last = sequence;
             if (sequence > before) recent.add(element);
         }
-        if (summary.get("active").getAsInt() != 0 || delta != 10 || recent.size() != 10) return null;
+        if (summary.get("active").getAsInt() != 0 || delta != count || recent.size() != count) return null;
         return recent;
     }
 
@@ -140,10 +144,13 @@ final class Evidence {
         privateData(rows.toString(), input);
     }
 
-    private static void privateData(String text, JsonObject input) {
+    static void privateData(String text, JsonObject input) {
         for (var key : Set.of("admin", "input", "consumer", "messagesCredential"))
             require(!text.contains(input.get(key).getAsString()), "private_data");
-        for (var key : Set.of("denied", "supplier"))
+        if (input.has("markers"))
+            for (var marker : input.getAsJsonObject("markers").entrySet())
+                require(!text.contains(marker.getValue().getAsString()), "private_marker");
+        for (var key : Set.of("denied", "supplier", "alternate"))
             if (input.has(key)) require(!text.contains(input.get(key).getAsString()), "private_data");
         require(!text.contains("signed_fixture") && !text.contains("fixture thought"), "private_thinking");
     }
@@ -158,15 +165,16 @@ final class Evidence {
         var hits = redis.getAsJsonObject("hitCounts");
         var expected = new HashSet<>(Set.of("input", "administrator", "trusted", "consumer"));
         String deployment = string(input, "deployment");
-        if (deployment.equals("builtin")) {
-            expected.addAll(Set.of("left", "right", "native", "session"));
+        if (deployment.equals("repair")) {
+            expected.addAll(Set.of("a1", "b1", "b2", "session", "tool", "answer", "source",
+                    "suppliera", "supplierb", "x", "y"));
         } else {
             expected.addAll(Set.of("messagesCredential", "denied", "provider"));
-            if (deployment.equals("mixed")) expected.addAll(Set.of("credential0", "credential1"));
         }
         if (!hits.keySet().equals(expected)) throw new Main.Unavailable("redis_categories");
         for (var hit : hits.entrySet()) require(hit.getValue().getAsLong() == 0, "redis_leak");
-        var logs = deployment.equals("builtin") ? Set.of("server.log") : Set.of("server.log", "installed-host/host.log");
+        var logs = deployment.equals("repair") ? Set.of("server.log", "installed-host/host.log", "second/installed-host/host.log")
+                : Set.of("server.log", "installed-host/host.log");
         for (var path : logs) {
             try (var lines = Files.lines(dir.resolve(path))) {
                 lines.forEach(line -> privateData(line, input));

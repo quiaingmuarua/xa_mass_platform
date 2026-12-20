@@ -638,8 +638,8 @@ correctness or a performance improvement; retain each claim's own evidence.
 
 ## Console Chat
 
-[Chat Provider](doc/testing/proof-registry.md#chat_provider) checks the candidate Preview
-and standard Runtime through their own ingress. Use [the application runner](xa-llm/acceptance/README.md)
+[Chat Provider](doc/testing/proof-registry.md#chat_provider) runs a [cross-Host coding task](xa-llm/acceptance/README.md#consumer-repair)
+on the standard Runtime. Use [the application runner](xa-llm/acceptance/README.md)
 for local commands and the [single-replica recovery contract](xa-llm/acceptance/README.md#single-replica-recovery)
 for per-assembly evidence. Browser checks stay manual. Chat Release Consumer verifies the
 independently installed kit and both real models on full manual Proof.
@@ -705,11 +705,15 @@ and Android APK Assembly to supply their inputs.
 The `llm_capacity_checks` filter adds no job or archive dependency. For capacity tooling
 changes, Select proof lanes runs the Java 21 `performanceTest` and
 `installPerformance` tasks plus the Python deployment tests in `test_capacity`.
-When Chat Provider runs, including full manual dispatch, it owns these checks
-once. Performance-only source and test paths do not select Chat Provider.
+The same selection step owns these checks when other jobs run. Performance-only
+source and test paths do not select Chat Provider.
 The explainer names the responsible job. A failed selection step fails Proof Gate.
 
-When Proof CI selects Chat Provider or Product Coexistence, Candidate
+Chat Provider consumes the candidate Runtime and Worker SDK directly for ordinary
+Gateway changes. The [Host build](.github/actions/build-chat-host/action.yml)
+verifies the SDK, dependencies and ingress files outside the checkout. A rerun
+records its own Host digest with the original SDK attempt. For Product Coexistence
+or full manual Proof, Candidate
 Preview Archive consumes that run's candidate Worker SDK, builds the XA LLM Host outside
 the platform checkout, and packages the verified JAR unchanged. Each selected consumer verifies its commit
 and SHA256 before launching its own environment. A consumer-only rerun uses

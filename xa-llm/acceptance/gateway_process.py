@@ -52,24 +52,23 @@ def wait_signal(process, work, name, run_id, timeout, host=None):
 
 
 @contextmanager
-def native_origin(args, work, gate, deployment, marker, token, result, **credentials):
+def native_origin(args, work, gate, deployment, marker, token, result, *, model=FIXTURE_MODEL, **credentials):
     """Register on the outer stack so the CLI can observe the whole Runtime lifetime."""
     launcher = args.gateway_cli.resolve(strict=True)
     work = work.resolve()
     run_id = secrets.token_hex(16)
     private_json(work / "input.json", dict(runId=run_id, deployment=deployment, url=gate.admin_url,
-                 model=FIXTURE_MODEL, input=marker, messagesCredential=token, **credentials))
+                 model=model, input=marker, messagesCredential=token, **credentials))
     subprocess.run(["openssl", "pkcs12", "-export", "-inkey", gate.directory / "server.key",
                     "-in", gate.certificate, "-out", work / "origin.p12", "-passout", "pass:changeit"],
                    check=True, capture_output=True, timeout=15)
     (work / "origin.p12").chmod(0o600)
-    trust = work / ("origins.p12" if deployment == "builtin" else "installed-host/fixture.p12")
-    env = {k: os.environ[k] for k in ("PATH", "JAVA_HOME", "LANG", "HOME") if k in os.environ}
+    trust = work / "installed-host/fixture.p12"
+    env = {k: os.environ[k] for k in ("PATH", "JAVA_HOME", "LANG", "HOME", "DOCKER_CONTEXT", "DOCKER_HOST", "DOCKER_CONFIG") if k in os.environ}
     env["JAVA_OPTS"] = f'-Djavax.net.ssl.trustStore="{trust}" -Djavax.net.ssl.trustStorePassword=changeit'
     process = subprocess.Popen([launcher, "gateway-only", "--work-dir", work,
                                 "--output", work / "result.json"], env=env, cwd=work,
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    proof = result if deployment == "independent" else {}
     try:
         port = wait_signal(process, work, "ready.json", run_id, 45)["port"]
         if type(port) is not int or not 0 < port < 65536:
@@ -77,12 +76,12 @@ def native_origin(args, work, gate, deployment, marker, token, result, **credent
 
         done = False
 
-        def execute(*, host=None, worker=None, api=None, consumer=None):
+        def execute(*, host=None, workers=None):
             nonlocal done
             if done:
                 raise RuntimeError("Duplicate Java Messages workload")
-            if deployment != "independent":
-                private_json(work / "start.json", dict(runId=run_id, workerId=worker, admin=api.key, consumer=consumer))
+            if deployment == "repair":
+                private_json(work / "start.json", dict(runId=run_id, workers=workers))
             wait_signal(process, work, "done.json", run_id, 180, host)
             done = True
 
@@ -90,22 +89,15 @@ def native_origin(args, work, gate, deployment, marker, token, result, **credent
         if not done:
             raise RuntimeError("Missing Java Messages workload")
         private_json(work / "sealed.json", dict(runId=run_id, cleaned=True, redis=result["redis"]))
-        finished(process, work, proof, run_id, deployment)
+        finished(process, work, result, run_id, deployment)
     except Exception:
         result["passed"] = False
         if (work / "result.json").is_file():
-            proof.update(receive(work / "result.json", run_id))
-            proof["passed"] = False
+            result.update(receive(work / "result.json", run_id))
+            result["passed"] = False
         raise
     finally:
         stop_process(process)
-        if deployment != "independent":
-            key = "native" if deployment == "builtin" else "messages"
-            result[key] = dict(proof.get("messages", {}), cleanup=proof.get("cleanup", False))
-            if deployment == "mixed":
-                result[key]["sameJvm"] = True
-            if "failure" in proof:
-                result[key]["failure"] = proof["failure"]
 
 
 def run_gateway(args, work, result, runtime, create_user):

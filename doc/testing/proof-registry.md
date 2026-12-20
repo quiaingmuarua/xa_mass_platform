@@ -411,69 +411,38 @@ physical effects. State and permission edge cases remain Android Host tests.
 
 ## chat_provider
 
-The [standard Messages proof](../../xa-llm/acceptance/README.md#native-messages)
-builds the independent Java 21 consumer. Its `gatewayOnly` check uses the
-candidate Runtime and a single independent Host over HTTPS and WSS. Require
-early text, signed tool history, rejection, truncated-stream failure, confirmed
-cancellation and reuse. Match nine origin requests to ten Usage rows including
-one local rejection. The Java verdict requires a sealed Redis privacy observation
-after shutdown. The same Java workload checks the fourth Worker in the mixed Host
-and the native built-in replica. Verify the Usage delta for each execution before
-other inference or restart. Built-in network state must remain `unknown`.
-Chat Release Consumer independently runs the verified CLI against the selected Host ZIP.
+**PR outcome.** Run one [consumer repair](../../xa-llm/acceptance/README.md#consumer-repair)
+on a candidate Runtime with two independently registered Java Hosts.
+An ordinary member obtains two channel-scoped keys. The official Java
+client must finish a real read, edit and test cycle while the preferred Host
+is occupied. Verify tool history at the borrowing origin, a denied cross-channel
+fallback, upstream cancellation and return to the preferred Provider.
+The same editor must reject truncated input and apply a complete edit once.
+Require seven submitted Messages, six origin requests, an independent public
+and hidden test verdict, and sealed Redis privacy evidence. The scripted
+origin cannot establish the reasoning quality of an external model.
 
-[Built-in supply](../../xa-llm/acceptance/README.md#built-in-supply) adds local and mixed
-execution to this same candidate proof. Verify SDK receipts, Provider identity,
-stopped reconfiguration and the active subset of retained registrations.
-The same proof exercises two Host-local API channels, four instance keys and
-six overlapping seats. Require original and upstream model names, byte-preserving
-outbound replacement, access-filtered metadata, borrow/return evidence and
-zero origin requests for unlisted supply and a listed model without supply
-from the [channel fixture](../../xa-llm/acceptance/builtin_proof.py).
+**Delivery.** The [Host build](../../.github/actions/build-chat-host/action.yml)
+uses the candidate Worker SDK outside the platform checkout. When Product
+Coexistence also needs Preview, use the exact packaged JAR. Check producer
+attempts, commit, SDK dependencies and gateway digests. See
+[deployment](../../xa-llm/acceptance/README.md#standard-runtime-deployment).
 
-The [model identity proof](../../xa-llm/acceptance/README.md#model-identity)
-starts the offline candidate, checks retained Worker IDs, JSON and SSE
-outbound names, and rejects old names. Require zero extra origin calls
-on model or channel isolation failures under deterministic occupancy.
-For a saturated route or a catalog-only model, correlate the admitted Message
-with Usage and require the full five-second wait, no Worker and no upstream
-execution. The HTTP status alone cannot establish isolation.
-[Operator regressions](../../distribution/server/src/test/python/test_chat_upgrade_host.py)
-cover the closed rename pair, private files, dry run and rollback.
+**Focused checks.** [Session and member admission](../../xa-llm/acceptance/README.md#session-routing-and-pi),
+[Worker liveness](../../transport/java-worker/README.md#verification),
+[Runtime Boundary](#runtime_boundary), [member directory](../../server_jvm/src/test/java/com/xa/mass/server/user/LlmMemberDirectoryTest.java)
+and [upgrade tests](../../distribution/server/src/test/python/test_chat_upgrade_host.py)
+cover their own failure boundaries. This PR task does not certify a deployed
+migration, all provider combinations or silent-loss detection through Nginx.
 
-Use the [client evidence guide](../../xa-llm/acceptance/README.md#client-evidence)
-to distinguish protocol, placement, client behavior and business outcomes.
-The [standard Runtime control](../../xa-llm/acceptance/README.md#session-routing-and-pi)
-exercises native Messages without session headers, plus model discovery,
-exact aliases and optional Provider affinity. Compare verified bindings,
-independent origin calls, delivery and reuse. A shared inventory watermark
-supplies the Channel. Each Item requests one actual model.
-
-- **Members.** [Directory tests](../../server_jvm/src/test/java/com/xa/mass/server/user/LlmMemberDirectoryTest.java)
-  exercise directory upgrades, custom role persistence, reserved permissions, key rotation, concurrency and failed publication.
-  The [controlled SDK proof](../../xa-llm/acceptance/README.md#member-access) checks preset and custom delegation,
-  cross-Project observer projections, denied operations, two identities sharing capacity and personal usage on the standard Runtime.
-- **Usage.** [Owner tests](../../xa-llm/chat-api/src/test/java/com/xa/mass/shortsse/UsageTest.java)
-  cover concurrent accounting, caps, filtered reads and redaction. ChatTurnContractTest compares
-  disabled, enabled and failing observers. The [standard routing fixture](../../xa-llm/acceptance/README.md#session-routing-and-pi)
-  joins usage rows to SDK calls, origins, Worker identity and verified receipts.
-
-- **Standalone consumption.** The [release consumer](../../xa-llm/acceptance/README.md#released-host)
-  checks the Host-only ZIP and checksum before downloading Qwen images. The
-  candidate JAR must pass the offline check and report its declared Host,
-  Provider and replica. A controlled origin exercises qualified IDs and a
-  distinct reported model name. The release helper checks the independent
-  receipt hash and the same Runtime and JAR across both phases. No outside
-  inference credential is used in automation.
-
-- **Overlapping supply.** The [two-Host case](../../xa-llm/acceptance/README.md#shared-capacity)
-  in the standard Runtime fixture uses two independent JVMs and controlled HTTPS
-  origins. It checks three distinct verified Workers, model-specific dispatch,
-  peaks of two and one, cancellation and reuse, isolated exit and same-ID capability
-  changes. It records narrow demand waiting on a busy shared slot without imposing a
-  scheduling preference. The mixed fixture also verifies loopback and HTTPS execution
-  from one JVM. No external provider or subscription is used.
-
+**Release.** On a fresh runner the [independent consumer](../../xa-llm/acceptance/README.md#released-host)
+checks the Host-only ZIP and CLI against the verified producers. Before downloading
+the images it runs the [no-session Messages workload](../../xa-llm/acceptance/README.md#protocol-and-deployment-receipts)
+and [overlapping capacity check](../../xa-llm/acceptance/README.md#shared-capacity).
+Then install the same JAR with both real Qwen images. Require real inference
+after idle, cross-Worker continuation, Stop and reuse, and outage isolation.
+The [release validator](../../.github/scripts/prepare_release.py) binds the
+standalone receipt, CLI, Runtime, SDK, Host, Preview and images to their source runs.
 
 Unit tests check [public baseline](../../xa-llm/acceptance/README.md#run-the-public-baseline)
 receipt handling, cancellation races, missing metrics, redaction and statistics
@@ -487,7 +456,7 @@ Gateway responses alone cannot establish vendor billing or execution identity.
 
 The [released coding workload](../../xa-llm/acceptance/README.md#released-coding-workload)
 checks cross-Worker tool history and Claude Code file edits against independent
-tests. Chat Provider runs offline budget, fixture and evidence tests. This runner's
+tests. Chat Provider runs the offline budget, fixture and evidence tests. This runner's
 subscription and paid calls require a separately authorized manual run with a
 persistent admission ledger. They supply no verdict on staging or other origins.
 
@@ -511,103 +480,6 @@ locality or actual charges. PRs use fixtures only.
 
 [PR selection](../../TESTING.md#ci-gate) runs deterministic fixture, admission, sampling,
 accounting, provenance and publishing tests once. Performance scores do not gate PRs or releases.
-
-- **Worker admission.** The standalone Host uses a supply-only XA Mass user in an isolated
-  `chat-workers` Provider Group. Verify batched HTTPS Prepare and same-origin WSS, denied Consumer
-  registration, denied model use by the supplier, rejection of foreign Worker ownership, and
-  revocation on new connections. Exercise a restart without the status file and a restart with
-  the same user's rotated key in separate scopes. Each must serve fresh requests on all three
-  original IDs in that scope. Basic migration uses a separate
-  gateway and scope. Manual Proof checks Provider-mode installation and private key permissions.
-
-- **Native Messages.** The controlled [packaged application](../../xa-llm/acceptance/README.md#native-messages)
-  also exercises the official Anthropic client, a fourth independent Worker,
-  a long stream, tools and cancellation. External subscription use is manual only.
-- **Application consumer.** The [Java CLI](../../xa-llm/acceptance/java/build.gradle)
-  verifies Native Messages, Worker identity, complete history and cancellation.
-  Invalid credentials and missing Project access must fail before admission.
-  Shared capacity, model identity and Qwen reference checks still use the
-  [Python client](../../xa-llm/acceptance/requirements-sdk.txt). Record the two SDK versions separately.
-- **Primary Owner** is the [Chat Scenario](../../xa-llm/README.md#verification).
-- **SDK and Preview identity.** Candidate Preview builds the [application Host](../../xa-llm/README.md#run-both-real-models-locally)
-  outside the checkout using the selected candidate SDK. The producer and both Chat consumers
-  check its original SDK attempt and ZIP digest, the packaged Host JAR digest and the gateway fixture.
-  The application build receipt also records the three resolved SDK JARs.
-- **Standalone Host.** The controlled run and the complete manual dual-model run start the candidate
-  JAR independently through a loopback HTTPS/WSS gateway. The Runtime has no managed Chat Workers.
-  The controlled run checks legacy registrations, restart with a removed status file, one Provider
-  starting late and one replica disconnecting. Evidence includes the exercised JAR digest, admitted
-  model properties, verified Worker IDs and observed terminals.
-- **Transparent reconnect.** With the SDK-backed Host, cut only gamma's physical route
-  in an isolated controlled run. Require a visible prefix, upstream cancellation, peer
-  completion, local and Runtime disconnect observations and a fresh execution with the
-  same Worker ID and process. Verify two Prepare batches, one replacement connection,
-  settled local HTTP counters, no replay and a separate Redis witness in the [application evidence](../../xa-llm/acceptance/README.md#standalone-candidate).
-- **Streaming liveness.** [Controlled gateway cases](../../xa-llm/acceptance/README.md#connection-liveness)
-  run the candidate Host at the SDK's 20-second Ping interval. Verify 65 seconds of
-  healthy idle in each fresh scope followed by concurrent first turns or four
-  serial turns in either model order. Require one verified receipt and one
-  Provider invocation per controlled turn. Keep independent downstream
-  and bidirectional silent loss. Require
-  dropped bytes, gateway-side termination, verified recovery with the same ID and
-  no new Prepare, unaffected peer routes and fresh Provider work. JVM Contracts
-  separately compare TCP-only and Ping-enabled connections and check the timeout cause.
-- **Standard deployment.** [Shared consumer proof](../../xa-llm/acceptance/README.md#standard-runtime-deployment)
-  boots the verified Runtime ZIP with its packaged examples, ingress and Console.
-  Check the Console's XA LLM routes and `configurationReadOnly` before the first turn.
-  The [three-Provider control](../../xa-llm/acceptance/README.md#session-routing-and-pi)
-  covers one Channel, verified first success, same-name Host isolation, parallel borrowing,
-  return, caller isolation, expansion and input digests with an explicit 2 MiB limit.
-  [Built-in supply](../../xa-llm/acceptance/README.md#built-in-supply) checks the 4 MiB default and 32 MiB configured
-  input through both local and remote channels, including rejection above each limit. SDK discovery precedes
-  Task creation. Establish a preference through an alias, reuse it under the real ID and
-  compare a 1 MiB mapped request at the origin. [Desktop acceptance](../../xa-llm/acceptance/README.md#desktop-gateway)
-  runs manually with a separate client and budget. Verify thinking signatures,
-  cache usage and tool history without session headers at the controlled origin.
-  Matching tests exhaust weighted draw intervals for independent requests and
-  borrowing after preferred stock runs out.
-  The declaration requires Chat and Runtime observation access and leaves the RPC Task absent.
-  Require both existing business catalogs, zero initial Chat Workers, shared user
-  access and denied cross-origin operations. A live Basic Worker in the other Group
-  advertises the same model. All three original Provider IDs must serve fresh requests
-  after Host restart. Observe connection, properties and first binding separately,
-  then require a visible HTTPS prefix before Stop and an unaffected peer.
-- **Release delivery.** Complete manual Proof packages the exact candidate Host JAR with the
-  single-machine installer. On a fresh runner, verify the original internal CLI ZIP
-  and run the standalone gateway and shared capacity checks before downloading
-  either image. Then install the same JAR and run the dual model workload.
-  Bind the Runtime ZIP and Server JAR, Worker SDK, Preview Host, CLI digest, client versions and images
-  to their original producers. Its small receipt identifies the hashes promoted
-  to the [Host release](../../distribution/server/RELEASE-4.19.md). Failed runs can retain a
-  separate [diagnostic summary](../../xa-llm/acceptance/README.md#released-host) for investigation.
-- **Required evidence.** The two Preview regressions consume the same verified Preview candidate. The
-  controlled two-model run observes all three Workers' admitted model properties, exact Worker
-  selection, cross-Worker history, an independent 1.7B turn during 0.6B contention and isolated
-  reader closure. The official client observes model, HTTP status and response
-  identity. Both assemblies check 503, truncation, paused supply, outage isolation and
-  [Stop followed by immediate reuse](../../xa-llm/acceptance/README.md#single-replica-recovery).
-  Standard Runtime pairs normal, rejected and truncated executions with fresh calls
-  on the sole eligible replica. Preview independently checks failure forwarding on the other origin.
-  Two real calls separated by 6.5 seconds must increase prompt counters and return
-  to idle. Require the expected Worker and native message_stop for a complete stream.
-  The Gateway checks the internal Worker digest before releasing that event.
-  The isolated Redis witness checks synthetic input and test credentials.
-- **Provider HTTP lifecycle.** [Loopback inference checks](../../xa-llm/acceptance/README.md#provider-http-connections)
-  verify fresh connections, no replay after a lost response and cancellation isolation
-  on a shared client in the Host tests. The dual-model consumer checks eight short turns
-  per model with immediate controls and 5.5, 6.5, 8 and 11 second waits. Require the
-  correct Worker binding, work on only the selected Provider and intact delivery.
-  Preserve the failing sample and any observed Worker failure cause.
-- **Single-replica recovery.** [Controlled gamma turns](../../xa-llm/acceptance/README.md#single-replica-recovery)
-  check fresh binding and output on the same Worker after HTTP reader departure,
-  normal completion, refusal and truncation. The installed dual-model run observes
-  one reader close, Provider idle and independent real work on the next turn.
-- **Scope.** The summary records the observed stage and terminal outcome under the current short
-  execution window. A deadline after observed real inference is recorded as incomplete. The
-  [manual two-model run and built-in browser checks](../../xa-llm/acceptance/README.md)
-  cover independently running Providers, real inference overlap where observed, an upstream
-  outage, and Console interactions. The generic short-stream contract lives in
-  [Runtime Boundary](#runtime_boundary).
 
 ## product_coexistence
 

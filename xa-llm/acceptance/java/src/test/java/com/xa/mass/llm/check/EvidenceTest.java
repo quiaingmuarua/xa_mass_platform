@@ -114,17 +114,20 @@ class EvidenceTest {
         assertThrows(Main.Failure.class, () -> Evidence.history(first, follow, "marker"));
     }
 
-    @Test void builtinSealHasNoExternalHostAndMustIncludeTheNativeKey(@TempDir Path work) throws Exception {
-        Files.createFile(work.resolve("server.log"));
-        input.addProperty("deployment", "builtin");
-        input.remove("denied");
-        input.remove("supplier");
+    @Test void repairSealCoversBothHostsAndEveryCredential(@TempDir Path work) throws Exception {
+        for (var log : List.of("server.log", "installed-host/host.log", "second/installed-host/host.log")) {
+            Files.createDirectories(work.resolve(log).getParent());
+            Files.createFile(work.resolve(log));
+        }
+        input.addProperty("deployment", "repair");
         var seal = object("""
                 {"runId":"test","cleaned":true,"redis":{"positiveControl":true,"complete":true,"hashWrites":2,
                 "observedCommands":10,"hitCounts":{"administrator":0,"trusted":0,"consumer":0,"input":0,
-                "left":0,"right":0,"session":0,"native":0}}}""");
+                "a1":0,"b1":0,"b2":0,"session":0,"tool":0,"answer":0,"source":0,"suppliera":0,"supplierb":0,"x":0,"y":0}}}""");
         Evidence.sealed(seal, input, work);
-        seal.getAsJsonObject("redis").getAsJsonObject("hitCounts").remove("native");
+        Files.writeString(work.resolve("second/installed-host/host.log"), "a-private");
+        assertThrows(Main.Failure.class, () -> Evidence.sealed(seal, input, work));
+        seal.getAsJsonObject("redis").getAsJsonObject("hitCounts").remove("b2");
         assertThrows(Main.Unavailable.class, () -> Evidence.sealed(seal, input, work));
     }
 

@@ -43,14 +43,14 @@ final class Messages implements AutoCloseable {
     }
 
     Message stream(MessageCreateParams params, Consumer<String> onFirstText) {
-        return read(params, onFirstText, false);
+        return read(params, onFirstText, false, () -> {});
     }
 
     void cancelAfterText(MessageCreateParams params) {
-        require(read(params, text -> require(text.equals("首段"), "cancel_prefix"), true) == null, "cancel_missing_prefix");
+        require(read(params, text -> require(text.equals("首段"), "cancel_prefix"), true, () -> {}) == null, "cancel_missing_prefix");
     }
 
-    private Message read(MessageCreateParams params, Consumer<String> onFirstText, boolean cancel) {
+    Message read(MessageCreateParams params, Consumer<String> onFirstText, boolean cancel, Runnable blockComplete) {
         try (var response = client.messages().withRawResponse().createStreaming(params)) {
             headers.accept(response.headers());
             var accumulator = MessageAccumulator.create();
@@ -62,6 +62,7 @@ final class Messages implements AutoCloseable {
                     require(!stopped && (started ? !event.isMessageStart() : event.isMessageStart()), "event_order");
                     started = true;
                     accumulator.accumulate(event);
+                    if (event.isContentBlockStop()) blockComplete.run();
                     stopped = event.isMessageStop();
                     if (first && event.isContentBlockDelta()) {
                         var delta = event.asContentBlockDelta().delta();

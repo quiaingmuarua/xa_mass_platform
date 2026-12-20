@@ -1,4 +1,4 @@
-"""Controlled upstream for occupied capacity, instance mapping and coding tasks."""
+"""Controlled upstream for occupied capacity and coding tasks."""
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -12,10 +12,10 @@ def check(ok, reason):
 
 
 @contextmanager
-def upstream(gate, token=None, *, capacity=None, coding=None, instances=None, api_key=False):
+def upstream(gate, token, *, capacity=None, coding=None):
     """Only synthetic inputs. Force transport boundaries inside native events."""
     requests = []
-    check(sum(x is not None for x in (capacity, coding, instances)) == 1, "Expected one upstream workload")
+    check(sum(x is not None for x in (capacity, coding)) == 1, "Expected one upstream workload")
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
@@ -25,35 +25,22 @@ def upstream(gate, token=None, *, capacity=None, coding=None, instances=None, ap
             raw = self.rfile.read(int(self.headers["Content-Length"]))
             body = json.loads(raw)
             case = body["messages"][-1]["content"]
-            origin = capacity
-            expected_key = token
-            if instances is not None:
-                expected_key = (self.headers.get("x-api-key") if api_key else
-                                self.headers.get("Authorization", "").removeprefix("Bearer "))
-                origin = instances.get(expected_key)
-                if not origin or self.path not in ("/v1/messages", "/v1/messages?beta=true"):
-                    requests.append(None)
-                    self.send_error(403)
-                    return
-            if (self.headers.get("Authorization") != ("Bearer " + expected_key if expected_key and not api_key else None)
-                    or self.headers.get("x-api-key") != (expected_key if api_key else None)
+            if (self.headers.get("Authorization") != "Bearer " + token or self.headers.get("x-api-key") is not None
                     or not self.headers.get("anthropic-version")
                     or self.headers.get("x-xa-session-id") is not None):
                 self.send_error(403)
                 return
             requests.append(body)
-            if origin is None:
+            if capacity is None:
                 self.respond(body, None)
             else:
-                with origin.call(body["model"], case, raw) as slot:
+                with capacity.call(body["model"], case, raw) as slot:
                     self.respond(body, slot)
 
         def respond(self, body, slot):
             message = dict(id="msg_fixture", type="message", role="assistant", model=body["model"],
                            content=[], stop_reason=None, stop_sequence=None,
                            usage=dict(input_tokens=2, output_tokens=0))
-            if instances is not None:
-                message["model"] = "origin-reported-name"
             stream = body.get("stream")
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream" if stream else "application/json")

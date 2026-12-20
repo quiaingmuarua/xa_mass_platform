@@ -811,18 +811,39 @@ jobs:
       release_attempt: ${{ steps.release.outputs.attempt }}
       gateway_cli_sha256: ${{ steps.gateway-cli.outputs.sha256 }}
     needs: [changes, candidate-distributions, candidate-preview]
-    if: needs.changes.outputs.chat_provider == 'true' || github.event_name == 'workflow_dispatch'
+    if: >-
+      always() && !cancelled() && needs.changes.result == 'success' &&
+      needs.candidate-distributions.result == 'success' &&
+      (needs.changes.outputs.chat_provider == 'true' || github.event_name == 'workflow_dispatch') &&
+      ((needs.changes.outputs.candidate_preview == 'true' && needs.candidate-preview.result == 'success') ||
+       (needs.changes.outputs.candidate_preview == 'false' && needs.candidate-preview.result == 'skipped'))
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: ./.github/actions/setup-jvm
-        with:
-          gradle: 'false'
       - uses: actions/setup-python@v7.0.0
         with:
           python-version: '3.13'
+      - uses: ./.github/actions/build-chat-host
+        if: needs.changes.outputs.candidate_preview == 'false'
+        with:
+          sdk_attempt: ${{ needs.candidate-distributions.outputs.artifact_attempt }}
+          sdk_sha256: ${{ needs.candidate-distributions.outputs.sdk_sha256 }}
+          version: ${{ env.XA_MASS_DISTRIBUTION_VERSION }}
+      - name: Stage directly built Host and SDK fixture
+        if: needs.changes.outputs.candidate_preview == 'false'
+        env:
+          SDK_ATTEMPT: ${{ needs.candidate-distributions.outputs.artifact_attempt }}
+        run: |
+          built="$RUNNER_TEMP/xa-llm-build"
+          mkdir -p build/ci-preview-input xa-llm/build/ci-provider
+          cp -R "$built/host" build/chat-host-candidate
+          cp -R "$built/gateway" build/ci-preview-input/gateway
+          jq --argjson sdk "$SDK_ATTEMPT" --argjson host "$GITHUB_RUN_ATTEMPT" \
+             '. + {sdkProducerAttempt:$sdk,hostBuildAttempt:$host}' "$built/build-host.json" > xa-llm/build/ci-provider/host.json
       - name: Consume the selected Preview
+        if: needs.changes.outputs.candidate_preview == 'true'
         uses: ./.github/actions/consume-preview
         with:
           artifact_name: ${{ needs.candidate-preview.outputs.artifact_name }}
@@ -843,32 +864,20 @@ jobs:
       - name: Verify Messages SDK evidence and Host packaging
         run: |
           python -m pip install -r distribution/server/requirements-preview.txt -r xa-llm/acceptance/requirements-sdk.txt
-          python -m unittest discover -s xa-llm/acceptance -p test_provider_proof.py
-          python -m unittest discover -s xa-llm/acceptance -p test_public_baseline.py
-          python -m unittest discover -s xa-llm/acceptance -p test_coding_task.py
-          python -m unittest discover -s xa-llm/acceptance -p test_evaluation.py
-          ./gradlew -p xa-llm/acceptance/java performanceTest installPerformance
-          (cd xa-llm/acceptance && python -B -m unittest test_capacity)
+          (cd xa-llm/acceptance && python -B -m unittest test_provider_proof test_consumer_build test_coding_task test_evaluation test_public_baseline)
+          python -m unittest discover -s xa-llm/worker-host/packaging/tests -p test_chat_host_release.py -v
           docker pull "$(cd xa-llm/acceptance && python -c 'import coding_project; print(coding_project.IMAGE)')"
-          python xa-llm/acceptance/run_evaluation.py --mode controlled --output build/controlled-evaluation
-          python -m unittest discover -s xa-llm/acceptance -p test_consumer_build.py
+          sudo apt-get update -qq
+          sudo apt-get install -y nginx openssl
+      - name: Verify Preview Host provenance
+        if: needs.changes.outputs.candidate_preview == 'true'
+        run: |
           python .github/scripts/preview_host_origin.py --input build/ci-preview-input --receipt xa-llm/build/ci-provider/archive.json \
             --commit "$GITHUB_SHA" --version "$XA_MASS_DISTRIBUTION_VERSION" \
             --sdk-attempt "${{ needs.candidate-preview.outputs.sdk_attempt }}" --sdk-sha256 "${{ needs.candidate-preview.outputs.sdk_sha256 }}"
-          python -m unittest discover -s xa-llm/worker-host/packaging/tests -p test_chat_host_release.py -v
-          sudo apt-get update -qq
-          sudo apt-get install -y nginx openssl
           python xa-llm/acceptance/candidate_host.py \
             --archive build/ci-preview-input/xa-mass-scenario-preview-0.1.0-preview.zip \
             --receipt xa-llm/build/ci-provider/archive.json --output build/chat-host-candidate
-      - name: Exercise the two-model Matching and Stop contract
-        run: >-
-          python xa-llm/acceptance/run_provider_proof.py
-          --root distribution/server/build/preview/ci-unpacked/xa-mass-scenario-preview-0.1.0-preview
-          --reference-fixture
-          --candidate-host build/chat-host-candidate
-          --gateway-fixture build/ci-preview-input/gateway
-          --output xa-llm/build/ci-provider/reference
       - name: Build and test the independent Java Messages consumer
         id: gateway-cli
         run: |
@@ -876,27 +885,27 @@ jobs:
           cli=xa-llm/acceptance/java/build/distributions/xa-llm-check.zip
           echo "sha256=$(sha256sum "$cli" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
           unzip -q "$cli" -d "$RUNNER_TEMP"
-      - name: Prove overlapping model capacity across two Hosts and mixed origins
+      - name: Repair a failing project across two independent Hosts
         run: >-
-          python xa-llm/acceptance/run_provider_proof.py
+          python xa-llm/acceptance/repair_task.py
           --runtime-zip build/standard-runtime/xa-mass-server-runtime-${{ env.XA_MASS_DISTRIBUTION_VERSION }}.zip
           --candidate build/standard-runtime/candidate.json
           --runtime-attempt ${{ needs.candidate-distributions.outputs.artifact_attempt }}
           --runtime-sha256 ${{ needs.candidate-distributions.outputs.runtime_sha256 }}
           --version ${{ env.XA_MASS_DISTRIBUTION_VERSION }} --commit ${{ github.sha }}
-          --reference-fixture
           --candidate-host build/chat-host-candidate
           --gateway-fixture build/ci-preview-input/gateway
-          --messages-fixture --built-in-fixture
           --gateway-cli "$RUNNER_TEMP/xa-llm-check/bin/xa-llm-check"
-          --output xa-llm/build/ci-provider/standard
+          --output xa-llm/build/ci-provider/summary.json
       - name: Cache the pinned Chat Provider image
+        if: github.event_name == 'workflow_dispatch'
         uses: actions/cache@v6.1.0
         id: image-cache
         with:
           path: ${{ runner.temp }}/xa-mass-chat-provider.tar
           key: chat-provider-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('xa-llm/providers/Dockerfile') }}
       - name: Load or build the real Provider image
+        if: github.event_name == 'workflow_dispatch'
         env:
           CACHE_HIT: ${{ steps.image-cache.outputs.cache-hit }}
         run: |
@@ -907,24 +916,9 @@ jobs:
             docker build --tag xa-mass/chat-provider:ci xa-llm/providers
             docker save --output "$archive" xa-mass/chat-provider:ci
           fi
-      - name: Exercise a scheduled Chat turn over HTTP/SSE
-        run: >-
-          python xa-llm/acceptance/run_provider_proof.py
-          --root distribution/server/build/preview/ci-unpacked/xa-mass-scenario-preview-0.1.0-preview
-          --provider-image xa-mass/chat-provider:ci
-          --output xa-llm/build/ci-provider
       - name: Build the pinned 1.7B image for the release archives
         if: github.event_name == 'workflow_dispatch'
         run: docker build --target qwen3-1.7b --tag xa-mass/chat-provider:release-1.7b xa-llm/providers
-      - name: Retain the exercised standalone Host
-        uses: actions/upload-artifact@v7.0.1
-        with:
-          name: xa-mass-chat-host-candidate-${{ github.run_attempt }}
-          path: build/chat-host-candidate
-          if-no-files-found: error
-          retention-days: 14
-      - name: Verify the Chat deployment and rollback contracts
-        run: python3 -m unittest discover -s distribution/server/src/test/python -p 'test_*upgrade_host.py' -v
       - name: Retain the existing optional co-located deployment
         if: github.event_name == 'workflow_dispatch'
         run: >-
@@ -984,10 +978,9 @@ jobs:
         with:
           name: chat-provider-proof-${{ github.run_attempt }}
           path: |
+            xa-llm/build/ci-provider/host.json
             xa-llm/build/ci-provider/archive.json
             xa-llm/build/ci-provider/summary.json
-            xa-llm/build/ci-provider/reference/summary.json
-            xa-llm/build/ci-provider/standard/summary.json
           if-no-files-found: ignore
           retention-days: 7
 

@@ -1,13 +1,8 @@
-from email.message import Message
 import hashlib
-import io
 import json
-import socket
-from contextlib import ExitStack
 from pathlib import Path
 import sys
 import tempfile
-import time
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
@@ -15,66 +10,13 @@ import zipfile
 
 import consume_release
 import gateway_process
-import run_provider_proof
-from adapter_relay import adapter_relay
-from builtin_proof import verify_unbound
-from run_provider_proof import LARGE_MODEL, ProofFailure, check_silent_loss, prompt_hash, provider_idle_gaps, recovery_pair
+from run_provider_proof import ProofFailure, provider_idle_gaps
 from candidate_host import digest as file_digest, stage
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "providers"))
 from local_providers import compose_environment
 
 
-class UnboundRequestTest(unittest.TestCase):
-    def check_outcome(self, status, outcome, reason, *, origin_calls=0, headers=None, **changes):
-        row = dict(messageId="mid", model="flash", submitted=True, workerId=None, upstreamStatus=None,
-                   gatewayStatus=status, durationMs=5000, outcome=outcome, reason=reason,
-                   receiptVerified=False, terminalWritten=False, writeFailed=False)
-        row.update(changes)
-        api = Mock()
-        api.http.side_effect = [{"recent": []}, {"recent": [row]}]
-
-        def wait_for(predicate, seconds, description):
-            self.assertFalse(predicate())
-            self.assertTrue(predicate())
-
-        run = SimpleNamespace(url="fixture", wait_for=wait_for)
-        evidence = {}
-        verify_unbound(run, api, "flash", status, {"X-XA-Message-Id": "mid"} if headers is None else headers,
-                       origin_calls, evidence)
-        api.http.assert_called_with("fixture", "/api/v1/llm/usage?scope=global&messageId=mid")
-        self.assertEqual(evidence["http"], status)
-        self.assertEqual(evidence["reason"], reason)
-
-    def test_either_timer_can_end_an_unbound_request(self):
-        self.check_outcome(504, "timeout", "binding")
-        self.check_outcome(502, "execution_error", "execution")
-
-    def test_status_alone_cannot_establish_isolation(self):
-        for changes in (dict(origin_calls=1), dict(headers={}),
-                        dict(headers={"x-xa-message-id": "mid", "x-xa-worker-id": "worker"}),
-                        dict(messageId="other"), dict(model="other"), dict(submitted=False),
-                        dict(workerId="worker"), dict(upstreamStatus=502), dict(durationMs=4999),
-                        dict(gatewayStatus=504), dict(receiptVerified=True), dict(terminalWritten=True),
-                        dict(writeFailed=True)):
-            with self.subTest(changes=changes), self.assertRaises(RuntimeError):
-                self.check_outcome(502, "execution_error", "execution", **changes)
-        for args in ((502, "timeout", "binding"), (504, "timeout", "execution"),
-                     (502, "execution_error", "protocol"), (503, "execution_error", "execution")):
-            with self.subTest(args=args), self.assertRaises(RuntimeError):
-                self.check_outcome(*args)
-
-
 class GatewayProcessTest(unittest.TestCase):
-    def test_both_standard_modes_require_the_same_java_proof(self):
-        for reference in (True, False):
-            args = SimpleNamespace(runtime_zip=Path("runtime.zip"), reference_fixture=reference, messages_fixture=True)
-            with (self.subTest(reference=reference), patch.object(run_provider_proof, "verified_runtime"),
-                  patch.object(run_provider_proof, "run_gateway", side_effect=RuntimeError("failed")) as java):
-                with self.assertRaisesRegex(RuntimeError, "failed"):
-                    run_provider_proof.run_reference(args, {})
-                java.assert_called_once()
-        self.assertIs(consume_release.run_gateway, gateway_process.run_gateway)
-
     def test_java_exit_and_fresh_receipt_are_both_required(self):
         with tempfile.TemporaryDirectory() as directory:
             work = Path(directory)
@@ -98,37 +40,6 @@ class GatewayProcessTest(unittest.TestCase):
             gateway_process.private_json(receipt, valid)
             gateway_process.finished(process, work, {}, "current", "independent")
 
-    def test_shared_origin_waits_for_one_execution_and_seals_only_on_clean_exit(self):
-        for mode in ("skip", "repeat", "cleanup-failure", "success"):
-            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
-                work = Path(directory)
-                gate = SimpleNamespace(directory=work, admin_url="https://localhost", certificate=work/"server.pem")
-                (work/"origin.p12").touch()
-                args = SimpleNamespace(gateway_cli=Path(sys.executable))
-                result = {"redis": {}}
-                stack.enter_context(patch.object(gateway_process.subprocess, "run"))
-                child = stack.enter_context(patch.object(gateway_process.subprocess, "Popen")).return_value
-                child.poll.return_value = None
-                child.wait.return_value = 0
-                stack.enter_context(patch.object(gateway_process, "stop_process"))
-                with self.assertRaises(RuntimeError) if mode != "success" else ExitStack():
-                    with patch.object(gateway_process, "wait_signal", return_value={"port": 1234}), \
-                            gateway_process.native_origin(args, work, gate, "builtin", "marker", "token", result) as (url, run):
-                        self.assertEqual(url, "https://127.0.0.1:1234/v1/messages")
-                        self.assertFalse((work/"start.json").exists())
-                        if mode != "skip":
-                            run(worker="local", api=SimpleNamespace(key="key"), consumer="user")
-                            start = json.loads((work/"start.json").read_text())
-                            self.assertEqual(start["workerId"], "local")
-                            if mode == "repeat":
-                                run()
-                            if mode == "cleanup-failure":
-                                raise RuntimeError("cleanup")
-                            gateway_process.private_json(work/"result.json", dict(runId=start["runId"], passed=True,
-                                cleanup=True, stage="complete", messages=dict(deployment="builtin", stage="complete")))
-                self.assertEqual((work/"sealed.json").exists(), mode == "success")
-                self.assertEqual(result["native"]["cleanup"], mode == "success")
-
     def test_host_exit_and_stale_signals_fail_even_if_file_exists(self):
         with tempfile.TemporaryDirectory() as directory:
             work = Path(directory)
@@ -148,90 +59,6 @@ class GatewayProcessTest(unittest.TestCase):
                 process.poll.return_value = code
                 with self.assertRaises(RuntimeError):
                     gateway_process.wait_signal(process, Path(directory), "done.json", "run", 1)
-
-
-class AdapterRelayTest(unittest.TestCase):
-    def routes(self):
-        resources = self.enterContext(ExitStack())
-        listener = resources.enter_context(socket.socket())
-        listener.bind(("127.0.0.1", 0))
-        listener.listen()
-        listener.settimeout(3)
-        relay = resources.enter_context(adapter_relay(listener.getsockname()[1]))
-
-        def connect():
-            sender = resources.enter_context(socket.create_connection(relay.server_address, timeout=3))
-            receiver = resources.enter_context(listener.accept()[0])
-            receiver.settimeout(3)
-            sender.sendall(b"a")
-            self.assertEqual(receiver.recv(1), b"a")
-            return sender, receiver
-
-        selected, upstream = connect()
-        relay.select_only()
-        other, peer = connect()
-        connect()
-        return relay, selected, upstream, other, peer, connect
-
-    def test_cut_is_physical_and_only_affects_the_selected_connection(self):
-        relay, selected, upstream, other, peer, connect = self.routes()
-        relay.disconnect()
-        self.assertEqual(selected.recv(1), b"")
-        self.assertEqual(upstream.recv(1), b"")
-        peer.sendall(b"b")
-        self.assertEqual(other.recv(1), b"b")
-        relay.resume.set()
-        connect()
-        self.assertEqual(relay.connections, 4)
-
-    def test_silent_loss_drains_bytes_without_closing_either_end(self):
-        for mode in ("idle", "drop-downstream", "blackhole"):
-            with self.subTest(mode=mode):
-                relay, client, adapter, other, peer, connect = self.routes()
-                relay.observe(mode)
-                for endpoint in client, adapter:
-                    endpoint.settimeout(.35)
-                client.sendall(b"up")
-                adapter.sendall(b"down")
-                if mode == "blackhole":
-                    self.assertRaises(socket.timeout, adapter.recv, 2)
-                else:
-                    self.assertEqual(adapter.recv(2), b"up")
-                if mode != "idle":
-                    self.assertRaises(socket.timeout, client.recv, 4)
-                else:
-                    self.assertEqual(client.recv(4), b"down")
-                self.assertFalse(relay.ended.is_set())
-                peer.sendall(b"a")
-                self.assertEqual(other.recv(1), b"a")
-                self.assertEqual(relay.evidence()["receivedBytes"], {"upstream": 2, "downstream": 4})
-                self.assertEqual(relay.evidence()["droppedBytes"],
-                                 {"upstream": 2 if mode == "blackhole" else 0, "downstream": 0 if mode == "idle" else 4})
-                client.shutdown(socket.SHUT_WR)
-                self.assertTrue(relay.ended.wait(2))
-                self.assertEqual(relay.evidence()["firstEndFrom"], "gateway")
-                if mode != "idle":
-                    check_silent_loss(relay.evidence())
-                relay.resume.set()
-                connect()
-                self.assertEqual(relay.connections, 4)
-
-    def test_adapter_close_is_distinct_from_liveness_failure(self):
-        relay, _, adapter, *_ = self.routes()
-        relay.observe("blackhole")
-        adapter.shutdown(socket.SHUT_WR)
-        self.assertTrue(relay.ended.wait(2))
-        self.assertEqual(relay.evidence()["firstEndFrom"], "adapter")
-        with self.assertRaises(ProofFailure):
-            check_silent_loss(relay.evidence())
-
-    def test_silence_needs_bytes_in_the_affected_direction(self):
-        relay, client, _, *_ = self.routes()
-        relay.observe("drop-downstream")
-        client.shutdown(socket.SHUT_WR)
-        self.assertTrue(relay.ended.wait(2))
-        with self.assertRaises(ProofFailure):
-            check_silent_loss(relay.evidence())
 
 
 class HostArtifactTest(unittest.TestCase):
@@ -319,32 +146,6 @@ class HostArtifactTest(unittest.TestCase):
                 stream.write(b"tampered")
             with self.assertRaisesRegex(ValueError, "identity"):
                 stage(archive, receipt, root / "reject")
-
-
-class RecoveryEvidenceTest(unittest.TestCase):
-    def test_error_and_reuse_need_distinct_matching_evidence(self):
-        def exercise(*, status=503, worker="gamma", requests=1, message="next", outcome="complete"):
-            def turn(model, messages, **kw):
-                if "on_headers" not in kw:
-                    return dict(workerId="gamma", messageId="first", httpStatus=status, chunks=0,
-                                firstDataMillis=None, outcome="incomplete", reason="upstream_failed")
-                fresh = dict(workerId=worker, messageId=message, textSha256=prompt_hash("新的执行。"), outcome=outcome)
-                kw["on_headers"](fresh)
-                return fresh
-
-            chat = SimpleNamespace(turn=turn, worker_ids={LARGE_MODEL: {"gamma"}})
-            original = dict(requests=requests, streamId="old")
-            large = SimpleNamespace(plan=lambda *a, **kw: None, receipt=lambda _: original,
-                                    await_state=lambda _, state: original if state == "error" else
-                                    dict(requests=1, streamId="new"))
-            small = SimpleNamespace(receipt=lambda _: {})
-            return recovery_pair(chat, "synthetic", "http503", {}, control=(small, large))
-
-        self.assertEqual(exercise()["httpStatus"], 503)
-        for bad in (dict(status=502), dict(worker="other"), dict(requests=2),
-                    dict(message="first"), dict(outcome="incomplete")):
-            with self.subTest(bad=bad), self.assertRaises(ProofFailure):
-                exercise(**bad)
 
 
 class ProviderIdleGapsTest(unittest.TestCase):

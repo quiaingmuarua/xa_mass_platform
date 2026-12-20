@@ -878,7 +878,7 @@ A Host process failure disconnects all its replicas.
 The streaming SDK uses a 20-second WebSocket Ping interval. This protects idle
 connections independently of the configured execution window.
 See [connection liveness](acceptance/README.md#connection-liveness) for the
-gateway experiment, its evidence and the limits of local connection state.
+Worker tests and the scope of the installed dual-model idle check.
 
 The [Chat Handler](worker-host/src/provider/java/com/xa/mass/worker/javase/ChatStreamingHandler.java)
 registers the current HTTP Call's cancel action and emits response metadata and the native Messages body.
@@ -1001,8 +1001,9 @@ measures complete task delivery and short stream throughput on main. Use [capaci
 for focused resource questions. Keep these results separate from client acceptance.
 
 The frontend covers model selection, the logged-in conversation store and incremental response
-handling. The [Chat Provider proof](../doc/testing/proof-registry.md#chat_provider) drives the
-verified Preview and standard Runtime ZIP over HTTP/SSE with controlled matching and real inference. Its isolated
+handling. The [Chat Provider proof](../doc/testing/proof-registry.md#chat_provider) runs a
+[cross-Host repair](acceptance/README.md#consumer-repair) on the standard Runtime ZIP.
+The Release Consumer verifies the standalone kit and both real models. The PR task’s isolated
 Redis command witness checks the synthetic input marker and test credentials. Use the
 [development walkthrough](acceptance/README.md#browser-checks) for conversation
 switching, cross-Worker continuation and Stop. The six deterministic transport and lifecycle cases
