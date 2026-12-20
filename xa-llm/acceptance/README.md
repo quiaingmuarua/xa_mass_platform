@@ -1141,14 +1141,19 @@ the [capacity experiment](capacity/README.md) for concurrent load.
   Report observed counts alongside ratios. Nonzero cache writes need a new price
   contract. knownSavingsCny prices observed reads against equivalent uncached input.
 - The isolated run checks capabilities, the two Worker identities, Redis witness
-  and Runtime verified log records. Public runs compare response headers with
-  the [current deployment](observations/2026-12-19-v4.28.0-staging/summary.json)
-  and its [retained Worker identities](observations/2026-12-16-v4.24.0-staging/summary.json).
-  Each Provider lists SHA-256 identities in one-based replica order, covering
-  200 Flash channels and the three Qwen channels available to llmci. The public
-  success event follows receipt verification. Hourly cannot independently
-  read Runtime logs, current Matching qualification or provider-side billing.
-  A deployment change requires rechecking the pinned association before enabling.
+  and Runtime verified log records. Hourly uses the [deployment baseline](observations/2026-12-19-v4.28.0-staging/summary.json),
+  the [retained external Workers](observations/2026-12-16-v4.24.0-staging/summary.json)
+  and a separate [built-in supply snapshot](hourly-builtin-workers.json).
+  The 403 accepted identities cover 200 external and 200 built-in Flash replicas
+  plus three Qwen replicas. Each list contains SHA-256 Worker IDs in one-based
+  replica order. Only Flash is permitted on the built-in replicas, including
+  those that also advertise Pro. Hourly cannot inspect live Matching eligibility,
+  server logs or provider billing.
+- An unknown Worker or wrong model stops the batch. Inspect `bindingError`
+  and `unverifiedWorkerIdSha256` in `executions.jsonl`. Reconcile the message
+  digest with authorized Usage before attributing a route. A 200 response can
+  precede an interrupted stream. Only the final public success event follows
+  receipt verification.
 
 ### Operating Hourly
 
@@ -1156,13 +1161,18 @@ Use the main-only GitHub Environment `xa-llm-hourly` with secret
 `XA_LLM_HOURLY_KEY` for the operator llmci, supply disabled, only chat assigned.
 The staging overlay grants chat.use to admin and operator and explicitly allows
 llmci on both Qwen models and Flash only. The existing administrators retain
-their prior model access. Check all user scopes and all 206 connected IDs after
-the expansion. For an authorized installation check, compare both Host snapshots
-with the exact Runtime ID set and properties. Runtime's `workers:preview`
-accepts sample limits up to 1,000. Check network and scheduling in batches of at most 100.
-Report missing or unreadable entries. The workspace preview is capped at 100,
-and Hourly checks only the 203 identities admitted for its three models.
-Neither proves fleet coverage. The workflow has no SSH, vendor or administrator key.
+their prior model access. The workflow has no SSH, vendor or administrator key.
+
+Recheck identity associations on deployment or managed supply changes. Use an
+authorized Runtime `workers:preview` for `chat-workers` with a limit above the
+expected population (maximum 1,000). The XA LLM workspace samples only 100.
+Check all declared replica ordinals, models, Host and Provider properties against
+the supply configuration. Reject incomplete, unreadable or duplicate observations.
+Check network and scheduling separately in batches of at most 100. Only external
+Workers have WebSocket connections. The 2026-12-20 review found 206 connected
+external Workers and 200 built-in registrations. Three external Workers serve
+other models. Refresh the built-in snapshot from verified declarations and
+run `test_evaluation.py` before accepting changes. Keep prior release records intact.
 
 Dispatch on main without inputs for fixtures. Set live=true for a single public
 batch. After checking its report, set repository variable `XA_LLM_HOURLY_ENABLED`

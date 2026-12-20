@@ -37,6 +37,11 @@
       "reason": "Local scale report logic needs deterministic checks only."
     },
     {
+      "path": "xa-llm/acceptance/hourly-builtin-workers.json",
+      "lanes": ["chat_provider"],
+      "reason": "Verify the approved built-in Flash identities and reject duplicate or mismatched Workers offline."
+    },
+    {
       "path": "xa-llm/acceptance/evaluation_stream.py",
       "lanes": ["chat_provider"],
       "reason": "Check the official SDK stream and final cache usage without subscriptions."

@@ -491,6 +491,9 @@ persistent admission ledger. They supply no verdict on staging or other origins.
 
 The independent [XA LLM Hourly](../../xa-llm/acceptance/README.md#quality-and-cost)
 plans four two-call Flash tasks and two Qwen probes under a restricted identity.
+It checks Worker identity and model against separate external and built-in
+supply records. [Offline tests](../../xa-llm/acceptance/test_evaluation.py) cover
+both built-in Providers, cross-Host duplicates and unknown or mismatched bindings.
 Manual live and scheduled runs share [one allowance per UTC hour](../../xa-llm/acceptance/README.md#operating-hourly).
 A successful workflow can skip an already reserved slot. Check `runStatus` and
 `evidenceStatus` in `summary.json` before counting samples. For completed runs,

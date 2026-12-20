@@ -22,6 +22,8 @@ from evaluation_report import DEPLOYMENT, FLASH, QWEN, WORKER_BASELINE, Ledger, 
 from evaluation_stream import StreamObserver, millis, offline_transport, scripted, validate_identity
 from evaluation_tasks import Case, CODE, schedule, valid_call
 
+BUILTIN_BASELINE = Path(__file__).with_name("hourly-builtin-workers.json")
+
 
 class Platform:
     VERSION = "4.23.0"
@@ -55,19 +57,34 @@ def public_workers(report):
     check(supply["status"] == "passed" and supply["workerHost"] == host
           and data["workerBaseline"] == WORKER_BASELINE.parent.name + "/" + WORKER_BASELINE.name,
           "Invalid Worker baseline")
-    report["expectedDeployment"] = dict(runtime=runtime["version"], commit=runtime["commit"],
-                                        host=host["version"], hostJar=host["jarSha256"])
     workers = {}
+
+    def register(model, host_key, provider, ids, count):
+        check(isinstance(ids, list) and len(ids) == count, "Wrong Hourly replica count")
+        for replica, wid in enumerate(ids, start=1):
+            check(isinstance(wid, str) and re.fullmatch("[0-9a-f]{64}", wid) and wid not in workers,
+                  "Invalid Hourly identity")
+            workers[wid] = dict(model=model, host=host_key, provider=provider, replica=replica)
+
     for model, provider, count in ((FLASH, "deepseek-direct", 200),
                                    (QWEN[0], "provider-a", 2), (QWEN[1], "provider-b", 1)):
         row = supply["hourly"][provider]
         expected_host = "llm-lab-magpie" if model == FLASH else "chat-reference-gcp-clone"
-        check(row["model"] == model and row["hostKey"] == expected_host
-              and len(row["workerIdSha256"]) == count,
-              "Wrong Hourly supply")
-        for replica, wid in enumerate(row["workerIdSha256"], start=1):
-            check(re.fullmatch("[0-9a-f]{64}", wid) and wid not in workers, "Invalid Hourly identity")
-            workers[wid] = dict(model=model, host=row["hostKey"], provider=provider, replica=replica)
+        check(row["model"] == model and row["hostKey"] == expected_host, "Wrong Hourly supply")
+        register(model, expected_host, provider, row["workerIdSha256"], count)
+
+    # Managed supply changes independently of the retained external Host release.
+    builtin = json.loads(BUILTIN_BASELINE.read_text())
+    check(builtin["source"] == "staging.xamass.net / chat-workers" and builtin["adapter"] == "system-builtin"
+          and builtin["hostKey"] == "runtime-main" and builtin["model"] == FLASH
+          and set(builtin["providers"]) == {"deepseek-direct-01", "deepseek-direct-02"},
+          "Wrong built-in Hourly supply")
+    for provider, ids in builtin["providers"].items():
+        register(FLASH, builtin["hostKey"], provider, ids, 100)
+    report["expectedDeployment"] = dict(runtime=runtime["version"], commit=runtime["commit"],
+                                        host=host["version"], hostJar=host["jarSha256"],
+                                        builtInRevision=builtin["revision"], builtInObservedAt=builtin["observedAt"],
+                                        workerIdentities=len(workers))
     return workers
 
 
