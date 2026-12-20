@@ -18,14 +18,17 @@ def free_port():
 
 
 @contextmanager
-def isolated_redis(directory: Path, image=None):
+def isolated_redis(directory: Path, image=None, *, budget=None):
     """Never attach MONITOR to a supplied URI or an existing Preview database."""
     process, container = None, None
     try:
         if image:
+            limits = budget.redis_options if budget else ()
             container = subprocess.check_output(
-                ["docker", "run", "--rm", "-d", "-p", "127.0.0.1::6379", image,
+                ["docker", "run", "--rm", "-d", "-p", "127.0.0.1::6379", *limits, image,
                  "redis-server", "--save", "", "--appendonly", "no"], text=True).strip()
+            if budget:
+                budget.verify_redis(container)
             published = subprocess.check_output(["docker", "port", container, "6379/tcp"], text=True).strip()
             host, port = published.rsplit(":", 1)
             if host != "127.0.0.1":

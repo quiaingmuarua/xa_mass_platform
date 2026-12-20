@@ -13,9 +13,6 @@ import termios
 import ssl
 import time
 
-import anthropic
-import httpx2 as httpx
-
 from .provider import CONFIG, PROFILES, SHORT_STREAM, count, fragments
 
 clock = time.monotonic
@@ -50,6 +47,9 @@ async def sending(request):
 
 
 async def call(client, row):
+    import anthropic
+    import httpx2 as httpx
+
     current.set(row)
     cid, mode, profile = row["cid"], row["mode"], row["profile"]
     p = PROFILES[profile]
@@ -143,6 +143,9 @@ def headers(row, response):
 
 
 def client(base, key, ca, pressure):
+    import anthropic
+    import httpx2 as httpx
+
     if not (base.startswith("http://127.0.0.1:") or base.startswith("https://localhost:")):
         raise ValueError("Only internal loopback fixtures are accepted")
     context = ssl.create_default_context(cafile=ca)

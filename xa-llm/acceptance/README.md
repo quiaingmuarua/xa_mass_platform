@@ -26,7 +26,7 @@ for that run, including auxiliary calls. No historical budget is reusable.
 ## Streaming capacity
 
 [Local experiments](capacity/README.md) use release binaries for capacity and source builds
-for scaling. The [fixed-rate Nightly](capacity/README.md#fixed-rate-challenge) measures main.
+for scaling. The [mixed delivery Nightly](capacity/README.md#mixed-delivery-nightly) measures main.
 [Proof CI](../../TESTING.md#ci-gate) runs deterministic tooling checks only.
 
 ## Member access

@@ -25,10 +25,13 @@ def digest(text):
     return hashlib.sha256(text.encode()).hexdigest()
 
 
-def reconcile(rows, calls, log, workers, topology, direct=False):
+def reconcile(rows, calls, log, workers, topology, direct=False, *, dynamic_profile=None):
     receipts = Counter(RECEIPT.findall(log))
     errors = Counter()
     submitted, mids = set(), set()
+    by_mid = Counter(mid for mid, *_ in receipts.elements())
+    if any(n != 1 for n in by_mid.values()):
+        errors["duplicateReceipt"] += 1
     for r in rows:
         cid = r["cid"]
         if cid in submitted:
@@ -45,6 +48,10 @@ def reconcile(rows, calls, log, workers, topology, direct=False):
         if r["outcome"] == "corrupt" or r.get("identity") is False or r.get("block") is False:
             errors["content"] += 1
         origin = calls.get(cid)
+        if dynamic_profile:
+            profile = dynamic_profile(r)
+        else:
+            profile = PROFILES[r["profile"]] if origin else None
         if origin:
             name = origin["provider"]
             if (
@@ -57,7 +64,7 @@ def reconcile(rows, calls, log, workers, topology, direct=False):
                 errors["wrongProvider"] += 1
             if (
                 r.get("input") != origin["input"]
-                or abs(origin["input"] - PROFILES[r["profile"]]["inputKiB"] * 1024) > 32
+                or "inputKiB" in profile and abs(origin["input"] - profile["inputKiB"] * 1024) > 32
             ):
                 errors["requestSize"] += 1
             if not direct and origin["concurrent"] > topology[name][0]:
@@ -69,7 +76,7 @@ def reconcile(rows, calls, log, workers, topology, direct=False):
                 not origin
                 or origin["outcome"] != "complete"
                 or r["events"] != origin["events"]
-                or origin["deltas"] != count(PROFILES[r["profile"]])
+                or origin["deltas"] != count(profile)
             ):
                 errors["missingOriginEvidence"] += 1
             if not direct and (not mid or not wid or receipts[mid, model, wid, "200"] != 1):

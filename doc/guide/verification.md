@@ -31,7 +31,7 @@ Android 设备和测试网关。认证或公网连接能力的改动也不默认
 例如，[XA LLM 容量实验](../../xa-llm/acceptance/capacity/README.md#what-is-fixed)
 用当轮闭环吞吐的 85% 作为一个压力点，即使每版都通过，也可能掩盖绝对吞吐下降。
 
-以[每秒 1,000 次短流的固定目标](../../xa-llm/acceptance/capacity/README.md#fixed-rate-challenge)为例，先问发生器能否按时发出，再分别统计入口拒绝、
+以[每秒 1,000 次短流的固定目标](../../xa-llm/acceptance/capacity/README.md#mixed-delivery-nightly)为例，先问发生器能否按时发出，再分别统计入口拒绝、
 已受理但执行或响应超时、窗口内成功完成、排空后才完成及结果错误。
 区分请求的到达批次与响应的完成窗口，避免把排空期间的成功算作持续吞吐。
 发生器跟不上时保留记录，不能据此给服务能力定上限。
@@ -58,7 +58,7 @@ Android 设备和测试网关。认证或公网连接能力的改动也不默认
 | 特定环境中的延迟和完成吞吐 | Worker Call Performance |
 | 标准 Messages、可选亲和、实际客户端与独立制品 | [按问题选择客户端](../../xa-llm/acceptance/README.md#client-evidence)，区分 [PR、完整手动 Proof](../testing/proof-registry.md#chat_provider) 与单独授权的实际使用 |
 | 受控时序下的流式吞吐、资源开销与共享模型竞争 | [本地 Streaming 容量实验](../../xa-llm/acceptance/capacity/README.md)，固定发布组合，手动运行 |
-| 源码变化对短流派发、交付和成本的影响 | [Streaming Performance](../../xa-llm/acceptance/capacity/README.md#fixed-rate-challenge)，独立运行，在固定速率下比较 |
+| 源码变化对完整任务、短流吞吐和交付成本的影响 | [Streaming Performance](../../xa-llm/acceptance/capacity/README.md#mixed-delivery-nightly)，独立运行，在固定速率下比较 |
 | 实际模型能否完成任务、单位成功成本和缓存读用量 | [XA LLM Hourly](../../xa-llm/acceptance/README.md#quality-and-cost)，按任务和执行分别核对 |
 | 文档入口、链接与站点交付 | Docs Contract、文档站构建与访问检查 |
 | 某个 Release 在 GCP 是否可用 | 实际安装版本/配置、外部 Worker 与受影响功能的小规模现场验收 |
@@ -147,9 +147,11 @@ XA LLM 的 [`Messages verified`](../../xa-llm/README.md#turn-evidence) 记录早
 ### 场景、性能与恢复 nightly
 
 [XA LLM Streaming Performance](../../.github/workflows/xa-llm-streaming-performance.yml) 启用后计划在北京时间 05:23 运行。
-从 `summary.md` 看 1,000/s 主档，按 `run-record.json` 的配置与环境核对可比性。
-逐轮对照 `cases.jsonl` 的两种模型、拒绝和未完整响应，再从 `timeline.jsonl` 查看积压在哪一秒出现。
-默认入口、扩大候选库存与主档分开。绿色作业可以包含饱和或无效窗口，直接校准成绩只属于发生器和受控上游。
+从 `summary.md` 核对 400 份混合供给的有效并发、完整任务成功率和独立短流吞吐。
+两项实验都限制 Runtime 为 2 核、4 GiB，仅在验收进程中将每个 Task 每轮批量设为 200。
+主档固定每秒 30 个任务，按有效结果做一次补测。短流逐窗核对每秒 1,000 个有效响应，同时查看预热与尾段拒绝。
+从 `cases.jsonl` 和 `timeline.jsonl` 区分拒绝、积压与交付失败。测量有效但性能未达标的运行也会保留脱敏证据。
+按 `run-record.json` 的负载版本、环境和资源预算判断可比性。
 
 [Scenario Nightly](../../.github/workflows/scenario-nightly.yml) 从源码构建 Preview，验证 Batch Checks 在每组 1,000 个 Worker 下的匹配与扰动，以及有限 Task 的保留与清除。
 

@@ -990,8 +990,8 @@ Distribution packages the Preview and the release artifacts.
 ## Verification
 
 [XA LLM Hourly](acceptance/README.md#quality-and-cost) measures task outcomes,
-usage and cost per success. The [fixed-rate Nightly](acceptance/capacity/README.md#fixed-rate-challenge)
-measures verified throughput on main. Use [capacity and scale experiments](acceptance/capacity/README.md)
+usage and cost per success. The [mixed delivery Nightly](acceptance/capacity/README.md#mixed-delivery-nightly)
+measures complete task delivery and short stream throughput on main. Use [capacity and scale experiments](acceptance/capacity/README.md)
 for focused resource questions. Keep these results separate from client acceptance.
 
 The frontend covers model selection, the logged-in conversation store and incremental response

@@ -360,7 +360,8 @@ def controlled_provider(root, work, model, key):
 
 @contextmanager
 def deployed_application(args, work, markers, result, runtime):
-    with standard_runtime(args, work, markers, result, runtime) as (api, run, witness, gate, basic):
+    with standard_runtime(args, work, markers, result, runtime,
+                          built_in=getattr(args, "built_in", None)) as (api, run, witness, gate, basic):
         consumer = prepare_consumers(api, run, witness, check_grants=True)
         run.check_access(consumer, result)
         run.consumer_key = consumer

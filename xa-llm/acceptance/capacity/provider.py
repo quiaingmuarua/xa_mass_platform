@@ -47,7 +47,7 @@ def frame(kind, **values):
 
 
 async def stream(writer, reader, cid, model, profile, row):
-    p = PROFILES[profile]
+    p = PROFILES[profile] if isinstance(profile, str) else profile
     tool = p.get("tool")
     writer.write(b"HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Type: text/event-stream\r\n\r\n")
 
@@ -71,7 +71,7 @@ async def stream(writer, reader, cid, model, profile, row):
         ),
     )
     block = (
-        dict(type="tool_use", name="submit", input={}, id="tool_" + cid) if tool else dict(type="text", text="")
+        dict(type="tool_use", name=p.get("toolName", "submit"), input={}, id="tool_" + cid) if tool else dict(type="text", text="")
     )
     send("content_block_start", index=0, content_block=block)
     await writer.drain()
@@ -136,9 +136,16 @@ async def serve(pipe, models, key):
                 raise ValueError("untrusted origin request")
             data = json.loads(await asyncio.wait_for(reader.readexactly(size), 8))
             at = clock()
-            cid, profile, mode, _ = data["messages"][0]["content"].split(":", 3)
+            if "metadata" in data:
+                from .journey import check_input
+                cid, profile = check_input(data)
+                mode = "normal"
+            else:
+                cid, profile, mode, _ = data["messages"][0]["content"].split(":", 3)
+                if profile not in PROFILES:
+                    raise ValueError("unknown profile")
             model = data["model"]
-            if model not in models or cid in rows or not data["stream"] or profile not in PROFILES:
+            if model not in models or cid in rows or not data["stream"]:
                 raise ValueError("duplicate or incompatible execution")
             active.add(cid)
             row = rows[cid] = dict(

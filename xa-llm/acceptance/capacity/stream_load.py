@@ -90,6 +90,7 @@ async def stream(content, row):
         elif kind == "content_block_delta":
             now = clock()
             row.setdefault("first", now)
+            row["gap"] = max(row.get("gap",0), now - row.get("last",now))
             row["last"] = now
             piece = obj["delta"]["text"].encode("utf-8")
             if obj["delta"]["type"] != "text_delta" or len(piece) != 64:
@@ -133,6 +134,11 @@ async def call(client, target, row):
     ).encode()
     if len(body) != 1024:
         raise RuntimeError("Unexpected wire size")
+    await request(client, (url, key), row, body, stream)
+
+
+async def request(client, target, row, body, parse, session=None):
+    url, key = target
     row["input"] = len(body)
     auth = {
         "Authorization": "Bearer " + key,
@@ -142,6 +148,8 @@ async def call(client, target, row):
         "Accept": "text/event-stream",
         "Accept-Encoding": "identity",
     }
+    if session:
+        auth.update({"User-Agent": "claude-cli/xa-nightly", "x-claude-code-session-id": session})
     try:
         async with client.post(
             url + "/v1/messages", data=body, headers=auth, allow_redirects=False, trace_request_ctx=row
@@ -149,6 +157,7 @@ async def call(client, target, row):
             row.update(
                 head=clock(),
                 http=response.status,
+                selection=response.headers.get("x-xa-selection"),
                 mid=response.headers.get("x-xa-message-id"),
                 worker=response.headers.get("x-xa-worker-id"),
             )
@@ -158,7 +167,7 @@ async def call(client, target, row):
             elif response.content_type != "text/event-stream":
                 row["outcome"] = "corrupt"
             else:
-                await stream(response.content, row)
+                return await parse(response.content, row)
     except (aiohttp.ClientError, TimeoutError, ConnectionError) as exc:
         row["error"] = type(exc).__name__
         if isinstance(exc, TimeoutError):
@@ -218,7 +227,11 @@ async def serve(pipe, base, key, ca, limit):
     ) as client:
         pipe.send("ready")
         while (job := pipe.recv()) != "stop":
-            pipe.send(await batch(job["index"], client, (base, key), job))
+            if "kind" in job:
+                from .journey import generate
+                pipe.send(await generate(client, base, key, job))
+            else:
+                pipe.send(await batch(job["index"], client, (base, key), job))
 
 
 def start(pipe, base, key, ca, limit=IN_FLIGHT):

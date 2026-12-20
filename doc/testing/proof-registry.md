@@ -489,7 +489,7 @@ locality or actual charges. PRs use fixtures only.
 | Streaming evidence | Independent claim and limits |
 | --- | --- |
 | [Manual capacity](../../xa-llm/acceptance/capacity/README.md) | Calibrated release pair and controlled generation. Check window validity and attribution. Ingress overrides apply only to the experiment. |
-| [Source Nightly](../../xa-llm/acceptance/capacity/README.md#fixed-rate-challenge) | Two model-specific Hosts. Join each completion to the origin, gateway, qualified Worker and Runtime receipt. Report missed targets, saturation, invalid samples, costs and history coverage. Fail on integrity, missing evidence, incomplete matrix or cleanup. |
+| [Source Nightly](../../xa-llm/acceptance/capacity/README.md#mixed-delivery-nightly) | One actual model, 200 remote and 200 built-in Workers, 2 CPU / 4 GiB Runtime and a test-only 200 Item assignment limit. Verify whole tasks, one adaptive probe, recovery and three consecutive short-stream windows. Stage valid misses before enforcing the 340-slot and 1,000 QPS gates. Fail on invalid measurements, missing evidence, integrity or cleanup errors. |
 | [Manual scale](../../xa-llm/acceptance/capacity/README.md#scale-exploration) | One Channel per fresh scope. Verify all IDs, idle growth, participation, recovery and receipt integrity. Only fresh repetitions support stable attainment. JVM and Boot own session limits, Frontend owns display. |
 
 [PR selection](../../TESTING.md#ci-gate) runs deterministic fixture, admission, sampling,

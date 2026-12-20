@@ -19,14 +19,15 @@ FILES = (
     "run-record.json",
 )
 PRIVATE = re.compile(
-    r'xak_|authorization|bearer |"(?:prompt|headers|apiKey|messages|commandLine|credential)"\s*:',
+    r'xak_|authorization|bearer |"(?:prompt|headers|apiKey|messages|commandLine|credential|cid|mid|sessionId|workerId|messageId|body|tool_result|secret|token)"\s*:',
     re.IGNORECASE,
 )
 
 
 def check_windows(source, summary):
     cases = [json.loads(line) for line in (source / "cases.jsonl").read_text().splitlines()]
-    windows = {(c["case"], c["repetition"]): c["seconds"] for c in cases}
+    rep = "rep" if summary.get("schemaVersion") == 2 else "repetition"
+    windows = {(c["case"], c[rep]): c["seconds"] for c in cases}
     if not windows or len(windows) != len(cases) or len(windows) != summary["windows"]:
         raise ValueError("Incomplete case evidence")
     expected = Counter(
@@ -64,11 +65,14 @@ def stage(source, public, status, commit):
         if meta["commit"] != commit or any(summary[k] != value for k, value in meta.items()):
             raise ValueError("Unexpected run identity")
         check_windows(source, summary)
+        if meta.get("schemaVersion") == 2:
+            from capacity.delivery_report import validate
+            validate(source, meta, summary, json.loads((source / "reconciliation.json").read_text()))
         if not all(
             json.loads((source / "reconciliation.json").read_text())[k] for k in ("privacy", "cleanup")
         ):
             raise ValueError("Incomplete cleanup")
-    except (KeyError, OSError, ValueError):
+    except (KeyError, OSError, TypeError, ValueError, IndexError):
         failure = dict(
             schemaVersion=1,
             commit=commit,
@@ -90,4 +94,8 @@ def stage(source, public, status, commit):
 
 
 if __name__ == "__main__":
-    stage(Path(sys.argv[1]), Path(sys.argv[2]), os.environ["STATUS"], os.environ["GITHUB_SHA"])
+    if sys.argv[1] == "--gate":
+        from capacity.delivery_report import gate
+        gate(Path(sys.argv[2]))
+    else:
+        stage(Path(sys.argv[1]), Path(sys.argv[2]), os.environ["STATUS"], os.environ["GITHUB_SHA"])
