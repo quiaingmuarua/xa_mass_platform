@@ -215,9 +215,11 @@ python integrations/scenario-coexistence/run_proof.py --build --scenario functio
 results:load 核对，不恢复 UI 分页。固定 1000 Worker 负载保持显式选择，不作本片性能宣称。
 Redis Owner 证明展示字段 create-only、创建时间不刷新和数量命令预算；Boot 证明真实部分
 追加未确认、迟到执行结果及 Server 重启后直接读取配置和最新回复。
-额外的 Messages-only Boot 装配证明不加载 Batch Checks API，真实发送完成后仍可送达、
-已读及连续回复；外部 Group 绑定不生成 RPC Task，重启保留已创建有限任务的身份与创建时间。缺失 Group、
-事件或 Matching 依赖使启动失败，Project Task 不会被创建，已完成的 Group 注册不回滚。
+仅启用 Messages 时，Boot 用一个可追踪回执名额发送 101 条文本。业务预览必须截到
+100 条，按输入独立计算的 101 个消息 ID 必须与原始结果、Item 状态和完整 JSONL 一一对应。
+Product Coexistence 另外检查真实回调的乱序、重复和最新回复。
+外部 Group 绑定不生成 RPC Task。启动失败用例区分 Pool 拒绝和事件不匹配，检查 Adapter
+未开放、没有创建 Task，以及已经完成的 Group 注册不会回滚。
 
 ## Project ownership
 

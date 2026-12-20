@@ -131,6 +131,9 @@ class MessageImportIntegrationTest {
             assertThat(fixture.post("/api/v1/tasks/" + business + "/items", List.of(Map.of("messageId", "bypass", "eventCode", "event",
                     "payload", Map.of(), "workerSelector", Map.of("executorName", "workerId", "input", "w")))).statusCode()).isEqualTo(400);
             assertThat(task(fixture, business)).containsEntry("sendTotal", 0L);
+            var renamed = new HashMap<>(input("business"));
+            renamed.put("name", "renamed");
+            assertThat(fixture.post(PATH, renamed).statusCode()).isEqualTo(409);
             assertThat(fixture.post("/api/v1/tasks/" + business + "/close", Map.of()).statusCode()).isEqualTo(200);
             assertThat(fixture.get(PATH + "/" + business).statusCode()).isEqualTo(404);
             assertThat(fixture.get(PATH).statusCode()).isEqualTo(405);
@@ -138,7 +141,7 @@ class MessageImportIntegrationTest {
     }
     @SuppressWarnings("unchecked")
     private static Map<String, Object> task(MessagesAssemblyIntegrationTest.Fixture fixture, String id) { return (Map<String, Object>) fixture.detail(id).get("task"); }
-    private static String messageId(String task, String number) throws Exception {
+    static String messageId(String task, String number) throws Exception {
         var digest = MessageDigest.getInstance("SHA-256");
         for (String value : List.of("messages/v2/message", task, number)) {
             byte[] bytes = value.getBytes(StandardCharsets.UTF_8); digest.update(ByteBuffer.allocate(4).putInt(bytes.length).array()); digest.update(bytes);

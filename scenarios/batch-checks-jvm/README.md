@@ -431,7 +431,9 @@ Boot 分组证明用同一份 23 个 text 种子验证配置 10/1 分别产生 3
 
 每轮由管理员创建一个新的 `checkId`，绑定已安装的 `simulated-registration-v1`、注册检查事件和 `batch-check-target`。保存后，operator 用待激活的检查项创建任务应被拒绝，原有 App A/B 检查仍可执行。旧指纹保存或激活返回 409；宿主依赖缺失时激活失败，原有效 Catalog 继续服务。提交有效指纹并成功激活后，验收在同一进程读取新 Catalog，用新检查执行一个定向任务，核对实际 Worker 和结果。
 
-用相同 Server 制品、配置文件及 Redis scope 重启，须在 90 秒内观察到原 Host 与全部七个 Worker 身份重新连通。新检查固定 country，operator 的任务选择 device。三个 App A Worker 分别匹配两维、仅匹配国家、仅匹配设备。通过 Lab 改变唯一合格 Worker 的 device 并从 Runtime 读回后，两个旧检查对照任务须分别在其余两台上完成。与此同时，新检查的三个 Item 保持待执行，原 messageId 不变，原始结果为空。
+配置变更前，Demo 先完成一条普通文本消息。用相同 Server 制品、配置文件及 Redis scope 重启，须在 90 秒内观察到原 Host 与全部七个 Worker 身份重新连通。用原创建请求重放时，Messages 必须返回原 Task 和未变的发送结果。再次发送新消息必须得到不同的 Task 和 Item。验收摘要 `phases.messages` 只记录判定和身份。
+
+新检查固定 country，operator 的任务选择 device。三个 App A Worker 分别匹配两维、仅匹配国家、仅匹配设备。通过 Lab 改变唯一合格 Worker 的 device 并从 Runtime 读回后，两个旧检查对照任务须分别在其余两台上完成。与此同时，新检查的三个 Item 保持待执行，原 messageId 不变，原始结果为空。
 
 恢复唯一合格 Worker 的属性后，沿原 taskId 和三个 messageId 核对一项命中、一项成功但未命中、一项执行失败。有两个种子可区分新旧配置：在同一 salt 和同一 Worker 上使用旧参数，将分别得到命中和正常未命中。最终核对实际执行结果、该任务的扣费流水和三种完整 CSV。这个场景覆盖已安装 Handler 与 checkType 下的配置泛化；Boot 的 App C 场景覆盖宿主新增事件绑定。
 

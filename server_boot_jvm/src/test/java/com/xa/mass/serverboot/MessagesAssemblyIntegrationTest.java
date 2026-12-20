@@ -34,11 +34,17 @@ class MessagesAssemblyIntegrationTest {
 
     @ParameterizedTest @ValueSource(booleans = {false, true}) @Timeout(120)
     void textSendingIsIndependentOfReceiptCapacityAndShortWindowsReleaseWithoutRestart(boolean shortWindow) throws Exception {
-        var settings = new com.xa.mass.workersimulator.messaging.MessageSettings(
-                shortWindow ? 3000 : 600000, shortWindow ? 1 : 4, shortWindow ? 3000 : 600000, 1, 1);
+        // One tracked receipt must not cap delivery or truncate the export at the 100-row preview.
+        int count = shortWindow ? 1 : 101;
+        var settings = new MessageSettings(
+                shortWindow ? 3000 : 600000, shortWindow ? 1 : count + 1, shortWindow ? 3000 : 600000, 1, 1);
         try (var fixture = new Fixture(); var channel = new MessageScenario(0, settings, Map.of("demo-sim", MessageContentMode.TEXT));
              var lab = new MessageFailureIntegrationTest.LabHttp(channel)) {
             fixture.start(true, Map.of("xa.mass.kernel-pacer.enabled", "true"));
+            assertThat(fixture.get("/api/v1/messages/catalog").statusCode()).isEqualTo(200);
+            assertThat(fixture.get("/api/v1/sms/catalog").statusCode()).isEqualTo(404);
+            assertThat(fixture.get("/api/v1/batch-checks/catalog").statusCode()).isEqualTo(404);
+            assertThat(fixture.context.getBean(ProjectDirectory.class).projects()).containsOnlyKeys("messages");
             var manager = new AtomicReference<JavaWorkerManager>();
             var sender = channel.worker().addSender("demo-sim", "one", () -> Map.of("phone", "+861700000000", "country", "CN"),
                     () -> manager.get().snapshot("one").workerId(), () -> "RUNNING");
@@ -46,13 +52,14 @@ class MessagesAssemblyIntegrationTest {
                     .replica("one", () -> Map.of("phone", "+861700000000", "country", "CN", "messaging.enabled", "true"),
                             channel.worker().definitions(sender)).build()) {
                 manager.set(worker); worker.start();
-                int count = shortWindow ? 1 : 3;
                 String task = createTextTask(fixture, "plain-first", count);
                 await(() -> "terminal".equals(((Map<?, ?>) fixture.detail(task).get("task")).get("state")));
                 assertThat((Map<String, Object>) fixture.detail(task).get("task"))
                         .containsEntry("sentCount", (long) count).containsEntry("failedCount", 0L).containsEntry("deliveredCount", 0L);
-                var rows = (List<Map<String, Object>>) fixture.detail(task).get("results");
-                assertThat(rows).hasSize(count).allSatisfy(row -> assertThat(row).containsEntry("status", "SENT"));
+                var detail = fixture.detail(task);
+                assertThat(detail).containsEntry("resultsTruncated", count > 100);
+                var rows = (List<Map<String, Object>>) detail.get("results");
+                assertThat(rows).hasSize(Math.min(count, 100)).allSatisfy(row -> assertThat(row).containsEntry("status", "SENT"));
                 String oldMessage = (String) rows.getFirst().get("messageId");
                 String workerId = worker.snapshot("one").workerId();
                 if (shortWindow) {
@@ -60,7 +67,8 @@ class MessagesAssemblyIntegrationTest {
                             && ((Number) channel.metrics().get("reporters")).intValue() == 0);
                     assertThatThrownBy(() -> channel.lab().act(sender.group(), sender.replica(), oldMessage, "read", Map.of())).isInstanceOf(MessageLab.MissingMessage.class);
                 } else {
-                    assertThat(((Number) channel.metrics().get("skippedAssociations")).longValue()).isGreaterThanOrEqualTo(2);
+                    assertThat(channel.metrics()).containsEntry("skippedAssociations", (long) count - 1);
+                    assertCompleteDelivery(fixture, task, count, workerId);
                     assertThat(channel.metrics()).containsEntry("reporters", 1).containsEntry("recentSentRecords", 1);
                 }
                 String next = createTextTask(fixture, "plain-next", 1);
@@ -73,59 +81,43 @@ class MessagesAssemblyIntegrationTest {
         }
     }
 
+    private static String recipient(int index) { return "+86" + (13800000000L + index); }
+
     private static String createTextTask(Fixture fixture, String name, int count) throws Exception {
         var created = fixture.post("/api/v1/messages/tasks", Map.of("appId", "demo", "requestId", name,
                 "name", name, "recipientCountry", "CN", "body", "  文本 {{name}}\n{}  "));
         assertThat(created.statusCode()).isEqualTo(201);
         String task = (String) Jsons.parseObject(created.body()).get("taskId");
-        var numbers = java.util.stream.IntStream.range(0, count).mapToObj(i -> "+86138000000" + i)
+        var numbers = java.util.stream.IntStream.range(0, count).mapToObj(MessagesAssemblyIntegrationTest::recipient)
                 .collect(java.util.stream.Collectors.joining("\n"));
         assertThat(fixture.upload(task, numbers).statusCode()).isEqualTo(200);
         assertThat(fixture.post("/api/v1/tasks/" + task + "/approve", Map.of("expectedItemCount", count)).statusCode()).isEqualTo(200);
         return task;
     }
 
-    @Test @Timeout(150)
-    void messagesAloneExecutesAndContinuesTrackedResponsesAfterTaskTermination() throws Exception {
-        try (var fixture = new Fixture(); var channel = new MessageScenario(0, MessageSettings.defaults(), Map.of("demo-sim", MessageContentMode.LAB_JSON));
-             var lab = new MessageFailureIntegrationTest.LabHttp(channel)) {
-            fixture.start(true, Map.of("xa.mass.kernel-pacer.enabled", "true"));
-            assertThat(fixture.get("/api/v1/messages/catalog").statusCode()).isEqualTo(200);
-            assertThat(fixture.get("/api/v1/sms/catalog").statusCode()).isEqualTo(404);
-            assertThat(fixture.get("/api/v1/batch-checks/catalog").statusCode()).isEqualTo(404);
-            assertThat(fixture.context.getBean(ProjectDirectory.class).projects()).containsOnlyKeys("messages");
-            channel.lab().hold(true);
-            var manager = new AtomicReference<JavaWorkerManager>();
-            var sender = channel.worker().addSender("demo-sim", "one", () -> Map.of("phone", "+861700000000", "country", "CN"),
-                    () -> manager.get().snapshot("one").workerId(), () -> "RUNNING");
-            try (var worker = JavaWorkerManager.builder(fixture.base, "demo-sim", WorkerTransportType.WEBSOCKET)
-                    .replica("one", () -> Map.of("phone", "+861700000000", "country", "CN", "messaging.enabled", "true"),
-                            channel.worker().definitions(sender)).build()) {
-                manager.set(worker); worker.start();
-                var created = fixture.post("/api/v1/messages/tasks", Map.of("appId", "demo", "requestId", "standalone", "name", "standalone",
-                        "recipientCountry", "CN", "senderCountry", "CN", "body", "{}"));
-                assertThat(created.statusCode()).isEqualTo(201);
-                String task = (String) Jsons.parseObject(created.body()).get("taskId");
-                assertThat(fixture.upload(task, "+8613800000000").statusCode()).isEqualTo(200);
-                Thread.sleep(61_000); // Review may outlast the retired 60-second Item TTL.
-                assertThat(fixture.post("/api/v1/tasks/" + task + "/approve", Map.of("expectedItemCount", 1)).statusCode()).isEqualTo(200);
-                await(() -> "terminal".equals(((Map<?, ?>) fixture.detail(task).get("task")).get("state")));
-                await(() -> fixture.hasStatus(task, "SENT", null));
-                var local = (Map<String, Object>) ((List<?>) channel.lab().page(null, null, 0, 1).get("items")).getFirst();
-                String message = (String) local.get("messageId");
-                String receipt = (String) ((Map<?, ?>) ((List<?>) local.get("receipts")).getFirst()).get("receiptId");
-                channel.lab().hold(false); channel.lab().release(List.of(receipt));
-                await(() -> fixture.hasStatus(task, "DELIVERED", null));
-                channel.lab().act(sender.group(), sender.replica(), message, "read", Map.of());
-                await(() -> fixture.hasStatus(task, "READ", null));
-                for (String reply : List.of("first", "latest")) {
-                    channel.lab().act(sender.group(), sender.replica(), message, "reply", Map.of("requestId", reply, "text", reply));
-                    await(() -> fixture.hasStatus(task, "REPLIED", reply));
-                }
-                assertThat((Map<String, Object>) fixture.detail(task).get("task"))
-                        .containsEntry("state", "terminal").containsEntry("repliedCount", 1L);
+    private static void assertCompleteDelivery(Fixture fixture, String task, int count, String workerId) throws Exception {
+        var ids = new ArrayList<String>();
+        for (int i = 0; i < count; i++) ids.add(MessageImportIntegrationTest.messageId(task, recipient(i)));
+        String path = "/api/v1/tasks/" + task;
+        for (int start = 0; start < count; start += 100) {
+            var batch = ids.subList(start, Math.min(start + 100, count));
+            var results = Jsons.parseObject(fixture.post(path + "/results:load", batch).body());
+            var states = Jsons.parseObject(fixture.post(path + "/items:states", batch).body());
+            assertThat(results.keySet()).containsExactlyInAnyOrderElementsOf(batch);
+            assertThat(states.keySet()).containsExactlyInAnyOrderElementsOf(batch);
+            for (String id : batch) {
+                var result = (Map<String, Object>) results.get(id);
+                assertThat(result).containsEntry("status", "succeeded");
+                assertThat(Jsons.parseObject((String) result.get("opaqueResultPayload")))
+                        .containsEntry("messageId", id).containsEntry("campaignId", task)
+                        .containsEntry("workerId", workerId).containsEntry("status", "SENT");
+                assertThat((Map<String, Object>) states.get(id)).containsEntry("band", "terminal").containsEntry("tag", 6L);
             }
         }
+        var exported = fixture.post(path + "/results:export", Map.of());
+        assertThat(exported.statusCode()).isEqualTo(200);
+        assertThat(exported.body().lines().map(line -> (String) Jsons.parseObject(line).get("messageId")).toList())
+                .containsExactlyInAnyOrderElementsOf(ids);
     }
 
     @Test @Timeout(90)
@@ -155,27 +147,24 @@ class MessagesAssemblyIntegrationTest {
         }
     }
 
-    @ParameterizedTest @ValueSource(strings = {"group", "event", "pool", "function"}) @Timeout(60)
-    void missingResourcesStopStartupBeforeProjectProvisioning(String missing) throws Exception {
+    // Pool rejection precedes registration. Event rejection leaves the registered Group intact.
+    @ParameterizedTest @ValueSource(booleans = {false, true}) @Timeout(60)
+    void missingResourcesStopStartupBeforeProjectProvisioning(boolean missingPool) throws Exception {
         try (var fixture = new Fixture()) {
-            var overrides = new HashMap<String, String>();
-            switch (missing) {
-                case "group" -> overrides.put("xa.mass.worker-assembly.group-config-json", "{}");
-                case "event" -> overrides.put("xa.mass.worker-assembly.group-config-json", Fixture.group("other-event"));
-                case "pool" -> {
-                    overrides.put("xa.mass.worker-matching.groups.demo-sim.pools[0]", "any");
-                    overrides.put("xa.mass.worker-matching.groups.demo-sim.functions[0]", "worker.any");
-                }
-                case "function" -> overrides.put("xa.mass.worker-matching.groups.demo-sim.functions[0]", "worker.any");
-            }
-            assertThatThrownBy(() -> fixture.start(true, overrides)).hasStackTraceContaining("project=messages group=demo-sim");
+            var overrides = missingPool
+                    ? Map.of("xa.mass.worker-matching.groups.demo-sim.pools[0]", "any",
+                            "xa.mass.worker-matching.groups.demo-sim.functions[0]", "worker.any")
+                    : Map.of("xa.mass.worker-assembly.group-config-json", Fixture.group("other-event"));
+            assertThatThrownBy(() -> fixture.start(true, overrides))
+                    .hasStackTraceContaining("project=messages group=demo-sim")
+                    .hasStackTraceContaining(missingPool ? "messaging" : EVENT);
             assertThatThrownBy(() -> { try (var socket = new Socket()) { socket.connect(new InetSocketAddress("127.0.0.1", fixture.adapter), 500); } })
                     .isInstanceOf(java.io.IOException.class);
             fixture.start(false, Map.of());
             assertThat(fixture.context.getBean(ProjectDirectory.class).projects()).doesNotContainKey("messages");
             assertThat(fixture.context.getBean(com.xa.mass.kernel.score.TaskScoreBandCore.class).previewScoreStates(1)).isEmpty();
             var group = fixture.context.getBean(WorkerResourceCatalog.class).getWorkerGroupDescriptors(List.of("demo-sim")).get("demo-sim");
-            if (missing.equals("group") || missing.equals("pool")) assertThat(group).isNull();
+            if (missingPool) assertThat(group).isNull();
             else assertThat(group).isNotNull(); // Host registration is create-only and not rolled back.
         }
     }

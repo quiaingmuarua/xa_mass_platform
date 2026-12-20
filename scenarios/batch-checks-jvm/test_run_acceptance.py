@@ -203,18 +203,28 @@ class ConfiguredCheckLauncherTest(unittest.TestCase):
 
             model = SimpleNamespace(Preview=Preview, local_runtime=SimpleNamespace(digest=digest), http=Mock(return_value={"status": "UP"}))
             with patch.object(proof, "SCENARIO", root), patch.object(proof, "load_preview", return_value=model), \
+                    patch.object(proof, "load_module") as messages, \
                     patch.object(proof, "restart_server", return_value=7), \
                     patch.object(proof, "phase", side_effect=configured) as phase:
+                messages.return_value.verify_text_restart.return_value = {"passed": True}
                 options = ["--root", str(zip_root), "--output", str(output)]
                 with redirect_stdout(io.StringIO()):
                     proof.main(options)
                 success = json.loads((output / "summary.json").read_text(encoding="utf8"))
                 self.assertTrue(success["passed"])
                 self.assertEqual(digest(zip_root / "run_preview.py"), success["launcherSha256"])
-                self.assertEqual(["configure", "execute", "vectors"], list(success["phases"]))
+                self.assertEqual(["configure", "messages", "execute", "vectors"], list(success["phases"]))
                 self.assertEqual(7, success["retainedWorkerIdentities"])
-                self.assertEqual(zip_root, attempts[0].arguments["root"])
+                self.assertTrue(zip_root.samefile(attempts[0].arguments["root"]))
                 self.assertEqual((3, 24), (attempts[0].arguments["app_count"], attempts[0].arguments["seed"]))
+                messages.return_value.verify_text_restart.return_value = None
+                with self.assertRaisesRegex(RuntimeError, "Missing Messages restart verdict"):
+                    proof.main(options)
+                failure = json.loads((output / "summary.json").read_text(encoding="utf8"))
+                self.assertEqual((False, "messages-restart"), (failure["passed"], failure["stage"]))
+                self.assertTrue(failure["phases"]["vectors"]["passed"])
+                messages.return_value.verify_text_restart.return_value = {"passed": True}
+
                 def failed_config(preview, run, name, attempt, state, timeout):
                     if name == "configure":
                         raise TimeoutError("configure expired")

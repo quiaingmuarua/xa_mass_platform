@@ -49,8 +49,9 @@ class ConsumerBusinessIntegrationTest {
     void consumerStartsWithoutWorkersAndBothFiniteBusinessesExecuteAndSurviveRestart() throws Exception {
         writeConfiguration();
         String checks, messages, configuration, csv, messageJsonl;
-        var checkRequest = Map.of("requestId", "consumer-checks", "checkId", "example-md5-prefix");
-        var messageRequest = Map.of("requestId", "consumer-messages", "appId", "example-messages", "name", "External messages",
+        String requestId = "shared-creation-request";
+        var checkRequest = Map.of("requestId", requestId, "checkId", "example-md5-prefix");
+        var messageRequest = Map.of("requestId", requestId, "appId", "example-messages", "name", "External messages",
                 "recipientCountry", "CN", "senderCountry", "CN", "body", "  local message 中文\n{}  ");
         String chargeRequestId = UUID.randomUUID().toString();
         var approval = Map.of("expectedItemCount", 3, "credits", Map.of("requestId", chargeRequestId, "expectedSeedCount", 3, "expectedAmount", 3));
@@ -68,6 +69,13 @@ class ConsumerBusinessIntegrationTest {
 
             checks = (String) call("POST", "/api/v1/batch-checks/tasks", checkRequest).get("taskId");
             messages = (String) call("POST", "/api/v1/messages/tasks", messageRequest).get("taskId");
+            assertThat(messages).isNotEqualTo(checks);
+            assertThat(call("POST", "/api/v1/messages/tasks", messageRequest)).containsEntry("taskId", messages);
+            assertThat(call("POST", "/api/v1/batch-checks/tasks", checkRequest)).containsEntry("taskId", checks);
+            var changed = new HashMap<>(messageRequest);
+            changed.put("body", "different content");
+            assertThat(send("POST", "/api/v1/messages/tasks", Jsons.toJson(changed), "application/json").statusCode()).isEqualTo(409);
+            assertThat(server.getBean(TaskScoreBandCore.class).previewScoreStates(3)).hasSize(2);
             var imported = text("/api/v1/batch-checks/tasks/" + checks + "/seeds:import", "a\nabc\n中文");
             assertThat(Jsons.parseObject(imported.body())).containsEntry("itemCount", 3L).containsEntry("addedCount", 3L);
             assertThat(Jsons.parseObject(text("/api/v1/batch-checks/tasks/" + checks + "/seeds:import", "a\nabc\n中文").body()))

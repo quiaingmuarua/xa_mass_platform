@@ -24,13 +24,15 @@ from distribution.docs_http_proof import verify as verify_docs_delivery
 sys.path.insert(0, str(REPO / "integrations"))
 from worker_proof_support.scenario_inventory import materialize_inventory, product_worker_world
 PREVIEW = REPO / "distribution" / "server"
-spec = importlib.util.spec_from_file_location("product_preview", PREVIEW / "run_preview.py")
-preview = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(preview)
 # This workload explicitly owns one development caller across create/import/observe.
 # Explicit administrator from the default Server user seed (1000).
 TASK_CALLER_HEADERS = {"Authorization": "Bearer xak_dev_1000"}
-http, all_pages = partial(preview.http, headers=TASK_CALLER_HEADERS), preview.all_pages
+http = all_pages = None
+
+
+def use_preview(preview):
+    global http, all_pages
+    http, all_pages = partial(preview.http, headers=TASK_CALLER_HEADERS), preview.all_pages
 
 
 def require(condition, message):
@@ -139,6 +141,33 @@ def sent(run, value):
     return value, rows
 
 
+def send_text(run, request):
+    """Exercise the default text Host on either side of Batch Checks configuration activation."""
+    task, body = campaign(run, request, count=1, country=None, content=f"交付 {request}")
+    _, rows = sent(run, task)
+    row = rows[0]
+    recipient = task["recipientIds"][0]
+    require(row["id"] == message_identity(task["taskId"], recipient)
+            and row["status"] == "SENT" and row["body"] == body["body"] and row["recipientId"] == recipient,
+            "Default text delivery differs from the submitted message")
+    require(any(w["workerId"] == row["workerId"] and w["workerGroupId"] == "demo-sim"
+                for w in http(run.host, "/lab/v1/workers")["workers"]), "Message escaped the Demo Group")
+    wait(run, lambda: task_state(run, task["taskId"]) == "terminal", 30, "text Task completion")
+    return task, body, row
+
+
+def verify_text_restart(run, original):
+    task, body, row = original
+    replay = http(run.url, "/api/v1/messages/tasks", body)
+    require(replay["taskId"] == task["taskId"], "Server restart changed Messages creation identity")
+    require(campaign_messages(run, task) == [row] and task_state(run, task["taskId"]) == "terminal",
+            "Batch Checks configuration restart changed the original message")
+    fresh, _, result = send_text(run, "after-configuration")
+    require(fresh["taskId"] != task["taskId"] and result["id"] != row["id"], "New send reused the old message")
+    return {"passed": True, "originalTaskId": task["taskId"], "newTaskId": fresh["taskId"],
+            "originalMessageId": row["id"], "newMessageId": result["id"]}
+
+
 def message_counts(run, task_ids=None):
     if task_ids is None:
         page = http(run.url, "/api/v1/projects/messages/tasks?limit=100")
@@ -242,16 +271,6 @@ def functional(run):
     inventory = all_pages(run.host, "/lab/v1/messages/inventory")
     require(len(inventory) == 12, "Expected 12 shared Workers")
     worker_id = next(w["workerId"] for w in inventory if w["workerGroupId"] == "demo-sim" and w["country"] == "CN")
-    begin_stage(run, "application-create-identity")
-    request = {"appId": "demo", "requestId": "identity", "name": "identity", "recipientCountry": "CN", "body": "{}"}
-    created = http(run.url, "/api/v1/messages/tasks", request)
-    require(http(run.url, "/api/v1/messages/tasks", request)["taskId"] == created["taskId"], "Campaign request was duplicated")
-    try:
-        http(run.url, "/api/v1/messages/tasks", {**request, "name": "conflicting"})
-        raise AssertionError("Conflicting campaign was accepted")
-    except urllib.error.HTTPError as error:
-        require(error.code == 409, "Expected campaign conflict")
-    http(run.url, f'/api/v1/tasks/{created["taskId"]}/close', {})
     begin_stage(run, "shared-worker-control-send")
     http(run.host, "/lab/v1/messages/receipts:hold", {"enabled": True})
     created, _ = directed_control_task(run, worker_id)
@@ -375,7 +394,7 @@ def functional(run):
     require(json.loads(newest[rows[0]["id"]])["reply"] == "after-export" and export_results(run, value["taskId"]) == newest,
             "Repeated export did not retain the latest reply")
     return {"passed": True, "workers": 12, "sharedWorkerId": worker_id, "independentTaskOnSameWorker": True,
-            "messages": 4, "automaticHttpReceipts": 4, "checkpoints": checkpoints, "requestIdempotency": True, "duplicateExecution": True,
+            "messages": 4, "automaticHttpReceipts": 4, "checkpoints": checkpoints, "duplicateExecution": True,
             "repeatedLatestResultExport": True,
             "reorderedAndDuplicateReceipts": True, "completedAndClosedTasksRemainTerminal": True,
             "hostMetrics": http(run.host, "/lab/v1/messages/metrics")}
@@ -728,7 +747,6 @@ def execute_scenario(run, scenario, output):
 
 
 def main():
-    global preview, http, all_pages
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--scenario", choices=["functional", "pool-selection", "lifecycle", "messages-send-100k"], default="functional")
     parser.add_argument("--build", action="store_true")
@@ -737,13 +755,13 @@ def main():
     parser.add_argument("--port", type=int, default=18520)
     parser.add_argument("--redis-url", default="redis://127.0.0.1:6379/15")
     args = parser.parse_args()
-    if args.build:
-        preview.build()
     launcher = args.root.resolve() / "run_preview.py"
     loaded = importlib.util.spec_from_file_location("selected_product_preview", launcher)
     preview = importlib.util.module_from_spec(loaded)
     loaded.loader.exec_module(preview)
-    http, all_pages = partial(preview.http, headers=TASK_CALLER_HEADERS), preview.all_pages
+    if args.build:
+        preview.build()
+    use_preview(preview)
     output = (args.output or Path(__file__).parent / "build" / args.scenario).resolve()
     output.mkdir(parents=True, exist_ok=True)
     counts = (400, 0, 0) if args.scenario == "messages-send-100k" else (4, 4, 4)

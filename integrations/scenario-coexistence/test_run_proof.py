@@ -29,6 +29,18 @@ class ProofAssertionsTest(unittest.TestCase):
                 proof.read_sending_observation(run, "server", "/api/v1/tasks/task/approve", {})
             mutation.assert_not_called()
 
+    def test_configuration_restart_rejects_recreated_tasks_and_changed_messages(self):
+        run = SimpleNamespace(url="runtime")
+        row = {"id": "m1", "body": "original", "workerId": "worker"}
+        original = ({"taskId": "old"}, {"requestId": "send"}, row)
+        with patch.object(proof, "http", return_value={"taskId": "another"}), self.assertRaisesRegex(
+                AssertionError, "creation identity"):
+            proof.verify_text_restart(run, original)
+        with patch.object(proof, "http", return_value={"taskId": "old"}), \
+                patch.object(proof, "campaign_messages", return_value=[dict(row, workerId="wrong")]), \
+                self.assertRaisesRegex(AssertionError, "original message"):
+            proof.verify_text_restart(run, original)
+
     def test_message_identity_is_task_scoped_and_uses_unambiguous_utf8_fields(self):
         self.assertEqual(proof.message_identity("task", "+86123"), proof.message_identity("task", "+86123"))
         self.assertNotEqual(proof.message_identity("task", "+86123"), proof.message_identity("another", "+86123"))

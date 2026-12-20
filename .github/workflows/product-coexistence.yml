@@ -65,7 +65,7 @@ jobs:
       - name: Install product runner prerequisites
         if: steps.standalone.outcome != 'success'
         run: python -m pip install -r distribution/server/requirements-preview.txt
-      - name: Prepare shared product composition and Batch Checks harness
+      - name: Verify Boot composition and stage the Batch Checks harness
         id: prepare
         shell: bash
         env:
@@ -89,7 +89,7 @@ jobs:
       - name: Independent Messaging Pool selection from ZIP
         if: ${{ !cancelled() && steps.prepare.outcome == 'success' && steps.archive.outcome == 'success' }}
         run: python integrations/scenario-coexistence/run_proof.py --scenario pool-selection --port 18600 --root distribution/server/build/preview/ci-unpacked/xa-mass-scenario-preview-0.1.0-preview --output integrations/scenario-coexistence/build/ci-zip-pool-selection
-      - name: Batch Checks configuration and task recovery from ZIP
+      - name: Verify Batch Checks recovery and Messages continuity across Server restart
         if: ${{ !cancelled() && steps.prepare.outcome == 'success' && steps.archive.outcome == 'success' }}
         run: python scenarios/batch-checks-jvm/run_acceptance.py --port 18640 --root distribution/server/build/preview/ci-unpacked/xa-mass-scenario-preview-0.1.0-preview --output scenarios/batch-checks-jvm/build/ci-zip
       - name: Upload safe summaries only

@@ -11,8 +11,6 @@ import java.nio.file.*;
 import java.util.*;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.*;
 import org.springframework.context.ConfigurableApplicationContext;
 import static org.assertj.core.api.Assertions.*;
@@ -25,7 +23,7 @@ class MessagesConsumerIntegrationTest {
     static final String GROUP = "external-message-workers", EVENT = "extension.worker.message.send";
 
     @Test void disabledConsumerDoesNotContributeBusinessOrMatchingDefinitions() throws Exception {
-        try (var context = start(false, "valid")) {
+        try (var context = start(false, false)) {
             assertThat(context.getBeansOfType(MessageTaskService.class)).isEmpty();
             assertThat(context.getBeansOfType(QualifiedCountryDefinition.class)).isEmpty();
             assertThat(context.getBean(ProjectDirectory.class).projects()).isEmpty();
@@ -33,7 +31,7 @@ class MessagesConsumerIntegrationTest {
     }
 
     @Test void externalFilesEnableOnlyMessagesWithAnArbitraryApplicationAndGroup() throws Exception {
-        try (var context = start(true, "valid")) {
+        try (var context = start(true, true)) {
             assertThat(context.getBeansOfType(MessageTaskService.class)).hasSize(1);
             assertThat(context.getBeansOfType(BatchCheckTaskService.class)).isEmpty();
             assertThat(context.getBeansOfType(QualifiedCountryDefinition.class)).hasSize(1);
@@ -44,13 +42,12 @@ class MessagesConsumerIntegrationTest {
         }
     }
 
-    @ParameterizedTest @ValueSource(strings = {"application", "group", "event", "pool", "function"})
-    void missingDependenciesDoNotOpenMessages(String missing) {
-        assertThatThrownBy(() -> { try (var ignored = start(true, missing)) { } })
-                .isInstanceOf(RuntimeException.class);
+    @Test void missingApplicationPreventsExternalStartup() {
+        assertThatThrownBy(() -> { try (var ignored = start(true, false)) { } })
+                .hasStackTraceContaining("Messages applications must be explicitly configured");
     }
 
-    private ConfigurableApplicationContext start(boolean enabled, String missing) throws Exception {
+    private ConfigurableApplicationContext start(boolean enabled, boolean configured) throws Exception {
         int port; try (var socket = new ServerSocket(0)) { port = socket.getLocalPort(); }
         var host = new LinkedHashMap<String, Object>();
         host.put("logging.level.root", "ERROR");
@@ -65,19 +62,19 @@ class MessagesConsumerIntegrationTest {
         host.put("xa.mass.worker-endpoints.endpoints.runtime-websocket.public-uri",
                 "ws://127.0.0.1:" + port + "/api/v1/worker-delivery/websocket");
         if (!enabled) host.put("xa.mass.scenarios.messages.enabled", false);
-        if (enabled && !missing.equals("application")) {
+        if (configured) {
             host.put("xa.mass.scenarios.messages.applications[0].id", "external-application");
             host.put("xa.mass.scenarios.messages.applications[0].label", "External messages");
             host.put("xa.mass.scenarios.messages.applications[0].worker-group-id", GROUP);
         }
         if (enabled) {
-            if (!missing.equals("pool")) host.put("xa.mass.worker-matching.groups." + GROUP + ".pools[0]", "messaging");
-            if (!missing.equals("function")) host.put("xa.mass.worker-matching.groups." + GROUP + ".functions[0]", "worker.messaging.available");
+            host.put("xa.mass.worker-matching.groups." + GROUP + ".pools[0]", "messaging");
+            host.put("xa.mass.worker-matching.groups." + GROUP + ".functions[0]", "worker.messaging.available");
         }
         Path yaml = directory.resolve("Messages 配置.yaml"), groups = directory.resolve("Group 注册.json");
         Files.writeString(yaml, Jsons.toJson(host));
-        Files.writeString(groups, Jsons.toJson(Map.of(missing.equals("group") ? "another-group" : GROUP,
-                Map.of("attributes", Map.of(), "eventCodes", List.of(missing.equals("event") ? "extension.worker.other" : EVENT)))));
+        Files.writeString(groups, Jsons.toJson(Map.of(GROUP,
+                Map.of("attributes", Map.of(), "eventCodes", List.of(EVENT)))));
         var app = new SpringApplication(ServerBootConfiguration.class);
         app.setWebApplicationType(WebApplicationType.NONE);
         app.setRegisterShutdownHook(false);

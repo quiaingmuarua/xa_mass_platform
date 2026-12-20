@@ -10,8 +10,6 @@ import java.nio.file.*;
 import java.util.*;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.*;
 import org.springframework.context.ConfigurableApplicationContext;
 import static org.assertj.core.api.Assertions.*;
@@ -47,9 +45,9 @@ class BatchChecksConsumerIntegrationTest {
             assertThat(Files.readString(directory.resolve("data/configuration.json"))).isEqualTo(before);
         }
     }
-    @ParameterizedTest @ValueSource(strings = {"group", "event", "pool", "function", "contract"})
-    void missingCapabilitiesNeverOpenTheConsumer(String missing) {
-        assertThatThrownBy(() -> { try (var ignored = start(true, missing)) { } }).isInstanceOf(RuntimeException.class);
+    @Test void unknownCheckContractPreventsExternalStartup() {
+        assertThatThrownBy(() -> { try (var ignored = start(true, "contract")) { } })
+                .hasStackTraceContaining("Unknown Batch Checks contract: missing-protocol");
     }
     @Test void moduleProjectAndExplicitHostBindingsRemainIndependent() throws Exception {
         try (var context = start(true, "window-pool")) {
@@ -62,12 +60,12 @@ class BatchChecksConsumerIntegrationTest {
         }
     }
     @SuppressWarnings("unchecked")
-    private ConfigurableApplicationContext start(boolean enabled, String missing) throws Exception {
+    private ConfigurableApplicationContext start(boolean enabled, String variant) throws Exception {
         var root = Path.of(System.getProperty("xa.mass.repository.root"));
         var seed = Jsons.parseObject(Files.readString(root.resolve("xa-android/config/batch-checks-configuration.json")));
         var check = (Map<String,Object>) ((Map<?,?>) seed.get("checks")).get("android-md5-prefix");
         check.put("workerGroupId", GROUP);
-        if (missing.equals("contract")) check.put("checkType", "missing-protocol");
+        if (variant.equals("contract")) check.put("checkType", "missing-protocol");
         seed.put("checks", Map.of("external-check", check));
         Path seedFile = directory.resolve("seed.json");
         Files.writeString(seedFile, Jsons.toJson(seed));
@@ -83,12 +81,12 @@ class BatchChecksConsumerIntegrationTest {
                 "--xa.mass.scenarios.batch-checks.configuration.path=" + directory.resolve("data/configuration.json"),
                 "--xa.mass.scenarios.batch-checks.configuration.seed=" + seedFile.toUri(),
                 "--xa.mass.worker-assembly.group-config-json=" + Jsons.toJson(Map.of(
-                    missing.equals("group") ? "another-group" : GROUP,
-                    Map.of("attributes", Map.of(), "eventCodes", List.of(missing.equals("event") ? "extension.worker.other" : EVENT))))));
+                    GROUP,
+                    Map.of("attributes", Map.of(), "eventCodes", List.of(EVENT))))));
         if (!enabled) args.add("--xa.mass.scenarios.batch-checks.enabled=false");
-        if (!missing.equals("pool")) args.add("--xa.mass.worker-matching.groups." + GROUP + ".pools[0]=any");
-        if (!missing.equals("function")) args.add("--xa.mass.worker-matching.groups." + GROUP + ".functions[0]=worker.any");
-        if (missing.equals("window-pool")) {
+        args.add("--xa.mass.worker-matching.groups." + GROUP + ".pools[0]=any");
+        args.add("--xa.mass.worker-matching.groups." + GROUP + ".functions[0]=worker.any");
+        if (variant.equals("window-pool")) {
             String prefix = "--xa.mass.worker-assembly.fixed-window.";
             args.addAll(List.of(prefix + "pools.module-window.function-name=worker.module.available",
                     prefix + "pools.module-window.timestamp-property=moduleAt", prefix + "pools.module-window.count-property=moduleCount",

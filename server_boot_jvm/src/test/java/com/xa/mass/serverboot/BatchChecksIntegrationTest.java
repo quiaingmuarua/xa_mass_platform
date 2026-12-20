@@ -631,6 +631,10 @@ class BatchChecksIntegrationTest {
             var replay = world.post("/api/v1/batch-checks/tasks", Jsons.toJson(Map.of("requestId","registered", "checkId","app-a-registration", "country","CN")), "application/json");
             assertThat(replay.statusCode()).isEqualTo(201);
             assertThat(Jsons.parseObject(replay.body()).get("taskId")).isEqualTo(registered);
+            var conflict = world.post("/api/v1/batch-checks/tasks", Jsons.toJson(Map.of(
+                    "requestId", "registered", "checkId", "app-b-registration", "country", "CN")), "application/json");
+            assertThat(conflict.statusCode()).isEqualTo(400);
+            assertThat(Jsons.parseObject(conflict.body())).containsEntry("code", 12009L);
             assertThat(rows(world.detail(registered))).containsExactlyInAnyOrderElementsOf(rows(positive));
             String unregistered = world.create("unregistered", "app-a-registration", 4);
             String mixed = world.create("mixed", "app-b-registration", 12);
