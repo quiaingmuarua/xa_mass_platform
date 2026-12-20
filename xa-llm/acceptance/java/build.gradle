@@ -1,0 +1,18 @@
+plugins { id 'application' }
+
+java { toolchain.languageVersion = JavaLanguageVersion.of(21) }
+application { mainClass = 'com.xa.mass.llm.check.Main' }
+
+dependencies {
+    implementation 'com.anthropic:anthropic-java:3.25.0'
+    implementation 'com.google.code.gson:gson:2.14.0'
+    testImplementation platform('org.junit:junit-bom:6.0.3')
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+tasks.named('test') {
+    useJUnitPlatform()
+    dependsOn tasks.named('installDist')
+    systemProperty 'check.install', tasks.named('installDist').get().destinationDir.absolutePath
+}

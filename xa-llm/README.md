@@ -230,6 +230,12 @@ decides whether a cacheable prefix can be reused. Use returned cache-read and
 cache-creation usage as evidence. A stable session ID neither enables nor proves a hit.
 For Claude Code with a coding-only model use the [separate launch example](#personal-development-session).
 
+The [Java 21 consumer](acceptance/README.md#native-messages) runs from an
+unpacked `xa-llm-check` ZIP with a Base URL, consumer key file and authorized
+general-purpose model. Use `check` for a complete streamed answer and `tools`
+to test one tool round trip separately. Neither needs an administrator, a
+Worker credential, Python, or a source checkout.
+
 ### Desktop gateway and discovery
 
 In personal mode, select **接入指南 → Claude Desktop**. Pick your personal

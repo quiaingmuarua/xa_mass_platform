@@ -65,7 +65,8 @@ def isolated_redis(directory: Path, image=None, *, budget=None):
 
 class RedisWitness:
     """Keep only counters. Commands, application messages and keys never leave the observer."""
-    def __init__(self, client, markers, summary):
+    def __init__(self, client, markers, summary, *, collect_only=False):
+        self.collect_only = collect_only
         self.client = client
         self.markers = dict(markers)
         self.summary = summary
@@ -126,16 +127,22 @@ class RedisWitness:
             self.monitor.__exit__(None, None, None)
             self.thread.join(5)
 
+    def _seal(self):
+        self._close()
+        self.monitor = None
+        self.summary.update(positiveControl=self.positive.is_set(),
+                            complete=self.stopped.is_set() and not self.thread.is_alive() and not self.error,
+                            observedCommands=self.commands.total(), hashWrites=self.commands["HSET"],
+                            hitCounts={category: self.hits[category] for category in self.markers})
+
     def finish(self, *, require_writes=True):
         """Seal setup evidence before taking timing samples without MONITOR."""
         if self.monitor is None:
             return
-        self._close()
-        self.monitor = None
-        self.summary.update(positiveControl=self.positive.is_set(), complete=self.stopped.is_set(),
-                            observedCommands=self.commands.total(), hashWrites=self.commands["HSET"],
-                            hitCounts={category: self.hits[category] for category in self.markers})
-        if not self.stopped.is_set() or self.thread.is_alive() or self.error or self.hits:
+        self._seal()
+        if self.collect_only:
+            return  # The Java gateway-only consumer validates the sealed counters after cleanup.
+        if not self.summary["complete"] or self.hits:
             raise AssertionError("Redis privacy witness failed; inspect only the safe hit counters")
         if require_writes and not self.commands["HSET"]:
             raise AssertionError("Redis observer saw no Runtime hash writes")

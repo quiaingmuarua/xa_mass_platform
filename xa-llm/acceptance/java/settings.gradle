@@ -1,0 +1,10 @@
+rootProject.name = 'xa-llm-check'
+
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        def mirror = providers.environmentVariable('MAVEN_CENTRAL_MIRROR_URL').orNull
+        if (mirror) maven { url = uri(mirror) }
+        mavenCentral()
+    }
+}
