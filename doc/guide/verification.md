@@ -117,7 +117,14 @@ GCP 消费已发布制品并验证真实部署。
 | 成本随什么增长 | 固定 Host 数看副本扩展，再固定副本数看进程开销。分开空闲与负载、单进程与整组、一次性与逐请求成本。沿热路径核对扫描、复制、锁、I/O 放大及重复机制。 |
 | 成功之外还剩多少余量 | 对照计划、提交、执行、有效完成和排空。成功者 p99 会漏掉失败者。[Loaded Recovery](../../integrations/worker-loaded-recovery/README.md#acceptance) 要分别核对连接和执行进展，空闲 HOT 样本无法替代。 |
 | 比较是否成立 | 核对提交、触发方式、作业、原始制品与 attempt。比较固定历史基线和近期同条件运行，检查校准、样本覆盖、资源、路径、窗口、分母及失败记录。 |
-| 哪项证明能替代另一项 | 指出原验证能抓住的错误实现。替代项必须保留相应真实边界、故障条件和独立判据。真实模型能证明发生了推理，受控断流能证明取消时序。 |
+| 哪些旧证明可以淘汰 | 按[Proof Quality](../../TESTING.md#proof-quality)逐项核对旧验收能发现的错误。新任务或已有的 Owner 测试能在必要边界和故障条件下独立检出同一错误时，就移除重复验收。 |
+
+提高 proof 密度的一个例子是 #317 的[跨 Host 修复任务](../../xa-llm/acceptance/README.md#consumer-repair)。
+即使两台 Host 各自都能返回完整的流，第二台接手时仍可能收到损坏的工具历史。
+现在首选 Host 忙时，另一台 Host 对应的受控上游会核对上一轮实际读到的文件内容和工具调用标识。
+客户端应用修改后，独立的公开测试和隐藏测试再判断修复是否有效。
+同一链路上只检查流能正常结束的重复用例可以淘汰。截断编辑流仍有独立价值，
+它能检验客户端在参数已收全、终态尚未到达时是否误改了文件。
 
 历史反例分别揭示了不同盲区。[原响应核验](https://github.com/quiaingmuarua/xa_mass_platform/blob/b1c4ed215a8379b846c551cda53c6d9a40408f2c/integrations/worker-call-performance/baselines/2026-09-09-rpc-mainline-attribution.md)
 发现 HTTP 速率接近目标仍有大量结果未闭合。[同机对照](https://github.com/quiaingmuarua/xa_mass_platform/blob/b1c4ed215a8379b846c551cda53c6d9a40408f2c/integrations/worker-call-performance/baselines/2026-09-08-baseline.md)
