@@ -17,20 +17,13 @@ import httpx2 as httpx
 
 import coding_host
 import coding_project
+from archives import Platform
 from coding_host import check
 from evaluation_report import DEPLOYMENT, FLASH, QWEN, WORKER_BASELINE, Ledger, digest, initial, publish, utc_hour
 from evaluation_stream import StreamObserver, millis, offline_transport, scripted, validate_identity
 from evaluation_tasks import Case, CODE, schedule, valid_call
 
 BUILTIN_BASELINE = Path(__file__).with_name("hourly-builtin-workers.json")
-
-
-class Platform:
-    VERSION = "4.23.0"
-    COMMIT = "e0f09222af8ee998baaaf34373a915bb8558ce5a"
-    RUNTIME_JAR = "160dc16df5f0b551cd0b0fb2f20c2c477d48e2b0ccbc4ed4b6459ac28fc21a7e"
-    ZIP_SHA = {"server-runtime": "03bf78b5900f06ef1a95ee095916fbdd7da3e033387058c364d13ddf55a720b5",
-               "worker-sdk": "904ae330b87c30f65ff7e2642664ec30397b9bcb5ac16d809ed878e708d5e52c"}
 
 
 @contextmanager

@@ -1,0 +1,1157 @@
+{
+  "commit": "00698a99e1478ce7c513225e9c7e608b3395cf30",
+  "source": "DeliveryGate.evidence",
+  "vectors": [
+    {
+      "rows": [
+        {
+          "case": "main",
+          "rep": 1,
+          "seconds": 600,
+          "planned": 18000,
+          "plannedCalls": 54000,
+          "sent": 54000,
+          "blocked": 0,
+          "unsent": 0,
+          "successful": 18000,
+          "completedAfter": 0,
+          "carryIn": 0,
+          "completeInside": 18000,
+          "warmCarry90": 0,
+          "missingFirst": 0,
+          "noBindingObserved": 0,
+          "failedSeconds": 0,
+          "completedEquivalent": 360.0,
+          "inside90": 90900,
+          "taskOutcomes": {
+            "complete": 18000,
+            "runtime_429": 0
+          },
+          "outcomes": {
+            "complete": 54000,
+            "runtime_429": 0
+          },
+          "integrity": {
+            "errors": {},
+            "guards": {
+              "before": {
+                "complete": 5400
+              },
+              "after": {
+                "complete": 5400
+              }
+            },
+            "offered": 64800
+          },
+          "issues": [],
+          "paths": {
+            "local": 9000,
+            "remote": 45000
+          },
+          "effective": 360.0,
+          "busy": 360.0,
+          "busySeconds": 216000,
+          "usefulSeconds": 216000,
+          "additionalFirstP99": 0.2,
+          "timing": {
+            "additionalFirstMs": {
+              "p99": 200
+            }
+          },
+          "resources": {
+            "roles": {
+              "runtime": {
+                "cpuCores": 1
+              }
+            },
+            "platformCores": 1,
+            "simultaneousPeakMiB": 42,
+            "perTask": null,
+            "perEffectiveSecond": null
+          },
+          "affinity": {
+            "reuseRatio": null
+          },
+          "inFlightStart": 0,
+          "inFlightEnd": 0,
+          "workerCount": 400,
+          "failures": []
+        },
+        {
+          "case": "up",
+          "rep": 1,
+          "seconds": 600,
+          "planned": 19200,
+          "plannedCalls": 57600,
+          "sent": 57600,
+          "blocked": 0,
+          "unsent": 0,
+          "successful": 19200,
+          "completedAfter": 0,
+          "carryIn": 0,
+          "completeInside": 19200,
+          "warmCarry90": 0,
+          "missingFirst": 0,
+          "noBindingObserved": 0,
+          "failedSeconds": 0,
+          "completedEquivalent": 384.0,
+          "inside90": 90900,
+          "taskOutcomes": {
+            "complete": 19200,
+            "runtime_429": 0
+          },
+          "outcomes": {
+            "complete": 57600,
+            "runtime_429": 0
+          },
+          "integrity": {
+            "errors": {},
+            "guards": {
+              "before": {
+                "complete": 5760
+              },
+              "after": {
+                "complete": 5760
+              }
+            },
+            "offered": 69120
+          },
+          "issues": [],
+          "paths": {
+            "local": 9600,
+            "remote": 48000
+          },
+          "effective": 384.0,
+          "busy": 384.0,
+          "busySeconds": 230400,
+          "usefulSeconds": 230400,
+          "additionalFirstP99": 0.2,
+          "timing": {
+            "additionalFirstMs": {
+              "p99": 200
+            }
+          },
+          "resources": {
+            "roles": {
+              "runtime": {
+                "cpuCores": 1
+              }
+            },
+            "platformCores": 1,
+            "simultaneousPeakMiB": 42,
+            "perTask": null,
+            "perEffectiveSecond": null
+          },
+          "affinity": {
+            "reuseRatio": null
+          },
+          "inFlightStart": 0,
+          "inFlightEnd": 0,
+          "workerCount": 400,
+          "failures": []
+        },
+        {
+          "case": "overload",
+          "rep": 1,
+          "seconds": 60,
+          "planned": 2400,
+          "plannedCalls": 7200,
+          "sent": 7200,
+          "blocked": 0,
+          "unsent": 0,
+          "successful": 2400,
+          "completedAfter": 0,
+          "carryIn": 0,
+          "completeInside": 2400,
+          "warmCarry90": 0,
+          "missingFirst": 0,
+          "noBindingObserved": 0,
+          "failedSeconds": 0,
+          "completedEquivalent": 480.0,
+          "inside90": 90900,
+          "taskOutcomes": {
+            "complete": 2400,
+            "runtime_429": 0
+          },
+          "outcomes": {
+            "complete": 7200,
+            "runtime_429": 0
+          },
+          "integrity": {
+            "errors": {}
+          },
+          "issues": [],
+          "paths": {
+            "local": 1200,
+            "remote": 6000
+          },
+          "effective": 480.0,
+          "busy": 480.0,
+          "busySeconds": 28800,
+          "usefulSeconds": 28800,
+          "additionalFirstP99": 0.2,
+          "timing": {
+            "additionalFirstMs": {
+              "p99": 200
+            }
+          },
+          "resources": {
+            "roles": {
+              "runtime": {
+                "cpuCores": 1
+              }
+            },
+            "platformCores": 1,
+            "simultaneousPeakMiB": 42,
+            "perTask": null,
+            "perEffectiveSecond": null
+          },
+          "affinity": {
+            "reuseRatio": null
+          },
+          "inFlightStart": 0,
+          "inFlightEnd": 0,
+          "workerCount": 400,
+          "failures": []
+        },
+        {
+          "case": "recovery",
+          "rep": 1,
+          "seconds": 120,
+          "planned": 1200,
+          "plannedCalls": 3600,
+          "sent": 3600,
+          "blocked": 0,
+          "unsent": 0,
+          "successful": 1200,
+          "completedAfter": 0,
+          "carryIn": 0,
+          "completeInside": 1200,
+          "warmCarry90": 0,
+          "missingFirst": 0,
+          "noBindingObserved": 0,
+          "failedSeconds": 0,
+          "completedEquivalent": 120.0,
+          "inside90": 90900,
+          "taskOutcomes": {
+            "complete": 1200,
+            "runtime_429": 0
+          },
+          "outcomes": {
+            "complete": 3600,
+            "runtime_429": 0
+          },
+          "integrity": {
+            "errors": {}
+          },
+          "issues": [],
+          "paths": {
+            "local": 600,
+            "remote": 3000
+          },
+          "effective": 120.0,
+          "busy": 120.0,
+          "busySeconds": 14400,
+          "usefulSeconds": 14400,
+          "additionalFirstP99": 0.2,
+          "timing": {
+            "additionalFirstMs": {
+              "p99": 200
+            }
+          },
+          "resources": {
+            "roles": {
+              "runtime": {
+                "cpuCores": 1
+              }
+            },
+            "platformCores": 1,
+            "simultaneousPeakMiB": 42,
+            "perTask": null,
+            "perEffectiveSecond": null
+          },
+          "affinity": {
+            "reuseRatio": null
+          },
+          "inFlightStart": 0,
+          "inFlightEnd": 0,
+          "workerCount": 400,
+          "failures": []
+        },
+        {
+          "case": "short-1",
+          "rep": 1,
+          "seconds": 30,
+          "planned": 30300,
+          "plannedCalls": 30300,
+          "sent": 30300,
+          "blocked": 0,
+          "unsent": 0,
+          "successful": 30300,
+          "completedAfter": 0,
+          "carryIn": 0,
+          "completeInside": 30300,
+          "warmCarry90": 0,
+          "missingFirst": 0,
+          "noBindingObserved": 0,
+          "failedSeconds": 0,
+          "completedEquivalent": 8.08,
+          "inside90": 90900,
+          "taskOutcomes": {
+            "complete": 30300,
+            "runtime_429": 0
+          },
+          "outcomes": {
+            "complete": 30300,
+            "runtime_429": 0
+          },
+          "integrity": {
+            "errors": {},
+            "guards": {
+              "before": {
+                "complete": 15150
+              },
+              "after": {
+                "complete": 15150
+              }
+            },
+            "offered": 121200
+          },
+          "issues": [],
+          "paths": {
+            "local": 15150,
+            "remote": 15150
+          },
+          "effective": 8.08,
+          "busy": 8.08,
+          "busySeconds": 242.4,
+          "usefulSeconds": 242.4,
+          "additionalFirstP99": 0.2,
+          "timing": {
+            "additionalFirstMs": {
+              "p99": 200
+            }
+          },
+          "resources": {
+            "roles": {
+              "runtime": {
+                "cpuCores": 1
+              }
+            },
+            "platformCores": 1,
+            "simultaneousPeakMiB": 42,
+            "perTask": null,
+            "perEffectiveSecond": null
+          },
+          "affinity": {
+            "reuseRatio": null
+          },
+          "inFlightStart": 0,
+          "inFlightEnd": 0,
+          "workerCount": 400,
+          "failures": []
+        },
+        {
+          "case": "short-2",
+          "rep": 1,
+          "seconds": 30,
+          "planned": 30300,
+          "plannedCalls": 30300,
+          "sent": 30300,
+          "blocked": 0,
+          "unsent": 0,
+          "successful": 30300,
+          "completedAfter": 0,
+          "carryIn": 0,
+          "completeInside": 30300,
+          "warmCarry90": 0,
+          "missingFirst": 0,
+          "noBindingObserved": 0,
+          "failedSeconds": 0,
+          "completedEquivalent": 8.08,
+          "inside90": 90900,
+          "taskOutcomes": {
+            "complete": 30300,
+            "runtime_429": 0
+          },
+          "outcomes": {
+            "complete": 30300,
+            "runtime_429": 0
+          },
+          "integrity": {
+            "errors": {},
+            "guards": {
+              "before": {
+                "complete": 15150
+              },
+              "after": {
+                "complete": 15150
+              }
+            },
+            "offered": 121200
+          },
+          "issues": [],
+          "paths": {
+            "local": 15150,
+            "remote": 15150
+          },
+          "effective": 8.08,
+          "busy": 8.08,
+          "busySeconds": 242.4,
+          "usefulSeconds": 242.4,
+          "additionalFirstP99": 0.2,
+          "timing": {
+            "additionalFirstMs": {
+              "p99": 200
+            }
+          },
+          "resources": {
+            "roles": {
+              "runtime": {
+                "cpuCores": 1
+              }
+            },
+            "platformCores": 1,
+            "simultaneousPeakMiB": 42,
+            "perTask": null,
+            "perEffectiveSecond": null
+          },
+          "affinity": {
+            "reuseRatio": null
+          },
+          "inFlightStart": 0,
+          "inFlightEnd": 0,
+          "workerCount": 400,
+          "failures": []
+        },
+        {
+          "case": "short-3",
+          "rep": 1,
+          "seconds": 30,
+          "planned": 30300,
+          "plannedCalls": 30300,
+          "sent": 30300,
+          "blocked": 0,
+          "unsent": 0,
+          "successful": 30300,
+          "completedAfter": 0,
+          "carryIn": 0,
+          "completeInside": 30300,
+          "warmCarry90": 0,
+          "missingFirst": 0,
+          "noBindingObserved": 0,
+          "failedSeconds": 0,
+          "completedEquivalent": 8.08,
+          "inside90": 90900,
+          "taskOutcomes": {
+            "complete": 30300,
+            "runtime_429": 0
+          },
+          "outcomes": {
+            "complete": 30300,
+            "runtime_429": 0
+          },
+          "integrity": {
+            "errors": {},
+            "guards": {
+              "before": {
+                "complete": 15150
+              },
+              "after": {
+                "complete": 15150
+              }
+            },
+            "offered": 121200
+          },
+          "issues": [],
+          "paths": {
+            "local": 15150,
+            "remote": 15150
+          },
+          "effective": 8.08,
+          "busy": 8.08,
+          "busySeconds": 242.4,
+          "usefulSeconds": 242.4,
+          "additionalFirstP99": 0.2,
+          "timing": {
+            "additionalFirstMs": {
+              "p99": 200
+            }
+          },
+          "resources": {
+            "roles": {
+              "runtime": {
+                "cpuCores": 1
+              }
+            },
+            "platformCores": 1,
+            "simultaneousPeakMiB": 42,
+            "perTask": null,
+            "perEffectiveSecond": null
+          },
+          "affinity": {
+            "reuseRatio": null
+          },
+          "inFlightStart": 0,
+          "inFlightEnd": 0,
+          "workerCount": 400,
+          "failures": []
+        }
+      ],
+      "expected": {
+        "status": "passed",
+        "experiments": {
+          "tasks": "passed",
+          "short": "passed"
+        },
+        "branch": "up",
+        "issues": [],
+        "missed": [],
+        "measures": {
+          "main": {
+            "verifiedPerSecond": 30.0,
+            "successRate": 1.0,
+            "effective": 360.0,
+            "extraFirstP99Ms": 200,
+            "runtimeCores": 1,
+            "platformCores": 1,
+            "peakMiB": 42
+          },
+          "up": {
+            "verifiedPerSecond": 32.0,
+            "successRate": 1.0,
+            "effective": 384.0,
+            "extraFirstP99Ms": 200,
+            "runtimeCores": 1,
+            "platformCores": 1,
+            "peakMiB": 42
+          },
+          "overload": {
+            "verifiedPerSecond": 40.0,
+            "successRate": 1.0,
+            "effective": 480.0,
+            "extraFirstP99Ms": 200,
+            "runtimeCores": 1,
+            "platformCores": 1,
+            "peakMiB": 42
+          },
+          "recovery": {
+            "verifiedPerSecond": 10.0,
+            "successRate": 1.0,
+            "effective": 120.0,
+            "extraFirstP99Ms": 200,
+            "runtimeCores": 1,
+            "platformCores": 1,
+            "peakMiB": 42
+          },
+          "short-1": {
+            "verifiedPerSecond": 1010.0,
+            "successRate": 1.0,
+            "effective": 8.08,
+            "extraFirstP99Ms": 200,
+            "runtimeCores": 1,
+            "platformCores": 1,
+            "peakMiB": 42
+          },
+          "short-2": {
+            "verifiedPerSecond": 1010.0,
+            "successRate": 1.0,
+            "effective": 8.08,
+            "extraFirstP99Ms": 200,
+            "runtimeCores": 1,
+            "platformCores": 1,
+            "peakMiB": 42
+          },
+          "short-3": {
+            "verifiedPerSecond": 1010.0,
+            "successRate": 1.0,
+            "effective": 8.08,
+            "extraFirstP99Ms": 200,
+            "runtimeCores": 1,
+            "platformCores": 1,
+            "peakMiB": 42
+          }
+        }
+      }
+    },
+    {
+      "rows": [
+        {
+          "case": "main",
+          "rep": 1,
+          "seconds": 600,
+          "planned": 18000,
+          "plannedCalls": 54000,
+          "sent": 54000,
+          "blocked": 0,
+          "unsent": 0,
+          "successful": 18000,
+          "completedAfter": 0,
+          "carryIn": 0,
+          "completeInside": 18000,
+          "warmCarry90": 0,
+          "missingFirst": 0,
+          "noBindingObserved": 0,
+          "failedSeconds": 0,
+          "completedEquivalent": 339.99833333333333,
+          "inside90": 90599,
+          "taskOutcomes": {
+            "complete": 18000,
+            "runtime_429": 0
+          },
+          "outcomes": {
+            "complete": 54000,
+            "runtime_429": 0
+          },
+          "integrity": {
+            "errors": {},
+            "guards": {
+              "before": {
+                "complete": 5400
+              },
+              "after": {
+                "complete": 5400
+              }
+            },
+            "offered": 64800
+          },
+          "issues": [],
+          "paths": {
+            "local": 9000,
+            "remote": 45000
+          },
+          "effective": 339.99833333333333,
+          "busy": 339.99833333333333,
+          "busySeconds": 203999,
+          "usefulSeconds": 203999,
+          "additionalFirstP99": 0.2,
+          "timing": {
+            "additionalFirstMs": {
+              "p99": 200
+            }
+          },
+          "resources": {
+            "roles": {
+              "runtime": {
+                "cpuCores": 1
+              }
+            },
+            "platformCores": 1,
+            "simultaneousPeakMiB": 42,
+            "perTask": null,
+            "perEffectiveSecond": null
+          },
+          "affinity": {
+            "reuseRatio": null
+          },
+          "inFlightStart": 0,
+          "inFlightEnd": 0,
+          "workerCount": 400,
+          "failures": [
+            "capacity"
+          ]
+        },
+        {
+          "case": "down",
+          "rep": 1,
+          "seconds": 600,
+          "planned": 15000,
+          "plannedCalls": 45000,
+          "sent": 45000,
+          "blocked": 0,
+          "unsent": 0,
+          "successful": 15000,
+          "completedAfter": 0,
+          "carryIn": 0,
+          "completeInside": 15000,
+          "warmCarry90": 0,
+          "missingFirst": 0,
+          "noBindingObserved": 0,
+          "failedSeconds": 0,
+          "completedEquivalent": 300.0,
+          "inside90": 90599,
+          "taskOutcomes": {
+            "complete": 15000,
+            "runtime_429": 0
+          },
+          "outcomes": {
+            "complete": 45000,
+            "runtime_429": 0
+          },
+          "integrity": {
+            "errors": {},
+            "guards": {
+              "before": {
+                "complete": 4500
+              },
+              "after": {
+                "complete": 4500
+              }
+            },
+            "offered": 54000
+          },
+          "issues": [],
+          "paths": {
+            "local": 7500,
+            "remote": 37500
+          },
+          "effective": 300.0,
+          "busy": 300.0,
+          "busySeconds": 180000,
+          "usefulSeconds": 180000,
+          "additionalFirstP99": 0.2,
+          "timing": {
+            "additionalFirstMs": {
+              "p99": 200
+            }
+          },
+          "resources": {
+            "roles": {
+              "runtime": {
+                "cpuCores": 1
+              }
+            },
+            "platformCores": 1,
+            "simultaneousPeakMiB": 42,
+            "perTask": null,
+            "perEffectiveSecond": null
+          },
+          "affinity": {
+            "reuseRatio": null
+          },
+          "inFlightStart": 0,
+          "inFlightEnd": 0,
+          "workerCount": 400,
+          "failures": []
+        },
+        {
+          "case": "overload",
+          "rep": 1,
+          "seconds": 60,
+          "planned": 2400,
+          "plannedCalls": 7200,
+          "sent": 7200,
+          "blocked": 0,
+          "unsent": 0,
+          "successful": 2400,
+          "completedAfter": 0,
+          "carryIn": 0,
+          "completeInside": 2400,
+          "warmCarry90": 0,
+          "missingFirst": 0,
+          "noBindingObserved": 0,
+          "failedSeconds": 0,
+          "completedEquivalent": 480.0,
+          "inside90": 90599,
+          "taskOutcomes": {
+            "complete": 2400,
+            "runtime_429": 0
+          },
+          "outcomes": {
+            "complete": 7200,
+            "runtime_429": 0
+          },
+          "integrity": {
+            "errors": {}
+          },
+          "issues": [],
+          "paths": {
+            "local": 1200,
+            "remote": 6000
+          },
+          "effective": 480.0,
+          "busy": 480.0,
+          "busySeconds": 28800,
+          "usefulSeconds": 28800,
+          "additionalFirstP99": 0.2,
+          "timing": {
+            "additionalFirstMs": {
+              "p99": 200
+            }
+          },
+          "resources": {
+            "roles": {
+              "runtime": {
+                "cpuCores": 1
+              }
+            },
+            "platformCores": 1,
+            "simultaneousPeakMiB": 42,
+            "perTask": null,
+            "perEffectiveSecond": null
+          },
+          "affinity": {
+            "reuseRatio": null
+          },
+          "inFlightStart": 0,
+          "inFlightEnd": 0,
+          "workerCount": 400,
+          "failures": []
+        },
+        {
+          "case": "recovery",
+          "rep": 1,
+          "seconds": 120,
+          "planned": 1200,
+          "plannedCalls": 3600,
+          "sent": 3600,
+          "blocked": 0,
+          "unsent": 0,
+          "successful": 1200,
+          "completedAfter": 0,
+          "carryIn": 0,
+          "completeInside": 1200,
+          "warmCarry90": 0,
+          "missingFirst": 0,
+          "noBindingObserved": 0,
+          "failedSeconds": 0,
+          "completedEquivalent": 120.0,
+          "inside90": 90599,
+          "taskOutcomes": {
+            "complete": 1200,
+            "runtime_429": 0
+          },
+          "outcomes": {
+            "complete": 3600,
+            "runtime_429": 0
+          },
+          "integrity": {
+            "errors": {}
+          },
+          "issues": [],
+          "paths": {
+            "local": 600,
+            "remote": 3000
+          },
+          "effective": 120.0,
+          "busy": 120.0,
+          "busySeconds": 14400,
+          "usefulSeconds": 14400,
+          "additionalFirstP99": 0.2,
+          "timing": {
+            "additionalFirstMs": {
+              "p99": 200
+            }
+          },
+          "resources": {
+            "roles": {
+              "runtime": {
+                "cpuCores": 1
+              }
+            },
+            "platformCores": 1,
+            "simultaneousPeakMiB": 42,
+            "perTask": null,
+            "perEffectiveSecond": null
+          },
+          "affinity": {
+            "reuseRatio": null
+          },
+          "inFlightStart": 0,
+          "inFlightEnd": 0,
+          "workerCount": 400,
+          "failures": []
+        },
+        {
+          "case": "short-1",
+          "rep": 1,
+          "seconds": 30,
+          "planned": 30300,
+          "plannedCalls": 30300,
+          "sent": 30300,
+          "blocked": 0,
+          "unsent": 0,
+          "successful": 30300,
+          "completedAfter": 0,
+          "carryIn": 0,
+          "completeInside": 30300,
+          "warmCarry90": 0,
+          "missingFirst": 0,
+          "noBindingObserved": 0,
+          "failedSeconds": 0,
+          "completedEquivalent": 8.08,
+          "inside90": 90599,
+          "taskOutcomes": {
+            "complete": 30300,
+            "runtime_429": 0
+          },
+          "outcomes": {
+            "complete": 30300,
+            "runtime_429": 0
+          },
+          "integrity": {
+            "errors": {},
+            "guards": {
+              "before": {
+                "complete": 15150
+              },
+              "after": {
+                "complete": 15150
+              }
+            },
+            "offered": 121200
+          },
+          "issues": [],
+          "paths": {
+            "local": 15150,
+            "remote": 15150
+          },
+          "effective": 8.08,
+          "busy": 8.08,
+          "busySeconds": 242.4,
+          "usefulSeconds": 242.4,
+          "additionalFirstP99": 0.2,
+          "timing": {
+            "additionalFirstMs": {
+              "p99": 200
+            }
+          },
+          "resources": {
+            "roles": {
+              "runtime": {
+                "cpuCores": 1
+              }
+            },
+            "platformCores": 1,
+            "simultaneousPeakMiB": 42,
+            "perTask": null,
+            "perEffectiveSecond": null
+          },
+          "affinity": {
+            "reuseRatio": null
+          },
+          "inFlightStart": 0,
+          "inFlightEnd": 0,
+          "workerCount": 400,
+          "failures": []
+        },
+        {
+          "case": "short-2",
+          "rep": 1,
+          "seconds": 30,
+          "planned": 30300,
+          "plannedCalls": 30300,
+          "sent": 30300,
+          "blocked": 0,
+          "unsent": 0,
+          "successful": 29999,
+          "completedAfter": 0,
+          "carryIn": 0,
+          "completeInside": 29999,
+          "warmCarry90": 0,
+          "missingFirst": 0,
+          "noBindingObserved": 0,
+          "failedSeconds": 0,
+          "completedEquivalent": 8.08,
+          "inside90": 90599,
+          "taskOutcomes": {
+            "complete": 29999,
+            "runtime_429": 301
+          },
+          "outcomes": {
+            "complete": 29999,
+            "runtime_429": 301
+          },
+          "integrity": {
+            "errors": {},
+            "guards": {
+              "before": {
+                "complete": 15150
+              },
+              "after": {
+                "complete": 15150
+              }
+            },
+            "offered": 121200
+          },
+          "issues": [],
+          "paths": {
+            "local": 14999,
+            "remote": 15000
+          },
+          "effective": 8.08,
+          "busy": 8.08,
+          "busySeconds": 242.4,
+          "usefulSeconds": 242.4,
+          "additionalFirstP99": 0.2,
+          "timing": {
+            "additionalFirstMs": {
+              "p99": 200
+            }
+          },
+          "resources": {
+            "roles": {
+              "runtime": {
+                "cpuCores": 1
+              }
+            },
+            "platformCores": 1,
+            "simultaneousPeakMiB": 42,
+            "perTask": null,
+            "perEffectiveSecond": null
+          },
+          "affinity": {
+            "reuseRatio": null
+          },
+          "inFlightStart": 0,
+          "inFlightEnd": 0,
+          "workerCount": 400,
+          "failures": [
+            "shortQps"
+          ]
+        },
+        {
+          "case": "short-3",
+          "rep": 1,
+          "seconds": 30,
+          "planned": 30300,
+          "plannedCalls": 30300,
+          "sent": 30300,
+          "blocked": 0,
+          "unsent": 0,
+          "successful": 30300,
+          "completedAfter": 0,
+          "carryIn": 0,
+          "completeInside": 30300,
+          "warmCarry90": 0,
+          "missingFirst": 0,
+          "noBindingObserved": 0,
+          "failedSeconds": 0,
+          "completedEquivalent": 8.08,
+          "inside90": 90599,
+          "taskOutcomes": {
+            "complete": 30300,
+            "runtime_429": 0
+          },
+          "outcomes": {
+            "complete": 30300,
+            "runtime_429": 0
+          },
+          "integrity": {
+            "errors": {},
+            "guards": {
+              "before": {
+                "complete": 15150
+              },
+              "after": {
+                "complete": 15150
+              }
+            },
+            "offered": 121200
+          },
+          "issues": [],
+          "paths": {
+            "local": 15150,
+            "remote": 15150
+          },
+          "effective": 8.08,
+          "busy": 8.08,
+          "busySeconds": 242.4,
+          "usefulSeconds": 242.4,
+          "additionalFirstP99": 0.2,
+          "timing": {
+            "additionalFirstMs": {
+              "p99": 200
+            }
+          },
+          "resources": {
+            "roles": {
+              "runtime": {
+                "cpuCores": 1
+              }
+            },
+            "platformCores": 1,
+            "simultaneousPeakMiB": 42,
+            "perTask": null,
+            "perEffectiveSecond": null
+          },
+          "affinity": {
+            "reuseRatio": null
+          },
+          "inFlightStart": 0,
+          "inFlightEnd": 0,
+          "workerCount": 400,
+          "failures": []
+        }
+      ],
+      "expected": {
+        "status": "miss",
+        "experiments": {
+          "tasks": "miss",
+          "short": "miss"
+        },
+        "branch": "down",
+        "issues": [],
+        "missed": [
+          "main/capacity",
+          "short-2/shortQps"
+        ],
+        "measures": {
+          "main": {
+            "verifiedPerSecond": 30.0,
+            "successRate": 1.0,
+            "effective": 339.99833333333333,
+            "extraFirstP99Ms": 200,
+            "runtimeCores": 1,
+            "platformCores": 1,
+            "peakMiB": 42
+          },
+          "down": {
+            "verifiedPerSecond": 25.0,
+            "successRate": 1.0,
+            "effective": 300.0,
+            "extraFirstP99Ms": 200,
+            "runtimeCores": 1,
+            "platformCores": 1,
+            "peakMiB": 42
+          },
+          "overload": {
+            "verifiedPerSecond": 40.0,
+            "successRate": 1.0,
+            "effective": 480.0,
+            "extraFirstP99Ms": 200,
+            "runtimeCores": 1,
+            "platformCores": 1,
+            "peakMiB": 42
+          },
+          "recovery": {
+            "verifiedPerSecond": 10.0,
+            "successRate": 1.0,
+            "effective": 120.0,
+            "extraFirstP99Ms": 200,
+            "runtimeCores": 1,
+            "platformCores": 1,
+            "peakMiB": 42
+          },
+          "short-1": {
+            "verifiedPerSecond": 1010.0,
+            "successRate": 1.0,
+            "effective": 8.08,
+            "extraFirstP99Ms": 200,
+            "runtimeCores": 1,
+            "platformCores": 1,
+            "peakMiB": 42
+          },
+          "short-2": {
+            "verifiedPerSecond": 999.9666666666667,
+            "successRate": 0.99006600660066,
+            "effective": 8.08,
+            "extraFirstP99Ms": 200,
+            "runtimeCores": 1,
+            "platformCores": 1,
+            "peakMiB": 42
+          },
+          "short-3": {
+            "verifiedPerSecond": 1010.0,
+            "successRate": 1.0,
+            "effective": 8.08,
+            "extraFirstP99Ms": 200,
+            "runtimeCores": 1,
+            "platformCores": 1,
+            "peakMiB": 42
+          }
+        }
+      }
+    }
+  ]
+}

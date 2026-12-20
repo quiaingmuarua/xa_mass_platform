@@ -703,8 +703,10 @@ Consumer and Android Worker Proof, along with Candidate Distribution Archives
 and Android APK Assembly to supply their inputs.
 
 The `llm_capacity_checks` filter adds no job or archive dependency. For capacity tooling
-changes, Select proof lanes runs `test_capacity` and `test_challenge` after classification.
-When Chat Provider runs, including full manual dispatch, it runs both suites instead.
+changes, Select proof lanes runs the Java 21 `performanceTest` and
+`installPerformance` tasks plus the Python deployment tests in `test_capacity`.
+When Chat Provider runs, including full manual dispatch, it owns these checks
+once. Performance-only source and test paths do not select Chat Provider.
 The explainer names the responsible job. A failed selection step fails Proof Gate.
 
 When Proof CI selects Chat Provider or Product Coexistence, Candidate

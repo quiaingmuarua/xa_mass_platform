@@ -1,327 +1,176 @@
-"""Only verified archives and disposable loopback services participate in a world."""
-
-from contextlib import contextmanager, ExitStack
+"""Own only the disposable Linux deployment and the CLI's process handoffs."""
+from contextlib import ExitStack
 from dataclasses import asdict
-import hashlib
 import json
-import multiprocessing
+import os
 from pathlib import Path
-import secrets
+import resource
 import subprocess
 import tempfile
 import time
 from types import SimpleNamespace
 
+from archives import Platform, release_inputs, require
 from candidate_host import CandidateHost
-from coding_host import check
-from run_provider_proof import deployed_application
+import coding_host
+from redis_witness import isolated_redis
+from standard_runtime import create_user, standard_runtime
+from . import budget, source
 
-from . import measurement, provider, workload
-from .provider import CONFIG, clock
-
-A, B, C = "model-a", "model-b", "model-c"
+REDIS = "redis:7.4.10"
 
 
 def flags(heap, diagnostics):
-    args = ["-XX:ActiveProcessorCount=4", "-Xmx" + heap, "-XX:+ExitOnOutOfMemoryError"]
+    result = ["-XX:ActiveProcessorCount=4", "-Xmx" + heap, "-XX:+ExitOnOutOfMemoryError"]
     if diagnostics:
-        args.append(
-            f"-XX:StartFlightRecording=settings=profile,dumponexit=true,filename={diagnostics},maxsize=256m"
-        )
-    return args
-
-
-def receive(pipe, timeout):
-    if not pipe.poll(max(0, timeout)):
-        raise TimeoutError("Fixture process timeout")
-    result = pipe.recv()
-    if isinstance(result, dict) and "error" in result:
-        raise RuntimeError(result["error"])
+        result.append(f"-XX:StartFlightRecording=settings=profile,dumponexit=true,filename={diagnostics},maxsize=256m")
     return result
 
 
-@contextmanager
-def child(fn, *args, delivery=False):
-    ctx = multiprocessing.get_context("spawn")
-    parent, link = ctx.Pipe()
-    if delivery:
-        from .journey import start_helper
-        p = ctx.Process(target=start_helper, args=(link, fn, *args))
-    else:
-        p = ctx.Process(target=fn, args=(link, *args))
-    p.start()
-    link.close()
-    try:
-        yield p.pid, parent, receive(parent, 40)
-    finally:
-        try:
-            if p.is_alive():
-                parent.send("stop")
-        except OSError:
-            pass
-        parent.close()
-        p.join(5)
-        if p.is_alive():
-            p.terminate()
-            p.join(5)
-        if p.is_alive():
-            p.kill()
-            p.join(3)
-        check(not p.is_alive(), "Fixture survived termination")
-        if p.exitcode != 0:
-            import sys
+class Environment:
+    """One private pipe per CLI, one stack per deployment, never a per-call control channel."""
+    def __init__(self, stack, root):
+        self.stack, self.root = stack, root
+        self.sequence = 0
+        self.ready = False
+        self.finished = False
+        self.active = None
+        self.temp = None
+        self.calibration = None
 
-            if sys.exception() is None:
-                raise RuntimeError("Unclean fixture shutdown")
-            sys.exception().add_note("Fixture required termination after the primary failure")
+    def handle(self, request):
+        self.sequence += 1
+        require(request["sequence"] == self.sequence and not self.finished, "Stale deployment request")
+        action = request["action"]
+        if action == "prepare" and self.sequence == 1:
+            return self.prepare(request)
+        if action == "calibrated" and self.calibration:
+            self.calibration.close()
+            self.calibration = None
+            self.ready = True
+        elif action == "start" and self.ready and not self.active:
+            return self.start(request)
+        elif action == "unmonitor" and self.active:
+            self.witness.finish()
+            return dict(redis=self.proof["redis"], monitorDisabled=not any(
+                "O" in item["flags"] for item in self.witness.client.client_list()))
+        elif action == "budget" and self.active and self.budget:
+            return self.budget.snapshot()
+        elif action == "close" and self.active:
+            self.run.check_businesses()
+            self.active.close()
+            self.active = None
+            return dict(cleanup=True, budget=self.budget_record, redis=self.proof["redis"])
+        elif action == "finish" and self.ready and not self.active:
+            self.stack.close()
+            self.finished = True
+        else:
+            raise ValueError("Unexpected deployment step")
+        return {}
 
+    def prepare(self, request):
+        directory = Path(request["directory"]).resolve()
+        work = Path(self.stack.enter_context(tempfile.TemporaryDirectory(prefix="performance-")))
+        commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=self.root, text=True).strip()
+        if request["source"]:
+            self.runtime, inputs = source.verify(directory, work, commit)
+            self.fixture, self.host = directory / "gateway", directory / "host"
+        else:
+            inputs = {}
+            self.runtime, self.fixture, _ = release_inputs(directory, work, inputs, host=coding_host, platform=Platform)
+            self.host = work / "llm-worker-host" / f"xa-mass-llm-worker-host-{coding_host.VERSION}"
+        self.output = Path(request["output"])
+        # File limits apply only to the launcher and the disposable services it starts.
+        required = request["minDescriptors"]
+        soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+        if soft < required and (hard == resource.RLIM_INFINITY or hard >= required):
+            resource.setrlimit(resource.RLIMIT_NOFILE, (required, hard))
+        self.calibration = self.stack.enter_context(ExitStack())
+        _, url = self.calibration.enter_context(isolated_redis(work, REDIS))
+        library = self.root / "integrations/worker-call-performance/build/install/xa-mass-worker-call-performance/lib"
+        image = subprocess.check_output(["docker", "image", "inspect", REDIS, "--format", "{{.Id}}"], text=True)
+        return dict(commit=commit, inputs=inputs, redis=url, image=image.strip(), calibration=str(library),
+                    scratch=str(work), affinity=sorted(os.sched_getaffinity(0)),
+                    nofile=resource.getrlimit(resource.RLIMIT_NOFILE), nproc=resource.getrlimit(resource.RLIMIT_NPROC))
 
-class World:
-    def __init__(self, stack, path, baseline, kit, output, topology, diagnostics, default, identity):
-        self.pids, self.providers, self.workers = {}, {}, {}
-        self.identity = identity
-        self.log = path / "server.log"
-        self.topology = topology
-        self.diagnostics = diagnostics
-        self.stack, self.output = stack, output
-        self.ingress = {} if default else CONFIG["ingress"]
-        self.candidates = getattr(kit, "candidates", None)
-        self.budget = getattr(kit, "budget", None)
-        self.scale = getattr(kit, "scale", None)
-        if self.scale:
-            self.ingress = self.scale["ingress"]
-        if self.candidates is not None and default:
-            self.ingress = {k: v for k, v in CONFIG["ingress"].items() if k.startswith("worker_")}
-        self.runtime_flags = self.java("runtime", "2g")
+    def start(self, request):
+        if self.temp:
+            self.temp.close()
+        self.temp = self.stack.enter_context(ExitStack())
+        path = Path(self.temp.enter_context(tempfile.TemporaryDirectory(prefix="streaming-")))
+        self.active = self.temp.enter_context(ExitStack())
+        self.budget_record = {}
+        self.budget = self.active.enter_context(budget.isolated(self.budget_record)) if request["mixed"] else None
+        self.ingress = request["ingress"]
+        self.scale, self.candidates = request["scale"], request["candidates"]
+        self.runtime_flags = flags("2g", self.output / "runtime.jfr" if request["diagnostics"] else None)
         if self.scale:
             self.runtime_flags.append("-Dxa.llm.measureSessions=true")
-        models = sorted(set(model for _, group in topology.values() for model in group))
-        args = SimpleNamespace(
-            gateway_fixture=kit.gateway, capacity_experiment=self, model_targets=[(model, 1) for model in models]
-        )
-        self.marker = secrets.token_hex(8)
-        tokens = {name: secrets.token_hex(24) for name in topology}
         if self.budget:
-            from .mixed import configure
-            configure(self, args, path, tokens)
-        identity["redis"] = {}
-        api, run, gateway, supplier, _ = stack.enter_context(
-            deployed_application(args, path, dict(input=self.marker, **tokens), identity, baseline)
-        )
-        self.run, self.gate = run, gateway
-        self.pids.update(runtime=run.process.pid, nginx=gateway.process.pid)
-        identity["gateway"] = {
-            k: v for k, v in asdict(gateway.config).items() if type(v) is int and "port" not in k
-        }
-        identity["topology"] = topology
-        start = clock()
-        identity["startup"] = {}
-        for name, (parallel, capabilities) in topology.items():
-            if name in self.providers:
-                continue  # Installed at Runtime startup.
-            began = clock()
-            progress = identity["startup"][name] = {}
-            deadline = min(start + 900, began + 180) if self.scale else None
-            pid, pipe, url = stack.enter_context(child(provider.start, capabilities, tokens[name], delivery=bool(self.budget)))
-            self.pids["origin-" + name] = pid
-            self.providers[name] = pipe, url, tokens[name]
-            home = path / name
-            home.mkdir()
-            host = CandidateHost(home, kit.host, gateway, supplier, {}, {}, api, run)
-            stack.callback(host.stop)
-            host.java[1:3] = self.java("host-" + name, "1g")
-            host.config.update(
-                hostKey="capacity-" + name,
-                providers={
-                    name: dict(
-                        models=capabilities,
-                        maxParallel=parallel,
-                        endpoint=url + "/v1/messages",
-                        apiKeyFile="origin.key",
-                        authentication="bearer",
-                        awaitHealth=False,
-                    )
-                },
-            )
-            (host.dir / "origin.key").write_text(tokens[name])
-            aliases = [name + str(i) for i in range(1, parallel + 1)]
+            self.runtime_flags[0] = "-XX:ActiveProcessorCount=2"
+        origins = request["origins"]
+        models = sorted({model for row in origins.values() for model in row["models"]})
+        args = SimpleNamespace(gateway_fixture=self.fixture, capacity_experiment=self,
+                               model_targets=[(model, 1) for model in models], provider_affinity=bool(self.budget))
+        markers = {"input": request["marker"], **{k: v["key"] for k, v in origins.items()}}
+        local = {}
+        for name, row in origins.items():
+            if row["local"]:
+                local[name] = provider(path, name, row)
+        config = path / "builtin.json"
+        if local:
+            config.write_text(json.dumps(dict(hostKey="runtime-main", providers=local)))
+        self.proof = {"redis": {}}
+        api, run, self.witness, gate, _ = self.active.enter_context(standard_runtime(
+            args, path, markers, self.proof, self.runtime, built_in=(lambda _: config) if local else None,
+            collect_redis_only=True))
+        self.run = run
+        run.consumer_key = create_user(api, run, self.witness, "consumer", projects=["chat"])
+        denied = create_user(api, run, self.witness, "denied")
+        run.check_access(run.consumer_key, self.proof)
+        supply = create_user(api, run, self.witness, "provider", supply=True)
+        users = [run.consumer_key]
+        if self.budget:
+            users.append(create_user(api, run, self.witness, "peer1", projects=["chat"]))
+        pids = dict(runtime=run.process.pid, nginx=gate.process.pid)
+        started, progress, bound = time.monotonic(), {}, {}
+        for name, row in origins.items():
+            if row["local"]:
+                continue
+            began = time.monotonic()
+            directory = path / name
+            directory.mkdir()
+            host = CandidateHost(directory, self.host, gate, supply, {}, {}, api, run)
+            self.active.callback(host.stop)
+            host.java[1:3] = flags("1g", self.output / f"host-{name}.jfr" if request["diagnostics"] else None)
+            host.config.update(hostKey="capacity-" + name, providers={name: provider(host.dir, name, row)})
+            aliases = [name + str(i) for i in range(1, row["seats"] + 1)]
             host.aliases = {name: aliases}
-            checked = subprocess.run(
-                [*host.java[:3], "-jar", host.jar, "--config", host.write("worker.json", host.config), "--check"],
-                cwd=host.dir,
-                capture_output=True,
-                env=run.environment,
-                timeout=20,
-            )
-            check(
-                checked.returncode == 0 and json.loads(checked.stdout)["workers"] == parallel, "Offline Host check"
-            )
+            checked = subprocess.run([*host.java[:3], "-jar", host.jar, "--config",
+                                      host.write("worker.json", host.config), "--check"],
+                                     cwd=host.dir, capture_output=True, env=run.environment, timeout=20, check=True)
+            require(json.loads(checked.stdout)["workers"] == row["seats"], "Offline Host check")
             host.start_host(preserve=False)
-            self.pids["host-" + name] = host.processes[0].pid
+            pid = pids["host-" + name] = host.processes[0].pid
             if self.budget:
-                self.budget.verify("host", host.processes[0].pid)
-            try:
-                bound = host.connected(aliases, deadline=deadline, progress=progress)
-            except TimeoutError:
-                if self.scale:
-                    from .scale import startup_failure
-                    startup_failure(host, progress, began)
-                raise
-            check(set(bound) == set(aliases) and not set(bound.values()).intersection(self.workers),
-                  "Unexpected or repeated Host identity")
-            for n, alias in enumerate(aliases, 1):
-                self.workers[bound[alias]] = (name, n, capabilities)
-            progress.update(seconds=clock()-began, connected=len(bound),
-                            resources=measurement.perf.process_sample(self.pids["host-" + name]))
-            if self.scale:
-                check(clock() <= deadline, "Host startup deadline")
-                print("connected", name, len(bound), round(clock()-began, 2), flush=True)
-        identity["startupSeconds"] = clock() - start
-        if not self.budget:
-            check(len(self.workers) == sum(v[0] for v in topology.values()), "Duplicate registration")
-        self.seen = set()
-        run.wait_for(self.qualified, 60 if self.scale else 40, "Expected properties and physical routes")
-        identity["workerDigests"] = {hashlib.sha256(k.encode()).hexdigest(): v for k, v in self.workers.items()}
-        self.redis = self.witness.client
-        self.supply = supplier
-        if self.budget:
-            from .mixed import start_clients
-            import psutil
-            check(not psutil.Process(gateway.process.pid).children(), "Unaccounted ingress subprocess")
-            self.receipts = 0
-            self.message_ids = set()
-            start_clients(self, api, gateway)
-            return
-        self.clients = self.pool(gateway.admin_url + "/api/v1/llm", run.consumer_key, str(gateway.ca_file))
-        if self.candidates is not None:
-            from . import stream_load
-            import psutil
-            children = psutil.Process(gateway.process.pid).children(recursive=True)
-            # The SDK gateway currently uses master_process off. Include children
-            # as separate roles if a future packaged fixture enables a master.
-            identity["nginxProcesses"] = 1 + len(children)
-            for i, p in enumerate(children):
-                self.pids[f"nginx-child-{i}"] = p.pid
-            self.fast = self.pool(gateway.admin_url + "/api/v1/llm", run.consumer_key, str(gateway.ca_file),
-                                  stream_load.start, "load", 8 if self.scale else 4, 256 if self.scale else 128)
-
-    def java(self, role, size):
-        return flags(size, self.output / f"{role}.jfr" if self.diagnostics else None)
-
-    def qualified(self):
-        if self.budget:
-            from .mixed import qualified
-            return qualified(self)
-        if self.scale:
-            from .scale import verify_properties
-            rows = self.run.workers("chat-workers", min(1000, len(self.workers)))
-            verify_properties(rows, self.workers, self.seen)
-            self.identity["properties"] = len(self.seen)
-            return len(self.seen) == len(self.workers) and self.run.network_connected(list(self.workers))
-        workers = self.run.workers("chat-workers", 100)
-        if len(workers) != len(self.workers) or not self.run.network_connected(list(self.workers)):
-            return False
-        for row in workers:
-            name, ordinal, models = self.workers[row["workerId"]]
-            props = row["workerProperties"]
-            if (
-                json.loads(props.get("chat.models", "[]")) != models
-                or props.get("llm.providerId") != name
-                or props.get("llm.hostKey") != "capacity-" + name
-                or props.get("llm.replica") != str(ordinal)
-            ):
-                return False
-        return True
-
-    def pool(self, base, key, ca, start=workload.start, role=None, processes=4, *options):
-        clients = []
-        for index in range(processes):
-            pid, pipe, ready = self.stack.enter_context(child(start, base, key, ca, *options, delivery=bool(self.budget)))
-            check(ready == "ready", "Generator startup")
-            self.pids[(role or ("client" if ca else "directClient")) + str(index)] = pid
-            clients.append(pipe)
-        return clients
-
-    def measure(self):
-        self.witness.finish()
-        self.identity["monitorDisabled"] = self.redis.info("clients")["connected_clients"] > 0 and not any(
-            "O" in item["flags"] for item in self.redis.client_list()
-        )
-        check(self.identity["monitorDisabled"], "Redis observer remained active")
-        self.monitor = measurement.Monitor(self.output / "resources.jsonl", self.redis, self.pids)
-        for role, pid in self.pids.items():
-            if role == "runtime" or role.startswith("host-"):
-                self.stack.enter_context(measurement.heap(pid, role, self.monitor.jvm))
-        self.stack.enter_context(self.monitor)
-
-    def batch(self, loads, warm, seconds, direct=False, *, fast=False):
-        start = clock() + 0.3
-        end = start + warm + seconds
-        job = dict(loads=loads, start=start, end=end, nonce=self.marker + secrets.token_hex(6))
-        pool = self.fast if fast else self.direct if direct else self.clients
-        if fast:
-            job.update(processes=len(pool), inFlight=256 if self.scale else 128)
-        if fast and direct:
-            job["direct"] = {}
-            for name, (_, models) in self.topology.items():
-                job["direct"].setdefault(models[0], []).append(self.providers[name][1:])
-        return self.collect(pool, job, start + warm)
-
-    def collect(self, pool, job, measured_start):
-        offset = self.log.stat().st_size
-        access_offset = self.access.stat().st_size if self.candidates is not None else None
-        end = job["end"]
-        for index, pipe in enumerate(pool):
-            pipe.send(dict(job, index=index))
-        rows = []
-        deadline = end + CONFIG["defaults"]["drain"]
-        for pipe in pool:
-            rows.extend(receive(pipe, deadline - clock()))
-        origins = {}
-        for name, (pipe, _, _) in self.providers.items():
-            while True:
-                check(clock() < deadline, "Provider did not drain")
-                pipe.send("collect")
-                result = receive(pipe, deadline - clock())
-                if not isinstance(result, int):
-                    break
-                time.sleep(0.1)
-            calls, errors = result
-            check(not errors and not calls.keys() & origins.keys(), "Origin error or duplicate")
-            for call in calls.values():
-                call["provider"] = name
-            origins.update(calls)
-        if self.budget:
-            from .scale import quiescent
-            self.identity["drained"] = quiescent(self)
-        with self.log.open("rb") as reader:
-            reader.seek(offset)
-            log = reader.read().decode(errors="replace")
-        private = [self.marker, self.run.consumer_key, self.supply, *getattr(self, "keys", ())]
-        private.extend(key for _, _, key in self.providers.values())
-        check(all(s not in log for s in private), "Log disclosure")
-        if access_offset is not None:
-            with self.access.open("rb") as reader:
-                reader.seek(access_offset)
-                self.probes = reader.read().decode("ascii")
-        return rows, origins, log, measured_start, end
-
-    def direct_pool(self):
-        _, url, token = next(iter(self.providers.values()))
-        self.direct = self.pool(url, token, None)
+                self.budget.verify("host", pid)
+            deadline = min(started + 900, began + 180) if self.scale else None
+            progress[name] = {}
+            ids = host.connected(aliases, deadline=deadline, progress=progress[name])
+            bound[name] = [ids[alias] for alias in aliases]
+            progress[name].update(seconds=time.monotonic() - began, connected=len(ids))
+        return dict(work=str(path), pids=pids, redisPort=self.witness.client.connection_pool.connection_kwargs["port"],
+                    url=gate.admin_url, ca=str(gate.ca_file), admin=api.key, users=users, denied=denied,
+                    supplier=supply, workers=bound, startup=progress, startupSeconds=time.monotonic()-started,
+                    gateway={k: v for k,v in asdict(gate.config).items() if type(v) is int and "port" not in k})
 
 
-@contextmanager
-def world(kit, output, topology, identity, default=False, diagnostics=False):
-    with tempfile.TemporaryDirectory(prefix="xa-capacity-") as directory:
-        with ExitStack() as stack:
-            instance = World(
-                stack, Path(directory), kit.runtime, kit, output, topology, diagnostics, default, identity
-            )
-            yield instance
-            check(instance.qualified(), "Lost qualified connections")
-            instance.monitor.validate()
-        if instance.budget:
-            from .mixed import verify_final_log
-            verify_final_log(instance)
-    identity["cleanup"] = True
+def provider(path, name, spec):
+    key = path / f"{name}.key"
+    key.write_text(spec["key"])
+    key.chmod(0o600)
+    result = dict(endpoint=spec["url"] + "/v1/messages", authentication="bearer", apiKeyFile=key.name,
+                  models=spec["models"], maxParallel=spec["seats"])
+    if not spec["local"]:
+        result["awaitHealth"] = False
+    return result

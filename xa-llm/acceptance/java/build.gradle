@@ -16,3 +16,40 @@ tasks.named('test') {
     dependsOn tasks.named('installDist')
     systemProperty 'check.install', tasks.named('installDist').get().destinationDir.absolutePath
 }
+
+// The load generator is a separate CLI. Keep it out of the consumer distribution.
+sourceSets {
+    performance {
+        compileClasspath += sourceSets.main.output
+        runtimeClasspath += sourceSets.main.output
+    }
+    performanceTest {
+        compileClasspath += sourceSets.performance.output + sourceSets.main.output
+        runtimeClasspath += sourceSets.performance.output + sourceSets.main.output
+    }
+}
+configurations {
+    performanceImplementation.extendsFrom implementation
+    performanceTestImplementation.extendsFrom performanceImplementation, testImplementation
+    performanceTestRuntimeOnly.extendsFrom testRuntimeOnly
+}
+dependencies {
+    performanceImplementation 'com.squareup.okhttp3:okhttp:4.12.0'
+}
+tasks.named('processPerformanceResources') {
+    from('../capacity/profiles.json')
+}
+tasks.register('performanceTest', Test) {
+    useJUnitPlatform()
+    testClassesDirs = sourceSets.performanceTest.output.classesDirs
+    classpath = sourceSets.performanceTest.runtimeClasspath
+}
+tasks.register('performanceJar', Jar) {
+    archiveBaseName = 'xa-llm-performance'
+    from sourceSets.performance.output, sourceSets.main.output
+    manifest { attributes 'Main-Class': 'com.xa.mass.llm.perf.Performance' }
+}
+tasks.register('installPerformance', Sync) {
+    into layout.buildDirectory.dir('install/xa-llm-performance/lib')
+    from tasks.named('performanceJar'), configurations.performanceRuntimeClasspath
+}

@@ -22,8 +22,17 @@ Providers supply 100 Workers each. Only the HTTP model origins and tools are
 simulated. The experiment measures delivery within one hosted runner. Model
 quality, provider quotas and WAN latency are outside its scope.
 
-The existing GitHub-hosted Ubuntu 24.04 job uses Python 3.12. The
-`mixed-400-v2` profile fixes the assignment limit at **200 Items per Task
+The Ubuntu 24.04 job runs the [Java 21 CLI](../java/src/performance/java/com/xa/mass/llm/perf/Performance.java).
+Python 3.12 prepares archives, starts and stops processes, applies cgroups
+and downloads prior artifacts. A private pipe carries deployment handoffs.
+The Java process controls arrivals, attempts, verification, resource sampling,
+reports, history selection and the gate. Its child JVM serves the synthetic
+origins, each with an independent endpoint and credential. Both JVMs use
+monotonic clocks with a measured offset and a one-millisecond uncertainty
+limit. The [deterministic tests](../java/src/performanceTest/java/com/xa/mass/llm/perf/)
+include inputs and verdicts frozen from `00698a99e`.
+
+The `mixed-400-v2` profile fixes the assignment limit at **200 Items per Task
 per round** for both experiments. The test passes this override only to the
 disposable Runtime and checks the running JVM arguments. The packaged
 Runtime retains its own default. Keep the 1,000/s delivery target independent
@@ -40,10 +49,9 @@ output directory for each run.
 ```sh
 python -B -u xa-llm/acceptance/run_capacity.py --suite delivery \
   --source-dir build/streaming-performance-inputs --output build/streaming-performance
-export PYTHONPATH=xa-llm/acceptance
-STATUS=success GITHUB_SHA="$(git rev-parse HEAD)" python -m capacity.stage_report \
+STATUS=success GITHUB_SHA="$(git rev-parse HEAD)" python xa-llm/acceptance/run_capacity.py stage \
   build/streaming-performance build/streaming-public
-python -m capacity.stage_report --gate build/streaming-public
+python xa-llm/acceptance/run_capacity.py gate build/streaming-public
 ```
 
 Use `delivery-smoke` for the four-Worker, compressed-time wiring check.
@@ -55,24 +63,38 @@ artifact upload. Never reuse a previous output on a failed measurement.
 
 [Budget](budget.py) limits the Runtime including local Handlers to two logical
 CPUs, 4 GiB total memory and no swap. Its 2 GiB heap is inside that budget.
+Mixed and Scale fixtures need a soft file descriptor limit of at least 8,192
+for the configured gateway connections. The launcher raises it for the
+experiment within the inherited hard limit. Record the effective limit in
+`environment.json`. On a host with only 1,024 descriptors, the gateway can
+fail before contacting Runtime. Inspect `withoutUpstreamStatus` alongside
+per-role descriptor peaks. These HTTP failures remain in the denominator.
+
 The remote Host, Nginx and Redis use the other CPUs with respective limits of
 2 CPUs / 2 GiB, 1 CPU / 512 MiB and 1 CPU / 1 GiB. Load and origin processes
 share the helper CPUs. Record effective limits, pressure, CPU model and
 calibration before comparing results. An invalid fixture cannot establish a
 capacity ceiling. Runtime exhaustion is a service failure.
 
-[Assembly](mixed.py) checks the full roster, replica ordinals, exact model,
+[Assembly](../java/src/performance/java/com/xa/mass/llm/perf/World.java) checks the full roster, replica ordinals, exact model,
 Host and Provider, the remote network observations and initial and final
 Worker scheduling states. The experiment enables affinity, 512 session
 reservations, virtual HTTP threads and 256 candidates. Its test-only ingress
-allows 2,000 requests/s and 512 WebSockets per credential. The four-client
-process pool admits at most 256 concurrent tasks per process. All generators
-and origins share the helper CPUs with the remote Host, Redis and Nginx.
-Each helper excludes its imported objects from Python's cyclic GC scans and
-keeps automatic collection enabled for the experiment.
+allows 2,000 requests/s and 512 WebSockets per credential. Four logical
+shards admit at most 256 concurrent tasks each. A permit covers tool waits
+and dependent turns. All generators and origins share the helper CPUs with
+the remote Host, Redis and Nginx. On a four-CPU machine those are the two
+CPUs outside the Runtime allocation.
+
+[HTTP/1.1](../java/src/performance/java/com/xa/mass/llm/perf/Transport.java) is the sole load transport. The scorer
+uses the request header send event, the first decoded delta and the raw SSE
+event terminator. It needs explicit socket control for stalled readers. The
+official Java SDK is exercised only by the 25/s manual comparison. Its
+interceptor runs before transmission and cannot establish header send lag.
+Both paths disable retries. No performance class is in the consumer CLI ZIP.
 
 After checking the cold paths, wait 30 seconds for startup activity to settle,
-then calibrate once by bypassing the platform. Use the same scripts at 40
+then calibrate once by bypassing the platform. Use the same generator at 40
 tasks/s for 45 seconds or 1,250 short requests/s for 20 seconds. Require every
 direct request to complete and both client and simulator timing errors to
 stay within 100 ms at p99. Sample idle cost for 20 seconds before load.
@@ -91,7 +113,7 @@ The client carries actual assistant blocks and matching tool results after
 each simulated 0.2–2 second tool action. Some questions continue a previous
 conversation. These deterministic profiles represent traffic shapes only.
 
-[The driver](journey.py) distinguishes user, session, task and request. It
+[The driver](../java/src/performance/java/com/xa/mass/llm/perf/Generator.java) distinguishes user, session, task and request. It
 records each request position before sending. The task deadline is 60 seconds
 from planned arrival. Already-due positions enter the client loop without another scheduling
 yield. Preserve the original deadlines and lateness checks. Count any
@@ -117,7 +139,7 @@ The probe never changes the main verdict. Do not select a probe from a broken
 or invalid main measurement. Report the highest healthy tested workload and
 the next observed miss if present. Two points do not determine a maximum.
 
-[Scoring](delivery_metrics.py) counts in-window generation seconds only for
+[Scoring](../java/src/performance/java/com/xa/mass/llm/perf/Metrics.java) counts in-window generation seconds only for
 tasks completed in full by deadline. Clip each origin interval to the planned
 round duration and the measurement window. Divide their sum by window length
 for effective concurrency and by 400 again for utilization. Separately show
@@ -170,7 +192,10 @@ denominator gives no unit cost.
 The main and short gates are independent. Either can fail the job. A valid
 performance miss keeps its aggregate measurements and remains in scheduled
 history. Exclude incomplete, invalid, manual and smoke runs from comparison.
-Use up to seven earlier matching scheduled records. Absence of comparable
+Use up to seven earlier scheduled records matching the engine, workload,
+machine, SDK, calibration identity and settings including Assignment Batch.
+The Java series starts independently at `java-http1-v1`. Keep earlier Python
+runs as migration evidence. Absence of comparable
 history cannot hide an absolute miss. Reject incomplete or unsafe evidence.
 Never publish the private output tree, prompts, tool bodies, raw IDs, keys,
 session contents or traces.
@@ -180,7 +205,11 @@ session contents or traces.
 The existing repository variable `XA_LLM_STREAMING_PERFORMANCE_ENABLED`
 selects the daily 21:23 UTC schedule when set to `true`. Manual runs also
 require main. No production secrets are used. Actions retains the reviewed
-aggregates for 90 days. PRs only run deterministic capacity checks.
+aggregates for 90 days. PRs run deterministic checks with
+`./gradlew -p xa-llm/acceptance/java performanceTest installPerformance`
+and `python -B -m unittest discover -s xa-llm/acceptance -p test_capacity.py`.
+The selection job runs them on performance-only changes. Chat Provider
+owns them when selected. Neither path imposes throughput gates on PRs.
 
 ```sh
 gh workflow run xa-llm-streaming-performance.yml --ref main
@@ -192,7 +221,7 @@ The [first WSL2 measurement](https://github.com/quiaingmuarua/xa_mass_platform/b
 records three repetitions on the pinned release combination, including the
 1,000/s shortfall and the separate ingress and inventory controls.
 
-The legacy manual challenge measures the application at fixed arrival rates. The [manual capacity study](#reproduce-a-run)
+The manual challenge measures the application at fixed arrival rates. The [manual capacity study](#reproduce-a-run)
 below varies generation time and contention, using arrival rates derived from
 the current run. Keep their results separate.
 
@@ -203,7 +232,8 @@ exports the application at HEAD and independently builds the Host with that SDK.
 Only the standard Runtime and the independent Host participate in execution.
 
 ```sh
-python -m pip install -r distribution/server/requirements-preview.txt -r xa-llm/acceptance/requirements-performance.txt
+python -m pip install -r distribution/server/requirements-preview.txt
+./gradlew -p xa-llm/acceptance/java installPerformance
 docker pull redis:7.4.10
 python -B xa-llm/acceptance/prepare_challenge.py --output build/streaming-performance-inputs
 python -B -u xa-llm/acceptance/run_capacity.py --suite challenge \
@@ -222,14 +252,14 @@ Two independent Hosts supply 32 slots each, one for model-a and one for model-b.
 Every request traverses the same application channel with an exact model query.
 The fixture receives a 1 KiB Messages request and emits two deterministic
 64-byte text deltas at 1 and 5 ms, then finishes at 8 ms with connection close.
-Four aiohttp processes share a monotonic arrival schedule. Shard ownership rotates
-so both models reach every process. Each process caps active calls at 128.
+Four logical shards share a monotonic arrival schedule. Ownership rotates
+so both models reach each shard. Each shard caps active calls at 128.
 Late offers over 100 ms are counted and skipped. Requests use a 76 s timeout,
 verified TLS on the gateway, no redirects and no retries.
 
 1. Calibrate CPU and Redis, then offer 1,250/s directly to the two origins for
    20 s. If that misses, check each challenge rate directly. Compare lightweight
-   and official SDK calls at 25/s through the full application. Direct rates
+   and official Java SDK calls at 25/s through the full application. Direct rates
    exclude the application and cannot establish its capacity.
 2. Each main repetition rotates 100, 250, 500 and 1,000 requests/s on one machine.
    Each rate warms for 15 s, measures for 30 s and drains for up to 90 s.
@@ -245,7 +275,8 @@ verified TLS on the gateway, no redirects and no retries.
 Open `summary.md` for the high-rate result and `summary.json` for the aggregate.
 `workload.json` and `environment.json` identify settings, release or source
 artifacts and calibration. In `cases.jsonl` use the case and repetition to
-join `timeline.jsonl` and `reconciliation.json`. Each window contains:
+join `timeline.jsonl`. The deployment seals and expected window names live in
+`reconciliation.json`. Inspect the following counters.
 
 - `verifiedQps` counts complete stops in the window, including warmup arrivals,
   after reconciliation against the ingress, origin, bound Worker and Runtime.
@@ -286,7 +317,7 @@ scale() {
     --source-dir build/streaming-scale-inputs "$@"
 }
 scale --output build/streaming-scale
-python xa-llm/acceptance/capacity/plot_scale.py build/streaming-scale
+python xa-llm/acceptance/run_capacity.py plot build/streaming-scale
 ```
 
 Use separate phases to split a long investigation on the same machine.
@@ -307,22 +338,23 @@ independent repetitions of a selected point. Check `resumed.json` for the
 carried points and prior calibration.
 The pinned release path cannot consume the new admission setting.
 
-Observe the first sparse pair separately to determine whether sustained arrivals
+A resume also requires the same Java executable digest. Do not mix records
+from previous implementations. Observe the first sparse pair separately to determine whether sustained arrivals
 can still advance after a cold binding timeout. All Workers require successful registration,
 properties and connections. A 504 with an ID, no binding and no origin activity
 is separately recorded in this diagnostic. The measured windows may proceed
-after that observation. Inspect the per-application checks and `coldTimeouts`,
-and any earlier interrupted worlds in `interruptions.json`. Even stable window throughput cannot establish
+after that observation. Inspect `precheck.coldTimeout` and the sequence of probes in `worlds.json`.
+Keep any earlier interrupted deployments in the original directory. Even stable window throughput cannot establish
 healthy cold dispatch. Integrity checks, Redis privacy checks and post-load
 recovery remain mandatory.
 
 ### Scale matrix
 
-The [matrix and selection code](scale.py) defines the exact settings. Each
+The [matrix and selection code](../java/src/performance/java/com/xa/mass/llm/perf/ManualPlan.java) defines the exact settings. Each
 world has a fresh Redis instance and one application channel. Use the same
 short-stream-v1 request, Host JVM settings and outcome checks as the fixed
 challenge. The scale fixture alone allows 4,000 consumer requests/s and 1,536
-connections for one supplier. Eight processes each admit 256 outstanding
+connections for one supplier. Eight logical shards each admit 256 outstanding
 requests. Calibrate directly at 2,500/s per topology, then check a 25/s SDK
 and lightweight control. Direct traffic is spread over all origins of each
 model. The first scan includes 30 seconds of idle sampling in every world.
@@ -352,12 +384,11 @@ Allow up to 180 s per Host, 15 minutes for the group and 60 s for property
 coverage. Missing evidence cannot qualify an environment. The number of
 participants counts distinct verified completions in the arrival cohort.
 
-In `summary.md` each environment pairs its idle Host cost with its own 1,000/s
-window. Threads and FDs show the sum of each JVM's peak followed by the peak
-of the per-sample fleet sums. Only the latter requires coincident observations.
-RSS sums the final samples, including shared pages. Idle CPU is in cores.
-Missing measurements stay unknown. Check `reconciliation.json` for partial
-starts, coverage, recovery and per-process costs.
+Compare each environment's `idle` record with its own 1,000/s window.
+The per-role peaks can occur at different times. The fleet thread and file
+descriptor peaks sum across the same sample. Use `cases.jsonl` for window
+cost and participation and `worlds.json` for coverage, recovery and partial
+starts. Missing measurements stay unknown.
 
 The isolated Runtime enables `-Dxa.llm.measureSessions=true` for one-second
 aggregate counters. `sessionBatch` spans warmup through drain, while
@@ -368,7 +399,7 @@ Prechecks and post-load probes submit fresh synthetic inputs outside the
 measurement. Keep each unsuccessful pair and the elapsed time to a healthy
 pair, bounded by the recovery window. No original request is replayed.
 
-Read `summary.md` and the three generated plots with `summary.json`.
+Read `summary.md` and the admission, supply and efficiency SVG plots with `summary.json`.
 Use `cases.jsonl` for window resources and differences from the world's idle
 period. `reconciliation.json` retains startup, property coverage, recovery,
 privacy and cleanup evidence. Host RSS values can share memory. Treat the sum
@@ -384,12 +415,12 @@ repository root. Prepare the existing CPU calibration harness once, and put the
 official [4.23.0 Runtime and SDK](https://github.com/quiaingmuarua/xa_mass_platform/releases/tag/v4.23.0)
 and [4.22.0 LLM Worker Host](https://github.com/quiaingmuarua/xa_mass_platform/releases/tag/v4.22.0)
 ZIPs and matching .sha256 sidecars in a single private directory. This runner
-validates the original archive, manifest, Server and Host JAR pins. The Gradle
-task builds only the separate calibration tool and its dependencies.
+validates the original archive, manifest, Server and Host JAR pins. Build the calibration harness and the separate performance CLI.
 
 ```sh
 ./gradlew :integrations:worker-call-performance:installDist
-python -m pip install -r distribution/server/requirements-preview.txt -r xa-llm/acceptance/requirements-sdk.txt
+python -m pip install -r distribution/server/requirements-preview.txt
+./gradlew -p xa-llm/acceptance/java installPerformance
 docker pull redis:7.4.10
 run_capacity() {
   python -B -u xa-llm/acceptance/run_capacity.py --release-dir "$ASSETS" "$@"
@@ -420,10 +451,10 @@ output. Never pool partial windows or silently replace a failure.
 
 The Runtime and each Host use ActiveProcessorCount=4 with maximum heaps
 of 2 GiB and 1 GiB respectively. This JVM setting does not enforce CPU quotas.
-The four SDK generators, one asynchronous origin per Host, gateway, Runtime,
-Host JVMs and Docker Redis share the machine. The sampler uses Linux process
-counters from [Worker Call Performance](../../../integrations/worker-call-performance/README.md)
-and separate JVM jstat counters every second. Machine counters include unrelated
+Four generator shards, one origin JVM with separate listeners, gateway,
+Runtime, Host JVMs and Docker Redis share the machine. CPU calibration reuses
+[Worker Call Performance](../../../integrations/worker-call-performance/README.md).
+The Java sampler reads Linux process, Redis and JVM jstat counters every second. Machine counters include unrelated
 load. CPU calibration and the Redis round trip help identify incompatible runs.
 
 Only disposable test credentials are generated. The Runtime receives no local
@@ -437,11 +468,11 @@ parameters. The 64-session limit, 32-candidate target, five-second bind and
 60-second execution lease remain in force. Each world has a separate Redis
 container and test scope. Shutdown only touches owned processes and that scope.
 
-[Profiles](profiles.json) and the [case matrix](matrix.py) specify the experiment.
+[Profiles](profiles.json) and the [case matrix](../java/src/performance/java/com/xa/mass/llm/perf/ManualPlan.java) specify the experiment.
 The archived workload includes the actual selection. Normal output is ASCII,
 unique per call and ordinal, checked by SHA-256 plus final event order, declared
 model, tool ID, event counts, origin outcome, physical Worker evidence and the
-Runtime receipt. Input size is the serialized SDK body measured at the HTTP
+Runtime receipt. Input size is the serialized request body measured at the HTTP
 request hook, checked against Content-Length at the origin. HTTP read
 boundaries, internal DATA frames and SSE event boundaries can differ.
 
@@ -450,7 +481,7 @@ boundaries, internal DATA frames and SSE event boundaries can differ.
   Provider time clipped to the window. Its denominator is slots times duration.
 - B uses four independent streams of planned arrival times at 50%, 85% and
   120% of the matching median closed-loop rate. The client refuses offers
-  above 32 outstanding per process. The default ingress control and the raised
+  above 32 outstanding per shard. The default ingress control and the raised
   ingress comparison both offer 48/s with sixteen slots.
 - C varies input bytes, event granularity or active time. Frequency pairs send
   8,192 body bytes in a common 1.6-second event train after 300 ms. The 2, 10
@@ -467,7 +498,7 @@ boundaries, internal DATA frames and SSE event boundaries can differ.
 
 ## Interpret and share
 
-Read summary.md, summary.json, findings.md and reconciliation.json. Inspect
+Read `summary.md`, `summary.json` and `reconciliation.json`. Inspect
 cases.jsonl for per-repetition percentiles, saturation, subgroups, Provider
 utilization and per-component cost. Measurements use monotonic time. Cohort
 counts and latencies include arrivals in the measured window, even when the
@@ -494,6 +525,6 @@ Keep the build directory private. Never publish JFR, raw process samples, trace
 files, credentials, command lines or logs. Share only reviewed summaries,
 configuration, calibration, selected aggregate window data and findings. The
 per-run files support offline projection with
-`python -m capacity.publication <absolute-output-directory>` from the acceptance
-directory. This does not run inference. It regenerates the machine summary
-and findings checklist. Store operator analysis separately.
+`python xa-llm/acceptance/run_capacity.py report <absolute-output-directory>`
+from the repository root. This checks the sealed manual evidence and rebuilds
+the summary without launching a deployment. Store operator analysis separately.

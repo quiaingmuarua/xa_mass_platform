@@ -77,11 +77,14 @@ jobs:
         if: steps.jobs.outputs.capacity_checks_owner == 'changes'
         with:
           python-version: '3.13'
+      - uses: ./.github/actions/setup-jvm
+        if: steps.jobs.outputs.capacity_checks_owner == 'changes'
       - name: Verify local streaming workload and report contracts
         if: steps.jobs.outputs.capacity_checks_owner == 'changes'
         run: |
-          python -m pip install -r distribution/server/requirements-preview.txt -r xa-llm/acceptance/requirements-performance.txt
-          cd xa-llm/acceptance && python -B -m unittest test_capacity test_challenge
+          python -m pip install -r distribution/server/requirements-preview.txt
+          ./gradlew -p xa-llm/acceptance/java performanceTest installPerformance
+          cd xa-llm/acceptance && python -B -m unittest test_capacity
   docs-contract:
     name: Docs Contract
     runs-on: ubuntu-24.04
@@ -839,12 +842,13 @@ jobs:
           path: build/standard-runtime
       - name: Verify Messages SDK evidence and Host packaging
         run: |
-          python -m pip install -r distribution/server/requirements-preview.txt -r xa-llm/acceptance/requirements-performance.txt
+          python -m pip install -r distribution/server/requirements-preview.txt -r xa-llm/acceptance/requirements-sdk.txt
           python -m unittest discover -s xa-llm/acceptance -p test_provider_proof.py
           python -m unittest discover -s xa-llm/acceptance -p test_public_baseline.py
           python -m unittest discover -s xa-llm/acceptance -p test_coding_task.py
           python -m unittest discover -s xa-llm/acceptance -p test_evaluation.py
-          (cd xa-llm/acceptance && python -B -m unittest test_capacity test_challenge)
+          ./gradlew -p xa-llm/acceptance/java performanceTest installPerformance
+          (cd xa-llm/acceptance && python -B -m unittest test_capacity)
           docker pull "$(cd xa-llm/acceptance && python -c 'import coding_project; print(coding_project.IMAGE)')"
           python xa-llm/acceptance/run_evaluation.py --mode controlled --output build/controlled-evaluation
           python -m unittest discover -s xa-llm/acceptance -p test_consumer_build.py

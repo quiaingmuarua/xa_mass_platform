@@ -71,3 +71,41 @@ def verified_runtime(args, target):
         require((root / name).is_file(), "Missing deployment input " + name)
     identity["serverJarSha256"] = candidate["serverJarSha256"]
     return root, jar, identity
+
+
+class Platform:
+    VERSION = "4.23.0"
+    COMMIT = "e0f09222af8ee998baaaf34373a915bb8558ce5a"
+    RUNTIME_JAR = "160dc16df5f0b551cd0b0fb2f20c2c477d48e2b0ccbc4ed4b6459ac28fc21a7e"
+    ZIP_SHA = {"server-runtime": "03bf78b5900f06ef1a95ee095916fbdd7da3e033387058c364d13ddf55a720b5",
+               "worker-sdk": "904ae330b87c30f65ff7e2642664ec30397b9bcb5ac16d809ed878e708d5e52c"}
+
+
+def release_inputs(directory, work, evidence, *, host, platform):
+    pins = {**platform.ZIP_SHA, "llm-worker-host": host.ZIP_SHA["llm-worker-host"]}
+    for component, expected in pins.items():
+        product = host if component == "llm-worker-host" else platform
+        name = f"xa-mass-{component}-{product.VERSION}"
+        archive = directory / (name + ".zip")
+        require(digest(archive) == expected and
+              (directory / (name + ".zip.sha256")).read_text().strip() == expected + "  " + archive.name,
+              "Unverified release file")
+        root = unpack(archive, name, work / component)
+        meta = read(root / "manifest.json")
+        require((meta["version"], meta["gitCommit"]) == (product.VERSION, product.COMMIT), "Unverified manifest")
+        if component == "server-runtime":
+            jar = root / meta["serverJar"]
+            require(meta["schemaVersion"] == 6 and digest(jar) == platform.RUNTIME_JAR, "Server JAR differs")
+            runtime = root, jar, dict(version=platform.VERSION, gitCommit=platform.COMMIT,
+                                      archiveSha256=expected, serverJarSha256=platform.RUNTIME_JAR)
+        elif component == "worker-sdk":
+            gateway = root / "examples/independent-runtime"
+            require(meta["schemaVersion"] == 2 and (gateway / "staging_ingress/gateway.py").is_file(), "SDK fixture")
+        else:
+            require(meta["schemaVersion"] == 2 and
+                  digest(root / "llm-worker.jar") == meta["sha256"]["llm-worker.jar"] == host.HOST_JAR,
+                  "Host JAR differs")
+            kit = archive
+    evidence.update(release=platform.VERSION, commit=platform.COMMIT, archives=pins, hostJarSha256=host.HOST_JAR,
+                    serverJarSha256=platform.RUNTIME_JAR)
+    return runtime, gateway, kit
