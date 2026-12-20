@@ -78,7 +78,7 @@ final class RepairOrigin implements AutoCloseable {
                     .orElseThrow(() -> new Main.Failure("origin_auth"));
             var body = JsonParser.parseString(new String(exchange.getRequestBody().readAllBytes(), UTF_8)).getAsJsonObject();
             require(exchange.getRequestMethod().equals("POST") && !headers.containsKey("x-xa-session-id")
-                    && !headers.containsKey("x-api-key") && model.equals(body.get("model").getAsString()), "origin_request");
+                    && !headers.containsKey("x-api-key") && ((seat.equals("b2") ? "y/" : "x/") + model).equals(body.get("model").getAsString()), "origin_request");
             var turns = body.getAsJsonArray("messages");
             String prompt = turns.get(0).getAsJsonObject().get("content").getAsString();
             String phase = switch (prompt) {

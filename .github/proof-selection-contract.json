@@ -53,17 +53,17 @@
     },
     {
       "path": "xa-llm/acceptance/hourly-builtin-workers.json",
-      "lanes": ["llm_evaluation_checks"],
+      "lanes": ["chat_provider"],
       "reason": "Verify the approved built-in Flash identities and reject duplicate or mismatched Workers offline."
     },
     {
       "path": "xa-llm/acceptance/evaluation_stream.py",
-      "lanes": ["llm_evaluation_checks"],
+      "lanes": ["chat_provider"],
       "reason": "Check the official SDK stream and final cache usage without subscriptions."
     },
     {
       "path": ".github/workflows/xa-llm-hourly.yml",
-      "lanes": ["llm_evaluation_checks"],
+      "lanes": ["chat_provider"],
       "reason": "Check deterministic task reports and budget guards without live credentials."
     },
     {
@@ -99,27 +99,17 @@
     {
       "path": "xa-llm/acceptance/java/src/main/java/com/xa/mass/llm/check/NativeMessages.java",
       "lanes": ["chat_provider"],
-      "reason": "Exercise the same Messages workload on independent, mixed and built-in Workers."
+      "reason": "Build and test the checked CLI that the independent Release Consumer uses."
     },
     {
       "path": "xa-llm/acceptance/member_proof.py",
       "lanes": ["chat_provider"],
-      "reason": "Keep the same isolated Redis selection for the member fixture."
+      "reason": "Create the consumer through delegated membership in the same isolated Runtime."
     },
     {
       "path": "xa-llm/acceptance/gateway_process.py",
       "lanes": ["chat_provider"],
       "reason": "Exercise the isolated Java process and cleanup handoff."
-    },
-    {
-      "path": "xa-llm/acceptance/model_identity_proof.py",
-      "lanes": ["chat_provider"],
-      "reason": "Check model identity and channel isolation when the selected capacity is occupied."
-    },
-    {
-      "path": "xa-llm/acceptance/builtin_proof.py",
-      "lanes": ["chat_provider"],
-      "reason": "The packaged Runtime and independent Host exercise startup-only supply and shared routing."
     },
     {
       "path": "xa-llm/acceptance/shared_capacity.py",
@@ -133,17 +123,17 @@
     },
     {
       "path": "xa-llm/acceptance/run_coding_task.py",
-      "lanes": ["llm_evaluation_checks"],
+      "lanes": ["chat_provider"],
       "reason": "Verify the manual coding workload controls without external accounts or inference."
     },
     {
       "path": "xa-llm/acceptance/public_coding.py",
-      "lanes": ["llm_evaluation_checks"],
+      "lanes": ["chat_provider"],
       "reason": "Check controlled coding admissions and mixed-release evidence without calling external services."
     },
     {
       "path": "xa-llm/acceptance/public_baseline.py",
-      "lanes": ["llm_evaluation_checks"],
+      "lanes": ["chat_provider"],
       "reason": "Exercise public baseline evidence rules offline. CI never contacts staging."
     },
     {
@@ -160,11 +150,6 @@
       "path": "xa-llm/acceptance/standard_runtime.py",
       "lanes": ["chat_provider", "llm_capacity_checks"],
       "reason": "Standalone admission must use the supplied Runtime without Preview."
-    },
-    {
-      "path": "xa-llm/acceptance/ProviderOwnerCheck.java",
-      "lanes": ["chat_provider"],
-      "reason": "The approved Provider identity on WSS must own the particular Worker it identifies."
     },
     {
       "path": "xa-llm/acceptance/sdk_evidence.py",
@@ -204,12 +189,12 @@
     {
       "path": "xa-llm/acceptance/run_provider_proof.py",
       "lanes": ["chat_provider"],
-      "reason": "The HTTP/SSE proof exercises same-group model matching, cancellation and actual Provider inference."
+      "reason": "The installed Release and local dual-model verification share the same real-inference checks."
     },
     {
       "path": "xa-llm/providers/chat_upstream.py",
       "lanes": ["chat_provider", "product_coexistence", "runtime_distribution"],
-      "reason": "The two-model HTTP/SSE contract uses the Preview's controlled completions fixture."
+      "reason": "The controlled origin ships in Preview and serves browser checks."
     },
     {
       "path": "xa-llm/web/src/LlmWorkspace.vue",
@@ -219,7 +204,7 @@
     {
       "path": "xa-llm/build.gradle",
       "lanes": ["chat_provider", "jvm_contracts", "runtime_boundary"],
-      "reason": "Chat assembly and the shared short-stream execution path are exercised by JVM, Runtime and Preview checks."
+      "reason": "Check Chat assembly, shared streaming execution and delivery to the SDK client."
     },
     {
       "path": "xa-llm/chat-api/src/main/java/com/xa/mass/shortsse/MessagesController.java",
@@ -235,11 +220,6 @@
       "path": "xa-llm/worker-host/src/provider/java/com/xa/mass/worker/javase/ChatStreamingHandler.java",
       "lanes": ["chat_provider", "jvm_contracts", "runtime_boundary"],
       "reason": "The application Handler consumes SDK streaming and must preserve the Runtime delivery boundary."
-    },
-    {
-      "path": "xa-llm/acceptance/adapter_relay.py",
-      "lanes": ["chat_provider"],
-      "reason": "The candidate Host proof exercises explicit disconnect, healthy idle and silent directional loss through this relay."
     },
     {
       "path": "xa-llm/worker-host/packaging/chat_host_release.py",

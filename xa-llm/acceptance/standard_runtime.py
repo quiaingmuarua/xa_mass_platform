@@ -1,7 +1,6 @@
 """Run the standard ZIP, shared business inputs and packaged ingress in an isolated scope."""
 from contextlib import contextmanager
 from dataclasses import asdict, replace
-from pathlib import Path
 import hashlib
 import http.client
 import json
@@ -20,16 +19,12 @@ from redis_witness import isolated_redis, RedisWitness
 FIXTURE_MODEL = "google/models/gemini-flash-lite-latest"
 
 
-def issue_key(module, run, witness, user, *, rotated=False):
-    key = module.http(run.url, f"/api/v1/users/{user}/access-key", method="POST")["accessKey"]
-    witness.add_credentials({user + ("Rotated" if rotated else ""): key})
-    return key
-
-
 def create_user(module, run, witness, user, *, supply=False, projects=()):
     module.http(run.url, "/api/v1/users", {"userId": user, "displayName": "llm-" + user, "role": "operator",
                 "projectIds": list(projects), "workerProvider": supply})
-    return issue_key(module, run, witness, user)
+    key = module.http(run.url, f"/api/v1/users/{user}/access-key", method="POST")["accessKey"]
+    witness.add_credentials({user: key})
+    return key
 
 
 def merge_groups(*paths):
@@ -102,31 +97,6 @@ class Management:
                                             body=None if body is None else json.dumps(body))
         require(status == expected, f"Management request {path} returned HTTP {status}")
         return json.loads(data) if data else None
-
-
-@contextmanager
-def other_business_worker(host, gate, credential):
-    source = Path(__file__).with_name("BusinessWorker.java").resolve()
-    with subprocess.Popen([*host.java, "-cp", str(host.jar), str(source), gate.worker_url],
-                          stdin=subprocess.PIPE, text=True, cwd=host.dir, env=host.run.environment) as child:
-        try:
-            child.stdin.write("\n".join(credential) + "\n")
-            child.stdin.flush()
-
-            def connected():
-                require(child.poll() is None, "Shared business Worker exited")
-                rows = host.run.workers("example-workers")
-                return (len(rows) == 1 and json.loads(rows[0]["workerProperties"].get("chat.models", "[]")) == ["qwen3-0.6b"]
-                        and host.run.network_connected([rows[0]["workerId"]]))
-            host.run.wait_for(connected, 35, "independent business Group")
-            yield
-            require(connected(), "Business Worker lost its separate binding")
-        finally:
-            child.stdin.close()
-            try:
-                child.wait(timeout=10)
-            finally:
-                stop_process(child)
 
 
 class StandardRuntime:
@@ -229,7 +199,7 @@ class StandardRuntime:
 
 
 @contextmanager
-def standard_runtime(args, work, markers, proof, runtime, *, built_in=None, catalog=None, personal=False,
+def standard_runtime(args, work, markers, proof, runtime, *, built_in=None, catalog=None,
                      collect_redis_only=False):
     root, jar, identity = runtime
     proof.update(runtime=identity, serverSha256=identity["serverJarSha256"], stage="configure-runtime")
@@ -245,9 +215,7 @@ def standard_runtime(args, work, markers, proof, runtime, *, built_in=None, cata
     aliases = getattr(args, "model_aliases", {})
     makers = getattr(args, "model_providers", {})
     extended = getattr(args, "long_context", False)
-    local_only = built_in and getattr(args, "local_only", False)
-    basic_host = catalog is not None and not personal
-    if affinity or local_only or catalog is not None:
+    if affinity or catalog is not None:
         import yaml
         path = work / "inputs/llm.yaml"
         overlay = yaml.safe_load(path.read_text())
@@ -255,34 +223,25 @@ def standard_runtime(args, work, markers, proof, runtime, *, built_in=None, cata
             mass = overlay["xa"]["mass"]
             mass["scenarios"]["llm"] = catalog
             settings.append("--xa.mass.kernel-pacer.execution-lease-by-group.chat-workers=60s")
-            if basic_host:
-                mass.pop("worker-provider")
-            else:
-                pool = mass["worker-assembly"]["target-pools"]["pools"]["chat-model-target"]
-                pool["dimensions"].append({"name": "apiProvider", "source": "worker",
-                                           "property-key": "llm.qualifiedApiProvider", "required": True})
-                for feature in ("definitions", "consumption"):
-                    settings.extend([f"--xa.mass.scenarios.llm.{feature}.enabled=true",
-                                     f"--xa.mass.scenarios.llm.{feature}.directory={work / feature}"])
-        if local_only:
-            overlay["xa"]["mass"].pop("worker-endpoints")
+            pool = mass["worker-assembly"]["target-pools"]["pools"]["chat-model-target"]
+            pool["dimensions"].append({"name": "apiProvider", "source": "worker",
+                                       "property-key": "llm.qualifiedApiProvider", "required": True})
+            for feature in ("definitions", "consumption"):
+                settings.extend([f"--xa.mass.scenarios.llm.{feature}.enabled=true",
+                                 f"--xa.mass.scenarios.llm.{feature}.directory={work / feature}"])
         if affinity:
             pools = overlay["xa"]["mass"]["worker-assembly"]["target-pools"]["pools"]
             for name, key in (("host", "llm.hostKey"), ("provider", "llm.providerId")):
                 pools["chat-model-target"]["dimensions"].append(
                     {"name": name, "source": "worker", "property-key": key, "required": True})
         path.write_text(yaml.safe_dump(overlay))
-    # Keep the historical 2 MiB override in the coding and shared-capacity controls.
+    # The historical coding control uses a 2 MiB request budget.
     input_limit = getattr(args, "input_limit", 2097152 if extended else None)
     if input_limit is not None:
         settings.extend([f"--xa.mass.scenarios.llm.max-request-bytes={input_limit}",
                          "--xa.mass.scenarios.llm.max-inflight-input-bytes=33554432"])
     release422 = identity.get("version") == "4.22.0"
     models = getattr(args, "model_targets", None)
-    if getattr(args, "members_fixture", False):
-        settings.extend(["--xa.mass.scenarios.llm.member-creation-enabled=true",
-                         "--xa.mass.scenarios.llm.models[2].allowed-user-ids[0]=root1",
-                         "--xa.mass.scenarios.llm.models[2].allowed-user-ids[1]=reserved"])
     reference = [("qwen3-0.6b", 2), ("qwen3-1.7b", 1)]
     lease = 5000 if models is None else 60000
     if models is None:
@@ -302,7 +261,7 @@ def standard_runtime(args, work, markers, proof, runtime, *, built_in=None, cata
                 settings.append(f"--xa.mass.scenarios.llm.models[{i}].refill-count={count}")
     env = {k: os.environ[k] for k in ("PATH", "JAVA_HOME", "LANG", "HOME") if k in os.environ}
     gate = worker_gateway(work, independent_ports(), args.gateway_fixture, trusted_group="example-workers",
-                          trusted_credentials=(basic,), basic=basic if basic_host else None)
+                          trusted_credentials=(basic,))
     experiment = getattr(args, "capacity_experiment", None)
     scale = getattr(experiment, "scale", None)
     if scale:
@@ -348,8 +307,6 @@ def standard_runtime(args, work, markers, proof, runtime, *, built_in=None, cata
                 budget.verify("nginx", gate.process.pid)
             server_env = dict(env, XA_MASS_REDIS_URL=url, XA_MASS_REDIS_SCOPE=scope,
                               XA_MASS_ADAPTER_PORT=str(gate.config.adapter_port), XA_LLM_WORKER_WSS=gate.websocket_url)
-            if local_only:
-                server_env.pop("XA_LLM_WORKER_WSS")
             proof["stage"] = "consumer-start"
             with (work / "server.log").open("wb") as log:
                 process = subprocess.Popen(command, cwd=work, env=server_env, stdout=log, stderr=subprocess.STDOUT)
@@ -358,18 +315,6 @@ def standard_runtime(args, work, markers, proof, runtime, *, built_in=None, cata
                     os.environ["SSL_CERT_FILE"] = str(gate.ca_file)
                     api = Management(gate, admin_key)
                     run = StandardRuntime(process, api, env)
-                    if built_in or basic_host:
-                        def replace_stopped_config(write):
-                            nonlocal process
-                            require(api.http(run.url, "/api/v1/llm/usage?scope=global")["summary"]["active"] == 0,
-                                    "Expected drained consumers before maintenance")
-                            process.terminate()
-                            require(process.wait(timeout=30) in (0, 143, -15), "Unclean Runtime shutdown")
-                            write()
-                            run.process = process = subprocess.Popen(command, cwd=work, env=server_env,
-                                                                     stdout=log, stderr=subprocess.STDOUT)
-                            run.wait_for(run.ready, 90, "post-maintenance readiness")
-                        run.replace_stopped_config = replace_stopped_config
                     run.candidate_count = candidates if candidates is not None else 32
                     # The pinned 4.23 release used by the original capacity and coding studies predates this field.
                     legacy = identity["gitCommit"] == "e0f09222af8ee998baaaf34373a915bb8558ce5a"

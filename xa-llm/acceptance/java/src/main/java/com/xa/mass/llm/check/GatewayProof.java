@@ -41,7 +41,7 @@ final class GatewayProof {
         model = value("model");
         marker = value("input");
         deployment = value("deployment");
-        if (!List.of("independent", "builtin", "mixed", "repair").contains(deployment))
+        if (!List.of("independent", "repair").contains(deployment))
             throw new Main.Unavailable("deployment");
         evidence.addProperty("deployment", deployment);
         report.addProperty("runId", value("runId"));
@@ -77,41 +77,26 @@ final class GatewayProof {
             repair();
             return;
         }
-        boolean isolated = deployment.equals("independent");
-        int calls = isolated ? 9 : 1;
-        if (isolated) admission();
+        admission();
         stage("registration");
         try (var origin = new Origin(dir.resolve("origin.p12"), model, value("messagesCredential"), marker)) {
             var ready = signal();
             ready.addProperty("port", origin.port());
             Main.write(dir.resolve("ready.json"), ready);
-            if (isolated) {
-                awaitWorker();
-            } else {
-                // Built-in supply needs the origin URL before the Runtime or its accounts exist.
-                var start = await("start", 180);
-                for (String field : List.of("admin", "consumer")) input.add(field, start.get(field));
-                worker = start.get("workerId").getAsString();
-                require(!worker.isBlank() && connected(), "expected_worker");
-            }
-
-            long before = Evidence.baseline(usage(), isolated);
+            awaitWorker();
+            long before = Evidence.baseline(usage(), true);
             require(!origin.invalid && origin.requests.isEmpty(), "startup_inference");
             var workload = new NativeMessages(input, report, worker);
             try {
-                if (isolated) workload.exercise(origin);
-                else workload.deploymentStream(origin);
+                workload.exercise(origin);
                 stage("accounting");
-                var rows = settled(before, isolated ? 10 : 1);
-                if (isolated) workload.account(rows);
-                else workload.checkDeployment(rows);
+                workload.account(settled(before, 10));
                 require(connected(), "lost_worker");
-                require(!origin.invalid && origin.requests.size() == calls, "upstream_count");
-                // Shared deployments continue with Qwen or capacity checks before sealing.
+                require(!origin.invalid && origin.requests.size() == 9, "upstream_count");
                 stage("cleanup");
                 Main.write(dir.resolve("done.json"), signal());
-                var seal = await("sealed", isolated ? 60 : 1800);
-                require(!origin.invalid && origin.requests.size() == calls, "late_inference");
+                var seal = await("sealed", 60);
+                require(!origin.invalid && origin.requests.size() == 9, "late_inference");
                 Evidence.sealed(seal, input, dir);
                 report.add("redis", seal.getAsJsonObject("redis"));
                 report.addProperty("cleanup", true);
@@ -191,7 +176,7 @@ final class GatewayProof {
 
     private boolean connected() throws Exception {
         var rows = workers();
-        if (deployment.equals("independent") && rows.size() != 1) return false;
+        if (rows.size() != 1) return false;
         JsonObject row = null;
         for (var element : rows) {
             var candidate = element.getAsJsonObject();
@@ -200,8 +185,7 @@ final class GatewayProof {
                 row = candidate;
             }
         }
-        boolean local = deployment.equals("builtin");
-        String manager = local ? "system-builtin" : "runtime-websocket";
+        String manager = "runtime-websocket";
         if (row == null || !manager.equals(row.get("endpointManagerId").getAsString())) return false;
         var models = row.getAsJsonObject("workerProperties").get("chat.models");
         var expected = new JsonArray();
@@ -211,7 +195,7 @@ final class GatewayProof {
         ids.add(worker);
         var state = observe("/runtime-view/endpoint-managers/" + manager + "/workers:network-observe",
                 ids.toString()).getAsJsonObject("statesByWorkerId").get(worker);
-        return state != null && (local ? "unknown" : "connected").equals(state.getAsString());
+        return state != null && "connected".equals(state.getAsString());
     }
 
     private void awaitWorker() throws Exception {

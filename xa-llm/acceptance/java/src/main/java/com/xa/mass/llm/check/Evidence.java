@@ -168,16 +168,13 @@ final class Evidence {
         if (deployment.equals("repair")) {
             expected.addAll(Set.of("a1", "b1", "b2", "session", "tool", "answer", "source",
                     "suppliera", "supplierb", "x", "y"));
-        } else if (deployment.equals("builtin")) {
-            expected.addAll(Set.of("left", "right", "native", "session"));
         } else {
             expected.addAll(Set.of("messagesCredential", "denied", "provider"));
-            if (deployment.equals("mixed")) expected.addAll(Set.of("credential0", "credential1"));
         }
         if (!hits.keySet().equals(expected)) throw new Main.Unavailable("redis_categories");
         for (var hit : hits.entrySet()) require(hit.getValue().getAsLong() == 0, "redis_leak");
         var logs = deployment.equals("repair") ? Set.of("server.log", "installed-host/host.log", "second/installed-host/host.log")
-                : deployment.equals("builtin") ? Set.of("server.log") : Set.of("server.log", "installed-host/host.log");
+                : Set.of("server.log", "installed-host/host.log");
         for (var path : logs) {
             try (var lines = Files.lines(dir.resolve(path))) {
                 lines.forEach(line -> privateData(line, input));

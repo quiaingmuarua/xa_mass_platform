@@ -12,8 +12,9 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(ROOT / "xa-llm/worker-host/packaging"))
 import chat_host_release as kit
 from archives import runtime_inputs, unpack, verified_runtime
-from run_provider_proof import ReferenceChat, await_ready, live_cases, deployed_application, create_user, shared_hosts
+from run_provider_proof import ReferenceChat, await_ready, live_cases, deployed_application, create_user
 from gateway_process import run_gateway
+from shared_capacity import A, B, C, exercise_capacity
 import anthropic
 
 
@@ -167,7 +168,14 @@ def consume(a):
                 (diagnostics / "summary.json").write_bytes(kit.encoded(summary) + b"\n")
                 raise
             stage("shared-capacity")
-            proof["sharedCapacity"] = shared_hosts(a, work, proof, runtime)
+            shared = proof["sharedCapacity"] = {"redis": {}}
+            home = work / "shared"
+            home.mkdir()
+            markers = {name: secrets.token_hex(24) for name in ("input", "left", "right")}
+            options = argparse.Namespace(**vars(a), model_targets=[(A, 2), (B, 3), (C, 1)])
+            with deployed_application(options, home, markers, shared, runtime) as (api, run, gate, supplier, _):
+                exercise_capacity(installed, home, run, api, gate, supplier, markers, shared)
+            shared.update(stage="complete", passed=True)
         kit.need(proof["gatewayOnly"]["hostJarSha256"] == identity["jarSha256"] and
                  proof["sharedCapacity"]["offlineCheck"] and proof["sharedCapacity"]["sourcesVerified"],
                  "Missing independent Host evidence")

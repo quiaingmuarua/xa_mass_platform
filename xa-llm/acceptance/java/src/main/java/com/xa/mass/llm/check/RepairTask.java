@@ -161,11 +161,21 @@ final class RepairTask {
         }
     }
 
-    private void alternate() {
+    // A complete tool block alone never authorizes a write. Both edit streams use this exact path.
+    private Message edit(Messages client, MessageCreateParams request, String source, CountDownLatch arguments)
+            throws Exception {
+        var reply = client.read(request, ignored -> {}, false, arguments::countDown);
+        var patch = tool(reply, "edit")._input().convert(Map.class);
+        require(source.equals(Files.readString(file)), "stale_source");
+        Files.writeString(file, apply(source, patch));
+        return reply;
+    }
+
+    private void alternate(String source) throws Exception {
         var prefix = new CountDownLatch(1);
         try (var client = client("truncate")) {
             try {
-                client.read(tools(client, "draft").build(), ignored -> {}, false, prefix::countDown);
+                edit(client, tools(client, "draft").build(), source, prefix);
                 throw new Main.Failure("accepted_truncation");
             } catch (SseException e) {
                 require(e.statusCode() == 200, "truncation_status");
@@ -242,9 +252,9 @@ final class RepairTask {
                 stage.accept("borrow");
                 var edit = threads.submit(() -> {
                     try (var client = client("edit")) {
-                        return client.read(tools(client, prompt).addMessage(first)
+                        return edit(client, tools(client, prompt).addMessage(first)
                                 .addUserMessageOfContentBlockParams(List.of(result("tool_read", origin.readResult))).build(),
-                                ignored -> {}, false, argsReceived::countDown);
+                                source, argsReceived);
                     }
                 });
                 untilBlock(argsReceived, edit);
@@ -284,15 +294,13 @@ final class RepairTask {
         peer = home.equals("a1") ? "b1" : "a1";
         evidence.addProperty("home", provider(home));
         stage.accept("alternate");
-        alternate();
+        alternate(source);
         require(source.equals(Files.readString(file)), "truncated_write");
         // The other X seat is needed at borrowing, after the parallel branch has occupied H.
         ready(pool, home);
         stage.accept("hold");
         var edit = borrowed(pool, first, source);
-        stage.accept("edit");
-        require(source.equals(Files.readString(file)), "stale_source");
-        Files.writeString(file, apply(source, tool(edit, "edit")._input().convert(Map.class)));
+        stage.accept("verify-repair");
         var after = judge(true);
         require(!before.get("hash").equals(after.get("hash")), "unchanged");
         evidence.addProperty("publicTests", true);
@@ -336,7 +344,8 @@ final class RepairTask {
                     && row.get("selection").getAsString().equals(choice(phase))
                     && row.get("apiProvider").getAsString().equals(channel)
                     && row.get("requestedApiProvider").getAsString().equals(channel)
-                    && row.get("actualApiProvider").getAsString().equals(channel), "usage_placement");
+                    && row.get("actualApiProvider").getAsString().equals(channel)
+                    && row.get("upstreamRequestModel").getAsString().equals(channel + "/" + model), "usage_placement");
             if (!choice(phase).equals("initial"))
                 require(row.get("preferredProvider").getAsString().equals(provider(home)), "usage_preference");
             require(row.get("terminalWritten").getAsBoolean() == ok

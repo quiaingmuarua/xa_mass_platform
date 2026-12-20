@@ -27,7 +27,6 @@ EXPECTED_FILTERS = {
     "independent_consumer",
     "chat_provider",
     "llm_capacity_checks",
-    "llm_evaluation_checks",
     "product_coexistence",
 }
 LANE = re.compile(r"^([a-z][a-z0-9_]*):$")
