@@ -154,11 +154,11 @@ final class Origin implements AutoCloseable {
         }
     }
 
-    private static void delta(OutputStream out, int index, String type, String field, String value) throws IOException {
+    static void delta(OutputStream out, int index, String type, String field, String value) throws IOException {
         send(out, "content_block_delta", Map.of("index", index, "delta", Map.of("type", type, field, value)));
     }
 
-    private static void send(OutputStream out, String name, Map<String, ?> payload) throws IOException {
+    static void send(OutputStream out, String name, Map<String, ?> payload) throws IOException {
         var data = JSON.toJsonTree(payload).getAsJsonObject();
         data.addProperty("type", name);
         byte[] bytes = ("event: " + name + "\r\ndata: " + data + "\r\n\r\n").getBytes(UTF_8);

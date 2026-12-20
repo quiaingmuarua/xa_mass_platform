@@ -284,8 +284,6 @@ def standard_runtime(args, work, markers, proof, runtime, *, built_in=None, cata
                          "--xa.mass.scenarios.llm.models[2].allowed-user-ids[0]=root1",
                          "--xa.mass.scenarios.llm.models[2].allowed-user-ids[1]=reserved"])
     reference = [("qwen3-0.6b", 2), ("qwen3-1.7b", 1)]
-    if models is None and getattr(args, "messages_fixture", False):
-        models = [*reference, (FIXTURE_MODEL, 1)]
     lease = 5000 if models is None else 60000
     if models is None:
         models = reference

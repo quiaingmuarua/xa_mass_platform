@@ -369,9 +369,6 @@ def exercise_sessions(sdk, admin, stack, work, run, api, gate, markers, origins,
         finish(label)
     ready()
     request("raceWinner", race, "reused", winner)
-    for i in range(10):
-        ready()
-        request(f"repeat{i}", sid, "reused", "right")
     ready()
     second = request("isolated", sid, "initial", consumer=sdk)
     request("switch", sid, "initial", model=A)

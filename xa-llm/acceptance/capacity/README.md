@@ -221,7 +221,7 @@ aggregates for 90 days. PRs run deterministic checks with
 `./gradlew -p xa-llm/acceptance/java performanceTest installPerformance`
 and `python -B -m unittest discover -s xa-llm/acceptance -p test_capacity.py`.
 The selection job runs them on performance-only changes. Chat Provider
-owns them when selected. Neither path imposes throughput gates on PRs.
+owns them only when both filters match or on full manual Proof. Neither path imposes throughput gates on PRs.
 
 ```sh
 gh workflow run xa-llm-streaming-performance.yml --ref main

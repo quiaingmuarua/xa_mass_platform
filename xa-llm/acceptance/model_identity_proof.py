@@ -222,9 +222,3 @@ def exercise(args, work, runtime, create_user, personal, proof):
               "Unexpected upstream invocation")
         proof.update(workers=len(ids), upstreamCalls=len(requests))
     proof["stage"] = "verified"
-
-
-def prove(args, work, runtime, create_user, results):
-    for mode in ("cutover", "personal"):
-        results[mode] = {"redis": {}, "stage": "setup"}
-        exercise(args, work / mode, runtime, create_user, mode == "personal", results[mode])

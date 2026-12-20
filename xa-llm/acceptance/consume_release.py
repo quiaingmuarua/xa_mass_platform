@@ -148,7 +148,6 @@ def consume(a):
                  "Standalone phase must precede image download")
         proof = dict(identity, gatewayOnly={"redis": {}})
         a.candidate_host = installed
-        a.messages_fixture = True
         with tempfile.TemporaryDirectory(prefix="independent-host-") as tmp:
             work = Path(tmp).resolve()
             runtime = verified_runtime(a, work / "runtime")

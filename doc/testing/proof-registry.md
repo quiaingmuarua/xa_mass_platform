@@ -411,16 +411,24 @@ physical effects. State and permission edge cases remain Android Host tests.
 
 ## chat_provider
 
-The [standard Messages proof](../../xa-llm/acceptance/README.md#native-messages)
-builds the independent Java 21 consumer. Its `gatewayOnly` check uses the
-candidate Runtime and a single independent Host over HTTPS and WSS. Require
-early text, signed tool history, rejection, truncated-stream failure, confirmed
-cancellation and reuse. Match nine origin requests to ten Usage rows including
-one local rejection. The Java verdict requires a sealed Redis privacy observation
-after shutdown. The same Java workload checks the fourth Worker in the mixed Host
-and the native built-in replica. Verify the Usage delta for each execution before
-other inference or restart. Built-in network state must remain `unknown`.
-Chat Release Consumer independently runs the verified CLI against the selected Host ZIP.
+The [consumer repair](../../xa-llm/acceptance/README.md#consumer-repair)
+runs on each selected Gateway PR. One standard Runtime dispatches a real
+read, edit and test cycle across two remote Hosts. A controlled HTTPS model
+checks the original tool history on the borrowing Host. Verify return to
+the preferred instance, cancellation, truncated tool input, zero cross-channel
+fallback and independent public and hidden tests. Require seven Usage rows,
+six upstream calls and a sealed private Redis observation. The
+[selection rules](../../.github/scripts/explain_proof_selection.py) add
+checks for the affected boundaries.
+
+The [independent Messages check](../../xa-llm/acceptance/README.md#native-messages)
+runs for protocol, admission and accounting changes and on full manual Proof.
+Require early text, signed tool history, rejection, truncated-stream failure,
+confirmed cancellation and reuse on one independent Worker. Match nine
+origin requests to ten Usage rows including one local rejection. In shared
+deployments check a single stream and its receipt on the fourth remote Worker
+or the built-in replica. Local network state must remain `unknown`.
+Chat Release Consumer runs its own independent check against the verified Host ZIP.
 
 [Built-in supply](../../xa-llm/acceptance/README.md#built-in-supply) adds local and mixed
 execution to this same candidate proof. Verify SDK receipts, Provider identity,
@@ -487,7 +495,7 @@ Gateway responses alone cannot establish vendor billing or execution identity.
 
 The [released coding workload](../../xa-llm/acceptance/README.md#released-coding-workload)
 checks cross-Worker tool history and Claude Code file edits against independent
-tests. Chat Provider runs offline budget, fixture and evidence tests. This runner's
+tests. Select proof lanes runs offline budget, fixture and evidence tests on evaluator changes. This runner's
 subscription and paid calls require a separately authorized manual run with a
 persistent admission ledger. They supply no verdict on staging or other origins.
 

@@ -1,14 +1,16 @@
 from __future__ import annotations
 
+import io
 import re
 import subprocess
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
 import check_proof_selection as proof_selection
-from explain_proof_selection import explain, prerequisites
+from explain_proof_selection import ALL_CHAT, chat_selection, explain, prerequisites
 
 
 class ProofSelectionContractTest(unittest.TestCase):
@@ -112,44 +114,46 @@ class ProofSelectionContractTest(unittest.TestCase):
             ("integrations/independent-runtime/consumer/worker/src/main/java/nightly/NightlyWorker.java",
              {"android_emulator", "independent_consumer"}, {"android_apk", "candidate_distributions"}),
             ("distribution/server/staging_runtime_proof.py", {"runtime_distribution"}, {"candidate_distributions"}),
-            ("integrations/scenario-coexistence/run_proof.py", {"product_coexistence"}, {"candidate_preview", "candidate_distributions"}),
-            ("xa-llm/deployment/worker-groups.json", {"chat_provider", "runtime_distribution"},
-             {"candidate_preview", "candidate_distributions"}),
-            ("xa-llm/acceptance/BusinessWorker.java", {"chat_provider"}, {"candidate_preview", "candidate_distributions"}),
-            ("xa-llm/providers/Dockerfile", {"chat_provider"}, {"candidate_preview", "candidate_distributions"}),
-            ("xa-llm/run_consumer.py", {"chat_provider"}, {"candidate_preview", "candidate_distributions"}),
-            ("xa-llm/acceptance/ProviderOwnerCheck.java", {"chat_provider"}, {"candidate_preview", "candidate_distributions"}),
+            ("integrations/scenario-coexistence/run_proof.py",
+             {"product_coexistence"}, {"candidate_distributions", "candidate_preview"}),
+            ("xa-llm/deployment/worker-groups.json",
+             {"chat_provider", "runtime_distribution"}, {"candidate_distributions", "candidate_preview"}),
+            ("xa-llm/acceptance/BusinessWorker.java", {"chat_provider"}, {"candidate_distributions"}),
+            ("xa-llm/providers/Dockerfile", {"chat_provider"}, {"candidate_distributions", "candidate_preview"}),
+            ("xa-llm/run_consumer.py", {"chat_provider"}, {"candidate_distributions", "candidate_preview"}),
+            ("xa-llm/acceptance/ProviderOwnerCheck.java", {"chat_provider"}, {"candidate_distributions", "candidate_preview"}),
             ("xa-llm/worker-host/packaging/chat_host_assets/reference/install.py",
-             {"chat_provider", "runtime_distribution", "product_coexistence"}, {"candidate_preview", "candidate_distributions"}),
+             {"chat_provider", "product_coexistence", "runtime_distribution"}, {"candidate_distributions", "candidate_preview"}),
             ("xa-llm/worker-host/src/provider/java/com/xa/mass/worker/javase/MessagesProvider.java",
-             {"chat_provider", "jvm_contracts", "runtime_boundary"}, {"candidate_preview", "candidate_distributions"}),
+             {"chat_provider", "jvm_contracts", "runtime_boundary"}, {"candidate_distributions"}),
             ("xa-llm/worker-host/src/main/java/com/xa/mass/worker/javase/ChatHostConfig.java",
-             {"chat_provider", "jvm_contracts", "runtime_boundary"}, {"candidate_preview", "candidate_distributions"}),
-            ("xa-llm/acceptance/requirements-sdk.txt", {"chat_provider"}, {"candidate_preview", "candidate_distributions"}),
-            ("xa-llm/acceptance/builtin_proof.py", {"chat_provider"}, {"candidate_preview", "candidate_distributions"}),
-            ("xa-llm/acceptance/model_identity_proof.py", {"chat_provider"}, {"candidate_preview", "candidate_distributions"}),
-            ("xa-llm/acceptance/shared_capacity.py", {"chat_provider"}, {"candidate_preview", "candidate_distributions"}),
-            ("xa-llm/acceptance/sdk_evidence.py", {"chat_provider"}, {"candidate_preview", "candidate_distributions"}),
-            ("xa-llm/acceptance/java/build.gradle", {"chat_provider"}, {"candidate_preview", "candidate_distributions"}),
+             {"chat_provider", "jvm_contracts", "runtime_boundary"}, {"candidate_distributions"}),
+            ("xa-llm/acceptance/requirements-sdk.txt", {"chat_provider", "llm_evaluation_checks"}, {"candidate_distributions"}),
+            ("xa-llm/acceptance/builtin_proof.py", {"chat_provider"}, {"candidate_distributions"}),
+            ("xa-llm/acceptance/model_identity_proof.py", {"chat_provider"}, {"candidate_distributions"}),
+            ("xa-llm/acceptance/shared_capacity.py", {"chat_provider"}, {"candidate_distributions"}),
+            ("xa-llm/acceptance/sdk_evidence.py", {"chat_provider"}, {"candidate_distributions"}),
+            ("xa-llm/acceptance/java/build.gradle", {"chat_provider", "llm_capacity_checks"}, {"candidate_distributions"}),
             ("xa-llm/acceptance/java/src/main/java/com/xa/mass/llm/check/Main.java",
-             {"chat_provider"}, {"candidate_preview", "candidate_distributions"}),
-            ("xa-llm/acceptance/consume_release.py", {"chat_provider"}, {"candidate_preview", "candidate_distributions"}),
+             {"chat_provider"}, {"candidate_distributions"}),
+            ("xa-llm/acceptance/consume_release.py", {"chat_provider"}, {"candidate_distributions"}),
             ("xa-llm/acceptance/java/src/main/java/com/xa/mass/llm/check/NativeMessages.java",
-             {"chat_provider"}, {"candidate_preview", "candidate_distributions"}),
-            ("xa-llm/acceptance/gateway_process.py", {"chat_provider"}, {"candidate_preview", "candidate_distributions"}),
-            ("xa-llm/acceptance/run_coding_task.py", {"chat_provider"}, {"candidate_preview", "candidate_distributions"}),
-            ("xa-llm/acceptance/public_coding.py", {"chat_provider"}, {"candidate_preview", "candidate_distributions"}),
-            ("xa-llm/acceptance/coding_budget.py", {"chat_provider"}, {"candidate_preview", "candidate_distributions"}),
+             {"chat_provider"}, {"candidate_distributions"}),
+            ("xa-llm/acceptance/gateway_process.py", {"chat_provider"}, {"candidate_distributions"}),
+            ("xa-llm/acceptance/run_coding_task.py", {"llm_evaluation_checks"}, set()),
+            ("xa-llm/acceptance/public_coding.py", {"llm_evaluation_checks"}, set()),
+            ("xa-llm/acceptance/coding_budget.py", {"llm_evaluation_checks"}, set()),
             ("xa-llm/acceptance/README.md", set(), set()),
             ("xa-llm/acceptance/capacity/README.md", set(), set()),
             ("xa-llm/acceptance/java/src/performance/java/com/xa/mass/llm/perf/Generator.java", {"llm_capacity_checks"}, set()),
             ("xa-llm/acceptance/test_capacity.py", {"llm_capacity_checks"}, set()),
-            ("xa-llm/acceptance/java/src/performanceTest/java/com/xa/mass/llm/perf/WorkloadTest.java", {"llm_capacity_checks"}, set()),
+            ("xa-llm/acceptance/java/src/performanceTest/java/com/xa/mass/llm/perf/WorkloadTest.java",
+             {"llm_capacity_checks"}, set()),
             ("xa-llm/web/src/LlmWorkspace.vue", {"frontend"}, set()),
             ("xa-llm/web/src/chat/ChatPage.vue", {"frontend"}, set()),
             ("distribution/server/staging-canary.properties", {"jvm_contracts"}, set()),
-            ("distribution/worker-sdk/build.gradle", {"android_consumer", "independent_consumer", "chat_provider"},
-             {"android_apk", "candidate_distributions", "candidate_preview"}),
+            ("distribution/worker-sdk/build.gradle",
+             {"android_consumer", "chat_provider", "independent_consumer"}, {"android_apk", "candidate_distributions"}),
             ("xa-llm/AGENTS.md", set(), set()),
             ("TESTING.md", set(), set()),
         ]
@@ -157,7 +161,51 @@ class ProofSelectionContractTest(unittest.TestCase):
             with self.subTest(path=path):
                 actual = proof_selection.selected_lanes(path, filters)
                 self.assertEqual(lanes, actual)
-                self.assertEqual(producers, {job for job, active in prerequisites(actual).items() if active})
+                checks = chat_selection([path]) if "chat_provider" in actual else set()
+                self.assertEqual(producers, {job for job, active in prerequisites(actual, checks).items() if active})
+
+    def test_chat_uses_the_event_file_union_without_implicit_preview_or_capacity(self):
+        def select(files, *extra):
+            output = io.StringIO()
+            with patch("explain_proof_selection.changed_paths", return_value=[".github/workflows/proof-ci.yml"]), redirect_stdout(io.StringIO()):
+                explain("main", {"chat_provider", *extra}, chat_files=files, output=output)
+            return dict(line.split("=", 1) for line in output.getvalue().splitlines())
+        task = "xa-llm/acceptance/repair_task.py"
+        ordinary = select([task])
+        self.assertEqual("repair", ordinary["chat_checks"])
+        self.assertEqual("false", ordinary["candidate_preview"])
+        self.assertEqual("true", ordinary["candidate_distributions"])
+        self.assertEqual("skipped", ordinary["capacity_checks_owner"])
+        sdk = select(["distribution/worker-sdk/build.gradle"])
+        self.assertEqual("repair,gatewayOnly", sdk["chat_checks"])
+        self.assertEqual("false", sdk["candidate_preview"])
+        mixed = select([task, "xa-llm/chat-api/src/main/MessagesController.java"], "product_coexistence",
+                       "llm_capacity_checks")
+        self.assertEqual("true", mixed["candidate_preview"])
+        self.assertEqual("chat-provider", mixed["capacity_checks_owner"])
+        self.assertEqual({"gatewayOnly", "personal", "repair"}, set(mixed["chat_checks"].split(",")))
+        self.assertEqual("", mixed["preview_checks"])
+        self.assertEqual("repair", mixed["chat_checks"].split(",")[0])
+        self.assertEqual("false", mixed["chat_image"])
+        self.assertEqual(ALL_CHAT, chat_selection(["unknown-shared-input"]))
+        self.assertEqual("true", select([task], "llm_evaluation_checks")["evaluation"])
+        self.assertEqual(ALL_CHAT, chat_selection([], manual=True))
+        with self.assertRaises(ValueError):
+            select([])
+
+    def test_chat_risks_include_their_shared_callers(self):
+        for path, required in [
+                ("chat-api/ProviderAffinity.java", {"providerAffinity", "gatewayOnly"}),
+                ("worker-host/src/provider/java/MessagesProvider.java", {"personal", "builtIn", "gatewayOnly", "recovery"}),
+                ("acceptance/shared_capacity.py", {"sharedCapacity", "providerAffinity", "members", "personal", "builtIn"}),
+                ("acceptance/adapter_relay.py", {"preview", "liveness"}),
+                ("providers/Dockerfile", {"image"}),
+                ("chat-api/UsageController.java", {"gatewayOnly", "members"}),
+                ("worker-host/src/provider/ChatStreamingHandler.java", {"gatewayOnly", "recovery", "builtIn"}),
+                ("chat-api/ClientModels.java", {"gatewayOnly", "personal", "cutover"}),
+                ("chat-api/UserDirectory.java", {"members"})]:
+            with self.subTest(path=path):
+                self.assertTrue(required <= chat_selection(["xa-llm/" + path]))
 
     def test_capacity_checks_follow_the_event_without_forcing_artifacts(self):
         checks = {"llm_capacity_checks"}

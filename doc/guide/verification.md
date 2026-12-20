@@ -75,7 +75,8 @@ python .github/scripts/explain_proof_selection.py --base origin/main
 它比较 `origin/main...HEAD`，解释已提交分支改动会选哪些 proof，不运行这些 proof，
 也不包含暂存、未暂存或未跟踪文件。未提交改动仍按
 [Selection Decision](../../TESTING.md#selection-decision)选择受影响 Owner 检查和必需边界证明。
-即使 `selectedLanes=none`，也要查看 `llm_capacity_checks` 是否由选路作业承担。
+即使 `selectedLanes=none`，也要查看选路作业负责的 `llm_capacity_checks` 和 `llm_evaluation_checks`。
+`chatChecks` 列出本次消费者验收。普通 Gateway 改动直接使用候选 Runtime 和 SDK，命中 Preview 时共用同一份 Host。
 Proof Gate 要求被选中的 lane 成功、未选中的 lane 正确跳过，局部检查只能证明已执行的部分。
 
 纯说明改动使用 Docs Contract 与站点检查；修改构建、打包或执行行为时，

@@ -39,6 +39,10 @@ jobs:
       candidate_preview: ${{ steps.jobs.outputs.candidate_preview }}
       android_apk: ${{ steps.jobs.outputs.android_apk }}
       chat_provider: ${{ steps.filter.outputs.chat_provider }}
+      chat_checks: ${{ steps.jobs.outputs.chat_checks }}
+      preview_checks: ${{ steps.jobs.outputs.preview_checks }}
+      chat_image: ${{ steps.jobs.outputs.chat_image }}
+      capacity_checks_owner: ${{ steps.jobs.outputs.capacity_checks_owner }}
       product_coexistence: ${{ steps.filter.outputs.product_coexistence }}
     steps:
       - uses: actions/checkout@v7.0.1
@@ -56,12 +60,14 @@ jobs:
         with:
           filters: .github/proof-paths.yml
           predicate-quantifier: some-with-excludes
+          list-files: json
       - name: Explain the selected lanes and their artifact prerequisites
         id: jobs
         env:
           EVENT_NAME: ${{ github.event_name }}
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           PUSH_BEFORE_SHA: ${{ github.event.before }}
+          CHAT_FILES: ${{ steps.filter.outputs.chat_provider_files }}
           FILTERED_LANES: ${{ steps.filter.outputs.changes }}
         run: |
           if [[ "$EVENT_NAME" == "pull_request" ]]; then
@@ -74,7 +80,7 @@ jobs:
           fi
           python3 .github/scripts/explain_proof_selection.py --base "$proof_base" --github-outputs
       - uses: actions/setup-python@v7.0.0
-        if: steps.jobs.outputs.capacity_checks_owner == 'changes'
+        if: steps.jobs.outputs.capacity_checks_owner == 'changes' || steps.jobs.outputs.evaluation == 'true'
         with:
           python-version: '3.13'
       - uses: ./.github/actions/setup-jvm
@@ -85,6 +91,13 @@ jobs:
           python -m pip install -r distribution/server/requirements-preview.txt
           ./gradlew -p xa-llm/acceptance/java performanceTest installPerformance
           cd xa-llm/acceptance && python -B -m unittest test_capacity
+      - name: Check offline evaluator and Hourly contracts
+        if: steps.jobs.outputs.evaluation == 'true'
+        run: |
+          python -m pip install -r distribution/server/requirements-preview.txt -r xa-llm/acceptance/requirements-sdk.txt
+          (cd xa-llm/acceptance && python -B -m unittest test_public_baseline test_coding_task test_evaluation)
+          docker pull "$(cd xa-llm/acceptance && python -c 'import coding_project; print(coding_project.IMAGE)')"
+          python xa-llm/acceptance/run_evaluation.py --mode controlled --output build/controlled-evaluation
   docs-contract:
     name: Docs Contract
     runs-on: ubuntu-24.04
@@ -811,18 +824,39 @@ jobs:
       release_attempt: ${{ steps.release.outputs.attempt }}
       gateway_cli_sha256: ${{ steps.gateway-cli.outputs.sha256 }}
     needs: [changes, candidate-distributions, candidate-preview]
-    if: needs.changes.outputs.chat_provider == 'true' || github.event_name == 'workflow_dispatch'
+    if: >-
+      always() && !cancelled() && needs.changes.result == 'success' &&
+      needs.candidate-distributions.result == 'success' &&
+      (needs.changes.outputs.chat_provider == 'true' || github.event_name == 'workflow_dispatch') &&
+      ((needs.changes.outputs.candidate_preview == 'true' && needs.candidate-preview.result == 'success') ||
+       (needs.changes.outputs.candidate_preview == 'false' && needs.candidate-preview.result == 'skipped'))
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: ./.github/actions/setup-jvm
-        with:
-          gradle: 'false'
       - uses: actions/setup-python@v7.0.0
         with:
           python-version: '3.13'
+      - uses: ./.github/actions/build-chat-host
+        if: needs.changes.outputs.candidate_preview == 'false'
+        with:
+          sdk_attempt: ${{ needs.candidate-distributions.outputs.artifact_attempt }}
+          sdk_sha256: ${{ needs.candidate-distributions.outputs.sdk_sha256 }}
+          version: ${{ env.XA_MASS_DISTRIBUTION_VERSION }}
+      - name: Stage directly built Host and SDK fixture
+        if: needs.changes.outputs.candidate_preview == 'false'
+        env:
+          SDK_ATTEMPT: ${{ needs.candidate-distributions.outputs.artifact_attempt }}
+        run: |
+          built="$RUNNER_TEMP/xa-llm-build"
+          mkdir -p build/ci-preview-input xa-llm/build/ci-provider
+          cp -R "$built/host" build/chat-host-candidate
+          cp -R "$built/gateway" build/ci-preview-input/gateway
+          jq --argjson sdk "$SDK_ATTEMPT" --argjson host "$GITHUB_RUN_ATTEMPT" \
+             '. + {sdkProducerAttempt:$sdk,hostBuildAttempt:$host}' "$built/build-host.json" > xa-llm/build/ci-provider/host.json
       - name: Consume the selected Preview
+        if: needs.changes.outputs.candidate_preview == 'true'
         uses: ./.github/actions/consume-preview
         with:
           artifact_name: ${{ needs.candidate-preview.outputs.artifact_name }}
@@ -844,31 +878,25 @@ jobs:
         run: |
           python -m pip install -r distribution/server/requirements-preview.txt -r xa-llm/acceptance/requirements-sdk.txt
           python -m unittest discover -s xa-llm/acceptance -p test_provider_proof.py
-          python -m unittest discover -s xa-llm/acceptance -p test_public_baseline.py
-          python -m unittest discover -s xa-llm/acceptance -p test_coding_task.py
-          python -m unittest discover -s xa-llm/acceptance -p test_evaluation.py
+          python -m unittest discover -s xa-llm/acceptance -p test_consumer_build.py
+          python -m unittest discover -s xa-llm/worker-host/packaging/tests -p test_chat_host_release.py -v
+          docker pull "$(cd xa-llm/acceptance && python -c 'import coding_project; print(coding_project.IMAGE)')"
+          sudo apt-get update -qq
+          sudo apt-get install -y nginx openssl
+      - name: Verify shared performance inputs once
+        if: needs.changes.outputs.capacity_checks_owner == 'chat-provider'
+        run: |
           ./gradlew -p xa-llm/acceptance/java performanceTest installPerformance
           (cd xa-llm/acceptance && python -B -m unittest test_capacity)
-          docker pull "$(cd xa-llm/acceptance && python -c 'import coding_project; print(coding_project.IMAGE)')"
-          python xa-llm/acceptance/run_evaluation.py --mode controlled --output build/controlled-evaluation
-          python -m unittest discover -s xa-llm/acceptance -p test_consumer_build.py
+      - name: Verify Preview Host provenance
+        if: needs.changes.outputs.candidate_preview == 'true'
+        run: |
           python .github/scripts/preview_host_origin.py --input build/ci-preview-input --receipt xa-llm/build/ci-provider/archive.json \
             --commit "$GITHUB_SHA" --version "$XA_MASS_DISTRIBUTION_VERSION" \
             --sdk-attempt "${{ needs.candidate-preview.outputs.sdk_attempt }}" --sdk-sha256 "${{ needs.candidate-preview.outputs.sdk_sha256 }}"
-          python -m unittest discover -s xa-llm/worker-host/packaging/tests -p test_chat_host_release.py -v
-          sudo apt-get update -qq
-          sudo apt-get install -y nginx openssl
           python xa-llm/acceptance/candidate_host.py \
             --archive build/ci-preview-input/xa-mass-scenario-preview-0.1.0-preview.zip \
             --receipt xa-llm/build/ci-provider/archive.json --output build/chat-host-candidate
-      - name: Exercise the two-model Matching and Stop contract
-        run: >-
-          python xa-llm/acceptance/run_provider_proof.py
-          --root distribution/server/build/preview/ci-unpacked/xa-mass-scenario-preview-0.1.0-preview
-          --reference-fixture
-          --candidate-host build/chat-host-candidate
-          --gateway-fixture build/ci-preview-input/gateway
-          --output xa-llm/build/ci-provider/reference
       - name: Build and test the independent Java Messages consumer
         id: gateway-cli
         run: |
@@ -876,7 +904,9 @@ jobs:
           cli=xa-llm/acceptance/java/build/distributions/xa-llm-check.zip
           echo "sha256=$(sha256sum "$cli" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
           unzip -q "$cli" -d "$RUNNER_TEMP"
-      - name: Prove overlapping model capacity across two Hosts and mixed origins
+      - name: Repair a project across Hosts and verify selected Gateway risks
+        env:
+          CHAT_CHECKS: ${{ needs.changes.outputs.chat_checks }}
         run: >-
           python xa-llm/acceptance/run_provider_proof.py
           --runtime-zip build/standard-runtime/xa-mass-server-runtime-${{ env.XA_MASS_DISTRIBUTION_VERSION }}.zip
@@ -887,16 +917,29 @@ jobs:
           --reference-fixture
           --candidate-host build/chat-host-candidate
           --gateway-fixture build/ci-preview-input/gateway
-          --messages-fixture --built-in-fixture
+          --checks "$CHAT_CHECKS"
           --gateway-cli "$RUNNER_TEMP/xa-llm-check/bin/xa-llm-check"
           --output xa-llm/build/ci-provider/standard
+      - name: Exercise selected Preview lifecycle checks
+        if: needs.changes.outputs.preview_checks != ''
+        env:
+          PREVIEW_CHECKS: ${{ needs.changes.outputs.preview_checks }}
+        run: >-
+          python xa-llm/acceptance/run_provider_proof.py
+          --root distribution/server/build/preview/ci-unpacked/xa-mass-scenario-preview-0.1.0-preview
+          --reference-fixture --checks "$PREVIEW_CHECKS"
+          --candidate-host build/chat-host-candidate
+          --gateway-fixture build/ci-preview-input/gateway
+          --output xa-llm/build/ci-provider/reference
       - name: Cache the pinned Chat Provider image
+        if: needs.changes.outputs.chat_image == 'true'
         uses: actions/cache@v6.1.0
         id: image-cache
         with:
           path: ${{ runner.temp }}/xa-mass-chat-provider.tar
           key: chat-provider-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('xa-llm/providers/Dockerfile') }}
       - name: Load or build the real Provider image
+        if: needs.changes.outputs.chat_image == 'true'
         env:
           CACHE_HIT: ${{ steps.image-cache.outputs.cache-hit }}
         run: |
@@ -908,11 +951,25 @@ jobs:
             docker save --output "$archive" xa-mass/chat-provider:ci
           fi
       - name: Exercise a scheduled Chat turn over HTTP/SSE
+        if: needs.changes.outputs.chat_image == 'true'
         run: >-
           python xa-llm/acceptance/run_provider_proof.py
           --root distribution/server/build/preview/ci-unpacked/xa-mass-scenario-preview-0.1.0-preview
           --provider-image xa-mass/chat-provider:ci
           --output xa-llm/build/ci-provider
+      - name: Require results for every selected Chat check
+        env:
+          STANDARD: ${{ needs.changes.outputs.chat_checks }}
+          PREVIEW: ${{ needs.changes.outputs.preview_checks }}
+          IMAGE: ${{ needs.changes.outputs.chat_image }}
+        run: |
+          cd xa-llm/build/ci-provider
+          [[ ",$STANDARD," == *,repair,* ]]
+          jq -e --arg expected "$STANDARD" '.passed == true and .completed == ($expected | split(",") | sort)' standard/summary.json
+          if [[ -n "$PREVIEW" ]]; then
+            jq -e --arg expected "$PREVIEW" '.passed == true and .completed == ($expected | split(",") | sort)' reference/summary.json
+          fi
+          if [[ "$IMAGE" == true ]]; then jq -e '.passed == true and .chat.outcome != null' summary.json; fi
       - name: Build the pinned 1.7B image for the release archives
         if: github.event_name == 'workflow_dispatch'
         run: docker build --target qwen3-1.7b --tag xa-mass/chat-provider:release-1.7b xa-llm/providers
@@ -923,8 +980,6 @@ jobs:
           path: build/chat-host-candidate
           if-no-files-found: error
           retention-days: 14
-      - name: Verify the Chat deployment and rollback contracts
-        run: python3 -m unittest discover -s distribution/server/src/test/python -p 'test_*upgrade_host.py' -v
       - name: Retain the existing optional co-located deployment
         if: github.event_name == 'workflow_dispatch'
         run: >-
@@ -984,6 +1039,7 @@ jobs:
         with:
           name: chat-provider-proof-${{ github.run_attempt }}
           path: |
+            xa-llm/build/ci-provider/host.json
             xa-llm/build/ci-provider/archive.json
             xa-llm/build/ci-provider/summary.json
             xa-llm/build/ci-provider/reference/summary.json

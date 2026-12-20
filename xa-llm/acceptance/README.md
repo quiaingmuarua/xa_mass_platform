@@ -31,7 +31,7 @@ for scaling. The [mixed delivery Nightly](capacity/README.md#mixed-delivery-nigh
 
 ## Member access
 
-The standard controlled Chat Provider run also exercises
+The `members` check exercises
 [member onboarding](member_proof.py) on a fresh directory and isolated Redis.
 Check separate Console and site entries, the protected manager, four custom
 roles and two ordinary users. Exercise delegation by capability, projected
@@ -144,8 +144,8 @@ Check old IDs after restart and compare a stale summary against a reduced
 deployment with retained registrations. Keep this interactive check separate
 from the automated channel fixture.
 
-Add `--built-in-fixture` to the [standard ZIP reference command](#native-messages)
-with `--messages-fixture` and `--gateway-cli`. [Built-in proof](builtin_proof.py) reuses the controlled
+Use `--checks builtIn` with the [standard ZIP reference command](#native-messages)
+and `--gateway-cli`. [Built-in proof](builtin_proof.py) reuses the controlled
 HTTPS origins, official SDK and isolated Redis witness. Inspect `builtIn.local`
 for the native protocol and stopped capacity change (4 → 2 → 4). Check the
 same Worker identities across starts, the eligible subset and actual concurrent
@@ -179,7 +179,7 @@ This demonstrates occupancy and routing under controlled conditions only.
 
 ## Model identity
 
-The standard ZIP command with `--built-in-fixture` also runs
+The standard ZIP command with `--checks cutover,personal` runs
 [model_identity_proof.py](model_identity_proof.py). The Basic case uses
 synthetic credentials, a local HTTPS origin, an isolated Redis and a packaged
 standalone Host. It stops the Host, applies the operator's catalog transform
@@ -205,17 +205,16 @@ expect HTTP 502 with `execution_error/execution`. In either case the
 model, at least five seconds in Runtime, no Worker, no origin call or upstream
 status, no verified receipt and no terminal delivery or write failure.
 An early 502 fails. Look in `standard/summary.json` under
-`modelIdentity.cutover`, `modelIdentity.personal` or `builtIn.channels` for the
+`cutover`, `personal` or `builtIn.channels` for the
 phase and observed deadline evidence. The proof never resubmits a failed call.
 
 ## Inference Task rotation
 
 For the [rotation policy](../deployment/README.md#inference-task-rotation)
-add `--rotation-fixture` to the packaged Runtime command with
-`--messages-fixture --reference-fixture`, the [Java launcher](#native-messages)
+use `--checks taskRotation` with the [standard Runtime command](#native-messages)
 and its verified Host and gateway.
 This opt-in [real-time control](rotation_proof.py) adds several minutes to a
-run. The fixed channel assertions for all other cases stay enabled.
+run. Select additional checks explicitly in the comma-separated list.
 
 Use a one-minute interval, zero closing grace and a private Redis. Run
 three batches of 100 successful SDK calls, alternating built-in and remote
@@ -229,8 +228,8 @@ RSS is not an immediate reclamation guarantee.
 
 ## Shared capacity
 
-The [standard Runtime command](#native-messages) with `--reference-fixture --messages-fixture`
-also runs [two independent candidate JVMs](shared_capacity.py) in a separate
+The [standard Runtime command](#native-messages) with `--checks sharedCapacity`
+runs [two independent candidate JVMs](shared_capacity.py) in a separate
 isolated scope. Check `sharedCapacity` in `standard/summary.json`. Each origin
 accepts only its own secret. The controlled streams hold their first visible
 prefix until released or disconnected. Compare `modelsByWorkerId`, `turns`,
@@ -246,10 +245,9 @@ to exercise both actual singleton Qwen deployments on a fresh runner.
 ## Single-replica recovery
 
 Compare `executionRecovery` for the sole eligible 1.7B Worker (gamma).
-Both controlled assemblies exercise Stop. The standard Runtime also covers normal
-completion, HTTP 503 and truncated SSE. Its `failures.http503` and `failures.truncated`
-are the original gamma responses from these pairs. Preview injects the same two
-failures on the 0.6B origin. Count each admission once by Message ID.
+The standard Runtime `recovery` check exercises Stop, normal completion,
+HTTP 503 and truncated SSE. Its `failures.http503` and `failures.truncated`
+are the original gamma responses from these pairs. Count each admission once by Message ID.
 
 Each controlled pair requires the next response on gamma within four seconds
 of the original submission, distinct Message and stream IDs, independent output
@@ -342,7 +340,7 @@ For application development, follow the [independent Host build and dual-model r
 The procedure below checks the platform's packaged copy. CI also passes the gateway fixture
 extracted from its selected SDK and compares the packaged JAR with the independent build receipt.
 
-The Chat Provider job extracts `llm-worker.jar` and its example from the verified Preview. Its
+When Preview is selected, Chat Provider extracts `llm-worker.jar` and its example from the verified ZIP. Its
 `xa-mass-chat-host-candidate-<attempt>` artifact includes SHA-256 checksums and the source
 Preview identity. Use the consumed Preview receipt and a fresh destination, then pass that
 directory to either two-model run.
@@ -392,7 +390,7 @@ This proves recovery from an explicit physical disconnect.
 
 ### Connection liveness
 
-The controlled candidate Preview run records `connectionLiveness` in
+Select `--checks preview,liveness` on the controlled candidate Preview to record `liveness` in
 `reference/summary.json` in CI. Each case starts a fresh Runtime and Redis
 scope behind the real TLS gateway. The byte relay selects gamma while the
 other Provider waits for health. It stores direction, byte counts and elapsed
@@ -800,15 +798,53 @@ its gateway fixture. Use `--redis-image ''` for an owned local Redis process.
 python xa-llm/acceptance/run_provider_proof.py \
   --runtime-zip "$RUNTIME_ZIP" --candidate "$CANDIDATE" \
   --candidate-host "$HOST_DIR" --gateway-fixture "$GATEWAY_DIR" \
-  --reference-fixture --messages-fixture --built-in-fixture \
+  --reference-fixture --checks repair \
   --gateway-cli "$DEST/xa-llm-check/bin/xa-llm-check" --output "$OUTPUT"
 ```
 
-Every `--messages-fixture` run requires the installed launcher, including
-a local run with both real Qwen images. For that run replace
-`--reference-fixture --built-in-fixture` with `--provider-image` and
-`--secondary-provider-image` and their tags. Ordinary Host verification
-without the Messages fixture needs no CLI.
+Use exactly one comma-separated list. Omission on the standard reference
+path selects `repair`. To reproduce the full manual Proof standard workload
+use `--checks repair,gatewayOnly,builtIn,cutover,personal,sharedCapacity,providerAffinity,members,recovery`.
+The [selection rules](../../.github/scripts/explain_proof_selection.py)
+take the union for the event. Missing or duplicate results fail. The
+[Preview command](#standalone-candidate) accepts `preview` or
+`preview,liveness`. The real two-image command takes the two image flags
+without `--reference-fixture` or `--checks`.
+
+### Consumer repair
+
+[Provisioning](repair_task.py) starts one candidate Runtime, private Redis
+and two independent copies of the same SDK-built Host. The fixture enables
+personal consumption and affinity with a 60-second execution lease. Binding
+still has a five-second deadline. A/p1 and B/p1 each offer one seat on X.
+B/p2 offers the same actual model on Y. The shared refill target equals the
+three seats in this fixture. An oversized target would also exercise
+[short-age recycling](../../kernel_pacer_jvm/doc/dispatch/assignment-dispatch-scheduling.md)
+while idle. Ready observations are snapshots. Actual selection, upstream
+authentication and verified Usage must agree. One ordinary user owns two personal
+keys. Each key selects one channel. Only the separate observer can see
+Provider identities. The [Java consumer](java/src/main/java/com/xa/mass/llm/check/RepairTask.java)
+uses the official SDK without retries. A [scripted HTTPS origin](java/src/main/java/com/xa/mass/llm/check/RepairOrigin.java)
+identifies each seat by its own credential.
+
+| Step | Required evidence |
+| --- | --- |
+| Reproduce and read | The [isolated project](coding_project.py) fails public and hidden tests. An X stream delivers the read tool. The first successful Provider becomes H. |
+| Truncate and confirm Y | An independent Y edit stream ends after complete arguments without a terminal. The client refuses the edit. A JSON request on Y must still select `initial`. Both use synthetic input and the same session header without X history. |
+| Occupy H and borrow J | A parallel X stream on H shows early text. The other Host receives the original read result, source digest and public failure. Hold the edit terminal after split arguments reach the client. |
+| Probe isolation | With both X seats held and Y ready, submit a separate X tool result. Require the [unbound outcome](#model-identity) and zero origin calls. |
+| Cancel and apply | Close the parallel stream, observe upstream disconnect and H available again. Only after the edit terminal may the client change one occurrence in pagination.py. Tests and the task description must be unchanged. |
+| Return | With both X seats ready, H must receive the actual edit result. Validate final text, the completed SSE event, Usage and both test verdicts. |
+
+Require seven unique submitted Messages, six upstream calls, no replays,
+and `initial → borrowed → reused` on the main three turns. Match the
+SDK headers, Worker roster, origin credentials and global Usage by request.
+The Redis witness covers source, input, tool result, response, session and
+credentials through shutdown. Report safe phase, placement and counts only.
+The controlled model tests delivery and client-visible side effects.
+It cannot measure a model's independent problem-solving ability.
+
+### Protocol and deployment receipts
 
 [Python](gateway_process.py) manages the environment, credentials, processes
 and private handoff files. [Java](java/src/main/java/com/xa/mass/llm/check/GatewayProof.java)
@@ -825,16 +861,17 @@ for this run are required. Missing evidence or cleanup fails the proof.
 | `messages` | One JVM with three Qwen replicas and one Messages replica | Exact fourth Worker, recovery in controlled mode and route still connected after Qwen checks |
 | `builtIn.local.native` | Native replica on the Runtime's built-in Host | Zero startup inference, local identity, network state `unknown` and accounting before resize |
 
-The [shared Java workload](java/src/main/java/com/xa/mass/llm/check/NativeMessages.java)
+The independent `gatewayOnly` [Java workload](java/src/main/java/com/xa/mass/llm/check/NativeMessages.java)
 checks JSON, early text on a stream lasting over ten seconds, signed thinking
 and split tool input, linked tool results, local and upstream rejection, HTTP
 200 followed by premature EOF, cancellation with observed peer close, reuse
 of the same Worker and a separate session-header case with a different
 upstream response model. Check `sdkLanguage`, `sdk`, `upstreamCalls` and
-`usageRows` in each receipt. Each window has nine origin requests and ten
-Usage rows including one local rejection. Java checks the new sequence
-numbers and Message IDs after both totals and history settle. Only the
-independent case requires a globally empty baseline.
+`usageRows` in each receipt. The independent window has nine origin requests and ten
+Usage rows including one local rejection. The same-JVM and built-in checks
+each verify one streamed response and its own Worker and Usage row. Java checks the new sequence
+numbers and Message IDs after both totals and history settle. The independent and repair
+checks each require their own empty baseline.
 
 The top-level `anthropicSdk` field identifies the pinned Python client still
 used for shared capacity, model identity and the reference workloads.
@@ -899,13 +936,12 @@ No live Desktop traffic belongs in CI.
 
 ## Session routing and Pi
 
-The [shared capacity](#shared-capacity) command also records `providerAffinity`
+Use `--checks providerAffinity` with the [shared capacity](#shared-capacity) inputs
 on a fresh standard Runtime. Host A starts with p1 (models A and B) and p2
 (B). Host B joins the same Channel with its own p1 (B). Two Workers per
 Provider start with distinct verified coordinates. Hold one model A call to
 keep the Channel active, fill the remaining Host A slots without session
-headers and then connect Host B to establish a preference there. Require ten
-returns to B/p1 with ready inventory, then
+headers and then connect Host B to establish a preference there. Check return to B/p1 after a model switch and
 four concurrent turns, two of them borrowed. Check actual origin calls,
 Worker properties, concurrent first success, Stop, model and caller
 isolation, per-Provider peaks and role-scoped headers. End the held call

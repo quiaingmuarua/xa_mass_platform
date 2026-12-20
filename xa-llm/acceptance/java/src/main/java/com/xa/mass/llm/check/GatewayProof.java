@@ -41,7 +41,7 @@ final class GatewayProof {
         model = value("model");
         marker = value("input");
         deployment = value("deployment");
-        if (!List.of("independent", "builtin", "mixed").contains(deployment))
+        if (!List.of("independent", "builtin", "mixed", "repair").contains(deployment))
             throw new Main.Unavailable("deployment");
         evidence.addProperty("deployment", deployment);
         report.addProperty("runId", value("runId"));
@@ -73,7 +73,12 @@ final class GatewayProof {
     }
 
     private void run() throws Exception {
+        if (deployment.equals("repair")) {
+            repair();
+            return;
+        }
         boolean isolated = deployment.equals("independent");
+        int calls = isolated ? 9 : 1;
         if (isolated) admission();
         stage("registration");
         try (var origin = new Origin(dir.resolve("origin.p12"), model, value("messagesCredential"), marker)) {
@@ -94,16 +99,19 @@ final class GatewayProof {
             require(!origin.invalid && origin.requests.isEmpty(), "startup_inference");
             var workload = new NativeMessages(input, report, worker);
             try {
-                workload.exercise(origin);
+                if (isolated) workload.exercise(origin);
+                else workload.deploymentStream(origin);
                 stage("accounting");
-                workload.account(settled(before));
+                var rows = settled(before, isolated ? 10 : 1);
+                if (isolated) workload.account(rows);
+                else workload.checkDeployment(rows);
                 require(connected(), "lost_worker");
-                require(!origin.invalid && origin.requests.size() == 9, "upstream_count");
+                require(!origin.invalid && origin.requests.size() == calls, "upstream_count");
                 // Shared deployments continue with Qwen or capacity checks before sealing.
                 stage("cleanup");
                 Main.write(dir.resolve("done.json"), signal());
                 var seal = await("sealed", isolated ? 60 : 1800);
-                require(!origin.invalid && origin.requests.size() == 9, "late_inference");
+                require(!origin.invalid && origin.requests.size() == calls, "late_inference");
                 Evidence.sealed(seal, input, dir);
                 report.add("redis", seal.getAsJsonObject("redis"));
                 report.addProperty("cleanup", true);
@@ -112,6 +120,36 @@ final class GatewayProof {
             }
         }
         stage("complete");
+    }
+
+    private void repair() throws Exception {
+        stage("registration");
+        try (var origin = new RepairOrigin(dir, input)) {
+            var ready = signal();
+            ready.addProperty("port", origin.port());
+            Main.write(dir.resolve("ready.json"), ready);
+            var seats = await("start", 60).getAsJsonObject("workers");
+            var task = new RepairTask(dir, input, evidence, origin, seats, this::stage);
+            task.verifyWorkers(workers());
+            long before = Evidence.baseline(usage(), true);
+            try {
+                task.exercise(() -> observe("/runtime-view/worker-groups/chat-workers/pools:observe",
+                        "{\"poolName\":\"chat-model-target\",\"sampleLimit\":16}"));
+            } catch (Exception error) {
+                if (origin.failure != null) throw new Main.Failure(origin.failure);
+                throw error;
+            }
+            stage("accounting");
+            task.account(settled(before, 7));
+            stage("cleanup");
+            Main.write(dir.resolve("done.json"), signal());
+            var seal = await("sealed", 60);
+            origin.verify();
+            Evidence.sealed(seal, input, dir);
+            report.add("redis", seal.getAsJsonObject("redis"));
+            report.addProperty("cleanup", true);
+            stage("complete");
+        }
     }
 
     private JsonObject await(String name, int seconds) throws Exception {
@@ -196,10 +234,10 @@ final class GatewayProof {
         return observe("/llm/usage?scope=global", null);
     }
 
-    private JsonArray settled(long before) throws Exception {
+    private JsonArray settled(long before, int count) throws Exception {
         long start = System.nanoTime();
         do {
-            var window = Evidence.window(usage(), before);
+            var window = Evidence.window(usage(), before, count);
             if (window != null) return window;
             Thread.sleep(100);
         } while (elapsed(start) < 10_000);

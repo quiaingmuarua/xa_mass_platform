@@ -42,30 +42,11 @@ runs:
         jq -n --arg v "$VERSION" --arg c "$GITHUB_SHA" --arg name "$sdk" --arg sha "$sha" \
           '{version:$v,gitCommit:$c,archives:{sdk:{name:$name,sha256:$sha}}}' > build/preview-sdk/candidate.json
         echo "sha256=$sha" >> "$GITHUB_OUTPUT"
-    - uses: actions/download-artifact@v8.0.0
-      if: inputs.standalone_sdk_version == ''
+    - uses: ./.github/actions/build-chat-host
       with:
-        name: xa-mass-worker-sdk-${{ inputs.sdk_attempt }}
-        path: build/preview-sdk
-    - uses: actions/download-artifact@v8.0.0
-      if: inputs.standalone_sdk_version == ''
-      with:
-        name: distribution-candidate-${{ inputs.sdk_attempt }}
-        path: build/preview-sdk
-    - name: Build the application outside the platform checkout
-      shell: bash
-      env:
-        SDK_SHA256: ${{ inputs.sdk_sha256 || steps.standalone.outputs.sha256 }}
-        VERSION: ${{ inputs.standalone_sdk_version || env.XA_MASS_DISTRIBUTION_VERSION }}
-      run: |
-        input="$PWD/build/preview-sdk"
-        app=$(mktemp -d)
-        git archive HEAD xa-llm | tar -x -C "$app"
-        sdk="$input/xa-mass-worker-sdk-$VERSION.zip"
-        jq -e --arg sha "$SDK_SHA256" --arg commit "$GITHUB_SHA" --arg v "$VERSION" \
-          '.archives.sdk.sha256 == $sha and .gitCommit == $commit and .version == $v' "$input/candidate.json"
-        python "$app/xa-llm/run_consumer.py" build-host --sdk-zip "$sdk" --candidate "$input/candidate.json" \
-          --work-dir "$RUNNER_TEMP/xa-llm-build"
+        sdk_attempt: ${{ inputs.sdk_attempt }}
+        sdk_sha256: ${{ inputs.sdk_sha256 || steps.standalone.outputs.sha256 }}
+        version: ${{ inputs.standalone_sdk_version || env.XA_MASS_DISTRIBUTION_VERSION }}
     - name: Verify the launcher and build the candidate Preview
       shell: bash
       run: |

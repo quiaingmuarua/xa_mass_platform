@@ -213,7 +213,7 @@ Scenario configuration, lock files or temporary state.
 Business runners remain in the checkout. `--build` uses source staging;
 `--root <extracted-directory>` loads only the packaged launcher, HTTP client and
 artifacts, without checkout fallback or ZIP-local builds. When Proof CI selects
-Product Coexistence or Chat Provider, **Candidate Preview Archive**
+Product Coexistence, Preview-related Chat checks, reference images or full manual Proof, **Candidate Preview Archive**
 builds and verifies one ZIP for that run. It takes the independently built XA LLM Host from
 the same run's SDK consumer and records both producer identities. Source staging delegates to
 the same Host recipe with the platform Java SDK project. Each selected product downloads its
@@ -231,8 +231,8 @@ HTTP method, path and status for independent Prepare counts.
 fixtures and assertions. [TESTING](../../TESTING.md) owns proof selection/commands.
 Run launcher tests with `:distribution:server:previewLauncherTest`, including the
 root entry tests; the archive verifier is `python -m distribution.archive_tools preview`.
-Chat Provider and Scenario Coexistence run these delivery checks before their
-independent business proofs.
+Ordinary Gateway PRs build the Host directly from the candidate SDK. A job
+that selects Preview must use its verified Host even when rerun.
 
 ## Task result history
 

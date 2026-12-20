@@ -50,6 +50,30 @@ final class NativeMessages {
         require(headers.values("X-XA-Selection").equals(List.of("independent")), "selection");
     }
 
+    void deploymentStream(Origin origin) {
+        stage("deployment-stream");
+        try (var client = new Messages(input.get("url").getAsString() + "/api/v1/llm",
+                input.get("consumer").getAsString(), model, this::route)) {
+            var reply = client.stream(client.request("deployment-" + marker).build(), text -> {
+                require(text.equals("首段"), "deployment_prefix");
+                origin.firstText.countDown();
+            });
+            Messages.answered(reply);
+            require(origin.firstText.getCount() == 0 && reply.model().asString().equals(model)
+                    && origin.requests.size() == 1, "deployment_stream");
+        }
+    }
+
+    void checkDeployment(JsonArray rows) {
+        var row = rows.get(0).getAsJsonObject();
+        require(messages.containsKey(row.get("messageId").getAsString())
+                && worker.equals(row.get("workerId").getAsString()) && model.equals(row.get("model").getAsString())
+                && row.get("receiptVerified").getAsBoolean() && row.get("terminalWritten").getAsBoolean()
+                && row.get("outcome").getAsString().equals("completed"), "deployment_receipt");
+        Evidence.privateData(rows.toString(), input);
+        evidence.addProperty("usageRows", rows.size());
+    }
+
     void exercise(Origin origin) throws Exception {
         try (var client = new Messages(input.get("url").getAsString() + "/api/v1/llm",
                 input.get("consumer").getAsString(), model, this::route)) {

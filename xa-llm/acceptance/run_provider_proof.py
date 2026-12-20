@@ -367,7 +367,8 @@ def deployed_application(args, work, markers, result, runtime):
 @contextmanager
 def standard_host(args, work, roots, keys, marker, result, runtime):
     markers = {"input": marker, "credential0": keys[MODEL], "credential1": keys[LARGE_MODEL]}
-    if args.messages_fixture:
+    if args.mixed_host:
+        args = argparse.Namespace(**vars(args), model_targets=[(MODEL, 2), (LARGE_MODEL, 1), (FIXTURE_MODEL, 1)])
         result["groupLeaseMillis"] = 60000
         markers["messagesCredential"] = secrets.token_hex(28)
     with (ExitStack() as checks,
@@ -377,7 +378,7 @@ def standard_host(args, work, roots, keys, marker, result, runtime):
         host = CandidateHost(work, args.candidate_host, gate, supplier, roots, keys, api, run)
         result["hostJarSha256"] = file_digest(host.jar)
         result["schedulingAfterConnect"] = [host.scheduling]
-        if args.messages_fixture:
+        if args.mixed_host:
             token = markers["messagesCredential"]
             endpoint, execute = checks.enter_context(native_origin(
                 args, work, gate, "mixed", marker, token, result, supplier=supplier))
@@ -410,7 +411,7 @@ def standard_host(args, work, roots, keys, marker, result, runtime):
             host.start_host(preserve=False)
             require(host.connected(on_connected=observe_recovery) == ids, "Restart changed identities")
             chat.recovery = (start, times)
-        if args.messages_fixture:
+        if args.mixed_host:
             result["stage"] = "mixed-host"
             def verified_remote():
                 row = next(r for r in json.loads(host.status.read_text())["replicas"] if r["provider"] == "messages")
@@ -424,7 +425,7 @@ def standard_host(args, work, roots, keys, marker, result, runtime):
                              if r["provider"] == "messages")
             execute(host=host.processes[0], worker=remote_id, api=api, consumer=run.consumer_key)
         yield chat
-        if args.messages_fixture:
+        if args.mixed_host:
             require(verified_remote(), "Mixed Host lost its remote route")
             for path in (host.log, work / "server.log"):
                 require(token not in path.read_text() and run.consumer_key not in path.read_text(), "Credential in logs")
@@ -767,7 +768,7 @@ def connection_liveness(chat, controls, marker, mode, evidence, order=()):
 
 def liveness_cases(args, work, roots, keys, controls, marker, result):
     identity = json.loads((args.candidate_host / "manifest.json").read_text(encoding="utf-8"))
-    summary = result["connectionLiveness"] = {"pingIntervalMillis": 20_000}
+    summary = result["liveness"] = {"pingIntervalMillis": 20_000}
     # Locally built Hosts can have an independent SDK receipt and no Preview producer.
     for key in ("previewSha256", "gitCommit", "producerAttempt", "sdkArchiveSha256", "sdkProducerAttempt"):
         if key in identity:
@@ -1042,31 +1043,13 @@ def fixture_history(chat, small, large, marker, result):
     result["matching"] = {"initial": first, "followUp": second, "modelSwitch": third, "unknownModelStatus": status}
 
 
-def preview_errors(chat, small, marker):
-    http_error, truncated = marker + " 503", marker + " truncated"
-    small.plan(http_error, error=marker + " synthetic error body")
-    small.plan(truncated, truncate=True, reply="保留这段输出。")
-    failed = chat.turn(MODEL, [user_message(http_error)], failures=("upstream_failed",))
-    require(failed["httpStatus"] == 503 and failed["chunks"] == 0 and small.receipt(http_error)["state"] == "error",
-            "Lost upstream rejection")
-    partial = chat.turn(MODEL, [user_message(truncated)], failures=("upstream_failed",))
-    require(partial["httpStatus"] == 200 and partial["chunks"] > 0 and small.receipt(truncated)["state"] == "truncated",
-            "Lost stream error after visible prefix")
-    return {"http503": failed, "truncated": partial}
-
-
-def fixture_cases(chat, small, large, marker, result, *, standard):
+def fixture_cases(chat, small, large, marker, result):
     result["authorization"] = chat.run.consumer_admission
-    # Contention needs live stock before history deliberately pauses a replica.
     fixture_contention(chat, small, large, marker, result)
-    cases = ("stop", "normal", "http503", "truncated") if standard else ("stop",)
-    originals = fixture_recovery(chat, small, large, marker, result, cases)
+    originals = fixture_recovery(chat, small, large, marker, result, ("stop", "normal", "http503", "truncated"))
     fixture_history(chat, small, large, marker, result)
     result["stage"] = "failure-semantics"
-    # Standard already checked these HTTP and origin outcomes on the sole eligible replica.
-    diagnostics = result["failures"] = (
-        {case: originals[case] for case in ("http503", "truncated")} if standard else preview_errors(chat, small, marker)
-    )
+    diagnostics = result["failures"] = {case: originals[case] for case in ("http503", "truncated")}
     blocked = marker + " paused"
     with ExitStack() as paused:
         for worker in sorted(chat.worker_ids[MODEL]):
@@ -1177,6 +1160,78 @@ def shared_hosts(args, work, result, runtime, routing=False):
     return proof
 
 
+STANDARD = {"repair", "gatewayOnly", "builtIn", "cutover", "personal", "sharedCapacity",
+            "providerAffinity", "members", "taskRotation", "recovery"}
+PREVIEW = {"preview", "liveness"}
+
+
+def standard_checks(args, work, result, runtime):
+    """Each selected deployment has its own lifecycle. A missing prerequisite is a failure."""
+    for name in args.checks:
+        result["stage"] = name
+        if name == "recovery":
+            # The reference Host has two local models and a third, native Messages Provider.
+            continue
+        row = result[name] = {"redis": {}}
+        if name == "repair":
+            from repair_task import run_repair
+            run_repair(args, work / name, row, runtime)
+        elif name == "gatewayOnly":
+            run_gateway(args, work / name, row, runtime, create_user)
+        elif name == "builtIn":
+            from builtin_proof import prove
+            result[name] = {}
+            prove(args, work, runtime, prepare_consumers, prepare_supplier, result[name])
+        elif name in ("cutover", "personal"):
+            from model_identity_proof import exercise
+            exercise(args, work / name, runtime, create_user, name == "personal", row)
+        elif name == "taskRotation":
+            from rotation_proof import exercise_rotation
+            result[name] = exercise_rotation(args, work / name, runtime, prepare_supplier)
+        elif name in ("sharedCapacity", "providerAffinity"):
+            result[name] = shared_hosts(args, work, result, runtime, routing=name == "providerAffinity")
+        elif name == "members":
+            from member_proof import exercise_members
+            require((runtime[0] / "frontend/dist/llm/index.html").is_file(), "Missing member application")
+            result[name] = exercise_members(args, work / name, runtime, prepare_supplier)
+        else:
+            raise ProofFailure("Unknown standard proof")
+
+
+def verify_checks(checks, result):
+    actual = set(result) & (STANDARD | PREVIEW)
+    require(actual == set(checks) and len(checks) == len(actual), "Unexpected, missing or duplicate proof")
+    for name in checks:
+        row = result[name]
+        if name in ("cutover", "personal"):
+            require(row["stage"] == "verified" and row["upstreamCalls"] > 0, "Missing identity proof")
+        elif name == "builtIn":
+            require(set(row) == {"local", "mixed", "channels"} and all(
+                r["passed"] and r["stage"] == "complete" for r in row.values()), "Missing built-in proof")
+            require(row["local"]["native"]["deployment"] == "builtin" and row["local"]["native"]["cleanup"],
+                    "Missing built-in receipt")
+        elif name == "members":
+            require(row["passed"] and row["users"] == 2 and row["receipts"] == 3, "Missing member proof")
+        elif name == "recovery":
+            require(result["messages"]["deployment"] == "mixed" and result["messages"]["sameJvm"]
+                    and result["messages"]["cleanup"] and "firstResponseMillis" in result["recovery"]
+                    and set(result["executionRecovery"]) == {"stop", "normal", "http503", "truncated"},
+                    "Missing recovery proof")
+        elif name == "preview":
+            require(len(set(row["workerIds"])) == 3, "Missing restart evidence")
+        elif name == "liveness":
+            require(all(row[key]["cleanup"] for key in ("healthyIdleConcurrent", "healthyIdleSmallFirst",
+                    "healthyIdleLargeFirst", "downstreamLoss", "bidirectionalLoss")), "Missing liveness evidence")
+        elif name == "taskRotation":
+            require(row["passed"] and row["generations"] == 3, "Missing rotation")
+        else:
+            require(row["passed"] is True and row["stage"] == "complete", "Incomplete " + name)
+            if name in ("repair", "gatewayOnly"):
+                require(row["cleanup"] and row["messages"]["deployment"] == (
+                    "repair" if name == "repair" else "independent"), "Wrong Java deployment")
+    result["completed"] = sorted(actual)
+
+
 def run_reference(args, result):
     marker = "chat-reference-" + secrets.token_hex(16)
     keys = {model: "chat-provider-" + secrets.token_hex(16) for model in (MODEL, LARGE_MODEL)}
@@ -1187,30 +1242,12 @@ def run_reference(args, result):
         if args.runtime_zip:
             result["stage"] = "verify-runtime"
             runtime = verified_runtime(args, work / "runtime")
-            if args.messages_fixture:
-                result["stage"] = "gateway-only"
-                result["gatewayOnly"] = {"redis": {}}
-                run_gateway(args, work / "gateway-only", result["gatewayOnly"], runtime, create_user)
-                if args.reference_fixture:
-                    if getattr(args, "built_in_fixture", False):
-                        from builtin_proof import prove
-                        result["stage"] = "built-in"
-                        result["builtIn"] = {}
-                        prove(args, work, runtime, prepare_consumers, prepare_supplier, result["builtIn"])
-                        from model_identity_proof import prove as prove_identity
-                        result["stage"] = "model-identity"
-                        result["modelIdentity"] = {}
-                        prove_identity(args, work, runtime, create_user, result["modelIdentity"])
-                    if getattr(args, "rotation_fixture", False):
-                        from rotation_proof import exercise_rotation
-                        result["stage"] = "service-task-rotation"
-                        result["taskRotation"] = exercise_rotation(args, work / "rotation", runtime, prepare_supplier)
-                    result["sharedCapacity"] = shared_hosts(args, work, result, runtime)
-                    result["providerAffinity"] = shared_hosts(args, work, result, runtime, routing=True)
-                    if (runtime[0] / "frontend/dist/llm/index.html").is_file():
-                        from member_proof import exercise_members
-                        result["stage"] = "members"
-                        result["members"] = exercise_members(args, work / "members", runtime, prepare_supplier)
+            if args.reference_fixture:
+                standard_checks(args, work, result, runtime)
+                if "recovery" not in args.checks:
+                    verify_checks(args.checks, result)
+                    result.update(stage="complete", passed=True)
+                    return
         root = args.root.resolve() if args.root else Path(__file__).resolve().parents[1] / "providers"
         if args.reference_fixture:
             roots, controls = {}, {}
@@ -1218,8 +1255,9 @@ def run_reference(args, result):
                 roots[model], controls[model] = stack.enter_context(controlled_provider(root, work / model, model, keys[model]))
             if runtime:
                 with standard_host(args, work, roots, keys, marker, result, runtime) as chat:
-                    fixture_cases(chat, controls[MODEL], controls[LARGE_MODEL], marker, result, standard=True)
+                    fixture_cases(chat, controls[MODEL], controls[LARGE_MODEL], marker, result)
                     require("firstResponseMillis" in result["recovery"], "No post-restart response")
+                verify_checks(args.checks, result)
                 result.update(stage="complete", passed=True)
                 return
             if args.candidate_host:
@@ -1235,7 +1273,8 @@ def run_reference(args, result):
                 with reference_preview(args, work / "reconnect", roots, keys, marker, result,
                                        witness_name="reconnectRedis", reconnect_controls=controls) as chat:
                     transparent_reconnect(chat, controls, marker, result)
-                liveness_cases(args, work, roots, keys, controls, marker, result)
+                if "liveness" in args.checks:
+                    liveness_cases(args, work, roots, keys, controls, marker, result)
             with reference_preview(args, work / "steady", roots, keys, marker, result) as chat:
                 # One transition per scope, before the first request primes the model pools.
                 if args.candidate_host:
@@ -1244,11 +1283,14 @@ def run_reference(args, result):
                     chat.host.stop_and_observe(original)
                     restart = result["providerAccess"]["afterRestart"] = restart_provider(chat, original)
                 result["independentWorkerIds"] = dict(chat.run.chat_workers)
-                fixture_cases(chat, controls[MODEL], controls[LARGE_MODEL], marker, result, standard=False)
+                result["authorization"] = chat.run.consumer_admission
+                fixture_history(chat, controls[MODEL], controls[LARGE_MODEL], marker, result)
                 if args.candidate_host:
                     executed = [result["matching"][k]["workerId"] for k in ("initial", "followUp", "modelSwitch")]
                     require(set(executed) == set(original.values()), "Restart did not exercise all original Workers")
                     restart["workerIds"] = executed
+                    result["preview"] = dict(workerIds=executed)
+            verify_checks(args.checks, result)
         else:
             roots, containers = {}, {}
             result["providers"] = {}
@@ -1286,21 +1328,24 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--reference-fixture", action="store_true", help="Run deterministic double-model HTTP/SSE checks")
     mode.add_argument("--secondary-provider-image", help="Run the reference workload with this 1.7B Provider image")
-    parser.add_argument("--messages-fixture", action="store_true")
+    parser.add_argument("--checks", help="Comma-separated checks for this deployment")
     parser.add_argument("--gateway-cli", type=Path, help="Installed Java xa-llm-check launcher for standard Messages")
-    parser.add_argument("--built-in-fixture", action="store_true")
-    parser.add_argument("--rotation-fixture", action="store_true", help="Run three physical Task generations on real timers")
     parser.add_argument("--redis-image", default="redis:7.4.10")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    if args.rotation_fixture and not (args.messages_fixture and args.reference_fixture):
-        parser.error("--rotation-fixture requires the standard Messages reference proof")
-    if args.built_in_fixture and not (args.messages_fixture and args.reference_fixture):
-        parser.error("--built-in-fixture requires the standard Messages reference proof")
-    if args.messages_fixture and not args.runtime_zip:
-        parser.error("Use the standard Runtime and exactly one remote origin")
-    if args.messages_fixture and not args.gateway_cli:
-        parser.error("Standard Messages proof requires --gateway-cli")
+    if args.checks is not None and not args.reference_fixture:
+        parser.error("--checks requires --reference-fixture")
+    default = "repair" if args.runtime_zip else "preview" if args.candidate_host else None
+    selection = args.checks if args.checks is not None else default if args.reference_fixture else None
+    args.checks = selection.split(",") if selection is not None else []
+    allowed = STANDARD if args.runtime_zip else PREVIEW
+    if not set(args.checks) <= allowed or len(args.checks) != len(set(args.checks)):
+        parser.error("Invalid or duplicate checks for this deployment")
+    if args.root and args.checks and ("preview" not in args.checks or not args.candidate_host):
+        parser.error("Preview checks require preview and a candidate Host")
+    if set(args.checks) & {"repair", "gatewayOnly", "builtIn", "recovery"} and not args.gateway_cli:
+        parser.error("Selected deployment requires --gateway-cli")
+    args.mixed_host = "recovery" in args.checks
     if bool(args.root) == bool(args.runtime_zip) or bool(args.candidate) != bool(args.runtime_zip):
         parser.error("Specify a Preview --root or a --runtime-zip and --candidate pair")
     if args.runtime_zip and not args.candidate_host:
@@ -1310,7 +1355,7 @@ def main():
     if args.candidate_host and not (args.reference_fixture or args.secondary_provider_image):
         parser.error("Require a two-model reference workload for the standalone candidate")
     args.output.mkdir(parents=True, exist_ok=True)
-    result = {"stage": "setup", "passed": False, "redis": {}}
+    result = {"stage": "setup", "passed": False, "redis": {}, "selected": args.checks}
     try:
         result["anthropicSdk"] = anthropic.__version__
         if args.reference_fixture or args.secondary_provider_image:
@@ -1318,6 +1363,7 @@ def main():
         else:
             run_proof(args, result)
     except Exception as error:
+        result["passed"] = False
         # Exceptions from HTTP, Docker and Preview may contain request details.
         result["failure"] = str(error) if isinstance(error, ProofFailure) else type(error).__name__
         result["failureFrames"] = [

@@ -2,6 +2,16 @@
   "schemaVersion": 1,
   "cases": [
     {
+      "path": "xa-llm/acceptance/repair_task.py",
+      "lanes": ["chat_provider"],
+      "reason": "The independent two-Host repair needs the Runtime and SDK without a Preview."
+    },
+    {
+      "path": ".github/actions/build-chat-host/action.yml",
+      "lanes": ["chat_provider"],
+      "reason": "Direct and Preview consumers share the independent Host build."
+    },
+    {
       "path": ".github/workflows/xa-llm-streaming-performance.yml",
       "lanes": ["llm_capacity_checks"],
       "reason": "Only deterministic generator, evidence and schedule checks run in Proof CI."
@@ -43,17 +53,17 @@
     },
     {
       "path": "xa-llm/acceptance/hourly-builtin-workers.json",
-      "lanes": ["chat_provider"],
+      "lanes": ["llm_evaluation_checks"],
       "reason": "Verify the approved built-in Flash identities and reject duplicate or mismatched Workers offline."
     },
     {
       "path": "xa-llm/acceptance/evaluation_stream.py",
-      "lanes": ["chat_provider"],
+      "lanes": ["llm_evaluation_checks"],
       "reason": "Check the official SDK stream and final cache usage without subscriptions."
     },
     {
       "path": ".github/workflows/xa-llm-hourly.yml",
-      "lanes": ["chat_provider"],
+      "lanes": ["llm_evaluation_checks"],
       "reason": "Check deterministic task reports and budget guards without live credentials."
     },
     {
@@ -123,17 +133,17 @@
     },
     {
       "path": "xa-llm/acceptance/run_coding_task.py",
-      "lanes": ["chat_provider"],
+      "lanes": ["llm_evaluation_checks"],
       "reason": "Verify the manual coding workload controls without external accounts or inference."
     },
     {
       "path": "xa-llm/acceptance/public_coding.py",
-      "lanes": ["chat_provider"],
+      "lanes": ["llm_evaluation_checks"],
       "reason": "Check controlled coding admissions and mixed-release evidence without calling external services."
     },
     {
       "path": "xa-llm/acceptance/public_baseline.py",
-      "lanes": ["chat_provider"],
+      "lanes": ["llm_evaluation_checks"],
       "reason": "Exercise public baseline evidence rules offline. CI never contacts staging."
     },
     {
@@ -148,7 +158,7 @@
     },
     {
       "path": "xa-llm/acceptance/standard_runtime.py",
-      "lanes": ["chat_provider"],
+      "lanes": ["chat_provider", "llm_capacity_checks"],
       "reason": "Standalone admission must use the supplied Runtime without Preview."
     },
     {
@@ -594,6 +604,7 @@
     {
       "path": "transport/netty-adapter/src/main/java/com/xa/mass/workerdelivery/adapter/netty/internal/connection/WorkerRouteRegistry.java",
       "lanes": [
+        "chat_provider",
         "jvm_contracts",
         "runtime_boundary",
         "worker_dynamic_matching",
@@ -868,6 +879,7 @@
     {
       "path": "transport/netty-adapter/src/main/java/com/xa/mass/workerdelivery/adapter/netty/internal/connection/WorkerConnectionMechanism.java",
       "lanes": [
+        "chat_provider",
         "jvm_contracts",
         "runtime_boundary",
         "worker_dynamic_matching",

@@ -65,15 +65,31 @@ class UnboundRequestTest(unittest.TestCase):
 
 
 class GatewayProcessTest(unittest.TestCase):
-    def test_both_standard_modes_require_the_same_java_proof(self):
-        for reference in (True, False):
-            args = SimpleNamespace(runtime_zip=Path("runtime.zip"), reference_fixture=reference, messages_fixture=True)
-            with (self.subTest(reference=reference), patch.object(run_provider_proof, "verified_runtime"),
-                  patch.object(run_provider_proof, "run_gateway", side_effect=RuntimeError("failed")) as java):
-                with self.assertRaisesRegex(RuntimeError, "failed"):
-                    run_provider_proof.run_reference(args, {})
-                java.assert_called_once()
+    def test_standard_selection_is_explicit_and_release_still_uses_the_independent_entry(self):
+        args = SimpleNamespace(checks=["repair"])
+        with patch("repair_task.run_repair") as repair, patch.object(run_provider_proof, "run_gateway") as gateway:
+            run_provider_proof.standard_checks(args, Path("work"), {}, None)
+            repair.assert_called_once()
+            gateway.assert_not_called()
+            args.checks = ["gatewayOnly"]
+            run_provider_proof.standard_checks(args, Path("work"), {}, None)
+            gateway.assert_called_once()
         self.assertIs(consume_release.run_gateway, gateway_process.run_gateway)
+
+    def test_missing_wrong_extra_and_duplicate_results_fail_closed(self):
+        check = run_provider_proof.verify_checks
+        valid = dict(passed=True, stage="complete", cleanup=True, messages=dict(deployment="repair"))
+        for expected, actual in [(["repair"], {}), (["repair", "repair"], {"repair": valid}),
+                                (["repair"], {"repair": valid, "members": {}}),
+                                (["gatewayOnly"], {"gatewayOnly": valid}),
+                                (["repair"], {"repair": dict(valid, cleanup=False)}),
+                                (["members"], {"members": dict(passed=True, users=2, receipts=2)}),
+                                (["personal"], {"personal": dict(stage="setup", upstreamCalls=5)})]:
+            with self.subTest(expected=expected), self.assertRaises(run_provider_proof.ProofFailure):
+                check(expected, actual)
+        row = {"repair": valid}
+        check(["repair"], row)
+        self.assertEqual(["repair"], row["completed"])
 
     def test_java_exit_and_fresh_receipt_are_both_required(self):
         with tempfile.TemporaryDirectory() as directory:

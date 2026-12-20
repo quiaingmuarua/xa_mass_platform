@@ -79,7 +79,7 @@ def source(path):
     return (path / "pagination.py").read_text()
 
 
-def test_project(path):
+def test_project(path, *, report_failure=False):
     text = source(path)
     try:
         tree = ast.parse(text)
@@ -96,6 +96,8 @@ def test_project(path):
     size = 7 + secrets.randbelow(88)
     count = 3 + secrets.randbelow(93)
     cases = [(size * count, size), (0, 1), (1, 1), (size - 1, size), (size + 1, size), (10**16 + 1, 3)]
+    if report_failure:
+        cases.append((20, 10))
     script = """import json, unittest, sys
 import test_pagination as tests
 suite = unittest.defaultTestLoader.loadTestsFromModule(tests)
@@ -106,8 +108,10 @@ print(json.dumps([status.wasSuccessful(), [tests.page_count(n, s) for n,s in jso
         raw = docker("exec", name, "python", "-B", "-c", script, json.dumps(cases), timeout=10)
     public, actual = json.loads(raw)
     expected = [(n + s - 1) // s for n, s in cases]
-    return dict(public=public, hidden=actual == expected, hash=sha256(text.encode()).hexdigest()), dict(
-        total=cases[0][0], page_size=size, expected=count, actual=actual[0])
+    result = dict(public=public, hidden=actual == expected, hash=sha256(text.encode()).hexdigest())
+    if report_failure:
+        result["exact"] = dict(total=20, page_size=10, expected=2, actual=actual[-1])
+    return result, dict(total=cases[0][0], page_size=size, expected=count, actual=actual[0])
 
 
 def deepseek(base, consumer, failure, marker, pause, proof):
@@ -244,3 +248,10 @@ def claude(binary, path, bridge, consumer, marker, budget, proof):
                       ". Hidden boundary checks passed: " + str(result["hidden"]) +
                       ". Correct pagination.py once using Edit. Keep the signature and use only integer arithmetic.")
         check(proof.get("repaired"), "Tests still failing")
+
+
+if __name__ == "__main__":
+    # Only the fixed task and a public counterexample cross the process boundary.
+    from sys import argv
+    verdict, _ = test_project(Path(argv[1]), report_failure=True)
+    print(json.dumps(verdict))

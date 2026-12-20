@@ -1001,8 +1001,9 @@ measures complete task delivery and short stream throughput on main. Use [capaci
 for focused resource questions. Keep these results separate from client acceptance.
 
 The frontend covers model selection, the logged-in conversation store and incremental response
-handling. The [Chat Provider proof](../doc/testing/proof-registry.md#chat_provider) drives the
-verified Preview and standard Runtime ZIP over HTTP/SSE with controlled matching and real inference. Its isolated
+handling. The [Chat Provider proof](../doc/testing/proof-registry.md#chat_provider) runs a
+[cross-Host repair](acceptance/README.md#consumer-repair) on the standard Runtime ZIP.
+Preview, protocol and real reference inference checks follow the changed paths. Its isolated
 Redis command witness checks the synthetic input marker and test credentials. Use the
 [development walkthrough](acceptance/README.md#browser-checks) for conversation
 switching, cross-Worker continuation and Stop. The six deterministic transport and lifecycle cases

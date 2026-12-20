@@ -48,6 +48,17 @@ class ConsumerProofGateTest(unittest.TestCase):
         for extra in ("ANDROID_APK_RESULT", "RUNTIME_DISTRIBUTION_RESULT", "CANDIDATE_PREVIEW_RESULT"):
             self.assertNotEqual(0, self.run_gate(**dict(selected, **{extra: "success"})))
 
+    def test_chat_requires_only_selected_producers_and_cannot_silently_skip(self):
+        event = dict(CANDIDATE_DISTRIBUTIONS_SELECTED="true", CANDIDATE_DISTRIBUTIONS_RESULT="success",
+                     CHAT_PROVIDER_SELECTED="true", CHAT_PROVIDER_RESULT="success")
+        for preview in (False, True):
+            if preview:
+                event.update(CANDIDATE_PREVIEW_SELECTED="true", CANDIDATE_PREVIEW_RESULT="success")
+            self.assertEqual(0, self.run_gate(**event))
+            for key in [k for k in event if k.endswith("_RESULT")]:
+                for outcome in ("failure", "cancelled", "skipped", ""):
+                    self.assertNotEqual(0, self.run_gate(**dict(event, **{key: outcome})))
+
     def test_pure_owner_checks_need_no_archive_chain(self):
         self.assertNotEqual(0, self.run_gate(CHANGES_RESULT="failure"))
         self.assertEqual(0, self.run_gate(ANDROID_HOST_SELECTED="true", ANDROID_HOST_RESULT="success"))
