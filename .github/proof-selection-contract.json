@@ -82,6 +82,11 @@
       "reason": "Run the Java Messages proof through the selected Runtime and Host."
     },
     {
+      "path": "xa-llm/acceptance/java/src/main/java/com/xa/mass/llm/check/NativeMessages.java",
+      "lanes": ["chat_provider"],
+      "reason": "Exercise the same Messages workload on independent, mixed and built-in Workers."
+    },
+    {
       "path": "xa-llm/acceptance/member_proof.py",
       "lanes": ["chat_provider"],
       "reason": "Keep the same isolated Redis selection for the member fixture."
@@ -179,7 +184,7 @@
     {
       "path": "xa-llm/acceptance/consume_release.py",
       "lanes": ["chat_provider"],
-      "reason": "The release consumer verifies and executes the independently installable Host and Provider assets."
+      "reason": "Check the Java CLI handoff and the independently installable Host and Provider assets."
     },
     {
       "path": "xa-llm/acceptance/run_provider_proof.py",

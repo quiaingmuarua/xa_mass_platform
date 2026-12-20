@@ -11,8 +11,9 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(ROOT / "xa-llm/worker-host/packaging"))
 import chat_host_release as kit
-from archives import runtime_inputs, verified_runtime
-from run_provider_proof import ReferenceChat, await_ready, live_cases, deployed_application, gateway_only, shared_hosts
+from archives import runtime_inputs, unpack, verified_runtime
+from run_provider_proof import ReferenceChat, await_ready, live_cases, deployed_application, create_user, shared_hosts
+from gateway_process import run_gateway
 import anthropic
 
 
@@ -103,12 +104,23 @@ def installed_proof(a, installed, manifest):
     return proof
 
 
+def install_cli(archive, expected, work):
+    kit.need(archive is not None and kit.file_hash(archive) == expected, "Java CLI differs from producer")
+    launcher = unpack(archive, "xa-llm-check", work / "cli") / "bin/xa-llm-check"
+    launcher.chmod(0o700)
+    return launcher
+
+
 def consume(a):
     standalone = a.phase == "standalone"
     a.output.mkdir(parents=True, exist_ok=not standalone)
     diagnostics = a.output / "dual"
     diagnostics.mkdir(exist_ok=not standalone)
-    (diagnostics / "summary.json").write_bytes(kit.encoded({"passed": False, "stage": "verify-release-assets"}) + b"\n")
+
+    def stage(name):
+        (diagnostics / "summary.json").write_bytes(kit.encoded({"passed": False, "stage": name}) + b"\n")
+
+    stage("verify-release-assets")
     archive = a.assets / kit.host_name(a.version)
     archive_hash = kit.file_hash(archive)
     kit.need(archive.with_name(archive.name + ".sha256").read_text().strip() ==
@@ -129,7 +141,8 @@ def consume(a):
                  "Host and consumed Preview bytes differ")
     evidence = a.output / "standalone.json"
     identity = dict(archiveSha256=archive_hash, jarSha256=m["sha256"]["llm-worker.jar"], proof=m["proof"],
-                    anthropicSdk=anthropic.__version__, gitCommit=a.commit, version=a.version)
+                    gatewayCliSha256=a.gateway_cli_sha256, anthropicSdk=anthropic.__version__,
+                    gitCommit=a.commit, version=a.version)
     if standalone:
         kit.need(not any((a.assets / im["asset"]).exists() for im in m["images"].values()),
                  "Standalone phase must precede image download")
@@ -137,9 +150,24 @@ def consume(a):
         a.candidate_host = installed
         a.messages_fixture = True
         with tempfile.TemporaryDirectory(prefix="independent-host-") as tmp:
-            work = Path(tmp)
+            work = Path(tmp).resolve()
             runtime = verified_runtime(a, work / "runtime")
-            gateway_only(a, work / "gateway", proof["gatewayOnly"], runtime)
+            stage("verify-java-cli")
+            launcher = install_cli(a.gateway_cli, a.gateway_cli_sha256, work)
+            inputs = argparse.Namespace(**vars(a))
+            inputs.gateway_cli = launcher
+            stage("java-gateway")
+            gateway = proof["gatewayOnly"]
+            try:
+                run_gateway(inputs, work / "gateway", gateway, runtime, create_user)
+                kit.verify_gateway_receipt(gateway)
+            except Exception:
+                # Only the locally controlled stage/category may leave the private working directory.
+                summary = dict(passed=False, stage="java-gateway", gatewayStage=gateway.get("stage"),
+                               failure=gateway.get("failure", "incomplete"))
+                (diagnostics / "summary.json").write_bytes(kit.encoded(summary) + b"\n")
+                raise
+            stage("shared-capacity")
             proof["sharedCapacity"] = shared_hosts(a, work, proof, runtime)
         kit.need(proof["gatewayOnly"]["hostJarSha256"] == identity["jarSha256"] and
                  proof["sharedCapacity"]["offlineCheck"] and proof["sharedCapacity"]["sourcesVerified"],
@@ -147,9 +175,12 @@ def consume(a):
         proof.update(passed=True, stage="complete")
         evidence.write_bytes(kit.encoded(proof) + b"\n")
         return
+    stage("verify-standalone")
     independent = json.loads(evidence.read_text())
+    kit.verify_gateway_receipt(independent.get("gatewayOnly", {}))
     kit.need(independent["passed"] and all(independent[k] == v for k, v in identity.items()),
              "Standalone consumer used another Host")
+    stage("verify-images")
     hashes = {archive.name: archive_hash}
     for key,im in m["images"].items():
         path=a.assets/im["asset"]
@@ -176,6 +207,8 @@ if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
     runtime_inputs(p)
     p.add_argument("--phase",choices=("standalone","reference"),required=True)
+    p.add_argument("--gateway-cli", type=Path, help="Exercised Java CLI ZIP for standalone consumption")
+    p.add_argument("--gateway-cli-sha256", required=True)
     for k in ("assets","output","preview-root","receipt","gateway-fixture"):p.add_argument("--"+k,type=Path,required=True)
     for k in ("version","commit"):p.add_argument("--"+k,required=True)
     for k in ("producer-attempt","run-id"):p.add_argument("--"+k,type=int,required=True)

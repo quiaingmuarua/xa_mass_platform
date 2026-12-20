@@ -23,7 +23,7 @@ def exercise_rotation(args, work, runtime, supplier):
     origins = {k: Origin([k]) for k in ("local", "remote")}
     with ExitStack() as stack:
         def provider(gate, directory, model):
-            url, _ = stack.enter_context(upstream(gate, keys[model], keys["input"], capacity=origins[model]))
+            url, _ = stack.enter_context(upstream(gate, keys[model], capacity=origins[model]))
             path = directory / (model + ".key")
             path.write_text(keys[model])
             path.chmod(0o600)

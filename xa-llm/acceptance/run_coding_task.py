@@ -148,7 +148,7 @@ def supply(args, gate, run, supplier, kit, evidence, key, *, flash_only=False, f
                    "-R", f"127.0.0.1:{port}:127.0.0.1:{port}", args.host_ssh,
                    """runuser -u xa-mass-llm -- python3 -B -u -c 'import sys;exec(sys.stdin.readline())'"""]
         else:
-            endpoint, _ = stack.enter_context(upstream(gate, key, None, coding=fixture))
+            endpoint, _ = stack.enter_context(upstream(gate, key, coding=fixture))
             data.update(fixture=endpoint, fixtureKey=key)
             cmd = [sys.executable, "-B", "-u", str(Path(host.__file__).resolve()), "--fixture"]
         bootstrap = "exec(" + repr(Path(host.__file__).read_text()) + ")\n" if args.live else ""

@@ -17,6 +17,8 @@ from candidate_host import stop_process, worker_gateway
 from preview_runtime import independent_ports
 from redis_witness import isolated_redis, RedisWitness
 
+FIXTURE_MODEL = "google/models/gemini-flash-lite-latest"
+
 
 def merge_groups(*paths):
     def unique(pairs):
@@ -271,8 +273,7 @@ def standard_runtime(args, work, markers, proof, runtime, *, built_in=None, cata
                          "--xa.mass.scenarios.llm.models[2].allowed-user-ids[1]=reserved"])
     reference = [("qwen3-0.6b", 2), ("qwen3-1.7b", 1)]
     if models is None and getattr(args, "messages_fixture", False):
-        from messages_proof import FIXTURE_MODEL as remote
-        models = [*reference, (remote, 1)]
+        models = [*reference, (FIXTURE_MODEL, 1)]
     lease = 5000 if models is None else 60000
     if models is None:
         models = reference
@@ -323,10 +324,10 @@ def standard_runtime(args, work, markers, proof, runtime, *, built_in=None, cata
                 experiment.witness = witness
             flags = experiment.runtime_flags if experiment else ["-XX:ActiveProcessorCount=2", "-Xmx768m"]
             if built_in:
-                settings.append("--xa.mass.scenarios.llm.built-in-host-file=" + str(built_in(gate)))
                 trust = work / "origins.p12"
                 subprocess.run(["keytool", "-importcert", "-noprompt", "-alias", "fixture", "-file", gate.ca_file,
                                 "-keystore", trust, "-storepass", "changeit"], check=True, capture_output=True)
+                settings.append("--xa.mass.scenarios.llm.built-in-host-file=" + str(built_in(gate)))
                 flags = [*flags, f"-Djavax.net.ssl.trustStore={trust}", "-Djavax.net.ssl.trustStorePassword=changeit"]
             command = ["java", *flags, "-jar", str(jar),
                        "--spring.profiles.active=consumer", *settings, "--server.address=127.0.0.1",

@@ -133,6 +133,10 @@ class ReleasePromotionTest(unittest.TestCase):
         artifacts.extend(dict(name=name, expired=False) for name in (
             "xa-mass-chat-release-proof-1", "distribution-candidate-1", "xa-mass-llm-worker-host-1"))
         with patch.object(release, "api", return_value=run), patch.object(release, "paged", side_effect=[[run], self.jobs, artifacts]):
+            with self.assertRaisesRegex(ValueError, "xa-llm-check-1"):
+                release.find_run(self.repository, self.commit)
+        artifacts.append(dict(name="xa-llm-check-1", expired=False))
+        with patch.object(release, "api", return_value=run), patch.object(release, "paged", side_effect=[[run], self.jobs, artifacts]):
             selected, published = release.find_run(self.repository, self.commit)
         self.assertEqual(1, selected["chat_producer_attempt"])
         self.assertEqual(3, len(published))
@@ -152,15 +156,22 @@ class ReleasePromotionTest(unittest.TestCase):
                         anthropicSdk="2.20.0",
                         jarSha256="e"*64, hostBuild=dict(sdkProducerAttempt=1, sha256={"llm-worker.jar":"e"*64},
                             sdk=dict(version=version, gitCommit=self.commit, archiveSha256="d"*64)))
-        standalone = dict(passed=True, version=version, gitCommit=self.commit, archiveSha256="f"*64,
+        messages = dict(sdkLanguage="java", sdk="3.25.0", stage="complete", deployment="independent",
+                        upstreamCalls=9, usageRows=10, toolRoundTrip=True, cancelAndReuse=True,
+                        incompleteRejected=True, nativeSessionForwarded=True, nativeExtension=True,
+                        thinkingRoundTrip=True, cacheUsage=True, statelessHistory=True)
+        standalone = dict(passed=True, stage="complete", version=version, gitCommit=self.commit, archiveSha256="f"*64,
+                          gatewayCliSha256=hashlib.sha256(b"exercised-cli").hexdigest(),
                           jarSha256="e"*64, proof=evidence["proof"], anthropicSdk="2.20.0",
                           gatewayOnly=dict(passed=True, hostJarSha256="e"*64, runtime=evidence["runtime"],
-                                           messages=dict(toolRoundTrip=True)),
+                                           stage="complete", cleanup=True, messages=messages),
                           sharedCapacity=dict(passed=True, offlineCheck=True, sourcesVerified=True, runtime=evidence["runtime"]))
         def download(*args):
             name = args[args.index("--name")+1]
             dest = Path(args[-1])
-            if name == "distribution-candidate-1":
+            if name == "xa-llm-check-2":
+                (dest/"xa-llm-check.zip").write_bytes(b"exercised-cli")
+            elif name == "distribution-candidate-1":
                 (dest/"candidate.json").write_text(json.dumps(candidate))
             else:
                 self.assertEqual(name, "xa-mass-chat-release-proof-3")
@@ -169,6 +180,19 @@ class ReleasePromotionTest(unittest.TestCase):
                 (dest/"release-proof.json").write_text(json.dumps(evidence))
         with patch.object(release, "gh", side_effect=download):
             self.assertEqual(evidence, release.chat_evidence(self.repository, run, version, self.commit))
+            # The downloader recomputes standaloneSha256, so these failures require content checks.
+            with patch.dict(standalone, gatewayCliSha256="a"*64), self.assertRaisesRegex(ValueError, "Java consumer"):
+                release.chat_evidence(self.repository, run, version, self.commit)
+            for owner, field, wrong in [(messages, "sdkLanguage", "python"), (messages, "sdk", "2.20.0"),
+                                        (messages, "deployment", "builtin"), (messages, "stage", "stream"),
+                                        (messages, "usageRows", 9), (messages, "upstreamCalls", 10),
+                                        (messages, "toolRoundTrip", False), (messages, "cancelAndReuse", False),
+                                        (messages, "incompleteRejected", False), (standalone["gatewayOnly"], "cleanup", False)]:
+                with self.subTest(field=field), patch.dict(owner, {field: wrong}), self.assertRaises(ValueError):
+                    release.chat_evidence(self.repository, run, version, self.commit)
+                with self.subTest(missing=field), patch.dict(owner), self.assertRaises(ValueError):
+                    del owner[field]
+                    release.chat_evidence(self.repository, run, version, self.commit)
             for key in ("archiveSha256", "jarSha256"):
                 with patch.dict(standalone, {key: "unexpected"}), self.assertRaisesRegex(ValueError, "Independent Host"):
                     release.chat_evidence(self.repository, run, version, self.commit)

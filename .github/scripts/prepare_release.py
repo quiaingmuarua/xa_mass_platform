@@ -182,6 +182,7 @@ def find_run(repository: str, commit: str) -> tuple[dict, list[str]]:
     require_artifact(artifacts, f"xa-mass-chat-release-proof-{consumer_attempt}")
     require_artifact(artifacts, f"xa-mass-scenario-preview-{preview_attempt}")
     require_artifact(artifacts, f"xa-mass-llm-worker-host-{chat_attempt}")
+    require_artifact(artifacts, f"xa-llm-check-{chat_attempt}")
     require_artifact(artifacts, f"distribution-candidate-{attempt}")
     return dict(run, chat_producer_attempt=chat_attempt, runtime_producer_attempt=attempt,
                 chat_consumer_attempt=consumer_attempt, preview_producer_attempt=preview_attempt,
@@ -206,6 +207,13 @@ def chat_evidence(repository, run, version, commit):
         require(standalone_file.is_file() and digest(standalone_file) == evidence.get("standaloneSha256"),
                 "Missing or changed independent Host evidence")
         standalone = json.loads(standalone_file.read_text())
+        cli = Path(tmp) / "cli"
+        cli.mkdir()
+        gh("run", "download", str(run["id"]), "--repo", repository, "--name",
+           f"xa-llm-check-{run['chat_producer_attempt']}", "--dir", str(cli))
+        archive = cli / "xa-llm-check.zip"
+        require(archive.is_file() and digest(archive) == standalone.get("gatewayCliSha256"),
+                "Java consumer differs from Chat Provider artifact")
         gh("run","download",str(run["id"]),"--repo",repository,"--name",
            f"distribution-candidate-{run['runtime_producer_attempt']}","--dir",tmp)
         candidate = json.loads((Path(tmp) / "candidate.json").read_text())
@@ -228,10 +236,11 @@ def chat_evidence(repository, run, version, commit):
             set(evidence["files"])==expected and all(re.fullmatch(r"[a-f0-9]{64}",h) for h in evidence["files"].values()),
             "Release Chat consumer proof differs from selected assets or original attempts")
     independent = standalone.get("gatewayOnly", {})
+    chat.verify_gateway_receipt(independent)
     shared = standalone.get("sharedCapacity", {})
     require(standalone.get("passed") is True and independent.get("passed") is True and shared.get("passed") is True
             and shared.get("offlineCheck") is True and shared.get("sourcesVerified") is True
-            and independent.get("messages", {}).get("toolRoundTrip") is True
+            and standalone.get("stage") == "complete"
             and standalone.get("gitCommit") == commit and standalone.get("version") == version
             and standalone.get("proof") == proof and standalone.get("anthropicSdk") == evidence["anthropicSdk"]
             and standalone.get("archiveSha256") == evidence["files"][chat.host_name(version)]

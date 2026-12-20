@@ -28,7 +28,8 @@ import anthropic
 from sdk_evidence import client as sdk_client, measure
 from redis_witness import RedisWitness, free_port, isolated_redis
 from archives import runtime_inputs, verified_runtime
-from standard_runtime import standard_runtime, other_business_worker
+from standard_runtime import FIXTURE_MODEL, standard_runtime, other_business_worker
+from gateway_process import native_origin, run_gateway
 
 MODEL = "qwen3-0.6b"
 LARGE_MODEL = "qwen3-1.7b"
@@ -381,17 +382,19 @@ def standard_host(args, work, roots, keys, marker, result, runtime):
     if args.messages_fixture:
         result["groupLeaseMillis"] = 60000
         markers["messagesCredential"] = secrets.token_hex(28)
-    with deployed_application(args, work, markers, result, runtime) as (api, run, gate, supplier, basic), ExitStack() as stack:
+    with (ExitStack() as checks,
+          deployed_application(args, work, markers, result, runtime) as (api, run, gate, supplier, basic),
+          ExitStack() as stack):
         result["stage"] = "standalone-host"
         host = CandidateHost(work, args.candidate_host, gate, supplier, roots, keys, api, run)
         result["hostJarSha256"] = file_digest(host.jar)
         result["schedulingAfterConnect"] = [host.scheduling]
         if args.messages_fixture:
-            from messages_proof import FIXTURE_MODEL as remote_model, upstream, exercise
             token = markers["messagesCredential"]
-            endpoint, fixture = stack.enter_context(upstream(gate, token, marker))
+            endpoint, execute = checks.enter_context(native_origin(
+                args, work, gate, "mixed", marker, token, result, supplier=supplier))
             (host.dir / "upstream.key").write_text(token)
-            host.config["providers"]["messages"] = dict(endpoint=endpoint, models=[remote_model],
+            host.config["providers"]["messages"] = dict(endpoint=endpoint, models=[FIXTURE_MODEL],
                     maxParallel=1, apiKeyFile="upstream.key", authentication="bearer")
             host.aliases = dict(host.aliases, messages=("remote",))
         stack.callback(host.stop)
@@ -426,13 +429,12 @@ def standard_host(args, work, roots, keys, marker, result, runtime):
                 wid = row.get("workerId")
                 return (wid and wid not in ids.values() and row["state"] == "socket_open"
                         and run.network_connected([wid]) and any(r["workerId"] == wid and
-                        json.loads(r["workerProperties"].get("chat.models", "[]")) == [remote_model]
+                        json.loads(r["workerProperties"].get("chat.models", "[]")) == [FIXTURE_MODEL]
                         for r in run.workers("chat-workers")))
             host.wait(verified_remote, "mixed Host remote replica")
             remote_id = next(r["workerId"] for r in json.loads(host.status.read_text())["replicas"]
                              if r["provider"] == "messages")
-            result["messages"] = {"stage": "registration", "live": False, "sameJvm": True}
-            exercise(work, run, gate, remote_id, marker, fixture, result["messages"])
+            execute(host=host.processes[0], worker=remote_id, api=api, consumer=run.consumer_key)
         yield chat
         if args.messages_fixture:
             require(verified_remote(), "Mixed Host lost its remote route")
@@ -1167,45 +1169,6 @@ def live_cases(chat, roots, containers, marker, result):
                                  "peakProcessing": peak, "turns": active_turns}
 
 
-def java_gateway_only(args, work, result, runtime):
-    from gateway_process import run_gateway
-    from messages_proof import FIXTURE_MODEL
-    selected = argparse.Namespace(**vars(args), model_targets=[(FIXTURE_MODEL, 1)])
-    run_gateway(selected, work, result, runtime, create_user)
-
-
-def gateway_only(args, work, result, runtime):
-    """Independent Release Consumer control. Its release receipt pins the Python SDK."""
-    from messages_proof import FIXTURE_MODEL, messages_proof
-    work.mkdir()
-    markers = {"input": secrets.token_hex(24), "messagesCredential": secrets.token_hex(28)}
-    with deployed_application(argparse.Namespace(**vars(args), model_targets=[(FIXTURE_MODEL, 1)]), work, markers, result, runtime) as (
-            api, run, gate, supplier, _):
-        host = CandidateHost(work, args.candidate_host, gate, supplier, {}, {}, api, run)
-        result["hostJarSha256"] = file_digest(host.jar)
-        with messages_proof(work, run, host, gate, markers, result):
-            require(len(run.workers("chat-workers")) == 1, "Unexpected supply in Gateway Only")
-            def settled():
-                page = api.http(run.url, "/api/v1/llm/usage?scope=global")
-                return page if page["summary"]["active"] == 0 else None
-
-            run.wait_for(settled, 10, "Messages accounting")
-            rows = settled()["recent"]
-            require(len(rows) == 10 and all("provider" not in r and "preferredProvider" not in r for r in rows),
-                    "Unexpected Gateway Only records or inferred Provider")
-            require(any(r["outcome"] == "upstream_error" and r["upstreamStatus"] == 429 for r in rows)
-                    and any(r["outcome"] == "rejected" and not r.get("model") for r in rows),
-                    "Upstream failure and local rejection conflated")
-            require(any(r.get("upstreamModel") == "origin-reported-name" and r["model"] == FIXTURE_MODEL
-                        for r in rows), "Lost reported model")
-            tool, = [r for r in rows if r.get("stopReason") == "tool_use"]
-            require(tool["tokens"] == dict(input=2, output=1, cacheRead=128, cacheCreation=32)
-                    and tool.get("firstTextMs") is None, "Incorrect native tool usage or time to first text")
-            require(all(marker not in json.dumps(rows) for marker in (*markers.values(), run.consumer_key,
-                    "signed_fixture", "fixture thought")), "Private Messages data in usage")
-    result.update(stage="complete", passed=True)
-
-
 def shared_hosts(args, work, result, runtime, routing=False):
     from shared_capacity import A, B, C, exercise_capacity
     result["stage"] = "shared-capacity"
@@ -1239,10 +1202,7 @@ def run_reference(args, result):
             if args.messages_fixture:
                 result["stage"] = "gateway-only"
                 result["gatewayOnly"] = {"redis": {}}
-                if args.reference_fixture:
-                    java_gateway_only(args, work / "gateway-only", result["gatewayOnly"], runtime)
-                else:
-                    gateway_only(args, work / "gateway-only", result["gatewayOnly"], runtime)
+                run_gateway(args, work / "gateway-only", result["gatewayOnly"], runtime, create_user)
                 if args.reference_fixture:
                     if getattr(args, "built_in_fixture", False):
                         from builtin_proof import prove
@@ -1351,7 +1311,7 @@ def main():
         parser.error("--built-in-fixture requires the standard Messages reference proof")
     if args.messages_fixture and not args.runtime_zip:
         parser.error("Use the standard Runtime and exactly one remote origin")
-    if args.reference_fixture and args.messages_fixture and not args.gateway_cli:
+    if args.messages_fixture and not args.gateway_cli:
         parser.error("Standard Messages proof requires --gateway-cli")
     if bool(args.root) == bool(args.runtime_zip) or bool(args.candidate) != bool(args.runtime_zip):
         parser.error("Specify a Preview --root or a --runtime-zip and --candidate pair")
