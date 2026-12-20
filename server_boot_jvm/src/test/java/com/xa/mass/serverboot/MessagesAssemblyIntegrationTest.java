@@ -158,7 +158,7 @@ class MessagesAssemblyIntegrationTest {
             assertThatThrownBy(() -> fixture.start(true, overrides))
                     .hasStackTraceContaining("project=messages group=demo-sim")
                     .hasStackTraceContaining(missingPool ? "messaging" : EVENT);
-            assertThatThrownBy(() -> { try (var socket = new Socket()) { socket.connect(new InetSocketAddress("127.0.0.1", fixture.adapter), 500); } })
+            assertThatThrownBy(() -> { try (var socket = new Socket()) { socket.connect(new InetSocketAddress("127.0.0.1", fixture.ports.adapter()), 500); } })
                     .isInstanceOf(java.io.IOException.class);
             fixture.start(false, Map.of());
             assertThat(fixture.context.getBean(ProjectDirectory.class).projects()).doesNotContainKey("messages");
@@ -181,8 +181,8 @@ class MessagesAssemblyIntegrationTest {
     static final class Fixture implements AutoCloseable {
         final String scope = "test_messages_assembly_" + UUID.randomUUID().toString().replace("-", "");
         final String redisUrl = System.getenv().getOrDefault("XA_MASS_REDIS_URL", "redis://127.0.0.1:6379/15");
-        final int port = port(), adapter = port();
-        final URI base = URI.create("http://127.0.0.1:" + port);
+        final ScenarioPorts ports = ScenarioPorts.allocate();
+        final URI base = URI.create("http://127.0.0.1:" + ports.http());
         final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build();
         ConfigurableApplicationContext context;
 
@@ -191,7 +191,7 @@ class MessagesAssemblyIntegrationTest {
             var application = new SpringApplication(ServerBootConfiguration.class);
             application.setRegisterShutdownHook(false);
             var settings = new LinkedHashMap<String, String>();
-            settings.put("spring.profiles.active", "default"); settings.put("server.port", Integer.toString(port));
+            settings.put("spring.profiles.active", "default"); settings.put("server.port", Integer.toString(ports.http()));
             settings.put("xa.mass.users.seed", "classpath:users/proof-directory.json"); settings.put("xa.mass.redis.url", redisUrl); settings.put("xa.mass.redis.scope", scope);
         settings.put("xa.mass.task-retention.database-path", java.nio.file.Path.of("build", "task-history-fixtures", scope + ".sqlite").toAbsolutePath().toString());
             settings.put("xa.mass.kernel-pacer.enabled", "false"); settings.put("logging.level.root", "ERROR");
@@ -208,7 +208,7 @@ class MessagesAssemblyIntegrationTest {
                 settings.put("xa.mass.worker-delivery.adapter.remote-base-url", base.toString());
                 settings.put("xa.mass.worker-delivery.adapter.instances.messages-test.type", "WEBSOCKET");
                 settings.put("xa.mass.worker-delivery.adapter.instances.messages-test.listen-host", "127.0.0.1");
-                settings.put("xa.mass.worker-delivery.adapter.instances.messages-test.listen-port", Integer.toString(adapter));
+                settings.put("xa.mass.worker-delivery.adapter.instances.messages-test.listen-port", Integer.toString(ports.adapter()));
                 Map.ofEntries(
                         Map.entry("command-backoff-min", "10ms"), Map.entry("command-backoff-step", "10ms"),
                         Map.entry("command-backoff-max", "100ms"), Map.entry("command-consume-limit", "500"),
@@ -219,7 +219,7 @@ class MessagesAssemblyIntegrationTest {
                         .forEach((key, value) -> settings.put("xa.mass.worker-delivery.adapter.instances.messages-test." + key, value));
                 settings.put("xa.mass.worker-endpoints.defaults.WEBSOCKET", "messages-test");
                 settings.put("xa.mass.worker-endpoints.endpoints.messages-test.transport-type", "WEBSOCKET");
-                settings.put("xa.mass.worker-endpoints.endpoints.messages-test.public-uri", "ws://127.0.0.1:" + adapter + "/api/v1/worker-delivery/websocket");
+                settings.put("xa.mass.worker-endpoints.endpoints.messages-test.public-uri", "ws://127.0.0.1:" + ports.adapter() + "/api/v1/worker-delivery/websocket");
             }
             settings.putAll(overrides);
             context = application.run(settings.entrySet().stream().map(row -> "--" + row.getKey() + "=" + row.getValue()).toArray(String[]::new));
@@ -246,7 +246,6 @@ class MessagesAssemblyIntegrationTest {
         static String group(String event) {
             return Jsons.toJson(Map.of("demo-sim", Map.of("attributes", Map.of("owner", "host"), "eventCodes", List.of(event, "extra"))));
         }
-        static int port() throws Exception { try (var socket = new ServerSocket(0)) { return socket.getLocalPort(); } }
         @Override public void close() {
             if (context != null) context.close();
             http.close();

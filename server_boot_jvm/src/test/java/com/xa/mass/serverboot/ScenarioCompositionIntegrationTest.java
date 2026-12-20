@@ -13,7 +13,6 @@ import com.xa.mass.workerdelivery.adapter.application.WorkerDeliveryAdapterManag
 import io.lettuce.core.RedisClient;
 import io.lettuce.core.ScanArgs;
 import io.lettuce.core.ScanCursor;
-import java.net.ServerSocket;
 import java.net.URI;
 import java.net.http.*;
 import java.nio.file.Path;
@@ -81,12 +80,12 @@ class ScenarioCompositionIntegrationTest {
         boolean messages = preview;
         String scope = "test_products_" + UUID.randomUUID().toString().replace("-", "");
         String redisUrl = System.getenv().getOrDefault("XA_MASS_REDIS_URL", "redis://127.0.0.1:6379/15");
-        int port = port(), adapter = port();
-        URI base = URI.create("http://127.0.0.1:" + port);
+        var ports = ScenarioPorts.allocate();
+        URI base = URI.create("http://127.0.0.1:" + ports.http());
         var application = new SpringApplication(ServerBootConfiguration.class);
         application.setRegisterShutdownHook(false);
         String profiles = preview ? "preview" : "default";
-        var arguments = new ArrayList<>(List.of("--spring.profiles.active=" + profiles, "--server.port=" + port,
+        var arguments = new ArrayList<>(List.of("--spring.profiles.active=" + profiles, "--server.port=" + ports.http(),
                 "--xa.mass.users.seed=classpath:users/proof-directory.json", "--xa.mass.redis.url=" + redisUrl, "--xa.mass.redis.scope=" + scope,
                     "--xa.mass.task-retention.database-path=" + java.nio.file.Path.of("build", "task-history-fixtures", scope + ".sqlite").toAbsolutePath(),
                 "--spring.web.resources.static-locations=" + Path.of(System.getProperty("xa.mass.test.frontend")).toUri(),
@@ -108,8 +107,8 @@ class ScenarioCompositionIntegrationTest {
         });
         if (preview) arguments.addAll(List.of(
                 "--xa.mass.worker-delivery.adapter.remote-base-url=" + base,
-                "--xa.mass.worker-delivery.adapter.instances.products-websocket.listen-port=" + adapter,
-                "--xa.mass.worker-endpoints.endpoints.products-websocket.public-uri=ws://127.0.0.1:" + adapter + "/api/v1/worker-delivery/websocket"));
+                "--xa.mass.worker-delivery.adapter.instances.products-websocket.listen-port=" + ports.adapter(),
+                "--xa.mass.worker-endpoints.endpoints.products-websocket.public-uri=ws://127.0.0.1:" + ports.adapter() + "/api/v1/worker-delivery/websocket"));
         arguments.addAll(overrides);
         try (var context = application.run(arguments.toArray(String[]::new));
              var client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build()) {
@@ -257,7 +256,6 @@ class ScenarioCompositionIntegrationTest {
             } finally { client.shutdown(Duration.ZERO, Duration.ofSeconds(3)); }
         }
     }
-    private static int port() throws Exception { try (var socket = new ServerSocket(0)) { return socket.getLocalPort(); } }
     private static HttpResponse<String> get(HttpClient client, URI base, String path) throws Exception {
         return client.send(TaskObservations.request(base, path, CALLER).timeout(Duration.ofSeconds(3)).build(), HttpResponse.BodyHandlers.ofString());
     }

@@ -994,7 +994,8 @@ class BatchChecksIntegrationTest {
         }
         World(long maxAssignments, int workerCount, Map<String,Object> parameters) throws Exception {
             replicas = IntStream.range(0, workerCount).mapToObj(i -> "replica-" + i).toList();
-            int port = port(), adapter = port(); base = URI.create("http://127.0.0.1:" + port);
+            var ports = ScenarioPorts.allocate();
+            base = URI.create("http://127.0.0.1:" + ports.http());
             application.setRegisterShutdownHook(false);
             application.addInitializers(ctx -> ctx.getBeanFactory().addBeanPostProcessor(new BeanPostProcessor() {
                 @Override public Object postProcessAfterInitialization(Object bean, String name) {
@@ -1022,12 +1023,12 @@ class BatchChecksIntegrationTest {
             try (var seed = new org.springframework.core.io.ClassPathResource("users/proof-directory.json").getInputStream()) {
                 java.nio.file.Files.write(users.resolve("users.json"), seed.readAllBytes());
             }
-            arguments = new String[] { "--spring.profiles.active=preview", "--server.port=" + port,
+            arguments = new String[] { "--spring.profiles.active=preview", "--server.port=" + ports.http(),
                     "--xa.mass.users.seed=" + users.resolve("users.json").toUri(), "--xa.mass.redis.url=" + redisUrl, "--xa.mass.redis.scope=" + scope,
                     "--xa.mass.task-retention.database-path=" + java.nio.file.Path.of("build", "task-history-fixtures", scope + ".sqlite").toAbsolutePath(),
                     "--xa.mass.worker-delivery.adapter.remote-base-url=" + base,
-                    "--xa.mass.worker-delivery.adapter.instances.products-websocket.listen-port=" + adapter,
-                    "--xa.mass.worker-endpoints.endpoints.products-websocket.public-uri=ws://127.0.0.1:" + adapter + "/api/v1/worker-delivery/websocket",
+                    "--xa.mass.worker-delivery.adapter.instances.products-websocket.listen-port=" + ports.adapter(),
+                    "--xa.mass.worker-endpoints.endpoints.products-websocket.public-uri=ws://127.0.0.1:" + ports.adapter() + "/api/v1/worker-delivery/websocket",
                     "--logging.level.root=ERROR"};
             var argumentsWithStorage = new ArrayList<>(List.of(arguments));
             BatchCheckConfigurationFixture.properties(maxAssignments, parameters).forEach((key,value) -> argumentsWithStorage.add("--" + key + "=" + value));
@@ -1222,6 +1223,5 @@ class BatchChecksIntegrationTest {
                 } while (!cursor.isFinished());
             } finally { client.shutdown(Duration.ZERO, Duration.ofSeconds(3)); }
         }
-        static int port() throws Exception { try (var socket = new ServerSocket(0)) { return socket.getLocalPort(); } }
     }
 }
