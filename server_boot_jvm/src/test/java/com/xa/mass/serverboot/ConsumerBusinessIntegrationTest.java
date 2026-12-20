@@ -42,15 +42,16 @@ class ConsumerBusinessIntegrationTest {
     private final String scope = "test_consumer_business_" + UUID.randomUUID().toString().replace("-", "");
     private final String redis = System.getenv().getOrDefault("XA_MASS_REDIS_URL", "redis://127.0.0.1:6379/15");
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build();
-    private int adapter;
+    private ScenarioPorts ports;
     private URI base;
 
     @Test @Timeout(150) @SuppressWarnings("unchecked")
     void consumerStartsWithoutWorkersAndBothFiniteBusinessesExecuteAndSurviveRestart() throws Exception {
         writeConfiguration();
         String checks, messages, configuration, csv, messageJsonl;
-        var checkRequest = Map.of("requestId", "consumer-checks", "checkId", "example-md5-prefix");
-        var messageRequest = Map.of("requestId", "consumer-messages", "appId", "example-messages", "name", "External messages",
+        String requestId = "shared-creation-request";
+        var checkRequest = Map.of("requestId", requestId, "checkId", "example-md5-prefix");
+        var messageRequest = Map.of("requestId", requestId, "appId", "example-messages", "name", "External messages",
                 "recipientCountry", "CN", "senderCountry", "CN", "body", "  local message 中文\n{}  ");
         String chargeRequestId = UUID.randomUUID().toString();
         var approval = Map.of("expectedItemCount", 3, "credits", Map.of("requestId", chargeRequestId, "expectedSeedCount", 3, "expectedAmount", 3));
@@ -68,6 +69,13 @@ class ConsumerBusinessIntegrationTest {
 
             checks = (String) call("POST", "/api/v1/batch-checks/tasks", checkRequest).get("taskId");
             messages = (String) call("POST", "/api/v1/messages/tasks", messageRequest).get("taskId");
+            assertThat(messages).isNotEqualTo(checks);
+            assertThat(call("POST", "/api/v1/messages/tasks", messageRequest)).containsEntry("taskId", messages);
+            assertThat(call("POST", "/api/v1/batch-checks/tasks", checkRequest)).containsEntry("taskId", checks);
+            var changed = new HashMap<>(messageRequest);
+            changed.put("body", "different content");
+            assertThat(send("POST", "/api/v1/messages/tasks", Jsons.toJson(changed), "application/json").statusCode()).isEqualTo(409);
+            assertThat(server.getBean(TaskScoreBandCore.class).previewScoreStates(3)).hasSize(2);
             var imported = text("/api/v1/batch-checks/tasks/" + checks + "/seeds:import", "a\nabc\n中文");
             assertThat(Jsons.parseObject(imported.body())).containsEntry("itemCount", 3L).containsEntry("addedCount", 3L);
             assertThat(Jsons.parseObject(text("/api/v1/batch-checks/tasks/" + checks + "/seeds:import", "a\nabc\n中文").body()))
@@ -158,7 +166,7 @@ class ConsumerBusinessIntegrationTest {
         assertThatThrownBy(() -> { try (var ignored = start()) { } })
                 .hasStackTraceContaining(missing.equals("applications") ? "Messages applications must be explicitly configured" : "Batch Checks configuration");
         assertThatThrownBy(() -> {
-            try (var socket = new Socket()) { socket.connect(new InetSocketAddress("127.0.0.1", adapter), 200); }
+            try (var socket = new Socket()) { socket.connect(new InetSocketAddress("127.0.0.1", ports.adapter()), 200); }
         }).isInstanceOf(java.io.IOException.class);
         if (!missing.equals("applications")) {
             assertThat(root.resolve("data/configuration.json")).doesNotExist();
@@ -167,10 +175,7 @@ class ConsumerBusinessIntegrationTest {
     }
 
     private Map<String,Object> writeConfiguration() throws Exception {
-        int api;
-        try (var socket = new ServerSocket(0); var adapterSocket = new ServerSocket(0)) {
-            api = socket.getLocalPort(); adapter = adapterSocket.getLocalPort();
-        }
+        ports = ScenarioPorts.allocate();
         Path example = Path.of(System.getProperty("xa.mass.repository.root"))
                 .resolve("distribution/server/src/main/dist/examples/consumer-business");
         Files.copy(example.resolve("batch-checks-configuration.json"), root.resolve("checks.json"));
@@ -184,7 +189,7 @@ class ConsumerBusinessIntegrationTest {
             for (String name : properties.getPropertyNames()) host.put(name, properties.getProperty(name));
         }
         assertThat(host.keySet()).noneMatch(name -> name.startsWith("xa.mass.scenarios.") && name.endsWith(".enabled"));
-        host.put("server.port", api); host.put("logging.level.root", "ERROR");
+        host.put("server.port", ports.http()); host.put("logging.level.root", "ERROR");
         host.put("xa.mass.control-plane.database-path", root.resolve("data/control-plane.sqlite").toString());
         host.put("xa.mass.users.seed", root.resolve("users.json").toUri().toString());
         host.put("xa.mass.redis.url", redis); host.put("xa.mass.redis.scope", scope);
@@ -192,8 +197,8 @@ class ConsumerBusinessIntegrationTest {
         host.put("xa.mass.task-retention.enabled", false);
         host.put("xa.mass.scenarios.batch-checks.configuration.path", root.resolve("data/configuration.json").toString());
         host.put("xa.mass.scenarios.batch-checks.configuration.seed", root.resolve("checks.json").toUri().toString());
-        host.put("xa.mass.worker-delivery.adapter.instances.runtime-websocket.listen-port", adapter);
-        host.put("xa.mass.worker-endpoints.endpoints.runtime-websocket.public-uri", "ws://127.0.0.1:" + adapter + "/api/v1/worker-delivery/websocket");
+        host.put("xa.mass.worker-delivery.adapter.instances.runtime-websocket.listen-port", ports.adapter());
+        host.put("xa.mass.worker-endpoints.endpoints.runtime-websocket.public-uri", "ws://127.0.0.1:" + ports.adapter() + "/api/v1/worker-delivery/websocket");
         // No Scenario enabled flags: this proves the actual consumer profile defaults.
         Files.writeString(root.resolve("Runtime 配置.yaml"), Jsons.toJson(host));
         return host;

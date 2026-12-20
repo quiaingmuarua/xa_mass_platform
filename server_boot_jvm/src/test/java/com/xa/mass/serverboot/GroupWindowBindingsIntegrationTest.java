@@ -88,20 +88,20 @@ class GroupWindowBindingsIntegrationTest {
 
     @SuppressWarnings("unchecked")
     private void run(Path configuration, Path root, String scope, String group, String project, int phase) throws Exception {
-        int serverPort = port(), adapterPort = port();
-        URI base = URI.create("http://127.0.0.1:" + serverPort);
+        var ports = ScenarioPorts.allocate();
+        URI base = URI.create("http://127.0.0.1:" + ports.http());
         var application = new SpringApplication(ServerBootConfiguration.class);
         application.setRegisterShutdownHook(false);
         var observations = new WorkerObservationWitness();
         application.addInitializers(context -> context.getBeanFactory().addBeanPostProcessor(observations));
         var args = List.of("--spring.profiles.active=consumer", "--spring.config.additional-location=" + configuration.toUri(),
-                "--server.port=" + serverPort, "--logging.level.root=ERROR", "--xa.mass.redis.url=" + redis,
+                "--server.port=" + ports.http(), "--logging.level.root=ERROR", "--xa.mass.redis.url=" + redis,
                 "--xa.mass.redis.scope=" + scope,
                     "--xa.mass.task-retention.database-path=" + java.nio.file.Path.of("build", "task-history-fixtures", scope + ".sqlite").toAbsolutePath(), "--xa.mass.users.seed=classpath:users/proof-directory.json",
                 "--xa.mass.task-retention.enabled=false",
                 "--xa.mass.scenarios.batch-checks.enabled=false", "--xa.mass.scenarios.messages.enabled=false",
-                "--xa.mass.worker-delivery.adapter.instances.runtime-websocket.listen-port=" + adapterPort,
-                "--xa.mass.worker-endpoints.endpoints.runtime-websocket.public-uri=ws://127.0.0.1:" + adapterPort + "/api/v1/worker-delivery/websocket");
+                "--xa.mass.worker-delivery.adapter.instances.runtime-websocket.listen-port=" + ports.adapter(),
+                "--xa.mass.worker-endpoints.endpoints.runtime-websocket.public-uri=ws://127.0.0.1:" + ports.adapter() + "/api/v1/worker-delivery/websocket");
         try (var context = application.run(args.toArray(String[]::new)); var http = HttpClient.newHttpClient()) {
             assertThat(context.getBeansOfType(com.xa.mass.scenario.batchchecks.BatchCheckTaskService.class)).isEmpty();
             var directory = call(http, base, "GET", "/api/v1/runtime-view/worker-groups/bindings", null);
@@ -241,7 +241,6 @@ class GroupWindowBindingsIntegrationTest {
         throw new AssertionError("Project binding proof did not converge");
     }
     private interface Check { boolean test() throws Exception; }
-    private static int port() throws Exception { try (var socket = new ServerSocket(0)) { return socket.getLocalPort(); } }
     private static String hash(byte[] value) throws Exception { return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(value)); }
     private void cleanup(String scope) {
         var client = RedisClient.create(redis);

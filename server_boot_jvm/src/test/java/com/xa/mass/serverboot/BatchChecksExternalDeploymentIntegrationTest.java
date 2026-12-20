@@ -144,12 +144,9 @@ class BatchChecksExternalDeploymentIntegrationTest {
             bindings.put(group, Map.of("pools", Map.of(POOL, Map.of())));
         }
         Files.writeString(root.resolve("Group 注册.json"), Jsons.toJson(definitions));
-        int api, adapter;
-        try (var apiSocket = new ServerSocket(0); var adapterSocket = new ServerSocket(0)) {
-            api = apiSocket.getLocalPort(); adapter = adapterSocket.getLocalPort();
-        }
+        var ports = ScenarioPorts.allocate();
         var host = new LinkedHashMap<String,Object>();
-        host.put("server.port", api); host.put("logging.level.root", "ERROR");
+        host.put("server.port", ports.http()); host.put("logging.level.root", "ERROR");
         // An external host owns a writable users file instead of the built-in public development keys.
         try (var users = new org.springframework.core.io.ClassPathResource("users/development-directory.json").getInputStream()) {
             Files.write(root.resolve("users.json"), users.readAllBytes());
@@ -161,8 +158,8 @@ class BatchChecksExternalDeploymentIntegrationTest {
         host.put("xa.mass.scenarios.messages.enabled", false);
         host.put("xa.mass.scenarios.batch-checks.configuration.path", root.resolve("data/configuration.json").toString());
         host.put("xa.mass.scenarios.batch-checks.configuration.seed", root.resolve("seed.json").toUri().toString());
-        host.put("xa.mass.worker-delivery.adapter.instances.runtime-websocket.listen-port", adapter);
-        host.put("xa.mass.worker-endpoints.endpoints.runtime-websocket.public-uri", "ws://127.0.0.1:" + adapter + "/api/v1/worker-delivery/websocket");
+        host.put("xa.mass.worker-delivery.adapter.instances.runtime-websocket.listen-port", ports.adapter());
+        host.put("xa.mass.worker-endpoints.endpoints.runtime-websocket.public-uri", "ws://127.0.0.1:" + ports.adapter() + "/api/v1/worker-delivery/websocket");
         host.put("xa.mass.worker-assembly.fixed-window", Map.of("groups", bindings, "pools", Map.of(POOL,
                 Map.of("function-name", QUERY, "timestamp-property", "deploymentAt", "count-property", "deploymentCount",
                         "window-millis", 60000, "max-count", 10, "feedback", Map.of("message-events", List.of(EVENT, MD5_EVENT))))));

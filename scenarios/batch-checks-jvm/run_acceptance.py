@@ -19,10 +19,15 @@ RECONNECT_POLICY = {"maxUnstableAttempts": 600, "reconnectIntervalMillis": 500,
                     "stableConnectionDurationMillis": 10_000}
 
 
+def load_module(path):
+    spec = importlib.util.spec_from_file_location(path.stem, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def load_preview(root, build):
-    spec = importlib.util.spec_from_file_location("batch_checks_preview", root / "run_preview.py")
-    preview = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(preview)
+    preview = load_module(root / "run_preview.py")
     if build:
         preview.build()
     return preview
@@ -124,6 +129,10 @@ def write_summary(output, report):
 
 
 def configuration_proof(preview, run, attempt, handoff, timeout, summary):
+    summary["stage"] = "messages-before"
+    messages = load_module(REPOSITORY / "integrations/scenario-coexistence/run_proof.py")
+    messages.use_preview(preview)
+    original = messages.send_text(run, "before-configuration")
     initial_hash = preview.local_runtime.digest(run.batch_checks_config)
     summary["stage"] = "configure"
     configured = phase(preview, run, "configure", attempt, handoff, timeout)
@@ -141,6 +150,11 @@ def configuration_proof(preview, run, attempt, handoff, timeout, summary):
         raise RuntimeError("Persisted configuration changed during Server restart")
     summary.update(scope=run.scope, configurationSha256=saved_hash, retainedWorkerIdentities=retained,
                    sameHostProcess=True, artifacts=run.artifacts, hostReconnectPolicy=RECONNECT_POLICY)
+    summary["stage"] = "messages-restart"
+    receipt = messages.verify_text_restart(run, original)
+    if not isinstance(receipt, dict) or receipt.get("passed") is not True:
+        raise RuntimeError("Missing Messages restart verdict")
+    summary["phases"]["messages"] = receipt
     summary["stage"] = "execute"
     executed = phase(preview, run, "execute", attempt, handoff, timeout)
     if executed.get("checkId") != configured_id:
@@ -210,7 +224,7 @@ def main(arguments=None):
                 configuration_proof(preview, run, attempt, handoff, args.phase_timeout, summary)
             except Exception as error:
                 failed_stage = summary["stage"]
-                if failed_stage not in ("configure", "execute"):
+                if failed_stage not in ("messages-before", "configure", "messages-restart", "execute"):
                     raise
                 summary["phases"][failed_stage] = failure_report(failed_stage, error)
                 if not preview_ready(preview, run):

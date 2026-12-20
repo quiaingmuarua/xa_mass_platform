@@ -37,8 +37,8 @@ class WorkerGroupBindingsIntegrationTest {
         String scope = "test_group_bindings_" + UUID.randomUUID().toString().replace("-", "");
         String redis = System.getenv().getOrDefault("XA_MASS_REDIS_URL", "redis://127.0.0.1:6379/15");
         Path root = Files.createTempDirectory(Path.of("build"), "group-bindings-").toAbsolutePath();
-        int serverPort = port(), adapterPort = port();
-        URI base = URI.create("http://127.0.0.1:" + serverPort);
+        var ports = ScenarioPorts.allocate();
+        URI base = URI.create("http://127.0.0.1:" + ports.http());
         var groups = new LinkedHashMap<String,Object>();
         var preview = new YamlPropertySourceLoader().load("preview", new ClassPathResource("application-preview.yaml")).getFirst();
         if (scenario) {
@@ -46,7 +46,7 @@ class WorkerGroupBindingsIntegrationTest {
         }
         groups.put(GROUP, Map.of("attributes", Map.of(), "eventCodes", List.of(EVENT, OTHER_EVENT)));
         var args = new ArrayList<>(List.of("--spring.profiles.active=" + (scenario ? "preview" : "default"),
-                "--server.port=" + serverPort, "--logging.level.root=ERROR", "--xa.mass.redis.url=" + redis,
+                "--server.port=" + ports.http(), "--logging.level.root=ERROR", "--xa.mass.redis.url=" + redis,
                 "--xa.mass.redis.scope=" + scope,
                     "--xa.mass.task-retention.database-path=" + java.nio.file.Path.of("build", "task-history-fixtures", scope + ".sqlite").toAbsolutePath(), "--xa.mass.users.seed=classpath:users/proof-directory.json",
                 "--xa.mass.task-retention.enabled=false",
@@ -54,10 +54,10 @@ class WorkerGroupBindingsIntegrationTest {
                 "--xa.mass.worker-delivery.adapter.remote-base-url=" + base,
                 "--xa.mass.worker-delivery.adapter.instances.products-websocket.type=WEBSOCKET",
                 "--xa.mass.worker-delivery.adapter.instances.products-websocket.listen-host=127.0.0.1",
-                "--xa.mass.worker-delivery.adapter.instances.products-websocket.listen-port=" + adapterPort,
+                "--xa.mass.worker-delivery.adapter.instances.products-websocket.listen-port=" + ports.adapter(),
                 "--xa.mass.worker-endpoints.defaults.WEBSOCKET=products-websocket",
                 "--xa.mass.worker-endpoints.endpoints.products-websocket.transport-type=WEBSOCKET",
-                "--xa.mass.worker-endpoints.endpoints.products-websocket.public-uri=ws://127.0.0.1:" + adapterPort + "/api/v1/worker-delivery/websocket"));
+                "--xa.mass.worker-endpoints.endpoints.products-websocket.public-uri=ws://127.0.0.1:" + ports.adapter() + "/api/v1/worker-delivery/websocket"));
         if (!scenario) {
             args.add("--xa.mass.project-assembly.projects[0].project-id=pool-validation");
             args.add("--xa.mass.project-assembly.projects[0].pool-bindings[0].pool-name=" + POOL);
@@ -222,5 +222,4 @@ class WorkerGroupBindingsIntegrationTest {
         throw new AssertionError("Group binding execution did not converge within its existing proof bound");
     }
     private interface Check { boolean test() throws Exception; }
-    private static int port() throws Exception { try (var socket = new ServerSocket(0)) { return socket.getLocalPort(); } }
 }

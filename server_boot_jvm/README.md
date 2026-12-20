@@ -326,7 +326,13 @@ The Boot JAR retains the external `xa-mass-server-jvm` name. [Runtime distributi
 owns ZIP delivery, frontend builds, diagnostic dictionaries and archive proof.
 This executable owns JVM composition proof: platform/preview resource isolation,
 startup/close ordering, application-service calls with Task HTTP blocked, uncertain
-submission and late observations. [Scenario Coexistence](../integrations/scenario-coexistence/README.md)
+submission and late observations. ConsumerBusinessIntegrationTest uses the
+same caller and request ID in two Projects. It checks separate Task identities,
+replay, one debit, terminal exports and the retained reply after restart.
+ProjectWorkerRequirementsVerifierTest covers missing Groups, events, Pools and
+functions. Boot keeps startup failures that distinguish resource declaration,
+registration side effects and whether the Adapter opens.
+[Scenario Coexistence](../integrations/scenario-coexistence/README.md)
 owns the real shared-Worker business witness. Scale is governed by [TESTING](../TESTING.md).
 
 Deployment tests use these classpath profiles directly. Consumer, Lab Group

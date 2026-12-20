@@ -61,7 +61,9 @@ configuration ownership retains the original proof-path selections.
 
 Consumer defaults enable Batch Checks and Messages with required external inputs;
 Composition proof covers zero-Worker readiness and
-catalog/import availability, followed by real Worker execution and restart retention.
+catalog/import availability, then reuses one caller's request ID across both Projects.
+The two Tasks must stay distinct through execution and restart, including their exports
+and the original Batch Checks debit.
 Single-business fixtures explicitly disable the other business; raw/Android RPC,
 gateway and platform fixtures disable both. Keep their original isolation assertions
 instead of loading extra businesses. The packaged `examples/consumer-business`
@@ -78,8 +80,9 @@ Scenario-local real-file tests cover persistence, process-exclusive ownership,
 fingerprint conflicts, atomic publication failures and unknown-save readback.
 The packaged workload saves a new check, rejects stale activation and missing
 host dependencies, then explicitly activates the restored configuration and runs
-the check before restarting the Server. It verifies the saved binding again after
-restart. Boot's external deployment fixture separately exercises removal, Group
+the check before restarting the Server. The same Preview must retain the original
+text message and accept a fresh send after restart, alongside the saved binding.
+Boot's external deployment fixture separately exercises removal, Group
 rebinding and protocol replacement across restarts in fresh scopes, checking
 raw execution and CSV in each world.
 

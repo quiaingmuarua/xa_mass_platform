@@ -74,8 +74,9 @@ Its Project binds Demo plus App A/B: Demo hosts carrier and local text checks,
 while App A/B retain registration checks. The Pool fixture asserts those exact
 bindings without preparing RPC Tasks for the finite-only scenario.
 
-Functional first checks the Messages application's empty creation identity and
-conflict response, then closes that empty Task. The runner selects a demo Worker from its inventory and targets its ID through a finite control Task.
+Functional selects a Demo Worker from the Host inventory and targets its ID
+through a finite control Task. Pool selection checks Messages creation replay and
+conflicting applications. Boot checks empty Task closure and a changed name.
 While the receipt is held, an independent Task executes the Lab witness on that replica.
 The probe token, Host inventory key and completed Result identify the execution. The finite Task must automatically become
 terminal before releasing the automatically generated delivered receipt (hold is
@@ -200,9 +201,12 @@ The shared-Worker restart uses the functional run's Server, Host and scope.
 Pool selection starts a separate three-Group environment.
 The same extracted ZIP also runs
 one [Batch Checks workload](../../scenarios/batch-checks-jvm/README.md#配置新增检查项的端到端验收).
-An administrator saves and hot-activates a new check. The operator verifies it
-before restart and exercises the saved check after restart, including a temporary
-loss of Worker eligibility.
+The first plain-text send on Demo must finish before the administrator updates
+and activates a Batch Checks configuration on App A. After restarting only Server,
+the same Messages request must return its original Task and unchanged result.
+A fresh send must complete on a distinct Task and Item. The operator exercises
+the saved check with a temporary loss of Worker eligibility. The safe
+`phases.messages` receipt records identities without recipient numbers or text.
 Each `functional` invocation checks documentation delivery against its supplied
 frontend before running the business workload. Local source staging uses the
 same runner. It compares GET responses
