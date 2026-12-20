@@ -182,7 +182,14 @@ service on the retained slot and successful reuse of the restored identity.
 [Adapter tests](../../server_jvm/src/test/java/com/xa/mass/server/delivery/adapter/builtin/BuiltInWorkerDeliveryAdapterTest.java)
 check one reader with 1, 16 and 200 replicas, ordinary event failures on non-private
 stream routes, independent expiry batches, delivery isolation and unclean shutdown. [Worker stream tests](../../transport/worker-core/src/test/java/com/xa/mass/worker/runtime/WorkerStreamsTest.java)
-cover late abort registration during shutdown and terminal output outside both monitors.
+cover late abort registration during shutdown and terminal output outside both locks.
+[Stream carrier handoff](../../server_jvm/src/test/java/com/xa/mass/server/task/call/StreamCarrierBoundaryTest.java)
+forks a Java 21 JVM with three carriers. A controlled lock queues a signalled
+consumer ahead of three local Handler threads. Exercise DATA, private receipts,
+both together and deadline removal. Require the consumer to resume and all three
+TASK receipts to pass the route. The fixture controls ingress and timer contention
+without requiring a load spike. The mixed delivery proof covers the real Adapter
+and Server sessions.
 These are functional and structural checks. They establish no throughput target or live resizing.
 
 [Heterogeneous dispatch](../../server_jvm/src/test/java/com/xa/mass/server/integration/HeterogeneousDispatchRuntimeBoundaryTest.java)

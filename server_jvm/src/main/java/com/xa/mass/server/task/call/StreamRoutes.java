@@ -12,9 +12,10 @@ import com.xa.mass.workerdelivery.json.Jsons;
 import com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.DeliveryCommand;
 import com.xa.mass.workerdelivery.protocol.WorkerDeliveryProtocol.DeliveryReport;
 import com.xa.mass.kernel.delivery.ResultContextCodec;
-import java.util.Map;
 import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.locks.ReentrantLock;
 
 /** Short-lived execution routes for the local call consumer. */
 final class StreamRoutes implements VerifiedRouteExtension {
@@ -107,10 +108,7 @@ final class StreamRoutes implements VerifiedRouteExtension {
         if (!streamData) {
             // For ordinary inputs a Result can precede local delivery of the tail. Verify at consumption.
             if (report.dst() == TASK && WORKER_COMMAND_SUCCEEDED.equals(report.messageType())
-                    && attempt.acceptSuccess(report)) {
-                attempt.detach();
-                return false;
-            }
+                    && attempt.acceptSuccess(report)) return false;
             attempt.binding.failed("invalid-worker-receipt");
             return true;
         }
@@ -151,6 +149,9 @@ final class StreamRoutes implements VerifiedRouteExtension {
         private final String forward;
         private final Route route;
         private final long deadline;
+        // Private input transfer and receipt verification can wait for Server ingress.
+        // Keep the lifecycle serialized without pinning the calling virtual thread.
+        private final ReentrantLock lifecycle = new ReentrantLock();
         private StreamIngress.Binding binding;
         private boolean closed;
         private boolean sent;
@@ -166,58 +167,78 @@ final class StreamRoutes implements VerifiedRouteExtension {
             return route.admissionStartNanos();
         }
 
-        synchronized boolean start(StreamIngress.Binding receiver, DeliveryCommand command) {
-            binding = receiver;
-            if (closed || System.currentTimeMillis() >= deadline || !route.current()
-                    || consumers.putIfAbsent(forward, this) != null) return false;
-            if (definition.privateDelivery()) {
-                try (var input = receiver.takePrivateInput()) {
-                    if (input == null) return false;
-                    var guard = input.guard();
-                    if ((definition.policy() == null) != (guard == null)) return false;
-                    var grant = guard == null ? null : grants.get(route);
-                    if (guard != null && (grant == null || !guard.accepts(grant))) return false;
-                    var wireInput = new LinkedHashMap<>(input.fields());
-                    wireInput.put("streamId", streamId);
-                    // Only this ephemeral delivery contains plaintext. Release even on write failure.
-                    var outbound = DeliveryCommand.create(command.src(), command.dst(), definition.event(), deadline,
-                            Jsons.toJson(wireInput), forward);
-                    synchronized (route) {
-                        if (guard != null && (grant != grants.get(route) || !guard.accepts(grant))) return false;
-                        sent = route.send(outbound);
-                        if (sent && guard != null) guard.delivered(grant);
-                    }
-                    return sent;
-                }
+        boolean start(StreamIngress.Binding receiver, DeliveryCommand command) {
+            lifecycle.lock();
+            try {
+                binding = receiver;
+                if (closed || System.currentTimeMillis() >= deadline || !route.current()
+                        || consumers.putIfAbsent(forward, this) != null) return false;
+                if (definition.privateDelivery()) return sendPrivate(receiver, command);
+                sent = route.send(command);
+                return sent;
+            } finally {
+                lifecycle.unlock();
             }
-            sent = route.send(command);
-            return sent;
         }
 
-        synchronized boolean acceptSuccess(DeliveryReport report) {
-            return !closed && safeReceipt(report, this) && route.acceptTerminal(report);
+        private boolean sendPrivate(StreamIngress.Binding receiver, DeliveryCommand command) {
+            try (var input = receiver.takePrivateInput()) {
+                if (input == null) return false;
+                var guard = input.guard();
+                if ((definition.policy() == null) != (guard == null)) return false;
+                var grant = guard == null ? null : grants.get(route);
+                if (guard != null && (grant == null || !guard.accepts(grant))) return false;
+                var wireInput = new LinkedHashMap<>(input.fields());
+                wireInput.put("streamId", streamId);
+                // Only this ephemeral delivery contains plaintext. Release even on write failure.
+                var outbound = DeliveryCommand.create(command.src(), command.dst(), definition.event(), deadline,
+                        Jsons.toJson(wireInput), forward);
+                synchronized (route) {
+                    if (guard != null && (grant != grants.get(route) || !guard.accepts(grant))) return false;
+                    sent = route.send(outbound);
+                    if (sent && guard != null) guard.delivered(grant);
+                }
+                return sent;
+            }
+        }
+
+        boolean acceptSuccess(DeliveryReport report) {
+            lifecycle.lock();
+            try {
+                if (closed || !safeReceipt(report, this) || !route.acceptTerminal(report)) return false;
+                detachLocked();
+                return true;
+            } finally {
+                lifecycle.unlock();
+            }
         }
 
         private void disconnected() {
-            synchronized (this) {
-                if (closed) return;
-                detach();
-            }
-            binding.failed("worker-disconnected");
+            if (detachIfOpen()) binding.failed("worker-disconnected");
         }
 
         @Override
-        public synchronized void run() {
-            if (closed) return;
-            detach();
-            if (!sent || !route.current()) return;
+        public void run() {
+            if (!detachIfOpen() || !sent || !route.current()) return;
             var cancel = DeliveryCommand.create(ADAPTER, WORKER, "worker.stream.cancel",
                     deadline, Jsons.toJson(Map.of("streamId", streamId)), forward);
             if (!route.send(cancel)) route.close();
         }
 
-        @Override
-        public synchronized void detach() {
+        @Override public void detach() { detachIfOpen(); }
+
+        private boolean detachIfOpen() {
+            lifecycle.lock();
+            try {
+                if (closed) return false;
+                detachLocked();
+                return true;
+            } finally {
+                lifecycle.unlock();
+            }
+        }
+
+        private void detachLocked() {
             closed = true;
             consumers.remove(forward, this);
         }

@@ -20,10 +20,15 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 class WorkerStreamsTest {
     private final java.util.concurrent.ScheduledExecutorService timer = Executors.newSingleThreadScheduledExecutor();
@@ -104,8 +109,21 @@ class WorkerStreamsTest {
         }
     }
 
-    @Test void localOutputCanWaitForConcurrentCancelWithoutHoldingTheSlotMonitor() throws Exception {
+    enum Stop { CANCEL, DISCONNECT, DEADLINE }
+
+    @ParameterizedTest
+    @EnumSource(Stop.class)
+    void blockedOutputDoesNotPreventRevocation(Stop stop) {
+        // Fire the actual deadline action from the test, without waiting for a wall-clock expiry.
+        var deadlines = new ScheduledThreadPoolExecutor(1) {
+            Runnable expire;
+            @Override public ScheduledFuture<?> schedule(Runnable action, long delay, TimeUnit unit) {
+                expire = action;
+                return super.schedule(action, delay, unit);
+            }
+        };
         var definition = WorkerStreamDefinition.extension("stream.sample", value -> value, (value, execution) -> {
+            execution.onCancel(aborts::incrementAndGet);
             execution.emit("first");
             assertTrue(execution.isCancelled());
         });
@@ -113,23 +131,34 @@ class WorkerStreamsTest {
             @Override public boolean current(TextMessageClient.Connection route) { return route.current(); }
             @Override public boolean send(TextMessageClient.Connection route, DeliveryReport report) {
                 if (WORKER_STREAM_DATA.equals(report.messageType())) {
-                    var cancel = new Thread(() -> cancel(connection, "a", "ctx"));
-                    cancel.start();
-                    try { cancel.join(2000); }
-                    catch (InterruptedException e) { throw new AssertionError(e); }
-                    assertFalse(cancel.isAlive());
+                    assertTimeoutPreemptively(java.time.Duration.ofSeconds(2), () -> {
+                        switch (stop) {
+                            case CANCEL: cancel(connection, "a", "ctx"); break;
+                            case DISCONNECT: streams.disconnected(connection); break;
+                            case DEADLINE: deadlines.expire.run(); break;
+                        }
+                        assertTrue(streams.hasActiveExecution());
+                    });
+                    assertTrue(frames.isEmpty());
                 } else frames.add(report);
                 return true;
             }
         };
-        streams = new WorkerStreams<>(definition, pending::add, timer, output);
-        streams.accept(connection, "worker", command("a", "ctx"));
-        pending.remove().run();
-        onlyFailure();
-        assertFalse(streams.hasActiveExecution());
+        try {
+            streams = new WorkerStreams<>(definition, pending::add, deadlines, output);
+            streams.accept(connection, "worker", command("a", "ctx"));
+            pending.remove().run();
+            pending.remove().run();
+            assertEquals(1, aborts.get());
+            assertTrue(pending.isEmpty());
+            onlyFailure();
+            assertFalse(streams.hasActiveExecution());
+        } finally {
+            deadlines.shutdownNow();
+        }
     }
 
-    @Test void terminalOutputHoldsNeitherExecutionNorSlotMonitor() {
+    @Test void terminalOutputHoldsNeitherOutputLockNorSlotMonitor() {
         for (boolean success : List.of(true, false)) {
             frames.clear();
             var running = new AtomicReference<WorkerStreamExecution>();
@@ -143,8 +172,11 @@ class WorkerStreamsTest {
                 @Override public boolean send(TextMessageClient.Connection binding, DeliveryReport report) {
                     if (report.dst() == TASK) {
                         assertFalse(Thread.holdsLock(streams));
-                        assertFalse(Thread.holdsLock(running.get()));
-                        assertFalse(streams.hasActiveExecution());
+                        // A different thread must be able to enter both the output and slot locks.
+                        assertTimeoutPreemptively(java.time.Duration.ofSeconds(2), () -> {
+                            assertFalse(running.get().tryTrace(Map.of("stage", "late")));
+                            assertFalse(streams.hasActiveExecution());
+                        });
                         frames.add(report);
                     }
                     return true;

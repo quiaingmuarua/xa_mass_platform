@@ -31,6 +31,7 @@ import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -59,7 +60,7 @@ public final class WorkerStreams<C> {
     private Execution active;
 
     /** Supply an asynchronous executor for Handler entry and aborts. During shutdown the Handler
-     * can run its own rejected abort outside both monitors. */
+     * can run its own rejected abort outside both locks. */
     public WorkerStreams(WorkerStreamDefinition<?> definition, Executor handlers, ScheduledExecutorService timer,
                          Output<C> output) {
         this.output = Objects.requireNonNull(output);
@@ -91,6 +92,8 @@ public final class WorkerStreams<C> {
                     handlers.execute(execution);
                     return true;
                 } catch (RuntimeException rejected) {
+                    // Rejected admission has no Handler to remove its timer on exit.
+                    if (execution.timeout != null) execution.timeout.cancel(false);
                     execution.cancel();
                     active = null;
                 }
@@ -132,6 +135,9 @@ public final class WorkerStreams<C> {
         private final String workerId;
         private final DeliveryCommand command;
         private final String id;
+        // Local delivery can park in Server. Serialize output without pinning its virtual
+        // thread or holding the slot monitor needed by a concurrent cancellation.
+        private final ReentrantLock outputLock = new ReentrantLock();
         private final MessageDigest digest;
         private ScheduledFuture<?> timeout;
         private Runnable abort;
@@ -206,7 +212,6 @@ public final class WorkerStreams<C> {
 
         private void cancel() {
             if (cancelled) return;
-            if (timeout != null) timeout.cancel(false);
             cancelled = true;
             if (abort != null) dispatchAbort(abort);
         }
@@ -236,9 +241,12 @@ public final class WorkerStreams<C> {
                 }
                 String json = Jsons.toJson(payload);
                 if (json.getBytes(StandardCharsets.UTF_8).length > MAX_TRACE_BYTES) return false;
-                synchronized (this) {
+                outputLock.lock();
+                try {
                     return !isCancelled() && output.send(binding, DeliveryReport.create(
                             WORKER, workerId, SERVER, WORKER_STREAM_TRACE, "", json, command.forward()));
+                } finally {
+                    outputLock.unlock();
                 }
             } catch (RuntimeException ignored) {
                 return false;
@@ -246,22 +254,27 @@ public final class WorkerStreams<C> {
         }
 
         // Serialize output for this execution only. A local send may synchronously request cancel.
-        @Override public synchronized void emit(String data) throws IOException {
-            if (isCancelled() || data == null || data.length() > MAX_DATA_BYTES
-                    || !StandardCharsets.UTF_8.newEncoder().canEncode(data)) {
-                expire();
-                throw new IOException("Stream output rejected");
+        @Override public void emit(String data) throws IOException {
+            outputLock.lock();
+            try {
+                if (isCancelled() || data == null || data.length() > MAX_DATA_BYTES
+                        || !StandardCharsets.UTF_8.newEncoder().canEncode(data)) {
+                    expire();
+                    throw new IOException("Stream output rejected");
+                }
+                byte[] encoded = data.getBytes(StandardCharsets.UTF_8);
+                if (encoded.length > MAX_DATA_BYTES || !output.send(binding, DeliveryReport.create(
+                        WORKER, workerId, SERVER, WORKER_STREAM_DATA, "",
+                        Jsons.toJson(Map.of("streamId", id, "seq", sequence + 1, "data", data)), command.forward()))) {
+                    expire();
+                    throw new IOException("Stream output rejected");
+                }
+                sequence++;
+                bytes += encoded.length;
+                digest.update(encoded);
+            } finally {
+                outputLock.unlock();
             }
-            byte[] encoded = data.getBytes(StandardCharsets.UTF_8);
-            if (encoded.length > MAX_DATA_BYTES || !output.send(binding, DeliveryReport.create(
-                    WORKER, workerId, SERVER, WORKER_STREAM_DATA, "",
-                    Jsons.toJson(Map.of("streamId", id, "seq", sequence + 1, "data", data)), command.forward()))) {
-                expire();
-                throw new IOException("Stream output rejected");
-            }
-            sequence++;
-            bytes += encoded.length;
-            digest.update(encoded);
         }
 
         @Override public void run() {
@@ -280,19 +293,27 @@ public final class WorkerStreams<C> {
         }
 
         // Wait for the last emit. Detaching the slot freezes the counters and digest.
-        private synchronized boolean seal(boolean success) {
-            synchronized (WorkerStreams.this) {
-                timeout.cancel(false);
-                success = success && live();
-                if (!success) cancel();
-                active = null;
-                return success;
+        private boolean seal(boolean success) {
+            outputLock.lock();
+            try {
+                synchronized (WorkerStreams.this) {
+                    success = success && live();
+                    if (!success) cancel();
+                    active = null;
+                    return success;
+                }
+            } finally {
+                outputLock.unlock();
             }
         }
 
         private void finish(boolean success) {
             try {
-                if (!seal(success)) {
+                boolean sealed = seal(success);
+                // Removal can wait for the shared scheduler queue. The detached execution's
+                // timer is already harmless: expire() checks active by identity.
+                timeout.cancel(false);
+                if (!sealed) {
                     failed(binding, workerId, command);
                     return;
                 }
