@@ -28,7 +28,7 @@ def member_world(args, work, runtime, supplier, proof):
         origins = {}
         for model, names in host.aliases.items():
             origins[model] = Origin([model])
-            url, _ = stack.enter_context(upstream(gate, markers[model], markers["input"], capacity=origins[model]))
+            url, _ = stack.enter_context(upstream(gate, markers[model], capacity=origins[model]))
             filename = model + ".key"
             (host.dir / filename).write_text(markers[model])
             host.config["providers"][model] = dict(endpoint=url, models=[model], maxParallel=len(names),

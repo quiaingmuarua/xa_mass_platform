@@ -147,6 +147,17 @@ class MessagesTest {
         assertThrows(Main.Failure.class, () -> Messages.answered(client.stream(client.request("hello").build(), s -> {})));
     }
 
+    @Test void preAdmissionDenialsCannotCarryAnExecutionId() {
+        for (int code : List.of(401, 403)) {
+            status = code;
+            var error = assertThrows(Main.Failure.class, () -> NativeMessages.expectStatus(code,
+                    () -> client.json(client.request("denied").build())));
+            assertEquals("admission_message_id", error.getMessage());
+        }
+        status = 429;
+        NativeMessages.expectStatus(429, () -> client.json(client.request("reject").build()));
+    }
+
     @Test void noRetryOnRejection() {
         status = 429;
         assertEquals(429, assertThrows(AnthropicServiceException.class,

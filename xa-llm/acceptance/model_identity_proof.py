@@ -72,8 +72,8 @@ def exercise(args, work, runtime, create_user, personal, proof):
         credential = create_user(api, run, witness, "provider", supply=True) if personal else basic
         host = CandidateHost(work, args.candidate_host, gate, credential, {}, {}, api, run)
         origins = {p: Origin([wire[p]]) for p in models}
-        endpoint, (requests, _, _) = stack.enter_context(upstream(
-            gate, None, secrets_by_id["input"], instances={secrets_by_id[p]: origins[p] for p in origins}))
+        endpoint, requests = stack.enter_context(upstream(
+            gate, instances={secrets_by_id[p]: origins[p] for p in origins}))
         stack.callback(host.stop)
         host.aliases = {p: (p,) for p in models}
         host.config.update(providers={}, apiProviders={})

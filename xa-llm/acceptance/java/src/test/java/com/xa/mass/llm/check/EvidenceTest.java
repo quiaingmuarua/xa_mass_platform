@@ -23,11 +23,38 @@ class EvidenceTest {
         return JsonParser.parseString(json).getAsJsonObject();
     }
 
+    @Test void usageWindowRequiresAllTenNewRowsEvenWhenAlreadyIdle() {
+        var page = object("""
+                {"summary":{"active":0,"finished":2},"recent":[{"sequence":2},{"sequence":1}]}""");
+        assertThrows(Main.Failure.class, () -> Evidence.baseline(page, true));
+        long before = Evidence.baseline(page, false);
+        assertEquals(2, before);
+        var summary = page.getAsJsonObject("summary");
+        summary.addProperty("finished", 12);
+        var rows = new JsonArray();
+        for (int i = 12; i >= 1; i--) {
+            var row = new JsonObject();
+            row.addProperty("sequence", i);
+            rows.add(row);
+        }
+        page.add("recent", rows);
+        assertEquals(10, Evidence.window(page, before).size());
+        summary.addProperty("active", 1);
+        assertNull(Evidence.window(page, before));
+        summary.addProperty("active", 0);
+        var missing = rows.remove(0);
+        assertNull(Evidence.window(page, before));
+        rows.set(0, missing);
+        assertNull(Evidence.window(page, before));
+        rows.set(1, missing);
+        assertThrows(Main.Failure.class, () -> Evidence.window(page, before));
+        summary.addProperty("finished", 13);
+        assertThrows(Main.Failure.class, () -> Evidence.window(page, before));
+    }
+
     @Test void missingOrReplayedUsageCannotPassWithCorrectTotals() {
         var delivered = new HashMap<String, String>();
-        var page = new JsonObject();
         var rows = new JsonArray();
-        page.add("recent", rows);
         for (String phase : List.of("json", "stream", "tools", "follow", "cancel", "reuse", "eof", "reported-name")) {
             boolean success = !phase.equals("cancel") && !phase.equals("eof");
             var row = object("""
@@ -49,13 +76,16 @@ class EvidenceTest {
                 {"model":"test","workerId":"one","messageId":"429","outcome":"upstream_error","upstreamStatus":429}"""));
         rows.add(object("""
                 {"outcome":"rejected"}"""));
-        Runnable verify = () -> Evidence.accounting(page, delivered, "one", "test", input);
+        Runnable verify = () -> Evidence.accounting(rows, delivered, "one", "test", input);
         verify.run();
         var missing = rows.remove(1);
         assertThrows(Main.Failure.class, verify::run);
         rows.add(rows.get(0).deepCopy());
         assertThrows(Main.Failure.class, verify::run);
         rows.set(rows.size()-1, missing);
+        missing.getAsJsonObject().addProperty("workerId", "other");
+        assertThrows(Main.Failure.class, verify::run);
+        missing.getAsJsonObject().addProperty("workerId", "one");
         missing.getAsJsonObject().addProperty("receiptVerified", false);
         assertThrows(Main.Failure.class, verify::run);
         missing.getAsJsonObject().addProperty("receiptVerified", true);
@@ -73,10 +103,29 @@ class EvidenceTest {
                 {"type":"tool_use","name":"read","id":"tool_1","input":{"n":1}}]},
                 {"role":"user","content":[{"type":"tool_result","tool_use_id":"tool_1","content":"marker"}]}]}""");
         Evidence.history(first, follow, "marker");
+        var signature = follow.getAsJsonArray("messages").get(1).getAsJsonObject()
+                .getAsJsonArray("content").get(0).getAsJsonObject();
+        signature.remove("signature");
+        assertThrows(Main.Failure.class, () -> Evidence.history(first, follow, "marker"));
+        signature.addProperty("signature", "signed_fixture");
         var result = follow.getAsJsonArray("messages").get(2).getAsJsonObject()
                 .getAsJsonArray("content").get(0).getAsJsonObject();
         result.addProperty("tool_use_id", "other");
         assertThrows(Main.Failure.class, () -> Evidence.history(first, follow, "marker"));
+    }
+
+    @Test void builtinSealHasNoExternalHostAndMustIncludeTheNativeKey(@TempDir Path work) throws Exception {
+        Files.createFile(work.resolve("server.log"));
+        input.addProperty("deployment", "builtin");
+        input.remove("denied");
+        input.remove("supplier");
+        var seal = object("""
+                {"runId":"test","cleaned":true,"redis":{"positiveControl":true,"complete":true,"hashWrites":2,
+                "observedCommands":10,"hitCounts":{"administrator":0,"trusted":0,"consumer":0,"input":0,
+                "left":0,"right":0,"session":0,"native":0}}}""");
+        Evidence.sealed(seal, input, work);
+        seal.getAsJsonObject("redis").getAsJsonObject("hitCounts").remove("native");
+        assertThrows(Main.Unavailable.class, () -> Evidence.sealed(seal, input, work));
     }
 
     @Test void sealRequiresPositiveControlCompleteWindowAndCleanLogs(@TempDir Path work) throws Exception {

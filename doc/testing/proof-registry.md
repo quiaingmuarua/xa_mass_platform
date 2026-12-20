@@ -417,8 +417,10 @@ candidate Runtime and a single independent Host over HTTPS and WSS. Require
 early text, signed tool history, rejection, truncated-stream failure, confirmed
 cancellation and reuse. Match nine origin requests to ten Usage rows including
 one local rejection. The Java verdict requires a sealed Redis privacy observation
-after shutdown. The built-in and mixed Host controls retain Python SDK coverage.
-Chat Release Consumer verifies its own artifacts and Python SDK evidence.
+after shutdown. The same Java workload checks the fourth Worker in the mixed Host
+and the native built-in replica. Verify the Usage delta for each execution before
+other inference or restart. Built-in network state must remain `unknown`.
+Chat Release Consumer independently runs the verified CLI against the selected Host ZIP.
 
 [Built-in supply](../../xa-llm/acceptance/README.md#built-in-supply) adds local and mixed
 execution to this same candidate proof. Verify SDK receipts, Provider identity,
@@ -521,10 +523,11 @@ accounting, provenance and publishing tests once. Performance scores do not gate
 - **Native Messages.** The controlled [packaged application](../../xa-llm/acceptance/README.md#native-messages)
   also exercises the official Anthropic client, a fourth independent Worker,
   a long stream, tools and cancellation. External subscription use is manual only.
-- **Application consumer.** Install the [pinned Anthropic SDK](../../xa-llm/acceptance/requirements-sdk.txt).
-  Both the standalone remote-only test and the mixed model test run through native Messages.
-  Independently verify Worker identity, provider work, complete history, cancellation isolation,
-  invalid credentials and missing Project access. The release consumer records the SDK version.
+- **Application consumer.** The [Java CLI](../../xa-llm/acceptance/java/build.gradle)
+  verifies Native Messages, Worker identity, complete history and cancellation.
+  Invalid credentials and missing Project access must fail before admission.
+  Shared capacity, model identity and Qwen reference checks still use the
+  [Python client](../../xa-llm/acceptance/requirements-sdk.txt). Record the two SDK versions separately.
 - **Primary Owner** is the [Chat Scenario](../../xa-llm/README.md#verification).
 - **SDK and Preview identity.** Candidate Preview builds the [application Host](../../xa-llm/README.md#run-both-real-models-locally)
   outside the checkout using the selected candidate SDK. The producer and both Chat consumers
@@ -570,9 +573,10 @@ accounting, provenance and publishing tests once. Performance scores do not gate
   after Host restart. Observe connection, properties and first binding separately,
   then require a visible HTTPS prefix before Stop and an unaffected peer.
 - **Release delivery.** Complete manual Proof packages the exact candidate Host JAR with the
-  single-machine installer. Chat Release Consumer downloads both image archives onto a fresh
-  runner and runs the dual model workload against the standard consumer Runtime.
-  Bind the Runtime ZIP and Server JAR, SDK, Preview Host, official SDK version and two images
+  single-machine installer. On a fresh runner, verify the original internal CLI ZIP
+  and run the standalone gateway and shared capacity checks before downloading
+  either image. Then install the same JAR and run the dual model workload.
+  Bind the Runtime ZIP and Server JAR, Worker SDK, Preview Host, CLI digest, client versions and images
   to their original producers. Its small receipt identifies the hashes promoted
   to the [Host release](../../distribution/server/RELEASE-4.19.md). Failed runs can retain a
   separate [diagnostic summary](../../xa-llm/acceptance/README.md#released-host) for investigation.

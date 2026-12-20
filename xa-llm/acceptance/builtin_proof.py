@@ -8,10 +8,11 @@ from urllib.parse import urlencode
 from uuid import uuid4
 
 from candidate_host import CandidateHost
-from messages_proof import FIXTURE_MODEL, check, exercise, upstream
+from gateway_process import native_origin
+from messages_proof import check, upstream
 from sdk_evidence import client
 from shared_capacity import A, B, C, Origin
-from standard_runtime import standard_runtime
+from standard_runtime import FIXTURE_MODEL, standard_runtime
 
 
 def prove(args, work, runtime, consumers, supplier, results):
@@ -85,7 +86,7 @@ def channels(args, work, runtime, consumers, supplier, inspect=None, *, proof=No
                 key.chmod(0o600)
                 providers[name] = dict(apiProvider=route, models=models, apiKeyFile=key.name,
                                        maxParallel=2 if name.endswith("01") else 1, usageType="self-hosted")
-            url, fixtures[route] = stack.enter_context(upstream(gate, None, keys["input"], instances=instances,
+            url, fixtures[route] = stack.enter_context(upstream(gate, instances=instances,
                                                                 api_key=route == "gateway"))
             spec = dict(endpoint=url, authentication="bearer" if route == "direct" else "x-api-key",
                         modelMapping=routes[route])
@@ -143,10 +144,10 @@ def channels(args, work, runtime, consumers, supplier, inspect=None, *, proof=No
 
         status, headers = probe(unlisted)
         check(status == 400 and "x-xa-message-id" not in headers and not api.http(run.url, "/api/v1/projects/chat/tasks")["tasks"]
-              and not any(f[0] for f in fixtures.values()), "Unlisted supply created work")
+              and not any(fixtures.values()), "Unlisted supply created work")
         status, headers = probe(unsupplied)
         proof["catalogDeadline"] = {}
-        verify_unbound(run, api, unsupplied, status, headers, sum(len(f[0]) for f in fixtures.values()),
+        verify_unbound(run, api, unsupplied, status, headers, sum(map(len, fixtures.values())),
                        proof["catalogDeadline"])
         proof.update(unlistedRejected=True, unsuppliedDeadline=True, probeUpstreamCalls=0)
         receipts = []
@@ -212,7 +213,7 @@ def channels(args, work, runtime, consumers, supplier, inspect=None, *, proof=No
                   and row["provider"] == ("local/" if route == "direct" else "remote/") + ids[wid], "Usage correlation")
         proof["largeInput"] = verify_long_channels(run, gate, api, user, routes, origins, ids, keys["input"])
         count = len(receipts) + 3 + len(proof["largeInput"])
-        check(sum(len(f[0]) for f in fixtures.values()) == count and all(not o.unexpected for o in origins.values()),
+        check(sum(map(len, fixtures.values())) == count and all(not o.unexpected for o in origins.values()),
               "Unexpected submission count")
         proof.update(verifiedStreams=len(receipts), submissions=count, instances=4, simultaneousWorkers=6,
                      peakByInstance={k: v.peak for k, v in origins.items()}, mixedBorrowAndReturn=True)
@@ -246,19 +247,25 @@ def scenario(args, work, runtime, consumers, supplier, mixed, inspect=None, *, p
     origins = {"left": Origin([A, B]), "right": Origin([B] if mixed else [B, C])}
     host_key = "runtime-main"
     fixtures = {}
+    execute_native = None
 
     with ExitStack() as stack:
         def configure(gate):
+            nonlocal execute_native
             providers = {}
             for name, count in (("left", 2 if mixed else 4), ("right", 2), ("native", 1)):
                 if mixed and name != "left":
                     continue
                 origin = origins.get(name)
                 if name == "right":
-                    endpoint, fixtures[name] = stack.enter_context(upstream(None, None, keys["input"], capacity=origin))
+                    endpoint, fixtures[name] = stack.enter_context(upstream(None, capacity=origin))
                     providers[name] = dict(endpoint=endpoint, models=origin.models, maxParallel=count)
                     continue
-                endpoint, fixtures[name] = stack.enter_context(upstream(gate, keys[name], keys["input"], capacity=origin))
+                if name == "native":
+                    endpoint, execute_native = stack.enter_context(native_origin(
+                        args, work, gate, "builtin", keys["input"], keys[name], proof))
+                else:
+                    endpoint, fixtures[name] = stack.enter_context(upstream(gate, keys[name], capacity=origin))
                 path = work / (name + ".key")
                 path.write_text(keys[name])
                 path.chmod(0o600)
@@ -273,7 +280,7 @@ def scenario(args, work, runtime, consumers, supplier, mixed, inspect=None, *, p
         user = consumers(api, run, witness)
         run.check_access(user, proof)
         check(not api.http(run.url, "/api/v1/projects/chat/tasks")["tasks"]
-              and not any(f[0] for f in fixtures.values()), "Startup issued an inference")
+              and not any(fixtures.values()), "Startup issued an inference")
         proof["stage"] = "identity"
         expected = {("left", str(n)) for n in range(1, 3 if mixed else 5)}
         if not mixed:
@@ -302,7 +309,7 @@ def scenario(args, work, runtime, consumers, supplier, mixed, inspect=None, *, p
             token = supplier(api, run, witness)
             host = CandidateHost(work, args.candidate_host, gate, token, {}, {}, api, run)
             stack.callback(host.stop)
-            endpoint, _ = stack.enter_context(upstream(gate, keys["right"], keys["input"], capacity=origins["right"]))
+            endpoint, _ = stack.enter_context(upstream(gate, keys["right"], capacity=origins["right"]))
             (host.dir / "remote.key").write_text(keys["right"])
             host.config.update(hostKey="external", providers={"left": dict(endpoint=endpoint, authentication="bearer",
                                apiKeyFile="remote.key", models=[B], maxParallel=1)})
@@ -311,8 +318,8 @@ def scenario(args, work, runtime, consumers, supplier, mixed, inspect=None, *, p
             ids["right"] = [host.connected(("remote",))["remote"]]
             proof["hostJarSha256"] = json.loads((args.candidate_host / "manifest.json").read_text())["sha256"]["llm-worker.jar"]
         else:
-            proof["native"] = {}
-            exercise(work, run, gate, roster[("native", "1")], keys["input"], fixtures["native"], proof["native"])
+            proof["stage"] = "native"
+            execute_native(worker=roster[("native", "1")], api=api, consumer=user)
         sdk = stack.enter_context(client(run.url, api.key))
         check([m.id for m in sdk.models.list(limit=1000).data] ==
               [A, "claude-sonnet-5", *(k for k, _ in targets[1:])], "Model discovery")

@@ -44,6 +44,19 @@ def file_hash(path):
         return digest(stream)
 
 
+def verify_gateway_receipt(gateway):
+    """Check the Java consumer receipt at both handoff and promotion."""
+    messages = gateway.get("messages", {})
+    need(gateway.get("passed") is True and gateway.get("stage") == "complete"
+         and gateway.get("cleanup") is True and messages.get("stage") == "complete"
+         and messages.get("deployment") == "independent" and messages.get("sdkLanguage") == "java"
+         and messages.get("sdk") == "3.25.0" and messages.get("upstreamCalls") == 9
+         and messages.get("usageRows") == 10 and all(messages.get(k) is True for k in (
+             "toolRoundTrip", "thinkingRoundTrip", "nativeExtension", "cacheUsage", "statelessHistory",
+             "cancelAndReuse", "incompleteRejected", "nativeSessionForwarded")),
+         "Incomplete independent Java Messages receipt")
+
+
 def host_name(version):
     return f"xa-mass-llm-worker-host-{version}.zip"
 

@@ -1,6 +1,7 @@
 package com.xa.mass.llm.check;
 
 import com.anthropic.models.messages.Message;
+import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 
@@ -68,8 +69,34 @@ final class Evidence {
         return value == null || value.isJsonNull() ? "" : value.getAsString();
     }
 
-    static void accounting(JsonObject page, Map<String, String> delivered, String worker, String model, JsonObject input) {
+    static long baseline(JsonObject page, boolean isolated) {
+        var summary = page.getAsJsonObject("summary");
+        long finished = summary.get("finished").getAsLong();
         var rows = page.getAsJsonArray("recent");
+        require(summary.get("active").getAsInt() == 0 && (!isolated || finished == 0)
+                && (finished == 0 ? rows.isEmpty() : !rows.isEmpty()
+                && rows.get(0).getAsJsonObject().get("sequence").getAsLong() == finished), "usage_baseline");
+        return finished;
+    }
+
+    // The observer increments totals before publishing history. Never assume an idle page is complete.
+    static JsonArray window(JsonObject page, long before) {
+        var summary = page.getAsJsonObject("summary");
+        long delta = summary.get("finished").getAsLong() - before;
+        require(delta >= 0 && delta <= 10, "usage_total");
+        var recent = new JsonArray();
+        long last = Long.MAX_VALUE;
+        for (var element : page.getAsJsonArray("recent")) {
+            long sequence = element.getAsJsonObject().get("sequence").getAsLong();
+            require(sequence < last && sequence <= before + 10, "usage_sequence");
+            last = sequence;
+            if (sequence > before) recent.add(element);
+        }
+        if (summary.get("active").getAsInt() != 0 || delta != 10 || recent.size() != 10) return null;
+        return recent;
+    }
+
+    static void accounting(JsonArray rows, Map<String, String> delivered, String worker, String model, JsonObject input) {
         require(rows.size() == 10 && delivered.size() == 8, "usage_count");
         int local = 0, rejected = 0, tools = 0, renamed = 0;
         var seen = new HashSet<String>();
@@ -114,9 +141,10 @@ final class Evidence {
     }
 
     private static void privateData(String text, JsonObject input) {
-        for (var key : Set.of("admin", "input", "consumer", "denied", "supplier", "messagesCredential")) {
+        for (var key : Set.of("admin", "input", "consumer", "messagesCredential"))
             require(!text.contains(input.get(key).getAsString()), "private_data");
-        }
+        for (var key : Set.of("denied", "supplier"))
+            if (input.has(key)) require(!text.contains(input.get(key).getAsString()), "private_data");
         require(!text.contains("signed_fixture") && !text.contains("fixture thought"), "private_thinking");
     }
 
@@ -128,10 +156,18 @@ final class Evidence {
                 || redis.get("hashWrites").getAsLong() <= 0 || redis.get("observedCommands").getAsLong() <= 0)
             throw new Main.Unavailable("redis_incomplete");
         var hits = redis.getAsJsonObject("hitCounts");
-        if (!hits.keySet().equals(Set.of("input", "messagesCredential", "administrator", "trusted",
-                "consumer", "denied", "provider"))) throw new Main.Unavailable("redis_categories");
+        var expected = new HashSet<>(Set.of("input", "administrator", "trusted", "consumer"));
+        String deployment = string(input, "deployment");
+        if (deployment.equals("builtin")) {
+            expected.addAll(Set.of("left", "right", "native", "session"));
+        } else {
+            expected.addAll(Set.of("messagesCredential", "denied", "provider"));
+            if (deployment.equals("mixed")) expected.addAll(Set.of("credential0", "credential1"));
+        }
+        if (!hits.keySet().equals(expected)) throw new Main.Unavailable("redis_categories");
         for (var hit : hits.entrySet()) require(hit.getValue().getAsLong() == 0, "redis_leak");
-        for (var path : new String[]{"server.log", "installed-host/host.log"}) {
+        var logs = deployment.equals("builtin") ? Set.of("server.log") : Set.of("server.log", "installed-host/host.log");
+        for (var path : logs) {
             try (var lines = Files.lines(dir.resolve(path))) {
                 lines.forEach(line -> privateData(line, input));
             }

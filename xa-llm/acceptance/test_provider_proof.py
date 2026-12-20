@@ -65,15 +65,15 @@ class UnboundRequestTest(unittest.TestCase):
 
 
 class GatewayProcessTest(unittest.TestCase):
-    def test_standard_gateway_failure_never_falls_back_to_release_control(self):
-        args = SimpleNamespace(runtime_zip=Path("runtime.zip"), reference_fixture=True, messages_fixture=True)
-        with (patch.object(run_provider_proof, "verified_runtime"),
-              patch.object(run_provider_proof, "gateway_only") as release,
-              patch.object(run_provider_proof, "java_gateway_only", side_effect=RuntimeError("failed")) as java):
-            with self.assertRaisesRegex(RuntimeError, "failed"):
-                run_provider_proof.run_reference(args, {})
-        java.assert_called_once()
-        release.assert_not_called()
+    def test_both_standard_modes_require_the_same_java_proof(self):
+        for reference in (True, False):
+            args = SimpleNamespace(runtime_zip=Path("runtime.zip"), reference_fixture=reference, messages_fixture=True)
+            with (self.subTest(reference=reference), patch.object(run_provider_proof, "verified_runtime"),
+                  patch.object(run_provider_proof, "run_gateway", side_effect=RuntimeError("failed")) as java):
+                with self.assertRaisesRegex(RuntimeError, "failed"):
+                    run_provider_proof.run_reference(args, {})
+                java.assert_called_once()
+        self.assertIs(consume_release.run_gateway, gateway_process.run_gateway)
 
     def test_java_exit_and_fresh_receipt_are_both_required(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -82,18 +82,64 @@ class GatewayProcessTest(unittest.TestCase):
             process.wait.return_value = 0
             receipt = work / "result.json"
             with self.assertRaises(FileNotFoundError):
-                gateway_process.finished(process, work, {}, "current")
-            for code, run_id, passed, stage in (
-                (0, "stale", True, "complete"), (1, "current", True, "complete"),
-                (0, "current", False, "complete"), (0, "current", True, "accounting"),
-            ):
-                with self.subTest(code=code, run_id=run_id, stage=stage):
+                gateway_process.finished(process, work, {}, "current", "independent")
+            valid = dict(runId="current", passed=True, stage="complete", cleanup=True,
+                         messages=dict(deployment="independent", stage="complete"))
+            for code, changes in [(0, dict(runId="stale")), (1, {}), (2, {}), (0, dict(passed=False)),
+                                  (0, dict(stage="accounting")), (0, dict(cleanup=False)), (0, dict(messages={})),
+                                  (0, dict(messages=dict(deployment="mixed", stage="complete")))]:
+                with self.subTest(code=code, changes=changes):
                     process.wait.return_value = code
-                    gateway_process.private_json(receipt, dict(runId=run_id, passed=passed, stage=stage))
+                    gateway_process.private_json(receipt, dict(valid, **changes))
                     result = {}
                     with self.assertRaises(RuntimeError):
-                        gateway_process.finished(process, work, result, "current")
+                        gateway_process.finished(process, work, result, "current", "independent")
                     self.assertFalse(result.get("passed"))
+            gateway_process.private_json(receipt, valid)
+            gateway_process.finished(process, work, {}, "current", "independent")
+
+    def test_shared_origin_waits_for_one_execution_and_seals_only_on_clean_exit(self):
+        for mode in ("skip", "repeat", "cleanup-failure", "success"):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
+                work = Path(directory)
+                gate = SimpleNamespace(directory=work, admin_url="https://localhost", certificate=work/"server.pem")
+                (work/"origin.p12").touch()
+                args = SimpleNamespace(gateway_cli=Path(sys.executable))
+                result = {"redis": {}}
+                stack.enter_context(patch.object(gateway_process.subprocess, "run"))
+                child = stack.enter_context(patch.object(gateway_process.subprocess, "Popen")).return_value
+                child.poll.return_value = None
+                child.wait.return_value = 0
+                stack.enter_context(patch.object(gateway_process, "stop_process"))
+                with self.assertRaises(RuntimeError) if mode != "success" else ExitStack():
+                    with patch.object(gateway_process, "wait_signal", return_value={"port": 1234}), \
+                            gateway_process.native_origin(args, work, gate, "builtin", "marker", "token", result) as (url, run):
+                        self.assertEqual(url, "https://127.0.0.1:1234/v1/messages")
+                        self.assertFalse((work/"start.json").exists())
+                        if mode != "skip":
+                            run(worker="local", api=SimpleNamespace(key="key"), consumer="user")
+                            start = json.loads((work/"start.json").read_text())
+                            self.assertEqual(start["workerId"], "local")
+                            if mode == "repeat":
+                                run()
+                            if mode == "cleanup-failure":
+                                raise RuntimeError("cleanup")
+                            gateway_process.private_json(work/"result.json", dict(runId=start["runId"], passed=True,
+                                cleanup=True, stage="complete", messages=dict(deployment="builtin", stage="complete")))
+                self.assertEqual((work/"sealed.json").exists(), mode == "success")
+                self.assertEqual(result["native"]["cleanup"], mode == "success")
+
+    def test_host_exit_and_stale_signals_fail_even_if_file_exists(self):
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            gateway_process.private_json(work/"ready.json", dict(runId="other"))
+            process, host = Mock(), Mock()
+            process.poll.return_value = None
+            host.poll.return_value = 1
+            with self.assertRaisesRegex(RuntimeError, "Host exited"):
+                gateway_process.wait_signal(process, work, "ready.json", "current", 1, host)
+            with self.assertRaisesRegex(RuntimeError, "Unrelated"):
+                gateway_process.wait_signal(process, work, "ready.json", "current", 1)
 
     def test_exit_before_shutdown_handoff_cannot_be_a_success(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -189,6 +235,20 @@ class AdapterRelayTest(unittest.TestCase):
 
 
 class HostArtifactTest(unittest.TestCase):
+    def test_cli_digest_checked_before_extraction_and_only_selected_launcher_used(self):
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            archive = work / "xa-llm-check.zip"
+            with zipfile.ZipFile(archive, "w") as bundle:
+                bundle.writestr("xa-llm-check/bin/xa-llm-check", b"test launcher")
+            for path, digest in ((None, "a"*64), (archive, "b"*64)):
+                with self.assertRaisesRegex(ValueError, "Java CLI"):
+                    consume_release.install_cli(path, digest, work)
+                self.assertFalse((work / "cli").exists())
+            launcher = consume_release.install_cli(archive, file_digest(archive), work)
+            self.assertEqual(launcher.read_bytes(), b"test launcher")
+            self.assertTrue(launcher.stat().st_mode & 0o100)
+
     def test_bad_release_archive_leaves_only_a_safe_stage(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

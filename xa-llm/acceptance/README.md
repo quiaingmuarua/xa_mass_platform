@@ -651,10 +651,14 @@ upstream is still held. Preview keeps its separate disconnect and key rotation p
 
 ## Released Host
 
-The manual Chat Release Consumer first downloads only the separate
-`xa-mass-llm-worker-host-<producer-attempt>` ZIP and sidecar artifact for the
-resource machine. It checks the archived example, starts the extracted JAR in
-a clean directory and uses the existing Gateway Only and overlapping-supply cases.
+The manual Chat Release Consumer downloads the Host ZIP and sidecar from
+`xa-mass-llm-worker-host-<producer-attempt>` and the same internal CLI ZIP
+exercised by Chat Provider from `xa-llm-check-<producer-attempt>`.
+[Standalone consumption](consume_release.py) takes the ZIP as `--gateway-cli`
+and checks `--gateway-cli-sha256` against the producer output before extraction.
+The fresh runner checks the archived example, starts the extracted JAR in a
+clean directory and runs the Java Messages and shared capacity checks against
+the selected Runtime. Neither reference image may be present yet.
 Check `standalone.json` for the offline check, source coordinates, same-ID restart,
 tool exchange and original versus reported model names. CI uses controlled
 origins for qualified model names. A separately authorized live call must track
@@ -664,11 +668,16 @@ Never infer vendor billing or cancellation from the client connection.
 Only then does the fresh runner load both Qwen image archives and install
 the same JAR via `reference/install.py --provider-access-key-file`.
 `release-proof.json` binds the standalone receipt digest to this installation.
+[Promotion](../../.github/scripts/prepare_release.py) verifies the original CLI
+artifact against `standalone.json`'s `gatewayCliSha256`, checks the independent
+Java verdict and retains the Python SDK version check for the other workloads.
+A selective rerun uses the original Chat Provider attempt even when the
+consumer runs again. The CLI stays out of the public assets.
 See the [two-machine guide](../deployment/README.md) for Provider access and
 [4.19](../../distribution/server/RELEASE-4.19.md) for the earlier Basic kit.
 The consumer verifies the private file permissions,
 the Host's `authenticationMode` and real dispatch to both models. The consumer's proof binds the
-asset hashes to the standard Runtime, SDK, official client version and verified Preview Host,
+asset hashes to the standard Runtime, Worker SDK, client versions and verified Preview Host,
 including the commit and each original producing attempt. Only the standard
 Runtime ZIP supplies the executing Server.
 Successful runs publish `xa-mass-chat-release-proof-<attempt>` for promotion.
@@ -782,46 +791,57 @@ These checks do not establish answer quality, capacity or Provider affinity.
 
 ### Standard Runtime candidate
 
-The [Chat Provider job](../../.github/workflows/proof-ci.yml) uses the same
-installed consumer. Add `--messages-fixture --gateway-cli
-xa-llm/acceptance/java/build/install/xa-llm-check/bin/xa-llm-check` to the
-standard Runtime `--reference-fixture` command. Keep `anthropic==2.20.0`
-for the independent Python controls. Use `--redis-image ''` to start an owned
-local redis-server instead of the default private container.
+The [Chat Provider job](../../.github/workflows/proof-ci.yml) runs the
+extracted Java application against the selected Runtime ZIP. For a local
+controlled run, use the candidate Host built from the matching Worker SDK and
+its gateway fixture. Use `--redis-image ''` for an owned local Redis process.
 
-[Python](gateway_process.py) prepares the verified binaries, accounts, private
-Redis, ingress and Host. The [Java proof](java/src/main/java/com/xa/mass/llm/check/GatewayProof.java)
-starts a loopback HTTPS origin, drives the SDK and checks the actual Worker,
-request history, Usage and privacy. The first text releases a long stream.
-An early EOF must fail even after HTTP 200. Cancellation requires a peer close
-at the origin before the same Worker serves another call. Java waits for
-shutdown and sealed Redis counters before returning a verdict. A missing CLI,
-incomplete observation or missing result fails the run.
+```sh
+python xa-llm/acceptance/run_provider_proof.py \
+  --runtime-zip "$RUNTIME_ZIP" --candidate "$CANDIDATE" \
+  --candidate-host "$HOST_DIR" --gateway-fixture "$GATEWAY_DIR" \
+  --reference-fixture --messages-fixture --built-in-fixture \
+  --gateway-cli "$DEST/xa-llm-check/bin/xa-llm-check" --output "$OUTPUT"
+```
 
-In `standard/summary.json`, check `gatewayOnly.messages.sdkLanguage` and
-`gatewayOnly.messages.sdk` for Java. Expect nine origin calls and ten Usage rows
-including one local model rejection. The count covers JSON, a long stream,
-two tool turns, local and upstream rejections, truncation, cancellation, reuse
-and the separate session-header case. The first tool call streams signed
-thinking and split input. The follow-up carries the original blocks and linked
-result and ends in JSON. The top-level Python SDK version continues to identify
-the other controls. [Release Consumer](consume_release.py) independently runs
-the Python proof against its own selected assets.
+Every `--messages-fixture` run requires the installed launcher, including
+a local run with both real Qwen images. For that run replace
+`--reference-fixture --built-in-fixture` with `--provider-image` and
+`--secondary-provider-image` and their tags. Ordinary Host verification
+without the Messages fixture needs no CLI.
 
-### Other Python SDK controls
+[Python](gateway_process.py) manages the environment, credentials, processes
+and private handoff files. [Java](java/src/main/java/com/xa/mass/llm/check/GatewayProof.java)
+opens the loopback HTTPS origin and checks the actual Worker. A shared
+deployment can start the origin before the Runtime or Host exists. Once the
+expected Worker is ready, the parent supplies the credentials and Worker ID
+for one execution. The CLI waits for shutdown and sealed Redis counters
+before returning a verdict. Both a successful exit and a complete receipt
+for this run are required. Missing evidence or cleanup fails the proof.
 
-In the mixed Host control a separate JVM serving
-the Messages model shares the Group with three Qwen replicas. The fixture
-uses a local HTTPS origin and a generated token. It verifies early streaming,
-a response exceeding ten seconds, native tool round trips, a rejected model,
-a refused upstream call, premature EOF and cancellation followed by reuse.
-The contending request must bind to the released slot while its peer stays in flight.
+| Summary field | Deployment | Independent checks |
+| --- | --- | --- |
+| `gatewayOnly.messages` | One external Worker in a fresh scope | Zero initial supply, verified WSS route and no Message ID for denied credentials |
+| `messages` | One JVM with three Qwen replicas and one Messages replica | Exact fourth Worker, recovery in controlled mode and route still connected after Qwen checks |
+| `builtIn.local.native` | Native replica on the Runtime's built-in Host | Zero startup inference, local identity, network state `unknown` and accounting before resize |
 
-To check the mixed deployment with real Qwen models use `--messages-fixture`
-with both Provider images on the standard Runtime. The remote fixture runs alone
-in a separate scope before the mixed run. Check `gatewayOnly.messages`,
-`messages`, `modelByWorkerId`, `crossWorker` and `realConcurrency`.
-The controlled Preview also checks the exact history hashes received after a pause.
+The [shared Java workload](java/src/main/java/com/xa/mass/llm/check/NativeMessages.java)
+checks JSON, early text on a stream lasting over ten seconds, signed thinking
+and split tool input, linked tool results, local and upstream rejection, HTTP
+200 followed by premature EOF, cancellation with observed peer close, reuse
+of the same Worker and a separate session-header case with a different
+upstream response model. Check `sdkLanguage`, `sdk`, `upstreamCalls` and
+`usageRows` in each receipt. Each window has nine origin requests and ten
+Usage rows including one local rejection. Java checks the new sequence
+numbers and Message IDs after both totals and history settle. Only the
+independent case requires a globally empty baseline.
+
+The top-level `anthropicSdk` field identifies the pinned Python client still
+used for shared capacity, model identity and the reference workloads.
+There is no additional Python SDK smoke test. The [Release Consumer](#released-host)
+runs its own independent Java check. Inspect `modelByWorkerId`, `crossWorker`
+and `realConcurrency` separately for real Qwen execution. The controlled
+Preview retains its history hash and pause checks.
 
 ## Desktop gateway
 

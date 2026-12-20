@@ -74,7 +74,7 @@ def exercise_capacity(candidate, work, run, api, gate, supplier, markers, proof)
 
         def add(name, origin, provider, aliases):
             host = hosts[name]
-            endpoint, _ = stack.enter_context(upstream(gate, markers[origin], markers["input"],
+            endpoint, _ = stack.enter_context(upstream(gate, markers[origin],
                                                       capacity=origins[origin]))
             host.aliases[provider] = aliases
             filename = provider + ".key"
