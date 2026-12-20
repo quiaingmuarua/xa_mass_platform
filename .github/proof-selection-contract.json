@@ -37,21 +37,6 @@
       "reason": "Local scale report logic needs deterministic checks only."
     },
     {
-      "path": "xa-llm/acceptance/java/src/main/java/com/xa/mass/llm/check/GatewayProof.java",
-      "lanes": ["chat_provider"],
-      "reason": "Run the Java Messages proof through the selected Runtime and Host."
-    },
-    {
-      "path": "xa-llm/acceptance/member_proof.py",
-      "lanes": ["chat_provider"],
-      "reason": "Keep the same isolated Redis selection for the member fixture."
-    },
-    {
-      "path": "xa-llm/acceptance/gateway_process.py",
-      "lanes": ["chat_provider"],
-      "reason": "Exercise the isolated Java process and cleanup handoff."
-    },
-    {
       "path": "xa-llm/acceptance/evaluation_stream.py",
       "lanes": ["chat_provider"],
       "reason": "Check the official SDK stream and final cache usage without subscriptions."
@@ -85,6 +70,26 @@
       "path": "xa-llm/web/src/resources/ModelResources.vue",
       "lanes": ["frontend"],
       "reason": "Resource origin grouping uses the existing bounded Worker view."
+    },
+    {
+      "path": "xa-llm/acceptance/java/src/main/java/com/xa/mass/llm/check/GatewayProof.java",
+      "lanes": ["chat_provider"],
+      "reason": "Run the Java Messages proof through the selected Runtime and Host."
+    },
+    {
+      "path": "xa-llm/acceptance/member_proof.py",
+      "lanes": ["chat_provider"],
+      "reason": "Keep the same isolated Redis selection for the member fixture."
+    },
+    {
+      "path": "xa-llm/acceptance/gateway_process.py",
+      "lanes": ["chat_provider"],
+      "reason": "Exercise the isolated Java process and cleanup handoff."
+    },
+    {
+      "path": "xa-llm/acceptance/model_identity_proof.py",
+      "lanes": ["chat_provider"],
+      "reason": "Check model identity and channel isolation when the selected capacity is occupied."
     },
     {
       "path": "xa-llm/acceptance/builtin_proof.py",

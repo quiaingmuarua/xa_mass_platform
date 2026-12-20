@@ -433,6 +433,9 @@ The [model identity proof](../../xa-llm/acceptance/README.md#model-identity)
 starts the offline candidate, checks retained Worker IDs, JSON and SSE
 outbound names, and rejects old names. Require zero extra origin calls
 on model or channel isolation failures under deterministic occupancy.
+For a saturated route or a catalog-only model, correlate the admitted Message
+with Usage and require the full five-second wait, no Worker and no upstream
+execution. The HTTP status alone cannot establish isolation.
 [Operator regressions](../../distribution/server/src/test/python/test_chat_upgrade_host.py)
 cover the closed rename pair, private files, dry run and rollback.
 

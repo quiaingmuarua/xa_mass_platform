@@ -11,7 +11,7 @@ from uuid import uuid4
 
 import yaml
 
-from builtin_proof import hold, ready
+from builtin_proof import hold, ready, verify_unbound
 from candidate_host import CandidateHost
 from messages_proof import check, upstream
 from sdk_evidence import client, measure
@@ -53,7 +53,7 @@ def personal_keys(api, run, host, witness):
     return keys
 
 
-def exercise(args, work, runtime, create_user, personal):
+def exercise(args, work, runtime, create_user, personal, proof):
     work.mkdir(mode=0o700)
     actual = {"github-copilot": HAIKU, "direct-01": "flash", "subscription-01": "flash-coding"}
     actual.update({"alternate": HAIKU} if personal else {"google-free": GEMINI})
@@ -64,7 +64,6 @@ def exercise(args, work, runtime, create_user, personal):
                "default-model": models["github-copilot"],
                "models": [{"id": m, "coding-only": m == "flash-coding"} for m in dict.fromkeys(models.values())]}
     settings = Namespace(gateway_fixture=args.gateway_fixture, redis_image=args.redis_image)
-    proof = {"redis": {}}
     secrets_by_id = {p: secrets.token_hex(24) for p in models}
     secrets_by_id["input"] = secrets.token_hex(24)
     with ExitStack() as stack:
@@ -94,6 +93,7 @@ def exercise(args, work, runtime, create_user, personal):
                 spec = host.config["apiProviders"].setdefault(
                     channel, dict(endpoint=endpoint, authentication="bearer", modelMapping={}))
                 spec["modelMapping"][m] = wire[p]
+        proof["stage"] = "credentials"
         tokens = personal_keys(api, run, host, witness) if personal else {"first": api.key}
         sdks = {k: stack.enter_context(client(run.url, token)) for k, token in tokens.items()}
 
@@ -114,8 +114,13 @@ def exercise(args, work, runtime, create_user, personal):
             if coding:
                 headers.update({"User-Agent": "claude-cli/1", "x-claude-code-session-id": uuid4().hex})
             count = len(requests)
-            code, data, _ = gate.request("localhost", "POST", LLM + "/v1/messages", tokens[channel],
-                                         headers=headers, body=raw)
+            code, data, response = gate.request("localhost", "POST", LLM + "/v1/messages", tokens[channel],
+                                                headers=headers, body=raw)
+            if status == "unbound":
+                evidence = proof.setdefault("unbound", {})[model] = {}
+                verify_unbound(run, api, model, code, response, len(requests) - count, evidence)
+                return
+            proof["lastHttp"] = dict(expected=status, actual=code)
             check(code == status, f"Expected HTTP {status}, received {code}")
             if status != 200:
                 check(len(requests) == count, "Ineligible request reached an origin")
@@ -143,14 +148,17 @@ def exercise(args, work, runtime, create_user, personal):
                   and receipt["upstreamModel"] == row["responseModel"] == "origin-reported-name"
                   and (not personal or receipt["apiProvider"] == channel), "Identity receipt mismatch")
 
+        proof["stage"] = "registration"
         source = host.write("worker.json", host.config)
         ids = start(source, models)
+        proof["stage"] = "verify-original"
         if personal:
             verify("github-copilot", HAIKU)
             verify("alternate", HAIKU, "second")
         else:
             for p in PAIRS:
                 verify(p, models[p])
+            proof["stage"] = "cutover"
             host.stop_and_observe(ids)
             operator = runpy.run_path(str(Path(__file__).resolve().parents[2] / "distribution/server/chat_reference.py"))
             def convert(file, output):
@@ -182,35 +190,41 @@ def exercise(args, work, runtime, create_user, personal):
             run.replace_stopped_config(replace_catalog)
             models.update(actual)
             check(start(candidate, actual) == ids, "Worker changed across cutover")
+            proof["stage"] = "verify-renamed"
             for p, m in PAIRS.items():
                 send(OLD[m], 400)
                 verify(p, m)
 
+        proof["stage"] = "coding"
         send("flash-coding", 403)
         marker, _ = send("flash-coding", 200, coding=True)
         check(marker in origins["subscription-01"].calls, "Coding model went to wrong provider")
 
         def saturate(busy, idle):
+            proof["stage"] = "saturated-" + actual[busy]
             wid = ids[busy]
             with hold(sdks["first"], secrets_by_id, origins, actual[busy], {wid},
                       wire={wid: (origins[busy], wire[busy])}):
                 ready(run, api, {ids[idle]})
-                send(actual[busy], 504)
+                send(actual[busy], "unbound")
 
         saturate("direct-01", "subscription-01")
         if personal:
             saturate("github-copilot", "alternate")
+            proof["stage"] = "revocation"
             api.http(run.url, LLM + "/consumption/grants/root1", dict(revision=1, channels=["second"]))
             send(HAIKU, 403)
+        proof["stage"] = "shutdown"
         host.stop_and_observe(ids)
         # Two successful calls per model and phase, one coding call and one call per held slot.
         expected_calls = (2 * 2 + 1 + 2) if personal else (2 * 2 * 2 + 1 + 1)
         check(len(requests) == expected_calls and all(not o.unexpected for o in origins.values()),
               "Unexpected upstream invocation")
-        proof.update(stage="verified", workers=len(ids), upstreamCalls=len(requests))
-    return proof
+        proof.update(workers=len(ids), upstreamCalls=len(requests))
+    proof["stage"] = "verified"
 
 
-def prove(args, work, runtime, create_user):
-    return {mode: exercise(args, work / mode, runtime, create_user, mode == "personal")
-            for mode in ("cutover", "personal")}
+def prove(args, work, runtime, create_user, results):
+    for mode in ("cutover", "personal"):
+        results[mode] = {"redis": {}, "stage": "setup"}
+        exercise(args, work / mode, runtime, create_user, mode == "personal", results[mode])

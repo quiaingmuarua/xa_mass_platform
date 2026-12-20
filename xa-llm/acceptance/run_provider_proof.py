@@ -15,6 +15,7 @@ import sys
 import tempfile
 from threading import Barrier, Event
 import time
+import traceback
 import urllib.error
 import urllib.request
 import uuid
@@ -1250,7 +1251,8 @@ def run_reference(args, result):
                         prove(args, work, runtime, prepare_consumers, prepare_supplier, result["builtIn"])
                         from model_identity_proof import prove as prove_identity
                         result["stage"] = "model-identity"
-                        result["modelIdentity"] = prove_identity(args, work, runtime, create_user)
+                        result["modelIdentity"] = {}
+                        prove_identity(args, work, runtime, create_user, result["modelIdentity"])
                     if getattr(args, "rotation_fixture", False):
                         from rotation_proof import exercise_rotation
                         result["stage"] = "service-task-rotation"
@@ -1370,6 +1372,10 @@ def main():
     except Exception as error:
         # Exceptions from HTTP, Docker and Preview may contain request details.
         result["failure"] = str(error) if isinstance(error, ProofFailure) else type(error).__name__
+        result["failureFrames"] = [
+            f"{Path(frame.filename).name}:{frame.lineno}" for frame in traceback.extract_tb(error.__traceback__)
+            if Path(frame.filename).parent == Path(__file__).parent
+        ][-5:]
     finally:
         (args.output / "summary.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
     if not result["passed"]:

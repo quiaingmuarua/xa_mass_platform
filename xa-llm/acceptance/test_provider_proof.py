@@ -17,10 +17,51 @@ import consume_release
 import gateway_process
 import run_provider_proof
 from adapter_relay import adapter_relay
+from builtin_proof import verify_unbound
 from run_provider_proof import LARGE_MODEL, ProofFailure, check_silent_loss, prompt_hash, provider_idle_gaps, recovery_pair
 from candidate_host import digest as file_digest, stage
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "providers"))
 from local_providers import compose_environment
+
+
+class UnboundRequestTest(unittest.TestCase):
+    def check_outcome(self, status, outcome, reason, *, origin_calls=0, headers=None, **changes):
+        row = dict(messageId="mid", model="flash", submitted=True, workerId=None, upstreamStatus=None,
+                   gatewayStatus=status, durationMs=5000, outcome=outcome, reason=reason,
+                   receiptVerified=False, terminalWritten=False, writeFailed=False)
+        row.update(changes)
+        api = Mock()
+        api.http.side_effect = [{"recent": []}, {"recent": [row]}]
+
+        def wait_for(predicate, seconds, description):
+            self.assertFalse(predicate())
+            self.assertTrue(predicate())
+
+        run = SimpleNamespace(url="fixture", wait_for=wait_for)
+        evidence = {}
+        verify_unbound(run, api, "flash", status, {"X-XA-Message-Id": "mid"} if headers is None else headers,
+                       origin_calls, evidence)
+        api.http.assert_called_with("fixture", "/api/v1/llm/usage?scope=global&messageId=mid")
+        self.assertEqual(evidence["http"], status)
+        self.assertEqual(evidence["reason"], reason)
+
+    def test_either_timer_can_end_an_unbound_request(self):
+        self.check_outcome(504, "timeout", "binding")
+        self.check_outcome(502, "execution_error", "execution")
+
+    def test_status_alone_cannot_establish_isolation(self):
+        for changes in (dict(origin_calls=1), dict(headers={}),
+                        dict(headers={"x-xa-message-id": "mid", "x-xa-worker-id": "worker"}),
+                        dict(messageId="other"), dict(model="other"), dict(submitted=False),
+                        dict(workerId="worker"), dict(upstreamStatus=502), dict(durationMs=4999),
+                        dict(gatewayStatus=504), dict(receiptVerified=True), dict(terminalWritten=True),
+                        dict(writeFailed=True)):
+            with self.subTest(changes=changes), self.assertRaises(RuntimeError):
+                self.check_outcome(502, "execution_error", "execution", **changes)
+        for args in ((502, "timeout", "binding"), (504, "timeout", "execution"),
+                     (502, "execution_error", "protocol"), (503, "execution_error", "execution")):
+            with self.subTest(args=args), self.assertRaises(RuntimeError):
+                self.check_outcome(*args)
 
 
 class GatewayProcessTest(unittest.TestCase):

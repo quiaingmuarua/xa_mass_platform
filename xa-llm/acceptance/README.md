@@ -197,6 +197,17 @@ Check both receipts, a saturated selected channel with an idle alternative,
 and revoked access. These controls test distinct model IDs and channel
 selection. They do not grant different instance permissions on one ID.
 
+For both the saturated and catalog-only probes, the Item TTL and the stream
+binding wait are five seconds. If the stream timer finishes first, expect
+HTTP 504 with Usage `timeout/binding`. If the failed Item result arrives first,
+expect HTTP 502 with `execution_error/execution`. In either case the
+[isolation check](builtin_proof.py) requires the same submitted Message ID and
+model, at least five seconds in Runtime, no Worker, no origin call or upstream
+status, no verified receipt and no terminal delivery or write failure.
+An early 502 fails. Look in `standard/summary.json` under
+`modelIdentity.cutover`, `modelIdentity.personal` or `builtIn.channels` for the
+phase and observed deadline evidence. The proof never resubmits a failed call.
+
 ## Inference Task rotation
 
 For the [rotation policy](../deployment/README.md#inference-task-rotation)

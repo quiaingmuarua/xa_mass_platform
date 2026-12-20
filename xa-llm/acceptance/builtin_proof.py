@@ -4,6 +4,7 @@ from contextlib import ExitStack, contextmanager
 from hashlib import sha256
 import json
 import secrets
+from urllib.parse import urlencode
 from uuid import uuid4
 
 from candidate_host import CandidateHost
@@ -17,7 +18,8 @@ def prove(args, work, runtime, consumers, supplier, results):
     for name in ("local", "mixed"):
         results[name] = {"redis": {}, "stage": "setup"}
         scenario(args, work / name, runtime, consumers, supplier, name == "mixed", proof=results[name])
-    results["channels"] = channels(args, work / "channels", runtime, consumers, supplier)
+    results["channels"] = {"redis": {}, "stage": "channels"}
+    channels(args, work / "channels", runtime, consumers, supplier, proof=results["channels"])
 
 
 def ready(run, api, expected):
@@ -28,10 +30,39 @@ def ready(run, api, expected):
     run.wait_for(observed, 15, "ready supply before affinity check")
 
 
-def channels(args, work, runtime, consumers, supplier, inspect=None):
+def verify_unbound(run, api, model, status, headers, origin_calls, evidence):
+    """The five-second Item expiry and the stream binding timer can finish in either order."""
+    lower = {k.lower(): v for k, v in headers.items()}
+    message = lower.get("x-xa-message-id")
+    evidence.update(http=status, admitted=bool(message), workerHeader="x-xa-worker-id" in lower,
+                    upstreamCalls=origin_calls)
+    check(status in (502, 504) and message and not evidence["workerHeader"] and origin_calls == 0,
+          "Expected admitted, unbound request with no origin traffic")
+    # Another request can still be holding the only matching slot. Wait for this ID, not global idle.
+    path = "/api/v1/llm/usage?" + urlencode({"scope": "global", "messageId": message})
+    rows = []
+
+    def observed():
+        rows[:] = api.http(run.url, path)["recent"]
+        return bool(rows)
+
+    run.wait_for(observed, 10, "Unbound request Usage")
+    check(len(rows) == 1, "Expected exactly one unbound Usage record")
+    row = rows[0]
+    evidence.update(durationMs=row["durationMs"], outcome=row["outcome"], reason=row["reason"])
+    expected = ("timeout", "binding") if status == 504 else ("execution_error", "execution")
+    check(row["messageId"] == message and row["model"] == model and row["submitted"]
+          and row["gatewayStatus"] == status and row["durationMs"] >= 5000
+          and (row["outcome"], row["reason"]) == expected and row.get("workerId") is None
+          and row.get("upstreamStatus") is None and not row["receiptVerified"]
+          and not row["terminalWritten"] and not row["writeFailed"], "Unexpected unbound Usage")
+
+
+def channels(args, work, runtime, consumers, supplier, inspect=None, *, proof=None):
     """Six seats, four independent keys, two HTTPS channels using native Messages."""
     work.mkdir(mode=0o700)
-    proof = {"redis": {}, "stage": "channels"}
+    if proof is None:
+        proof = {"redis": {}, "stage": "channels"}
     alias = "claude-sonnet-5"
     unlisted, unsupplied = "supply-only", "catalog-only"
     makers = {A: "maker-a", B: "maker-b"}
@@ -108,14 +139,15 @@ def channels(args, work, runtime, consumers, supplier, inspect=None):
             raw = json.dumps(dict(model=model, messages=[dict(role="user", content=uuid4().hex)], max_tokens=32))
             status, _, headers = gate.request("localhost", "POST", "/api/v1/llm/v1/messages", user,
                 headers={"Content-Type": "application/json", "anthropic-version": "2023-06-01"}, body=raw)
-            return status, {key.lower() for key in headers}
+            return status, {key.lower(): value for key, value in headers.items()}
 
         status, headers = probe(unlisted)
         check(status == 400 and "x-xa-message-id" not in headers and not api.http(run.url, "/api/v1/projects/chat/tasks")["tasks"]
               and not any(f[0] for f in fixtures.values()), "Unlisted supply created work")
         status, headers = probe(unsupplied)
-        check(status == 504 and "x-xa-message-id" in headers and "x-xa-worker-id" not in headers
-              and not any(f[0] for f in fixtures.values()), "Catalog-only model escaped its binding deadline")
+        proof["catalogDeadline"] = {}
+        verify_unbound(run, api, unsupplied, status, headers, sum(len(f[0]) for f in fixtures.values()),
+                       proof["catalogDeadline"])
         proof.update(unlistedRejected=True, unsuppliedDeadline=True, probeUpstreamCalls=0)
         receipts = []
         wire = {wid: (origins[name], routes[route_for(wid)][A]) for wid, name in ids.items()}
