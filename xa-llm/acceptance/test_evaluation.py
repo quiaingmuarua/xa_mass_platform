@@ -11,7 +11,7 @@ import httpx2 as httpx
 from evaluation_report import DEPLOYMENT, FLASH, QWEN, WORKER_BASELINE, Ledger, aggregate, cache, digest, initial, publish, usage, utc_hour
 from evaluation_stream import StreamObserver, offline_transport, validate_identity
 from evaluation_tasks import ARMS, Case, CODE, SPECS, allowed, schedule
-from run_evaluation import execute, public_workers, sdk
+from run_evaluation import BUILTIN_BASELINE, execute, public_workers, sdk
 
 
 class EvaluationTest(unittest.TestCase):
@@ -104,10 +104,18 @@ class EvaluationTest(unittest.TestCase):
         self.assertEqual(report["expectedDeployment"]["runtime"], "4.28.0")
         self.assertEqual(report["expectedDeployment"]["commit"], "8de80e9b576f2eeec01dac4cc885b6ffeebce25b")
         self.assertEqual(report["expectedDeployment"]["host"], "4.24.0")
-        self.assertEqual(len(workers), 203)
-        for model, count in ((FLASH, 200), (QWEN[0], 2), (QWEN[1], 1)):
-            self.assertEqual(sorted(w["replica"] for w in workers.values() if w["model"] == model),
-                             list(range(1, count+1)))
+        self.assertEqual(report["expectedDeployment"]["workerIdentities"], 403)
+        self.assertEqual(len(workers), 403)
+        for model, host, provider, count in (
+            (FLASH, "llm-lab-magpie", "deepseek-direct", 200),
+            (FLASH, "runtime-main", "deepseek-direct-01", 100),
+            (FLASH, "runtime-main", "deepseek-direct-02", 100),
+            (QWEN[0], "chat-reference-gcp-clone", "provider-a", 2),
+            (QWEN[1], "chat-reference-gcp-clone", "provider-b", 1),
+        ):
+            self.assertEqual(sorted(w["replica"] for w in workers.values()
+                                    if (w["model"], w["host"], w["provider"]) == (model, host, provider)),
+                             list(range(1, count + 1)))
 
         current = json.loads(DEPLOYMENT.read_text())
         with patch("run_evaluation.DEPLOYMENT", self.path):
@@ -127,16 +135,67 @@ class EvaluationTest(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     public_workers({})
 
+    def test_builtin_baseline_cannot_overlap_or_expand_model_access(self):
+        data = json.loads(BUILTIN_BASELINE.read_text())
+        remote = json.loads(WORKER_BASELINE.read_text())["hourly"]["deepseek-direct"]["workerIdSha256"]
+        first, second = (data["providers"][p] for p in ("deepseek-direct-01", "deepseek-direct-02"))
+        with patch("run_evaluation.BUILTIN_BASELINE", self.path):
+            for change in (dict(hostKey="other"), dict(model="deepseek-pro"), dict(adapter="runtime-websocket"),
+                           dict(providers={"deepseek-direct-02": second})):
+                self.path.write_text(json.dumps({**data, **change}))
+                with self.assertRaises(ValueError):
+                    public_workers({})
+            for bad in (second[:-1], second[:-1] + [first[0]], second[:-1] + [remote[0]], second[:-1] + ["bad"]):
+                data["providers"]["deepseek-direct-02"] = bad
+                self.path.write_text(json.dumps(data))
+                with self.assertRaises(ValueError):
+                    public_workers({})
+
+    def test_both_builtin_instances_are_accepted_only_for_flash(self):
+        snapshot = json.loads(BUILTIN_BASELINE.read_text())
+        for provider, ids in snapshot["providers"].items():
+            ids[1] = digest("fixture-" + provider)
+        self.path.write_text(json.dumps(snapshot))
+        with patch("run_evaluation.BUILTIN_BASELINE", self.path):
+            observer = StreamObserver(None, public_workers({}), self.ledger, [])
+        for provider in snapshot["providers"]:
+            def response():
+                return httpx.Response(200, headers={"X-XA-Message-Id": str(uuid.uuid4()),
+                                                    "X-XA-Worker-Id": "fixture-" + provider})
+            row = dict(model=FLASH)
+            observer.headers(row, response())
+            self.assertEqual((row["host"], row["provider"], row["replica"]), ("runtime-main", provider, 2))
+            for wrong in (*QWEN, "deepseek-pro"):
+                row = dict(model=wrong)
+                with self.assertRaisesRegex(ValueError, "Unexpected Worker"):
+                    observer.headers(row, response())
+                self.assertEqual(row["bindingError"], "model_mismatch")
+                self.assertNotIn("workerIdSha256", row)
+                self.assertNotIn("provider", row)
+
     def observe(self, transport):
         client = self.enterContext(sdk("https://example.invalid", "secret", transport=transport))
         return StreamObserver(client, {digest("w"): dict(model=FLASH)}, self.ledger, [])
 
     def test_bad_binding_is_fatal_even_with_a_200(self):
+        worker = str(uuid.uuid4())
         observer = self.observe(httpx.MockTransport(lambda req: httpx.Response(200, headers={
-            "X-XA-Message-Id": str(uuid.uuid4()), "X-XA-Worker-Id": "unknown"})))
+            "X-XA-Message-Id": str(uuid.uuid4()), "X-XA-Worker-Id": worker})))
         with self.assertRaises(ValueError):
             observer.call("a", 1, FLASH, [dict(role="user", content="a")])
-        self.assertEqual(observer.executions[0]["terminal"], "evidence_invalid")
+        row = observer.executions[0]
+        self.assertEqual(row["terminal"], "evidence_invalid")
+        self.assertEqual(row["bindingError"], "unknown_worker")
+        self.assertEqual(row["unverifiedWorkerIdSha256"], digest(worker))
+        self.assertNotIn("workerIdSha256", row)
+        self.assertNotIn("provider", row)
+        report = initial("hourly")
+        public_workers(report)
+        publish(self.root, report, observer.executions)
+        self.assertEqual(report["bindingErrors"], {"unknown_worker": 1})
+        self.assertEqual(report["flash"]["workers"], {})
+        self.assertIn("unknown_worker", (self.root / "summary.md").read_text())
+        self.assertNotIn(worker, (self.root / "executions.jsonl").read_text())
 
     def test_missing_terminal_and_no_retry(self):
         def broken(request):

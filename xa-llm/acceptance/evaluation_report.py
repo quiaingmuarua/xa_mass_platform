@@ -146,7 +146,11 @@ def markdown(report):
     lines += ["", "### Scheduling and reference probes", ""]
     if "expectedDeployment" in report:
         base = report["expectedDeployment"]
-        lines.append(f"- Deployment baseline · Runtime {base['runtime']} · Host {base['host']}")
+        lines.append(f"- Deployment baseline · Runtime {base['runtime']} · external Host {base['host']}")
+        if "builtInRevision" in base:
+            lines.append(f"- Built-in supply revision {base['builtInRevision']} · observed {base['builtInObservedAt']}"
+                         f" · {base['workerIdentities']} identities in the combined baseline")
+    lines += [f"- Worker association failed · {reason} · {count}" for reason, count in report.get("bindingErrors", {}).items()]
     lines += [f"- {k} · {v} executions" for k, v in a["workers"].items()]
     lines += [f"- {k} · {v}" for k, v in report["reference"].items()]
     lines += ["", "### Tasks", ""] + [f"- {t['id']} · {t['name']} · {t['arm']} · {t.get('verification', t['outcome'])}"
@@ -178,6 +182,7 @@ def publish(path, report, executions):
             result[value] = aggregate(items, [r for r in rows if r["task"] in selected])
         return result
     report.update(taskOutcome=dict(Counter(t["outcome"] for t in tasks)), flash=aggregate(tasks, rows),
+                  bindingErrors=dict(Counter(r["bindingError"] for r in executions if r.get("bindingError"))),
                   families=split("family"), conditions=split("arm"),
                   reference={r["model"]: r["terminal"] for r in executions if r["model"] in QWEN},
                   finishedAt=datetime.now(timezone.utc).isoformat())

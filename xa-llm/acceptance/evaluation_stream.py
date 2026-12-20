@@ -43,7 +43,11 @@ class StreamObserver:
             row["messageIdSha256"] = digest(message)
         if worker:
             key = digest(worker)
-            check(key in self.workers and self.workers[key]["model"] == row["model"], "Unexpected Worker")
+            if key not in self.workers or self.workers[key]["model"] != row["model"]:
+                # Preserve a safe join key, without assigning a Worker or Provider to invalid evidence.
+                row["unverifiedWorkerIdSha256"] = key
+                row["bindingError"] = "unknown_worker" if key not in self.workers else "model_mismatch"
+                raise ValueError("Unexpected Worker")
             row.update(workerIdSha256=key, **self.workers[key])
         if row["http"] == 200:
             check(message and worker, "Missing binding")

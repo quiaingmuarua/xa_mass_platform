@@ -519,6 +519,7 @@ chat_provider:
   - 'xa-llm/acceptance/test_provider_proof.py'
   - 'xa-llm/acceptance/run_coding_task.py'
   - 'xa-llm/acceptance/run_evaluation.py'
+  - 'xa-llm/acceptance/hourly-builtin-workers.json'
   - 'xa-llm/acceptance/evaluation_*.py'
   - 'xa-llm/acceptance/test_evaluation.py'
   - '.github/workflows/xa-llm-hourly.yml'
