@@ -114,7 +114,9 @@ each simulated 0.2–2 second tool action. Some questions continue a previous
 conversation. These deterministic profiles represent traffic shapes only.
 
 [The driver](../java/src/performance/java/com/xa/mass/llm/perf/Generator.java) distinguishes user, session, task and request. It
-records each request position before sending. The task deadline is 60 seconds
+records each request position before sending. Replay uses the generator's
+original monotonic start for exact due-time comparisons. The scoring window
+starts after the guard. The task deadline is 60 seconds
 from planned arrival. Already-due positions enter the client loop without another scheduling
 yield. Preserve the original deadlines and lateness checks. Count any
 client-side admission refusal, release over 100 ms late or excessive p99
@@ -199,6 +201,16 @@ runs as migration evidence. Absence of comparable
 history cannot hide an absolute miss. Reject incomplete or unsafe evidence.
 Never publish the private output tree, prompts, tool bodies, raw IDs, keys,
 session contents or traces.
+
+If measurement stops before a verifiable report is available, read
+`summary.json` → `diagnostics` and the Actions summary. A private checkpoint
+captures the last phase, calibration and completed windows between batches.
+On a plan mismatch, look for `wrong_request_id`, `wrong_due` or
+`wrong_session`, the zero-based task position and request step, and
+`dueDeltaNs` (recorded minus expected). Batch counts include both guards.
+Staging exports only selected labels and numbers for the current run and
+attempt. A missing or invalid checkpoint leaves a minimal failure report.
+These partial measurements cannot enter scoring or scheduled comparisons.
 
 ### Operating the Nightly
 

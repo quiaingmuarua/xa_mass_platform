@@ -56,13 +56,13 @@ class EvidenceTest {
     void requireOneMatchingReceiptAndPhysicalExecution() {
         var call = request("1", 1, "a");
         var execution = origin(1, 1.008, "left");
-        var batch = new Batch(List.of(call), Map.of("1", execution), 1, 2, false);
+        var batch = new Batch(List.of(call), Map.of("1", execution), 1, 0, 1, false);
         String ingress = "1 200 200 PASSED m-1 a\n";
         batch.reconcile(world(), receipt("1"), ingress);
         assertEquals(1, num(batch.proof, "complete"));
         for (String line : List.of("", receipt("2"), receipt("1") + receipt("1"),
                      receipt("1").replace("workerId=a", "workerId=b"))) {
-            var fresh = new Batch(List.of(request("1", 1, "a")), batch.calls, 1, 2, false);
+            var fresh = new Batch(List.of(request("1", 1, "a")), batch.calls, 1, 0, 1, false);
             assertThrows(Failure.class, () -> fresh.reconcile(world(), line, ingress));
         }
 
@@ -87,7 +87,7 @@ class EvidenceTest {
         first.outcome = "incomplete";
         first.stop = 0;
         var origins = Map.of("1", origin(1, 2, "left"), "2", origin(1.5, 2.5, "left"));
-        var b = new Batch(List.of(first, request("2", 1.5, "a")), origins, 1, 3, false);
+        var b = new Batch(List.of(first, request("2", 1.5, "a")), origins, 1, 0, 2, false);
         String log = receipt("1") + receipt("2");
         String access = "1 200 200 PASSED\n2 200 200 PASSED\n";
         assertThrows(Failure.class, () -> b.reconcile(world(), log, access));
@@ -138,7 +138,7 @@ class EvidenceTest {
             origins.put(id, origin(at[i], at[i + 1], "left"));
         }
 
-        var batch = new Batch(calls, origins, 1, 13, false);
+        var batch = new Batch(calls, origins, 1, 0, 12, false);
         batch.sessions = List.of();
         var score = Metrics.score(world(), batch, "main", 1, 13, 60, new Metrics.Timeline(1, 13));
         assertEquals(12, d(score, "busySeconds"));
@@ -160,7 +160,7 @@ class EvidenceTest {
         var early = request("1", .995, "a");
         var late = request("2", 1.995, "a");
         var b = new Batch(List.of(early, late),
-                Map.of("1", origin(.996, 1.005, "left"), "2", origin(1.996, 2.005, "left")), 1, 2, false);
+                Map.of("1", origin(.996, 1.005, "left"), "2", origin(1.996, 2.005, "left")), 1, 0, 1, false);
         var m = ManualMetrics.stats(b.rows, b, 1, 2);
         assertEquals(1, num(m, "afterWindow"));
         assertEquals(1, num(m, "windowCompletions"));
@@ -189,7 +189,7 @@ class EvidenceTest {
             calls.add(r);
         }
 
-        var b = new Batch(calls, origins, 1, 11, false);
+        var b = new Batch(calls, origins, 1, 0, 10, false);
         var c = ManualMetrics.contention(b).getAsJsonObject("C");
         assertEquals(2, num(c, "failures"));
         assertEquals(9, d(c, "allSlotsBusyWithBSeconds"));
@@ -218,6 +218,54 @@ class EvidenceTest {
     }
 
     @Test
+    void guardedWindowsKeepTheExactGenerationClock() {
+        double base = 500.000000003;
+        for (int guard : List.of(60, 15, 0)) {
+            var job = new Job(1, 5, guard, 0, 1, 4, guard == 60, "fixture");
+            var calls = new ArrayList<Attempt>();
+            var parents = new HashMap<Integer, String>();
+            for (var p : job.plan()) {
+                if (!job.multi()) {
+                    calls.add(Attempt.single(p.id(), A, base + p.due(), SHORT, "normal", A));
+                    continue;
+                }
+                if (p.kind() == 0)
+                    parents.put(p.index(), p.id());
+                String parent = parents.get(p.parent());
+                String key = parent == null ? p.id() : parent + "/" + p.id();
+                for (int step = 0; step < rounds(p.kind()); step++) {
+                    String id = key + "." + p.kind() + "." + step + ".1";
+                    calls.add(new Attempt(id, p.id(), parent == null ? p.id() : parent, A, base + p.due(),
+                            step, profile(id), "normal", A));
+                }
+            }
+            var batch = new Batch(calls, Map.of(), base, guard, job.seconds(), false);
+            assertEquals(base + guard, batch.start);
+            assertEquals(base + guard + job.seconds(), batch.end);
+            if (guard > 0)
+                assertNotEquals(base, batch.start - guard);
+            batch.verifyPlan(job);
+        }
+    }
+
+    @Test
+    void positionDiagnosticsDistinguishIdTimeAndSessionWithoutWeakeningEquality() {
+        var job = new Job(1, 1, 0, 0, 1, 4, false, "fixture");
+        String task = job.plan().getFirst().id();
+        for (String reason : List.of("wrong_request_id", "wrong_due", "wrong_session")) {
+            var call = new Attempt(reason.equals("wrong_request_id") ? "private" : task, task,
+                    reason.equals("wrong_session") ? "private" : null, A,
+                    reason.equals("wrong_due") ? Math.nextUp(1.0) : 1, 0, PROFILES.get(SHORT), "normal", A);
+            var batch = new Batch(List.of(call), Map.of(), 1, 0, 1, false);
+            assertEquals(reason, assertThrows(Failure.class, () -> batch.verifyPlan(job)).getMessage());
+            assertEquals(0, num(batch.proof, "position"));
+            assertEquals(0, num(batch.proof, "step"));
+            assertEquals(reason.equals("wrong_due") ? Math.ulp(1.0) * 1e9 : 0, d(batch.proof, "dueDeltaNs"));
+            assertFalse(batch.proof.toString().contains("private"));
+        }
+    }
+
+    @Test
     void missingPositionOrContinuingAfterFailure() {
         var job = new Job(1, 5, 0, 0, 10, 4, true, "example");
         var calls = new ArrayList<Attempt>();
@@ -226,11 +274,11 @@ class EvidenceTest {
                 String cid = p.id() + "." + p.kind() + "." + i + ".10";
                 calls.add(new Attempt(cid, p.id(), p.id(), A, 1 + p.due(), i, profile(cid), "normal", "a"));
             }
-        new Batch(calls, Map.of(), 1, 6, false).verifyPlan(job, 1);
+        new Batch(calls, Map.of(), 1, 0, 5, false).verifyPlan(job);
         assertThrows(Failure.class,
-                () -> new Batch(calls.subList(0, calls.size() - 1), Map.of(), 1, 6, false).verifyPlan(job, 1));
+                () -> new Batch(calls.subList(0, calls.size() - 1), Map.of(), 1, 0, 5, false).verifyPlan(job));
         calls.stream().filter(c -> c.step == 1).findFirst().orElseThrow().outcome = "complete";
-        assertThrows(Failure.class, () -> new Batch(calls, Map.of(), 1, 6, false));
+        assertThrows(Failure.class, () -> new Batch(calls, Map.of(), 1, 0, 5, false));
     }
 
     @Test
