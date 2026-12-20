@@ -36,11 +36,44 @@ def metrics(path):
     )
 
 
+# Branch-only control. Compare with the two shared helper CPUs on main.
+PLACEMENT = {
+    "runtime": [0, 1],
+    "host-remote": [2, 3],
+    "nginx": [3],
+    "redis": [3],
+    "origin-local-01": [3],
+    "origin-local-02": [3],
+    "origin-remote": [3],
+    **{f"load{i}": [2] for i in range(4)},
+}
+
+
+def read_placement(processes):
+    if set(processes) != set(PLACEMENT):
+        raise RuntimeError("Unexpected roles in CPU placement experiment")
+    evidence = {}
+    for role, pid in processes.items():
+        count = 0
+        for thread in (Path("/proc") / str(pid) / "task").iterdir():
+            try:
+                cpus = sorted(os.sched_getaffinity(int(thread.name)))
+            except ProcessLookupError:
+                continue  # A short-lived JVM thread exited during enumeration.
+            if cpus != PLACEMENT[role]:
+                raise RuntimeError(f"CPU mismatch for {role}: {cpus}")
+            count += 1
+        if not count:
+            raise RuntimeError(f"No live threads for {role}")
+        evidence[role] = dict(cpus=cpus, threads=count)
+    return evidence
+
+
 class Budget:
     def __init__(self, stack, record):
         self.record = record
         allowed = sorted(os.sched_getaffinity(0))
-        if len(allowed) < 4 or not (ROOT / "cgroup.controllers").is_file():
+        if allowed != [0, 1, 2, 3] or not (ROOT / "cgroup.controllers").is_file():
             raise RuntimeError("Mixed Nightly requires four available Linux CPUs and cgroup v2")
         # A parent's quota also applies to a child with a more generous limit.
         quota, period = (
@@ -53,7 +86,7 @@ class Budget:
         self.helpers = allowed[2:]
         self.redis_options = [
             "--cpuset-cpus",
-            ",".join(map(str, self.helpers)),
+            ",".join(map(str, PLACEMENT["redis"])),
             "--cpus",
             "1",
             "--memory",
@@ -95,20 +128,28 @@ class Budget:
         group = (ROOT / relative).resolve()
         if (
             ROOT not in group.parents
-            or sorted(os.sched_getaffinity(pid)) != self.helpers
+            or sorted(os.sched_getaffinity(pid)) != PLACEMENT["redis"]
             or (group / "cpu.max").read_text().split() != ["100000", "100000"]
             or int((group / "memory.max").read_text()) != 1 << 30
             or int((group / "memory.swap.max").read_text()) != 0
         ):
             raise RuntimeError("Redis cgroup mismatch")
         self.redis_group = group
+        self.redis_pid = pid
+
+    def verify_placement(self, pids, phase):
+        seen = read_placement(dict(pids, redis=self.redis_pid))
+        self.record.setdefault("verifiedPlacement", {})[phase] = seen
+        print("Verified CPU placement", phase, {k: v["cpus"] for k, v in seen.items()}, flush=True)
 
     def verify(self, role, pid):
         group = self.groups[role]
         if role != "runtime":
             write(group / "cgroup.procs", pid)
         cpus, mib = LIMITS[role]
-        expected = self.runtime if role == "runtime" else self.helpers
+        expected = PLACEMENT["host-remote" if role == "host" else role]
+        if role == "nginx":
+            os.sched_setaffinity(pid, expected)
         if (
             str(pid) not in (group / "cgroup.procs").read_text().split()
             or sorted(os.sched_getaffinity(pid)) != expected

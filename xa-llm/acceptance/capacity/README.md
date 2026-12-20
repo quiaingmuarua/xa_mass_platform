@@ -13,6 +13,15 @@ mixed delivery Nightly. The temporary workload did not change the suites below.
 
 ## Mixed delivery Nightly
 
+This temporary manual runner experiment isolates the existing four logical CPUs.
+Use the same workload, limits, calibration, scoring windows and thresholds as
+main. CPU 0–1 run the Runtime. All four client processes use CPU 2. All three
+model origins, Redis and Nginx use CPU 3. The independent Host can use both
+2 and 3. The controller and its monitoring tools retain the original helper mask.
+Read back the live thread masks before calibration, before load and after drain.
+The reviewed results include those observations under `budget.verifiedPlacement`.
+This manual run is excluded from scheduled history.
+
 [Streaming Performance](../../../.github/workflows/xa-llm-streaming-performance.yml)
 rebuilds main once. It runs two serial experiments with fresh deployments from
 the same verified Runtime and independently built Host. Each uses a real
@@ -56,8 +65,7 @@ artifact upload. Never reuse a previous output on a failed measurement.
 [Budget](budget.py) limits the Runtime including local Handlers to two logical
 CPUs, 4 GiB total memory and no swap. Its 2 GiB heap is inside that budget.
 The remote Host, Nginx and Redis use the other CPUs with respective limits of
-2 CPUs / 2 GiB, 1 CPU / 512 MiB and 1 CPU / 1 GiB. Load and origin processes
-share the helper CPUs. Record effective limits, pressure, CPU model and
+2 CPUs / 2 GiB, 1 CPU / 512 MiB and 1 CPU / 1 GiB. The branch experiment splits the two helper CPUs as described above. Record effective limits, pressure, CPU model and
 calibration before comparing results. An invalid fixture cannot establish a
 capacity ceiling. Runtime exhaustion is a service failure.
 
@@ -66,8 +74,7 @@ Host and Provider, the remote network observations and initial and final
 Worker scheduling states. The experiment enables affinity, 512 session
 reservations, virtual HTTP threads and 256 candidates. Its test-only ingress
 allows 2,000 requests/s and 512 WebSockets per credential. The four-client
-process pool admits at most 256 concurrent tasks per process. All generators
-and origins share the helper CPUs with the remote Host, Redis and Nginx.
+process pool admits at most 256 concurrent tasks per process. The remote Host can use spare time on both helper CPUs.
 Each helper excludes its imported objects from Python's cyclic GC scans and
 keeps automatic collection enabled for the experiment.
 
@@ -179,7 +186,7 @@ session contents or traces.
 
 The existing repository variable `XA_LLM_STREAMING_PERFORMANCE_ENABLED`
 selects the daily 21:23 UTC schedule when set to `true`. Manual runs also
-require main. No production secrets are used. Actions retains the reviewed
+require main except for this one diagnostic branch. No production secrets are used. Actions retains the reviewed
 aggregates for 90 days. PRs only run deterministic capacity checks.
 
 ```sh

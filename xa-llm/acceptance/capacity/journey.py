@@ -3,6 +3,7 @@
 import asyncio
 import gc
 import json
+import os
 import random
 import time
 
@@ -16,6 +17,13 @@ CLOCK = time.monotonic
 
 def start_helper(pipe, start, *args):
     """Exclude imports from repeated full collections in these disposable children."""
+    from .budget import PLACEMENT
+    if start is stream_load.start:
+        os.sched_setaffinity(0, PLACEMENT["load0"])
+    elif start is provider.start:
+        os.sched_setaffinity(0, PLACEMENT["origin-remote"])
+    else:
+        raise RuntimeError("Unknown delivery helper")
     gc.collect()
     gc.freeze()
     start(pipe, *args)

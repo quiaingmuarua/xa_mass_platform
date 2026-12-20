@@ -23,6 +23,7 @@ def workload(smoke, interrupt=False):
         leaseMs=60000,
         requestTemplateBytes=journey.precheck(mixed.MODEL),
         resourceLimits=budget.LIMITS,
+        cpuPlacement=budget.PLACEMENT,
         clientProcesses=mixed.PROCESSES,
         perProcess=mixed.IN_FLIGHT,
         seed=journey.provider.CONFIG["seed"],
@@ -177,7 +178,9 @@ def campaign(kit, out, spec, label, cases, identity):
             mixed.verify_launch(w.run.process.pid, spec)
             identity["assignmentBatch"] = spec["assignmentBatch"]
             mixed.verify_return(w, "eligibleAtStart")
+            w.budget.verify_placement(w.pids, "beforeCalibration")
             idle = identity["idle"] = preflight(w, smoke, label, identity)
+            w.budget.verify_placement(w.pids, "beforeLoad")
             if label == "short":
                 measure(w, smoke, idle, cases, "short")
             else:
@@ -190,6 +193,7 @@ def campaign(kit, out, spec, label, cases, identity):
                     measure(w, smoke, idle, cases, direction)
                     measure(w, smoke, idle, cases, "overload")
             mixed.verify_return(w, "eligibleAfterDrain")
+            w.budget.verify_placement(w.pids, "afterDrain")
             w.budget.snapshot()
 
 

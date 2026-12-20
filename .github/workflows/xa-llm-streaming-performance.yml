@@ -16,8 +16,9 @@ concurrency:
 jobs:
   challenge:
     if: >-
-      github.ref == 'refs/heads/main' &&
-      (github.event_name == 'workflow_dispatch' || vars.XA_LLM_STREAMING_PERFORMANCE_ENABLED == 'true')
+      (github.ref == 'refs/heads/main' &&
+       (github.event_name == 'workflow_dispatch' || vars.XA_LLM_STREAMING_PERFORMANCE_ENABLED == 'true')) ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/codex/runner-short-split-vczolzug')
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     env:
