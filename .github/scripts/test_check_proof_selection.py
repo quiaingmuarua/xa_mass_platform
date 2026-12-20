@@ -142,9 +142,9 @@ class ProofSelectionContractTest(unittest.TestCase):
             ("xa-llm/acceptance/coding_budget.py", {"chat_provider"}, {"candidate_preview", "candidate_distributions"}),
             ("xa-llm/acceptance/README.md", set(), set()),
             ("xa-llm/acceptance/capacity/README.md", set(), set()),
-            ("xa-llm/acceptance/requirements-performance.txt", {"llm_capacity_checks"}, set()),
+            ("xa-llm/acceptance/java/src/performance/java/com/xa/mass/llm/perf/Generator.java", {"llm_capacity_checks"}, set()),
             ("xa-llm/acceptance/test_capacity.py", {"llm_capacity_checks"}, set()),
-            ("xa-llm/acceptance/test_challenge.py", {"llm_capacity_checks"}, set()),
+            ("xa-llm/acceptance/java/src/performanceTest/java/com/xa/mass/llm/perf/WorkloadTest.java", {"llm_capacity_checks"}, set()),
             ("xa-llm/web/src/LlmWorkspace.vue", {"frontend"}, set()),
             ("xa-llm/web/src/chat/ChatPage.vue", {"frontend"}, set()),
             ("distribution/server/staging-canary.properties", {"jvm_contracts"}, set()),
@@ -163,10 +163,10 @@ class ProofSelectionContractTest(unittest.TestCase):
         checks = {"llm_capacity_checks"}
         for paths, manual, owner, preview in (
             ([], False, "skipped", "skipped"),
-            (["xa-llm/acceptance/capacity/scale.py"], False, "changes", "skipped"),
+            (["xa-llm/acceptance/java/src/performance/java/com/xa/mass/llm/perf/Scale.java"], False, "changes", "skipped"),
             (["xa-llm/acceptance/run_capacity.py", "xa-llm/acceptance/standard_runtime.py"],
              False, "chat-provider", "selected"),
-            (["xa-llm/acceptance/test_challenge.py"], True, "chat-provider", "selected"),
+            (["xa-llm/acceptance/java/src/performanceTest/java/com/xa/mass/llm/perf/WorkloadTest.java"], True, "chat-provider", "selected"),
         ):
             with self.subTest(paths=paths, manual=manual), patch("explain_proof_selection.changed_paths",
                     return_value=paths), patch("builtins.print") as output:

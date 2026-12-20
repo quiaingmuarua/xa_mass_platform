@@ -23,33 +23,9 @@ from run_provider_proof import deployed_application
 
 
 def release(directory, work, evidence, *, platform=host):
-    pins = {**platform.ZIP_SHA, "llm-worker-host": host.ZIP_SHA["llm-worker-host"]}
-    for component, expected in pins.items():
-        product = host if component == "llm-worker-host" else platform
-        name = f"xa-mass-{component}-{product.VERSION}"
-        archive = directory / (name + ".zip")
-        check(archives.digest(archive) == expected and
-              (directory / (name + ".zip.sha256")).read_text().strip() == expected + "  " + archive.name,
-              "Unverified release file")
-        root = archives.unpack(archive, name, work / component)
-        meta = archives.read(root / "manifest.json")
-        check((meta["version"], meta["gitCommit"]) == (product.VERSION, product.COMMIT), "Unverified manifest")
-        if component == "server-runtime":
-            jar = root / meta["serverJar"]
-            check(meta["schemaVersion"] == 6 and archives.digest(jar) == platform.RUNTIME_JAR, "Server JAR differs")
-            runtime = root, jar, dict(version=platform.VERSION, gitCommit=platform.COMMIT,
-                                      archiveSha256=expected, serverJarSha256=platform.RUNTIME_JAR)
-        elif component == "worker-sdk":
-            gateway = root / "examples/independent-runtime"
-            check(meta["schemaVersion"] == 2 and (gateway / "staging_ingress/gateway.py").is_file(), "SDK fixture")
-        else:
-            check(meta["schemaVersion"] == 2 and
-                  archives.digest(root / "llm-worker.jar") == meta["sha256"]["llm-worker.jar"] == host.HOST_JAR,
-                  "Host JAR differs")
-            kit = archive
-    evidence.update(release=platform.VERSION, commit=platform.COMMIT, archives=pins, hostJarSha256=host.HOST_JAR,
-                    serverJarSha256=platform.RUNTIME_JAR, sdk=anthropic.__version__)
-    return runtime, gateway, kit
+    inputs = archives.release_inputs(directory, work, evidence, host=host, platform=platform)
+    evidence["sdk"] = anthropic.__version__
+    return inputs
 
 
 def controlled(send, body):

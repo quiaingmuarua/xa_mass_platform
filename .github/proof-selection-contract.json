@@ -12,12 +12,12 @@
       "reason": "Check the standalone source build and receipt contract."
     },
     {
-      "path": "xa-llm/acceptance/capacity/delivery.py",
+      "path": "xa-llm/acceptance/java/src/performance/java/com/xa/mass/llm/perf/Delivery.java",
       "lanes": ["llm_capacity_checks"],
       "reason": "Mixed delivery and Short Stream share deterministic checks. Only Nightly starts the load."
     },
     {
-      "path": "xa-llm/acceptance/capacity/challenge_metrics.py",
+      "path": "xa-llm/acceptance/java/src/performance/java/com/xa/mass/llm/perf/ManualMetrics.java",
       "lanes": ["llm_capacity_checks"],
       "reason": "Exercise fixed-window accounting without performance gates."
     },
@@ -27,12 +27,17 @@
       "reason": "Check workload schedules, generation, metrics and joins. Fixed-rate runs have a separate workflow."
     },
     {
+      "path": "xa-llm/acceptance/java/src/performanceTest/java/com/xa/mass/llm/perf/GateTest.java",
+      "lanes": ["llm_capacity_checks"],
+      "reason": "Check performance boundaries without building a candidate."
+    },
+    {
       "path": "xa-llm/acceptance/run_capacity.py",
       "lanes": ["llm_capacity_checks"],
       "reason": "Exercise the capacity runner's offline contract without starting a performance campaign."
     },
     {
-      "path": "xa-llm/acceptance/capacity/scale_report.py",
+      "path": "xa-llm/acceptance/java/src/performance/java/com/xa/mass/llm/perf/ManualReport.java",
       "lanes": ["llm_capacity_checks"],
       "reason": "Local scale report logic needs deterministic checks only."
     },

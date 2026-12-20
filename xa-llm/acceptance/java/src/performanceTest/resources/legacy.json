@@ -1,0 +1,434 @@
+{
+  "commit": "00698a99e1478ce7c513225e9c7e608b3395cf30",
+  "mainPlan": "07714224b4aef1e71bcf35b4ebf2a9b8635f2db77f17265f9b6ca454c7a07320",
+  "short": "3785fdcfc8cb61d8843b2f557a17cbaa307bef279255e4b61f12d66c84241df6",
+  "calls": [
+    {
+      "cid": "sample-11-2.0.0.1",
+      "first": 406.0,
+      "count": 32,
+      "toolWait": 1.2300313290105058,
+      "length": 4232,
+      "sha256": "c33833c70ced9bac74c9ad60f2513f6ec7b5d1954c537307774cdef79bfbac20"
+    },
+    {
+      "cid": "sample-11-2.1.0.1",
+      "first": 438.0,
+      "count": 32,
+      "toolWait": 1.150768667229081,
+      "length": 33043,
+      "sha256": "54ab7ee8cb40b5097d2f8c340883ae06c2a36c3ed1a97cf2a3ceaf32544dd656"
+    },
+    {
+      "cid": "sample-11-2.1.1.1",
+      "first": 465.0,
+      "count": 51,
+      "toolWait": 0.4067146107271692,
+      "length": 35339,
+      "sha256": "081370b19f6bd13301ef2007b636beee467942fbf1d1069b4970d9c84cf0b971"
+    },
+    {
+      "cid": "sample-11-2.1.2.1",
+      "first": 571.0,
+      "count": 129,
+      "toolWait": 1.691991126709804,
+      "length": 38715,
+      "sha256": "f037fb699fe815921cb15f835ce2a64b20f8d1d2f4bd6f4df218a6151caf322f"
+    },
+    {
+      "cid": "sample-11-2.2.0.1",
+      "first": 775.0,
+      "count": 25,
+      "toolWait": 1.7569682113203258,
+      "length": 131347,
+      "sha256": "668734201969e2ce4103f8a9ea40ed776d03eb8db1db9b5e23121b49f5940cfb"
+    },
+    {
+      "cid": "sample-11-2.2.1.1",
+      "first": 690.0,
+      "count": 47,
+      "toolWait": 0.749798957037598,
+      "length": 133195,
+      "sha256": "efc63f1288fbb7044dd297e32e6cfd3f576d88157e9e4ab41704999402da2741"
+    },
+    {
+      "cid": "sample-11-2.2.2.1",
+      "first": 223.0,
+      "count": 76,
+      "toolWait": 0.35376286755166164,
+      "length": 136453,
+      "sha256": "e826dd4f11b11581e8d0a58b782718145db52b1e3e7d12337bbd5778982615be"
+    },
+    {
+      "cid": "sample-11-2.2.3.1",
+      "first": 613.0,
+      "count": 88,
+      "toolWait": 1.601770433385933,
+      "length": 141566,
+      "sha256": "56e40be1d3ed0691fe38429da5425fae94c06e4aa6e2c0ab726568a8931fbb72"
+    },
+    {
+      "cid": "sample-11-2.2.4.1",
+      "first": 254.0,
+      "count": 155,
+      "toolWait": 1.3343871009273884,
+      "length": 147310,
+      "sha256": "3386e5ef5235bab13ebbe85b1782cd6695565452fed0efc114a501e345c30501"
+    }
+  ],
+  "scale": {
+    "A0": [
+      64,
+      200,
+      64,
+      2,
+      32,
+      100
+    ],
+    "A1": [
+      64,
+      640,
+      64,
+      2,
+      32,
+      100
+    ],
+    "A2": [
+      128,
+      640,
+      64,
+      2,
+      32,
+      100
+    ],
+    "A3": [
+      256,
+      640,
+      64,
+      2,
+      32,
+      100
+    ],
+    "A4": [
+      512,
+      640,
+      64,
+      2,
+      32,
+      100
+    ],
+    "B1": [
+      512,
+      640,
+      64,
+      2,
+      64,
+      100
+    ],
+    "B2": [
+      512,
+      640,
+      128,
+      2,
+      64,
+      100
+    ],
+    "B3": [
+      512,
+      640,
+      128,
+      2,
+      128,
+      100
+    ],
+    "B4": [
+      512,
+      640,
+      256,
+      2,
+      128,
+      100
+    ],
+    "B5": [
+      512,
+      640,
+      256,
+      2,
+      256,
+      100
+    ],
+    "B6": [
+      512,
+      640,
+      256,
+      8,
+      256,
+      100
+    ],
+    "B7": [
+      512,
+      640,
+      512,
+      8,
+      256,
+      100
+    ],
+    "B8": [
+      512,
+      640,
+      512,
+      8,
+      512,
+      100
+    ],
+    "B9": [
+      512,
+      640,
+      1024,
+      8,
+      512,
+      100
+    ],
+    "B10": [
+      512,
+      640,
+      1024,
+      8,
+      1000,
+      100
+    ],
+    "C1": [
+      512,
+      640,
+      256,
+      2,
+      256,
+      1000
+    ],
+    "C3": [
+      512,
+      640,
+      1024,
+      8,
+      1000,
+      1000
+    ]
+  },
+  "matrix": [
+    "direct-short",
+    "direct-high",
+    "direct-large",
+    "default-ingress",
+    "capacity-ingress",
+    "short-8",
+    "standard-8",
+    "arrival-8-50",
+    "arrival-8-85",
+    "arrival-8-120",
+    "short-16",
+    "standard-16",
+    "short-32",
+    "standard-32",
+    "arrival-32-50",
+    "arrival-32-85",
+    "arrival-32-120",
+    "short-64",
+    "standard-64",
+    "arrival-64-50",
+    "arrival-64-85",
+    "arrival-64-120",
+    "context-4",
+    "context-32",
+    "context-128",
+    "context-240",
+    "streaming-low-frequency",
+    "streaming-medium-frequency",
+    "streaming-high-frequency",
+    "hold-2-1",
+    "hold-2-20",
+    "hold-10-1",
+    "hold-10-20",
+    "hold-30-1",
+    "hold-30-20",
+    "shared-0",
+    "shared-8",
+    "shared-14",
+    "reference",
+    "slow",
+    "stall",
+    "cancel",
+    "overload",
+    "recovered",
+    "soak"
+  ],
+  "mix": [
+    "short",
+    "agent",
+    "large",
+    "short",
+    "standard",
+    "short",
+    "long",
+    "short",
+    "large",
+    "agent",
+    "short",
+    "standard",
+    "standard",
+    "short",
+    "standard",
+    "short",
+    "standard",
+    "short",
+    "agent",
+    "short"
+  ],
+  "baselineMatrix": "de7d764754ae1185664e3d0161c28df67a25402ff6770180ecd662d1cc967d0b",
+  "smokeMatrix": "3a4f5f7757c70eab21269cc7a5f6dda6bfb9b13ef3b83468d9550ae2aa2f1a62",
+  "profiles": {
+    "short": [
+      4,
+      50,
+      250,
+      20,
+      256,
+      4
+    ],
+    "standard": [
+      32,
+      300,
+      2000,
+      20,
+      256,
+      34
+    ],
+    "long": [
+      32,
+      500,
+      10000,
+      20,
+      256,
+      190
+    ],
+    "large": [
+      240,
+      300,
+      2000,
+      20,
+      256,
+      34
+    ],
+    "agent": [
+      128,
+      500,
+      5000,
+      20,
+      256,
+      90
+    ],
+    "pressure": [
+      4,
+      100,
+      15000,
+      80,
+      8192,
+      1192
+    ],
+    "short-stream-v1": [
+      1,
+      1,
+      8,
+      250,
+      64,
+      2
+    ],
+    "context4": [
+      4,
+      300,
+      2000,
+      20,
+      256,
+      34
+    ],
+    "context128": [
+      128,
+      300,
+      2000,
+      20,
+      256,
+      34
+    ],
+    "low": [
+      32,
+      300,
+      2000,
+      5,
+      1024,
+      8
+    ],
+    "high": [
+      32,
+      300,
+      2000,
+      80,
+      64,
+      128
+    ],
+    "medium": [
+      32,
+      300,
+      2000,
+      20,
+      256,
+      32
+    ],
+    "hold2-1": [
+      32,
+      500,
+      2000,
+      1,
+      256,
+      2
+    ],
+    "hold2-20": [
+      32,
+      500,
+      2000,
+      20,
+      256,
+      30
+    ],
+    "hold10-1": [
+      32,
+      500,
+      10000,
+      1,
+      256,
+      10
+    ],
+    "hold10-20": [
+      32,
+      500,
+      10000,
+      20,
+      256,
+      190
+    ],
+    "hold30-1": [
+      32,
+      500,
+      30000,
+      1,
+      256,
+      30
+    ],
+    "hold30-20": [
+      32,
+      500,
+      30000,
+      20,
+      256,
+      590
+    ]
+  }
+}

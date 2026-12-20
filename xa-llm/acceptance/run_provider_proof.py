@@ -28,7 +28,7 @@ import anthropic
 from sdk_evidence import client as sdk_client, measure
 from redis_witness import RedisWitness, free_port, isolated_redis
 from archives import runtime_inputs, verified_runtime
-from standard_runtime import FIXTURE_MODEL, standard_runtime, other_business_worker
+from standard_runtime import FIXTURE_MODEL, standard_runtime, other_business_worker, create_user, issue_key
 from gateway_process import native_origin, run_gateway
 
 MODEL = "qwen3-0.6b"
@@ -129,18 +129,6 @@ def rejected(status, operation):
                 "Unexpected consumer admission status")
         return failure.status_code
     raise ProofFailure("Unauthorized operation succeeded")
-
-
-def issue_key(module, run, witness, user, *, rotated=False):
-    key = module.http(run.url, f"/api/v1/users/{user}/access-key", method="POST")["accessKey"]
-    witness.add_credentials({user + ("Rotated" if rotated else ""): key})
-    return key
-
-
-def create_user(module, run, witness, user, *, supply=False, projects=()):
-    module.http(run.url, "/api/v1/users", {"userId": user, "displayName": "llm-" + user, "role": "operator",
-                "projectIds": list(projects), "workerProvider": supply})
-    return issue_key(module, run, witness, user)
 
 
 def catalog(run):

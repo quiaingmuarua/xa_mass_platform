@@ -20,6 +20,18 @@ from redis_witness import isolated_redis, RedisWitness
 FIXTURE_MODEL = "google/models/gemini-flash-lite-latest"
 
 
+def issue_key(module, run, witness, user, *, rotated=False):
+    key = module.http(run.url, f"/api/v1/users/{user}/access-key", method="POST")["accessKey"]
+    witness.add_credentials({user + ("Rotated" if rotated else ""): key})
+    return key
+
+
+def create_user(module, run, witness, user, *, supply=False, projects=()):
+    module.http(run.url, "/api/v1/users", {"userId": user, "displayName": "llm-" + user, "role": "operator",
+                "projectIds": list(projects), "workerProvider": supply})
+    return issue_key(module, run, witness, user)
+
+
 def merge_groups(*paths):
     def unique(pairs):
         result = {}
