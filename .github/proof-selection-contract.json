@@ -12,6 +12,11 @@
       "reason": "Check the standalone source build and receipt contract."
     },
     {
+      "path": "xa-llm/acceptance/capacity/delivery.py",
+      "lanes": ["llm_capacity_checks"],
+      "reason": "Mixed delivery and Short Stream share deterministic checks. Only Nightly starts the load."
+    },
+    {
       "path": "xa-llm/acceptance/capacity/challenge_metrics.py",
       "lanes": ["llm_capacity_checks"],
       "reason": "Exercise fixed-window accounting without performance gates."

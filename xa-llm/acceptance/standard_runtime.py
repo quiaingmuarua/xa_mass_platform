@@ -309,11 +309,13 @@ def standard_runtime(args, work, markers, proof, runtime, *, built_in=None, cata
         anchor = "log_format staging "
         require(config.count(anchor) == 1, "Unrecognized experiment logging configuration")
         experiment.access = work / "probe.log"
-        extra = ("log_format probe '$http_x_xa_probe $status $upstream_status $limit_req_status';\n"
+        correlation = " $upstream_http_x_xa_message_id $upstream_http_x_xa_worker_id" if getattr(experiment, "budget", None) else ""
+        extra = (f"log_format probe '$http_x_xa_probe $status $upstream_status $limit_req_status{correlation}';\n"
                  f"    access_log {experiment.access} probe;\n    ")
         gate.configuration.write_text(config.replace(anchor, extra + anchor))
     scope = "test_llm_" + secrets.token_hex(10)
-    with isolated_redis(work, getattr(args, "redis_image", "redis:7.4.10")) as (redis, url), gate:
+    budget = getattr(experiment, "budget", None)
+    with isolated_redis(work, getattr(args, "redis_image", "redis:7.4.10"), budget=budget) as (redis, url), gate:
         with RedisWitness(redis, dict(markers, administrator=admin_key, trusted=basic[1]), proof["redis"]) as witness:
             if experiment:
                 experiment.witness = witness
@@ -328,6 +330,9 @@ def standard_runtime(args, work, markers, proof, runtime, *, built_in=None, cata
                        "--spring.profiles.active=consumer", *settings, "--server.address=127.0.0.1",
                        f"--server.port={gate.config.runtime_port}",
                        "--spring.web.resources.static-locations=" + (root / "frontend/dist").as_uri() + "/"]
+            if budget:
+                command = budget.runtime_command(command)
+                budget.verify("nginx", gate.process.pid)
             server_env = dict(env, XA_MASS_REDIS_URL=url, XA_MASS_REDIS_SCOPE=scope,
                               XA_MASS_ADAPTER_PORT=str(gate.config.adapter_port), XA_LLM_WORKER_WSS=gate.websocket_url)
             if local_only:
@@ -362,6 +367,8 @@ def standard_runtime(args, work, markers, proof, runtime, *, built_in=None, cata
                     run.aliases, run.model_providers = aliases, makers
                     run.release422, run.lease = release422, lease
                     run.wait_for(run.ready, 90, "consumer readiness")
+                    if budget:
+                        budget.verify("runtime", process.pid)
                     proof["stage"] = "initial-supply"
                     index = (root / "frontend/dist/index.html").read_bytes()
                     site = root / "frontend/dist/llm/index.html"

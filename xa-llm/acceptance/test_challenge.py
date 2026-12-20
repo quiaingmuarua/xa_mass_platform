@@ -1,7 +1,7 @@
 """Deterministic checks only. Never start a load campaign or use external endpoints here."""
 
 import asyncio
-from collections import Counter
+from collections import Counter, defaultdict
 import hashlib
 import io
 import json
@@ -282,3 +282,513 @@ class Publication(unittest.TestCase):
         self.assertIn("refs/heads/main", job["jobs"]["challenge"]["if"])
         self.assertFalse(job["concurrency"]["cancel-in-progress"])
         self.assertEqual(job["permissions"], {"contents": "read", "actions": "read"})
+        workflow = job["jobs"]["challenge"]
+        self.assertEqual(workflow["timeout-minutes"], 120)
+        self.assertEqual(workflow["runs-on"], "ubuntu-24.04")
+        self.assertNotIn("matrix", workflow.get("strategy", {}))
+        measure, stage, upload, gate = workflow["steps"][-4:]
+        self.assertEqual(measure["timeout-minutes"], 90)
+        self.assertIn("--suite delivery", measure["run"])
+        self.assertIn("capacity.stage_report", stage["run"])
+        self.assertIn("upload-artifact", upload["uses"])
+        self.assertEqual(upload["with"]["if-no-files-found"], "error")
+        self.assertIn("--gate build/streaming-public", gate["run"])
+        for step in (stage, upload, gate):
+            self.assertEqual(step["if"], "always()")
+            self.assertFalse(step.get("continue-on-error", False))
+
+
+class MixedDelivery(unittest.TestCase):
+    def test_pinned_budget_and_launch_arguments(self):
+        from capacity import mixed, delivery
+
+        spec = delivery.workload(False)
+        self.assertEqual(spec["resourceLimits"]["runtime"], (2, 4096))
+        self.assertEqual(spec["assignmentBatch"], 200)
+        self.assertEqual(spec["candidates"], 256)
+        self.assertEqual(spec["sessions"], 512)
+        self.assertEqual(spec["tasks"]["short"]["rate"], 1010)
+        command = [
+            "-XX:ActiveProcessorCount=2",
+            "-Xmx2g",
+            "--xa.mass.kernel-pacer.assignment-batch-limit=200",
+            "--xa.mass.scenarios.llm.max-active-sessions=512",
+            "--xa.mass.scenarios.llm.candidate-count=256",
+            "--spring.threads.virtual.enabled=true",
+        ]
+        with patch.object(Path, "read_bytes") as read:
+            read.return_value = "\0".join(command).encode()
+            mixed.verify_launch(1, spec)
+            for args in (
+                command[:2] + command[3:],
+                command + [command[2]],
+                [x.replace("limit=200", "limit=100") for x in command],
+            ):
+                read.return_value = "\0".join(args).encode()
+                with self.assertRaisesRegex(ValueError, "assignment-batch"):
+                    mixed.verify_launch(1, spec)
+
+    def test_child_imports_leave_the_sdk_in_the_controller(self):
+        import subprocess
+        import sys
+
+        subprocess.run(
+            [
+                sys.executable,
+                "-B",
+                "-c",
+                "import sys,run_capacity,capacity.journey; assert 'anthropic' not in sys.modules",
+            ],
+            check=True,
+            cwd=Path(__file__).parent,
+        )
+
+    def test_planned_tasks_are_open_loop_and_causal(self):
+        from capacity import journey as j, delivery_metrics as dm
+
+        job = dict(
+            start=0,
+            end=600,
+            kind="multi",
+            speed=1,
+            seconds=600,
+            guard=0,
+            rate=30,
+            recovery=0,
+            processes=4,
+            nonce="test-1",
+        )
+        plan = [t for i in range(4) for t in j.schedule(dict(job, index=i))]
+        self.assertEqual(len({t[0] for t in plan}), 18000)
+        self.assertEqual(Counter(t[2] for t in plan), {0: 3600, 1: 10800, 2: 3600})
+        self.assertEqual(sum(len(j.TASKS[t[2]]["rounds"]) for t in plan), 54000)
+        self.assertEqual(sum(sum(j.TASKS[t[2]]["rounds"]) for t in plan), 216000)
+        self.assertEqual(Counter(int(t[1]) for t in plan), {i: 30 for i in range(600)})
+        self.assertEqual(j.profile("marker-123-5-1.1.0.1"), j.profile("different-7-5-1.1.0.1"))
+        job.update(end=1, seconds=1, rate=5)
+        rows = []
+        for task, due, kind, _, _ in j.schedule(dict(job, index=0)):
+            for n, cid in enumerate(j.rounds(task, kind, 1)):
+                rows.append(
+                    dict(
+                        cid=cid,
+                        task=task,
+                        due=due,
+                        kind=kind,
+                        session=task,
+                        outcome="blocked" if n else "http_429",
+                    )
+                )
+        self.assertEqual(len(dm.verify_plan(job, rows)), 5)
+        with self.assertRaises(ValueError):
+            dm.verify_plan(job, rows[:-1])
+        with self.assertRaises(ValueError):
+            dm.verify_plan(job, rows + rows[:1])
+        next(r for r in rows if r["outcome"] == "blocked")["outcome"] = "complete"
+        with self.assertRaisesRegex(ValueError, "Continuation"):
+            dm.verify_plan(job, rows)
+
+    def test_approved_tools_and_history_are_bound_to_the_task(self):
+        from capacity import journey as j
+
+        first, second, final = j.rounds("a-1-2", 1, 1)
+        history = [j.initial("a-1-2", 1)]
+        for cid in [first, second]:
+            block = j.answer(cid, j.profile(cid))
+            history.extend(j.tool_history(block))
+        body = dict(metadata={"user_id": final}, messages=history)
+        self.assertEqual(j.check_input(body)[0], final)
+        history[-1]["content"][0]["tool_use_id"] = "other"
+        with self.assertRaisesRegex(ValueError, "history"):
+            j.check_input(body)
+
+    def test_no_credit_for_partial_task_or_slow_origin(self):
+        from capacity.delivery_metrics import occupancy
+
+        group = [
+            dict(cid=str(i), kind=1, serviceSeconds=s, stop=10 + i, due=0, outcome="complete")
+            for i, s in enumerate((2, 3, 7))
+        ]
+        calls = {"0": dict(at=0, end=2), "1": dict(at=2, end=5), "2": dict(at=5, end=14)}
+        score = occupancy([group], calls, 1, 13, 60)
+        self.assertEqual(score["busySeconds"], 12)
+        self.assertEqual(score["usefulSeconds"], 11)
+        self.assertEqual(occupancy([group], calls, 1, 10, 60)["completedEquivalent"], 0)
+        self.assertEqual(occupancy([group], calls, 1, 13, 11)["effective"], 0)
+        group[-1]["outcome"] = "stream_eof"
+        score = occupancy([group], calls, 1, 13, 60)
+        self.assertEqual((score["effective"], score["busySeconds"]), (0, 12))
+
+    def test_no_rounding_or_median_at_the_gate(self):
+        from capacity.delivery_metrics import branch, quality
+
+        row = dict(
+            case="main",
+            issues=[],
+            planned=18000,
+            successful=17982,
+            usefulSeconds=204000,
+            additionalFirstP99=0.5,
+        )
+        self.assertEqual(branch(row), "up")
+        for bad in [dict(successful=17981), dict(usefulSeconds=203999), dict(additionalFirstP99=0.500001)]:
+            self.assertEqual(branch(dict(row, **bad)), "down")
+        self.assertIsNone(branch(dict(row, issues=["generatorLag"])))
+        self.assertFalse(
+            quality(dict(row, case="down", planned=15000, successful=14985, usefulSeconds=179900))
+        )
+        q = dict(case="short-2", seconds=30, completeInside=30000, inside90=90000)
+        self.assertFalse(quality(q))
+        for n in (29999, 29700):
+            self.assertIn("shortQps", quality(dict(q, completeInside=n)))
+        self.assertIn("shortCarry", quality(dict(q, inside90=89999)))
+
+    def test_reuse_and_borrow_use_provider_not_worker(self):
+        from capacity.delivery_metrics import affinity
+
+        workers = {"a": ("west", 1, []), "b": ("west", 2, []), "c": ("east", 1, [])}
+        steps = [("a", "initial"), ("b", "reused"), ("c", "borrowed"), ("a", "reused")]
+        group = [
+            dict(worker=w, selection=s, session="one", due=1, planned=i, outcome="complete")
+            for i, (w, s) in enumerate(steps)
+        ]
+        score = affinity([group], workers, 0, 5)
+        self.assertEqual(score["returned"], 1)
+        self.assertEqual(score["reuseRatio"], 2 / 3)
+        group[-1]["worker"] = "c"
+        with self.assertRaisesRegex(ValueError, "selection"):
+            affinity([group], workers, 0, 5)
+
+    def test_conflicting_receipts_are_not_lost_in_a_set(self):
+        from capacity.report import reconcile
+
+        rows = [dict(mid="m", cid="c", model="x", outcome="incomplete")]
+        log = "".join(
+            f"Messages verified messageId=m model=x workerId={wid} upstreamStatus=200\n" for wid in "ab"
+        )
+        r = reconcile(rows, {}, log, {w: ("p", 1, ["x"]) for w in "ab"}, {})
+        self.assertEqual(r["errors"]["duplicateReceipt"], 1)
+
+    def test_tool_stream_and_truncation(self):
+        from capacity import journey as j
+
+        cid = "user-10-2.1.0.10"
+        spec = j.profile(cid)
+        block = j.answer(cid, spec)
+        frames = [
+            provider.frame(
+                "message_start", message=dict(id="msg_" + cid, model="a", role="assistant", type="message")
+            ),
+            provider.frame("content_block_start", index=0, content_block=dict(block, input={})),
+            *(
+                provider.frame(
+                    "content_block_delta", index=0, delta=dict(type="input_json_delta", partial_json=s)
+                )
+                for s in provider.fragments(cid, spec)
+            ),
+            provider.frame("content_block_stop", index=0),
+            provider.frame("message_delta", delta=dict(stop_reason="tool_use")),
+            provider.frame("message_stop"),
+        ]
+
+        async def read(data):
+            reader = asyncio.StreamReader()
+            reader.feed_data(b"".join(data))
+            reader.feed_eof()
+            row = dict(cid=cid, events=0, gap=0, model="a", outcome="incomplete")
+            return await j.read_turn(reader, row), row["outcome"]
+
+        self.assertEqual(asyncio.run(read(frames)), (block, "complete"))
+        self.assertEqual(asyncio.run(read(frames[:-1])), (None, "incomplete"))
+        for bad in (
+            frames[:1] + frames[2:],
+            [f.replace(cid.encode(), b"wrong") for f in frames],
+            frames[:1] + [frames[1].replace(b"tool_", b"wrong")] + frames[2:],
+            frames + frames[-1:],
+        ):
+            with self.assertRaises(ValueError):
+                asyncio.run(read(bad))
+        with self.assertRaisesRegex(ValueError, "history"):
+            j.check_input(dict(metadata=dict(user_id=cid), messages=[j.initial("another-session", 1)]))
+        sizes = j.precheck("model-a")
+        self.assertEqual(list(map(len, sizes.values())), [2, 3, 5])
+        for lengths in sizes.values():
+            self.assertEqual(sorted(lengths), lengths)
+            self.assertLess(max(lengths), 262144)
+
+    def test_same_worker_overlap_and_missing_terminal(self):
+        from types import SimpleNamespace
+        from capacity import delivery_metrics as dm
+
+        w = SimpleNamespace(probes="", workers={"a": ("remote", 1, ["x"])}, topology={"remote": (2, ["x"])})
+        rows = [
+            dict(model="x", kind=None, worker="a", input=1024, mid=str(i), cid=str(i), outcome="incomplete")
+            for i in range(2)
+        ]
+        origins = {
+            r["cid"]: dict(
+                model="x", provider="remote", at=1, end=2, concurrent=2, input=1024, outcome="complete"
+            )
+            for r in rows
+        }
+        log = "".join(
+            f"Messages verified messageId={i} model=x workerId=a upstreamStatus=200\n" for i in range(2)
+        )
+        with patch.object(dm, "verify_plan", return_value=[[r] for r in rows]):
+            _, proof = dm.reconcile(w, {}, (rows, origins, log, 0, 2))
+        self.assertEqual(proof["complete"], 0)
+        self.assertEqual(proof["receipts"], 2)
+        self.assertEqual(proof["errors"], {"overlappingWorker": 1})
+
+    def test_no_zero_cost_and_no_samples(self):
+        from capacity import delivery_metrics as dm
+
+        samples = [
+            dict(
+                t=i,
+                runtime=dict(cpuSeconds=i, rssBytes=300),
+                redis=dict(cpuSeconds=i / 4, commands=100 * i, rssBytes=10),
+                load0=dict(cpuSeconds=3 * i, rssBytes=500),
+                machine=dict(cpuJiffies={"idle": i}, swap=0, network={}),
+            )
+            for i in range(5)
+        ]
+        idle = dm.cpu(samples, 0, 5, None, 0, 0)
+        cost = dm.cpu(samples, 0, 5, idle, 0, 0)
+        self.assertEqual(cost["platformCores"], 1.25)
+        self.assertIsNone(cost["perTask"])
+        self.assertIsNone(cost["perEffectiveSecond"])
+        cost = dm.cpu(samples, 0, 5, idle, 10, 5)
+        self.assertEqual(cost["perTask"]["cpuMs"], 1250)
+        self.assertEqual(cost["perEffectiveSecond"]["extraCpuMs"], 0)
+        self.assertEqual(cost["perEffectiveSecond"]["redisCommands"], 50)
+        with self.assertRaisesRegex(ValueError, "coverage"):
+            dm.cpu(samples[:2], 0, 5, idle, 10, 5)
+
+
+class DeliveryGate(unittest.TestCase):
+    @staticmethod
+    def evidence(main_pass, short_pass=True):
+        from capacity.delivery_metrics import quality
+
+        rows = []
+        for case, rate, seconds in [
+            ("main", 30, 600),
+            ("up", 32, 600) if main_pass else ("down", 25, 600),
+            ("overload", 40, 60),
+            ("recovery", 10, 120),
+            *[(f"short-{i}", 1010, 30) for i in range(1, 4)],
+        ]:
+            n = rate * seconds
+            short = case.startswith("short")
+            stops = 29999 if not short_pass and case == "short-2" else n
+            useful = 203999 if case == "main" and not main_pass else n * (0.008 if short else 12)
+            calls = n * (1 if short else 3)
+            row = dict(
+                case=case,
+                rep=1,
+                seconds=seconds,
+                planned=n,
+                plannedCalls=calls,
+                sent=calls,
+                blocked=0,
+                unsent=0,
+                successful=stops,
+                completedAfter=0,
+                carryIn=0,
+                completeInside=stops,
+                warmCarry90=0,
+                missingFirst=0,
+                noBindingObserved=0,
+                failedSeconds=0,
+                completedEquivalent=useful / seconds,
+                inside90=90900 if short_pass else 90599,
+                taskOutcomes={"complete": stops, "runtime_429": n - stops},
+                outcomes={"complete": calls - n + stops, "runtime_429": n - stops},
+                integrity={"errors": {}},
+                issues=[],
+                paths=dict(local=stops // 2, remote=calls - n + stops - stops // 2),
+                effective=useful / seconds,
+                busy=useful / seconds,
+                busySeconds=useful,
+                usefulSeconds=useful,
+                additionalFirstP99=0.2,
+                timing=defaultdict(dict, additionalFirstMs={"p99": 200}),
+                resources=dict(
+                    roles={"runtime": {"cpuCores": 1}},
+                    platformCores=1,
+                    simultaneousPeakMiB=42,
+                    perTask=None,
+                    perEffectiveSecond=None,
+                ),
+                affinity=dict(reuseRatio=None),
+                inFlightStart=0,
+                inFlightEnd=0,
+                workerCount=400,
+            )
+            if case in ("main", "down", "up") or short:
+                guard = rate * (15 if short else 60 * 3)
+                row["integrity"].update(
+                    guards=dict(before=dict(complete=guard), after=dict(complete=guard)),
+                    offered=(3 if short else 1) * calls + 2 * guard,
+                )
+            row["failures"] = quality(row)
+            rows.append(row)
+        return rows
+
+    def test_guard_losses_and_late_followups_remain_visible(self):
+        from capacity.delivery_metrics import guard_outcomes
+        from capacity.delivery_report import verdict
+
+        guards = guard_outcomes(
+            [
+                dict(due=9, planned=11, outcome="http_429", gateway={"upstream": "429"}),
+                dict(due=10, planned=10, outcome="complete"),
+                dict(due=20, planned=20, outcome="late"),
+            ],
+            10,
+            20,
+        )
+        self.assertEqual(guards, dict(before={"runtime_429": 1}, after={"late": 1}))
+        rows = self.evidence(True)
+        rows[0]["integrity"]["guards"]["after"].clear()
+        with self.assertRaisesRegex(ValueError, "tail cohort"):
+            verdict(rows, False)
+
+    def test_main_and_short_are_independent(self):
+        from capacity.delivery_report import verdict
+        from capacity.delivery import workload
+
+        with self.assertRaisesRegex(ValueError, "fault injection"):
+            workload(False, True)
+        from capacity.delivery_metrics import quality
+
+        for main in [False, True]:
+            for short in [False, True]:
+                rows = self.evidence(main, short)
+                rows[1]["additionalFirstP99"] = 0.501
+                rows[1]["failures"] = quality(rows[1])
+                result = verdict(rows, False)
+                self.assertEqual(result["branch"], "up" if main else "down")
+                self.assertEqual(result["status"], "passed" if main and short else "miss")
+                self.assertEqual(result["experiments"]["short"], "passed" if short else "miss")
+                self.assertEqual(result["experiments"]["tasks"], "passed" if main else "miss")
+                with self.assertRaisesRegex(ValueError, "adaptive"):
+                    verdict(rows[:1] + rows[2:], False)
+                rows[0]["issues"] = ["generatorLag"]
+                invalid = verdict(rows[:1] + rows[-3:], False)
+                self.assertIsNone(invalid["branch"])
+                self.assertEqual(invalid["status"], "invalid")
+        rows = self.evidence(True)
+        recovery = rows[3]
+        recovery["paths"] = {"local": 3600}
+        recovery["failures"] = quality(recovery)
+        self.assertEqual(verdict(rows, False)["missed"], ["recovery/recoveryPaths"])
+        with self.assertRaisesRegex(ValueError, "carry"):
+            rows[-1]["inside90"] -= 1
+            verdict(rows, False)
+
+    def test_valid_miss_is_published_and_compared_then_fails(self):
+        from capacity import delivery, delivery_report as dr
+        from capacity.publication import read
+
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch.dict(os.environ, GITHUB_EVENT_NAME="schedule", GITHUB_RUN_ID="12", GITHUB_RUN_ATTEMPT="1"),
+        ):
+            root = Path(tmp)
+            source = root / "raw"
+            source.mkdir()
+            spec = delivery.workload(False)
+            publication.save(source / "workload.json", spec)
+            calibration = dict(workload="test", parallelThreads=4, calibrationJarSha256="sha")
+            publication.save(
+                source / "environment.json",
+                dict(
+                    cpu="cpu",
+                    affinity=[0, 1, 2, 3],
+                    limits={},
+                    nofile=50000,
+                    calibration=calibration,
+                    releases={},
+                    commit="abc",
+                ),
+            )
+            worlds = [
+                dict(
+                    name=name,
+                    assignmentBatch=spec["assignmentBatch"],
+                    verifiedReceipts=254000,
+                    cleanup=True,
+                    redis=dict(complete=True, positiveControl=True, hitCounts={}),
+                    monitorDisabled=True,
+                    workerDigests=list(range(400)),
+                    startupSeconds=3,
+                    eligibleAtStart=400,
+                    eligibleAfterDrain=400,
+                    idle={},
+                    budget=dict(
+                        limits=spec["resourceLimits"], runtimeCPUs=[0, 1], helperCPUs=[2, 3], redisMiB=1024
+                    ),
+                    precheck=dict(paths={"local": 10, "remote": 5}),
+                    direct=dict(rate=rate, offered=n, complete=n, lagMs=dict(p99=1), senderMs=dict(p99=1)),
+                    drained=dict(reservedSlots=0, queuedBytes=0, active=0),
+                )
+                for name, rate, n in [("tasks", 40, 5400), ("short", 1250, 25000)]
+            ]
+            cases = self.evidence(False)
+            for case in cases:
+                # Materialize empty bins too, including any seconds with no deliveries.
+                for key in (
+                    "senderLagMs",
+                    "originLagMs",
+                    "toOriginMs",
+                    "firstForwardMs",
+                    "streamGapMs",
+                    "terminalMs",
+                    "taskMs",
+                ):
+                    case["timing"][key] = {}
+                report.append(source / "cases.jsonl", case)
+                for i in range(case["seconds"]):
+                    k = case["planned"] // case["seconds"]
+                    s = case["usefulSeconds"] / case["seconds"]
+                    report.append(
+                        source / "timeline.jsonl",
+                        dict(
+                            case=case["case"],
+                            rep=1,
+                            second=i + 1,
+                            counts=dict(
+                                planned=k, completed=k, successfulCohort=k, usefulSeconds=s, busySeconds=s
+                            ),
+                        ),
+                    )
+            dr.publish(source, spec, cases, worlds, None)
+            stage_report.stage(source, root / "public", "success", "abc")
+            record = read(root / "public/run-record.json")
+            self.assertTrue(record["eligible"])
+            self.assertEqual(record["status"], "miss")
+            with self.assertRaisesRegex(SystemExit, "did not pass"):
+                dr.gate(root / "public")
+            history = root / "history"
+            history.mkdir()
+            publication.save(history / "1.json", record)
+            publication.save(history / "2.json", dict(record, event="workflow_dispatch"))
+            publication.save(history / "3.json", dict(record, status="invalid"))
+            publication.save(history / "4.json", dict(record, machine={}))
+            self.assertEqual(dr.history_of(record, history)["available"], 1)
+            for name in ["cases.jsonl", "reconciliation.json", "summary.md"]:
+                file = source / name
+                data = file.read_text()
+                file.write_text(data + " ")
+                with self.assertRaises(ValueError):
+                    stage_report.stage(source, root / ("tampered-" + name), "success", "abc")
+                file.write_text(data)
+            timeline = source / "timeline.jsonl"
+            timeline.write_text("".join(timeline.read_text().splitlines(keepends=True)[60:]))
+            with self.assertRaisesRegex(ValueError, "timeline"):
+                stage_report.stage(source, root / "missing", "success", "abc")
+            worlds[0]["redis"]["hitCounts"] = {"probe": 1}
+            with self.assertRaisesRegex(ValueError, "privacy"):
+                dr.publish(source, spec, cases, worlds, None)

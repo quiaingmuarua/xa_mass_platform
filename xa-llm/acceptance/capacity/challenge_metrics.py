@@ -12,12 +12,15 @@ LIMITS = (100, 250, 500, 1000, 5000)
 def ingress(probes):
     result = {}
     for line in probes.splitlines():
-        cid, status, upstream, limiter = line.split()
+        cid, status, upstream, limiter, *evidence = line.split()
         if cid == "-":
             continue
         if cid in result:
             raise ValueError("Repeated gateway submission")
         result[cid] = dict(status=int(status), upstream=upstream, limiter=limiter)
+        if evidence:
+            mid, wid = evidence
+            result[cid].update(mid=None if mid == "-" else mid, worker=None if wid == "-" else wid)
     return result
 
 

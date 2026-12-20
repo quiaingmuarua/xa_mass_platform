@@ -35,11 +35,11 @@ def record(blob, run):
 def download(directory):
     directory.mkdir(parents=True, exist_ok=False)
     try:
-        path = "workflows/xa-llm-streaming-performance.yml/runs?branch=main&event=schedule&status=success&per_page=100"
+        path = "workflows/xa-llm-streaming-performance.yml/runs?branch=main&event=schedule&status=completed&per_page=100"
         runs = json.loads(api(path))["workflow_runs"]
         for run in runs:
             rid = run["id"]
-            if str(rid) == os.environ["GITHUB_RUN_ID"]:
+            if run["conclusion"] not in ("success", "failure") or str(rid) == os.environ["GITHUB_RUN_ID"]:
                 continue
             name = f"streaming-performance-{rid}-{run['run_attempt']}"
             items = json.loads(api(f"runs/{rid}/artifacts?name={name}"))["artifacts"]

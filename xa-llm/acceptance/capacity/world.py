@@ -5,7 +5,6 @@ from dataclasses import asdict
 import hashlib
 import json
 import multiprocessing
-import os
 from pathlib import Path
 import secrets
 import subprocess
@@ -42,10 +41,14 @@ def receive(pipe, timeout):
 
 
 @contextmanager
-def child(fn, *args):
+def child(fn, *args, delivery=False):
     ctx = multiprocessing.get_context("spawn")
     parent, link = ctx.Pipe()
-    p = ctx.Process(target=fn, args=(link, *args))
+    if delivery:
+        from .journey import start_helper
+        p = ctx.Process(target=start_helper, args=(link, fn, *args))
+    else:
+        p = ctx.Process(target=fn, args=(link, *args))
     p.start()
     link.close()
     try:
@@ -83,6 +86,7 @@ class World:
         self.stack, self.output = stack, output
         self.ingress = {} if default else CONFIG["ingress"]
         self.candidates = getattr(kit, "candidates", None)
+        self.budget = getattr(kit, "budget", None)
         self.scale = getattr(kit, "scale", None)
         if self.scale:
             self.ingress = self.scale["ingress"]
@@ -97,6 +101,9 @@ class World:
         )
         self.marker = secrets.token_hex(8)
         tokens = {name: secrets.token_hex(24) for name in topology}
+        if self.budget:
+            from .mixed import configure
+            configure(self, args, path, tokens)
         identity["redis"] = {}
         api, run, gateway, supplier, _ = stack.enter_context(
             deployed_application(args, path, dict(input=self.marker, **tokens), identity, baseline)
@@ -110,10 +117,12 @@ class World:
         start = clock()
         identity["startup"] = {}
         for name, (parallel, capabilities) in topology.items():
+            if name in self.providers:
+                continue  # Installed at Runtime startup.
             began = clock()
             progress = identity["startup"][name] = {}
             deadline = min(start + 900, began + 180) if self.scale else None
-            pid, pipe, url = stack.enter_context(child(provider.start, capabilities, tokens[name]))
+            pid, pipe, url = stack.enter_context(child(provider.start, capabilities, tokens[name], delivery=bool(self.budget)))
             self.pids["origin-" + name] = pid
             self.providers[name] = pipe, url, tokens[name]
             home = path / name
@@ -149,6 +158,8 @@ class World:
             )
             host.start_host(preserve=False)
             self.pids["host-" + name] = host.processes[0].pid
+            if self.budget:
+                self.budget.verify("host", host.processes[0].pid)
             try:
                 bound = host.connected(aliases, deadline=deadline, progress=progress)
             except TimeoutError:
@@ -166,12 +177,21 @@ class World:
                 check(clock() <= deadline, "Host startup deadline")
                 print("connected", name, len(bound), round(clock()-began, 2), flush=True)
         identity["startupSeconds"] = clock() - start
-        check(len(self.workers) == sum(v[0] for v in topology.values()), "Duplicate registration")
+        if not self.budget:
+            check(len(self.workers) == sum(v[0] for v in topology.values()), "Duplicate registration")
         self.seen = set()
         run.wait_for(self.qualified, 60 if self.scale else 40, "Expected properties and physical routes")
         identity["workerDigests"] = {hashlib.sha256(k.encode()).hexdigest(): v for k, v in self.workers.items()}
         self.redis = self.witness.client
         self.supply = supplier
+        if self.budget:
+            from .mixed import start_clients
+            import psutil
+            check(not psutil.Process(gateway.process.pid).children(), "Unaccounted ingress subprocess")
+            self.receipts = 0
+            self.message_ids = set()
+            start_clients(self, api, gateway)
+            return
         self.clients = self.pool(gateway.admin_url + "/api/v1/llm", run.consumer_key, str(gateway.ca_file))
         if self.candidates is not None:
             from . import stream_load
@@ -189,6 +209,9 @@ class World:
         return flags(size, self.output / f"{role}.jfr" if self.diagnostics else None)
 
     def qualified(self):
+        if self.budget:
+            from .mixed import qualified
+            return qualified(self)
         if self.scale:
             from .scale import verify_properties
             rows = self.run.workers("chat-workers", min(1000, len(self.workers)))
@@ -213,7 +236,7 @@ class World:
     def pool(self, base, key, ca, start=workload.start, role=None, processes=4, *options):
         clients = []
         for index in range(processes):
-            pid, pipe, ready = self.stack.enter_context(child(start, base, key, ca, *options))
+            pid, pipe, ready = self.stack.enter_context(child(start, base, key, ca, *options, delivery=bool(self.budget)))
             check(ready == "ready", "Generator startup")
             self.pids[(role or ("client" if ca else "directClient")) + str(index)] = pid
             clients.append(pipe)
@@ -232,8 +255,6 @@ class World:
         self.stack.enter_context(self.monitor)
 
     def batch(self, loads, warm, seconds, direct=False, *, fast=False):
-        offset = self.log.stat().st_size
-        access_offset = self.access.stat().st_size if self.candidates is not None else None
         start = clock() + 0.3
         end = start + warm + seconds
         job = dict(loads=loads, start=start, end=end, nonce=self.marker + secrets.token_hex(6))
@@ -244,6 +265,12 @@ class World:
             job["direct"] = {}
             for name, (_, models) in self.topology.items():
                 job["direct"].setdefault(models[0], []).append(self.providers[name][1:])
+        return self.collect(pool, job, start + warm)
+
+    def collect(self, pool, job, measured_start):
+        offset = self.log.stat().st_size
+        access_offset = self.access.stat().st_size if self.candidates is not None else None
+        end = job["end"]
         for index, pipe in enumerate(pool):
             pipe.send(dict(job, index=index))
         rows = []
@@ -264,15 +291,20 @@ class World:
             for call in calls.values():
                 call["provider"] = name
             origins.update(calls)
+        if self.budget:
+            from .scale import quiescent
+            self.identity["drained"] = quiescent(self)
         with self.log.open("rb") as reader:
             reader.seek(offset)
             log = reader.read().decode(errors="replace")
-        check(all(s not in log for s in (self.marker, self.run.consumer_key, self.supply)), "Log disclosure")
+        private = [self.marker, self.run.consumer_key, self.supply, *getattr(self, "keys", ())]
+        private.extend(key for _, _, key in self.providers.values())
+        check(all(s not in log for s in private), "Log disclosure")
         if access_offset is not None:
             with self.access.open("rb") as reader:
                 reader.seek(access_offset)
                 self.probes = reader.read().decode("ascii")
-        return rows, origins, log, start + warm, end
+        return rows, origins, log, measured_start, end
 
     def direct_pool(self):
         _, url, token = next(iter(self.providers.values()))
@@ -281,11 +313,15 @@ class World:
 
 @contextmanager
 def world(kit, output, topology, identity, default=False, diagnostics=False):
-    with tempfile.TemporaryDirectory(prefix="xa-capacity-") as directory, ExitStack() as stack:
-        instance = World(
-            stack, Path(directory), kit.runtime, kit, output, topology, diagnostics, default, identity
-        )
-        yield instance
-        check(instance.qualified(), "Lost qualified connections")
-        instance.monitor.validate()
+    with tempfile.TemporaryDirectory(prefix="xa-capacity-") as directory:
+        with ExitStack() as stack:
+            instance = World(
+                stack, Path(directory), kit.runtime, kit, output, topology, diagnostics, default, identity
+            )
+            yield instance
+            check(instance.qualified(), "Lost qualified connections")
+            instance.monitor.validate()
+        if instance.budget:
+            from .mixed import verify_final_log
+            verify_final_log(instance)
     identity["cleanup"] = True

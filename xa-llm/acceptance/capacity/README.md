@@ -9,7 +9,182 @@ capacity claim follows from this workload.
 The [managed Host investigation](https://github.com/quiaingmuarua/xa_mass_platform/blob/b6137ee629960076b38405374867661a37e13848/xa-llm/acceptance/observations/2026-12-16-managed-streaming-capacity/findings.md)
 used a separate controlled HTTPS origin and a closed population of 2,500 clients.
 Its time-weighted concurrency and cold-start observations are independent of the
-fixed-rate Nightly. The temporary workload did not change the suites below.
+mixed delivery Nightly. The temporary workload did not change the suites below.
+
+## Mixed delivery Nightly
+
+[Streaming Performance](../../../.github/workflows/xa-llm-streaming-performance.yml)
+rebuilds main once. It runs two serial experiments with fresh deployments from
+the same verified Runtime and independently built Host. Each uses a real
+Nginx gateway, Redis 7.4.10, the Messages API, one actual model and three
+Provider instances. A remote Host supplies 200 WebSocket Workers. Two local
+Providers supply 100 Workers each. Only the HTTP model origins and tools are
+simulated. The experiment measures delivery within one hosted runner. Model
+quality, provider quotas and WAN latency are outside its scope.
+
+The existing GitHub-hosted Ubuntu 24.04 job uses Python 3.12. The
+`mixed-400-v2` profile fixes the assignment limit at **200 Items per Task
+per round** for both experiments. The test passes this override only to the
+disposable Runtime and checks the running JVM arguments. The packaged
+Runtime retains its own default. Keep the 1,000/s delivery target independent
+of this dispatch budget. Higher arrival rates remain manual diagnostics.
+
+### Reproduce and interpret
+
+Use the [source preparation command](#fixed-rate-challenge) below. Run on an
+isolated Linux machine with cgroup v2, at least four available logical CPUs,
+Docker and passwordless sudo for creating, configuring and removing the
+experiment's own cgroups. Install the same tools as the workflow. Use a new
+output directory for each run.
+
+```sh
+python -B -u xa-llm/acceptance/run_capacity.py --suite delivery \
+  --source-dir build/streaming-performance-inputs --output build/streaming-performance
+export PYTHONPATH=xa-llm/acceptance
+STATUS=success GITHUB_SHA="$(git rev-parse HEAD)" python -m capacity.stage_report \
+  build/streaming-performance build/streaming-public
+python -m capacity.stage_report --gate build/streaming-public
+```
+
+Use `delivery-smoke` for the four-Worker, compressed-time wiring check.
+Use `delivery-smoke-down` to interrupt one final response at the client and
+check that the lower probe cannot rescue the main verdict. Neither smoke
+run can certify capacity or pass the production gate. The measurement command
+produces evidence. The final gate checks its verdict after safe staging and
+artifact upload. Never reuse a previous output on a failed measurement.
+
+[Budget](budget.py) limits the Runtime including local Handlers to two logical
+CPUs, 4 GiB total memory and no swap. Its 2 GiB heap is inside that budget.
+The remote Host, Nginx and Redis use the other CPUs with respective limits of
+2 CPUs / 2 GiB, 1 CPU / 512 MiB and 1 CPU / 1 GiB. Load and origin processes
+share the helper CPUs. Record effective limits, pressure, CPU model and
+calibration before comparing results. An invalid fixture cannot establish a
+capacity ceiling. Runtime exhaustion is a service failure.
+
+[Assembly](mixed.py) checks the full roster, replica ordinals, exact model,
+Host and Provider, the remote network observations and initial and final
+Worker scheduling states. The experiment enables affinity, 512 session
+reservations, virtual HTTP threads and 256 candidates. Its test-only ingress
+allows 2,000 requests/s and 512 WebSockets per credential. The four-client
+process pool admits at most 256 concurrent tasks per process. All generators
+and origins share the helper CPUs with the remote Host, Redis and Nginx.
+Each helper excludes its imported objects from Python's cyclic GC scans and
+keeps automatic collection enabled for the experiment.
+
+After checking the cold paths, wait 30 seconds for startup activity to settle,
+then calibrate once by bypassing the platform. Use the same scripts at 40
+tasks/s for 45 seconds or 1,250 short requests/s for 20 seconds. Require every
+direct request to complete and both client and simulator timing errors to
+stay within 100 ms at p99. Sample idle cost for 20 seconds before load.
+Calibration failure makes the corresponding measurements diagnostic only.
+Do not retry automatically or change configuration, offered load or targets
+after seeing results.
+
+### Whole tasks
+
+[The workload](profiles.json) schedules user tasks independently of prior
+responses. Each seeded group of five contains a 4 KiB direct question, three
+32 KiB coding tasks and a 128 KiB investigation. They require 1, 3 and 5 model
+calls with respectively 2, 12 and 22 seconds of planned total generation.
+The fixture sends approximately 20 deltas/s after a 150–800 ms first delay.
+The client carries actual assistant blocks and matching tool results after
+each simulated 0.2–2 second tool action. Some questions continue a previous
+conversation. These deterministic profiles represent traffic shapes only.
+
+[The driver](journey.py) distinguishes user, session, task and request. It
+records each request position before sending. The task deadline is 60 seconds
+from planned arrival. Already-due positions enter the client loop without another scheduling
+yield. Preserve the original deadlines and lateness checks. Count any
+client-side admission refusal, release over 100 ms late or excessive p99
+timing error as an invalid measurement. Keep Runtime and gateway refusals
+in the service outcomes. A failed dependency blocks subsequent calls. Match each attempt across the test gateway, independent origin,
+Worker roster, single Runtime verification and client SSE terminal.
+A message ID alone proves neither dispatch nor completion. A verified receipt
+can precede a failed terminal write. Late or missing client evidence cannot
+be promoted to success.
+
+| Stage | Offered tasks/s | Measurement |
+| --- | ---: | --- |
+| Warmup | 10 | 20 seconds, then prefill at the measured rate |
+| Main | 30 | 600 seconds, 18,000 planned tasks and 54,000 call positions |
+| One probe | 32 after pass, 25 after valid miss | 600 seconds at about 384 or 300 slots of demand |
+| Overload | 40 | 60 seconds, bounded refusals allowed |
+| Recovery | 10 | Reduce immediately, allow 60 seconds to settle, observe 120 seconds |
+
+Run a full task deadline at the same rate before and after each scored
+600-second interval. Drain under the existing 90-second batch bound.
+The probe never changes the main verdict. Do not select a probe from a broken
+or invalid main measurement. Report the highest healthy tested workload and
+the next observed miss if present. Two points do not determine a maximum.
+
+[Scoring](delivery_metrics.py) counts in-window generation seconds only for
+tasks completed in full by deadline. Clip each origin interval to the planned
+round duration and the measurement window. Divide their sum by window length
+for effective concurrency and by 400 again for utilization. Separately show
+unclipped busy time, planned work delivered inside the window and warm carry-in.
+Tool waits contribute to user latency, never generation. The planned arrival
+cohort counts refusals, unsent tasks, timeouts and dependency failures.
+Subtract each matching origin's time to first delta from client time since
+the request became due. Take the p99 of those differences. Report missing
+starts, streaming stalls and tail delivery separately.
+
+The main gate requires at least 204,000 useful seconds (340 effective slots),
+17,982 on-time successes and at most 500 ms additional first-delta p99.
+Both probe directions report the same 99.9% and latency tests without applying
+a 340-slot floor to 300 slots of demand. Recovery must meet those quality
+tests after overload without restart. Require drained reservations and
+in-progress bytes, returned Workers, successful cleanup and integrity checks.
+
+For affinity, use the same client and session across tool calls. Report
+reused / (reused + borrowed) with its denominator, initial selections,
+borrowed calls, subsequent returns and missing evidence. A different Worker
+in the same Provider counts as reuse. A verified tool turn can establish a
+preference even when a later turn fails. Affinity and cost remain diagnostic.
+
+### Short Stream gate
+
+Keep the 1 KiB request, 8 ms origin and two 64-byte text deltas. Use the same
+400-slot topology in a fresh scope. Calibrate direct traffic at 1,250/s.
+Offer 1,010/s for 15 seconds before and after three consecutive 30-second
+windows. Require at least 30,000 unique verified client stops in **each**
+window and at least 90,000 requests both planned and completed inside the
+90-second interval. Count carry-in, drain, refusals and outstanding work
+separately. The extra 1% is offered headroom. A 990/s result cannot pass.
+The before and after columns report request outcomes by task arrival outside
+the scored interval. A rejection in these guards remains visible even when
+the entire scored cohort succeeds.
+The original [64-slot challenge](#fixed-rate-challenge) remains available
+manually with its own baselines and diagnostic controls.
+
+### Reports and failure handling
+
+Read `summary.md` first, then `cases.jsonl` and `timeline.jsonl`. Use
+`reconciliation.json` for deployment checks and idle measurements.
+`workload.json`, `environment.json` and `run-record.json` identify the build,
+machine and workload. Platform costs include the Runtime once, the remote
+Host, Nginx and Redis. Exclude clients and origins. Sample simultaneous
+RSS and per-role CPU. Charge failed work. Report total and idle-adjusted CPU
+and Redis commands per completed task and per useful second. A zero
+denominator gives no unit cost.
+
+The main and short gates are independent. Either can fail the job. A valid
+performance miss keeps its aggregate measurements and remains in scheduled
+history. Exclude incomplete, invalid, manual and smoke runs from comparison.
+Use up to seven earlier matching scheduled records. Absence of comparable
+history cannot hide an absolute miss. Reject incomplete or unsafe evidence.
+Never publish the private output tree, prompts, tool bodies, raw IDs, keys,
+session contents or traces.
+
+### Operating the Nightly
+
+The existing repository variable `XA_LLM_STREAMING_PERFORMANCE_ENABLED`
+selects the daily 21:23 UTC schedule when set to `true`. Manual runs also
+require main. No production secrets are used. Actions retains the reviewed
+aggregates for 90 days. PRs only run deterministic capacity checks.
+
+```sh
+gh workflow run xa-llm-streaming-performance.yml --ref main
+```
 
 ## Fixed-rate challenge
 
@@ -17,8 +192,7 @@ The [first WSL2 measurement](https://github.com/quiaingmuarua/xa_mass_platform/b
 records three repetitions on the pinned release combination, including the
 1,000/s shortfall and the separate ingress and inventory controls.
 
-The [source Nightly](../../../.github/workflows/xa-llm-streaming-performance.yml)
-measures the application at fixed arrival rates. The [manual capacity study](#reproduce-a-run)
+The legacy manual challenge measures the application at fixed arrival rates. The [manual capacity study](#reproduce-a-run)
 below varies generation time and contention, using arrival rates derived from
 the current run. Keep their results separate.
 
@@ -92,23 +266,6 @@ Integrity failures, incomplete campaigns and cleanup failures fail the job.
 shortfalls. `achieved` requires all planned calls to complete successfully and
 at least 99% of target throughput in the window. At least two valid repetitions
 are needed for a median. Stable attainment requires three achieved windows.
-
-### Operating the independent Nightly
-
-Run the workflow manually on main. Check its exact source and archive identities,
-all planned cases, the two controls, calibration, receipt counts and cleanup.
-After verification set repository variable `XA_LLM_STREAMING_PERFORMANCE_ENABLED`
-to `true` for 21:23 UTC daily. Disable it with `false`. No production secrets are used.
-Keep manual run IDs separate from scheduled evidence. A successful workflow
-can include invalid measurements, missed targets and saturation.
-
-Actions keeps the eight reviewed outputs for 90 days. `run-record.json`
-identifies the commit, measurement contract, machine and per-case scores.
-Compare each representative median to up to seven earlier scheduled medians
-with matching configuration, CPU model, affinity and resource limits. Check
-calibration as well. Missing history and observed changes do not affect the job.
-Never upload the private output tree or raw traces. Only the deterministic
-contracts run in PRs.
 
 ## Scale exploration
 

@@ -318,3 +318,55 @@ class CapacityTests(unittest.TestCase):
             (path / "cases.jsonl").write_text('{"case":"x"}\n')
             with self.assertRaises(ValueError):
                 publication.publish(path)
+
+    def test_mixed_capacity_requires_the_entire_roster_and_real_remote_routes(self):
+        from capacity import mixed
+
+        topology = mixed.topology(False)
+        rows, remote = [], {}
+        for name, (size, models) in topology.items():
+            local = name in mixed.LOCAL
+            for i in range(1, size + 1):
+                wid = f"{name}-{i}"
+                if not local:
+                    remote[wid] = name, i, models
+                props = {
+                    "llm.providerId": name,
+                    "llm.replica": str(i),
+                    "llm.hostKey": "runtime-main" if local else "capacity-" + name,
+                    "chat.models": json.dumps(models),
+                }
+                rows.append(dict(workerId=wid, workerProperties=props,
+                                 endpointManagerId="system-builtin" if local else "network"))
+        self.assertEqual((len(rows), len(remote)), (400, 200))
+        run = SimpleNamespace(workers=lambda group, count: rows[:count],
+                              network_connected=lambda ids: set(ids) == set(remote))
+        w = SimpleNamespace(run=run, workers=remote.copy(), topology=topology)
+        self.assertTrue(mixed.qualified(w))
+        self.assertEqual(len(w.workers), 400)
+        run.network_connected = lambda ids: False
+        self.assertFalse(mixed.qualified(w))
+        run.workers = lambda *args: rows[:100]
+        self.assertFalse(mixed.qualified(w))
+        run.workers = lambda *args: rows
+        rows[-1]["workerProperties"]["llm.replica"] = "1"
+        with self.assertRaisesRegex(ValueError, "identity"):
+            mixed.qualified(w)
+
+    def test_mixed_shutdown_rechecks_late_receipts_and_log_disclosure(self):
+        from capacity.mixed import verify_final_log
+
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "runtime.log"
+            w = SimpleNamespace(log=log, marker="test-marker", keys=["key-one", "key-two"],
+                                supply="supplier", providers={}, receipts=1, identity={})
+            line = "Messages verified messageId=m model=x workerId=w upstreamStatus=200\n"
+            log.write_text(line)
+            verify_final_log(w)
+            self.assertEqual(w.identity["verifiedReceipts"], 1)
+            log.write_text(line * 2)
+            with self.assertRaisesRegex(ValueError, "receipt"):
+                verify_final_log(w)
+            log.write_text(line + "key-two")
+            with self.assertRaisesRegex(ValueError, "marker"):
+                verify_final_log(w)

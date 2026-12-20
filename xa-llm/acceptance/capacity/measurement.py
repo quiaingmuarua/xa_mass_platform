@@ -29,11 +29,11 @@ def environment():
     def output(*args):
         return subprocess.check_output(args, text=True).strip().splitlines()[0]
 
-    cpu = next(
+    cpu = next((
         line.split(":")[1].strip()
         for line in Path("/proc/cpuinfo").read_text().splitlines()
         if line.startswith("model name")
-    )
+    ), platform.machine())
     return dict(
         cpu=cpu,
         limits={k: (Path("/sys/fs/cgroup") / k).read_text().strip()

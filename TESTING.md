@@ -19,7 +19,7 @@ before concluding that performance or recovery held steady.
 | The deployed service | Public Runtime Acceptance checks standing-fleet RPC and Batch Checks hourly. Nightly, a fresh runner supplies Java and Android Workers, executes invoices and completes two routed Tasks across one App outage. |
 | Model workload outcomes | [XA LLM Hourly](xa-llm/acceptance/README.md#quality-and-cost) independently records natural dispatch, task correctness, reference cost and cache usage. Only controlled evaluation runs in Proof CI. |
 | Messages streaming capacity | [Local release-pair experiment](xa-llm/acceptance/capacity/README.md) for calibrated application-level throughput, contention and resource attribution. [Selection](#ci-gate) places deterministic checks in one job. |
-| Fixed streaming arrival rates | [Streaming Performance](xa-llm/acceptance/capacity/README.md#fixed-rate-challenge) rebuilds main for an independent Nightly. Check per-rate validity, verified completions and the arrival cohort before comparing runs. Only deterministic checks run in PRs. |
+| Mixed delivery and short streams | [Streaming Performance](xa-llm/acceptance/capacity/README.md#mixed-delivery-nightly) rebuilds main for an independent Nightly. Both experiments use 2 CPUs, 4 GiB and an assignment batch of 200. Check the whole-task and 1,000 QPS gates, resource limits and measured cohorts before comparing runs. Only deterministic checks run in PRs. |
 | Scaling application sessions and Worker supply | [Local XA LLM sweep](xa-llm/acceptance/capacity/README.md#scale-exploration) uses verified source inputs and fresh confirmation runs. Keep the fixed Nightly and real model evaluation separate. |
 
 Proof CI selects jobs by the change. The candidate producers identify the bytes

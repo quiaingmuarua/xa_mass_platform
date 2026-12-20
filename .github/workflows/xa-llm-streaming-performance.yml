@@ -33,7 +33,7 @@ jobs:
       - uses: ./.github/actions/setup-node-pnpm
       - uses: actions/setup-python@v7.0.0
         with:
-          python-version: '3.13'
+          python-version: '3.12'
       - name: Prepare isolated runner
         run: |
           sudo apt-get update -qq
@@ -46,10 +46,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python xa-llm/acceptance/capacity/history.py build/streaming-history
-      - name: Measure the fixed rates and controls on this runner
+      - name: Measure whole tasks and short streams on the same mixed supply
         timeout-minutes: 90
         run: >-
-          python -u xa-llm/acceptance/run_capacity.py --suite challenge
+          python -u xa-llm/acceptance/run_capacity.py --suite delivery
           --source-dir build/streaming-performance-inputs
           --history build/streaming-history --output "$REPORT"
       - name: Check and stage the reviewed report files only
@@ -57,7 +57,7 @@ jobs:
         env:
           STATUS: ${{ job.status }}
         run: |
-          python xa-llm/acceptance/capacity/stage_report.py "$REPORT" build/streaming-public
+          PYTHONPATH=xa-llm/acceptance python -m capacity.stage_report "$REPORT" build/streaming-public
           cat build/streaming-public/summary.md >> "$GITHUB_STEP_SUMMARY"
       - name: Upload measurement evidence
         if: always()
@@ -67,3 +67,6 @@ jobs:
           path: build/streaming-public/
           retention-days: 90
           if-no-files-found: error
+      - name: Enforce task delivery and verified Short Stream throughput
+        if: always()
+        run: PYTHONPATH=xa-llm/acceptance python -m capacity.stage_report --gate build/streaming-public

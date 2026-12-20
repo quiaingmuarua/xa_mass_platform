@@ -7,7 +7,6 @@ from itertools import groupby
 import json
 import os
 from pathlib import Path
-import secrets
 import signal
 import statistics
 import sys
@@ -15,13 +14,8 @@ import tempfile
 import time
 from types import SimpleNamespace
 
-from capacity import matrix, measurement, publication, report
-from capacity.provider import CONFIG, clock
-from capacity.world import world
-from coding_host import check, VERSION
-from redis_witness import isolated_redis
-from run_coding_task import release
-from run_evaluation import Platform
+# Spawned load and origin processes import this module. Keep build and SDK
+# dependencies in the controller so they cannot add startup or GC stalls.
 
 
 def save(path, data):
@@ -32,6 +26,12 @@ def save(path, data):
 
 @contextmanager
 def assets(source, output):
+    from capacity import measurement
+    from coding_host import VERSION
+    from redis_witness import isolated_redis
+    from run_coding_task import release
+    from run_evaluation import Platform
+
     with tempfile.TemporaryDirectory(prefix="xa-capacity-assets-") as tmp:
         root = Path(tmp)
         metadata = measurement.environment()
@@ -45,6 +45,10 @@ def assets(source, output):
 
 
 def baseline_case(w, case, rep, runs, output):
+    from capacity import matrix, measurement, report
+    from capacity.provider import CONFIG, clock
+    from coding_host import check
+
     name = case["name"]
     loads = case["loads"]
     if "percent" in case:
@@ -128,6 +132,11 @@ def baseline_case(w, case, rep, runs, output):
 
 
 def run(args):
+    from capacity import matrix, publication, report
+    from capacity.provider import CONFIG
+    from capacity.world import world
+    from coding_host import check
+
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=False, mode=0o700)
     workloads = matrix.select(args.suite, args.case)
@@ -183,9 +192,10 @@ def main():
     parser.add_argument("--repetitions", type=int, choices=[1, 3])
     parser.add_argument("--output", type=Path, required=True)
     choice = parser.add_mutually_exclusive_group(required=True)
-    from capacity import challenge
+    from capacity import challenge, matrix
     fixed = [f"stream-{n}" for n in challenge.RATES]
-    choice.add_argument("--suite", choices=["preflight", "smoke", "baseline", "challenge", "challenge-smoke", "scale"])
+    choice.add_argument("--suite", choices=["preflight", "smoke", "baseline", "challenge", "challenge-smoke", "scale",
+                                      "delivery", "delivery-smoke", "delivery-smoke-down"])
     parser.add_argument("--scale-phase", choices=["admission", "supply", "confirmation"])
     parser.add_argument("--scale-scan", type=Path, action="append", default=[])
     parser.add_argument("--scale-resume", type=Path, help="Resume a stopped full scan into a fresh output")
@@ -220,7 +230,12 @@ def main():
         raise KeyboardInterrupt
 
     signal.signal(signal.SIGTERM, terminate)
-    if args.suite == "scale":
+    if args.suite in ("delivery", "delivery-smoke", "delivery-smoke-down"):
+        if not args.source_dir or args.repetitions:
+            parser.error("Delivery requires one source set and owns repetition selection")
+        from capacity import delivery
+        delivery.run(args, save)
+    elif args.suite == "scale":
         from capacity import scale
         scale.run(args, save)
     elif args.case in fixed or args.suite in ("challenge", "challenge-smoke"):

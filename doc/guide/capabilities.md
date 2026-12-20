@@ -112,7 +112,7 @@ Hourly 沿用原先获准的 203 个 Worker，覆盖范围小于本次部署核�
 429，另有 100 次 502 或 504 未观察到 Worker 绑定。单独把候选库存目标从 32 调到 64 后，
 该档中位数为 344.33/s，三轮仍然饱和。详见[逐窗数据](https://github.com/quiaingmuarua/xa_mass_platform/blob/0f34d31541d452800d8dd5033abad136f47cd38d/xa-llm/acceptance/observations/2026-12-15-streaming-performance/cases.jsonl)。
 这轮没有测量 250 和 500 之间的速率。对照可用于选择调查方向，尚不足以决定生产参数。
-独立[源码 Nightly](../../xa-llm/acceptance/capacity/README.md#fixed-rate-challenge)另按提交、环境和校准比较。
+独立[源码 Nightly](../../xa-llm/acceptance/capacity/README.md#mixed-delivery-nightly)另按提交、环境和校准比较。
 
 ### 单个 RPC Task 的规模探索
 
