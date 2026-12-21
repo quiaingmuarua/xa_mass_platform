@@ -29,7 +29,7 @@ const props = defineProps<{
   base: string;
   mode: "keys" | "consumer-grants" | "remote-approvals";
 }>();
-const { keys, choices, error, busy, run, request, load } = useKeys(props.base);
+const { keys, choices, error, busy, run, request, load, grouped } = useKeys(props.base);
 const isKeys = props.mode === "keys",
   isGrants = props.mode === "consumer-grants";
 const router = useRouter();
@@ -129,65 +129,46 @@ function assign(maker: string, channel: string) {
   if (channel) assignment.value = { ...assignment.value, [maker]: channel };
   else delete assignment.value[maker];
 }
-// A group is a creation shortcut. Never pick a replacement for an ungranted
-// channel or widen an explicit model, provider account or existing key.
-const fromAccount = ref(false);
-const replacing = ref(false);
-const groups = computed(() => {
-  if (!demo || fromAccount.value || targetMaker.value) return [];
-  const ownerId = llmIdentity.current.value?.userId ?? "";
-  const seen = demo.grantsFor(ownerId).groups ? undefined : new Set<string>();
-  return demo
-    .assignedGroups(ownerId)
-    .flatMap(({ id, name, description, recommended, assignments }) => {
-      const entries = Object.entries(assignments).filter(([maker, id]) =>
-        routesByMaker.value.get(maker)?.has(id)
-      );
-      if (!entries.length) return [];
-      const routes = Object.fromEntries(entries);
-      if (goal && !coversRequest(requiredModels.value, choices.value, routes))
-        return [];
-      if (seen) {
-        const signature = JSON.stringify(
-          entries.sort(([a], [b]) => a.localeCompare(b))
-        );
-        if (seen.has(signature)) return [];
-        seen.add(signature);
-      }
-      return [
-        { id, name, description, recommended, routes, count: covered(routes).length }
-      ];
-    });
-});
-// Freeze the concrete assignments at selection time. A later refresh must
-// never silently apply a different subset to the key being submitted.
-const group = ref<{ id: string; name: string; routes: Record<string, string> }>();
+const currentUser = llmIdentity.current.value?.userId ?? "";
+const membership = computed(() => demo?.groups.groupFor(currentUser));
+const groupTitle = computed(() =>
+  membership.value
+    ? membership.value.name + (membership.value.enabled ? "" : " · 已停用")
+    : "未分配"
+);
+const inherited = computed(() =>
+  Object.fromEntries(
+    [...routesByMaker.value].map(([maker, channels]) => [
+      maker,
+      [...channels.keys()][0]
+    ])
+  )
+);
+let editingVersion = 0;
 function missingCount(key: PersonalKey) {
   return Object.entries(key.assignments).filter(
     ([maker, id]) => !models(maker, id).length
   ).length;
 }
-const selected = computed(
-  () =>
-    group.value?.routes ??
-    Object.fromEntries(Object.entries(assignment.value).filter(([, v]) => v))
+const selected = computed(() =>
+  grouped
+    ? inherited.value
+    : Object.fromEntries(Object.entries(assignment.value).filter(([, v]) => v))
 );
 const destinations = computed(() => [...new Set(Object.values(selected.value))]);
-function customize() {
-  if (group.value) assignment.value = { ...group.value.routes };
-  group.value = undefined;
-}
 const valid = computed(
   () =>
-    name.value.trim() &&
-    (!goal || coversRequest(requiredModels.value, choices.value, selected.value)) &&
-    Object.keys(selected.value).length > 0 &&
-    Object.keys(selected.value).length <= 100 &&
-    (!!group.value ||
-      Object.keys(selected.value).length === Object.keys(assignment.value).length) &&
-    Object.entries(selected.value).every(([maker, id]) =>
-      routesByMaker.value.get(maker)?.has(id)
-    )
+    !!name.value.trim() &&
+    ((grouped && !!prior.value) ||
+      ((!goal || coversRequest(requiredModels.value, choices.value, selected.value)) &&
+        Object.keys(selected.value).length > 0 &&
+        Object.keys(selected.value).length <= 100 &&
+        (grouped ||
+          Object.keys(selected.value).length ===
+            Object.keys(assignment.value).length) &&
+        Object.entries(selected.value).every(([maker, id]) =>
+          routesByMaker.value.get(maker)?.has(id)
+        )))
 );
 const models = (maker: string, id: string) =>
   routesByMaker.value.get(maker)?.get(id) ?? [];
@@ -243,16 +224,11 @@ function mayLeave() {
 }
 onBeforeRouteLeave(() => mayLeave());
 onBeforeUnmount(clear);
-function edit(key?: PersonalKey, account = false) {
-  fromAccount.value = account;
+function edit(key?: PersonalKey) {
+  editingVersion = demo?.groups.version ?? 0;
   showModelIds.value = false;
   preferred.value = [];
   prior.value = key;
-  replacing.value = false;
-  group.value = key
-    ? undefined
-    : (groups.value.find((g) => g.recommended) ??
-      (groups.value.length === 1 ? groups.value[0] : undefined));
   name.value = key?.name ?? "";
   assignment.value = { ...key?.assignments };
   editing.value = true;
@@ -263,7 +239,7 @@ function save() {
   const pendingName = name.value.trim();
   const assignments = { ...selected.value };
   const key = prior.value;
-  if (key) {
+  if (key && !grouped) {
     const changes = [
       ...new Set([...Object.keys(key.assignments), ...Object.keys(selected.value)])
     ]
@@ -282,7 +258,7 @@ function save() {
       return;
   }
   void run(async () => {
-    if (goal || group.value) {
+    if (goal || grouped) {
       const current = targetMaker.value;
       await Promise.all([load(), goal && session.load(true, true)]);
       if (
@@ -291,16 +267,17 @@ function save() {
         session.availability.value !== "enabled" ||
         !valid.value ||
         current !== targetMaker.value ||
-        keys.value.length >= 32
+        (!key && keys.value.length >= 32) ||
+        (grouped && demo?.groups.version !== editingVersion)
       ) {
-        if (group.value) customize();
+        editingVersion = demo?.groups.version ?? 0;
         error.value = "模型或渠道资格已变化，或已达 Key 上限。请核对分配后再签发。";
         return;
       }
     }
     const value = await request(key ? "/keys/" + key.keyId + "/configure" : "/keys", {
       name: pendingName,
-      assignments,
+      ...(grouped ? {} : { assignments }),
       ...(key ? { revision: key.revision } : {})
     });
     if (key)
@@ -366,7 +343,7 @@ onMounted(() => {
       error.value = "暂无可用分配或已达 Key 上限，请刷新核对。";
       return;
     }
-    edit(undefined, true);
+    edit();
     assignment.value = proposed;
     preferred.value = seed.models;
     name.value = choices.value[seed.channel].displayName.slice(0, 64);
@@ -453,8 +430,10 @@ function approve(item?: typeof form.value) {
         <p>
           {{
             isKeys
-              ? demo
-                ? "选择模型分组即可创建 Key，也可以自定义每个厂商的渠道。"
+              ? grouped
+                ? "所属分组 · " +
+                  groupTitle +
+                  "。每把 Key 都使用当前分组，独立撤销和记录用量。"
                 : "每个厂商选一个渠道。同一渠道可以承接多个厂商。"
               : isGrants
                 ? "授权限定个人 Key 的可选范围，模型访问权限与用途限制仍生效。"
@@ -525,7 +504,11 @@ function approve(item?: typeof form.value) {
         </footer>
       </section>
       <p v-if="!busy && !error && !Object.keys(choices).length" class="notice">
-        暂无可分配渠道。请联系平台管理员为账号授权，并核对目录中模型的厂商和渠道映射。
+        {{
+          grouped
+            ? "当前分组没有可用模型。请联系管理员核对分组、渠道和模型上架状态。"
+            : "暂无可分配渠道。请联系平台管理员为账号授权，并核对目录中模型的厂商和渠道映射。"
+        }}
       </p>
       <article v-for="key in goal ? [] : keys" :key="key.keyId">
         <header>
@@ -546,7 +529,9 @@ function approve(item?: typeof form.value) {
             </p>
             <code>{{ key.keyId }}</code> <CopyValue :value="key.keyId" label="Key ID" />
           </div>
-          <button :disabled="busy || !!secret" @click="edit(key)">编辑分配</button>
+          <button :disabled="busy || !!secret" @click="edit(key)">
+            {{ grouped ? "修改名称" : "编辑分配" }}
+          </button>
         </header>
         <div v-for="(id, maker) in key.assignments" :key="maker" class="relation">
           <strong>{{ makerName(maker) }}</strong>
@@ -569,17 +554,24 @@ function approve(item?: typeof form.value) {
         </footer>
       </article>
       <p v-if="!keys.length && !busy">
-        尚未创建个人 Key。可为不同客户端分配独立的渠道组合。
+        尚未创建个人 Key。{{
+          grouped
+            ? "可为不同客户端分别创建 Key。"
+            : "可为不同客户端分配独立的渠道组合。"
+        }}
       </p>
       <aside>
-        渠道忙时不会切换到其他渠道。厂商后续新增的模型在授权、上架且渠道支持时自动可用。每人最多
-        32 把有效 Key。清空平台登录 Key 会暂停个人 Key，重新签发登录 Key 仅恢复未撤销的
-        Key。
+        渠道忙时不会切换到其他渠道。{{
+          grouped
+            ? "分组变更后，新请求立即跟随最新渠道。渠道改变时请新建客户端会话。"
+            : "厂商后续新增的模型在授权、上架且渠道支持时自动可用。"
+        }}每人最多 32 把有效 Key。清空平台登录 Key 会暂停个人 Key，重新签发登录 Key
+        仅恢复未撤销的 Key。
       </aside>
       <ElDrawer
         v-model="editing"
         size="min(580px,100%)"
-        :title="prior ? '编辑分配' : '创建个人 API Key'"
+        :title="prior ? (grouped ? '修改 Key 名称' : '编辑分配') : '创建个人 API Key'"
         :close-on-click-modal="false"
         :show-close="!busy"
         :close-on-press-escape="!busy"
@@ -604,62 +596,25 @@ function approve(item?: typeof form.value) {
           /></label>
           <div v-if="goal" class="review">
             <b>本次目标 · {{ focus }} · {{ purpose }}</b>
-            <p v-if="goal.model">
+            <p v-if="grouped">创建后返回原任务。此 Key 继承整个分组的可用模型。</p>
+            <p v-else-if="goal.model">
               为 {{ targetMaker }} 选择一个支持该模型的渠道。也可以额外分配其他厂商。
             </p>
-            <p v-else-if="groups.length">请选择覆盖当前接入范围的模型分组。</p>
             <p v-else>
               请选择{{
                 targetMaker ? "该厂商的" : "一个或多个厂商的"
               }}渠道，至少覆盖一个符合当前接入条件的模型。
             </p>
           </div>
-          <button
-            v-if="prior && groups.length && !replacing"
-            type="button"
-            @click="replacing = true"
-          >
-            使用模型分组调整分配
-          </button>
-          <fieldset
-            v-if="groups.length && (!prior || replacing)"
-            class="groups"
-            :disabled="busy"
-          >
-            <legend>模型分组</legend>
-            <label
-              v-for="g in groups"
-              :key="g.id"
-              class="group-option"
-              :class="{ chosen: group?.id === g.id }"
-            >
-              <input
-                type="radio"
-                name="model-group"
-                :value="g.name"
-                :checked="group?.id === g.id"
-                @change="group = g"
-              />
-              <span>
-                <strong>{{ g.name }}</strong
-                ><span v-if="g.recommended" class="recommended">推荐</span>
-                <small>{{ Object.keys(g.routes).map(makerName).join(" · ") }}</small>
-                <small v-if="g.description">{{ g.description }}</small>
-              </span>
-              <span class="model-count">{{ g.count }} 个模型</span>
-            </label>
-            <label class="group-option" :class="{ chosen: !group }">
-              <input
-                type="radio"
-                name="model-group"
-                value=""
-                :checked="!group"
-                @change="customize"
-              />
-              <span><strong>自定义分配</strong><small>自行选择厂商和渠道</small></span>
-            </label>
-          </fieldset>
-          <template v-if="!group">
+          <div v-if="grouped" class="review">
+            <strong>所属分组 · {{ groupTitle }}</strong>
+            <p>
+              新请求跟随管理员设置的模型范围和渠道。{{
+                !destinations.length ? "当前没有可用模型。" : ""
+              }}
+            </p>
+          </div>
+          <template v-else>
             <fieldset v-if="targetMaker" :disabled="busy">
               <legend>{{ makerName(targetMaker) }} · 选择一个渠道</legend>
               <p
@@ -785,8 +740,11 @@ function approve(item?: typeof form.value) {
             </label>
           </details>
           <small v-if="destinations.length" class="key-note">
-            <template v-if="group">分组变更不会改写已签发 Key 的渠道。</template
-            >可用模型随授权和目录变化。
+            {{
+              grouped
+                ? "渠道变更后，请在外部客户端中另开会话。"
+                : "可用模型随授权和目录变化。"
+            }}
           </small>
         </form>
         <template #footer
@@ -795,7 +753,11 @@ function approve(item?: typeof form.value) {
             v-else-if="goal && !coversRequest(requiredModels, choices, selected)"
             role="status"
           >
-            还需选择一个覆盖当前接入范围的渠道
+            {{
+              grouped
+                ? "请联系管理员核对目标模型的分组授权"
+                : "还需选择一个覆盖当前接入范围的渠道"
+            }}
           </p>
           <div class="consumer key-actions">
             <button type="button" :disabled="busy" @click="editing = false">取消</button
@@ -1007,45 +969,7 @@ function approve(item?: typeof form.value) {
     flex-basis: 100%;
   }
 }
-.groups {
-  border: 0;
-  padding: 0;
-}
-.groups legend {
-  padding: 0;
-  font-weight: 600;
-}
-.consumer .group-option {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-top: 9px;
-  padding: 12px 16px;
-  border: 1px solid var(--rv-border);
-  border-radius: 10px;
-  cursor: pointer;
-}
-.group-option > span:first-of-type {
-  flex: 1;
-  min-width: 0;
-}
-.group-option small {
-  display: block;
-  margin-top: 3px;
-  font-size: 13px;
-}
-.group-option:hover {
-  border-color: var(--rv-primary);
-}
-.group-option:focus-within {
-  outline: 2px solid var(--rv-primary);
-  outline-offset: 2px;
-}
-.recommended {
-  color: var(--rv-primary);
-  font-size: 12px;
-  margin-left: 10px;
-}
+
 .model-count,
 .route-review > summary span {
   font-size: 13px;
@@ -1118,7 +1042,6 @@ function approve(item?: typeof form.value) {
   grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
   align-items: center;
 }
-.group-option.chosen,
 .channel-choice.chosen {
   background: var(--rv-primary-soft);
   border-color: var(--rv-primary);

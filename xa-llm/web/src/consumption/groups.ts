@@ -1,13 +1,14 @@
 import type { Directory } from "../supply/definitions";
 import type { KeySeed } from "./keys";
 
+export type GroupRoutes = Record<string, { channel: string; models: string[] }>;
 export type ModelGroup = {
   id: string;
   name: string;
   description: string;
   enabled: boolean;
   revision: number;
-  assignments: Record<string, string>;
+  routes: GroupRoutes;
 };
 export type GroupDraft = ModelGroup & { recommended: boolean };
 export type GroupStart = {
@@ -18,8 +19,6 @@ export type GroupStart = {
 };
 export type MakerRoutes = Map<string, Map<string, string[]>>;
 
-// Only exact, registered maker/channel pairs are eligible for group design.
-// Disabled models remain in the definition, independent of account capacity.
 export function makerRoutes(directory: Directory): MakerRoutes {
   const routes: MakerRoutes = new Map();
   for (const [channel, definition] of Object.entries(directory.apiProviders)) {
@@ -33,6 +32,12 @@ export function makerRoutes(directory: Directory): MakerRoutes {
     }
   }
   return routes;
+}
+
+export function commonChannels(routes: MakerRoutes, maker: string, selected: string[]) {
+  return [...(routes.get(maker) ?? [])]
+    .filter(([, supported]) => selected.every((m) => supported.includes(m)))
+    .map(([channel]) => channel);
 }
 
 export function groupProblem(
@@ -50,42 +55,54 @@ export function groupProblem(
   )
     return "分组名称已存在，请换一个名称。";
   if (draft.description.length > 180) return "说明不能超过 180 个字符。";
-  const pairs = Object.entries(draft.assignments);
-  if (!pairs.length || pairs.length > 100) return "请选择 1–100 个厂商。";
-  // A stale mapping must not prevent suspension. Only unchanged pairs can
-  // stay unresolved while disabled, and restoration checks every pair.
   const prior = groups.find((g) => g.id === draft.id);
-  const missing = pairs.find(
-    ([maker, channel]) =>
-      !channel ||
-      (!routes.get(maker)?.has(channel) &&
-        (draft.enabled || prior?.assignments[maker] !== channel))
-  );
-  if (missing) return "请为 " + missing[0] + " 选择支持该厂商的渠道，或移除该厂商。";
+  const pairs = Object.entries(draft.routes);
+  if (!pairs.length || pairs.length > 100) return "请勾选模型，最多包含 100 个厂商。";
+  const seen = new Set<string>();
+  for (const [maker, { channel, models }] of pairs) {
+    if (!models.length || !channel)
+      return "请为 " + maker + " 选择覆盖全部勾选型号的渠道。";
+    const old = prior?.routes[maker];
+    for (const model of models) {
+      if (seen.has(model)) return "同一模型只能选择一次。";
+      seen.add(model);
+      // Allow suspending a group with broken mappings, never adding or restoring them.
+      if (
+        !routes.get(maker)?.get(channel)?.includes(model) &&
+        (draft.enabled || old?.channel !== channel || !old.models.includes(model))
+      )
+        return maker + " 的渠道无法覆盖 " + model + "，请换渠道或移除此型号。";
+    }
+  }
   return "";
 }
 
-export function serviceMakers(directory: Directory, service: KeySeed) {
+export function serviceRoutes(directory: Directory, service: KeySeed) {
   const mapping = directory.apiProviders[service.channel]?.modelMapping;
-  if (!mapping) return [];
-  return [
-    ...new Set(
-      service.models.flatMap((model) => {
-        const maker = directory.actualModels[model]?.modelProvider;
-        return Object.hasOwn(mapping, model) && maker ? [maker] : [];
-      })
-    )
-  ];
+  const result: GroupRoutes = Object.create(null);
+  for (const model of new Set(service.models)) {
+    const maker = directory.actualModels[model]?.modelProvider;
+    if (mapping && Object.hasOwn(mapping, model) && maker)
+      (result[maker] ??= { channel: service.channel, models: [] }).models.push(model);
+  }
+  return result;
 }
+
 export function coversService(
   group: ModelGroup,
   service: KeySeed,
   directory: Directory
 ) {
-  const makers = serviceMakers(directory, service);
+  const routes = serviceRoutes(directory, service);
   return (
     group.enabled &&
-    !!makers.length &&
-    makers.every((m) => group.assignments[m] === service.channel)
+    !!service.models.length &&
+    Object.values(routes).flatMap((r) => r.models).length ===
+      new Set(service.models).size &&
+    Object.entries(routes).every(
+      ([m, r]) =>
+        group.routes[m]?.channel === service.channel &&
+        r.models.every((id) => group.routes[m].models.includes(id))
+    )
   );
 }

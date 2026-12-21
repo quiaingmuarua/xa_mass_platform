@@ -45,7 +45,8 @@ export interface ChatSource {
     trace: Diagnostics,
     text: (chunk: string) => void,
     sessionId?: string,
-    keyId?: string
+    keyId?: string,
+    expectedChannel?: string
   ): Promise<void>;
 }
 export const utf8Bytes = (s: string) => new TextEncoder().encode(s).length;

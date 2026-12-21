@@ -359,15 +359,16 @@ physical effects. State and permission edge cases remain Android Host tests.
   preconfigured channels without implicit grants or accounts, multi-maker
   selection, removal and restoration of edited outbound names, independent
   account subsets and checking the adopted target before credential submission.
-  The suite also checks preview group selection, custom maker overrides,
-  unchanged key payloads and rejection after a channel grant is withdrawn,
+  The suite also checks name-only issuance in the group preview, exact model
+  coverage, manual channel choices in the direct-grant flow,
   local filtering, read-only observer details,
   alias search and copy, eligible integration examples, model selection during streaming,
   bounded samples, binding comparisons, missing and stale observations, usage scope, paging and cancellation of stale reads.
   [Preview group grants](../../xa-llm/web/tests/group-grants.test.ts) cover
-  confirmation, per-user scope, overlapping grants, removal of old direct grants,
-  membership independent of default recommendations, stale edits, suspension
-  and restoration, and simulated rejection when a maker loses a shared channel.
+  single-group replacement, a shared channel per maker, explicit model subsets,
+  recommendation without authorization, stale edits, suspension, restoration,
+  unchanged destinations for dispatched calls and new routing on the same key.
+  These are document-local checks. Live grants still use the channel contract.
   The trace checks separate consumer details from observed routing, scope Host-local
   instances and keep unassigned calls visible. [Recent usage measurements](../../xa-llm/web/tests/usage-metrics.test.ts)
   check cursor continuity, sample boundaries, first-text P90, median end-to-end

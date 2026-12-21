@@ -1,368 +1,253 @@
 <script setup lang="ts">
 import { computed, inject, onMounted, ref, shallowRef } from "vue";
-import { coversService, type GroupStart } from "../consumption/groups";
-import type { Choices, KeySeed } from "../consumption/keys";
 import { ElDialog } from "element-plus";
+import { coversService, type GroupStart } from "../consumption/groups";
+import type { KeySeed } from "../consumption/keys";
 import { demoKey } from "./key";
+import { routeChanges } from "./groups";
+import { llmIdentity } from "../identity";
 
 const demo = inject(demoKey)!;
 const props = defineProps<{ start?: GroupStart }>();
 const emit = defineEmits<{ saved: []; consumed: []; issue: [seed: KeySeed] }>();
-const start = props.start;
-const requested = demo.keyGroups.find((g) => g.id === start?.group && g.enabled);
+const start = props.start,
+  service = start?.service;
 const user = ref(
   demo.groupUsers.find((u) => u.id === start?.user) ?? demo.groupUsers[0]
 );
-const service = start?.service;
-let version = demo.groups.version;
-const search = ref("");
-onMounted(() => emit("consumed"));
-const original = shallowRef(demo.grantsFor(user.value.id));
-const draft = ref([...(original.value.groups ?? [])]);
-const direct = ref([...original.value.channels]);
-const dropped = computed(() =>
-  original.value.channels.filter((id) => !direct.value.includes(id))
-);
-const review = ref(false);
-function suggest() {
-  if (requested && !draft.value.includes(requested.id)) draft.value.push(requested.id);
+const original = shallowRef(demo.groups.groupFor(user.value.id));
+const draft = ref("");
+const selected = computed(() => demo.keyGroups.find((g) => g.id === draft.value));
+const search = ref(""),
+  review = ref(false),
+  message = ref("");
+const dirty = computed(() => draft.value !== (original.value?.id ?? ""));
+let version = demo.groups.version,
+  data = demo.data.value;
+function restore(suggest = false) {
+  version = demo.groups.version;
+  data = demo.data.value;
+  original.value = demo.groups.groupFor(user.value.id);
+  const target =
+    start?.group ?? (!original.value ? demo.groups.recommended.value : undefined);
+  draft.value =
+    (suggest
+      ? demo.keyGroups.find((g) => g.enabled && g.id === target)?.id
+      : undefined) ??
+    original.value?.id ??
+    "";
+  message.value = "";
 }
-if (start?.user) suggest();
-const canIssue = computed(() => {
-  if (!service || user.value.id !== "1000" || dirty.value) return false;
-  const models = demo.choicesFor(user.value.id, original.value)[service.channel]
-    ?.models;
-  return !!models && service.models.some((model) => Object.hasOwn(models, model));
-});
-const message = ref("");
+restore(!!start?.user);
+onMounted(() => emit("consumed"));
+function choose(next: typeof user.value) {
+  if (user.value.id === next.id) return;
+  if (dirty.value && !window.confirm("放弃当前成员尚未保存的分组选择？")) return;
+  user.value = next;
+  restore(!start?.user);
+  search.value = "";
+}
+const channel = (id?: string) =>
+  id ? demo.data.value.directory.apiProviders[id]?.displayName || id : "未开放";
+const title = (id: string) =>
+  demo.data.value.directory.actualModels[id]?.displayName || id;
 const groups = computed(() =>
-  demo.keyGroups.map((group) => {
-    const choices = demo.choicesFor(user.value.id, {
-      revision: 0,
-      groups: [group.id],
-      channels: []
-    });
-    return {
-      ...group,
+  demo.keyGroups
+    .map((g) => ({
+      ...g,
       suggested:
-        requested?.id === group.id ||
-        (!!service && coversService(group, service, demo.data.value.directory)),
-      makers: Object.keys(group.assignments),
-      count: Object.values(choices).reduce(
-        (sum, c) => sum + Object.keys(c.models).length,
-        0
-      )
-    };
-  })
-);
-const added = computed(() =>
-  groups.value.filter(
-    (g) => draft.value.includes(g.id) && !original.value.groups?.includes(g.id)
-  )
-);
-const removed = computed(() =>
-  groups.value.filter(
-    (g) => !draft.value.includes(g.id) && original.value.groups?.includes(g.id)
-  )
-);
-const dirty = computed(
-  () => !!(added.value.length || removed.value.length || dropped.value.length)
-);
-const shown = computed(() =>
-  groups.value
+        g.id === start?.group ||
+        !!(service && coversService(g, service, demo.data.value.directory)),
+      models: Object.values(g.routes).flatMap((r) => r.models)
+    }))
     .filter((g) =>
-      [g.name, ...g.makers]
+      [g.name, ...Object.keys(g.routes), ...g.models, ...g.models.map(title)]
         .join(" ")
         .toLowerCase()
         .includes(search.value.trim().toLowerCase())
     )
     .sort((a, b) => Number(b.suggested) - Number(a.suggested))
 );
-
-function pairs(choices: Choices) {
-  const rows = new Map<
-    string,
-    { maker: string; channel: string; label: string; models: string[] }
-  >();
-  for (const [channel, choice] of Object.entries(choices)) {
-    for (const [model, maker] of Object.entries(choice.models)) {
-      const key = maker + "/" + channel;
-      if (!rows.has(key))
-        rows.set(key, { maker, channel, label: choice.displayName, models: [] });
-      rows.get(key)!.models.push(model);
-    }
-  }
-  return rows;
-}
-const previous = computed(() => pairs(demo.choicesFor(user.value.id, original.value)));
-const active = computed(() =>
-  pairs(
-    demo.choicesFor(user.value.id, {
-      ...original.value,
-      groups: draft.value,
-      channels: direct.value
-    })
-  )
+const changes = computed(() => routeChanges(original.value, selected.value));
+const active = computed(() => demo.choicesFor(user.value.id, selected.value ?? null));
+const count = computed(() =>
+  Object.values(active.value).reduce((n, c) => n + Object.keys(c.models).length, 0)
 );
-const rows = computed(() =>
-  [...new Map([...active.value, ...previous.value])]
-    .map(([id, row]) => ({
-      ...row,
-      id,
-      sources: groups.value
-        .filter(
-          (g) =>
-            g.enabled &&
-            (active.value.has(id) ? draft.value : original.value.groups)?.includes(
-              g.id
-            ) &&
-            g.assignments[row.maker] === row.channel
-        )
-        .map((g) => g.name),
-      state: !active.value.has(id)
-        ? "removed"
-        : !previous.value.has(id)
-          ? "added"
-          : "kept"
-    }))
-    .sort((a, b) => a.maker.localeCompare(b.maker))
+const canIssue = computed(
+  () =>
+    service &&
+    user.value.id === llmIdentity.current.value?.userId &&
+    !dirty.value &&
+    service.models.some((m) => active.value[service.channel]?.models[m])
 );
-const modelCount = computed(
-  () => new Set([...active.value.values()].flatMap((r) => r.models)).size
-);
-function restore() {
-  version = demo.groups.version;
-  original.value = demo.grantsFor(user.value.id);
-  direct.value = [...original.value.channels];
-  draft.value = [...(original.value.groups ?? [])];
-  message.value = "";
-}
-function choose(next: typeof user.value) {
-  if (next.id === user.value.id) return;
-  if (dirty.value && !window.confirm("放弃当前用户尚未保存的授权变更？")) return;
-  user.value = next;
-  restore();
-  search.value = "";
-  if (!start?.user) suggest();
-}
 function save() {
   review.value = false;
   try {
-    demo.saveGroups(
-      user.value.id,
-      original.value.revision,
-      draft.value,
-      direct.value,
-      version
-    );
+    demo.groups.assign(user.value.id, draft.value, version, data);
     restore();
     emit("saved");
-    message.value = user.value.name + "的分组授权已保存";
+    message.value =
+      user.value.name + " · " + (original.value?.name ?? "未分配") + "，已保存";
   } catch {
     restore();
-    message.value = "授权状态已变化，已重新读取。请核对后再保存。";
+    message.value = "分组、模型或 Key 已变化，请重新核对。";
   }
 }
 </script>
 <template>
   <section class="grants">
     <header>
-      <h2>用户授权</h2>
-      <p>同一用户可以加入多个分组。每把个人 Key 为每个厂商选择一个渠道。</p>
+      <h2>成员分组</h2>
+      <p>每位成员只属于一个模型分组。所有个人 Key 共享当前分组的模型和渠道。</p>
     </header>
     <div class="people" role="group" aria-label="选择演示用户">
       <button
-        v-for="person in demo.groupUsers"
-        :key="person.id"
-        type="button"
-        :aria-pressed="user.id === person.id"
-        @click="choose(person)"
+        v-for="p in demo.groupUsers"
+        :key="p.id"
+        :aria-pressed="user.id === p.id"
+        @click="choose(p)"
       >
-        {{ person.name }} <small>{{ person.id }}</small>
+        {{ p.name }}<small>{{ demo.groups.groupFor(p.id)?.name ?? "未分配" }}</small>
       </button>
     </div>
-    <p v-if="requested" class="hint">
-      目标分组 · {{ requested.name }}。{{
-        draft.includes(requested.id)
-          ? original.groups?.includes(requested.id)
-            ? "当前用户已获授权。"
-            : "请核对完整范围后保存。"
-          : "勾选分组可加入本次授权。"
-      }}
-    </p>
-    <p v-else-if="service" class="hint">
-      目标渠道 ·
-      {{
-        demo.data.value.directory.apiProviders[service.channel]?.displayName
-      }}。请核对推荐分组的完整范围。
+    <p v-if="start?.group || service" class="hint">
+      目标{{
+        service
+          ? "渠道 · " + channel(service.channel)
+          : "分组 · " + demo.keyGroups.find((g) => g.id === start?.group)?.name
+      }}。换组将替换所选成员的整个模型范围。
     </p>
     <div class="grant-layout">
       <section class="llm-panel options">
         <header>
-          <h3>
-            模型分组 <small>已选 {{ draft.length }} / {{ groups.length }}</small>
-          </h3>
-          <button
-            type="button"
-            class="llm-text"
-            :disabled="!draft.length"
-            @click="
-              draft = [];
-              message = '';
-            "
-          >
-            清空选择
-          </button>
+          <h3>选择一个分组</h3>
+          <small>当前 · {{ original?.name ?? "未分配" }}</small>
         </header>
         <input
-          v-if="groups.length > 6"
+          v-if="demo.keyGroups.length > 6"
           v-model="search"
           type="search"
           class="search"
+          placeholder="搜索分组、厂商或型号"
           aria-label="查找分组"
-          placeholder="搜索分组或厂商"
         />
-        <p v-if="!shown.length">没有匹配的分组</p>
-        <label
-          v-for="g in shown"
-          :key="g.id"
-          :class="{ selected: draft.includes(g.id) }"
-        >
+        <p v-if="!groups.length">没有匹配的分组</p>
+        <label v-for="g in groups" :key="g.id" :class="{ selected: draft === g.id }">
           <input
             v-model="draft"
-            type="checkbox"
+            type="radio"
+            name="membership"
             :value="g.id"
-            :disabled="!g.enabled && !original.groups?.includes(g.id)"
+            :disabled="!g.enabled"
             :aria-label="g.name"
             @change="message = ''"
           />
-          <span>
-            <strong>{{ g.name }}</strong>
-            <small v-if="g.suggested">目标分组</small>
-            <small>{{ g.makers.join(" · ") }}</small>
-          </span>
-          <small>{{
-            !g.enabled ? "已停用" : g.count ? g.count + " 个模型" : "暂无可用模型"
-          }}</small>
+          <span
+            ><strong>{{ g.name }}</strong>
+            {{
+              g.suggested
+                ? " · 目标分组"
+                : g.id === demo.groups.recommended.value
+                  ? " · 推荐"
+                  : ""
+            }}
+            <small>{{ Object.keys(g.routes).join(" · ") }}</small></span
+          >
+          <small>{{ g.enabled ? g.models.length + " 个模型" : "已停用" }}</small>
         </label>
-        <details v-if="original.channels.length" class="legacy">
-          <summary>历史直接授权 · {{ original.channels.length }} 个渠道</summary>
-          <p>取消勾选可永久移除旧直授。分组提供的相同资格仍然保留。</p>
-          <label v-for="id in original.channels" :key="id">
-            <input
-              v-model="direct"
-              type="checkbox"
-              :value="id"
-              @change="message = ''"
-            />
-            {{ demo.data.value.directory.apiProviders[id]?.displayName || id }}
-          </label>
-        </details>
+        <label :class="{ selected: !draft }"
+          ><input
+            v-model="draft"
+            type="radio"
+            name="membership"
+            value=""
+            @change="message = ''"
+          /><span>未分配<small>允许登录，暂停个人模型调用</small></span></label
+        >
       </section>
       <section class="llm-panel impact">
         <header>
-          <h3>{{ user.name }} · 授权预览</h3>
-          <small>{{ modelCount }} 个模型</small>
+          <h3>{{ user.name }} · {{ selected?.name ?? "未分配" }}</h3>
+          <small>当前可用 {{ count }} 个模型</small>
         </header>
-        <p>按厂商和渠道合并。展开可查看授权来源及模型。</p>
-        <p v-if="direct.length" class="extra">
-          保留单独授权的渠道 · {{ direct.join("、") }}
-        </p>
-        <p v-if="!active.size" class="empty">
-          未选择可用渠道，个人 Key 暂时无法调用模型。
-        </p>
-        <details v-for="row in rows" :key="row.id" :class="row.state">
+        <p v-if="!count" class="empty">当前没有可消费的型号。已有 Key 将保留。</p>
+        <details v-for="(r, maker) in selected?.routes" :key="maker" open>
           <summary>
-            <span>{{ row.maker }} <span class="arrow">→</span> {{ row.label }}</span>
-            <small v-if="row.state === 'added'">新增</small>
-            <small v-else-if="row.state === 'removed'">移除</small>
-            <small v-else-if="dirty">保留</small>
-            <small v-else>{{
-              row.sources.length > 1
-                ? row.sources.length + " 组共享"
-                : row.models.length + " 个模型"
-            }}</small>
+            {{ maker }} <span class="arrow">→ {{ channel(r.channel) }}</span>
           </summary>
           <div class="evidence">
-            <span>渠道 ID · {{ row.channel }}</span>
-            <span v-if="row.sources.length"
-              >{{ row.state === "removed" ? "原授权来自" : "来自" }}
-              {{ row.sources.join("、") }}</span
+            <span v-for="id in r.models" :key="id"
+              >{{ title(id)
+              }}{{ active[r.channel]?.models[id] ? "" : " · 暂不可用" }}</span
             >
-            <span v-if="direct.includes(row.channel)">单独授权</span>
-            <code>{{ row.models.join(" · ") }}</code>
           </div>
         </details>
+        <p v-if="dirty">
+          已有 {{ demo.groups.keyCount(user.id) }} 把 Key，确认后新请求立即使用新范围。
+        </p>
       </section>
     </div>
     <footer class="llm-panel">
-      <span role="status">
-        <template v-if="dirty"
-          >新增 {{ added.length }} 组 · 移除 {{ removed.length }} 组<template
-            v-if="dropped.length"
-          >
-            · 撤销 {{ dropped.length }} 项直授</template
-          ></template
-        >
-        <template v-else>{{ message || "仅在当前预览中生效" }}</template>
-      </span>
+      <span role="status">{{
+        dirty
+          ? (original?.name ?? "未分配") + " → " + (selected?.name ?? "未分配")
+          : message || "仅在当前预览中生效"
+      }}</span>
       <button
         v-if="canIssue && service"
-        type="button"
         class="solid-action"
         @click="emit('issue', service)"
       >
-        为此服务创建个人 Key
+        创建个人 Key
       </button>
-      <button type="button" class="llm-button" :disabled="!dirty" @click="restore">
-        还原
-      </button>
-      <button
-        type="button"
-        class="solid-action"
-        :disabled="!dirty"
-        @click="review = true"
-      >
-        保存授权
+      <button class="llm-button" :disabled="!dirty" @click="restore()">还原</button>
+      <button class="solid-action" :disabled="!dirty" @click="review = true">
+        核对变更
       </button>
     </footer>
     <ElDialog
       v-model="review"
-      title="确认分组授权"
-      width="min(440px,94vw)"
+      title="确认成员分组"
+      width="min(540px,94vw)"
       :close-on-click-modal="false"
       destroy-on-close
     >
-      <div class="review">
-        <strong>{{ user.name }} · {{ user.id }}</strong>
-        <p v-if="added.length">新增 · {{ added.map((g) => g.name).join("、") }}</p>
-        <p v-if="removed.length">移除 · {{ removed.map((g) => g.name).join("、") }}</p>
-        <p v-if="dropped.length">明确撤销历史直授 · {{ dropped.join("、") }}</p>
-        <p v-if="!active.size">保存后，当前用户的个人 Key 将无法调用任何模型。</p>
+      <div v-if="review" class="review">
+        <strong
+          >{{ user.name }} · {{ original?.name ?? "未分配" }} →
+          {{ selected?.name ?? "未分配" }}</strong
+        >
         <p>
-          已有 Key
-          的分配保持不变。失去授权的渠道将停止接受新请求，恢复授权后原分配可再次使用。
+          {{ demo.groups.keyCount(user.id) }} 把个人 Key 跟随当前分组。{{
+            !count ? "保存后没有可调用的模型。" : "已经开始的请求保留原去向。"
+          }}
+        </p>
+        <div class="changes">
+          <p v-for="c in changes" :key="c.model">
+            {{ title(c.model) }} · {{ c.from || "未开放" }} → {{ c.to || "移除" }}
+          </p>
+        </div>
+        <p v-if="changes.some((c) => c.from && c.to)">
+          外部客户端可能再次发送历史消息，请提醒成员切换后新建会话。
         </p>
       </div>
-      <template #footer>
-        <button type="button" class="llm-button" @click="review = false">取消</button>
-        <button type="button" class="solid-action" @click="save">确认保存</button>
-      </template>
+      <template #footer
+        ><button class="llm-button" @click="review = false">取消</button
+        ><button class="solid-action" @click="save">确认保存</button></template
+      >
     </ElDialog>
   </section>
 </template>
 <style scoped>
-.hint,
-.legacy {
+.changes {
+  max-height: 34vh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.hint {
   padding: 10px;
   background: var(--rv-bg);
   border-radius: 8px;
-}
-.legacy {
-  margin-top: 12px;
-}
-.legacy summary {
-  cursor: pointer;
 }
 .search {
   width: 100%;
@@ -463,7 +348,7 @@ footer,
 .people button:hover {
   border-color: var(--rv-primary);
 }
-.options input {
+.options input[type="radio"] {
   width: 16px;
   height: 16px;
   margin: 0;
@@ -492,19 +377,11 @@ footer span {
   float: right;
   margin-left: 6px;
 }
-.impact .removed summary,
-.impact .removed small {
-  color: var(--el-color-danger);
-}
-.impact .added small {
-  color: var(--rv-success);
-}
 .evidence {
   display: grid;
   gap: 4px;
   padding: 0 10px 12px 16px;
 }
-.extra,
 .empty,
 .review p {
   padding: 10px;

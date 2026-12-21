@@ -5,7 +5,7 @@ description: Write or revise a complete XA Mass or XA LLM engineering plan when 
 
 # XA Mass Planning
 
-Own the recommendation. Use the user's language, defaulting to Chinese engineering prose. Give the plan the depth an implementer needs.
+Own the recommendation. Use the user's language, defaulting to Chinese engineering prose. Investigate broadly where useful. Publish only what changes a decision, implementation or verification.
 
 ## Deliver the requested plan
 
@@ -20,7 +20,7 @@ Follow the [repository contract](../../../AGENTS.md) and [reading path](../../..
 
 If the user asks you to choose a slice and plan it, justify the choice by its expected return. Compare the strongest alternative and deferral on the same workload. Explain which lessons from mature implementations apply here. Show a counterexample before proposing a new mechanism. Flag disproportionate cost up front and offer a smaller independently useful slice.
 
-**Report Kernel authority or scheduling changes separately.** Show the existing rule, failing sequence, invariant, minimum change, affected callers and real proof required. Keep unapproved changes explicitly pending.
+**Give proposed changes to Kernel authority or scheduling their own review.** Show the existing rule, failing sequence, invariant, minimum change, affected callers and real proof required. Keep unapproved changes explicitly pending. If the mechanism stays unchanged, one sentence explaining why suffices.
 
 ## Ask for decisions
 
@@ -40,7 +40,7 @@ Make three distinctions clear wherever they matter. Follow [implementation judgm
 
 ## Write the plan
 
-Title it with the project, verified slice number and concrete outcome. Use “next slice” when uncertain. Adapt the following outline to the decision.
+Title it with the project, verified slice number and concrete outcome. Use “next slice” when uncertain. Treat the outline as coverage guidance. A typical slice fits in 5–9 main sections. Use fewer for small changes. Expand for consequential risks or explicit user requests. Never pad or cut essential evidence to hit a target.
 
 1. **Outcome and scope.** Who can do what, current friction, delivery boundary and major risks.
 2. **Owner judgment.** Findings, alternatives, tradeoffs and the recommendation.
@@ -49,11 +49,15 @@ Title it with the project, verified slice number and concrete outcome. Use “ne
 5. **Proof.** Use [TESTING](../../../TESTING.md#selection-decision) and the [Proof Registry](../../../doc/testing/proof-registry.md). Specify setup, action, observable outcome and forbidden effects. Would the old defect still pass? Add a distinguishing assertion if so.
 6. **Delivery.** Order work by dependency. Give each stage a completion check. Include Owner documentation, agreed feedback points, deferrals, stop conditions and final acceptance.
 
-Check that a fresh session could implement the plan from the repository and this handoff alone.
+**Edit for reading cost before sending.** Group related work by decision or user journey. Explain each rule once. Choose prose, a table or a diagram for a given point. Cut research logs, routine implementation detail, tiny subsections and repeated conclusions. Keep decisive counterexamples and evidence links. Check that a fresh session could implement the plan from the repository and this handoff alone.
 
 ## Confirm implementation
 
-When the plan is ready and implementation is the next decision, ask once. Follow native Plan mode when active. Otherwise use a neutral question card if supported, or ask directly in the user's language.
+If the user explicitly asks to stop at planning, respect that limit. If implementation is already authorized, proceed within scope without asking again. If material decisions remain open, ask about those first. A design choice settles only that choice.
+
+**End a complete plan or revision with one explicit implementation question and wait.** A suggested next step or status report alone is insufficient. Ask only about the next agreed stage, such as building a local preview and stopping for feedback.
+
+Use the native confirmation flow when active. Otherwise, send a neutral question card if supported (omit the example's code fences), or ask directly in the user's language. Do not recommend or preselect approval.
 
 ```markdown
 :::question_for_user{}
@@ -64,5 +68,3 @@ When the plan is ready and implementation is the next decision, ask once. Follow
 
 :::
 ```
-
-Match the wording to the authorized scope, including any preview checkpoint. Skip the prompt for discussion-only requests. A design choice settles only that choice. On an explicit implementation request, proceed within the agreed scope without reopening settled decisions.

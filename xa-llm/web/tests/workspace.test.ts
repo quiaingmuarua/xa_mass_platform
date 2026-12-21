@@ -903,6 +903,9 @@ it("limits consumers to catalog, usage, guide and Chat, retaining a live stream 
 
 describe("personal Key model groups in preview", () => {
   async function openGroups(demo: Demo) {
+    vi.spyOn(llmIdentity.current, "value", "get").mockReturnValue({
+      userId: "first"
+    } as ReturnType<typeof llmIdentity.requireCurrent>);
     const initial = await demo
       .source("first", false, false)
       .catalog(new AbortController().signal);
@@ -933,30 +936,56 @@ describe("personal Key model groups in preview", () => {
     input.value = "Group test";
     input.dispatchEvent(new Event("input"));
     await nextTick();
-    const pick = async (name: string) => {
-      const choice = form.querySelector<HTMLInputElement>(
-        '.groups input[value="' + name + '"]'
-      )!;
-      choice.checked = true;
-      choice.dispatchEvent(new Event("change"));
-      await nextTick();
-    };
     return {
       host,
       form,
-      pick,
       click,
       submit: () => form.dispatchEvent(new Event("submit", { cancelable: true }))
     };
   }
 
-  it("preselects reviewed routes, shows their exact scope and sends only assignments", async () => {
+  it("starts empty on a changed group destination with the same key without replaying the original draft", async () => {
+    const demo = createDemo();
+    vi.spyOn(llmIdentity.current, "value", "get").mockReturnValue({
+      userId: "first"
+    } as ReturnType<typeof llmIdentity.requireCurrent>);
+    const sourceForMember = demo.source("first", false, false);
+    const initial = await sourceForMember.catalog(new AbortController().signal);
+    const { key } = demo.consumer("first", "/keys", { name: "editor" }) as {
+      key: { keyId: string };
+    };
+    const stream = vi.fn();
+    const { router, session } = await mount(
+      "/keys",
+      false,
+      source(),
+      stream,
+      initial,
+      "llm-member",
+      demo
+    );
+    session.switchTo({ model: "deepseek-flash", keyId: key.keyId, channel: "direct" });
+    const old = session.current.value;
+    old.draft = "private on A";
+    demo.groups.assign("first", "light", demo.groups.version, demo.data.value);
+    await router.push("/llm/playground");
+    await vi.waitFor(() => expect(session.current.value.channel).toBe("aggregator"));
+    expect(session.current.value).toMatchObject({
+      model: "deepseek-flash",
+      keyId: key.keyId,
+      draft: "",
+      turns: []
+    });
+    expect(old.draft).toBe("private on A");
+    expect(stream).not.toHaveBeenCalled();
+  });
+
+  it("shows the inherited scope and sends only a name when issuing a Key", async () => {
     const demo = createDemo();
     const calls = vi.spyOn(demo, "consumer");
     const { host, form, submit, click } = await openGroups(demo);
-    expect(form.querySelector<HTMLInputElement>(".groups input:checked")?.value).toBe(
-      "默认分组"
-    );
+    expect(form.textContent).toContain("默认分组");
+    expect(form.querySelector("select, input[type=radio]")).toBeNull();
     expect(form.querySelector(".maker-grid")).toBeNull();
     expect(form.textContent).not.toContain("官方直连");
     expect(form.textContent).not.toContain("编码订阅");
@@ -972,31 +1001,23 @@ describe("personal Key model groups in preview", () => {
     review.open = false;
     submit();
     await vi.waitFor(() => expect(host.querySelector(".one-time")).not.toBeNull());
-    const assignments = {
-      Anthropic: "aggregator",
-      DeepSeek: "direct",
-      Google: "aggregator",
-      Qwen: "local-qwen"
-    };
     expect(
       calls.mock.calls
         .filter(([, path, body]) => path === "/keys" && body)
         .map(([, , body]) => body)
-    ).toEqual([{ name: "Group test", assignments }]);
+    ).toEqual([{ name: "Group test" }]);
     click("我已保存");
     await nextTick();
-    click("编辑分配");
+    click("修改名称");
     await vi.waitFor(() =>
-      expect(
-        host.querySelector<HTMLSelectElement>('[aria-label="DeepSeek 渠道"]')?.value
-      ).toBe("direct")
+      expect(host.querySelector("#key-assignment")).not.toBeNull()
     );
-    expect(host.querySelector("#key-assignment .groups")).toBeNull();
+    expect(host.querySelector("#key-assignment select")).toBeNull();
     expect(host.querySelector<HTMLDetailsElement>(".route-review")?.open).toBe(true);
     expect(host.querySelector(".route-review")?.textContent).toContain("DeepSeek Pro");
   });
 
-  it("keeps the review collapsed across changes and expands long model lists per maker", async () => {
+  it("only expands a group to explicitly selected new models and renders long lists", async () => {
     const demo = createDemo();
     for (const id of ["extra-a", "extra-b", "extra-c"]) {
       demo.define(
@@ -1022,62 +1043,32 @@ describe("personal Key model groups in preview", () => {
       },
       d.revision
     );
-    const { form, pick } = await openGroups(demo);
+    expect(demo.choicesFor("first").direct.models).not.toHaveProperty("extra-a");
+    const current = demo.groups.groupFor("first")!;
+    demo.groups
+      .reviewGroup({
+        ...current,
+        recommended: true,
+        routes: {
+          ...current.routes,
+          DeepSeek: {
+            channel: "direct",
+            models: Object.keys(
+              demo.data.value.directory.apiProviders.direct.modelMapping
+            )
+          }
+        }
+      })
+      .commit();
+    const { form } = await openGroups(demo);
     const review = form.querySelector<HTMLDetailsElement>(".route-review")!;
     expect(review.querySelector(".more-models summary")?.textContent).toContain(
       "其余 1 个模型"
     );
     expect(review.querySelector(".more-models")?.textContent).toContain("extra-c");
     review.open = false;
-    await pick("统一出口");
     expect(review.open).toBe(false);
-    expect(review.querySelector(".more-models")).toBeNull();
-    expect(review.querySelectorAll(".route-row")).toHaveLength(3);
-    expect(review.textContent).not.toContain("DeepSeek Direct");
-  });
-
-  it("replaces a group in one choice and lets a user refine its exact maker assignments", async () => {
-    const demo = createDemo();
-    const { host, form, pick, submit } = await openGroups(demo);
-    await pick("统一出口");
-    expect(form.querySelectorAll(".route-row")).toHaveLength(3);
-    expect(form.querySelector(".route-review")?.textContent).not.toContain("Qwen");
-    await pick("");
-    const channel = (maker: string) =>
-      form.querySelector<HTMLSelectElement>('[aria-label="' + maker + ' 渠道"]')!;
-    expect(channel("DeepSeek").value).toBe("aggregator");
-    channel("Google").value = "";
-    channel("Google").dispatchEvent(new Event("change"));
-    channel("DeepSeek").value = "direct";
-    channel("DeepSeek").dispatchEvent(new Event("change"));
-    await nextTick();
-    submit();
-    await vi.waitFor(() => expect(host.querySelector(".one-time")).not.toBeNull());
-    expect(demo.consumer("", "/keys")).toEqual([
-      expect.objectContaining({
-        assignments: { Anthropic: "aggregator", DeepSeek: "direct" }
-      })
-    ]);
-  });
-
-  it("intersects exact grants and blocks a revoked route instead of redirecting to another channel", async () => {
-    const demo = createDemo();
-    demo.consumer("", "/consumption/grants/", {
-      revision: 0,
-      channels: ["direct", "gateway"]
-    });
-    const { host, form, submit } = await openGroups(demo);
-    // Both the direct and lightweight routes remain, plus custom allocation.
-    expect(form.querySelectorAll(".groups .group-option")).toHaveLength(3);
-    expect(form.querySelector(".groups")?.textContent).toContain("轻量接入");
-    expect(form.querySelectorAll(".route-row")).toHaveLength(1);
-    expect(form.querySelector(".route-row")?.textContent).toContain("direct");
-    demo.consumer("", "/consumption/grants/", { revision: 1, channels: ["gateway"] });
-    submit();
-    await vi.waitFor(() => expect(host.textContent).toContain("渠道资格已变化"));
-    expect(demo.consumer("", "/keys")).toEqual([]);
-    expect(form.querySelector(".route-row")?.textContent).not.toContain("gateway");
-    expect(form.querySelector(".maker-grid")?.textContent).toContain("已失效");
+    expect(review.querySelectorAll(".route-row")).toHaveLength(4);
   });
 });
 
@@ -1175,16 +1166,12 @@ it.each([true, false])(
     await vi.waitFor(() =>
       expect(host.querySelector("#key-assignment")).not.toBeNull()
     );
+    expect(host.querySelector("#key-assignment .groups")).toBeNull();
     if (limited) {
-      expect(host.querySelector("#key-assignment .groups")).toBeNull();
       const direct = host.querySelector<HTMLInputElement>('input[value="direct"]')!;
       direct.checked = true;
       direct.dispatchEvent(new Event("change"));
     } else {
-      const custom = host.querySelector<HTMLInputElement>('.groups input[value=""]')!;
-      custom.checked = true;
-      custom.dispatchEvent(new Event("change"));
-      await nextTick();
       for (const choice of host.querySelectorAll<HTMLSelectElement>(
         ".maker-grid select"
       )) {

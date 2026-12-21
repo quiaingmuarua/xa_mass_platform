@@ -113,10 +113,14 @@ of ID requires a [coordinated deployment](deployment/README.md#model-id-cutover)
 
 ### Personal API keys
 
-In **个人 API Key → 创建 Key**, choose one channel per desired maker.
-Leave a maker at **不分配** to omit it. The [local preview](../frontend/README.md#xa-llm-workspace)
-also offers model groups that prefill these choices. The **模型及渠道**
-section opens by default to show destinations and eligible models before issuance.
+The [local preview](../frontend/README.md#xa-llm-workspace) demonstrates a
+separate model-group design. Each user can belong to one group. Its explicit
+model list and one channel per maker apply to every personal key at request
+time. Changing a group can redirect subsequent input. The **模型及渠道**
+section opens by default to show eligible models and destinations.
+
+In the live workspace, choose one channel per desired maker in **个人 API Key →
+创建 Key**. Leave a maker at **不分配** to omit it.
 The key stores concrete maker-to-channel assignments. The assignment
 applies to a global channel, including
 other qualified instances and future eligible models. Editing an assignment
@@ -448,7 +452,7 @@ their detail selectors and resolve to the corresponding list.
 | --- | --- |
 | `tab=actual-models` | Model library grouped by maker, with optional `definition` detail. |
 | `tab=model-groups` | Local administrator preview only. Manage groups and review changes before saving. |
-| `tab=consumer-grants` | Live channel grants or simulated group grants in the administrator preview. |
+| `tab=consumer-grants` | Live channel grants or single-group membership in the administrator preview. |
 | `tab=remote-approvals` | Remote channel approvals in personal mode. |
 | `tab=api-providers` | Global API channels. Select a `definition` to compare client, actual and outbound names. |
 | `tab=api-providers&action=desktop` | Shared Messages compatibility settings. An optional channel `definition` limits editable targets. Earlier `tab=desktop` links open the full editor. |

@@ -623,7 +623,7 @@ void session.load();
           <router-link
             :to="resourceLink('consumer-grants')"
             :aria-current="tab === 'consumer-grants' ? 'page' : undefined"
-            >用户授权</router-link
+            >成员分组</router-link
           >
         </nav>
         <section

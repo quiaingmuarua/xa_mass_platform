@@ -132,5 +132,14 @@ export function useKeys(base: string) {
       busy.value = false;
     }
   }
-  return { keys, choices, error, busy, run, load, request };
+  return {
+    keys,
+    choices,
+    error,
+    busy,
+    run,
+    load,
+    request,
+    grouped: !!demo?.groups.managed(owner)
+  };
 }

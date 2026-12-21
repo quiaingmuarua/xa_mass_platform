@@ -6,7 +6,7 @@ import {
 } from "../supply/managed";
 import { makers, presets } from "../supply/references";
 import { createGroupAccess } from "./groups";
-import type { PersonalKey, Choices } from "../consumption/keys";
+import type { PersonalKey } from "../consumption/keys";
 import type { Declaration } from "../supply/summary";
 import {
   type Directory,
@@ -412,28 +412,14 @@ export function createDemo({ prepared = true } = {}) {
   }
   const personal = new Map<string, PersonalKey[]>();
   const groups = createGroupAccess(data, personal);
-  const {
-    groupUsers,
-    assignedGroups,
-    grantsFor,
-    saveGroups,
-    choicesFor,
-    visibleTo,
-    permits
-  } = groups;
+  const { groupUsers, choicesFor, visibleTo } = groups;
   let approvals: Record<string, unknown>[] = [];
   function resetGuide() {
-    const plans: [string, Record<string, string>][] = [
-      ["开发与研究", { DeepSeek: "direct", Qwen: "local-qwen" }],
-      ["Flash 轻量账号", { DeepSeek: "gateway" }],
-      ["编码专用", { Anthropic: "aggregator" }],
-      ["已失去渠道授权", { Mistral: "retired" }]
-    ];
     personal.set(
       "guide",
-      plans.map(([name, assignments], i) => ({
+      ["开发环境", "本机客户端"].map((name, i) => ({
         name,
-        assignments,
+        assignments: {},
         revision: 1,
         keyId: "0000000" + (i + 1) + "-0000-4000-8000-000000000000",
         createdAt: new Date().toISOString()
@@ -467,7 +453,12 @@ export function createDemo({ prepared = true } = {}) {
       return groups.legacyGrant(decodeURIComponent(path.split("/").at(-1)!), body);
     if (path === "/consumption") return choicesFor(user);
     const keys = personal.get(user) ?? [];
-    if (!body) return keys;
+    const grouped = groups.managed(user);
+    if (!body) {
+      if (!grouped) return keys;
+      const assignments = groups.assignmentsFor(user);
+      return keys.map((key) => ({ ...key, assignments }));
+    }
     const old = keys.find((k) => k.keyId === path.split("/")[2]);
     if (path !== "/keys" && (!old || old.revision !== body.revision))
       throw new SupplyFailure("revision_conflict");
@@ -479,9 +470,16 @@ export function createDemo({ prepared = true } = {}) {
       );
       return;
     }
-    const available = consumer(user, "/consumption") as Choices;
+    const available = choicesFor(user);
+    if (!old && keys.length >= 32) throw new SupplyFailure("key_limit");
+    const assignments = grouped
+      ? groups.assignmentsFor(user)
+      : (body.assignments as Record<string, string>);
+    if (grouped && ("assignments" in body || "group" in body || "groupId" in body))
+      throw new SupplyFailure("channel_denied");
     if (
-      !Object.entries(body.assignments as Record<string, string>).every(([maker, id]) =>
+      (!old && !Object.keys(assignments).length) ||
+      !Object.entries(assignments).every(([maker, id]) =>
         Object.values(available[id]?.models ?? {}).includes(maker)
       )
     )
@@ -491,28 +489,49 @@ export function createDemo({ prepared = true } = {}) {
       name: String(body.name),
       createdAt: old?.createdAt ?? new Date().toISOString(),
       revision: (old?.revision ?? 0) + 1,
-      assignments: body.assignments as Record<string, string>
+      assignments: grouped ? {} : assignments
     };
     groups.keyChanged();
     personal.set(user, [key, ...keys.filter((k) => k !== old)]);
-    return old ? key : { key, token: "xllm_preview".padEnd(48, "0") };
+    const view = { ...key, assignments };
+    return old ? view : { key: view, token: "xllm_preview".padEnd(48, "0") };
   }
   function source(userId: string, manager: boolean, observe: boolean): ChatSource {
     const personalMode = groupUsers.some((u) => u.id === userId);
     return {
-      catalog: async () => ({
-        ...catalogOf(
-          userId === "guide"
-            ? {
-                ...data.value,
-                models: data.value.models.filter((m) => visibleTo(userId, m))
-              }
-            : data.value,
-          manager
-        ),
-        consumptionEnabled: personalMode || undefined
-      }),
-      async stream(model, messages, signal, trace, text, _session, keyId) {
+      catalog: async () => {
+        // Keep the administrator's deployment catalog for supply configuration.
+        const state = data.value;
+        if (!personalMode || manager)
+          return {
+            ...catalogOf(state, manager),
+            consumptionEnabled: personalMode || undefined
+          };
+        const allowed = new Set(
+          Object.values(choicesFor(userId)).flatMap((c) => Object.keys(c.models))
+        );
+        const visible = catalogOf(
+          { ...state, models: state.models.filter((m) => allowed.has(m.id)) },
+          false
+        );
+        return {
+          ...visible,
+          consumptionEnabled: true,
+          defaultModel: allowed.has(state.defaultModel)
+            ? state.defaultModel
+            : (visible.playgroundModels[0] ?? visible.models[0] ?? "")
+        };
+      },
+      async stream(
+        model,
+        messages,
+        signal,
+        trace,
+        text,
+        _session,
+        keyId,
+        expectedChannel
+      ) {
         const startedAt = Date.now(),
           run = epoch;
         const listing = data.value.models.find(
@@ -522,16 +541,23 @@ export function createDemo({ prepared = true } = {}) {
         const key = personal.get(userId)?.find((k) => k.keyId === keyId);
         const maker =
           data.value.directory.actualModels[model]?.modelProvider ?? undefined;
-        const required = maker && key?.assignments[maker];
+        const granted = choicesFor(userId);
+        const required =
+          maker &&
+          (personalMode
+            ? Object.keys(granted).find((id) => granted[id].models[model] === maker)
+            : key?.assignments[maker]);
         if (personalMode && !key) throw new Error("请选择支持此模型的个人 Key");
         if (
           keyId &&
           (!required ||
             !data.value.directory.apiProviders[required]?.modelMapping[model] ||
             !maker ||
-            !permits(grantsFor(userId), maker, required))
+            granted[required]?.models[model] !== maker)
         )
           throw new Error("该 Key 无法使用此模型");
+        if (expectedChannel && required !== expectedChannel)
+          throw new Error("渠道已变更，请刷新后另开会话。");
         const actual = binding(data.value, model, 0, required);
         const scenario = chat.controls.scenario;
         let completed = false;
@@ -888,9 +914,6 @@ export function createDemo({ prepared = true } = {}) {
       return groups.directory.value;
     },
     groupUsers,
-    assignedGroups,
-    grantsFor,
-    saveGroups,
     choicesFor,
     protocolPlaceholders: ["Chat Completions", "Responses"] as const,
     desktop,
