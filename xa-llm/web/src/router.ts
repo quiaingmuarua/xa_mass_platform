@@ -10,7 +10,7 @@ import {
 import { llmIdentity } from "./identity";
 import { canUseConsole } from "@/access-policy";
 import type { LocationQuery } from "vue-router";
-import Login from "./login/Login.vue";
+const Login = () => import("./login/Login.vue");
 const LlmWorkspace = () => import("./LlmWorkspace.vue");
 
 function fields(page: Page, query: LocationQuery) {

@@ -1,5 +1,6 @@
 import { inject, reactive, type InjectionKey } from "vue";
 import type { ConnectionIntent } from "../consumption/access";
+import type { GroupStart } from "../consumption/groups";
 import type { Destination } from "../chat/session";
 export function listState() {
   return reactive({
@@ -25,6 +26,7 @@ export function listState() {
 export const journeyKey: InjectionKey<{
   play: (target: Destination) => void;
   createFor: (intent: ConnectionIntent) => void;
+  openGroups?: (start: GroupStart) => void;
   filters: ReturnType<typeof listState>;
 }> = Symbol("workspace journey");
 export const useJourney = () => inject(journeyKey)!;

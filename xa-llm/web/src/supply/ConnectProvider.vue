@@ -3,6 +3,7 @@ import { nextTick, computed, ref, shallowRef, inject, watch } from "vue";
 import { ElDrawer } from "element-plus";
 import { useRouter } from "vue-router";
 import { useJourney } from "../shared/journey";
+import { coversService } from "../consumption/groups";
 import { resourceLink } from "../pages";
 import { llmIdentity } from "../identity";
 import { demoKey } from "../preview/key";
@@ -232,9 +233,29 @@ function anotherAccount() {
 const grantPath =
   "/consumption/grants/" + encodeURIComponent(llmIdentity.requireCurrent().userId);
 const granted = ref<boolean>();
+const suitableGroups = computed(
+  () =>
+    demo?.keyGroups.filter((g) => coversService(g, seed.value, props.directory)) ?? []
+);
+function prepareGroup(create: boolean) {
+  const group =
+    suitableGroups.value.length === 1 ? suitableGroups.value[0].id : undefined;
+  journey.openGroups?.({
+    create,
+    group: create ? undefined : group,
+    user: llmIdentity.requireCurrent().userId,
+    service: seed.value
+  });
+  emit("close");
+}
 function refresh() {
   granted.value = undefined;
   void run(async () => {
+    if (demo && journey.openGroups) {
+      await load();
+      granted.value = canIssue.value;
+      return;
+    }
     const current = grants.parse(await request(grantPath));
     await load();
     granted.value = current.channels.includes(defId.value!);
@@ -530,6 +551,23 @@ function details(tab: "instances" | "channels") {
             {{ error }} <button class="llm-text" @click="refresh">刷新核对</button>
           </p>
           <small v-else-if="busy || granted === undefined">正在核对授权…</small>
+          <template v-else-if="!granted && demo && journey.openGroups">
+            <span>本人尚未获准通过此渠道使用所选模型。</span>
+            <button
+              v-if="suitableGroups.length"
+              class="solid-action"
+              @click="prepareGroup(false)"
+            >
+              选择已有分组
+            </button>
+            <button
+              :class="suitableGroups.length ? 'llm-button' : 'solid-action'"
+              @click="prepareGroup(true)"
+            >
+              创建包含此渠道的分组
+            </button>
+            <small>授权覆盖所选分组的完整范围，保存前可核对。</small>
+          </template>
           <template v-else-if="!granted">
             <span>本人尚未获得 {{ defId }} 的渠道授权。</span
             ><button class="solid-action" :disabled="busy" @click="grant">
@@ -537,7 +575,18 @@ function details(tab: "instances" | "channels") {
             </button>
           </template>
           <template v-else>
-            <span>✓ 本人已获渠道授权 · {{ matches.length }} 把 Key 可用于所选模型</span>
+            <span>✓ 本人可使用此渠道 · {{ matches.length }} 把 Key 可用于所选模型</span>
+            <button
+              v-if="
+                demo &&
+                journey.openGroups &&
+                instance.models.some((m) => !choices[defId!]?.models[m])
+              "
+              class="llm-button"
+              @click="prepareGroup(!suitableGroups.length)"
+            >
+              核对其他模型的分组授权
+            </button>
             <template v-for="{ key, byMaker } in matches" :key="key.keyId">
               <div v-for="[maker, model] in byMaker" :key="maker" class="connect-row">
                 <button

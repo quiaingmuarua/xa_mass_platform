@@ -132,12 +132,14 @@ function assign(maker: string, channel: string) {
 // A group is a creation shortcut. Never pick a replacement for an ungranted
 // channel or widen an explicit model, provider account or existing key.
 const fromAccount = ref(false);
+const replacing = ref(false);
 const groups = computed(() => {
-  if (!demo || prior.value || fromAccount.value || targetMaker.value) return [];
-  const seen = new Set<string>();
+  if (!demo || fromAccount.value || targetMaker.value) return [];
+  const ownerId = llmIdentity.current.value?.userId ?? "";
+  const seen = demo.grantsFor(ownerId).groups ? undefined : new Set<string>();
   return demo
-    .assignedGroups(llmIdentity.current.value?.userId ?? "")
-    .flatMap(({ name, recommended, assignments }) => {
+    .assignedGroups(ownerId)
+    .flatMap(({ id, name, description, recommended, assignments }) => {
       const entries = Object.entries(assignments).filter(([maker, id]) =>
         routesByMaker.value.get(maker)?.has(id)
       );
@@ -145,15 +147,26 @@ const groups = computed(() => {
       const routes = Object.fromEntries(entries);
       if (goal && !coversRequest(requiredModels.value, choices.value, routes))
         return [];
-      const signature = JSON.stringify(entries.sort(([a], [b]) => a.localeCompare(b)));
-      if (seen.has(signature)) return [];
-      seen.add(signature);
-      return [{ name, recommended, routes, count: covered(routes).length }];
+      if (seen) {
+        const signature = JSON.stringify(
+          entries.sort(([a], [b]) => a.localeCompare(b))
+        );
+        if (seen.has(signature)) return [];
+        seen.add(signature);
+      }
+      return [
+        { id, name, description, recommended, routes, count: covered(routes).length }
+      ];
     });
 });
 // Freeze the concrete assignments at selection time. A later refresh must
 // never silently apply a different subset to the key being submitted.
-const group = ref<{ name: string; routes: Record<string, string> }>();
+const group = ref<{ id: string; name: string; routes: Record<string, string> }>();
+function missingCount(key: PersonalKey) {
+  return Object.entries(key.assignments).filter(
+    ([maker, id]) => !models(maker, id).length
+  ).length;
+}
 const selected = computed(
   () =>
     group.value?.routes ??
@@ -178,6 +191,28 @@ const valid = computed(
 );
 const models = (maker: string, id: string) =>
   routesByMaker.value.get(maker)?.get(id) ?? [];
+const reviewLimit = 4;
+const showModelIds = ref(false);
+const reviewRows = computed(() =>
+  Object.entries(selected.value).map(([maker, channel]) => ({
+    maker,
+    channel,
+    ids: models(maker, channel)
+  }))
+);
+const displayNames = computed(() => session.catalog.value?.modelDisplayNames ?? {});
+const hasModelNames = computed(() =>
+  reviewRows.value.some((row) =>
+    row.ids.some(
+      (id) => Object.hasOwn(displayNames.value, id) && displayNames.value[id] !== id
+    )
+  )
+);
+function modelLabel(id: string) {
+  return showModelIds.value || !Object.hasOwn(displayNames.value, id)
+    ? id
+    : displayNames.value[id] || id;
+}
 const preferred = ref<string[]>([]);
 function covered(assignments: Record<string, string>) {
   return Object.entries(assignments).flatMap(([m, id]) => models(m, id));
@@ -210,9 +245,14 @@ onBeforeRouteLeave(() => mayLeave());
 onBeforeUnmount(clear);
 function edit(key?: PersonalKey, account = false) {
   fromAccount.value = account;
+  showModelIds.value = false;
   preferred.value = [];
   prior.value = key;
-  group.value = groups.value.find((g) => g.recommended);
+  replacing.value = false;
+  group.value = key
+    ? undefined
+    : (groups.value.find((g) => g.recommended) ??
+      (groups.value.length === 1 ? groups.value[0] : undefined));
   name.value = key?.name ?? "";
   assignment.value = { ...key?.assignments };
   editing.value = true;
@@ -491,6 +531,14 @@ function approve(item?: typeof form.value) {
         <header>
           <div>
             <h3>{{ key.name }}</h3>
+            <p v-if="!busy && !error && missingCount(key)" class="llm-warning">
+              {{
+                missingCount(key) === Object.keys(key.assignments).length
+                  ? "当前没有可用模型"
+                  : "部分厂商不可用"
+              }}
+              · 请核对授权和渠道分配
+            </p>
             <p>
               {{ Object.keys(key.assignments).length }} 个厂商 ·
               {{ new Set(Object.values(key.assignments)).size }} 个渠道 ·
@@ -566,25 +614,37 @@ function approve(item?: typeof form.value) {
               }}渠道，至少覆盖一个符合当前接入条件的模型。
             </p>
           </div>
-          <fieldset v-if="groups.length" class="groups" :disabled="busy">
+          <button
+            v-if="prior && groups.length && !replacing"
+            type="button"
+            @click="replacing = true"
+          >
+            使用模型分组调整分配
+          </button>
+          <fieldset
+            v-if="groups.length && (!prior || replacing)"
+            class="groups"
+            :disabled="busy"
+          >
             <legend>模型分组</legend>
             <label
               v-for="g in groups"
-              :key="g.name"
+              :key="g.id"
               class="group-option"
-              :class="{ chosen: group?.name === g.name }"
+              :class="{ chosen: group?.id === g.id }"
             >
               <input
                 type="radio"
                 name="model-group"
                 :value="g.name"
-                :checked="group?.name === g.name"
+                :checked="group?.id === g.id"
                 @change="group = g"
               />
               <span>
                 <strong>{{ g.name }}</strong
                 ><span v-if="g.recommended" class="recommended">推荐</span>
                 <small>{{ Object.keys(g.routes).map(makerName).join(" · ") }}</small>
+                <small v-if="g.description">{{ g.description }}</small>
               </span>
               <span class="model-count">{{ g.count }} 个模型</span>
             </label>
@@ -684,25 +744,48 @@ function approve(item?: typeof form.value) {
               </p>
             </details>
           </template>
-          <details v-if="Object.keys(selected).length" class="route-review">
+          <details v-if="editing" v-show="reviewRows.length" class="route-review" open>
             <summary>
               <strong>模型及渠道</strong>
               <span
-                >{{ Object.keys(selected).length }} 个厂商 ·
-                {{ destinations.length }} 个渠道 ·
+                >{{ reviewRows.length }} 个厂商 · {{ destinations.length }} 个渠道 ·
                 {{ covered(selected).length }} 个模型</span
               >
             </summary>
-            <div v-for="(id, maker) in selected" :key="maker" class="route-row">
-              <strong>{{ makerName(maker) }}</strong> → {{ channelName(id) }}
-              <small>{{ models(String(maker), id).join(" · ") || "当前不可用" }}</small>
+            <div
+              v-for="row in reviewRows"
+              :key="row.maker + '/' + row.channel"
+              class="route-row"
+            >
+              <div class="route-head">
+                <strong>{{ makerName(row.maker) }}</strong>
+                <span>{{ channelName(row.channel) }}</span>
+              </div>
+              <small v-if="!row.ids.length" class="llm-warning">当前不可用</small>
+              <template v-else>
+                <small>
+                  <template
+                    v-for="(id, index) in row.ids.slice(0, reviewLimit)"
+                    :key="id"
+                  >
+                    {{ index ? " · " : ""
+                    }}<span :title="id">{{ modelLabel(id) }}</span>
+                  </template>
+                </small>
+                <details v-if="row.ids.length > reviewLimit" class="more-models">
+                  <summary>其余 {{ row.ids.length - reviewLimit }} 个模型</summary>
+                  <small>{{
+                    row.ids.slice(reviewLimit).map(modelLabel).join(" · ")
+                  }}</small>
+                </details>
+              </template>
             </div>
+            <label v-if="hasModelNames" class="id-toggle">
+              <input v-model="showModelIds" type="checkbox" />显示模型 ID
+            </label>
           </details>
           <small v-if="destinations.length" class="key-note">
-            请求按模型厂商分别发往
-            {{
-              destinations.map((id) => choices[id]?.displayName || id).join("、")
-            }}。<template v-if="group">签发后不跟随分组变更。</template
+            <template v-if="group">分组变更不会改写已签发 Key 的渠道。</template
             >可用模型随授权和目录变化。
           </small>
         </form>
@@ -964,7 +1047,7 @@ function approve(item?: typeof form.value) {
   margin-left: 10px;
 }
 .model-count,
-.route-review summary span {
+.route-review > summary span {
   font-size: 13px;
   color: var(--rv-text-secondary);
   white-space: nowrap;
@@ -974,7 +1057,7 @@ function approve(item?: typeof form.value) {
   border-radius: 10px;
   background: var(--rv-bg);
 }
-.route-review summary span {
+.route-review > summary span {
   display: inline-block;
   margin-left: 10px;
 }
@@ -983,8 +1066,46 @@ function approve(item?: typeof form.value) {
   margin-top: 10px;
   padding-top: 10px;
 }
+.route-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+.route-head span,
+.route-row small,
+.consumer .id-toggle {
+  font-size: 13px;
+  color: var(--rv-text-secondary);
+}
 .route-row small {
   display: block;
+  margin-top: 3px;
+}
+.more-models summary {
+  font-size: 13px;
+  color: var(--rv-primary);
+  margin-top: 5px;
+}
+.consumer .id-toggle {
+  display: flex;
+  align-items: center;
+  width: fit-content;
+  margin-top: 12px;
+  gap: 6px;
+  cursor: pointer;
+}
+.id-toggle input {
+  accent-color: var(--rv-primary);
+  margin: 0;
+}
+@media (max-width: 480px) {
+  .route-review > summary span {
+    display: block;
+    margin: 4px 0 0;
+    white-space: normal;
+  }
 }
 .key-note {
   margin-top: -8px;

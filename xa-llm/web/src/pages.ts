@@ -24,6 +24,7 @@ export const isDefinitionTab = (key: string): key is DefinitionTab =>
 export const resourceTabs = {
   ...definitionTabs,
   "actual-models": "模型库",
+  "model-groups": "模型分组",
   "consumer-grants": "用户渠道授权",
   "remote-approvals": "远程渠道审批",
   overview: "资源总览",
@@ -49,6 +50,7 @@ export function executionSection(tab: Tab) {
   }
 }
 export function resourceTab(value: unknown): Tab {
+  if (value === "model-groups" && !__LLM_DEMO__) return "api-providers";
   return typeof value === "string" && Object.hasOwn(resourceTabs, value)
     ? (value as Tab)
     : "instances";

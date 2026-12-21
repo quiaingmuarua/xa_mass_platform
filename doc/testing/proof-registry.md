@@ -365,8 +365,9 @@ physical effects. State and permission edge cases remain Android Host tests.
   alias search and copy, eligible integration examples, model selection during streaming,
   bounded samples, binding comparisons, missing and stale observations, usage scope, paging and cancellation of stale reads.
   [Preview group grants](../../xa-llm/web/tests/group-grants.test.ts) cover
-  confirmation, per-user scope, overlapping grants, separate direct grants and
-  simulated call rejection when a maker loses access to a shared channel.
+  confirmation, per-user scope, overlapping grants, removal of old direct grants,
+  membership independent of default recommendations, stale edits, suspension
+  and restoration, and simulated rejection when a maker loses a shared channel.
   The trace checks separate consumer details from observed routing, scope Host-local
   instances and keep unassigned calls visible. [Recent usage measurements](../../xa-llm/web/tests/usage-metrics.test.ts)
   check cursor continuity, sample boundaries, first-text P90, median end-to-end

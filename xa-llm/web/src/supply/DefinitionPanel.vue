@@ -23,6 +23,7 @@ import {
   type DefinitionTab
 } from "../pages";
 import { demoKey } from "../preview/key";
+import { useJourney } from "../shared/journey";
 import { supplyRequest, SupplyFailure } from "./managed";
 import { desktopNames as indexNames, channelDesktop, saveDesktop } from "./desktop";
 import type { Inventory } from "../resources/inventory";
@@ -61,6 +62,7 @@ const emit = defineEmits<{
   configure: [string];
 }>();
 const demo = inject(demoKey, null);
+const journey = useJourney();
 const previewModels = computed(() =>
   demo ? new Map(demo.data.value.models.map((m) => [m.id, m])) : undefined
 );
@@ -1024,6 +1026,21 @@ async function save(extra?: "actual-models", extraId?: string) {
           <router-link :to="resourceLink('instances')"
             >前往执行资源管理账号与生效配置 →</router-link
           >
+          <button
+            v-if="personal && journey?.openGroups && mappingRows.some((r) => r.maker)"
+            class="llm-button"
+            @click="
+              journey.openGroups({
+                create: true,
+                service: {
+                  channel: selected,
+                  models: Object.keys(current.modelMapping)
+                }
+              })
+            "
+          >
+            用此渠道创建模型分组
+          </button>
           <button class="llm-button" @click="emit('configure', selected)">
             生成 Host 文件
           </button>

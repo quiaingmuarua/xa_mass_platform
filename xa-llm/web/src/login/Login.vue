@@ -48,8 +48,6 @@ async function demoLogin(id: keyof typeof previewKeys) {
   if (__LLM_DEMO__) {
     if (id === "empty") scenario?.reset(true);
     if (id === "fleet") scenario?.reset("fleet");
-    if (id === "consumer") scenario?.resetConsumer();
-    if (id === "guide") scenario?.resetConsumer("guide");
     await login((await import("../preview")).previewKeys[id], id);
   }
 }
@@ -112,7 +110,10 @@ const demo = [
         </button>
       </form>
       <div v-if="previewMode" class="demo">
-        <small>演示数据 · 空 Host 重置演示配置，新消费者重置个人 Key</small>
+        <small
+          >同页切换身份保留模拟配置和个人 Key。空
+          Host、集群场景或刷新页面会重置演示数据。</small
+        >
         <div>
           <button
             v-for="[id, label] in demo"

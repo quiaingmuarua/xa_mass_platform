@@ -5,6 +5,7 @@ import {
   type Verification
 } from "../supply/managed";
 import { makers, presets } from "../supply/references";
+import { createGroupAccess } from "./groups";
 import type { PersonalKey, Choices } from "../consumption/keys";
 import type { Declaration } from "../supply/summary";
 import {
@@ -199,6 +200,8 @@ function initial(fleet = false, prepared = true) {
   const labels = new Map([
     [f, "Gemini 3.1 Flash Lite"],
     [g, "Claude Haiku 4.5"],
+    [e, "Claude Haiku 5.5"],
+    [h, "Qwen Coder"],
     [a, "DeepSeek Flash"],
     [b, "DeepSeek Pro"],
     [c, "Qwen 3 1.7B"],
@@ -375,65 +378,6 @@ function history(data: Declarations) {
     };
   });
 }
-// Document-local group grants. Keys continue to store concrete maker/channel pairs.
-const groupUsers = [
-  { id: "1000", name: "平台管理员" },
-  { id: "first", name: "新消费者" },
-  { id: "guide", name: "多渠道接入" }
-];
-type PreviewAccess = {
-  revision: number;
-  groups?: string[];
-  channels: string[]; // Separate direct grants, e.g. from account setup.
-};
-const keyGroups: {
-  id: string;
-  name: string;
-  recommended?: boolean;
-  assignments: Record<string, string>;
-}[] = [
-  {
-    id: "default",
-    name: "默认分组",
-    recommended: true,
-    assignments: {
-      Anthropic: "aggregator",
-      DeepSeek: "direct",
-      Google: "aggregator",
-      Qwen: "local-qwen"
-    }
-  },
-  {
-    id: "development",
-    name: "开发与研究",
-    assignments: { DeepSeek: "direct", Qwen: "local-qwen" }
-  },
-  {
-    id: "aggregate",
-    name: "统一出口",
-    assignments: {
-      Anthropic: "aggregator",
-      DeepSeek: "aggregator",
-      Google: "aggregator"
-    }
-  },
-  {
-    id: "light",
-    name: "轻量接入",
-    assignments: { DeepSeek: "gateway", Google: "gateway", Qwen: "research" }
-  },
-  {
-    id: "official",
-    name: "官方直连",
-    assignments: { Anthropic: "anthropic-direct", DeepSeek: "deepseek-direct" }
-  },
-  {
-    id: "coding",
-    name: "编码订阅",
-    assignments: { Zhipu: "opencode-go", Moonshot: "opencode-go" }
-  }
-];
-
 // One volatile scenario per preview document. Snapshot call facts at dispatch.
 export function createDemo({ prepared = true } = {}) {
   const data = shallowRef(initial(false, prepared));
@@ -448,7 +392,7 @@ export function createDemo({ prepared = true } = {}) {
     version++;
     busy.clear();
     personal.clear();
-    access.clear();
+    groups.reset();
     resetGuide();
     approvals = [];
     const state = initial(empty === "fleet", prepared);
@@ -466,85 +410,18 @@ export function createDemo({ prepared = true } = {}) {
     records.value = empty === true ? [] : history(data.value);
     chat.controls.selectScenario("complete");
   }
-  const seededChannels = Object.keys(data.value.directory.apiProviders).filter(
-    (id) => !presets.some((p) => p.id === id)
-  );
-  const personal = new Map<string, PersonalKey[]>(),
-    access = new Map<string, PreviewAccess>();
-  function grantsFor(user: string): PreviewAccess {
-    return (
-      access.get(user) ??
-      (groupUsers.some((u) => u.id === user)
-        ? {
-            revision: 0,
-            groups: ["default", "development", "aggregate", "light"],
-            channels: []
-          }
-        : { revision: 0, channels: seededChannels })
-    );
-  }
-  function assignedGroups(user: string) {
-    const ids = grantsFor(user).groups;
-    return ids ? keyGroups.filter((g) => ids.includes(g.id)) : keyGroups;
-  }
-  function saveGroups(user: string, revision: number, groups: string[]) {
-    const prior = grantsFor(user);
-    if (revision !== prior.revision) throw new SupplyFailure("revision_conflict");
-    if (!prior.groups || groups.some((id) => !keyGroups.some((g) => g.id === id)))
-      throw new SupplyFailure("channel_denied");
-    access.set(user, {
-      ...prior,
-      revision: revision + 1,
-      groups: [...new Set(groups)]
-    });
-  }
-  function groupChannels(ids: string[] = []) {
-    return keyGroups
-      .filter((g) => ids.includes(g.id))
-      .flatMap((g) => Object.values(g.assignments));
-  }
-  function grantList(a: PreviewAccess) {
-    return {
-      revision: a.revision,
-      channels: [...new Set([...a.channels, ...groupChannels(a.groups)])]
-    };
-  }
-  function permits(a: PreviewAccess, maker: string, channel: string) {
-    return (
-      a.channels.includes(channel) ||
-      keyGroups.some(
-        (g) => a.groups?.includes(g.id) && g.assignments[maker] === channel
-      )
-    );
-  }
-  function choicesFor(user: string, allowed = grantsFor(user)): Choices {
-    const dir = data.value.directory;
-    return Object.fromEntries(
-      grantList(allowed).channels.flatMap((id) => {
-        const channel = dir.apiProviders[id];
-        if (!channel) return [];
-        const models: Record<string, string> = {};
-        for (const m of data.value.models) {
-          const maker = dir.actualModels[m.id]?.modelProvider;
-          if (
-            maker &&
-            visibleTo(user, m) &&
-            Object.hasOwn(channel.modelMapping, m.id) &&
-            permits(allowed, maker, id)
-          )
-            models[m.id] = maker;
-        }
-        return Object.keys(models).length
-          ? [[id, { displayName: channel.displayName, models }]]
-          : [];
-      })
-    );
-  }
+  const personal = new Map<string, PersonalKey[]>();
+  const groups = createGroupAccess(data, personal);
+  const {
+    groupUsers,
+    assignedGroups,
+    grantsFor,
+    saveGroups,
+    choicesFor,
+    visibleTo,
+    permits
+  } = groups;
   let approvals: Record<string, unknown>[] = [];
-  // This fixture has access to the coding-only Anthropic entry, but not the other subscription.
-  function visibleTo(user: string, m: Listing) {
-    return m.listed && (user !== "guide" || m.id !== "claude-haiku-4.5");
-  }
   function resetGuide() {
     const plans: [string, Record<string, string>][] = [
       ["开发与研究", { DeepSeek: "direct", Qwen: "local-qwen" }],
@@ -586,28 +463,8 @@ export function createDemo({ prepared = true } = {}) {
       }
       return { revision: version++, approvals };
     }
-    if (path.startsWith("/consumption/grants/")) {
-      const target = decodeURIComponent(path.split("/").at(-1)!);
-      const prior = grantsFor(target);
-      if (body) {
-        if (body.revision !== prior.revision)
-          throw new SupplyFailure("revision_conflict");
-        // Provider onboarding adds one explicit channel. Keep the other
-        // channels scoped to the makers selected by the administrator.
-        const channels = body.channels as string[];
-        const grouped = new Set(groupChannels(prior.groups));
-        if ([...grouped].some((id) => !channels.includes(id)))
-          throw new SupplyFailure("channel_denied");
-        access.set(target, {
-          ...prior,
-          revision: prior.revision + 1,
-          channels: channels.filter(
-            (id) => !grouped.has(id) || prior.channels.includes(id)
-          )
-        });
-      }
-      return grantList(grantsFor(target));
-    }
+    if (path.startsWith("/consumption/grants/"))
+      return groups.legacyGrant(decodeURIComponent(path.split("/").at(-1)!), body);
     if (path === "/consumption") return choicesFor(user);
     const keys = personal.get(user) ?? [];
     if (!body) return keys;
@@ -615,6 +472,7 @@ export function createDemo({ prepared = true } = {}) {
     if (path !== "/keys" && (!old || old.revision !== body.revision))
       throw new SupplyFailure("revision_conflict");
     if (old && path.endsWith("/revoke")) {
+      groups.keyChanged();
       personal.set(
         user,
         keys.filter((k) => k !== old)
@@ -635,6 +493,7 @@ export function createDemo({ prepared = true } = {}) {
       revision: (old?.revision ?? 0) + 1,
       assignments: body.assignments as Record<string, string>
     };
+    groups.keyChanged();
     personal.set(user, [key, ...keys.filter((k) => k !== old)]);
     return old ? key : { key, token: "xllm_preview".padEnd(48, "0") };
   }
@@ -1024,7 +883,10 @@ export function createDemo({ prepared = true } = {}) {
   }
   return {
     data,
-    keyGroups,
+    groups,
+    get keyGroups() {
+      return groups.directory.value;
+    },
     groupUsers,
     assignedGroups,
     grantsFor,
@@ -1043,9 +905,11 @@ export function createDemo({ prepared = true } = {}) {
       chat.controls.selectScenario("complete");
       if (user === "guide") {
         resetGuide();
+        groups.keyChanged();
         return;
       }
       personal.delete("first");
+      groups.keyChanged();
       records.value = records.value.filter((r) => r.userId !== "first");
     },
     source,

@@ -109,7 +109,7 @@ export async function previewAccount(key: string): Promise<AuthenticatedUser> {
 }
 export async function previewCreate(userId: string, displayName: string) {
   if (
-    ["1000", "owner", "alice", "viewer", "first"].includes(userId) ||
+    ["1000", "owner", "alice", "viewer", "first", "guide"].includes(userId) ||
     [...temporary.values()].some((u) => u.userId === userId)
   )
     throw new TaskApiError(409, "用户 ID 不可用于开通");

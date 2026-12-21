@@ -94,25 +94,170 @@ it("retains shared maker routes, blocks new calls on revoked pairs and keeps iss
   demo.reset();
   expect(demo.choicesFor(user)).toHaveProperty("aggregator");
 });
-it("keeps account grants distinct from grouped routes and exposes only eligible models", () => {
+it("preserves legacy direct grants until explicit removal and forbids new ones", () => {
   const demo = createDemo();
-  demo.saveGroups("1000", 0, ["default"]);
-  const path = "/consumption/grants/1000";
-  const prior = demo.consumer("1000", path) as { channels: string[]; revision: number };
-  demo.consumer("1000", path, {
-    revision: prior.revision,
-    channels: [...prior.channels, "anthropic-direct"]
-  });
-  expect(demo.choicesFor("1000").aggregator.models["deepseek-pro"]).toBeUndefined();
-  demo.saveGroups("1000", 2, ["coding"]);
+  const path = "/consumption/grants/guide";
+  const prior = demo.consumer("guide", path) as {
+    channels: string[];
+    revision: number;
+  };
+  expect(() =>
+    demo.consumer("guide", path, {
+      revision: prior.revision,
+      channels: [...prior.channels, "anthropic-direct"]
+    })
+  ).toThrow();
+  demo.saveGroups("guide", 0, ["default"]);
+  expect(demo.choicesFor("guide").aggregator.models["deepseek-pro"]).toBeUndefined();
+  demo.saveGroups("guide", 1, ["coding"]);
+  expect(Object.keys(demo.choicesFor("guide")).sort()).toEqual([
+    "gateway",
+    "opencode-go"
+  ]);
+  demo.saveGroups("guide", 2, ["coding"], []);
+  expect(demo.choicesFor("guide")).not.toHaveProperty("gateway");
+  expect(() => demo.saveGroups("guide", 3, ["coding"], ["gateway"])).toThrow();
+  demo.saveGroups("1000", 0, ["coding"]);
   const available = demo.choicesFor("1000");
-  expect(Object.keys(available).sort()).toEqual(["anthropic-direct", "opencode-go"]);
   expect(available["opencode-go"].models["glm-5.3-coding"]).toBe("Zhipu");
   demo.setEnabled("glm-5.3-coding", false);
   expect(
     demo.choicesFor("1000")["opencode-go"].models["glm-5.3-coding"]
   ).toBeUndefined();
+  demo.saveGroups("guide", 3, ["default"]);
   expect(
     demo.choicesFor("guide").aggregator.models["claude-haiku-4.5"]
   ).toBeUndefined();
+});
+
+it("reviews an impact against the current grants and protects the destination of an existing key", async () => {
+  const demo = createDemo();
+  const group = demo.keyGroups.find((g) => g.id === "default")!;
+  const key = issued.parse(
+    demo.consumer("first", "/keys", {
+      name: "Daily",
+      assignments: { DeepSeek: "direct", Google: "aggregator" }
+    })
+  ).key;
+  demo.saveGroups("first", 0, ["default"]);
+  const change = () =>
+    demo.groups.reviewGroup({
+      ...group,
+      recommended: true,
+      assignments: { ...group.assignments, DeepSeek: "aggregator" }
+    });
+  const planned = change();
+  expect(planned.impact).toMatchObject({ bound: 3, lost: 1, kept: 2, blockedKeys: 1 });
+  expect(planned.changes).toEqual([
+    { maker: "DeepSeek", from: "direct", to: "aggregator" }
+  ]);
+  expect(demo.choicesFor("first").direct).toBeDefined();
+  demo.saveGroups("guide", 0, ["development"]);
+  expect(() => planned.commit()).toThrow(
+    expect.objectContaining({ code: "revision_conflict" })
+  );
+  const updated = change().commit();
+  expect(updated.revision).toBe(2);
+  expect(demo.consumer("first", "/keys")).toEqual([key]);
+  expect(demo.choicesFor("first").direct).toBeUndefined();
+  expect(demo.choicesFor("first").aggregator.models["deepseek-pro"]).toBe("DeepSeek");
+  const before = demo.records.value;
+  await expect(
+    demo
+      .source("first", false, false)
+      .stream(
+        "deepseek-pro",
+        [],
+        new AbortController().signal,
+        {},
+        vi.fn(),
+        undefined,
+        key.keyId
+      )
+  ).rejects.toThrow(/无法使用/);
+  expect(demo.records.value).toBe(before);
+  expect(() => change()).toThrow();
+});
+
+it("separates group creation, membership, default selection, suspension and restoration", () => {
+  const demo = createDemo();
+  demo.groups.addMember("newmember", "New member");
+  const user = "newmember";
+  const draft = {
+    name: "New",
+    description: "Team",
+    id: "new",
+    revision: 0,
+    enabled: true,
+    recommended: true,
+    assignments: { DeepSeek: "direct" }
+  };
+  expect(() =>
+    demo.groups.reviewGroup({ ...draft, assignments: { Anthropic: "direct" } })
+  ).toThrow();
+  const created = demo.groups.reviewGroup(draft).commit();
+  expect(demo.assignedGroups(user)).toEqual([]);
+  expect(demo.choicesFor(user)).toEqual({});
+  expect(demo.groups.recommended.value).toBe("new");
+  expect(demo.assignedGroups("first").some((g) => g.recommended)).toBe(false);
+  demo.saveGroups(user, 0, [created.id]);
+  expect(demo.assignedGroups(user)[0].recommended).toBe(true);
+  const key = issued.parse(
+    demo.consumer(user, "/keys", { name: "test", assignments: { DeepSeek: "direct" } })
+  ).key;
+  const off = demo.groups
+    .reviewGroup({ ...created, enabled: false, recommended: false })
+    .commit();
+  expect(demo.groups.recommended.value).toBe("");
+  expect(demo.assignedGroups(user)).toEqual([]);
+  expect(demo.choicesFor(user)).toEqual({});
+  expect(demo.grantsFor(user).groups).toEqual(["new"]);
+  expect(() => demo.saveGroups("first", 0, ["new"])).toThrow();
+  for (const channel of ["", "direct"]) {
+    expect(() =>
+      demo.groups.reviewGroup({
+        ...off,
+        recommended: false,
+        assignments: { ...off.assignments, Anthropic: channel }
+      })
+    ).toThrow(/Anthropic/);
+  }
+  const resume = demo.groups.reviewGroup({ ...off, enabled: true, recommended: false });
+  expect(resume.impact.restoredKeys).toBe(1);
+  resume.commit();
+  expect(demo.choicesFor(user).direct.models["deepseek-pro"]).toBe("DeepSeek");
+  expect(demo.consumer(user, "/keys")).toEqual([key]);
+  demo.reset();
+  expect(demo.choicesFor(user)).toEqual({});
+  expect(demo.keyGroups.some((g) => g.id === "new")).toBe(false);
+});
+
+it("lets an administrator suspend a stale mapping but requires repair before restoration", () => {
+  const demo = createDemo();
+  const group = demo.keyGroups.find((g) => g.id === "development")!;
+  const directory = demo.data.value.directory;
+  demo.define(
+    "apiProviders",
+    "direct",
+    {
+      ...directory.apiProviders.direct,
+      modelMapping: { "claude-haiku-4.5": "other-model" }
+    },
+    directory.revision
+  );
+  const disabled = demo.groups
+    .reviewGroup({ ...group, enabled: false, recommended: false })
+    .commit();
+  expect(() =>
+    demo.groups.reviewGroup({ ...disabled, enabled: true, recommended: false })
+  ).toThrow(/DeepSeek/);
+  const fixed = demo.groups
+    .reviewGroup({
+      ...disabled,
+      enabled: true,
+      recommended: false,
+      assignments: { ...disabled.assignments, DeepSeek: "aggregator" }
+    })
+    .commit();
+  expect(fixed.enabled).toBe(true);
 });

@@ -488,9 +488,9 @@ work independently of managed Host availability. Compare
 local references at `tab=channels`. The editor can replace a mapping and
 the affected instance subsets together. The preview keeps simulated
 definitions in memory. Real definitions persist only after explicit save.
-**API 渠道** groups channel definitions, user grants and remote approvals.
-Only the personal-key mode enables the latter two actions. The administrator,
-first-use and multi-channel demo scenarios use this mode.
+In the live workspace, **API 渠道** groups channel definitions, user grants and
+remote approvals. The administrator preview puts user grants under **模型分组**.
+Only personal-key mode enables consumption grants and remote approvals.
 
 Open `/llm/providers?tab=overview&preview=admin` for coverage and issues.
 **Provider 管理 → 内置供给** groups accounts by service. Only a managed
@@ -534,8 +534,8 @@ or choose **空受管 Host** at login. Choose **添加账号 → DeepSeek Offici
 Check only Flash, choose a simulated credential and set a budget of 4. **保存账号** applies
 the listed changes and creates a disabled account. Enable separately.
 Try **继续添加账号** for a second Pro-only account with a budget of 2 or
-OpenCode Go for coding-only models from multiple makers. A new channel
-requires a separate personal grant. The administrator reset restores the
+OpenCode Go for coding-only models from multiple makers. Use **选择已有分组**
+or **创建包含此渠道的分组** to review and grant access separately. The administrator reset restores the
 mixed Host fixture.
 
 Open `/llm/?preview=consumer` for a new consumer without personal keys.
@@ -597,19 +597,31 @@ At `/llm/keys?preview=consumer`, choose **创建 Key**. The local preview
 preselects **默认分组** when available. Each model group fills one specific
 channel per maker, restricted to the user's eligible assignments. Unavailable
 routes are omitted. An empty group is hidden. **自定义分配** copies the current
-choices for editing. Open **模型及渠道** to review all destinations. Issuance
+choices for editing. **模型及渠道** starts expanded on each open. It shows the
+current destinations and model names. Switch to **显示模型 ID** for exact IDs
+or expand the remaining entries when a maker has more than four models. Issuance
 stores the assignments only. Later group edits leave issued keys unchanged.
 Keys started for a specific model, maker or supply account retain that scope.
 The live workspace uses the deployment's granted channels without demo groups.
 
-Open `/llm/providers?tab=consumer-grants&preview=admin` for the **分组授权**
-prototype. Choose one of the three simulated personal-mode users, select groups,
-review the effective maker/channel pairs and confirm. Overlapping grants keep
-a route until the last group covering it is removed. Direct grants made during
-account setup are listed separately and preserved. Removing access prevents new
-simulated calls without changing existing key assignments. To inspect another
-user's choices, log out and select that user in the same tab. The groups live
-only in this document and reset on page reload or administrator reset.
+Open `/llm/providers?tab=model-groups&preview=admin` for the local **模型分组**
+prototype. Create a group from registered makers and channels or start with an
+API channel or Provider account. Editing or disabling a group previews the
+affected users and Key assignments. A default recommendation never grants
+access. Disabling a group clears its recommendation and retains its members.
+
+Under **用户授权** choose a simulated user, review the effective maker/channel
+pairs, and confirm. Removing one group preserves each pair still covered by
+another group or a historical direct grant. Use **多渠道接入** to inspect a
+direct grant. Only explicit removal drops that grant. Newly created preview
+members have no initial groups. A platform administrator can proceed to their
+grant editor after saving the one-time login credential.
+
+Use the same tab to switch identities. Simulated group choices and issued Key
+assignments survive logout. The secret display and chat session close on exit.
+Use the toolbar to explicitly reset one consumer. Reloading the page or resetting
+the administrator fixture restores the initial group definitions and grants.
+These preview actions never submit live management requests.
 
 Try `/llm/guide?client=pi&preview=guide` or **多渠道接入** at login.
 Select **开发与研究** to compare a two-maker Pi configuration with a

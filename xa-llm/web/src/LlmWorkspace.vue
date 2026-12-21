@@ -25,6 +25,7 @@ import {
   ChatLineRound,
   DataAnalysis,
   Collection,
+  FolderOpened,
   Connection,
   Cpu,
   ArrowDown,
@@ -72,9 +73,13 @@ import "./shared/layout.css";
 import { previewObservations } from "./preview";
 
 import { demoKey } from "./preview/key";
+import type { GroupStart } from "./consumption/groups";
 const demo = inject(demoKey, null);
 const GroupGrants = __LLM_DEMO__
   ? defineAsyncComponent(() => import("./preview/GroupGrants.vue"))
+  : undefined;
+const GroupPanel = __LLM_DEMO__
+  ? defineAsyncComponent(() => import("./consumption/GroupPanel.vue"))
   : undefined;
 const route = useRoute();
 const router = useRouter();
@@ -99,25 +104,39 @@ const inspection = computed(() =>
         ? createObservations(previewObservations(demo.data.value))
         : undefined
 );
+const manager = !!demo && preview && identity.role === "admin";
+const groupsEnabled = computed(
+  () => manager && canConfigure && !!catalog.value?.consumptionEnabled
+);
 const tab = computed(() => resourceTab(route.query.tab));
 const channelPolicy = computed(
-  () => tab.value === "consumer-grants" || tab.value === "remote-approvals"
+  () =>
+    tab.value === "consumer-grants" ||
+    tab.value === "remote-approvals" ||
+    tab.value === "model-groups"
 );
 const activeTab = computed(() =>
-  channelPolicy.value
-    ? "api-providers"
-    : tab.value === "model-providers"
-      ? "actual-models"
-      : tab.value
+  groupsEnabled.value && tab.value === "consumer-grants"
+    ? "model-groups"
+    : channelPolicy.value && tab.value !== "model-groups"
+      ? "api-providers"
+      : tab.value === "model-providers"
+        ? "actual-models"
+        : tab.value
 );
 const expanded = ref(true);
 const icons = {
   "actual-models": Collection,
+  "model-groups": FolderOpened,
   "api-providers": Connection,
   overview: DataAnalysis,
   instances: Cpu
 };
-const definitions = ["actual-models", "api-providers"] as const;
+const definitions = computed(() =>
+  groupsEnabled.value
+    ? (["actual-models", "api-providers", "model-groups"] as const)
+    : (["actual-models", "api-providers"] as const)
+);
 const canConfigure =
   canObserve && canUseConsole(identity, "chat.use") && identity.role === "admin";
 const section = computed(() =>
@@ -127,7 +146,6 @@ const definitionExpanded = ref(true);
 const declarations = shallowRef<Declaration[]>([]);
 const discarded = ref("");
 if (canConfigure) provide(supplyKey, declarations);
-const manager = !!demo && preview && identity.role === "admin";
 import type { KeySeed } from "./consumption/keys";
 const consumption = provideKeys();
 const filters = listState();
@@ -135,6 +153,16 @@ const intent = shallowRef<ConnectionIntent>();
 const guideSelection = shallowRef<string[]>();
 const pending = shallowRef<Destination>();
 const seed = shallowRef<KeySeed>();
+const groupStart = shallowRef<GroupStart>();
+function openGroups(start: GroupStart) {
+  if (!groupsEnabled.value) return;
+  groupStart.value = start;
+  void router
+    .push(resourceLink(start.create ? "model-groups" : "consumer-grants"))
+    .then((failure) => {
+      if (failure) groupStart.value = undefined;
+    });
+}
 function play(target: Destination) {
   const c = session.current.value;
   if (
@@ -162,6 +190,7 @@ function chooseDraft(copy: boolean) {
 provide(journeyKey, {
   play,
   filters,
+  openGroups: manager ? openGroups : undefined,
   createFor(value) {
     intent.value = value;
     void router.push(pagePaths.keys).then((f) => {
@@ -192,6 +221,7 @@ function resetDemo(empty = false) {
 }
 
 function resetFilters() {
+  groupStart.value = undefined;
   guideSelection.value = undefined;
   consumption.clear();
   intent.value = undefined;
@@ -569,14 +599,31 @@ void session.load();
             >渠道定义</router-link
           >
           <router-link
+            v-if="!groupsEnabled"
             :to="resourceLink('consumer-grants')"
             :aria-current="tab === 'consumer-grants' ? 'page' : undefined"
-            >{{ demo ? "分组授权" : "用户渠道授权" }}</router-link
+            >用户渠道授权</router-link
           >
           <router-link
             :to="resourceLink('remote-approvals')"
             :aria-current="tab === 'remote-approvals' ? 'page' : undefined"
             >远程渠道审批</router-link
+          >
+        </nav>
+        <nav
+          v-if="groupsEnabled && view === 'providers' && activeTab === 'model-groups'"
+          class="resource-views channel-views"
+          aria-label="模型分组视图"
+        >
+          <router-link
+            :to="resourceLink('model-groups')"
+            :aria-current="tab === 'model-groups' ? 'page' : undefined"
+            >分组管理</router-link
+          >
+          <router-link
+            :to="resourceLink('consumer-grants')"
+            :aria-current="tab === 'consumer-grants' ? 'page' : undefined"
+            >用户授权</router-link
           >
         </nav>
         <section
@@ -605,25 +652,25 @@ void session.load();
           mode="keys"
           @consumed="seed = undefined"
         />
+        <template v-else-if="view === 'providers' && activeTab === 'model-groups'">
+          <component
+            :is="tab === 'consumer-grants' ? GroupGrants : GroupPanel"
+            v-if="groupsEnabled"
+            :start="groupStart"
+            @consumed="groupStart = undefined"
+            @saved="consumption.clear()"
+            @issue="issue"
+          />
+          <p v-else class="llm-panel llm-empty">当前账号未开放分组管理。</p>
+        </template>
         <template
           v-else-if="
             view === 'providers' &&
             (tab === 'consumer-grants' || tab === 'remote-approvals')
           "
         >
-          <component
-            :is="GroupGrants"
-            v-if="
-              GroupGrants &&
-              manager &&
-              canConfigure &&
-              catalog.consumptionEnabled &&
-              tab === 'consumer-grants'
-            "
-            @saved="consumption.clear()"
-          />
           <KeyPanel
-            v-else-if="canConfigure && catalog.consumptionEnabled"
+            v-if="canConfigure && catalog.consumptionEnabled"
             :key="tab"
             :mode="tab"
             :base="base"
@@ -634,7 +681,13 @@ void session.load();
           </p>
           <p v-else>当前账号未开放消费管理。</p>
         </template>
-        <Members v-else-if="view === 'members'" :base="base" :catalog="catalog" />
+        <Members
+          v-else-if="view === 'members'"
+          :base="base"
+          :catalog="catalog"
+          :can-grant="groupsEnabled"
+          @grant="openGroups({ user: $event })"
+        />
         <ChatPage v-else-if="view === 'chat'" :base="base" :mock="demo?.controls" />
         <UsageView
           v-else-if="view === 'usage' || tracing"

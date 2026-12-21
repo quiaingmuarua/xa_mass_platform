@@ -960,7 +960,16 @@ describe("personal Key model groups in preview", () => {
     expect(form.querySelector(".maker-grid")).toBeNull();
     expect(form.textContent).not.toContain("官方直连");
     expect(form.textContent).not.toContain("编码订阅");
-    expect(form.querySelector(".route-review")?.textContent).toContain("deepseek-pro");
+    const review = form.querySelector<HTMLDetailsElement>(".route-review")!;
+    expect(review.open).toBe(true);
+    expect(review.textContent).toContain("DeepSeek Pro");
+    expect(review.textContent).toContain("DeepSeek Direct");
+    const ids = review.querySelector<HTMLInputElement>(".id-toggle input")!;
+    ids.checked = true;
+    ids.dispatchEvent(new Event("change"));
+    await nextTick();
+    expect(review.textContent).toContain("deepseek-pro");
+    review.open = false;
     submit();
     await vi.waitFor(() => expect(host.querySelector(".one-time")).not.toBeNull());
     const assignments = {
@@ -983,6 +992,48 @@ describe("personal Key model groups in preview", () => {
       ).toBe("direct")
     );
     expect(host.querySelector("#key-assignment .groups")).toBeNull();
+    expect(host.querySelector<HTMLDetailsElement>(".route-review")?.open).toBe(true);
+    expect(host.querySelector(".route-review")?.textContent).toContain("DeepSeek Pro");
+  });
+
+  it("keeps the review collapsed across changes and expands long model lists per maker", async () => {
+    const demo = createDemo();
+    for (const id of ["extra-a", "extra-b", "extra-c"]) {
+      demo.define(
+        "actualModels",
+        id,
+        { modelProvider: "DeepSeek" },
+        demo.data.value.directory.revision
+      );
+    }
+    const d = demo.data.value.directory;
+    const direct = d.apiProviders.direct;
+    demo.define(
+      "apiProviders",
+      "direct",
+      {
+        ...direct,
+        modelMapping: {
+          ...direct.modelMapping,
+          "extra-a": "a",
+          "extra-b": "b",
+          "extra-c": "c"
+        }
+      },
+      d.revision
+    );
+    const { form, pick } = await openGroups(demo);
+    const review = form.querySelector<HTMLDetailsElement>(".route-review")!;
+    expect(review.querySelector(".more-models summary")?.textContent).toContain(
+      "其余 1 个模型"
+    );
+    expect(review.querySelector(".more-models")?.textContent).toContain("extra-c");
+    review.open = false;
+    await pick("统一出口");
+    expect(review.open).toBe(false);
+    expect(review.querySelector(".more-models")).toBeNull();
+    expect(review.querySelectorAll(".route-row")).toHaveLength(3);
+    expect(review.textContent).not.toContain("DeepSeek Direct");
   });
 
   it("replaces a group in one choice and lets a user refine its exact maker assignments", async () => {
@@ -2316,7 +2367,7 @@ describe("Template ranges and account onboarding", () => {
     ).toBe(true);
     preset.querySelector<HTMLButtonElement>('.makers button[value="Qwen"]')!.click();
     await nextTick();
-    expect(preset.querySelector('[aria-label="移除 qwen-coder"]')).not.toBeNull();
+    expect(preset.querySelector('[aria-label="移除 Qwen Coder"]')).not.toBeNull();
     expect(preset.querySelector('[aria-label="移除 Qwen 3 1.7B"]')).toBeNull();
     await click(host, "返回手动填写");
     await vi.waitFor(() =>
@@ -2556,7 +2607,7 @@ describe("Claude Desktop in API channels", () => {
     await choose('[aria-label="移除 DeepSeek Flash"]');
     await choose('[aria-label="恢复 DeepSeek Flash"]');
     await choose('[aria-label="移除 DeepSeek Pro"]');
-    await choose('[aria-label="移除 qwen-coder"]');
+    await choose('[aria-label="移除 Qwen Coder"]');
     expect(draft.querySelector(".draft-total")?.textContent).toContain("已选 3 个模型");
     expect(demo.data.value.directory).toEqual(before);
     button(draft, "保存渠道").click();
