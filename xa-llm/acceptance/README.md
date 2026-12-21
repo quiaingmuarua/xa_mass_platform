@@ -653,6 +653,26 @@ The job runs this single task whenever Chat Provider is selected. Read
 independent judge verdicts. A missing or stale Java receipt, incomplete
 Redis observation or failed cleanup fails the job.
 
+### Quota-driven supply
+
+[quota_proof.py](quota_proof.py) runs with the same candidate Runtime ZIP,
+receipt, gateway fixture and two independently installed copies of the
+candidate Host as the repair fixture. Use its `--candidate`, `--runtime-zip`,
+`--candidate-host` and `--gateway-fixture` arguments. No Java client path
+is needed. The existing Chat Provider job retains `quota.json`.
+
+A controlled HTTPS origin meters requests across two models, publishes
+an atomic snapshot and advances synthetic 5h and weekly resets. Hold
+concurrent SDK streams on the exclusive model and compare the actual
+occupied IDs with the complement of the cooling set at 8, 4, 2, 0 and 8.
+A held stream must finish across exhaustion. On the shared model the same
+session borrows the other Host's seat and returns to its preference after
+recharge. Stop publication and check stale expiration, then restart and
+require protection again. Match all calls to Usage, terminal writes and
+verified receipts. Validate all twelve original connections and the Redis
+privacy witness. This proves soft supply control under the fixture timing,
+without establishing a hard cap on spend or a live supplier contract.
+
 ### Consumer repair
 
 [Provisioning](repair_task.py) starts one candidate Runtime, private Redis

@@ -320,8 +320,8 @@ controls. Keep the field exclusive to these controls. A deployment already
 using another cooldown property keeps that rule until explicitly migrated.
 
 [Instance operations](../README.md#instance-scheduling-cooldown) project one
-absolute deadline onto each confirmed Worker. No account scanner, persistent
-instance timer, inference probe or credential transfer runs. Check current
+absolute deadline onto each confirmed Worker. Manual control needs no quota
+source, inference probe or credential transfer. Check current
 membership again after reconnects and resizing. Offline replicas outside
 the snapshot and new registrations are outside the change. When a property
 baseline is missing, wait for a fresh complete report and inspect again.
@@ -333,6 +333,92 @@ normal refill and qualification. It guarantees no immediate capacity.
 For rollback clear outstanding deadlines before removing the setting.
 Removing the setting ignores retained values. Restoring it before expiry
 can make them effective again.
+
+## Quota-driven supply
+
+Optional in the standard Runtime. Keep [TARGET cooldown](#instance-scheduling-cooldown)
+enabled. Merge the following into the existing LLM configuration. Enabling
+the policy without that Pool property or a valid binding fails startup.
+Disabled by default, with no quota reader activity or polling thread.
+
+```yaml
+xa:
+  mass:
+    scenarios:
+      llm:
+        supply-policy:
+          enabled: true
+          check-interval: 60s
+          thresholds:
+            - { remaining-percent: 20, capacity-percent: 50 }
+            - { remaining-percent: 5, capacity-percent: 25 }
+          instances:
+            - host-key: lab-a
+              provider-id: go-01
+              built-in: false
+              provider-user-id: supplier
+              quota-file: /etc/xa-llm/quotas/lab-a-go-01.json
+```
+
+Bind one private absolute file to each selected instance. Use the actual
+supplier ID for a Provider-authenticated remote Host. Omit it for trusted
+identities and built-in supply. Set `built-in: true` for the latter.
+A different or ambiguous current owner prevents automatic writes. Keep
+the binding aligned with account and credential changes. The same Host
+and instance ID cannot detect an account change under the same supplier.
+Never share a budget across bindings by copying a snapshot.
+
+A trusted publisher owns the directory. Only grant the Runtime read access.
+Replace each regular file atomically, even during idle periods. Use UTC
+timestamps, a fresh sample every interval, no credentials, and at most 64 KiB.
+The following illustrates the format. Replace timestamps with current values.
+
+```json
+{
+  "schemaVersion": 1, "hostKey": "lab-a", "providerId": "go-01",
+  "observedAt": "2026-12-22T08:00:00Z",
+  "windows": [
+    {"id":"5h","limit":100,"remaining":18,"resetAt":"2026-12-22T10:00:00Z"},
+    {"id":"weekly","limit":1000,"remaining":620}
+  ],
+  "balance": {"remaining":35,"reference":100}
+}
+```
+
+Provide at least one window or a balance. Up to 16 unique windows may use
+short alphanumeric IDs with hyphens or underscores. `balance` is reserved.
+Amounts must be nonnegative, limits and reference positive, window remaining
+at most its limit. A balance without reference only limits supply at zero.
+A passed reset time, future or older observation, malformed file or age of
+two intervals prevents renewal. A missing file permits startup. An overdue
+or missing feed can let a depleted account resume after expiration.
+
+The interval accepts 1 second to 1 hour. One fixed-delay loop reads each
+binding in turn. Healthy accounts require no Worker lookup. For each
+restricted instance, remote membership requires a bounded walk of the
+configured Adapters' routes. Watch the last check time as instance count
+grows. Each renewal can write one property per protected replica and
+invalidate candidates by page. A one-second proof interval is expensive
+for hundreds of replicas. Use the minute default for low-frequency checks.
+When deadlines expire together, allow time for TARGET refill before
+expecting an immediate first execution.
+
+Use decreasing integer thresholds and capacities in 1..99. At or below
+each threshold apply its capacity percentage. Take the smallest percentage
+across signals and round the retained count up. Zero always retains zero.
+Count existing holds first, prefer previously protected replicas and add
+in stable Worker ID order. Each automatic deadline lasts three intervals.
+Renew only confirmed deadlines with at most two intervals left. A manual
+operation takes precedence and invalidates the previous automatic selection.
+A subsequent check may protect the account again. Already claimed work
+continues. Automatic checks can cover newly observed replicas on the next
+round. Incomplete observations cannot initiate a write.
+
+Only confirmed automatic ownership is remembered in-process. Recovery
+stops renewals and lets old deadlines expire. On restart, existing deadlines
+are respected without being adopted. To roll back, disable the policy and
+leave TARGET cooldown configured. Allow the remaining automatic deadlines
+to expire. Manual holds keep their deadlines.
 
 ## Managed supply
 

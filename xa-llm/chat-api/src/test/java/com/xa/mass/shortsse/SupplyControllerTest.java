@@ -44,7 +44,7 @@ class SupplyControllerTest {
         var query = mock(com.xa.mass.server.worker.resource.WorkerPropertyQuery.class);
         var commands = mock(com.xa.mass.server.worker.resource.WorkerResourceCommandService.class);
         var clock = java.time.Clock.fixed(java.time.Instant.ofEpochMilli(1000), java.time.ZoneOffset.UTC);
-        var control = new InstanceCooldownController(targets, query, commands, clock);
+        var control = new InstanceCooldownController(new InstanceCooldowns(targets, query, commands, clock, null, null));
         var reader = caller("observer", ACCESS, CHAT);
         var base = "{\"hostKey\":\"h\",\"providerId\":\"seat\",\"builtIn\":false";
         var read = request(base + "}");
@@ -57,7 +57,7 @@ class SupplyControllerTest {
                         List.of(), "llm.cooldownUntil")));
         var ids = new java.util.LinkedHashMap<String, Long>();
         for (int i = 0; i < 200; ++i) ids.put("w" + i, i < 4 ? 5000L : 1000L);
-        var snapshot = new com.xa.mass.server.worker.resource.WorkerPropertyQuery.Selection(ids, true);
+        var snapshot = new com.xa.mass.server.worker.resource.WorkerPropertyQuery.Selection(ids, true, null);
         when(query.observe(eq("chat-workers"), isNull(), eq(java.util.Map.of("llm.hostKey", "h", "llm.providerId", "seat")),
                 eq("llm.replica"), eq("llm.cooldownUntil"))).thenReturn(snapshot);
         var view = control.observe(reader, request(base + "}"), response);

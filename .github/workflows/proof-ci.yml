@@ -897,6 +897,17 @@ jobs:
           --gateway-fixture build/ci-preview-input/gateway
           --gateway-cli "$RUNNER_TEMP/xa-llm-check/bin/xa-llm-check"
           --output xa-llm/build/ci-provider/summary.json
+      - name: Verify quota-driven supply with two independent Hosts
+        run: >-
+          python xa-llm/acceptance/quota_proof.py
+          --runtime-zip build/standard-runtime/xa-mass-server-runtime-${{ env.XA_MASS_DISTRIBUTION_VERSION }}.zip
+          --candidate build/standard-runtime/candidate.json
+          --runtime-attempt ${{ needs.candidate-distributions.outputs.artifact_attempt }}
+          --runtime-sha256 ${{ needs.candidate-distributions.outputs.runtime_sha256 }}
+          --version ${{ env.XA_MASS_DISTRIBUTION_VERSION }} --commit ${{ github.sha }}
+          --candidate-host build/chat-host-candidate
+          --gateway-fixture build/ci-preview-input/gateway
+          --output xa-llm/build/ci-provider/quota.json
       - name: Cache the pinned Chat Provider image
         if: github.event_name == 'workflow_dispatch'
         uses: actions/cache@v6.1.0
@@ -981,6 +992,7 @@ jobs:
             xa-llm/build/ci-provider/host.json
             xa-llm/build/ci-provider/archive.json
             xa-llm/build/ci-provider/summary.json
+            xa-llm/build/ci-provider/quota.json
           if-no-files-found: ignore
           retention-days: 7
 

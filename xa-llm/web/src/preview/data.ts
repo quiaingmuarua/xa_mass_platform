@@ -41,6 +41,13 @@ export interface Channel {
 export interface Instance {
   // An older offline summary can disagree with the current Host.
   cooldownUntil?: number;
+  quota?: {
+    remaining: number[];
+    expired: boolean;
+    now: number;
+    automatic: number;
+    until: number;
+  };
   checkedCount?: number;
   disabled?: boolean;
   draining?: boolean;
@@ -337,6 +344,7 @@ function binding(data: Declarations, model: string, index = 0, required?: string
     (p) =>
       !p.disabled &&
       (p.cooldownUntil ?? 0) <= Date.now() &&
+      (p.quota?.automatic ?? 0) < p.count &&
       p.models.includes(model) &&
       (!required ||
         data.channels.some(
@@ -348,7 +356,7 @@ function binding(data: Declarations, model: string, index = 0, required?: string
   const channel = data.channels.find((c) => c.host === p.host && c.id === p.channel);
   const upstreamRequestModel = channel?.mapping[model] ?? model;
   return {
-    workerId: workerId(p, 1),
+    workerId: workerId(p, 1 + (p.quota?.automatic ?? 0)),
     provider: p.host + "/" + p.id,
     apiProvider: p.channel || undefined,
     usageType:
@@ -909,8 +917,91 @@ export function createDemo({ prepared = true } = {}) {
     };
     return managed();
   }
+  // Isolated preview clock and simulated upstream inputs. Never contact a real supplier.
+  function quotaDemo(host: string, id: string, action?: string) {
+    const row = data.value.instances.find((p) => p.host === host && p.id === id);
+    if (!row || row.disabled || row.usage === "self-hosted") return;
+    const state = (row.quota ??= {
+      remaining: [100, 100, 100],
+      expired: false,
+      now: Date.now(),
+      automatic: 0,
+      until: 0
+    });
+    const labels = ["5h", "weekly", "balance"];
+    const index = labels.indexOf(action ?? "");
+    if (index >= 0) {
+      const value = state.remaining[index];
+      state.remaining[index] = value > 20 ? 20 : value > 5 ? 5 : 0;
+      state.expired = false;
+    }
+    if (action === "expire") state.expired = true;
+    if (action === "reset") {
+      state.remaining = [100, 100, 100];
+      state.expired = false;
+    }
+    if (action === "advance") {
+      state.now += 180000;
+      if (state.now >= state.until) state.automatic = 0;
+    }
+    const least = Math.min(...state.remaining);
+    const percent = least === 0 ? 0 : least <= 5 ? 25 : least <= 20 ? 50 : 100;
+    const keep = Math.ceil((row.count * percent) / 100);
+    if (
+      action &&
+      !state.expired &&
+      (row.cooldownUntil ?? 0) <= Date.now() &&
+      keep < row.count
+    ) {
+      state.automatic = Math.max(state.automatic, row.count - keep);
+      state.until = state.now + 180000;
+    }
+    const status = state.expired
+      ? "stale"
+      : state.automatic > row.count - keep
+        ? "recovering"
+        : !percent
+          ? "exhausted"
+          : percent < 100
+            ? "protecting"
+            : "normal";
+    const alternative = data.value.instances.find(
+      (other) =>
+        other !== row &&
+        other.host === host &&
+        other.channel === row.channel &&
+        other.models.includes(row.models[0]) &&
+        !other.disabled &&
+        (other.cooldownUntil ?? 0) <= Date.now() &&
+        (other.quota?.automatic ?? 0) < other.count
+    );
+    return {
+      status,
+      checkedAt: state.now,
+      capacityPercent: state.expired ? null : percent,
+      targetCapacity: state.expired ? null : keep,
+      reason:
+        state.expired || percent === 100
+          ? null
+          : labels[state.remaining.indexOf(least)],
+      quota: {
+        observedAt: new Date(state.now - (state.expired ? 180000 : 0)).toISOString(),
+        windows: labels
+          .slice(0, 2)
+          .map((key, i) => ({ id: key, remaining: state.remaining[i], limit: 100 })),
+        balance: { remaining: state.remaining[2], reference: 100 }
+      },
+      demoSelection:
+        state.automatic >= row.count || (row.cooldownUntil ?? 0) > Date.now()
+          ? alternative
+            ? "借用 " + alternative.id
+            : "等待可用供给"
+          : "复用 " + id
+    };
+  }
   return {
     data,
+    quotaDemo,
     groups,
     get keyGroups() {
       return groups.directory.value;

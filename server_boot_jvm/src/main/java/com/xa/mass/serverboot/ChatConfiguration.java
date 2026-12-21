@@ -4,6 +4,7 @@ import com.xa.mass.shortsse.ChatScenarioConfiguration;
 import com.xa.mass.worker.javase.BuiltInChatHost;
 import com.xa.mass.worker.javase.ManagedBuiltInChatHost;
 import com.xa.mass.shortsse.ChatResources;
+import com.xa.mass.shortsse.SupplyPolicy;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
@@ -33,7 +34,8 @@ public class ChatConfiguration {
                     @DefaultValue(ChatResources.DEFAULT_CHANNEL) String channelId,
                     @DefaultValue("true") boolean usageEnabled,
                     @DefaultValue("false") boolean memberCreationEnabled, String builtInHostFile, ManagedSupply managedSupply,
-                    Definitions definitions, PersonalConsumption consumption, @DefaultValue ChatResources.Rotation taskRotation) {
+                    Definitions definitions, PersonalConsumption consumption, @DefaultValue ChatResources.Rotation taskRotation,
+                    @DefaultValue SupplyPolicy supplyPolicy) {
         Settings {
             if (consumption != null && consumption.enabled()) {
                 if (definitions == null || !definitions.enabled() || consumption.directory() == null
@@ -88,6 +90,8 @@ public class ChatConfiguration {
         var supply = settings.managedSupply();
         return new ManagedBuiltInChatHost(resources, supply.hostKey(), supply.directory(), consumption.getIfAvailable());
     }
+
+    @Bean SupplyPolicy llmSupplyPolicy(Settings settings) { return settings.supplyPolicy(); }
 
     @Bean ChatResources.Rotation llmTaskRotation(Settings settings) { return settings.taskRotation(); }
 

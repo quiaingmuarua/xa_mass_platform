@@ -35,7 +35,10 @@ def upstream(gate, token, *, capacity=None, coding=None):
                 self.respond(body, None)
             else:
                 with capacity.call(body["model"], case, raw) as slot:
-                    self.respond(body, slot)
+                    if slot is None:
+                        self.send_error(429, "Simulated allowance exhausted")
+                    else:
+                        self.respond(body, slot)
 
         def respond(self, body, slot):
             message = dict(id="msg_fixture", type="message", role="assistant", model=body["model"],

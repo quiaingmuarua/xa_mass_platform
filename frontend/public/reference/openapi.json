@@ -311,20 +311,13 @@
       },
       "Change" : {
         "properties" : {
-          "builtIn" : {
-            "type" : "boolean"
-          },
-          "cooldownUntil" : {
-            "format" : "int64",
-            "type" : [ "integer", "null" ]
-          },
-          "hostKey" : {
+          "from" : {
             "type" : "string"
           },
-          "providerId" : {
+          "model" : {
             "type" : "string"
           },
-          "selection" : {
+          "to" : {
             "type" : "string"
           }
         },
@@ -1372,6 +1365,176 @@
         },
         "type" : "object"
       },
+      "LlmCooldownChange" : {
+        "properties" : {
+          "builtIn" : {
+            "type" : "boolean"
+          },
+          "cooldownUntil" : {
+            "format" : "int64",
+            "type" : [ "integer", "null" ]
+          },
+          "hostKey" : {
+            "type" : "string"
+          },
+          "providerId" : {
+            "type" : "string"
+          },
+          "selection" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "LlmCooldownInstance" : {
+        "properties" : {
+          "builtIn" : {
+            "type" : "boolean"
+          },
+          "hostKey" : {
+            "type" : "string"
+          },
+          "providerId" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "LlmCooldownProtection" : {
+        "properties" : {
+          "capacityPercent" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "checkedAt" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "quota" : {
+            "$ref" : "#/components/schemas/LlmQuotaSnapshot"
+          },
+          "reason" : {
+            "type" : "string"
+          },
+          "status" : {
+            "type" : "string"
+          },
+          "targetCapacity" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "LlmCooldownReceipt" : {
+        "properties" : {
+          "applied" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "complete" : {
+            "type" : "boolean"
+          },
+          "failed" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "matched" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "unchanged" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "unconfirmed" : {
+            "format" : "int32",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "LlmCooldownView" : {
+        "properties" : {
+          "complete" : {
+            "type" : "boolean"
+          },
+          "cooling" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "earliest" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "latest" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "matched" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "observedAt" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "protection" : {
+            "$ref" : "#/components/schemas/LlmCooldownProtection"
+          },
+          "selection" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "LlmQuotaBalance" : {
+        "properties" : {
+          "reference" : {
+            "type" : "number"
+          },
+          "remaining" : {
+            "type" : "number"
+          }
+        },
+        "type" : "object"
+      },
+      "LlmQuotaSnapshot" : {
+        "properties" : {
+          "balance" : {
+            "$ref" : "#/components/schemas/LlmQuotaBalance"
+          },
+          "observedAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          },
+          "windows" : {
+            "items" : {
+              "$ref" : "#/components/schemas/LlmQuotaWindow"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
+      "LlmQuotaWindow" : {
+        "properties" : {
+          "id" : {
+            "type" : "string"
+          },
+          "limit" : {
+            "type" : "number"
+          },
+          "remaining" : {
+            "type" : "number"
+          },
+          "resetAt" : {
+            "format" : "date-time",
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "Maker" : {
         "properties" : {
           "displayName" : {
@@ -1896,34 +2059,6 @@
           },
           "scoreProperty" : {
             "type" : "string"
-          }
-        },
-        "type" : "object"
-      },
-      "Receipt" : {
-        "properties" : {
-          "applied" : {
-            "format" : "int32",
-            "type" : "integer"
-          },
-          "complete" : {
-            "type" : "boolean"
-          },
-          "failed" : {
-            "format" : "int32",
-            "type" : "integer"
-          },
-          "matched" : {
-            "format" : "int32",
-            "type" : "integer"
-          },
-          "unchanged" : {
-            "format" : "int32",
-            "type" : "integer"
-          },
-          "unconfirmed" : {
-            "format" : "int32",
-            "type" : "integer"
           }
         },
         "type" : "object"
@@ -6061,7 +6196,7 @@
           "content" : {
             "application/json" : {
               "schema" : {
-                "$ref" : "#/components/schemas/Change"
+                "$ref" : "#/components/schemas/LlmCooldownChange"
               }
             }
           },
@@ -6072,7 +6207,7 @@
             "content" : {
               "*/*" : {
                 "schema" : {
-                  "$ref" : "#/components/schemas/Receipt"
+                  "$ref" : "#/components/schemas/LlmCooldownReceipt"
                 }
               }
             },
@@ -6138,12 +6273,13 @@
     },
     "/api/v1/llm/supply/cooldowns/observe" : {
       "post" : {
+        "description" : "Only admins receive supply protection and quota details when configured. Target capacity is a soft limit.",
         "operationId" : "observe_1",
         "requestBody" : {
           "content" : {
             "application/json" : {
               "schema" : {
-                "$ref" : "#/components/schemas/Instance"
+                "$ref" : "#/components/schemas/LlmCooldownInstance"
               }
             }
           },
@@ -6154,7 +6290,7 @@
             "content" : {
               "*/*" : {
                 "schema" : {
-                  "$ref" : "#/components/schemas/View"
+                  "$ref" : "#/components/schemas/LlmCooldownView"
                 }
               }
             },

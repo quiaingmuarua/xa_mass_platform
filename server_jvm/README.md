@@ -582,7 +582,10 @@ normal lifecycle and the administrative connection-control operation.
 The internal Worker property query obtains an installed local declaration
 or queries the configured WebSocket Adapters. It cross-checks Group, endpoint,
 provider ownership, matching facts and unique replica ordinals in pages of
-100. Missing baselines or ambiguous membership prevent the write. A selection
+100. The in-process result carries the single verified supplier ID when
+present. Trusted identities have no supplier ID. Automation checks its
+expected owner before acting. Missing baselines or ambiguous membership
+prevent the write. A selection
 is an observation, without a lock across connections. Bounded explicit
 selection patches use the existing per-Worker platform mutation. Each page
 requests candidate invalidation for confirmed writes, including unchanged

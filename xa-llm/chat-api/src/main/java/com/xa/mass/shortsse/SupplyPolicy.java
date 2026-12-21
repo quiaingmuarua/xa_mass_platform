@@ -1,0 +1,72 @@
+package com.xa.mass.shortsse;
+
+import com.xa.mass.server.task.directory.TaskUserId;
+import java.math.BigDecimal;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.*;
+import org.springframework.boot.context.properties.bind.DefaultValue;
+
+/** XA LLM supply protection. Percentages limit eligible replicas, never reserve requests. */
+public record SupplyPolicy(boolean enabled, @DefaultValue("60s") Duration checkInterval,
+                           List<Threshold> thresholds, List<Binding> instances) {
+    public record Threshold(int remainingPercent, int capacityPercent) {}
+    public record Binding(String hostKey, String providerId, boolean builtIn, String providerUserId, Path quotaFile) {
+        public Binding {
+            if (!InstanceCooldownController.Instance.valid(hostKey, providerId)
+                    || quotaFile == null || !quotaFile.isAbsolute() || quotaFile.getFileName() == null)
+                throw new IllegalArgumentException("Supply policy requires an instance and absolute quota file");
+            quotaFile = quotaFile.normalize();
+            if (providerUserId != null) {
+                if (builtIn) throw new IllegalArgumentException("Built-in supply cannot bind a supplier account");
+                providerUserId = TaskUserId.normalize(providerUserId);
+            }
+        }
+        InstanceCooldownController.Instance identity() {
+            return new InstanceCooldownController.Instance(hostKey, providerId, builtIn);
+        }
+    }
+
+    public SupplyPolicy {
+        if (checkInterval.compareTo(Duration.ofSeconds(1)) < 0 || checkInterval.compareTo(Duration.ofHours(1)) > 0)
+            throw new IllegalArgumentException("Supply policy check-interval must be between 1s and 1h");
+        thresholds = thresholds == null ? List.of(new Threshold(20, 50), new Threshold(5, 25))
+                : thresholds.stream().sorted(Comparator.comparingInt(Threshold::remainingPercent).reversed()).toList();
+        int remaining = 100, capacity = 100;
+        for (var t : thresholds) {
+            if (t.remainingPercent <= 0 || t.remainingPercent >= remaining ||
+                    t.capacityPercent <= 0 || t.capacityPercent >= capacity)
+                throw new IllegalArgumentException("Supply thresholds must decrease together within 1..99");
+            remaining = t.remainingPercent;
+            capacity = t.capacityPercent;
+        }
+        instances = instances == null ? List.of() : List.copyOf(instances);
+        if (enabled && instances.isEmpty() ||
+                instances.stream().map(Binding::identity).distinct().count() != instances.size() ||
+                instances.stream().map(Binding::quotaFile).distinct().count() != instances.size())
+            throw new IllegalArgumentException("Supply policy requires distinct instances and quota files");
+    }
+
+    record Decision(int percent, String reason) {
+        int keep(int count) { return Math.ceilDiv(count * percent, 100); }
+    }
+
+    Decision decide(ProviderQuotaSource.Quota quota) {
+        var decision = new Decision(100, null);
+        for (var window : quota.windows())
+            decision = limit(decision, window.id(), window.remaining(), window.limit());
+        var balance = quota.balance();
+        return balance == null ? decision : limit(decision, "balance", balance.remaining(), balance.reference());
+    }
+
+    private Decision limit(Decision strictest, String reason, BigDecimal remaining, BigDecimal total) {
+        if (strictest.percent == 0) return strictest;
+        if (remaining.signum() == 0) return new Decision(0, reason);
+        if (total == null) return strictest;
+        int percent = 100;
+        for (var threshold : thresholds)
+            if (remaining.movePointRight(2).compareTo(total.multiply(BigDecimal.valueOf(threshold.remainingPercent))) <= 0)
+                percent = threshold.capacityPercent;
+        return percent < strictest.percent ? new Decision(percent, reason) : strictest;
+    }
+}
