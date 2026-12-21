@@ -85,6 +85,11 @@ const group = computed(() =>
 const supply = computed(() =>
   !("models" in props.selected) ? props.selected : undefined
 );
+const channelPreset = computed(() =>
+  props.tab === "channels" && group.value && local.value
+    ? officialPreset(local.value, local.value.apiProviders[group.value.id])
+    : undefined
+);
 const model = computed(() => supply.value?.catalog);
 const previewListing = computed(() =>
   demo?.data.value.models.find((m) => m.id === supply.value?.id)
@@ -153,6 +158,10 @@ const supported = computed(() => p.value?.models ?? group.value?.models);
       >
         添加供给
       </button>
+      <p v-if="channelPreset">
+        {{ presetLabel[channelPreset] }} ·
+        {{ local?.officialEnabled ? "可在实例中设置" : "部署未授权" }}
+      </p>
       <div v-if="directory && group" class="detail-actions">
         <template v-if="tab === 'channels' && group.declaration">
           <router-link

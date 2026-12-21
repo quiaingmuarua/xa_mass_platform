@@ -600,6 +600,12 @@ example. Only the local preview has these controls. In a deployed workspace
 [quota details](../xa-llm/README.md#quota-driven-supply) come from the existing
 manual refresh and require supply administration access.
 
+For the built-in official presets, open
+`/llm/providers?tab=instances&host=runtime-main&instance=go-demo&quotaDemo=1&preview=admin`.
+Use **额度设置** to switch modes, then **查看冷却** to simulate subscription
+consumption, query failure and recovery. Choose `balance-demo` to inspect
+DeepSeek balances and the optional reference. All preview inputs are local.
+
 ## Chat conversations
 
 In [personal mode](../xa-llm/README.md#personal-api-keys), open **个人 API Key**

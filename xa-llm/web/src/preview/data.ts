@@ -1,6 +1,7 @@
 import {
   SupplyFailure,
   type Management,
+  type QuotaSettings,
   type EditSupply,
   type Verification
 } from "../supply/managed";
@@ -40,7 +41,7 @@ export interface Channel {
 }
 export interface Instance {
   // An older offline summary can disagree with the current Host.
-  settings?: import("../supply/managed").QuotaSettings;
+  settings?: QuotaSettings;
   cooldownUntil?: number;
   quota?: {
     remaining: number[];

@@ -748,7 +748,7 @@ async function submit(stop = false) {
                 <small v-if="preset === 'opencode-go' || withReference">
                   <span v-for="step in initial.thresholds" :key="step.remainingPercent"
                     >剩余 ≤ {{ step.remainingPercent }}% 保留
-                    {{ step.capacityPercent }}%　</span
+                    {{ step.capacityPercent }}%&ensp;</span
                   >
                 </small>
               </template>

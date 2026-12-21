@@ -55,7 +55,7 @@ flowchart TB
     subgraph S["Supply · Execution resources"]
         H["Built-in or remote Host"] --> R["Host-local channel reference"]
         R --> I["Provider instance / Worker declaration"]
-        I -. optional binding .-> V["Instance quota snapshot"]
+        I -. optional binding .-> V["Instance quota observation"]
         V --> L["XA LLM supply policy"]
         L --> U["Worker cooldown deadline"]
     end
@@ -605,6 +605,14 @@ One account observation covers all models and consumers on that instance.
 It changes eligible concurrency. The number of requests or tokens that can
 be spent before the next check depends on actual traffic. Never use this
 soft limit to enforce an invoice, a strict rate or an execution reservation.
+
+Independent Hosts use explicitly bound local snapshots. For built-in
+supply the deployer can additionally allow [official reads](deployment/README.md#official-quota-reads-for-built-in-supply).
+An instance starts with checks off. Observation computes a target only.
+Protection uses the same short-lived holds as file-driven supply.
+DeepSeek reports availability and balances by currency. OpenCode Go
+reports subscription windows. Both readers run outside Messages and
+reuse the installed account credential inside the built-in Host.
 
 Only a supply administrator sees the optional `protection` field on
 `POST /api/v1/llm/supply/cooldowns/observe`. It contains the last check,

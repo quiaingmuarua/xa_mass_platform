@@ -448,6 +448,11 @@ checks the packaged Runtime and two candidate Hosts through the SDK.
 It requires 8/4/2/0/8 actual capacity, twelve connected identities, stale
 expiration, same-session borrowing and return, and per-call receipt evidence.
 The existing Chat Provider artifact includes its separate quota receipt.
+XA LLM JVM tests cover official endpoint restrictions, quota parsing,
+managed changes and concurrent reads. The optional local
+[isolated HTTPS check](../../xa-llm/acceptance/README.md#quota-driven-supply)
+covers both built-in configurations and real scheduling with simulated
+supplier responses. The CI quota receipt covers the file source only.
 
 The repair fixture also sets, repeats and clears an instance cooldown over
 HTTPS. The same-named instance on the second Host must remain unchanged and

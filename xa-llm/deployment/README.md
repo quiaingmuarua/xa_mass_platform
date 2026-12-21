@@ -338,7 +338,8 @@ can make them effective again.
 
 Optional in the standard Runtime. Keep [TARGET cooldown](#instance-scheduling-cooldown)
 enabled. Merge the following into the existing LLM configuration. Enabling
-the policy without that Pool property or a valid binding fails startup.
+the policy requires that Pool property and either local bindings or
+explicit permission to read official quotas.
 Disabled by default, with no quota reader activity or polling thread.
 
 ```yaml
@@ -393,8 +394,8 @@ A passed reset time, future or older observation, malformed file or age of
 two intervals prevents renewal. A missing file permits startup. An overdue
 or missing feed can let a depleted account resume after expiration.
 
-The interval accepts 1 second to 1 hour. One fixed-delay loop reads each
-binding in turn. Healthy accounts require no Worker lookup. For each
+File-only deployments support intervals of 1 second to 1 hour. One loop
+reads each file in turn. Healthy accounts require no Worker lookup. For each
 restricted instance, remote membership requires a bounded walk of the
 configured Adapters' routes. Watch the last check time as instance count
 grows. Each renewal can write one property per protected replica and
@@ -419,6 +420,65 @@ stops renewals and lets old deadlines expire. On restart, existing deadlines
 are respected without being adopted. To roll back, disable the policy and
 leave TARGET cooldown configured. Allow the remaining automatic deadlines
 to expire. Manual holds keep their deadlines.
+
+### Official quota reads for built-in supply
+
+Enable the following under `xa.mass.scenarios.llm` only if the Runtime
+may use installed account credentials for the fixed official reads.
+Neither switch alone authorizes a request. The interval is shared with
+any file sources and must be between one minute and one hour here.
+
+```yaml
+supply-policy:
+  enabled: true
+  official-enabled: true
+  check-interval: 60s
+```
+
+Both managed and startup-file built-in Hosts use the installed Bearer
+credential. The actual HTTPS Messages URL must match the preset, with
+the default port or explicit 443. Channel names never grant this access.
+
+| Messages URL | GET on the same origin | Observation |
+| --- | --- | --- |
+| `https://api.deepseek.com/anthropic/v1/messages` | `/user/balance` | Availability and individual CNY or USD totals, grants and top-ups |
+| `https://opencode.ai/inference/go/anthropic/v1/messages` | `/inference/go/v1/usage` | Rolling 5h, weekly and monthly subscription use and resets |
+
+For managed instances use **额度设置** on the instance, or include
+`quota` at creation. On an enabled instance a configure request containing
+only `revision` and `quota` saves the mode without replacing Workers.
+For a startup-file Host add the same `quota` object under its
+`providers.<id>` entry and restart. Omit it for the default `off`.
+
+```json
+{"quota":{"mode":"observe"}}
+```
+
+Start with `observe` to see the proposed capacity without applying holds.
+Choose `protect` for automatic writes using the thresholds above. DeepSeek
+uses only `is_available=false` to stop supply by default. To compare the
+total in one currency with an operator-defined reference use, for example,
+`{"quota":{"mode":"protect","currency":"CNY","referenceBalance":100}}`.
+A missing currency skips that comparison. Balances are never added across
+currencies. Go uses the tightest remaining percentage. A `rate-limited`
+window targets zero even with paid overflow enabled. A rounded 100% used
+with status `ok` applies the lowest configured positive band. Checks and
+holds are delayed and in-flight work continues. Disable paid overflow
+at the supplier if additional charges must be prevented.
+
+Each enabled account has at most one read in flight. Up to four accounts
+are checked concurrently. The client uses public addresses, a five-second
+call timeout and a 64 KiB response limit, without redirects or retries.
+A failed check stops renewal. Only the last observation may remain for
+display. Allow existing deadlines to expire when switching to observation,
+turning checks off or replacing credentials. Disabling the instance stops
+collection. Removing deployment permission leaves saved modes dormant.
+Before rolling back to a Runtime without the quota field, restore a
+compatible Host declaration and managed storage backup.
+
+Independent Hosts continue to use local snapshots at the Runtime. Never
+copy their secrets to the Runtime for quota checks. Do not combine a file
+binding with a non-off official mode on the same built-in instance.
 
 ## Managed supply
 
