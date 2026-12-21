@@ -106,7 +106,12 @@
 @media (max-width: 640px) {
   .connect-actions > div {
     right: auto;
-    left: 0;
+    left: auto;
+    position: fixed;
+    inset-inline: 16px;
+    top: auto;
+    margin-top: 8px;
+    width: auto;
   }
   .connect-form button {
     white-space: normal;

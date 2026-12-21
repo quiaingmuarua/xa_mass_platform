@@ -1,6 +1,7 @@
 import { createRouter, createWebHistory, type RouteRecordRaw } from "vue-router";
 import {
   isDefinitionTab,
+  desktopLink,
   resourceTab,
   resourceLink,
   pagePaths,
@@ -19,6 +20,7 @@ function fields(page: Page, query: LocationQuery) {
     if (typeof value === "string" && rule.test(value)) values[key] = value;
   }
   if (page === "providers") {
+    if (query.tab === "desktop") return desktopLink().query;
     const tab = resourceTab(query.tab);
     if (query.tab) values.tab = tab;
     if (isDefinitionTab(tab))
@@ -27,6 +29,7 @@ function fields(page: Page, query: LocationQuery) {
         tab === "actual-models" ? /^[\w./-]{1,128}$/ : /^[\w-]{1,64}$/
       );
     if (tab === "hosts") take("action", /^configure$/);
+    if (tab === "api-providers") take("action", /^desktop$/);
     if (tab === "channels" || tab === "instances" || tab === "hosts")
       take("host", /^[^/\p{Cc}]{1,128}$/u);
     if (values.host && tab === "instances") take("instance", /^[\w-]{1,64}$/);
@@ -101,4 +104,6 @@ router.beforeEach((to) => {
     };
   if (llmIdentity.current.value && to.name === "login")
     return destination(to.query.redirect);
+  if (to.name === "providers" && to.query.tab === "desktop")
+    return { ...desktopLink(), replace: true };
 });

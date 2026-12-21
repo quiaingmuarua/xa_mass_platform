@@ -6,7 +6,8 @@ import { demoKey } from "../preview/key";
 import { View, Hide, Moon, Sunny, Key, Right } from "@element-plus/icons-vue";
 import { useThemeStore } from "@/stores/theme";
 import { isAccessKey } from "@/access-session";
-import { llmIdentity, loginError, previewMode, storedKey } from "../identity";
+import { llmIdentity, loginError, storedKey } from "../identity";
+const previewMode = __LLM_DEMO__;
 
 import { destination } from "../router";
 const scenario = inject(demoKey, null);
@@ -19,7 +20,7 @@ const raw = ref(""),
 const error = ref(llmIdentity.restoreError ? loginError(llmIdentity.restoreError) : "");
 llmIdentity.restoreError = undefined;
 onMounted(() => (document.title = "登录 · XA LLM"));
-async function login(key = raw.value.trim(), guide = false) {
+async function login(key = raw.value.trim(), scenarioId?: keyof typeof previewKeys) {
   if (busy.value) return;
   if (!isAccessKey(key)) {
     error.value = "请输入有效的 Access Key";
@@ -31,9 +32,11 @@ async function login(key = raw.value.trim(), guide = false) {
     await llmIdentity.login(key);
     raw.value = "";
     await router.replace(
-      guide && !route.query.redirect
-        ? { path: "/llm/guide", query: { client: "pi" } }
-        : destination(route.query.redirect)
+      scenarioId === "fleet" && !route.query.redirect
+        ? { path: "/llm/providers", query: { tab: "hosts" } }
+        : scenarioId === "guide" && !route.query.redirect
+          ? { path: "/llm/guide", query: { client: "pi" } }
+          : destination(route.query.redirect)
     );
   } catch (e) {
     error.value = loginError(e);
@@ -42,11 +45,12 @@ async function login(key = raw.value.trim(), guide = false) {
   }
 }
 async function demoLogin(id: keyof typeof previewKeys) {
-  if (import.meta.env.DEV && previewMode) {
+  if (__LLM_DEMO__) {
     if (id === "empty") scenario?.reset(true);
+    if (id === "fleet") scenario?.reset("fleet");
     if (id === "consumer") scenario?.resetConsumer();
     if (id === "guide") scenario?.resetConsumer("guide");
-    await login((await import("../preview")).previewKeys[id], id === "guide");
+    await login((await import("../preview")).previewKeys[id], id);
   }
 }
 const demo = [
@@ -55,6 +59,7 @@ const demo = [
   ["llm-admin", "应用管理员"],
   ["member", "普通成员"],
   ["empty", "空受管 Host"],
+  ["fleet", "30 台远程 Host"],
   ["consumer", "新消费者"],
   ["guide", "多渠道接入"]
 ] as const;
@@ -72,7 +77,7 @@ const demo = [
       <p>
         {{
           previewMode
-            ? "使用下方演示身份，数据只保留在当前页面。"
+            ? "只使用模拟数据，请勿输入真实密钥。选择演示身份即可进入。"
             : "使用团队管理员提供的访问密钥。"
         }}
       </p>
@@ -107,7 +112,7 @@ const demo = [
         </button>
       </form>
       <div v-if="previewMode" class="demo">
-        <small>本地预览 · 空 Host 重置演示配置，新消费者重置个人 Key</small>
+        <small>演示数据 · 空 Host 重置演示配置，新消费者重置个人 Key</small>
         <div>
           <button
             v-for="[id, label] in demo"

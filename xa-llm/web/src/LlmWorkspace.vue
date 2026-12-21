@@ -20,14 +20,12 @@ import { ElDialog, ElDrawer } from "element-plus";
 import {
   User,
   Key,
-  Lock,
   Histogram,
   ChatLineRound,
   DataAnalysis,
   Collection,
   Connection,
   Cpu,
-  Monitor,
   ArrowDown,
   RefreshLeft,
   DataLine,
@@ -42,10 +40,12 @@ import {
   Reading
 } from "@element-plus/icons-vue";
 import AppSwitch from "@/layouts/AppSwitch.vue";
+import BuildInfo from "@/layouts/BuildInfo.vue";
 import { canUseConsole } from "@/access-policy";
 import { llmIdentity, captureTaskCaller } from "./identity";
 import {
-  isDefinitionTab,
+  executionSections,
+  executionSection,
   resourceTabs,
   resourceTab,
   resourceLink,
@@ -83,49 +83,40 @@ const consoleTarget = !canUseConsole(identity, "console.view")
   : canUseConsole(identity, "platform.use")
     ? "/"
     : "/runtime/workers";
-const preview =
-  import.meta.env.DEV &&
-  import.meta.env.MODE === "llm-preview" &&
-  runtime?.mode === "mock";
+const preview = __LLM_DEMO__ && runtime?.mode === "mock";
 const inspection = computed(() =>
   !canObserve
     ? undefined
     : runtime?.mode === "api"
       ? createObservations(observationSource(runtime, captureTaskCaller()))
-      : import.meta.env.DEV && preview && demo
+      : preview && demo
         ? createObservations(previewObservations(demo.data.value))
         : undefined
 );
 const tab = computed(() => resourceTab(route.query.tab));
+const channelPolicy = computed(
+  () => tab.value === "consumer-grants" || tab.value === "remote-approvals"
+);
 const activeTab = computed(() =>
-  tab.value === "model-providers" ? "actual-models" : tab.value
+  channelPolicy.value
+    ? "api-providers"
+    : tab.value === "model-providers"
+      ? "actual-models"
+      : tab.value
 );
 const expanded = ref(true);
 const icons = {
-  desktop: Monitor,
-  "consumer-grants": Key,
-  "remote-approvals": Lock,
-  "model-providers": Box,
   "actual-models": Collection,
   "api-providers": Connection,
   overview: DataAnalysis,
-  models: Collection,
-  channels: Connection,
-  instances: Cpu,
-  hosts: Monitor
+  instances: Cpu
 };
+const definitions = ["actual-models", "api-providers"] as const;
 const canConfigure =
   canObserve && canUseConsole(identity, "chat.use") && identity.role === "admin";
-const executionTabs = Object.fromEntries(
-  Object.entries(resourceTabs).filter(
-    ([k]) =>
-      !isDefinitionTab(k) &&
-      !["consumer-grants", "remote-approvals", "desktop"].includes(k)
-  )
-) as Pick<
-  typeof resourceTabs,
-  "models" | "overview" | "channels" | "instances" | "hosts"
->;
+const section = computed(() =>
+  canObserve && route.name === "providers" ? executionSection(tab.value) : undefined
+);
 const definitionExpanded = ref(true);
 const declarations = shallowRef<Declaration[]>([]);
 const discarded = ref("");
@@ -203,6 +194,8 @@ function resetFilters() {
   const defaults = listState();
   Object.assign(filters.models, defaults.models);
   Object.assign(filters.providers, defaults.providers);
+  Object.assign(filters.remote, defaults.remote);
+  providerPane.value = "instances";
   positions.clear();
 }
 function resetConsumer() {
@@ -233,21 +226,32 @@ const visible = computed(() =>
   pages.filter(
     (p) =>
       (!("restricted" in p) || canObserve) &&
-      (p.id !== "keys" || catalog.value?.consumptionEnabled || preview) &&
+      (p.id !== "keys" || catalog.value?.consumptionEnabled) &&
       (p.id !== "members" || catalog.value?.canCreateMembers)
   )
 );
 const page = computed(() => visible.value.find((p) => p.id === route.name) ?? pages[0]);
 const view = computed(() => page.value.id);
 const title = computed(() =>
-  view.value === "providers" ? resourceTabs[activeTab.value] : page.value.title
+  section.value
+    ? executionSections[section.value]
+    : view.value === "providers"
+      ? resourceTabs[activeTab.value]
+      : page.value.title
 );
 const drawer = ref(false);
 const data = computed(() => inspection.value?.state.value);
 const main = ref<HTMLElement>();
+const providerPane = ref<"instances" | "hosts">("instances");
 const positions = new Map<string, number>();
 const listPage = computed(() =>
-  view.value === "models" ? "models" : view.value === "providers" ? activeTab.value : ""
+  view.value === "models"
+    ? "models"
+    : view.value === "providers"
+      ? section.value === "instances"
+        ? providerPane.value
+        : activeTab.value
+      : ""
 );
 watch(listPage, (next, prev) => {
   if (prev && main.value) positions.set(prev, main.value.scrollTop);
@@ -289,8 +293,7 @@ function observe() {
     availability.value !== "enabled" ||
     id === "chat" ||
     id === "keys" ||
-    (id === "providers" &&
-      ["consumer-grants", "remote-approvals"].includes(tab.value)) ||
+    (id === "providers" && channelPolicy.value) ||
     id === "usage" ||
     id === "members" ||
     id === "guide"
@@ -367,7 +370,7 @@ watch(inspection, (_, previous) => {
   if (view.value === "providers") observe();
   void session.load(true, view.value === "providers");
 });
-watch([view, availability], observe, { immediate: true });
+watch([view, availability, channelPolicy], observe, { immediate: true });
 onBeforeUnmount(() => inspection.value?.clear());
 void session.load();
 </script>
@@ -422,14 +425,8 @@ void session.load();
               >
                 全局定义<ArrowDown />
               </button>
-              <template v-for="(label, key) in resourceTabs" :key="key">
+              <template v-for="key in definitions" :key="key">
                 <router-link
-                  v-if="
-                    (isDefinitionTab(key) && key !== 'model-providers') ||
-                    key === 'desktop' ||
-                    ((catalog?.consumptionEnabled || preview) &&
-                      ['consumer-grants', 'remote-approvals'].includes(key))
-                  "
                   v-show="definitionExpanded"
                   :to="resourceLink(key)"
                   :class="{ selected: view === 'providers' && activeTab === key }"
@@ -437,7 +434,7 @@ void session.load();
                     view === 'providers' && activeTab === key ? 'page' : undefined
                   "
                   @click="drawer = false"
-                  ><component :is="icons[key]" />{{ label }}</router-link
+                  ><component :is="icons[key]" />{{ resourceTabs[key] }}</router-link
                 >
               </template>
             </template>
@@ -449,14 +446,12 @@ void session.load();
               执行资源<ArrowDown />
             </button>
             <router-link
-              v-for="(label, key) in executionTabs"
+              v-for="(label, key) in executionSections"
               v-show="expanded"
               :key="key"
-              :to="resourceLink(key)"
-              :aria-current="
-                view === 'providers' && activeTab === key ? 'page' : undefined
-              "
-              :class="{ selected: view === 'providers' && activeTab === key }"
+              :to="resourceLink(key === 'instances' ? providerPane : key)"
+              :aria-current="section === key ? 'page' : undefined"
+              :class="{ selected: section === key }"
               @click="drawer = false"
               ><component :is="icons[key]" />{{ label }}</router-link
             >
@@ -483,18 +478,13 @@ void session.load();
         >
           <Menu />
         </button>
-        <h1>
-          {{
-            view === "providers"
-              ? isDefinitionTab(tab) || tab === "desktop"
-                ? "全局定义"
-                : "执行资源"
-              : title
+        <h1 :class="{ 'execution-title': section }">
+          {{ view === "providers" ? (section ? "执行资源" : "全局定义") : title
           }}<span v-if="view === 'providers'" class="path-segment"
             ><span class="crumb">/</span>{{ title }}</span
           >
         </h1>
-        <span v-if="preview" class="gateway-mock">本地预览</span>
+        <span v-if="preview" class="gateway-mock">模拟数据</span>
         <span class="gateway-spacer"></span>
         <button
           v-if="manager || (preview && ['first', 'guide'].includes(identity.userId))"
@@ -511,17 +501,56 @@ void session.load();
         >
           <Sunny v-if="theme.dark" /><Moon v-else />
         </button>
-        <span class="gateway-person"
-          ><b>{{ identity.displayName.slice(0, 1).toUpperCase() }}</b
-          ><span>{{ identity.displayName }}</span></span
+        <BuildInfo
+          ><template #details
+            ><template v-if="catalog"
+              ><dt>消费模式</dt>
+              <dd>
+                {{ catalog.consumptionEnabled ? "个人 API Key" : "平台登录凭据" }}
+              </dd></template
+            ></template
+          ><span class="gateway-person"
+            ><b>{{ identity.displayName.slice(0, 1).toUpperCase() }}</b
+            ><span>{{ identity.displayName }}</span></span
+          ></BuildInfo
         >
         <button aria-label="退出登录" @click="logout"><SwitchButton /></button>
       </header>
       <main
         ref="main"
         class="llm"
-        :class="{ 'llm-chat': view === 'chat' && availability === 'enabled' }"
+        :class="{
+          'llm-chat': view === 'chat' && availability === 'enabled',
+          'execution-page': section
+        }"
       >
+        <nav
+          v-if="
+            view === 'providers' &&
+            canConfigure &&
+            activeTab === 'api-providers' &&
+            availability === 'enabled' &&
+            catalog
+          "
+          class="resource-views channel-views"
+          aria-label="API 渠道视图"
+        >
+          <router-link
+            :to="resourceLink('api-providers')"
+            :aria-current="tab === 'api-providers' ? 'page' : undefined"
+            >渠道定义</router-link
+          >
+          <router-link
+            :to="resourceLink('consumer-grants')"
+            :aria-current="tab === 'consumer-grants' ? 'page' : undefined"
+            >用户渠道授权</router-link
+          >
+          <router-link
+            :to="resourceLink('remote-approvals')"
+            :aria-current="tab === 'remote-approvals' ? 'page' : undefined"
+            >远程渠道审批</router-link
+          >
+        </nav>
         <section
           v-if="availability !== 'enabled' || !catalog"
           class="llm-panel llm-notice"
@@ -555,12 +584,16 @@ void session.load();
           "
         >
           <KeyPanel
-            v-if="canConfigure && (catalog.consumptionEnabled || preview)"
+            v-if="canConfigure && catalog.consumptionEnabled"
             :key="tab"
             :mode="tab"
             :base="base"
           />
-          <p v-else>当前部署或账号未开放消费管理。</p>
+          <p v-else-if="canConfigure" class="llm-panel llm-empty" role="status">
+            当前部署使用平台登录凭据。启用个人 API Key
+            模式后，才可管理用户渠道授权和远程渠道审批。
+          </p>
+          <p v-else>当前账号未开放消费管理。</p>
         </template>
         <Members v-else-if="view === 'members'" :base="base" :catalog="catalog" />
         <ChatPage v-else-if="view === 'chat'" :base="base" :mock="demo?.controls" />
@@ -581,7 +614,34 @@ void session.load();
         />
         <template v-else>
           <header class="llm-heading">
-            <h2>
+            <div v-if="section === 'overview'" class="llm-inline">
+              <h2>{{ tab === "models" ? "模型供给" : "运行概况" }}</h2>
+              <router-link v-if="tab === 'models'" :to="resourceLink('overview')"
+                >返回总览</router-link
+              >
+              <router-link v-else :to="resourceLink('models')"
+                >全部模型供给</router-link
+              >
+            </div>
+            <nav
+              v-else-if="section === 'instances'"
+              class="resource-views"
+              aria-label="Provider 管理视图"
+            >
+              <router-link
+                :to="resourceLink('instances')"
+                :aria-current="providerPane === 'instances' ? 'page' : undefined"
+              >
+                内置供给
+              </router-link>
+              <router-link
+                :to="resourceLink('hosts')"
+                :aria-current="providerPane === 'hosts' ? 'page' : undefined"
+              >
+                远程 Host
+              </router-link>
+            </nav>
+            <h2 v-else>
               {{
                 view === "models"
                   ? "模型目录"
@@ -621,10 +681,11 @@ void session.load();
           </p>
           <Providers
             v-if="view === 'providers' && data"
-            :personal="preview || !!catalog.consumptionEnabled"
+            :personal="!!catalog.consumptionEnabled"
             :data="data"
             :manager="manager"
             :base="base"
+            @pane="providerPane = $event"
             @issue="issue"
             @empty="resetDemo(true)"
             @refresh="observe"

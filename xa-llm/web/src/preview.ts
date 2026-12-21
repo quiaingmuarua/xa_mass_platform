@@ -1,7 +1,11 @@
 import { catalogOf, hosts, workerId, type Declarations } from "./preview/data";
 import type { observationSource } from "./shared/observations";
 import { TaskApiError } from "@/task-caller";
-import { developmentRoles } from "@/development-users";
+import {
+  developmentAccessKey,
+  developmentUsers,
+  developmentRoles
+} from "@/development-users";
 import type { AuthenticatedUser } from "@/current-user";
 export const previewKeys = {
   admin: "xak_dev_1000",
@@ -10,7 +14,8 @@ export const previewKeys = {
   member: "xak_dev_alice",
   consumer: "xak_dev_first",
   guide: "xak_dev_guide",
-  empty: "xak_dev_empty"
+  empty: "xak_dev_empty",
+  fleet: "xak_dev_fleet"
 };
 const temporary = new Map<string, { userId: string; displayName: string }>();
 async function previewHash(key: string) {
@@ -18,11 +23,24 @@ async function previewHash(key: string) {
   return new Uint8Array(bytes).join("-");
 }
 export async function previewAccount(key: string): Promise<AuthenticatedUser> {
+  const operator = developmentUsers.find(
+    (u) => u.role === "operator" && developmentAccessKey(u.userId) === key
+  );
+  if (operator) {
+    const role = developmentRoles.find((r) => r.id === operator.role)!;
+    return {
+      user: { ...operator, projectIds: [...operator.projectIds, "chat"] },
+      role: { ...role, permissions: [...role.permissions, "chat.use"] }
+    };
+  }
   const viewer = key === previewKeys.viewer;
   const created = temporary.get(await previewHash(key));
   const consumer = key === previewKeys.consumer,
     guide = key === previewKeys.guide;
-  const admin = key === previewKeys.admin || key === previewKeys.empty,
+  const admin =
+      key === previewKeys.admin ||
+      key === previewKeys.empty ||
+      key === previewKeys.fleet,
     owner = key === previewKeys["llm-admin"];
   if (
     !consumer &&

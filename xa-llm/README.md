@@ -94,7 +94,10 @@ the model itself. In **API 渠道**, filter registered models by maker and check
 the purpose next to each mapping. For example, Anthropic's
 `claude-haiku-4.5` might use `copilot/claude-haiku-4.5` on one channel and
 `vendor/haiku-45` on another. A client alias resolves on entry. The upstream
-response supplies its own name for that call.
+response supplies its own name for that call. A channel can describe an
+official API, an aggregating gateway or a Host-local Messages service.
+Open the channel to compare Desktop names, actual IDs and outbound names.
+Desktop names belong to the shared [maker entry](deployment/README.md#desktop-mappings).
 
 Only combine supply after confirming equivalent versions, permitted users,
 client workloads, data destinations and commercial terms. Platform credentials
@@ -403,21 +406,18 @@ starts empty unless the user asks to copy the unsent draft. Sending is explicit.
 | Playground | `/llm/playground` | Keys and authorized channels in personal mode, Messages on explicit send |
 | [Usage](#usage) | `/llm/usage` | Personal by default, global and user summaries for platform administrators |
 | [Member creation](#member-access) | `/llm/members` | Only when the caller's catalog includes `canCreateMembers: true` |
-| Providers | `/llm/providers` | Configuration, Worker sample, network and scheduling |
+| Providers | `/llm/providers` | Host declarations, accounts and observed model supply |
 | Scheduling | `/llm/scheduling` | Provider observations and candidate stock |
 | Configuration | `/llm/configuration` | Configuration and platform bindings |
 
 The last three destinations require `runtime.view`. Restricted links return
-consumers to Models without management reads. Providers shows one row per
-reported Host and Provider pair. Optional `llm.apiProvider` and `llm.usageType`
-describe each instance. Channel, source and Host filters and search reuse the same
-sample of up to 100 Workers. A Worker contributes one channel even if it serves
-multiple models. Missing coordinates, conflicting ordinals and inconsistent
-capabilities remain visible. The Worker binding identifies the delivery route.
-Local routes have no network state. Remote connection totals exclude local
-Workers and remain unknown on incomplete reads. Models show sampled sources
-without reading network or scheduling details. Refresh replaces the sample. Connection counts
-cannot establish configured parallelism, spare capacity or upstream health.
+consumers to Models without management reads. Providers associates each
+`(hostKey, providerId)` with its optional `llm.apiProvider` and `llm.usageType`.
+The resource views join accessible declarations and one bounded observation of
+up to 100 Workers. Each instance contributes its declared concurrency once across
+all of its models. Observations identify undeclared instances and inconsistent
+capabilities. A missing sample cannot establish that a Host is offline.
+Only Scheduling reads individual connection and scheduling states.
 
 Scheduling shows per-model candidates when the caller can read bucket
 dimensions. Delegated observers without `platform.use` see the pool summary
@@ -430,27 +430,34 @@ links to personal Usage by Message ID. A missing record can still be pending,
 outside retention or outside the caller's scope. Refresh explicitly to retry.
 
 After login without a return destination, observers enter the resource overview.
-Direct visits to `/llm/` always open Models. The existing `/llm/providers` path
-opens instances by default and accepts these shareable views:
+Direct visits to `/llm/` always open Models. **资源总览** links to model
+coverage. **Provider 管理 → 内置供给** groups accounts under their local
+service. Only managed built-in supply supports online account changes.
+**远程 Host** opens one collapsed row per Host. Expand to inspect instances
+with their channels, model sets and shared budgets. Search by Host, instance,
+channel or model to open matching rows across Hosts. For file deployments,
+prepare a fragment and apply it on the target Host. Shareable links retain
+their detail selectors and resolve to the corresponding list.
 
 | Query | Scope and optional detail |
 | --- | --- |
-| `tab=desktop` | Administrator Desktop compatibility by maker, with changes confirmed before saving |
+| `tab=api-providers` | Global API channels. Select a `definition` to compare client, actual and outbound names. |
+| `tab=api-providers&action=desktop` | Shared Messages compatibility settings. An optional channel `definition` limits editable targets. Earlier `tab=desktop` links open the full editor. |
 | `tab=overview` | Published model coverage and observed Hosts |
 | `tab=models` | Union of catalog and sampled actual IDs, select `model` |
-| `tab=channels` | Host-local channels, select `host` and `channel` |
-| `tab=instances` | Provider instances, select `host` and `instance` |
-| `tab=hosts` | Observed Hosts, select `host` |
+| `tab=channels` | Local channel detail, select `host` and `channel` |
+| `tab=instances` | Built-in supply or instance detail, select `host` and `instance` |
+| `tab=hosts` | Remote Host list or Host detail, select `host` |
 
 Production resource views reuse one observation across tabs
 and refresh on entry or explicit request. A missing row can be outside the
 sample. A reported capability outside the catalog is unlisted. Unknown inline
 channels retain their original instance identities. Actual channel mappings,
 credential configuration and concurrency budgets cannot be inferred from the
-sample or Usage. The development preview alone provides simulated editors.
+sample or Usage. Only explicit demo modes provide simulated editors.
 No observation creates the RPC Task. See [local preview](../frontend/README.md#xa-llm-workspace).
 
-From **资源总览** or **Hosts**, administrators with `chat.use`, chat Project access
+From **Provider 管理**, administrators with `chat.use`, chat Project access
 and `runtime.view` can [generate deployable supply files](deployment/README.md#supply-configuration)
 locally and compare declarations with observed Workers. The explicit configuration
 read returns `builtInSupply` from the startup file or installed managed instances,
@@ -495,7 +502,7 @@ for the individual bodies. A conflict requires a fresh read and confirmation.
 
 ### Managed instance operations
 
-Use **Provider 实例 → 接入 Provider** even on an empty managed Host.
+Use **Provider 管理 → 内置供给 → 接入 Provider** even on an empty managed Host.
 The workspace lists installed services, reusable global definitions,
 three [setup presets](deployment/README.md#provider-setup-presets) and a
 custom Messages option. Confirm actual model IDs, their makers and upstream
@@ -508,8 +515,7 @@ Check the complete HTTPS destination, enter the upstream secret, select
 the model subset and set a shared budget. Expand **高级设置** to edit the
 suggested instance ID or usage type. The instance starts disabled. An optional
 check can incur a charge. Enable separately and inspect the installed routes.
-The grouped view separates disabled accounts and shows budgets and sampled
-Workers independently. **表格** retains the detailed observations.
+Use **筛选** to find disabled accounts and open an account to inspect or edit it.
 
 In personal mode, grant yourself the channel only after reviewing its full
 scope. Existing assignments can become usable again. Use **用户渠道授权**
@@ -520,7 +526,7 @@ For a coding-only model, use the Claude Code guide. For unlisted supply, a
 deployment operator must still publish the model in the Gateway configuration.
 
 With [managed supply](deployment/README.md#managed-supply) enabled, the same
-platform administrators can connect a new key from **资源总览**. The dedicated
+platform administrators can connect a new key from **内置供给**. The dedicated
 HTTPS view exposes the fixed destination to these administrators. The existing
 configuration summary continues to omit addresses and credentials. All operations
 require `chat.use`, access to Project `chat`, `runtime.view` and administrator status.

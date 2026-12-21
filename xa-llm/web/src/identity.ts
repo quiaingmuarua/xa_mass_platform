@@ -9,11 +9,6 @@ import { canUseConsole, installRoles } from "@/access-policy";
 import { withAccessKey, TaskApiError, type TaskCaller } from "@/task-caller";
 import type { ConsoleUser } from "@/development-users";
 
-export const previewMode =
-  import.meta.env.DEV &&
-  import.meta.env.MODE === "llm-preview" &&
-  import.meta.env.VITE_RUNTIME_DATA_SOURCE === "mock";
-
 const current = shallowRef<ConsoleUser>();
 let accessKey: string | undefined;
 function remember(key?: string) {
@@ -41,12 +36,11 @@ export const llmIdentity = {
   async login(raw: string) {
     const key = raw.trim();
     if (!isAccessKey(key)) throw new Error("请输入有效的 Access Key");
-    if (import.meta.env.VITE_RUNTIME_DATA_SOURCE === "mock" && !previewMode)
+    if (import.meta.env.VITE_RUNTIME_DATA_SOURCE === "mock" && !__LLM_DEMO__)
       throw new Error("XA LLM 未启用");
-    const { user, role } =
-      import.meta.env.DEV && previewMode
-        ? await (await import("./preview")).previewAccount(key)
-        : await authenticate(key);
+    const { user, role } = __LLM_DEMO__
+      ? await (await import("./preview")).previewAccount(key)
+      : await authenticate(key);
     if (!canUseConsole({ ...user, access: role }, "chat.use"))
       throw new TaskApiError(403, "当前账号没有 XA LLM 使用权限");
     installRoles([role]);

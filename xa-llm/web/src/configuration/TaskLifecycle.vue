@@ -21,7 +21,7 @@ const labels = {
 const demo = inject(demoKey, null);
 const phase = ref<Lifecycle["state"]>("DRAINING");
 const data = computed<Lifecycle | undefined>(() => {
-  if (!import.meta.env.DEV || !demo) return props.snapshot;
+  if (!demo) return props.snapshot;
   const now = Date.now();
   const state = phase.value;
   const serving = !["NOT_CREATED", "UNAVAILABLE"].includes(state);

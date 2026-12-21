@@ -1,115 +1,152 @@
 <script setup lang="ts">
 import { computed, inject, ref, onBeforeUnmount } from "vue";
+import { onBeforeRouteLeave, onBeforeRouteUpdate } from "vue-router";
 import { ElDrawer } from "element-plus";
 import { Plus, Close } from "@element-plus/icons-vue";
-import { directorySchema, type Directory } from "./definitions";
+import type { Directory } from "./definitions";
+import { desktopChange, saveDesktop } from "./desktop";
 import { validModel } from "./summary";
-import { supplyRequest, SupplyFailure } from "./managed";
+import { SupplyFailure } from "./managed";
 import { demoKey } from "../preview/key";
 import CopyValue from "../resources/CopyValue.vue";
 
 const props = defineProps<{
   directory: Directory;
   base: string;
+  channelId: string;
+  personal: boolean;
   published?: string[];
 }>();
-const emit = defineEmits<{ changed: [value: Directory] }>();
+const emit = defineEmits<{ saved: [value: Directory]; close: [] }>();
 const demo = inject(demoKey, null),
   abort = new AbortController();
 onBeforeUnmount(() => abort.abort());
+
+// One revision per edit. The server replaces the maker's full, ordered map.
+const snapshot = props.directory;
+const channel = props.channelId ? snapshot.apiProviders[props.channelId] : undefined;
+const options = new Map<string, string[]>();
+if (!channel)
+  for (const id of Object.keys(snapshot.modelProviders)) options.set(id, []);
+for (const model of Object.keys(channel?.modelMapping ?? snapshot.actualModels)) {
+  const id = snapshot.actualModels[model].modelProvider;
+  if (!id) continue;
+  const list = options.get(id) ?? [];
+  list.push(model);
+  options.set(id, list);
+}
 const maker = ref(""),
   enabled = ref(false),
-  revision = ref(-1),
   saving = ref(false),
   error = ref("");
-const rows = ref<{ name: string; target: string }[]>([]);
-const entries = (id: string) => props.directory.desktopMappings?.[id];
-const targets = computed(() =>
-  Object.keys(props.directory.actualModels).filter(
-    (k) => props.directory.actualModels[k].modelProvider === maker.value
-  )
-);
+const rows = ref<{ name: string; target: string; locked: boolean }[]>([]);
+const editable = computed(() => rows.value.filter((r) => !r.locked));
+const preserved = computed(() => rows.value.filter((r) => r.locked));
+const original = computed(() => snapshot.desktopMappings?.[maker.value]);
+const entries = computed(() => Object.entries(original.value?.models ?? {}));
+const targets = computed(() => options.get(maker.value) ?? []);
 const url = computed(() => props.base + "/desktop/" + maker.value);
+// A new, empty suggestion alone does not require a discard confirmation.
+const dirty = computed(
+  () =>
+    !!original.value?.enabled !== enabled.value ||
+    rows.value.length < entries.value.length ||
+    rows.value.some((row, i) => {
+      const entry = entries.value[i];
+      return entry ? row.name !== entry[0] || row.target !== entry[1] : !!row.name;
+    })
+);
+const blank = computed(() => editable.value.some((row) => !row.name));
 const issue = computed(() => {
-  if (revision.value !== props.directory.revision)
+  if (snapshot.revision !== props.directory.revision)
     return "定义已更新，请关闭后刷新再编辑。";
   if (enabled.value && !rows.value.length) return "启用前请添加至少一个映射。";
+  if (rows.value.length > 100) return "每个厂商最多配置 100 个客户端请求名。";
   const names = new Set<string>();
   for (const r of rows.value) {
-    if (!validModel(r.name) || !targets.value.includes(r.target))
-      return "请填写有效名称并选择同厂商的实际模型。";
-    if (names.has(r.name)) return "同一厂商的兼容名称不能重复。";
+    if (!validModel(r.name) || (!r.locked && !targets.value.includes(r.target)))
+      return "请填写有效的客户端请求名并选择实际模型。";
+    if (names.has(r.name))
+      return "同一厂商的客户端请求名不能重复，请同时核对保留的映射。";
     names.add(r.name);
   }
   return "";
 });
-const changes = computed(() => {
-  const old = entries(maker.value);
-  if (!old) return [];
-  const next = new Map(rows.value.map((r) => [r.name, r.target]));
-  const delta = Object.entries(old.models)
-    .filter(([key, value]) => next.get(key) !== value)
-    .map(([key, value]) => key + "  " + value + " → " + (next.get(key) || "移除"));
-  if (old.enabled && !enabled.value)
-    delta.unshift("停用 " + maker.value + " 的 Desktop 入口");
-  return delta;
-});
+const impact = computed(() =>
+  desktopChange(
+    snapshot,
+    maker.value,
+    Object.fromEntries(rows.value.map((r) => [r.name, r.target])),
+    enabled.value,
+    props.channelId
+  )
+);
+const toggled = computed(() => enabled.value !== !!original.value?.enabled);
+
 function open(id: string) {
-  const old = entries(id);
-  enabled.value = !!old?.enabled;
-  revision.value = props.directory.revision;
-  rows.value = Object.entries(old?.models ?? {}).map(([name, target]) => ({
+  maker.value = id;
+  enabled.value = !!original.value?.enabled;
+  rows.value = entries.value.map(([name, target]) => ({
     name,
-    target
+    target,
+    locked: !targets.value.includes(target)
   }));
   error.value = "";
-  maker.value = id;
+}
+open(options.keys().next().value ?? "");
+function add() {
+  const target =
+    targets.value.find((id) => !rows.value.some((r) => r.target === id)) ??
+    targets.value[0];
+  rows.value.push({ name: "", target, locked: false });
+}
+let saved = false;
+function canLeave() {
+  return (
+    saved ||
+    (!saving.value &&
+      (!dirty.value ||
+        window.confirm("放弃未保存的兼容入口修改？已保存的渠道会保留。")))
+  );
+}
+onBeforeRouteUpdate(canLeave);
+onBeforeRouteLeave((to) => to.name === "login" || canLeave());
+function choose(event: Event) {
+  const select = event.target as HTMLSelectElement;
+  if (canLeave()) open(select.value);
+  else select.value = maker.value;
 }
 async function save() {
-  if (saving.value || issue.value) return;
-  const confirmed = changes.value.length > 0;
+  if (saving.value || issue.value || !dirty.value || !maker.value) return;
+  const { delta, confirmChange, others } = impact.value;
   if (
-    confirmed &&
+    (confirmChange || (toggled.value && preserved.value.length)) &&
     !window.confirm(
-      changes.value.join("\n") +
-        "\n后续请求可能改变模型及计费条件，旧对话中的工具结果或签名可能不再兼容。请通知使用者新建会话。确认保存？"
+      [
+        "将修改 " + maker.value + " 的共享兼容入口。",
+        ...delta,
+        ...(others.length ? ["相关渠道还包括 " + others.join("、")] : []),
+        ...(toggled.value && preserved.value.length
+          ? ["入口开关同时影响保留的 " + preserved.value.length + " 个名称。"]
+          : []),
+        "后续请求可能改变模型及计费条件，请通知使用者新建会话。确认保存？"
+      ].join("\n")
     )
   )
     return;
-  const models = Object.fromEntries(rows.value.map((r) => [r.name, r.target]));
   saving.value = true;
   error.value = "";
   try {
-    let next: Directory;
-    if (import.meta.env.DEV && demo) {
-      const desktopMappings = { ...props.directory.desktopMappings };
-      if (rows.value.length)
-        desktopMappings[maker.value] = { enabled: enabled.value, models };
-      else delete desktopMappings[maker.value];
-      next = directorySchema.parse({
-        ...props.directory,
-        desktopMappings,
-        schemaVersion: 2,
-        revision: revision.value + 1
-      });
-      demo.desktop(next);
-    } else {
-      next = directorySchema.parse(
-        await supplyRequest(
-          props.base,
-          abort.signal,
-          "/definitions/desktop/" + maker.value,
-          {
-            revision: revision.value,
-            enabled: enabled.value,
-            models,
-            confirmChange: confirmed
-          }
-        )
-      );
-    }
-    maker.value = "";
-    emit("changed", next);
+    const next = await saveDesktop(
+      props.base,
+      abort.signal,
+      demo,
+      snapshot,
+      impact.value
+    );
+    if (abort.signal.aborted) return;
+    saved = true;
+    emit("saved", next);
   } catch (e) {
     error.value =
       e instanceof SupplyFailure ? e.message : "未确认配置是否生效，请刷新核对。";
@@ -119,216 +156,270 @@ async function save() {
 }
 </script>
 <template>
-  <section class="desktop-admin">
-    <p>
-      按厂商分配客户端识别的模型名称。仅个人消费模式开放已启用的入口。非 Claude
-      目标属于实验性兼容。
-    </p>
-    <div class="llm-panel table-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th>模型厂商</th>
-            <th>入口状态</th>
-            <th>兼容名称</th>
-            <th>已上架目标</th>
-            <th>操作</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="(info, id) in directory.modelProviders" :key="id">
-            <td>
-              <strong>{{ info.displayName }}</strong
-              ><code>{{ id }}</code>
-            </td>
-            <td>
-              <span :class="{ live: entries(id)?.enabled }">{{
-                entries(id)?.enabled ? "已启用" : entries(id) ? "已停用" : "未配置"
-              }}</span>
-            </td>
-            <td>{{ Object.keys(entries(id)?.models ?? {}).length }}</td>
-            <td>
-              {{
-                published
-                  ? new Set(
-                      Object.values(entries(id)?.models ?? {}).filter((m) =>
-                        published?.includes(m)
-                      )
-                    ).size
-                  : "—"
-              }}
-            </td>
-            <td>
-              <button class="llm-button" :aria-label="'配置 ' + id" @click="open(id)">
-                配置
-              </button>
-            </td>
-          </tr>
-        </tbody>
-      </table>
-      <p v-if="!Object.keys(directory.modelProviders).length" class="llm-empty">
-        请先在全局定义中登记模型厂商和实际模型。
+  <ElDrawer
+    :model-value="true"
+    class="xa-detail"
+    size="min(660px,100%)"
+    :title="channel ? '兼容入口 · ' + channel.displayName : '兼容入口设置'"
+    :close-on-click-modal="false"
+    :before-close="() => emit('close')"
+  >
+    <div class="llm editor desktop-form">
+      <p v-if="!options.size" class="llm-empty">
+        {{
+          channel
+            ? "此渠道没有已归属厂商的模型。"
+            : "请先在「厂商与模型」中登记厂商和实际模型。"
+        }}
       </p>
-    </div>
-    <ElDrawer
-      :model-value="!!maker"
-      size="min(640px,100%)"
-      :title="'配置 Desktop · ' + maker"
-      :close-on-click-modal="false"
-      @close="maker = ''"
-    >
-      <form class="mapping-form" @submit.prevent="save">
-        <label><input v-model="enabled" type="checkbox" /> 启用厂商入口</label>
-        <p>Gateway Base URL</p>
-        <div>
+      <template v-else>
+        <p v-if="!personal" class="llm-warning">
+          当前部署使用平台登录凭据。可预先配置入口，启用个人 API Key 模式后才能使用。
+        </p>
+        <div class="maker-settings">
+          <label
+            >模型厂商
+            <select
+              :value="maker"
+              aria-label="入口模型厂商"
+              :disabled="saving"
+              @change="choose"
+            >
+              <option v-for="id in options.keys()" :key="id" :value="id">
+                {{ snapshot.modelProviders[id].displayName
+                }}{{ snapshot.modelProviders[id].displayName === id ? "" : " · " + id }}
+                ·
+                {{
+                  snapshot.desktopMappings?.[id]?.enabled
+                    ? "已启用"
+                    : snapshot.desktopMappings?.[id]
+                      ? "已停用"
+                      : "未配置"
+                }}
+              </option>
+            </select>
+          </label>
+          <label class="choice"
+            ><input
+              v-model="enabled"
+              type="checkbox"
+              :disabled="saving"
+            />启用厂商共享入口</label
+          >
+        </div>
+        <div class="desktop-url">
           <code>{{ url }}</code
           ><CopyValue label="厂商入口" :value="url" />
         </div>
-        <h3>兼容名称与实际模型</h3>
         <p>
-          名称按下方顺序提供给客户端，是否显示取决于客户端版本。模型能力与计费取决于实际目标和所选渠道。
+          Claude Desktop 等客户端可使用此 Messages 兼容入口。个人 Key 决定实际渠道。{{
+            channel ? "这里只编辑本渠道支持的模型。" : "这里可以维护该厂商的完整映射。"
+          }}非 Claude 目标属实验性兼容。原生 Messages 仍使用目录 ID 或原有别名。
         </p>
-        <div v-for="(row, index) in rows" :key="index" class="mapping-row">
+        <div class="section-title">
+          <b>客户端名称映射</b>
+          <button
+            type="button"
+            class="llm-text"
+            :disabled="saving || rows.length >= 100 || !targets.length"
+            @click="add"
+          >
+            <Plus />新增映射
+          </button>
+        </div>
+        <small v-if="!targets.length">请先登记此厂商的实际模型。</small>
+        <small v-else-if="!editable.length"
+          >还没有对应名称。添加映射后，客户端能否发现模型还取决于型号、版本和用户授权。</small
+        >
+        <div v-for="(row, i) in editable" :key="i" class="mapping-row">
           <label
-            >客户端名称<input
+            >客户端请求名
+            <input
               v-model.trim="row.name"
-              placeholder="例如 claude-sonnet-5"
+              :disabled="saving"
+              placeholder="客户端请求名称"
               maxlength="128"
-          /></label>
+            />
+          </label>
           <label
-            >实际模型<select v-model="row.target">
-              <option value="">请选择模型</option>
+            >实际模型
+            <select v-model="row.target" :disabled="saving">
               <option v-for="target in targets" :key="target" :value="target">
                 {{ target
                 }}{{ published && !published.includes(target) ? " · 未上架" : "" }}
               </option>
-            </select></label
-          >
+            </select>
+          </label>
           <button
             type="button"
-            class="llm-button"
-            :aria-label="'移除映射 ' + (index + 1)"
-            @click="rows.splice(index, 1)"
+            class="llm-text"
+            :aria-label="'移除映射 ' + (i + 1)"
+            :disabled="saving"
+            @click="rows.splice(rows.indexOf(row), 1)"
           >
             <Close />
           </button>
+          <button
+            type="button"
+            class="llm-text use-id"
+            :disabled="saving || row.name === row.target"
+            @click="row.name = row.target"
+          >
+            填入同名
+          </button>
+          <small v-if="channel"
+            >上游请求模型 · {{ channel.modelMapping[row.target] }}</small
+          >
         </div>
+        <details v-if="preserved.length">
+          <summary>保留本渠道未覆盖的 {{ preserved.length }} 个名称</summary>
+          <p v-for="row in preserved" :key="row.name">
+            {{ row.name }} → {{ row.target }}
+          </p>
+          <small
+            >可在 API
+            渠道页面的「兼容入口设置」中编辑。切换厂商入口开关同样影响这些名称。</small
+          >
+        </details>
+        <div v-if="dirty" class="impact" role="status">
+          <b>本次保存只更新 {{ maker }} 的共享入口</b>
+          <p v-if="!enabled && rows.length">
+            保存后入口将停用。需要发布名称时，请勾选「启用厂商共享入口」。
+          </p>
+          <p v-if="impact.others.length">
+            {{ channel ? "其他相关渠道" : "相关渠道" }} · {{ impact.others.join("、") }}
+          </p>
+          <p v-if="toggled && preserved.length">
+            开关也会影响保留的 {{ preserved.length }} 个名称。
+          </p>
+          <template v-if="impact.delta.length">
+            <p v-for="line in impact.delta" :key="line">{{ line }}</p>
+            <p v-if="impact.confirmChange">
+              请告知使用者核对目标并新建会话。历史记录保持不变。
+            </p>
+          </template>
+        </div>
+      </template>
+    </div>
+    <template #footer>
+      <p v-if="error || (issue && !blank)" role="alert">{{ error || issue }}</p>
+      <small v-else-if="blank">填写客户端名称，或用「填入同名」复制实际模型 ID。</small>
+      <div class="llm detail-actions desktop-actions">
         <button
           type="button"
           class="llm-button"
-          :disabled="rows.length >= 100 || !targets.length"
-          @click="rows.push({ name: '', target: '' })"
+          :disabled="saving"
+          @click="emit('close')"
         >
-          <Plus />新增映射
+          {{ channel ? "返回渠道" : "取消" }}
         </button>
-        <p v-if="!targets.length">请先登记该厂商的实际模型。</p>
-        <div v-if="changes.length" class="llm-warning">
-          变更影响
-          <p v-for="line in changes" :key="line">{{ line }}</p>
-          请告知使用者核对目标并新建会话。历史记录保持不变。
-        </div>
-        <p v-if="error || issue" role="alert">{{ error || issue }}</p>
-        <footer>
-          <button type="button" class="llm-button" @click="maker = ''">取消</button
-          ><button
-            class="solid-action"
-            :disabled="!!issue || saving || (!entries(maker) && !rows.length)"
-          >
-            检查并保存
-          </button>
-        </footer>
-      </form>
-    </ElDrawer>
-  </section>
+        <button
+          type="button"
+          class="solid-action"
+          :disabled="!!issue || saving || !dirty || !maker"
+          @click="save"
+        >
+          {{ saving ? "保存中…" : "保存共享入口" }}
+        </button>
+      </div>
+    </template>
+  </ElDrawer>
 </template>
 <style scoped>
-.desktop-admin {
-  min-width: 0;
+.desktop-actions {
+  flex-direction: row;
+  gap: 10px;
+  flex-wrap: wrap;
 }
-.desktop-admin p,
-.mapping-form p {
-  color: var(--rv-text-secondary);
-  line-height: 1.65;
+.desktop-actions button:disabled,
+.desktop-form button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
-.table-wrap {
-  overflow: auto;
+.desktop-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
 }
-table {
-  width: 100%;
-  min-width: 530px;
-  text-align: left;
-  border-collapse: collapse;
-}
-td,
-th {
-  padding: 14px 18px;
-  border-bottom: 1px solid var(--rv-border);
-}
-th,
-td code {
-  color: var(--rv-text-secondary);
+.desktop-form p {
+  margin: 0;
   font-size: 13px;
 }
-td code {
-  display: block;
-  max-width: 240px;
+.desktop-form small,
+.desktop-url {
+  font-size: 12px;
+  color: var(--rv-text-secondary);
+}
+.maker-settings,
+.section-title,
+.desktop-url,
+.desktop-form button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.maker-settings,
+.section-title,
+.desktop-url {
+  justify-content: space-between;
+}
+.maker-settings {
+  align-items: end;
+  flex-wrap: wrap;
+}
+.maker-settings label:first-child {
+  flex: 1 1 250px;
+  min-width: 0;
+}
+.desktop-url code {
   overflow-wrap: anywhere;
-  margin-top: 4px;
 }
-.live {
-  color: var(--el-color-primary);
-}
-.mapping-form {
-  display: grid;
-  gap: 16px;
-  color: var(--rv-text);
-  overflow-wrap: anywhere;
-}
-.mapping-form p,
-.mapping-form h3 {
-  margin: 0;
-}
-.mapping-form h3 {
-  margin-top: 10px;
+.desktop-form svg {
+  width: 16px;
 }
 .mapping-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
-  gap: 10px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 24px;
   align-items: end;
+  gap: 8px 12px;
+  border-top: 1px solid var(--rv-border);
+  padding-top: 12px;
 }
-.mapping-row label {
-  display: grid;
-  gap: 8px;
-  min-width: 0;
+.mapping-row small {
+  grid-column: 2 / -1;
 }
-.mapping-row input,
-.mapping-row select {
-  border: 1px solid var(--rv-border);
-  border-radius: 8px;
-  background: var(--rv-surface);
-  padding: 9px;
-  color: inherit;
-  min-width: 0;
-  max-width: 100%;
-}
-.mapping-form footer {
-  display: flex;
-  gap: 12px;
-  justify-content: flex-end;
-  margin-top: 18px;
-}
-.mapping-form svg {
-  width: 16px;
-}
-.mapping-form > button {
+.mapping-row .use-id {
   justify-self: start;
+  font-size: 12px;
+}
+.desktop-form details,
+.impact {
+  background: var(--rv-bg);
+  border-radius: 8px;
+  padding: 12px;
+  font-size: 13px;
+}
+.desktop-form summary {
+  cursor: pointer;
+}
+.impact p {
+  margin-top: 4px;
 }
 @media (max-width: 520px) {
   .mapping-row {
     grid-template-columns: minmax(0, 1fr) auto;
   }
   .mapping-row label:first-child {
+    grid-column: 1;
+  }
+  .mapping-row .use-id {
+    grid-column: 2;
+    grid-row: 1;
+    min-height: 39px;
+  }
+  .mapping-row small {
     grid-column: 1/-1;
   }
 }

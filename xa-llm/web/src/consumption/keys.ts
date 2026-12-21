@@ -108,14 +108,12 @@ export function useKeys(base: string) {
     busy = ref(false);
   onBeforeUnmount(() => abort.abort());
   async function request(path: string, body?: Record<string, unknown>) {
-    if (import.meta.env.DEV && demo) return demo.consumer(owner, path, body);
+    if (demo) return demo.consumer(owner, path, body);
     return workspaceRequest(base, abort.signal, path, body);
   }
   function load() {
     return data.load(async (path) =>
-      import.meta.env.DEV && demo
-        ? demo.consumer(owner, path)
-        : workspaceRequest(base, data.signal, path)
+      demo ? demo.consumer(owner, path) : workspaceRequest(base, data.signal, path)
     );
   }
   async function run(fn: () => Promise<void>) {

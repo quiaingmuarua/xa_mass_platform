@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Close, Plus } from "@element-plus/icons-vue";
-import { computed, ref } from "vue";
+import { computed, ref, onMounted } from "vue";
 import type { Directory } from "./definitions";
 import type { Supply } from "../resources/inventory";
 const props = defineProps<{
@@ -8,7 +8,24 @@ const props = defineProps<{
   definitions?: boolean;
   directory?: Directory;
   supply?: Map<string, Supply>;
+  desktopNames?: Map<string, string[]>;
+  desktopEdits?: Map<string, string>;
+  activating?: Set<string>;
+  focusModel?: string;
 }>();
+const clientInputs = ref<HTMLInputElement[]>([]);
+onMounted(() => {
+  if (!props.focusModel) return;
+  const input = clientInputs.value.find((el) => el.dataset.model === props.focusModel);
+  input?.focus();
+  input?.select();
+});
+function owner(id: string) {
+  return props.directory?.actualModels[id]?.modelProvider;
+}
+function clientNames(id: string) {
+  return props.desktopEdits?.get(id) ?? props.desktopNames?.get(id)?.join(", ") ?? "";
+}
 const maker = ref("");
 const options = computed(() =>
   props.catalog?.filter(
@@ -31,30 +48,94 @@ function describe(id: string) {
     .join(" · ");
 }
 const rows = defineModel<string[][]>({ required: true });
-const emit = defineEmits<{ changed: [] }>();
+const choices = computed(() => {
+  const selected = new Set(rows.value.map(([id]) => id));
+  return options.value?.filter((id) => !selected.has(id)) ?? [];
+});
+function addModel(event: Event) {
+  const select = event.target as HTMLSelectElement;
+  if (!select.value) return;
+  const empty = rows.value.find(([id, up]) => !id && !up);
+  if (empty) empty[0] = select.value;
+  else if (rows.value.length < 100) rows.value.push([select.value, ""]);
+  select.value = "";
+}
+function entryStatus(id: string) {
+  const key = owner(id);
+  if (key && props.directory?.desktopMappings?.[key]?.enabled) return "共享入口已启用";
+  return key && props.activating?.has(key) ? "保存后启用" : "共享入口未启用";
+}
+const emit = defineEmits<{ changed: []; desktop: [id: string, names: string] }>();
 </script>
 <template>
-  <h3>模型映射</h3>
   <template v-if="directory">
-    <label
-      >按厂商筛选候选模型<select v-model="maker">
+    <div class="mapping-picker">
+      <h3>模型映射</h3>
+      <select v-model="maker" aria-label="按厂商筛选候选模型">
         <option value="">全部厂商</option>
         <option v-for="(m, k) in directory.modelProviders" :key="k" :value="k">
           {{ m.displayName === k ? k : `${m.displayName} · ${k}` }}
         </option>
-      </select></label
-    >
+      </select>
+      <select
+        aria-label="从已登记模型中添加"
+        :disabled="
+          !choices.length || (rows.length >= 100 && rows.every(([id, up]) => id || up))
+        "
+        @change="addModel"
+      >
+        <option value="">
+          {{ choices.length ? "从已登记模型中添加…" : "无其他候选模型" }}
+        </option>
+        <option v-for="id in choices" :key="id" :value="id">
+          {{
+            directory.actualModels[id].displayName &&
+            directory.actualModels[id].displayName !== id
+              ? directory.actualModels[id].displayName + " · "
+              : ""
+          }}{{ id }}
+        </option>
+      </select>
+    </div>
     <small
-      >输入实际模型 ID 搜索已登记模型。切换厂商只筛选建议，保留已填写的映射。</small
+      >选择实际模型。客户端请求名可选，多个名称用逗号分隔，仅用于 Claude Desktop
+      等客户端的兼容入口。上游请求模型只对本渠道生效。</small
     >
   </template>
-  <div class="map-pair"><b>实际模型 ID</b><b>上游请求模型</b></div>
+  <h3 v-else>模型映射</h3>
+  <div class="map-pair" :class="{ 'with-desktop': definitions }">
+    <b v-if="definitions">客户端请求名</b>
+    <b>实际模型 ID</b><b>上游请求模型</b>
+  </div>
   <datalist v-if="catalog" id="actual-models">
     <option v-for="id in options" :key="id" :value="id">
       {{ directory ? describe(id) : id }}
     </option>
   </datalist>
-  <div v-for="(pair, i) in rows" :key="i" class="map-pair">
+  <div
+    v-for="(pair, i) in rows"
+    :key="i"
+    class="map-pair"
+    :class="{ 'with-desktop': definitions }"
+  >
+    <input
+      v-if="definitions"
+      ref="clientInputs"
+      :data-model="pair[0]"
+      :value="clientNames(pair[0])"
+      aria-label="客户端请求名"
+      :title="clientNames(pair[0])"
+      :disabled="!owner(pair[0])"
+      :placeholder="
+        !pair[0]
+          ? '选择实际模型后填写'
+          : !owner(pair[0])
+            ? '需先登记模型厂商'
+            : '可选 · 客户端名称'
+      "
+      autocomplete="off"
+      @input="emit('desktop', pair[0], ($event.target as HTMLInputElement).value)"
+    />
     <input
       v-model.trim="pair[0]"
       aria-label="实际模型"
@@ -63,7 +144,13 @@ const emit = defineEmits<{ changed: [] }>();
       :list="catalog ? 'actual-models' : undefined"
       :placeholder="catalog ? '目录或新 ID' : ''"
     />
-    <input v-model.trim="pair[1]" aria-label="上游请求模型" required maxlength="128" />
+    <input
+      v-model.trim="pair[1]"
+      aria-label="上游请求模型"
+      :placeholder="definitions ? '渠道识别的名称' : ''"
+      required
+      maxlength="128"
+    />
     <button
       type="button"
       class="llm-text"
@@ -75,6 +162,20 @@ const emit = defineEmits<{ changed: [] }>();
     >
       <Close />
     </button>
+    <div v-if="definitions && pair[0]" class="client-suggestion">
+      <template v-if="owner(pair[0])">
+        <button
+          v-if="!clientNames(pair[0])"
+          type="button"
+          class="llm-text"
+          aria-label="客户端填入同名"
+          @click="emit('desktop', pair[0], pair[0])"
+        >
+          使用实际模型名
+        </button>
+        <small v-else>/desktop/{{ owner(pair[0]) }} · {{ entryStatus(pair[0]) }}</small>
+      </template>
+    </div>
     <small v-if="catalog && pair[0]">{{
       catalog.includes(pair[0])
         ? definitions
@@ -108,3 +209,74 @@ const emit = defineEmits<{ changed: [] }>();
     <Plus />添加模型映射
   </button>
 </template>
+<style scoped>
+.mapping-picker {
+  display: grid;
+  grid-template-columns: auto minmax(105px, 0.55fr) minmax(140px, 1fr);
+  gap: 12px;
+  align-items: center;
+}
+.mapping-picker h3 {
+  margin: 0 10px 0 0;
+}
+.map-pair.with-desktop {
+  grid-template-columns: repeat(3, minmax(0, 1fr)) 26px;
+  gap: 7px 12px;
+}
+.with-desktop small,
+.client-suggestion {
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.with-desktop button {
+  justify-self: start;
+}
+.with-desktop input:disabled {
+  opacity: 0.7;
+  cursor: not-allowed;
+}
+.with-desktop:focus-within {
+  color: var(--rv-primary);
+}
+@media (max-width: 600px) {
+  .mapping-picker {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr);
+  }
+  .mapping-picker h3 {
+    grid-column: 1 / -1;
+  }
+  .with-desktop:has(b) {
+    display: none;
+  }
+  .map-pair.with-desktop:has(input) {
+    grid-template-columns: minmax(0, 1fr) auto;
+    border-top: 1px solid var(--rv-border);
+    padding-top: 12px;
+  }
+  .with-desktop input[aria-label="实际模型"] {
+    grid-row: 1;
+    grid-column: 1;
+  }
+  .with-desktop button[aria-label="移除映射"] {
+    grid-row: 1;
+    grid-column: 2;
+  }
+  .with-desktop > small {
+    grid-column: 1/-1;
+    grid-row: 2;
+  }
+  .with-desktop input[aria-label="客户端请求名"] {
+    grid-row: 3;
+    grid-column: 1;
+  }
+  .client-suggestion {
+    grid-row: 3;
+    grid-column: 2;
+    max-width: 80px;
+  }
+  .with-desktop input[aria-label="上游请求模型"] {
+    grid-row: 4;
+    grid-column: 1;
+  }
+}
+</style>

@@ -132,14 +132,31 @@ definition files. Check changed authorizations and revoked keys before
 restoring any old consumption snapshot.
 
 1. Enable [personal consumption](#personal-consumption) for public access to
-   the maker paths. Open **全局定义 → Desktop 兼容** as a platform administrator
+   the maker paths. Open **全局定义 → API 渠道** as a platform administrator
    with `chat.use`, chat Project and `runtime.view`. Use the same protected HTTPS
    management entrance as for [global definitions](#global-definitions).
-2. Select a maker. Enter up to 100 exact names and choose registered actual
+2. Create or edit a channel, or choose **添加名称** on a model row. Set
+   **客户端请求名 → 实际模型 ID → 上游请求模型** together. The left field
+   accepts comma-separated names on the maker's compatibility path. The
+   right field belongs to the selected channel. For example, a local gateway
+   might accept `copilot/gemini-example` for Google's `gemini-example`
+   while a compatible client requests `claude-sonnet-example`. Confirm
+   the actual names with the client and gateway before enabling them.
+   Use **入口地址与开关** for the URL and activation settings.
+   Each maker can have up to 100 exact names pointing to registered actual
    model IDs from that maker. Several names may refer to one model. The same
    name can mean something else under a different maker. Publication, workload,
-   grants, channel support and inventory remain independent.
-3. Save with the current directory `revision`, `enabled` and the complete
+   grants, channel support and inventory remain independent. This editor
+   preserves names pointing to models outside the current channel. The
+   enable switch affects the entire maker entry, including preserved names.
+   Use **API 渠道 → 兼容入口设置** to edit all names for a maker,
+   including those without a channel reference.
+3. Check shared changes before confirming. The workbench saves a changed
+   channel first, then each changed maker in sequence. If a write fails,
+   **重新核对已保存内容** reads the directory back before the next explicit
+   save. Already saved entries remain in the directory. Changing just the
+   upstream name leaves shared entries alone. The API uses the current
+   directory `revision`, `enabled` and the complete
    ordered `models` object for this maker. For example, under `deepseek` the
    object could be `{"claude-sonnet-5":"deepseek-flash"}`. Set `confirmChange`
    only after reviewing old and new targets for a change, removal or shutdown.
@@ -191,7 +208,7 @@ with chat Project access, `chat.use` and `runtime.view`.
    definition and explicitly provision its credentials.
 3. Reference a fixed channel from the managed Host. Confirm the target and
    add subscriptions under separate instance IDs. For a file deployment
-   select **生成供给配置** and choose a definition for each local channel.
+   select **生成供给配置** or **生成远程配置** and choose a definition for each local channel.
    A Host can use the same definition under several names, for example
    `qwen-small` and `qwen-medium` on separate loopback ports. Confirm
    local access and provider data terms before installation. A Host address
@@ -206,7 +223,7 @@ with chat Project access, `chat.use` and `runtime.view`.
 ### Adopting new mappings
 
 Saving a global mapping leaves all installed copies intact. Inspect the
-current and target versions under **Host 渠道**. Disable every instance
+current and target versions under **内置供给 → 渠道详情**. Disable every instance
 on that local channel and wait for verification, active work and terminal
 sends to finish. Select replacement subsets in **查看差异与采用**. For
 example, to switch from a Flash-only mapping to a Pro-only mapping send
@@ -290,7 +307,7 @@ Keep access to the Runtime listener local to the trusted gateway.
 ### Connect an instance
 
 1. Sign in over HTTPS as a platform administrator with Project `chat`,
-   `chat.use` and `runtime.view`. Open **资源总览**. Check the managed Host key.
+   `chat.use` and `runtime.view`. Open **Provider 管理 → 内置供给**. Check the managed Host key.
 2. Add an API channel. Enter a public HTTPS DNS name on port 443 and a
    complete path ending in `/v1/messages`. Choose Bearer or x-api-key and
    give each actual model its exact upstream name. Include identity mappings.
@@ -357,7 +374,8 @@ a fresh empty directory deliberately. Never clear a directory as a repair step.
 
 ## Supply configuration
 
-In **资源总览 → 生成供给配置**, choose a new Host or additions to a known
+From **Provider 管理**, use **内置供给 → 生成供给配置** for file-based built-in
+supply or **远程 Host → 生成远程配置** for an independent Host. Choose a new Host or additions to a known
 Host. Platform administrators need chat Project access, `chat.use` and
 `runtime.view`. For a new Host choose the deployment, set the Host key and
 add native Messages channels. Enter each actual model and its exact upstream

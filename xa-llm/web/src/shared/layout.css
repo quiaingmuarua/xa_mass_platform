@@ -334,6 +334,87 @@
   align-items: center;
   gap: 3px;
 }
+.gateway-stage > .llm.execution-page {
+  padding-top: 16px;
+  gap: 13px;
+  height: calc(100dvh - 60px);
+  overflow-y: auto;
+}
+.resource-views {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  background: var(--rv-bg);
+  border: 1px solid var(--rv-border);
+  padding: 3px;
+  border-radius: 9px;
+}
+.channel-views {
+  align-self: flex-start;
+}
+.execution-page > * {
+  flex-shrink: 0;
+}
+@media (min-width: 961px) and (max-height: 850px) {
+  .gateway-side .application-switch {
+    height: 56px;
+  }
+  .gateway-side nav {
+    gap: 2px;
+    padding-bottom: 10px;
+  }
+  .gateway-side nav a {
+    height: 32px;
+  }
+  .gateway-side nav > span,
+  .gateway-side .group-toggle {
+    margin-block: 9px 2px;
+  }
+}
+.llm .resource-views :is(a, button) {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 14px;
+  min-height: 32px;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.4;
+  cursor: pointer;
+  border: 0;
+  background: none;
+  border-radius: 6px;
+  color: var(--rv-text-secondary);
+  text-decoration: none;
+}
+.llm .resource-views :is([aria-current="page"], [aria-pressed="true"]) {
+  color: var(--rv-primary);
+  font-weight: 600;
+  background: var(--rv-surface);
+  box-shadow: 0 1px 3px #10193218;
+}
+.llm .resource-views :is(a, button):hover {
+  color: var(--rv-primary);
+}
+@media (max-width: 640px) {
+  .gateway-bar .execution-title {
+    font-size: 0;
+  }
+  .gateway-bar .execution-title .path-segment {
+    display: inline;
+    font-size: 14px;
+  }
+  .gateway-bar .execution-title .crumb {
+    display: none;
+  }
+  .llm .resource-views :is(a, button) {
+    padding-inline: 9px;
+    min-height: 34px;
+  }
+  .execution-page .llm-heading .llm-tools {
+    margin-left: auto;
+  }
+}
 @media (max-width: 600px) {
   .gateway-bar h1 {
     font-size: 14px;

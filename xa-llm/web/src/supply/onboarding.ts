@@ -1,14 +1,14 @@
 import { validId, validMapping } from "./summary";
 import type { Directory } from "./definitions";
-import type { Management } from "./managed";
 import type { Model } from "../shared/observations";
 
 export type Start = { channel?: string; definition?: string; model?: string };
-export function suggestId(channel: string, providers: Management["providers"]) {
+export function suggestId(channel: string, providers: Record<string, unknown>) {
+  const used = new Set(Object.keys(providers).map((k) => k.toLowerCase()));
   for (let i = 1; ; i++) {
     const suffix = "-" + String(i).padStart(2, "0");
     const id = channel.slice(0, 64 - suffix.length) + suffix;
-    if (!Object.hasOwn(providers, id)) return id;
+    if (!used.has(id.toLowerCase())) return id;
   }
 }
 export function label(name: string | undefined, id: string) {

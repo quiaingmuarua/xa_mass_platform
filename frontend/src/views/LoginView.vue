@@ -8,6 +8,7 @@ const router = useRouter(),
 const accessKey = ref("");
 const error = ref("");
 const mock = import.meta.env.VITE_RUNTIME_DATA_SOURCE === "mock";
+const llmDemo = __LLM_DEMO__;
 /** Retries restoring the stored key after a transient directory failure. */
 async function retry() {
   if ((await consoleIdentity.load(true)) && consoleIdentity.current.value)
@@ -44,6 +45,7 @@ async function login() {
       </label>
       <p v-if="mock" class="console-login__hint">
         Mock 演示可使用公开开发密钥，例如 <code>xak_dev_1000</code>（管理员）。
+        <a v-if="llmDemo" href="/llm/login">进入 XA LLM 演示 →</a>
       </p>
       <el-alert
         v-if="consoleIdentity.error.value"

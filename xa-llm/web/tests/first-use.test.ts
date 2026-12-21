@@ -210,6 +210,8 @@ describe("service reference data", () => {
     const signal = new AbortController().signal;
     const source = demo.source("first", false, false);
     expect((await source.catalog(signal))?.consumptionEnabled).toBe(true);
+    const admin = demo.source("1000", true, true);
+    expect((await admin.catalog(signal))?.consumptionEnabled).toBe(true);
     expect(
       (await demo.source("alice", false, false).catalog(signal))?.consumptionEnabled
     ).toBeFalsy();

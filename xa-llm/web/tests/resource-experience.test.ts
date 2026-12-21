@@ -3,7 +3,7 @@ import * as identity from "@/llm/identity";
 import { observationSource } from "@/llm/shared/observations";
 import { describe, it, expect, vi } from "vitest";
 import { destination } from "@/llm/router";
-import { resourceLink } from "@/llm/pages";
+import { desktopLink, resourceLink } from "@/llm/pages";
 import { createDemo, workerId, catalogOf } from "@/llm/preview/data";
 import { changeListing, changeInstance, changeChannel } from "@/llm/preview/edit";
 import { previewObservations, previewAccount, previewKeys } from "@/llm/preview";
@@ -36,6 +36,10 @@ describe("workspace navigation", () => {
     });
   });
   it("gives the observer a separate read-only profile", async () => {
+    const operator = await previewAccount("xak_dev_1001");
+    expect(operator.user.userId).toBe("1001");
+    expect(operator.role.permissions).toContain("chat.use");
+    expect(operator.role.permissions).not.toContain("runtime.view");
     const viewer = await previewAccount(previewKeys.viewer);
     expect(viewer.role.permissions).toEqual([
       "chat.use",
@@ -423,8 +427,24 @@ describe("Desktop gateway and personal key lifecycle", () => {
       query: {}
     });
     expect(destination("/llm/providers?tab=desktop&keyId=hidden")).toEqual(
-      resourceLink("desktop")
+      desktopLink()
     );
+    expect(
+      destination(
+        "/llm/providers?tab=api-providers&definition=lab&action=desktop&keyId=hidden"
+      )
+    ).toEqual(desktopLink("lab"));
+    expect(
+      destination(
+        "/llm/providers?tab=api-providers&definition=lab&action=desktop&model=haiku&body=hidden"
+      )
+    ).toEqual(desktopLink("lab"));
+    expect(
+      destination("/llm/providers?tab=api-providers&action=desktop&model=haiku")
+    ).toEqual(desktopLink());
+    expect(
+      destination("/llm/providers?tab=api-providers&definition=lab&action=configure")
+    ).toEqual(resourceLink("api-providers", undefined, "lab"));
   });
   it("changes only the requested maker and keeps Native aliases distinct", () => {
     const demo = createDemo();

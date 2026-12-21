@@ -5,14 +5,20 @@ export function listState() {
   return reactive({
     models: { query: "", filter: "全部模型", maker: "", list: false },
     providers: {
-      table: false,
-      host: "",
       search: "",
       channel: "",
       usage: "",
       status: "",
-      source: "",
-      folded: false
+      folded: new Set<string>()
+    },
+    remote: {
+      search: "",
+      channel: "",
+      usage: "",
+      attention: false,
+      page: 1,
+      expanded: new Set<string>(),
+      collapsedMatches: new Set<string>()
     }
   });
 }

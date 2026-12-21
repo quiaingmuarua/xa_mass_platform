@@ -6,6 +6,8 @@ import {
   type Definition
 } from "../src/supply/definitions";
 import { expect, it, vi } from "vitest";
+import { channelDesktop } from "../src/supply/desktop";
+import { createDemo } from "../src/preview/data";
 import { newDraft, generate, validate, type Existing } from "../src/supply/draft";
 import {
   capacity,
@@ -14,12 +16,62 @@ import {
   type Summary
 } from "../src/supply/summary";
 import { inventory } from "../src/resources/inventory";
+import { filterHosts, remoteDirectory } from "../src/resources/hostDirectory";
 import { configurationSchema } from "../src/shared/observations";
 
 const channel = {
   authentication: "x-api-key" as const,
   modelMapping: { a: "upstream/a", future: "b" }
 };
+
+it("keeps the maker entry stable when a channel drops a model and preserves unrelated aliases and order", () => {
+  const d = createDemo().data.value.directory;
+  const a = "deepseek-flash",
+    b = "deepseek-pro",
+    g = "gemini-3.1-flash-lite";
+  d.desktopMappings!.DeepSeek.models = { first: a, second: b, third: a };
+  const draft = (items: string[], aliases: [string, string][], enable: string[] = []) =>
+    channelDesktop(d, "magpie", items, new Map(aliases), new Set(enable));
+  expect(draft([b], [[a, "x"]]).changes).toEqual([]);
+  expect(draft([a], [[a, "first, third"]]).changes).toEqual([]);
+  expect(draft([a], [[a, "second"]]).issue).toContain("重复");
+  expect(draft([a], [[a, "a,"]]).issue).toContain("无效");
+  expect(
+    draft(
+      [a, b],
+      [
+        [a, ""],
+        [b, ""]
+      ]
+    ).issue
+  ).toContain("最后一个");
+  expect(
+    draft([g], [[g, Array.from({ length: 101 }, (_, i) => "c" + i).join(",")]]).issue
+  ).toContain("100");
+  const plan = draft(
+    [a, g],
+    [
+      [a, "first，renamed, extra"],
+      [g, "first"]
+    ],
+    ["Google"]
+  );
+  expect(plan.issue).toBe("");
+  expect(plan.changes).toHaveLength(2);
+  expect(Object.entries(plan.changes[0].models)).toEqual([
+    ["first", a],
+    ["second", b],
+    ["renamed", a],
+    ["extra", a]
+  ]);
+  expect(plan.changes[0]).toMatchObject({ maker: "DeepSeek", confirmChange: true });
+  expect(plan.changes[1]).toMatchObject({
+    maker: "Google",
+    enabled: true,
+    models: { first: g }
+  });
+  expect(d.desktopMappings!.DeepSeek.models).toEqual({ first: a, second: b, third: a });
+});
 const instance = {
   apiProvider: "gateway",
   models: ["a"],
@@ -205,6 +257,32 @@ it("does not credit unused routes or infer worker counts from a declaration", ()
   expect(inv.models.get("future")?.supported).toHaveLength(4);
 });
 
+it("indexes offline remote declarations once per Host, without counting unmapped supply", () => {
+  const visible = remoteDirectory(
+    inventory({ loading: false, errors: [] }, [
+      summary,
+      { ...summary, hostKey: "branch-10" },
+      { ...summary, hostKey: "local", deployment: "built-in" }
+    ])
+  );
+  expect(visible.map((h) => h.id)).toEqual(["branch-10", "lab"]);
+  const first = visible[0];
+  expect(first).toMatchObject({
+    budget: 200,
+    status: "仅有声明",
+    modelCount: 1,
+    mismatch: false
+  });
+  expect(first.accounts).toHaveLength(1);
+  const filter = { search: "", channel: "", usage: "", attention: false };
+  expect(filterHosts(visible, { ...filter, search: "future" })).toHaveLength(0);
+  expect(filterHosts(visible, { ...filter, search: "branch FIRST" })).toHaveLength(1);
+  expect(filterHosts(visible, { ...filter, attention: true })).toHaveLength(0);
+  const unused = filterHosts(visible, { ...filter, channel: "unused" });
+  expect(unused).toHaveLength(2);
+  expect(unused[0].matching).toHaveLength(0);
+  expect(unused[0].matchChannels.map((c) => c.id)).toEqual(["unused"]);
+});
 it("uses the same definition twice and keeps authenticated and anonymous loopback deployments distinct", () => {
   const d = draft();
   const definition: Definition = {

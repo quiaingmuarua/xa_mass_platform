@@ -13,7 +13,7 @@ const config = parseRuntimeViewerConfig(import.meta.env);
 const session = createChatSession(
   config.ok && config.value.mode === "api"
     ? chatApi(captureTaskCaller(), config.value.apiBaseUrl)
-    : import.meta.env.DEV && import.meta.env.MODE === "llm-preview" && demo
+    : __LLM_DEMO__ && config.ok && config.value.mode === "mock" && demo
       ? demo.source(
           captureTaskCaller().userId,
           can(captureTaskCaller(), "chat.members.create"),

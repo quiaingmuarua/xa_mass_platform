@@ -24,7 +24,6 @@ export const isDefinitionTab = (key: string): key is DefinitionTab =>
 export const resourceTabs = {
   ...definitionTabs,
   "actual-models": "厂商与模型",
-  desktop: "Desktop 兼容",
   "consumer-grants": "用户渠道授权",
   "remote-approvals": "远程渠道审批",
   overview: "资源总览",
@@ -34,6 +33,21 @@ export const resourceTabs = {
   hosts: "Hosts"
 } as const;
 export type Tab = keyof typeof resourceTabs;
+export const executionSections = {
+  overview: "资源总览",
+  instances: "Provider 管理"
+} as const;
+export function executionSection(tab: Tab) {
+  switch (tab) {
+    case "overview":
+    case "models":
+      return "overview";
+    case "instances":
+    case "hosts":
+    case "channels":
+      return "instances";
+  }
+}
 export function resourceTab(value: unknown): Tab {
   return typeof value === "string" && Object.hasOwn(resourceTabs, value)
     ? (value as Tab)
@@ -53,4 +67,9 @@ export function resourceLink(tab: Tab, host?: string, id?: string) {
             : "instance"
     ] = id;
   return { path: pagePaths.providers, query };
+}
+export function desktopLink(channel?: string) {
+  const link = resourceLink("api-providers", undefined, channel);
+  link.query.action = "desktop";
+  return link;
 }
