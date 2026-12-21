@@ -1,5 +1,13 @@
 <script setup lang="ts">
-import { computed, ref, inject, onBeforeUnmount, watch } from "vue";
+import {
+  reactive,
+  shallowRef,
+  computed,
+  ref,
+  inject,
+  onBeforeUnmount,
+  watch
+} from "vue";
 import { ElDrawer, ElMessage } from "element-plus";
 import { Plus, Search, ArrowRight } from "@element-plus/icons-vue";
 import {
@@ -15,7 +23,7 @@ import {
   type DefinitionTab
 } from "../pages";
 import { demoKey } from "../preview/key";
-import { supplyRequest, SupplyFailure, type Management } from "./managed";
+import { supplyRequest, SupplyFailure } from "./managed";
 import { desktopNames as indexNames, channelDesktop, saveDesktop } from "./desktop";
 import type { Inventory } from "../resources/inventory";
 import {
@@ -24,8 +32,18 @@ import {
   sameMapping,
   type Directory
 } from "./definitions";
-import { validId, validMapping, validModel, origin } from "./summary";
+import { validId, validMapping, validModel } from "./summary";
 import { validEndpoint } from "./draft";
+import type { Model } from "../shared/observations";
+import {
+  presets,
+  keywords,
+  resolveReference,
+  type Preset,
+  type ReferenceModel
+} from "./references";
+import ServicePicker from "./ServicePicker.vue";
+import RegisterService from "./RegisterService.vue";
 import ModelGroups from "./ModelGroups.vue";
 import MappingFields from "./MappingFields.vue";
 import DesktopPanel from "./DesktopPanel.vue";
@@ -37,18 +55,33 @@ const props = defineProps<{
   inventory: Inventory;
   personal: boolean;
   publishedModels?: string[];
-  managed?: Management;
+  catalog: Model[];
   aliases: string[];
   legacy?: Record<string, string>;
 }>();
 const emit = defineEmits<{
   changed: [Directory];
-  connect: [string];
+  refresh: [];
   configure: [string];
 }>();
 const demo = inject(demoKey, null);
 const route = useRoute(),
   router = useRouter();
+const choosing = ref(false);
+const picked = shallowRef<Preset>();
+const picker = reactive({ query: "", top: 0 });
+function createService(preset?: Preset, local = false) {
+  choosing.value = false;
+  if (preset) picked.value = preset;
+  else {
+    open();
+    if (local) mode.value = "host";
+  }
+}
+function created(key: string) {
+  picked.value = undefined;
+  void router.replace(resourceLink("api-providers", undefined, key));
+}
 const search = ref(""),
   filter = ref(""),
   published = ref(""),
@@ -65,6 +98,38 @@ const id = ref(""),
   pairs = ref<string[][]>([]);
 const revision = ref(0),
   newMaker = ref("");
+const makerName = ref("");
+const modelSearch = ref("");
+const suggestions = computed(() => {
+  const q = modelSearch.value.toLowerCase().trim();
+  return presets
+    .flatMap((s) => s.models.map((model) => ({ model, coding: s.coding })))
+    .filter(
+      ({ model, coding }) =>
+        (!maker.value || maker.value === "@new" || model.maker === maker.value) &&
+        !Object.hasOwn(
+          props.directory.actualModels,
+          coding ? model.id + "-coding" : model.id
+        ) &&
+        keywords(model).some((s) => s.toLowerCase().includes(q))
+    );
+});
+function chooseModel(model: ReferenceModel, coding: boolean) {
+  const row = resolveReference(
+    model,
+    props.directory.actualModels,
+    props.catalog,
+    coding
+  );
+  id.value = row.conflict ? "" : row.actual;
+  name.value = model.name;
+  const known = Object.hasOwn(props.directory.modelProviders, model.maker);
+  modelSearch.value = "";
+  maker.value = known ? model.maker : "@new";
+  newMaker.value = known ? "" : model.maker;
+  makerName.value = known ? "" : row.makerName;
+  error.value = row.conflict;
+}
 const signal = new AbortController();
 onBeforeUnmount(() => signal.abort());
 const editingTab = ref<DefinitionTab>(props.tab);
@@ -140,33 +205,15 @@ const unregistered = computed(() =>
     (m) => m.catalog && !Object.hasOwn(props.directory.actualModels, m.id)
   )
 );
-const refs = computed(() =>
-  [...props.inventory.byHost.values()].flatMap((s) =>
-    Object.entries(s.apiProviders).flatMap(([local, c]) =>
-      c.definitionId ? [{ s, local, c }] : []
-    )
-  )
-);
-const mapped = computed(() => {
-  const references = new Map<string, number>();
-  for (const { c } of refs.value)
-    if (c.definitionId)
-      references.set(c.definitionId, (references.get(c.definitionId) ?? 0) + 1);
-  const byMaker = new Map<string, string[]>(),
-    byModel = new Map<string, string[]>();
+const byMaker = computed(() => {
+  const groups = new Map<string, string[]>();
   for (const [key, m] of Object.entries(props.directory.actualModels)) {
     const group = m.modelProvider ?? "";
-    const list = byMaker.get(group) ?? [];
+    const list = groups.get(group) ?? [];
     list.push(key);
-    byMaker.set(group, list);
+    groups.set(group, list);
   }
-  for (const [key, c] of Object.entries(props.directory.apiProviders))
-    for (const actual of Object.keys(c.modelMapping)) {
-      const list = byModel.get(actual) ?? [];
-      list.push(key);
-      byModel.set(actual, list);
-    }
-  return { byMaker, byModel, references };
+  return groups;
 });
 const rows = computed(() =>
   Object.entries(props.directory.apiProviders).filter(
@@ -194,6 +241,15 @@ const missing = computed(() => [
   )
 ]);
 const problem = computed(() => {
+  if (kind.value === "actualModels") {
+    if (creating.value && !maker.value) return "请选择模型厂商";
+    if (maker.value === "@new") {
+      if (!validId(newMaker.value) || !makerName.value)
+        return "请填写厂商名称和有效的厂商 ID";
+      if (Object.hasOwn(props.directory.modelProviders, newMaker.value))
+        return "该厂商已存在，请直接选择";
+    }
+  }
   if (!(kind.value === "actualModels" ? validModel(id.value) : validId(id.value)))
     return "请填写合法的稳定 ID";
   if (creating.value && Object.hasOwn(entries.value, id.value)) return "ID 已存在";
@@ -260,7 +316,9 @@ function open(
     maker.value && !Object.hasOwn(props.directory.modelProviders, maker.value)
       ? maker.value
       : "";
-  if (newMaker.value) maker.value = "";
+  makerName.value = newMaker.value;
+  modelSearch.value = "";
+  if (newMaker.value) maker.value = "@new";
   const c = channels.value && key ? props.directory.apiProviders[key] : undefined;
   initialChannel.value = c;
   mode.value = c?.addressMode ?? "fixed";
@@ -309,6 +367,8 @@ watch(
   () => route.fullPath,
   () => {
     editing.value = false;
+    choosing.value = false;
+    picked.value = undefined;
     error.value = "";
   }
 );
@@ -324,6 +384,12 @@ async function recheck() {
         await supplyRequest(props.base, signal.signal, "/definitions")
       );
     if (signal.signal.aborted) return;
+    if (!channels.value) {
+      emit("changed", next);
+      editing.value = false;
+      ElMessage.info("已重新读取模型库，请核对已保存的厂商和模型。");
+      return;
+    }
     const prior = next.apiProviders[id.value];
     if (prior && matchesChannel(next)) creating.value = false;
     else if (
@@ -364,7 +430,7 @@ async function recheck() {
     saving.value = false;
   }
 }
-async function save(extra?: "actual-models" | "model-providers", extraId?: string) {
+async function save(extra?: "actual-models", extraId?: string) {
   if (saving.value || (!extra && problem.value)) return;
   const key = extraId ?? id.value,
     tab = extra ?? objectTab.value;
@@ -381,11 +447,9 @@ async function save(extra?: "actual-models" | "model-providers", extraId?: strin
   )
     return;
   const data: Record<string, unknown> = extra
-    ? extra === "actual-models"
-      ? registration
-        ? { modelProvider: registration }
-        : {}
-      : { displayName: key }
+    ? registration
+      ? { modelProvider: registration }
+      : {}
     : {
         ...(name.value ? { displayName: name.value } : {}),
         ...(channels.value
@@ -396,7 +460,7 @@ async function save(extra?: "actual-models" | "model-providers", extraId?: strin
               modelMapping: Object.fromEntries(pairs.value)
             }
           : !makers.value && maker.value
-            ? { modelProvider: maker.value }
+            ? { modelProvider: maker.value === "@new" ? newMaker.value : maker.value }
             : {})
       };
   const channelEdit = !extra && tab === "api-providers";
@@ -434,12 +498,24 @@ async function save(extra?: "actual-models" | "model-providers", extraId?: strin
   const before = props.directory;
   let result = before;
   try {
+    if (tab === "actual-models" && !extra && maker.value === "@new") {
+      result = await definitionWriter(props.base, signal.signal, demo)(
+        "model-providers",
+        newMaker.value,
+        { displayName: makerName.value },
+        revision.value,
+        true
+      );
+      if (signal.signal.aborted) return;
+      maker.value = newMaker.value;
+      confirmedSteps.value.push("已登记厂商 " + makerName.value);
+    }
     if (!channelEdit || writeChannel.value) {
       result = await definitionWriter(props.base, signal.signal, demo)(
         tab,
         key,
         data,
-        revision.value,
+        result.revision,
         creating.value || !!extra
       );
       if (signal.signal.aborted) return;
@@ -456,12 +532,7 @@ async function save(extra?: "actual-models" | "model-providers", extraId?: strin
     }
     revision.value = result.revision;
     emit("changed", result);
-    if (extra) {
-      if (extra === "model-providers") {
-        maker.value = key;
-        newMaker.value = "";
-      }
-    } else {
+    if (!extra) {
       editing.value = false;
       void router.replace(resourceLink(tab, undefined, key));
     }
@@ -474,7 +545,7 @@ async function save(extra?: "actual-models" | "model-providers", extraId?: strin
       revision.value = result.revision;
       emit("changed", result);
     }
-    if (channelEdit) checkRequired.value = true;
+    checkRequired.value = true;
     error.value =
       e instanceof SupplyFailure ? e.message : "保存结果未确认，请刷新并核对定义。";
   } finally {
@@ -486,9 +557,6 @@ async function save(extra?: "actual-models" | "model-providers", extraId?: strin
   <section class="definitions">
     <div class="llm-panel def-head">
       <div>
-        <small
-          >{{ demo ? "模拟目录" : "全局定义" }} · 修订 {{ directory.revision }}</small
-        >
         <h2 v-if="channels">
           {{ Object.keys(directory.apiProviders).length }} 个 API 渠道
         </h2>
@@ -498,25 +566,24 @@ async function save(extra?: "actual-models" | "model-providers", extraId?: strin
         </h2>
         <span>{{
           channels
-            ? "接入官方 API、聚合网关或本地模型服务。各 Host 选择采用的渠道版本。"
-            : "在厂商下登记实际模型。模型上架、用途及授权由 Gateway 单独管理。"
+            ? "配置服务地址与模型映射。账号、凭据和并发在执行资源中管理。"
+            : "按厂商管理模型身份。上架和使用权限由 Gateway 管理。"
         }}</span>
       </div>
       <div v-if="channels" class="detail-actions">
         <router-link class="llm-button" :to="desktopLink()">兼容入口设置</router-link>
-        <button class="solid-action" @click="open()"><Plus />新建全局 API 渠道</button>
+        <button class="solid-action" @click="choosing = true">
+          <Plus />添加 API 渠道
+        </button>
       </div>
       <div v-else class="detail-actions">
-        <button class="llm-button" @click="open(undefined, false, 'model-providers')">
-          <Plus />新增厂商
-        </button>
         <button
           class="solid-action"
           @click="
             open(undefined, false, 'actual-models', filter === '@none' ? '' : filter)
           "
         >
-          <Plus />新增实际模型
+          <Plus />添加模型
         </button>
       </div>
     </div>
@@ -537,7 +604,7 @@ async function save(extra?: "actual-models" | "model-providers", extraId?: strin
       </select>
       <select v-else v-model="filter" aria-label="厂商">
         <option value="">全部厂商</option>
-        <option v-if="mapped.byMaker.has('')" value="@none">未归属厂商</option>
+        <option v-if="byMaker.has('')" value="@none">未归属厂商</option>
         <option v-for="(v, k) in directory.modelProviders" :key="k" :value="k">
           {{ v.displayName }}
         </option>
@@ -552,15 +619,13 @@ async function save(extra?: "actual-models" | "model-providers", extraId?: strin
         <option value="">全部状态</option>
         <option value="yes">已上架</option>
         <option value="no">未上架</option>
-        <option value="empty">未见声明供给</option>
       </select>
     </div>
     <ModelGroups
       v-if="!channels"
       :directory="directory"
       :inventory="inventory"
-      :by-maker="mapped.byMaker"
-      :by-model="mapped.byModel"
+      :by-maker="byMaker"
       :search="search"
       :filter="filter"
       :status="published"
@@ -568,8 +633,7 @@ async function save(extra?: "actual-models" | "model-providers", extraId?: strin
     />
     <div v-else class="llm-panel def-list">
       <div class="def-row def-label">
-        <span>API 渠道 / ID</span><span>访问方式</span><span>映射 · 已知引用</span
-        ><span>版本</span>
+        <span>API 渠道</span><span>服务目标</span><span>模型范围</span>
       </div>
       <router-link
         v-for="[key, v] in rows"
@@ -578,22 +642,14 @@ async function save(extra?: "actual-models" | "model-providers", extraId?: strin
         class="def-row"
       >
         <div>
-          <b>{{ v.displayName || key }}</b
-          ><small v-if="v.displayName && v.displayName !== key">{{ key }}</small>
+          <b>{{ v.displayName || key }}</b>
         </div>
         <span
-          >{{
-            directory.apiProviders[key].addressMode === "host"
-              ? "Host 指定"
-              : "固定公网"
-          }}<small>{{ directory.apiProviders[key].authentication }}</small></span
+          >{{ v.addressMode === "host" ? "由 Host 指定" : v.endpoint?.split("/")[2]
+          }}<small>{{ v.authentication }}</small></span
         >
-        <span
-          >{{ Object.keys(directory.apiProviders[key].modelMapping).length }} 个模型 ·
-          {{ mapped.references.get(key) ?? 0 }} 份引用</span
-        ><span class="llm-badge"
-          >v{{ directory.apiProviders[key].definitionRevision }}</span
-        ><ArrowRight
+        <span>{{ Object.keys(v.modelMapping).length }} 个模型</span>
+        <ArrowRight
       /></router-link>
       <p v-if="!rows.length" class="llm-empty">暂无匹配的{{ label }}</p>
     </div>
@@ -608,8 +664,36 @@ async function save(extra?: "actual-models" | "model-providers", extraId?: strin
         登记 {{ m.id }} · {{ m.catalog?.modelProvider || "厂商未知" }}
       </button>
     </section>
+    <ServicePicker
+      v-if="choosing"
+      :directory="directory"
+      :memory="picker"
+      @create="createService"
+      @host="createService(undefined, true)"
+      @close="choosing = false"
+      @remember="Object.assign(picker, $event)"
+    />
+    <RegisterService
+      v-else-if="picked"
+      :base="base"
+      :catalog="catalog"
+      :directory="directory"
+      :personal="personal"
+      :preset="picked"
+      @back="
+        picked = undefined;
+        choosing = true;
+      "
+      @close="picked = undefined"
+      @created="created"
+      @changed="emit('changed', $event)"
+      @refresh="
+        picked = undefined;
+        emit('refresh');
+      "
+    />
     <DesktopPanel
-      v-if="desktop && (!target || selected)"
+      v-else-if="desktop && (!target || selected)"
       :key="selected"
       :directory="directory"
       :base="base"
@@ -625,9 +709,11 @@ async function save(extra?: "actual-models" | "model-providers", extraId?: strin
       class="xa-detail"
       :size="channels ? 'min(820px,100%)' : 'min(640px,100%)'"
       :title="
-        (editing ? (creating ? '新增' : '修改') + (channels ? ' ' : '') : '') +
-        label +
-        (editing ? '' : '详情')
+        editing && creating && objectTab === 'actual-models'
+          ? '添加模型'
+          : (editing ? (creating ? '新增' : '修改') + (channels ? ' ' : '') : '') +
+            label +
+            (editing ? '' : '详情')
       "
       :before-close="close"
       :close-on-click-modal="!editing"
@@ -638,13 +724,84 @@ async function save(extra?: "actual-models" | "model-providers", extraId?: strin
         :class="{ 'channel-edit': channels }"
         :inert="saving"
       >
+        <template v-if="objectTab === 'actual-models'">
+          <section v-if="creating" class="model-suggestions">
+            <input
+              v-model="modelSearch"
+              type="search"
+              placeholder="搜索常用模型或厂商"
+              aria-label="搜索常用模型或厂商"
+            />
+            <div class="detail-actions">
+              <button
+                v-for="s in suggestions"
+                :key="s.model.id"
+                class="llm-button"
+                type="button"
+                @click="chooseModel(s.model, s.coding)"
+              >
+                {{ s.model.name }}{{ s.coding ? " · 仅编码" : "" }}
+              </button>
+            </div>
+            <small v-if="suggestions.length"
+              >选择常用型号预填，或在下方填写自定义模型。</small
+            >
+            <small v-else>暂无可添加的匹配项，可以在下方填写自定义模型。</small>
+          </section>
+          <label
+            >模型厂商<select
+              v-model="maker"
+              :disabled="
+                !!directory.makersLocked && !!directory.actualModels[id]?.modelProvider
+              "
+              @change="error = ''"
+            >
+              <option value="" :disabled="creating">
+                {{ creating ? "选择厂商" : "暂未指定" }}
+              </option>
+              <option v-for="(m, k) in directory.modelProviders" :key="k" :value="k">
+                {{ m.displayName }}{{ m.displayName === k ? "" : " · " + k }}
+              </option>
+              <option value="@new">＋ 其他厂商</option>
+            </select></label
+          >
+          <small
+            v-if="directory.makersLocked && directory.actualModels[id]?.modelProvider"
+            >消费路由已锁定此模型的厂商。</small
+          >
+          <small v-if="personal && maker && !directory.actualModels[id]?.modelProvider"
+            >登记后厂商归属会锁定，请核对已有个人 Key 的使用范围。</small
+          >
+          <div v-if="maker === '@new'" class="new-maker">
+            <label
+              >厂商名称<input
+                v-model.trim="makerName"
+                placeholder="例如 OpenAI"
+                maxlength="128"
+            /></label>
+            <label
+              >厂商 ID<input
+                v-model.trim="newMaker"
+                placeholder="例如 OpenAI"
+                maxlength="64"
+            /></label>
+            <small>保存时先登记厂商，再添加模型。已登记的厂商会保留。</small>
+          </div>
+          <label
+            >模型名称<input
+              v-model.trim="name"
+              placeholder="例如 Claude Haiku 4.5"
+              maxlength="128"
+          /></label>
+        </template>
         <label class="inline-field"
           >{{ objectTab === "actual-models" ? "实际模型 ID" : "稳定 ID"
           }}<input
             v-model.trim="id"
             :disabled="!creating"
             autocomplete="off"
-            :placeholder="channels ? '例如 magpie' : ''"
+            :placeholder="channels ? '例如 magpie' : '例如 claude-haiku-4.5'"
+            @input="error = ''"
         /></label>
         <small v-if="objectTab === 'actual-models' && creating"
           >使用稳定的模型 ID。渠道专用名称填在 API 渠道的上游请求模型中。<template
@@ -652,13 +809,11 @@ async function save(extra?: "actual-models" | "model-providers", extraId?: strin
             >请核对斜杠前的名称是否属于模型本身。独立的模型命名空间可以保留。</template
           ></small
         >
-        <label class="inline-field"
+        <label v-if="objectTab !== 'actual-models'" class="inline-field"
           >显示名称<input
             v-model.trim="name"
             maxlength="128"
-            :placeholder="
-              objectTab === 'actual-models' ? '可选' : channels ? '例如 Magpie' : ''
-            "
+            :placeholder="channels ? '例如 Magpie' : ''"
         /></label>
         <template v-if="channels">
           <label class="inline-field"
@@ -765,46 +920,14 @@ async function save(extra?: "actual-models" | "model-providers", extraId?: strin
             {{ confirmedSteps.join(" · ") }}
           </p>
         </template>
-        <template v-else-if="!makers">
-          <label
-            >模型厂商<select
-              v-model="maker"
-              :disabled="
-                !!directory.makersLocked && !!directory.actualModels[id]?.modelProvider
-              "
-            >
-              <option value="">暂未指定</option>
-              <option v-for="(m, k) in directory.modelProviders" :key="k" :value="k">
-                {{ m.displayName }} · {{ k }}
-              </option>
-            </select></label
-          >
-          <p v-if="directory.makersLocked && directory.actualModels[id]?.modelProvider">
-            消费路由已锁定此模型的厂商。更换厂商请登记新的模型 ID。
-          </p>
-          <label v-else
-            >就地登记厂商<input
-              v-model.trim="newMaker"
-              placeholder="厂商 ID，名称可稍后修改"
-          /></label>
-          <button
-            v-if="newMaker"
-            class="llm-button"
-            :disabled="
-              !validId(newMaker) ||
-              saving ||
-              Object.hasOwn(directory.modelProviders, newMaker)
-            "
-            @click="save('model-providers', newMaker)"
-          >
-            登记厂商 {{ newMaker }}
-          </button>
-        </template>
+        <p v-if="!channels && confirmedSteps.length" role="status">
+          {{ confirmedSteps.join(" · ") }}，已完成项会保留。
+        </p>
         <p
           v-if="
             error ||
             (problem &&
-              (!channels ||
+              ((!channels && !!id) ||
                 (id && name && pairs.some(([key]) => key) && !missing.length)))
           "
           :class="error || draftPlan.issue ? 'llm-warning' : 'llm-muted'"
@@ -832,7 +955,15 @@ async function save(extra?: "actual-models" | "model-providers", extraId?: strin
             "
             @click="save()"
           >
-            {{ saving ? "保存中…" : channels ? channelAction : "保存定义" }}
+            {{
+              saving
+                ? "保存中…"
+                : channels
+                  ? channelAction
+                  : makers
+                    ? "保存厂商"
+                    : "保存模型"
+            }}
           </button>
         </div>
       </div>
@@ -853,12 +984,11 @@ async function save(extra?: "actual-models" | "model-providers", extraId?: strin
           </button>
           <h3>关联的实际模型</h3>
           <router-link
-            v-for="key in mapped.byMaker.get(selected)"
+            v-for="key in byMaker.get(selected)"
             :key="key"
             :to="resourceLink('actual-models', undefined, key)"
             >{{ key }} ·
-            {{ inventory.models.get(key)?.catalog ? "已上架" : "未上架" }} ·
-            {{ mapped.byModel.get(key)?.join("、") || "暂无渠道" }}</router-link
+            {{ inventory.models.get(key)?.catalog ? "已上架" : "未上架" }}</router-link
           ></template
         >
         <template v-else-if="channels">
@@ -928,33 +1058,9 @@ async function save(extra?: "actual-models" | "model-providers", extraId?: strin
             >兼容入口按路径区分同名请求。个人 Key 决定渠道，渠道决定上游请求名。原生
             Messages 别名独立配置。</small
           >
-          <h3>已知 Host 引用</h3>
-          <small>仅覆盖已取得的声明。离线摘要无法证明真实目标或当前在线状态。</small>
-          <router-link
-            v-for="r in refs.filter((r) => r.c.definitionId === selected)"
-            :key="JSON.stringify([r.s.hostKey, r.local])"
-            :to="resourceLink('channels', r.s.hostKey, r.local)"
+          <router-link :to="resourceLink('instances')"
+            >前往执行资源管理账号与生效配置 →</router-link
           >
-            {{ r.s.hostKey }} / {{ r.local }} · {{ origin(r.s) }} · v{{
-              r.c.definitionRevision
-            }}
-            ·
-            {{
-              r.c.definitionRevision !== current.definitionRevision
-                ? "版本差异"
-                : sameMapping(r.c.modelMapping, current.modelMapping) &&
-                    r.c.authentication === current.authentication
-                  ? "映射一致"
-                  : "配置差异"
-            }}
-          </router-link>
-          <button
-            v-if="managed?.available && current.addressMode === 'fixed'"
-            class="solid-action"
-            @click="emit('connect', selected)"
-          >
-            接入此服务 · {{ managed.hostKey }}
-          </button>
           <button class="llm-button" @click="emit('configure', selected)">
             生成 Host 文件
           </button>
@@ -983,21 +1089,6 @@ async function save(extra?: "actual-models" | "model-providers", extraId?: strin
             }}
             · 别名 {{ supply?.catalog?.aliases?.join("、") || "—" }}
           </div>
-          <h3>渠道支持</h3>
-          <router-link
-            v-for="key in mapped.byModel.get(selected)"
-            :key="key"
-            :to="resourceLink('api-providers', undefined, key)"
-            >{{ key }} →
-            {{ directory.apiProviders[key].modelMapping[selected] }}</router-link
-          >
-          <h3>已知供给</h3>
-          <router-link
-            v-for="p in supply?.instances"
-            :key="p.key"
-            :to="resourceLink('instances', p.host, p.id)"
-            >{{ p.host }} / {{ p.id }}</router-link
-          >
           <router-link :to="resourceLink('models', undefined, selected)"
             >查看模型供给和调度观察 →</router-link
           >
@@ -1008,6 +1099,24 @@ async function save(extra?: "actual-models" | "model-providers", extraId?: strin
   </section>
 </template>
 <style scoped>
+.new-maker,
+.model-suggestions {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  background: var(--rv-bg);
+  border-radius: 10px;
+}
+.model-suggestions .llm-button {
+  font-size: 13px;
+}
+.definition-form .form-actions {
+  position: sticky;
+  bottom: 0;
+  justify-content: flex-end;
+  background: var(--rv-surface);
+  padding-block: 12px;
+}
 .definitions,
 .definition-form {
   display: grid;
@@ -1071,7 +1180,7 @@ async function save(extra?: "actual-models" | "model-providers", extraId?: strin
 .def-row {
   display: grid;
   align-items: center;
-  grid-template-columns: 1.3fr 1fr 1fr 1fr 16px;
+  grid-template-columns: 1.25fr 1.4fr 0.75fr 16px;
   gap: 12px;
   padding: 15px 20px;
   color: var(--rv-text);

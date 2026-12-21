@@ -352,10 +352,18 @@ physical effects. State and permission edge cases remain Android Host tests.
 - **XA LLM.** [Workspace tests](../../xa-llm/web/tests/workspace.test.ts) cover role-scoped reads,
   Host-scoped Provider counts, separate built-in service and remote Host views,
   cross-Host search, paging and instance-only results for 200 simulated remote
-  accounts. Provider reads skip connection and scheduling queries. The suite also covers
+  accounts. Provider reads skip connection and scheduling queries. Definition
+  lists skip Worker samples and managed Host reads. Coverage includes
+  registering a maker with a model, full channel templates, independent
+  account subsets and checking the adopted target before credential submission.
+  The suite also covers
   local filtering, read-only observer details,
   alias search and copy, eligible integration examples, model selection during streaming,
   bounded samples, binding comparisons, missing and stale observations, usage scope, paging and cancellation of stale reads.
+  The trace checks separate consumer details from observed routing, scope Host-local
+  instances and keep unassigned calls visible. [Recent usage measurements](../../xa-llm/web/tests/usage-metrics.test.ts)
+  check cursor continuity, sample boundaries, first-text P90, median end-to-end
+  speed and token-weighted cache reads with incomplete reports.
   [Resource experience](../../xa-llm/web/tests/resource-experience.test.ts) checks
   safe return links, channel isolation, bounded samples, publication independent
   of supply, preview-only edits and immutable personal call evidence.

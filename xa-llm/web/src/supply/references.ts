@@ -73,6 +73,22 @@ export const presets = [
 ] as const;
 export type Preset = (typeof presets)[number];
 
+export function templatePairs(
+  service: Preset,
+  directory: Directory,
+  catalog: Model[]
+): SuggestedPair[] {
+  return service.models.map((model) => {
+    const row = resolveReference(
+      model,
+      directory.actualModels,
+      catalog,
+      service.coding
+    );
+    return { ...row, actual: row.conflict ? "" : row.actual };
+  });
+}
+
 export function keywords(m: ReferenceModel) {
   return [m.id, m.name, m.upstream, m.maker, ...makers[m.maker].aliases];
 }
@@ -110,6 +126,7 @@ export function resolveReference(
     upstream: m.upstream,
     makerName: makers[m.maker].name,
     reference: m.id,
+    displayName: m.name,
     conflict
   };
 }

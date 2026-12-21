@@ -3,30 +3,26 @@ import { computed, ref } from "vue";
 import { ElDialog } from "element-plus";
 import "element-plus/es/components/dialog/style/css";
 import { Search, ArrowRight, Plus } from "@element-plus/icons-vue";
-import type { Management } from "./managed";
 import type { Directory } from "./definitions";
-import { label } from "./onboarding";
-import { keywords, presets, type Preset, type ReferenceModel } from "./references";
+import { keywords, presets, type Preset } from "./references";
 const props = defineProps<{
   memory: { query: string; top: number };
-  view: Management;
+  onlineOnly?: boolean;
   directory: Directory;
-  model?: string;
 }>();
 const emit = defineEmits<{
   remember: [state: { query: string; top: number }];
   close: [];
   create: [preset?: Preset];
-  local: [id: string];
-  global: [id: string];
-  file: [string];
+  host: [];
 }>();
 const search = ref(props.memory.query);
 const pane = ref<HTMLElement>();
 const input = ref<HTMLInputElement>();
 function restore() {
   input.value?.focus({ preventScroll: true });
-  if (pane.value) pane.value.scrollTop = props.memory.top;
+  if (pane.value && props.memory.top && !pane.value.scrollTop)
+    pane.value.scrollTop = props.memory.top;
 }
 function navigate(event: KeyboardEvent) {
   if (
@@ -52,127 +48,42 @@ function navigate(event: KeyboardEvent) {
 function remember() {
   emit("remember", { query: search.value, top: pane.value?.scrollTop ?? 0 });
 }
-const groups = computed(() => {
-  const query = search.value.trim().toLowerCase();
-  const installed = new Set<string>();
-  type Item = {
-    id: string;
-    title: string;
-    detail: string;
-    action: () => void;
-    tag: string;
-    matched: boolean;
-    hit?: string;
-  };
-  const local: Item[] = [],
-    global: Item[] = [],
-    defaults: Item[] = [];
-  function add(
-    target: Item[],
-    item: Omit<Item, "matched">,
-    mapping: Record<string, string> = {},
-    refs: readonly ReferenceModel[] = []
-  ) {
-    function names(id: string) {
-      const maker = props.directory.actualModels[id]?.modelProvider;
-      return maker ? [maker, props.directory.modelProviders[maker]?.displayName] : [];
-    }
-    const hit = query
-      ? (refs.find((m) => keywords(m).some((k) => k.toLowerCase().includes(query)))
-          ?.name ??
-        Object.entries(mapping).find(([m, up]) =>
-          [m, up, ...names(m)].some((k) => k?.toLowerCase().includes(query))
-        )?.[0])
-      : undefined;
+const query = computed(() => search.value.trim().toLowerCase());
+const choices = computed(() =>
+  presets.flatMap((p) => {
+    const q = query.value;
+    const hit =
+      q && p.models.find((m) => keywords(m).some((k) => k.toLowerCase().includes(q)));
     if (
-      hit ||
-      [item.title, item.id, item.detail].some((s) => s.toLowerCase().includes(query))
+      !hit &&
+      ![p.id, p.name, p.description, p.endpoint].some((s) =>
+        s.toLowerCase().includes(q)
+      )
     )
-      target.push({
-        ...item,
-        hit,
-        matched: !!props.model && Object.hasOwn(mapping, props.model)
-      });
-  }
-  const counts = new Map<string, number>();
-  for (const p of Object.values(props.view.providers))
-    counts.set(p.apiProvider, (counts.get(p.apiProvider) ?? 0) + 1);
-  for (const [id, c] of Object.entries(props.view.apiProviders)) {
-    const def = c.definitionId && props.directory.apiProviders[c.definitionId];
-    if (c.definitionId) installed.add(c.definitionId);
-    add(
-      local,
-      {
-        id,
-        title: label(def ? def.displayName : undefined, id),
-        detail:
-          (counts.get(id) ?? 0) + " 份账号 · " + (c.definitionId ?? "本地 · 未关联"),
-        tag: c.definitionId
-          ? def && def.definitionRevision !== c.definitionRevision
-            ? "旧版 · 核对差异"
-            : "添加账号"
-          : "核对关联",
-        action: () => emit("local", id)
-      },
-      c.modelMapping
-    );
-  }
-  for (const [id, c] of Object.entries(props.directory.apiProviders)) {
-    if (installed.has(id)) continue;
-    add(
-      global,
-      {
-        id,
-        title: label(c.displayName, id),
-        detail:
-          Object.keys(c.modelMapping).length +
-          " 个映射" +
-          (Object.hasOwn(props.view.apiProviders, id) ? " · 同名本地配置待核对" : ""),
-        tag: c.addressMode === "fixed" ? "接入此 Host" : "文件部署",
-        action: () =>
-          c.addressMode === "fixed" ? emit("global", id) : emit("file", id)
-      },
-      c.modelMapping
-    );
-  }
-  for (const p of presets) {
+      return [];
     const existing = Object.values(props.directory.apiProviders).some(
       (c) => c.endpoint === p.endpoint && c.authentication === p.auth
     );
-    if (existing) continue;
-    add(
-      defaults,
-      {
-        id: p.id,
-        title: p.name,
-        detail: p.description,
-        tag: "配置服务",
-        action: () => emit("create", p)
-      },
-      {},
-      p.models
-    );
-  }
-  return [
-    { title: "此 Host 已配置", items: local },
-    { title: "已有全局渠道", items: global },
-    { title: "常用服务", items: defaults }
-  ].filter((g) => g.items.length);
-});
+    return [{ preset: p, existing, hit: hit && hit.name }];
+  })
+);
+const showHost = computed(
+  () => !props.onlineOnly && "本地模型 / gateway host".includes(query.value)
+);
 </script>
 <template>
   <ElDialog
-    title="接入 Provider"
+    title="添加 API 渠道"
     class="xa-picker"
     width="min(680px,94vw)"
     :model-value="true"
     :before-close="() => emit('close')"
     align-center
-    @opened="restore"
+    @open-auto-focus="restore"
   >
     <div ref="pane" class="pick" @keydown="navigate" @click.capture="remember">
       <div class="pick-context">
-        {{ view.hostKey }} · 内置 Host <span v-if="model"> · {{ model }}</span>
+        选择模板或自定义 Messages 服务。这里只登记服务信息，无需账号密钥。
       </div>
       <label
         ><Search /><input
@@ -182,36 +93,43 @@ const groups = computed(() => {
           autocomplete="off"
           type="search"
           aria-label="搜索服务"
-          placeholder="搜索服务、厂商、渠道或模型"
+          placeholder="搜索模板、厂商或模型"
           @input="pane?.scrollTo({ top: 0 })"
       /></label>
-      <section v-for="group in groups" :key="group.title">
-        <h3>{{ group.title }}</h3>
+      <section v-if="choices.length">
+        <h3>常用服务模板</h3>
         <div class="grid">
           <button
-            v-for="item in group.items"
-            :key="item.id"
+            v-for="{ preset, existing, hit } in choices"
+            :key="preset.id"
             type="button"
-            @click="item.action"
+            @click="emit('create', preset)"
           >
-            <span class="service-icon" :data-tone="item.title.charCodeAt(0) % 3">{{
-              item.title.slice(0, 1).toUpperCase()
+            <span class="service-icon" :data-tone="preset.name.charCodeAt(0) % 3">{{
+              preset.name[0]
             }}</span>
-            <span
-              ><b>{{ item.title }}</b
-              ><small
-                >{{ item.detail }} · {{ item.tag }}
-                {{ item.hit ? " · " + item.hit : "" }}
-                {{ item.matched ? " · 匹配" : "" }}</small
-              ></span
-            >
+            <span class="service-info"
+              ><b>{{ preset.name }}</b>
+              <small>{{ preset.endpoint.split("/")[2] }}</small>
+              <small
+                >{{ preset.description }} · {{ preset.models.length }} 个模型{{
+                  hit ? " · " + hit : ""
+                }}</small
+              >
+              <small v-if="existing">已有相同目标，请先核对</small>
+            </span>
             <ArrowRight />
           </button>
         </div>
       </section>
-      <p v-if="!groups.length">未找到匹配的服务，可以自定义 Messages 服务。</p>
+      <button v-if="showHost" type="button" @click="emit('host')">
+        本地模型 / Gateway <small>由 Host 提供地址 · 文件部署</small>
+      </button>
+      <p v-if="!choices.length && !showHost">
+        未找到匹配的模板，可以自定义 Messages 服务。
+      </p>
       <button type="button" class="custom" @click="emit('create')">
-        <Plus />自定义服务 <small>Anthropic Messages</small>
+        <Plus />自定义服务 <small>Messages 中转站 / 官方 API</small>
       </button>
     </div>
   </ElDialog>
@@ -284,6 +202,10 @@ label:focus-within {
 svg {
   width: 15px;
   flex: none;
+}
+.service-info {
+  min-width: 0;
+  line-height: 1.4;
 }
 .grid button svg {
   margin-left: auto;

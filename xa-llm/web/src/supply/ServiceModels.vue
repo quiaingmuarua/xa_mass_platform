@@ -76,9 +76,9 @@ const matches = computed(() =>
 );
 </script>
 <template>
-  <section class="pick-models" aria-label="选择供给模型">
+  <section class="pick-models" aria-label="渠道支持的模型">
     <div class="connect-row">
-      <h3>选择供给模型</h3>
+      <h3>渠道支持的模型</h3>
       <span aria-live="polite">已选 {{ rows.length }} 个模型</span>
     </div>
     <label class="finder"
@@ -121,7 +121,12 @@ const matches = computed(() =>
           @change="toggle([item.id])"
         />
         <span
-          ><b>{{ item.name }}</b>
+          ><b
+            >{{ item.name
+            }}{{
+              selected.has(item.id) && !selected.get(item.id)?.actual ? " · 待核对" : ""
+            }}</b
+          >
           <code
             >{{ selected.get(item.id)?.actual ?? suggestions.get(item.id)?.actual
             }}<template

@@ -8,7 +8,6 @@ import {
 const loaded = Date.now();
 const outcomes = Object.keys(results) as Outcome[];
 
-const pageSize = 12;
 export function sampleCalls(models: string[]): Call[] {
   const all = ["1000", "alice", "llmci"];
   return Array.from({ length: 76 }, (_, i) => {
@@ -32,10 +31,12 @@ export function sampleCalls(models: string[]): Call[] {
       requestedModel: m === "deepseek-flash" ? "claude-sonnet-5" : m,
       model: m,
       streaming: m ? i % 5 !== 4 : undefined,
+      entrypoint: "native",
       inputBytes: 10548 + 457 * i,
       messageId: rejected
         ? undefined
         : "e9251fcb-4745-4bd8-a693-" + String(5230 - i).padStart(12, "0"),
+      taskId: rejected ? undefined : i < 39 ? "rpc-demo-current" : "rpc-demo-previous",
       submitted: !rejected && outcome !== "unknown",
       selection: assigned ? selected : undefined,
       upstreamStatus: assigned ? (outcome === "upstream_error" ? 429 : 200) : undefined,
@@ -66,8 +67,9 @@ export function sampleCalls(models: string[]): Call[] {
       tokens: {
         input: assigned ? 12421 + i * 318 : null,
         output: delivered ? 216 + i : null,
-        cacheRead: assigned && i % 3 === 0 ? 8064 : null,
-        cacheCreation: i % 4 === 0 ? 0 : null
+        // Include reported zeros, writes and missing fields for each demo user.
+        cacheRead: !assigned || i % 11 === 5 ? null : i % 5 === 1 ? 0 : 8064,
+        cacheCreation: !assigned || i % 7 === 2 ? null : i % 4 === 0 ? 0 : 1024
       }
     };
   });
@@ -88,6 +90,7 @@ export function previewUsage(
   const view = scope === "global" && query.get("view") === "users" ? "users" : "recent";
   const model = query.get("model") || undefined;
   const from = Number(query.get("cursor") ?? 0);
+  const pageSize = Math.min(100, Number(query.get("limit")) || 12);
   const sample = preview === "empty" ? [] : (records ?? sampleCalls(models));
   const all = [...new Set(sample.map((row) => row.userId))];
   function visible(row: Call) {

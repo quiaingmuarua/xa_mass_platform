@@ -454,7 +454,7 @@ it("loads model configuration and the source sample without polling network or s
   expect(api.scheduling).not.toHaveBeenCalled();
   await router.push("/llm?view=providers");
   await vi.waitFor(() => expect(host.textContent).toContain("6 条记录缺少"));
-  expect(host.querySelectorAll(".gateway-side nav a")).toHaveLength(8);
+  expect(host.querySelectorAll(".gateway-side nav a")).toHaveLength(9);
   expect(
     [...host.querySelectorAll('.gateway-side a[href*="providers"]')].map((a) =>
       a.textContent?.trim()
@@ -610,7 +610,7 @@ it("pages remote Hosts, exposes only matching instances and preserves each task 
   expect(host.querySelectorAll(".host")).toHaveLength(20);
   expect(host.querySelectorAll(".instance")).toHaveLength(0);
   expect(host.querySelector(".remote-hosts")?.textContent).not.toMatch(
-    /接入 Provider|编辑账号|Worker|换 Key/
+    /添加账号|编辑账号|Worker|换 Key/
   );
   await click("下一页");
   expect(host.querySelectorAll(".host")).toHaveLength(10);
@@ -633,7 +633,7 @@ it("pages remote Hosts, exposes only matching instances and preserves each task 
   await nextTick();
   expect(host.querySelector(".remote-hosts")).toBeNull();
   expect(host.querySelectorAll(".account")).toHaveLength(3);
-  expect(host.querySelector(".providers")?.textContent).toContain("接入 Provider");
+  expect(host.querySelector(".providers")?.textContent).toContain("添加账号");
   await router.push("/llm/providers?tab=hosts");
   await nextTick();
   expect(
@@ -1263,6 +1263,100 @@ it("opens only the exact personal Usage record from a shared call link", async (
   expect(host.querySelector(".usage-detail")).toBeNull();
   expect(api.preview).not.toHaveBeenCalled();
 });
+it("keeps usage free of technical links and isolates trace by runtime permission and exact Host/Provider", async () => {
+  const rows = sampleCalls(models)
+    .slice(0, 15)
+    .map((row, i) => ({
+      ...row,
+      userId: "alice",
+      taskId: "trace-task",
+      workerId: "bound-" + i,
+      provider: i === 14 ? "west/direct" : i === 1 ? undefined : "east/direct",
+      preferredProvider: "different/account",
+      apiProvider: "local-route",
+      upstreamRequestModel: "mapped/name",
+      upstreamModel: "served-name"
+    }));
+  const calls = vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
+    const params = new URL(String(url)).searchParams;
+    params.set("limit", "12");
+    return Response.json(previewUsage(params, false, models, rows, "alice", true));
+  });
+  const { host, router, api } = await mount("/usage", "restricted");
+  await vi.waitFor(() =>
+    expect(host.querySelectorAll(".recent tbody tr")).toHaveLength(12)
+  );
+  expect(host.querySelector(".usage a")).toBeNull();
+  host.querySelector<HTMLElement>(".recent tbody tr")!.click();
+  await nextTick();
+  const detail = host.querySelector(".usage-detail")!;
+  expect(detail.textContent).toContain("缓存读取率");
+  expect(detail.textContent).not.toMatch(/trace-task|east\/direct|资源选择|Worker ID/);
+  expect(detail.querySelector("a")).toBeNull();
+  const trace = host.querySelector<HTMLAnchorElement>(
+    '.gateway-side a[href="/llm/scheduling?tab=traces"]'
+  )!;
+  expect(trace.textContent).toContain("调用追踪");
+  await router.push(trace.getAttribute("href")!);
+  await vi.waitFor(() =>
+    expect(host.querySelector(".trace-summary")?.textContent).toContain("匹配 15 次")
+  );
+  expect(host.querySelector(".trace-summary")?.textContent).toContain("未归属实例 1");
+  expect(host.querySelector(".usage")?.textContent).not.toContain("全局调用");
+  expect(api.scheduling).not.toHaveBeenCalled();
+  expect(api.preview).not.toHaveBeenCalled();
+  host.querySelector<HTMLButtonElement>(".trace-summary button")!.click();
+  await nextTick();
+  const groups = [...host.querySelectorAll<HTMLButtonElement>(".comparison button")];
+  expect(groups.map((b) => b.textContent)).toEqual([
+    "east/direct",
+    "west/direct",
+    "未归属实例"
+  ]);
+  groups[1].click();
+  await nextTick();
+  expect(host.querySelectorAll(".route-table tbody tr")).toHaveLength(1);
+  host.querySelector<HTMLElement>(".route-table tbody tr")!.click();
+  await nextTick();
+  const evidence = host.querySelector(".usage-detail.trace")!;
+  for (const expected of [
+    rows[14].messageId!,
+    "trace-task",
+    "west/direct",
+    "local-route",
+    "bound-14",
+    "mapped/name",
+    "served-name",
+    "Runtime 回执"
+  ])
+    expect(evidence.textContent).toContain(expected);
+  expect(evidence.querySelector('a[href*="host=west&instance=direct"]')).not.toBeNull();
+  const filter = host.querySelector<HTMLSelectElement>('[aria-label="筛选 Host"]')!;
+  filter.value = "east";
+  filter.dispatchEvent(new Event("change"));
+  await nextTick();
+  expect(host.querySelector(".trace-summary")?.textContent).toContain("匹配 13 次");
+  expect(calls).toHaveBeenCalledTimes(4);
+  await router.push(
+    "/llm/scheduling?tab=traces&messageId=" + rows[14].messageId + "&scope=global"
+  );
+  await vi.waitFor(() =>
+    expect(host.querySelector(".usage-detail.trace")?.textContent).toContain(
+      rows[14].messageId!
+    )
+  );
+  expect(String(calls.mock.calls.at(-1)?.[0])).toContain(
+    "scope=me&view=recent&messageId=" + rows[14].messageId
+  );
+});
+it("does not expose trace navigation or read calls for members on a trace URL", async () => {
+  const calls = vi.spyOn(globalThis, "fetch");
+  const { host, router } = await mount("/scheduling?tab=traces", false);
+  await vi.waitFor(() => expect(router.currentRoute.value.path).toBe("/llm/"));
+  expect(host.textContent).not.toContain("调用追踪");
+  expect(host.querySelector(".trace-summary")).toBeNull();
+  expect(calls).not.toHaveBeenCalled();
+});
 it("keeps a missing resource in context without searching outside the current sample", async () => {
   const { api, host, router } = await mount(
     "/providers?tab=instances&host=missing&instance=one",
@@ -1273,11 +1367,12 @@ it("keeps a missing resource in context without searching outside the current sa
   expect(api.preview).toHaveBeenCalledOnce();
 });
 it("starts admin usage at me, paginates by cursor and never combines users with personal filters", async () => {
-  const calls = vi
-    .spyOn(globalThis, "fetch")
-    .mockImplementation(async (url) =>
-      Response.json(previewUsage(new URL(String(url)).searchParams, true, models))
-    );
+  const calls = vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
+    const params = new URL(String(url)).searchParams;
+    // Force multiple server cursors even for the small fixture.
+    params.set("limit", "12");
+    return Response.json(previewUsage(params, true, models));
+  });
   const { host, api } = await mount(
     "?view=usage",
     true,
@@ -1292,14 +1387,35 @@ it("starts admin usage at me, paginates by cursor and never combines users with 
       .click();
   await vi.waitFor(() => expect(host.querySelectorAll("tbody tr")).toHaveLength(12));
   expect(calls.mock.calls[0][0]).toContain("scope=me");
+  expect(calls.mock.calls[1][0]).toContain("cursor=12");
+  expect(calls.mock.calls[2][0]).toContain("cursor=24");
+  const metrics = () => host.querySelector(".performance")?.textContent;
+  const first = metrics();
+  expect(first).toContain("14 / 26 次");
+  expect(first).toContain("759 ms");
+  expect(first).toContain("44.2");
+  expect(host.querySelector(".recent thead")?.textContent).toContain("缓存读 / 写");
+  expect(host.querySelector(".recent tbody")?.textContent).toContain("39.37%");
+  const row = host.querySelector(".recent tbody tr")!.textContent;
   click("下一页");
-  await vi.waitFor(() =>
-    expect(String(calls.mock.calls.at(-1)?.[0])).toContain("cursor=12")
-  );
+  await nextTick();
+  expect(host.querySelector(".recent tbody tr")!.textContent).not.toEqual(row);
+  expect(metrics()).toEqual(first);
+  expect(calls).toHaveBeenCalledTimes(3);
+  const outcome = host.querySelector<HTMLSelectElement>(
+    'select[aria-label="筛选结果"]'
+  )!;
+  outcome.value = "timeout";
+  outcome.dispatchEvent(new Event("change"));
+  await vi.waitFor(() => expect(metrics()).toContain("成功 0 / 2 次"));
+  expect(
+    host.querySelector(".performance .metrics > div:nth-child(2) b")?.textContent
+  ).toBe("—");
   click("全局使用");
   await vi.waitFor(() => expect(host.textContent).toContain("用户汇总"));
   click("用户汇总");
   await vi.waitFor(() => expect(host.querySelectorAll("tbody tr")).toHaveLength(3));
+  expect(host.querySelector(".performance")).toBeNull();
   expect(calls.mock.calls.at(-1)?.[0]).toContain("scope=global&view=users");
   click("我的使用");
   await vi.waitFor(() => expect(host.textContent).not.toContain("用户汇总"));
@@ -1326,7 +1442,7 @@ it.each(["operator", "llm-admin", "admin"])(
     expect(remote?.textContent?.includes("导入校验摘要") ?? false).toBe(
       role === "admin"
     );
-    expect(remote?.textContent ?? "").not.toContain("接入 Provider");
+    expect(remote?.textContent ?? "").not.toContain("添加账号");
     expect(remote?.querySelector("[aria-label^='编辑账号']")).toBeFalsy();
     if (role === "admin")
       expect(
@@ -1384,79 +1500,171 @@ it("locates differences on the observed Worker while preserving the shared confi
   ).toHaveLength(1);
 });
 
-it("keeps an empty managed Host actionable and stops at a stale reference without asking for an upstream key", async () => {
-  const writes: string[] = [];
-  const channel = {
-    displayName: "Vendor",
-    addressMode: "fixed",
-    authentication: "bearer",
-    endpoint: "https://vendor.example.com/v1/messages",
-    definitionRevision: 7,
-    modelMapping: { small: "vendor/small" }
-  };
-  const directory = {
-    schemaVersion: 1,
-    revision: 14,
-    modelProviders: { Maker: { displayName: "Maker" } },
-    actualModels: { small: { modelProvider: "Maker" } },
-    apiProviders: { vendor: channel }
-  };
-  const online = {
-    hostKey: "main",
-    available: true,
-    revision: 2,
-    capturedAt: now,
-    apiProviders: {},
-    providers: {}
-  };
-  vi.spyOn(globalThis, "fetch").mockImplementation(async (url, options) => {
-    const path = String(url);
-    if (options?.method === "POST") {
+// These components mount in a detached DOM. Dispatch the change that Vue's
+// checkbox model listens for even when the DOM implementation skips activation.
+function checkField(root: Element, selector: string, checked = true) {
+  const input = root.querySelector<HTMLInputElement>(selector)!;
+  input.checked = checked;
+  input.dispatchEvent(new Event("change", { bubbles: true }));
+}
+it.each(["stale", "different target", "failed account", "success"])(
+  "creates an account directly from an existing service and guards its key · %s",
+  async (scenario) => {
+    const writes: string[] = [];
+    const channel = {
+      displayName: "Vendor",
+      addressMode: "fixed",
+      authentication: "bearer",
+      endpoint: "https://vendor.example.com/v1/messages",
+      definitionRevision: 7,
+      modelMapping: { small: "vendor/small" }
+    };
+    const directory = {
+      schemaVersion: 1,
+      revision: 14,
+      modelProviders: { Maker: { displayName: "Maker" } },
+      actualModels: { small: { modelProvider: "Maker" } },
+      apiProviders: { vendor: channel }
+    };
+    const online = {
+      hostKey: "main",
+      available: true,
+      revision: 2,
+      capturedAt: now,
+      apiProviders: {},
+      providers: {}
+    };
+    const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
+    let local = "";
+    const bodyList: Record<string, unknown>[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (url, options) => {
+      const path = String(url);
+      if (options?.method !== "POST")
+        return Response.json(path.endsWith("/definitions") ? directory : online);
       writes.push(path);
-      expect(JSON.parse(String(options.body))).toEqual({
-        revision: 2,
-        id: "vendor",
-        definitionId: "vendor",
-        definitionRevision: 7
+      const body = JSON.parse(String(options.body));
+      bodyList.push(body);
+      if (path.endsWith("/reference")) {
+        local = body.id;
+        if (scenario === "stale")
+          return Response.json({ code: "revision_conflict" }, { status: 409 });
+      }
+      const hostWithService = {
+        ...online,
+        revision: 3,
+        apiProviders: {
+          [local]: {
+            definitionId: "vendor",
+            definitionRevision: 7,
+            endpoint:
+              scenario === "different target"
+                ? "https://unexpected.example.com/v1/messages"
+                : channel.endpoint,
+            authentication: channel.authentication,
+            modelMapping: channel.modelMapping
+          }
+        }
+      };
+      if (path.endsWith("/reference")) return Response.json(hostWithService);
+      if (scenario === "failed account")
+        return Response.json({ code: "invalid_request" }, { status: 400 });
+      return Response.json({
+        ...hostWithService,
+        revision: 4,
+        providers: {
+          [body.id]: {
+            apiProvider: local,
+            models: ["small"],
+            maxParallel: 1,
+            credentialConfigured: true,
+            enabled: false,
+            installedWorkers: 0,
+            activeExecutions: 0,
+            state: "disabled",
+            verifying: false
+          }
+        }
       });
-      return Response.json({ code: "revision_conflict" }, { status: 409 });
-    }
-    return Response.json(path.endsWith("/definitions") ? directory : online);
-  });
-  const { host } = await mount(
-    "?view=providers",
-    true,
-    source(),
-    vi.fn(),
-    { ...catalog, consumptionEnabled: true },
-    "admin"
-  );
-  const find = (text: string) =>
-    [...host.querySelectorAll("button")].find((b) => b.textContent?.includes(text));
-  await vi.waitFor(() => expect(find("接入 Provider")?.disabled).toBe(false));
-  expect(host.querySelector('.gateway-side a[href="/llm/keys"]')).not.toBeNull();
-  expect(host.querySelector('.gateway-side a[href*="consumer-grants"]')).toBeNull();
-  find("接入 Provider")!.click();
-  await vi.waitFor(() => expect(find("Vendor")).toBeDefined());
-  find("Vendor")!.click();
-  const next = async () => {
-    await vi.waitFor(() =>
-      expect(host.querySelector("#register-service")).not.toBeNull()
+    });
+    const { host } = await mount(
+      "?view=providers",
+      true,
+      source(),
+      vi.fn(),
+      { ...catalog, consumptionEnabled: true },
+      "admin"
     );
-    host
-      .querySelector("#register-service")!
-      .dispatchEvent(new Event("submit", { cancelable: true }));
+    const find = (text: string) =>
+      [...host.querySelectorAll("button")].find((b) => b.textContent?.includes(text));
+    await vi.waitFor(() => expect(find("添加账号")?.disabled).toBe(false));
+    expect(host.querySelector('.gateway-side a[href="/llm/keys"]')).not.toBeNull();
+    expect(host.querySelector('.gateway-side a[href*="consumer-grants"]')).toBeNull();
+    find("添加账号")!.click();
+    await vi.waitFor(() =>
+      expect(host.querySelector("#account-api-channel")).not.toBeNull()
+    );
+    const chooser = host.querySelector<HTMLSelectElement>("#account-api-channel")!;
+    expect([...chooser.options].map((o) => o.value)).toEqual(["", "vendor"]);
+    chooser.value = "vendor";
+    chooser.dispatchEvent(new Event("change"));
+    await vi.waitFor(() =>
+      expect(host.querySelector("#supply-edit")?.textContent).toContain(
+        channel.endpoint
+      )
+    );
+    const form = host.querySelector<HTMLFormElement>("#supply-edit")!;
+    expect(host.querySelector("#register-service")).toBeNull();
+    expect(form.textContent).toContain(channel.endpoint);
+    expect(form.querySelector("input:not([type]),input[type=text]")).toBeNull();
+    const key = form.querySelector<HTMLInputElement>("input[type=password]")!;
+    key.value = "test-upstream-only";
+    key.dispatchEvent(new Event("input"));
+    checkField(form, 'input[value="small"]');
+    checkField(form, ".choice input[required]");
     await nextTick();
-  };
-  await next();
-  expect(writes).toEqual([]);
-  await next();
-  await vi.waitFor(() => expect(host.textContent).toContain("配置已由其他操作更新"));
-  await next();
-  expect(writes).toHaveLength(1);
-  expect(writes[0]).toMatch(/\/supply\/channels\/reference$/);
-  expect(host.querySelector("input[type=password]")).toBeNull();
-});
+    expect(writes).toEqual([]);
+    const submit = () => form.dispatchEvent(new Event("submit", { cancelable: true }));
+    submit();
+    await vi.waitFor(() =>
+      expect(host.textContent).toContain(
+        scenario === "success"
+          ? "已保存，等待启用"
+          : scenario === "failed account"
+            ? "已保存的配置会保留"
+            : "配置已由其他操作更新"
+      )
+    );
+    expect(key.value).toBe("");
+    expect(writes[0]).toMatch(/\/supply\/channels\/reference$/);
+    expect(bodyList[0]).toEqual({
+      revision: 2,
+      id: expect.stringMatching(uuid),
+      definitionId: "vendor",
+      definitionRevision: 7
+    });
+    if (scenario !== "success") {
+      submit();
+      find("刷新核对")!.click();
+      await vi.waitFor(() =>
+        expect(host.textContent).toContain("当前 Host 未查到这份账号")
+      );
+    }
+    await nextTick();
+    if (scenario === "success" || scenario === "failed account") {
+      expect(writes).toHaveLength(2);
+      expect(writes[1]).toMatch(/\/supply\/instances$/);
+      expect(bodyList[1]).toMatchObject({
+        revision: 3,
+        apiProvider: local,
+        models: ["small"],
+        apiKey: "test-upstream-only",
+        maxParallel: 1,
+        id: expect.stringMatching(uuid)
+      });
+      expect(bodyList[1].id).not.toBe(local);
+    } else expect(writes).toHaveLength(1);
+  }
+);
 it("groups definitions once, retains empty makers and unassigned models and honours both detail links", async () => {
   const directory = {
     schemaVersion: 1,
@@ -1517,6 +1725,327 @@ it("groups definitions once, retains empty makers and unassigned models and hono
   );
   expect(fetch.mock.calls).toHaveLength(before);
 });
+describe("Template ranges and account onboarding", () => {
+  async function click(host: Element, text: string) {
+    const find = () =>
+      [...host.querySelectorAll("button")].find(
+        (b) => b.textContent?.trim().includes(text) && !b.disabled
+      );
+    await vi.waitFor(() => expect(find(), text).toBeDefined());
+    find()!.click();
+    await nextTick();
+  }
+  it("clears the secret and confirmation across target changes and restores only the previous channel draft", async () => {
+    const channel = (id: string) => ({
+      displayName: id,
+      addressMode: "fixed",
+      authentication: "bearer",
+      endpoint: "https://" + id + ".example.com/v1/messages",
+      definitionRevision: 1,
+      modelMapping: { small: "small" }
+    });
+    const directory = {
+      schemaVersion: 1,
+      revision: 1,
+      modelProviders: { Maker: { displayName: "Maker" } },
+      actualModels: { small: { modelProvider: "Maker" } },
+      apiProviders: { one: channel("one"), two: channel("two") }
+    };
+    const view = {
+      hostKey: "main",
+      available: true,
+      revision: 1,
+      capturedAt: now,
+      apiProviders: {},
+      providers: {}
+    };
+    const fetch = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async (url) =>
+        Response.json(String(url).endsWith("/definitions") ? directory : view)
+      );
+    const { host } = await mount(
+      "/providers?tab=instances",
+      true,
+      source(),
+      vi.fn(),
+      catalog,
+      "admin"
+    );
+    await click(host, "添加账号");
+    const chooser = () => host.querySelector<HTMLSelectElement>("#account-api-channel");
+    async function pick(id: string) {
+      await vi.waitFor(() => expect(chooser()).not.toBeNull());
+      chooser()!.value = id;
+      chooser()!.dispatchEvent(new Event("change"));
+      await vi.waitFor(() =>
+        expect(host.querySelector("#supply-edit code")?.textContent).toContain(
+          "https://" + id + "."
+        )
+      );
+    }
+    const secret = () => host.querySelector<HTMLInputElement>("#upstream-key")!;
+    await vi.waitFor(() => expect(chooser()).not.toBeNull());
+    const accountForm = host.querySelector("#supply-edit")!;
+    const picker = chooser();
+    expect(secret().disabled).toBe(true);
+    expect(accountForm.textContent).toContain("供给模型");
+    expect(accountForm.textContent).toContain("并发容量");
+    expect(
+      host.querySelector<HTMLButtonElement>('[form="supply-edit"]')?.disabled
+    ).toBe(true);
+    const capacity =
+      accountForm.querySelector<HTMLInputElement>('input[type="number"]')!;
+    capacity.value = "7";
+    capacity.dispatchEvent(new Event("input"));
+    await pick("one");
+    expect(chooser()).toBe(picker);
+    expect(host.querySelector("#supply-edit")).toBe(accountForm);
+    expect(secret().disabled).toBe(false);
+    expect(capacity.value).toBe("7");
+    secret().value = "test-only";
+    secret().dispatchEvent(new Event("input"));
+    checkField(host, 'input[value="small"]');
+    checkField(host, ".choice input[required]");
+    await nextTick();
+    await pick("two");
+    expect(host.querySelector("#supply-edit")).toBe(accountForm);
+    expect(chooser()).toBe(picker);
+    expect(secret().value).toBe("");
+    expect(host.querySelectorAll("#supply-edit input:checked")).toHaveLength(0);
+    await pick("one");
+    expect(secret().value).toBe("");
+    expect(host.querySelector(".available-models input:checked")).not.toBeNull();
+    expect(host.querySelector(".choice input[required]:checked")).toBeNull();
+    await click(host, "添加 API 渠道");
+    await click(host, "OpenCode Go");
+    await vi.waitFor(() =>
+      expect(host.querySelector("#register-service")).not.toBeNull()
+    );
+    await click(host.querySelector(".el-drawer__footer")!, "取消");
+    await vi.waitFor(() => expect(chooser()?.value).toBe("one"));
+    expect(secret().value).toBe("");
+    expect(host.textContent).not.toContain("OpenCode Go");
+    expect(fetch.mock.calls.some(([, init]) => init?.method === "POST")).toBe(false);
+  });
+  it("saves the full template but adds only the chosen models to each account", async () => {
+    const demo = createDemo();
+    demo.reset(true);
+    const { host } = await mount(
+      "/providers?tab=instances",
+      true,
+      source(),
+      vi.fn(),
+      catalog,
+      "admin",
+      demo
+    );
+    await click(host, "添加账号");
+    await vi.waitFor(() =>
+      expect(host.querySelector("#account-api-channel")).not.toBeNull()
+    );
+    const chooser = host.querySelector<HTMLSelectElement>("#account-api-channel")!;
+    expect([...chooser.options].map((o) => o.value)).toEqual([
+      "",
+      "direct",
+      "gateway",
+      "aggregator",
+      "research"
+    ]);
+    expect(host.textContent).not.toContain("OpenCode Go");
+    expect(host.textContent).not.toContain("常用服务模板");
+    expect(host.querySelector("#supply-edit .available-models")).not.toBeNull();
+    expect(
+      host.querySelector<HTMLSelectElement>('[aria-label="演示凭据"]')?.disabled
+    ).toBe(true);
+    await click(host, "添加 API 渠道");
+    await click(host, "DeepSeek Official");
+    await vi.waitFor(() =>
+      expect(host.querySelector("#register-service")).not.toBeNull()
+    );
+    expect(host.querySelector("#supply-edit")).toBeNull();
+    expect(demo.data.value.directory.apiProviders["deepseek-direct"]).toBeUndefined();
+    host
+      .querySelector("#register-service")!
+      .dispatchEvent(new Event("submit", { cancelable: true }));
+    await vi.waitFor(() =>
+      expect(
+        host.querySelector<HTMLSelectElement>("#supply-edit #account-api-channel")
+          ?.value
+      ).toBe("deepseek-direct")
+    );
+    expect(Object.keys(demo.managed().apiProviders)).toHaveLength(0);
+    expect(Object.keys(demo.managed().providers)).toHaveLength(0);
+    const registered = demo.data.value.directory.revision;
+    async function saveAccount(model: string) {
+      await vi.waitFor(() => expect(host.querySelector("#supply-edit")).not.toBeNull());
+      const form = host.querySelector<HTMLFormElement>("#supply-edit")!;
+      expect(form.querySelectorAll(".available-models input:checked")).toHaveLength(0);
+      checkField(form, 'input[value="' + model + '"]');
+      checkField(form, ".choice input[required]");
+      await nextTick();
+      expect(form.textContent).toContain("本账号已选 1 个");
+      form.dispatchEvent(new Event("submit", { cancelable: true }));
+      await vi.waitFor(() => expect(host.textContent).toContain("已保存，等待启用"));
+    }
+    expect(host.querySelector("#supply-edit")?.textContent).toContain("可选 2 个");
+    await saveAccount("deepseek-flash");
+    const original = demo.managed();
+    const directory = demo.data.value.directory;
+    expect(directory.revision).toBe(registered);
+    expect(Object.keys(directory.apiProviders["deepseek-direct"].modelMapping)).toEqual(
+      ["deepseek-flash", "deepseek-pro"]
+    );
+    const [id, p] = Object.entries(original.providers)[0];
+    expect(p.models).toEqual(["deepseek-flash"]);
+    expect(p.enabled).toBe(false);
+    await click(host, "启用实例");
+    await vi.waitFor(() => expect(host.querySelector("#supply-edit")).not.toBeNull());
+    checkField(host, "#supply-edit .choice input[required]");
+    host
+      .querySelector("#supply-edit")!
+      .dispatchEvent(new Event("submit", { cancelable: true }));
+    await vi.waitFor(() => expect(demo.managed().providers[id].enabled).toBe(true));
+    const enabled = demo.managed();
+    await click(host, "继续添加账号");
+    await saveAccount("deepseek-pro");
+    const current = demo.managed();
+    expect(current.providers[id]).toEqual(enabled.providers[id]);
+    expect(
+      Object.values(current.providers).find((v) => v.models.includes("deepseek-pro"))
+        ?.apiProvider
+    ).toBe(p.apiProvider);
+    expect(demo.data.value.directory.revision).toBe(directory.revision);
+    expect(current.revision).toBe(enabled.revision + 1);
+  });
+  it("resolves a purpose conflict before accepting any key and shows the proposed maker", async () => {
+    const demo = createDemo();
+    const api = source();
+    api.configuration.mockResolvedValue({
+      ...config,
+      models: [
+        ...config.models,
+        {
+          ...config.models[0],
+          modelId: "claude-haiku-5-5",
+          modelProvider: "Anthropic",
+          codingOnly: true
+        }
+      ]
+    });
+    const { host } = await mount(
+      "/providers?tab=instances",
+      true,
+      api,
+      vi.fn(),
+      catalog,
+      "admin",
+      demo
+    );
+    const revision = demo.data.value.directory.revision;
+    await click(host, "添加账号");
+    await vi.waitFor(() =>
+      expect(
+        host.querySelectorAll("#account-api-channel option[value=gateway]")
+      ).toHaveLength(1)
+    );
+    expect(host.textContent).not.toContain("Anthropic Official");
+    await click(host, "添加 API 渠道");
+    await click(host, "Anthropic Official");
+    await vi.waitFor(() =>
+      expect(host.querySelector("#register-service")).not.toBeNull()
+    );
+    expect(host.querySelector("#supply-edit")).toBeNull();
+    expect(
+      host.querySelector<HTMLButtonElement>('[form="register-service"]')!.disabled
+    ).toBe(true);
+    await click(host, "本次不登记 Claude Haiku");
+    host
+      .querySelector("#register-service")!
+      .dispatchEvent(new Event("submit", { cancelable: true }));
+    await vi.waitFor(() => expect(host.querySelector("#supply-edit")).not.toBeNull());
+    const form = host.querySelector("#supply-edit")!;
+    expect(form.textContent).not.toContain("厂商未指定");
+    expect(form.textContent).toContain("Anthropic · 未上架");
+    expect(form.querySelectorAll(".available-models input")).toHaveLength(2);
+    checkField(form, 'input[value="claude-sonnet-5-5"]');
+    checkField(form, ".choice input[required]");
+    await nextTick();
+    form.querySelector<HTMLButtonElement>('[aria-label="增加并发"]')!.click();
+    await nextTick();
+    expect(
+      form.querySelector<HTMLInputElement>(".choice input[required]")?.checked
+    ).toBe(false);
+    expect(demo.data.value.directory.revision).toBeGreaterThan(revision);
+    expect(
+      Object.keys(
+        demo.data.value.directory.apiProviders["anthropic-direct"].modelMapping
+      )
+    ).toEqual(["claude-sonnet-5-5", "claude-opus-5-5"]);
+    expect(Object.keys(demo.managed().providers)).toHaveLength(3);
+  });
+  it("creates a reusable template without a Host write or reverse observations", async () => {
+    const demo = createDemo();
+    const prior = demo.managed();
+    const { host, api } = await mount(
+      "/providers?tab=api-providers",
+      true,
+      source(),
+      vi.fn(),
+      catalog,
+      "admin",
+      demo
+    );
+    await click(host, "添加 API 渠道");
+    await click(host, "OpenCode Go");
+    await vi.waitFor(() =>
+      expect(host.querySelector("#register-service")).not.toBeNull()
+    );
+    expect(host.querySelector("#supply-edit")).toBeNull();
+    host
+      .querySelector("#register-service")!
+      .dispatchEvent(new Event("submit", { cancelable: true }));
+    await vi.waitFor(() =>
+      expect(demo.data.value.directory.apiProviders["opencode-go"]).toBeDefined()
+    );
+    expect(demo.data.value.directory.apiProviders["opencode-go"].modelMapping).toEqual({
+      "glm-5.3-coding": "glm-5.3",
+      "kimi-k3.1-pro-coding": "kimi-k3.1-pro"
+    });
+    expect(demo.managed().revision).toEqual(prior.revision);
+    expect(api.preview).not.toHaveBeenCalled();
+  });
+  it("creates the maker with a new model in the library without publishing it", async () => {
+    const demo = createDemo();
+    const { host, api } = await mount(
+      "/providers?tab=actual-models",
+      true,
+      source(),
+      vi.fn(),
+      catalog,
+      "admin",
+      demo
+    );
+    expect(host.textContent).not.toContain("新增厂商");
+    await click(host, "添加模型");
+    await click(host, "GLM 5.3");
+    expect(
+      host.querySelector<HTMLInputElement>(".definition-form .inline-field input")!
+        .value
+    ).toBe("glm-5.3-coding");
+    await click(host, "保存模型");
+    await vi.waitFor(() =>
+      expect(
+        demo.data.value.directory.actualModels["glm-5.3-coding"]?.modelProvider
+      ).toBe("Zhipu")
+    );
+    expect(demo.data.value.directory.modelProviders.Zhipu.displayName).toBe("Zhipu");
+    expect(
+      demo.data.value.models.some((m) => m.id === "glm-5.3-coding" && m.listed)
+    ).toBe(false);
+    expect(api.preview).not.toHaveBeenCalled();
+  });
+});
 describe("Claude Desktop in API channels", () => {
   const target = "/providers?tab=api-providers";
   const assistantCatalog = { ...catalog, consumptionEnabled: true };
@@ -1541,8 +2070,12 @@ describe("Claude Desktop in API channels", () => {
       demo
     );
     const initial = demo.data.value.directory;
-    await vi.waitFor(() => expect(button(host, "新建全局 API 渠道")).toBeDefined());
-    button(host, "新建全局 API 渠道").click();
+    await vi.waitFor(() => expect(button(host, "添加 API 渠道")).toBeDefined());
+    button(host, "添加 API 渠道").click();
+    await vi.waitFor(() =>
+      expect(host.querySelector(".xa-picker .custom")).not.toBeNull()
+    );
+    host.querySelector<HTMLButtonElement>(".xa-picker .custom")!.click();
     await vi.waitFor(() =>
       expect(host.querySelector(".definition-form")).not.toBeNull()
     );
@@ -1606,8 +2139,12 @@ describe("Claude Desktop in API channels", () => {
       "admin",
       demo
     );
-    await vi.waitFor(() => expect(button(host, "新建全局 API 渠道")).toBeDefined());
-    button(host, "新建全局 API 渠道").click();
+    await vi.waitFor(() => expect(button(host, "添加 API 渠道")).toBeDefined());
+    button(host, "添加 API 渠道").click();
+    await vi.waitFor(() =>
+      expect(host.querySelector(".xa-picker .custom")).not.toBeNull()
+    );
+    host.querySelector<HTMLButtonElement>(".xa-picker .custom")!.click();
     await vi.waitFor(() => expect(host.querySelector(".channel-edit")).not.toBeNull());
     await set(host, "input[aria-label='实际模型']", "gemini-future");
     await set(host, "input[aria-label='上游请求模型']", "copilot/gemini-future");
@@ -1671,8 +2208,12 @@ describe("Claude Desktop in API channels", () => {
       "admin"
     );
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
-    await vi.waitFor(() => expect(button(host, "新建全局 API 渠道")).toBeDefined());
-    button(host, "新建全局 API 渠道").click();
+    await vi.waitFor(() => expect(button(host, "添加 API 渠道")).toBeDefined());
+    button(host, "添加 API 渠道").click();
+    await vi.waitFor(() =>
+      expect(host.querySelector(".xa-picker .custom")).not.toBeNull()
+    );
+    host.querySelector<HTMLButtonElement>(".xa-picker .custom")!.click();
     await vi.waitFor(() =>
       expect(host.querySelector(".definition-form")).not.toBeNull()
     );
@@ -1902,10 +2443,18 @@ it("allows independent definitions without an online Host only to a platform adm
       : new Response(null, { status: 404 })
   );
   vi.spyOn(globalThis, "fetch").mockImplementation((url) => calls(String(url)));
-  const { host, router } = await mount("", true, source(), vi.fn(), catalog, "admin");
+  const { host, router, api } = await mount(
+    "",
+    true,
+    source(),
+    vi.fn(),
+    catalog,
+    "admin"
+  );
+  const before = api.preview.mock.calls.length;
   await router.push("/llm/providers?tab=api-providers");
-  await vi.waitFor(() => expect(host.textContent).toContain("新建全局 API 渠道"));
-  expect(host.querySelectorAll(".gateway-side nav a")).toHaveLength(10);
+  await vi.waitFor(() => expect(host.textContent).toContain("添加 API 渠道"));
+  expect(host.querySelectorAll(".gateway-side nav a")).toHaveLength(11);
   expect(host.querySelector('.gateway-side a[href="/llm/keys"]')).toBeNull();
   expect(host.querySelectorAll(".channel-views a")).toHaveLength(3);
   expect(
@@ -1920,7 +2469,10 @@ it("allows independent definitions without an online Host only to a platform adm
   expect(calls.mock.calls.some(([url]) => url.endsWith("/supply/definitions"))).toBe(
     true
   );
-  expect(host.textContent).not.toContain("接入 Provider");
+  expect(host.textContent).not.toContain("添加账号");
+  expect(api.preview.mock.calls).toHaveLength(before);
+  expect(calls.mock.calls.some(([url]) => url.endsWith("/supply"))).toBe(false);
+  expect(host.textContent).not.toContain("已知引用");
   for (const tab of ["consumer-grants", "remote-approvals"]) {
     await router.push("/llm/providers?tab=" + tab);
     await nextTick();
@@ -1934,5 +2486,5 @@ it("allows independent definitions without an online Host only to a platform adm
     false
   );
   await router.push("/llm/providers?tab=api-providers");
-  await vi.waitFor(() => expect(host.textContent).toContain("新建全局 API 渠道"));
+  await vi.waitFor(() => expect(host.textContent).toContain("添加 API 渠道"));
 });

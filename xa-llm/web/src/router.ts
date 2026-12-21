@@ -44,7 +44,9 @@ function fields(page: Page, query: LocationQuery) {
     take("client", /^(claude|desktop|sdk|http|pi)$/);
     take("keyId", /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
   }
-  if (page === "usage") take("messageId", /^[a-zA-Z0-9_.:-]{1,128}$/);
+  if (page === "scheduling") take("tab", /^traces$/);
+  if (page === "usage" || values.tab === "traces")
+    take("messageId", /^[a-zA-Z0-9_.:-]{1,128}$/);
   if (!values.messageId) take("model", /^[a-zA-Z0-9_./-]{1,128}$/);
   return values;
 }

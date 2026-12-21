@@ -256,12 +256,13 @@ current instructions before entering any credentials.
 | [Anthropic](https://platform.claude.com/docs/en/api/overview) | `https://api.anthropic.com/v1/messages` | x-api-key with a Developer API key |
 
 The [workspace reference list](../web/src/supply/references.ts) supplies
-reviewed model suggestions for new channels. Only checked mappings and
-explicit manual entries go into the proposed definition. Verify the local
-model identity, maker, allowed use and upstream name in the review step.
-Resolve ambiguous identities in **高级设置**. The first account inherits
-the selection and may narrow it. Subsequent accounts choose a subset of
-the adopted mapping. Changing the reference list never updates a deployment.
+reviewed model suggestions for new channels. A new template starts with its
+full mapping. Narrow it before choosing **保存渠道**. Resolve ambiguous
+identities and purpose conflicts explicitly or exclude the affected entries.
+Review maker registrations and possible changes to eligibility for existing
+personal keys before saving. Every account, including the first, selects
+its own subset. A channel mapping alone does not provision capacity.
+Changing the reference list never updates a deployment.
 
 Presets supply initial form values. They do not fetch vendor catalogs, test
 keys, check balances, approve usage or update installed channels. Maintain
@@ -308,7 +309,9 @@ Keep access to the Runtime listener local to the trusted gateway.
 
 1. Sign in over HTTPS as a platform administrator with Project `chat`,
    `chat.use` and `runtime.view`. Open **Provider 管理 → 内置供给**. Check the managed Host key.
-2. Add an API channel. Enter a public HTTPS DNS name on port 443 and a
+2. Choose **添加账号** and select an existing fixed API channel. If needed,
+   use **添加 API 渠道** to create a channel first. Choose a preset or a
+   custom service. For a custom service, enter a public HTTPS DNS name on port 443 and a
    complete path ending in `/v1/messages`. Choose Bearer or x-api-key and
    give each actual model its exact upstream name. Include identity mappings.
    The server checks the address at creation and checks all resolved addresses

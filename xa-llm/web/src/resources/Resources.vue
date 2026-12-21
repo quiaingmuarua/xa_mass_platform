@@ -155,13 +155,23 @@ const canConnect = computed(
 const actual = shallowRef<Management>();
 const readFailure = ref(false);
 const readingManaged = ref(false);
-const managed = computed(() => (snapshots && demo ? demo.managed() : actual.value));
+const managed = computed(() =>
+  isDefinitionTab(tab.value)
+    ? undefined
+    : snapshots && demo
+      ? demo.managed()
+      : actual.value
+);
 let request: AbortController | undefined;
 watch(
   () => props.data.config,
   async (config) => {
-    if (!snapshots || demo || !config) return;
     request?.abort();
+    if (!snapshots || demo || !config || isDefinitionTab(tab.value)) {
+      actual.value = undefined;
+      readingManaged.value = false;
+      return;
+    }
     const current = (request = new AbortController());
     readingManaged.value = true;
     readFailure.value = false;
@@ -189,9 +199,11 @@ const inv = computed(() => {
   const all = snapshots?.value ?? [];
   return inventory(
     props.data,
-    active?.available
-      ? [...otherHosts.value, { ...declared(active), demo: !!demo }]
-      : all,
+    isDefinitionTab(tab.value)
+      ? []
+      : active?.available
+        ? [...otherHosts.value, { ...declared(active), demo: !!demo }]
+        : all,
     Object.keys(directory.value?.actualModels ?? {})
   );
 });
@@ -493,10 +505,6 @@ const issues = computed(() => {
       emit('changed');
       emit('issue', $event);
     "
-    @file="
-      connecting = undefined;
-      start(undefined, undefined, $event);
-    "
     @close="finish"
     @updated="updateHost"
     @changed="changed"
@@ -523,11 +531,11 @@ const issues = computed(() => {
       :inventory="inv"
       :personal="personal"
       :published-models="data.config?.models.map((m) => m.modelId)"
-      :managed="managed"
+      :catalog="data.config?.models ?? []"
       :legacy="legacy"
       :aliases="data.config?.models.flatMap((m) => m.aliases ?? []) ?? []"
       @changed="changed"
-      @connect="connect({ definition: $event })"
+      @refresh="emit('refresh')"
       @configure="start(undefined, undefined, $event)"
     />
     <div
@@ -757,7 +765,7 @@ const issues = computed(() => {
                       引用全局渠道
                     </button>
                     <button class="llm-text" @click="manage = { action: 'channel' }">
-                      新建 Host 本地渠道
+                      新建本机服务
                     </button>
                     <small v-if="personal"
                       >仅本机渠道需要先关联全局定义才能用于个人 Key。</small
@@ -768,7 +776,11 @@ const issues = computed(() => {
                   </div>
                 </details>
                 <button class="solid-action" :disabled="!canConnect" @click="connect()">
-                  <Plus />接入 Provider
+                  <Plus />{{
+                    directory || Object.keys(managed.apiProviders).length
+                      ? "添加账号"
+                      : "新建本机服务"
+                  }}
                 </button>
               </div>
 
@@ -777,14 +789,16 @@ const issues = computed(() => {
               </p>
 
               <div v-else-if="!totals.instances" class="first-supply">
-                <b>接入你的第一个模型服务</b
-                ><span
-                  >使用 API Key 添加模型资源 · OpenCode Go、DeepSeek、Anthropic 或自定义
-                  Messages</span
+                <b>添加第一个供给账号</b>
+                <span
+                  >{{
+                    directory || Object.keys(managed.apiProviders).length
+                      ? "选择已配置的 API 渠道，填写上游 API Key，再选择模型和并发。"
+                      : "先为本机创建服务，再为服务添加上游 API Key。"
+                  }}保存后需单独启用。</span
                 >
                 <small
-                  >✓ 受管 Host · {{ directory ? "✓ 全局渠道定义" : "未启用全局定义" }} ·
-                  {{ personal ? "✓ 个人 API Key" : "平台登录模式" }}</small
+                  >每个账号对应一个 Provider 实例，多个模型共用该账号的并发预算。</small
                 >
               </div>
             </template>

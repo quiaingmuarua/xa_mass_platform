@@ -29,6 +29,7 @@ import {
   ArrowDown,
   RefreshLeft,
   DataLine,
+  Share,
   RefreshRight,
   SetUp,
   Warning,
@@ -44,6 +45,7 @@ import BuildInfo from "@/layouts/BuildInfo.vue";
 import { canUseConsole } from "@/access-policy";
 import { llmIdentity, captureTaskCaller } from "./identity";
 import {
+  isDefinitionTab,
   executionSections,
   executionSection,
   resourceTabs,
@@ -232,12 +234,17 @@ const visible = computed(() =>
 );
 const page = computed(() => visible.value.find((p) => p.id === route.name) ?? pages[0]);
 const view = computed(() => page.value.id);
+const tracing = computed(
+  () => view.value === "scheduling" && route.query.tab === "traces"
+);
 const title = computed(() =>
-  section.value
-    ? executionSections[section.value]
-    : view.value === "providers"
-      ? resourceTabs[activeTab.value]
-      : page.value.title
+  tracing.value
+    ? "调用追踪"
+    : section.value
+      ? executionSections[section.value]
+      : view.value === "providers"
+        ? resourceTabs[activeTab.value]
+        : page.value.title
 );
 const drawer = ref(false);
 const data = computed(() => inspection.value?.state.value);
@@ -287,6 +294,9 @@ function changeModel(model: string) {
   if (!catalog.value?.playgroundModels.includes(model)) return;
   play({ model });
 }
+const browsingDefinitions = computed(
+  () => view.value === "providers" && isDefinitionTab(tab.value)
+);
 function observe() {
   const id = view.value;
   if (
@@ -295,17 +305,21 @@ function observe() {
     id === "keys" ||
     (id === "providers" && channelPolicy.value) ||
     id === "usage" ||
+    tracing.value ||
     id === "members" ||
     id === "guide"
   )
     inspection.value?.clear();
   else if (inspection.value)
-    void inspection.value.refresh(id, canConfigure && id === "providers");
+    void inspection.value.refresh(
+      browsingDefinitions.value ? "definitions" : id,
+      !browsingDefinitions.value && canConfigure && id === "providers"
+    );
 }
 watch(
   () => [view.value, data.value?.config, demo?.data.value] as const,
   ([page, config]) => {
-    if (!canConfigure || page !== "providers") return;
+    if (!canConfigure || page !== "providers" || browsingDefinitions.value) return;
     const local =
       demo?.supplies() ?? (config?.builtInSupply ? [config.builtInSupply] : []);
     const conflict = declarations.value.find(
@@ -370,7 +384,9 @@ watch(inspection, (_, previous) => {
   if (view.value === "providers") observe();
   void session.load(true, view.value === "providers");
 });
-watch([view, availability, channelPolicy], observe, { immediate: true });
+watch([view, availability, channelPolicy, browsingDefinitions, tracing], observe, {
+  immediate: true
+});
 onBeforeUnmount(() => inspection.value?.clear());
 void session.load();
 </script>
@@ -416,6 +432,14 @@ void session.load();
       <nav aria-label="XA LLM 导航">
         <template v-for="item in visible" :key="item.id">
           <span v-if="'group' in item">{{ item.group }}</span>
+          <router-link
+            v-if="item.id === 'scheduling'"
+            :to="{ path: pagePaths.scheduling, query: { tab: 'traces' } }"
+            :class="{ selected: tracing }"
+            :aria-current="tracing ? 'page' : 'false'"
+            @click="drawer = false"
+            ><Share />调用追踪</router-link
+          >
           <template v-if="item.id === 'providers'">
             <template v-if="canConfigure">
               <button
@@ -459,8 +483,8 @@ void session.load();
           <router-link
             v-else
             :to="pagePaths[item.id]"
-            :aria-current="view === item.id ? 'page' : undefined"
-            :class="{ selected: view === item.id }"
+            :aria-current="!tracing && view === item.id ? 'page' : 'false'"
+            :class="{ selected: !tracing && view === item.id }"
             @click="drawer = false"
           >
             <component :is="item.icon" />{{ item.title }}
@@ -598,7 +622,9 @@ void session.load();
         <Members v-else-if="view === 'members'" :base="base" :catalog="catalog" />
         <ChatPage v-else-if="view === 'chat'" :base="base" :mock="demo?.controls" />
         <UsageView
-          v-else-if="view === 'usage'"
+          v-else-if="view === 'usage' || tracing"
+          :key="tracing ? 'traces' : 'usage'"
+          :tracing="tracing"
           :admin="identity.role === 'admin'"
           :preview="preview"
           :consumption="catalog.consumptionEnabled"

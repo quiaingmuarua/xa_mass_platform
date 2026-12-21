@@ -60,6 +60,13 @@ const live = computed(() =>
     ? local.value.providers[p.value.id]
     : undefined
 );
+const activeRoute = computed(
+  () => live.value && local.value?.apiProviders[live.value.apiProvider]
+);
+const activeDefinition = computed(() => {
+  const id = activeRoute.value?.definitionId;
+  return id ? props.directory?.apiProviders[id] : undefined;
+});
 const instance = computed(() =>
   p.value ? props.inventory.declarations.get(p.value.key) : undefined
 );
@@ -179,6 +186,27 @@ const supported = computed(() => p.value?.models ?? group.value?.models);
       <section v-if="local && live && p" class="management">
         <h3>在线管理 · {{ states[live.state] }}</h3>
         <dl class="detail-facts">
+          <dt>生效渠道</dt>
+          <dd>
+            <router-link :to="resourceLink('channels', p.host, live.apiProvider)">{{
+              activeDefinition?.displayName || live.apiProvider
+            }}</router-link>
+            <template v-if="activeRoute?.definitionId">
+              · 已采用 v{{ activeRoute.definitionRevision }}
+              <span
+                v-if="
+                  activeDefinition &&
+                  activeDefinition.definitionRevision !== activeRoute.definitionRevision
+                "
+                class="llm-warning"
+              >
+                · 当前全局 v{{
+                  activeDefinition.definitionRevision
+                }}，查看渠道差异</span
+              >
+            </template>
+            <template v-else> · 仅本机</template>
+          </dd>
           <dt>上游地址</dt>
           <dd>
             <code>{{ local.apiProviders[live.apiProvider].endpoint }}</code>
@@ -254,7 +282,7 @@ const supported = computed(() => p.value?.models ?? group.value?.models);
           class="llm-button"
           @click="$emit('manage', { action: 'create' })"
         >
-          接入 Provider
+          添加账号
         </button>
         <template v-if="tab === 'channels' && group.declaration"
           ><code>{{ local.apiProviders[group.id].endpoint }}</code

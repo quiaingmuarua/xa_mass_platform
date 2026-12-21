@@ -207,6 +207,46 @@ export function definitionWriter(base: string, signal: AbortSignal, demo: Demo |
   };
 }
 
+// Check the Host response before a subsequent account write may carry a secret.
+export async function prepareAccountChannel(
+  base: string,
+  signal: AbortSignal,
+  demo: Demo | null,
+  host: Management,
+  local: string,
+  definition: string,
+  def: Definition,
+  previous?: Management["apiProviders"][string]
+) {
+  if (def.addressMode !== "fixed" || !def.endpoint)
+    throw new SupplyFailure("revision_conflict");
+  const result = await applyReference(
+    base,
+    signal,
+    demo,
+    host.hostKey,
+    host.revision,
+    local,
+    definition,
+    def,
+    def.endpoint,
+    previous
+  );
+  if (signal.aborted) throw new SupplyFailure("expired");
+  const actual = result.apiProviders[local];
+  if (
+    !result.available ||
+    result.hostKey !== host.hostKey ||
+    actual?.definitionId !== definition ||
+    actual.definitionRevision !== def.definitionRevision ||
+    actual.endpoint !== def.endpoint ||
+    actual.authentication !== def.authentication ||
+    !sameMapping(actual.modelMapping, def.modelMapping)
+  )
+    throw new SupplyFailure("revision_conflict");
+  return result;
+}
+
 export async function applyReference(
   base: string,
   signal: AbortSignal,

@@ -8,7 +8,6 @@ const props = defineProps<{
   directory: Directory;
   inventory: Inventory;
   byMaker: Map<string, string[]>;
-  byModel: Map<string, string[]>;
   search: string;
   filter: string;
   status: string;
@@ -38,7 +37,6 @@ const groups = computed(() => {
       if (!groupMatch && !matches(key, props.directory.actualModels[key].displayName))
         return false;
       const info = props.inventory.models.get(key);
-      if (props.status === "empty") return !info?.declared.size;
       return !props.status || !!info?.catalog === (props.status === "yes");
     });
     if (!models.length && (all.length || !groupMatch || props.status)) return [];
@@ -84,7 +82,7 @@ const groups = computed(() => {
             :aria-label="'为 ' + group.title + ' 新增模型'"
             @click="$emit('add', group.id)"
           >
-            <Plus />新增模型
+            <Plus />添加模型
           </button>
         </template>
       </header>
@@ -109,10 +107,13 @@ const groups = computed(() => {
           <span :class="{ listed: inventory.models.get(key)?.catalog }">{{
             inventory.models.get(key)?.catalog ? "已上架" : "未上架"
           }}</span>
-          <span
-            >{{ byModel.get(key)?.length ?? 0 }} 个渠道 ·
-            {{ inventory.models.get(key)?.declared.size ?? 0 }} 份声明</span
-          >
+          <span>{{
+            inventory.models.get(key)?.catalog
+              ? inventory.models.get(key)?.catalog?.codingOnly
+                ? "仅编码"
+                : "通用 Messages"
+              : "—"
+          }}</span>
           <ArrowRight />
         </router-link>
       </template>
@@ -174,7 +175,7 @@ svg {
 }
 .model {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 90px minmax(150px, 24%) 16px;
+  grid-template-columns: minmax(0, 1fr) 76px minmax(120px, 18%) 16px;
   gap: 12px;
   align-items: center;
   min-height: 48px;

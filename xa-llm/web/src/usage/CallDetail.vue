@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { supplyKey, origin } from "../supply/summary";
+import { cacheInput, outputSpeed, speedLabel } from "./metrics";
 import { computed, inject } from "vue";
 import { resourceLink } from "../pages";
 import { ElDrawer } from "element-plus";
@@ -14,22 +15,26 @@ const names = {
 import {
   type Call,
   choices,
+  providerIdentity,
+  entryNames,
   results,
   stamp,
   number,
   duration,
+  percent,
   tokenNames
 } from "./usage";
 const props = defineProps<{
   call: Call;
   global: boolean;
-  observe: boolean;
+  trace: boolean;
   preview: boolean;
 }>();
-const identity = computed(() => {
-  const pair = props.call.provider?.split("/");
-  return props.observe && pair?.length === 2 ? pair : undefined;
-});
+const cache = computed(() => cacheInput(props.call));
+const speed = computed(() => outputSpeed(props.call));
+const identity = computed(() =>
+  props.trace ? providerIdentity(props.call.provider) : undefined
+);
 const sources = inject(supplyKey, null);
 const current = computed(() => {
   const pair = identity.value;
@@ -65,187 +70,271 @@ const reasons: Record<string, string> = {
 </script>
 <template>
   <ElDrawer
-    title="调用详情"
+    :title="trace ? '调用追踪' : '调用详情'"
     :model-value="true"
     size="min(560px,100%)"
     @close="$emit('close')"
   >
-    <div class="usage-detail">
+    <div class="usage-detail" :class="{ trace }">
       <header>
         <strong>{{ preview ? "模拟 · " : "" }}{{ results[call.outcome] }}</strong
         ><span v-if="call.reason">{{ reasons[call.reason] ?? call.reason }}</span
         ><span>HTTP {{ call.gatewayStatus }}</span>
       </header>
-      <dl v-if="call.entrypoint">
-        <dt>接入入口</dt>
-        <dd>
-          {{
-            { native: "Native", desktop: "Desktop 兼容", playground: "Playground" }[
-              call.entrypoint
-            ]
-          }}
-        </dd>
-        <template v-if="call.desktopModelProvider"
-          ><dt>入口模型厂商</dt>
-          <dd>{{ call.desktopModelProvider }}</dd></template
-        >
-      </dl>
-      <template v-if="call.consumptionKeyId">
-        <h3>消费路由</h3>
-        <dl>
-          <dt>个人 Key</dt>
-          <dd>
-            {{ call.consumptionKeyName }} · {{ call.consumptionKeyId }}
-            <CopyValue label="Key ID" :value="call.consumptionKeyId" />
-          </dd>
-          <dt>模型厂商</dt>
-          <dd>{{ call.modelProvider ?? "—" }}</dd>
-          <dt>指定全局渠道</dt>
-          <dd>{{ call.requestedApiProvider ?? "—" }}</dd>
-          <dt>实际交付渠道</dt>
-          <dd>
-            {{ call.actualApiProvider ?? "未确认" }}
-            <small v-if="call.appliedDefinitionRevision"
-              >版本 {{ call.appliedDefinitionRevision }}</small
-            >
-          </dd>
-        </dl></template
-      >
-      <h3>模型解析</h3>
-      <dl>
-        <template v-for="(title, key) in names" :key="key">
-          <dt>{{ title }}</dt>
-          <dd>
-            <router-link
-              v-if="key === 'model' && call.model"
-              :to="
-                observe
-                  ? resourceLink('models', undefined, call.model)
-                  : { path: '/llm/', query: { model: call.model } }
-              "
-              >{{ call.model }}</router-link
-            ><template v-else>{{ call[key] ?? "—" }}</template>
-            <CopyValue v-if="call[key]" :label="title" :value="call[key]!" />
-          </dd>
-        </template>
-        <dt>输入大小</dt>
-        <dd>{{ call.inputBytes == null ? "—" : number(call.inputBytes) + " B" }}</dd>
-        <dt>响应方式</dt>
-        <dd>
-          {{ call.streaming == null ? "—" : call.streaming ? "Streaming" : "JSON" }}
-        </dd>
-      </dl>
-      <h3>资源选择</h3>
-      <dl>
-        <dt>选择结果</dt>
-        <dd>{{ call.selection ? choices[call.selection] : "—" }}</dd>
-        <template
-          v-if="observe && (call.apiProvider || call.usageType || call.provider)"
-        >
-          <dt>API 渠道</dt>
-          <dd>
-            <router-link
-              v-if="identity && call.apiProvider"
-              :to="resourceLink('channels', identity[0], call.apiProvider)"
-              >{{ call.apiProvider }}</router-link
-            ><template v-else>{{ call.apiProvider ?? "—" }}</template>
-          </dd>
-          <dt>使用类型</dt>
-          <dd>{{ usageTypeLabel(call.usageType) }}</dd>
-        </template>
-        <template v-if="current"
-          ><dt>{{ current.source }}</dt>
-          <dd>
-            {{ current.name }}
-            <p
-              v-if="
-                call.upstreamRequestModel && call.upstreamRequestModel !== current.name
-              "
-            >
-              当前声明与历史执行不同
-            </p>
-          </dd></template
-        >
-        <template v-if="observe && call.provider"
-          ><dt>实际 Provider</dt>
-          <dd>
-            <router-link
-              v-if="identity"
-              :to="resourceLink('instances', identity[0], identity[1])"
-              >{{ call.provider }}</router-link
-            ><template v-else>{{ call.provider }}</template>
-          </dd>
-          <template v-if="identity"
-            ><dt>Host</dt>
-            <dd>
-              <router-link :to="resourceLink('hosts', identity[0])">{{
-                identity[0]
-              }}</router-link>
-            </dd></template
-          >
-          <dt>首选 Provider</dt>
-          <dd>{{ call.preferredProvider ?? "—" }}</dd></template
-        >
-      </dl>
-      <h3>执行与交付</h3>
-      <dl>
-        <dt>提交确认</dt>
-        <dd>{{ call.submitted ? "已确认" : "—" }}</dd>
-        <dt>Worker 绑定</dt>
-        <dd>{{ call.workerId ? "已绑定" : "—" }}</dd>
-        <dt>上游响应</dt>
-        <dd>{{ call.upstreamStatus ? "HTTP " + call.upstreamStatus : "—" }}</dd>
-        <dt>Runtime 回执</dt>
-        <dd>{{ call.receiptVerified ? "已核验" : "—" }}</dd>
-        <dt>服务端终态</dt>
-        <dd>
-          {{ call.writeFailed ? "写出失败" : call.terminalWritten ? "已写出" : "—" }}
-        </dd>
-        <dt>停止原因</dt>
-        <dd>{{ call.stopReason ?? "—" }}</dd>
-      </dl>
-      <h3>
-        耗时与用量
-        <small v-if="call.outcome !== 'completed'">仅计已观察到的部分用量</small>
-      </h3>
-      <dl>
-        <dt>首段正文</dt>
-        <dd>{{ duration(call.firstTextMs) }}</dd>
-        <dt>完整耗时</dt>
-        <dd>{{ duration(call.durationMs) }}</dd>
-        <template v-for="(label, key) in tokenNames" :key="key"
-          ><dt>{{ label }}</dt>
-          <dd>{{ number(call.tokens[key]) }}</dd></template
-        >
-      </dl>
-      <h3>技术信息</h3>
-      <dl>
-        <template v-if="global"
-          ><dt>用户</dt>
-          <dd>{{ call.userId }}</dd></template
-        >
+      <dl class="identifier">
         <dt>Message ID</dt>
         <dd>
           {{ call.messageId ?? "—" }}
           <CopyValue v-if="call.messageId" label="Message ID" :value="call.messageId" />
         </dd>
-        <dt>开始时间</dt>
-        <dd>{{ stamp(call.startedAt, true) }}</dd>
+        <template v-if="global"
+          ><dt>用户</dt>
+          <dd>{{ call.userId }}</dd></template
+        >
         <dt>结束时间</dt>
         <dd>{{ stamp(call.finishedAt, true) }}</dd>
-        <template v-if="call.taskId">
-          <dt>推理 Task</dt>
-          <dd>
-            {{ call.taskId }} <CopyValue label="Task ID" :value="call.taskId" />
-            <small>调用时的任务，当前可能已回收。</small>
-          </dd>
-        </template>
-        <dt>Worker ID</dt>
-        <dd>
-          {{ call.workerId ?? "—" }}
-          <CopyValue v-if="call.workerId" label="Worker ID" :value="call.workerId" />
-        </dd>
       </dl>
+      <section>
+        <h3>{{ trace ? "请求与模型解析" : "本次使用" }}</h3>
+        <dl>
+          <dt>实际模型</dt>
+          <dd>
+            <router-link
+              v-if="trace && call.model"
+              :to="resourceLink('models', undefined, call.model)"
+              >{{ call.model }}</router-link
+            ><template v-else>{{ call.model ?? "—" }}</template
+            ><CopyValue v-if="call.model" label="实际模型" :value="call.model" />
+          </dd>
+          <template v-if="trace || call.requestedModel !== call.model">
+            <dt>请求模型</dt>
+            <dd>
+              {{ call.requestedModel ?? "—" }}
+              <CopyValue
+                v-if="call.requestedModel"
+                label="请求模型"
+                :value="call.requestedModel"
+              />
+            </dd>
+          </template>
+          <dt>接入入口</dt>
+          <dd>
+            {{ call.entrypoint ? entryNames[call.entrypoint] : "—"
+            }}{{ call.streaming == null ? "" : call.streaming ? " · 流式" : " · JSON" }}
+          </dd>
+          <template v-if="call.desktopModelProvider"
+            ><dt>入口模型厂商</dt>
+            <dd>{{ call.desktopModelProvider }}</dd></template
+          >
+          <template v-if="call.modelProvider"
+            ><dt>模型厂商</dt>
+            <dd>{{ call.modelProvider }}</dd></template
+          >
+          <template v-if="call.consumptionKeyId"
+            ><dt>个人 Key</dt>
+            <dd>
+              {{ call.consumptionKeyName || call.consumptionKeyId }}
+              <CopyValue label="Key ID" :value="call.consumptionKeyId" /><small
+                v-if="call.consumptionKeyName"
+                class="key-id"
+                >{{ call.consumptionKeyId }}</small
+              >
+            </dd></template
+          >
+          <template
+            v-if="
+              call.consumptionKeyId ||
+              call.requestedApiProvider ||
+              call.actualApiProvider
+            "
+          >
+            <dt>指定全局渠道</dt>
+            <dd>{{ call.requestedApiProvider ?? "—" }}</dd>
+            <dt>实际交付渠道</dt>
+            <dd>
+              {{ call.actualApiProvider ?? "未确认" }}
+              <small v-if="trace && call.appliedDefinitionRevision"
+                >版本 {{ call.appliedDefinitionRevision }}</small
+              >
+            </dd>
+          </template>
+          <dt>开始时间</dt>
+          <dd>{{ stamp(call.startedAt, true) }}</dd>
+          <dt>输入大小</dt>
+          <dd>{{ call.inputBytes == null ? "—" : number(call.inputBytes) + " B" }}</dd>
+        </dl>
+      </section>
+      <template v-if="trace">
+        <section>
+          <h3>任务提交与资源选择</h3>
+          <dl>
+            <dt>提交确认</dt>
+            <dd>{{ call.submitted ? "已确认" : "未确认" }}</dd>
+            <template v-if="call.taskId">
+              <dt>推理 Task</dt>
+              <dd>
+                {{ call.taskId }} <CopyValue label="Task ID" :value="call.taskId" />
+                <small>调用时的任务，当前可能已回收。</small>
+              </dd>
+            </template>
+            <dt>资源选择</dt>
+            <dd>{{ call.selection ? choices[call.selection] : "—" }}</dd>
+            <dt>首选 Provider</dt>
+            <dd>{{ call.preferredProvider ?? "—" }}</dd>
+            <template v-if="call.provider"
+              ><dt>实际 Provider</dt>
+              <dd>
+                <router-link
+                  v-if="identity"
+                  :to="resourceLink('instances', identity[0], identity[1])"
+                  >{{ call.provider }}</router-link
+                ><template v-else>{{ call.provider }}</template>
+              </dd>
+              <template v-if="identity"
+                ><dt>Host</dt>
+                <dd>
+                  <router-link :to="resourceLink('hosts', identity[0])">{{
+                    identity[0]
+                  }}</router-link>
+                </dd></template
+              >
+            </template>
+            <template v-else
+              ><dt>实际 Provider</dt>
+              <dd>未归属实例</dd></template
+            >
+            <dt>Host 本地渠道</dt>
+            <dd>
+              <router-link
+                v-if="identity && call.apiProvider"
+                :to="resourceLink('channels', identity[0], call.apiProvider)"
+                >{{ call.apiProvider }}</router-link
+              ><template v-else>{{ call.apiProvider ?? "—" }}</template>
+            </dd>
+            <dt>使用类型</dt>
+            <dd>{{ usageTypeLabel(call.usageType) }}</dd>
+            <dt>Worker ID</dt>
+            <dd>
+              {{ call.workerId ?? "—" }}
+              <CopyValue
+                v-if="call.workerId"
+                label="Worker ID"
+                :value="call.workerId"
+              />
+            </dd>
+          </dl>
+        </section>
+        <section>
+          <h3>上游请求与响应</h3>
+          <dl>
+            <dt>上游请求模型</dt>
+            <dd>
+              {{ call.upstreamRequestModel ?? "—" }}
+              <CopyValue
+                v-if="call.upstreamRequestModel"
+                label="上游请求模型"
+                :value="call.upstreamRequestModel"
+              />
+            </dd>
+            <dt>上游响应</dt>
+            <dd>{{ call.upstreamStatus ? "HTTP " + call.upstreamStatus : "—" }}</dd>
+            <dt>上游返回模型</dt>
+            <dd>
+              {{ call.upstreamModel ?? "—" }}
+              <CopyValue
+                v-if="call.upstreamModel"
+                label="上游返回模型"
+                :value="call.upstreamModel"
+              />
+            </dd>
+            <template v-if="current"
+              ><dt>{{ current.source }}</dt>
+              <dd>
+                {{ current.name }}
+                <p
+                  v-if="
+                    call.upstreamRequestModel &&
+                    call.upstreamRequestModel !== current.name
+                  "
+                >
+                  当前声明与历史执行不同
+                </p>
+              </dd></template
+            >
+          </dl>
+        </section>
+        <section>
+          <h3>回执与响应交付</h3>
+          <dl>
+            <dt>Runtime 回执</dt>
+            <dd>{{ call.receiptVerified ? "已核验" : "—" }}</dd>
+            <dt>服务端终态</dt>
+            <dd>
+              {{
+                call.writeFailed ? "写出失败" : call.terminalWritten ? "已写出" : "—"
+              }}
+            </dd>
+            <dt>停止原因</dt>
+            <dd>{{ call.stopReason ?? "—" }}</dd>
+            <dt>首字延迟</dt>
+            <dd>{{ duration(call.firstTextMs) }}</dd>
+            <dt>完整耗时</dt>
+            <dd>{{ duration(call.durationMs) }}</dd>
+          </dl>
+        </section>
+        <p class="note">
+          仅展示本次记录到的证据。—
+          表示未记录或不适用。没有候选淘汰原因或各阶段独立耗时。资源链接展示当前状态。
+        </p>
+      </template>
+      <template v-else>
+        <h3>
+          耗时与用量
+          <small v-if="call.outcome !== 'completed'">仅计已观察到的部分用量</small>
+        </h3>
+        <dl>
+          <dt>首字延迟</dt>
+          <dd>{{ duration(call.firstTextMs) }}</dd>
+          <dt>完整耗时</dt>
+          <dd>{{ duration(call.durationMs) }}</dd>
+          <dt>输出速度</dt>
+          <dd>
+            {{ speed == null ? "—" : speedLabel(speed) + " tok/s" }}
+            <small v-if="speed != null">含首字等待和交付</small>
+          </dd>
+          <dt>总输入 Token</dt>
+          <dd>{{ number(cache?.total) }}</dd>
+          <dt>缓存读取率</dt>
+          <dd>
+            {{ call.outcome === "completed" ? percent(cache?.ratio) : "—" }}
+            <small v-if="call.outcome === 'completed' && !cache"
+              >缺少完整输入或缓存数据</small
+            >
+          </dd>
+          <template v-for="(label, key) in tokenNames" :key="key"
+            ><dt>{{ label }}</dt>
+            <dd>{{ number(call.tokens[key]) }}</dd></template
+          >
+        </dl>
+        <p class="note">
+          总输入 = 普通输入 + 缓存读取 + 缓存写入。缓存读取率按读取 Token
+          占总输入的比例计算。— 表示未报告或不适用。
+        </p>
+        <details>
+          <summary>模型名称对照与停止原因</summary>
+          <dl>
+            <template v-for="(title, key) in names" :key="key">
+              <dt>{{ title }}</dt>
+              <dd>
+                {{ call[key] ?? "—" }}
+                <CopyValue v-if="call[key]" :label="title" :value="call[key]!" />
+              </dd>
+            </template>
+            <dt>停止原因</dt>
+            <dd>{{ call.stopReason ?? "—" }}</dd>
+          </dl>
+        </details>
+      </template>
     </div>
   </ElDrawer>
 </template>
@@ -257,6 +346,7 @@ const reasons: Record<string, string> = {
 }
 header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 14px;
   color: var(--rv-text-secondary);
@@ -274,9 +364,66 @@ h3 {
 dl {
   margin: 0;
   display: grid;
-  grid-template-columns: 112px 1fr;
+  grid-template-columns: 112px minmax(0, 1fr);
+  align-items: baseline;
   gap: 11px;
 }
+.identifier,
+details dl {
+  margin-top: 14px;
+}
+.key-id {
+  display: block;
+  margin-top: 4px;
+}
+summary {
+  cursor: pointer;
+  color: var(--rv-primary);
+}
+.trace {
+  counter-reset: step;
+}
+.trace section {
+  border-left: 1px solid var(--rv-border);
+  padding: 0 0 18px 21px;
+  margin-left: 12px;
+}
+.trace section:first-of-type {
+  margin-top: 24px;
+}
+.trace section:last-of-type {
+  border: 0;
+}
+.trace h3 {
+  border: 0;
+  padding: 0;
+  margin: 0 0 16px;
+  line-height: 24px;
+  position: relative;
+}
+.trace h3::before {
+  counter-increment: step;
+  content: counter(step);
+  position: absolute;
+  left: -34px;
+  top: 0;
+  width: 24px;
+  border-radius: 50%;
+  color: var(--rv-primary);
+  background: var(--rv-primary-soft);
+  text-align: center;
+}
+@media (max-width: 540px) {
+  .usage-detail dl {
+    grid-template-columns: 90px minmax(0, 1fr);
+    gap: 10px;
+  }
+}
+.note {
+  line-height: 1.6;
+  font-size: 13px;
+}
+.note,
 dt,
 small {
   font-weight: 400;

@@ -420,15 +420,15 @@ late preparation/call responses stay attached to their original operation.
 the existing runtime observation grant. It shows the maintenance snapshot
 and local users of each physical Task. It cannot switch or delete Tasks.
 The development preview offers synthetic states for the same view.
-Authorized Usage details can include the original Task ID after cleanup.
+Authorized call traces can include the original Task ID after cleanup.
 See [inference rotation](../xa-llm/deployment/README.md#inference-task-rotation).
 
 The brand switcher and **Scenarios → XA LLM** navigate to `/llm/`.
 One Vite build emits `index.html` and `llm/index.html`. The [site](../xa-llm/README.md#console-workspace)
 owns login, routing and Playground lifetime. The catalog shows declared model
 makers. Provider management groups built-in accounts by service and remote
-instances by Host. Usage shows each model spelling. Channel and usage
-type follow the Server's resource observation permissions. The site shares the current tab key
+instances by Host. Usage shows each model spelling, response time and token
+consumption. The site shares the current tab key
 and theme. A site page change preserves drafts and streams. Switching apps
 leaves the document and discards the conversation after confirmation.
 
@@ -451,8 +451,17 @@ frontend build, source revision and data source. XA LLM also reports the
 consumption mode from the current catalog.
 
 Open `/llm/providers?tab=api-providers&preview=admin` for [global definitions](../xa-llm/deployment/README.md#global-definitions).
-Administrators use **厂商与模型** (`tab=actual-models`) to browse and create
+Administrators use **模型库** (`tab=actual-models`) to browse and create
 models grouped by maker, including empty makers and unassigned models.
+Choose **添加模型** to use a suggestion or register a custom model and its
+maker together. **添加账号** opens the complete form. Its selector lists
+only saved fixed API channels. Capacity can be set before choosing a channel.
+The destination and eligible models update in place. Changing channels clears
+the temporary credential and destination confirmation. To use a new
+service, choose **添加 API 渠道** from the account form or the API channel list.
+Templates and custom configuration belong to this separate step. It does
+not require or store an upstream credential.
+Neither definition list needs a Worker sample or managed Host read.
 Existing `tab=model-providers` links open the same list with maker details
 when requested. Both this list and **API 渠道** (`tab=api-providers`)
 work independently of managed Host availability. Compare
@@ -488,10 +497,12 @@ the instance or channel link to inspect details, then return to the same list.
 Per-Worker connection and scheduling observations belong to **调度观测**.
 
 For a first-run walkthrough open `/llm/providers?tab=instances&preview=empty`
-or choose **空受管 Host** at login. In **接入 Provider** select DeepSeek
-Official, check Flash and Pro and review both mappings. The first account
-inherits the selection. Choose a simulated credential and budget, save and
-enable separately. Try **继续添加账号** for a second Flash-only account or
+or choose **空受管 Host** at login. Choose **添加账号 → 添加 API 渠道** and
+select the DeepSeek Official template. Keep both mappings and click
+**保存渠道**. The new channel is selected when you return to the account
+form. Check only Flash, choose a simulated credential and set a budget of 4. **保存账号** applies
+the listed changes and creates a disabled account. Enable separately.
+Try **继续添加账号** for a second Pro-only account with a budget of 2 or
 OpenCode Go for coding-only models from multiple makers. A new channel
 requires a separate personal grant. The administrator reset restores the
 mixed Host fixture.
@@ -531,6 +542,15 @@ Open `/llm/usage?preview=admin` for synthetic personal and global usage.
 Use `preview=consumer` for personal access. Append `&usage=off`, `empty`,
 `partial` or `error` to exercise the corresponding view. The [usage
 contract](../xa-llm/README.md#usage) defines coverage, retention and access.
+
+**使用情况** calculates quality metrics across the filtered recent records.
+Paging within that result keeps the same sample. Expand a call to copy its
+Message ID or compare model names. **运行观测 → 调用追踪** is an independent
+view at `/llm/scheduling?tab=traces` for readers with `runtime.view`.
+It starts with personal calls. Only platform administrators can select
+global calls. Search by exact Message ID or filter by Host and instance.
+Expand **按 Provider 对比** to compare instances within the current sample.
+Tracing reads the Usage endpoint without polling scheduling or Worker APIs.
 
 ## Chat conversations
 

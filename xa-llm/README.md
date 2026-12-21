@@ -89,7 +89,7 @@ establish a trusted channel restriction.
 
 Use one stable ID for the catalog entry, Worker capability, model grant,
 session preference and Usage grouping. Register the maker explicitly. In
-**厂商与模型**, keep a namespace such as `organization/model` when it identifies
+**模型库**, keep a namespace such as `organization/model` when it identifies
 the model itself. In **API 渠道**, filter registered models by maker and check
 the purpose next to each mapping. For example, Anthropic's
 `claude-haiku-4.5` might use `copilot/claude-haiku-4.5` on one channel and
@@ -407,10 +407,11 @@ starts empty unless the user asks to copy the unsent draft. Sending is explicit.
 | [Usage](#usage) | `/llm/usage` | Personal by default, global and user summaries for platform administrators |
 | [Member creation](#member-access) | `/llm/members` | Only when the caller's catalog includes `canCreateMembers: true` |
 | Providers | `/llm/providers` | Host declarations, accounts and observed model supply |
+| Call tracing | `/llm/scheduling?tab=traces` | Retained call evidence and comparisons by Host and Provider instance |
 | Scheduling | `/llm/scheduling` | Provider observations and candidate stock |
 | Configuration | `/llm/configuration` | Configuration and platform bindings |
 
-The last three destinations require `runtime.view`. Restricted links return
+The last four destinations require `runtime.view`. Restricted links return
 consumers to Models without management reads. Providers associates each
 `(hostKey, providerId)` with its optional `llm.apiProvider` and `llm.usageType`.
 The resource views join accessible declarations and one bounded observation of
@@ -502,18 +503,22 @@ for the individual bodies. A conflict requires a fresh read and confirmation.
 
 ### Managed instance operations
 
-Use **Provider 管理 → 内置供给 → 接入 Provider** even on an empty managed Host.
-The workspace lists installed services, reusable global definitions,
-three [setup presets](deployment/README.md#provider-setup-presets) and a
-custom Messages option. Confirm actual model IDs, their makers and upstream
-names. Review the proposed registrations before creating the global channel
-and referencing it on this Host. Each confirmed save is independent.
-After a partial save, refresh and resume from the existing objects.
+Use **Provider 管理 → 内置供给 → 添加账号** on a managed Host with global
+definitions. Select an existing fixed API channel. If it is missing,
+choose **添加 API 渠道** and use a [setup preset](deployment/README.md#provider-setup-presets)
+or a custom Messages endpoint. Confirm actual models, their makers and
+upstream names. **保存渠道** registers the channel independently and selects
+it in the account form. Cancelling the account leaves that channel available.
+**保存账号** applies any required Host association and checks the returned
+target before submitting the secret. After a partial save, refresh and
+resume from the existing objects.
 
 For a second subscription, choose **添加账号** on the same Host and service.
 Check the complete HTTPS destination, enter the upstream secret, select
-the model subset and set a shared budget. Expand **高级设置** to edit the
-suggested instance ID or usage type. The instance starts disabled. An optional
+the model subset and set a shared budget. The workspace generates separate
+UUIDs for new managed Host channels and accounts. **高级设置** shows these
+read-only IDs and the optional usage type. Existing identities stay unchanged.
+The instance starts disabled. An optional
 check can incur a charge. Enable separately and inspect the installed routes.
 Use **筛选** to find disabled accounts and open an account to inspect or edit it.
 
@@ -617,6 +622,24 @@ that produced one. Each native Token field keeps its last valid cumulative
 value, sum and sample count. Partial calls have separate totals. Missing
 values stay unknown. Counters skip unsafe additions and report lost coverage.
 Neither cache savings nor billing can be derived from these fields alone.
+
+The workspace keeps Runtime counters separate from recent measurements.
+For a recent query it follows the bounded cursors and pages the result locally.
+Success rate counts completed calls over all matching retained calls. Three
+measurements use completed calls with the corresponding evidence.
+
+- First-text P90 uses the nearest rank on streaming calls with a text sample.
+- Output speed P50 is the median of output tokens divided by positive
+  end-to-end seconds per call, including waiting and delivery.
+- Cache read share divides summed cache reads by summed ordinary input plus
+  cache reads and writes. Each included call must report all three fields
+  and have positive total input. A reported zero is a sample.
+
+Call tracing uses the same records with independent filters. It groups by
+the recorded Host and Provider pair, keeping calls without an instance
+separate. A preferred instance, current declaration or Worker sample cannot
+establish where a past input went. The observations do not measure individual
+stage timings or explain candidate elimination.
 
 The instance keeps at most 4,096 users, 1,024 global models and 16,384
 user/model combinations. Coverage flags distinguish missing dimensions
