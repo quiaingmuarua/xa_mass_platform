@@ -4,6 +4,7 @@ import com.xa.mass.server.api.ApiTags;
 import com.xa.mass.server.api.TaskCallerHttpConfiguration.Capability;
 import com.xa.mass.server.task.access.TaskCaller;
 import com.xa.mass.worker.javase.Consumption;
+import com.xa.mass.worker.javase.ModelGroups;
 import com.xa.mass.worker.javase.Consumption.*;
 import com.xa.mass.server.api.AccessKeyFilter;
 import com.xa.mass.worker.javase.ManagedBuiltInChatHost.Failure;
@@ -61,18 +62,22 @@ public final class ConsumptionController {
     @ExceptionHandler({IllegalArgumentException.class, IOException.class})
     ResponseEntity<SupplyController.SupplyError> invalid() { return failure(new Failure(400, "invalid_request")); }
 
-    public record KeyForm(String name, Map<String, String> assignments) {}
-    public record KeyChange(long revision, String name, Map<String, String> assignments) {}
+    public record KeyForm(String name) {}
+    public record KeyChange(long revision, String name) {}
+    public record GroupDraft(String id, String name, String description, long revision, boolean enabled,
+                             boolean recommended, Map<String, ModelGroups.Route> routes) {}
+    public record PolicyChange(long revision, long definitionRevision, GroupDraft group,
+                               String userId, String groupId, String confirmation) {}
     public record ApprovalChange(long revision, String providerUserId, String hostKey, String apiProvider, String definitionId) {}
 
     @Capability("chat.use")
     @GetMapping("/consumption")
-    @Operation(summary = "List granted global channels and eligible model to maker mappings", description = "chat.use and chat Project over HTTPS.")
+    @Operation(summary = "Read own model group and eligible models by channel", description = "chat.use and chat Project over HTTPS.")
     @ApiResponse(responseCode = "200", description = "Success")
-    public Map<String, Channel> channels(@Parameter(hidden = true) TaskCaller caller,
+    public Access channels(@Parameter(hidden = true) TaskCaller caller,
             HttpServletRequest request, HttpServletResponse response) {
         SupplyController.consumer(caller, request, response);
-        return enabled().channels(caller.userId());
+        return enabled().access(caller.userId());
     }
 
     @Capability("chat.use")
@@ -99,7 +104,7 @@ public final class ConsumptionController {
 
     @Capability("chat.use")
     @PostMapping(value = "/keys/{keyId}/configure", consumes = "application/json")
-    @Operation(summary = "Change name and assignments without rotating the token", description = "chat.use and chat Project over HTTPS.",
+    @Operation(summary = "Rename a personal key without rotating the token", description = "chat.use and chat Project over HTTPS.",
             requestBody = @RequestBody(required = true, content = @Content(mediaType = "application/json",
                     schema = @Schema(implementation = KeyChange.class))))
     @ApiResponse(responseCode = "200", description = "Success")
@@ -126,27 +131,42 @@ public final class ConsumptionController {
     }
 
     @Capability("runtime.view")
-    @GetMapping("/consumption/grants/{userId}")
-    @Operation(summary = "Read channel grants", description = "Platform admin with runtime.view, chat.use and chat Project over HTTPS.")
-    @ApiResponse(responseCode = "200", description = "Success")
-    public GrantList grants(@Parameter(hidden = true) TaskCaller caller,
-            @PathVariable String userId,
+    @GetMapping("/consumption/groups")
+    @Operation(summary = "Read model groups and membership", description = "Platform admin with chat access, runtime.view and users.manage over HTTPS.")
+    @ApiResponse(responseCode = "200", description = "Current policy and directory revisions")
+    public Policy groups(@Parameter(hidden = true) TaskCaller caller,
             HttpServletRequest request, HttpServletResponse response) {
         SupplyController.authorize(caller, request, response);
-        return enabled().grants(userId);
+        caller.requirePermission("users.manage");
+        return enabled().policy();
     }
 
     @Capability("runtime.view")
-    @PostMapping(value = "/consumption/grants/{userId}", consumes = "application/json")
-    @Operation(summary = "Replace channel grants", description = "Platform admin with runtime.view, chat.use and chat Project over HTTPS.",
+    @PostMapping(value = "/consumption/groups/review", consumes = "application/json")
+    @Operation(summary = "Preview a group edit or membership replacement",
+            description = "Submit a group draft or userId and groupId. Empty groupId unassigns. Requires platform administration.",
             requestBody = @RequestBody(required = true, content = @Content(mediaType = "application/json",
-                    schema = @Schema(implementation = GrantList.class))))
-    @ApiResponse(responseCode = "200", description = "Success")
-    public GrantList grant(@Parameter(hidden = true) TaskCaller caller,
-            @PathVariable String userId,
+                    schema = @Schema(implementation = PolicyChange.class))))
+    @ApiResponse(responseCode = "200", description = "Changed destinations, affected members and confirmation")
+    public Review review(@Parameter(hidden = true) TaskCaller caller,
             HttpServletRequest request, HttpServletResponse response) throws IOException {
         SupplyController.authorize(caller, request, response);
-        return enabled().grant(userId, SupplyController.input(request));
+        caller.requirePermission("users.manage");
+        return enabled().change(SupplyController.input(request), false);
+    }
+
+    @Capability("runtime.view")
+    @PostMapping(value = "/consumption/groups", consumes = "application/json")
+    @Operation(summary = "Apply the reviewed model group or member change",
+            description = "Repeat the reviewed payload with confirmation. Changes affect subsequent calls of existing keys.",
+            requestBody = @RequestBody(required = true, content = @Content(mediaType = "application/json",
+                    schema = @Schema(implementation = PolicyChange.class))))
+    @ApiResponse(responseCode = "200", description = "Applied change")
+    public Review apply(@Parameter(hidden = true) TaskCaller caller,
+            HttpServletRequest request, HttpServletResponse response) throws IOException {
+        SupplyController.authorize(caller, request, response);
+        caller.requirePermission("users.manage");
+        return enabled().change(SupplyController.input(request), true);
     }
 
     @Capability("runtime.view")

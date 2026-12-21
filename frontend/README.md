@@ -434,7 +434,7 @@ leaves the document and discards the conversation after confirmation.
 
 The maker view accepts namespaced IDs. Filter the channel mapping suggestions by
 maker and check the catalog purpose before reusing a model. In the preview,
-a personal key assigned to `aggregator` for Anthropic can call `claude-haiku-4.5`.
+the default group explicitly offers `claude-haiku-4.5` via `aggregator`.
 Pi uses that ID. Usage shows the outbound `copilot/claude-haiku-4.5` separately.
 Follow the [model identity rules](../xa-llm/README.md#actual-model-identity)
 when adding more supply.
@@ -488,9 +488,10 @@ work independently of managed Host availability. Compare
 local references at `tab=channels`. The editor can replace a mapping and
 the affected instance subsets together. The preview keeps simulated
 definitions in memory. Real definitions persist only after explicit save.
-In the live workspace, **API 渠道** groups channel definitions, user grants and
-remote approvals. The administrator preview puts user grants under **模型分组**.
-Only personal-key mode enables consumption grants and remote approvals.
+**API 渠道** holds channel definitions and remote approvals. **模型分组**
+holds exact model selections, one channel per maker and membership.
+Only personal mode enables groups and remote approvals. Membership administration
+requires a platform administrator with chat access, `runtime.view` and `users.manage`.
 
 Open `/llm/providers?tab=overview&preview=admin` for coverage and issues.
 **Provider 管理 → 内置供给** groups accounts by service. Only a managed
@@ -589,15 +590,17 @@ In [personal mode](../xa-llm/README.md#personal-api-keys), open **个人 API Key
 at `/llm/keys`. Only issuance displays a token. Selecting an owned ID in Playground
 uses the platform login and the private workspace Messages operation. Changing keys
 after a turn starts a new conversation. Usage shows the historical selection and
-qualified delivery. Administrators can grant channels and approve remote bindings
+qualified delivery. Administrators can assign groups and approve remote bindings
 under **全局定义**. Try `/llm/keys?preview=admin` in the local preview. Synthetic
 accounts begin with demo channels so existing unscoped simulations remain available.
 
-At `/llm/keys?preview=consumer`, choose **创建 Key**. This local scenario
+At `/llm/keys?preview=consumer`, choose **创建 Key**. In both the preview and live workspace, issuance
 requires only a name. **模型及渠道** opens with the current group's destinations,
 eligible model names and an option to show exact IDs. Each key keeps its own
 identity for Usage and revocation. All keys inherit the member's current group.
-The live workspace still uses explicit personal assignments and channel grants.
+On a channel change Playground opens a fresh conversation. It sends the expected
+destination together with the key ID so a concurrent change cannot redirect
+a draft. The destination header never grants access.
 
 Open `/llm/providers?tab=model-groups&preview=admin` for **模型分组**.
 Select individual actual models, or select the visible results for a maker.

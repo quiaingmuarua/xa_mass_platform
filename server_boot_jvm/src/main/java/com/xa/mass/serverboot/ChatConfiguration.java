@@ -33,7 +33,7 @@ public class ChatConfiguration {
                     @DefaultValue(ChatResources.DEFAULT_CHANNEL) String channelId,
                     @DefaultValue("true") boolean usageEnabled,
                     @DefaultValue("false") boolean memberCreationEnabled, String builtInHostFile, ManagedSupply managedSupply,
-                    Definitions definitions, Definitions consumption, @DefaultValue ChatResources.Rotation taskRotation) {
+                    Definitions definitions, PersonalConsumption consumption, @DefaultValue ChatResources.Rotation taskRotation) {
         Settings {
             if (consumption != null && consumption.enabled()) {
                 if (definitions == null || !definitions.enabled() || consumption.directory() == null
@@ -62,6 +62,7 @@ public class ChatConfiguration {
     }
 
     record Definitions(boolean enabled, String directory) {}
+    record PersonalConsumption(boolean enabled, String directory, boolean retireLegacyAccess) {}
 
     @Bean
     @ConditionalOnProperty(prefix = "xa.mass.scenarios.llm.definitions", name = "enabled", havingValue = "true")
@@ -73,7 +74,8 @@ public class ChatConfiguration {
     @ConditionalOnProperty(prefix = "xa.mass.scenarios.llm.consumption", name = "enabled", havingValue = "true")
     Consumption consumption(Settings settings, SupplyDefinitions definitions, ChatResources resources,
                             ObjectProvider<UserDirectory> users) {
-        return new Consumption(Path.of(settings.consumption().directory()), definitions, resources, users::getObject);
+        return new Consumption(Path.of(settings.consumption().directory()), definitions, resources, users::getObject,
+                settings.consumption().retireLegacyAccess());
     }
 
     record ManagedSupply(boolean enabled, String hostKey, String directory) {}

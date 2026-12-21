@@ -35,7 +35,7 @@ contracts and architecture guards.
 | [Local streaming RPC](../../server_jvm/README.md#local-streaming-rpc) | Server exercises single-reader callbacks without Servlet, bounded reservations, verified route and private receipt admission. Runtime Boundary exercises a standalone raw caller. Chat Provider checks private delivery, native responses and consumer outcomes. |
 | [XA LLM resource admission](../../xa-llm/deployment/README.md#resource-admission) | CodingSessionTest checks model and affinity dimensions. ChatTurnContractTest verifies one binding lookup, actual model queries and shared refill without Task preparation. ScenarioArchitectureTest protects the application boundary. |
 | [Desktop client and keys](../../xa-llm/acceptance/README.md#desktop-gateway) | DesktopTest checks eligibility before pagination and submission. ConsumptionTest protects ordered migration, target confirmation, withdrawal and restart. The workspace checks client, actual and outbound names in one form, explicit maker registration, recovery after partial saves, preservation of unrelated aliases, shared entry confirmation, legacy links, key selection and revocation. Verify real Desktop separately from SDK and proxy tests. |
-| [Personal consumption](../../xa-llm/acceptance/README.md#personal-consumption) | ConsumptionTest checks the maker lock, exact intersection, secret lifetime and withdrawn approvals. AccessKeyFilterTest and PrivateStreamTest fence operation and route scope. Workspace tests check selection, projection and reset. Run the controlled two-channel check for physical delivery claims. |
+| [Personal consumption](../../xa-llm/acceptance/README.md#personal-consumption) | ConsumptionTest checks exact model subsets, a shared route per maker, single membership, reviewed updates, stale private delivery, legacy cutover, secret lifetime and withdrawn approvals. AccessKeyFilterTest and PrivateStreamTest fence operation and route scope. Workspace tests check selection, projection and reset. Run the controlled two-channel check for physical delivery claims. |
 | [XA LLM supply configuration](../../xa-llm/acceptance/README.md#built-in-supply) | ProviderChannelTest checks file parsers and disclosure. ManagedSupplyTest and SupplyControllerTest cover storage, destination policy, permissions and one-shot verification. Boot checks OpenAPI. Workspace tests cover access, exports, fragments, import, management and sample differences. BuiltInWorkerDeliveryAdapterTest and StreamSessionsTest exercise withdrawal, late binding and terminal sends. The local Runtime Boundary checks 200 identities and manual pause. Chat Provider checks file-based supply. Separate browser checks cover real downloads and managed HTTPS execution. The [definition checks](../../xa-llm/acceptance/README.md#global-definitions) cover independent storage, per-instance authentication, disjoint mapping adoption and mixed Host versions. |
 | Staging Canary configuration and verdicts | The Distribution Canary suite reads the deployed configuration template and uses controlled replies to check restricted routing, executor identity, result correlation, CSV contents and the original debit. The hourly run supplies the live fleet and ledger evidence. |
 | Matching admission and correlation | Complete Catalog admission precedes resource access; immutable queries are normalized once and correlated in input order. Unsupported inputs fail, IDs remain call-local, and address/exclusion filtering does not trigger replacement takes. |
@@ -360,15 +360,15 @@ physical effects. State and permission edge cases remain Android Host tests.
   selection, removal and restoration of edited outbound names, independent
   account subsets and checking the adopted target before credential submission.
   The suite also checks name-only issuance in the group preview, exact model
-  coverage, manual channel choices in the direct-grant flow,
+  coverage, inherited routes for client setup,
   local filtering, read-only observer details,
   alias search and copy, eligible integration examples, model selection during streaming,
   bounded samples, binding comparisons, missing and stale observations, usage scope, paging and cancellation of stale reads.
-  [Preview group grants](../../xa-llm/web/tests/group-grants.test.ts) cover
+  [Group membership](../../xa-llm/web/tests/group-grants.test.ts) cover
   single-group replacement, a shared channel per maker, explicit model subsets,
   recommendation without authorization, stale edits, suspension, restoration,
   unchanged destinations for dispatched calls and new routing on the same key.
-  These are document-local checks. Live grants still use the channel contract.
+  Use the controlled Host proof for real delivery.
   The trace checks separate consumer details from observed routing, scope Host-local
   instances and keep unassigned calls visible. [Recent usage measurements](../../xa-llm/web/tests/usage-metrics.test.ts)
   check cursor continuity, sample boundaries, first-text P90, median end-to-end
@@ -434,7 +434,7 @@ physical effects. State and permission edge cases remain Android Host tests.
 
 **PR outcome.** Run one [consumer repair](../../xa-llm/acceptance/README.md#consumer-repair)
 on a candidate Runtime with two independently registered Java Hosts.
-An ordinary member obtains two channel-scoped keys. The official Java
+An ordinary member obtains two keys and changes groups X → Y → X. The official Java
 client must finish a real read, edit and test cycle while the preferred Host
 is occupied. Verify tool history at the borrowing origin, a denied cross-channel
 fallback, upstream cancellation and return to the preferred Provider.

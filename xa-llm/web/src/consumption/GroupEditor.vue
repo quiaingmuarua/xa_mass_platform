@@ -2,6 +2,7 @@
 import { computed, inject, ref, shallowRef } from "vue";
 import { ElDialog } from "element-plus";
 import { onBeforeRouteUpdate, onBeforeRouteLeave } from "vue-router";
+import { policyError, type LivePolicy } from "./policy";
 import { demoKey } from "../preview/key";
 import {
   groupProblem,
@@ -13,6 +14,8 @@ import {
 
 const props = defineProps<{
   initial: GroupDraft;
+  live?: LivePolicy;
+  catalog: { id: string; listed: boolean; coding: boolean }[];
   routes: MakerRoutes;
   confirmOnly: boolean;
 }>();
@@ -27,12 +30,18 @@ const draft = ref({
     ])
   )
 });
-const prior = demo.keyGroups.find((g) => g.id === draft.value.id);
-const directory = demo.data.value.directory;
-const version = demo.groups.version;
-const defaultGroup = demo.keyGroups.find((g) => g.id === demo.groups.recommended.value);
+const groups = props.live?.groups ?? demo.keyGroups;
+const recommended = props.live?.recommended ?? demo.groups.recommended.value;
+const prior = groups.find((g) => g.id === draft.value.id);
+const directory = props.live?.directory ?? demo.data.value.directory;
+const version = demo?.groups.version;
+const defaultGroup = groups.find((g) => g.id === recommended);
 const error = ref("");
-const review = shallowRef<ReturnType<typeof demo.groups.reviewGroup>>();
+const busy = ref(false);
+type GroupReview = Omit<ReturnType<typeof demo.groups.reviewGroup>, "commit"> & {
+  commit: () => ModelGroup | Promise<ModelGroup>;
+};
+const review = shallowRef<GroupReview>();
 const makerTitle = (maker: string) =>
   directory.modelProviders[maker]?.displayName || maker;
 const channelTitle = (id?: string) =>
@@ -41,7 +50,7 @@ const query = ref("");
 const selectedCount = computed(() =>
   Object.values(draft.value.routes).reduce((n, r) => n + r.models.length, 0)
 );
-const catalog = new Map(demo.data.value.models.map((m) => [m.id, m]));
+const catalog = new Map(props.catalog.map((m) => [m.id, m]));
 const titleOf = (id: string) => directory.actualModels[id]?.displayName || id;
 const candidates = new Map<string, string[]>();
 for (const [id, m] of Object.entries(directory.actualModels)) {
@@ -83,7 +92,7 @@ const sections = computed(() => {
     ];
   });
 });
-const problem = computed(() => groupProblem(draft.value, demo.keyGroups, props.routes));
+const problem = computed(() => groupProblem(draft.value, groups, props.routes));
 const title = computed(() =>
   props.confirmOnly
     ? draft.value.enabled
@@ -112,10 +121,32 @@ function toggle(maker: string, ids: string[], add: boolean) {
   draft.value.routes = { ...draft.value.routes, [maker]: { channel, models } };
   error.value = "";
 }
-function check() {
+async function check() {
+  if (busy.value) return;
   error.value = "";
   if (problem.value) {
     error.value = problem.value;
+    return;
+  }
+  if (props.live) {
+    busy.value = true;
+    try {
+      const group = JSON.parse(JSON.stringify(draft.value)) as GroupDraft;
+      const details = await props.live.inspect({ group });
+      review.value = {
+        changes: details.changes,
+        defaultId: details.recommended,
+        impact: details,
+        async commit() {
+          await details.commit();
+          return { ...group, revision: group.revision + 1 };
+        }
+      };
+    } catch (e) {
+      error.value = policyError(e);
+    } finally {
+      busy.value = false;
+    }
     return;
   }
   if (version !== demo.groups.version || directory !== demo.data.value.directory) {
@@ -131,17 +162,20 @@ function check() {
     error.value = e instanceof Error ? e.message : "请核对后重试。";
   }
 }
-function commit() {
-  if (!review.value) return;
+async function commit() {
+  if (!review.value || busy.value) return;
+  busy.value = true;
   try {
-    emit("saved", review.value.commit());
-  } catch {
+    emit("saved", await review.value.commit());
+  } catch (e) {
     review.value = undefined;
-    error.value = "配置或授权已变化，请关闭并重新核对。";
+    error.value = policyError(e);
+  } finally {
+    busy.value = false;
   }
 }
 function leave() {
-  return !dirty.value || window.confirm("放弃尚未保存的分组修改？");
+  return !busy.value && (!dirty.value || window.confirm("放弃尚未保存的分组修改？"));
 }
 function close() {
   if (leave()) emit("close");
@@ -163,7 +197,7 @@ if (props.confirmOnly) check();
     <div class="editor-body">
       <template v-if="review">
         <h3>{{ draft.name }}</h3>
-        <p v-if="review.defaultId !== demo.groups.recommended.value">
+        <p v-if="review.defaultId !== recommended">
           默认推荐 · {{ defaultGroup?.name || "未设置" }} →
           {{ review.defaultId ? draft.name : "未设置" }}
         </p>
@@ -190,7 +224,7 @@ if (props.confirmOnly) check();
         </div>
         <p v-else>本次操作不改变当前成员的使用范围。</p>
       </template>
-      <template v-else-if="!confirmOnly">
+      <template v-else-if="!confirmOnly && !busy">
         <label
           >分组名称<input
             v-model="draft.name"
@@ -327,7 +361,8 @@ if (props.confirmOnly) check();
       >
         {{ error || problem }}
       </p>
-      <div class="editor-actions">
+      <p v-if="busy" role="status">处理中…</p>
+      <div v-else class="editor-actions">
         <button
           v-if="review && !confirmOnly"
           type="button"
@@ -347,7 +382,11 @@ if (props.confirmOnly) check();
           :disabled="!!problem || unchanged"
           @click="check"
         >
-          {{ prior || (draft.recommended && defaultGroup) ? "核对变更" : "创建分组" }}
+          {{
+            live || prior || (draft.recommended && defaultGroup)
+              ? "核对变更"
+              : "创建分组"
+          }}
         </button>
       </div>
     </template>

@@ -1,6 +1,23 @@
 {
   "components" : {
     "schemas" : {
+      "Access" : {
+        "properties" : {
+          "channels" : {
+            "additionalProperties" : {
+              "$ref" : "#/components/schemas/Channel"
+            },
+            "type" : "object"
+          },
+          "enabled" : {
+            "type" : "boolean"
+          },
+          "groupName" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
       "ActionOutcome" : {
         "properties" : {
           "code" : {
@@ -288,6 +305,20 @@
               "type" : "string"
             },
             "type" : "object"
+          }
+        },
+        "type" : "object"
+      },
+      "Change" : {
+        "properties" : {
+          "from" : {
+            "type" : "string"
+          },
+          "model" : {
+            "type" : "string"
+          },
+          "to" : {
+            "type" : "string"
           }
         },
         "type" : "object"
@@ -1080,18 +1111,59 @@
         },
         "type" : "object"
       },
-      "GrantList" : {
+      "Group" : {
         "properties" : {
-          "channels" : {
-            "items" : {
-              "type" : "string"
-            },
-            "type" : "array",
-            "uniqueItems" : true
+          "description" : {
+            "type" : "string"
+          },
+          "enabled" : {
+            "type" : "boolean"
+          },
+          "id" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
           },
           "revision" : {
             "format" : "int64",
             "type" : "integer"
+          },
+          "routes" : {
+            "additionalProperties" : {
+              "$ref" : "#/components/schemas/Route"
+            },
+            "type" : "object"
+          }
+        },
+        "type" : "object"
+      },
+      "GroupDraft" : {
+        "properties" : {
+          "description" : {
+            "type" : "string"
+          },
+          "enabled" : {
+            "type" : "boolean"
+          },
+          "id" : {
+            "type" : "string"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "recommended" : {
+            "type" : "boolean"
+          },
+          "revision" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "routes" : {
+            "additionalProperties" : {
+              "$ref" : "#/components/schemas/Route"
+            },
+            "type" : "object"
           }
         },
         "type" : "object"
@@ -1202,12 +1274,6 @@
       },
       "KeyChange" : {
         "properties" : {
-          "assignments" : {
-            "additionalProperties" : {
-              "type" : "string"
-            },
-            "type" : "object"
-          },
           "name" : {
             "type" : "string"
           },
@@ -1220,12 +1286,6 @@
       },
       "KeyForm" : {
         "properties" : {
-          "assignments" : {
-            "additionalProperties" : {
-              "type" : "string"
-            },
-            "type" : "object"
-          },
           "name" : {
             "type" : "string"
           }
@@ -1323,6 +1383,24 @@
               "type" : "string"
             },
             "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
+      "Member" : {
+        "properties" : {
+          "groupId" : {
+            "type" : "string"
+          },
+          "id" : {
+            "type" : "string"
+          },
+          "keys" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "name" : {
+            "type" : "string"
           }
         },
         "type" : "object"
@@ -1481,12 +1559,6 @@
       },
       "PersonalKey" : {
         "properties" : {
-          "assignments" : {
-            "additionalProperties" : {
-              "type" : "string"
-            },
-            "type" : "object"
-          },
           "createdAt" : {
             "type" : "string"
           },
@@ -1499,6 +1571,59 @@
           "revision" : {
             "format" : "int64",
             "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "Policy" : {
+        "properties" : {
+          "definitionRevision" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "groups" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Group"
+            },
+            "type" : "array"
+          },
+          "members" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Member"
+            },
+            "type" : "array"
+          },
+          "recommended" : {
+            "type" : "string"
+          },
+          "revision" : {
+            "format" : "int64",
+            "type" : "integer"
+          }
+        },
+        "type" : "object"
+      },
+      "PolicyChange" : {
+        "properties" : {
+          "confirmation" : {
+            "type" : "string"
+          },
+          "definitionRevision" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "group" : {
+            "$ref" : "#/components/schemas/GroupDraft"
+          },
+          "groupId" : {
+            "type" : "string"
+          },
+          "revision" : {
+            "format" : "int64",
+            "type" : "integer"
+          },
+          "userId" : {
+            "type" : "string"
           }
         },
         "type" : "object"
@@ -1979,6 +2104,41 @@
         },
         "type" : "object"
       },
+      "Review" : {
+        "properties" : {
+          "available" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "bound" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "changes" : {
+            "items" : {
+              "$ref" : "#/components/schemas/Change"
+            },
+            "type" : "array"
+          },
+          "confirmation" : {
+            "type" : "string"
+          },
+          "keys" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "recommended" : {
+            "type" : "string"
+          },
+          "users" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
       "Role" : {
         "properties" : {
           "home" : {
@@ -2001,6 +2161,21 @@
           },
           "taskScope" : {
             "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "Route" : {
+        "properties" : {
+          "channel" : {
+            "type" : "string"
+          },
+          "models" : {
+            "items" : {
+              "type" : "string"
+            },
+            "type" : "array",
+            "uniqueItems" : true
           }
         },
         "type" : "object"
@@ -4020,10 +4195,7 @@
             "content" : {
               "*/*" : {
                 "schema" : {
-                  "additionalProperties" : {
-                    "$ref" : "#/components/schemas/Channel"
-                  },
-                  "type" : "object"
+                  "$ref" : "#/components/schemas/Access"
                 }
               }
             },
@@ -4093,32 +4265,24 @@
         "security" : [ {
           "accessKey" : [ ]
         } ],
-        "summary" : "List granted global channels and eligible model to maker mappings",
+        "summary" : "Read own model group and eligible models by channel",
         "tags" : [ "Tasks" ]
       }
     },
-    "/api/v1/llm/consumption/grants/{userId}" : {
+    "/api/v1/llm/consumption/groups" : {
       "get" : {
-        "description" : "Platform admin with runtime.view, chat.use and chat Project over HTTPS.",
-        "operationId" : "grants",
-        "parameters" : [ {
-          "in" : "path",
-          "name" : "userId",
-          "required" : true,
-          "schema" : {
-            "type" : "string"
-          }
-        } ],
+        "description" : "Platform admin with chat access, runtime.view and users.manage over HTTPS.",
+        "operationId" : "groups",
         "responses" : {
           "200" : {
             "content" : {
               "*/*" : {
                 "schema" : {
-                  "$ref" : "#/components/schemas/GrantList"
+                  "$ref" : "#/components/schemas/Policy"
                 }
               }
             },
-            "description" : "Success"
+            "description" : "Current policy and directory revisions"
           },
           "400" : {
             "content" : {
@@ -4184,25 +4348,17 @@
         "security" : [ {
           "accessKey" : [ ]
         } ],
-        "summary" : "Read channel grants",
+        "summary" : "Read model groups and membership",
         "tags" : [ "Tasks" ]
       },
       "post" : {
-        "description" : "Platform admin with runtime.view, chat.use and chat Project over HTTPS.",
-        "operationId" : "grant",
-        "parameters" : [ {
-          "in" : "path",
-          "name" : "userId",
-          "required" : true,
-          "schema" : {
-            "type" : "string"
-          }
-        } ],
+        "description" : "Repeat the reviewed payload with confirmation. Changes affect subsequent calls of existing keys.",
+        "operationId" : "apply",
         "requestBody" : {
           "content" : {
             "application/json" : {
               "schema" : {
-                "$ref" : "#/components/schemas/GrantList"
+                "$ref" : "#/components/schemas/PolicyChange"
               }
             }
           },
@@ -4213,11 +4369,11 @@
             "content" : {
               "*/*" : {
                 "schema" : {
-                  "$ref" : "#/components/schemas/GrantList"
+                  "$ref" : "#/components/schemas/Review"
                 }
               }
             },
-            "description" : "Success"
+            "description" : "Applied change"
           },
           "400" : {
             "content" : {
@@ -4283,7 +4439,100 @@
         "security" : [ {
           "accessKey" : [ ]
         } ],
-        "summary" : "Replace channel grants",
+        "summary" : "Apply the reviewed model group or member change",
+        "tags" : [ "Tasks" ]
+      }
+    },
+    "/api/v1/llm/consumption/groups/review" : {
+      "post" : {
+        "description" : "Submit a group draft or userId and groupId. Empty groupId unassigns. Requires platform administration.",
+        "operationId" : "review",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/PolicyChange"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/Review"
+                }
+              }
+            },
+            "description" : "Changed destinations, affected members and confirmation"
+          },
+          "400" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SupplyError"
+                }
+              }
+            },
+            "description" : "Invalid request"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          },
+          "404" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SupplyError"
+                }
+              }
+            },
+            "description" : "Feature disabled or unknown resource"
+          },
+          "409" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SupplyError"
+                }
+              }
+            },
+            "description" : "Revision or identity conflict"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SupplyError"
+                }
+              }
+            },
+            "description" : "Protected storage unavailable"
+          }
+        },
+        "security" : [ {
+          "accessKey" : [ ]
+        } ],
+        "summary" : "Preview a group edit or membership replacement",
         "tags" : [ "Tasks" ]
       }
     },
@@ -4782,7 +5031,7 @@
         "security" : [ {
           "accessKey" : [ ]
         } ],
-        "summary" : "Change name and assignments without rotating the token",
+        "summary" : "Rename a personal key without rotating the token",
         "tags" : [ "Tasks" ]
       }
     },
@@ -4979,6 +5228,10 @@
         "parameters" : [ {
           "in" : "header",
           "name" : "X-XA-Consumption-Key-Id",
+          "required" : true
+        }, {
+          "in" : "header",
+          "name" : "X-XA-Expected-Channel",
           "required" : true
         } ],
         "requestBody" : {
@@ -7961,7 +8214,7 @@
     },
     "/api/v1/projects/{projectId}/worker-groups" : {
       "get" : {
-        "operationId" : "groups",
+        "operationId" : "groups_1",
         "parameters" : [ {
           "in" : "path",
           "name" : "projectId",

@@ -10,11 +10,27 @@ import {
   type GroupStart,
   type ModelGroup
 } from "./groups";
+import type { LivePolicy } from "./policy";
+import type { ChatCatalog } from "../chat/source";
 import GroupEditor from "./GroupEditor.vue";
 
 const demo = inject(demoKey)!;
 const journey = useJourney();
-const props = defineProps<{ start?: GroupStart }>();
+const props = defineProps<{
+  start?: GroupStart;
+  live?: LivePolicy;
+  catalog: ChatCatalog;
+}>();
+const groups = computed(() => props.live?.groups ?? demo.keyGroups);
+const catalog = computed(() =>
+  props.live
+    ? props.catalog.models.map((id) => ({
+        id,
+        listed: true,
+        coding: !props.catalog.playgroundModels.includes(id)
+      }))
+    : demo.data.value.models
+);
 const emit = defineEmits<{ consumed: []; saved: [] }>();
 const start = props.start;
 const query = ref("");
@@ -23,15 +39,17 @@ const expanded = ref("");
 const saved = ref("");
 const draft = shallowRef<GroupDraft>();
 const confirmOnly = ref(false);
-const directory = computed(() => demo.data.value.directory);
+const directory = computed(() => props.live?.directory ?? demo.data.value.directory);
 const routes = computed(() => makerRoutes(directory.value));
 const listed = computed(
-  () => new Set(demo.data.value.models.filter((m) => m.listed).map((m) => m.id))
+  () => new Set(catalog.value.filter((m) => m.listed).map((m) => m.id))
 );
-const recommended = computed(() => demo.groups.recommended.value);
+const recommended = computed(
+  () => props.live?.recommended ?? demo.groups.recommended.value
+);
 const cards = computed(() => {
   const term = query.value.trim().toLowerCase();
-  return demo.keyGroups
+  return groups.value
     .flatMap((g) => {
       if (status.value && (status.value === "enabled") !== g.enabled) return [];
       const pairs = Object.entries(g.routes).map(
@@ -136,7 +154,7 @@ onMounted(() => {
       <button
         type="button"
         class="solid-action"
-        :disabled="demo.keyGroups.length >= 128"
+        :disabled="groups.length >= 128"
         @click="open()"
       >
         <Plus />创建分组
@@ -157,8 +175,8 @@ onMounted(() => {
       </select>
     </div>
     <p v-if="saved" role="status" class="result">
-      {{ demo.keyGroups.find((g) => g.id === saved)?.name }} 已保存。{{
-        demo.keyGroups.find((g) => g.id === saved)?.revision === 1
+      {{ groups.find((g) => g.id === saved)?.name }} 已保存。{{
+        groups.find((g) => g.id === saved)?.revision === 1
           ? "新分组暂未授权给任何用户。"
           : "已有 Key 的新请求按当前分组生效。"
       }}
@@ -221,6 +239,8 @@ onMounted(() => {
     <GroupEditor
       v-if="draft"
       :initial="draft"
+      :catalog="catalog"
+      :live="live"
       :confirm-only="confirmOnly"
       :routes="routes"
       @close="draft = undefined"

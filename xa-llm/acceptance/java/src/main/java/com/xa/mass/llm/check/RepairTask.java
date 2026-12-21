@@ -17,7 +17,7 @@ import java.util.function.Consumer;
 import static com.xa.mass.llm.check.Main.require;
 import static java.util.concurrent.TimeUnit.SECONDS;
 
-/** A single user, two independently authorized keys, and a real edit between three Messages calls. */
+/** A single user, two keys following the user's current model group, and a real edit between three Messages calls. */
 final class RepairTask {
     interface Pool { JsonObject read() throws Exception; }
 
@@ -109,7 +109,7 @@ final class RepairTask {
     }
 
     private Messages client(String phase) {
-        var key = phase.equals("truncate") || phase.equals("json") ? "alternate" : "consumer";
+        var key = phase.equals("truncate") ? "alternate" : "consumer";
         return new Messages(input.get("url").getAsString() + "/api/v1/llm", input.get(key).getAsString(), model,
                 h -> headers(phase, h));
     }
@@ -278,7 +278,9 @@ final class RepairTask {
         }
     }
 
-    void exercise(Pool pool) throws Exception {
+    interface Membership { void change(String group) throws Exception; }
+
+    void exercise(Pool pool, Membership membership) throws Exception {
         stage.accept("reproduce");
         var before = judge(false);
         stage.accept("read");
@@ -294,7 +296,9 @@ final class RepairTask {
         peer = home.equals("a1") ? "b1" : "a1";
         evidence.addProperty("home", provider(home));
         stage.accept("alternate");
+        membership.change("y");
         alternate(source);
+        membership.change("x");
         require(source.equals(Files.readString(file)), "truncated_write");
         // The other X seat is needed at borrowing, after the parallel branch has occupied H.
         ready(pool, home);
@@ -338,7 +342,7 @@ final class RepairTask {
             var seat = origin.received.get(phase);
             String channel = seat.equals("b2") ? "y" : "x";
             boolean ok = !phase.equals("hold") && !phase.equals("truncate");
-            require(row.get("consumptionKeyName").getAsString().equals(channel)
+            require(row.get("consumptionKeyName").getAsString().equals(phase.equals("truncate") ? "y" : "x")
                     && row.get("workerId").getAsString().equals(workers.get(seat))
                     && row.get("provider").getAsString().equals(provider(seat))
                     && row.get("selection").getAsString().equals(choice(phase))

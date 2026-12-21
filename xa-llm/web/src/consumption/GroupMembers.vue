@@ -3,36 +3,60 @@ import { computed, inject, onMounted, ref, shallowRef } from "vue";
 import { ElDialog } from "element-plus";
 import { coversService, type GroupStart } from "../consumption/groups";
 import type { KeySeed } from "../consumption/keys";
-import { demoKey } from "./key";
+import { demoKey } from "../preview/key";
 import { routeChanges } from "./groups";
+import { policyError, type LivePolicy } from "./policy";
 import { llmIdentity } from "../identity";
 
 const demo = inject(demoKey)!;
-const props = defineProps<{ start?: GroupStart }>();
-const emit = defineEmits<{ saved: []; consumed: []; issue: [seed: KeySeed] }>();
+const props = defineProps<{ start?: GroupStart; live?: LivePolicy }>();
+const groupUsers = props.live?.members ?? demo.groupUsers;
+const byUser = new Map(props.live?.members.map((member) => [member.id, member]));
+const keyGroups = computed(() => props.live?.groups ?? demo.keyGroups);
+const recommended = computed(
+  () => props.live?.recommended ?? demo.groups.recommended.value
+);
+const directory = computed(() => props.live?.directory ?? demo.data.value.directory);
+function groupFor(id: string) {
+  if (!props.live) return demo.groups.groupFor(id);
+  const assigned = byUser.get(id)?.groupId;
+  return keyGroups.value.find((g) => g.id === assigned);
+}
+function keyCount(id: string) {
+  return byUser.get(id)?.keys ?? demo?.groups.keyCount(id) ?? 0;
+}
+const busy = ref(false);
+const reviewed = shallowRef<Awaited<ReturnType<LivePolicy["inspect"]>>>();
+
+const emit = defineEmits<{
+  saved: [id: string];
+  consumed: [];
+  issue: [seed: KeySeed];
+}>();
 const start = props.start,
   service = start?.service;
 const user = ref(
-  demo.groupUsers.find((u) => u.id === start?.user) ?? demo.groupUsers[0]
+  groupUsers.find((u) => u.id === start?.user) ??
+    groupUsers.find((u) => u.id === llmIdentity.current.value?.userId) ??
+    groupUsers[0]
 );
-const original = shallowRef(demo.groups.groupFor(user.value.id));
+const original = shallowRef(groupFor(user.value.id));
 const draft = ref("");
-const selected = computed(() => demo.keyGroups.find((g) => g.id === draft.value));
+const selected = computed(() => keyGroups.value.find((g) => g.id === draft.value));
 const search = ref(""),
   review = ref(false),
   message = ref("");
 const dirty = computed(() => draft.value !== (original.value?.id ?? ""));
-let version = demo.groups.version,
-  data = demo.data.value;
+let version = demo?.groups.version,
+  data = demo?.data.value;
 function restore(suggest = false) {
-  version = demo.groups.version;
-  data = demo.data.value;
-  original.value = demo.groups.groupFor(user.value.id);
-  const target =
-    start?.group ?? (!original.value ? demo.groups.recommended.value : undefined);
+  version = demo?.groups.version;
+  data = demo?.data.value;
+  original.value = groupFor(user.value.id);
+  const target = start?.group ?? (!original.value ? recommended.value : undefined);
   draft.value =
     (suggest
-      ? demo.keyGroups.find((g) => g.enabled && g.id === target)?.id
+      ? keyGroups.value.find((g) => g.enabled && g.id === target)?.id
       : undefined) ??
     original.value?.id ??
     "";
@@ -48,16 +72,15 @@ function choose(next: typeof user.value) {
   search.value = "";
 }
 const channel = (id?: string) =>
-  id ? demo.data.value.directory.apiProviders[id]?.displayName || id : "未开放";
-const title = (id: string) =>
-  demo.data.value.directory.actualModels[id]?.displayName || id;
+  id ? directory.value.apiProviders[id]?.displayName || id : "未开放";
+const title = (id: string) => directory.value.actualModels[id]?.displayName || id;
 const groups = computed(() =>
-  demo.keyGroups
+  keyGroups.value
     .map((g) => ({
       ...g,
       suggested:
         g.id === start?.group ||
-        !!(service && coversService(g, service, demo.data.value.directory)),
+        !!(service && coversService(g, service, directory.value)),
       models: Object.values(g.routes).flatMap((r) => r.models)
     }))
     .filter((g) =>
@@ -68,24 +91,61 @@ const groups = computed(() =>
     )
     .sort((a, b) => Number(b.suggested) - Number(a.suggested))
 );
-const changes = computed(() => routeChanges(original.value, selected.value));
-const active = computed(() => demo.choicesFor(user.value.id, selected.value ?? null));
+const changes = computed(
+  () => reviewed.value?.changes ?? routeChanges(original.value, selected.value)
+);
+const active = computed(() =>
+  props.live ? null : demo.choicesFor(user.value.id, selected.value ?? null)
+);
 const count = computed(() =>
-  Object.values(active.value).reduce((n, c) => n + Object.keys(c.models).length, 0)
+  active.value === null
+    ? Object.values(selected.value?.routes ?? {}).flatMap((r) => r.models).length
+    : Object.values(active.value).reduce((n, c) => n + Object.keys(c.models).length, 0)
 );
 const canIssue = computed(
   () =>
     service &&
     user.value.id === llmIdentity.current.value?.userId &&
     !dirty.value &&
-    service.models.some((m) => active.value[service.channel]?.models[m])
+    (active.value
+      ? service.models.some((m) => active.value?.[service.channel]?.models[m])
+      : selected.value && coversService(selected.value, service, directory.value))
 );
-function save() {
+async function check() {
+  if (busy.value) return;
+  busy.value = true;
+  const userId = user.value.id,
+    groupId = draft.value;
+  try {
+    reviewed.value = await props.live?.inspect({ userId, groupId });
+    if (userId === user.value.id && groupId === draft.value) review.value = true;
+  } catch (e) {
+    message.value = policyError(e);
+  } finally {
+    busy.value = false;
+  }
+}
+async function save() {
+  if (busy.value) return;
+  if (props.live) {
+    if (!reviewed.value) return;
+    busy.value = true;
+    try {
+      await reviewed.value.commit();
+      emit("saved", user.value.id);
+    } catch (e) {
+      message.value = policyError(e);
+    } finally {
+      busy.value = false;
+      review.value = false;
+    }
+    return;
+  }
   review.value = false;
   try {
-    demo.groups.assign(user.value.id, draft.value, version, data);
+    demo.groups.assign(user.value.id, draft.value, version!, data!);
     restore();
-    emit("saved");
+    emit("saved", user.value.id);
     message.value =
       user.value.name + " · " + (original.value?.name ?? "未分配") + "，已保存";
   } catch {
@@ -100,21 +160,22 @@ function save() {
       <h2>成员分组</h2>
       <p>每位成员只属于一个模型分组。所有个人 Key 共享当前分组的模型和渠道。</p>
     </header>
-    <div class="people" role="group" aria-label="选择演示用户">
+    <div class="people" role="group" aria-label="选择成员">
       <button
-        v-for="p in demo.groupUsers"
+        v-for="p in groupUsers"
         :key="p.id"
         :aria-pressed="user.id === p.id"
         @click="choose(p)"
       >
-        {{ p.name }}<small>{{ demo.groups.groupFor(p.id)?.name ?? "未分配" }}</small>
+        {{ p.name }}{{ live ? " · " + p.id : ""
+        }}<small>{{ groupFor(p.id)?.name ?? "未分配" }}</small>
       </button>
     </div>
     <p v-if="start?.group || service" class="hint">
       目标{{
         service
           ? "渠道 · " + channel(service.channel)
-          : "分组 · " + demo.keyGroups.find((g) => g.id === start?.group)?.name
+          : "分组 · " + keyGroups.find((g) => g.id === start?.group)?.name
       }}。换组将替换所选成员的整个模型范围。
     </p>
     <div class="grant-layout">
@@ -124,7 +185,7 @@ function save() {
           <small>当前 · {{ original?.name ?? "未分配" }}</small>
         </header>
         <input
-          v-if="demo.keyGroups.length > 6"
+          v-if="keyGroups.length > 6"
           v-model="search"
           type="search"
           class="search"
@@ -144,13 +205,7 @@ function save() {
           />
           <span
             ><strong>{{ g.name }}</strong>
-            {{
-              g.suggested
-                ? " · 目标分组"
-                : g.id === demo.groups.recommended.value
-                  ? " · 推荐"
-                  : ""
-            }}
+            {{ g.suggested ? " · 目标分组" : g.id === recommended ? " · 推荐" : "" }}
             <small>{{ Object.keys(g.routes).join(" · ") }}</small></span
           >
           <small>{{ g.enabled ? g.models.length + " 个模型" : "已停用" }}</small>
@@ -168,7 +223,7 @@ function save() {
       <section class="llm-panel impact">
         <header>
           <h3>{{ user.name }} · {{ selected?.name ?? "未分配" }}</h3>
-          <small>当前可用 {{ count }} 个模型</small>
+          <small>{{ live ? "已选" : "当前可用" }} {{ count }} 个模型</small>
         </header>
         <p v-if="!count" class="empty">当前没有可消费的型号。已有 Key 将保留。</p>
         <details v-for="(r, maker) in selected?.routes" :key="maker" open>
@@ -178,20 +233,25 @@ function save() {
           <div class="evidence">
             <span v-for="id in r.models" :key="id"
               >{{ title(id)
-              }}{{ active[r.channel]?.models[id] ? "" : " · 暂不可用" }}</span
+              }}{{
+                !active || active[r.channel]?.models[id] ? "" : " · 暂不可用"
+              }}</span
             >
           </div>
         </details>
         <p v-if="dirty">
-          已有 {{ demo.groups.keyCount(user.id) }} 把 Key，确认后新请求立即使用新范围。
+          已有 {{ keyCount(user.id) }} 把 Key，确认后新请求立即使用新范围。
         </p>
       </section>
     </div>
     <footer class="llm-panel">
       <span role="status">{{
-        dirty
+        message ||
+        (dirty
           ? (original?.name ?? "未分配") + " → " + (selected?.name ?? "未分配")
-          : message || "仅在当前预览中生效"
+          : live
+            ? "以目录授权及当前渠道支持为准"
+            : "仅在当前预览中生效")
       }}</span>
       <button
         v-if="canIssue && service"
@@ -201,7 +261,7 @@ function save() {
         创建个人 Key
       </button>
       <button class="llm-button" :disabled="!dirty" @click="restore()">还原</button>
-      <button class="solid-action" :disabled="!dirty" @click="review = true">
+      <button class="solid-action" :disabled="busy || !dirty" @click="check">
         核对变更
       </button>
     </footer>
@@ -218,10 +278,13 @@ function save() {
           {{ selected?.name ?? "未分配" }}</strong
         >
         <p>
-          {{ demo.groups.keyCount(user.id) }} 把个人 Key 跟随当前分组。{{
-            !count ? "保存后没有可调用的模型。" : "已经开始的请求保留原去向。"
+          {{ keyCount(user.id) }} 把个人 Key 跟随当前分组。{{
+            !(reviewed?.available ?? count)
+              ? "保存后没有可调用的模型。"
+              : "已经开始的请求保留原去向。"
           }}
         </p>
+        <p v-if="reviewed">当前有效模型 {{ reviewed.available }} 个</p>
         <div class="changes">
           <p v-for="c in changes" :key="c.model">
             {{ title(c.model) }} · {{ c.from || "未开放" }} → {{ c.to || "移除" }}
@@ -233,7 +296,9 @@ function save() {
       </div>
       <template #footer
         ><button class="llm-button" @click="review = false">取消</button
-        ><button class="solid-action" @click="save">确认保存</button></template
+        ><button class="solid-action" :disabled="busy" @click="save">
+          确认保存
+        </button></template
       >
     </ElDialog>
   </section>

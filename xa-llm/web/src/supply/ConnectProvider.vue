@@ -3,12 +3,12 @@ import { nextTick, computed, ref, shallowRef, inject, watch } from "vue";
 import { ElDrawer } from "element-plus";
 import { useRouter } from "vue-router";
 import { useJourney } from "../shared/journey";
-import { coversService } from "../consumption/groups";
+import { coversService, type ModelGroup } from "../consumption/groups";
+import { parsePolicy } from "../consumption/policy";
 import { resourceLink } from "../pages";
 import { llmIdentity } from "../identity";
 import { demoKey } from "../preview/key";
 import {
-  grants,
   useKeys,
   eligible,
   requestedAssignments,
@@ -230,12 +230,12 @@ function anotherAccount() {
   id.value = "";
   local(channel.value);
 }
-const grantPath =
-  "/consumption/grants/" + encodeURIComponent(llmIdentity.requireCurrent().userId);
+const policyGroups = shallowRef<ModelGroup[]>([]);
 const granted = ref<boolean>();
-const suitableGroups = computed(
-  () =>
-    demo?.keyGroups.filter((g) => coversService(g, seed.value, props.directory)) ?? []
+const suitableGroups = computed(() =>
+  (demo?.keyGroups ?? policyGroups.value).filter((g) =>
+    coversService(g, seed.value, props.directory)
+  )
 );
 function prepareGroup(create: boolean) {
   const group =
@@ -251,14 +251,10 @@ function prepareGroup(create: boolean) {
 function refresh() {
   granted.value = undefined;
   void run(async () => {
-    if (demo && journey.openGroups) {
-      await load();
-      granted.value = canIssue.value;
-      return;
-    }
-    const current = grants.parse(await request(grantPath));
     await load();
-    granted.value = current.channels.includes(defId.value!);
+    if (!demo && journey.openGroups)
+      policyGroups.value = parsePolicy(await request("/consumption/groups")).groups;
+    granted.value = canIssue.value;
   });
 }
 watch(
@@ -268,33 +264,6 @@ watch(
   },
   { flush: "post" }
 );
-function grant() {
-  void run(async () => {
-    const current = grants.parse(await request(grantPath));
-    const key = defId.value!;
-    if (!current.channels.includes(key)) {
-      if (
-        !confirm(
-          [
-            "为本人 " + llmIdentity.requireCurrent().userId + " 新增渠道授权？",
-            "已授权：" + (current.channels.join("、") || "无"),
-            "新增：" + label(def.value?.displayName, key),
-            "覆盖该渠道下本人获准使用的全部模型，已有 Key 的对应分配也可能重新生效。"
-          ].join("\n")
-        )
-      )
-        return;
-      grants.parse(
-        await request(grantPath, {
-          revision: current.revision,
-          channels: [...current.channels, key]
-        })
-      );
-    }
-    await load();
-    granted.value = true;
-  });
-}
 function details(tab: "instances" | "channels") {
   void router.push(
     resourceLink(tab, props.view.hostKey, tab === "channels" ? channel.value : id.value)
@@ -551,7 +520,7 @@ function details(tab: "instances" | "channels") {
             {{ error }} <button class="llm-text" @click="refresh">刷新核对</button>
           </p>
           <small v-else-if="busy || granted === undefined">正在核对授权…</small>
-          <template v-else-if="!granted && demo && journey.openGroups">
+          <template v-else-if="!granted && journey.openGroups">
             <span>本人尚未获准通过此渠道使用所选模型。</span>
             <button
               v-if="suitableGroups.length"
@@ -568,17 +537,11 @@ function details(tab: "instances" | "channels") {
             </button>
             <small>授权覆盖所选分组的完整范围，保存前可核对。</small>
           </template>
-          <template v-else-if="!granted">
-            <span>本人尚未获得 {{ defId }} 的渠道授权。</span
-            ><button class="solid-action" :disabled="busy" @click="grant">
-              为本人授权
-            </button>
-          </template>
+          <span v-else-if="!granted">请联系平台管理员核对模型分组。</span>
           <template v-else>
             <span>✓ 本人可使用此渠道 · {{ matches.length }} 把 Key 可用于所选模型</span>
             <button
               v-if="
-                demo &&
                 journey.openGroups &&
                 instance.models.some((m) => !choices[defId!]?.models[m])
               "

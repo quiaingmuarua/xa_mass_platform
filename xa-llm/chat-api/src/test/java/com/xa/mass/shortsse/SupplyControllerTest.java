@@ -106,7 +106,7 @@ class SupplyControllerTest {
         for (var limited : List.of(member, caller("llm-admin", ACCESS, CHAT),
                 caller("observer", ACCESS, CHAT), caller("admin", List.of("chat.use"), CHAT),
                 caller("admin", ACCESS, List.of()))) {
-            assertThatThrownBy(() -> control.grants(limited,"alice",request(""),response))
+            assertThatThrownBy(() -> control.groups(limited,request(""),response))
                     .isInstanceOf(ServerException.class);
             assertThatThrownBy(() -> control.approvals(limited,request(""),response))
                     .isInstanceOf(ServerException.class);
@@ -118,8 +118,11 @@ class SupplyControllerTest {
         control.keys(member,request(""),response);
         verify(access).keys("reader");
         assertThat(response.getHeader("Cache-Control")).isEqualTo("no-store");
-        control.grants(admin,"alice",request(""),response);
-        verify(access).grants("alice");
+        assertThatThrownBy(() -> control.groups(admin, request(""), response)).isInstanceOf(ServerException.class);
+        var manager = caller("admin", List.of("chat.use", "runtime.view", "users.manage"), CHAT);
+        control.groups(manager,request(""),response);
+        verify(access).policy();
+        assertThatThrownBy(() -> control.apply(member,request("{}"),response)).isInstanceOf(ServerException.class);
         var playback = request("");
         playback.addHeader(ConsumptionController.SELECTOR,"ref");
         ConsumptionController.resolve(access,member,playback,true);

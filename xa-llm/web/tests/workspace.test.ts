@@ -383,7 +383,15 @@ async function mount(
       permissions: observe
         ? observe === "restricted"
           ? ["chat.use", "runtime.view", "console.view"]
-          : ["chat.use", "runtime.view", "platform.use", "console.view"]
+          : role === "admin"
+            ? [
+                "chat.use",
+                "runtime.view",
+                "platform.use",
+                "console.view",
+                "users.manage"
+              ]
+            : ["chat.use", "runtime.view", "platform.use", "console.view"]
         : ["chat.use"]
     }
   });
@@ -1073,9 +1081,12 @@ describe("personal Key model groups in preview", () => {
 });
 
 it.each(["playground", "desktop"])(
-  "signs only for the original model and resumes %s without sending",
+  "inherits the group and resumes the original model for %s without sending",
   async (destination) => {
     const demo = createDemo();
+    vi.spyOn(llmIdentity.current, "value", "get").mockReturnValue({
+      userId: "first"
+    } as ReturnType<typeof llmIdentity.requireCurrent>);
     const stream = vi.fn();
     const catalog = await demo
       .source("first", false, false)
@@ -1103,13 +1114,11 @@ it.each(["playground", "desktop"])(
     }
     await vi.waitFor(() => expect(button("为 deepseek-pro 创建 Key")).toBeDefined());
     button("为 deepseek-pro 创建 Key")!.click();
-    const radio = (v: string) =>
-      host.querySelector<HTMLInputElement>('input[type="radio"][value="' + v + '"]');
-    await vi.waitFor(() => expect(radio("gateway")?.disabled).toBe(true));
-    expect(button("签发并显示一次")?.disabled).toBe(true);
-    radio("direct")!.checked = true;
-    radio("direct")!.dispatchEvent(new Event("change"));
-    await nextTick();
+    await vi.waitFor(() =>
+      expect(host.querySelector("#key-assignment")).not.toBeNull()
+    );
+    expect(host.querySelector('#key-assignment input[type="radio"]')).toBeNull();
+    expect(host.querySelector(".route-review")?.textContent).toContain("DeepSeek Pro");
     expect(button("签发并显示一次")?.disabled).toBe(false);
     host
       .querySelector("#key-assignment")!
@@ -1142,6 +1151,9 @@ it.each([true, false])(
   "returns from Pi issuance with the original maker scope, with no implicit model (single maker %s)",
   async (limited) => {
     const demo = createDemo();
+    vi.spyOn(llmIdentity.current, "value", "get").mockReturnValue({
+      userId: "first"
+    } as ReturnType<typeof llmIdentity.requireCurrent>);
     const initial = await demo
       .source("first", false, false)
       .catalog(new AbortController().signal);
@@ -1167,20 +1179,7 @@ it.each([true, false])(
       expect(host.querySelector("#key-assignment")).not.toBeNull()
     );
     expect(host.querySelector("#key-assignment .groups")).toBeNull();
-    if (limited) {
-      const direct = host.querySelector<HTMLInputElement>('input[value="direct"]')!;
-      direct.checked = true;
-      direct.dispatchEvent(new Event("change"));
-    } else {
-      for (const choice of host.querySelectorAll<HTMLSelectElement>(
-        ".maker-grid select"
-      )) {
-        choice.value =
-          choice.getAttribute("aria-label") === "DeepSeek 渠道" ? "direct" : "";
-        choice.dispatchEvent(new Event("change"));
-      }
-    }
-    await nextTick();
+    expect(host.querySelector("#key-assignment select")).toBeNull();
     host
       .querySelector("#key-assignment")!
       .dispatchEvent(new Event("submit", { cancelable: true }));
@@ -1196,10 +1195,11 @@ it.each([true, false])(
     );
     expect(router.currentRoute.value.query.model).toBeUndefined();
     const providers = JSON.parse(host.querySelector("pre")!.textContent!).providers;
-    expect(providers["xa-llm"].models.map((m: { id: string }) => m.id)).toEqual([
-      "deepseek-flash",
-      "deepseek-pro"
-    ]);
+    expect(providers["xa-llm"].models.map((m: { id: string }) => m.id).sort()).toEqual(
+      limited
+        ? ["deepseek-flash", "deepseek-pro"]
+        : [...initial!.playgroundModels].sort()
+    );
     expect(stream).not.toHaveBeenCalled();
     expect(api.configuration).not.toHaveBeenCalled();
     expect(host.textContent).not.toContain("xllm_");
@@ -2985,6 +2985,116 @@ describe("Claude Desktop in API channels", () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 });
+it("reviews and commits a live single membership against the same definition snapshot", async () => {
+  const demo = createDemo();
+  const directory = demo.data.value.directory;
+  const policy = {
+    definitionRevision: directory.revision,
+    revision: 6,
+    recommended: "default",
+    groups: demo.keyGroups,
+    members: [{ id: "alice", name: "Alice", groupId: "default", keys: 1 }]
+  };
+  const change = {
+    confirmation: "checked",
+    changes: [{ model: "deepseek-flash", from: "direct", to: "aggregator" }],
+    keys: 1,
+    bound: 1,
+    users: ["alice"],
+    recommended: "default",
+    available: 1
+  };
+  const writes: unknown[] = [];
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (url, options) => {
+    if (String(url).endsWith("/definitions")) return Response.json(directory);
+    if (!options?.body) return Response.json(policy);
+    writes.push(JSON.parse(String(options.body)));
+    if (String(url).endsWith("/groups")) policy.members[0].groupId = "light";
+    return Response.json(change);
+  });
+  const { host, router } = await mount(
+    "",
+    true,
+    source(),
+    vi.fn(),
+    { ...catalog, consumptionEnabled: true },
+    "admin"
+  );
+  await router.push("/llm/providers?tab=consumer-grants");
+  await vi.waitFor(() =>
+    expect(host.querySelector('input[value="light"]')).not.toBeNull()
+  );
+  const light = host.querySelector<HTMLInputElement>('input[value="light"]')!;
+  light.checked = true;
+  light.dispatchEvent(new Event("change"));
+  const press = (label: string) =>
+    [...host.querySelectorAll("button")]
+      .find((b) => b.textContent?.trim() === label)!
+      .click();
+  await nextTick();
+  press("核对变更");
+  await vi.waitFor(() => expect(host.textContent).toContain("确认保存"));
+  const expected = {
+    userId: "alice",
+    groupId: "light",
+    revision: 6,
+    definitionRevision: directory.revision
+  };
+  expect(writes).toEqual([expected]);
+  press("确认保存");
+  await vi.waitFor(() => expect(host.textContent).toContain("保存成功"));
+  expect(writes).toEqual([expected, { ...expected, confirmation: "checked" }]);
+});
+
+it("issues a name-only key and projects the current live group without a route on the wire", async () => {
+  const writes: unknown[] = [];
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (url, options) => {
+    if (String(url).endsWith("/consumption"))
+      return Response.json({
+        groupName: "Basic",
+        enabled: true,
+        channels: {
+          direct: { displayName: "Direct", models: { "deepseek-flash": "DeepSeek" } }
+        }
+      });
+    if (!options?.body) return Response.json([]);
+    writes.push(JSON.parse(String(options.body)));
+    return Response.json({
+      key: {
+        name: "Editor",
+        keyId: "00000001-0000-4000-8000-000000000000",
+        createdAt: "2026-12-21",
+        revision: 1
+      },
+      token: "xllm_" + "z".repeat(43)
+    });
+  });
+  const { host } = await mount(
+    "/keys",
+    false,
+    source(),
+    vi.fn(),
+    { ...catalog, consumptionEnabled: true },
+    "llm-member"
+  );
+  await vi.waitFor(() => expect(host.textContent).toContain("Basic"));
+  host.querySelector<HTMLButtonElement>(".consumer header .primary")!.click();
+  await vi.waitFor(() => expect(host.querySelector("#key-assignment")).not.toBeNull());
+  const input = host.querySelector<HTMLInputElement>(
+    "#key-assignment input[required]"
+  )!;
+  input.value = "Editor";
+  input.dispatchEvent(new Event("input"));
+  await nextTick();
+  host
+    .querySelector("#key-assignment")!
+    .dispatchEvent(new Event("submit", { cancelable: true }));
+  await vi.waitFor(() => expect(host.querySelector(".one-time")).not.toBeNull());
+  expect(writes).toEqual([{ name: "Editor" }]);
+  expect(host.textContent).toContain("Direct");
+  expect(host.textContent).not.toContain("z".repeat(43));
+});
+
 it("allows independent definitions without an online Host only to a platform administrator", async () => {
   const calls = vi.fn(async (raw: string) =>
     raw.endsWith("/definitions")
@@ -3013,7 +3123,8 @@ it("allows independent definitions without an online Host only to a platform adm
   await vi.waitFor(() => expect(host.textContent).toContain("添加 API 渠道"));
   expect(host.querySelectorAll(".gateway-side nav a")).toHaveLength(11);
   expect(host.querySelector('.gateway-side a[href="/llm/keys"]')).toBeNull();
-  expect(host.querySelectorAll(".channel-views a")).toHaveLength(3);
+  expect(host.querySelectorAll(".channel-views a")).toHaveLength(2);
+  expect(host.querySelector('a[href*="consumer-grants"]')).toBeNull();
   expect(
     host.querySelector('nav a[href="/llm/providers?tab=model-providers"]')
   ).toBeNull();

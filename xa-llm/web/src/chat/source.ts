@@ -249,7 +249,16 @@ export function chatApi(caller: TaskCaller, base: string): ChatSource {
           : {})
       };
     },
-    async stream(model, messages, signal, trace, text, sessionId, keyId) {
+    async stream(
+      model,
+      messages,
+      signal,
+      trace,
+      text,
+      sessionId,
+      keyId,
+      expectedChannel
+    ) {
       const response = await fetch(
         root + (keyId ? "/playground/messages" : "/v1/messages"),
         {
@@ -257,6 +266,9 @@ export function chatApi(caller: TaskCaller, base: string): ChatSource {
           headers: {
             ...headers,
             ...(keyId ? { "X-XA-Consumption-Key-Id": keyId } : {}),
+            ...(keyId && expectedChannel
+              ? { "X-XA-Expected-Channel": expectedChannel }
+              : {}),
             "Content-Type": "application/json",
             Accept: "text/event-stream",
             ...(sessionId ? { "X-XA-Session-Id": sessionId } : {}),

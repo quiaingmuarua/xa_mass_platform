@@ -46,8 +46,11 @@ the matching Host JAR and controlled Messages origins. Enable the
 Keep actual model A on both channels, B on the first and C on the second.
 Use different origin keys and spellings with identical Host-local channel
 and instance IDs across a managed built-in Host and a Provider-authenticated
-remote Host. Assign A/B's maker to the first definition and C's to the second.
-Issue another key assigning the first maker to the second channel.
+remote Host. Use one group with A/B on the first definition and C on the second.
+Create another group with only A on the second channel. Assign the first group,
+issue two keys and switch the user to the second group. Both keys must now see
+A only, with no B or C even though C shares the channel. Verify stale revisions
+are rejected and member creation alone cannot change groups.
 
 Check that the platform login alone cannot call or discover models. Personal
 tokens cannot list keys. Exercise both discovery and the SDK with Bearer only.
@@ -56,7 +59,7 @@ denied before submission. Check zero origin requests. Approve and connect the
 remote Host. Verify the exact origin credential and body model for each route.
 Hold the only slot on one channel, leave the other idle and require a binding
 timeout with no extra origin request. Withdraw remote approval on a live route
-and check no additional delivery. Withdraw and restore the user grant, then
+and check no additional delivery. Clear and restore the membership, then
 restart and verify the retained token. Use Playground SSE and its Message ID
 to compare the selected definition, applied revision, receipt and terminal
 delivery. Keep credentials, headers and raw bodies out of proof records.
@@ -68,14 +71,15 @@ Host. Publish two ordinary test IDs. Prepare a controlled HTTPS Messages
 origin with distinct synthetic credentials. Use the production workspace
 to create the maker, actual models, channel, local reference and disabled
 account. Confirm zero upstream submissions before the explicit check.
-Verify, enable, grant the channel to the current administrator and issue a
-key. Select a model offered by the account. Check the streamed reply and
+Verify, enable and review the exact subset. Create a group, assign it to
+the current administrator and issue a name-only key. Select a model offered by the account. Check the streamed reply and
 the Usage receipt for that Message ID.
 
 Add another account to the installed service with the other exclusive model.
 The only writes for adding and enabling it should be instance creation and
 enablement. Confirm the second credential at the origin with the SDK. Add
-another channel for that model, grant it separately and issue another key.
+another channel for that model and move the member to a group limited to
+that model on the new channel. Reuse the original key without replaying history.
 Check both origins and hold the selected route busy to rule out fallback.
 Never use a live subscription for this check.
 
@@ -660,7 +664,9 @@ three seats in this fixture. An oversized target would also exercise
 [short-age recycling](../../kernel_pacer_jvm/doc/dispatch/assignment-dispatch-scheduling.md)
 while idle. Ready observations are snapshots. Actual selection, upstream
 authentication and verified Usage must agree. One ordinary user owns two personal
-keys. Each key selects one channel. Only the separate observer can see
+keys. Move the member from group X to Y for truncation and JSON, then back to X.
+The original key must reach Y for JSON and return to X for the next phase.
+Only the separate observer can see
 Provider identities. The [Java consumer](java/src/main/java/com/xa/mass/llm/check/RepairTask.java)
 uses the official SDK without retries. A [scripted HTTPS origin](java/src/main/java/com/xa/mass/llm/check/RepairOrigin.java)
 identifies each seat by its own credential.

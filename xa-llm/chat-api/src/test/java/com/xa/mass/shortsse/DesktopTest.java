@@ -50,8 +50,10 @@ class DesktopTest {
                 Map.of("maker",new SupplyDefinitions.DesktopMapping(true,mappings)));
         when(definitions.presentation()).thenReturn(directory);
         when(access.scope("alice","key")).thenReturn(new Consumption.Scope(
-                new Consumption.PersonalKey("key","Test",1L,"",Map.of("maker","global")),
-                new Consumption.GrantList(1L,Set.of("global")),directory));
+                new Consumption.PersonalKey("key","Test",1L,""),
+                new com.xa.mass.worker.javase.ModelGroups.Group("team","Team","",true,1L,
+                        Map.of("maker",new com.xa.mass.worker.javase.ModelGroups.Route("global",Set.of("flash","coding","retired","hidden")))),directory));
+        when(access.allowedModels("alice")).thenReturn(Set.of("flash","coding"));
         request.setAttribute(AccessKeyFilter.APPLICATION_KEY,"key");
     }
 

@@ -75,12 +75,9 @@ import { previewObservations } from "./preview";
 import { demoKey } from "./preview/key";
 import type { GroupStart } from "./consumption/groups";
 const demo = inject(demoKey, null);
-const GroupGrants = __LLM_DEMO__
-  ? defineAsyncComponent(() => import("./preview/GroupGrants.vue"))
-  : undefined;
-const GroupPanel = __LLM_DEMO__
-  ? defineAsyncComponent(() => import("./consumption/GroupPanel.vue"))
-  : undefined;
+const GroupManagement = defineAsyncComponent(
+  () => import("./consumption/GroupManagement.vue")
+);
 const route = useRoute();
 const router = useRouter();
 const session = inject(chatSessionKey)!;
@@ -106,7 +103,10 @@ const inspection = computed(() =>
 );
 const manager = !!demo && preview && identity.role === "admin";
 const groupsEnabled = computed(
-  () => manager && canConfigure && !!catalog.value?.consumptionEnabled
+  () =>
+    canConfigure &&
+    (manager || canUseConsole(identity, "users.manage")) &&
+    !!catalog.value?.consumptionEnabled
 );
 const tab = computed(() => resourceTab(route.query.tab));
 const channelPolicy = computed(
@@ -190,7 +190,9 @@ function chooseDraft(copy: boolean) {
 provide(journeyKey, {
   play,
   filters,
-  openGroups: manager ? openGroups : undefined,
+  get openGroups() {
+    return groupsEnabled.value ? openGroups : undefined;
+  },
   createFor(value) {
     intent.value = value;
     void router.push(pagePaths.keys).then((f) => {
@@ -599,12 +601,6 @@ void session.load();
             >渠道定义</router-link
           >
           <router-link
-            v-if="!groupsEnabled"
-            :to="resourceLink('consumer-grants')"
-            :aria-current="tab === 'consumer-grants' ? 'page' : undefined"
-            >用户渠道授权</router-link
-          >
-          <router-link
             :to="resourceLink('remote-approvals')"
             :aria-current="tab === 'remote-approvals' ? 'page' : undefined"
             >远程渠道审批</router-link
@@ -653,9 +649,12 @@ void session.load();
           @consumed="seed = undefined"
         />
         <template v-else-if="view === 'providers' && activeTab === 'model-groups'">
-          <component
-            :is="tab === 'consumer-grants' ? GroupGrants : GroupPanel"
+          <GroupManagement
             v-if="groupsEnabled"
+            :key="tab"
+            :members="tab === 'consumer-grants'"
+            :base="base"
+            :catalog="catalog"
             :start="groupStart"
             @consumed="groupStart = undefined"
             @saved="consumption.clear()"
@@ -663,12 +662,16 @@ void session.load();
           />
           <p v-else class="llm-panel llm-empty">当前账号未开放分组管理。</p>
         </template>
-        <template
-          v-else-if="
-            view === 'providers' &&
-            (tab === 'consumer-grants' || tab === 'remote-approvals')
-          "
+        <template v-else-if="view === 'providers' && tab === 'consumer-grants'"
+          ><p class="llm-panel llm-empty" role="status">
+            {{
+              catalog.consumptionEnabled
+                ? "当前账号未开放分组管理。"
+                : "启用个人 API Key 模式后，才可管理成员分组。"
+            }}
+          </p></template
         >
+        <template v-else-if="view === 'providers' && tab === 'remote-approvals'">
           <KeyPanel
             v-if="canConfigure && catalog.consumptionEnabled"
             :key="tab"
@@ -677,7 +680,7 @@ void session.load();
           />
           <p v-else-if="canConfigure" class="llm-panel llm-empty" role="status">
             当前部署使用平台登录凭据。启用个人 API Key
-            模式后，才可管理用户渠道授权和远程渠道审批。
+            模式后，才可管理模型分组和远程渠道审批。
           </p>
           <p v-else>当前账号未开放消费管理。</p>
         </template>

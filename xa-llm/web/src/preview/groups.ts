@@ -2,6 +2,7 @@ import { shallowRef, type ShallowRef } from "vue";
 import type { Choices, PersonalKey } from "../consumption/keys";
 import {
   groupProblem,
+  routeChanges,
   makerRoutes,
   type GroupDraft,
   type ModelGroup
@@ -59,23 +60,6 @@ function seed(prepared: boolean): ModelGroup[] {
         ]
       : [])
   ];
-}
-
-function configured(group?: ModelGroup) {
-  return new Map(
-    group?.enabled
-      ? Object.values(group.routes).flatMap((r) =>
-          r.models.map((model) => [model, r.channel] as const)
-        )
-      : []
-  );
-}
-export function routeChanges(before?: ModelGroup, after?: ModelGroup) {
-  const a = configured(before),
-    b = configured(after);
-  return [...new Set([...a.keys(), ...b.keys()])]
-    .filter((id) => a.get(id) !== b.get(id))
-    .map((model) => ({ model, from: a.get(model), to: b.get(model) }));
 }
 
 export function createGroupAccess(

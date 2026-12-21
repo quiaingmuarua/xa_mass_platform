@@ -90,9 +90,11 @@ Keep the existing model dimension and any affinity pair.
    permanently locks nonempty maker relationships in the definitions store,
    including after switching back. Assigning a previously unknown maker
    remains possible. Use a new actual ID to change an existing attribution.
-2. A platform administrator with `chat.use`, chat Project and `runtime.view`
-   grants channels to a known user under **用户渠道授权**. Grants start empty.
-   Removing one stops new use. Regranting restores matching assignments.
+2. A platform administrator with `chat.use`, chat Project, `runtime.view` and
+   `users.manage` selects actual models in **模型分组**, using one shared channel
+   per maker. Review and confirm the change. Assign one group under **成员分组**.
+   Membership starts empty. Changing the group changes subsequent calls from all
+   the user's keys. Review prior destinations before opening existing conversations.
 3. Built-in supply uses the installed reference, fixed target and authentication
    checks. For host-address channels the file owner controls the destination.
    For remote Workers use authenticated Provider WSS. Verify the real Host and
@@ -109,18 +111,44 @@ Keep the existing model dimension and any affinity pair.
    this route's qualification until another full observation.
 5. Verify with the exact key, an ordinary model and its Usage receipt. Inventory
    can retain stale registrations after approval withdrawal. A stale claim may
-   fail delivery, but the Server checks the current approval and assignment
+   fail delivery, but the Server checks the current approval and group route
    again before handing over input. It never retries on a different channel.
 
 Keep `consumption.key` and `consumption.enc` together in a protected backup.
 The lock enforces one local writer. The document holds token hashes, ownership,
-assignments, grants and approvals. Keep its matching definitions and platform
+model groups, membership and remote approvals. Keep its matching definitions and platform
 accounts. Management verifies file integrity. Inference reads immutable memory
 only. Loss or corruption detected at startup or during management closes
 consumption until recovery and restart. Never restore a stale authorization
 snapshot without reconciling withdrawn grants. Disable the feature only with
 an explicit return to the original model-only policy and compatible pool
 configuration. Other applications continue independently.
+
+### Retiring legacy personal access
+
+Consumption schema 2 replaces channel grants and per-key assignments. Before
+upgrading, close external inference, drain requests and stop the old Runtime.
+Back up the entire private consumption directory, definitions and corresponding
+user directory. Keep rollback files private. Empty v1 grants and keys can upgrade
+automatically. Existing grants or keys leave personal access unavailable until
+an operator explicitly configures
+`xa.mass.scenarios.llm.consumption.retire-legacy-access=true` for the cutover.
+No fallback to platform inference occurs.
+
+On initial conversion the exclusive writer keeps the original ciphertext in
+`consumption.v1.enc` alongside the matching master key. A different existing
+backup prevents conversion. It atomically installs an empty group directory
+and personal credential set, preserving the remote approvals and their revision.
+This retires **all** old personal tokens and direct grants. It leaves platform
+login credentials, Host secrets, capacity and worker identity intact. Remove
+the flag. A subsequent v2 restart never repeats conversion.
+
+Verify approvals, create groups, assign users, issue fresh personal keys and
+check discovery, actual delivery and Usage before reopening traffic. On
+failure keep ingress closed, stop the new Runtime and restore the earlier
+matching software and backed-up files. Reconcile old grants and revoked
+credentials before enabling traffic because restoring the old snapshot can
+reactivate old keys. Never delete a damaged directory to force initialization.
 
 ## Desktop mappings
 

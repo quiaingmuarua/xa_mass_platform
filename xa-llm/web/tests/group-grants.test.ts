@@ -2,7 +2,7 @@ import { createApp, nextTick } from "vue";
 import { expect, it, vi } from "vitest";
 import { createDemo } from "@/llm/preview/data";
 import { demoKey } from "@/llm/preview/key";
-import GroupGrants from "@/llm/preview/GroupGrants.vue";
+import GroupGrants from "@/llm/consumption/GroupMembers.vue";
 import {
   commonChannels,
   makerRoutes,

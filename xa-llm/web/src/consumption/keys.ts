@@ -18,7 +18,8 @@ export const issued = z.strictObject({
   key: personal,
   token: z.string().regex(/^xllm_[\w-]{43}$/)
 });
-export const grants = z.strictObject({ revision, channels: z.array(id) });
+const credential = personal.omit({ assignments: true });
+const issueResponse = issued.extend({ key: credential });
 export const approvals = z.strictObject({
   revision,
   approvals: z.array(
@@ -37,6 +38,21 @@ const channels = z.record(
     models: z.record(z.string().refine(validModel), id)
   })
 );
+const accessSchema = z.strictObject({
+  groupName: z.string(),
+  enabled: z.boolean(),
+  channels
+});
+export function inheritedRoutes(choices: Choices) {
+  const routes: Record<string, string> = Object.create(null);
+  for (const [channel, c] of Object.entries(choices))
+    for (const maker of Object.values(c.models)) {
+      if (routes[maker] && routes[maker] !== channel)
+        throw new Error("同一厂商有多个渠道，请刷新授权");
+      routes[maker] = channel;
+    }
+  return routes;
+}
 export type PersonalKey = z.infer<typeof personal>;
 export type KeySeed = { channel: string; models: string[] };
 export function requestedAssignments(seed: KeySeed, choices: Choices) {
@@ -56,6 +72,7 @@ export function eligible(key: PersonalKey, choices: Choices, model: string) {
   )?.[1];
 }
 function newSnapshot() {
+  const membership = ref<{ name: string; enabled: boolean }>();
   const keys = ref<PersonalKey[]>([]),
     choices = ref<Choices>({});
   const abort = new AbortController();
@@ -66,17 +83,28 @@ function newSnapshot() {
     pending = undefined;
     keys.value = [];
     choices.value = {};
+    membership.value = undefined;
   }
-  function load(request: (path: string) => Promise<unknown>) {
+  function load(request: (path: string) => Promise<unknown>, live: boolean) {
     if (!pending) {
       const id = generation;
       pending = Promise.all([request("/keys"), request("/consumption")])
         .then(([mine, available]) => {
-          const list = z.array(personal).parse(mine),
-            allowed = channels.parse(available);
+          const access = live ? accessSchema.parse(available) : undefined;
+          const allowed = access?.channels ?? channels.parse(available);
+          const assignments = live ? inheritedRoutes(allowed) : {};
+          const list = live
+            ? z
+                .array(credential)
+                .parse(mine)
+                .map((key) => ({ ...key, assignments }))
+            : z.array(personal).parse(mine);
           if (id === generation && !abort.signal.aborted) {
             keys.value = list;
             choices.value = allowed;
+            membership.value = access?.groupName
+              ? { name: access.groupName, enabled: access.enabled }
+              : undefined;
           }
         })
         .finally(() => {
@@ -89,7 +117,7 @@ function newSnapshot() {
     abort.abort();
     clear();
   });
-  return { keys, choices, load, clear, signal: abort.signal };
+  return { keys, choices, membership, load, clear, signal: abort.signal };
 }
 const snapshot: InjectionKey<ReturnType<typeof newSnapshot>> =
   Symbol("personal consumption");
@@ -109,11 +137,26 @@ export function useKeys(base: string) {
   onBeforeUnmount(() => abort.abort());
   async function request(path: string, body?: Record<string, unknown>) {
     if (demo) return demo.consumer(owner, path, body);
-    return workspaceRequest(base, abort.signal, path, body);
+    const result = await workspaceRequest(base, abort.signal, path, body);
+    if (body && path === "/keys") {
+      const issued = issueResponse.parse(result);
+      return {
+        ...issued,
+        key: { ...issued.key, assignments: inheritedRoutes(choices.value) }
+      };
+    }
+    if (body && path.endsWith("/configure"))
+      return {
+        ...credential.parse(result),
+        assignments: inheritedRoutes(choices.value)
+      };
+    return result;
   }
   function load() {
-    return data.load(async (path) =>
-      demo ? demo.consumer(owner, path) : workspaceRequest(base, data.signal, path)
+    return data.load(
+      async (path) =>
+        demo ? demo.consumer(owner, path) : workspaceRequest(base, data.signal, path),
+      !demo
     );
   }
   async function run(fn: () => Promise<void>) {
@@ -140,6 +183,7 @@ export function useKeys(base: string) {
     run,
     load,
     request,
-    grouped: !!demo?.groups.managed(owner)
+    membership: data.membership,
+    grouped: !demo || demo.groups.managed(owner)
   };
 }
