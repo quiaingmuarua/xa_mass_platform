@@ -9,6 +9,28 @@ import {
   type Declaration
 } from "./summary";
 const id = z.string().refine(validId);
+export const quotaSettings = z.strictObject({
+  mode: z.enum(["off", "observe", "protect"]),
+  currency: z.enum(["CNY", "USD"]).nullish(),
+  referenceBalance: z.number().positive().nullish()
+});
+export type QuotaSettings = z.infer<typeof quotaSettings>;
+export const modeLabel = { off: "关闭", observe: "仅观察", protect: "自动保护" };
+export const presetLabel = {
+  deepseek: "DeepSeek 官方余额",
+  "opencode-go": "OpenCode Go 订阅额度"
+};
+export function officialPreset(
+  view: Management,
+  channel?: { endpoint: string; authentication: string }
+) {
+  if (channel?.authentication !== "bearer" || !view.quotaPresets) return;
+  try {
+    return view.quotaPresets[new URL(channel.endpoint).href];
+  } catch {
+    return;
+  }
+}
 const instance = z.strictObject({
   apiProvider: id,
   usageType: z.enum(["subscription", "self-hosted", "pay-as-you-go"]).nullish(),
@@ -19,12 +41,18 @@ const instance = z.strictObject({
   installedWorkers: z.number().int().nonnegative(),
   activeExecutions: z.number().int().nonnegative(),
   state: z.enum(["enabled", "disabled", "enabling", "failed", "draining"]),
-  verifying: z.boolean()
+  verifying: z.boolean(),
+  quota: quotaSettings.optional()
 });
 export const managementSchema = z
   .strictObject({
     hostKey: z.string().min(1).max(128),
     available: z.boolean(),
+    officialEnabled: z.boolean().optional(),
+    quotaPresets: z.record(z.string(), z.enum(["deepseek", "opencode-go"])).optional(),
+    thresholds: z
+      .array(z.object({ remainingPercent: z.number(), capacityPercent: z.number() }))
+      .optional(),
     revision: z.number().int().nonnegative(),
     capturedAt: z.string(),
     apiProviders: z.record(
@@ -77,6 +105,7 @@ export type EditSupply = {
   id?: string;
   channel?: string;
   replace?: boolean;
+  quotaOnly?: boolean;
 };
 export function declared(v: Management): Declaration {
   return {
@@ -139,6 +168,7 @@ const errors: Record<string, string> = {
   storage_unavailable: "管理存储不可用，请恢复匹配的主密钥和加密配置。",
   install_failed: "配置已保存，执行路由安装失败。请刷新并检查实例后重试。",
   save_failed: "配置未能保存，请刷新后核对当前状态。",
+  official_disabled: "部署者尚未允许官方额度查询。",
   invalid_supply: "请检查地址、凭据、模型范围和并发预算。",
   model_denied: "仅可验证已授权的普通目录模型。",
   secure_origin_required: "请通过受信门户的 HTTPS 管理入口操作。"

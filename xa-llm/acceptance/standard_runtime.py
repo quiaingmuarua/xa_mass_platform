@@ -298,12 +298,22 @@ def standard_runtime(args, work, markers, proof, runtime, *, built_in=None, cata
             if experiment:
                 experiment.witness = witness
             flags = experiment.runtime_flags if experiment else ["-XX:ActiveProcessorCount=2", "-Xmx768m"]
-            if built_in:
+            official = getattr(args, "official_quota", False)
+            if built_in or official:
                 trust = work / "origins.p12"
                 subprocess.run(["keytool", "-importcert", "-noprompt", "-alias", "fixture", "-file", gate.ca_file,
                                 "-keystore", trust, "-storepass", "changeit"], check=True, capture_output=True)
-                settings.append("--xa.mass.scenarios.llm.built-in-host-file=" + str(built_in(gate)))
                 flags = [*flags, f"-Djavax.net.ssl.trustStore={trust}", "-Djavax.net.ssl.trustStorePassword=changeit"]
+            if built_in:
+                settings.append("--xa.mass.scenarios.llm.built-in-host-file=" + str(built_in(gate)))
+            if official:
+                settings.extend(["--xa.mass.scenarios.llm.supply-policy.enabled=true",
+                                 "--xa.mass.scenarios.llm.supply-policy.official-enabled=true"])
+                flags = [*flags, f"-Djdk.net.hosts.file={work / 'hosts'}"]
+                if not built_in:
+                    settings.extend(["--xa.mass.scenarios.llm.managed-supply.enabled=true",
+                                     "--xa.mass.scenarios.llm.managed-supply.host-key=quota-local",
+                                     f"--xa.mass.scenarios.llm.managed-supply.directory={work / 'managed'}"])
             command = ["java", *flags, "-jar", str(jar),
                        "--spring.profiles.active=consumer", *settings, "--server.address=127.0.0.1",
                        f"--server.port={gate.config.runtime_port}",

@@ -12,7 +12,7 @@ import java.nio.file.Path;
 import java.util.*;
 
 /** Shared upstream settings. The Host owns its separate transport and replica options. */
-record ProviderConfig(int count, URI endpoint, MessagesProvider upstream) {
+record ProviderConfig(int count, URI endpoint, MessagesProvider upstream, QuotaSettings quota) {
     @Override public String toString() { return "ProviderConfig[count=" + count + "]"; }
 
     static final int MAX_REPLICAS = 15_000;
@@ -70,7 +70,7 @@ record ProviderConfig(int count, URI endpoint, MessagesProvider upstream) {
             throw invalid("maxParallel");
         int count = n.intValue();
         return new ProviderConfig(count, channel.endpoint,
-                new MessagesProvider(models, channel, token, host, id, usage));
+                new MessagesProvider(models, channel, token, host, id, usage), QuotaSettings.read(p, channel));
     }
 
     static List<String> models(Object raw) {

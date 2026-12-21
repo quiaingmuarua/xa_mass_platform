@@ -24,6 +24,10 @@ class OpenApiSnapshotTest {
                 .contains("matched", "cooling", "selection", "protection");
         assertThat(reference.at("/components/schemas/LlmCooldownProtection/properties").propertyNames())
                 .contains("status", "targetCapacity", "quota", "unconfirmed").doesNotContain("quotaFile", "providerUserId");
+        assertThat(reference.at("/components/schemas/LlmCooldownProtection/properties").propertyNames())
+                .contains("mode", "source", "queryStatus", "thresholds");
+        assertThat(reference.at("/components/schemas/QuotaSettings/properties").propertyNames())
+                .containsExactlyInAnyOrder("mode", "referenceBalance", "currency");
         var managed = paths.path("/api/v1/llm/supply/instances").path("post");
         assertThat(managed.path("responses").propertyNames()).contains("201", "400", "401", "403", "404", "409", "503");
         for (var input : List.of("CreateInstance", "ConfigureInstance"))

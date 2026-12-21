@@ -22,7 +22,8 @@ public final class BuiltInChatHost implements BeanRegistrar {
         var supply = config.supply();
         beans.registerBean(SupplySummary.class, spec -> spec.supplier(ctx -> supply));
         var name = beans.registerBean(Host.class, spec -> spec.supplier(ctx ->
-                new Host(ctx.bean(ChatResources.class).workerGroupId(), supply.hostKey(), providers, ctx.beanProvider(Consumption.class).getIfAvailable())));
+                new Host(ctx.bean(ChatResources.class).workerGroupId(), supply.hostKey(), providers, ctx.beanProvider(Consumption.class).getIfAvailable(),
+                        ctx.beanProvider(OfficialQuotas.class).getIfAvailable())));
         providers.keySet().forEach(id -> beans.registerBean(BuiltInWorkers.class,
                 spec -> spec.supplier(ctx -> ctx.bean(name, Host.class).workers.get(id))));
     }
@@ -47,8 +48,12 @@ public final class BuiltInChatHost implements BeanRegistrar {
         final Map<String, BuiltInWorkers> workers = new LinkedHashMap<>();
         final Map<String, OkHttpClient> clients = new LinkedHashMap<>();
 
-        Host(String workerGroupId, String host, Map<String, ProviderConfig> providers, Consumption consumption) {
+        Host(String workerGroupId, String host, Map<String, ProviderConfig> providers, Consumption consumption, OfficialQuotas quotas) {
             try {
+                if (quotas != null) {
+                    providers.forEach((id, p) -> quotas.validate(host, id, p.quota()));
+                    quotas.install(host, providers, id -> true);
+                }
                 providers.forEach((id, p) -> {
                     var http = MessagesProvider.http();
                     clients.put(id, http);

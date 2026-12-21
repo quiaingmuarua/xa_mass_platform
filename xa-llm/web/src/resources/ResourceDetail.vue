@@ -2,7 +2,14 @@
 import { capacity, origin } from "../supply/summary";
 import type { Directory, Reference } from "../supply/definitions";
 import { demoKey } from "../preview/key";
-import { states, type Management, type EditSupply } from "../supply/managed";
+import {
+  states,
+  modeLabel,
+  presetLabel,
+  officialPreset,
+  type Management,
+  type EditSupply
+} from "../supply/managed";
 import { computed, inject } from "vue";
 import { useRouter } from "vue-router";
 import { ElDrawer } from "element-plus";
@@ -78,6 +85,11 @@ const group = computed(() =>
 const supply = computed(() =>
   !("models" in props.selected) ? props.selected : undefined
 );
+const channelPreset = computed(() =>
+  props.tab === "channels" && group.value && local.value
+    ? officialPreset(local.value, local.value.apiProviders[group.value.id])
+    : undefined
+);
 const model = computed(() => supply.value?.catalog);
 const previewListing = computed(() =>
   demo?.data.value.models.find((m) => m.id === supply.value?.id)
@@ -146,6 +158,10 @@ const supported = computed(() => p.value?.models ?? group.value?.models);
       >
         添加供给
       </button>
+      <p v-if="channelPreset">
+        {{ presetLabel[channelPreset] }} ·
+        {{ local?.officialEnabled ? "可在实例中设置" : "部署未授权" }}
+      </p>
       <div v-if="directory && group" class="detail-actions">
         <template v-if="tab === 'channels' && group.declaration">
           <router-link
@@ -237,6 +253,15 @@ const supported = computed(() => p.value?.models ?? group.value?.models);
             </div>
           </dd>
         </dl>
+        <p v-if="officialPreset(local, local.apiProviders[live.apiProvider])">
+          {{
+            presetLabel[officialPreset(local, local.apiProviders[live.apiProvider])!]
+          }}
+          ·
+          {{
+            local.officialEnabled ? modeLabel[live.quota?.mode ?? "off"] : "部署未授权"
+          }}
+        </p>
         <p v-if="live.state === 'failed'" class="llm-warning">
           已保存，安装失败。请核对运行配置后重试或停用。
         </p>
@@ -249,6 +274,16 @@ const supported = computed(() => p.value?.models ?? group.value?.models);
           "
           class="detail-actions"
         >
+          <button
+            v-if="
+              local.officialEnabled &&
+              officialPreset(local, local.apiProviders[live.apiProvider])
+            "
+            class="llm-button"
+            @click="$emit('manage', { action: 'configure', id: p.id, quotaOnly: true })"
+          >
+            额度设置
+          </button>
           <button
             v-if="!live.enabled"
             class="llm-button"

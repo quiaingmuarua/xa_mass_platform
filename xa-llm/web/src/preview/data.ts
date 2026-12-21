@@ -1,6 +1,7 @@
 import {
   SupplyFailure,
   type Management,
+  type QuotaSettings,
   type EditSupply,
   type Verification
 } from "../supply/managed";
@@ -40,10 +41,12 @@ export interface Channel {
 }
 export interface Instance {
   // An older offline summary can disagree with the current Host.
+  settings?: QuotaSettings;
   cooldownUntil?: number;
   quota?: {
     remaining: number[];
     expired: boolean;
+    failed?: boolean;
     now: number;
     automatic: number;
     until: number;
@@ -95,7 +98,11 @@ function prepareDirectory(directory: Directory, models: Listing[]) {
     };
   }
 }
-function initial(fleet = false, prepared = true) {
+const officialTargets = {
+  "https://api.deepseek.com/anthropic/v1/messages": "deepseek",
+  "https://opencode.ai/inference/go/anthropic/v1/messages": "opencode-go"
+} as const;
+function initial(fleet = false, prepared = true, official = false) {
   const a = "deepseek-flash",
     b = "deepseek-pro",
     c = "qwen3-1.7b",
@@ -190,6 +197,24 @@ function initial(fleet = false, prepared = true) {
   supply(edge, "qwen-02", "local-qwen", [h, c], 2, "self-hosted");
   supply(edge, "research-01", "research", [d, c], 2, "self-hosted");
   supply(edge, "legacy", "", [d], 1, "");
+  if (official) {
+    for (const [url, preset] of Object.entries(officialTargets)) {
+      const isGo = preset === "opencode-go";
+      const id = isGo ? "go-demo" : "balance-demo";
+      channels.push({
+        host: local,
+        id,
+        auth: "bearer",
+        mapping: { [a]: isGo ? "deepseek-v4-flash" : "deepseek-flash" },
+        endpoint: url
+      });
+      supply(local, id, id, [a], 8, isGo ? "subscription" : "pay-as-you-go");
+      instances[instances.length - 1].settings = isGo
+        ? { mode: "protect" }
+        : { mode: "observe", currency: "CNY", referenceBalance: 100 };
+      if (isGo) supply(local, "go-peer", id, [a], 4, "subscription");
+    }
+  }
   const directory: Directory = {
     revision: 1,
     schemaVersion: 2,
@@ -389,8 +414,8 @@ function history(data: Declarations) {
   });
 }
 // One volatile scenario per preview document. Snapshot call facts at dispatch.
-export function createDemo({ prepared = true } = {}) {
-  const data = shallowRef(initial(false, prepared));
+export function createDemo({ prepared = true, official = false } = {}) {
+  const data = shallowRef(initial(false, prepared, official));
   const chat = createChatMock();
   let version = 0;
   const busy = new Set<string>();
@@ -405,7 +430,7 @@ export function createDemo({ prepared = true } = {}) {
     groups.reset();
     resetGuide();
     approvals = [];
-    const state = initial(empty === "fleet", prepared);
+    const state = initial(empty === "fleet", prepared, official);
     if (empty === true) {
       state.channels = state.channels.filter((c) => c.host !== local);
       state.instances = state.instances.filter((p) => p.host !== local);
@@ -718,6 +743,7 @@ export function createDemo({ prepared = true } = {}) {
           p.id,
           {
             apiProvider: p.channel,
+            quota: p.settings,
             models: p.models,
             maxParallel: p.count,
             credentialConfigured: true,
@@ -734,6 +760,12 @@ export function createDemo({ prepared = true } = {}) {
     return {
       hostKey: local,
       available: true,
+      officialEnabled: true,
+      quotaPresets: officialTargets,
+      thresholds: [
+        { remainingPercent: 20, capacityPercent: 50 },
+        { remainingPercent: 5, capacityPercent: 25 }
+      ],
       apiProviders,
       providers,
       revision: version,
@@ -790,7 +822,8 @@ export function createDemo({ prepared = true } = {}) {
     } else {
       const old = state.instances.find((p) => p.host === local && p.id === id);
       if (action === "create" && old) throw new SupplyFailure("duplicate");
-      if (busy.has(id) && action !== "disable") throw new SupplyFailure("busy");
+      if (busy.has(id) && action !== "disable" && !edit.quotaOnly)
+        throw new SupplyFailure("busy");
       const p: Instance = old
         ? { ...old }
         : {
@@ -804,10 +837,11 @@ export function createDemo({ prepared = true } = {}) {
             credential: "",
             disabled: true
           };
+      if (body.quota) p.settings = body.quota as Instance["settings"];
       if (action === "disable" || action === "enable") {
         p.disabled = action === "disable";
         p.draining = p.disabled && busy.has(id);
-      } else {
+      } else if (!edit.quotaOnly) {
         p.count = Number(body.maxParallel);
         p.models = body.models as string[];
         p.usage = String(body.usageType ?? "");
@@ -928,7 +962,20 @@ export function createDemo({ prepared = true } = {}) {
       automatic: 0,
       until: 0
     });
-    const labels = ["5h", "weekly", "balance"];
+    const endpoint = data.value.channels.find(
+      (c) => c.host === host && c.id === row.channel
+    )?.endpoint;
+    const source = endpoint
+      ? officialTargets[endpoint as keyof typeof officialTargets]
+      : undefined;
+    const mode = row.settings?.mode ?? (source ? "off" : "protect");
+    if (mode === "off") return;
+    const deep = source === "deepseek";
+    const labels =
+      source === "opencode-go"
+        ? ["5h", "weekly", "monthly"]
+        : ["5h", "weekly", "balance"];
+    if (action) state.failed = action === "failure";
     const index = labels.indexOf(action ?? "");
     if (index >= 0) {
       const value = state.remaining[index];
@@ -944,11 +991,21 @@ export function createDemo({ prepared = true } = {}) {
       state.now += 180000;
       if (state.now >= state.until) state.automatic = 0;
     }
-    const least = Math.min(...state.remaining);
+    const amount = state.remaining[2];
+    const reference = row.settings?.referenceBalance;
+    const least = deep
+      ? amount === 0
+        ? 0
+        : reference && row.settings?.currency === "CNY"
+          ? (amount * 100) / reference
+          : 100
+      : Math.min(...state.remaining);
     const percent = least === 0 ? 0 : least <= 5 ? 25 : least <= 20 ? 50 : 100;
     const keep = Math.ceil((row.count * percent) / 100);
     if (
       action &&
+      mode === "protect" &&
+      !state.failed &&
       !state.expired &&
       (row.cooldownUntil ?? 0) <= Date.now() &&
       keep < row.count
@@ -975,21 +1032,54 @@ export function createDemo({ prepared = true } = {}) {
         (other.cooldownUntil ?? 0) <= Date.now() &&
         (other.quota?.automatic ?? 0) < other.count
     );
+    const problem = state.expired || state.failed;
     return {
-      status,
+      status: state.failed
+        ? "unknown"
+        : mode === "observe" && !state.expired
+          ? "observing"
+          : status,
+      queryStatus: state.failed ? "authentication" : state.expired ? "stale" : "ok",
+      mode,
+      source,
+      currency: row.settings?.currency,
+      referenceBalance: reference,
       checkedAt: state.now,
-      capacityPercent: state.expired ? null : percent,
-      targetCapacity: state.expired ? null : keep,
+      capacityPercent: problem ? null : percent,
+      targetCapacity: problem ? null : keep,
       reason:
-        state.expired || percent === 100
+        problem || percent === 100
           ? null
-          : labels[state.remaining.indexOf(least)],
+          : deep
+            ? amount
+              ? "balance"
+              : "unavailable"
+            : labels[state.remaining.indexOf(least)],
       quota: {
         observedAt: new Date(state.now - (state.expired ? 180000 : 0)).toISOString(),
-        windows: labels
-          .slice(0, 2)
-          .map((key, i) => ({ id: key, remaining: state.remaining[i], limit: 100 })),
-        balance: { remaining: state.remaining[2], reference: 100 }
+        windows: deep
+          ? []
+          : labels.slice(0, source ? 3 : 2).map((key, i) => ({
+              id: key,
+              remaining: state.remaining[i],
+              limit: 100,
+              resetAt: source
+                ? new Date(state.now + [3, 48, 360][i] * 3600000).toISOString()
+                : null
+            })),
+        available: amount > 0,
+        limited: deep ? [] : labels.filter((_, i) => !state.remaining[i]),
+        balances: deep
+          ? [
+              {
+                currency: "CNY",
+                total: amount,
+                granted: amount / 5,
+                toppedUp: (amount * 4) / 5
+              }
+            ]
+          : [],
+        balance: source ? null : { remaining: state.remaining[2], reference: 100 }
       },
       demoSelection:
         state.automatic >= row.count || (row.cooldownUntil ?? 0) > Date.now()

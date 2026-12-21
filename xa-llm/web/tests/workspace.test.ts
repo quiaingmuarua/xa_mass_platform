@@ -1927,6 +1927,52 @@ describe("Template ranges and account onboarding", () => {
     find()!.click();
     await nextTick();
   }
+  it("shows official windows, balance and non-disruptive settings in the local preview", async () => {
+    const demo = createDemo({ official: true });
+    const sample = await previewObservations(demo.data.value).preview(
+      group,
+      new AbortController().signal
+    );
+    const { host } = await mount(
+      "/providers?tab=instances&host=runtime-main&instance=go-demo",
+      true,
+      source(sample.workers),
+      vi.fn(),
+      catalog,
+      "admin",
+      demo
+    );
+    const fetch = vi.spyOn(globalThis, "fetch");
+    await click(host, "查看冷却");
+    expect(host.textContent).toContain("OpenCode Go 订阅");
+    expect(host.textContent).toContain("每月");
+    await click(host, "消耗每月");
+    expect(host.textContent).toContain("目标参与调度 4 / 8");
+    await click(host, "模拟查询异常");
+    expect(host.textContent).toContain("凭据验证失败");
+    await click(host, "额度设置");
+    const select = host.querySelector(
+      'select[aria-label="额度管理"]'
+    ) as HTMLSelectElement;
+    expect(select.value).toBe("protect");
+    select.value = "observe";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+    await nextTick();
+    host
+      .querySelector("#supply-edit")!
+      .dispatchEvent(new Event("submit", { cancelable: true }));
+    await vi.waitFor(() =>
+      expect(demo.managed().providers["go-demo"].quota?.mode).toBe("observe")
+    );
+    expect(demo.managed().providers["go-demo"].installedWorkers).toBe(8);
+    expect(fetch).not.toHaveBeenCalled();
+    expect(
+      demo.quotaDemo("runtime-main", "balance-demo", "balance")?.quota.balances[0].total
+    ).toBe(20);
+    expect(
+      demo.data.value.instances.find((p) => p.id === "balance-demo")?.quota?.automatic
+    ).toBe(0);
+  });
   it("applies and clears instance cooldown without changing enabled intent or credentials", async () => {
     const demo = createDemo();
     const sample = await previewObservations(demo.data.value).preview(

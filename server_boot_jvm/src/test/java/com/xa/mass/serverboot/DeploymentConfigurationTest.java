@@ -55,6 +55,10 @@ class DeploymentConfigurationTest {
         runner.run(ctx -> assertThat(ctx.getBean(ChatConfiguration.Settings.class).supplyPolicy().enabled()).isFalse());
         var enabled = runner.withPropertyValues(prefix + "enabled=true");
         enabled.run(ctx -> assertThat(ctx).hasFailed());
+        enabled.withPropertyValues(prefix + "official-enabled=true")
+                .run(ctx -> assertThat(ctx.getBean(ChatConfiguration.Settings.class).supplyPolicy().officialEnabled()).isTrue());
+        enabled.withPropertyValues(prefix + "official-enabled=true", prefix + "check-interval=59s")
+                .run(ctx -> assertThat(ctx).hasFailed());
         var configured = enabled.withPropertyValues(prefix + "instances[0].host-key=lab",
                 prefix + "instances[0].provider-id=one", prefix + "instances[0].provider-user-id=test1",
                 prefix + "instances[0].quota-file=" + java.nio.file.Path.of("absent.json").toAbsolutePath());

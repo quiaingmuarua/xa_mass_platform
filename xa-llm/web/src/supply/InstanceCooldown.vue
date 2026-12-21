@@ -16,6 +16,11 @@ const signal = new AbortController();
 const identity = { hostKey: props.host, providerId: props.id, builtIn: props.builtIn };
 const count = z.number().int().nonnegative();
 const protection = z.object({
+  source: z.string().optional(),
+  mode: z.enum(["observe", "protect"]).optional(),
+  queryStatus: z.string().optional(),
+  currency: z.string().nullish(),
+  referenceBalance: z.number().nullish(),
   unconfirmed: count.optional(),
   status: z.string(),
   checkedAt: count.nullish(),
@@ -25,6 +30,18 @@ const protection = z.object({
   demoSelection: z.string().optional(),
   quota: z
     .object({
+      available: z.boolean().nullish(),
+      limited: z.array(z.string()).optional(),
+      balances: z
+        .array(
+          z.object({
+            currency: z.string(),
+            total: z.number(),
+            granted: z.number(),
+            toppedUp: z.number()
+          })
+        )
+        .optional(),
       observedAt: z.string(),
       windows: z.array(
         z.object({
@@ -42,6 +59,7 @@ const protection = z.object({
 });
 const statusText: Record<string, string> = {
   normal: "正常",
+  observing: "仅观察",
   protecting: "保护中",
   exhausted: "额度耗尽",
   recovering: "等待冷却到期",
@@ -50,7 +68,25 @@ const statusText: Record<string, string> = {
   partial: "部分生效",
   unknown: "状态未知"
 };
+const queryText: Record<string, string> = {
+  ok: "查询正常",
+  pending: "等待首次查询",
+  authentication: "凭据验证失败",
+  access: "无查询权限或订阅不可用",
+  rate_limit: "查询受限",
+  upstream: "官方服务异常",
+  timeout: "查询超时",
+  network: "连接失败",
+  invalid_response: "额度响应异常",
+  oversize: "响应过大",
+  stale: "额度已过期",
+  unknown: "查询结果未知",
+  disabled: "已关闭"
+};
 function label(id: string) {
+  if (id === "unavailable") return "官方余额不可用";
+  if (id === "monthly") return "每月";
+
   return id === "5h"
     ? "5 小时"
     : id === "weekly"
@@ -237,6 +273,36 @@ onBeforeUnmount(() => {
           statusText[policy.status] ?? "状态未知"
         }}</span>
       </header>
+      <p v-if="policy.source && policy.source !== 'file'">
+        {{ policy.source === "deepseek" ? "DeepSeek 官方余额" : "OpenCode Go 订阅" }}
+        · {{ policy.mode === "observe" ? "仅观察" : "自动保护" }} ·
+        {{ queryText[policy.queryStatus ?? "unknown"] }}
+      </p>
+      <p
+        v-if="policy.queryStatus && policy.queryStatus !== 'ok' && policy.quota"
+        class="warn"
+      >
+        以下为历史读数，当前不续期。
+      </p>
+      <template v-if="policy.source === 'deepseek' && policy.quota">
+        <strong>{{ policy.quota.available ? "余额可用" : "官方余额不可用" }}</strong>
+        <div v-for="item in policy.quota.balances" :key="item.currency" class="money">
+          <b>{{ item.currency }} {{ item.total }}</b>
+          <small>充值 {{ item.toppedUp }} · 赠送 {{ item.granted }}</small>
+        </div>
+        <p
+          v-if="
+            policy.currency &&
+            !policy.quota.balances?.some((m) => m.currency === policy?.currency)
+          "
+          class="warn"
+        >
+          未返回 {{ policy.currency }} 余额，暂停比例保护。
+        </p>
+        <small v-else-if="policy.referenceBalance"
+          >参考金额 {{ policy.currency }} {{ policy.referenceBalance }}</small
+        >
+      </template>
       <p v-if="policy.unconfirmed" role="alert">
         上轮有 {{ policy.unconfirmed }} 个副本写入或候选失效未确认，请刷新核对。
       </p>
@@ -247,22 +313,41 @@ onBeforeUnmount(() => {
           :max="w.limit"
           :aria-label="label(w.id) + '剩余额度'"
         />
-        <span>余 {{ w.remaining }} / {{ w.limit }}</span>
+        <span v-if="policy.source === 'opencode-go'"
+          >已用 {{ 100 - w.remaining }}%{{
+            policy.quota?.limited?.includes(w.id) ? " · 已耗尽" : ""
+          }}</span
+        >
+        <span v-else>余 {{ w.remaining }} / {{ w.limit }}</span>
+        <small
+          v-if="
+            policy.source === 'opencode-go' &&
+            (policy.quota?.limited?.includes(w.id)
+              ? w.remaining > 0
+              : w.remaining === 0)
+          "
+          class="warn"
+          >状态与百分比不一致，按官方状态判断是否耗尽。</small
+        >
         <small v-if="w.resetAt">{{ stamp(Date.parse(w.resetAt)) }} 刷新</small>
       </div>
-      <p v-if="policy.quota?.balance">
+      <p v-if="policy.quota?.balance && !policy.quota.balances?.length">
         账户余额 {{ policy.quota.balance.remaining
         }}<template v-if="policy.quota.balance.reference">
           · 参考额度 {{ policy.quota.balance.reference }}</template
         >
       </p>
       <p v-if="policy.targetCapacity != null">
-        目标参与调度 {{ policy.targetCapacity }} / {{ view?.matched }} ·
+        {{ policy.mode === "observe" ? "建议容量" : "目标参与调度" }}
+        {{ policy.targetCapacity }} / {{ view?.matched }} ·
         {{ policy.capacityPercent }}%<template v-if="policy.reason">
           · 受{{ label(policy.reason) }}限制</template
         >
       </p>
       <p v-else>本轮未调节，已有冷却按原期限到期。</p>
+      <p v-if="policy.source === 'opencode-go'" class="warn">
+        订阅耗尽后仍可能产生额外费用，请核对 Use balance 设置。
+      </p>
       <small v-if="policy.checkedAt"
         >最近检查 {{ stamp(policy.checkedAt)
         }}<template v-if="policy.quota">
@@ -273,13 +358,25 @@ onBeforeUnmount(() => {
         <summary>模拟额度变化</summary>
         <div class="actions">
           <button
-            v-for="k in ['5h', 'weekly', 'balance']"
+            v-for="k in policy.source === 'opencode-go'
+              ? ['5h', 'weekly', 'monthly']
+              : policy.source === 'deepseek'
+                ? ['balance']
+                : ['5h', 'weekly', 'balance']"
             :key="k"
             class="llm-button"
             type="button"
             @click="exercise(k)"
           >
             消耗{{ label(k) }}
+          </button>
+          <button
+            v-if="policy.source"
+            type="button"
+            class="llm-text"
+            @click="exercise('failure')"
+          >
+            模拟查询异常
           </button>
           <button type="button" class="llm-text" @click="exercise('expire')">
             模拟过期
@@ -457,5 +554,15 @@ summary {
   cursor: pointer;
   color: var(--el-color-primary);
   margin-top: 10px;
+}
+.money {
+  margin: 10px 0;
+  display: flex;
+  gap: 6px 14px;
+  flex-wrap: wrap;
+  align-items: baseline;
+}
+.money b {
+  font-size: 20px;
 }
 </style>

@@ -59,8 +59,9 @@ Alternatively enable [managed supply](../xa-llm/deployment/README.md#managed-sup
 with `xa.mass.scenarios.llm.managed-supply.enabled`, `host-key` and `directory`.
 The two modes are mutually exclusive. A managed Host can start empty.
 [Quota-driven supply](../xa-llm/deployment/README.md#quota-driven-supply)
-is separately opt-in under `xa.mass.scenarios.llm.supply-policy`. It reads
-only declared local observations and leaves Host credentials in place.
+is separately opt-in under `xa.mass.scenarios.llm.supply-policy`. File bindings read local observations. Built-in official reads additionally
+require `official-enabled: true`, an interval of at least 60 seconds and
+an explicitly opted-in instance. Credentials stay with the Host.
 The optional [global definitions directory](../xa-llm/deployment/README.md#global-definitions)
 uses `xa.mass.scenarios.llm.definitions.enabled` and an independent absolute
 `definitions.directory` outside the managed storage tree. It works with

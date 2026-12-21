@@ -655,6 +655,29 @@ Redis observation or failed cleanup fails the job.
 
 ### Quota-driven supply
 
+For a separate local check of the official presets, run
+[official_quota_proof.py](official_quota_proof.py) from the repository root
+in a fresh Linux network namespace with the acceptance Python environment,
+local Redis, Java, OpenSSL, iproute2, nginx and permissions for loopback and
+port 443. Supply the Runtime candidate receipt and its matching ZIP.
+
+```sh
+unshare -n -- python3 -B xa-llm/acceptance/official_quota_proof.py \
+  --candidate "$CANDIDATE" --runtime-zip "$RUNTIME_ZIP" \
+  --gateway-fixture distribution/server
+```
+
+The fixture requires only loopback and no external route. A test-only
+JVM hosts file and trust store point both official names at an isolated
+HTTPS responder. The startup-file case checks 200 + 4 replicas and a
+single GET per account. The managed case changes mode during an active
+stream and exercises real cooldown and borrowing. After expiration it
+uses an exclusive-model request to drive refill, observes ready TARGET
+inventory and checks preference reuse and recovered concurrency. It
+correlates SDK deliveries with Usage. Allow several minutes for expiry.
+This checks the simulated wire formats and local scheduling behavior.
+It does not contact suppliers or verify acceptance of live credentials.
+
 [quota_proof.py](quota_proof.py) runs with the same candidate Runtime ZIP,
 receipt, gateway fixture and two independently installed copies of the
 candidate Host as the repair fixture. Use its `--candidate`, `--runtime-zip`,
