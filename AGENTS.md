@@ -48,6 +48,26 @@ contracts live with their Owners.
   callers and proof. These principles add no scoring system, proposal template or
   approval step and do not interrupt authorized implementation.
 
+### Planning
+
+Use `xa-mass-planning` only when the user asks to write or revise an engineering
+plan. Keep brainstorming, ROI comparisons, architecture discussions and Owner
+reviews conversational unless the user also asks for a plan.
+
+### Implementation Judgment
+
+When asked to implement an agreed plan, proceed within its authorized scope.
+Preserve agreed outcomes, explicit constraints, delivery checkpoints and proof
+strength. Recheck design assumptions against current callers and new evidence.
+Adapt the approach without further approval when those commitments hold.
+If existing behavior already meets a requirement, verify it and skip redundant
+work. Report material deviations, the evidence behind them and how the revised
+solution was verified.
+
+If a change would cross an agreed boundary, such as business semantics,
+authority, security, cost limits or required guarantees, explain the tradeoff
+and obtain a decision before that change. Continue independent authorized work.
+
 ### Engineering Evidence
 
 - Agents must independently review implementation and experimental results for

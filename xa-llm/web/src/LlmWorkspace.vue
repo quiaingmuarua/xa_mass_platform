@@ -2,6 +2,7 @@
 import { supplyKey, type Declaration } from "./supply/summary";
 import {
   computed,
+  defineAsyncComponent,
   inject,
   provide,
   shallowRef,
@@ -24,11 +25,13 @@ import {
   ChatLineRound,
   DataAnalysis,
   Collection,
+  FolderOpened,
   Connection,
   Cpu,
   ArrowDown,
   RefreshLeft,
   DataLine,
+  Share,
   RefreshRight,
   SetUp,
   Warning,
@@ -44,6 +47,7 @@ import BuildInfo from "@/layouts/BuildInfo.vue";
 import { canUseConsole } from "@/access-policy";
 import { llmIdentity, captureTaskCaller } from "./identity";
 import {
+  isDefinitionTab,
   executionSections,
   executionSection,
   resourceTabs,
@@ -69,7 +73,14 @@ import "./shared/layout.css";
 import { previewObservations } from "./preview";
 
 import { demoKey } from "./preview/key";
+import type { GroupStart } from "./consumption/groups";
 const demo = inject(demoKey, null);
+const GroupGrants = __LLM_DEMO__
+  ? defineAsyncComponent(() => import("./preview/GroupGrants.vue"))
+  : undefined;
+const GroupPanel = __LLM_DEMO__
+  ? defineAsyncComponent(() => import("./consumption/GroupPanel.vue"))
+  : undefined;
 const route = useRoute();
 const router = useRouter();
 const session = inject(chatSessionKey)!;
@@ -93,25 +104,39 @@ const inspection = computed(() =>
         ? createObservations(previewObservations(demo.data.value))
         : undefined
 );
+const manager = !!demo && preview && identity.role === "admin";
+const groupsEnabled = computed(
+  () => manager && canConfigure && !!catalog.value?.consumptionEnabled
+);
 const tab = computed(() => resourceTab(route.query.tab));
 const channelPolicy = computed(
-  () => tab.value === "consumer-grants" || tab.value === "remote-approvals"
+  () =>
+    tab.value === "consumer-grants" ||
+    tab.value === "remote-approvals" ||
+    tab.value === "model-groups"
 );
 const activeTab = computed(() =>
-  channelPolicy.value
-    ? "api-providers"
-    : tab.value === "model-providers"
-      ? "actual-models"
-      : tab.value
+  groupsEnabled.value && tab.value === "consumer-grants"
+    ? "model-groups"
+    : channelPolicy.value && tab.value !== "model-groups"
+      ? "api-providers"
+      : tab.value === "model-providers"
+        ? "actual-models"
+        : tab.value
 );
 const expanded = ref(true);
 const icons = {
   "actual-models": Collection,
+  "model-groups": FolderOpened,
   "api-providers": Connection,
   overview: DataAnalysis,
   instances: Cpu
 };
-const definitions = ["actual-models", "api-providers"] as const;
+const definitions = computed(() =>
+  groupsEnabled.value
+    ? (["actual-models", "api-providers", "model-groups"] as const)
+    : (["actual-models", "api-providers"] as const)
+);
 const canConfigure =
   canObserve && canUseConsole(identity, "chat.use") && identity.role === "admin";
 const section = computed(() =>
@@ -121,7 +146,6 @@ const definitionExpanded = ref(true);
 const declarations = shallowRef<Declaration[]>([]);
 const discarded = ref("");
 if (canConfigure) provide(supplyKey, declarations);
-const manager = !!demo && preview && identity.role === "admin";
 import type { KeySeed } from "./consumption/keys";
 const consumption = provideKeys();
 const filters = listState();
@@ -129,6 +153,16 @@ const intent = shallowRef<ConnectionIntent>();
 const guideSelection = shallowRef<string[]>();
 const pending = shallowRef<Destination>();
 const seed = shallowRef<KeySeed>();
+const groupStart = shallowRef<GroupStart>();
+function openGroups(start: GroupStart) {
+  if (!groupsEnabled.value) return;
+  groupStart.value = start;
+  void router
+    .push(resourceLink(start.create ? "model-groups" : "consumer-grants"))
+    .then((failure) => {
+      if (failure) groupStart.value = undefined;
+    });
+}
 function play(target: Destination) {
   const c = session.current.value;
   if (
@@ -156,6 +190,7 @@ function chooseDraft(copy: boolean) {
 provide(journeyKey, {
   play,
   filters,
+  openGroups: manager ? openGroups : undefined,
   createFor(value) {
     intent.value = value;
     void router.push(pagePaths.keys).then((f) => {
@@ -186,6 +221,7 @@ function resetDemo(empty = false) {
 }
 
 function resetFilters() {
+  groupStart.value = undefined;
   guideSelection.value = undefined;
   consumption.clear();
   intent.value = undefined;
@@ -232,12 +268,17 @@ const visible = computed(() =>
 );
 const page = computed(() => visible.value.find((p) => p.id === route.name) ?? pages[0]);
 const view = computed(() => page.value.id);
+const tracing = computed(
+  () => view.value === "scheduling" && route.query.tab === "traces"
+);
 const title = computed(() =>
-  section.value
-    ? executionSections[section.value]
-    : view.value === "providers"
-      ? resourceTabs[activeTab.value]
-      : page.value.title
+  tracing.value
+    ? "调用追踪"
+    : section.value
+      ? executionSections[section.value]
+      : view.value === "providers"
+        ? resourceTabs[activeTab.value]
+        : page.value.title
 );
 const drawer = ref(false);
 const data = computed(() => inspection.value?.state.value);
@@ -287,6 +328,9 @@ function changeModel(model: string) {
   if (!catalog.value?.playgroundModels.includes(model)) return;
   play({ model });
 }
+const browsingDefinitions = computed(
+  () => view.value === "providers" && isDefinitionTab(tab.value)
+);
 function observe() {
   const id = view.value;
   if (
@@ -295,17 +339,21 @@ function observe() {
     id === "keys" ||
     (id === "providers" && channelPolicy.value) ||
     id === "usage" ||
+    tracing.value ||
     id === "members" ||
     id === "guide"
   )
     inspection.value?.clear();
   else if (inspection.value)
-    void inspection.value.refresh(id, canConfigure && id === "providers");
+    void inspection.value.refresh(
+      browsingDefinitions.value ? "definitions" : id,
+      !browsingDefinitions.value && canConfigure && id === "providers"
+    );
 }
 watch(
   () => [view.value, data.value?.config, demo?.data.value] as const,
   ([page, config]) => {
-    if (!canConfigure || page !== "providers") return;
+    if (!canConfigure || page !== "providers" || browsingDefinitions.value) return;
     const local =
       demo?.supplies() ?? (config?.builtInSupply ? [config.builtInSupply] : []);
     const conflict = declarations.value.find(
@@ -370,7 +418,9 @@ watch(inspection, (_, previous) => {
   if (view.value === "providers") observe();
   void session.load(true, view.value === "providers");
 });
-watch([view, availability, channelPolicy], observe, { immediate: true });
+watch([view, availability, channelPolicy, browsingDefinitions, tracing], observe, {
+  immediate: true
+});
 onBeforeUnmount(() => inspection.value?.clear());
 void session.load();
 </script>
@@ -416,6 +466,14 @@ void session.load();
       <nav aria-label="XA LLM 导航">
         <template v-for="item in visible" :key="item.id">
           <span v-if="'group' in item">{{ item.group }}</span>
+          <router-link
+            v-if="item.id === 'scheduling'"
+            :to="{ path: pagePaths.scheduling, query: { tab: 'traces' } }"
+            :class="{ selected: tracing }"
+            :aria-current="tracing ? 'page' : 'false'"
+            @click="drawer = false"
+            ><Share />调用追踪</router-link
+          >
           <template v-if="item.id === 'providers'">
             <template v-if="canConfigure">
               <button
@@ -459,8 +517,8 @@ void session.load();
           <router-link
             v-else
             :to="pagePaths[item.id]"
-            :aria-current="view === item.id ? 'page' : undefined"
-            :class="{ selected: view === item.id }"
+            :aria-current="!tracing && view === item.id ? 'page' : 'false'"
+            :class="{ selected: !tracing && view === item.id }"
             @click="drawer = false"
           >
             <component :is="item.icon" />{{ item.title }}
@@ -541,6 +599,7 @@ void session.load();
             >渠道定义</router-link
           >
           <router-link
+            v-if="!groupsEnabled"
             :to="resourceLink('consumer-grants')"
             :aria-current="tab === 'consumer-grants' ? 'page' : undefined"
             >用户渠道授权</router-link
@@ -549,6 +608,22 @@ void session.load();
             :to="resourceLink('remote-approvals')"
             :aria-current="tab === 'remote-approvals' ? 'page' : undefined"
             >远程渠道审批</router-link
+          >
+        </nav>
+        <nav
+          v-if="groupsEnabled && view === 'providers' && activeTab === 'model-groups'"
+          class="resource-views channel-views"
+          aria-label="模型分组视图"
+        >
+          <router-link
+            :to="resourceLink('model-groups')"
+            :aria-current="tab === 'model-groups' ? 'page' : undefined"
+            >分组管理</router-link
+          >
+          <router-link
+            :to="resourceLink('consumer-grants')"
+            :aria-current="tab === 'consumer-grants' ? 'page' : undefined"
+            >用户授权</router-link
           >
         </nav>
         <section
@@ -577,6 +652,17 @@ void session.load();
           mode="keys"
           @consumed="seed = undefined"
         />
+        <template v-else-if="view === 'providers' && activeTab === 'model-groups'">
+          <component
+            :is="tab === 'consumer-grants' ? GroupGrants : GroupPanel"
+            v-if="groupsEnabled"
+            :start="groupStart"
+            @consumed="groupStart = undefined"
+            @saved="consumption.clear()"
+            @issue="issue"
+          />
+          <p v-else class="llm-panel llm-empty">当前账号未开放分组管理。</p>
+        </template>
         <template
           v-else-if="
             view === 'providers' &&
@@ -595,10 +681,18 @@ void session.load();
           </p>
           <p v-else>当前账号未开放消费管理。</p>
         </template>
-        <Members v-else-if="view === 'members'" :base="base" :catalog="catalog" />
+        <Members
+          v-else-if="view === 'members'"
+          :base="base"
+          :catalog="catalog"
+          :can-grant="groupsEnabled"
+          @grant="openGroups({ user: $event })"
+        />
         <ChatPage v-else-if="view === 'chat'" :base="base" :mock="demo?.controls" />
         <UsageView
-          v-else-if="view === 'usage'"
+          v-else-if="view === 'usage' || tracing"
+          :key="tracing ? 'traces' : 'usage'"
+          :tracing="tracing"
           :admin="identity.role === 'admin'"
           :preview="preview"
           :consumption="catalog.consumptionEnabled"

@@ -420,15 +420,15 @@ late preparation/call responses stay attached to their original operation.
 the existing runtime observation grant. It shows the maintenance snapshot
 and local users of each physical Task. It cannot switch or delete Tasks.
 The development preview offers synthetic states for the same view.
-Authorized Usage details can include the original Task ID after cleanup.
+Authorized call traces can include the original Task ID after cleanup.
 See [inference rotation](../xa-llm/deployment/README.md#inference-task-rotation).
 
 The brand switcher and **Scenarios → XA LLM** navigate to `/llm/`.
 One Vite build emits `index.html` and `llm/index.html`. The [site](../xa-llm/README.md#console-workspace)
 owns login, routing and Playground lifetime. The catalog shows declared model
 makers. Provider management groups built-in accounts by service and remote
-instances by Host. Usage shows each model spelling. Channel and usage
-type follow the Server's resource observation permissions. The site shares the current tab key
+instances by Host. Usage shows each model spelling, response time and token
+consumption. The site shares the current tab key
 and theme. A site page change preserves drafts and streams. Switching apps
 leaves the document and discards the conversation after confirmation.
 
@@ -451,17 +451,46 @@ frontend build, source revision and data source. XA LLM also reports the
 consumption mode from the current catalog.
 
 Open `/llm/providers?tab=api-providers&preview=admin` for [global definitions](../xa-llm/deployment/README.md#global-definitions).
-Administrators use **厂商与模型** (`tab=actual-models`) to browse and create
+Administrators use **模型库** (`tab=actual-models`) to browse and create
 models grouped by maker, including empty makers and unassigned models.
+Choose **添加模型** to select one existing or new maker. Combine suggested
+models with pasted IDs separated by commas or newlines, then review the
+list and choose **确认登记**. Duplicate IDs count once. Existing definitions
+for this maker are skipped. Resolve aliases and conflicting ownership first.
+The workspace registers a missing maker and each pending model in sequence,
+using the revision returned by each save. If a response is uncertain, choose
+**重新核对** to read the directory again. Only explicit confirmation resumes
+pending writes. On a live Gateway, registration leaves publication, supply and
+access under their existing controls.
+
+**添加账号** shows saved fixed API channels as selectable cards.
+Choose a channel to reveal the destination, credentials, usage type and
+eligible models. The footer summarizes shared concurrency as the selection
+changes. The local preview alone shows disabled Chat Completions and Responses
+placeholders. They have no request or configuration behavior. Changing channels clears
+the temporary credential and destination confirmation. To use a new
+service, choose **添加 API 渠道** from the account form or the API channel list.
+The channel form opens directly. Fill it manually or choose a named preset
+when a common channel has not yet been registered.
+Under **按厂商添加模型**, select multiple makers to bring their eligible
+library models into the draft. Remove or restore individual models and
+review the outbound names. Only the resulting model mappings are saved.
+Later additions to a maker do not change the channel. Presets supply the
+maker for suggested models. New manually entered IDs may need registration.
+Review the generated channel ID under **高级设置**.
+Only the global channel list offers **由 Host 提供** for file deployment.
+Saving a channel never submits an account credential. The current API
+protocol is Anthropic Messages. Client-specific instructions live in **接入指南**.
+Neither definition list needs a Worker sample or managed Host read.
 Existing `tab=model-providers` links open the same list with maker details
 when requested. Both this list and **API 渠道** (`tab=api-providers`)
 work independently of managed Host availability. Compare
 local references at `tab=channels`. The editor can replace a mapping and
 the affected instance subsets together. The preview keeps simulated
 definitions in memory. Real definitions persist only after explicit save.
-**API 渠道** groups channel definitions, user grants and remote approvals.
-Only the personal-key mode enables the latter two actions. The administrator,
-first-use and multi-channel demo scenarios use this mode.
+In the live workspace, **API 渠道** groups channel definitions, user grants and
+remote approvals. The administrator preview puts user grants under **模型分组**.
+Only personal-key mode enables consumption grants and remote approvals.
 
 Open `/llm/providers?tab=overview&preview=admin` for coverage and issues.
 **Provider 管理 → 内置供给** groups accounts by service. Only a managed
@@ -487,13 +516,26 @@ comparison on discrepancies. **内置供给** keeps a separate search. Follow
 the instance or channel link to inspect details, then return to the same list.
 Per-Worker connection and scheduling observations belong to **调度观测**.
 
+The preview starts with shared maker and model definitions and the fixed
+OpenCode Go, DeepSeek Official and Anthropic Official channels. These
+fixtures grant no channels and install no accounts. The general Haiku 5.5
+fixture has a separate ID from the existing coding-only entry.
+
+In the **local preview**, prepared and newly registered models start enabled
+in the simulated catalog. In **模型库**, switch off a model to exclude it
+from discovery and new calls. Select **已禁用** to find it again. Switching
+it back on preserves its aliases and coding restriction. Changing a display
+name leaves disabled models disabled. Choose another default in the model
+supply details before disabling the current default. These switches are
+preview-only. Enabling a model leaves accounts and channel grants unchanged.
+
 For a first-run walkthrough open `/llm/providers?tab=instances&preview=empty`
-or choose **空受管 Host** at login. In **接入 Provider** select DeepSeek
-Official, check Flash and Pro and review both mappings. The first account
-inherits the selection. Choose a simulated credential and budget, save and
-enable separately. Try **继续添加账号** for a second Flash-only account or
-OpenCode Go for coding-only models from multiple makers. A new channel
-requires a separate personal grant. The administrator reset restores the
+or choose **空受管 Host** at login. Choose **添加账号 → DeepSeek Official**.
+Check only Flash, choose a simulated credential and set a budget of 4. **保存账号** applies
+the listed changes and creates a disabled account. Enable separately.
+Try **继续添加账号** for a second Pro-only account with a budget of 2 or
+OpenCode Go for coding-only models from multiple makers. Use **选择已有分组**
+or **创建包含此渠道的分组** to review and grant access separately. The administrator reset restores the
 mixed Host fixture.
 
 Open `/llm/?preview=consumer` for a new consumer without personal keys.
@@ -532,6 +574,15 @@ Use `preview=consumer` for personal access. Append `&usage=off`, `empty`,
 `partial` or `error` to exercise the corresponding view. The [usage
 contract](../xa-llm/README.md#usage) defines coverage, retention and access.
 
+**使用情况** calculates quality metrics across the filtered recent records.
+Paging within that result keeps the same sample. Expand a call to copy its
+Message ID or compare model names. **运行观测 → 调用追踪** is an independent
+view at `/llm/scheduling?tab=traces` for readers with `runtime.view`.
+It starts with personal calls. Only platform administrators can select
+global calls. Search by exact Message ID or filter by Host and instance.
+Expand **按 Provider 对比** to compare instances within the current sample.
+Tracing reads the Usage endpoint without polling scheduling or Worker APIs.
+
 ## Chat conversations
 
 In [personal mode](../xa-llm/README.md#personal-api-keys), open **个人 API Key**
@@ -541,6 +592,36 @@ after a turn starts a new conversation. Usage shows the historical selection and
 qualified delivery. Administrators can grant channels and approve remote bindings
 under **全局定义**. Try `/llm/keys?preview=admin` in the local preview. Synthetic
 accounts begin with demo channels so existing unscoped simulations remain available.
+
+At `/llm/keys?preview=consumer`, choose **创建 Key**. The local preview
+preselects **默认分组** when available. Each model group fills one specific
+channel per maker, restricted to the user's eligible assignments. Unavailable
+routes are omitted. An empty group is hidden. **自定义分配** copies the current
+choices for editing. **模型及渠道** starts expanded on each open. It shows the
+current destinations and model names. Switch to **显示模型 ID** for exact IDs
+or expand the remaining entries when a maker has more than four models. Issuance
+stores the assignments only. Later group edits leave issued keys unchanged.
+Keys started for a specific model, maker or supply account retain that scope.
+The live workspace uses the deployment's granted channels without demo groups.
+
+Open `/llm/providers?tab=model-groups&preview=admin` for the local **模型分组**
+prototype. Create a group from registered makers and channels or start with an
+API channel or Provider account. Editing or disabling a group previews the
+affected users and Key assignments. A default recommendation never grants
+access. Disabling a group clears its recommendation and retains its members.
+
+Under **用户授权** choose a simulated user, review the effective maker/channel
+pairs, and confirm. Removing one group preserves each pair still covered by
+another group or a historical direct grant. Use **多渠道接入** to inspect a
+direct grant. Only explicit removal drops that grant. Newly created preview
+members have no initial groups. A platform administrator can proceed to their
+grant editor after saving the one-time login credential.
+
+Use the same tab to switch identities. Simulated group choices and issued Key
+assignments survive logout. The secret display and chat session close on exit.
+Use the toolbar to explicitly reset one consumer. Reloading the page or resetting
+the administrator fixture restores the initial group definitions and grants.
+These preview actions never submit live management requests.
 
 Try `/llm/guide?client=pi&preview=guide` or **多渠道接入** at login.
 Select **开发与研究** to compare a two-maker Pi configuration with a
@@ -558,8 +639,9 @@ The catalog exposes enabled Desktop names by authorized model via
 Select a registered model or enter a new ID. To use a new ID on the
 compatibility path, select its maker and confirm registration. This separate
 save survives canceling the channel draft and grants no access.
-The mapping row shows optional client names
-on the left and the outbound name on the right. **添加名称** opens that same
+For a new custom channel, select **配置客户端请求名** to expand the optional
+client names. The outbound name defaults to the actual ID and remains editable.
+**添加名称** opens that same
 row. Client names apply to the maker's Messages compatibility path used
 by Claude Desktop. Native aliases remain independent. **入口地址与开关**
 shows the path and the shared activation state. **兼容入口设置** opens

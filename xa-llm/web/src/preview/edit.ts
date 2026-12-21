@@ -1,5 +1,5 @@
 import type { Channel, Declarations, Instance, Listing } from "./data";
-import { hosts } from "./data";
+export const hosts = ["runtime-main", "llm-lab", "edge-node"];
 export interface Edit {
   type: "channels" | "instances" | "models";
   host?: string;
@@ -129,7 +129,7 @@ export function changeListing(
     ids.every((id) => !taken.has(id)),
     "模型 ID 或别名已由其他在架模型使用"
   );
-  check(m.listed || data.defaultModel !== m.id, "请先选择其他默认模型，再下架当前模型");
+  check(m.listed || data.defaultModel !== m.id, "请先选择其他默认模型，再禁用当前模型");
   return {
     ...data,
     models: prior ? data.models.map((x) => (x === prior ? m : x)) : [...data.models, m],

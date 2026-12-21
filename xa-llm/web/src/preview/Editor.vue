@@ -5,8 +5,7 @@ import { ElDrawer } from "element-plus";
 import MappingFields from "../supply/MappingFields.vue";
 import InstanceFields from "../supply/InstanceFields.vue";
 import { demoKey } from "./key";
-import { hosts } from "./data";
-import { changeChannel, changeInstance, changeListing, type Edit } from "./edit";
+import { changeChannel, changeInstance, changeListing, hosts, type Edit } from "./edit";
 import { resourceLink } from "../pages";
 
 const { edit } = defineProps<{ edit: Edit }>();
@@ -25,7 +24,9 @@ const published = isModel && model?.listed;
 const title = isModel
   ? published
     ? "编辑目录"
-    : "上架模型"
+    : model
+      ? "启用模型"
+      : "上架模型"
   : (edit.id ? "编辑" : "新增") + (isChannel ? "渠道" : "实例");
 const endpoint = ref(route?.endpoint ?? "https://api.example.com/v1/messages"),
   auth = ref(route?.auth ?? "bearer");
@@ -79,7 +80,7 @@ function save(remove = false) {
       if (
         remove &&
         !window.confirm(
-          "下架 " +
+          "禁用 " +
             name +
             "？新请求将无法使用此模型。保留 " +
             providers.value.length +
@@ -202,7 +203,7 @@ function save(remove = false) {
         /></label>
         <label
           >用途<select v-model="coding">
-            <option :value="false">通用 Messages</option>
+            <option :value="false">通用</option>
             <option :value="true">仅编码客户端</option>
           </select></label
         >
@@ -215,17 +216,15 @@ function save(remove = false) {
         >
         <p>
           已关联 {{ providers.length }} 个实例。{{
-            providers.length ? "上架不会变更实例配置。" : "可以先上架，再添加供给。"
+            providers.length
+              ? "修改目录不会变更实例配置。"
+              : "启用后仍需添加供给才能调用。"
           }}
         </p>
       </template>
       <template v-else-if="isChannel">
         <label
-          >Endpoint · Anthropic Messages<input
-            v-model="endpoint"
-            type="url"
-            required
-            autocomplete="off"
+          >API 地址<input v-model="endpoint" type="url" required autocomplete="off"
         /></label>
         <label
           >认证方式<select v-model="auth">
@@ -259,7 +258,7 @@ function save(remove = false) {
       <p v-if="error" role="alert">{{ error }}</p>
       <div class="detail-actions">
         <button v-if="isModel ? published : edit.id" class="remove" @click="save(true)">
-          {{ isModel ? "下架模型" : isChannel ? "删除渠道" : "移除实例" }}
+          {{ isModel ? "禁用模型" : isChannel ? "删除渠道" : "移除实例" }}
         </button>
         <button class="cancel" @click="close">取消</button>
         <button class="solid-action" type="submit" form="demo-edit">保存到预览</button>

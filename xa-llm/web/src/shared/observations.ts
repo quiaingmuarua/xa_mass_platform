@@ -97,7 +97,12 @@ export const configurationSchema = z
   .refine((c) => new Set(c.models.map((m) => m.modelId)).size === c.models.length);
 export type Configuration = z.infer<typeof configurationSchema>;
 export type Model = Configuration["models"][number];
-export type ObservationView = "models" | "providers" | "scheduling" | "configuration";
+export type ObservationView =
+  | "definitions"
+  | "models"
+  | "providers"
+  | "scheduling"
+  | "configuration";
 export interface Observation {
   config?: Configuration;
   sample?: WorkerPreviewResponse;
@@ -211,7 +216,7 @@ export function createObservations(source: ReturnType<typeof observationSource>)
         ]);
       }
       await Promise.all([
-        view !== "configuration" && sampleWorkers(),
+        view !== "configuration" && view !== "definitions" && sampleWorkers(),
         view === "configuration" &&
           read("平台绑定", () => source.bindings(group, signal)).then((bindings) =>
             publish({ bindings })

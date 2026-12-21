@@ -150,7 +150,7 @@ const problem = computed(() => {
     if (!loaded.value) return "正在读取个人 Key 和渠道授权…";
     if (pinned.value && !key.value) return "指定的 Key 已撤销或失效，请重新选择。";
     if (mapped.value && !authorized.value.some(suitable))
-      return "当前范围没有可用的 Desktop 兼容名称。请核对映射和授权，或主动使用 Native。";
+      return "当前范围没有可用的兼容名称。请核对映射和授权，或改用原生 API。";
     if (!authorized.value.some(suitable))
       return "没有覆盖当前范围的已授权渠道，请联系管理员核对厂商、模型和渠道授权。";
     if (key.value && !selected.value?.valid)
@@ -247,7 +247,7 @@ const step = computed(() =>
     : mapped.value
       ? "厂商兼容映射"
       : desktop.value
-        ? "Native 入口"
+        ? "原生 API 入口"
         : "模型发现"
 );
 function navigate(change: Record<string, string | undefined>) {
@@ -400,10 +400,10 @@ function tryModel(id: string) {
             type="checkbox"
             :checked="!mapped"
             @change="navigate({ native: mapped ? '1' : undefined })"
-          />使用已有 Native 配置</label
+          />使用原生 API 配置</label
         >
         <p v-if="(scope || target) && !mapped" class="hint">
-          厂商筛选只影响预览、清单和示例。Native 发现仍按{{
+          厂商筛选只影响预览、清单和示例。原生 API 的模型发现仍按{{
             personal ? "整把 Key" : "账号"
           }}的权限返回模型。
         </p>

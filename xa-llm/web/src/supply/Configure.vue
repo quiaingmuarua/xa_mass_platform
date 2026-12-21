@@ -305,7 +305,7 @@ async function copy() {
             >渠道 ID<input v-model.trim="c.id" maxlength="64" autocomplete="off"
           /></label>
           <label
-            >Endpoint · Anthropic Messages<input
+            >API 地址<input
               v-model.trim="c.endpoint"
               :readonly="c.fixed"
               autocomplete="off"

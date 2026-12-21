@@ -34,7 +34,9 @@ const previous = props.target.local
   ? props.source.apiProviders[props.target.local]
   : undefined;
 const definition = ref(previous?.definitionId ?? props.target.definition ?? "");
-const name = ref(props.target.local ?? definition.value);
+const name = ref(
+  props.target.local ?? (live.value ? crypto.randomUUID() : definition.value)
+);
 const c = computed(() => props.directory.apiProviders[definition.value]);
 const adopt = !!previous?.definitionId;
 const title = adopt ? "采用最新定义" : previous ? "关联全局渠道" : "引用全局渠道";
@@ -70,7 +72,7 @@ watch(
     confirmed.value = false;
     error.value = "";
     if (!previous) {
-      name.value = definition.value;
+      if (!live.value) name.value = definition.value;
       endpoint.value = "";
     }
     choices.value = Object.fromEntries(
@@ -165,7 +167,10 @@ async function confirm() {
           </option>
         </select></label
       >
-      <label
+      <small v-if="live"
+        >本地渠道 ID · {{ name }}{{ previous ? "" : "（自动生成）" }}</small
+      >
+      <label v-else
         >Host 内渠道名称<input
           v-model.trim="name"
           :disabled="!!previous"

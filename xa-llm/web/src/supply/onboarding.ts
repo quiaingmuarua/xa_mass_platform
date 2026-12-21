@@ -11,6 +11,13 @@ export function suggestId(channel: string, providers: Record<string, unknown>) {
     if (!used.has(id.toLowerCase())) return id;
   }
 }
+export function shortIdentity(id: string) {
+  return /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(
+    id
+  )
+    ? id.slice(0, 8)
+    : id;
+}
 export function label(name: string | undefined, id: string) {
   return !name || name === id ? id : name + " · " + id;
 }
@@ -19,6 +26,7 @@ export type Pair = {
   upstream: string;
   maker: string;
   makerName: string;
+  displayName?: string;
 };
 export type Registration = {
   id: string;
@@ -72,7 +80,7 @@ export function inspect(
         id,
         maker,
         update: !!registered,
-        displayName: registered?.displayName ?? undefined
+        displayName: registered?.displayName ?? p.displayName
       });
   }
   return { makers, models, mapping, unpublished, problems: [...problems] };

@@ -235,7 +235,7 @@ const selectionLabels: Record<string, string> = {
     v-else
     class="chat-workspace"
     :class="{ collapsed }"
-    aria-label="Messages Playground"
+    aria-label="模型试用 Playground"
   >
     <component
       :is="historyDrawer ? ElDrawer : 'aside'"

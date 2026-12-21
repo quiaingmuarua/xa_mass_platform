@@ -68,7 +68,10 @@ const personal = computed(() => props.env === "XA_LLM_API_KEY");
 <template>
   <div class="instructions">
     <div class="base">
-      <label><Link />Gateway Base URL · {{ mapped ? "Desktop" : "Native" }}</label>
+      <label
+        ><Link />Base URL · {{ mapped ? "客户端兼容" : "原生 API" }} · Anthropic
+        Messages</label
+      >
       <div>
         <code>{{ base }}</code
         ><CopyValue :value="base" label="Base URL" :caption="desktop" />
@@ -99,7 +102,10 @@ const personal = computed(() => props.env === "XA_LLM_API_KEY");
         <li>留空手动模型清单，保存后重启，在新会话中确认发现的模型。</li>
       </ol>
       <div v-if="!mapped" class="caution">
-        Native 入口可能被 Desktop 按名称过滤。<template v-for="m in models" :key="m.id">
+        Claude Desktop 可能按名称过滤原生 API 返回的模型。<template
+          v-for="m in models"
+          :key="m.id"
+        >
           <p v-if="m.aliases.length">
             入口别名 {{ m.aliases.join("、") }} 实际调用 {{ m.id }}。
           </p>
@@ -183,7 +189,7 @@ const personal = computed(() => props.env === "XA_LLM_API_KEY");
           </p>
           <div class="snippet">
             <header>
-              {{ code ? "指定启动模型" : stream ? "流式 Messages" : "JSON Messages"
+              {{ code ? "指定启动模型" : stream ? "流式调用" : "JSON 调用"
               }}<CopyValue :key="example" :value="example" label="示例" caption />
             </header>
             <pre><code>{{example}}</code></pre>

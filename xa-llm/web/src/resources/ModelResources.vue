@@ -23,6 +23,7 @@ import {
   needsReview,
   type Inventory
 } from "./inventory";
+import { shortIdentity } from "../supply/onboarding";
 import { resourceLink } from "../pages";
 
 const props = defineProps<{
@@ -61,6 +62,20 @@ const channels = computed(() =>
     )
   ].sort()
 );
+const servicesByChannel = computed(
+  () =>
+    new Map(
+      [...props.inventory.channels.values()]
+        .filter((c) => builtIn(c.host))
+        .map((c) => {
+          const name = channelName(props.inventory, c.host, c.id, props.directory);
+          return [
+            c.id,
+            name === c.id ? shortIdentity(c.id) : name + " · " + shortIdentity(c.id)
+          ];
+        })
+    )
+);
 const query = computed(() => search.value.trim().toLowerCase());
 function matches(...values: string[]) {
   return !query.value || values.some((v) => v.toLowerCase().includes(query.value));
@@ -93,6 +108,9 @@ const services = computed(() => {
     const declaration = inv.channels.get(key)?.declaration;
     const name = channelName(inv, h, id, props.directory);
     const local = props.managed?.hostKey === h;
+    const definition =
+      declaration?.definitionId &&
+      props.directory?.apiProviders[declaration.definitionId];
     const canAdd = !!(
       local &&
       props.managed?.available &&
@@ -105,9 +123,12 @@ const services = computed(() => {
       id,
       name: name || id,
       local,
+      outdated:
+        definition && definition.definitionRevision !== declaration?.definitionRevision,
       canAdd,
       declaration,
-      rows: [] as ReturnType<typeof account>[]
+      rows: [] as ReturnType<typeof account>[],
+      stopped: [] as ReturnType<typeof account>[]
     };
   }
   function include(h: string, id: string, row?: ReturnType<typeof account>) {
@@ -122,7 +143,9 @@ const services = computed(() => {
         !matches(h, id, group.name, p.id, ...p.models)
       )
         return;
-      group.rows.push(row);
+      if (live?.state === "disabled" && !live.verifying && !row.warning)
+        group.stopped.push(row);
+      else group.rows.push(row);
     } else if (
       status.value ||
       usage.value ||
@@ -146,9 +169,18 @@ const services = computed(() => {
   }
   for (const h of inv.hosts.keys())
     if (builtIn(h) && !populated.has(h) && h !== props.managed?.hostKey) include(h, "");
-  return [...result.values()].sort((a, b) => a.h.localeCompare(b.h));
+  return [...result.values()]
+    .sort((a, b) => a.h.localeCompare(b.h))
+    .map((g) => ({
+      ...g,
+      total: g.rows.length + g.stopped.length,
+      accounts:
+        folded.value.has("disabled:" + g.key) && !query.value && !activeFilters.value
+          ? g.rows
+          : g.rows.concat(g.stopped)
+    }));
 });
-const count = computed(() => services.value.reduce((n, g) => n + g.rows.length, 0));
+const count = computed(() => services.value.reduce((n, g) => n + g.total, 0));
 function toggle(key: string) {
   if (!folded.value.delete(key)) folded.value.add(key);
 }
@@ -185,7 +217,9 @@ function toggle(key: string) {
       </select>
       <select v-model="channel" aria-label="筛选 API 渠道">
         <option value="">全部渠道</option>
-        <option v-for="key in channels" :key="key" :value="key">{{ key }}</option>
+        <option v-for="key in channels" :key="key" :value="key">
+          {{ servicesByChannel.get(key) || shortIdentity(key) }}
+        </option>
       </select>
       <select v-model="usage" aria-label="筛选使用类型">
         <option value="">全部类型</option>
@@ -216,9 +250,12 @@ function toggle(key: string) {
               @click="toggle(g.key)"
             >
               <ArrowDown /><b>{{
-                g.name || (g.rows.length ? "内联配置或渠道未知" : "尚未配置渠道")
+                shortIdentity(g.name) ||
+                (g.total ? "内联配置或渠道未知" : "尚未配置渠道")
               }}</b>
-              <small v-if="g.name !== g.id">{{ g.id }}</small>
+              <small v-if="g.name !== g.id" :title="g.id">{{
+                shortIdentity(g.id)
+              }}</small>
             </button>
             <router-link
               v-if="!g.local"
@@ -227,10 +264,13 @@ function toggle(key: string) {
               :to="resourceLink('hosts', g.h)"
               ><Monitor />{{ g.h }}</router-link
             >
-            <small class="service-count">{{ g.rows.length }} 个账号</small>
-            <router-link v-if="g.id" :to="resourceLink('channels', g.h, g.id)"
-              >渠道详情</router-link
+            <small v-if="g.outdated" class="difference"
+              >已采用 v{{ g.declaration?.definitionRevision }} · 有新版</small
             >
+            <small class="service-count">{{ g.total }} 个账号</small>
+            <router-link v-if="g.id" :to="resourceLink('channels', g.h, g.id)">{{
+              g.outdated ? "查看差异" : "渠道详情"
+            }}</router-link>
             <button
               v-if="g.canAdd"
               :disabled="!canConnect"
@@ -249,7 +289,18 @@ function toggle(key: string) {
             </button>
           </header>
           <template v-if="!folded.has(g.key)">
-            <div v-if="!g.rows.length" class="empty-service">
+            <button
+              v-if="g.stopped.length && !query && !activeFilters"
+              type="button"
+              class="llm-text stopped"
+              :aria-expanded="!folded.has('disabled:' + g.key)"
+              @click="toggle('disabled:' + g.key)"
+            >
+              {{ folded.has("disabled:" + g.key) ? "显示" : "收起" }}已停用账号（{{
+                g.stopped.length
+              }}）
+            </button>
+            <div v-if="!g.total" class="empty-service">
               暂无账号。{{
                 g.declaration
                   ? "已配置映射，尚无实例提供这些模型。"
@@ -257,7 +308,7 @@ function toggle(key: string) {
               }}
             </div>
             <div
-              v-for="{ p, live, budget, warning, visible } in g.rows"
+              v-for="{ p, live, budget, warning, visible } in g.accounts"
               :key="p.key"
               class="account"
             >
@@ -266,7 +317,11 @@ function toggle(key: string) {
                 :to="resourceLink('instances', p.host, p.id)"
               >
                 <span class="route"
-                  ><strong>{{ p.id }}</strong>
+                  ><strong :title="p.id">{{
+                    shortIdentity(p.id) === p.id
+                      ? p.id
+                      : "账号 · " + shortIdentity(p.id)
+                  }}</strong>
                   <small> {{ usageTypeLabel(p.usageType) }}</small>
                   <small v-if="p.conflict" class="difference">通道编号冲突</small>
                   <small v-if="p.routeConflict" class="difference"
@@ -440,6 +495,10 @@ function toggle(key: string) {
 .columns strong {
   font-size: 13px;
   color: var(--rv-text);
+}
+.stopped {
+  margin: 8px var(--gutter);
+  font-size: 12px;
 }
 .services header {
   background: var(--rv-bg);

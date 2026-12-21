@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, ref, shallowRef } from "vue";
+import { inject, onBeforeUnmount, ref, shallowRef } from "vue";
 import {
   Check,
   View,
@@ -15,7 +15,20 @@ import { captureTaskCaller, expireLogin } from "../identity";
 
 import CopyValue from "../resources/CopyValue.vue";
 import type { ChatCatalog } from "../chat/source";
-const props = defineProps<{ base: string; catalog?: ChatCatalog }>();
+import { demoKey } from "../preview/key";
+const props = defineProps<{
+  base: string;
+  catalog?: ChatCatalog;
+  canGrant?: boolean;
+}>();
+const emit = defineEmits<{ grant: [user: string] }>();
+const preview = inject(demoKey, null);
+function deliver() {
+  const user = issued.value?.userId;
+  if (!user || !props.canGrant) return;
+  clear();
+  emit("grant", user);
+}
 const address = location.origin + "/llm/";
 const id = ref(""),
   name = ref(""),
@@ -44,9 +57,11 @@ async function create() {
   try {
     const caller = captureTaskCaller();
     if (__LLM_DEMO__) {
-      issued.value = await (
+      const result = await (
         await import("../preview")
       ).previewCreate(userId, displayName);
+      preview?.groups.addMember(userId, displayName);
+      if (!lifetime.signal.aborted) issued.value = result;
       return;
     }
     const response = await fetch(props.base + "/members", {
@@ -168,7 +183,17 @@ onBeforeUnmount(() => {
           <Key />初始密钥仅展示一次。离开或刷新后无法再次查看，遗失请联系平台管理员。
         </div>
         <footer>
-          <button class="llm-button primary" @click="clear">已完成交付</button>
+          <button class="llm-button" :class="{ primary: !canGrant }" @click="clear">
+            已完成交付
+          </button>
+          <button
+            v-if="canGrant"
+            type="button"
+            class="llm-button primary"
+            @click="deliver"
+          >
+            已保存凭据，前往分组授权
+          </button>
         </footer>
       </template>
       <form v-else @submit.prevent="create">

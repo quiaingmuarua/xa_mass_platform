@@ -352,13 +352,30 @@ physical effects. State and permission edge cases remain Android Host tests.
 - **XA LLM.** [Workspace tests](../../xa-llm/web/tests/workspace.test.ts) cover role-scoped reads,
   Host-scoped Provider counts, separate built-in service and remote Host views,
   cross-Host search, paging and instance-only results for 200 simulated remote
-  accounts. Provider reads skip connection and scheduling queries. The suite also covers
+  accounts. Provider reads skip connection and scheduling queries. Definition
+  lists skip Worker samples and managed Host reads. Coverage includes
+  registering a maker with multiple models, mixed suggestions and pasted IDs,
+  duplicate and ownership checks, readback after a lost response, full channel templates,
+  preconfigured channels without implicit grants or accounts, multi-maker
+  selection, removal and restoration of edited outbound names, independent
+  account subsets and checking the adopted target before credential submission.
+  The suite also checks preview group selection, custom maker overrides,
+  unchanged key payloads and rejection after a channel grant is withdrawn,
   local filtering, read-only observer details,
   alias search and copy, eligible integration examples, model selection during streaming,
   bounded samples, binding comparisons, missing and stale observations, usage scope, paging and cancellation of stale reads.
+  [Preview group grants](../../xa-llm/web/tests/group-grants.test.ts) cover
+  confirmation, per-user scope, overlapping grants, removal of old direct grants,
+  membership independent of default recommendations, stale edits, suspension
+  and restoration, and simulated rejection when a maker loses a shared channel.
+  The trace checks separate consumer details from observed routing, scope Host-local
+  instances and keep unassigned calls visible. [Recent usage measurements](../../xa-llm/web/tests/usage-metrics.test.ts)
+  check cursor continuity, sample boundaries, first-text P90, median end-to-end
+  speed and token-weighted cache reads with incomplete reports.
   [Resource experience](../../xa-llm/web/tests/resource-experience.test.ts) checks
   safe return links, channel isolation, bounded samples, publication independent
-  of supply, preview-only edits and immutable personal call evidence.
+  of supply, default activation in the simulated catalog, explicit disable and
+  re-enable with preserved coding restrictions, and immutable personal call evidence.
   [Provider onboarding](../../xa-llm/web/tests/provider-onboarding.test.ts)
   checks preset targets, staged model identities, independent accounts,
   explicit grants and the channel-wide key scope. The separate

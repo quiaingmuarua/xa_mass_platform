@@ -95,7 +95,7 @@ function tone(name: string | undefined) {
 </script>
 <template>
   <section class="endpoint">
-    <div class="llm-inline"><Connection /><b>Anthropic Messages</b></div>
+    <div class="llm-inline"><Connection /><b>模型服务</b></div>
     <div class="endpoint-url">
       <span>Base URL</span><code>{{ base }}</code
       ><CopyValue label="Base URL" :value="base" />
@@ -168,7 +168,7 @@ function tone(name: string | undefined) {
         </div>
         <div class="model-bottom">
           <span class="usage-mode">{{
-            !m.allowed ? "未授权" : m.codingOnly ? "仅编码客户端" : "标准 Messages"
+            !m.allowed ? "未授权" : m.codingOnly ? "仅编码" : "通用"
           }}</span>
           <router-link
             v-if="!m.allowed && observe"
@@ -181,7 +181,7 @@ function tone(name: string | undefined) {
                 path: '/llm/guide',
                 query: { model: m.id, client: m.codingOnly ? 'claude' : undefined }
               }"
-              ><Reading />{{ m.codingOnly ? "配置 Claude Code" : "接入" }}</router-link
+              ><Reading />{{ m.codingOnly ? "客户端接入" : "接入" }}</router-link
             >
             <button
               v-if="m.playground"
@@ -234,7 +234,7 @@ function tone(name: string | undefined) {
         <dt>模型厂商</dt>
         <dd>{{ detail.maker ?? "—" }}</dd>
         <dt>用途</dt>
-        <dd>{{ detail.codingOnly ? "仅编码客户端" : "标准 Messages" }}</dd>
+        <dd>{{ detail.codingOnly ? "仅编码" : "通用" }}</dd>
         <dt>客户端别名</dt>
         <dd>{{ detail.aliases.join("、") || "—" }}</dd>
         <dt>本人权限</dt>
@@ -258,10 +258,7 @@ function tone(name: string | undefined) {
           >
             进入 Playground
           </button>
-          <router-link
-            :to="{ path: '/llm/guide', query: { model: detail.id, client: 'claude' } }"
-            >Claude Code 配置</router-link
-          >
+
           <router-link :to="{ path: '/llm/guide', query: { model: detail.id } }"
             >接入指南</router-link
           >

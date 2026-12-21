@@ -1,11 +1,55 @@
-.xa-picker.el-dialog {
-  padding: 22px;
-  border-radius: 18px;
+.el-dialog.xa-detail.xa-form-dialog {
+  display: flex;
+  flex-direction: column;
+  max-height: 90dvh;
+  overflow: hidden;
+  padding: 0;
+  border-radius: 16px;
   background: var(--rv-surface);
-}
-.xa-picker .el-dialog__title {
-  font-weight: 650;
   color: var(--rv-text);
+  margin-bottom: 0;
+  --el-dialog-padding-primary: 22px;
+  --el-dialog-title-font-size: 19px;
+}
+.xa-form-dialog .el-dialog__header {
+  padding: 18px 26px;
+  border-bottom: 1px solid var(--rv-border);
+}
+.xa-form-dialog .el-dialog__title {
+  color: var(--rv-text);
+  font-weight: 650;
+}
+.xa-form-dialog .el-dialog__body {
+  overflow-y: auto;
+  padding: 18px 26px 20px;
+  color: var(--rv-text);
+  overscroll-behavior: contain;
+}
+.xa-form-dialog .el-dialog__footer {
+  padding: 15px 26px;
+  border-top: 1px solid var(--rv-border);
+}
+.xa-form-dialog .el-dialog__footer .detail-actions {
+  justify-content: flex-end;
+  align-items: center;
+}
+@media (max-width: 600px) {
+  .xa-form-dialog .el-dialog__header,
+  .xa-form-dialog .el-dialog__body,
+  .xa-form-dialog .el-dialog__footer {
+    padding: 14px 16px;
+  }
+}
+.channel-dialog .draft-total {
+  color: var(--rv-text-secondary);
+  font-size: 13px;
+  margin-right: auto;
+}
+.channel-dialog .channel-fields {
+  grid-column: 1 / -1;
+}
+.channel-dialog .connection #channel-address {
+  font-size: 13px;
 }
 .service-icon {
   display: inline-grid;

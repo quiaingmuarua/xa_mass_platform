@@ -6,6 +6,7 @@ import type { Supply } from "../resources/inventory";
 const props = defineProps<{
   catalog?: string[];
   definitions?: boolean;
+  creatingChannel?: boolean;
   directory?: Directory;
   supply?: Map<string, Supply>;
   desktopNames?: Map<string, string[]>;
@@ -14,6 +15,12 @@ const props = defineProps<{
   focusModel?: string;
 }>();
 const clientInputs = ref<HTMLInputElement[]>([]);
+const showClientNames = ref(false);
+const clientNamesVisible = computed(
+  () =>
+    props.definitions &&
+    (!props.creatingChannel || showClientNames.value || !!props.desktopEdits?.size)
+);
 onMounted(() => {
   if (!props.focusModel) return;
   const input = clientInputs.value.find((el) => el.dataset.model === props.focusModel);
@@ -42,7 +49,7 @@ function describe(id: string) {
     owner
       ? (props.directory?.modelProviders[owner]?.displayName ?? owner)
       : "厂商未指定",
-    entry ? (entry.codingOnly ? "仅编码" : "通用 Messages") : "未上架"
+    entry ? (entry.codingOnly ? "仅编码" : "通用") : "未上架"
   ]
     .filter(Boolean)
     .join(" · ");
@@ -56,9 +63,13 @@ function addModel(event: Event) {
   const select = event.target as HTMLSelectElement;
   if (!select.value) return;
   const empty = rows.value.find(([id, up]) => !id && !up);
-  if (empty) empty[0] = select.value;
-  else if (rows.value.length < 100) rows.value.push([select.value, ""]);
+  if (empty) empty[0] = empty[1] = select.value;
+  else if (rows.value.length < 100) rows.value.push([select.value, select.value]);
   select.value = "";
+}
+function changeModel(row: string[], id: string) {
+  if (props.definitions && (!row[1] || row[1] === row[0])) row[1] = id;
+  row[0] = id;
 }
 function entryStatus(id: string) {
   const key = owner(id);
@@ -70,7 +81,7 @@ const emit = defineEmits<{ changed: []; desktop: [id: string, names: string] }>(
 <template>
   <template v-if="directory">
     <div class="mapping-picker">
-      <h3>模型映射</h3>
+      <h3>{{ creatingChannel ? "支持模型" : "模型映射" }}</h3>
       <select v-model="maker" aria-label="按厂商筛选候选模型">
         <option value="">全部厂商</option>
         <option v-for="(m, k) in directory.modelProviders" :key="k" :value="k">
@@ -97,14 +108,24 @@ const emit = defineEmits<{ changed: []; desktop: [id: string, names: string] }>(
         </option>
       </select>
     </div>
-    <small
-      >选择实际模型。客户端请求名可选，多个名称用逗号分隔，仅用于 Claude Desktop
-      等客户端的兼容入口。上游请求模型只对本渠道生效。</small
-    >
+    <div class="mapping-note">
+      <small>选择或填写实际模型，上游名称默认同名，可按渠道修改。</small>
+      <button
+        v-if="creatingChannel && !clientNamesVisible"
+        type="button"
+        class="llm-text"
+        @click="showClientNames = true"
+      >
+        配置客户端请求名
+      </button>
+      <small v-if="clientNamesVisible"
+        >客户端请求名可选，多个名称用逗号分隔，仅影响兼容入口。</small
+      >
+    </div>
   </template>
   <h3 v-else>模型映射</h3>
-  <div class="map-pair" :class="{ 'with-desktop': definitions }">
-    <b v-if="definitions">客户端请求名</b>
+  <div class="map-pair" :class="{ 'with-desktop': clientNamesVisible }">
+    <b v-if="clientNamesVisible">客户端请求名</b>
     <b>实际模型 ID</b><b>上游请求模型</b>
   </div>
   <datalist v-if="catalog" id="actual-models">
@@ -116,10 +137,10 @@ const emit = defineEmits<{ changed: []; desktop: [id: string, names: string] }>(
     v-for="(pair, i) in rows"
     :key="i"
     class="map-pair"
-    :class="{ 'with-desktop': definitions }"
+    :class="{ 'with-desktop': clientNamesVisible }"
   >
     <input
-      v-if="definitions"
+      v-if="clientNamesVisible"
       ref="clientInputs"
       :data-model="pair[0]"
       :value="clientNames(pair[0])"
@@ -137,12 +158,13 @@ const emit = defineEmits<{ changed: []; desktop: [id: string, names: string] }>(
       @input="emit('desktop', pair[0], ($event.target as HTMLInputElement).value)"
     />
     <input
-      v-model.trim="pair[0]"
+      :value="pair[0]"
       aria-label="实际模型"
       required
       maxlength="128"
       :list="catalog ? 'actual-models' : undefined"
       :placeholder="catalog ? '目录或新 ID' : ''"
+      @input="changeModel(pair, ($event.target as HTMLInputElement).value.trim())"
     />
     <input
       v-model.trim="pair[1]"
@@ -162,7 +184,7 @@ const emit = defineEmits<{ changed: []; desktop: [id: string, names: string] }>(
     >
       <Close />
     </button>
-    <div v-if="definitions && pair[0]" class="client-suggestion">
+    <div v-if="clientNamesVisible && pair[0]" class="client-suggestion">
       <template v-if="owner(pair[0])">
         <button
           v-if="!clientNames(pair[0])"
@@ -210,6 +232,15 @@ const emit = defineEmits<{ changed: []; desktop: [id: string, names: string] }>(
   </button>
 </template>
 <style scoped>
+.mapping-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 12px;
+}
+.mapping-note button {
+  font-size: 13px;
+}
 .mapping-picker {
   display: grid;
   grid-template-columns: auto minmax(105px, 0.55fr) minmax(140px, 1fr);

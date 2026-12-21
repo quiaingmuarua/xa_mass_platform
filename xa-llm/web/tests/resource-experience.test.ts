@@ -211,7 +211,9 @@ describe("document-local resource declarations", () => {
     ).not.toContainEqual(changed.instances[0]);
   });
   it("preserves Host-scoped identities and counts bounded unique Worker evidence", async () => {
-    const d = createDemo().data.value;
+    const demo = createDemo();
+    demo.setEnabled("future-model", false);
+    const d = demo.data.value;
     const source = createObservations(previewObservations(d));
     await source.refresh("providers");
     const sample = source.state.value.sample!;
@@ -302,9 +304,44 @@ it("applies only a current unauthorized configuration read to the captured login
     fetcher.mockRestore();
   }
 });
-it("keeps removed and coding-only models out of preview calls", async () => {
+it("lists every prepared model once and preserves explicit deactivation across edits", async () => {
+  const demo = createDemo();
+  for (const scenario of [true, "fleet", false] as const) {
+    demo.reset(scenario);
+    const d = demo.data.value;
+    const catalog = catalogOf(d, true);
+    expect(new Set(catalog.models).size).toBe(catalog.models.length);
+    expect(catalog.models).toEqual(
+      expect.arrayContaining(Object.keys(d.directory.actualModels))
+    );
+    expect(catalog.playgroundModels).toContain("claude-haiku-5-5-general");
+    for (const id of ["glm-5.3-coding", "kimi-k3.1-pro-coding", "claude-haiku-5-5"])
+      expect(catalog.playgroundModels).not.toContain(id);
+  }
+  const before = demo.data.value;
+  expect(() => demo.setEnabled(before.defaultModel, false)).toThrow(/默认/);
+  expect(demo.data.value).toBe(before);
+  const id = "claude-haiku-5-5";
+  const available = () =>
+    (demo.consumer("alice", "/consumption") as Choices).aggregator.models;
+  expect(available()[id]).toBe("Anthropic");
+  demo.setEnabled(id, false);
+  expect(available()[id]).toBeUndefined();
+  demo.define(
+    "actualModels",
+    id,
+    { modelProvider: "Anthropic", displayName: "Updated" },
+    before.directory.revision
+  );
+  expect(catalogOf(demo.data.value, false).models).not.toContain(id);
+  demo.setEnabled(id, true);
+  expect(available()[id]).toBe("Anthropic");
+  expect(demo.data.value.models).toEqual(before.models);
+});
+it("keeps disabled and coding-only models out of preview calls", async () => {
   const demo = createDemo(),
     source = demo.source("alice", false, false);
+  demo.setEnabled("future-model", false);
   for (const id of ["future-model", "qwen-coder", "claude-sonnet-5"]) {
     await expect(
       source.stream(id, [], new AbortController().signal, {}, vi.fn())

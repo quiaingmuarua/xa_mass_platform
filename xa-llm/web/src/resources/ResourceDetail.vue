@@ -60,6 +60,13 @@ const live = computed(() =>
     ? local.value.providers[p.value.id]
     : undefined
 );
+const activeRoute = computed(
+  () => live.value && local.value?.apiProviders[live.value.apiProvider]
+);
+const activeDefinition = computed(() => {
+  const id = activeRoute.value?.definitionId;
+  return id ? props.directory?.apiProviders[id] : undefined;
+});
 const instance = computed(() =>
   p.value ? props.inventory.declarations.get(p.value.key) : undefined
 );
@@ -70,6 +77,9 @@ const supply = computed(() =>
   !("models" in props.selected) ? props.selected : undefined
 );
 const model = computed(() => supply.value?.catalog);
+const previewListing = computed(() =>
+  demo?.data.value.models.find((m) => m.id === supply.value?.id)
+);
 const related = computed(() =>
   p.value ? [p.value] : (group.value?.instances ?? supply.value?.instances ?? [])
 );
@@ -179,6 +189,27 @@ const supported = computed(() => p.value?.models ?? group.value?.models);
       <section v-if="local && live && p" class="management">
         <h3>在线管理 · {{ states[live.state] }}</h3>
         <dl class="detail-facts">
+          <dt>生效渠道</dt>
+          <dd>
+            <router-link :to="resourceLink('channels', p.host, live.apiProvider)">{{
+              activeDefinition?.displayName || live.apiProvider
+            }}</router-link>
+            <template v-if="activeRoute?.definitionId">
+              · 已采用 v{{ activeRoute.definitionRevision }}
+              <span
+                v-if="
+                  activeDefinition &&
+                  activeDefinition.definitionRevision !== activeRoute.definitionRevision
+                "
+                class="llm-warning"
+              >
+                · 当前全局 v{{
+                  activeDefinition.definitionRevision
+                }}，查看渠道差异</span
+              >
+            </template>
+            <template v-else> · 仅本机</template>
+          </dd>
           <dt>上游地址</dt>
           <dd>
             <code>{{ local.apiProviders[live.apiProvider].endpoint }}</code>
@@ -254,7 +285,7 @@ const supported = computed(() => p.value?.models ?? group.value?.models);
           class="llm-button"
           @click="$emit('manage', { action: 'create' })"
         >
-          接入 Provider
+          添加账号
         </button>
         <template v-if="tab === 'channels' && group.declaration"
           ><code>{{ local.apiProviders[group.id].endpoint }}</code
@@ -311,7 +342,7 @@ const supported = computed(() => p.value?.models ?? group.value?.models);
         class="llm-button"
         @click="$emit('edit', { type: 'models', id: supply.id })"
       >
-        {{ model ? "编辑目录与下架" : "上架模型" }}
+        {{ model ? "编辑目录" : previewListing ? "启用模型" : "上架模型" }}
       </button>
       <p v-if="conflicts" class="llm-warning">
         实例属性不一致，请核对渠道、使用类型和模型范围。
@@ -322,14 +353,15 @@ const supported = computed(() => p.value?.models ?? group.value?.models);
           <dd>{{ directory.actualModels[supply.id].displayName }}</dd>
         </template>
         <dt>目录状态</dt>
-        <dd>{{ model ? "已上架" : "未上架" }}</dd>
+        <dd v-if="previewListing">{{ previewListing.listed ? "已启用" : "已禁用" }}</dd>
+        <dd v-else>{{ model ? "已上架" : "未上架" }}</dd>
         <template v-if="model">
           <dt>模型厂商</dt>
           <dd>{{ model.modelProvider ?? "—" }}</dd>
           <dt>客户端别名</dt>
           <dd>{{ model.aliases?.join("、") || "—" }}</dd>
           <dt>用途</dt>
-          <dd>{{ model.codingOnly ? "仅编码" : "通用 Messages" }}</dd>
+          <dd>{{ model.codingOnly ? "仅编码" : "通用" }}</dd>
           <dt>本人权限</dt>
           <dd>{{ model.allowed ? "已授权" : "未授权" }}</dd>
           <dt>关联页面</dt>

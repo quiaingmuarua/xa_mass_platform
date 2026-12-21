@@ -16,11 +16,22 @@ export const choices = {
   reused: "复用",
   borrowed: "借用"
 };
+export const entryNames = {
+  native: "原生 API",
+  desktop: "客户端兼容",
+  playground: "Playground"
+} as const;
+// Actual identities are always a Host/instance pair.
+export const unassigned = "unassigned";
+export function providerIdentity(provider?: string) {
+  const pair = provider?.split("/");
+  return pair?.length === 2 && pair[0] && pair[1] ? pair : undefined;
+}
 export const tokenNames = {
-  input: "Input",
-  output: "Output",
-  cacheRead: "Cache Read",
-  cacheCreation: "Cache Creation"
+  input: "普通输入",
+  output: "输出",
+  cacheRead: "缓存读取",
+  cacheCreation: "缓存写入"
 };
 export type Outcome = keyof typeof results;
 export type Choice = keyof typeof choices;

@@ -4,6 +4,8 @@ import {
   type EditSupply,
   type Verification
 } from "../supply/managed";
+import { makers, presets } from "../supply/references";
+import { createGroupAccess } from "./groups";
 import type { PersonalKey, Choices } from "../consumption/keys";
 import type { Declaration } from "../supply/summary";
 import {
@@ -17,6 +19,7 @@ import type { Call } from "../usage/usage";
 import { createChatMock } from "../chat/mock";
 import type { ChatSource } from "../chat/source";
 import { sampleCalls } from "../usage/preview";
+import { changeListing, hosts } from "./edit";
 
 export interface Listing {
   id: string;
@@ -49,9 +52,42 @@ export interface Instance {
   credential: string;
   usage: string;
 }
-export const hosts = ["runtime-main", "llm-lab", "edge-node"];
+function listing(id: string, maker = "", coding = false): Listing {
+  return { id, maker, aliases: [], coding, listed: true };
+}
 const [local, lab, edge] = hosts;
-function initial(fleet = false) {
+// The preview lists new definitions immediately. Host accounts and personal
+// grants remain separate, and a preset's coding restriction stays explicit.
+function prepareDirectory(directory: Directory, models: Listing[]) {
+  for (const service of presets) {
+    const modelMapping: Record<string, string> = {};
+    for (const item of service.models) {
+      // This fixture already exposes the unsuffixed Haiku 5.5 ID as coding only.
+      const id = service.coding
+        ? item.id + "-coding"
+        : item.id === "claude-haiku-5-5"
+          ? "claude-haiku-5-5-general"
+          : item.id;
+      directory.modelProviders[item.maker] ??= { displayName: makers[item.maker].name };
+      if (!Object.hasOwn(directory.actualModels, id))
+        models.push(listing(id, item.maker, service.coding));
+      directory.actualModels[id] ??= {
+        displayName: item.name,
+        modelProvider: item.maker
+      };
+      modelMapping[id] = item.upstream;
+    }
+    directory.apiProviders[service.id] = {
+      displayName: service.name,
+      addressMode: "fixed",
+      authentication: service.auth,
+      endpoint: service.endpoint,
+      definitionRevision: 1,
+      modelMapping
+    };
+  }
+}
+function initial(fleet = false, prepared = true) {
   const a = "deepseek-flash",
     b = "deepseek-pro",
     c = "qwen3-1.7b",
@@ -72,11 +108,8 @@ function initial(fleet = false) {
     [h, "Qwen"],
     [i, "Mistral"]
   ].map(([id, maker]) => ({
-    id,
-    maker,
-    aliases: id === a ? ["claude-sonnet-5"] : [],
-    coding: id === e || id === h,
-    listed: true
+    ...listing(id, maker, id === e || id === h),
+    aliases: id === a ? ["claude-sonnet-5"] : []
   }));
   const channels: Channel[] = [];
   const instances: Instance[] = [];
@@ -167,14 +200,21 @@ function initial(fleet = false) {
   const labels = new Map([
     [f, "Gemini 3.1 Flash Lite"],
     [g, "Claude Haiku 4.5"],
+    [e, "Claude Haiku 5.5"],
+    [h, "Qwen Coder"],
     [a, "DeepSeek Flash"],
     [b, "DeepSeek Pro"],
     [c, "Qwen 3 1.7B"],
     [d, "Qwen 3 0.6B"]
   ]);
   for (const [model, name] of labels) directory.actualModels[model].displayName = name;
+  if (prepared) prepareDirectory(directory, models);
   for (const route of channels) {
-    for (const key of Object.keys(route.mapping)) directory.actualModels[key] ??= {};
+    for (const key of Object.keys(route.mapping)) {
+      if (Object.hasOwn(directory.actualModels, key)) continue;
+      directory.actualModels[key] = {};
+      models.push(listing(key));
+    }
     if (route.id === "gateway" && route.host !== local) continue;
     const host = route.id === "local-qwen";
     directory.apiProviders[route.id] = {
@@ -339,8 +379,8 @@ function history(data: Declarations) {
   });
 }
 // One volatile scenario per preview document. Snapshot call facts at dispatch.
-export function createDemo() {
-  const data = shallowRef(initial());
+export function createDemo({ prepared = true } = {}) {
+  const data = shallowRef(initial(false, prepared));
   const chat = createChatMock();
   let version = 0;
   const busy = new Set<string>();
@@ -352,39 +392,36 @@ export function createDemo() {
     version++;
     busy.clear();
     personal.clear();
-    access.clear();
+    groups.reset();
     resetGuide();
     approvals = [];
-    const state = initial(empty === "fleet");
+    const state = initial(empty === "fleet", prepared);
     if (empty === true) {
       state.channels = state.channels.filter((c) => c.host !== local);
       state.instances = state.instances.filter((p) => p.host !== local);
-      for (const [id, maker] of [
-        ["glm-5.3-coding", "Zhipu"],
-        ["kimi-k3.1-pro-coding", "Moonshot"]
-      ]) {
-        state.models.push({ id, maker, aliases: [], coding: true, listed: true });
-      }
-      state.models.push({
-        id: "flash-coding",
-        maker: "",
-        aliases: [],
-        coding: true,
-        listed: true
-      });
+      if (!prepared)
+        state.models.push(
+          listing("glm-5.3-coding", "Zhipu", true),
+          listing("kimi-k3.1-pro-coding", "Moonshot", true)
+        );
+      state.models.push(listing("flash-coding", "", true));
     }
     data.value = state;
     records.value = empty === true ? [] : history(data.value);
     chat.controls.selectScenario("complete");
   }
-  const seededChannels = Object.keys(data.value.directory.apiProviders);
-  const personal = new Map<string, PersonalKey[]>(),
-    access = new Map<string, { revision: number; channels: string[] }>();
+  const personal = new Map<string, PersonalKey[]>();
+  const groups = createGroupAccess(data, personal);
+  const {
+    groupUsers,
+    assignedGroups,
+    grantsFor,
+    saveGroups,
+    choicesFor,
+    visibleTo,
+    permits
+  } = groups;
   let approvals: Record<string, unknown>[] = [];
-  // This fixture has access to the coding-only Anthropic entry, but not the other subscription.
-  function visibleTo(user: string, m: Listing) {
-    return m.listed && (user !== "guide" || m.id !== "claude-haiku-4.5");
-  }
   function resetGuide() {
     const plans: [string, Record<string, string>][] = [
       ["开发与研究", { DeepSeek: "direct", Qwen: "local-qwen" }],
@@ -402,7 +439,6 @@ export function createDemo() {
         createdAt: new Date().toISOString()
       }))
     );
-    access.delete("guide");
     records.value = records.value.filter((r) => r.userId !== "guide");
   }
   resetGuide();
@@ -427,49 +463,16 @@ export function createDemo() {
       }
       return { revision: version++, approvals };
     }
-    const target = path.startsWith("/consumption/grants/")
-      ? decodeURIComponent(path.split("/").at(-1)!)
-      : user;
-    const allowed = access.get(target) ?? {
-      revision: 0,
-      channels: seededChannels
-    };
-    if (path.startsWith("/consumption/grants/")) {
-      if (body && body.revision !== allowed.revision)
-        throw new SupplyFailure("revision_conflict");
-      if (body)
-        access.set(target, {
-          revision: allowed.revision + 1,
-          channels: body.channels as string[]
-        });
-      return access.get(target) ?? allowed;
-    }
-    if (path === "/consumption")
-      return Object.fromEntries(
-        allowed.channels.flatMap((id) => {
-          const channel = dir.apiProviders[id];
-          if (!channel) return [];
-          const models = Object.fromEntries(
-            data.value.models
-              .filter(
-                (m) =>
-                  visibleTo(user, m) &&
-                  channel.modelMapping[m.id] &&
-                  dir.actualModels[m.id]?.modelProvider
-              )
-              .map((m) => [m.id, dir.actualModels[m.id].modelProvider])
-          );
-          return Object.keys(models).length
-            ? [[id, { displayName: channel.displayName, models }]]
-            : [];
-        })
-      );
+    if (path.startsWith("/consumption/grants/"))
+      return groups.legacyGrant(decodeURIComponent(path.split("/").at(-1)!), body);
+    if (path === "/consumption") return choicesFor(user);
     const keys = personal.get(user) ?? [];
     if (!body) return keys;
     const old = keys.find((k) => k.keyId === path.split("/")[2]);
     if (path !== "/keys" && (!old || old.revision !== body.revision))
       throw new SupplyFailure("revision_conflict");
     if (old && path.endsWith("/revoke")) {
+      groups.keyChanged();
       personal.set(
         user,
         keys.filter((k) => k !== old)
@@ -490,11 +493,12 @@ export function createDemo() {
       revision: (old?.revision ?? 0) + 1,
       assignments: body.assignments as Record<string, string>
     };
+    groups.keyChanged();
     personal.set(user, [key, ...keys.filter((k) => k !== old)]);
     return old ? key : { key, token: "xllm_preview".padEnd(48, "0") };
   }
   function source(userId: string, manager: boolean, observe: boolean): ChatSource {
-    const personalMode = userId === "first" || userId === "guide" || userId === "1000";
+    const personalMode = groupUsers.some((u) => u.id === userId);
     return {
       catalog: async () => ({
         ...catalogOf(
@@ -524,7 +528,8 @@ export function createDemo() {
           keyId &&
           (!required ||
             !data.value.directory.apiProviders[required]?.modelMapping[model] ||
-            !(access.get(userId)?.channels ?? seededChannels).includes(required))
+            !maker ||
+            !permits(grantsFor(userId), maker, required))
         )
           throw new Error("该 Key 无法使用此模型");
         const actual = binding(data.value, model, 0, required);
@@ -786,7 +791,8 @@ export function createDemo() {
     kind: keyof Pick<Directory, "actualModels" | "modelProviders" | "apiProviders">,
     id: string,
     values: Record<string, unknown>,
-    revision: number
+    revision: number,
+    coding = false
   ) {
     const d = data.value.directory;
     if (revision !== d.revision) throw new SupplyFailure("revision_conflict");
@@ -807,8 +813,28 @@ export function createDemo() {
       revision: d.revision + 1,
       [kind]: { ...d[kind], [id]: values }
     });
-    data.value = { ...data.value, directory };
+    const state = data.value;
+    const next =
+      kind === "actualModels" && !state.models.some((m) => m.id === id)
+        ? changeListing(
+            state,
+            listing(id, directory.actualModels[id].modelProvider ?? "", coding),
+            { type: "models" },
+            false
+          )
+        : state;
+    data.value = { ...next, directory };
     return directory;
+  }
+  function setEnabled(id: string, listed: boolean) {
+    const current = data.value.models.find((m) => m.id === id);
+    if (!current) throw new Error("请刷新后核对模型。");
+    data.value = changeListing(
+      data.value,
+      { ...current, listed },
+      { type: "models", id },
+      false
+    );
   }
   function desktop(directory: Directory) {
     if (directory.revision !== data.value.directory.revision + 1)
@@ -857,9 +883,20 @@ export function createDemo() {
   }
   return {
     data,
+    groups,
+    get keyGroups() {
+      return groups.directory.value;
+    },
+    groupUsers,
+    assignedGroups,
+    grantsFor,
+    saveGroups,
+    choicesFor,
+    protocolPlaceholders: ["Chat Completions", "Responses"] as const,
     desktop,
     consumer,
     define,
+    setEnabled,
     useDefinition,
     records,
     reset,
@@ -868,10 +905,11 @@ export function createDemo() {
       chat.controls.selectScenario("complete");
       if (user === "guide") {
         resetGuide();
+        groups.keyChanged();
         return;
       }
       personal.delete("first");
-      access.delete("first");
+      groups.keyChanged();
       records.value = records.value.filter((r) => r.userId !== "first");
     },
     source,

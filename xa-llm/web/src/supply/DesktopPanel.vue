@@ -169,7 +169,7 @@ async function save() {
         {{
           channel
             ? "此渠道没有已归属厂商的模型。"
-            : "请先在「厂商与模型」中登记厂商和实际模型。"
+            : "请先在「模型库」中添加模型并确认厂商。"
         }}
       </p>
       <template v-else>
@@ -212,9 +212,9 @@ async function save() {
           ><CopyValue label="厂商入口" :value="url" />
         </div>
         <p>
-          Claude Desktop 等客户端可使用此 Messages 兼容入口。个人 Key 决定实际渠道。{{
+          Claude Desktop 等客户端可使用此兼容入口。个人 Key 决定实际渠道。{{
             channel ? "这里只编辑本渠道支持的模型。" : "这里可以维护该厂商的完整映射。"
-          }}非 Claude 目标属实验性兼容。原生 Messages 仍使用目录 ID 或原有别名。
+          }}非 Claude 目标属实验性兼容。原生 API 仍使用目录 ID 或原有别名。
         </p>
         <div class="section-title">
           <b>客户端名称映射</b>

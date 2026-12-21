@@ -1,12 +1,15 @@
 <script setup lang="ts">
-import { computed, inject, onBeforeUnmount, ref } from "vue";
+import { computed, inject, onBeforeUnmount, ref, watch } from "vue";
 import { onBeforeRouteLeave, onBeforeRouteUpdate } from "vue-router";
 import { type resourceLink } from "../pages";
-import { ElDrawer, ElMessage } from "element-plus";
+import { ElDialog, ElDrawer, ElMessage } from "element-plus";
 import { demoKey } from "../preview/key";
+import type { Pair } from "./onboarding";
 import type { Directory } from "./definitions";
 import MappingFields from "./MappingFields.vue";
 import InstanceFields from "./InstanceFields.vue";
+import ProtocolField from "./ProtocolField.vue";
+import AccountChannel from "./AccountChannel.vue";
 import { validId, validMapping } from "./summary";
 import { validEndpoint } from "./draft";
 import {
@@ -18,7 +21,6 @@ import {
 } from "./managed";
 import type { Model } from "../shared/observations";
 
-import { suggestId } from "./onboarding";
 class InputError extends Error {}
 export type AccountDraft = {
   id: string;
@@ -33,12 +35,24 @@ const props = defineProps<{
   directory?: Directory;
   base: string;
   adding?: {
-    models?: string[];
+    planned?: Record<string, Pair>;
+    definition?: string;
+    description?: string;
     draft?: AccountDraft;
     name: string;
     usage?: string;
     model?: string;
     candidates: string[];
+    setup?: {
+      target: {
+        endpoint: string;
+        authentication: string;
+        modelMapping: Record<string, string>;
+      };
+      prepare: (signal: AbortSignal) => Promise<Management>;
+      configure?: boolean;
+      dirty?: boolean;
+    };
   };
   back?: boolean;
   guided?: boolean;
@@ -47,7 +61,7 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{
   close: [];
-  previous: [AccountDraft];
+  previous: [AccountDraft, string?];
   verified: [boolean];
   refresh: [];
   saved: [Management, string, string];
@@ -57,11 +71,7 @@ const controller = new AbortController();
 const initial = props.view;
 const { action } = props.edit;
 const draft = props.adding?.draft;
-const id = ref(
-  draft?.id ??
-    props.edit.id ??
-    (props.adding ? suggestId(props.edit.channel!, initial.providers) : "")
-);
+const id = draft?.id ?? props.edit.id ?? crypto.randomUUID();
 const old = props.edit.id ? initial.providers[props.edit.id] : undefined;
 const channel = ref(
   old?.apiProvider ?? props.edit.channel ?? Object.keys(initial.apiProviders)[0] ?? ""
@@ -69,30 +79,52 @@ const channel = ref(
 const route = computed(() =>
   Object.hasOwn(initial.apiProviders, channel.value)
     ? initial.apiProviders[channel.value]
-    : undefined
+    : props.adding?.setup?.target
+);
+const awaitingTarget = computed(() => !!props.adding && !route.value);
+const needsSelection = computed(
+  () => !!props.adding && !props.adding.candidates.length
 );
 const endpoint = ref("");
 const auth = ref("bearer");
 const pairs = ref([["", ""]]);
 const count = ref(old?.maxParallel ?? draft?.count ?? 1);
 const usage = ref(old?.usageType ?? draft?.usage ?? props.adding?.usage ?? "");
-const models = ref([
-  ...(old?.models ??
-    (draft?.models ?? props.adding?.models)?.filter((m) =>
-      props.adding!.candidates.includes(m)
-    ) ??
-    (props.adding?.model && props.adding.candidates.includes(props.adding.model)
-      ? [props.adding.model]
-      : []))
-]);
+function selectedModels() {
+  const adding = props.adding;
+  if (old) return [...old.models];
+  if (!adding) return [];
+  return (
+    adding.draft?.models.filter((m) => adding.candidates.includes(m)) ??
+    (adding.model && adding.candidates.includes(adding.model) ? [adding.model] : [])
+  );
+}
+const models = ref(selectedModels());
 const modelInfo = computed(() => new Map(props.catalog.map((m) => [m.modelId, m])));
 function modelLabel(id: string) {
   const definition = props.directory?.actualModels[id];
-  const maker = definition?.modelProvider;
+  const maker = definition?.modelProvider || props.adding?.planned?.[id]?.maker;
   const name = maker
     ? (props.directory?.modelProviders[maker]?.displayName ?? maker)
     : modelInfo.value.get(id)?.modelProvider;
-  return [definition?.displayName, name ?? "厂商未指定"].filter(Boolean).join(" · ");
+  return name ?? "厂商未指定";
+}
+function modelName(id: string) {
+  return (
+    props.directory?.actualModels[id]?.displayName ||
+    props.adding?.planned?.[id]?.displayName ||
+    id
+  );
+}
+function previous(selection?: string) {
+  key.value = "";
+  visible.value = false;
+  confirmed.value = false;
+  emit(
+    "previous",
+    { id, count: count.value, usage: usage.value, models: [...models.value] },
+    selection
+  );
 }
 const allowed = props.catalog.filter(
   (m) => m.allowed && !m.codingOnly && old?.models.includes(m.modelId)
@@ -100,25 +132,116 @@ const allowed = props.catalog.filter(
 const model = ref(allowed[0]?.modelId ?? "");
 const visible = ref(false);
 const key = ref("");
-const credential = ref(
-  "演示凭据 " +
+function suggestedCredential() {
+  if (!channel.value) return "";
+  return (
+    "演示凭据 " +
     "ABCD"[
       Object.values(initial.providers).filter((p) => p.apiProvider === channel.value)
         .length % 4
     ]
-);
+  );
+}
+const credential = ref(suggestedCredential());
 const confirmed = ref(false);
+const usageOptions = [
+  { value: "subscription", name: "订阅", hint: "使用套餐" },
+  { value: "pay-as-you-go", name: "按量付费", hint: "按实际用量" },
+  { value: "self-hosted", name: "自托管", hint: "自有服务" },
+  { value: "", name: "暂不指定", hint: "稍后填写" }
+];
+const maxCount = computed(
+  () =>
+    15000 -
+    Object.values(initial.providers).reduce((sum, p) => sum + p.maxParallel, 0) +
+    (old?.maxParallel ?? 0)
+);
+const countValid = computed(
+  () =>
+    Number.isInteger(count.value) && count.value > 0 && count.value <= maxCount.value
+);
+function searchLabel(m: string) {
+  return modelName(m) + " " + modelLabel(m);
+}
+const hint = computed(() => {
+  if (awaitingTarget.value)
+    return props.adding?.definition ? "请选择本机配置" : "选择渠道后可设置凭据和模型";
+  if (!models.value.length) return "请先选择供给模型";
+  if (!countValid.value)
+    return maxCount.value > 0
+      ? "可分配并发为 1 至 " + maxCount.value
+      : "Host 并发预算已用完";
+  return models.value.length + " 个模型共享 " + count.value + " 并发";
+});
 const saving = ref(false),
-  dirty = ref(false),
+  dirty = ref(props.adding?.setup?.dirty ?? false),
   busy = ref(false),
   stale = ref(false),
   error = ref("");
+watch(
+  [models, count, usage, credential, key],
+  () => {
+    confirmed.value = false;
+  },
+  { flush: "sync" }
+);
+// Channel changes keep the drawer, form and capacity input mounted. Restore
+// only the target's non-secret choices, never its credential or consent.
+watch(
+  () => props.edit.channel,
+  (next) => {
+    if (!props.adding) return;
+    channel.value = next ?? "";
+    key.value = "";
+    visible.value = false;
+    confirmed.value = false;
+    credential.value = suggestedCredential();
+    count.value = props.adding.draft?.count ?? count.value;
+    usage.value = props.adding.draft?.usage ?? props.adding.usage ?? "";
+    models.value = selectedModels();
+    error.value = "";
+  }
+);
+const recovery = ref("");
+async function checkSaved() {
+  if (saving.value) return;
+  if (action !== "create") {
+    emit("refresh");
+    return;
+  }
+  saving.value = true;
+  try {
+    const current = demo
+      ? demo.managed()
+      : await online(props.base, controller.signal)();
+    if (controller.signal.aborted) return;
+    if (
+      !current ||
+      !("providers" in current) ||
+      !current.available ||
+      current.hostKey !== initial.hostKey
+    )
+      throw new SupplyFailure("unknown");
+    const p = current.providers[id];
+    recovery.value = p
+      ? "已找到该账号 · " +
+        p.models.join("、") +
+        " · 并发 " +
+        p.maxParallel +
+        "。密钥无法回读，请核对账号详情。"
+      : "当前 Host 未查到这份账号。请核对已保存的渠道，确认后再继续。";
+  } catch {
+    recovery.value = "未能读取当前 Host，请稍后重新核对。";
+  } finally {
+    saving.value = false;
+  }
+}
 const verification = ref<Verification>();
 const editing = action === "create" || action === "configure";
 const needsKey = action === "create" || props.edit.replace;
 const title = {
-  channel: "新建 Host 本地渠道",
-  create: props.adding ? "添加账号 · " + props.adding.name : "接入 Provider",
+  channel: "新建本机服务",
+  create: "添加账号",
   enable: "启用实例",
   disable: "停用实例",
   verify: "验证上游",
@@ -126,7 +249,7 @@ const title = {
 }[action];
 const submitTitle = {
   channel: "创建渠道",
-  create: "保存为停用实例",
+  create: "保存账号",
   enable: "启用并参与调度",
   disable: "停用并排空",
   verify: "确认验证一次",
@@ -144,7 +267,10 @@ const reasons: Record<string, string> = {
   rejected: "请求被拒绝"
 };
 function discard() {
-  return !saving.value && (!dirty.value || window.confirm("放弃当前未保存的修改？"));
+  return (
+    !saving.value &&
+    (stale.value || !dirty.value || window.confirm("放弃当前未保存的修改？"))
+  );
 }
 function close() {
   if (discard()) {
@@ -160,8 +286,7 @@ onBeforeUnmount(() => {
 });
 function input(edit: EditSupply) {
   const data: Record<string, unknown> = { revision: initial.revision };
-  if (!validId(id.value))
-    throw new InputError("请填写有效 ID，限 1–64 位字母、数字、下划线和短横线");
+  if (!validId(id)) throw new InputError("账号标识无效，请刷新核对");
   if (edit.action === "channel") {
     const mapping = Object.fromEntries(pairs.value);
     if (
@@ -169,11 +294,11 @@ function input(edit: EditSupply) {
       !endpoint.value.startsWith("https:") ||
       new URL(endpoint.value).port
     )
-      throw new InputError("请填写公网 HTTPS 443 的完整 Messages 地址");
+      throw new InputError("请填写完整的公网 HTTPS 请求地址，使用 443 端口");
     if (Object.keys(mapping).length !== pairs.value.length || !validMapping(mapping))
       throw new InputError("请填写 1–100 组有效、唯一且不串联的映射");
     Object.assign(data, {
-      id: id.value,
+      id,
       endpoint: endpoint.value,
       authentication: auth.value,
       modelMapping: mapping
@@ -183,19 +308,20 @@ function input(edit: EditSupply) {
       throw new InputError("没有可验证的已授权普通模型");
     data.model = model.value;
   } else if (edit.action === "create" || edit.action === "configure") {
+    if (!route.value || needsSelection.value)
+      throw new InputError("请选择可供给模型的 API 渠道");
     if (
       !confirmed.value ||
       !models.value.length ||
       !models.value.every(
-        (m) => route.value && Object.hasOwn(route.value.modelMapping, m)
+        (m) =>
+          route.value &&
+          Object.hasOwn(route.value.modelMapping, m) &&
+          (!props.adding || props.adding.candidates.includes(m))
       )
     )
       throw new InputError("请选择模型并确认使用条件");
-    const sum =
-      Object.values(initial.providers).reduce((n, p) => n + p.maxParallel, 0) -
-      (old?.maxParallel ?? 0) +
-      count.value;
-    if (!Number.isInteger(count.value) || count.value < 1 || sum > 15000)
+    if (!countValid.value)
       throw new InputError("实例预算须为正整数，Host 合计不超过 15000");
     Object.assign(data, {
       maxParallel: count.value,
@@ -203,7 +329,7 @@ function input(edit: EditSupply) {
       usageType: usage.value
     });
     if (edit.action === "create")
-      Object.assign(data, { id: id.value, apiProvider: channel.value });
+      Object.assign(data, { id, apiProvider: channel.value });
     if (needsKey) {
       if (demo) data.demoCredential = credential.value;
       else {
@@ -217,15 +343,24 @@ function input(edit: EditSupply) {
 }
 async function submit(stop = false) {
   if (saving.value || stale.value) return;
-  const edit: EditSupply = stop ? { action: "disable", id: id.value } : props.edit;
+  const edit: EditSupply = stop ? { action: "disable", id } : props.edit;
   saving.value = true;
   error.value = "";
   busy.value = false;
   verification.value = undefined;
+  let preparedSetup = false;
   try {
     const body = input(edit);
     key.value = "";
     visible.value = false;
+    if (props.adding?.setup) {
+      // Keep the secret out of all service/definition writes. Use the
+      // confirmed Host revision to reject concurrent target changes.
+      preparedSetup = true;
+      const prepared = await props.adding.setup.prepare(controller.signal);
+      if (controller.signal.aborted) return;
+      body.revision = prepared.revision;
+    }
     const result = demo
       ? demo.modify(edit, body)
       : await online(props.base, controller.signal)(edit, body);
@@ -247,12 +382,7 @@ async function submit(stop = false) {
               ? "已停止接收，请排空后重新编辑"
               : "已更新，请核对当前路由"
       );
-    emit(
-      "saved",
-      result,
-      id.value,
-      edit.action === "channel" ? "channels" : "instances"
-    );
+    emit("saved", result, id, edit.action === "channel" ? "channels" : "instances");
   } catch (e) {
     if (controller.signal.aborted) return;
     busy.value =
@@ -261,9 +391,11 @@ async function submit(stop = false) {
       action === "configure" &&
       !!old?.enabled;
     stale.value =
+      preparedSetup ||
       !(e instanceof SupplyFailure || e instanceof InputError) ||
       (e instanceof SupplyFailure &&
         [
+          "unknown",
           "revision_conflict",
           "install_failed",
           "save_failed",
@@ -273,6 +405,13 @@ async function submit(stop = false) {
       e instanceof SupplyFailure || e instanceof InputError
         ? e.message
         : "请求结果未确认，请关闭后刷新，不要重复提交。";
+    if (preparedSetup) {
+      error.value += " 已保存的配置会保留。请刷新核对服务与账号，再继续添加。";
+    }
+    if (stale.value && action === "create") {
+      confirmed.value = false;
+      error.value += " 核对账号 ID · " + id;
+    }
   } finally {
     key.value = "";
     saving.value = false;
@@ -280,12 +419,18 @@ async function submit(stop = false) {
 }
 </script>
 <template>
-  <ElDrawer
+  <component
+    :is="adding ? ElDialog : ElDrawer"
     class="xa-detail"
+    :class="{ 'xa-form-dialog': !!adding }"
     :title="title"
     :close-on-click-modal="false"
     :model-value="true"
-    size="min(600px,100%)"
+    v-bind="
+      adding
+        ? { width: 'min(836px, 96vw)', top: 'min(5vh,44px)' }
+        : { size: 'min(600px,100%)' }
+    "
     :before-close="close"
   >
     <form
@@ -293,228 +438,304 @@ async function submit(stop = false) {
       autocomplete="off"
       class="llm editor online-editor"
       @submit.prevent="submit()"
+      @keydown.enter="
+        ($event.target as HTMLElement).tagName === 'INPUT' && $event.preventDefault()
+      "
       @input="dirty = true"
       @change="dirty = true"
     >
-      <small
+      <div v-if="adding" class="host-note">
+        <span>{{ initial.hostKey }}</span>
+        <small>{{ demo ? "本地模拟 · 仅使用演示凭据" : "内置 Host" }}</small>
+      </div>
+      <small v-else
         >{{ demo ? "本地模拟 · 仅使用演示凭据" : "在线管理" }} ·
         {{ initial.hostKey }}</small
       >
-      <template v-if="action === 'channel'">
-        <label
-          >渠道 ID<input
-            v-model.trim="id"
-            maxlength="64"
-            required
-            placeholder="例如 aggregator"
-        /></label>
-        <label
-          >Endpoint · Anthropic Messages<input
-            v-model.trim="endpoint"
-            type="url"
-            required
-            placeholder="https://gateway.example.com/v1/messages"
-        /></label>
-        <label
-          >认证方式<select v-model="auth">
-            <option value="bearer">Bearer</option>
-            <option value="x-api-key">x-api-key</option>
-          </select></label
-        >
-        <small
-          >仅支持公网 HTTPS
-          443。保存后地址、认证和映射固定。请勿在地址中放置凭据。</small
-        >
-        <MappingFields
-          v-model="pairs"
-          :catalog="catalog.map((m) => m.modelId)"
-          @changed="dirty = true"
-        />
-      </template>
-      <template v-else>
-        <label v-if="action === 'create' && !adding"
-          >API 渠道<select
-            v-model="channel"
-            @change="
-              models = [];
-              key = '';
-              confirmed = false;
-            "
+      <fieldset class="edit-body" :disabled="saving || stale">
+        <template v-if="action === 'channel'">
+          <small>本机渠道 ID 自动生成。保存服务后，再为它添加账号。</small>
+          <label
+            >API 地址<input
+              v-model.trim="endpoint"
+              type="url"
+              required
+              placeholder="https://gateway.example.com/v1/messages"
+          /></label>
+          <label
+            >认证方式<select v-model="auth">
+              <option value="bearer">Bearer</option>
+              <option value="x-api-key">x-api-key</option>
+            </select></label
           >
-            <option v-for="(_, name) in initial.apiProviders" :key="name">
-              {{ name }}
-            </option>
-          </select></label
-        >
-        <div class="target">
-          <span v-if="versionDiff" class="llm-warning"
-            >当前使用 Host 已采用的旧版映射，个人 Key
-            只可选两版共同支持的模型。升级请前往 Host 渠道。</span
+          <small
+            >仅支持公网 HTTPS
+            443。保存后地址、认证和映射固定。请勿在地址中放置凭据。</small
           >
-          <b>{{ channel }} · {{ route?.authentication }}</b
-          ><code>{{ route?.endpoint }}</code
-          ><small>此目标将接收该实例的凭据及模型输入，请核对完整地址。</small>
-        </div>
-        <label v-if="!adding"
-          >实例 ID<input
-            v-model.trim="id"
-            :readonly="!!old"
-            required
-            maxlength="64"
-            placeholder="例如 gateway-01"
-        /></label>
-        <template v-if="editing">
-          <label v-if="needsKey && demo"
-            >演示凭据<select v-model="credential" aria-label="演示凭据">
-              <option v-for="letter in ['A', 'B', 'C', 'D']" :key="letter">
-                演示凭据 {{ letter }}
+          <MappingFields
+            v-model="pairs"
+            :catalog="catalog.map((m) => m.modelId)"
+            @changed="dirty = true"
+          />
+        </template>
+        <template v-else>
+          <label v-if="action === 'create' && !adding"
+            >API 渠道<select
+              v-model="channel"
+              @change="
+                models = [];
+                key = '';
+                visible = false;
+                confirmed = false;
+              "
+            >
+              <option v-for="(_, name) in initial.apiProviders" :key="name">
+                {{ initial.apiProviders[name].endpoint }} · {{ name }}
               </option>
             </select></label
           >
-          <label v-else-if="needsKey"
-            >上游 API Key<input
-              v-model="key"
-              :type="visible ? 'text' : 'password'"
-              required
-              autocomplete="new-password"
-              autocapitalize="off"
-              :spellcheck="false"
-              placeholder="提交后无法回读"
-          /></label>
-          <button
-            v-if="needsKey && !demo"
-            class="llm-text"
-            type="button"
-            @click="visible = !visible"
-          >
-            {{ visible ? "隐藏" : "显示" }} API Key
-          </button>
-          <small v-if="needsKey && !demo"
-            >Key 只用于本实例，提交后清空输入框。<template v-if="edit.replace"
-              >请在供应商侧撤销旧 Key。</template
-            ></small
-          >
-          <InstanceFields
-            v-model:models="models"
-            v-model:count="count"
-            v-model:usage="usage"
-            :advanced="!!adding"
-            :candidates="adding?.candidates ?? Object.keys(route?.modelMapping ?? {})"
-          >
-            <template v-if="adding" #identity
-              ><label
-                >实例 ID<input
-                  v-model.trim="id"
-                  maxlength="64"
-                  required
-                  pattern="[A-Za-z0-9_\-]{1,64}"
-                  @invalid="
-                    ($event.target as HTMLInputElement)
-                      .closest('details')
-                      ?.setAttribute('open', '')
-                  " /></label
-            ></template>
-          </InstanceFields>
-          <small v-if="adding"
-            >实例 ID · {{ id }}
-            <router-link v-if="definitionLink" :to="definitionLink"
-              >编辑渠道映射</router-link
-            ></small
-          >
-          <small>{{
-            old?.enabled
-              ? "仅在实例空闲时自动停接、修改、恢复。繁忙时保持原服务。"
-              : "保存后保持停用，可单独验证或启用。"
-          }}</small>
-        </template>
-        <template v-if="action === 'verify'">
-          <label
-            >验证模型<select v-model="model" required>
-              <option v-for="m in allowed" :key="m.modelId">{{ m.modelId }}</option>
-            </select></label
-          >
-          <div v-if="model">{{ model }} → {{ route?.modelMapping[model] }}</div>
-          <p v-else>仅能验证已上架且本人获准使用的普通模型。可以跳过验证直接启用。</p>
-          <p class="llm-warning">
-            {{
-              demo
-                ? "模拟请求，不连接供应商。"
-                : "将发送一次固定的 Messages 请求，最多输出 8 个 Token，可能产生实际费用。"
-            }}
-          </p>
-          <section v-if="verification" role="status" class="target">
-            <b>{{
-              verification.passed
-                ? "上游验证成功"
-                : (reasons[verification.result] ?? "验证未通过")
-            }}</b
-            ><span
-              >HTTP {{ verification.status || "—" }} ·
-              {{ verification.durationMillis }} ms</span
-            >
-            <code
-              >请求 {{ verification.upstreamRequestModel || "—" }} · 返回
-              {{ verification.upstreamModel || "—" }}</code
-            >
-          </section>
-        </template>
-        <template v-if="action === 'enable' || editing">
-          <div v-if="models.length" class="mapping">
-            <div v-for="m in models" :key="m">
-              <code>{{ m }} → {{ route?.modelMapping[m] }}</code>
-              <small
-                >{{ modelLabel(m) }} ·
-                {{
-                  modelInfo.has(m)
-                    ? modelInfo.get(m)?.codingOnly
-                      ? "仅编码"
-                      : "通用 Messages"
-                    : "未上架"
-                }}</small
-              >
+          <AccountChannel
+            v-if="adding?.definition !== undefined && directory"
+            :directory="directory"
+            :selected="adding.definition"
+            :model="adding.model"
+            @select="previous($event)"
+            @create="previous('')"
+          />
+          <slot name="selection" />
+          <ProtocolField v-if="adding" />
+          <div v-if="route" class="target">
+            <div v-if="adding && adding.definition === undefined" class="service-title">
+              <strong>{{ adding.name }}</strong>
+              <button v-if="back" type="button" class="llm-text" @click="previous()">
+                切换渠道
+              </button>
             </div>
+            <span v-if="versionDiff" class="llm-warning"
+              >当前使用 Host 已采用的旧版映射，个人 Key
+              只可选两版共同支持的模型。升级请前往 Host 渠道。</span
+            >
+            <small
+              >{{ adding?.description || "上游请求地址" }} ·
+              {{ route?.authentication === "bearer" ? "Bearer" : "x-api-key" }}
+              认证</small
+            >
+            <code>{{ route?.endpoint }}</code>
+            <small v-if="!adding || !demo"
+              >该地址将接收上游 API Key 和模型输入，请核对完整地址。</small
+            >
           </div>
-          <small
-            >同一实际模型的供给可能共同参与调度。若用途、用户范围或数据处理条件不同，请使用独立实际模型
-            ID。</small
-          >
-          <label class="choice"
-            ><input
-              v-model="confirmed"
-              type="checkbox"
-              required
-            />我已核对目标地址，确认所选模型的用途、数据、授权及共享预算相容。</label
-          >
+          <small v-if="old">账号 ID · {{ id }}</small>
+          <template v-if="editing">
+            <section v-if="adding && !needsSelection" class="account-types">
+              <strong>账号使用类型</strong>
+              <div role="group" aria-label="账号使用类型" class="type-options">
+                <button
+                  v-for="option in usageOptions"
+                  :key="option.value"
+                  type="button"
+                  :aria-pressed="usage === option.value"
+                  @click="
+                    usage = option.value;
+                    dirty = true;
+                  "
+                >
+                  <b>{{ option.name }}</b
+                  ><small>{{ option.hint }}</small>
+                </button>
+              </div>
+            </section>
+            <div v-if="needsKey && demo && !needsSelection" class="demo-field">
+              <strong>演示凭据</strong>
+              <div role="group" aria-label="演示凭据" class="credential-options">
+                <button
+                  v-for="letter in ['A', 'B', 'C', 'D']"
+                  :key="letter"
+                  type="button"
+                  :aria-pressed="credential === '演示凭据 ' + letter"
+                  @click="
+                    credential = '演示凭据 ' + letter;
+                    dirty = true;
+                  "
+                >
+                  凭据 {{ letter }}
+                </button>
+              </div>
+            </div>
+            <div v-else-if="needsKey && !demo && !needsSelection" class="secret-field">
+              <label for="upstream-key">上游 API Key</label>
+              <input
+                id="upstream-key"
+                v-model="key"
+                :disabled="needsSelection"
+                :type="visible ? 'text' : 'password'"
+                required
+                autocomplete="new-password"
+                autocapitalize="off"
+                :spellcheck="false"
+                :placeholder="
+                  awaitingTarget
+                    ? '选择渠道后输入供应商 API Key'
+                    : '请输入供应商 API Key'
+                "
+              />
+              <button
+                class="llm-text reveal"
+                type="button"
+                :disabled="needsSelection"
+                :aria-pressed="visible"
+                @click="visible = !visible"
+              >
+                {{ visible ? "隐藏" : "显示" }}
+              </button>
+            </div>
+            <small v-if="needsKey && !demo && !needsSelection"
+              >保存后无法回读，由 {{ initial.hostKey }} 保管。<template
+                v-if="edit.replace"
+                >请在供应商侧撤销旧 Key。</template
+              ></small
+            >
+            <InstanceFields
+              v-model:models="models"
+              v-model:count="count"
+              v-model:usage="usage"
+              :advanced="!!adding"
+              :model-label="searchLabel"
+              :channel="channel"
+              :awaiting-target="needsSelection"
+              :candidates="adding?.candidates ?? Object.keys(route?.modelMapping ?? {})"
+              @update:models="dirty = true"
+              @update:count="dirty = true"
+            >
+              <template v-if="adding" #model="{ model: m }">
+                <b>{{ modelName(m) }}</b>
+                <small
+                  >{{ modelLabel(m) }} ·
+                  {{
+                    modelInfo.has(m)
+                      ? modelInfo.get(m)?.codingOnly
+                        ? "仅编码"
+                        : "通用"
+                      : "未上架"
+                  }}</small
+                >
+              </template>
+              <template v-if="adding" #identity>
+                <b>实际模型 → 上游请求模型</b>
+                <code v-for="m in adding.candidates" :key="m"
+                  >{{ m }} → {{ route?.modelMapping[m] }}</code
+                >
+                <small>以下标识由系统管理，无需填写</small>
+                <code>本地渠道 ID · {{ channel }}</code>
+                <code>账号 ID · {{ id }}</code>
+                <router-link v-if="definitionLink" :to="definitionLink"
+                  >编辑渠道映射</router-link
+                >
+              </template>
+            </InstanceFields>
+            <slot name="setup" />
+            <button
+              v-if="adding?.setup?.configure"
+              class="llm-text"
+              type="button"
+              @click="previous()"
+            >
+              核对渠道配置
+            </button>
+            <small v-if="!adding && !old">系统自动分配账号 ID</small>
+            <small v-if="!adding">{{
+              old?.enabled
+                ? "仅在实例空闲时自动停接、修改、恢复。繁忙时保持原服务。"
+                : "保存后保持停用，可单独验证或启用。"
+            }}</small>
+            <small v-else-if="!needsSelection"
+              >新账号默认停用。保存后可先验证，再单独启用。</small
+            >
+          </template>
+          <template v-if="action === 'verify'">
+            <label
+              >验证模型<select v-model="model" required>
+                <option v-for="m in allowed" :key="m.modelId">{{ m.modelId }}</option>
+              </select></label
+            >
+            <div v-if="model">{{ model }} → {{ route?.modelMapping[model] }}</div>
+            <p v-else>仅能验证已上架且本人获准使用的普通模型。可以跳过验证直接启用。</p>
+            <p class="llm-warning">
+              {{
+                demo
+                  ? "模拟请求，不连接供应商。"
+                  : "将发送一次固定的模型验证请求，最多输出 8 个 Token，可能产生实际费用。"
+              }}
+            </p>
+            <section v-if="verification" role="status" class="target">
+              <b>{{
+                verification.passed
+                  ? "上游验证成功"
+                  : (reasons[verification.result] ?? "验证未通过")
+              }}</b
+              ><span
+                >HTTP {{ verification.status || "—" }} ·
+                {{ verification.durationMillis }} ms</span
+              >
+              <code
+                >请求 {{ verification.upstreamRequestModel || "—" }} · 返回
+                {{ verification.upstreamModel || "—" }}</code
+              >
+            </section>
+          </template>
+          <template v-if="action === 'enable' || (editing && !needsSelection)">
+            <div v-if="!adding && models.length" class="mapping">
+              <div v-for="m in models" :key="m">
+                <code>{{ m }} → {{ route?.modelMapping[m] }}</code>
+                <small
+                  >{{ modelLabel(m) }} ·
+                  {{
+                    modelInfo.has(m)
+                      ? modelInfo.get(m)?.codingOnly
+                        ? "仅编码"
+                        : "通用"
+                      : "未上架"
+                  }}</small
+                >
+              </div>
+            </div>
+            <small v-if="!adding"
+              >同一实际模型的供给可能共同参与调度。若用途、用户范围或数据处理条件不同，请使用独立实际模型
+              ID。</small
+            >
+            <label class="choice"
+              ><input
+                v-model="confirmed"
+                :disabled="needsSelection"
+                type="checkbox"
+                required
+              />已核对上游地址及资源使用条件，确认用途、用户范围和数据处理要求相容。</label
+            >
+          </template>
+          <p v-if="action === 'enable'">
+            启用 {{ count }} 份执行容量。无需先验证，启用后即可参与调度。
+          </p>
+          <p v-if="action === 'disable'">
+            立即停止该实例接收新执行，已接管的请求自然完成。少量尚未交付的请求可能失败。
+          </p>
         </template>
-        <p v-if="action === 'enable'">
-          启用 {{ count }} 份执行容量。无需先验证，启用后即可参与调度。
-        </p>
-        <p v-if="action === 'disable'">
-          立即停止该实例接收新执行，已接管的请求自然完成。少量尚未交付的请求可能失败。
-        </p>
-      </template>
+      </fieldset>
     </form>
     <template #footer>
       <p v-if="error" role="alert">{{ error }}</p>
+      <p v-if="recovery" role="status">{{ recovery }}</p>
       <div class="detail-actions">
+        <div v-if="adding && !stale" class="account-summary" role="status">
+          <b v-if="route" :title="route.endpoint">{{ adding.name }}</b>
+          <span>{{ hint }}</span>
+        </div>
         <button class="llm-text" :disabled="saving" @click="close">
           {{ verification ? "完成" : "取消" }}
         </button>
-        <button v-if="stale" class="llm-button" @click="emit('refresh')">
+        <button v-if="stale" class="llm-button" :disabled="saving" @click="checkSaved">
           刷新核对
         </button>
-        <button
-          v-if="back && !stale"
-          class="llm-button"
-          :disabled="saving"
-          @click="
-            key = '';
-            confirmed = false;
-            $emit('previous', { id, count, usage, models: [...models] });
-          "
-        >
-          返回服务选择
-        </button>
+
         <button v-if="busy" class="llm-button" :disabled="saving" @click="submit(true)">
           放弃修改，停用并排空
         </button>
@@ -523,15 +744,142 @@ async function submit(stop = false) {
           class="solid-action"
           form="supply-edit"
           type="submit"
-          :disabled="saving || (action === 'verify' && !model)"
+          :disabled="
+            saving ||
+            needsSelection ||
+            (adding && (!countValid || !confirmed || (!demo && !key))) ||
+            (action === 'verify' && !model) ||
+            (editing && !models.length)
+          "
         >
           {{ saving ? "处理中…" : submitTitle }}
         </button>
       </div>
     </template>
-  </ElDrawer>
+  </component>
 </template>
+
 <style scoped>
+.host-note {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+}
+.host-note span {
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--rv-text);
+  background: var(--rv-bg);
+  padding: 4px 8px;
+  border-radius: 6px;
+}
+.account-summary {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  font-size: 13px;
+  color: var(--rv-text-secondary);
+  margin-right: auto;
+  font-weight: 500;
+  text-align: left;
+}
+.account-summary b {
+  color: var(--rv-text);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  max-width: min(240px, 100%);
+}
+.account-types,
+.demo-field {
+  display: grid;
+  gap: 9px;
+}
+.type-options,
+.credential-options {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+.type-options button,
+.credential-options button {
+  display: flex;
+  align-items: center;
+  position: relative;
+  justify-content: center;
+  gap: 3px;
+  border: 1px solid var(--rv-border);
+  border-radius: 9px;
+  cursor: pointer;
+  background: var(--rv-surface);
+  padding: 9px 10px;
+  color: var(--rv-text);
+  font: inherit;
+  transition:
+    background-color 0.12s,
+    border-color 0.12s;
+}
+.type-options button {
+  align-items: flex-start;
+  flex-direction: column;
+}
+.type-options button b {
+  font-weight: 550;
+}
+.type-options button[aria-pressed="true"]::after {
+  content: "✓";
+  position: absolute;
+  top: 8px;
+  right: 12px;
+}
+.type-options button:hover,
+.credential-options button:hover {
+  border-color: var(--rv-primary);
+}
+.type-options button[aria-pressed="true"],
+.credential-options button[aria-pressed="true"] {
+  color: var(--rv-primary);
+  background: var(--rv-primary-soft);
+  border-color: var(--rv-primary);
+}
+.credential-options button {
+  font-size: 13px;
+}
+.account-types small {
+  font-size: 12px;
+}
+.xa-form-dialog .online-editor .target {
+  padding: 10px 14px;
+  background: var(--rv-bg);
+  font-size: 13px;
+}
+@media (max-width: 600px) {
+  .type-options {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .credential-options button {
+    padding-inline: 3px;
+  }
+  .account-summary {
+    flex: 1;
+    min-width: 100px;
+  }
+}
+.solid-action:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.online-editor .edit-body {
+  display: contents;
+}
+.online-editor code {
+  overflow-wrap: anywhere;
+}
 .online-editor {
   display: grid;
   gap: 16px;
@@ -551,6 +899,50 @@ async function submit(stop = false) {
   display: grid;
   gap: 5px;
   overflow-wrap: anywhere;
+}
+.service-title {
+  display: flex;
+  justify-content: space-between;
+  gap: 14px;
+  align-items: center;
+  font-size: 17px;
+}
+.service-title button {
+  flex: none;
+  font-size: 14px;
+}
+.secret-field {
+  display: grid;
+  gap: 7px;
+  position: relative;
+}
+.xa-detail .editor .secret-field input {
+  padding-right: 58px;
+}
+.reveal {
+  line-height: 20px;
+  position: absolute;
+  right: 12px;
+  bottom: 10px;
+}
+.online-editor .llm-text {
+  justify-self: start;
+}
+.online-editor .choice {
+  line-height: 1.6;
+}
+.online-editor .target {
+  gap: 4px;
+  background: var(--rv-primary-soft);
+}
+.online-editor .target code {
+  margin-top: 4px;
+}
+.online-editor :deep(.available-models b) {
+  font-weight: 550;
+}
+.online-editor :deep(.available-models small) {
+  font-size: 12px;
 }
 small {
   line-height: 1.65;
