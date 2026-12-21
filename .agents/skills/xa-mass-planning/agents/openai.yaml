@@ -1,0 +1,4 @@
+interface:
+  display_name: "XA Mass · 切片规划"
+  short_description: "独立评审 XA Mass 与 XA LLM 需求，写出可直接实施和验收的完整切片规划"
+  default_prompt: "用 $xa-mass-planning 独立完成 Owner Review，核对源码与反例，给出下一切片的完整工程 Planning，仅就重大取舍向我提问，等我确认后再实施。"
