@@ -2,6 +2,7 @@
 import { supplyKey, type Declaration } from "./supply/summary";
 import {
   computed,
+  defineAsyncComponent,
   inject,
   provide,
   shallowRef,
@@ -72,6 +73,9 @@ import { previewObservations } from "./preview";
 
 import { demoKey } from "./preview/key";
 const demo = inject(demoKey, null);
+const GroupGrants = __LLM_DEMO__
+  ? defineAsyncComponent(() => import("./preview/GroupGrants.vue"))
+  : undefined;
 const route = useRoute();
 const router = useRouter();
 const session = inject(chatSessionKey)!;
@@ -567,7 +571,7 @@ void session.load();
           <router-link
             :to="resourceLink('consumer-grants')"
             :aria-current="tab === 'consumer-grants' ? 'page' : undefined"
-            >用户渠道授权</router-link
+            >{{ demo ? "分组授权" : "用户渠道授权" }}</router-link
           >
           <router-link
             :to="resourceLink('remote-approvals')"
@@ -607,8 +611,19 @@ void session.load();
             (tab === 'consumer-grants' || tab === 'remote-approvals')
           "
         >
+          <component
+            :is="GroupGrants"
+            v-if="
+              GroupGrants &&
+              manager &&
+              canConfigure &&
+              catalog.consumptionEnabled &&
+              tab === 'consumer-grants'
+            "
+            @saved="consumption.clear()"
+          />
           <KeyPanel
-            v-if="canConfigure && catalog.consumptionEnabled"
+            v-else-if="canConfigure && catalog.consumptionEnabled"
             :key="tab"
             :mode="tab"
             :base="base"

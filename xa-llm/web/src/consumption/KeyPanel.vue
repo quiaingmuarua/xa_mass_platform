@@ -135,18 +135,21 @@ const fromAccount = ref(false);
 const groups = computed(() => {
   if (!demo || prior.value || fromAccount.value || targetMaker.value) return [];
   const seen = new Set<string>();
-  return demo.keyGroups.flatMap(({ name, recommended, assignments }) => {
-    const entries = Object.entries(assignments).filter(([maker, id]) =>
-      routesByMaker.value.get(maker)?.has(id)
-    );
-    if (!entries.length) return [];
-    const routes = Object.fromEntries(entries);
-    if (goal && !coversRequest(requiredModels.value, choices.value, routes)) return [];
-    const signature = JSON.stringify(entries.sort(([a], [b]) => a.localeCompare(b)));
-    if (seen.has(signature)) return [];
-    seen.add(signature);
-    return [{ name, recommended, routes, count: covered(routes).length }];
-  });
+  return demo
+    .assignedGroups(llmIdentity.current.value?.userId ?? "")
+    .flatMap(({ name, recommended, assignments }) => {
+      const entries = Object.entries(assignments).filter(([maker, id]) =>
+        routesByMaker.value.get(maker)?.has(id)
+      );
+      if (!entries.length) return [];
+      const routes = Object.fromEntries(entries);
+      if (goal && !coversRequest(requiredModels.value, choices.value, routes))
+        return [];
+      const signature = JSON.stringify(entries.sort(([a], [b]) => a.localeCompare(b)));
+      if (seen.has(signature)) return [];
+      seen.add(signature);
+      return [{ name, recommended, routes, count: covered(routes).length }];
+    });
 });
 // Freeze the concrete assignments at selection time. A later refresh must
 // never silently apply a different subset to the key being submitted.

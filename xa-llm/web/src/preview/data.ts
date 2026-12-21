@@ -375,30 +375,41 @@ function history(data: Declarations) {
     };
   });
 }
-// Preview-only suggestions keyed by exact global channel IDs. The consumer's
-// grants determine the visible subset. No group name enters the key record.
+// Document-local group grants. Keys continue to store concrete maker/channel pairs.
+const groupUsers = [
+  { id: "1000", name: "平台管理员" },
+  { id: "first", name: "新消费者" },
+  { id: "guide", name: "多渠道接入" }
+];
+type PreviewAccess = {
+  revision: number;
+  groups?: string[];
+  channels: string[]; // Separate direct grants, e.g. from account setup.
+};
 const keyGroups: {
+  id: string;
   name: string;
   recommended?: boolean;
   assignments: Record<string, string>;
 }[] = [
   {
+    id: "default",
     name: "默认分组",
     recommended: true,
     assignments: {
       Anthropic: "aggregator",
       DeepSeek: "direct",
       Google: "aggregator",
-      Qwen: "local-qwen",
-      Zhipu: "opencode-go",
-      Moonshot: "opencode-go"
+      Qwen: "local-qwen"
     }
   },
   {
+    id: "development",
     name: "开发与研究",
     assignments: { DeepSeek: "direct", Qwen: "local-qwen" }
   },
   {
+    id: "aggregate",
     name: "统一出口",
     assignments: {
       Anthropic: "aggregator",
@@ -407,10 +418,17 @@ const keyGroups: {
     }
   },
   {
+    id: "light",
+    name: "轻量接入",
+    assignments: { DeepSeek: "gateway", Google: "gateway", Qwen: "research" }
+  },
+  {
+    id: "official",
     name: "官方直连",
     assignments: { Anthropic: "anthropic-direct", DeepSeek: "deepseek-direct" }
   },
   {
+    id: "coding",
     name: "编码订阅",
     assignments: { Zhipu: "opencode-go", Moonshot: "opencode-go" }
   }
@@ -452,7 +470,76 @@ export function createDemo({ prepared = true } = {}) {
     (id) => !presets.some((p) => p.id === id)
   );
   const personal = new Map<string, PersonalKey[]>(),
-    access = new Map<string, { revision: number; channels: string[] }>();
+    access = new Map<string, PreviewAccess>();
+  function grantsFor(user: string): PreviewAccess {
+    return (
+      access.get(user) ??
+      (groupUsers.some((u) => u.id === user)
+        ? {
+            revision: 0,
+            groups: ["default", "development", "aggregate", "light"],
+            channels: []
+          }
+        : { revision: 0, channels: seededChannels })
+    );
+  }
+  function assignedGroups(user: string) {
+    const ids = grantsFor(user).groups;
+    return ids ? keyGroups.filter((g) => ids.includes(g.id)) : keyGroups;
+  }
+  function saveGroups(user: string, revision: number, groups: string[]) {
+    const prior = grantsFor(user);
+    if (revision !== prior.revision) throw new SupplyFailure("revision_conflict");
+    if (!prior.groups || groups.some((id) => !keyGroups.some((g) => g.id === id)))
+      throw new SupplyFailure("channel_denied");
+    access.set(user, {
+      ...prior,
+      revision: revision + 1,
+      groups: [...new Set(groups)]
+    });
+  }
+  function groupChannels(ids: string[] = []) {
+    return keyGroups
+      .filter((g) => ids.includes(g.id))
+      .flatMap((g) => Object.values(g.assignments));
+  }
+  function grantList(a: PreviewAccess) {
+    return {
+      revision: a.revision,
+      channels: [...new Set([...a.channels, ...groupChannels(a.groups)])]
+    };
+  }
+  function permits(a: PreviewAccess, maker: string, channel: string) {
+    return (
+      a.channels.includes(channel) ||
+      keyGroups.some(
+        (g) => a.groups?.includes(g.id) && g.assignments[maker] === channel
+      )
+    );
+  }
+  function choicesFor(user: string, allowed = grantsFor(user)): Choices {
+    const dir = data.value.directory;
+    return Object.fromEntries(
+      grantList(allowed).channels.flatMap((id) => {
+        const channel = dir.apiProviders[id];
+        if (!channel) return [];
+        const models: Record<string, string> = {};
+        for (const m of data.value.models) {
+          const maker = dir.actualModels[m.id]?.modelProvider;
+          if (
+            maker &&
+            visibleTo(user, m) &&
+            Object.hasOwn(channel.modelMapping, m.id) &&
+            permits(allowed, maker, id)
+          )
+            models[m.id] = maker;
+        }
+        return Object.keys(models).length
+          ? [[id, { displayName: channel.displayName, models }]]
+          : [];
+      })
+    );
+  }
   let approvals: Record<string, unknown>[] = [];
   // This fixture has access to the coding-only Anthropic entry, but not the other subscription.
   function visibleTo(user: string, m: Listing) {
@@ -475,7 +562,6 @@ export function createDemo({ prepared = true } = {}) {
         createdAt: new Date().toISOString()
       }))
     );
-    access.delete("guide");
     records.value = records.value.filter((r) => r.userId !== "guide");
   }
   resetGuide();
@@ -500,43 +586,29 @@ export function createDemo({ prepared = true } = {}) {
       }
       return { revision: version++, approvals };
     }
-    const target = path.startsWith("/consumption/grants/")
-      ? decodeURIComponent(path.split("/").at(-1)!)
-      : user;
-    const allowed = access.get(target) ?? {
-      revision: 0,
-      channels: seededChannels
-    };
     if (path.startsWith("/consumption/grants/")) {
-      if (body && body.revision !== allowed.revision)
-        throw new SupplyFailure("revision_conflict");
-      if (body)
+      const target = decodeURIComponent(path.split("/").at(-1)!);
+      const prior = grantsFor(target);
+      if (body) {
+        if (body.revision !== prior.revision)
+          throw new SupplyFailure("revision_conflict");
+        // Provider onboarding adds one explicit channel. Keep the other
+        // channels scoped to the makers selected by the administrator.
+        const channels = body.channels as string[];
+        const grouped = new Set(groupChannels(prior.groups));
+        if ([...grouped].some((id) => !channels.includes(id)))
+          throw new SupplyFailure("channel_denied");
         access.set(target, {
-          revision: allowed.revision + 1,
-          channels: body.channels as string[]
+          ...prior,
+          revision: prior.revision + 1,
+          channels: channels.filter(
+            (id) => !grouped.has(id) || prior.channels.includes(id)
+          )
         });
-      return access.get(target) ?? allowed;
+      }
+      return grantList(grantsFor(target));
     }
-    if (path === "/consumption")
-      return Object.fromEntries(
-        allowed.channels.flatMap((id) => {
-          const channel = dir.apiProviders[id];
-          if (!channel) return [];
-          const models = Object.fromEntries(
-            data.value.models
-              .filter(
-                (m) =>
-                  visibleTo(user, m) &&
-                  channel.modelMapping[m.id] &&
-                  dir.actualModels[m.id]?.modelProvider
-              )
-              .map((m) => [m.id, dir.actualModels[m.id].modelProvider])
-          );
-          return Object.keys(models).length
-            ? [[id, { displayName: channel.displayName, models }]]
-            : [];
-        })
-      );
+    if (path === "/consumption") return choicesFor(user);
     const keys = personal.get(user) ?? [];
     if (!body) return keys;
     const old = keys.find((k) => k.keyId === path.split("/")[2]);
@@ -567,7 +639,7 @@ export function createDemo({ prepared = true } = {}) {
     return old ? key : { key, token: "xllm_preview".padEnd(48, "0") };
   }
   function source(userId: string, manager: boolean, observe: boolean): ChatSource {
-    const personalMode = userId === "first" || userId === "guide" || userId === "1000";
+    const personalMode = groupUsers.some((u) => u.id === userId);
     return {
       catalog: async () => ({
         ...catalogOf(
@@ -597,7 +669,8 @@ export function createDemo({ prepared = true } = {}) {
           keyId &&
           (!required ||
             !data.value.directory.apiProviders[required]?.modelMapping[model] ||
-            !(access.get(userId)?.channels ?? seededChannels).includes(required))
+            !maker ||
+            !permits(grantsFor(userId), maker, required))
         )
           throw new Error("该 Key 无法使用此模型");
         const actual = binding(data.value, model, 0, required);
@@ -952,6 +1025,11 @@ export function createDemo({ prepared = true } = {}) {
   return {
     data,
     keyGroups,
+    groupUsers,
+    assignedGroups,
+    grantsFor,
+    saveGroups,
+    choicesFor,
     protocolPlaceholders: ["Chat Completions", "Responses"] as const,
     desktop,
     consumer,
@@ -968,7 +1046,6 @@ export function createDemo({ prepared = true } = {}) {
         return;
       }
       personal.delete("first");
-      access.delete("first");
       records.value = records.value.filter((r) => r.userId !== "first");
     },
     source,

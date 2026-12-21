@@ -1016,7 +1016,9 @@ describe("personal Key model groups in preview", () => {
       channels: ["direct", "gateway"]
     });
     const { host, form, submit } = await openGroups(demo);
-    expect(form.querySelectorAll(".groups .group-option")).toHaveLength(2);
+    // Both the direct and lightweight routes remain, plus custom allocation.
+    expect(form.querySelectorAll(".groups .group-option")).toHaveLength(3);
+    expect(form.querySelector(".groups")?.textContent).toContain("轻量接入");
     expect(form.querySelectorAll(".route-row")).toHaveLength(1);
     expect(form.querySelector(".route-row")?.textContent).toContain("direct");
     demo.consumer("", "/consumption/grants/", { revision: 1, channels: ["gateway"] });

@@ -602,6 +602,15 @@ stores the assignments only. Later group edits leave issued keys unchanged.
 Keys started for a specific model, maker or supply account retain that scope.
 The live workspace uses the deployment's granted channels without demo groups.
 
+Open `/llm/providers?tab=consumer-grants&preview=admin` for the **分组授权**
+prototype. Choose one of the three simulated personal-mode users, select groups,
+review the effective maker/channel pairs and confirm. Overlapping grants keep
+a route until the last group covering it is removed. Direct grants made during
+account setup are listed separately and preserved. Removing access prevents new
+simulated calls without changing existing key assignments. To inspect another
+user's choices, log out and select that user in the same tab. The groups live
+only in this document and reset on page reload or administrator reset.
+
 Try `/llm/guide?client=pi&preview=guide` or **多渠道接入** at login.
 Select **开发与研究** to compare a two-maker Pi configuration with a
 single-maker filter. Other fixture keys have narrower, coding-only or
