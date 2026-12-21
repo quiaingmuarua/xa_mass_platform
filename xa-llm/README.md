@@ -568,6 +568,31 @@ storage or installation errors (503) and ambiguous outcomes. Explicitly check
 whether the new intent was saved before taking any further action. No query
 parameters or automatic retries. Keep the key out of diagnostic output.
 
+### Instance scheduling cooldown
+
+Open **Providers → instance details → 查看冷却**. The read checks the current
+replicas even when Preview shows only a sample. A platform administrator with
+chat Project access, `chat.use` and `runtime.view` can set, change or clear a
+deadline. Workers stay connected. An execution that already acquired its
+lease can finish. A session can borrow another eligible instance in its
+authorized channel and later return to the preferred one.
+
+Both operations use the trusted HTTPS management origin and return
+`Cache-Control: no-store`. POST `/api/v1/llm/supply/cooldowns/observe` with
+`hostKey`, `providerId` and boolean `builtIn` reads aggregate coverage,
+active deadline range and a selection fingerprint. It requires chat and
+runtime observation access. POST `/api/v1/llm/supply/cooldowns` adds that
+`selection` and `cooldownUntil` (absolute Unix milliseconds or explicit null).
+Refresh after a changed selection, partial write or lost reply. A successful
+response confirms the selected property operations and candidate invalidation
+attempts. It cannot retract decisions made concurrently before invalidation.
+
+Scope is the verified current set, with one cutoff for every model on those
+replicas. A new ID needs a fresh operation. The deadline stays attached to the
+same Worker across reconnects and credential changes. Clearing it leaves
+manual pause, instance configuration and other qualification rules intact.
+See [configuration and limits](deployment/README.md#instance-scheduling-cooldown).
+
 ## Member access
 
 After [activation](deployment/README.md#member-creation), a platform administrator

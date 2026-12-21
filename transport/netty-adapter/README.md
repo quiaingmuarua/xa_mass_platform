@@ -582,13 +582,21 @@ execution surface, not a public registry or Server whitelist:
 | `platform.adapter.worker-connections.snapshot` | `{"workerIds":[...]}` | `stateByWorkerId` |
 | `platform.adapter.worker-connections.close-current` | `{"workerIds":[...]}` | `outcomeByWorkerId` |
 | `platform.adapter.worker-properties.snapshot` | `{"workerIds":[...]}` | ordered `propertiesByWorkerId` containing `updatedAtMillis` and cached properties |
+| `platform.adapter.worker-properties.query` | `workerGroupId` and 1–4 exact `properties` | matching `workerIds` and `unknown` count |
+
+Reverse lookup is a Server-internal Direct Call. It walks at most 150,000
+local route entries and rejects results over 15,000 IDs. It neither scans
+Redis nor calls Workers. Only a complete baseline from this physical
+connection, still in the bounded cache, is eligible. A concurrent change can
+invalidate the view. Unknown baselines are counted, never treated as matches.
+The response contains no properties, credentials or connection details.
 
 The Event snapshot is precomputed when the immutable map is assembled, includes
 itself, and is process-local execution evidence rather than Server
 configuration or routing truth. Its reserved name cannot be replaced by another
 static Handler.
 
-Worker ID lists are unique, ordered and bounded to `1..100`. Snapshot values
+Input Worker ID lists are unique, ordered and bounded to `1..100`. Snapshot values
 are `UNKNOWN`, `CONNECTED`, or `DISCONNECTED`. A pending first
 verification deliberately projects as `UNKNOWN`; it is not a separately
 published lifecycle state. These values are

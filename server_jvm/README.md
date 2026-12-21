@@ -579,6 +579,17 @@ normal lifecycle and the administrative connection-control operation.
 - Matching owns persistent facts and index maintenance ([Matching](../worker_matching_jvm/README.md#facts-writes-and-index-maintenance)); Server never merges snapshots with old facts or writes registration fields into Properties.
 - `APPLIED`/`UNCHANGED` accepts all inputs collapsed into that Worker; `UNCHANGED` retries never replay Score invalidation. Facts commit before Score invalidation ([HOT lease protocol](../kernel_jvm/doc/score/worker-hot-acquire-lease-protocol.md#properties-and-network-evidence)): an execution acquisition winning in between keeps its future hold and result-release fence, and invalidation failure preserves the facts commit with an aggregate diagnostic. Concurrent batches have no timestamp/version fence (Adapter cache/baseline rules live in [Netty Adapter](../transport/netty-adapter/README.md#worker-properties-projection)).
 
+The internal Worker property query obtains an installed local declaration
+or queries the configured WebSocket Adapters. It cross-checks Group, endpoint,
+provider ownership, matching facts and unique replica ordinals in pages of
+100. Missing baselines or ambiguous membership prevent the write. A selection
+is an observation, without a lock across connections. Bounded explicit
+selection patches use the existing per-Worker platform mutation. Each page
+requests candidate invalidation for confirmed writes, including unchanged
+values, so an explicit repeat can repair a previously unconfirmed attempt.
+A failed invalidation leaves facts committed and reports the affected page.
+Individual property PATCH and all lease semantics remain unchanged.
+
 ### Runtime Views and Scheduling Control
 
 | Operation | Admission | State effect | Failure boundary | Reference |
@@ -616,7 +627,7 @@ normal lifecycle and the administrative connection-control operation.
 | Worker Direct Call | One Adapter + Group; 1..100 bound `workerId -> payload` | Offer non-overwriting Commands via `WorkerCommandRuntime` and correlate replies | `command-slot-occupied` rejects; timeout/cancel/shutdown ends wait without retraction | [DirectCallService](src/main/java/com/xa/mass/server/delivery/directcall/DirectCallService.java) |
 | Network observe | One Adapter; bounded Worker IDs | Send `platform.adapter.worker-connections.snapshot` via Adapter Direct Call | Timeout/rejection/malformed payload `503`, never synthetic `unknown` | [WorkerNetworkObservationService](src/main/java/com/xa/mass/server/runtimeview/WorkerNetworkObservationService.java) |
 
-- Adapter and Worker Direct Call modes are mutually exclusive; Server never partitions one call across Adapters or selects substitute targets. `messageType` and opaque payloads pass through unchanged (no Server execution whitelist; unknown events return Adapter `23005` or Worker `3302` failure events).
+- Adapter and Worker Direct Call modes are mutually exclusive; Server never partitions one call across Adapters or selects substitute targets. `messageType` and opaque payloads pass through unchanged (the internal reverse properties query is reserved from public Direct Calls; unknown events return Adapter `23005` or Worker `3302` failure events).
 - Completion matches exact `src=SERVER` / `dst=SERVER` command success/failure replies (never Properties/connection observations); `observed` means a result arrived, not necessarily success. Worker Direct Commands may be overwritten by authoritative `TASK` Commands before consumption; in Adapter consume responses, only Worker Command map keys are `workerId` (Adapter and Kernel Command keys are response-local and opaque). Physical queues belong to Kernel ([delivery keyspace](../kernel_jvm/doc/runtime-redis/redis-keyspace.md)).
 
 ### Endpoint Defaults and Polling Evidence

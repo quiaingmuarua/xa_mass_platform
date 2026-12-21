@@ -423,6 +423,12 @@ The development preview offers synthetic states for the same view.
 Authorized call traces can include the original Task ID after cleanup.
 See [inference rotation](../xa-llm/deployment/README.md#inference-task-rotation).
 
+In **Providers**, open an instance and choose **查看冷却** to inspect current
+coverage. No membership query runs while just following a detail link.
+[Scheduling cooldown](../xa-llm/README.md#instance-scheduling-cooldown) acts
+on the confirmed replicas, including those beyond the display sample. Use
+the local preview to set and clear a simulated deadline without a network call.
+
 The brand switcher and **Scenarios → XA LLM** navigate to `/llm/`.
 One Vite build emits `index.html` and `llm/index.html`. The [site](../xa-llm/README.md#console-workspace)
 owns login, routing and Playground lifetime. The catalog shows declared model

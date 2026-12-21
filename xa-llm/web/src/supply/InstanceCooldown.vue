@@ -207,15 +207,15 @@ onBeforeUnmount(() => {
         <fieldset v-if="mode === 'set'" :disabled="pending">
           <legend>冷却时长</legend>
           <label v-for="h in [1, 5, 24, 0]" :key="h"
-            ><input type="radio" v-model="hours" :value="h" />{{
+            ><input v-model="hours" type="radio" :value="h" />{{
               h ? h + " 小时" : "自定义"
             }}</label
           >
           <input
             v-if="hours === 0"
+            v-model="custom"
             aria-label="冷却至本地时间"
             type="datetime-local"
-            v-model="custom"
             required
           />
           <p v-if="Number.isFinite(deadline)">

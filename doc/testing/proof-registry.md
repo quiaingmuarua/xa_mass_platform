@@ -443,6 +443,12 @@ Require seven submitted Messages, six origin requests, an independent public
 and hidden test verdict, and sealed Redis privacy evidence. The scripted
 origin cannot establish the reasoning quality of an external model.
 
+The repair fixture also sets, repeats and clears an instance cooldown over
+HTTPS. The same-named instance on the second Host must remain unchanged and
+the seven-call Usage total must hold. Runtime Boundary separately checks 200
+installed IDs through restart and manual pause, in-flight delivery, real
+long-cooldown rejection, deferred qualification and reuse of the original ID.
+
 **Delivery.** The [Host build](../../.github/actions/build-chat-host/action.yml)
 uses the candidate Worker SDK outside the platform checkout. When Product
 Coexistence also needs Preview, use the exact packaged JAR. Check producer

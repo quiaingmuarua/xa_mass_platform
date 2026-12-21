@@ -906,6 +906,11 @@ Refill reads Facts only for the remaining
 Pacer-issued identities not yet admitted in that batch; there is no
 autonomous source take, index repair scan, lease registry or per-Task publication.
 
+[XA LLM instance cooldown](../xa-llm/deployment/README.md#instance-scheduling-cooldown)
+uses the existing TARGET cooldown property. Its timestamp restricts the
+selected Pool. Connection status, Worker pause and execution leases remain
+independent. It applies only to new qualification or deferred availability.
+
 ## Cost, Failure and Proof
 
 - Target resolution: local only, no Redis; Task configuration reads belong to Task Owner.

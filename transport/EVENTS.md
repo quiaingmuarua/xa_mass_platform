@@ -115,8 +115,9 @@ events. Their detailed semantics are owned by the
 | `platform.adapter.worker-connections.snapshot` | `{"workerIds":["..."]}` | `{"stateByWorkerId":{"worker-1":"CONNECTED"}}` | Observes current Adapter-local route state |
 | `platform.adapter.worker-connections.close-current` | `{"workerIds":["..."]}` | `{"outcomeByWorkerId":{...}}` | Atomically removes and physically closes each observed current Channel |
 | `platform.adapter.worker-properties.snapshot` | `{"workerIds":["..."]}` | `{"propertiesByWorkerId":{"worker-1":{...}}}` | Observes Adapter-local cached Worker properties |
+| `platform.adapter.worker-properties.query` | Group and exact properties | Current matching Worker IDs and unknown count | Reserved for Server-internal selection |
 
-All Adapter events are callable through the ordinary `SERVER -> ADAPTER`
+Adapter events use the ordinary `SERVER -> ADAPTER`
 Direct Call path. The Kernel may call only
 `platform.adapter.worker-connections.snapshot`, using `KERNEL -> ADAPTER`, for
 the [Worker Serviceability policy](../kernel_pacer_jvm/doc/dispatch/worker-serviceability-scheduling.md).

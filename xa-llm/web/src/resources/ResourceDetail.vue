@@ -192,9 +192,9 @@ const supported = computed(() => p.value?.models ?? group.value?.models);
         v-if="
           p && !conflicts && (p.source === '内置' || p.source === '远程' || snapshot)
         "
+        :id="p.id"
         :base="base"
         :host="p.host"
-        :id="p.id"
         :built-in="
           p.channels ? p.source === '内置' : snapshot?.deployment === 'built-in'
         "
