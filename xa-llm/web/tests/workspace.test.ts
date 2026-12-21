@@ -1949,6 +1949,20 @@ describe("Template ranges and account onboarding", () => {
     );
     const fetch = vi.spyOn(globalThis, "fetch");
     await click(host, "查看冷却");
+    expect(host.textContent).toContain("目标参与调度 8 / 8");
+    await click(host, "消耗5 小时");
+    expect(host.textContent).toContain("目标参与调度 4 / 8");
+    await click(host, "消耗5 小时");
+    expect(host.textContent).toContain("目标参与调度 2 / 8");
+    await click(host, "消耗5 小时");
+    expect(host.textContent).toContain("8 / 8 个当前副本冷却中");
+    expect(host.textContent).toContain("借用 direct-02");
+    await click(host, "模拟过期");
+    expect(host.textContent).toContain("数据过期");
+    await click(host, "刷新额度并充值");
+    expect(host.textContent).toContain("等待冷却到期");
+    await click(host, "推进 3 分钟");
+    expect(host.textContent).toContain("复用 direct-01");
     await click(host, "临时冷却");
     const credential = selected.credential;
     host

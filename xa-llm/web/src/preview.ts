@@ -144,7 +144,9 @@ export function previewObservations(
       },
       platformProperties: p.cooldownUntil
         ? { "llm.cooldownUntil": p.cooldownUntil }
-        : ({} as Record<string, number>)
+        : p.quota && j < p.quota.automatic
+          ? { "llm.cooldownUntil": Date.now() + p.quota.until - p.quota.now }
+          : ({} as Record<string, number>)
     }));
   });
   const providers = data.instances.filter((p) =>

@@ -443,6 +443,12 @@ Require seven submitted Messages, six origin requests, an independent public
 and hidden test verdict, and sealed Redis privacy evidence. The scripted
 origin cannot establish the reasoning quality of an external model.
 
+The [quota proof](../../xa-llm/acceptance/README.md#quota-driven-supply)
+checks the packaged Runtime and two candidate Hosts through the SDK.
+It requires 8/4/2/0/8 actual capacity, twelve connected identities, stale
+expiration, same-session borrowing and return, and per-call receipt evidence.
+The existing Chat Provider artifact includes its separate quota receipt.
+
 The repair fixture also sets, repeats and clears an instance cooldown over
 HTTPS. The same-named instance on the second Host must remain unchanged and
 the seven-call Usage total must hold. Runtime Boundary separately checks 200

@@ -44,7 +44,7 @@ public final class WorkerPropertyQuery {
                 .filter(id -> endpoints.contains(id, WorkerTransportType.WEBSOCKET)).toList();
     }
 
-    public record Selection(Map<String, Long> deadlines, boolean complete) {}
+    public record Selection(Map<String, Long> deadlines, boolean complete, String providerUserId) {}
 
     public Selection observe(String group, String localName, Map<String, String> match,
                              String ordinalProperty, String deadlineProperty) {
@@ -98,7 +98,8 @@ public final class WorkerPropertyQuery {
                     deadlines.put(id, time.longValue());
                 }
             }
-            return new Selection(Collections.unmodifiableMap(deadlines), complete && owners.size() <= 1);
+            return new Selection(Collections.unmodifiableMap(deadlines), complete && owners.size() <= 1,
+                    owners.size() == 1 && !owners.contains("") ? owners.iterator().next() : null);
         } catch (Exception failure) {
             if (failure instanceof InterruptedException) Thread.currentThread().interrupt();
             throw new ServerException(ServerErrorCode.WORKER_RESOURCE_UNAVAILABLE, "workerResource.observeSelection",

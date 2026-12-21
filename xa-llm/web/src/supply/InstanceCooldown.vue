@@ -15,6 +15,50 @@ const demo = inject(demoKey, null);
 const signal = new AbortController();
 const identity = { hostKey: props.host, providerId: props.id, builtIn: props.builtIn };
 const count = z.number().int().nonnegative();
+const protection = z.object({
+  unconfirmed: count.optional(),
+  status: z.string(),
+  checkedAt: count.nullish(),
+  targetCapacity: count.nullish(),
+  capacityPercent: count.nullish(),
+  reason: z.string().nullish(),
+  demoSelection: z.string().optional(),
+  quota: z
+    .object({
+      observedAt: z.string(),
+      windows: z.array(
+        z.object({
+          id: z.string(),
+          remaining: z.number(),
+          limit: z.number(),
+          resetAt: z.string().nullish()
+        })
+      ),
+      balance: z
+        .object({ remaining: z.number(), reference: z.number().nullish() })
+        .nullish()
+    })
+    .nullish()
+});
+const statusText: Record<string, string> = {
+  normal: "正常",
+  protecting: "保护中",
+  exhausted: "额度耗尽",
+  recovering: "等待冷却到期",
+  pending: "等待调节",
+  stale: "数据过期",
+  partial: "部分生效",
+  unknown: "状态未知"
+};
+function label(id: string) {
+  return id === "5h"
+    ? "5 小时"
+    : id === "weekly"
+      ? "每周"
+      : id === "balance"
+        ? "账户余额"
+        : id;
+}
 const viewSchema = z.object({
   matched: count,
   cooling: count,
@@ -22,6 +66,7 @@ const viewSchema = z.object({
   latest: count.nullish(),
   observedAt: count,
   complete: z.boolean(),
+  protection: protection.nullish(),
   selection: z.string()
 });
 const receipt = z.object({
@@ -33,6 +78,11 @@ const receipt = z.object({
   complete: z.boolean()
 });
 const view = ref<z.infer<typeof viewSchema>>();
+const policy = computed(() => (props.manager ? view.value?.protection : undefined));
+function exercise(step: string) {
+  demo?.quotaDemo(props.host, props.id, step);
+  void refresh();
+}
 const mode = ref<"set" | "clear">();
 const hours = ref(5);
 const custom = ref("");
@@ -66,6 +116,7 @@ function simulate(until?: number | null) {
   const n = row && !row.disabled ? row.count : 0;
   if (until !== undefined && row && n) {
     row.cooldownUntil = until ?? undefined;
+    if (row.quota) row.quota.automatic = 0;
     return {
       matched: n,
       applied: n,
@@ -77,11 +128,17 @@ function simulate(until?: number | null) {
   }
   const active =
     row?.cooldownUntil && row.cooldownUntil > Date.now() ? row.cooldownUntil : null;
+  const summary = props.manager ? demo!.quotaDemo(props.host, props.id) : undefined;
+  const automatic = row?.quota?.automatic ?? 0;
+  const deadline =
+    active ??
+    (automatic && row?.quota ? Date.now() + row.quota.until - row.quota.now : null);
   return {
     matched: n,
-    cooling: active ? n : 0,
-    earliest: active,
-    latest: active,
+    protection: summary,
+    cooling: active ? n : automatic,
+    earliest: deadline,
+    latest: deadline,
     observedAt: Date.now(),
     complete: true,
     selection: "demo"
@@ -173,6 +230,71 @@ onBeforeUnmount(() => {
         {{ view || error ? "刷新冷却" : "查看冷却" }}
       </button>
     </header>
+    <section v-if="policy" class="protection" aria-label="动态供给">
+      <header>
+        <strong>动态供给</strong>
+        <span :class="{ warn: policy.status !== 'normal' }">{{
+          statusText[policy.status] ?? "状态未知"
+        }}</span>
+      </header>
+      <p v-if="policy.unconfirmed" role="alert">
+        上轮有 {{ policy.unconfirmed }} 个副本写入或候选失效未确认，请刷新核对。
+      </p>
+      <div v-for="w in policy.quota?.windows" :key="w.id" class="window">
+        <span>{{ label(w.id) }}</span>
+        <progress
+          :value="w.remaining"
+          :max="w.limit"
+          :aria-label="label(w.id) + '剩余额度'"
+        />
+        <span>余 {{ w.remaining }} / {{ w.limit }}</span>
+        <small v-if="w.resetAt">{{ stamp(Date.parse(w.resetAt)) }} 刷新</small>
+      </div>
+      <p v-if="policy.quota?.balance">
+        账户余额 {{ policy.quota.balance.remaining
+        }}<template v-if="policy.quota.balance.reference">
+          · 参考额度 {{ policy.quota.balance.reference }}</template
+        >
+      </p>
+      <p v-if="policy.targetCapacity != null">
+        目标参与调度 {{ policy.targetCapacity }} / {{ view?.matched }} ·
+        {{ policy.capacityPercent }}%<template v-if="policy.reason">
+          · 受{{ label(policy.reason) }}限制</template
+        >
+      </p>
+      <p v-else>本轮未调节，已有冷却按原期限到期。</p>
+      <small v-if="policy.checkedAt"
+        >最近检查 {{ stamp(policy.checkedAt)
+        }}<template v-if="policy.quota">
+          · 采集于 {{ stamp(Date.parse(policy.quota.observedAt)) }}</template
+        ></small
+      >
+      <details v-if="demo && policy.demoSelection">
+        <summary>模拟额度变化</summary>
+        <div class="actions">
+          <button
+            v-for="k in ['5h', 'weekly', 'balance']"
+            :key="k"
+            class="llm-button"
+            type="button"
+            @click="exercise(k)"
+          >
+            消耗{{ label(k) }}
+          </button>
+          <button type="button" class="llm-text" @click="exercise('expire')">
+            模拟过期
+          </button>
+          <button type="button" class="llm-text" @click="exercise('reset')">
+            刷新额度并充值
+          </button>
+          <button type="button" class="llm-text" @click="exercise('advance')">
+            推进 3 分钟
+          </button>
+        </div>
+        <p>同一会话示例 · {{ policy.demoSelection }}</p>
+      </details>
+    </section>
+    <p v-else-if="view && manager">未启用自动供给策略</p>
     <p v-if="view" aria-live="polite">
       <strong
         v-if="view.complete && view.matched && (!view.latest || now < view.latest)"
@@ -224,6 +346,7 @@ onBeforeUnmount(() => {
         </fieldset>
         <p v-else>解除这批副本的冷却。已暂停的 Worker 和停用的实例保持原状。</p>
         <p>
+          <template v-if="policy">后续检查仍可能再次保护额度。</template>
           仅影响当前核对的 {{ view.matched }} 个副本。Worker
           保持在线，已领取的执行继续。到期后按正常条件重新匹配。
         </p>
@@ -301,5 +424,38 @@ legend {
 }
 .actions {
   margin-top: 12px;
+}
+.protection {
+  padding: 12px 0;
+  margin: 8px 0;
+  border-block: 1px solid var(--el-border-color-lighter);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.window {
+  display: grid;
+  grid-template-columns: auto minmax(36px, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+  margin: 10px 0;
+}
+.window progress {
+  width: 100%;
+  height: 10px;
+  accent-color: var(--el-color-primary);
+}
+.window small {
+  grid-column: 1/-1;
+}
+.protection small {
+  color: var(--el-text-color-secondary);
+}
+.warn {
+  color: var(--el-color-warning);
+}
+summary {
+  cursor: pointer;
+  color: var(--el-color-primary);
+  margin-top: 10px;
 }
 </style>

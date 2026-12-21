@@ -30,7 +30,7 @@ public class ChatApiExportConfiguration {
     }
 
     @Bean InstanceCooldownController cooldownDocumentation() {
-        return new InstanceCooldownController(null, null, null, java.time.Clock.systemUTC());
+        return new InstanceCooldownController(null);
     }
 
     @Bean SupplyController supplyDocumentation() {

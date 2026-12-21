@@ -55,6 +55,9 @@ flowchart TB
     subgraph S["Supply · Execution resources"]
         H["Built-in or remote Host"] --> R["Host-local channel reference"]
         R --> I["Provider instance / Worker declaration"]
+        I -. optional binding .-> V["Instance quota snapshot"]
+        V --> L["XA LLM supply policy"]
+        L --> U["Worker cooldown deadline"]
     end
     C -->|authorized model| M
     M -->|selected actual IDs| F
@@ -66,6 +69,7 @@ flowchart TB
     F -->|required global channel| Q
     A["Session affinity"] -->|preferred instance| Q
     Q --> X["XA Mass · Matching, Pacer and Kernel"]
+    U -->|TARGET eligibility| X
     X -->|exact claim| T["Adapter"]
     T -->|dispatch| W["Selected Worker"]
     I -->|shared capacity| W
@@ -592,6 +596,29 @@ replicas. A new ID needs a fresh operation. The deadline stays attached to the
 same Worker across reconnects and credential changes. Clearing it leaves
 manual pause, instance configuration and other qualification rules intact.
 See [configuration and limits](deployment/README.md#instance-scheduling-cooldown).
+
+### Quota-driven supply
+
+The optional [supply policy](deployment/README.md#quota-driven-supply)
+uses the same instance lookup, property writer and TARGET qualification.
+One account observation covers all models and consumers on that instance.
+It changes eligible concurrency. The number of requests or tokens that can
+be spent before the next check depends on actual traffic. Never use this
+soft limit to enforce an invoice, a strict rate or an execution reservation.
+
+Only a supply administrator sees the optional `protection` field on
+`POST /api/v1/llm/supply/cooldowns/observe`. It contains the last check,
+the bounded quota snapshot, limiting reason, percentage, target capacity
+for the current verified set and the count of unconfirmed updates. Missing or stale data has no current target.
+The ordinary cooling count still includes manual holds. Status can lag a
+concurrent change. Refresh to read again without triggering quota collection.
+Ordinary runtime observers receive the existing cooldown view.
+
+With eight replicas the default target can move through 8, 4, 2 and 0.
+A preferred instance without ready inventory can yield a borrowed turn.
+After expiration normal qualification and refill can make that preference
+available again. No retry, change to model access or cross-channel reroute
+is performed. See the [two-Host proof](acceptance/README.md#quota-driven-supply).
 
 ## Member access
 

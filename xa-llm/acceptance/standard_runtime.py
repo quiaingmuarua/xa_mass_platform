@@ -206,6 +206,12 @@ def standard_runtime(args, work, markers, proof, runtime, *, built_in=None, cata
     admin_key = "xak_" + secrets.token_urlsafe(32)
     basic = ("example", secrets.token_hex(24))
     settings = configure(root, work, admin_key)
+    if getattr(args, "quota_file", None):
+        prefix = "--xa.mass.scenarios.llm.supply-policy."
+        settings.extend([prefix + "enabled=true", prefix + "check-interval=1s",
+                         prefix + "instances[0].host-key=quota-a", prefix + "instances[0].provider-id=seat",
+                         prefix + "instances[0].provider-user-id=provider",
+                         prefix + "instances[0].quota-file=" + str(args.quota_file)])
     if getattr(args, "rotate_service", False):
         settings.extend(["--xa.mass.scenarios.llm.task-rotation.enabled=true",
                          "--xa.mass.scenarios.llm.task-rotation.interval=1m",

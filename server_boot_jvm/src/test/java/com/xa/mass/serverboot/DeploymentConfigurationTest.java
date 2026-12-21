@@ -48,6 +48,27 @@ class DeploymentConfigurationTest {
         }
     }
 
+    @Test void supplyProtectionIsOptInAndStrictlyBound() {
+        var runner = configuration("preview", Map.of("XA_MASS_REDIS_SCOPE", "test_llm_policy"))
+                .withUserConfiguration(LlmSettings.class);
+        String prefix = "xa.mass.scenarios.llm.supply-policy.";
+        runner.run(ctx -> assertThat(ctx.getBean(ChatConfiguration.Settings.class).supplyPolicy().enabled()).isFalse());
+        var enabled = runner.withPropertyValues(prefix + "enabled=true");
+        enabled.run(ctx -> assertThat(ctx).hasFailed());
+        var configured = enabled.withPropertyValues(prefix + "instances[0].host-key=lab",
+                prefix + "instances[0].provider-id=one", prefix + "instances[0].provider-user-id=test1",
+                prefix + "instances[0].quota-file=" + java.nio.file.Path.of("absent.json").toAbsolutePath());
+        configured.run(ctx -> {
+            var policy = ctx.getBean(ChatConfiguration.Settings.class).supplyPolicy();
+            assertThat(policy.checkInterval()).isEqualTo(java.time.Duration.ofMinutes(1));
+            assertThat(policy.instances().getFirst().providerUserId()).isEqualTo("test1");
+            assertThat(policy.thresholds()).hasSize(2);
+        });
+        for (String bad : List.of("check-interval=0s", "instances[0].quota-file=relative", "instances[0].built-in=true",
+                "instances[0].quota-files=extra", "thresholds[0].capacity-percent=100"))
+            configured.withPropertyValues(prefix + bad).run(ctx -> assertThat(ctx).hasFailed());
+    }
+
     @Test void bindsIndependentLlmSessionQuota() {
         var runner = configuration("preview", Map.of("XA_MASS_REDIS_SCOPE", "test_llm_config"))
                 .withUserConfiguration(LlmSettings.class);

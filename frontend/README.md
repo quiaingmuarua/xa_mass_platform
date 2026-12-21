@@ -590,6 +590,16 @@ global calls. Search by exact Message ID or filter by Host and instance.
 Expand **按 Provider 对比** to compare instances within the current sample.
 Tracing reads the Usage endpoint without polling scheduling or Worker APIs.
 
+### Quota-driven supply
+
+In the admin preview visit
+`/llm/providers?tab=instances&host=runtime-main&instance=direct-01&preview=admin`.
+Choose **查看冷却 → 模拟额度变化**. Consume a simulated allowance, recharge,
+then advance the preview clock. The sample shows a same-channel borrowing
+example. Only the local preview has these controls. In a deployed workspace
+[quota details](../xa-llm/README.md#quota-driven-supply) come from the existing
+manual refresh and require supply administration access.
+
 ## Chat conversations
 
 In [personal mode](../xa-llm/README.md#personal-api-keys), open **个人 API Key**
