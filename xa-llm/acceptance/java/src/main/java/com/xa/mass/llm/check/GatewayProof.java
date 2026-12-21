@@ -126,6 +126,9 @@ final class GatewayProof {
             }
             stage("accounting");
             task.account(settled(before, 7));
+            stage("instance-cooldown");
+            cooldown(seats);
+            require(Evidence.baseline(usage(), false) == before + 7, "cooldown_submitted_inference");
             stage("cleanup");
             Main.write(dir.resolve("done.json"), signal());
             var seal = await("sealed", 60);
@@ -168,6 +171,37 @@ final class GatewayProof {
 
     private JsonObject observe(String path, String body) throws Exception {
         return JsonParser.parseString(endpoint(path, value("admin"), body, 200)).getAsJsonObject();
+    }
+
+    // A and B both have p1. A reverse lookup must never cool the other Host's replica.
+    private void cooldown(JsonObject seats) throws Exception {
+        String path = "/llm/supply/cooldowns";
+        var target = new JsonObject();
+        target.addProperty("hostKey", "repair-a");
+        target.addProperty("providerId", "p1");
+        target.addProperty("builtIn", false);
+        var current = observe(path + "/observe", target.toString());
+        require(current.get("complete").getAsBoolean() && current.get("matched").getAsInt() == 1,
+                "cooldown_selection");
+        var patch = target.deepCopy();
+        patch.add("selection", current.get("selection"));
+        long until = System.currentTimeMillis() + 3_600_000;
+        patch.addProperty("cooldownUntil", until);
+        var saved = observe(path, patch.toString());
+        require(saved.get("complete").getAsBoolean() && saved.get("applied").getAsInt() == 1, "cooldown_write");
+        require(observe(path, patch.toString()).get("unchanged").getAsInt() == 1, "cooldown_duplicate");
+        var rows = workers();
+        require(rows.size() == 3, "cooldown_roster");
+        for (var item : rows) {
+            var row = item.getAsJsonObject();
+            var value = row.getAsJsonObject("platformProperties").get("llm.cooldownUntil");
+            require(row.get("workerId").equals(seats.get("a1")) ? value != null && value.getAsLong() == until
+                    : value == null, "cooldown_scope");
+        }
+        patch.add("cooldownUntil", com.google.gson.JsonNull.INSTANCE);
+        require(observe(path, patch.toString()).get("applied").getAsInt() == 1
+                && observe(path + "/observe", target.toString()).get("cooling").getAsInt() == 0, "cooldown_clear");
+        evidence.addProperty("isolatedInstanceCooldown", true);
     }
 
     private void switchGroup(String group) throws Exception {

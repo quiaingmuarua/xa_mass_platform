@@ -201,6 +201,19 @@ public final class BuiltInWorkerDeliveryAdapter implements WorkerDeliveryAdapter
         }
     }
 
+    /** Snapshot accepting replicas of one declaration. A draining installation cannot be targeted. */
+    public List<String> installedIds(String group, String name) {
+        var owner = managed.get(name);
+        if (owner != null) {
+            synchronized (owner) {
+                if (!owner.ready || !owner.accepting) return List.of();
+                return owner.installed.stream().filter(r -> r.workers.group.equals(group)).map(Binding::workerId).toList();
+            }
+        }
+        return routes.values().stream().filter(r -> r.owner == null && r.current()
+                && r.workers.group.equals(group) && r.workers.name.equals(name)).map(Binding::workerId).toList();
+    }
+
     @Override public BuiltInWorkerHost.Observation observe(String name) {
         var owner = managed.get(name);
         return owner == null ? BuiltInWorkerHost.Observation.ABSENT : owner.observe();

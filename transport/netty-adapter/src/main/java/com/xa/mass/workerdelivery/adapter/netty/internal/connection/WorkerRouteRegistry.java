@@ -163,6 +163,16 @@ public final class WorkerRouteRegistry {
         return cancelled.get();
     }
 
+    /** A weakly consistent local view. Reject excessive traversal rather than truncate a control target. */
+    void visitConnected(java.util.function.BiConsumer<String, Channel> visit) {
+        int visited = 0;
+        for (var entry : routesByWorkerId.asMap().entrySet()) {
+            if (++visited > 150_000) throw new IllegalStateException("Adapter route query limit");
+            var route = entry.getValue();
+            if (route.isConnected()) visit.accept(entry.getKey(), route.channel());
+        }
+    }
+
     Channel activeChannel(String workerId) {
         RouteEntry route = quietRoute(requireWorkerId(workerId));
         return route != null && route.isConnected()

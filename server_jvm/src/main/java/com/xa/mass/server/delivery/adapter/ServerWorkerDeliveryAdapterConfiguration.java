@@ -48,11 +48,7 @@ public class ServerWorkerDeliveryAdapterConfiguration {
             WorkerEndpointDirectory endpointDirectory,
             WorkerRouteVerificationBatcher routeVerifier,
             ObjectProvider<VerifiedRouteExtension> routeExtension,
-            ObjectProvider<BuiltInWorkers> workers,
-            ObjectProvider<BuiltInWorkerHost> hosts,
-            ObjectProvider<TaskRpcStreamService.Definition> streaming,
-            WorkerIdentityService identities, WorkerResourceCatalog catalog,
-            ObjectProvider<WorkerDeliveryService> delivery
+            ObjectProvider<BuiltInWorkerDeliveryAdapter> builtIn
     ) {
         WorkerDeliveryAdapterManager manager =
                 new WorkerDeliveryAdapterManager();
@@ -67,13 +63,25 @@ public class ServerWorkerDeliveryAdapterConfiguration {
             requireMatchingEndpoint(adapterId, config, endpointDirectory);
             manager.register(factory.create(adapterId, config));
         });
+        builtIn.ifAvailable(manager::register);
+        return manager;
+    }
+
+    // The manager still owns start/close. Management reads the very same installation.
+    @Bean(destroyMethod = "")
+    BuiltInWorkerDeliveryAdapter builtInDelivery(
+            ObjectProvider<VerifiedRouteExtension> routeExtension,
+            ObjectProvider<BuiltInWorkers> workers,
+            ObjectProvider<BuiltInWorkerHost> hosts,
+            ObjectProvider<TaskRpcStreamService.Definition> streaming,
+            WorkerIdentityService identities, WorkerResourceCatalog catalog,
+            ObjectProvider<WorkerDeliveryService> delivery
+    ) {
         var local = workers.orderedStream().toList();
         var host = hosts.getIfAvailable();
-        if (!local.isEmpty() || host != null) {
-            manager.register(new BuiltInWorkerDeliveryAdapter(local, identities, catalog, delivery.getObject(),
-                    streaming.getIfAvailable(), extension, host));
-        }
-        return manager;
+        if (local.isEmpty() && host == null) return null;
+        return new BuiltInWorkerDeliveryAdapter(local, identities, catalog, delivery.getObject(),
+                streaming.getIfAvailable(), routeExtension.getIfAvailable(), host);
     }
 
     private static void requireMatchingEndpoint(

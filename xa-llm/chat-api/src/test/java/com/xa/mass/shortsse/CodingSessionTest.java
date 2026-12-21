@@ -29,7 +29,7 @@ class CodingSessionTest {
         var config = new ChatScenarioConfiguration(resources);
         var targets = mock(TargetPoolAdmissionService.class);
         when(targets.targetPoolForFunction("chat-workers", "worker.chat.model"))
-                .thenReturn(Optional.of(new TargetPool("chat-model-target", dimensions)));
+                .thenReturn(Optional.of(new TargetPool("chat-model-target", dimensions, null)));
         return config.llmChannel(config.chatProject(), org.mockito.Mockito.mock(com.xa.mass.server.task.call.ServiceTaskRotation.class), targets);
     }
 

@@ -99,7 +99,7 @@ class ChatTurnContractTest {
         var targets = org.mockito.Mockito.mock(TargetPoolAdmissionService.class);
         var rpc = org.mockito.Mockito.mock(ServiceTaskRotation.class);
         var model = new TargetPoolAdmissionService.Dimension("model", "worker", "chat.models", true, true);
-        var pool = new TargetPoolAdmissionService.TargetPool("chat-model-target", List.of(model));
+        var pool = new TargetPoolAdmissionService.TargetPool("chat-model-target", List.of(model), null);
         org.mockito.Mockito.when(targets.targetPoolForFunction("chat-workers", "worker.chat.model"))
                 .thenReturn(Optional.of(pool));
         var channel = config.llmChannel(config.chatProject(), rpc, targets);

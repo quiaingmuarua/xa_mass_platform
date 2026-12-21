@@ -79,6 +79,9 @@ class BuiltInAdapterRuntimeBoundaryTest {
     private static final CountDownLatch streamsStarted = new CountDownLatch(2);
     private static final CountDownLatch finishStreams = new CountDownLatch(1);
 
+    @Autowired com.xa.mass.server.worker.resource.WorkerPropertyQuery query;
+    @Autowired com.xa.mass.server.worker.resource.WorkerResourceCommandService commands;
+    @Autowired com.xa.mass.workermatching.WorkerMatchingCatalog matching;
     @Autowired WorkerScoreCore scores;
     @Autowired WorkerProperties properties;
     @Autowired KernelPacerAssembly pacer;
@@ -100,7 +103,7 @@ class BuiltInAdapterRuntimeBoundaryTest {
         }
         @Bean TargetPoolDefinition capabilities() {
             return new TargetPoolDefinition(POOL, FUNCTION, List.of(new TupleBuckets.Dimension(
-                    "capability", TupleBuckets.Source.WORKER, "capability", true, true)), null, null);
+                    "capability", TupleBuckets.Source.WORKER, "capability", true, true)), null, "test.until");
         }
         @Bean TaskRpcStreamService.Definition definition() {
             return new TaskRpcStreamService.Definition(STREAM, STREAM_GROUP, true, 8, Duration.ofSeconds(8), null);
@@ -250,7 +253,8 @@ class BuiltInAdapterRuntimeBoundaryTest {
     @Test void privateStreamingOverBothAdaptersAndCancellationKeepsTheHandlerExclusive() throws Exception {
         String task = prepare(STREAM_GROUP);
         var releases = new AtomicInteger();
-        try (var remote = JavaWorker.createStreaming(BASE, STREAM_GROUP, "stream-remote", () -> capabilitiesOf("A"),
+        try (var remote = JavaWorker.createStreaming(BASE, STREAM_GROUP, "stream-remote", () ->
+                Map.of("capability", "[\"A\",\"C\"]", "host", "east", "instance", "first", "replica", "1"),
                 fragments("remote"), WorkerConnectionOptions.defaults())) {
             remote.start();
             ready(STREAM_GROUP, 2);
@@ -280,10 +284,42 @@ class BuiltInAdapterRuntimeBoundaryTest {
                 }
                 try {
                     assertThat(streamsStarted.await(8, TimeUnit.SECONDS)).isTrue();
+                    var current = query.observe(STREAM_GROUP, null, Map.of("host", "east", "instance", "first"),
+                            "replica", "test.until");
+                    assertThat(current.complete()).isTrue();
+                    assertThat(current.deadlines()).containsOnlyKeys(remote.snapshot().workerId());
+                    var blocked = commands.patchSelection(STREAM_GROUP, List.copyOf(current.deadlines().keySet()),
+                            "test.until", System.currentTimeMillis() + 600_000L);
+                    assertThat(blocked.applied()).isOne();
+                    assertThat(blocked.unconfirmed()).isZero();
                     assertThat(first.await(5, TimeUnit.SECONDS)).isTrue();
                 } finally { finishStreams.countDown(); }
                 assertThat(List.of(responses.get(0).get(), responses.get(1).get())).containsExactlyInAnyOrder("local", "remote");
             }
+            // Still connected and still advertising A. Fresh A work must land on the local peer.
+            String remoteId = remote.snapshot().workerId();
+            try (var local = submit(task, "A", "empty", releases)) {
+                assertThat(local.consume((seq, data) -> {}).workerId()).isNotEqualTo(remoteId);
+            }
+            var held = query.observe(STREAM_GROUP, null, Map.of("host", "east", "instance", "first"),
+                    "replica", "test.until");
+            assertThat(held.deadlines().get(remoteId)).isGreaterThan(System.currentTimeMillis());
+            // C has only the remote supplier. Pending demand must see a nonempty long cooldown
+            // rejection, then a deferred offer. Neither phase disconnects or re-registers the Worker.
+            try (var waiting = submit(task, "C", "empty", releases)) {
+                await("long cooldown skipped", () -> matching.observePool(STREAM_GROUP, POOL, null, 8, 8)
+                        .qualification().skippedLongCooldown() > 0);
+                assertThat(waiting.boundWorker()).isNull();
+                long deadline = System.currentTimeMillis() + 1200;
+                assertThat(commands.patchSelection(STREAM_GROUP, List.of(remoteId), "test.until", deadline)
+                        .unconfirmed()).isZero();
+                await("short cooldown deferred", () -> matching.observePool(STREAM_GROUP, POOL, null, 8, 8)
+                        .qualification().admittedDeferred() > 0);
+                assertThat(waiting.boundWorker()).isNull();
+                assertThat(waiting.consume((seq, data) -> {}).workerId()).isEqualTo(remoteId);
+                assertThat(System.currentTimeMillis()).isGreaterThanOrEqualTo(deadline);
+            }
+            assertThat(commands.patchSelection(STREAM_GROUP, List.of(remoteId), "test.until", null).applied()).isOne();
             try (var running = submit(task, "B", "cancel", releases)) {
                 try {
                     assertThat(cancelReady.await(8, TimeUnit.SECONDS)).isTrue();
@@ -298,7 +334,7 @@ class BuiltInAdapterRuntimeBoundaryTest {
                 assertThat(receipt.lastSeq()).isZero();
                 assertThat(receipt.bytes()).isZero();
             }
-            assertThat(releases.get()).isEqualTo(4);
+            assertThat(releases.get()).isEqualTo(6);
             System.out.println("mixed private streams=2 partial delivery, cancellation, zero fragments and reuse verified");
             assertThat(streams.snapshot()).containsEntry("queuedBytes", 0L).containsEntry("reservedSlots", 0L);
         }

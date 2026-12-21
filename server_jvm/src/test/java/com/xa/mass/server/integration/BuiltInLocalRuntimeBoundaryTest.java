@@ -128,6 +128,21 @@ class BuiltInLocalRuntimeBoundaryTest {
                         ordinals.put((String) facts.workerProperties().get("ordinal"), id));
             }
             assertThat(ordinals).hasSize(200).containsKeys("1", "200");
+            // The installation is authoritative even when the UI samples only 100 Workers.
+            var query = ctx.getBean(com.xa.mass.server.worker.resource.WorkerPropertyQuery.class);
+            var commands = ctx.getBean(com.xa.mass.server.worker.resource.WorkerResourceCommandService.class);
+            var selection = query.observe(GROUP, "text", Map.of(), "ordinal", "test.until");
+            assertThat(selection.complete()).isTrue();
+            assertThat(selection.deadlines()).hasSize(200);
+            assertThat(selection.deadlines().values()).allMatch(t -> paused == null ? t == 0 : t > 0);
+            Long until = paused == null ? System.currentTimeMillis() + 600_000L : null;
+            for (int offset = 0; offset < ids.size(); offset += 100) {
+                var report = commands.patchSelection(GROUP, ids.subList(offset, offset + 100), "test.until", until);
+                assertThat(report.applied()).isEqualTo(100);
+                assertThat(report.unconfirmed()).isZero();
+            }
+            var updated = query.observe(GROUP, "text", Map.of(), "ordinal", "test.until");
+            assertThat(updated.deadlines().values()).containsOnly(until == null ? 0L : until);
             var service = TaskCaller.forProjectService(PROJECT);
             var task = ctx.getBean(TaskRpcPreparationService.class).prepareServiceChannel(service, OWNER, "project-rpc-local",
                     new TaskRpcPrepareRequest(OWNER, GROUP, null, Map.of(),

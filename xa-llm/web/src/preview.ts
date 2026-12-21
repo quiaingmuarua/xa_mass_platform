@@ -142,7 +142,9 @@ export function previewObservations(
         "llm.replica": String(j + 1),
         "chat.models": models
       },
-      platformProperties: {}
+      platformProperties: p.cooldownUntil
+        ? { "llm.cooldownUntil": p.cooldownUntil }
+        : ({} as Record<string, number>)
     }));
   });
   const providers = data.instances.filter((p) =>
@@ -207,7 +209,7 @@ export function previewObservations(
           poolName,
           functionName,
           fixedWindow: null,
-          cooldownUntilProperty: null,
+          cooldownUntilProperty: "llm.cooldownUntil",
           dimensions: [
             ["model", "chat.models"],
             ["host", "llm.hostKey"],

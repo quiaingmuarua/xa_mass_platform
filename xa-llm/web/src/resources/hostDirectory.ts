@@ -1,3 +1,4 @@
+import { coolingSamples } from "../shared/observations";
 import type { Directory } from "../supply/definitions";
 import { capacity, origin } from "../supply/summary";
 import {
@@ -46,6 +47,7 @@ export function remoteDirectory(
       for (const model of ids) models.add(model);
       const mismatch = uncertain || needsReview(inv, p) || (!!declaration && !saved);
       return {
+        cooling: coolingSamples(p),
         id: p.id,
         channel,
         models: ids,

@@ -905,6 +905,7 @@ const issues = computed(() => {
         :data="data"
         :inventory="inv"
         :manager="manager"
+        :base="base"
         @reference="reference = $event"
         @manage="
           $event.action === 'create'

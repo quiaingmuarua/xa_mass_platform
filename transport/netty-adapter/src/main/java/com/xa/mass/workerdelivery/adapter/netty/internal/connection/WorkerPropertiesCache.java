@@ -118,6 +118,10 @@ final class WorkerPropertiesCache {
         );
     }
 
+    CachedProperties current(String workerId) {
+        return propertiesByWorkerId.policy().getIfPresentQuietly(workerId);
+    }
+
     WorkerPropertiesObservation observation(String workerId) {
         CachedProperties cached = propertiesByWorkerId.policy()
                 .getIfPresentQuietly(requireWorkerId(workerId));

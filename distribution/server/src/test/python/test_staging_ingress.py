@@ -57,6 +57,10 @@ class StagingIngressTest(unittest.TestCase):
     def test_supply_operations_are_bounded_admin_only_without_replay_or_disk_buffering(self):
         text = render(configuration())
         self.assertIn(("GET", "/api/v1/llm/supply"), ADMIN_OPERATIONS)
+        for suffix in ("", "/observe"):
+            path = "/api/v1/llm/supply/cooldowns" + suffix
+            self.assertIn(("POST", path), ADMIN_OPERATIONS)
+            self.assertNotIn(("GET", path), ADMIN_OPERATIONS)
         self.assertIn(("GET", "/api/v1/llm/supply/definitions"), ADMIN_OPERATIONS)
         for path in ("definitions/model-providers", "definitions/models", "definitions/channels",
                      "channels/reference", "channels/{id}/link", "channels/{id}/adopt"):

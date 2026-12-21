@@ -38,7 +38,7 @@ public final class WorkerSchedulingService {
     }
 
     /** Facts have already committed; invalidation is best-effort and does not undo them. */
-    public void invalidateCandidates(String workerGroupId, List<String> workerIds) {
+    public boolean invalidateCandidates(String workerGroupId, List<String> workerIds) {
         requireNonBlank(workerGroupId, "workerGroupId");
         requireWorkerIds(workerIds);
         try {
@@ -53,10 +53,13 @@ public final class WorkerSchedulingService {
                         "workerScheduling.invalidateCandidates: group={0}, workers={1}, invalidResults={2}",
                         workerGroupId, workerIds.size(), invalid);
             }
+            return invalid == 0 && workerIds.stream().noneMatch(id ->
+                    results.get(id).status() == WorkerScoreCore.WorkerScoreTransitionStatus.STALE);
         } catch (RuntimeException error) {
             LOGGER.log(System.Logger.Level.WARNING,
                     "workerScheduling.invalidateCandidates: group=" + workerGroupId
                             + ", workers=" + workerIds.size(), error);
+            return false;
         }
     }
 

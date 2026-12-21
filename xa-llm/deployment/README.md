@@ -311,6 +311,29 @@ request for coding-only service. For local Magpie or Qwen use the existing
 Host-address definition and file deployment flow. Never move a local secret
 into a public channel just to simplify setup.
 
+## Instance scheduling cooldown
+
+The example overlay and Preview set `cooldown-until-property: llm.cooldownUntil`
+on `xa.mass.worker-assembly.target-pools.pools.chat-model-target`. Existing
+deployments without this exact setting remain usable and reject cooldown
+controls. Keep the field exclusive to these controls. A deployment already
+using another cooldown property keeps that rule until explicitly migrated.
+
+[Instance operations](../README.md#instance-scheduling-cooldown) project one
+absolute deadline onto each confirmed Worker. No account scanner, persistent
+instance timer, inference probe or credential transfer runs. Check current
+membership again after reconnects and resizing. Offline replicas outside
+the snapshot and new registrations are outside the change. When a property
+baseline is missing, wait for a fresh complete report and inspect again.
+A shared quota spanning multiple instances requires separate actions.
+
+A deadline farther than the candidate TTL skips admission. Within the TTL a
+deferred entry can exist but cannot be drawn before its time. Expiry allows
+normal refill and qualification. It guarantees no immediate capacity.
+For rollback clear outstanding deadlines before removing the setting.
+Removing the setting ignores retained values. Restoring it before expiry
+can make them effective again.
+
 ## Managed supply
 
 For a single Runtime with XA LLM enabled, choose either online management

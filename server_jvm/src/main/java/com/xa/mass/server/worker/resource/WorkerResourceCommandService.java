@@ -37,6 +37,36 @@ public final class WorkerResourceCommandService {
             String workerId,
             Map<String, @Nullable Object> properties
     ) {
+        ActionOutcome change = patchFacts(workerGroupId, workerId, properties);
+        if (change.status() == ActionOutcome.Status.APPLIED)
+            scheduling.invalidateCandidates(workerGroupId, List.of(workerId));
+        return change;
+    }
+
+    public record PatchReport(int applied, int unchanged, int failed, int unconfirmed) {}
+
+    /** Bounded independent updates. An explicit repeat also repairs an unconfirmed invalidation. */
+    public PatchReport patchSelection(String group, List<String> ids, String property, @Nullable Long value) {
+        if (ids.isEmpty() || ids.size() > WorkerProperties.MAX_BATCH_SIZE
+                || ids.stream().distinct().count() != ids.size()) throw new IllegalArgumentException("Invalid selection");
+        var patch = java.util.Collections.singletonMap(property, (Object) value);
+        var accepted = new java.util.ArrayList<String>();
+        int applied = 0;
+        for (String id : ids) {
+            try {
+                var change = patchFacts(group, id, patch);
+                if (change.status() == ActionOutcome.Status.APPLIED) applied++;
+                accepted.add(id);
+            } catch (ServerException unavailable) {
+                // The caller gets the unresolved count. Successful writes stay committed.
+            }
+        }
+        boolean confirmed = accepted.isEmpty() || scheduling.invalidateCandidates(group, accepted);
+        return new PatchReport(applied, accepted.size() - applied, ids.size() - accepted.size(),
+                confirmed ? 0 : accepted.size());
+    }
+
+    private ActionOutcome patchFacts(String workerGroupId, String workerId, Map<String, @Nullable Object> properties) {
         requireNonBlank(workerGroupId, "workerGroupId");
         requireNonBlank(workerId, "workerId");
         if (properties == null) {
@@ -61,10 +91,7 @@ public final class WorkerResourceCommandService {
             throw failure(ServerErrorCode.WORKER_RESOURCE_UNAVAILABLE);
         }
         return switch (result.status()) {
-            case APPLIED -> {
-                scheduling.invalidateCandidates(workerGroupId, List.of(workerId));
-                yield ActionOutcome.applied();
-            }
+            case APPLIED -> ActionOutcome.applied();
             case UNCHANGED -> ActionOutcome.unchanged();
             case NOT_FOUND -> throw failure(
                     ServerErrorCode.WORKER_RESOURCE_NOT_FOUND

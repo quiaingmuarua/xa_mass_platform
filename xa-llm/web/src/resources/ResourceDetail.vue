@@ -16,6 +16,7 @@ import {
   type ProviderView
 } from "../shared/observations";
 
+import InstanceCooldown from "../supply/InstanceCooldown.vue";
 import CopyValue from "./CopyValue.vue";
 const props = defineProps<{
   directory?: Directory;
@@ -23,6 +24,7 @@ const props = defineProps<{
   tab: Tab;
   inventory: Inventory;
   data: Observation;
+  base: string;
   manager: boolean;
   returnTab: "models" | "instances" | "hosts";
   managed?: Management;
@@ -186,6 +188,18 @@ const supported = computed(() => p.value?.models ?? group.value?.models);
         :to="resourceLink('actual-models', undefined, supply.id)"
         >查看实际模型定义</router-link
       >
+      <InstanceCooldown
+        v-if="
+          p && !conflicts && (p.source === '内置' || p.source === '远程' || snapshot)
+        "
+        :id="p.id"
+        :base="base"
+        :host="p.host"
+        :built-in="
+          p.channels ? p.source === '内置' : snapshot?.deployment === 'built-in'
+        "
+        :manager="configure"
+      />
       <section v-if="local && live && p" class="management">
         <h3>在线管理 · {{ states[live.state] }}</h3>
         <dl class="detail-facts">

@@ -220,6 +220,9 @@ function turn(page: number) {
               {{ account.id }}
               <small
                 >{{ usageTypeLabel(account.usage) }}
+                <span v-if="account.cooling" class="attention">
+                  · 冷却样本 {{ account.cooling }}</span
+                >
                 <span v-if="account.mismatch" class="attention"> · 需核对</span></small
               >
             </router-link>

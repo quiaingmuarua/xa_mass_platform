@@ -18,6 +18,8 @@ class OpenApiSnapshotTest {
         JsonNode paths = reference.path("paths");
         assertThat(reference.at("/components/schemas/SupplySummary/type").valueStream()
                 .map(JsonNode::asText).toList()).containsExactlyInAnyOrder("object", "null");
+        for (String suffix : java.util.List.of("", "/observe"))
+            assertThat(paths.path("/api/v1/llm/supply/cooldowns" + suffix).has("post")).isTrue();
         var managed = paths.path("/api/v1/llm/supply/instances").path("post");
         assertThat(managed.path("responses").propertyNames()).contains("201", "400", "401", "403", "404", "409", "503");
         for (var input : List.of("CreateInstance", "ConfigureInstance"))

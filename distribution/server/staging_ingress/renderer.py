@@ -81,6 +81,8 @@ ADMIN_OPERATIONS = (
     ("POST", "/api/v1/llm/supply/approvals"),
     ("POST", "/api/v1/llm/supply/approvals/remove"),
     ("POST", "/api/v1/llm/playground/messages"),
+    ("POST", "/api/v1/llm/supply/cooldowns/observe"),
+    ("POST", "/api/v1/llm/supply/cooldowns"),
     ("GET", "/api/v1/llm/supply"),
     ("GET", "/api/v1/llm/supply/definitions"),
     ("POST", "/api/v1/llm/supply/definitions/model-providers"),

@@ -68,6 +68,7 @@ xa:
               max-count: 10
             cooldown-until-property: batchCheckCooldownUntil
           chat-model-target:
+            cooldown-until-property: llm.cooldownUntil
             function-name: worker.chat.model
             dimensions:
               - name: model
