@@ -27,7 +27,7 @@ record BuiltInHostConfig(SupplySummary supply, Map<String, ProviderConfig> provi
             for (var entry : declarations.entrySet()) {
                 String id = text(entry.getKey());
                 if (!(entry.getValue() instanceof Map<?, ?> p)) throw invalid("providers");
-                fields(p, "apiProvider", "usageType", "endpoint", "models", "maxParallel", "apiKeyFile", "authentication");
+                fields(p, "apiProvider", "usageType", "endpoint", "models", "maxParallel", "apiKeyFile", "authentication", "quota");
                 var provider = ProviderConfig.read(file, host, id, p, channels, total);
                 total += provider.count();
                 providers.put(id, provider);
