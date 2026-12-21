@@ -46,8 +46,7 @@ record ProviderConfig(int count, URI endpoint, MessagesProvider upstream, QuotaS
     static ProviderConfig configured(String host, String id, Map<?, ?> p,
                                      Map<String, ApiProviderConfig> channels, int allocated, String token) {
         if (!ApiProviderConfig.validId(id)) throw invalid("provider ID");
-        if (token != null && (token.isEmpty() || token.length() > 4096
-                || !token.chars().allMatch(c -> c > 32 && c < 127))) throw invalid("apiKeyFile");
+        validateToken(token);
         var models = models(p.get("models"));
         ApiProviderConfig channel;
         if (p.containsKey("apiProvider")) {
@@ -87,6 +86,11 @@ record ProviderConfig(int count, URI endpoint, MessagesProvider upstream, QuotaS
     static boolean sameFile(Path a, Path b) throws IOException {
         return a.equals(b) || (Files.exists(a) && Files.exists(b) && Files.isSameFile(a, b));
     }
+    static void validateToken(String token) {
+        if (token != null && (token.isEmpty() || token.length() > 4096
+                || !token.chars().allMatch(c -> c > 32 && c < 127))) throw invalid("apiKeyFile");
+    }
+
     static String text(Object value) {
         if (!(value instanceof String s) || s.isBlank() || s.chars().anyMatch(Character::isISOControl)) throw invalid("string");
         return s;

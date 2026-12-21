@@ -653,6 +653,30 @@ The job runs this single task whenever Chat Provider is selected. Read
 independent judge verdicts. A missing or stale Java receipt, incomplete
 Redis observation or failed cleanup fails the job.
 
+### Magpie onboarding
+
+Use the same offline Linux namespace, dependencies and candidate inputs as
+the [official quota check](#quota-driven-supply). From the repository root run
+
+```sh
+unshare -n -- python3 -B xa-llm/acceptance/magpie_proof.py \
+  --candidate "$CANDIDATE" --runtime-zip "$RUNTIME_ZIP" \
+  --gateway-fixture distribution/server
+```
+
+The standard ZIP runs with isolated Redis, a shared HTTPS fixture, an
+ephemeral Gateway Key, managed supply, definitions and personal access.
+The fixture checks a single filtered directory read with no registration
+or inference. Two members use the same actual model across separate
+channels. Compare the SDK's JSON, streaming and tool responses against
+the upstream model, Worker identity, private Usage, verified receipts and
+Redis privacy witness. Occupy two Copilot seats across two models and the
+Gemini seat together. Disabling Copilot must never send a request to
+Gemini for the affected group. Wait for scheduling eligibility after
+reenabling and restarting before checking stored credentials and original
+Worker identities. This local proof does not contact Magpie, establish
+OAuth account identity or validate a live vendor subscription.
+
 ### Quota-driven supply
 
 For a separate local check of the official presets, run

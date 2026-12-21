@@ -1,0 +1,354 @@
+"""Private Magpie directory, managed Host, two group-scoped SDK consumers and restart."""
+
+from argparse import ArgumentParser, Namespace
+from contextlib import ExitStack, contextmanager
+from http.server import BaseHTTPRequestHandler
+import json
+from pathlib import Path
+import secrets
+import tempfile
+import threading
+
+import anthropic
+from archives import runtime_inputs, verified_runtime
+from isolated_gateway import IP, isolated_network, serve
+from messages_proof import check
+from sdk_evidence import client
+from standard_runtime import standard_runtime
+
+BASE = "/api/v1/llm"
+SUPPLY = BASE + "/supply"
+HOST = "magpie.example.com"
+URL = "https://" + HOST
+MODEL = "gemini-example"
+CHANNELS = ("copilot", "gemini")
+
+
+def exercise(args, root, runtime):
+    work = root / "work"
+    work.mkdir(mode=0o700)
+    (work / "hosts").write_text(f"127.0.0.1 localhost\n{IP} {HOST}\n")
+    proof = {"redis": {}}
+    keys = {k: secrets.token_hex(24) for k in ("gateway", "input", "session")}
+    calls, directories, invalid = [], [], []
+    release = threading.Event()
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def valid(self, path):
+            if (
+                self.path != path
+                or self.headers["Host"] != HOST
+                or self.headers["x-api-key"]
+                or self.headers["X-Magpie-Account"]
+                or self.headers["Authorization"] != "Bearer " + keys["gateway"]
+            ):
+                invalid.append(True)
+                self.send_error(403)
+                return False
+            return True
+
+        def send_json(self, data):
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(json.dumps(data).encode())
+
+        def do_GET(self):
+            if not self.valid("/v1/models"):
+                return
+            directories.append(True)
+            rows = [dict(id=f"{p}/{MODEL}", owned_by=p) for p in CHANNELS]
+            rows.extend(
+                [
+                    dict(id="auto/shared"),
+                    dict(id="group/example"),
+                    dict(id="copilot/not-chat", kind="image"),
+                    dict(id="plain"),
+                    dict(id="copilot/wrong", owned_by="gemini"),
+                    dict(id="copilot/second"),
+                ]
+            )
+            self.send_json(dict(data=rows))
+
+        def do_POST(self):
+            if not self.valid("/v1/messages"):
+                return
+            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            model = body["model"]
+            text = body["messages"][-1]["content"]
+            calls.append(model)
+            usage = dict(input_tokens=2, output_tokens=1)
+            message = dict(
+                id="msg_demo",
+                type="message",
+                role="assistant",
+                model=model,
+                content=[],
+                stop_reason=None,
+                stop_sequence=None,
+                usage=usage,
+            )
+            if not body.get("stream"):
+                if body.get("tools"):
+                    message.update(
+                        stop_reason="tool_use",
+                        content=[dict(type="tool_use", id="toolu_test", name="probe", input={"text": "ok"})],
+                    )
+                else:
+                    message.update(stop_reason="end_turn", content=[dict(type="text", text="ok")])
+                self.send_json(message)
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.end_headers()
+
+            def event(name, **data):
+                self.wfile.write(f"event: {name}\ndata: {json.dumps(dict(type=name,**data))}\n\n".encode())
+
+            event("message_start", message=message)
+            event("content_block_start", index=0, content_block=dict(type="text", text=""))
+            event("content_block_delta", index=0, delta=dict(type="text_delta", text="ok"))
+            if text.endswith("-hold") and not release.wait(18):
+                invalid.append(True)
+            event("content_block_stop", index=0)
+            event("message_delta", delta=dict(stop_reason="end_turn", stop_sequence=None), usage=dict(output_tokens=1))
+            event("message_stop")
+
+    catalog = {
+        "enabled": True,
+        "channel-id": "project-rpc-llm-magpie",
+        "member-creation-enabled": True,
+        "default-model": MODEL,
+        "models": [dict(id=MODEL), dict(id="second")],
+        "candidate-count": 3,
+    }
+    settings = Namespace(gateway_fixture=args.gateway_fixture, redis_image=None, magpie=True, provider_affinity=True)
+    with ExitStack() as stack:
+        api, run, witness, gate, _ = stack.enter_context(
+            standard_runtime(settings, work, keys, proof, runtime, catalog=catalog)
+        )
+        stack.enter_context(serve(gate, Handler, release, HOST))
+
+        def http(path, body=None, **kwargs):
+            result = api.http(run.url, path, body, **kwargs)
+            check(keys["gateway"] not in json.dumps(result), "Gateway credential disclosed")
+            return result
+
+        users = {}
+        for p in CHANNELS:
+            users[p] = http(BASE + "/members", dict(userId=p, displayName=p), expected=201)["accessKey"]
+        witness.add_credentials(users)
+        request = dict(gatewayUrl=URL, apiKey=keys["gateway"])
+        path = SUPPLY + "/magpie/discover"
+        http(path, request, key=users["copilot"], expected=403)
+        http(path, dict(request, gatewayUrl="https://127.0.0.1"), expected=400)
+        snapshot = http(SUPPLY)
+        definitions = SUPPLY + "/definitions"
+        revision = http(definitions)["revision"]
+        found = http(path, request)
+        check(found["endpoint"] == URL + "/v1/messages" and found["excluded"] == 5, "Unexpected directory")
+        mappings = {p["id"]: {m["id"].split("/", 1)[1]: m["id"] for m in p["models"]} for p in found["providers"]}
+        check(
+            set(mappings) == set(CHANNELS) and len(directories) == 1 and not calls and not invalid, "Discovery effects"
+        )
+        check(
+            http(SUPPLY) == snapshot
+            and http(definitions)["revision"] == revision
+            and not http("/api/v1/projects/chat/tasks")["tasks"],
+            "Discovery persisted state",
+        )
+
+        def define(kind, name, **body):
+            return http(
+                definitions + "/" + kind,
+                dict(revision=http(definitions)["revision"], operation="create", id=name, **body),
+                expected=201,
+            )
+
+        def edit(suffix, **data):
+            return http(
+                SUPPLY + suffix,
+                dict(revision=http(SUPPLY)["revision"], **data),
+                expected=201 if suffix in ("/channels/reference", "/instances") else 200,
+            )
+
+        def save(**data):
+            path = BASE + "/consumption/groups"
+            policy = http(path)
+            body = dict(revision=policy["revision"], definitionRevision=policy["definitionRevision"], **data)
+            review = http(path + "/review", body)
+            http(path, dict(body, confirmation=review["confirmation"]))
+
+        define("model-providers", "google", displayName="Google")
+        for m in (MODEL, "second"):
+            define("models", m, modelProvider="google")
+        clients = {}
+        for p, mapping in mappings.items():
+            info = define(
+                "channels",
+                p,
+                displayName=p,
+                addressMode="fixed",
+                authentication="bearer",
+                endpoint=found["endpoint"],
+                modelMapping=mapping,
+            )
+            edit(
+                "/channels/reference",
+                id=p,
+                definitionId=p,
+                definitionRevision=info["apiProviders"][p]["definitionRevision"],
+            )
+            made = edit(
+                "/instances",
+                id=p,
+                apiProvider=p,
+                models=list(mapping),
+                apiKey=keys["gateway"],
+                maxParallel=len(mapping),
+            )
+            check(not made["providers"][p]["enabled"], "Unexpected activation")
+            edit(f"/instances/{p}/enable")
+            save(
+                group=dict(
+                    id=p,
+                    name=p,
+                    revision=0,
+                    description="",
+                    enabled=True,
+                    recommended=False,
+                    routes={"google": dict(channel=p, models=list(mapping))},
+                )
+            )
+            save(userId=p, groupId=p)
+            token = http(BASE + "/keys", dict(name=p), key=users[p])["token"]
+            witness.add_credentials({"key-" + p: token})
+            sdk = stack.enter_context(client(run.url, token))
+            check({m.id for m in sdk.models.list()} == set(mapping), "Wrong model grant")
+            clients[p] = sdk
+        check(not calls and len(directories) == 1, "Implicit verification")
+
+        def roster():
+            return {w["workerId"]: w["workerProperties"]["llm.providerId"] for w in run.workers("chat-workers")}
+
+        run.wait_for(lambda: len(roster()) == 3, 20, "managed replicas")
+        before = roster()
+
+        def params(model=MODEL, hold=False):
+            return dict(
+                model=model,
+                max_tokens=20,
+                extra_headers={"X-Magpie-Account": "ignored", "x-xa-session-id": keys["session"]},
+                messages=[dict(role="user", content=keys["input"] + ("-hold" if hold else ""))],
+            )
+
+        def verify(p, mid, model, choice=None):
+            def usage():
+                return http(BASE + "/usage?messageId=" + mid, key=users[p])["recent"]
+
+            run.wait_for(usage, 5, "Usage")
+            row = usage()[0]
+            check(
+                row["receiptVerified"]
+                and row["terminalWritten"]
+                and row["model"] == model
+                and row["actualApiProvider"] == row["requestedApiProvider"] == p
+                and row["upstreamRequestModel"] == p + "/" + model
+                and before[row["workerId"]] == p
+                and (not choice or row["selection"] == choice),
+                "Usage mismatch",
+            )
+            other = CHANNELS[1] if p == CHANNELS[0] else CHANNELS[0]
+            check(not http(BASE + "/usage?messageId=" + mid, key=users[other])["recent"], "Cross-user receipt")
+            return row["workerId"]
+
+        @contextmanager
+        def stream(p, model=MODEL, choice=None, hold=False):
+            with clients[p].messages.create(stream=True, **params(model, hold)) as events:
+                it = iter(events)
+                check(any(e.type == "content_block_delta" for e in it), "No SSE text")
+                yield
+                check(list(it)[-1].type == "message_stop", "Missing terminal")
+                verify(p, events.response.headers["x-xa-message-id"], model, choice)
+
+        def plain(p):
+            response = clients[p].messages.with_raw_response.create(**params())
+            check(response.parse().content[0].text == "ok", "Missing JSON result")
+            verify(p, response.headers["x-xa-message-id"], MODEL)
+
+        with stream("copilot", choice="initial"):
+            pass
+        with stream("copilot", choice="reused", hold=True), stream("copilot", "second", hold=True), stream(
+            "gemini", hold=True
+        ):
+            check(
+                calls == ["copilot/" + MODEL, "copilot/" + MODEL, "copilot/second", "gemini/" + MODEL], "Wrong routing"
+            )
+            release.set()
+        plain("gemini")
+        edit("/instances/copilot/disable")
+        try:
+            plain("copilot")
+            raise RuntimeError("Request unexpectedly succeeded")
+        except anthropic.APIStatusError as failure:
+            check(failure.status_code == 504, "Wrong no-supply outcome")
+        check(len(calls) == 5, "Unexpected retry or fallback")
+        plain("gemini")
+        edit("/instances/copilot/enable")
+
+        # Restored identities can still be under the previous recovery hold.
+        def due():
+            states = http("/api/v1/runtime-view/worker-groups/chat-workers/workers:scheduling-observe", list(before))[
+                "statesByWorkerId"
+            ]
+            return roster() == before and all(states.get(w) == "hot-score-overdue" for w in before)
+
+        run.wait_for(due, 90, "re-enabled scheduling")
+        run.restart()
+        run.wait_for(due, 90, "restored scheduling")
+        plain("copilot")
+        plain("gemini")
+        tool = clients["copilot"].messages.with_raw_response.create(
+            **params(), tools=[dict(name="probe", input_schema=dict(type="object"))]
+        )
+        check(
+            tool.parse().stop_reason == "tool_use" and tool.parse().content[0].input == {"text": "ok"},
+            "Missing tool response",
+        )
+        verify("copilot", tool.headers["x-xa-message-id"], MODEL)
+        check(len(calls) == 9 and len(directories) == 1 and not invalid, "Unexpected network effects")
+    check(
+        proof["redis"]["complete"]
+        and proof["redis"]["positiveControl"]
+        and not any(proof["redis"]["hitCounts"].values()),
+        "Incomplete Redis privacy evidence",
+    )
+    check(keys["gateway"].encode() not in (work / "server.log").read_bytes(), "Credential in Runtime log")
+    print(
+        json.dumps(
+            dict(
+                discovery=len(directories),
+                channels=CHANNELS,
+                workers=len(before),
+                messages=len(calls),
+                restart=True,
+                noFallback=True,
+                redis=proof["redis"]["complete"],
+            )
+        ),
+        flush=True,
+    )
+
+
+if __name__ == "__main__":
+    parser = ArgumentParser(description=__doc__)
+    runtime_inputs(parser)
+    parser.add_argument("--gateway-fixture", type=Path, required=True)
+    args = parser.parse_args()
+    isolated_network()
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        exercise(args, root, verified_runtime(args, root / "runtime"))

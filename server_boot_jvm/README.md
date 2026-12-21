@@ -58,6 +58,8 @@ per Provider. Invalid file credentials fail startup. Supply may precede catalog 
 Alternatively enable [managed supply](../xa-llm/deployment/README.md#managed-supply)
 with `xa.mass.scenarios.llm.managed-supply.enabled`, `host-key` and `directory`.
 The two modes are mutually exclusive. A managed Host can start empty.
+[Magpie discovery](../xa-llm/deployment/README.md#magpie-gateway)
+also requires the global definitions directory. It adds no startup calls.
 [Quota-driven supply](../xa-llm/deployment/README.md#quota-driven-supply)
 is separately opt-in under `xa.mass.scenarios.llm.supply-policy`. File bindings read local observations. Built-in official reads additionally
 require `official-enabled: true`, an interval of at least 60 seconds and

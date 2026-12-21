@@ -1927,6 +1927,67 @@ describe("Template ranges and account onboarding", () => {
     find()!.click();
     await nextTick();
   }
+  it("imports multiple Magpie channels at one address, keeps one model and skips existing accounts", async () => {
+    const demo = createDemo();
+    const { host } = await mount(
+      "/providers?tab=instances",
+      true,
+      source([]),
+      vi.fn(),
+      catalog,
+      "admin",
+      demo
+    );
+    const fetch = vi.spyOn(globalThis, "fetch");
+    const state = demo.data.value;
+    const before = Object.keys(state.directory.actualModels).length;
+    const old = state.instances.length;
+    const choose = async () => {
+      await click(host, "接入 Magpie");
+      await vi.waitFor(() => expect(host.querySelector("#magpie-form")).not.toBeNull());
+      host
+        .querySelector("#magpie-form")!
+        .dispatchEvent(new Event("submit", { cancelable: true }));
+      await nextTick();
+      for (const [provider, label] of [
+        ["copilot", "GitHub Copilot"],
+        ["gemini", "Gemini CLI"]
+      ]) {
+        await click(host.querySelector(".mp")!, label);
+        const box = host.querySelector<HTMLInputElement>(
+          'input[aria-label="' + provider + '/gemini-3.1-flash-lite"]'
+        );
+        expect(box).toBeTruthy();
+        box!.checked = true;
+        box!.dispatchEvent(new Event("change", { bubbles: true }));
+        await nextTick();
+      }
+      await click(host, "下一步");
+      await nextTick();
+    };
+    await choose();
+    expect(host.textContent).toContain("1 个实际模型");
+    expect(host.textContent).toContain("新增 2 个副本");
+    await click(host, "确认添加供给");
+    await vi.waitFor(() => expect(host.textContent).toContain("接入完成"));
+    const created = demo.data.value.instances.slice(old);
+    expect(created).toHaveLength(2);
+    expect(created.every((p) => p.disabled && p.count === 1)).toBe(true);
+    const routes = created.map((p) => demo.managed().apiProviders[p.channel]);
+    expect(routes.map((r) => r.modelMapping["gemini-3.1-flash-lite"])).toEqual([
+      "copilot/gemini-3.1-flash-lite",
+      "gemini/gemini-3.1-flash-lite"
+    ]);
+    expect(Object.keys(demo.data.value.directory.actualModels)).toHaveLength(before);
+    expect(JSON.stringify(demo.data.value)).not.toContain("demo-only");
+    await click(host, "完成");
+    await choose();
+    expect(host.textContent).toContain("新增 0 个副本");
+    await click(host, "确认添加供给");
+    await vi.waitFor(() => expect(host.textContent).toContain("已有账号 · 已跳过"));
+    expect(demo.data.value.instances).toHaveLength(old + 2);
+    expect(fetch).not.toHaveBeenCalled();
+  });
   it("shows official windows, balance and non-disruptive settings in the local preview", async () => {
     const demo = createDemo({ official: true });
     const sample = await previewObservations(demo.data.value).preview(

@@ -67,6 +67,8 @@ Host 配置声明说明部署者提供哪些资源，Worker 与调度观察说�
 
 [受管供给](deployment/README.md#managed-supply)限一个显式开启的 Runtime 内置 Host，与启动文件互斥。只有同时具备平台管理员、chat 项目、`chat.use` 和 `runtime.view` 的调用者可管理。只在专用管理视图显示固定目标。密钥只写，加密保存，禁止进入观察结果、日志、Worker 属性和浏览器持久化。一次指定实例的验证需要主动确认，可能计费，独立于正常推理和调度。工作台演示继续只用模拟凭据。
 
+[Magpie 接入](deployment/README.md#magpie-gateway)只辅助受管 Host 发现明确的上游渠道和模型。渠道前缀与模型厂商分别确认，完整上游名称沿用既有映射。一次输入的 Gateway Key 只发往管理员确认的目标，在实例中各自加密保存。发现不注册、不启用、不授权，不把 Magpie 自动路由或账号选择引入 XA Mass 调度。
+
 [内置 Host](README.md#built-in-host) 与独立 Host 共享 Provider 校验、能力字段和模型执行代码。内置 Provider 共用线程安全的 Handler 和 HTTP Client，每份容量保持独立 Worker 身份。每次安装的执行配置固定。受管实例必须先停接并排空到终态发送退出，才允许替换配置。空闲修改复用同一路径，繁忙时保持原服务。注册身份可以长期保留，实际供给以当前装配、调度资格和执行证据分别核对。不要通过自动暂停、恢复、删除身份或另设并发限制来同步配置。
 
 [独立子站](README.md#console-workspace)拥有登录、路由、导航、Playground 生命周期和成员开通流程，与 Console 共用构建、主题及当前标签页的访问密钥。成员登录只读取本人身份和授权模型。跨应用离开前提示清空对话、草稿及停止接收。Playground 仅使用 `playgroundModels`。全局[用量](README.md#usage)要求平台管理员，资源观测与 Provider 身份另需 `runtime.view`。按 Worker ID 去重并注明采样范围，不从样本推算空闲容量或上游健康。浏览、复制和观测不创建推理 Task。

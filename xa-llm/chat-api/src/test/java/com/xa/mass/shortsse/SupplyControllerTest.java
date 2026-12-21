@@ -39,6 +39,28 @@ class SupplyControllerTest {
         return request;
     }
 
+    @Test void discoveryRequiresSecureManagementAndBothStores() {
+        var definitions = mock(com.xa.mass.worker.javase.SupplyDefinitions.class);
+        var control = new SupplyController(Optional.of(host), resources, Optional.of(definitions));
+        var reader = caller("observer", ACCESS, CHAT);
+        for (var caller : List.of(reader, caller("admin", List.of("chat.use"), CHAT),
+                caller("admin", List.of("runtime.view"), CHAT), caller("admin", ACCESS, List.of()))) {
+            assertThatThrownBy(() -> control.discover(caller, request("{}"), response)).isInstanceOf(ServerException.class);
+        }
+        var insecure = request("{}");
+        insecure.setSecure(false);
+        assertThatThrownBy(() -> control.discover(admin, insecure, response)).hasMessageContaining("secure_origin_required");
+        assertThatThrownBy(() -> controller.discover(admin, request("{}"), response)).hasMessageContaining("definitions_disabled");
+        var query = request("{}");
+        query.setQueryString("apiKey=private");
+        assertThatThrownBy(() -> control.discover(admin, query, response)).hasMessageContaining("invalid_request");
+        verifyNoInteractions(host, definitions);
+        control.discover(admin, request("{}"), response);
+        verify(definitions).read();
+        verify(host).discoverMagpie(java.util.Map.of());
+        assertThat(response.getHeader("Cache-Control")).isEqualTo("no-store");
+    }
+
     @Test void cooldownIsBoundToTheCurrentSetAndSeparatesPatchFromInvalidation() {
         var targets = mock(com.xa.mass.server.project.TargetPoolAdmissionService.class);
         var query = mock(com.xa.mass.server.worker.resource.WorkerPropertyQuery.class);

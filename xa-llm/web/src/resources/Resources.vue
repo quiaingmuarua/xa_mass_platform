@@ -36,6 +36,7 @@ import ResourceDetail from "./ResourceDetail.vue";
 import type { Edit } from "../preview/edit";
 import "./resources.css";
 import "../supply/connect.css";
+const MagpieConnect = defineAsyncComponent(() => import("../supply/MagpieConnect.vue"));
 const ConnectProvider = defineAsyncComponent(
   () => import("../supply/ConnectProvider.vue")
 );
@@ -119,12 +120,13 @@ function changed(value: Directory) {
 }
 const connecting = shallowRef<{
   start: Start;
+  magpie?: boolean;
   catalog: NonNullable<Observation["config"]>["models"];
 }>();
-function connect(seed: Start = {}) {
+function connect(seed: Start = {}, magpie = false) {
   if (!props.data.config) return;
   if (directory.value)
-    connecting.value = { start: seed, catalog: props.data.config.models };
+    connecting.value = { start: seed, catalog: props.data.config.models, magpie };
   else if (!props.personal)
     manage.value = {
       action:
@@ -493,8 +495,19 @@ const issues = computed(() => {
 });
 </script>
 <template>
+  <MagpieConnect
+    v-if="connecting?.magpie && directory && managed?.available"
+    :view="managed"
+    :directory="directory"
+    :base="base"
+    :personal="personal"
+    :catalog="connecting.catalog"
+    @close="finish"
+    @updated="updateHost"
+    @changed="changed"
+  />
   <ConnectProvider
-    v-if="connecting && directory && managed?.available"
+    v-else-if="connecting && directory && managed?.available"
     :start="connecting.start"
     :view="managed"
     :directory="directory"
@@ -775,6 +788,14 @@ const issues = computed(() => {
                     </button>
                   </div>
                 </details>
+                <button
+                  v-if="directory"
+                  class="llm-button"
+                  :disabled="!canConnect"
+                  @click="connect({}, true)"
+                >
+                  <Connection /> 接入 Magpie
+                </button>
                 <button class="solid-action" :disabled="!canConnect" @click="connect()">
                   <Plus />{{
                     directory || Object.keys(managed.apiProviders).length

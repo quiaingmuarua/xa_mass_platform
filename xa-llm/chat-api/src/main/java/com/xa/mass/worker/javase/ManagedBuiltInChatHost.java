@@ -20,6 +20,7 @@ import okhttp3.Dns;
 public final class ManagedBuiltInChatHost implements BuiltInWorkerHost, AutoCloseable {
     private final ChatResources resources;
     private final String host;
+    private final AtomicBoolean discovering = new AtomicBoolean();
     private final AtomicBoolean writing = new AtomicBoolean();
     private final Set<String> verifying = ConcurrentHashMap.newKeySet();
     private final ManagedSupplyStore store;
@@ -234,6 +235,17 @@ public final class ManagedBuiltInChatHost implements BuiltInWorkerHost, AutoClos
         });
         return providers.isEmpty() ? Optional.empty() :
                 Optional.of(SupplySummary.capture(host, "built-in", current.channels, providers));
+    }
+
+    public MagpieCatalog discoverMagpie(Map<String, Object> input) {
+        inspectStore();
+        if (!available) throw new Failure(503, "storage_unavailable");
+        if (!discovering.compareAndSet(false, true)) throw new Failure(409, "discovery_busy");
+        try {
+            return MagpieCatalog.discover(input);
+        } finally {
+            discovering.set(false);
+        }
     }
 
     public enum Operation { REFERENCE, LINK, ADOPT, CHANNEL, CREATE, CONFIGURE, ENABLE, DISABLE, VERIFY }

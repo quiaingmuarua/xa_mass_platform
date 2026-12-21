@@ -88,6 +88,7 @@ ADMIN_OPERATIONS = (
     ("POST", "/api/v1/llm/supply/definitions/model-providers"),
     ("POST", "/api/v1/llm/supply/definitions/models"),
     ("POST", "/api/v1/llm/supply/definitions/channels"),
+    ("POST", "/api/v1/llm/supply/magpie/discover"),
     ("POST", "/api/v1/llm/supply/channels/reference"),
     ("POST", "/api/v1/llm/supply/channels/{id}/link"),
     ("POST", "/api/v1/llm/supply/channels/{id}/adopt"),

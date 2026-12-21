@@ -3,6 +3,7 @@ package com.xa.mass.shortsse;
 import com.xa.mass.server.api.ApiTags;
 import com.xa.mass.server.api.TaskCallerHttpConfiguration.Capability;
 import com.xa.mass.server.task.access.TaskCaller;
+import com.xa.mass.worker.javase.MagpieCatalog;
 import com.xa.mass.worker.javase.ManagedBuiltInChatHost;
 import com.xa.mass.worker.javase.QuotaSettings;
 import com.xa.mass.worker.javase.SupplyDefinitions;
@@ -183,6 +184,29 @@ public final class SupplyController {
     @ExceptionHandler(Failure.class)
     ResponseEntity<SupplyError> failure(Failure error) {
         return ResponseEntity.status(error.status).header("Cache-Control", "no-store").body(new SupplyError(error.reason));
+    }
+
+    public record MagpieDiscovery(String gatewayUrl, @Schema(accessMode = Schema.AccessMode.WRITE_ONLY) String apiKey) {}
+
+    @Capability("runtime.view")
+    @PostMapping(value = "/magpie/discover", consumes = "application/json")
+    @Operation(summary = "Preview Magpie channels and chat models without saving credentials or starting inference",
+            description = ADMIN + " Requires global definitions. Reads /v1/models once on the supplied HTTPS origin.",
+            requestBody = @RequestBody(required = true, content = @Content(schema = @Schema(implementation = MagpieDiscovery.class))))
+    @ApiResponse(responseCode = "200", description = "Filtered model catalog",
+            content = @Content(schema = @Schema(implementation = MagpieCatalog.class)))
+    @ApiResponse(responseCode = "502", description = "Gateway refused discovery or returned an unusable catalog")
+    @ApiResponse(responseCode = "504", description = "Gateway discovery timed out")
+    public MagpieCatalog discover(@Parameter(hidden = true) TaskCaller caller,
+                                  HttpServletRequest request, HttpServletResponse response) {
+        authorize(caller, request, response);
+        var managed = managed();
+        definitions().read();
+        try {
+            return managed.discoverMagpie(input(request));
+        } catch (IllegalArgumentException | IOException invalid) {
+            throw new Failure(400, "invalid_supply");
+        }
     }
 
     @Capability("runtime.view")

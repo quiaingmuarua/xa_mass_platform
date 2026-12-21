@@ -1597,6 +1597,61 @@
         },
         "type" : "object"
       },
+      "MagpieCatalog" : {
+        "properties" : {
+          "endpoint" : {
+            "type" : "string"
+          },
+          "excluded" : {
+            "format" : "int32",
+            "type" : "integer"
+          },
+          "providers" : {
+            "items" : {
+              "$ref" : "#/components/schemas/MagpieProvider"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
+      "MagpieDiscovery" : {
+        "properties" : {
+          "apiKey" : {
+            "type" : "string",
+            "writeOnly" : true
+          },
+          "gatewayUrl" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "MagpieModel" : {
+        "properties" : {
+          "displayName" : {
+            "type" : "string"
+          },
+          "id" : {
+            "type" : "string"
+          }
+        },
+        "type" : "object"
+      },
+      "MagpieProvider" : {
+        "properties" : {
+          "id" : {
+            "type" : "string"
+          },
+          "models" : {
+            "items" : {
+              "$ref" : "#/components/schemas/MagpieModel"
+            },
+            "type" : "array"
+          }
+        },
+        "type" : "object"
+      },
       "Maker" : {
         "properties" : {
           "displayName" : {
@@ -7449,6 +7504,119 @@
           "accessKey" : [ ]
         } ],
         "summary" : "Verify managed instance",
+        "tags" : [ "Tasks" ]
+      }
+    },
+    "/api/v1/llm/supply/magpie/discover" : {
+      "post" : {
+        "description" : "Managed built-in Host only. Requires platform admin, chat.use, chat Project and runtime.view. Never retry a write or verification automatically. Requires global definitions. Reads /v1/models once on the supplied HTTPS origin.",
+        "operationId" : "discover",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/MagpieDiscovery"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MagpieCatalog"
+                }
+              }
+            },
+            "description" : "Filtered model catalog"
+          },
+          "400" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MagpieCatalog"
+                }
+              }
+            },
+            "description" : "Invalid supply input"
+          },
+          "401" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Access key is missing or invalid"
+          },
+          "403" : {
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description" : "Task caller cannot access this resource or operation"
+          },
+          "404" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MagpieCatalog"
+                }
+              }
+            },
+            "description" : "Online management disabled or instance missing"
+          },
+          "409" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MagpieCatalog"
+                }
+              }
+            },
+            "description" : "Revision, identity or activity conflict"
+          },
+          "502" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MagpieCatalog"
+                }
+              }
+            },
+            "description" : "Gateway refused discovery or returned an unusable catalog"
+          },
+          "503" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MagpieCatalog"
+                }
+              }
+            },
+            "description" : "Storage or installation unavailable"
+          },
+          "504" : {
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/MagpieCatalog"
+                }
+              }
+            },
+            "description" : "Gateway discovery timed out"
+          }
+        },
+        "security" : [ {
+          "accessKey" : [ ]
+        } ],
+        "summary" : "Preview Magpie channels and chat models without saving credentials or starting inference",
         "tags" : [ "Tasks" ]
       }
     },
