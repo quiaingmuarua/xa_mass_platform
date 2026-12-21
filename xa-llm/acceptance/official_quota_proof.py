@@ -3,22 +3,19 @@
 from argparse import ArgumentParser, Namespace
 from contextlib import ExitStack, contextmanager
 from datetime import datetime, timedelta, timezone
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 import json
 from pathlib import Path
 import secrets
-import socket
-import ssl
-import subprocess
 import tempfile
 import threading
 
 from archives import runtime_inputs, verified_runtime
+from isolated_gateway import IP, isolated_network, serve
 from messages_proof import check
 from sdk_evidence import client
 from standard_runtime import standard_runtime
 
-IP = "11.10.10.42"
 PATH = "/api/v1/llm/supply"
 TARGETS = {
     "go": ("opencode.ai", "/inference/go/anthropic/v1/messages", "/inference/go/v1/usage"),
@@ -132,37 +129,8 @@ class Origin:
                 )
                 send("message_stop")
 
-        cert, ext = gate.directory / "official.crt", gate.directory / "official.ext"
-        ext.write_text("subjectAltName=DNS:api.deepseek.com,DNS:opencode.ai\nextendedKeyUsage=serverAuth\n")
-        gate._openssl(
-            "x509",
-            "-req",
-            "-in",
-            str(gate.directory / "server.csr"),
-            "-CA",
-            str(gate.ca_file),
-            "-CAkey",
-            str(gate.directory / "ca.key"),
-            "-CAcreateserial",
-            "-days",
-            "1",
-            "-extfile",
-            str(ext),
-            "-out",
-            str(cert),
-        )
-        with ThreadingHTTPServer((IP, 443), Handler) as server:
-            tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-            tls.load_cert_chain(cert, gate.directory / "server.key")
-            server.socket = tls.wrap_socket(server.socket, server_side=True)
-            thread = threading.Thread(target=server.serve_forever, daemon=True)
-            thread.start()
-            try:
-                yield
-            finally:
-                self.hold.set()
-                server.shutdown()
-                thread.join(5)
+        with serve(gate, Handler, self.hold, "api.deepseek.com", "opencode.ai"):
+            yield
 
 
 def exercise(args, root, runtime, managed):
@@ -385,12 +353,7 @@ if __name__ == "__main__":
     parser.add_argument("--gateway-fixture", type=Path, required=True)
     parser.add_argument("--mode", choices=["file", "managed", "both"], default="both")
     args = parser.parse_args()
-    check(
-        socket.if_nameindex() == [(1, "lo")] and not Path("/proc/net/route").read_text().splitlines()[1:],
-        "Run only in a new private network namespace without routes",
-    )
-    subprocess.run(["ip", "link", "set", "lo", "up"], check=True)
-    subprocess.run(["ip", "addr", "add", IP + "/32", "dev", "lo"], check=True)
+    isolated_network()
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         runtime = verified_runtime(args, root / "runtime")

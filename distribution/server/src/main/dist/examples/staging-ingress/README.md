@@ -28,7 +28,8 @@ Server requires user management for reads and a platform administrator for creat
 Only GET is allowed for the exact XA LLM path `/api/v1/llm/usage`.
 Only the management origin admits the exact XA LLM supply and definition
 reads, definition edits, channel creation, reference, link and adopt operations,
-and instance creation, configure, enable, disable and verify POST paths.
+instance creation, configure, enable, disable and verify POST paths,
+and POST `/api/v1/llm/supply/magpie/discover` for one directory preview.
 The Runtime independently checks [definition access](../../../../../../../xa-llm/deployment/README.md#global-definitions)
 and [managed supply](../../../../../../../xa-llm/deployment/README.md#managed-supply)
 authorization. Keep its listener on trusted loopback behind TLS. Management

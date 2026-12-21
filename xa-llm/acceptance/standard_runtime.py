@@ -299,7 +299,8 @@ def standard_runtime(args, work, markers, proof, runtime, *, built_in=None, cata
                 experiment.witness = witness
             flags = experiment.runtime_flags if experiment else ["-XX:ActiveProcessorCount=2", "-Xmx768m"]
             official = getattr(args, "official_quota", False)
-            if built_in or official:
+            magpie = getattr(args, "magpie", False)
+            if built_in or official or magpie:
                 trust = work / "origins.p12"
                 subprocess.run(["keytool", "-importcert", "-noprompt", "-alias", "fixture", "-file", gate.ca_file,
                                 "-keystore", trust, "-storepass", "changeit"], check=True, capture_output=True)
@@ -309,6 +310,7 @@ def standard_runtime(args, work, markers, proof, runtime, *, built_in=None, cata
             if official:
                 settings.extend(["--xa.mass.scenarios.llm.supply-policy.enabled=true",
                                  "--xa.mass.scenarios.llm.supply-policy.official-enabled=true"])
+            if official or magpie:
                 flags = [*flags, f"-Djdk.net.hosts.file={work / 'hosts'}"]
                 if not built_in:
                     settings.extend(["--xa.mass.scenarios.llm.managed-supply.enabled=true",
@@ -325,12 +327,21 @@ def standard_runtime(args, work, markers, proof, runtime, *, built_in=None, cata
                               XA_MASS_ADAPTER_PORT=str(gate.config.adapter_port), XA_LLM_WORKER_WSS=gate.websocket_url)
             proof["stage"] = "consumer-start"
             with (work / "server.log").open("wb") as log:
-                process = subprocess.Popen(command, cwd=work, env=server_env, stdout=log, stderr=subprocess.STDOUT)
+                def start_runtime():
+                    return subprocess.Popen(command, cwd=work, env=server_env, stdout=log, stderr=subprocess.STDOUT)
+                process = start_runtime()
                 prior_ca = os.environ.get("SSL_CERT_FILE")
                 try:
                     os.environ["SSL_CERT_FILE"] = str(gate.ca_file)
                     api = Management(gate, admin_key)
                     run = StandardRuntime(process, api, env)
+                    if magpie:
+                        def restart():
+                            nonlocal process
+                            stop_process(process)
+                            run.process = process = start_runtime()
+                            run.wait_for(run.ready, 90, "restored supply")
+                        run.restart = restart
                     run.candidate_count = candidates if candidates is not None else 32
                     # The pinned 4.23 release used by the original capacity and coding studies predates this field.
                     legacy = identity["gitCommit"] == "e0f09222af8ee998baaaf34373a915bb8558ce5a"

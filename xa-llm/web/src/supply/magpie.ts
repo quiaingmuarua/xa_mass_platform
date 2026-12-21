@@ -111,15 +111,19 @@ export function review(
     }
     for (const [id, name] of changes.makers) makers.set(id, name);
     for (const [id, model] of changes.models) {
-      if (directory.makersLocked && model.update)
-        issues.add(id + " 的厂商归属已锁定，请先在模型库核对");
+      if (
+        registrations.has(id) &&
+        registrations.get(id)?.displayName !== model.displayName
+      )
+        issues.add(id + " 的显示名称不一致，请统一同一型号的名称");
       registrations.set(id, model);
     }
     const prefix = provider + "/";
     const mapping = changes.mapping;
     const related = Object.entries(directory.apiProviders).filter(
       ([, c]) =>
-        c.endpoint === endpoint &&
+        c.endpoint &&
+        new URL(c.endpoint).href === endpoint &&
         Object.values(c.modelMapping).some((v) => v.startsWith(prefix))
     );
     const matches = related.filter(
@@ -129,7 +133,7 @@ export function review(
         Object.values(c.modelMapping).every((v) => v.startsWith(prefix)) &&
         pairs.every((p) => c.modelMapping[p.actual] === p.upstream)
     );
-    if (related.length && matches.length !== 1)
+    if (related.length > 1 || (related.length && matches.length !== 1))
       issues.add(
         label + " · 已有渠道的映射不一致或存在多份匹配，请先在 API 渠道中核对"
       );
@@ -138,7 +142,7 @@ export function review(
     const routes = Object.entries(host.apiProviders).filter(
       ([, c]) =>
         (definition && c.definitionId === definition) ||
-        (c.endpoint === endpoint &&
+        (new URL(c.endpoint).href === endpoint &&
           Object.values(c.modelMapping).some((v) => v.startsWith(prefix)))
     );
     const local = routes[0]?.[0] ?? "";
@@ -149,7 +153,7 @@ export function review(
         routes.length !== 1 ||
         route.definitionId !== definition ||
         route.definitionRevision !== def.definitionRevision ||
-        route.endpoint !== endpoint ||
+        new URL(route.endpoint).href !== endpoint ||
         route.authentication !== "bearer" ||
         !sameMapping(route.modelMapping, def.modelMapping))
     )
@@ -212,9 +216,9 @@ export async function saveMagpie(
 ) {
   const { base, signal, demo, progress } = context;
   let { directory, host } = context;
-  if (plan.issues.length) throw new SupplyFailure("invalid_supply");
+  if (plan.issues.length || !secret) throw new SupplyFailure("invalid_supply");
   const write = definitionWriter(base, signal, demo);
-  const create = demo ? undefined : online(base, signal);
+  const create = demo ? null : online(base, signal);
   async function record(
     kind: Parameters<typeof write>[0],
     id: string,
@@ -234,7 +238,8 @@ export async function saveMagpie(
   }
   for (const [id, displayName] of plan.makers)
     await record("model-providers", id, { displayName });
-  for (const m of plan.registrations.values())
+  for (const m of plan.registrations.values()) {
+    const staged = demo && !demo.data.value.models.some((item) => item.id === m.id);
     await record(
       "actual-models",
       m.id,
@@ -244,6 +249,8 @@ export async function saveMagpie(
       },
       !m.update
     );
+    if (staged) demo.setEnabled(m.id, false);
+  }
   for (const entry of plan.entries) {
     signal.throwIfAborted();
     const { choice, mapping, existing } = entry;
@@ -265,7 +272,8 @@ export async function saveMagpie(
     const def = directory.apiProviders[definition];
     if (
       !def ||
-      def.endpoint !== endpoint ||
+      !def.endpoint ||
+      new URL(def.endpoint).href !== endpoint ||
       def.authentication !== "bearer" ||
       !choice.pairs.every((p) => def.modelMapping[p.actual] === p.upstream)
     )
@@ -287,7 +295,7 @@ export async function saveMagpie(
     const target = host.apiProviders[local];
     if (
       !target ||
-      target.endpoint !== endpoint ||
+      new URL(target.endpoint).href !== endpoint ||
       target.definitionId !== definition ||
       target.authentication !== "bearer" ||
       target.definitionRevision !== def.definitionRevision ||
@@ -306,13 +314,17 @@ export async function saveMagpie(
     const edit = { action: "create" as const };
     const next = demo
       ? demo.modify(edit, body)
-      : await create!(edit, { ...body, apiKey: secret });
+      : await create?.(edit, { ...body, apiKey: secret });
     if (
       !next ||
       !("providers" in next) ||
       next.hostKey !== host.hostKey ||
       next.providers[id]?.apiProvider !== local ||
-      next.providers[id].enabled
+      next.providers[id].enabled ||
+      !next.providers[id].credentialConfigured ||
+      next.providers[id].maxParallel !== choice.maxParallel ||
+      next.providers[id].models.length !== body.models.length ||
+      !body.models.every((model) => next.providers[id].models.includes(model))
     )
       throw new SupplyFailure("unknown");
     host = next;

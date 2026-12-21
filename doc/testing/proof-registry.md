@@ -443,6 +443,13 @@ Require seven submitted Messages, six origin requests, an independent public
 and hidden test verdict, and sealed Redis privacy evidence. The scripted
 origin cannot establish the reasoning quality of an external model.
 
+The [Magpie onboarding proof](../../xa-llm/acceptance/README.md#magpie-onboarding)
+runs separately on a candidate ZIP in a private network namespace.
+It checks directory filtering, two group-specific routes for the same
+model, managed capacity, no cross-channel fallback and restart with
+the original identities. Permanent JVM, ingress and frontend tests cover
+the admin endpoint, fixed GET, mapping review and partial saves.
+
 The [quota proof](../../xa-llm/acceptance/README.md#quota-driven-supply)
 checks the packaged Runtime and two candidate Hosts through the SDK.
 It requires 8/4/2/0/8 actual capacity, twelve connected identities, stale

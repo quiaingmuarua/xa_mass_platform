@@ -518,6 +518,25 @@ Adoption adds `currentDefinitionRevision` and optional `modelsByProvider`.
 Only mapping changes advance the execution version. Use the [API reference](../server_jvm/README.md#api-reference-and-response-contract)
 for the individual bodies. A conflict requires a fresh read and confirmation.
 
+### Connect Magpie
+
+Open **Provider 管理 → 内置供给 → 接入 Magpie**. With both managed
+supply and global definitions enabled, one Gateway Key can discover and
+provision several [Magpie providers](deployment/README.md#magpie-gateway).
+The wizard proposes one global API Provider and one disabled instance per
+selected provider. A maker describes the actual model. For example, a
+Google model may be mapped to both `copilot/<id>` and `gemini/<id>` on
+separate channels. Keep the full upstream names and review the actual
+ID and maker before saving. Only the model group's selected channel
+can serve that maker for a personal key. Platform access retains its
+existing model-only contract.
+
+The wizard does not publish models, change groups, verify accounts or
+enable Workers. Follow each saved instance to enable it separately.
+Use the existing playground and Message ID to compare the requested
+and applied channel and upstream model in Usage. Those fields cannot
+establish which OAuth login Magpie used internally.
+
 ### Managed instance operations
 
 Use **Provider 管理 → 内置供给 → 添加账号** on a managed Host with global
@@ -557,6 +576,7 @@ drain and verification state independently of Worker sampling.
 
 | Relative path | Local effect |
 | --- | --- |
+| `POST /supply/magpie/discover` | Read the gateway chat catalog once. Requires global definitions. No local registration or model execution. |
 | `GET /supply` | Read the managed Host and revision. Disabled management returns 404. |
 | `POST /supply/channels` | Add a standalone local channel with explicit mappings. |
 | `POST /supply/instances` | Save a disabled instance with one write-only upstream key. |

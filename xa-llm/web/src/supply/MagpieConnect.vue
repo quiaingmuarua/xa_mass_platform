@@ -12,7 +12,7 @@ import {
 import type { Model } from "../shared/observations";
 import { demoKey } from "../preview/key";
 import { resourceLink } from "../pages";
-import { type Directory } from "./definitions";
+import type { Directory } from "./definitions";
 import { SupplyFailure, type Management } from "./managed";
 import {
   discover,
@@ -42,8 +42,9 @@ const stage = ref(0),
   visible = ref(false);
 const url = ref(demo ? "https://magpie.example.com" : ""),
   key = ref(demo ? "demo-only" : "");
+const simulation = ref("normal");
 const origin = computed(() => gatewayOrigin(url.value));
-const catalog = shallowRef<Catalog>();
+const discovered = shallowRef<Catalog>();
 const query = ref(""),
   focus = ref(""),
   page = ref(0),
@@ -64,7 +65,7 @@ function close() {
   emit("close");
 }
 function reset() {
-  catalog.value = undefined;
+  discovered.value = undefined;
   selected.value = [];
   query.value = "";
   focus.value = "";
@@ -83,11 +84,12 @@ async function load() {
   busy.value = true;
   visible.value = false;
   try {
+    if (demo && simulation.value === "denied") throw new SupplyFailure("magpie_denied");
     const result = demo
       ? demo.discoverMagpie(origin.value)
       : await discover(props.base, life.signal, origin.value, key.value);
     if (life.signal.aborted) return;
-    catalog.value = result;
+    discovered.value = result;
     focus.value = result.providers[0].id;
     stage.value = 1;
   } catch (error) {
@@ -99,9 +101,22 @@ async function load() {
     busy.value = false;
   }
 }
+const missing = computed(() => {
+  const data = discovered.value;
+  if (!data) return [];
+  const names = new Set(data.providers.flatMap((p) => p.models.map((m) => m.id)));
+  return [
+    ...new Set(
+      Object.values(directory.apiProviders)
+        .filter((c) => c.endpoint === data.endpoint)
+        .flatMap((c) => Object.values(c.modelMapping))
+        .filter((id) => !names.has(id))
+    )
+  ];
+});
 const matches = computed(() => {
   const term = query.value.trim().toLowerCase();
-  const all = catalog.value?.providers ?? [];
+  const all = discovered.value?.providers ?? [];
   if (!term) return all;
   return all
     .map((p) =>
@@ -160,7 +175,7 @@ function setActual(p: Pair, actual: string) {
 const plan = computed(() =>
   review(
     selected.value,
-    catalog.value?.endpoint ?? "",
+    discovered.value?.endpoint ?? "",
     directory,
     host,
     props.catalog,
@@ -169,7 +184,7 @@ const plan = computed(() =>
 );
 const issue = computed(() => plan.value.issues[0]);
 async function save() {
-  if (!catalog.value || busy.value || issue.value) return;
+  if (!discovered.value || busy.value || issue.value) return;
   const checked = plan.value;
   const secret = key.value;
   stage.value = 3;
@@ -184,7 +199,7 @@ async function save() {
       props.view.hostKey !== host.hostKey
     )
       throw new SupplyFailure("revision_conflict");
-    await saveMagpie(checked, catalog.value.endpoint, secret, {
+    await saveMagpie(checked, discovered.value.endpoint, secret, {
       base: props.base,
       signal: life.signal,
       demo,
@@ -193,8 +208,11 @@ async function save() {
       changed: (d) => emit("changed", d),
       updated: (h) => emit("updated", h),
       progress: (s) => saved.value.push(s),
-      complete: (provider, id, existing) =>
-        outcomes.value.push({ provider, id, existing })
+      complete: (provider, id, existing) => {
+        if (demo && simulation.value === "lost" && !existing)
+          throw new SupplyFailure("unknown");
+        outcomes.value.push({ provider, id, existing });
+      }
     });
   } catch (error) {
     problem.value =
@@ -230,6 +248,14 @@ async function save() {
       </div>
       <form v-if="stage === 0" id="magpie-form" @submit.prevent="load">
         <p v-if="demo" class="note">本地演示使用模拟凭据和目录，无需输入真实密钥。</p>
+        <label v-if="demo"
+          >模拟场景
+          <select v-model="simulation" aria-label="模拟场景">
+            <option value="normal">正常接入</option>
+            <option value="denied">无权读取目录</option>
+            <option value="lost">首个新实例保存后响应丢失</option>
+          </select>
+        </label>
         <label
           >Gateway URL<input
             v-model.trim="url"
@@ -271,9 +297,13 @@ async function save() {
             aria-label="搜索 Magpie 渠道或模型"
         /></label>
         <small
-          >发现 {{ catalog?.providers.length }} 个渠道 · 已排除
-          {{ catalog?.excluded }} 条非直连、重复或无效记录</small
+          >发现 {{ discovered?.providers.length }} 个渠道 · 已排除
+          {{ discovered?.excluded }} 条非直连、重复或无效记录</small
         >
+        <p v-if="missing.length" class="note">
+          同地址已有 {{ missing.length }} 个上游型号未出现在本次目录中，包括
+          {{ missing.slice(0, 3).join("、") }}。请核对密钥范围，已保存的配置不会删除。
+        </p>
         <div class="channels">
           <button
             v-for="p in groups"
@@ -352,7 +382,7 @@ async function save() {
         >
       </template>
       <template v-else-if="stage === 2">
-        <strong>{{ host.hostKey }} · {{ catalog?.endpoint }}</strong>
+        <strong>{{ host.hostKey }} · {{ discovered?.endpoint }}</strong>
         <p>
           请确认每种渠道只有一个参与执行的账号，且已关闭 Magpie
           跨渠道回退。多个实例可能共享订阅或密钥限额。
@@ -425,10 +455,12 @@ async function save() {
             plan.entries.filter((e) => !e.registered).length
           }}
           个渠道和
-          {{
-            plan.entries.filter((e) => !e.existing).length
-          }}
+          {{ plan.entries.filter((e) => !e.existing).length }}
           个实例。每个实例单独保存密钥，换密钥时分别更新。新实例默认停用，上架与授权需另行操作。
+        </p>
+        <p v-if="personal && plan.registrations.size" class="note">
+          新登记的厂商归属会锁定，请确认型号用途和数据权限。现有分组及 Key
+          不会由向导修改。
         </p>
         <p v-if="issue" class="llm-warning">{{ issue }}</p>
       </template>
@@ -444,7 +476,15 @@ async function save() {
             >查看实例 <ArrowRight
           /></router-link>
         </div>
-        <details v-if="saved.length">
+        <div v-if="!busy && !problem" class="links">
+          <router-link :to="resourceLink('actual-models')" @click="close"
+            >查看模型库</router-link
+          >
+          <router-link v-if="personal" :to="resourceLink('model-groups')" @click="close"
+            >配置模型分组</router-link
+          >
+        </div>
+        <details v-if="saved.length" :open="!!problem">
           <summary>已确认保存 {{ saved.length }} 项定义或引用</summary>
           <p v-for="s in saved" :key="s">{{ s }}</p>
         </details>
@@ -458,7 +498,7 @@ async function save() {
       <p v-if="problem" role="alert" class="llm-warning">{{ problem }}</p>
     </div>
     <template #footer>
-      <div class="llm detail-actions">
+      <div class="detail-actions mp-actions">
         <small v-if="stage === 1"
           >{{ selected.length }} 个渠道 · 已选 {{ count }} 个型号</small
         >
@@ -567,6 +607,7 @@ async function save() {
   display: inline;
   font-weight: 400;
 }
+.mp select,
 .mp input:not([type="checkbox"]) {
   font: inherit;
   width: 100%;
@@ -700,6 +741,16 @@ async function save() {
 .identity span {
   padding-bottom: 2px;
 }
+.links,
+.mp-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.mp-actions {
+  justify-content: flex-end;
+}
 .detail-actions small {
   margin-right: auto;
 }
@@ -711,7 +762,7 @@ async function save() {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .identity {
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: 1fr;
   }
   .identity span {
     grid-column: 1/-1;
@@ -723,7 +774,11 @@ async function save() {
   .channel .service-icon {
     display: none;
   }
+  .mp-actions {
+    gap: 8px;
+  }
   .detail-actions small {
+    text-align: left;
     width: 100%;
   }
 }

@@ -590,6 +590,21 @@ global calls. Search by exact Message ID or filter by Host and instance.
 Expand **按 Provider 对比** to compare instances within the current sample.
 Tracing reads the Usage endpoint without polling scheduling or Worker APIs.
 
+### Magpie onboarding
+
+In the admin preview open `/llm/providers?tab=instances&preview=admin`
+and choose **接入 Magpie**. The simulated catalog includes the same Gemini
+model on Copilot and Gemini CLI. Choose both, confirm the shared actual
+model and review separate budgets. The local-only scenario selector also
+simulates a denied directory and a lost response after the first instance
+save. Close, refresh and repeat the selection to verify reuse.
+
+In a deployed workspace, [Magpie onboarding](../xa-llm/deployment/README.md#magpie-gateway)
+requires managed supply and global definitions. The dialog keeps one
+transient secret and clears it on exit. Review and creation reuse the
+existing definitions, reference and instance flows. An error stops the
+remaining steps without retry. No discovery data is saved in the browser.
+
 ### Quota-driven supply
 
 In the admin preview visit

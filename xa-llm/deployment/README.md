@@ -311,6 +311,53 @@ request for coding-only service. For local Magpie or Qwen use the existing
 Host-address definition and file deployment flow. Never move a local secret
 into a public channel just to simplify setup.
 
+## Magpie Gateway
+
+[Magpie's gateway](https://github.com/yetone/magpie/blob/main/docs/integrating.md)
+serves Anthropic Messages and lists enabled models by provider. For the
+online wizard, enable both [global definitions](#global-definitions) and
+[managed supply](#managed-supply). Use one participating upstream account
+per Magpie provider and turn off cross-provider fallback there. The wizard
+cannot verify these two conditions. Use a Gateway Key restricted to the
+intended providers and models. Check data handling, permitted workloads
+and billing terms before connecting.
+
+1. In **Provider 管理**, choose **接入 Magpie**. Confirm the HTTPS origin
+   and enter the Gateway Key. The Runtime sends it as a Bearer credential
+   to that origin. Enter only a public DNS origin on port 443, without a
+   path, query, fragment or user information. For local Magpie continue
+   using a Host-address definition and the Host configuration file.
+2. Select specific models across up to ten channels, at most 100 per
+   channel. Check the exact names. `gemini/…` and `google/models/…` are
+   different targets. The provider prefix determines the channel, never
+   the maker. Explicitly confirm the maker for an unknown actual model.
+   Duplicate, malformed, non-chat, bare, inconsistent, `auto/` and
+   `group/` entries are omitted. Missing entries do not remove supply.
+3. Review each shared concurrency budget (one replica initially).
+   Confirm the new definitions, Host references and accounts. The same
+   key is stored encrypted per new instance. Replace it separately on
+   each affected instance when rotating it. Existing accounts are skipped
+   or flagged for review. Existing mappings are never silently edited.
+4. A partial save keeps completed writes. On a timeout, conflict or
+   disconnect refresh the directory and Host before continuing. Reopen
+   the wizard with the same selection to reuse confirmed definitions and
+   references. Review any incompatible mapping in **API 渠道**. To withdraw
+   supply, disable the affected instance and let its executions drain.
+5. Enable each intended instance explicitly. Review catalog publication,
+   coding restrictions and group grants separately. Original users,
+   aliases, quotas and other channels are unchanged by discovery.
+
+The admin-only POST `/api/v1/llm/supply/magpie/discover` accepts
+`gatewayUrl` and write-only `apiKey`. It reads `GET /v1/models` once
+without forwarding client credentials or following redirects. The response
+contains the fixed Messages endpoint, grouped provider and model IDs,
+display names and the excluded row count. The request has a ten-second
+client timeout and a 4 MiB or 10,000 row directory limit. One discovery
+can run at a time on this Host, independently of the configuration writer.
+It never fetches account lists or quotas. Authentication, access, size and
+format errors do not expose supplier bodies. The key stays transient until
+the reviewed per-instance save. No background synchronization occurs.
+
 ## Instance scheduling cooldown
 
 The example overlay and Preview set `cooldown-until-property: llm.cooldownUntil`
